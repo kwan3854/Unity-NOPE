@@ -3,7 +3,9 @@
 # develop, then wait until OpenUPM has published the version.
 #
 # OpenUPM publishes every new v* tag of this repository PERMANENTLY. Never test this with real tags
-# here: use workflow_dispatch with dry_run (the default), or a fork.
+# here: use workflow_dispatch with dry_run (the default), or a fork. A manual run with dry_run
+# unticked does exactly what the push does (recovery if the push-triggered run failed); it still only
+# tags a package.json version on main that has no tag yet.
 name: Publish release
 
 on:
@@ -12,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Dry run: plan only, no tag / release / PR / issue"
+        description: "Dry run: plan only, no tag / release / PR / issue. Untick only to retry a failed publish."
         type: boolean
         default: true
 
@@ -62,7 +64,7 @@ jobs:
 
   publish:
     needs: plan
-    if: needs.plan.outputs.release == 'true' && github.event_name == 'push'
+    if: needs.plan.outputs.release == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Add required reviewers to this environment (Settings > Environments) for a manual go/no-go.
@@ -101,7 +103,7 @@ jobs:
     # Post-release check: poll the OpenUPM registry until the version appears (bounded wait).
     # On timeout, open an issue with the build link. In a dry run, check the current version once.
     needs: [plan, publish]
-    if: always() && needs.plan.result == 'success' && (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch')
+    if: always() && needs.plan.result == 'success' && (needs.publish.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.dry_run))
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
