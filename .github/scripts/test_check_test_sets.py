@@ -167,7 +167,7 @@ class UnityRunTests(Files):
         problems = unity.check_run("unitask", str(self.dir / "job"), self.write("dotnet.xml", nunit(d)), SMOKE)[0]
         self.assertEqual(problems, ["gate 9: playmode-results.xml: SetUpFixture UnobservedExceptionFixture failed in its "
                                     "TearDown: TearDown : NUnit.Framework.AssertionException : 3 unobserved exception(s) "
-                                    "reported during the run (gate 9, #54):. The Unity runner passes a run in which no "
+                                    "reported during the run (gate 9, #54). The Unity runner passes a run in which no "
                                     "test case failed; this step fails it"])
 
     def test_missing_results_fail(self):
