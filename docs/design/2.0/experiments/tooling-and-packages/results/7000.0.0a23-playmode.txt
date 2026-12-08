@@ -1,0 +1,32 @@
+# unity=7000.0.0a23	framework=.NET 10.0.10-dev	backendDefine=CoreCLR	isEditor=True	debugBuild=True
+# initial enterPlayModeOptionsEnabled=True	enterPlayModeOptions=DisableDomainReload	enumNames=None=0,DisableDomainReload=1,DisableSceneReload=2,DisableSceneBackupUnlessDirty=4
+# UnityEditor.Compilation.CompilationPipeline.IsUsingMSBuild()=True
+# mode ReloadDomainAndScene(optionsDisabled) -> enterPlayModeOptionsEnabled=False	enterPlayModeOptions=None	enumNames=None=0,DisableDomainReload=1,DisableSceneReload=2,DisableSceneBackupUnlessDirty=4
+ReloadDomainAndScene(optionsDisabled)	session1	Assembly-CSharp	counter=1	subscribers=1	resetCounter=1	fieldInitRuns=1	initMarker=1
+ReloadDomainAndScene(optionsDisabled)	session1	ProbePkgPlain	counter=1	subscribers=1
+ReloadDomainAndScene(optionsDisabled)	session1	U7Statics	unmarked.counter=1	unmarked.subscribers=1	autoCleaned.counter=1	autoCleaned.subscribers=1
+ReloadDomainAndScene(optionsDisabled)	session2	Assembly-CSharp	counter=1	subscribers=1	resetCounter=1	fieldInitRuns=1	initMarker=1
+ReloadDomainAndScene(optionsDisabled)	session2	ProbePkgPlain	counter=1	subscribers=1
+ReloadDomainAndScene(optionsDisabled)	session2	U7Statics	unmarked.counter=1	unmarked.subscribers=1	autoCleaned.counter=1	autoCleaned.subscribers=1
+# mode ReloadSceneOnly(DisableDomainReload) -> enterPlayModeOptionsEnabled=True	enterPlayModeOptions=DisableDomainReload	enumNames=None=0,DisableDomainReload=1,DisableSceneReload=2,DisableSceneBackupUnlessDirty=4
+ReloadSceneOnly(DisableDomainReload)	session1	Assembly-CSharp	counter=1	subscribers=1	resetCounter=1	fieldInitRuns=1	initMarker=1
+ReloadSceneOnly(DisableDomainReload)	session1	ProbePkgPlain	counter=1	subscribers=1
+ReloadSceneOnly(DisableDomainReload)	session1	U7Statics	unmarked.counter=1	unmarked.subscribers=1	autoCleaned.counter=1	autoCleaned.subscribers=1
+ReloadSceneOnly(DisableDomainReload)	session2	Assembly-CSharp	counter=2	subscribers=2	resetCounter=1	fieldInitRuns=1	initMarker=1
+ReloadSceneOnly(DisableDomainReload)	session2	ProbePkgPlain	counter=2	subscribers=2
+ReloadSceneOnly(DisableDomainReload)	session2	U7Statics	unmarked.counter=2	unmarked.subscribers=2	autoCleaned.counter=1	autoCleaned.subscribers=1
+# mode NoReload(DisableDomainReload|DisableSceneReload) -> enterPlayModeOptionsEnabled=True	enterPlayModeOptions=DisableDomainReload, DisableSceneReload	enumNames=None=0,DisableDomainReload=1,DisableSceneReload=2,DisableSceneBackupUnlessDirty=4
+NoReload(DisableDomainReload|DisableSceneReload)	session1	Assembly-CSharp	counter=1	subscribers=1	resetCounter=1	fieldInitRuns=1	initMarker=1
+NoReload(DisableDomainReload|DisableSceneReload)	session1	ProbePkgPlain	counter=1	subscribers=1
+NoReload(DisableDomainReload|DisableSceneReload)	session1	U7Statics	unmarked.counter=1	unmarked.subscribers=1	autoCleaned.counter=1	autoCleaned.subscribers=1
+NoReload(DisableDomainReload|DisableSceneReload)	session2	Assembly-CSharp	counter=2	subscribers=2	resetCounter=1	fieldInitRuns=1	initMarker=1
+NoReload(DisableDomainReload|DisableSceneReload)	session2	ProbePkgPlain	counter=2	subscribers=2
+NoReload(DisableDomainReload|DisableSceneReload)	session2	U7Statics	unmarked.counter=2	unmarked.subscribers=2	autoCleaned.counter=1	autoCleaned.subscribers=1
+# finished: done
+# domain loads:
+23:27:20.352 domain 65fd8bb5 loaded, playing=False
+23:27:42.418 domain 7f77a4d5 loaded, playing=False
+23:28:00.915 domain d19bfbce loaded, playing=True
+23:28:16.326 domain b5cae79a loaded, playing=True
+23:28:32.316 domain da2fd793 loaded, playing=False
+23:28:49.597 domain 155205db loaded, playing=False

@@ -1,0 +1,56 @@
+UAL0001
+CodeReloadSafety
+UAL0010
+A type with static fields, automatic properties or events must have a Unity.Scripting.LifecycleManagement.AutoStaticsCleanup or NoAutoStaticsCleanup attribute. AutoStaticsCleanup additionally requires the type and all its containing types to be declared partial. Static members: {0}.
+UAL0011
+Auto static cleanup has an invalid configuration
+Auto static cleanup invalid configuration: {0}
+UAL0012
+Auto static cleanup requires a partial type
+Auto static cleanup requires type {0} and all its containing types to be declared partial
+UAL0013
+A type with static fields, automatic properties or events must have a Unity.Scripting.LifecycleManagement.AutoStaticsCleanup or NoAutoStaticsCleanup attribute. AutoStaticsCleanup additionally requires the type and all its containing types to be declared partial.
+UAL0014
+Class with auto statics cleanups has an explicit static constructor
+A class with Auto Static Cleanup configuration should not have a static constructor
+UAL0015
+This has a side effect on the following symbols: {0}. If in a static constructor, consider using [OnCodeLoaded]. If in an instance constructor, please ensure the constructed object can't outlive the current CodeLoaded scope.
+UAL0018
+UAL0019
+Type {0} has attribute {1}. Please make sure it is set on individual static members instead.
+UAL0020
+Type {0} has attribute multiple Auto Statics Cleanup attributes
+UAL0021
+build_property.UnityEnableLongAutoStaticsCleanupUsageAnalysis
+Unity.Scripting.LifecycleManagement.AutoStaticsCleanupAttribute
+Unity.Scripting.LifecycleManagement.AutoStaticsCleanupOnCodeReloadAttribute
+Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanupAttribute
+"CodeReloadSafety"
+<GetAllRecursiveReturnedAutoStaticsCleanup>d__24
+UAL0010TypeWithStaticsMustHaveCleanupAttribute
+UAL0013PropertyWithStaticsMustHaveCleanupAttribute
+HasAnyAutoStaticsCleanupAttribute
+AutoStaticsCleanupAnalysisSetting
+AutoStaticsCleanupModel
+UAL0018CapturesAutoCleanedupSymbol
+UAL0015SideEffectOnAutoCleanupSymbol
+UAL0011AutoStaticsCleanupMisconfiguration
+Unity.Analyzers.Common.AutoStaticsCleanup
+GetAllRecursiveReturnedAutoStaticsCleanup
+UAL0019Fixer
+AutoStaticsCleanupAnalyzer
+UAL0014AutoStaticsCleanupIncompatibleWithStaticConstructor
+UAL0021EventHandlerInSerializableTypeConstructor
+get_HasRecursiveReturnedAutoStatics
+GetAutoStaticsCleanupConfigAttributes
+UAL0020TypeHasMultipleCleanupAttributes
+UAL0001UnsealedPublicClass
+UAL0012AutoStaticsCleanupRequiresPartialClass
+UAL0019AutoStaticsCleanupHasAttributeOnClass
+k_areAutoStaticsCleanupEnabledByDefault
+AutoStaticsCleanupPartialRequirement
+VerifyStaticsCleanupConfigurationValidity
+k_autoStaticsCleanupDefaultSeverity
+HasAutoStaticsCleanupAttributeOrIsCodeLoadedScopedLazy
+Unity.Analyzers.LongLiving.CodeReload.AutoCleanedupUsagesContext+SymbolAnalysisResult+<GetAllRecursiveReturnedAutoStaticsCleanup>d__24
+UAL0019Fixer+

@@ -1,0 +1,3 @@
+# dotnet sdk 9.0.202, reference pack Microsoft.NETCore.App.Ref 9.0.3, no UnityEngine reference, no UNITY_* define
+EngineFree.cs: exit 0
+CondOpt.cs: exit 0

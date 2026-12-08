@@ -1,0 +1,50 @@
+# Unity 7000.0.0a23: serialized reference fields as saved by FakeNullEditor.Setup
+## Assets/FakeNull/Generated/FakeNullMain.unity
+  unassignedGo: {fileID: 0}
+  unassignedTf: {fileID: 0}
+  unassignedMb: {fileID: 0}
+  unassignedSo: {fileID: 0}
+  missingGo: {fileID: 0}
+  missingMb: {fileID: 0}
+  missingSo: {fileID: 11400000, guid: 705c260ca5073437189c6e6d3176bd9a, type: 2}
+  danglingGo: {fileID: 4242424242424242}
+  liveGo: {fileID: 729264613}
+  goList:
+  - {fileID: 729264613}
+  - {fileID: 0}
+  - {fileID: 0}
+  goArray:
+  - {fileID: 729264613}
+  - {fileID: 0}
+  - {fileID: 0}
+  - {fileID: 99155629}
+  - {fileID: 729264614}
+## Assets/Resources/FakeNullHolder.prefab
+  unassignedGo: {fileID: 0}
+  unassignedTf: {fileID: 0}
+  unassignedMb: {fileID: 0}
+  unassignedSo: {fileID: 0}
+  missingGo: {fileID: 0}
+  missingMb: {fileID: 0}
+  missingSo: {fileID: 11400000, guid: 705c260ca5073437189c6e6d3176bd9a, type: 2}
+  danglingGo: {fileID: 4242424242424242}
+  liveGo: {fileID: 2193414281028263611}
+  goList:
+  - {fileID: 2193414281028263611}
+  - {fileID: 0}
+  - {fileID: 0}
+  goArray:
+  - {fileID: 2193414281028263611}
+  - {fileID: 0}
+  - {fileID: 0}
+## object headers in FakeNullMain.unity
+--- !u!29 &1
+--- !u!104 &2
+--- !u!157 &3
+--- !u!196 &4
+--- !u!1 &99155627
+--- !u!114 &99155628
+--- !u!4 &99155629
+--- !u!1 &729264613
+--- !u!4 &729264614
+--- !u!1660057539 &9223372036854775807

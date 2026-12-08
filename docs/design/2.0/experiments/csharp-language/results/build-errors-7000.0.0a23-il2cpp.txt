@@ -1,0 +1,9 @@
+[Licensing::Module] Error: Access token is unavailable; failed to update
+Error: IL2CPP error for method 'TResult <>f__AnonymousDelegate0`2::Invoke(T1)' in assembly '<topic>/work-u7/u7000.0/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/ManagedStripped/arm64/LangProbe.Features.dll'
+System.ArgumentOutOfRangeException: Cannot create a constant value for types of T1 for arg (Parameter 'declaredParameterOrFieldType')
+Error: IL2CPP error for method 'TResult <>f__AnonymousDelegate0`2::Invoke(T1)' in assembly '<topic>/work-u7/u7000.0/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/ManagedStripped/arm64/LangProbe.Features.dll'
+System.ArgumentOutOfRangeException: Cannot create a constant value for types of T1 for arg (Parameter 'declaredParameterOrFieldType')
+UnityEngine.Debug.LogError(Object)
+UnityEditor.Modules.BeeBuildPostprocessor.PrintStdoutOnErrorProcessor(NodeFinishedMessage) in <unity-ci-build>/unity/Editor/Mono/Modules/BeeBuildPostprocessor.cs:line 649
+LANGPROBE BUILD il2cpp: Failed errors=1 stripping=Minimal il2cppConfig=Release
+Curl error 23: Failure writing output to destination, passed 13 returned 0

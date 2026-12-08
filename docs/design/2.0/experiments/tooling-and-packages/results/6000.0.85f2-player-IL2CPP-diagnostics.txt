@@ -1,0 +1,1 @@
+# diagnostics inside Unity packages (Library/PackageCache/com.unity.*), count per package and ID:

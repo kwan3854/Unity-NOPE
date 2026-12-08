@@ -1,0 +1,93 @@
+# player status: mono: not run (players on 6000.3 were optional); il2cpp: build failed (IL2CPP conversion crash, same InvalidCastException as 6000.0 (generic attributes))
+feature	lang	compile-default	compile-raised(preview)	without-polyfill	editor-run	player-mono	player-il2cpp	first error (default)	first error (raised)
+c09_covariant_returns	9	error	error	-	n/c	n/c	n/c	CS8830: 'Cat.Self()': Target runtime doesn't support covariant return types in overrides. Return type must be 'Animal' to match overridden member 'Animal.Self()'	CS8830: 'Cat.Self()': Target runtime doesn't support covariant return types in overrides. Return type must be 'Animal' to match overridden member 'Animal.Self()'
+c09_function_pointers	9	ok	ok	ok	ok	not run	build failed		
+c09_init_only	9	ok	ok	error	ok	not run	build failed		
+c09_module_initializer	9	ok	ok	error	ok	not run	build failed		
+c09_native_ints	9	ok	ok	ok	ok	not run	build failed		
+c09_patterns	9	ok	ok	ok	ok	not run	build failed		
+c09_records	9	ok	ok	error	ok	not run	build failed		
+c09_skip_locals_init	9	ok	ok	error	ok	not run	build failed		
+c09_static_lambda	9	ok	ok	ok	ok	not run	build failed		
+c09_target_typed_new	9	ok	ok	ok	ok	not run	build failed		
+c10_async_method_builder	10	error	error	-	n/c	n/c	n/c	CS0592: Attribute 'AsyncMethodBuilder' is not valid on this declaration type. It is only valid on 'class, struct, enum, interface, delegate' declarations.	CS0592: Attribute 'AsyncMethodBuilder' is not valid on this declaration type. It is only valid on 'class, struct, enum, interface, delegate' declarations.
+c10_caller_argument_expression	10	ok	ok	error	ok	not run	build failed		
+c10_extended_property_patterns	10	error	ok	ok	ok	not run	build failed	CS8773: Feature 'extended property patterns' is not available in C# 9.0. Please use language version 10.0 or greater.	
+c10_file_scoped_namespace	10	error	ok	ok	ok	not run	build failed	CS8773: Feature 'file-scoped namespace' is not available in C# 9.0. Please use language version 10.0 or greater.	
+c10_global_using	10	error	ok	ok	ok	not run	build failed	CS8773: Feature 'global using directive' is not available in C# 9.0. Please use language version 10.0 or greater.	
+c10_interpolated_string_handler	10	error	ok	error	ok	not run	build failed	CS8773: Feature 'interpolated string handlers' is not available in C# 9.0. Please use language version 10.0 or greater.	
+c10_lambda_natural_type	10	error	ok	ok	ok	not run	build failed	CS8773: Feature 'inferred delegate type' is not available in C# 9.0. Please use language version 10.0 or greater.	
+c10_parameterless_struct_ctor	10	error	ok	ok	ok	not run	build failed	CS8773: Feature 'struct field initializers' is not available in C# 9.0. Please use language version 10.0 or greater.	
+c10_record_struct	10	error	ok	error	ok	not run	build failed	CS8773: Feature 'record structs' is not available in C# 9.0. Please use language version 10.0 or greater.	
+c11_auto_default_struct	11	error	ok	ok	ok	not run	build failed	CS0171: Field 'S.B' must be fully assigned before control is returned to the caller. Consider updating to language version 'preview' to auto-default the field.	
+c11_file_local_types	11	error	error	-	n/c	n/c	n/c	CS1585: Member modifier 'static' must precede the member type and name	CS1585: Member modifier 'static' must precede the member type and name
+c11_generic_attributes	11	error	ok	ok	ok	not run	crashes build	CS8652: The feature 'generic attributes' is currently in Preview and *unsupported*. To use Preview features, use the 'preview' language version.	
+c11_generic_math	11	error	error	-	n/c	n/c	n/c	CS0246: The type or namespace name 'INumber<>' could not be found (are you missing a using directive or an assembly reference?)	CS0246: The type or namespace name 'INumber<>' could not be found (are you missing a using directive or an assembly reference?)
+c11_list_patterns	11	error	ok	ok	ok	not run	build failed	CS8652: The feature 'list pattern' is currently in Preview and *unsupported*. To use Preview features, use the 'preview' language version.	
+c11_numeric_intptr	11	error	error	-	n/c	n/c	n/c	CS0266: Cannot implicitly convert type 'int' to 'System.IntPtr'. An explicit conversion exists (are you missing a cast?)	CS0266: Cannot implicitly convert type 'int' to 'System.IntPtr'. An explicit conversion exists (are you missing a cast?)
+c11_raw_string_literals	11	error	ok	ok	ok	not run	build failed	CS8652: The feature 'raw string literals' is currently in Preview and *unsupported*. To use Preview features, use the 'preview' language version.	
+c11_ref_fields	11	error	ok	ok	ok	not run	build failed	CS8652: The feature 'ref fields' is currently in Preview and *unsupported*. To use Preview features, use the 'preview' language version.	
+c11_required_members	11	error	ok	error	ok	not run	build failed	CS8652: The feature 'required members' is currently in Preview and *unsupported*. To use Preview features, use the 'preview' language version.	
+c11_scoped	11	error	ok	ok	ok	not run	build failed	CS8652: The feature 'ref fields' is currently in Preview and *unsupported*. To use Preview features, use the 'preview' language version.	
+c11_static_abstract_members	11	error	error	-	n/c	n/c	n/c	CS8703: The modifier 'abstract' is not valid for this item in C# 9.0. Please use language version 'preview' or greater.	CS8919: Target runtime doesn't support static abstract members in interfaces.
+c11_unsigned_shift_and_checked_ops	11	error	ok	ok	ok	not run	build failed	CS8652: The feature 'checked user-defined operators' is currently in Preview and *unsupported*. To use Preview features, use the 'preview' language version.	
+c11_utf8_literals	11	error	ok	ok	ok	not run	build failed	CS8652: The feature 'UTF-8 string literals' is currently in Preview and *unsupported*. To use Preview features, use the 'preview' language version.	
+c12_alias_any_type	12	error	error	-	n/c	n/c	n/c	CS1001: Identifier expected	CS1001: Identifier expected
+c12_collection_builder	12	error	error	-	n/c	n/c	n/c	CS1525: Invalid expression term '['	CS1525: Invalid expression term '['
+c12_collection_expr_array	12	error	error	-	n/c	n/c	n/c	CS1525: Invalid expression term '['	CS1525: Invalid expression term '['
+c12_collection_expr_list	12	error	error	-	n/c	n/c	n/c	CS1525: Invalid expression term '['	CS1525: Invalid expression term '['
+c12_collection_expr_span	12	error	error	-	n/c	n/c	n/c	CS1525: Invalid expression term '['	CS1525: Invalid expression term '['
+c12_default_lambda_parameters	12	error	error	-	n/c	n/c	n/c	CS1065: Default values are not valid in this context.	CS1065: Default values are not valid in this context.
+c12_experimental_attribute	12	ok	ok	error	ok	not run	build failed		
+c12_inline_arrays	12	error	error	-	n/c	n/c	n/c	CS0021: Cannot apply indexing with [] to an expression of type 'Buffer4'	CS0021: Cannot apply indexing with [] to an expression of type 'Buffer4'
+c12_interceptors	12	ok	ok (with InterceptorsNamespaces: ok)	ok	n/c	n/c	n/c		
+c12_interceptors_burstns	12	ok	ok (with InterceptorsNamespaces: ok)	ok	FAIL call was not intercepted	not run	build failed		
+c12_primary_constructors	12	error	error	-	n/c	n/c	n/c	CS1514: { expected	CS1514: { expected
+c12_ref_readonly_parameters	12	error	error	-	n/c	n/c	n/c	CS1031: Type expected	CS1031: Type expected
+c13_allows_ref_struct	13	error	error	-	n/c	n/c	n/c	CS1002: ; expected	CS1002: ; expected
+c13_escape_e	13	error	error	-	n/c	n/c	n/c	CS1009: Unrecognized escape sequence	CS1009: Unrecognized escape sequence
+c13_implicit_index_in_initializer	13	error	error	-	n/c	n/c	n/c	CS1913: Member '[^1]' cannot be initialized. It is not a field or property.	CS1913: Member '[^1]' cannot be initialized. It is not a field or property.
+c13_lock_type	13	error	error	-	n/c	n/c	n/c	CS0246: The type or namespace name 'Lock' could not be found (are you missing a using directive or an assembly reference?)	CS0246: The type or namespace name 'Lock' could not be found (are you missing a using directive or an assembly reference?)
+c13_overload_resolution_priority	13	ok	ok	error	FAIL attribute ignored, picked int	not run	build failed		
+c13_params_collections	13	error	error	-	n/c	n/c	n/c	CS0225: The params parameter must be a single dimensional array	CS0225: The params parameter must be a single dimensional array
+c13_params_span	13	error	error	-	n/c	n/c	n/c	CS0225: The params parameter must be a single dimensional array	CS0225: The params parameter must be a single dimensional array
+c13_partial_properties	13	error	error	-	n/c	n/c	n/c	CS0267: The 'partial' modifier can only appear immediately before 'class', 'record', 'struct', 'interface', or a method return type.	CS0267: The 'partial' modifier can only appear immediately before 'class', 'record', 'struct', 'interface', or a method return type.
+c13_ref_struct_interfaces	13	error	error	-	n/c	n/c	n/c	CS1002: ; expected	CS1002: ; expected
+c13_ref_unsafe_in_async_iterators	13	error	error	-	n/c	n/c	n/c	CS8177: Async methods cannot have by-reference locals	CS8177: Async methods cannot have by-reference locals
+c14_extension_methods_block	14	error	error	-	n/c	n/c	n/c	CS0106: The modifier 'public' is not valid for this item	CS0106: The modifier 'public' is not valid for this item
+c14_extension_operators	14	error	error	-	n/c	n/c	n/c	CS1001: Identifier expected	CS1001: Identifier expected
+c14_extension_properties	14	error	error	-	n/c	n/c	n/c	CS1513: } expected	CS1513: } expected
+c14_extension_static_members	14	error	error	-	n/c	n/c	n/c	CS1001: Identifier expected	CS1001: Identifier expected
+c14_field_keyword	14	error	error	-	n/c	n/c	n/c	CS0103: The name 'field' does not exist in the current context	CS0103: The name 'field' does not exist in the current context
+c14_first_class_span	14	error	error	-	n/c	n/c	n/c	CS1061: 'int[]' does not contain a definition for 'CountOf' and no accessible extension method 'CountOf' accepting a first argument of type 'int[]' could be found (are you missing a using directive or an assembly reference?)	CS1061: 'int[]' does not contain a definition for 'CountOf' and no accessible extension method 'CountOf' accepting a first argument of type 'int[]' could be found (are you missing a using directive or an assembly reference?)
+c14_lambda_param_modifiers	14	error	error	-	n/c	n/c	n/c	CS1001: Identifier expected	CS1001: Identifier expected
+c14_nameof_unbound_generic	14	error	error	-	n/c	n/c	n/c	CS1525: Invalid expression term ','	CS1525: Invalid expression term ','
+c14_null_conditional_assignment	14	error	error	-	n/c	n/c	n/c	CS0131: The left-hand side of an assignment must be a variable, property or indexer	CS0131: The left-hand side of an assignment must be a variable, property or indexer
+c14_partial_constructors_events	14	error	error	-	n/c	n/c	n/c	CS1519: Invalid token 'event' in class, record, struct, or interface member declaration	CS1519: Invalid token 'event' in class, record, struct, or interface member declaration
+c14_user_defined_compound_assignment	14	error	error	-	n/c	n/c	n/c	CS1019: Overloadable unary operator expected	CS1019: Overloadable unary operator expected
+c15_collection_expr_arguments	15	error	error	-	n/c	n/c	n/c	CS1525: Invalid expression term '['	CS1525: Invalid expression term '['
+c15_dictionary_expressions	15	error	error	-	n/c	n/c	n/c	CS1525: Invalid expression term '['	CS1525: Invalid expression term '['
+c15_union_types	15	error	error	-	n/c	n/c	n/c	CS1001: Identifier expected	CS1001: Identifier expected
+rt_async_streams_disposable	8	ok	ok	ok	ok	not run	build failed		
+rt_channels	8	error	error	-	n/c	n/c	n/c	CS0234: The type or namespace name 'Channels' does not exist in the namespace 'System.Threading' (are you missing an assembly reference?)	CS0234: The type or namespace name 'Channels' does not exist in the namespace 'System.Threading' (are you missing an assembly reference?)
+rt_configure_await_options	7.3	error	error	-	n/c	n/c	n/c	CS0103: The name 'ConfigureAwaitOptions' does not exist in the current context	CS0103: The name 'ConfigureAwaitOptions' does not exist in the current context
+rt_ct_unsafe_register	7.3	error	error	-	n/c	n/c	n/c	CS1061: 'CancellationToken' does not contain a definition for 'UnsafeRegister' and no accessible extension method 'UnsafeRegister' accepting a first argument of type 'CancellationToken' could be found (are you missing a using directive or an assembly reference?)	CS1061: 'CancellationToken' does not contain a definition for 'UnsafeRegister' and no accessible extension method 'UnsafeRegister' accepting a first argument of type 'CancellationToken' could be found (are you missing a using directive or an assembly reference?)
+rt_cts_try_reset	7.3	error	error	-	n/c	n/c	n/c	CS1061: 'CancellationTokenSource' does not contain a definition for 'TryReset' and no accessible extension method 'TryReset' accepting a first argument of type 'CancellationTokenSource' could be found (are you missing a using directive or an assembly reference?)	CS1061: 'CancellationTokenSource' does not contain a definition for 'TryReset' and no accessible extension method 'TryReset' accepting a first argument of type 'CancellationTokenSource' could be found (are you missing a using directive or an assembly reference?)
+rt_default_interface_methods	8	ok	ok	ok	ok	not run	build failed		
+rt_edi_set_current_stack_trace	7.3	error	error	-	n/c	n/c	n/c	CS0117: 'ExceptionDispatchInfo' does not contain a definition for 'SetCurrentStackTrace'	CS0117: 'ExceptionDispatchInfo' does not contain a definition for 'SetCurrentStackTrace'
+rt_is_reference_or_contains_references	7.3	ok	ok	ok	ok	not run	build failed		
+rt_nullable_attributes	9	ok	ok	error	ok	not run	build failed		
+rt_pooling_async_valuetask_builder	10	error	error	-	n/c	n/c	n/c	CS0246: The type or namespace name 'PoolingAsyncValueTaskMethodBuilder<>' could not be found (are you missing a using directive or an assembly reference?)	CS0246: The type or namespace name 'PoolingAsyncValueTaskMethodBuilder<>' could not be found (are you missing a using directive or an assembly reference?)
+rt_random_shared	7.3	error	error	-	n/c	n/c	n/c	CS0117: 'Random' does not contain a definition for 'Shared'	CS0117: 'Random' does not contain a definition for 'Shared'
+rt_span_apis	8	ok	ok	ok	ok	not run	build failed		
+rt_stack_trace_hidden	7.3	error	error	-	n/c	n/c	n/c	CS0246: The type or namespace name 'StackTraceHiddenAttribute' could not be found (are you missing a using directive or an assembly reference?)	CS0246: The type or namespace name 'StackTraceHiddenAttribute' could not be found (are you missing a using directive or an assembly reference?)
+rt_throw_if_null	7.3	error	error	-	n/c	n/c	n/c	CS0117: 'ArgumentNullException' does not contain a definition for 'ThrowIfNull'	CS0117: 'ArgumentNullException' does not contain a definition for 'ThrowIfNull'
+rt_time_provider	7.3	error	error	-	n/c	n/c	n/c	CS0103: The name 'TimeProvider' does not exist in the current context	CS0103: The name 'TimeProvider' does not exist in the current context
+rt_unmanaged_callers_only	9	error	error	-	n/c	n/c	n/c	CS0122: 'UnmanagedCallersOnlyAttribute' is inaccessible due to its protection level	CS0122: 'UnmanagedCallersOnlyAttribute' is inaccessible due to its protection level
+rt_unsafe_as	7.3	error	error	-	n/c	n/c	n/c	CS0103: The name 'Unsafe' does not exist in the current context	CS0103: The name 'Unsafe' does not exist in the current context
+rt_unscoped_ref	11	error	error	-	n/c	n/c	n/c	CS8170: Struct members cannot return 'this' or other instance members by reference	CS8170: Struct members cannot return 'this' or other instance members by reference
+rt_valuetask	8	ok	ok	ok	ok	not run	build failed		
+x12_experimental_unsuppressed	12	ok	ok	error	n/c	n/c	n/c		
+gate:LangProbe.GateU7	-	-	-	-	absent	not run	build failed		
+gate:LangProbe.GateVersionDefine	-	-	-	-	absent	not run	build failed		
+gate:LangProbe.GateIf	-	-	-	-	pre-7 branch (C# 14 branch skipped)	not run	build failed		

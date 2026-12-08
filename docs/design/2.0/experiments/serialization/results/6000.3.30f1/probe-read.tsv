@@ -1,0 +1,196 @@
+# unity 6000.3.30f1 / Mono 6.13.0 (explicit/c4940ce5) / 6000.3.30f1
+READ-SO	a_int	Some(42)
+READ-SO	a_float	Some(1.5)
+READ-SO	a_string	Some("hello")
+READ-SO	a_vec3	Some((1,2,3))
+READ-SO	a_enum	Some(Two)
+READ-SO	a_go	Some(<GameObject:Target>)
+READ-SO	a_so	Some(<MyScriptableObject:Payload>)
+READ-SO	a_class	Some(Cls{a=1,s="c"})
+READ-SO	a_struct	Some(St{a=3,f=2.5})
+READ-SO	a_optOpt	Some(Some(3))
+READ-SO	a_array	[Some(1), None(0), Some(3)]
+READ-SO	a_list	[None(0), Some(2)]
+READ-SO	a_optList	Some([1, 2])
+READ-SO	a_optArray	Some([4, 5])
+READ-SO	a_curve	Some(Curve(keys=2))
+READ-SO	a_inClass	InCls{Some(8),Some("in")}
+READ-SO	a_inStruct	InSt{Some(9),Some(<GameObject:Target>)}
+READ-SO	a_deep11	Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(11)))))))))))
+READ-SO	a_recursive	Node(chain=1)
+READ-SO	a_stringSomeNull	Some("")
+READ-SO	a_goSomeNull	Some(fake-null)
+READ-SO	a_classNone	None(Cls{a=0,s=""})
+READ-SO	a_arrayNone	None([])
+READ-SO	a_private	Some(77)
+READ-SO	b_readonlyStruct	None(0)
+READ-SO	b_propPrivateSet	Some(5)
+READ-SO	b_propInit	None(0)
+READ-SO	b_propGetOnly	None(0)
+READ-SO	b_condAttr	Some(5)
+READ-SO	b_engineFreePublic	Some(5)
+READ-SO	b_engineFreeCond	None(0)
+READ-SO	c_privateNoAttr	1
+READ-SO	c_nonSerialized	2
+READ-SO	<c_property>k__BackingField	5
+READ-SO	c_privateWithAttr	106
+READ-SO	c_publicReadonly	7
+READ-SO	c_readonlyWithAttr	8
+READ-SO	<c_autoProp>k__BackingField	109
+READ-SO	c_protected	10
+READ-SO	c_internal	11
+READ-SO	d_nullableInt	null
+READ-SO	d_nullableVec	null
+READ-SO	d_nullableStruct	null
+READ-SO	d_tuple	(0, )
+READ-SO	d_kvp	[0, ]
+READ-SO	d_dict	null
+READ-SO	d_dictOpt	null
+READ-SO	d_dictSF	null
+READ-SO	d_dictOptSF	null
+READ-SO	d_recClass	RecClass { a = 1, b = r }
+READ-SO	d_recPos	RecPos { A = 0, B =  }
+READ-SO	d_recProp	RecProp { A = 3, B = q }
+READ-SO	d_boxInt	Box<Int32>{4}
+READ-SO	d_efPlainOptedIn	null
+READ-SO	d_efPlainControl	null
+READ-SO	d_resIntString	Err("boom"|val=0)
+READ-SO	d_resGoErr	Ok(<GameObject:Target>|err=None)
+READ-SO	e_null	null
+READ-SO	e_plain	ThingA{a=1}
+READ-SO	e_generic	Box<Int32>{2}
+READ-SO	e_objectClass	ThingA{a=3}
+READ-SO	e_objectBoxedInt	0
+READ-SO	e_structBoxed	StructThing{x=6}
+READ-SO	e_abstract	Concrete{s="c"}
+READ-SO	e_list	[ThingA{a=7}, null, Box<String>{"b"}, null]
+READ-SO	e_missing	MissingSoon{z=8}
+READ-SO	e_shared1	ThingA{a=9}
+READ-SO	e_shared2	ThingA{a=9}
+READ-SO	e_optNone	null
+READ-SO	e_optSome	SomeRef{10}
+READ-SO	e_efPlainOptedIn	EfPlain{x=7}
+READ-SO	e_efPlainControl	EfPlain2{x=8}
+READ-SO	f_initSome	Some(5)
+READ-SO	f_noInit	None(0)
+READ-SO	f_stringInit	Some("init")
+READ-SO	f_plainInit	42
+READ-SO	dr_optB	SerProbe.OptB`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+READ-SO	dr_closedInt	SerProbe.OptClosed`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+READ-SO	dr_closedString	SerProbe.OptClosed`1[[System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+READ-SO	dr_gbox	SerProbe.GBox`1[System.Int32]
+READ-SO	dr_intGBox	SerProbe.IntGBox
+READ-SO	dr_gboxNC	SerProbe.GBoxNC`1[System.Int32]
+READ-SO	dr_intGBoxNC	SerProbe.IntGBoxNC
+READ-SO	dr_pkgInt	Some(1)
+READ-SO	dr_pkgString	Some(p)
+READ-SO	dr_pkg2Int	None(0)
+READ-SO	e_shared1 ReferenceEquals e_shared2	True
+READ-MB	a_int	Some(42)
+READ-MB	a_float	Some(1.5)
+READ-MB	a_string	Some("hello")
+READ-MB	a_vec3	Some((1,2,3))
+READ-MB	a_enum	Some(Two)
+READ-MB	a_go	Some(<GameObject:Target>)
+READ-MB	a_so	Some(<MyScriptableObject:Payload>)
+READ-MB	a_class	Some(Cls{a=1,s="c"})
+READ-MB	a_struct	Some(St{a=3,f=2.5})
+READ-MB	a_optOpt	Some(Some(3))
+READ-MB	a_array	[Some(1), None(0), Some(3)]
+READ-MB	a_list	[None(0), Some(2)]
+READ-MB	a_optList	Some([1, 2])
+READ-MB	a_optArray	Some([4, 5])
+READ-MB	a_curve	Some(Curve(keys=2))
+READ-MB	a_inClass	InCls{Some(8),Some("in")}
+READ-MB	a_inStruct	InSt{Some(9),Some(<GameObject:Target>)}
+READ-MB	a_deep11	Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(11)))))))))))
+READ-MB	a_recursive	Node(chain=1)
+READ-MB	a_stringSomeNull	Some("")
+READ-MB	a_goSomeNull	Some(fake-null)
+READ-MB	a_classNone	None(Cls{a=0,s=""})
+READ-MB	a_arrayNone	None([])
+READ-MB	a_private	Some(77)
+READ-MB	b_readonlyStruct	None(0)
+READ-MB	b_propPrivateSet	Some(5)
+READ-MB	b_propInit	None(0)
+READ-MB	b_propGetOnly	None(0)
+READ-MB	b_condAttr	Some(5)
+READ-MB	b_engineFreePublic	Some(5)
+READ-MB	b_engineFreeCond	None(0)
+READ-MB	c_privateNoAttr	1
+READ-MB	c_nonSerialized	2
+READ-MB	<c_property>k__BackingField	5
+READ-MB	c_privateWithAttr	106
+READ-MB	c_publicReadonly	7
+READ-MB	c_readonlyWithAttr	8
+READ-MB	<c_autoProp>k__BackingField	109
+READ-MB	c_protected	10
+READ-MB	c_internal	11
+READ-MB	d_nullableInt	null
+READ-MB	d_nullableVec	null
+READ-MB	d_nullableStruct	null
+READ-MB	d_tuple	(0, )
+READ-MB	d_kvp	[0, ]
+READ-MB	d_dict	null
+READ-MB	d_dictOpt	null
+READ-MB	d_dictSF	null
+READ-MB	d_dictOptSF	null
+READ-MB	d_recClass	RecClass { a = 1, b = r }
+READ-MB	d_recPos	RecPos { A = 0, B =  }
+READ-MB	d_recProp	RecProp { A = 3, B = q }
+READ-MB	d_boxInt	Box<Int32>{4}
+READ-MB	d_efPlainOptedIn	null
+READ-MB	d_efPlainControl	null
+READ-MB	d_resIntString	Err("boom"|val=0)
+READ-MB	d_resGoErr	Ok(<GameObject:Target>|err=None)
+READ-MB	e_null	null
+READ-MB	e_plain	ThingA{a=1}
+READ-MB	e_generic	Box<Int32>{2}
+READ-MB	e_objectClass	ThingA{a=3}
+READ-MB	e_objectBoxedInt	0
+READ-MB	e_structBoxed	StructThing{x=6}
+READ-MB	e_abstract	Concrete{s="c"}
+READ-MB	e_list	[ThingA{a=7}, null, Box<String>{"b"}, null]
+READ-MB	e_missing	MissingSoon{z=8}
+READ-MB	e_shared1	ThingA{a=9}
+READ-MB	e_shared2	ThingA{a=9}
+READ-MB	e_optNone	null
+READ-MB	e_optSome	SomeRef{10}
+READ-MB	e_efPlainOptedIn	EfPlain{x=7}
+READ-MB	e_efPlainControl	EfPlain2{x=8}
+READ-MB	f_initSome	Some(5)
+READ-MB	f_noInit	None(0)
+READ-MB	f_stringInit	Some("init")
+READ-MB	f_plainInit	42
+READ-MB	dr_optB	SerProbe.OptB`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+READ-MB	dr_closedInt	SerProbe.OptClosed`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+READ-MB	dr_closedString	SerProbe.OptClosed`1[[System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+READ-MB	dr_gbox	SerProbe.GBox`1[System.Int32]
+READ-MB	dr_intGBox	SerProbe.IntGBox
+READ-MB	dr_gboxNC	SerProbe.GBoxNC`1[System.Int32]
+READ-MB	dr_intGBoxNC	SerProbe.IntGBoxNC
+READ-MB	dr_pkgInt	Some(1)
+READ-MB	dr_pkgString	Some(p)
+READ-MB	dr_pkg2Int	None(0)
+READ-MB	e_shared1 ReferenceEquals e_shared2	True
+READ-LEGACY-SO	f_initSome	Some(5)
+READ-LEGACY-SO	f_noInit	None(0)
+READ-LEGACY-SO	f_stringInit	Some("init")
+READ-LEGACY-SO	f_plainInit	42
+READ-MISSING	HasManagedReferencesWithMissingTypes	True
+READ-MISSING	e_null	null
+READ-MISSING	e_plain	ThingA{a=1}
+READ-MISSING	e_generic	Box<Int32>{2}
+READ-MISSING	e_objectClass	ThingA{a=3}
+READ-MISSING	e_objectBoxedInt	0
+READ-MISSING	e_structBoxed	StructThing{x=6}
+READ-MISSING	e_abstract	Concrete{s="c"}
+READ-MISSING	e_list	[ThingA{a=7}, null, Box<String>{"b"}, null]
+READ-MISSING	e_missing	null
+READ-MISSING	e_shared1	ThingA{a=9}
+READ-MISSING	e_shared2	ThingA{a=9}
+READ-MISSING	e_optNone	null
+READ-MISSING	e_optSome	SomeRef{10}
+READ-MISSING	e_efPlainOptedIn	EfPlain{x=7}
+READ-MISSING	e_efPlainControl	EfPlain2{x=8}
+READ-MISSING	e_shared1 ReferenceEquals e_shared2	True

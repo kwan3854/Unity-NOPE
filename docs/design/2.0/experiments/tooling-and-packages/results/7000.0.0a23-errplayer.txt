@@ -1,0 +1,6 @@
+exit=1 seconds=146
+Error building Player because scripts had compiler errors
+Build Finished, Result: Failure.
+PROBE_BUILD result=Failed errors=2 warnings=640 seconds=63.4 backend=CoreCLR stripping=Disabled
+Assets/Scripts/PlayerOnlyError.cs(8,42): error PCE1: [C] error-severity probe diagnostic
+app exists after build: no

@@ -1,0 +1,6 @@
+{
+  "name": "com.serprobe.pkg",
+  "version": "0.0.1",
+  "displayName": "SerProbe drawer package",
+  "description": "Throwaway package: a struct in the runtime assembly and its PropertyDrawer in the package's Editor assembly."
+}

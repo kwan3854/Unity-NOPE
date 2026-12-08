@@ -1,0 +1,5 @@
+{
+  "name": "SerProbe.Editor",
+  "references": [ "SerProbe", "SerProbe.EngineFree", "SerProbe.Pkg", "SerProbe.Pkg.Editor" ],
+  "includePlatforms": [ "Editor" ]
+}

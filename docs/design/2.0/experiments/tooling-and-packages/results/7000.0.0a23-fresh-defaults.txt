@@ -1,0 +1,10 @@
+# step 1: Unity -batchmode -nographics -quit -createProject 7000.0.0a23-fresh
+exit=0 seconds=131
+# ProjectSettings/EditorSettings.asset after -createProject:
+  serializedVersion: 16
+  m_EnterPlayModeOptionsEnabled: 1
+  m_EnterPlayModeOptions: 1
+# Packages/manifest.json dependencies after -createProject: 43
+# step 2: open again and read EditorSettings through the API
+exit=0 seconds=98
+unity=7000.0.0a23	enterPlayModeOptionsEnabled=True	enterPlayModeOptions=DisableDomainReload (1)	enum=None=0,DisableDomainReload=1,DisableSceneReload=2,DisableSceneBackupUnlessDirty=4

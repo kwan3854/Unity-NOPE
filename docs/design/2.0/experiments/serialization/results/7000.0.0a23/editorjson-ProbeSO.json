@@ -1,0 +1,561 @@
+{
+    "MonoBehaviour": {
+        "m_Enabled": true,
+        "m_EditorHideFlags": 0,
+        "m_Name": "ProbeSO",
+        "m_EditorClassIdentifier": "SerProbe::SerProbe.ProbeSO",
+        "a_int": {
+            "hasValue": true,
+            "value": 42
+        },
+        "a_float": {
+            "hasValue": true,
+            "value": 1.5
+        },
+        "a_string": {
+            "hasValue": true,
+            "value": "hello"
+        },
+        "a_vec3": {
+            "hasValue": true,
+            "value": {
+                "x": 1.0,
+                "y": 2.0,
+                "z": 3.0
+            }
+        },
+        "a_enum": {
+            "hasValue": true,
+            "value": 2
+        },
+        "a_go": {
+            "hasValue": true,
+            "value": {
+                "fileID": 7224981879419994756,
+                "guid": "c2a9b0f021ea14ffa9530576e9d99656",
+                "type": 3
+            }
+        },
+        "a_so": {
+            "hasValue": true,
+            "value": {
+                "fileID": 11400000,
+                "guid": "74be0009b146b448b948e1553e4cd036",
+                "type": 2
+            }
+        },
+        "a_class": {
+            "hasValue": true,
+            "value": {
+                "a": 1,
+                "s": "c"
+            }
+        },
+        "a_struct": {
+            "hasValue": true,
+            "value": {
+                "a": 3,
+                "f": 2.5
+            }
+        },
+        "a_optOpt": {
+            "hasValue": true,
+            "value": {
+                "hasValue": true,
+                "value": 3
+            }
+        },
+        "a_array": [
+            {
+                "hasValue": true,
+                "value": 1
+            },
+            {
+                "hasValue": false,
+                "value": 0
+            },
+            {
+                "hasValue": true,
+                "value": 3
+            }
+        ],
+        "a_list": [
+            {
+                "hasValue": false,
+                "value": 0
+            },
+            {
+                "hasValue": true,
+                "value": 2
+            }
+        ],
+        "a_optList": {
+            "hasValue": true,
+            "value": [
+                1,
+                2
+            ]
+        },
+        "a_optArray": {
+            "hasValue": true,
+            "value": [
+                4,
+                5
+            ]
+        },
+        "a_curve": {
+            "hasValue": true,
+            "value": {
+                "serializedVersion": "2",
+                "m_Curve": [
+                    {
+                        "serializedVersion": "3",
+                        "time": 0.0,
+                        "value": 0.0,
+                        "inSlope": 0.0,
+                        "outSlope": 1.0,
+                        "tangentMode": 0,
+                        "weightedMode": 0,
+                        "inWeight": 0.0,
+                        "outWeight": 0.0
+                    },
+                    {
+                        "serializedVersion": "3",
+                        "time": 1.0,
+                        "value": 1.0,
+                        "inSlope": 1.0,
+                        "outSlope": 0.0,
+                        "tangentMode": 0,
+                        "weightedMode": 0,
+                        "inWeight": 0.0,
+                        "outWeight": 0.0
+                    }
+                ],
+                "m_PreInfinity": 2,
+                "m_PostInfinity": 2,
+                "m_RotationOrder": 4
+            }
+        },
+        "a_inClass": {
+            "inner": {
+                "hasValue": true,
+                "value": 8
+            },
+            "s": {
+                "hasValue": true,
+                "value": "in"
+            }
+        },
+        "a_inStruct": {
+            "inner": {
+                "hasValue": true,
+                "value": 9
+            },
+            "go": {
+                "hasValue": true,
+                "value": {
+                    "fileID": 7224981879419994756,
+                    "guid": "c2a9b0f021ea14ffa9530576e9d99656",
+                    "type": 3
+                }
+            }
+        },
+        "a_deep11": {
+            "hasValue": true,
+            "value": {
+                "hasValue": true,
+                "value": {
+                    "hasValue": true,
+                    "value": {
+                        "hasValue": true,
+                        "value": {
+                            "hasValue": true,
+                            "value": {
+                                "hasValue": true,
+                                "value": {
+                                    "hasValue": true,
+                                    "value": {
+                                        "hasValue": true,
+                                        "value": {
+                                            "hasValue": true,
+                                            "value": {
+                                                "hasValue": true,
+                                                "value": {
+                                                    "hasValue": true,
+                                                    "value": 11
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "a_recursive": {
+            "v": 1
+        },
+        "a_stringSomeNull": {
+            "hasValue": true,
+            "value": ""
+        },
+        "a_goSomeNull": {
+            "hasValue": true,
+            "value": {
+                "instanceID": 0
+            }
+        },
+        "a_classNone": {
+            "hasValue": false,
+            "value": {
+                "a": 0,
+                "s": ""
+            }
+        },
+        "a_arrayNone": {
+            "hasValue": false,
+            "value": []
+        },
+        "a_private": {
+            "hasValue": true,
+            "value": 77
+        },
+        "b_readonlyStruct": {},
+        "b_propPrivateSet": {
+            "<HasValue>k__BackingField": true,
+            "<Value>k__BackingField": 5
+        },
+        "b_propInit": {},
+        "b_propGetOnly": {},
+        "b_condAttr": {
+            "hasValue": true,
+            "value": 5
+        },
+        "b_engineFreePublic": {
+            "hasValue": true,
+            "value": 5
+        },
+        "b_engineFreeCond": {},
+        "c_privateWithAttr": 106,
+        "<c_autoProp>k__BackingField": 109,
+        "d_dictSF": [
+            {
+                "key": 1,
+                "value": "a"
+            },
+            {
+                "key": 2,
+                "value": "b"
+            }
+        ],
+        "d_dictOptSF": [
+            {
+                "key": "x",
+                "value": {
+                    "hasValue": true,
+                    "value": 1
+                }
+            },
+            {
+                "key": "y",
+                "value": {
+                    "hasValue": false,
+                    "value": 0
+                }
+            }
+        ],
+        "d_recClass": {
+            "a": 1,
+            "b": "r"
+        },
+        "d_recPos": {},
+        "d_recProp": {
+            "<A>k__BackingField": 3,
+            "<B>k__BackingField": "q"
+        },
+        "d_recStruct": {
+            "a": 4,
+            "b": "s"
+        },
+        "d_recStructPos": {},
+        "d_boxInt": {
+            "value": 4
+        },
+        "d_resIntString": {
+            "ok": false,
+            "value": 0,
+            "error": "boom"
+        },
+        "d_resGoErr": {
+            "ok": true,
+            "value": {
+                "fileID": 7224981879419994756,
+                "guid": "c2a9b0f021ea14ffa9530576e9d99656",
+                "type": 3
+            },
+            "error": 0
+        },
+        "e_null": {
+            "rid": -2
+        },
+        "e_plain": {
+            "rid": 6552556233642737664
+        },
+        "e_generic": {
+            "rid": 6552556233642737665
+        },
+        "e_objectClass": {
+            "rid": 6552556233642737666
+        },
+        "e_objectBoxedInt": {
+            "rid": 6552556233642737667
+        },
+        "e_structBoxed": {
+            "rid": 6552556233642737668
+        },
+        "e_abstract": {
+            "rid": 6552556233642737669
+        },
+        "e_list": [
+            {
+                "rid": 6552556233642737670
+            },
+            {
+                "rid": -2
+            },
+            {
+                "rid": 6552556233642737671
+            },
+            {
+                "rid": -2
+            }
+        ],
+        "e_missing": {
+            "rid": 6552556233642737672
+        },
+        "e_shared1": {
+            "rid": 6552556233642737673
+        },
+        "e_shared2": {
+            "rid": 6552556233642737673
+        },
+        "e_optNone": {
+            "rid": -2
+        },
+        "e_optSome": {
+            "rid": 6552556233642737674
+        },
+        "e_efPlainOptedIn": {
+            "rid": 6552556233642737675
+        },
+        "e_efPlainControl": {
+            "rid": 6552556233642737676
+        },
+        "f_initSome": {
+            "hasValue": true,
+            "value": 5
+        },
+        "f_noInit": {
+            "hasValue": false,
+            "value": 0
+        },
+        "f_stringInit": {
+            "hasValue": true,
+            "value": "init"
+        },
+        "f_plainInit": 42,
+        "dr_optB": {
+            "hasValue": true,
+            "value": 1
+        },
+        "dr_closedInt": {
+            "hasValue": true,
+            "value": 2
+        },
+        "dr_closedString": {
+            "hasValue": false,
+            "value": ""
+        },
+        "dr_gbox": {
+            "value": 0
+        },
+        "dr_intGBox": {
+            "value": 0
+        },
+        "dr_gboxNC": {
+            "value": 0
+        },
+        "dr_intGBoxNC": {
+            "value": 0
+        },
+        "dr_pkgInt": {
+            "hasValue": true,
+            "value": 1
+        },
+        "dr_pkgString": {
+            "hasValue": true,
+            "value": "p"
+        },
+        "dr_pkg2Int": {
+            "hasValue": false,
+            "value": 0
+        },
+        "references": {
+            "version": 2,
+            "RefIds": [
+                {
+                    "rid": -2,
+                    "type": {
+                        "class": "",
+                        "ns": "",
+                        "asm": ""
+                    },
+                    "data": {}
+                },
+                {
+                    "rid": 6552556233642737664,
+                    "type": {
+                        "class": "ThingA",
+                        "ns": "SerProbe",
+                        "asm": "SerProbe"
+                    },
+                    "data": {
+                        "a": 1
+                    }
+                },
+                {
+                    "rid": 6552556233642737665,
+                    "type": {
+                        "class": "Box`1[[System.Int32, System.Private.CoreLib]]",
+                        "ns": "SerProbe",
+                        "asm": "SerProbe"
+                    },
+                    "data": {
+                        "value": 2
+                    }
+                },
+                {
+                    "rid": 6552556233642737666,
+                    "type": {
+                        "class": "ThingA",
+                        "ns": "SerProbe",
+                        "asm": "SerProbe"
+                    },
+                    "data": {
+                        "a": 3
+                    }
+                },
+                {
+                    "rid": 6552556233642737667,
+                    "type": {
+                        "class": "Int32",
+                        "ns": "System",
+                        "asm": "System.Private.CoreLib"
+                    },
+                    "data": {}
+                },
+                {
+                    "rid": 6552556233642737668,
+                    "type": {
+                        "class": "StructThing",
+                        "ns": "SerProbe",
+                        "asm": "SerProbe"
+                    },
+                    "data": {
+                        "x": 6
+                    }
+                },
+                {
+                    "rid": 6552556233642737669,
+                    "type": {
+                        "class": "ConcreteThing",
+                        "ns": "SerProbe",
+                        "asm": "SerProbe"
+                    },
+                    "data": {
+                        "s": "c"
+                    }
+                },
+                {
+                    "rid": 6552556233642737670,
+                    "type": {
+                        "class": "ThingA",
+                        "ns": "SerProbe",
+                        "asm": "SerProbe"
+                    },
+                    "data": {
+                        "a": 7
+                    }
+                },
+                {
+                    "rid": 6552556233642737671,
+                    "type": {
+                        "class": "Box`1[[System.String, System.Private.CoreLib]]",
+                        "ns": "SerProbe",
+                        "asm": "SerProbe"
+                    },
+                    "data": {
+                        "value": "b"
+                    }
+                },
+                {
+                    "rid": 6552556233642737672,
+                    "type": {
+                        "class": "MissingSoon",
+                        "ns": "SerProbe",
+                        "asm": "SerProbe"
+                    },
+                    "data": {
+                        "z": 8
+                    }
+                },
+                {
+                    "rid": 6552556233642737673,
+                    "type": {
+                        "class": "ThingA",
+                        "ns": "SerProbe",
+                        "asm": "SerProbe"
+                    },
+                    "data": {
+                        "a": 9
+                    }
+                },
+                {
+                    "rid": 6552556233642737674,
+                    "type": {
+                        "class": "SomeRef`1[[System.Int32, System.Private.CoreLib]]",
+                        "ns": "SerProbe",
+                        "asm": "SerProbe"
+                    },
+                    "data": {
+                        "value": 10
+                    }
+                },
+                {
+                    "rid": 6552556233642737675,
+                    "type": {
+                        "class": "EfPlainClass",
+                        "ns": "SerProbe.EngineFree",
+                        "asm": "SerProbe.EngineFree"
+                    },
+                    "data": {
+                        "x": 7
+                    }
+                },
+                {
+                    "rid": 6552556233642737676,
+                    "type": {
+                        "class": "EfPlainClass2",
+                        "ns": "SerProbe.EngineFree",
+                        "asm": "SerProbe.EngineFree"
+                    },
+                    "data": {
+                        "x": 8
+                    }
+                }
+            ]
+        }
+    }
+}

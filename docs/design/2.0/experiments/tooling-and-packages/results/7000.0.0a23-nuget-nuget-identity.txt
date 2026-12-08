@@ -1,0 +1,17 @@
+# scenario nuget-identity on 7000.0.0a23
+exit=1 seconds=38
+# NugetProbe.Report output:
+(no report: the Editor did not reach the method)
+# relevant log lines:
+   1 Scripts have compiler errors.
+   1 CSC(0,0): error CS1704: An assembly with the same simple name 'Dummy.Core' has already been imported. Try removing one of the references (e.g. '<home>/.nuget/packages/dummy.core/1.2.3/lib/netstandard2.0/Dummy.Core.dll') or sign them to enable side-by-side.
+   1 <topic>/work-u7/7000.0.0a23-nuget/LocalPackages/com.probe.dummycore-src/Runtime/Info.cs(5,99): warning CS0436: The type 'Info' in '<topic>/work-u7/7000.0.0a23-nuget/LocalPackages/com.probe.dummycore-src/Runtime/Info.cs' conflicts with the imported type 'Info' in 'Dummy.Plugin, Version=1.2.3.0, Culture=neutral, PublicKeyToken=null'. Using the type defined in '<home>/orca/worksp
+   1 <topic>/work-u7/7000.0.0a23-nuget/LocalPackages/com.probe.dummycore-src/Runtime/Info.cs(5,67): warning CS0436: The type 'Origin' in '<topic>/work-u7/7000.0.0a23-nuget/LocalPackages/com.probe.dummycore-src/Runtime/Origin.cs' conflicts with the imported type 'Origin' in 'Dummy.Plugin, Version=1.2.3.0, Culture=neutral, PublicKeyToken=null'. Using the type defined in '<home>/orca/
+# NuGet.config after the run:
+﻿<configuration>
+    <packageSources>
+        <add key="Unity Source" value="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/MSBuild/sdk-nugets" />
+            <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+        <add key="probe-feed" value="<topic>/work/feed" />
+    </packageSources>
+</configuration>

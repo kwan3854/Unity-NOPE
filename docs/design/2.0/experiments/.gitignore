@@ -1,0 +1,20 @@
+# Generated Unity projects, builds and binaries never go into git.
+work*/
+Library/
+Temp/
+Builds/
+Build/
+Logs/
+UserSettings/
+obj/
+bin/
+*.app/
+*.dll
+*.pdb
+*.dylib
+*.so
+*.nupkg
+*.tgz
+
+# Project files of the dummy libraries that tooling-and-packages/build-dummy.sh builds (the root .gitignore ignores *.csproj).
+!tooling-and-packages/dummy/*/*.csproj

@@ -1,0 +1,112 @@
+#	label	player-CoreCLR
+#	unity	7000.0.0a23
+#	isEditor	False
+#	backend(define)	CoreCLR
+#	Environment.Version	10.0.10
+#	FrameworkDescription	.NET 10.0.10-dev
+#	ProcessArchitecture	Arm64
+#	corlib	System.Private.CoreLib 10.0.0.0
+#	AppContext.TargetFrameworkName	(null)
+#	probe assembly TargetFramework attribute	(none)
+#	probe assembly references	System.Runtime 10.0.0.0
+#	defines seen by the probe assembly	NET5_0_OR_GREATER NET10_0_OR_GREATER CSHARP_7_3_OR_NEWER UNITY_7000_0_OR_NEWER UNITY_MSBUILD_ENABLED ENABLE_CORECLR
+#	RuntimeFeature.IsSupported(PortablePdb)	True
+#	RuntimeFeature.IsSupported(DefaultImplementationsOfInterfaces)	True
+#	RuntimeFeature.IsSupported(UnmanagedSignatureCallingConvention)	True
+#	RuntimeFeature.IsSupported(CovariantReturnsOfClasses)	True
+#	RuntimeFeature.IsSupported(VirtualStaticsInInterfaces)	True
+#	RuntimeFeature.IsSupported(NumericIntPtr)	True
+#	RuntimeFeature.IsSupported(ByRefFields)	True
+#	RuntimeFeature.IsSupported(ByRefLikeGenerics)	True
+#	RuntimeFeature.IsDynamicCodeSupported	True
+#	RuntimeFeature.IsDynamicCodeCompiled	True
+c09_covariant_returns	ok
+c09_function_pointers	ok
+c09_init_only	ok
+c09_module_initializer	ok
+c09_native_ints	ok
+c09_patterns	ok
+c09_records	ok
+c09_skip_locals_init	ok
+c09_static_lambda	ok
+c09_target_typed_new	ok
+c10_async_method_builder	ok
+c10_caller_argument_expression	ok
+c10_extended_property_patterns	ok
+c10_file_scoped_namespace	ok
+c10_global_using	ok
+c10_interpolated_string_handler	ok
+c10_lambda_natural_type	ok
+c10_parameterless_struct_ctor	ok
+c10_record_struct	ok
+c11_auto_default_struct	ok
+c11_file_local_types	ok
+c11_generic_attributes	ok
+c11_generic_math	ok
+c11_list_patterns	ok
+c11_numeric_intptr	ok
+c11_raw_string_literals	ok
+c11_ref_fields	ok
+c11_required_members	ok
+c11_scoped	ok
+c11_static_abstract_members	ok
+c11_unsigned_shift_and_checked_ops	ok
+c11_utf8_literals	ok
+c12_alias_any_type	ok
+c12_collection_builder	ok
+c12_collection_expr_array	ok
+c12_collection_expr_list	ok
+c12_collection_expr_span	ok
+c12_default_lambda_parameters	ok
+c12_experimental_attribute	ok
+c12_inline_arrays	ok
+c12_interceptors_burstns	ok
+c12_primary_constructors	ok
+c12_ref_readonly_parameters	ok
+c13_allows_ref_struct	ok
+c13_escape_e	ok
+c13_implicit_index_in_initializer	ok
+c13_lock_type	ok
+c13_overload_resolution_priority	ok
+c13_params_collections	ok
+c13_params_span	ok
+c13_partial_properties	ok
+c13_ref_struct_interfaces	ok
+c13_ref_unsafe_in_async_iterators	ok
+c14_extension_methods_block	ok
+c14_extension_operators	ok
+c14_extension_properties	ok
+c14_extension_static_members	ok
+c14_field_keyword	ok
+c14_first_class_span	ok
+c14_lambda_param_modifiers	ok
+c14_nameof_unbound_generic	ok
+c14_null_conditional_assignment	ok
+c14_partial_constructors_events	ok
+c14_user_defined_compound_assignment	ok
+c15_collection_expr_arguments	ok
+c15_union_types	ok
+rt_async_streams_disposable	ok
+rt_channels	ok
+rt_configure_await_options	ok
+rt_ct_unsafe_register	ok
+rt_cts_try_reset	ok
+rt_default_interface_methods	ok
+rt_edi_set_current_stack_trace	ok
+rt_is_reference_or_contains_references	ok
+rt_nullable_attributes	ok
+rt_pooling_async_valuetask_builder	ok
+rt_random_shared	ok
+rt_span_apis	ok
+rt_stack_trace_hidden	ok
+rt_throw_if_null	ok
+rt_time_provider	ok
+rt_unmanaged_callers_only	ok
+rt_unsafe_as	ok
+rt_unscoped_ref	ok
+rt_valuetask	ok
+gate:LangProbe.GateU7	compiled+ran (C# 14 extension property)
+gate:LangProbe.GateVersionDefine	compiled+ran (C# 14 extension property)
+gate:LangProbe.GateIf	C# 14 branch compiled+ran
+#	summary	ok=85 notok=0
+#	done

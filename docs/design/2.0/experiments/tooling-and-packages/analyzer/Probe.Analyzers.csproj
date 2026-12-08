@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    One source, many builds. build-analyzer.sh copies this folder and builds it with
+      -p:ProbeTag=<tag>  -p:RoslynVersion=<Microsoft.CodeAnalysis.CSharp package version>
+    The tag goes into the assembly name, every diagnostic ID and every generated type name, so a Unity log or a
+    reflection dump shows which DLL produced what.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ProbeTag Condition="'$(ProbeTag)' == ''">X</ProbeTag>
+    <RoslynVersion Condition="'$(RoslynVersion)' == ''">4.3.1</RoslynVersion>
+    <AssemblyName>Probe.Analyzers.$(ProbeTag)</AssemblyName>
+    <RootNamespace>ProbeAnalyzers</RootNamespace>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);RS1036;RS1041;RS1042;RS2008;RS1035;RS1038;NU1701</NoWarn>
+    <DefineConstants Condition="$(RoslynVersion.StartsWith('3.'))">$(DefineConstants);ROSLYN3</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="$(RoslynVersion)" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="WriteProbeTag" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <_TagFile>$(IntermediateOutputPath)ProbeTag.g.cs</_TagFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_TagFile)" Overwrite="true"
+      Lines="namespace ProbeAnalyzers { internal static class Tag { public const string Value = &quot;$(ProbeTag)&quot;%3B public const string Roslyn = &quot;$(RoslynVersion)&quot;%3B } }" />
+    <ItemGroup>
+      <Compile Include="$(_TagFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

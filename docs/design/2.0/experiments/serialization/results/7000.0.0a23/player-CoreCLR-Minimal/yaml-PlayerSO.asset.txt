@@ -1,0 +1,57 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f9957ee32b06946e5add87eaa39d3cee, type: 3}
+  m_Name: PlayerSO
+  m_EditorClassIdentifier: SerProbe::SerProbe.PlayerSO
+  p_int:
+    hasValue: 1
+    value: 42
+  p_string:
+    hasValue: 1
+    value: hello
+  p_go:
+    hasValue: 1
+    value: {fileID: 4945961893087512489, guid: 5ef79f5e42932452fae080074afd38c2, type: 3}
+  p_struct:
+    hasValue: 1
+    value:
+      a: 3
+      f: 1.5
+  p_none:
+    hasValue: 0
+    value: 0
+  p_res:
+    ok: 0
+    value: 0
+    error: boom
+  p_array:
+  - hasValue: 1
+    value: 1
+  - hasValue: 0
+    value: 0
+  p_list:
+  - hasValue: 1
+    value: a
+  - hasValue: 0
+    value: 
+  p_sr:
+    rid: 6552556233586638848
+  p_dict:
+  - key: 1
+    value: one
+  references:
+    version: 2
+    RefIds:
+    - rid: 6552556233586638848
+      type: {class: 'Box`1[[System.Int32, System.Private.CoreLib]]', ns: SerProbe, asm: SerProbe}
+      data:
+        value: 5

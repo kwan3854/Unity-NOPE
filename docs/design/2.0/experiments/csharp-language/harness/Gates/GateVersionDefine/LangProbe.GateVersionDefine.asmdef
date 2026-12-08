@@ -1,0 +1,7 @@
+{
+  "name": "LangProbe.GateVersionDefine",
+  "references": [],
+  "defineConstraints": [ "LANGPROBE_UNITY7" ],
+  "versionDefines": [ { "name": "Unity", "expression": "7000.0.0a1", "define": "LANGPROBE_UNITY7" } ],
+  "autoReferenced": true
+}

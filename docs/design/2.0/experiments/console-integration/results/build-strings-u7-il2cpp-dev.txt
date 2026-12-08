@@ -1,0 +1,26 @@
+# u7-il2cpp-dev: strings ending in .cs found in the player (2026-12-09)
+## global-metadata.dat (2971304 bytes)
+   1 ./Library/PackageCache/com.probe.lib.cache@0e4ac365983f/Runtime/ProbeLib.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Probe/Bench.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/ProbeLibAssets/ProbeLib.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs
+   1 Assets/Game/SaveGame.cs
+   1 Assets/ProbeLibMapped/ProbeLib.cs
+## any file in the bundle containing the build machine path (<REPO>): file, occurrences, first strings
+Contents/Resources/Data/il2cpp_data/Metadata/global-metadata.dat	1
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Probe/Bench.cs
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/ProbeLibAssets/ProbeLib.cs
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs
+Contents/Frameworks/GameAssembly.dylib	518
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/69lv9/il2cpp.a
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/as3cq/02qeygbd49tz.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/as3cq/037pisj9w71u.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/as3cq/084udduagfuj.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/as3cq/0v6pn48nwn46.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/as3cq/1abviwrb8bbf.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/as3cq/1b80s43lc6l4.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/as3cq/1dplqnzzaznh.o

@@ -1,0 +1,1448 @@
+seq	ms	frame	tid	main	playing	domain	session	group	cell	event	detail
+1	16400577175.6	0	1	1	1	ca63bb	player	boot	-	SubsystemRegistration	boots=1 phase=none exitTokenCancelled=False exitToken=first-seen
+2	16400577350.2	0	1	1	1	ca63bb	player	boot	-	BeforeSceneLoad	exitTokenCancelled=False exitToken=first-seen
+3	16400577352.1	0	1	1	1	ca63bb	player	boot	-	AfterSceneLoad	exitTokenCancelled=False exitToken=first-seen
+4	16400577460.5	2	1	1	1	ca63bb	player	env	-	runtime	unity=6000.0.85f2 backend=IL2CPP framework=Mono Unity IL2CPP (Dec  8 2026 22:38:49) editor=False debugBuild=False platform=OSXPlayer unitask=0.0.0.0 plan=player boots=1
+5	16400577460.8	2	1	1	1	ca63bb	player	s-destroy	order	Awake	
+6	16400577460.8	2	1	1	1	ca63bb	player	s-destroy	order	dct-access	Awake cancelled=False
+7	16400577461.0	2	1	1	1	ca63bb	player	s-destroy	order	ut-gameobject-access	cancelled=False sameAsDct=False
+8	16400577461.0	2	1	1	1	ca63bb	player	s-destroy	order	ut-transform-access	cancelled=False sameAsDct=False
+9	16400577461.0	2	1	1	1	ca63bb	player	s-destroy	order	ut-component-typed-access	cancelled=False sameAsDct=True
+10	16400577461.1	2	1	1	1	ca63bb	player	s-destroy	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+11	16400577461.1	2	1	1	1	ca63bb	player	s-destroy	order	OnEnable	dctCancelled=False
+12	16400577477.3	2	1	1	1	ca63bb	player	s-destroy	order	Start	dctCancelled=False
+13	16400577501.6	3	1	1	1	ca63bb	player	s-destroy	-	call	Object.Destroy(gameObject)
+14	16400577501.9	3	1	1	1	ca63bb	player	s-destroy	order	OnDisable	dctCancelled=False
+15	16400577537.9	3	1	1	1	ca63bb	player	s-destroy	-	returned	
+16	16400577538.7	3	1	1	1	ca63bb	player	trace	-	LateUpdate	
+17	16400577539.1	3	1	1	1	ca63bb	player	s-destroy	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+18	16400577540.1	3	1	1	1	ca63bb	player	s-destroy	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+19	16400577540.2	3	1	1	1	ca63bb	player	s-destroy	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+20	16400577540.2	3	1	1	1	ca63bb	player	s-destroy	order	OnDestroy	dctCancelled=True
+21	16400577540.4	3	1	1	1	ca63bb	player	s-destroy	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+22	16400577540.5	3	1	1	1	ca63bb	player	s-destroy	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+23	16400577548.4	4	1	1	1	ca63bb	player	trace	-	Update	
+24	16400577548.6	4	1	1	1	ca63bb	player	trace	-	LateUpdate	
+25	16400577552.9	5	1	1	1	ca63bb	player	s-destroyimmediate	order	Awake	
+26	16400577553.1	5	1	1	1	ca63bb	player	s-destroyimmediate	order	dct-access	Awake cancelled=False
+27	16400577553.2	5	1	1	1	ca63bb	player	s-destroyimmediate	order	ut-gameobject-access	cancelled=False sameAsDct=False
+28	16400577553.4	5	1	1	1	ca63bb	player	s-destroyimmediate	order	ut-transform-access	cancelled=False sameAsDct=False
+29	16400577553.4	5	1	1	1	ca63bb	player	s-destroyimmediate	order	ut-component-typed-access	cancelled=False sameAsDct=True
+30	16400577553.5	5	1	1	1	ca63bb	player	s-destroyimmediate	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+31	16400577553.5	5	1	1	1	ca63bb	player	s-destroyimmediate	order	OnEnable	dctCancelled=False
+32	16400577553.6	5	1	1	1	ca63bb	player	s-destroyimmediate	order	Start	dctCancelled=False
+33	16400577556.7	6	1	1	1	ca63bb	player	s-destroyimmediate	-	call	Object.DestroyImmediate(gameObject)
+34	16400577556.9	6	1	1	1	ca63bb	player	s-destroyimmediate	order	OnDisable	dctCancelled=False
+35	16400577557.0	6	1	1	1	ca63bb	player	s-destroyimmediate	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+36	16400577557.0	6	1	1	1	ca63bb	player	s-destroyimmediate	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+37	16400577557.0	6	1	1	1	ca63bb	player	s-destroyimmediate	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+38	16400577557.1	6	1	1	1	ca63bb	player	s-destroyimmediate	order	OnDestroy	dctCancelled=True
+39	16400577557.1	6	1	1	1	ca63bb	player	s-destroyimmediate	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+40	16400577557.2	6	1	1	1	ca63bb	player	s-destroyimmediate	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+41	16400577557.2	6	1	1	1	ca63bb	player	s-destroyimmediate	-	returned	
+42	16400577559.7	7	1	1	1	ca63bb	player	s-destroy-component	order	Awake	
+43	16400577560.0	7	1	1	1	ca63bb	player	s-destroy-component	order	dct-access	Awake cancelled=False
+44	16400577560.1	7	1	1	1	ca63bb	player	s-destroy-component	order	ut-gameobject-access	cancelled=False sameAsDct=False
+45	16400577560.2	7	1	1	1	ca63bb	player	s-destroy-component	order	ut-transform-access	cancelled=False sameAsDct=False
+46	16400577560.3	7	1	1	1	ca63bb	player	s-destroy-component	order	ut-component-typed-access	cancelled=False sameAsDct=True
+47	16400577560.3	7	1	1	1	ca63bb	player	s-destroy-component	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+48	16400577560.4	7	1	1	1	ca63bb	player	s-destroy-component	order	OnEnable	dctCancelled=False
+49	16400577560.5	7	1	1	1	ca63bb	player	s-destroy-component	order	Start	dctCancelled=False
+50	16400577560.8	8	1	1	1	ca63bb	player	s-destroy-component	-	call	Object.Destroy(component)
+51	16400577560.9	8	1	1	1	ca63bb	player	s-destroy-component	order	OnDisable	dctCancelled=False
+52	16400577560.9	8	1	1	1	ca63bb	player	s-destroy-component	-	returned	
+53	16400577561.0	8	1	1	1	ca63bb	player	trace	-	LateUpdate	
+54	16400577561.1	8	1	1	1	ca63bb	player	s-destroy-component	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+55	16400577561.1	8	1	1	1	ca63bb	player	s-destroy-component	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+56	16400577561.4	8	1	1	1	ca63bb	player	s-destroy-component	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+57	16400577561.4	8	1	1	1	ca63bb	player	s-destroy-component	order	OnDestroy	dctCancelled=True
+58	16400577565.6	9	1	1	1	ca63bb	player	trace	-	Update	
+59	16400577565.8	9	1	1	1	ca63bb	player	trace	-	LateUpdate	
+60	16400577569.8	10	1	1	1	ca63bb	player	s-destroy-component	-	then	Object.Destroy(gameObject) of the remaining GameObject
+61	16400577570.0	10	1	1	1	ca63bb	player	s-destroy-component	order	ut-transform-callback	destroyed=True ctx=UnitySynchronizationContext
+62	16400577575.0	10	1	1	1	ca63bb	player	s-destroy-component	order	ut-gameobject-callback	destroyed=True ctx=UnitySynchronizationContext
+63	16400577582.4	12	1	1	1	ca63bb	player	s-disable	order	Awake	
+64	16400577583.6	12	1	1	1	ca63bb	player	s-disable	order	dct-access	Awake cancelled=False
+65	16400577583.8	12	1	1	1	ca63bb	player	s-disable	order	ut-gameobject-access	cancelled=False sameAsDct=False
+66	16400577583.9	12	1	1	1	ca63bb	player	s-disable	order	ut-transform-access	cancelled=False sameAsDct=False
+67	16400577584.2	12	1	1	1	ca63bb	player	s-disable	order	ut-component-typed-access	cancelled=False sameAsDct=True
+68	16400577584.4	12	1	1	1	ca63bb	player	s-disable	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+69	16400577584.5	12	1	1	1	ca63bb	player	s-disable	order	OnEnable	dctCancelled=False
+70	16400577585.1	12	1	1	1	ca63bb	player	s-disable	order	Start	dctCancelled=False
+71	16400577586.3	13	1	1	1	ca63bb	player	s-disable	order	OnDisable	dctCancelled=False
+72	16400577589.7	15	1	1	1	ca63bb	player	s-disable	-	after-enabled-false	dctCancelled=False callbackRan=False
+73	16400577589.8	15	1	1	1	ca63bb	player	s-disable	order	OnEnable	dctCancelled=False
+74	16400577589.9	15	1	1	1	ca63bb	player	s-disable	order	OnDisable	dctCancelled=False
+75	16400577603.9	17	1	1	1	ca63bb	player	s-disable	-	after-SetActive-false	dctCancelled=False callbackRan=False
+76	16400577604.5	17	1	1	1	ca63bb	player	s-disable	order	OnEnable	dctCancelled=False
+77	16400577605.0	18	1	1	1	ca63bb	player	s-disable	order	OnDisable	dctCancelled=False
+78	16400577605.2	18	1	1	1	ca63bb	player	s-disable	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+79	16400577605.3	18	1	1	1	ca63bb	player	s-disable	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+80	16400577605.5	18	1	1	1	ca63bb	player	s-disable	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+81	16400577605.5	18	1	1	1	ca63bb	player	s-disable	order	OnDestroy	dctCancelled=True
+82	16400577605.6	18	1	1	1	ca63bb	player	s-disable	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+83	16400577605.6	18	1	1	1	ca63bb	player	s-disable	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+84	16400577606.3	19	1	1	1	ca63bb	player	s-disable	-	after-destroy	dctCancelled=True callbackRan=True
+85	16400577606.4	19	1	1	1	ca63bb	player	s-access-after-destroy	order	Awake	
+86	16400577606.5	19	1	1	1	ca63bb	player	s-access-after-destroy	order	OnEnable	dct=not-accessed
+87	16400577606.6	19	1	1	1	ca63bb	player	s-access-after-destroy	order	Start	dct=not-accessed
+88	16400577607.2	20	1	1	1	ca63bb	player	s-access-after-destroy	order	OnDisable	dct=not-accessed
+89	16400577607.4	20	1	1	1	ca63bb	player	s-access-after-destroy	order	OnDestroy	dct=not-accessed
+90	16400577608.3	21	1	1	1	ca63bb	player	s-access-after-destroy	-	access-threw	UnityEngine.MissingReferenceException: DestroyCancellation token should be called atleast once before destroying the monobehaviour object
+91	16400577608.4	21	1	1	1	ca63bb	player	s-access-in-ondestroy	order	Awake	
+92	16400577608.7	21	1	1	1	ca63bb	player	s-access-in-ondestroy	order	OnEnable	dct=not-accessed
+93	16400577609.0	21	1	1	1	ca63bb	player	s-access-in-ondestroy	order	Start	dct=not-accessed
+94	16400577609.3	22	1	1	1	ca63bb	player	s-access-in-ondestroy	-	call	Object.Destroy(gameObject)
+95	16400577609.3	22	1	1	1	ca63bb	player	s-access-in-ondestroy	order	OnDisable	dct=not-accessed
+96	16400577609.4	22	1	1	1	ca63bb	player	s-access-in-ondestroy	order	OnDestroy	dct=not-accessed
+97	16400577609.5	22	1	1	1	ca63bb	player	s-access-in-ondestroy	order	dct-access	OnDestroy cancelled=False
+98	16400577610.4	24	1	1	1	ca63bb	player	s-access-in-ondestroy	-	after	have=True cancelled=False callbackRan=False
+99	16400577611.1	24	1	1	1	ca63bb	player	s-access-in-ondisable	order	Awake	
+100	16400577611.1	24	1	1	1	ca63bb	player	s-access-in-ondisable	order	OnEnable	dct=not-accessed
+101	16400577611.6	24	1	1	1	ca63bb	player	s-access-in-ondisable	order	Start	dct=not-accessed
+102	16400577612.0	25	1	1	1	ca63bb	player	s-access-in-ondisable	-	call	Object.Destroy(gameObject)
+103	16400577612.6	25	1	1	1	ca63bb	player	s-access-in-ondisable	order	OnDisable	dct=not-accessed
+104	16400577612.7	25	1	1	1	ca63bb	player	s-access-in-ondisable	order	dct-access	OnDisable cancelled=False
+105	16400577612.9	25	1	1	1	ca63bb	player	s-access-in-ondisable	order	dct-callback	registered-in=OnDisable destroyed=False ctx=UnitySynchronizationContext
+106	16400577613.2	25	1	1	1	ca63bb	player	s-access-in-ondisable	order	OnDestroy	dctCancelled=True
+107	16400577613.7	27	1	1	1	ca63bb	player	s-access-in-ondisable	-	after	have=True cancelled=True callbackRan=True
+108	16400577613.8	27	1	1	1	ca63bb	player	s-bg-first-access	order	Awake	
+109	16400577613.9	27	1	1	1	ca63bb	player	s-bg-first-access	order	OnEnable	dct=not-accessed
+110	16400577614.0	27	1	1	1	ca63bb	player	s-bg-first-access	order	Start	dct=not-accessed
+111	16400577615.3	~27	6	0	~1	ca63bb	player	s-bg-first-access	-	access-ok	cancelled=False
+112	16400577618.3	43	1	1	1	ca63bb	player	s-bg-first-access	-	task	completed=True
+113	16400577619.0	43	1	1	1	ca63bb	player	s-bg-first-access	order	OnDisable	dctCancelled=False
+114	16400577619.1	43	1	1	1	ca63bb	player	s-bg-first-access	-	dct-callback	
+115	16400577619.1	43	1	1	1	ca63bb	player	s-bg-first-access	order	OnDestroy	dctCancelled=True
+116	16400577620.3	45	1	1	1	ca63bb	player	s-bg-first-access	-	after-destroy	have=True cancelled=True callbackRan=True
+117	16400577620.5	45	1	1	1	ca63bb	player	s-never-active	order	dct-access	conductor, GameObject never active cancelled=False
+118	16400577620.6	45	1	1	1	ca63bb	player	s-never-active	order	ut-gameobject-access	cancelled=False sameAsDct=False
+119	16400577620.7	45	1	1	1	ca63bb	player	s-never-active	order	ut-transform-access	cancelled=False sameAsDct=False
+120	16400577620.8	45	1	1	1	ca63bb	player	s-never-active	order	ut-component-typed-access	cancelled=False sameAsDct=True
+121	16400577620.8	45	1	1	1	ca63bb	player	s-never-active	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+122	16400577628.5	46	1	1	1	ca63bb	player	s-never-active	-	call	Object.Destroy(gameObject)
+123	16400577628.6	46	1	1	1	ca63bb	player	s-never-active	-	returned	
+124	16400577628.7	46	1	1	1	ca63bb	player	trace	-	LateUpdate	
+125	16400577644.7	47	1	1	1	ca63bb	player	s-never-active	order	ut-transform-callback	destroyed=True ctx=UnitySynchronizationContext
+126	16400577644.9	47	1	1	1	ca63bb	player	s-never-active	order	ut-gameobject-callback	destroyed=True ctx=UnitySynchronizationContext
+127	16400577645.3	47	1	1	1	ca63bb	player	trace	-	Update	
+128	16400577645.6	47	1	1	1	ca63bb	player	trace	-	LateUpdate	
+129	16400577646.0	48	1	1	1	ca63bb	player	trace	-	Update	
+130	16400577646.3	48	1	1	1	ca63bb	player	trace	-	LateUpdate	
+131	16400578128.7	688	1	1	1	ca63bb	player	s-never-active	-	after	dctCancelled=False callbackRan=False
+132	16400578132.3	689	1	1	1	ca63bb	player	api	NextFrameAsync/no-token	factory-call	
+133	16400578132.8	689	1	1	1	ca63bb	player	api	NextFrameAsync/no-token	factory-returned	isCompleted=False
+134	16400578132.9	689	1	1	1	ca63bb	player	api	NextFrameAsync/no-token	await	
+135	16400578133.3	690	1	1	1	ca63bb	player	api	NextFrameAsync/no-token	resumed	ctx=UnitySynchronizationContext
+136	16400578134.0	691	1	1	1	ca63bb	player	api	NextFrameAsync/pre-cancelled	factory-call	
+137	16400578134.2	691	1	1	1	ca63bb	player	api	NextFrameAsync/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+138	16400578134.4	692	1	1	1	ca63bb	player	api	NextFrameAsync/cancel-main	factory-call	
+139	16400578134.5	692	1	1	1	ca63bb	player	api	NextFrameAsync/cancel-main	factory-returned	isCompleted=False
+140	16400578134.6	692	1	1	1	ca63bb	player	api	NextFrameAsync/cancel-main	await	
+141	16400578134.9	692	1	1	1	ca63bb	player	api	NextFrameAsync/cancel-main	cancel-call	cts.Cancel() on main thread
+142	16400578135.1	692	1	1	1	ca63bb	player	api	NextFrameAsync/cancel-main	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+143	16400578135.1	692	1	1	1	ca63bb	player	api	NextFrameAsync/cancel-main	cancel-returned	
+144	16400578135.3	693	1	1	1	ca63bb	player	api	NextFrameAsync/Awaitable.Cancel	factory-call	
+145	16400578135.4	693	1	1	1	ca63bb	player	api	NextFrameAsync/Awaitable.Cancel	factory-returned	isCompleted=False
+146	16400578135.4	693	1	1	1	ca63bb	player	api	NextFrameAsync/Awaitable.Cancel	await	
+147	16400578135.5	693	1	1	1	ca63bb	player	api	NextFrameAsync/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+148	16400578135.6	693	1	1	1	ca63bb	player	api	NextFrameAsync/Awaitable.Cancel	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+149	16400578135.6	693	1	1	1	ca63bb	player	api	NextFrameAsync/Awaitable.Cancel	cancel-returned	
+150	16400578135.7	694	1	1	1	ca63bb	player	api	NextFrameAsync/cancel-threadpool	factory-call	
+151	16400578135.8	694	1	1	1	ca63bb	player	api	NextFrameAsync/cancel-threadpool	factory-returned	isCompleted=False
+152	16400578135.9	694	1	1	1	ca63bb	player	api	NextFrameAsync/cancel-threadpool	await	
+153	16400578136.0	~694	7	0	~1	ca63bb	player	api	NextFrameAsync/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+154	16400578136.5	~694	7	0	~1	ca63bb	player	api	NextFrameAsync/cancel-threadpool	threw	System.OperationCanceledException: The operation was canceled. ctx=null
+155	16400578136.6	~694	7	0	~1	ca63bb	player	api	NextFrameAsync/cancel-threadpool	cancel-returned	
+156	16400578138.0	694	1	1	1	ca63bb	player	api	NextFrameAsync/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+157	16400578138.4	695	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/no-token	factory-call	
+158	16400578138.5	695	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/no-token	factory-returned	isCompleted=False
+159	16400578138.6	695	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/no-token	await	
+160	16400578438.7	1627	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/no-token	resumed	ctx=UnitySynchronizationContext
+161	16400578439.0	1629	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/pre-cancelled	factory-call	
+162	16400578439.1	1629	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+163	16400578439.3	1630	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-main	factory-call	
+164	16400578439.3	1630	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-main	factory-returned	isCompleted=False
+165	16400578439.4	1630	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-main	await	
+166	16400578439.4	1630	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-main	cancel-call	cts.Cancel() on main thread
+167	16400578439.5	1630	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-main	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+168	16400578439.5	1630	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-main	cancel-returned	
+169	16400578439.9	1631	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	factory-call	
+170	16400578440.0	1631	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	factory-returned	isCompleted=False
+171	16400578440.0	1631	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	await	
+172	16400578440.0	1631	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+173	16400578440.1	1631	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+174	16400578440.1	1631	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	cancel-returned	
+175	16400578440.3	1632	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	factory-call	
+176	16400578440.3	1632	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	factory-returned	isCompleted=False
+177	16400578440.4	1632	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	await	
+178	16400578440.4	~1632	6	0	~1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+179	16400578440.5	~1632	6	0	~1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	threw	System.OperationCanceledException: coroutine canceled ctx=null
+180	16400578440.6	~1632	6	0	~1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	cancel-returned	
+181	16400578448.1	1632	1	1	1	ca63bb	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+182	16400578448.5	1633	1	1	1	ca63bb	player	api	EndOfFrameAsync/no-token	factory-call	
+183	16400578449.2	1633	1	1	1	ca63bb	player	api	EndOfFrameAsync/no-token	factory-returned	isCompleted=False
+184	16400578449.3	1633	1	1	1	ca63bb	player	api	EndOfFrameAsync/no-token	await	
+185	16400578449.4	1633	1	1	1	ca63bb	player	api	EndOfFrameAsync/no-token	resumed	ctx=UnitySynchronizationContext
+186	16400578452.7	1635	1	1	1	ca63bb	player	api	EndOfFrameAsync/pre-cancelled	factory-call	
+187	16400578452.9	1635	1	1	1	ca63bb	player	api	EndOfFrameAsync/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+188	16400578453.3	1636	1	1	1	ca63bb	player	api	EndOfFrameAsync/cancel-main	factory-call	
+189	16400578453.4	1636	1	1	1	ca63bb	player	api	EndOfFrameAsync/cancel-main	factory-returned	isCompleted=False
+190	16400578453.4	1636	1	1	1	ca63bb	player	api	EndOfFrameAsync/cancel-main	await	
+191	16400578453.4	1636	1	1	1	ca63bb	player	api	EndOfFrameAsync/cancel-main	cancel-call	cts.Cancel() on main thread
+192	16400578453.5	1636	1	1	1	ca63bb	player	api	EndOfFrameAsync/cancel-main	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+193	16400578453.6	1636	1	1	1	ca63bb	player	api	EndOfFrameAsync/cancel-main	cancel-returned	
+194	16400578453.8	1637	1	1	1	ca63bb	player	api	EndOfFrameAsync/Awaitable.Cancel	factory-call	
+195	16400578453.8	1637	1	1	1	ca63bb	player	api	EndOfFrameAsync/Awaitable.Cancel	factory-returned	isCompleted=False
+196	16400578453.9	1637	1	1	1	ca63bb	player	api	EndOfFrameAsync/Awaitable.Cancel	await	
+197	16400578454.1	1637	1	1	1	ca63bb	player	api	EndOfFrameAsync/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+198	16400578454.2	1637	1	1	1	ca63bb	player	api	EndOfFrameAsync/Awaitable.Cancel	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+199	16400578454.2	1637	1	1	1	ca63bb	player	api	EndOfFrameAsync/Awaitable.Cancel	cancel-returned	
+200	16400578455.3	1638	1	1	1	ca63bb	player	api	EndOfFrameAsync/cancel-threadpool	factory-call	
+201	16400578455.4	1638	1	1	1	ca63bb	player	api	EndOfFrameAsync/cancel-threadpool	factory-returned	isCompleted=False
+202	16400578455.4	1638	1	1	1	ca63bb	player	api	EndOfFrameAsync/cancel-threadpool	await	
+203	16400578455.5	~1638	7	0	~1	ca63bb	player	api	EndOfFrameAsync/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+204	16400578455.8	~1638	7	0	~1	ca63bb	player	api	EndOfFrameAsync/cancel-threadpool	threw	System.OperationCanceledException: The operation was canceled. ctx=null
+205	16400578455.9	~1638	7	0	~1	ca63bb	player	api	EndOfFrameAsync/cancel-threadpool	cancel-returned	
+206	16400578459.2	1638	1	1	1	ca63bb	player	api	EndOfFrameAsync/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+207	16400578459.5	1639	1	1	1	ca63bb	player	api	FixedUpdateAsync/no-token	factory-call	
+208	16400578459.6	1639	1	1	1	ca63bb	player	api	FixedUpdateAsync/no-token	factory-returned	isCompleted=False
+209	16400578459.6	1639	1	1	1	ca63bb	player	api	FixedUpdateAsync/no-token	await	
+210	16400578468.7	1641	1	1	1	ca63bb	player	api	FixedUpdateAsync/no-token	resumed	ctx=UnitySynchronizationContext
+211	16400578471.9	1642	1	1	1	ca63bb	player	api	FixedUpdateAsync/pre-cancelled	factory-call	
+212	16400578472.3	1642	1	1	1	ca63bb	player	api	FixedUpdateAsync/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+213	16400578474.0	1643	1	1	1	ca63bb	player	api	FixedUpdateAsync/cancel-main	factory-call	
+214	16400578474.1	1643	1	1	1	ca63bb	player	api	FixedUpdateAsync/cancel-main	factory-returned	isCompleted=False
+215	16400578474.2	1643	1	1	1	ca63bb	player	api	FixedUpdateAsync/cancel-main	await	
+216	16400578474.2	1643	1	1	1	ca63bb	player	api	FixedUpdateAsync/cancel-main	cancel-call	cts.Cancel() on main thread
+217	16400578474.3	1643	1	1	1	ca63bb	player	api	FixedUpdateAsync/cancel-main	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+218	16400578474.4	1643	1	1	1	ca63bb	player	api	FixedUpdateAsync/cancel-main	cancel-returned	
+219	16400578478.4	1644	1	1	1	ca63bb	player	api	FixedUpdateAsync/Awaitable.Cancel	factory-call	
+220	16400578478.7	1644	1	1	1	ca63bb	player	api	FixedUpdateAsync/Awaitable.Cancel	factory-returned	isCompleted=False
+221	16400578478.8	1644	1	1	1	ca63bb	player	api	FixedUpdateAsync/Awaitable.Cancel	await	
+222	16400578479.0	1644	1	1	1	ca63bb	player	api	FixedUpdateAsync/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+223	16400578479.2	1644	1	1	1	ca63bb	player	api	FixedUpdateAsync/Awaitable.Cancel	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+224	16400578479.3	1644	1	1	1	ca63bb	player	api	FixedUpdateAsync/Awaitable.Cancel	cancel-returned	
+225	16400578483.0	1645	1	1	1	ca63bb	player	api	FixedUpdateAsync/cancel-threadpool	factory-call	
+226	16400578483.3	1645	1	1	1	ca63bb	player	api	FixedUpdateAsync/cancel-threadpool	factory-returned	isCompleted=False
+227	16400578483.4	1645	1	1	1	ca63bb	player	api	FixedUpdateAsync/cancel-threadpool	await	
+228	16400578483.4	~1645	6	0	~1	ca63bb	player	api	FixedUpdateAsync/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+229	16400578483.9	~1645	6	0	~1	ca63bb	player	api	FixedUpdateAsync/cancel-threadpool	threw	System.OperationCanceledException: coroutine canceled ctx=null
+230	16400578484.1	~1645	6	0	~1	ca63bb	player	api	FixedUpdateAsync/cancel-threadpool	cancel-returned	
+231	16400578496.4	1645	1	1	1	ca63bb	player	api	FixedUpdateAsync/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+232	16400578497.7	1646	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/no-token	factory-call	
+233	16400578499.7	1646	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/no-token	factory-returned	isCompleted=False
+234	16400578499.8	1646	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/no-token	await	
+235	16400579445.2	3327	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/no-token	resumed	ctx=UnitySynchronizationContext
+236	16400579445.7	3328	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/pre-cancelled	factory-call	
+237	16400579446.2	3328	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+238	16400579446.4	3329	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-main	factory-call	
+239	16400579446.6	3329	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-main	factory-returned	isCompleted=False
+240	16400579446.8	3329	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-main	await	
+241	16400579447.0	3329	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-main	cancel-call	cts.Cancel() on main thread
+242	16400579447.3	3329	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-main	cancel-returned	
+243	16400579456.5	3398	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-main	threw	System.OperationCanceledException: Async operation canceled ctx=UnitySynchronizationContext
+244	16400579456.7	3399	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	factory-call	
+245	16400579456.9	3399	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	factory-returned	isCompleted=False
+246	16400579456.9	3399	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	await	
+247	16400579457.0	3399	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+248	16400579457.1	3399	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	cancel-returned	
+249	16400579457.5	3401	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	threw	System.OperationCanceledException: Async operation canceled ctx=UnitySynchronizationContext
+250	16400579457.9	3402	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	factory-call	
+251	16400579457.9	3402	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	factory-returned	isCompleted=False
+252	16400579458.3	3402	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	await	
+253	16400579458.5	~3402	7	0	~1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+254	16400579458.6	~3402	7	0	~1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	cancel-returned	
+255	16400579468.6	3402	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+256	16400579476.9	3404	1	1	1	ca63bb	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	threw	System.OperationCanceledException: Async operation canceled ctx=UnitySynchronizationContext
+257	16400579477.4	3405	1	1	1	ca63bb	player	api	thread-hop	start	ctx=UnitySynchronizationContext
+258	16400579485.8	~3405	6	0	~1	ca63bb	player	api	thread-hop	after-BackgroundThreadAsync	ctx=null
+259	16400579486.3	~3405	6	0	~1	ca63bb	player	api	thread-hop	after-BackgroundThreadAsync-again	ctx=null
+260	16400579488.0	3417	1	1	1	ca63bb	player	api	thread-hop	after-MainThreadAsync	ctx=UnitySynchronizationContext
+261	16400579488.1	3417	1	1	1	ca63bb	player	api	thread-hop	after-MainThreadAsync-on-main	ctx=UnitySynchronizationContext
+262	16400579489.1	3419	1	1	1	ca63bb	player	api	double-await-sequential	first-await-returned	
+263	16400579526.5	3419	1	1	1	ca63bb	player	api	double-await-sequential	second-await-threw	System.InvalidOperationException: Awaitable is in detached state
+264	16400579527.5	3420	1	1	1	ca63bb	player	api	stale-await-after-reuse	b-created	sameInstanceAsA=True t=2.183
+265	16400579831.6	4621	1	1	1	ca63bb	player	api	stale-await-after-reuse	stale-await-a-returned	t=2.487
+266	16400579831.9	4621	1	1	1	ca63bb	player	api	stale-await-after-reuse	await-b-threw	System.InvalidOperationException: Awaitable is in detached state
+267	16400579832.4	4622	1	1	1	ca63bb	player	api	double-await-concurrent/waiter-1	await	
+268	16400579832.5	4622	1	1	1	ca63bb	player	api	double-await-concurrent/waiter-2	await	
+269	16400580032.5	5433	1	1	1	ca63bb	player	api	double-await-concurrent/waiter-2	resumed	ctx=UnitySynchronizationContext
+270	16400580862.5	6883	1	1	1	ca63bb	player	api	double-await-concurrent	after-1s	waiter1Done=False waiter2Done=True
+271	16400580867.3	6883	1	1	1	ca63bb	player	a-destroy	order	Awake	
+272	16400580869.9	6883	1	1	1	ca63bb	player	a-destroy	order	dct-access	Awake cancelled=False
+273	16400580901.9	6883	1	1	1	ca63bb	player	a-destroy	order	ut-gameobject-access	cancelled=False sameAsDct=False
+274	16400580902.0	6883	1	1	1	ca63bb	player	a-destroy	order	ut-transform-access	cancelled=False sameAsDct=False
+275	16400580902.1	6883	1	1	1	ca63bb	player	a-destroy	order	ut-component-typed-access	cancelled=False sameAsDct=True
+276	16400580902.2	6883	1	1	1	ca63bb	player	a-destroy	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+277	16400580902.6	6883	1	1	1	ca63bb	player	a-destroy	order	OnEnable	dctCancelled=False
+278	16400580902.7	6883	1	1	1	ca63bb	player	a-destroy	-	begin	probes=35
+279	16400580902.7	6883	1	1	1	ca63bb	player	a-destroy	Coroutine/None	await-start	
+280	16400580903.0	6883	1	1	1	ca63bb	player	a-destroy	AwNextFrame/None	await-start	
+281	16400580903.9	6883	1	1	1	ca63bb	player	a-destroy	AwNextFrame/Destroy	await-start	
+282	16400580904.8	6883	1	1	1	ca63bb	player	a-destroy	AwNextFrame/Exit	await-start	
+283	16400580904.9	6883	1	1	1	ca63bb	player	a-destroy	AwSeconds/None	await-start	
+284	16400580905.1	6883	1	1	1	ca63bb	player	a-destroy	AwSeconds/Destroy	await-start	
+285	16400580905.2	6883	1	1	1	ca63bb	player	a-destroy	AwSeconds/Exit	await-start	
+286	16400580905.2	6883	1	1	1	ca63bb	player	a-destroy	AwWebRequest/None	await-start	
+287	16400580905.3	6883	1	1	1	ca63bb	player	a-destroy	AwWebRequest/Destroy	await-start	
+288	16400580905.4	6883	1	1	1	ca63bb	player	a-destroy	AwWebRequest/Exit	await-start	
+289	16400580905.5	6883	1	1	1	ca63bb	player	a-destroy	AwLoadScene/None	await-start	
+290	16400580905.5	6883	1	1	1	ca63bb	player	a-destroy	AwLoadScene/Destroy	await-start	
+291	16400580905.6	6883	1	1	1	ca63bb	player	a-destroy	AwLoadScene/Exit	await-start	
+292	16400580907.8	6883	1	1	1	ca63bb	player	a-destroy	UtYield/None	await-start	
+293	16400580908.6	6883	1	1	1	ca63bb	player	a-destroy	UtYield/Destroy	await-start	
+294	16400580908.7	6883	1	1	1	ca63bb	player	a-destroy	UtYield/Exit	await-start	
+295	16400580908.8	6883	1	1	1	ca63bb	player	a-destroy	UtNextFrame/None	await-start	
+296	16400580908.8	6883	1	1	1	ca63bb	player	a-destroy	UtNextFrame/Destroy	await-start	
+297	16400580908.9	6883	1	1	1	ca63bb	player	a-destroy	UtNextFrame/Exit	await-start	
+298	16400580909.0	6883	1	1	1	ca63bb	player	a-destroy	UtDelay/None	await-start	
+299	16400580909.1	6883	1	1	1	ca63bb	player	a-destroy	UtDelay/Destroy	await-start	
+300	16400580909.2	6883	1	1	1	ca63bb	player	a-destroy	UtDelay/Exit	await-start	
+301	16400580909.3	6883	1	1	1	ca63bb	player	a-destroy	UtDelayImm/None	await-start	
+302	16400580909.3	6883	1	1	1	ca63bb	player	a-destroy	UtDelayImm/Destroy	await-start	
+303	16400580909.4	6883	1	1	1	ca63bb	player	a-destroy	UtDelayImm/Exit	await-start	
+304	16400580910.4	6883	1	1	1	ca63bb	player	a-destroy	UtWebRequest/None	await-start	
+305	16400580910.7	6883	1	1	1	ca63bb	player	a-destroy	UtWebRequest/Destroy	await-start	
+306	16400580910.8	6883	1	1	1	ca63bb	player	a-destroy	UtWebRequest/Exit	await-start	
+307	16400580910.8	6883	1	1	1	ca63bb	player	a-destroy	UtLoadScene/None	await-start	
+308	16400580911.1	6883	1	1	1	ca63bb	player	a-destroy	UtLoadScene/Destroy	await-start	
+309	16400580911.3	6883	1	1	1	ca63bb	player	a-destroy	UtLoadScene/Exit	await-start	
+310	16400580911.3	6883	1	1	1	ca63bb	player	a-destroy	TaskYield/None	await-start	
+311	16400580911.4	6883	1	1	1	ca63bb	player	a-destroy	TaskDelay/None	await-start	
+312	16400580911.7	6883	1	1	1	ca63bb	player	a-destroy	TaskDelay/Destroy	await-start	
+313	16400580911.8	6883	1	1	1	ca63bb	player	a-destroy	TaskDelay/Exit	await-start	
+314	16400580911.8	6883	1	1	1	ca63bb	player	a-destroy	-	event-call	Destroy(gameObject)
+315	16400580911.9	6883	1	1	1	ca63bb	player	a-destroy	order	OnDisable	dctCancelled=False
+316	16400580911.9	6883	1	1	1	ca63bb	player	a-destroy	-	event-returned	Destroy(gameObject)
+317	16400580912.0	6883	1	1	1	ca63bb	player	a-destroy	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+318	16400580912.1	6883	1	1	1	ca63bb	player	a-destroy	TaskYield/None	touch-ok	
+319	16400580912.2	6883	1	1	1	ca63bb	player	trace	-	LateUpdate	
+320	16400580912.2	6883	1	1	1	ca63bb	player	a-destroy	Coroutine/None	OnDestroy	tokenCancelled=False
+321	16400580912.3	6883	1	1	1	ca63bb	player	a-destroy	AwNextFrame/None	OnDestroy	tokenCancelled=False
+322	16400580913.3	~6883	2	0	~1	ca63bb	player	a-destroy	TaskYield/None	collected	shutdown=False domainUnload=False
+323	16400580914.0	6883	1	1	1	ca63bb	player	a-destroy	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+324	16400580914.1	6883	1	1	1	ca63bb	player	a-destroy	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+325	16400580914.2	6883	1	1	1	ca63bb	player	a-destroy	AwNextFrame/Exit	OnDestroy	tokenCancelled=False
+326	16400580914.2	6883	1	1	1	ca63bb	player	a-destroy	AwSeconds/None	OnDestroy	tokenCancelled=False
+327	16400580914.3	6883	1	1	1	ca63bb	player	a-destroy	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+328	16400580915.0	6883	1	1	1	ca63bb	player	a-destroy	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+329	16400580915.1	6883	1	1	1	ca63bb	player	a-destroy	AwSeconds/Exit	OnDestroy	tokenCancelled=False
+330	16400580915.2	6883	1	1	1	ca63bb	player	a-destroy	AwWebRequest/None	OnDestroy	tokenCancelled=False
+331	16400580915.2	6883	1	1	1	ca63bb	player	a-destroy	AwWebRequest/Destroy	OnDestroy	tokenCancelled=True
+332	16400580915.3	6883	1	1	1	ca63bb	player	a-destroy	AwWebRequest/Exit	OnDestroy	tokenCancelled=False
+333	16400580915.3	6883	1	1	1	ca63bb	player	a-destroy	AwLoadScene/None	OnDestroy	tokenCancelled=False
+334	16400580915.4	6883	1	1	1	ca63bb	player	a-destroy	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+335	16400580915.4	6883	1	1	1	ca63bb	player	a-destroy	AwLoadScene/Exit	OnDestroy	tokenCancelled=False
+336	16400580915.4	6883	1	1	1	ca63bb	player	a-destroy	UtYield/None	OnDestroy	tokenCancelled=False
+337	16400580915.5	6883	1	1	1	ca63bb	player	a-destroy	UtYield/Destroy	OnDestroy	tokenCancelled=True
+338	16400580915.5	6883	1	1	1	ca63bb	player	a-destroy	UtYield/Exit	OnDestroy	tokenCancelled=False
+339	16400580915.8	6883	1	1	1	ca63bb	player	a-destroy	UtNextFrame/None	OnDestroy	tokenCancelled=False
+340	16400580915.8	6883	1	1	1	ca63bb	player	a-destroy	UtNextFrame/Destroy	OnDestroy	tokenCancelled=True
+341	16400580915.9	6883	1	1	1	ca63bb	player	a-destroy	UtNextFrame/Exit	OnDestroy	tokenCancelled=False
+342	16400580915.9	6883	1	1	1	ca63bb	player	a-destroy	UtDelay/None	OnDestroy	tokenCancelled=False
+343	16400580915.9	6883	1	1	1	ca63bb	player	a-destroy	UtDelay/Destroy	OnDestroy	tokenCancelled=True
+344	16400580916.0	6883	1	1	1	ca63bb	player	a-destroy	UtDelay/Exit	OnDestroy	tokenCancelled=False
+345	16400580916.0	6883	1	1	1	ca63bb	player	a-destroy	UtDelayImm/None	OnDestroy	tokenCancelled=False
+346	16400580916.2	6883	1	1	1	ca63bb	player	a-destroy	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+347	16400580916.2	6883	1	1	1	ca63bb	player	a-destroy	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+348	16400580916.3	6883	1	1	1	ca63bb	player	a-destroy	UtDelayImm/Exit	OnDestroy	tokenCancelled=False
+349	16400580916.3	6883	1	1	1	ca63bb	player	a-destroy	UtWebRequest/None	OnDestroy	tokenCancelled=False
+350	16400580916.4	6883	1	1	1	ca63bb	player	a-destroy	UtWebRequest/Destroy	OnDestroy	tokenCancelled=True
+351	16400580916.4	6883	1	1	1	ca63bb	player	a-destroy	UtWebRequest/Exit	OnDestroy	tokenCancelled=False
+352	16400580916.5	6883	1	1	1	ca63bb	player	a-destroy	UtLoadScene/None	OnDestroy	tokenCancelled=False
+353	16400580916.5	6883	1	1	1	ca63bb	player	a-destroy	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+354	16400580916.5	6883	1	1	1	ca63bb	player	a-destroy	UtLoadScene/Exit	OnDestroy	tokenCancelled=False
+355	16400580916.6	6883	1	1	1	ca63bb	player	a-destroy	TaskYield/None	OnDestroy	tokenCancelled=False
+356	16400580916.7	6883	1	1	1	ca63bb	player	a-destroy	TaskDelay/None	OnDestroy	tokenCancelled=False
+357	16400580916.8	6883	1	1	1	ca63bb	player	a-destroy	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+358	16400580916.9	6883	1	1	1	ca63bb	player	a-destroy	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+359	16400580916.9	6883	1	1	1	ca63bb	player	a-destroy	TaskDelay/Exit	OnDestroy	tokenCancelled=False
+360	16400580917.1	6883	1	1	1	ca63bb	player	a-destroy	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+361	16400580920.4	6883	1	1	1	ca63bb	player	a-destroy	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+362	16400580920.5	6883	1	1	1	ca63bb	player	a-destroy	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+363	16400580920.6	6883	1	1	1	ca63bb	player	a-destroy	order	OnDestroy	dctCancelled=True
+364	16400580920.6	6883	1	1	1	ca63bb	player	a-destroy	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+365	16400580920.7	6883	1	1	1	ca63bb	player	a-destroy	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+366	16400580923.3	6884	1	1	1	ca63bb	player	a-destroy	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+367	16400580925.3	6884	1	1	1	ca63bb	player	a-destroy	UtYield/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+368	16400580925.4	6884	1	1	1	ca63bb	player	a-destroy	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+369	16400580926.4	6884	1	1	1	ca63bb	player	a-destroy	UtLoadScene/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+370	16400580926.6	6884	1	1	1	ca63bb	player	a-destroy	UtYield/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+371	16400580926.9	6884	1	1	1	ca63bb	player	a-destroy	UtYield/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+372	16400580978.5	6884	1	1	1	ca63bb	player	a-destroy	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+373	16400581148.9	6884	1	1	1	ca63bb	player	a-destroy	UtNextFrame/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+374	16400581149.2	6884	1	1	1	ca63bb	player	a-destroy	UtWebRequest/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+375	16400581149.4	6884	1	1	1	ca63bb	player	a-destroy	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+376	16400581149.5	6884	1	1	1	ca63bb	player	a-destroy	UtNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+377	16400581149.6	6884	1	1	1	ca63bb	player	a-destroy	UtNextFrame/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+378	16400581226.7	6884	1	1	1	ca63bb	player	a-destroy	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+379	16400581227.0	6884	1	1	1	ca63bb	player	trace	-	Update	
+380	16400581227.1	6884	1	1	1	ca63bb	player	a-destroy	AwNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+381	16400581227.1	6884	1	1	1	ca63bb	player	a-destroy	AwNextFrame/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+382	16400581281.2	6884	1	1	1	ca63bb	player	a-destroy	AwNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+383	16400581281.5	6884	1	1	1	ca63bb	player	a-destroy	AwNextFrame/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+384	16400581281.5	6884	1	1	1	ca63bb	player	a-destroy	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+385	16400581281.6	6884	1	1	1	ca63bb	player	a-destroy	TaskDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+386	16400581281.7	6884	1	1	1	ca63bb	player	a-destroy	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+387	16400581281.8	6884	1	1	1	ca63bb	player	a-destroy	TaskDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+388	16400581282.1	6884	1	1	1	ca63bb	player	trace	-	LateUpdate	
+389	16400581317.4	6885	1	1	1	ca63bb	player	a-destroy	AwWebRequest/Destroy	threw	System.OperationCanceledException: Async operation canceled | destroyed=True ctx=UnitySynchronizationContext
+390	16400581319.9	6885	1	1	1	ca63bb	player	a-destroy	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+391	16400581320.2	6885	1	1	1	ca63bb	player	a-destroy	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+392	16400581320.6	6885	1	1	1	ca63bb	player	a-destroy	AwWebRequest/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+393	16400581320.9	6885	1	1	1	ca63bb	player	a-destroy	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+394	16400581321.0	6885	1	1	1	ca63bb	player	a-destroy	AwWebRequest/None	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+395	16400581321.2	6885	1	1	1	ca63bb	player	a-destroy	AwWebRequest/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+396	16400581321.4	6885	1	1	1	ca63bb	player	a-destroy	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+397	16400581321.6	6885	1	1	1	ca63bb	player	a-destroy	UtDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+398	16400581321.7	6885	1	1	1	ca63bb	player	a-destroy	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+399	16400581321.8	6885	1	1	1	ca63bb	player	a-destroy	UtDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+400	16400581321.9	6885	1	1	1	ca63bb	player	a-destroy	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+401	16400581322.0	6885	1	1	1	ca63bb	player	a-destroy	UtDelayImm/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+402	16400581322.2	6885	1	1	1	ca63bb	player	a-destroy	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+403	16400581322.2	6885	1	1	1	ca63bb	player	a-destroy	UtDelayImm/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+404	16400581323.2	6885	1	1	1	ca63bb	player	trace	-	Update	
+405	16400581324.7	6885	1	1	1	ca63bb	player	a-destroy	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+406	16400581325.0	6885	1	1	1	ca63bb	player	a-destroy	AwSeconds/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+407	16400581325.2	6885	1	1	1	ca63bb	player	a-destroy	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+408	16400581325.4	6885	1	1	1	ca63bb	player	a-destroy	AwSeconds/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+409	16400581325.6	6885	1	1	1	ca63bb	player	trace	-	LateUpdate	
+410	16400581331.0	6886	1	1	1	ca63bb	player	a-destroy	AwLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+411	16400581331.2	6886	1	1	1	ca63bb	player	a-destroy	AwLoadScene/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+412	16400581331.5	6887	1	1	1	ca63bb	player	a-destroy	AwLoadScene/Destroy	resumed	destroyed=True ctx=UnitySynchronizationContext
+413	16400581331.6	6887	1	1	1	ca63bb	player	a-destroy	AwLoadScene/Destroy	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+414	16400581331.8	6888	1	1	1	ca63bb	player	a-destroy	AwLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+415	16400581331.8	6888	1	1	1	ca63bb	player	a-destroy	AwLoadScene/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+416	16400581331.9	6889	1	1	1	ca63bb	player	a-destroy	UtLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+417	16400581332.0	6889	1	1	1	ca63bb	player	a-destroy	UtLoadScene/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+418	16400581332.2	6891	1	1	1	ca63bb	player	a-destroy	UtLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+419	16400581332.4	6891	1	1	1	ca63bb	player	a-destroy	UtLoadScene/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+420	16400582129.7	~6891	2	0	~1	ca63bb	player	a-destroy	UtDelay/Destroy	collected	shutdown=False domainUnload=False
+421	16400582129.9	~6891	2	0	~1	ca63bb	player	a-destroy	UtLoadScene/None	collected	shutdown=False domainUnload=False
+422	16400582130.0	~6891	2	0	~1	ca63bb	player	a-destroy	TaskDelay/Destroy	collected	shutdown=False domainUnload=False
+423	16400582130.0	~6891	2	0	~1	ca63bb	player	a-destroy	UtWebRequest/Exit	collected	shutdown=False domainUnload=False
+424	16400582130.1	~6891	2	0	~1	ca63bb	player	a-destroy	AwWebRequest/Destroy	collected	shutdown=False domainUnload=False
+425	16400582130.2	~6891	2	0	~1	ca63bb	player	a-destroy	AwSeconds/Exit	collected	shutdown=False domainUnload=False
+426	16400582130.2	~6891	2	0	~1	ca63bb	player	a-destroy	UtYield/None	collected	shutdown=False domainUnload=False
+427	16400582130.3	~6891	2	0	~1	ca63bb	player	a-destroy	UtDelay/None	collected	shutdown=False domainUnload=False
+428	16400582130.3	~6891	2	0	~1	ca63bb	player	a-destroy	UtYield/Exit	collected	shutdown=False domainUnload=False
+429	16400582130.4	~6891	2	0	~1	ca63bb	player	a-destroy	AwWebRequest/None	collected	shutdown=False domainUnload=False
+430	16400582130.4	~6891	2	0	~1	ca63bb	player	a-destroy	AwLoadScene/Exit	collected	shutdown=False domainUnload=False
+431	16400582130.4	~6891	2	0	~1	ca63bb	player	a-destroy	UtNextFrame/Exit	collected	shutdown=False domainUnload=False
+432	16400582130.7	~6891	2	0	~1	ca63bb	player	a-destroy	UtYield/Destroy	collected	shutdown=False domainUnload=False
+433	16400582130.9	~6891	2	0	~1	ca63bb	player	a-destroy	UtWebRequest/Destroy	collected	shutdown=False domainUnload=False
+434	16400582131.2	~6891	2	0	~1	ca63bb	player	a-destroy	AwSeconds/None	collected	shutdown=False domainUnload=False
+435	16400582131.3	~6891	2	0	~1	ca63bb	player	a-destroy	UtDelayImm/Exit	collected	shutdown=False domainUnload=False
+436	16400582131.6	~6891	2	0	~1	ca63bb	player	a-destroy	UtWebRequest/None	collected	shutdown=False domainUnload=False
+437	16400582131.7	~6891	2	0	~1	ca63bb	player	a-destroy	AwSeconds/Destroy	collected	shutdown=False domainUnload=False
+438	16400582131.8	~6891	2	0	~1	ca63bb	player	a-destroy	TaskDelay/None	collected	shutdown=False domainUnload=False
+439	16400582131.9	~6891	2	0	~1	ca63bb	player	a-destroy	AwNextFrame/Exit	collected	shutdown=False domainUnload=False
+440	16400582132.0	~6891	2	0	~1	ca63bb	player	a-destroy	UtNextFrame/None	collected	shutdown=False domainUnload=False
+441	16400582132.1	~6891	2	0	~1	ca63bb	player	a-destroy	AwLoadScene/Destroy	collected	shutdown=False domainUnload=False
+442	16400582132.2	~6891	2	0	~1	ca63bb	player	a-destroy	UtNextFrame/Destroy	collected	shutdown=False domainUnload=False
+443	16400582132.3	~6891	2	0	~1	ca63bb	player	a-destroy	UtDelayImm/None	collected	shutdown=False domainUnload=False
+444	16400582132.4	~6891	2	0	~1	ca63bb	player	a-destroy	AwNextFrame/Destroy	collected	shutdown=False domainUnload=False
+445	16400582132.5	~6891	2	0	~1	ca63bb	player	a-destroy	UtLoadScene/Exit	collected	shutdown=False domainUnload=False
+446	16400582132.6	~6891	2	0	~1	ca63bb	player	a-destroy	UtDelayImm/Destroy	collected	shutdown=False domainUnload=False
+447	16400582132.6	~6891	2	0	~1	ca63bb	player	a-destroy	AwLoadScene/None	collected	shutdown=False domainUnload=False
+448	16400582132.7	~6891	2	0	~1	ca63bb	player	a-destroy	AwWebRequest/Exit	collected	shutdown=False domainUnload=False
+449	16400582132.8	~6891	2	0	~1	ca63bb	player	a-destroy	UtDelay/Exit	collected	shutdown=False domainUnload=False
+450	16400582132.8	~6891	2	0	~1	ca63bb	player	a-destroy	AwNextFrame/None	collected	shutdown=False domainUnload=False
+451	16400582133.0	~6891	2	0	~1	ca63bb	player	a-destroy	TaskDelay/Exit	collected	shutdown=False domainUnload=False
+452	16400582133.1	~6891	2	0	~1	ca63bb	player	a-destroy	UtLoadScene/Destroy	collected	shutdown=False domainUnload=False
+453	16400582145.1	8451	1	1	1	ca63bb	player	a-destroy	-	gc-done	
+454	16400582147.7	8452	1	1	1	ca63bb	player	a-destroy	-	window-end	
+455	16400582318.6	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	Awake	
+456	16400582318.7	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	dct-access	Awake cancelled=False
+457	16400582318.9	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	ut-gameobject-access	cancelled=False sameAsDct=False
+458	16400582319.1	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	ut-transform-access	cancelled=False sameAsDct=False
+459	16400582319.3	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	ut-component-typed-access	cancelled=False sameAsDct=True
+460	16400582319.6	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+461	16400582319.7	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	OnEnable	dctCancelled=False
+462	16400582319.9	8492	1	1	1	ca63bb	player	a2-destroyimmediate	-	begin	probes=35
+463	16400582320.0	8492	1	1	1	ca63bb	player	a2-destroyimmediate	Coroutine/None	await-start	
+464	16400582320.1	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwNextFrame/None	await-start	
+465	16400582320.1	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwNextFrame/Destroy	await-start	
+466	16400582320.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwNextFrame/Exit	await-start	
+467	16400582320.4	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwSeconds/None	await-start	
+468	16400582320.5	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwSeconds/Destroy	await-start	
+469	16400582320.5	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwSeconds/Exit	await-start	
+470	16400582320.7	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwWebRequest/None	await-start	
+471	16400582321.7	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwWebRequest/Destroy	await-start	
+472	16400582321.8	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwWebRequest/Exit	await-start	
+473	16400582321.9	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwLoadScene/None	await-start	
+474	16400582321.9	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwLoadScene/Destroy	await-start	
+475	16400582322.0	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwLoadScene/Exit	await-start	
+476	16400582322.1	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtYield/None	await-start	
+477	16400582322.1	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtYield/Destroy	await-start	
+478	16400582322.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtYield/Exit	await-start	
+479	16400582322.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtNextFrame/None	await-start	
+480	16400582322.3	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtNextFrame/Destroy	await-start	
+481	16400582322.3	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtNextFrame/Exit	await-start	
+482	16400582322.6	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelay/None	await-start	
+483	16400582322.6	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelay/Destroy	await-start	
+484	16400582322.7	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelay/Exit	await-start	
+485	16400582323.0	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelayImm/None	await-start	
+486	16400582323.1	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelayImm/Destroy	await-start	
+487	16400582323.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelayImm/Exit	await-start	
+488	16400582323.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtWebRequest/None	await-start	
+489	16400582323.3	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtWebRequest/Destroy	await-start	
+490	16400582324.1	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtWebRequest/Exit	await-start	
+491	16400582324.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtLoadScene/None	await-start	
+492	16400582324.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtLoadScene/Destroy	await-start	
+493	16400582324.3	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtLoadScene/Exit	await-start	
+494	16400582324.3	8492	1	1	1	ca63bb	player	a2-destroyimmediate	TaskYield/None	await-start	
+495	16400582324.4	8492	1	1	1	ca63bb	player	a2-destroyimmediate	TaskDelay/None	await-start	
+496	16400582324.4	8492	1	1	1	ca63bb	player	a2-destroyimmediate	TaskDelay/Destroy	await-start	
+497	16400582324.5	8492	1	1	1	ca63bb	player	a2-destroyimmediate	TaskDelay/Exit	await-start	
+498	16400582324.5	8492	1	1	1	ca63bb	player	a2-destroyimmediate	-	event-call	DestroyImmediate(gameObject)
+499	16400582324.7	8492	1	1	1	ca63bb	player	a2-destroyimmediate	Coroutine/None	OnDestroy	tokenCancelled=False
+500	16400582324.8	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwNextFrame/None	OnDestroy	tokenCancelled=False
+501	16400582324.9	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+502	16400582324.9	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+503	16400582325.0	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwNextFrame/Exit	OnDestroy	tokenCancelled=False
+504	16400582325.1	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwSeconds/None	OnDestroy	tokenCancelled=False
+505	16400582325.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+506	16400582325.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+507	16400582325.3	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwSeconds/Exit	OnDestroy	tokenCancelled=False
+508	16400582325.3	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwWebRequest/None	OnDestroy	tokenCancelled=False
+509	16400582325.4	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwWebRequest/Destroy	OnDestroy	tokenCancelled=True
+510	16400582325.4	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwWebRequest/Exit	OnDestroy	tokenCancelled=False
+511	16400582325.4	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwLoadScene/None	OnDestroy	tokenCancelled=False
+512	16400582325.5	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+513	16400582325.5	8492	1	1	1	ca63bb	player	a2-destroyimmediate	AwLoadScene/Exit	OnDestroy	tokenCancelled=False
+514	16400582325.6	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtYield/None	OnDestroy	tokenCancelled=False
+515	16400582325.6	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtYield/Destroy	OnDestroy	tokenCancelled=True
+516	16400582325.8	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtYield/Exit	OnDestroy	tokenCancelled=False
+517	16400582325.8	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtNextFrame/None	OnDestroy	tokenCancelled=False
+518	16400582325.9	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtNextFrame/Destroy	OnDestroy	tokenCancelled=True
+519	16400582325.9	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtNextFrame/Exit	OnDestroy	tokenCancelled=False
+520	16400582326.0	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelay/None	OnDestroy	tokenCancelled=False
+521	16400582326.0	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelay/Destroy	OnDestroy	tokenCancelled=True
+522	16400582326.0	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelay/Exit	OnDestroy	tokenCancelled=False
+523	16400582326.1	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelayImm/None	OnDestroy	tokenCancelled=False
+524	16400582326.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+525	16400582326.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+526	16400582326.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelayImm/Exit	OnDestroy	tokenCancelled=False
+527	16400582326.3	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtWebRequest/None	OnDestroy	tokenCancelled=False
+528	16400582326.3	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtWebRequest/Destroy	OnDestroy	tokenCancelled=True
+529	16400582326.3	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtWebRequest/Exit	OnDestroy	tokenCancelled=False
+530	16400582326.4	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtLoadScene/None	OnDestroy	tokenCancelled=False
+531	16400582326.4	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+532	16400582326.5	8492	1	1	1	ca63bb	player	a2-destroyimmediate	UtLoadScene/Exit	OnDestroy	tokenCancelled=False
+533	16400582326.6	8492	1	1	1	ca63bb	player	a2-destroyimmediate	TaskYield/None	OnDestroy	tokenCancelled=False
+534	16400582326.6	8492	1	1	1	ca63bb	player	a2-destroyimmediate	TaskDelay/None	OnDestroy	tokenCancelled=False
+535	16400582326.7	8492	1	1	1	ca63bb	player	a2-destroyimmediate	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+536	16400582326.7	8492	1	1	1	ca63bb	player	a2-destroyimmediate	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+537	16400582326.8	8492	1	1	1	ca63bb	player	a2-destroyimmediate	TaskDelay/Exit	OnDestroy	tokenCancelled=False
+538	16400582326.8	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	OnDisable	dctCancelled=False
+539	16400582326.9	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+540	16400582326.9	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+541	16400582327.0	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+542	16400582327.0	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	OnDestroy	dctCancelled=True
+543	16400582327.0	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+544	16400582327.1	8492	1	1	1	ca63bb	player	a2-destroyimmediate	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+545	16400582327.1	8492	1	1	1	ca63bb	player	a2-destroyimmediate	-	event-returned	DestroyImmediate(gameObject)
+546	16400582327.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	TaskYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+547	16400582327.2	8492	1	1	1	ca63bb	player	a2-destroyimmediate	TaskYield/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+548	16400582327.3	8492	1	1	1	ca63bb	player	trace	-	LateUpdate	
+549	16400582330.9	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+550	16400582332.3	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtYield/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+551	16400582332.5	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+552	16400582332.7	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtLoadScene/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+553	16400582332.9	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtYield/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+554	16400582333.0	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtYield/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+555	16400582333.2	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+556	16400582333.4	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtNextFrame/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+557	16400582333.5	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtWebRequest/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+558	16400582333.6	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+559	16400582333.7	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+560	16400582333.8	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtNextFrame/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+561	16400582333.9	8493	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+562	16400582333.9	8493	1	1	1	ca63bb	player	trace	-	Update	
+563	16400582334.0	8493	1	1	1	ca63bb	player	a2-destroyimmediate	AwNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+564	16400582334.0	8493	1	1	1	ca63bb	player	a2-destroyimmediate	AwNextFrame/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+565	16400582334.1	8493	1	1	1	ca63bb	player	a2-destroyimmediate	AwNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+566	16400582334.3	8493	1	1	1	ca63bb	player	a2-destroyimmediate	AwNextFrame/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+567	16400582334.4	8493	1	1	1	ca63bb	player	trace	-	LateUpdate	
+568	16400582335.8	8494	1	1	1	ca63bb	player	trace	-	Update	
+569	16400582335.9	8494	1	1	1	ca63bb	player	trace	-	LateUpdate	
+570	16400582502.1	8624	1	1	1	ca63bb	player	a2-destroyimmediate	AwWebRequest/Destroy	threw	System.OperationCanceledException: Async operation canceled | destroyed=True ctx=UnitySynchronizationContext
+571	16400582505.6	8625	1	1	1	ca63bb	player	a2-destroyimmediate	AwLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+572	16400582507.0	8625	1	1	1	ca63bb	player	a2-destroyimmediate	AwLoadScene/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+573	16400582509.4	8626	1	1	1	ca63bb	player	a2-destroyimmediate	AwLoadScene/Destroy	resumed	destroyed=True ctx=UnitySynchronizationContext
+574	16400582509.9	8626	1	1	1	ca63bb	player	a2-destroyimmediate	AwLoadScene/Destroy	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+575	16400582510.6	8627	1	1	1	ca63bb	player	a2-destroyimmediate	AwLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+576	16400582510.9	8627	1	1	1	ca63bb	player	a2-destroyimmediate	AwLoadScene/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+577	16400582514.5	8628	1	1	1	ca63bb	player	a2-destroyimmediate	UtLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+578	16400582514.7	8628	1	1	1	ca63bb	player	a2-destroyimmediate	UtLoadScene/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+579	16400582515.1	8630	1	1	1	ca63bb	player	a2-destroyimmediate	UtLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+580	16400582515.4	8630	1	1	1	ca63bb	player	a2-destroyimmediate	UtLoadScene/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+581	16400582569.8	8955	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+582	16400582570.1	8955	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+583	16400582570.4	8955	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+584	16400582570.5	8955	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelayImm/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+585	16400582570.6	8955	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+586	16400582570.6	8955	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelayImm/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+587	16400582570.7	8955	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+588	16400582570.7	8955	1	1	1	ca63bb	player	a2-destroyimmediate	UtDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+589	16400582570.8	8955	1	1	1	ca63bb	player	a2-destroyimmediate	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+590	16400582570.8	8955	1	1	1	ca63bb	player	a2-destroyimmediate	AwSeconds/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+591	16400582570.9	8955	1	1	1	ca63bb	player	a2-destroyimmediate	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+592	16400582570.9	8955	1	1	1	ca63bb	player	a2-destroyimmediate	AwSeconds/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+593	16400582583.6	8968	1	1	1	ca63bb	player	a2-destroyimmediate	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+594	16400582583.8	8968	1	1	1	ca63bb	player	a2-destroyimmediate	TaskDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+595	16400582583.8	8968	1	1	1	ca63bb	player	a2-destroyimmediate	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+596	16400582583.9	8968	1	1	1	ca63bb	player	a2-destroyimmediate	TaskDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+597	16400582716.7	9191	1	1	1	ca63bb	player	a2-destroyimmediate	AwWebRequest/None	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+598	16400582720.3	9191	1	1	1	ca63bb	player	a2-destroyimmediate	AwWebRequest/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+599	16400582721.1	9191	1	1	1	ca63bb	player	a2-destroyimmediate	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+600	16400582721.3	9191	1	1	1	ca63bb	player	a2-destroyimmediate	AwWebRequest/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+601	16400582721.4	9191	1	1	1	ca63bb	player	a2-destroyimmediate	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+602	16400582721.5	9191	1	1	1	ca63bb	player	a2-destroyimmediate	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+603	16400583531.3	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtNextFrame/Exit	collected	shutdown=False domainUnload=False
+604	16400583531.6	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	TaskDelay/None	collected	shutdown=False domainUnload=False
+605	16400583531.7	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	AwLoadScene/Destroy	collected	shutdown=False domainUnload=False
+606	16400583531.9	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	AwSeconds/Exit	collected	shutdown=False domainUnload=False
+607	16400583532.0	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	AwSeconds/Destroy	collected	shutdown=False domainUnload=False
+608	16400583532.2	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtNextFrame/Destroy	collected	shutdown=False domainUnload=False
+609	16400583532.4	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtWebRequest/Destroy	collected	shutdown=False domainUnload=False
+610	16400583532.5	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	AwNextFrame/Exit	collected	shutdown=False domainUnload=False
+611	16400583532.6	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtYield/Exit	collected	shutdown=False domainUnload=False
+612	16400583532.8	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtDelayImm/Exit	collected	shutdown=False domainUnload=False
+613	16400583532.9	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	TaskYield/None	collected	shutdown=False domainUnload=False
+614	16400583533.1	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	AwLoadScene/None	collected	shutdown=False domainUnload=False
+615	16400583533.2	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtNextFrame/None	collected	shutdown=False domainUnload=False
+616	16400583533.4	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	AwSeconds/None	collected	shutdown=False domainUnload=False
+617	16400583533.4	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtWebRequest/None	collected	shutdown=False domainUnload=False
+618	16400583533.5	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtLoadScene/Exit	collected	shutdown=False domainUnload=False
+619	16400583533.8	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	AwNextFrame/Destroy	collected	shutdown=False domainUnload=False
+620	16400583533.9	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	AwWebRequest/Exit	collected	shutdown=False domainUnload=False
+621	16400583534.0	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	AwNextFrame/None	collected	shutdown=False domainUnload=False
+622	16400583534.0	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtYield/None	collected	shutdown=False domainUnload=False
+623	16400583534.1	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtDelayImm/Destroy	collected	shutdown=False domainUnload=False
+624	16400583534.1	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtYield/Destroy	collected	shutdown=False domainUnload=False
+625	16400583534.2	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtDelay/Exit	collected	shutdown=False domainUnload=False
+626	16400583534.2	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	AwLoadScene/Exit	collected	shutdown=False domainUnload=False
+627	16400583534.2	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtLoadScene/Destroy	collected	shutdown=False domainUnload=False
+628	16400583534.3	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtDelayImm/None	collected	shutdown=False domainUnload=False
+629	16400583534.3	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	TaskDelay/Exit	collected	shutdown=False domainUnload=False
+630	16400583534.4	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	AwWebRequest/Destroy	collected	shutdown=False domainUnload=False
+631	16400583534.4	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtLoadScene/None	collected	shutdown=False domainUnload=False
+632	16400583534.5	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtDelay/None	collected	shutdown=False domainUnload=False
+633	16400583534.5	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtWebRequest/Exit	collected	shutdown=False domainUnload=False
+634	16400583534.5	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	TaskDelay/Destroy	collected	shutdown=False domainUnload=False
+635	16400583534.7	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	UtDelay/Destroy	collected	shutdown=False domainUnload=False
+636	16400583534.8	~9191	2	0	~1	ca63bb	player	a2-destroyimmediate	AwWebRequest/None	collected	shutdown=False domainUnload=False
+637	16400583537.5	10458	1	1	1	ca63bb	player	a2-destroyimmediate	-	gc-done	
+638	16400583544.2	10459	1	1	1	ca63bb	player	a2-destroyimmediate	-	window-end	
+639	16400583684.5	10644	1	1	1	ca63bb	player	b-deactivate	order	Awake	
+640	16400583684.7	10644	1	1	1	ca63bb	player	b-deactivate	order	dct-access	Awake cancelled=False
+641	16400583697.4	10644	1	1	1	ca63bb	player	b-deactivate	order	ut-gameobject-access	cancelled=False sameAsDct=False
+642	16400583697.5	10644	1	1	1	ca63bb	player	b-deactivate	order	ut-transform-access	cancelled=False sameAsDct=False
+643	16400583697.7	10644	1	1	1	ca63bb	player	b-deactivate	order	ut-component-typed-access	cancelled=False sameAsDct=True
+644	16400583703.3	10644	1	1	1	ca63bb	player	b-deactivate	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+645	16400583703.5	10644	1	1	1	ca63bb	player	b-deactivate	order	OnEnable	dctCancelled=False
+646	16400583703.5	10644	1	1	1	ca63bb	player	b-deactivate	-	begin	probes=35
+647	16400583703.6	10644	1	1	1	ca63bb	player	b-deactivate	Coroutine/None	await-start	
+648	16400583703.6	10644	1	1	1	ca63bb	player	b-deactivate	AwNextFrame/None	await-start	
+649	16400583703.7	10644	1	1	1	ca63bb	player	b-deactivate	AwNextFrame/Destroy	await-start	
+650	16400583703.7	10644	1	1	1	ca63bb	player	b-deactivate	AwNextFrame/Exit	await-start	
+651	16400583704.0	10644	1	1	1	ca63bb	player	b-deactivate	AwSeconds/None	await-start	
+652	16400583704.0	10644	1	1	1	ca63bb	player	b-deactivate	AwSeconds/Destroy	await-start	
+653	16400583704.1	10644	1	1	1	ca63bb	player	b-deactivate	AwSeconds/Exit	await-start	
+654	16400583704.1	10644	1	1	1	ca63bb	player	b-deactivate	AwWebRequest/None	await-start	
+655	16400583704.2	10644	1	1	1	ca63bb	player	b-deactivate	AwWebRequest/Destroy	await-start	
+656	16400583704.3	10644	1	1	1	ca63bb	player	b-deactivate	AwWebRequest/Exit	await-start	
+657	16400583704.3	10644	1	1	1	ca63bb	player	b-deactivate	AwLoadScene/None	await-start	
+658	16400583704.4	10644	1	1	1	ca63bb	player	b-deactivate	AwLoadScene/Destroy	await-start	
+659	16400583704.4	10644	1	1	1	ca63bb	player	b-deactivate	AwLoadScene/Exit	await-start	
+660	16400583704.4	10644	1	1	1	ca63bb	player	b-deactivate	UtYield/None	await-start	
+661	16400583704.5	10644	1	1	1	ca63bb	player	b-deactivate	UtYield/Destroy	await-start	
+662	16400583704.5	10644	1	1	1	ca63bb	player	b-deactivate	UtYield/Exit	await-start	
+663	16400583704.6	10644	1	1	1	ca63bb	player	b-deactivate	UtNextFrame/None	await-start	
+664	16400583704.6	10644	1	1	1	ca63bb	player	b-deactivate	UtNextFrame/Destroy	await-start	
+665	16400583704.6	10644	1	1	1	ca63bb	player	b-deactivate	UtNextFrame/Exit	await-start	
+666	16400583704.8	10644	1	1	1	ca63bb	player	b-deactivate	UtDelay/None	await-start	
+667	16400583704.9	10644	1	1	1	ca63bb	player	b-deactivate	UtDelay/Destroy	await-start	
+668	16400583704.9	10644	1	1	1	ca63bb	player	b-deactivate	UtDelay/Exit	await-start	
+669	16400583705.0	10644	1	1	1	ca63bb	player	b-deactivate	UtDelayImm/None	await-start	
+670	16400583705.0	10644	1	1	1	ca63bb	player	b-deactivate	UtDelayImm/Destroy	await-start	
+671	16400583705.1	10644	1	1	1	ca63bb	player	b-deactivate	UtDelayImm/Exit	await-start	
+672	16400583705.1	10644	1	1	1	ca63bb	player	b-deactivate	UtWebRequest/None	await-start	
+673	16400583705.1	10644	1	1	1	ca63bb	player	b-deactivate	UtWebRequest/Destroy	await-start	
+674	16400583705.2	10644	1	1	1	ca63bb	player	b-deactivate	UtWebRequest/Exit	await-start	
+675	16400583705.2	10644	1	1	1	ca63bb	player	b-deactivate	UtLoadScene/None	await-start	
+676	16400583705.3	10644	1	1	1	ca63bb	player	b-deactivate	UtLoadScene/Destroy	await-start	
+677	16400583705.4	10644	1	1	1	ca63bb	player	b-deactivate	UtLoadScene/Exit	await-start	
+678	16400583705.5	10644	1	1	1	ca63bb	player	b-deactivate	TaskYield/None	await-start	
+679	16400583705.5	10644	1	1	1	ca63bb	player	b-deactivate	TaskDelay/None	await-start	
+680	16400583705.5	10644	1	1	1	ca63bb	player	b-deactivate	TaskDelay/Destroy	await-start	
+681	16400583705.6	10644	1	1	1	ca63bb	player	b-deactivate	TaskDelay/Exit	await-start	
+682	16400583705.6	10644	1	1	1	ca63bb	player	b-deactivate	-	event-call	gameObject.SetActive(false)
+683	16400583705.9	10644	1	1	1	ca63bb	player	b-deactivate	order	OnDisable	dctCancelled=False
+684	16400583706.0	10644	1	1	1	ca63bb	player	b-deactivate	-	event-returned	gameObject.SetActive(false)
+685	16400583706.0	10644	1	1	1	ca63bb	player	b-deactivate	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+686	16400583706.1	10644	1	1	1	ca63bb	player	b-deactivate	TaskYield/None	touch-ok	
+687	16400583706.1	10644	1	1	1	ca63bb	player	trace	-	LateUpdate	
+688	16400583709.0	10645	1	1	1	ca63bb	player	b-deactivate	UtYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+689	16400583709.2	10645	1	1	1	ca63bb	player	b-deactivate	UtYield/None	touch-ok	
+690	16400583709.2	10645	1	1	1	ca63bb	player	b-deactivate	UtYield/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+691	16400583709.3	10645	1	1	1	ca63bb	player	b-deactivate	UtYield/Destroy	touch-ok	
+692	16400583709.3	10645	1	1	1	ca63bb	player	b-deactivate	UtYield/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+693	16400583709.4	10645	1	1	1	ca63bb	player	b-deactivate	UtYield/Exit	touch-ok	
+694	16400583709.4	10645	1	1	1	ca63bb	player	b-deactivate	UtNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+695	16400583709.5	10645	1	1	1	ca63bb	player	b-deactivate	UtNextFrame/None	touch-ok	
+696	16400583709.5	10645	1	1	1	ca63bb	player	b-deactivate	UtNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+697	16400583709.6	10645	1	1	1	ca63bb	player	b-deactivate	UtNextFrame/Destroy	touch-ok	
+698	16400583709.6	10645	1	1	1	ca63bb	player	b-deactivate	UtNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+699	16400583709.7	10645	1	1	1	ca63bb	player	b-deactivate	UtNextFrame/Exit	touch-ok	
+700	16400583715.2	10645	1	1	1	ca63bb	player	trace	-	Update	
+701	16400583715.4	10645	1	1	1	ca63bb	player	b-deactivate	AwNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+702	16400583715.5	10645	1	1	1	ca63bb	player	b-deactivate	AwNextFrame/None	touch-ok	
+703	16400583715.6	10645	1	1	1	ca63bb	player	b-deactivate	AwNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+704	16400583715.7	10645	1	1	1	ca63bb	player	b-deactivate	AwNextFrame/Destroy	touch-ok	
+705	16400583715.8	10645	1	1	1	ca63bb	player	b-deactivate	AwNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+706	16400583715.9	10645	1	1	1	ca63bb	player	b-deactivate	AwNextFrame/Exit	touch-ok	
+707	16400583715.9	10645	1	1	1	ca63bb	player	trace	-	LateUpdate	
+708	16400583716.6	10646	1	1	1	ca63bb	player	trace	-	Update	
+709	16400583716.7	10646	1	1	1	ca63bb	player	trace	-	LateUpdate	
+710	16400583718.5	10647	1	1	1	ca63bb	player	b-deactivate	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+711	16400583718.6	10647	1	1	1	ca63bb	player	b-deactivate	AwLoadScene/None	touch-ok	
+712	16400583763.3	10669	1	1	1	ca63bb	player	b-deactivate	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+713	16400583763.6	10669	1	1	1	ca63bb	player	b-deactivate	AwLoadScene/Destroy	touch-ok	
+714	16400583766.7	10671	1	1	1	ca63bb	player	b-deactivate	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+715	16400583771.1	10671	1	1	1	ca63bb	player	b-deactivate	AwLoadScene/Exit	touch-ok	
+716	16400583771.3	10671	1	1	1	ca63bb	player	b-deactivate	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+717	16400583785.3	10671	1	1	1	ca63bb	player	b-deactivate	UtWebRequest/Destroy	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+718	16400583785.4	10671	1	1	1	ca63bb	player	b-deactivate	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+719	16400583792.7	10672	1	1	1	ca63bb	player	b-deactivate	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+720	16400583792.9	10672	1	1	1	ca63bb	player	b-deactivate	AwWebRequest/Exit	touch-ok	
+721	16400583793.0	10672	1	1	1	ca63bb	player	b-deactivate	AwWebRequest/Destroy	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+722	16400583793.0	10672	1	1	1	ca63bb	player	b-deactivate	AwWebRequest/Destroy	touch-ok	
+723	16400583793.0	10672	1	1	1	ca63bb	player	b-deactivate	AwWebRequest/None	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+724	16400583793.1	10672	1	1	1	ca63bb	player	b-deactivate	AwWebRequest/None	touch-ok	
+725	16400583793.3	10673	1	1	1	ca63bb	player	b-deactivate	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+726	16400583793.4	10673	1	1	1	ca63bb	player	b-deactivate	UtLoadScene/None	touch-ok	
+727	16400583793.7	10674	1	1	1	ca63bb	player	b-deactivate	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+728	16400583793.8	10674	1	1	1	ca63bb	player	b-deactivate	UtLoadScene/Destroy	touch-ok	
+729	16400583793.9	10675	1	1	1	ca63bb	player	b-deactivate	UtLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+730	16400583794.0	10675	1	1	1	ca63bb	player	b-deactivate	UtLoadScene/Exit	touch-ok	
+731	16400583884.9	11163	1	1	1	ca63bb	player	b-deactivate	UtDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+732	16400583937.1	11163	1	1	1	ca63bb	player	b-deactivate	UtDelay/None	touch-ok	
+733	16400583937.6	11163	1	1	1	ca63bb	player	b-deactivate	UtDelayImm/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+734	16400583939.9	11163	1	1	1	ca63bb	player	b-deactivate	UtDelayImm/None	touch-ok	
+735	16400583940.0	11163	1	1	1	ca63bb	player	b-deactivate	UtDelayImm/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+736	16400583940.2	11163	1	1	1	ca63bb	player	b-deactivate	UtDelayImm/Destroy	touch-ok	
+737	16400583940.3	11163	1	1	1	ca63bb	player	b-deactivate	UtDelayImm/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+738	16400583940.4	11163	1	1	1	ca63bb	player	b-deactivate	UtDelayImm/Exit	touch-ok	
+739	16400583940.4	11163	1	1	1	ca63bb	player	b-deactivate	UtDelay/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+740	16400583940.5	11163	1	1	1	ca63bb	player	b-deactivate	UtDelay/Exit	touch-ok	
+741	16400583940.6	11163	1	1	1	ca63bb	player	b-deactivate	UtDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+742	16400583941.0	11163	1	1	1	ca63bb	player	b-deactivate	UtDelay/Destroy	touch-ok	
+743	16400583941.1	11163	1	1	1	ca63bb	player	b-deactivate	AwSeconds/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+744	16400583941.1	11163	1	1	1	ca63bb	player	b-deactivate	AwSeconds/None	touch-ok	
+745	16400583941.2	11163	1	1	1	ca63bb	player	b-deactivate	AwSeconds/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+746	16400583941.2	11163	1	1	1	ca63bb	player	b-deactivate	AwSeconds/Destroy	touch-ok	
+747	16400583941.3	11163	1	1	1	ca63bb	player	b-deactivate	AwSeconds/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+748	16400583941.3	11163	1	1	1	ca63bb	player	b-deactivate	AwSeconds/Exit	touch-ok	
+749	16400583969.3	11166	1	1	1	ca63bb	player	b-deactivate	TaskDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+750	16400583969.6	11166	1	1	1	ca63bb	player	b-deactivate	TaskDelay/None	touch-ok	
+751	16400583970.0	11166	1	1	1	ca63bb	player	b-deactivate	TaskDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+752	16400583970.0	11166	1	1	1	ca63bb	player	b-deactivate	TaskDelay/Destroy	touch-ok	
+753	16400583970.1	11166	1	1	1	ca63bb	player	b-deactivate	TaskDelay/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+754	16400583992.1	11166	1	1	1	ca63bb	player	b-deactivate	TaskDelay/Exit	touch-ok	
+755	16400584909.7	~11166	2	0	~1	ca63bb	player	b-deactivate	TaskDelay/None	collected	shutdown=False domainUnload=False
+756	16400584909.8	~11166	2	0	~1	ca63bb	player	b-deactivate	UtNextFrame/Destroy	collected	shutdown=False domainUnload=False
+757	16400584909.9	~11166	2	0	~1	ca63bb	player	b-deactivate	UtWebRequest/Destroy	collected	shutdown=False domainUnload=False
+758	16400584910.0	~11166	2	0	~1	ca63bb	player	b-deactivate	AwLoadScene/None	collected	shutdown=False domainUnload=False
+759	16400584910.0	~11166	2	0	~1	ca63bb	player	b-deactivate	AwSeconds/Destroy	collected	shutdown=False domainUnload=False
+760	16400584910.1	~11166	2	0	~1	ca63bb	player	b-deactivate	AwWebRequest/Exit	collected	shutdown=False domainUnload=False
+761	16400584910.1	~11166	2	0	~1	ca63bb	player	b-deactivate	UtWebRequest/None	collected	shutdown=False domainUnload=False
+762	16400584910.2	~11166	2	0	~1	ca63bb	player	b-deactivate	AwSeconds/None	collected	shutdown=False domainUnload=False
+763	16400584910.2	~11166	2	0	~1	ca63bb	player	b-deactivate	AwNextFrame/Exit	collected	shutdown=False domainUnload=False
+764	16400584910.3	~11166	2	0	~1	ca63bb	player	b-deactivate	UtNextFrame/None	collected	shutdown=False domainUnload=False
+765	16400584910.3	~11166	2	0	~1	ca63bb	player	b-deactivate	UtYield/Destroy	collected	shutdown=False domainUnload=False
+766	16400584910.4	~11166	2	0	~1	ca63bb	player	b-deactivate	UtDelayImm/Exit	collected	shutdown=False domainUnload=False
+767	16400584910.4	~11166	2	0	~1	ca63bb	player	b-deactivate	UtYield/Exit	collected	shutdown=False domainUnload=False
+768	16400584910.5	~11166	2	0	~1	ca63bb	player	b-deactivate	UtYield/None	collected	shutdown=False domainUnload=False
+769	16400584910.5	~11166	2	0	~1	ca63bb	player	b-deactivate	UtDelayImm/Destroy	collected	shutdown=False domainUnload=False
+770	16400584910.5	~11166	2	0	~1	ca63bb	player	b-deactivate	AwNextFrame/Destroy	collected	shutdown=False domainUnload=False
+771	16400584910.6	~11166	2	0	~1	ca63bb	player	b-deactivate	TaskYield/None	collected	shutdown=False domainUnload=False
+772	16400584910.8	~11166	2	0	~1	ca63bb	player	b-deactivate	AwWebRequest/Destroy	collected	shutdown=False domainUnload=False
+773	16400584910.8	~11166	2	0	~1	ca63bb	player	b-deactivate	UtDelayImm/None	collected	shutdown=False domainUnload=False
+774	16400584910.9	~11166	2	0	~1	ca63bb	player	b-deactivate	AwLoadScene/Exit	collected	shutdown=False domainUnload=False
+775	16400584910.9	~11166	2	0	~1	ca63bb	player	b-deactivate	AwNextFrame/None	collected	shutdown=False domainUnload=False
+776	16400584911.0	~11166	2	0	~1	ca63bb	player	b-deactivate	UtLoadScene/Exit	collected	shutdown=False domainUnload=False
+777	16400584911.0	~11166	2	0	~1	ca63bb	player	b-deactivate	UtDelay/Exit	collected	shutdown=False domainUnload=False
+778	16400584911.0	~11166	2	0	~1	ca63bb	player	b-deactivate	UtLoadScene/Destroy	collected	shutdown=False domainUnload=False
+779	16400584911.1	~11166	2	0	~1	ca63bb	player	b-deactivate	TaskDelay/Exit	collected	shutdown=False domainUnload=False
+780	16400584911.1	~11166	2	0	~1	ca63bb	player	b-deactivate	AwSeconds/Exit	collected	shutdown=False domainUnload=False
+781	16400584911.2	~11166	2	0	~1	ca63bb	player	b-deactivate	AwWebRequest/None	collected	shutdown=False domainUnload=False
+782	16400584911.2	~11166	2	0	~1	ca63bb	player	b-deactivate	UtDelay/Destroy	collected	shutdown=False domainUnload=False
+783	16400584911.3	~11166	2	0	~1	ca63bb	player	b-deactivate	UtLoadScene/None	collected	shutdown=False domainUnload=False
+784	16400584911.3	~11166	2	0	~1	ca63bb	player	b-deactivate	AwLoadScene/Destroy	collected	shutdown=False domainUnload=False
+785	16400584911.3	~11166	2	0	~1	ca63bb	player	b-deactivate	UtNextFrame/Exit	collected	shutdown=False domainUnload=False
+786	16400584911.4	~11166	2	0	~1	ca63bb	player	b-deactivate	TaskDelay/Destroy	collected	shutdown=False domainUnload=False
+787	16400584911.4	~11166	2	0	~1	ca63bb	player	b-deactivate	UtWebRequest/Exit	collected	shutdown=False domainUnload=False
+788	16400584911.6	~11166	2	0	~1	ca63bb	player	b-deactivate	UtDelay/None	collected	shutdown=False domainUnload=False
+789	16400584911.9	12195	1	1	1	ca63bb	player	b-deactivate	-	gc-done	
+790	16400584912.2	12196	1	1	1	ca63bb	player	b-deactivate	-	window-end	
+791	16400584912.3	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	Coroutine/None	OnDestroy	tokenCancelled=False
+792	16400584912.3	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	AwNextFrame/None	OnDestroy	tokenCancelled=False
+793	16400584915.2	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+794	16400584915.3	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	AwNextFrame/Exit	OnDestroy	tokenCancelled=False
+795	16400584915.3	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	AwSeconds/None	OnDestroy	tokenCancelled=False
+796	16400584915.4	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+797	16400584915.5	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	AwSeconds/Exit	OnDestroy	tokenCancelled=False
+798	16400584915.5	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	AwWebRequest/None	OnDestroy	tokenCancelled=False
+799	16400584915.6	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	AwWebRequest/Destroy	OnDestroy	tokenCancelled=True
+800	16400584915.6	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	AwWebRequest/Exit	OnDestroy	tokenCancelled=False
+801	16400584915.7	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	AwLoadScene/None	OnDestroy	tokenCancelled=False
+802	16400584915.7	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+803	16400584915.7	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	AwLoadScene/Exit	OnDestroy	tokenCancelled=False
+804	16400584915.8	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtYield/None	OnDestroy	tokenCancelled=False
+805	16400584915.8	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtYield/Destroy	OnDestroy	tokenCancelled=True
+806	16400584916.1	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtYield/Exit	OnDestroy	tokenCancelled=False
+807	16400584916.1	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtNextFrame/None	OnDestroy	tokenCancelled=False
+808	16400584916.2	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtNextFrame/Destroy	OnDestroy	tokenCancelled=True
+809	16400584916.2	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtNextFrame/Exit	OnDestroy	tokenCancelled=False
+810	16400584916.2	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtDelay/None	OnDestroy	tokenCancelled=False
+811	16400584916.3	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtDelay/Destroy	OnDestroy	tokenCancelled=True
+812	16400584916.3	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtDelay/Exit	OnDestroy	tokenCancelled=False
+813	16400584916.4	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtDelayImm/None	OnDestroy	tokenCancelled=False
+814	16400584916.4	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+815	16400584916.5	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtDelayImm/Exit	OnDestroy	tokenCancelled=False
+816	16400584916.5	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtWebRequest/None	OnDestroy	tokenCancelled=False
+817	16400584916.5	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtWebRequest/Destroy	OnDestroy	tokenCancelled=True
+818	16400584916.6	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtWebRequest/Exit	OnDestroy	tokenCancelled=False
+819	16400584916.6	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtLoadScene/None	OnDestroy	tokenCancelled=False
+820	16400584916.7	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+821	16400584916.7	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	UtLoadScene/Exit	OnDestroy	tokenCancelled=False
+822	16400584916.9	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	TaskYield/None	OnDestroy	tokenCancelled=False
+823	16400584916.9	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	TaskDelay/None	OnDestroy	tokenCancelled=False
+824	16400584917.0	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+825	16400584917.0	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	TaskDelay/Exit	OnDestroy	tokenCancelled=False
+826	16400584917.0	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+827	16400584917.1	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+828	16400584917.1	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+829	16400584917.2	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	order	OnDestroy	dctCancelled=True
+830	16400584917.2	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+831	16400584917.3	12196	1	1	1	ca63bb	player+cleanup	b-deactivate	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+832	16400585034.8	12572	1	1	1	ca63bb	player	c1-loadscene-single	order	Awake	
+833	16400585034.9	12572	1	1	1	ca63bb	player	c1-loadscene-single	order	dct-access	Awake cancelled=False
+834	16400585035.0	12572	1	1	1	ca63bb	player	c1-loadscene-single	order	ut-gameobject-access	cancelled=False sameAsDct=False
+835	16400585035.1	12572	1	1	1	ca63bb	player	c1-loadscene-single	order	ut-transform-access	cancelled=False sameAsDct=False
+836	16400585036.0	12572	1	1	1	ca63bb	player	c1-loadscene-single	order	ut-component-typed-access	cancelled=False sameAsDct=True
+837	16400585036.5	12572	1	1	1	ca63bb	player	c1-loadscene-single	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+838	16400585036.6	12572	1	1	1	ca63bb	player	c1-loadscene-single	order	OnEnable	dctCancelled=False
+839	16400585037.0	12572	1	1	1	ca63bb	player	c1-loadscene-single	-	begin	probes=35
+840	16400585037.1	12572	1	1	1	ca63bb	player	c1-loadscene-single	Coroutine/None	await-start	
+841	16400585037.2	12572	1	1	1	ca63bb	player	c1-loadscene-single	AwNextFrame/None	await-start	
+842	16400585037.3	12572	1	1	1	ca63bb	player	c1-loadscene-single	AwNextFrame/Destroy	await-start	
+843	16400585037.5	12572	1	1	1	ca63bb	player	c1-loadscene-single	AwNextFrame/Exit	await-start	
+844	16400585037.6	12572	1	1	1	ca63bb	player	c1-loadscene-single	AwSeconds/None	await-start	
+845	16400585037.7	12572	1	1	1	ca63bb	player	c1-loadscene-single	AwSeconds/Destroy	await-start	
+846	16400585037.8	12572	1	1	1	ca63bb	player	c1-loadscene-single	AwSeconds/Exit	await-start	
+847	16400585037.9	12572	1	1	1	ca63bb	player	c1-loadscene-single	AwWebRequest/None	await-start	
+848	16400585038.0	12572	1	1	1	ca63bb	player	c1-loadscene-single	AwWebRequest/Destroy	await-start	
+849	16400585038.1	12572	1	1	1	ca63bb	player	c1-loadscene-single	AwWebRequest/Exit	await-start	
+850	16400585038.3	12572	1	1	1	ca63bb	player	c1-loadscene-single	AwLoadScene/None	await-start	
+851	16400585038.4	12572	1	1	1	ca63bb	player	c1-loadscene-single	AwLoadScene/Destroy	await-start	
+852	16400585038.6	12572	1	1	1	ca63bb	player	c1-loadscene-single	AwLoadScene/Exit	await-start	
+853	16400585039.2	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtYield/None	await-start	
+854	16400585039.2	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtYield/Destroy	await-start	
+855	16400585039.3	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtYield/Exit	await-start	
+856	16400585039.4	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtNextFrame/None	await-start	
+857	16400585039.4	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtNextFrame/Destroy	await-start	
+858	16400585039.5	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtNextFrame/Exit	await-start	
+859	16400585039.5	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtDelay/None	await-start	
+860	16400585039.6	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtDelay/Destroy	await-start	
+861	16400585039.6	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtDelay/Exit	await-start	
+862	16400585039.7	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtDelayImm/None	await-start	
+863	16400585039.7	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtDelayImm/Destroy	await-start	
+864	16400585039.7	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtDelayImm/Exit	await-start	
+865	16400585039.8	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtWebRequest/None	await-start	
+866	16400585039.9	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtWebRequest/Destroy	await-start	
+867	16400585039.9	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtWebRequest/Exit	await-start	
+868	16400585040.0	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtLoadScene/None	await-start	
+869	16400585040.2	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtLoadScene/Destroy	await-start	
+870	16400585040.3	12572	1	1	1	ca63bb	player	c1-loadscene-single	UtLoadScene/Exit	await-start	
+871	16400585040.4	12572	1	1	1	ca63bb	player	c1-loadscene-single	TaskYield/None	await-start	
+872	16400585040.4	12572	1	1	1	ca63bb	player	c1-loadscene-single	TaskDelay/None	await-start	
+873	16400585040.5	12572	1	1	1	ca63bb	player	c1-loadscene-single	TaskDelay/Destroy	await-start	
+874	16400585050.7	12572	1	1	1	ca63bb	player	c1-loadscene-single	TaskDelay/Exit	await-start	
+875	16400585050.9	12572	1	1	1	ca63bb	player	c1-loadscene-single	-	event-call	SceneManager.LoadScene(Empty, Single)
+876	16400585051.1	12572	1	1	1	ca63bb	player	c1-loadscene-single	-	event-returned	SceneManager.LoadScene(Empty, Single)
+877	16400585051.2	12572	1	1	1	ca63bb	player	c1-loadscene-single	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+878	16400585051.3	12572	1	1	1	ca63bb	player	c1-loadscene-single	TaskYield/None	touch-ok	
+879	16400585051.4	12572	1	1	1	ca63bb	player	trace	-	LateUpdate	
+880	16400585051.6	12572	1	1	1	ca63bb	player	c1-loadscene-single	order	Start	dctCancelled=False
+881	16400585060.3	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtWebRequest/Destroy	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+882	16400585060.4	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwWebRequest/None	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+883	16400585060.7	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwWebRequest/None	touch-ok	
+884	16400585060.8	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+885	16400585060.9	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwLoadScene/None	touch-ok	
+886	16400585061.1	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+887	16400585061.2	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwLoadScene/Destroy	touch-ok	
+888	16400585061.2	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+889	16400585061.3	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwLoadScene/Exit	touch-ok	
+890	16400585061.3	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+891	16400585061.4	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtLoadScene/None	touch-ok	
+892	16400585061.4	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+893	16400585061.5	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtLoadScene/Destroy	touch-ok	
+894	16400585061.5	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+895	16400585061.5	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtLoadScene/Exit	touch-ok	
+896	16400585061.6	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtDelay/None	OnDestroy	tokenCancelled=False
+897	16400585061.7	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtWebRequest/Exit	OnDestroy	tokenCancelled=False
+898	16400585061.7	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwLoadScene/None	OnDestroy	tokenCancelled=False
+899	16400585061.7	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtNextFrame/None	OnDestroy	tokenCancelled=False
+900	16400585061.8	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+901	16400585061.8	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtDelay/Exit	OnDestroy	tokenCancelled=False
+902	16400585061.9	12573	1	1	1	ca63bb	player	c1-loadscene-single	TaskDelay/None	OnDestroy	tokenCancelled=False
+903	16400585062.0	12573	1	1	1	ca63bb	player	c1-loadscene-single	TaskDelay/Exit	OnDestroy	tokenCancelled=False
+904	16400585062.1	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtWebRequest/Destroy	OnDestroy	tokenCancelled=True
+905	16400585062.1	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwLoadScene/Exit	OnDestroy	tokenCancelled=False
+906	16400585062.2	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtYield/Destroy	OnDestroy	tokenCancelled=True
+907	16400585062.3	12573	1	1	1	ca63bb	player	c1-loadscene-single	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+908	16400585062.3	12573	1	1	1	ca63bb	player	c1-loadscene-single	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+909	16400585062.3	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtDelayImm/None	OnDestroy	tokenCancelled=False
+910	16400585062.4	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtNextFrame/Exit	OnDestroy	tokenCancelled=False
+911	16400585062.4	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwWebRequest/None	OnDestroy	tokenCancelled=False
+912	16400585062.5	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtWebRequest/None	OnDestroy	tokenCancelled=False
+913	16400585062.5	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwSeconds/Exit	OnDestroy	tokenCancelled=False
+914	16400585062.5	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtYield/Exit	OnDestroy	tokenCancelled=False
+915	16400585062.6	12573	1	1	1	ca63bb	player	c1-loadscene-single	Coroutine/None	OnDestroy	tokenCancelled=False
+916	16400585062.6	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+917	16400585062.7	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+918	16400585062.8	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+919	16400585062.8	12573	1	1	1	ca63bb	player	c1-loadscene-single	TaskYield/None	OnDestroy	tokenCancelled=False
+920	16400585062.9	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+921	16400585063.1	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+922	16400585063.1	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtYield/None	OnDestroy	tokenCancelled=False
+923	16400585063.2	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+924	16400585063.2	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+925	16400585063.3	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtLoadScene/None	OnDestroy	tokenCancelled=False
+926	16400585063.3	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwNextFrame/None	OnDestroy	tokenCancelled=False
+927	16400585063.4	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwNextFrame/Exit	OnDestroy	tokenCancelled=False
+928	16400585063.4	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtDelayImm/Exit	OnDestroy	tokenCancelled=False
+929	16400585063.5	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtNextFrame/Destroy	OnDestroy	tokenCancelled=True
+930	16400585063.5	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwWebRequest/Exit	OnDestroy	tokenCancelled=False
+931	16400585063.5	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwWebRequest/Destroy	OnDestroy	tokenCancelled=True
+932	16400585063.6	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwSeconds/None	OnDestroy	tokenCancelled=False
+933	16400585063.6	12573	1	1	1	ca63bb	player	c1-loadscene-single	order	OnDisable	dctCancelled=False
+934	16400585063.7	12573	1	1	1	ca63bb	player	c1-loadscene-single	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+935	16400585063.7	12573	1	1	1	ca63bb	player	c1-loadscene-single	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+936	16400585063.7	12573	1	1	1	ca63bb	player	c1-loadscene-single	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+937	16400585063.8	12573	1	1	1	ca63bb	player	c1-loadscene-single	order	OnDestroy	dctCancelled=True
+938	16400585064.0	12573	1	1	1	ca63bb	player	c1-loadscene-single	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+939	16400585064.0	12573	1	1	1	ca63bb	player	c1-loadscene-single	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+940	16400585064.1	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtDelay/Destroy	OnDestroy	tokenCancelled=True
+941	16400585064.1	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtLoadScene/Exit	OnDestroy	tokenCancelled=False
+942	16400585064.6	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	UtLoadScene/None	collected	shutdown=False domainUnload=False
+943	16400585064.8	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	AwLoadScene/Exit	collected	shutdown=False domainUnload=False
+944	16400585064.9	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	AwSeconds/Destroy	collected	shutdown=False domainUnload=False
+945	16400585065.0	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	AwLoadScene/Destroy	collected	shutdown=False domainUnload=False
+946	16400585065.1	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	TaskDelay/Destroy	collected	shutdown=False domainUnload=False
+947	16400585065.2	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	AwLoadScene/None	collected	shutdown=False domainUnload=False
+948	16400585065.3	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	UtWebRequest/Destroy	collected	shutdown=False domainUnload=False
+949	16400585065.4	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	UtLoadScene/Exit	collected	shutdown=False domainUnload=False
+950	16400585065.5	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	AwNextFrame/Destroy	collected	shutdown=False domainUnload=False
+951	16400585065.5	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	UtLoadScene/Destroy	collected	shutdown=False domainUnload=False
+952	16400585065.6	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	UtDelayImm/Destroy	collected	shutdown=False domainUnload=False
+953	16400585065.7	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	AwWebRequest/None	collected	shutdown=False domainUnload=False
+954	16400585065.8	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	TaskYield/None	collected	shutdown=False domainUnload=False
+955	16400585071.9	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+956	16400585072.2	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtYield/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+957	16400585072.3	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+958	16400585072.5	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtYield/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+959	16400585073.3	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtYield/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+960	16400585073.5	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+961	16400585073.5	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtNextFrame/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+962	16400585073.6	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+963	16400585073.8	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+964	16400585074.0	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtNextFrame/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+965	16400585074.1	12573	1	1	1	ca63bb	player	c1-loadscene-single	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+966	16400585074.1	12573	1	1	1	ca63bb	player	trace	-	Update	
+967	16400585074.2	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+968	16400585074.3	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwNextFrame/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+969	16400585074.3	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+970	16400585074.4	12573	1	1	1	ca63bb	player	c1-loadscene-single	AwNextFrame/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+971	16400585074.4	12573	1	1	1	ca63bb	player	trace	-	LateUpdate	
+972	16400585074.7	12574	1	1	1	ca63bb	player	trace	-	Update	
+973	16400585074.8	12574	1	1	1	ca63bb	player	trace	-	LateUpdate	
+974	16400585075.2	~12573	2	0	~1	ca63bb	player	c1-loadscene-single	UtYield/Destroy	collected	shutdown=False domainUnload=False
+975	16400585075.6	~12574	2	0	~1	ca63bb	player	c1-loadscene-single	UtYield/None	collected	shutdown=False domainUnload=False
+976	16400585140.7	12836	1	1	1	ca63bb	player	c1-loadscene-single	AwWebRequest/Destroy	threw	System.OperationCanceledException: Async operation canceled | destroyed=True ctx=UnitySynchronizationContext
+977	16400585141.0	12836	1	1	1	ca63bb	player	c1-loadscene-single	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+978	16400585141.4	12836	1	1	1	ca63bb	player	c1-loadscene-single	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+979	16400585141.5	12836	1	1	1	ca63bb	player	c1-loadscene-single	AwWebRequest/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+980	16400585141.7	12836	1	1	1	ca63bb	player	c1-loadscene-single	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+981	16400585274.3	13332	1	1	1	ca63bb	player	c1-loadscene-single	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+982	16400585274.6	13332	1	1	1	ca63bb	player	c1-loadscene-single	UtDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+983	16400585274.8	13332	1	1	1	ca63bb	player	c1-loadscene-single	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+984	16400585275.0	13332	1	1	1	ca63bb	player	c1-loadscene-single	UtDelayImm/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+985	16400585275.2	13332	1	1	1	ca63bb	player	c1-loadscene-single	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+986	16400585275.4	13332	1	1	1	ca63bb	player	c1-loadscene-single	UtDelayImm/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+987	16400585275.5	13332	1	1	1	ca63bb	player	c1-loadscene-single	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+988	16400585275.7	13332	1	1	1	ca63bb	player	c1-loadscene-single	UtDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+989	16400585285.2	13357	1	1	1	ca63bb	player	c1-loadscene-single	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+990	16400585286.0	13357	1	1	1	ca63bb	player	c1-loadscene-single	AwSeconds/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+991	16400585286.1	13357	1	1	1	ca63bb	player	c1-loadscene-single	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+992	16400585286.2	13357	1	1	1	ca63bb	player	c1-loadscene-single	AwSeconds/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+993	16400585298.6	13473	1	1	1	ca63bb	player	c1-loadscene-single	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+994	16400585306.8	13473	1	1	1	ca63bb	player	c1-loadscene-single	TaskDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+995	16400585309.8	13474	1	1	1	ca63bb	player	c1-loadscene-single	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+996	16400585309.9	13474	1	1	1	ca63bb	player	c1-loadscene-single	TaskDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+997	16400586253.7	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	AwSeconds/Exit	collected	shutdown=False domainUnload=False
+998	16400586253.8	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	TaskDelay/Exit	collected	shutdown=False domainUnload=False
+999	16400586253.9	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	UtDelayImm/None	collected	shutdown=False domainUnload=False
+1000	16400586253.9	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	UtDelay/Destroy	collected	shutdown=False domainUnload=False
+1001	16400586254.0	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	UtDelay/Exit	collected	shutdown=False domainUnload=False
+1002	16400586254.0	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	UtDelay/None	collected	shutdown=False domainUnload=False
+1003	16400586254.0	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	UtNextFrame/Exit	collected	shutdown=False domainUnload=False
+1004	16400586254.1	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	UtWebRequest/Exit	collected	shutdown=False domainUnload=False
+1005	16400586254.1	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	TaskDelay/None	collected	shutdown=False domainUnload=False
+1006	16400586254.1	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	AwSeconds/None	collected	shutdown=False domainUnload=False
+1007	16400586254.2	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	UtNextFrame/Destroy	collected	shutdown=False domainUnload=False
+1008	16400586254.2	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	AwWebRequest/Exit	collected	shutdown=False domainUnload=False
+1009	16400586254.2	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	UtYield/Exit	collected	shutdown=False domainUnload=False
+1010	16400586254.3	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	UtWebRequest/None	collected	shutdown=False domainUnload=False
+1011	16400586254.3	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	AwNextFrame/Exit	collected	shutdown=False domainUnload=False
+1012	16400586254.4	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	UtNextFrame/None	collected	shutdown=False domainUnload=False
+1013	16400586254.5	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	UtDelayImm/Exit	collected	shutdown=False domainUnload=False
+1014	16400586254.6	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	AwWebRequest/Destroy	collected	shutdown=False domainUnload=False
+1015	16400586254.6	~13474	2	0	~1	ca63bb	player	c1-loadscene-single	AwNextFrame/None	collected	shutdown=False domainUnload=False
+1016	16400586266.2	16116	1	1	1	ca63bb	player	c1-loadscene-single	-	gc-done	
+1017	16400586270.7	16117	1	1	1	ca63bb	player	c1-loadscene-single	-	window-end	
+1018	16400586453.2	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	order	Awake	
+1019	16400586462.7	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	order	dct-access	Awake cancelled=False
+1020	16400586463.1	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	order	ut-gameobject-access	cancelled=False sameAsDct=False
+1021	16400586463.2	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	order	ut-transform-access	cancelled=False sameAsDct=False
+1022	16400586463.3	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	order	ut-component-typed-access	cancelled=False sameAsDct=True
+1023	16400586463.3	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+1024	16400586463.3	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	order	OnEnable	dctCancelled=False
+1025	16400586463.4	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	-	begin	probes=35
+1026	16400586463.4	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	Coroutine/None	await-start	
+1027	16400586463.5	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/None	await-start	
+1028	16400586463.5	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/Destroy	await-start	
+1029	16400586463.6	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/Exit	await-start	
+1030	16400586463.9	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	AwSeconds/None	await-start	
+1031	16400586463.9	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	AwSeconds/Destroy	await-start	
+1032	16400586464.0	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	AwSeconds/Exit	await-start	
+1033	16400586464.0	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/None	await-start	
+1034	16400586464.1	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/Destroy	await-start	
+1035	16400586464.1	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/Exit	await-start	
+1036	16400586464.2	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/None	await-start	
+1037	16400586464.2	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/Destroy	await-start	
+1038	16400586464.3	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/Exit	await-start	
+1039	16400586464.3	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtYield/None	await-start	
+1040	16400586464.4	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtYield/Destroy	await-start	
+1041	16400586464.4	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtYield/Exit	await-start	
+1042	16400586464.5	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/None	await-start	
+1043	16400586464.5	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/Destroy	await-start	
+1044	16400586464.5	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/Exit	await-start	
+1045	16400586464.6	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelay/None	await-start	
+1046	16400586464.8	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelay/Destroy	await-start	
+1047	16400586464.8	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelay/Exit	await-start	
+1048	16400586464.9	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/None	await-start	
+1049	16400586464.9	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/Destroy	await-start	
+1050	16400586464.9	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/Exit	await-start	
+1051	16400586465.0	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtWebRequest/None	await-start	
+1052	16400586465.0	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtWebRequest/Destroy	await-start	
+1053	16400586465.1	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtWebRequest/Exit	await-start	
+1054	16400586465.1	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/None	await-start	
+1055	16400586465.2	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/Destroy	await-start	
+1056	16400586465.2	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/Exit	await-start	
+1057	16400586465.3	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskYield/None	await-start	
+1058	16400586465.3	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskDelay/None	await-start	
+1059	16400586465.4	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskDelay/Destroy	await-start	
+1060	16400586465.4	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskDelay/Exit	await-start	
+1061	16400586469.9	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	-	event-call	SceneManager.UnloadSceneAsync(scene)
+1062	16400586471.3	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	-	event-returned	SceneManager.UnloadSceneAsync(scene)
+1063	16400586473.7	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1064	16400586473.8	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskYield/None	touch-ok	
+1065	16400586474.7	16486	1	1	1	ca63bb	player	trace	-	LateUpdate	
+1066	16400586478.2	16486	1	1	1	ca63bb	player	c2-unloadsceneasync	order	Start	dctCancelled=False
+1067	16400586479.0	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	UtYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1068	16400586479.1	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	UtYield/None	touch-ok	
+1069	16400586479.2	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	UtYield/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1070	16400586479.2	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	UtYield/Destroy	touch-ok	
+1071	16400586479.3	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	UtYield/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1072	16400586479.4	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	UtYield/Exit	touch-ok	
+1073	16400586479.4	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1074	16400586479.7	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/None	touch-ok	
+1075	16400586479.7	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1076	16400586479.8	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/Destroy	touch-ok	
+1077	16400586479.8	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1078	16400586480.0	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/Exit	touch-ok	
+1079	16400586480.3	16487	1	1	1	ca63bb	player	trace	-	Update	
+1080	16400586480.4	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1081	16400586480.5	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/None	touch-ok	
+1082	16400586480.6	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1083	16400586480.7	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/Destroy	touch-ok	
+1084	16400586480.7	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1085	16400586480.8	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/Exit	touch-ok	
+1086	16400586480.9	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	Coroutine/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1087	16400586480.9	16487	1	1	1	ca63bb	player	c2-unloadsceneasync	Coroutine/None	touch-ok	
+1088	16400586481.0	16487	1	1	1	ca63bb	player	trace	-	LateUpdate	
+1089	16400586481.4	16488	1	1	1	ca63bb	player	trace	-	Update	
+1090	16400586481.6	16488	1	1	1	ca63bb	player	trace	-	LateUpdate	
+1091	16400586606.1	16941	1	1	1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1092	16400586606.2	16941	1	1	1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/None	touch-ok	
+1093	16400586687.9	16994	1	1	1	ca63bb	player	c2-unloadsceneasync	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+1094	16400586700.0	16994	1	1	1	ca63bb	player	c2-unloadsceneasync	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+1095	16400586702.2	16994	1	1	1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+1096	16400586704.0	16994	1	1	1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/Exit	touch-ok	
+1097	16400586704.3	16994	1	1	1	ca63bb	player	c2-unloadsceneasync	UtWebRequest/Destroy	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+1098	16400586705.0	16994	1	1	1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/Destroy	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+1099	16400586705.0	16994	1	1	1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/Destroy	touch-ok	
+1100	16400586705.1	16994	1	1	1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/None	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+1101	16400586705.2	16994	1	1	1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/None	touch-ok	
+1102	16400586705.8	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1103	16400586705.9	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/Destroy	touch-ok	
+1104	16400586706.0	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1105	16400586706.0	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/Exit	touch-ok	
+1106	16400586706.1	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelay/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1107	16400586706.1	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelay/Exit	touch-ok	
+1108	16400586706.2	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1109	16400586706.2	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelay/Destroy	touch-ok	
+1110	16400586706.3	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1111	16400586706.3	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelay/None	touch-ok	
+1112	16400586706.4	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1113	16400586706.6	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/None	touch-ok	
+1114	16400586706.6	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1115	16400586706.7	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/Destroy	touch-ok	
+1116	16400586706.7	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	AwSeconds/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1117	16400586706.8	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	AwSeconds/None	touch-ok	
+1118	16400586706.8	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	AwSeconds/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1119	16400586706.9	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	AwSeconds/Destroy	touch-ok	
+1120	16400586706.9	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	AwSeconds/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1121	16400586707.0	16995	1	1	1	ca63bb	player	c2-unloadsceneasync	AwSeconds/Exit	touch-ok	
+1122	16400586708.6	16996	1	1	1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1123	16400586708.8	16996	1	1	1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/Exit	touch-ok	
+1124	16400586711.2	16997	1	1	1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1125	16400586711.4	16997	1	1	1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/None	touch-ok	
+1126	16400586713.2	16998	1	1	1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1127	16400586713.3	16998	1	1	1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/Destroy	touch-ok	
+1128	16400586714.7	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1129	16400586714.8	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/Exit	touch-ok	
+1130	16400586715.0	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	Coroutine/None	OnDestroy	tokenCancelled=False
+1131	16400586715.1	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/None	OnDestroy	tokenCancelled=False
+1132	16400586715.1	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+1133	16400586715.2	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/Exit	OnDestroy	tokenCancelled=False
+1134	16400586715.3	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	AwSeconds/None	OnDestroy	tokenCancelled=False
+1135	16400586715.3	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+1136	16400586715.4	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	AwSeconds/Exit	OnDestroy	tokenCancelled=False
+1137	16400586715.4	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/None	OnDestroy	tokenCancelled=False
+1138	16400586715.5	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/Destroy	OnDestroy	tokenCancelled=True
+1139	16400586715.5	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/Exit	OnDestroy	tokenCancelled=False
+1140	16400586715.5	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/None	OnDestroy	tokenCancelled=False
+1141	16400586715.6	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+1142	16400586715.7	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/Exit	OnDestroy	tokenCancelled=False
+1143	16400586715.7	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtYield/None	OnDestroy	tokenCancelled=False
+1144	16400586715.8	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtYield/Destroy	OnDestroy	tokenCancelled=True
+1145	16400586715.8	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtYield/Exit	OnDestroy	tokenCancelled=False
+1146	16400586715.8	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/None	OnDestroy	tokenCancelled=False
+1147	16400586716.0	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/Destroy	OnDestroy	tokenCancelled=True
+1148	16400586716.1	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/Exit	OnDestroy	tokenCancelled=False
+1149	16400586716.1	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelay/None	OnDestroy	tokenCancelled=False
+1150	16400586716.1	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelay/Destroy	OnDestroy	tokenCancelled=True
+1151	16400586716.2	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelay/Exit	OnDestroy	tokenCancelled=False
+1152	16400586716.2	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/None	OnDestroy	tokenCancelled=False
+1153	16400586716.3	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+1154	16400586716.3	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/Exit	OnDestroy	tokenCancelled=False
+1155	16400586716.3	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtWebRequest/None	OnDestroy	tokenCancelled=False
+1156	16400586716.4	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtWebRequest/Destroy	OnDestroy	tokenCancelled=True
+1157	16400586716.4	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtWebRequest/Exit	OnDestroy	tokenCancelled=False
+1158	16400586716.5	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/None	OnDestroy	tokenCancelled=False
+1159	16400586716.5	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+1160	16400586716.5	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/Exit	OnDestroy	tokenCancelled=False
+1161	16400586716.6	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskYield/None	OnDestroy	tokenCancelled=False
+1162	16400586716.6	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskDelay/None	OnDestroy	tokenCancelled=False
+1163	16400586716.7	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1164	16400586716.8	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+1165	16400586716.9	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskDelay/Exit	OnDestroy	tokenCancelled=False
+1166	16400586717.0	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	order	OnDisable	dctCancelled=False
+1167	16400586717.0	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+1168	16400586717.1	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+1169	16400586717.1	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+1170	16400586717.5	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	order	OnDestroy	dctCancelled=True
+1171	16400586717.7	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+1172	16400586721.4	16999	1	1	1	ca63bb	player	c2-unloadsceneasync	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+1173	16400586726.4	17002	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1174	16400586727.8	17002	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1175	16400586728.0	17002	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1176	16400586728.2	17002	1	1	1	ca63bb	player	c2-unloadsceneasync	TaskDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1177	16400587684.4	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/Exit	collected	shutdown=False domainUnload=False
+1178	16400587684.7	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/Destroy	collected	shutdown=False domainUnload=False
+1179	16400587684.7	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	AwSeconds/Exit	collected	shutdown=False domainUnload=False
+1180	16400587684.8	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtWebRequest/Exit	collected	shutdown=False domainUnload=False
+1181	16400587684.9	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	TaskDelay/Destroy	collected	shutdown=False domainUnload=False
+1182	16400587684.9	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/None	collected	shutdown=False domainUnload=False
+1183	16400587685.0	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtDelay/None	collected	shutdown=False domainUnload=False
+1184	16400587685.0	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtWebRequest/Destroy	collected	shutdown=False domainUnload=False
+1185	16400587685.1	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/None	collected	shutdown=False domainUnload=False
+1186	16400587685.1	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtWebRequest/None	collected	shutdown=False domainUnload=False
+1187	16400587685.1	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtNextFrame/Destroy	collected	shutdown=False domainUnload=False
+1188	16400587685.2	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/None	collected	shutdown=False domainUnload=False
+1189	16400587685.2	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	AwSeconds/Destroy	collected	shutdown=False domainUnload=False
+1190	16400587685.3	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	TaskYield/None	collected	shutdown=False domainUnload=False
+1191	16400587685.3	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtYield/Exit	collected	shutdown=False domainUnload=False
+1192	16400587685.4	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	AwSeconds/None	collected	shutdown=False domainUnload=False
+1193	16400587685.6	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/Exit	collected	shutdown=False domainUnload=False
+1194	16400587685.6	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	TaskDelay/None	collected	shutdown=False domainUnload=False
+1195	16400587685.6	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/Exit	collected	shutdown=False domainUnload=False
+1196	16400587685.7	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/Destroy	collected	shutdown=False domainUnload=False
+1197	16400587685.7	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/Exit	collected	shutdown=False domainUnload=False
+1198	16400587685.8	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtYield/Destroy	collected	shutdown=False domainUnload=False
+1199	16400587685.9	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/None	collected	shutdown=False domainUnload=False
+1200	16400587686.0	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	AwNextFrame/None	collected	shutdown=False domainUnload=False
+1201	16400587686.1	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtYield/None	collected	shutdown=False domainUnload=False
+1202	16400587686.1	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/Exit	collected	shutdown=False domainUnload=False
+1203	16400587686.2	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtDelayImm/Destroy	collected	shutdown=False domainUnload=False
+1204	16400587686.2	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	AwLoadScene/Exit	collected	shutdown=False domainUnload=False
+1205	16400587686.3	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	AwWebRequest/Destroy	collected	shutdown=False domainUnload=False
+1206	16400587686.3	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtDelay/Exit	collected	shutdown=False domainUnload=False
+1207	16400587686.4	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	TaskDelay/Exit	collected	shutdown=False domainUnload=False
+1208	16400587686.5	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/Destroy	collected	shutdown=False domainUnload=False
+1209	16400587686.5	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtLoadScene/None	collected	shutdown=False domainUnload=False
+1210	16400587686.7	~17002	2	0	~1	ca63bb	player	c2-unloadsceneasync	UtDelay/Destroy	collected	shutdown=False domainUnload=False
+1211	16400587687.1	18951	1	1	1	ca63bb	player	c2-unloadsceneasync	-	gc-done	
+1212	16400587687.5	18952	1	1	1	ca63bb	player	c2-unloadsceneasync	-	window-end	
+1213	16400587812.3	19578	1	1	1	ca63bb	player	u-uncaught	async-void/None	window-begin	
+1214	16400587812.6	19578	1	1	1	ca63bb	player	u-uncaught	async-void/None	await-start	
+1215	16400587812.7	19578	1	1	1	ca63bb	player	u-uncaught	async-void/None	event-call	Destroy(gameObject)
+1216	16400587812.7	19578	1	1	1	ca63bb	player	u-uncaught	async-void/None	event-returned	
+1217	16400587813.0	19579	1	1	1	ca63bb	player	u-uncaught	async-void/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1218	16400587814.7	19579	1	1	1	ca63bb	player	console	Exception	log	NullReferenceException: Object reference not set to an instance of an object.
+1219	16400588131.2	20470	1	1	1	ca63bb	player	u-uncaught	-	gc-done	
+1220	16400588135.7	20472	1	1	1	ca63bb	player	u-uncaught	async-void/None	window-end	
+1221	16400588135.9	20472	1	1	1	ca63bb	player	u-uncaught	async-void/Destroy	window-begin	
+1222	16400588136.1	20472	1	1	1	ca63bb	player	u-uncaught	async-void/Destroy	await-start	
+1223	16400588136.9	20472	1	1	1	ca63bb	player	u-uncaught	async-void/Destroy	event-call	Destroy(gameObject)
+1224	16400588137.1	20472	1	1	1	ca63bb	player	u-uncaught	async-void/Destroy	event-returned	
+1225	16400588139.0	20473	1	1	1	ca63bb	player	console	Exception	log	OperationCanceledException: The operation was canceled.
+1226	16400588446.8	21267	1	1	1	ca63bb	player	u-uncaught	-	gc-done	
+1227	16400588460.2	21269	1	1	1	ca63bb	player	u-uncaught	async-void/Destroy	window-end	
+1228	16400588460.4	21269	1	1	1	ca63bb	player	u-uncaught	async-Awaitable/None	window-begin	
+1229	16400588460.5	21269	1	1	1	ca63bb	player	u-uncaught	async-Awaitable/None	await-start	
+1230	16400588461.0	21269	1	1	1	ca63bb	player	u-uncaught	async-Awaitable/None	event-call	Destroy(gameObject)
+1231	16400588461.1	21269	1	1	1	ca63bb	player	u-uncaught	async-Awaitable/None	event-returned	
+1232	16400588461.3	21270	1	1	1	ca63bb	player	u-uncaught	async-Awaitable/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1233	16400588843.6	21823	1	1	1	ca63bb	player	u-uncaught	-	gc-done	
+1234	16400588849.9	21825	1	1	1	ca63bb	player	u-uncaught	async-Awaitable/None	window-end	
+1235	16400588850.1	21825	1	1	1	ca63bb	player	u-uncaught	async-Awaitable/Destroy	window-begin	
+1236	16400588850.2	21825	1	1	1	ca63bb	player	u-uncaught	async-Awaitable/Destroy	await-start	
+1237	16400588850.2	21825	1	1	1	ca63bb	player	u-uncaught	async-Awaitable/Destroy	event-call	Destroy(gameObject)
+1238	16400588850.3	21825	1	1	1	ca63bb	player	u-uncaught	async-Awaitable/Destroy	event-returned	
+1239	16400589151.5	22864	1	1	1	ca63bb	player	u-uncaught	-	gc-done	
+1240	16400589152.4	22866	1	1	1	ca63bb	player	u-uncaught	async-Awaitable/Destroy	window-end	
+1241	16400589152.6	22866	1	1	1	ca63bb	player	u-uncaught	async-Task/None	window-begin	
+1242	16400589152.8	22866	1	1	1	ca63bb	player	u-uncaught	async-Task/None	await-start	
+1243	16400589152.9	22866	1	1	1	ca63bb	player	u-uncaught	async-Task/None	event-call	Destroy(gameObject)
+1244	16400589153.0	22866	1	1	1	ca63bb	player	u-uncaught	async-Task/None	event-returned	
+1245	16400589153.2	22867	1	1	1	ca63bb	player	u-uncaught	async-Task/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1246	16400589458.0	~22867	2	0	~1	ca63bb	player	signal	TaskScheduler	UnobservedTaskException	System.NullReferenceException: Object reference not set to an instance of an object.
+1247	16400589462.9	24094	1	1	1	ca63bb	player	u-uncaught	-	gc-done	
+1248	16400589463.9	24096	1	1	1	ca63bb	player	u-uncaught	async-Task/None	window-end	
+1249	16400589464.1	24096	1	1	1	ca63bb	player	u-uncaught	async-Task/Destroy	window-begin	
+1250	16400589464.2	24096	1	1	1	ca63bb	player	u-uncaught	async-Task/Destroy	await-start	
+1251	16400589464.3	24096	1	1	1	ca63bb	player	u-uncaught	async-Task/Destroy	event-call	Destroy(gameObject)
+1252	16400589464.5	24096	1	1	1	ca63bb	player	u-uncaught	async-Task/Destroy	event-returned	
+1253	16400589771.2	25093	1	1	1	ca63bb	player	u-uncaught	-	gc-done	
+1254	16400589771.9	25095	1	1	1	ca63bb	player	u-uncaught	async-Task/Destroy	window-end	
+1255	16400589772.3	25095	1	1	1	ca63bb	player	u-uncaught	async-UniTaskVoid/None	window-begin	
+1256	16400589772.5	25095	1	1	1	ca63bb	player	u-uncaught	async-UniTaskVoid/None	await-start	
+1257	16400589772.8	25095	1	1	1	ca63bb	player	u-uncaught	async-UniTaskVoid/None	event-call	Destroy(gameObject)
+1258	16400589772.9	25095	1	1	1	ca63bb	player	u-uncaught	async-UniTaskVoid/None	event-returned	
+1259	16400589773.3	25096	1	1	1	ca63bb	player	u-uncaught	async-UniTaskVoid/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1260	16400589774.4	25096	1	1	1	ca63bb	player	console	Exception	log	NullReferenceException: Object reference not set to an instance of an object.
+1261	16400590078.1	25874	1	1	1	ca63bb	player	u-uncaught	-	gc-done	
+1262	16400590078.9	25876	1	1	1	ca63bb	player	u-uncaught	async-UniTaskVoid/None	window-end	
+1263	16400590079.2	25876	1	1	1	ca63bb	player	u-uncaught	async-UniTaskVoid/Destroy	window-begin	
+1264	16400590079.7	25876	1	1	1	ca63bb	player	u-uncaught	async-UniTaskVoid/Destroy	await-start	
+1265	16400590079.8	25876	1	1	1	ca63bb	player	u-uncaught	async-UniTaskVoid/Destroy	event-call	Destroy(gameObject)
+1266	16400590079.8	25876	1	1	1	ca63bb	player	u-uncaught	async-UniTaskVoid/Destroy	event-returned	
+1267	16400590380.5	26929	1	1	1	ca63bb	player	u-uncaught	-	gc-done	
+1268	16400590380.8	26931	1	1	1	ca63bb	player	u-uncaught	async-UniTaskVoid/Destroy	window-end	
+1269	16400590381.0	26931	1	1	1	ca63bb	player	u-uncaught	async-UniTask-Forget/None	window-begin	
+1270	16400590381.0	26931	1	1	1	ca63bb	player	u-uncaught	async-UniTask-Forget/None	await-start	
+1271	16400590409.8	26931	1	1	1	ca63bb	player	u-uncaught	async-UniTask-Forget/None	event-call	Destroy(gameObject)
+1272	16400590409.9	26931	1	1	1	ca63bb	player	u-uncaught	async-UniTask-Forget/None	event-returned	
+1273	16400590411.4	26932	1	1	1	ca63bb	player	u-uncaught	async-UniTask-Forget/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1274	16400590413.1	26932	1	1	1	ca63bb	player	console	Exception	log	NullReferenceException: Object reference not set to an instance of an object.
+1275	16400590725.3	27541	1	1	1	ca63bb	player	u-uncaught	-	gc-done	
+1276	16400590727.0	27543	1	1	1	ca63bb	player	u-uncaught	async-UniTask-Forget/None	window-end	
+1277	16400590727.2	27543	1	1	1	ca63bb	player	u-uncaught	async-UniTask-Forget/Destroy	window-begin	
+1278	16400590727.3	27543	1	1	1	ca63bb	player	u-uncaught	async-UniTask-Forget/Destroy	await-start	
+1279	16400590727.4	27543	1	1	1	ca63bb	player	u-uncaught	async-UniTask-Forget/Destroy	event-call	Destroy(gameObject)
+1280	16400590727.5	27543	1	1	1	ca63bb	player	u-uncaught	async-UniTask-Forget/Destroy	event-returned	
+1281	16400591050.0	27814	1	1	1	ca63bb	player	u-uncaught	-	gc-done	
+1282	16400591052.1	27816	1	1	1	ca63bb	player	u-uncaught	async-UniTask-Forget/Destroy	window-end	
+1283	16400591052.3	27816	1	1	1	ca63bb	player	phase	-	matrix-done	
+1284	16400591253.2	28221	1	1	1	ca63bb	player	f-quit	order	Awake	
+1285	16400591253.5	28221	1	1	1	ca63bb	player	f-quit	order	dct-access	Awake cancelled=False
+1286	16400591253.7	28221	1	1	1	ca63bb	player	f-quit	order	ut-gameobject-access	cancelled=False sameAsDct=False
+1287	16400591253.8	28221	1	1	1	ca63bb	player	f-quit	order	ut-transform-access	cancelled=False sameAsDct=False
+1288	16400591253.8	28221	1	1	1	ca63bb	player	f-quit	order	ut-component-typed-access	cancelled=False sameAsDct=True
+1289	16400591253.9	28221	1	1	1	ca63bb	player	f-quit	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+1290	16400591254.0	28221	1	1	1	ca63bb	player	f-quit	order	exit-token-access	cancelled=False
+1291	16400591254.0	28221	1	1	1	ca63bb	player	f-quit	order	OnEnable	dctCancelled=False
+1292	16400591254.1	28221	1	1	1	ca63bb	player	f-quit	-	begin	probes=52 exitTokenCancelled=False exitToken=same-as-player
+1293	16400591254.1	28221	1	1	1	ca63bb	player	f-quit	Coroutine/None	await-start	
+1294	16400591254.2	28221	1	1	1	ca63bb	player	f-quit	AwNextFrame/None	await-start	
+1295	16400591254.5	28221	1	1	1	ca63bb	player	f-quit	AwNextFrame/Destroy	await-start	
+1296	16400591254.5	28221	1	1	1	ca63bb	player	f-quit	AwNextFrame/Exit	await-start	
+1297	16400591254.5	28221	1	1	1	ca63bb	player	f-quit	AwSeconds/None	await-start	
+1298	16400591254.6	28221	1	1	1	ca63bb	player	f-quit	AwSeconds/Destroy	await-start	
+1299	16400591254.6	28221	1	1	1	ca63bb	player	f-quit	AwSeconds/Exit	await-start	
+1300	16400591254.7	28221	1	1	1	ca63bb	player	f-quit	AwWebRequest/None	await-start	
+1301	16400591254.7	28221	1	1	1	ca63bb	player	f-quit	AwWebRequest/Destroy	await-start	
+1302	16400591254.8	28221	1	1	1	ca63bb	player	f-quit	AwWebRequest/Exit	await-start	
+1303	16400591254.8	28221	1	1	1	ca63bb	player	f-quit	AwLoadScene/None	await-start	
+1304	16400591254.9	28221	1	1	1	ca63bb	player	f-quit	AwLoadScene/Destroy	await-start	
+1305	16400591254.9	28221	1	1	1	ca63bb	player	f-quit	AwLoadScene/Exit	await-start	
+1306	16400591255.0	28221	1	1	1	ca63bb	player	f-quit	UtYield/None	await-start	
+1307	16400591255.0	28221	1	1	1	ca63bb	player	f-quit	UtYield/Destroy	await-start	
+1308	16400591255.1	28221	1	1	1	ca63bb	player	f-quit	UtYield/Exit	await-start	
+1309	16400591255.1	28221	1	1	1	ca63bb	player	f-quit	UtNextFrame/None	await-start	
+1310	16400591255.2	28221	1	1	1	ca63bb	player	f-quit	UtNextFrame/Destroy	await-start	
+1311	16400591255.4	28221	1	1	1	ca63bb	player	f-quit	UtNextFrame/Exit	await-start	
+1312	16400591255.5	28221	1	1	1	ca63bb	player	f-quit	UtDelay/None	await-start	
+1313	16400591255.5	28221	1	1	1	ca63bb	player	f-quit	UtDelay/Destroy	await-start	
+1314	16400591255.6	28221	1	1	1	ca63bb	player	f-quit	UtDelay/Exit	await-start	
+1315	16400591255.6	28221	1	1	1	ca63bb	player	f-quit	UtDelayImm/None	await-start	
+1316	16400591255.7	28221	1	1	1	ca63bb	player	f-quit	UtDelayImm/Destroy	await-start	
+1317	16400591255.7	28221	1	1	1	ca63bb	player	f-quit	UtDelayImm/Exit	await-start	
+1318	16400591255.7	28221	1	1	1	ca63bb	player	f-quit	UtWebRequest/None	await-start	
+1319	16400591255.8	28221	1	1	1	ca63bb	player	f-quit	UtWebRequest/Destroy	await-start	
+1320	16400591255.8	28221	1	1	1	ca63bb	player	f-quit	UtWebRequest/Exit	await-start	
+1321	16400591255.9	28221	1	1	1	ca63bb	player	f-quit	UtLoadScene/None	await-start	
+1322	16400591255.9	28221	1	1	1	ca63bb	player	f-quit	UtLoadScene/Destroy	await-start	
+1323	16400591256.0	28221	1	1	1	ca63bb	player	f-quit	UtLoadScene/Exit	await-start	
+1324	16400591256.0	28221	1	1	1	ca63bb	player	f-quit	TaskYield/None	await-start	
+1325	16400591256.1	28221	1	1	1	ca63bb	player	f-quit	TaskDelay/None	await-start	
+1326	16400591256.1	28221	1	1	1	ca63bb	player	f-quit	TaskDelay/Destroy	await-start	
+1327	16400591256.4	28221	1	1	1	ca63bb	player	f-quit	TaskDelay/Exit	await-start	
+1328	16400591256.4	28221	1	1	1	ca63bb	player	f-quit	loop:Coroutine/None	loop-start	
+1329	16400591256.5	28221	1	1	1	ca63bb	player	f-quit	loop:AwNextFrame/None	loop-start	
+1330	16400591256.6	28221	1	1	1	ca63bb	player	f-quit	loop:AwNextFrame/Destroy	loop-start	
+1331	16400591256.7	28221	1	1	1	ca63bb	player	f-quit	loop:AwNextFrame/Exit	loop-start	
+1332	16400591256.8	28221	1	1	1	ca63bb	player	f-quit	loop:AwSeconds/None	loop-start	
+1333	16400591256.8	28221	1	1	1	ca63bb	player	f-quit	loop:AwSeconds/Destroy	loop-start	
+1334	16400591256.9	28221	1	1	1	ca63bb	player	f-quit	loop:AwSeconds/Exit	loop-start	
+1335	16400591256.9	28221	1	1	1	ca63bb	player	f-quit	loop:UtYield/None	loop-start	
+1336	16400591257.0	28221	1	1	1	ca63bb	player	f-quit	loop:UtYield/Destroy	loop-start	
+1337	16400591257.0	28221	1	1	1	ca63bb	player	f-quit	loop:UtYield/Exit	loop-start	
+1338	16400591257.1	28221	1	1	1	ca63bb	player	f-quit	loop:UtDelay/None	loop-start	
+1339	16400591257.1	28221	1	1	1	ca63bb	player	f-quit	loop:UtDelay/Destroy	loop-start	
+1340	16400591257.2	28221	1	1	1	ca63bb	player	f-quit	loop:UtDelay/Exit	loop-start	
+1341	16400591257.2	28221	1	1	1	ca63bb	player	f-quit	loop:TaskYield/None	loop-start	
+1342	16400591257.3	28221	1	1	1	ca63bb	player	f-quit	loop:TaskDelay/None	loop-start	
+1343	16400591257.3	28221	1	1	1	ca63bb	player	f-quit	loop:TaskDelay/Destroy	loop-start	
+1344	16400591267.6	28221	1	1	1	ca63bb	player	f-quit	loop:TaskDelay/Exit	loop-start	
+1345	16400591267.7	28221	1	1	1	ca63bb	player	f-quit	-	event-call	Application.Quit()
+1346	16400591267.8	28221	1	1	1	ca63bb	player	f-quit	-	event-returned	Application.Quit()
+1347	16400591267.8	28221	1	1	1	ca63bb	player	f-quit	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1348	16400591267.9	28221	1	1	1	ca63bb	player	f-quit	TaskYield/None	touch-ok	
+1349	16400591268.0	28221	1	1	1	ca63bb	player	f-quit	loop:TaskYield/None	loop-iter	i=1 destroyed=False ctx=UnitySynchronizationContext
+1350	16400591268.1	28221	1	1	1	ca63bb	player	trace	-	LateUpdate	
+1351	16400591268.1	28221	1	1	1	ca63bb	player	f-quit	order	Start	dctCancelled=False
+1352	16400591268.2	28221	1	1	1	ca63bb	player	signal	Application	wantsToQuit	exitTokenCancelled=False exitToken=same-as-player
+1353	16400591268.3	28221	1	1	1	ca63bb	player	f-quit	order	OnApplicationQuit	dctCancelled=False
+1354	16400591268.4	28221	1	1	1	ca63bb	player	signal	Conductor	OnApplicationQuit	exitTokenCancelled=False exitToken=same-as-player
+1355	16400591268.4	28221	1	1	1	ca63bb	player	f-quit	loop:TaskDelay/Exit	loop-threw	i=0 System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1356	16400591268.5	28221	1	1	1	ca63bb	player	f-quit	loop:AwNextFrame/Exit	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1357	16400591268.6	28221	1	1	1	ca63bb	player	f-quit	TaskDelay/Exit	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1358	16400591268.7	28221	1	1	1	ca63bb	player	f-quit	UtDelayImm/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1359	16400591268.7	28221	1	1	1	ca63bb	player	f-quit	AwSeconds/Exit	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1360	16400591268.8	28221	1	1	1	ca63bb	player	f-quit	AwNextFrame/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1361	16400591273.0	~28221	2	0	~1	ca63bb	player	f-quit	TaskDelay/Exit	collected	shutdown=False domainUnload=False
+1362	16400591273.2	~28221	2	0	~1	ca63bb	player	f-quit	UtDelayImm/Exit	collected	shutdown=False domainUnload=False
+1363	16400591273.3	~28221	2	0	~1	ca63bb	player	f-quit	loop:AwNextFrame/Exit	collected	shutdown=False domainUnload=False
+1364	16400591273.4	~28221	2	0	~1	ca63bb	player	f-quit	TaskYield/None	collected	shutdown=False domainUnload=False
+1365	16400591273.5	~28221	2	0	~1	ca63bb	player	f-quit	loop:TaskDelay/Exit	collected	shutdown=False domainUnload=False
+1366	16400591273.6	~28221	2	0	~1	ca63bb	player	f-quit	AwSeconds/Exit	collected	shutdown=False domainUnload=False
+1367	16400591273.9	28221	1	1	1	ca63bb	player	f-quit	order	exit-callback	destroyed=False ctx=UnitySynchronizationContext
+1368	16400591274.4	28221	1	1	1	ca63bb	player	f-quit	loop:AwSeconds/Exit	loop-threw	i=0 System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1369	16400591274.5	28221	1	1	1	ca63bb	player	signal	exit-token	callback	registered-in=player
+1370	16400591274.5	28221	1	1	1	ca63bb	player	signal	Application	quitting	exitTokenCancelled=True exitToken=same-as-player
+1371	16400591290.5	28221	1	1	1	ca63bb	player	f-quit	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1372	16400591290.9	28221	1	1	1	ca63bb	player	f-quit	AwLoadScene/None	touch-ok	
+1373	16400591317.5	28221	1	1	1	ca63bb	player	f-quit	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1374	16400591317.7	28221	1	1	1	ca63bb	player	f-quit	AwLoadScene/Destroy	touch-ok	
+1375	16400591347.7	28221	1	1	1	ca63bb	player	f-quit	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1376	16400591347.8	28221	1	1	1	ca63bb	player	f-quit	AwLoadScene/Exit	touch-ok	
+1377	16400591375.0	28221	1	1	1	ca63bb	player	f-quit	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1378	16400591375.5	28221	1	1	1	ca63bb	player	f-quit	UtLoadScene/None	touch-ok	
+1379	16400591407.1	28221	1	1	1	ca63bb	player	f-quit	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1380	16400591411.5	28221	1	1	1	ca63bb	player	f-quit	UtLoadScene/Destroy	touch-ok	
+1381	16400591492.5	28221	1	1	1	ca63bb	player	f-quit	UtDelay/Destroy	OnDestroy	tokenCancelled=True
+1382	16400591492.7	28221	1	1	1	ca63bb	player	f-quit	loop:UtYield/Destroy	OnDestroy	tokenCancelled=True
+1383	16400591492.8	28221	1	1	1	ca63bb	player	f-quit	loop:TaskYield/None	OnDestroy	tokenCancelled=False
+1384	16400591492.9	28221	1	1	1	ca63bb	player	f-quit	UtNextFrame/Exit	OnDestroy	tokenCancelled=True
+1385	16400591492.9	28221	1	1	1	ca63bb	player	f-quit	loop:AwSeconds/None	OnDestroy	tokenCancelled=False
+1386	16400591493.1	28221	1	1	1	ca63bb	player	f-quit	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1387	16400591493.1	28221	1	1	1	ca63bb	player	f-quit	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+1388	16400591493.3	28221	1	1	1	ca63bb	player	f-quit	AwWebRequest/Exit	OnDestroy	tokenCancelled=True
+1389	16400591493.8	28221	1	1	1	ca63bb	player	f-quit	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+1390	16400591494.0	28221	1	1	1	ca63bb	player	f-quit	order	OnDisable	dctCancelled=False
+1391	16400591494.2	28221	1	1	1	ca63bb	player	f-quit	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+1392	16400591494.3	28221	1	1	1	ca63bb	player	f-quit	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+1393	16400591494.4	28221	1	1	1	ca63bb	player	f-quit	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+1394	16400591494.5	28221	1	1	1	ca63bb	player	f-quit	order	OnDestroy	dctCancelled=True
+1395	16400591494.6	28221	1	1	1	ca63bb	player	f-quit	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+1396	16400591494.9	28221	1	1	1	ca63bb	player	f-quit	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+1397	16400591494.9	28221	1	1	1	ca63bb	player	f-quit	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+1398	16400591495.0	28221	1	1	1	ca63bb	player	f-quit	TaskDelay/None	OnDestroy	tokenCancelled=False
+1399	16400591495.1	28221	1	1	1	ca63bb	player	f-quit	loop:AwNextFrame/Destroy	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1400	16400591495.2	28221	1	1	1	ca63bb	player	f-quit	loop:AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+1401	16400591495.3	28221	1	1	1	ca63bb	player	f-quit	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1402	16400591495.3	28221	1	1	1	ca63bb	player	f-quit	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+1403	16400591495.4	28221	1	1	1	ca63bb	player	f-quit	TaskDelay/Exit	OnDestroy	tokenCancelled=True
+1404	16400591496.1	28221	1	1	1	ca63bb	player	f-quit	loop:TaskDelay/None	OnDestroy	tokenCancelled=False
+1405	16400591496.3	28221	1	1	1	ca63bb	player	f-quit	UtDelayImm/Exit	OnDestroy	tokenCancelled=True
+1406	16400591496.5	28221	1	1	1	ca63bb	player	f-quit	UtLoadScene/Exit	OnDestroy	tokenCancelled=True
+1407	16400591496.6	28221	1	1	1	ca63bb	player	f-quit	AwSeconds/None	OnDestroy	tokenCancelled=False
+1408	16400591496.6	28221	1	1	1	ca63bb	player	f-quit	UtDelay/Exit	OnDestroy	tokenCancelled=True
+1409	16400591496.7	28221	1	1	1	ca63bb	player	f-quit	UtWebRequest/None	OnDestroy	tokenCancelled=False
+1410	16400591496.7	28221	1	1	1	ca63bb	player	f-quit	AwSeconds/Exit	OnDestroy	tokenCancelled=True
+1411	16400591496.8	28221	1	1	1	ca63bb	player	f-quit	AwLoadScene/Exit	OnDestroy	tokenCancelled=True
+1412	16400591496.8	28221	1	1	1	ca63bb	player	f-quit	AwNextFrame/Exit	OnDestroy	tokenCancelled=True
+1413	16400591496.9	28221	1	1	1	ca63bb	player	f-quit	AwLoadScene/None	OnDestroy	tokenCancelled=False
+1414	16400591497.1	28221	1	1	1	ca63bb	player	signal	Conductor	OnDisable	exitTokenCancelled=True exitToken=same-as-player
+1415	16400591497.2	28221	1	1	1	ca63bb	player	signal	Conductor	OnDestroy	exitTokenCancelled=True exitToken=same-as-player
+1416	16400591497.2	28221	1	1	1	ca63bb	player	f-quit	loop:UtYield/None	OnDestroy	tokenCancelled=False
+1417	16400591497.3	28221	1	1	1	ca63bb	player	f-quit	loop:TaskDelay/Exit	OnDestroy	tokenCancelled=True
+1418	16400591497.3	28221	1	1	1	ca63bb	player	f-quit	UtDelay/None	OnDestroy	tokenCancelled=False
+1419	16400591497.3	28221	1	1	1	ca63bb	player	f-quit	UtYield/Destroy	OnDestroy	tokenCancelled=True
+1420	16400591497.4	28221	1	1	1	ca63bb	player	f-quit	UtNextFrame/None	OnDestroy	tokenCancelled=False
+1421	16400591497.4	28221	1	1	1	ca63bb	player	f-quit	UtYield/None	OnDestroy	tokenCancelled=False
+1422	16400591497.5	28221	1	1	1	ca63bb	player	f-quit	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1423	16400591497.6	28221	1	1	1	ca63bb	player	f-quit	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+1424	16400591497.6	28221	1	1	1	ca63bb	player	f-quit	loop:AwNextFrame/None	OnDestroy	tokenCancelled=False
+1425	16400591497.7	28221	1	1	1	ca63bb	player	f-quit	UtWebRequest/Exit	OnDestroy	tokenCancelled=True
+1426	16400591497.7	28221	1	1	1	ca63bb	player	f-quit	TaskYield/None	OnDestroy	tokenCancelled=False
+1427	16400591500.8	28221	1	1	1	ca63bb	player	f-quit	loop:UtDelay/None	OnDestroy	tokenCancelled=False
+1428	16400591507.0	28221	1	1	1	ca63bb	player	f-quit	AwWebRequest/Destroy	OnDestroy	tokenCancelled=True
+1429	16400591507.1	28221	1	1	1	ca63bb	player	f-quit	UtDelayImm/None	OnDestroy	tokenCancelled=False
+1430	16400591507.1	28221	1	1	1	ca63bb	player	f-quit	UtWebRequest/Destroy	OnDestroy	tokenCancelled=True
+1431	16400591507.3	28221	1	1	1	ca63bb	player	f-quit	AwWebRequest/None	OnDestroy	tokenCancelled=False
+1432	16400591507.4	28221	1	1	1	ca63bb	player	f-quit	loop:UtDelay/Exit	OnDestroy	tokenCancelled=True
+1433	16400591507.4	28221	1	1	1	ca63bb	player	f-quit	loop:UtDelay/Destroy	OnDestroy	tokenCancelled=True
+1434	16400591507.6	28221	1	1	1	ca63bb	player	f-quit	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1435	16400591507.6	28221	1	1	1	ca63bb	player	f-quit	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+1436	16400591507.7	28221	1	1	1	ca63bb	player	f-quit	loop:AwSeconds/Destroy	loop-threw	i=0 System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1437	16400591507.8	28221	1	1	1	ca63bb	player	f-quit	loop:AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+1438	16400591507.8	28221	1	1	1	ca63bb	player	f-quit	loop:UtYield/Exit	OnDestroy	tokenCancelled=True
+1439	16400591507.9	28221	1	1	1	ca63bb	player	f-quit	UtLoadScene/None	OnDestroy	tokenCancelled=False
+1440	16400591507.9	28221	1	1	1	ca63bb	player	f-quit	loop:AwNextFrame/Exit	OnDestroy	tokenCancelled=True
+1441	16400591508.0	28221	1	1	1	ca63bb	player	f-quit	UtYield/Exit	OnDestroy	tokenCancelled=True
+1442	16400591508.1	28221	1	1	1	ca63bb	player	f-quit	loop:TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+1443	16400591508.2	28221	1	1	1	ca63bb	player	f-quit	Coroutine/None	OnDestroy	tokenCancelled=False
+1444	16400591508.3	28221	1	1	1	ca63bb	player	f-quit	AwNextFrame/None	OnDestroy	tokenCancelled=False
+1445	16400591508.3	28221	1	1	1	ca63bb	player	f-quit	UtNextFrame/Destroy	OnDestroy	tokenCancelled=True
+1446	16400591508.4	28221	1	1	1	ca63bb	player	f-quit	loop:AwSeconds/Exit	OnDestroy	tokenCancelled=True
+1447	16400591508.5	28221	1	1	1	ca63bb	player	f-quit	loop:Coroutine/None	OnDestroy	tokenCancelled=False
