@@ -6,7 +6,7 @@ Every pull request into `develop` or `main` needs all of the following before it
 2. At least one **completed** independent AI code review of the PR head commit, with every blocking finding resolved or explicitly answered.
 3. A coordinator check of the review outcome. Release PRs into `main` also need maintainer approval.
 
-The primary reviewer is the **Codex GitHub connector** (`chatgpt-codex-connector[bot]`). It reviews automatically when a PR is opened or marked ready, and otherwise only when a comment or review body contains `@codex review`. **It does not review new pushes on its own.** After every push to an open PR, the coordinator comments `@codex review`, unless Codex hit its usage limit on this PR within the last 24 hours, in which case it goes straight to the fallback chain.
+The primary reviewer is the **Codex GitHub connector** (`chatgpt-codex-connector[bot]`). It reviews automatically when a PR is opened or marked ready, and otherwise only when a comment or review body contains `@codex review`. **It does not review new pushes on its own.** After every push to an open PR, the coordinator posts `@codex review` as a top-level PR comment (not an inline review comment, which the status script does not scan). The exception: if Codex hit its usage limit on any PR in this repository within the last 24 hours (limits are per account), the coordinator goes straight to the fallback chain. In that case the status script reports `pending` (exit 3) for the grace window because nothing was triggered; that is expected and does not delay the fallback.
 
 **Trigger hygiene:** GitHub delivers the trigger phrase to Codex from issue comments and PR review bodies alike, even inside backticks. Never write the literal phrase in a review or comment unless you want a Codex run. Refer to it as "the Codex review command" instead. A fallback review on #49 accidentally re-triggered Codex this way.
 
@@ -33,7 +33,7 @@ It prints one line: `codex=<success|pending|failed|limit|unknown|none> status=<r
 
 - `0`: success.
 - `2`: a fallback review is needed (`failed`, `limit`, `unknown`, `none`).
-- `3`: pending (Codex is running, or the trigger is within the grace window).
+- `3`: pending (Codex is running, or the trigger is within the grace window). A Codex run whose state has not been updated for four grace windows is reported as `unknown`, so a stalled run cannot block the fallback forever.
 - **Any other exit code is a tool error and must never be read as success.**
 
 `python3 -I scripts/review/test_codex_status.py` runs the script's regression tests.

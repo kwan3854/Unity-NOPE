@@ -4,7 +4,8 @@
 # Output: codex=<success|pending|failed|limit|unknown|none> status=<raw|-> reviewed_sha=<sha|-> head_sha=<sha>
 # Exit:   0 success
 #         2 fallback review needed (failed, limit, unknown, none)
-#         3 pending (Codex is running, or the trigger is younger than the grace window)
+#         3 pending (Codex is running, or the trigger is younger than the grace window;
+#           a run with no state update for 4 grace windows becomes "unknown")
 #         anything else: tool or usage error; never treat it as success.
 # Fails closed: only an explicit completed review of the head commit counts as success.
 # See docs/process/review-policy.md.
@@ -84,17 +85,20 @@ limited = any(
     for t in limit_times
 )
 
+now = datetime.now(timezone.utc)
 if review_on_head or (on_head and status in SUCCESS):
     result = "success"
-elif on_head and status in IN_PROGRESS:
-    result = "pending"
 elif limited:
     result = "limit"
+elif on_head and status in IN_PROGRESS:
+    # A run that stalls never resolves; stop waiting after 4 grace windows.
+    stale = state_updated and (now - state_updated).total_seconds() >= 4 * grace
+    result = "unknown" if stale else "pending"
 elif on_head and status == "failed":
     result = "failed"
 elif on_head and status is not None:
     result = "unknown"
-elif (datetime.now(timezone.utc) - trigger).total_seconds() < grace:
+elif (now - trigger).total_seconds() < grace:
     result = "pending"
 else:
     result = "none"
