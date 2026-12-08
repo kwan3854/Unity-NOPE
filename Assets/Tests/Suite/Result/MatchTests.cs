@@ -81,7 +81,9 @@ namespace NOPE.Tests.Suite.Results
             var successWithNullOnSuccess = Run(() => Ok.Match(nullOnSuccess, OnFailure(trace)));
             var failureWithNullOnFailure = Run(() => Err.Match(OnSuccess(trace), nullOnFailure));
 
+            Assert.That(successWithNullOnSuccess.Kind, Is.EqualTo(OutcomeKind.Threw), "null onSuccess on a success");
             Assert.That(successWithNullOnSuccess.Exception, Is.TypeOf<NullReferenceException>(), "null onSuccess on a success");
+            Assert.That(failureWithNullOnFailure.Kind, Is.EqualTo(OutcomeKind.Threw), "null onFailure on a failure");
             Assert.That(failureWithNullOnFailure.Exception, Is.TypeOf<NullReferenceException>(), "null onFailure on a failure");
             Assert.That(trace.Count, Is.EqualTo(0), "the other callback ran");
 

@@ -120,16 +120,18 @@ namespace NOPE.Tests.Suite.Results
         {
             var trace = new Trace();
             Func<Exception, string> handler = null;
-            var fromBinder = Result<string, string>.Failure("from binder");
+            var successFromBinder = Result<string, string>.Success("from binder");
+            var failureFromBinder = Result<string, string>.Failure("from binder");
 
-            Expect.Equal(Ok.BindSafe(Binder(trace, fromBinder), handler), fromBinder, "nothing to handle: the binder returned a failure");
-            Expect.Equal(Err.BindSafe(Binder(trace, fromBinder), handler), Result<string, string>.Failure(Error), "nothing to handle on failure");
+            Expect.Equal(Ok.BindSafe(Binder(trace, successFromBinder), handler), successFromBinder, "nothing to handle: the binder returned a success");
+            Expect.Equal(Ok.BindSafe(Binder(trace, failureFromBinder), handler), failureFromBinder, "nothing to handle: the binder returned a failure");
+            Expect.Equal(Err.BindSafe(Binder(trace, failureFromBinder), handler), Result<string, string>.Failure(Error), "nothing to handle on failure");
 
             var handling = Run(() => Ok.BindSafe(Throwing(trace, new InvalidOperationException("boom")), handler));
 
             Assert.That(handling.Kind, Is.EqualTo(OutcomeKind.Threw));
             Assert.That(handling.Exception, Is.TypeOf<NullReferenceException>());
-            Assert.That(trace.ToString(), Is.EqualTo("[binder(3), binder(3)]"));
+            Assert.That(trace.ToString(), Is.EqualTo("[binder(3), binder(3), binder(3)]"));
         }
 
         [Test]

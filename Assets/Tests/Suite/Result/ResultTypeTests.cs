@@ -52,6 +52,7 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(a.Equals(b), Is.EqualTo(equal), what + ": a.Equals(b)");
             Assert.That(b.Equals(a), Is.EqualTo(equal), what + ": b.Equals(a)");
             Assert.That(a.Equals((object)b), Is.EqualTo(equal), what + ": a.Equals((object)b)");
+            Assert.That(b.Equals((object)a), Is.EqualTo(equal), what + ": b.Equals((object)a)");
             Assert.That(a == b, Is.EqualTo(equal), what + ": a == b");
             Assert.That(b == a, Is.EqualTo(equal), what + ": b == a");
             Assert.That(a != b, Is.EqualTo(!equal), what + ": a != b");
@@ -194,6 +195,7 @@ namespace NOPE.Tests.Suite.Results
             AssertEquality(Result<int, string>.Failure("a"), Result<int, string>.Failure("b"), false, "Failure(a), Failure(b)");
             AssertEquality(Result<int, string>.Failure(null), Result<int, string>.Failure(null), true, "Failure(null), Failure(null)");
             AssertEquality(Result<int, string>.Failure("a"), Result<int, string>.Failure(null), false, "Failure(a), Failure(null)");
+            AssertEquality(Result<string, string>.Success(null), Result<string, string>.Success(null), true, "Success(null), Success(null)");
             AssertEquality(Result<string, string>.Success(null), Result<string, string>.Success("a"), false, "Success(null), Success(a)");
         }
 
