@@ -141,8 +141,11 @@ jobs:
     # Gate 1 (the tests of the three builds) runs in build-test, and so does the analyzer half of gate 7
     # (BannedApiAnalyzers, part of the build of the suite). Gates 10 and 11 run in the Unity jobs (unity-tests.yml).
     # Mutation and coverage (gates 2 to 4) are measured only when the change touches the runtime, the tests,
-    # the tools or the baseline; the other gates take seconds and always run.
-    name: Suite gates (mutation, coverage, API references, parity, sources)
+    # the tools or the baseline; the other gates take seconds and always run. A change that loosens a gate file
+    # (baseline.json, the lists, the floors) is the Ratchet workflow's (ratchet.yml), which reads labels.
+    # The name is short and stable on purpose: it is meant to become a required check, and renaming a required
+    # check leaves every open PR waiting for a context that never reports.
+    name: Suite gates
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -165,6 +168,7 @@ jobs:
         run: |
           python3 -B ../.github/scripts/test_cs_source.py
           python3 -B ../.github/scripts/test_check_ratchet.py
+          python3 -B ../.github/scripts/test_workflow_names.py
           python3 -B ../.github/scripts/test_check_suite_sources.py
           python3 -B ../.github/scripts/test_check_test_sets.py
           python3 -B ../.github/scripts/test_check_baseline.py

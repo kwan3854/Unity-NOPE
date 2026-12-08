@@ -204,7 +204,13 @@ jobs:
   mono-awaitable-tests:
     # The Awaitable flavor in Unity (gate 11): NOPE_AWAITABLE alone, against the real UnityEngine.Awaitable.
     # A separate job, not a matrix entry, so that the required check names of mono-tests stay as they are.
-    name: Mono (EditMode + PlayMode, Awaitable) — Unity 6000.0.85f2
+    # The name carries the condition of `if:` (#136, #138): GitHub counts a skipped job as passed, and a job that is
+    # not a matrix job would be skipped under its own name (without license secrets: a fork, Dependabot), which
+    # would pass a required check. A skipped job's check run is named after the text of the expression instead,
+    # like the unexpanded name of the skipped mono-tests matrix. .github/scripts/test_workflow_names.py checks it.
+    name: >-
+      ${{ needs.unity-credentials.outputs.available == 'true'
+      && 'Mono (EditMode + PlayMode, Awaitable) — Unity 6000.0.85f2' || 'Mono (Awaitable): not run, no Unity license' }}
     needs: [unity-credentials, dotnet-test-lists]
     if: ${{ !cancelled() && needs.unity-credentials.outputs.available == 'true' }}
     runs-on: ubuntu-latest
@@ -351,7 +357,10 @@ jobs:
 
   il2cpp-awaitable-player-tests:
     # The Awaitable flavor in the IL2CPP player (gate 11): il2cpp-player-tests with NOPE_AWAITABLE alone.
-    name: IL2CPP (Linux Standalone Player, Awaitable) — Unity 6000.0.85f2
+    # Named like mono-awaitable-tests, so that it can become required later.
+    name: >-
+      ${{ needs.unity-credentials.outputs.available == 'true'
+      && 'IL2CPP (Linux Standalone Player, Awaitable) — Unity 6000.0.85f2' || 'IL2CPP (Awaitable): not run, no Unity license' }}
     needs: [unity-credentials, dotnet-test-lists]
     if: ${{ !cancelled() && needs.unity-credentials.outputs.available == 'true' }}
     runs-on: ubuntu-latest
