@@ -74,7 +74,7 @@ A mutable (non-`readonly`) empty struct with one member, `Unit.Value` (`default`
 - **A2. Receiver first.** When the receiver is a task it is awaited before anything else. No callback runs before it completes. If it is faulted or canceled, that outcome propagates unchanged and no callback or handler runs (this includes the `Safe` family).
 - **A3. Same decisions as the synchronous overload.** After the receiver is known, S2 and S3 apply: same callback, same argument, same count, same result.
 - **A4. Callback tasks are awaited.** When a callback returns a task, the method completes only after that task completes; its fault or cancellation propagates (the `Safe` family converts it instead).
-- **A5. Each input task is awaited at most once**, and only when its value is needed (see X3 for the inputs that are never awaited).
+- **A5. Each input task is awaited at most once**, and only when its value is needed. **Changed in 1.4.2 by #60:** an input task that is not awaited (X3) is *observed*: its result is read once, when it completes, without delaying or changing the returned task (before: it was never touched).
 - **A6. No scheduling.** The library never yields, delays, switches thread or captures a context. With inputs that are already completed the returned task completes synchronously; otherwise the continuation runs wherever the awaited task completes it.
 
 A1–A4 together are the `sync ≡ async` law: for every combination of {completed, pending, faulted, canceled} receiver and callback, an asynchronous overload produces the outcome and the callback trace of the synchronous overload, with "throws" read as "faulted" (or "canceled" for an `OperationCanceledException`).
@@ -147,7 +147,7 @@ Notes:
 | `CombineValues(r1 … rN)`, N = 2–5 | `Success((v1, …, vN))` (a `ValueTuple`); otherwise the error of the first failure in argument order. |
 | `Combine(params Result<Unit,E>[])` | As above; an empty array is a success; a `null` array throws `NullReferenceException`. |
 | `CombineValues(params Result<T,E>[])` | `Success(T[])` in input order; an empty array gives an empty array; a `null` array throws `NullReferenceException`. |
-| asynchronous overloads (task arguments) | `async`. ⚠ The tasks are awaited **one after another in argument order**, and awaiting stops at the first failure; the remaining tasks are never awaited (#60). A faulted or canceled task propagates when it is reached. A `null` array gives a faulted task. |
+| asynchronous overloads (task arguments) | `async`. ⚠ The tasks are awaited **one after another in argument order**, and awaiting stops at the first failure; the remaining tasks are not awaited. A faulted or canceled task propagates when it is reached. A `null` array gives a faulted task. **Changed in 1.4.2 by #60:** the tasks after the first failure, fault or cancellation are observed (A5, X3) instead of dropped; outcome and timing are unchanged. |
 
 Overload resolution: two to five arguments of the same type bind to the fixed-arity overload, so `CombineValues(a, b, c)` returns a tuple, not an array. The generic parameter order differs between the two families: `Combine<E, T1, T2>` and `CombineValues<T1, T2, E>` (#62).
 
@@ -199,7 +199,7 @@ Argument validation (collections only): the synchronous `TryFirst`, `TryLast`, `
 |---|---|---|
 | X1 | UniTask flavor only: `Result.OrElse(Result, Func<UniTask<Result>>)`, `Maybe.OrElse(Maybe, Func<UniTask<Maybe>>)` and `Maybe.OrElse(Maybe, Func<UniTask<Result>>)` are **not** `async` methods. A fallback that throws (or is `null`) throws **synchronously**; when the receiver is a success (or has a value) the fallback is not invoked and an already completed task is returned. The `Awaitable` twins are `async` and return a faulted task. | ⚠ #58 |
 | X2 | The `Safe` family and `Result.Of` convert cancellation into a failure (§5). | ⚠ #59 |
-| X3 | Input tasks that are never awaited: the fallback task of `Or(…, task)` when the receiver is a success; every task after the first failure in asynchronous `Combine` / `CombineValues`. A fault in such a task is never observed, and a pooled UniTask source is never returned to its pool. | ⚠ #60 |
+| X3 | Input tasks that are not awaited: the fallback task of `Or(…, task)` when the receiver is a success, faulted or canceled; every task after the first failure, fault or cancellation in asynchronous `Combine` / `CombineValues`. Before 1.4.2 such a task was dropped: a fault was never observed (UniTask reported it through `UniTaskScheduler.UnobservedTaskException` only when the garbage collector finalized its source), and a pooled source was never returned to its pool. **Resolved in 1.4.2 by #60 (option 1):** such a task is observed when it completes. UniTask: `Forget()`, so a fault is reported through `UniTaskScheduler.UnobservedTaskException` at completion (a cancellation is not reported, UniTask's default). `Awaitable`: awaited and discarded (Unity has no unobserved-exception channel, so a fault stays unreported, as before). The tasks are still not awaited (the result does not wait for them), and the evaluation order and the moment the returned task completes are unchanged (options 2 and 3 of #60 stay open). | #60 (option 1, resolved) |
 | X4 | `Maybe.Map` / `Select` / `SelectMany` / `Or(T)` / `TryFirst` / `TryLast` / `TryFind` turn `null` into `None`. | ⚠ #62 |
 | X5 | Synchronous `Choose` is lazy (deferred argument checks, selector re-run per enumeration); asynchronous `Choose` is eager. | ⚠ #61 |
 | X6 | `ArgumentNullException.ParamName` of the asynchronous collection overloads names a local variable. | ⚠ #51 |
@@ -235,7 +235,7 @@ Verified by the probes `UniTask_Cancellation_TheInstanceIsReplaced_UnlessTheMeth
 - Behavior: X1 and X7.
 - Parameter names: 32 of the 121 asynchronous signatures use different parameter names, so named arguments are not portable between flavors: `selectorAsync` / `selectorAwaitable`, `binderAsync` / `binderAwaitable`, `resultSelectorAsync` / `resultSelectorAwaitable`, `predicateAsync` / `predicateAwaitable`, `actionAsync` / `actionAwaitable`, `onSuccessAsync` / `onSuccessAwaitable`, `onFailureAsync` / `onFailureAwaitable`, `conditionAsync` / `conditionAwaitable`, `errorSelectorAsync` / `errorSelectorAwaitable`, `asyncFunc` / `awaitedFunc` (#62).
 - Both defines together do not compile (#46). With `NOPE_AWAITABLE` alone the runtime compiles, the legacy tests and the sample do not (#55).
-- An `Awaitable` may be awaited once and is pooled afterwards. The library awaits each input at most once (A5), so this never shows; a test must not touch an `Awaitable` after handing it over.
+- An `Awaitable` may be awaited once and is pooled afterwards. The library awaits each input at most once (A5), so this never shows; a test must not touch an `Awaitable` after handing it over. Since 1.4.2 (#60) this also holds for inputs the library does not await: it observes them, which reads them.
 
 ## 10. Overload resolution notes
 
@@ -254,7 +254,7 @@ These are compile-time properties of the 1.4.1 signatures, recorded because test
 | #55 | `NOPE_AWAITABLE` alone: tests and sample do not compile | `bug` |
 | #58 | UniTask `OrElse` with a synchronous receiver throws synchronously; the `Awaitable` twin returns a faulted task | `bug`, `breaking-change`, `needs-approval` |
 | #59 | Cancellation is converted into a failure by `Result.Of`, `MapSafe`, `BindSafe`, `TapSafe` | `breaking-change`, `needs-approval` |
-| #60 | `Or` / asynchronous `Combine` leave input tasks un-awaited | `bug` |
+| #60 | `Or` / asynchronous `Combine` leave input tasks un-awaited (option 1 in 1.4.2: they are observed) | `bug` |
 | #61 | Synchronous `Choose` validates lazily and differs from the eager asynchronous `Choose` | `bug` |
 | #62 | Inventory of API and behavior quirks pinned by this contract (null → `None`, messages, parameter names, generic parameter order, `Unit`, `ToString`) | `design`, `breaking-change`, `needs-approval` |
 | #78 | UniTask flavor: a thrown `OperationCanceledException` is replaced by a new instance unless the method has suspended; `MapSafe` / `BindSafe` hand a copy to the handler | `bug`, `breaking-change`, `needs-approval` |

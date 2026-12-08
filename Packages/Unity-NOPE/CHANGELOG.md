@@ -13,6 +13,9 @@ Entries up to 1.4.1 were reconstructed from GitHub release notes and commit hist
 - The runtime no longer imports `UnityEngine` unless `NOPE_AWAITABLE` is defined, so the core compiles as plain netstandard2.1 / C# 9 (#47).
 - `Unit.Value` no longer needs a static constructor; its value is unchanged (#50).
 
+### Fixed
+- `Or(…, task)` and the asynchronous `Combine` / `CombineValues` no longer drop the input tasks they do not await (the fallback when it is not needed; the inputs after the first failure, fault or cancellation). They observe them when they complete: with UniTask a fault is now reported through `UniTaskScheduler.UnobservedTaskException` when it happens instead of when the garbage collector finalizes the task, and pooled sources go back to their pool; an `Awaitable` is awaited and its outcome discarded. Results, the order in which inputs are awaited and the moment the returned task completes are unchanged. As before, do not await a task yourself after passing it to these methods (#60).
+
 ## [1.4.1] - 2025-08-06
 ### Fixed
 - Synchronous `Result.Combine` / `CombineValues` now return the actual failed result instead of a default instance (#39).

@@ -41,7 +41,14 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             UniTask<Result<T, E>> asyncFallbackResult)
         {
-            return result.IsSuccess ? result : await asyncFallbackResult;
+            if (result.IsSuccess)
+            {
+                // The fallback is not needed: observe it instead of dropping it (#60).
+                DroppedTask.Observe(asyncFallbackResult);
+                return result;
+            }
+
+            return await asyncFallbackResult;
         }
 
         /// <summary>
@@ -51,8 +58,22 @@ namespace NOPE.Runtime.Core.Result
             this UniTask<Result<T, E>> asyncResult,
             UniTask<Result<T, E>> asyncFallbackResult)
         {
-            var result = await asyncResult;
-            return result.IsSuccess ? result : await asyncFallbackResult;
+            var fallbackAwaited = false;
+            try
+            {
+                var result = await asyncResult;
+                if (result.IsSuccess)
+                    return result;
+
+                fallbackAwaited = true;
+                return await asyncFallbackResult;
+            }
+            finally
+            {
+                // A success, a fault or a cancellation of the receiver leaves the fallback un-awaited: observe it (#60).
+                if (!fallbackAwaited)
+                    DroppedTask.Observe(asyncFallbackResult);
+            }
         }
 #endif
 
@@ -77,7 +98,14 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Awaitable<Result<T, E>> asyncFallbackResult)
         {
-            return result.IsSuccess ? result : await asyncFallbackResult;
+            if (result.IsSuccess)
+            {
+                // The fallback is not needed: observe it instead of dropping it (#60).
+                DroppedTask.Observe(asyncFallbackResult);
+                return result;
+            }
+
+            return await asyncFallbackResult;
         }
 
         /// <summary>
@@ -87,8 +115,22 @@ namespace NOPE.Runtime.Core.Result
             this Awaitable<Result<T, E>> asyncResult,
             Awaitable<Result<T, E>> asyncFallbackResult)
         {
-            var result = await asyncResult;
-            return result.IsSuccess ? result : await asyncFallbackResult;
+            var fallbackAwaited = false;
+            try
+            {
+                var result = await asyncResult;
+                if (result.IsSuccess)
+                    return result;
+
+                fallbackAwaited = true;
+                return await asyncFallbackResult;
+            }
+            finally
+            {
+                // A success, a fault or a cancellation of the receiver leaves the fallback un-awaited: observe it (#60).
+                if (!fallbackAwaited)
+                    DroppedTask.Observe(asyncFallbackResult);
+            }
         }
 #endif
     }
