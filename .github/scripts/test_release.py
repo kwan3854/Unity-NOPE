@@ -558,7 +558,7 @@ class HardeningRepoTests(unittest.TestCase):
                     "--released-ref", "main", "--no-remote"]
             code, out = quiet(r.main, args)
             self.assertEqual(code, 1, out)
-            self.assertIn("released section [1.4.2] differs from main", out)
+            self.assertIn("released section [1.4.2] has lines that main lacks", out)
             self.assertIn("Bug two", out)
             # The documented fix: move the entry back under [Unreleased] on the back-merge branch.
             fixed = merged.replace("- Bug one.\n- Bug two.\n", "- Bug one.\n", 1).replace(
@@ -668,6 +668,149 @@ class HardeningRepoTests(unittest.TestCase):
             code, out = quiet(r.main, ["package-check", "--skip-npm"])
             self.assertEqual(code, 1)
             self.assertIn('package.json has \"private\": true', out.replace("%22", '"'))
+
+
+def release_on_main(repo, unreleased_bullet="- API one.", version="1.5.0", heading="### Added"):
+    """develop -> main: prepare and release `version`; tag it; origin/main = main. Returns to develop."""
+    sh("git", "switch", "-q", "-c", "main", cwd=repo.root)
+    code, out = quiet(r.main, ["prepare", "--version", version, "--date", "2026-12-24", "--write", "--no-remote",
+                               "--main-ref", "none"])
+    assert code == 0, out
+    repo.commit("Release v" + version)
+    sh("git", "tag", "v" + version, cwd=repo.root)
+    sh("git", "update-ref", "refs/remotes/origin/main", "HEAD", cwd=repo.root)
+    sh("git", "switch", "-q", "develop", cwd=repo.root)
+
+
+class Round2Tests(unittest.TestCase):
+    """#115: follow-up findings of the PR #77 reviews."""
+
+    def test_prepare_refuses_entries_that_slid_into_a_released_section(self):
+        # Item 1, Fable's timing path: the back-merge check passed, then a feature PR merged, then the back-merge
+        # merged cleanly; 'API two' now sits in [1.5.0] on develop and [Unreleased] is empty.
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            release_on_main(repo)
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("- API one.\n", "- API one.\n- API two.\n", 1))
+            repo.commit("feature: API two")
+            sh("git", "merge", "-q", "--no-edit", "main", cwd=repo.root)  # the back-merge, no conflict
+            merged = (repo.root / r.CHANGELOG).read_text()
+            self.assertIn("- API two.", r.section_body(merged, "1.5.0"))
+            self.assertFalse(r.has_entries(r.section_body(merged, "Unreleased")))
+            # One more fix: before #115, 'auto' resolved 1.5.1 and released the new API as a patch.
+            repo.write(r.CHANGELOG, merged.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n- Fix.\n", 1))
+            repo.commit("fix")
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--write", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("[1.5.0] ['- API two.']", out)
+            self.assertIn('"version": "1.5.0"', (repo.root / r.PACKAGE_JSON).read_text())  # untouched
+            # The fix: move it back under [Unreleased] (a PR into develop); then 'auto' is a minor again.
+            fixed = (repo.root / r.CHANGELOG).read_text().replace("- API one.\n- API two.\n", "- API one.\n", 1)
+            fixed = fixed.replace("### Fixed\n- Fix.\n", "### Added\n- API two.\n\n### Fixed\n- Fix.\n", 1)
+            repo.write(r.CHANGELOG, fixed)
+            repo.commit("move API two back")
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("Resolved 'auto' to 1.6.0", out)
+
+    def test_prepare_skips_the_comparison_while_main_has_no_changelog(self):
+        with TempRepo(unreleased="\n### Fixed\n- Bug.\n") as repo:
+            self.assertIsNone(r.check_released_sections("anything", "none"))
+            empty_tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's well-known empty tree
+            main = subprocess.run(["git", "commit-tree", empty_tree, "-m", "main without a CHANGELOG"], cwd=repo.root,
+                                  check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
+            sh("git", "update-ref", "refs/remotes/origin/main", main, cwd=repo.root)
+            self.assertIsNone(r.check_released_sections((repo.root / r.CHANGELOG).read_text(), "origin/main"))
+
+    def test_feature_pr_that_adds_bullets_to_a_released_section_fails(self):
+        # Item 1, second path: a PR that was open across the release is checked after the back-merge.
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("- Combine fix.\n", "- Combine fix.\n- Slid fix.\n", 1))
+            repo.commit("bullet in [1.4.1]")
+            args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote", "--skip-changelog"]
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("released CHANGELOG section [1.4.1] gained entries ['- Slid fix.']", out)
+            # Rewording a released bullet (same count) is only a warning.
+            repo.write(r.CHANGELOG, log.replace("- Combine fix.\n", "- Combine() fix.\n", 1))
+            repo.commit("reword")
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 0, out)
+            self.assertIn("::warning title=CHANGELOG::released section [1.4.1] was edited", out)
+
+    def back_merge(self, repo, edit):
+        """Release 1.4.2 on main, then check a back-merge whose merge result has `edit` applied."""
+        sh("git", "switch", "-q", "-c", "main", cwd=repo.root)
+        quiet(r.main, ["prepare", "--version", "1.4.2", "--date", "2026-12-24", "--write", "--no-remote"])
+        repo.commit("Release v1.4.2")
+        sh("git", "tag", "v1.4.2", cwd=repo.root)
+        sh("git", "switch", "-q", "-c", "back-merge/v1.4.2", cwd=repo.root)
+        repo.write(r.CHANGELOG, edit((repo.root / r.CHANGELOG).read_text()))
+        sh("git", "commit", "-q", "--allow-empty", "-am", "edit", cwd=repo.root)
+        return quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop",
+                              "--head-branch", "back-merge/v1.4.2", "--released-ref", "main", "--no-remote"])
+
+    def test_back_merge_compares_dates_and_reports_removed_lines(self):
+        # Item 6 and Fable nit 6 (a removed bullet printed "extra lines: []").
+        with TempRepo(unreleased="\n### Fixed\n- Bug one.\n- Bug two.\n") as repo:
+            code, out = self.back_merge(repo, lambda t: t.replace("## [1.4.2] - 2026-12-24", "## [1.4.2] - 2026-12-25"))
+            self.assertEqual(code, 1, out)
+            self.assertIn("released section [1.4.2] has the date 2026-12-25 instead of 2026-12-24", out)
+        with TempRepo(unreleased="\n### Fixed\n- Bug one.\n- Bug two.\n") as repo:
+            code, out = self.back_merge(repo, lambda t: t.replace("- Bug two.\n", "", 1))
+            self.assertEqual(code, 1, out)
+            self.assertIn("lacks lines that main has: ['- Bug two.']", out)
+            self.assertNotIn("slid into it", out)
+        with TempRepo(unreleased="\n### Fixed\n- Bug one.\n") as repo:
+            code, out = self.back_merge(repo, lambda t: t)
+            self.assertEqual(code, 0, out)
+
+    def test_back_merge_path_needs_the_exact_branch_name(self):
+        # Fable nit 6: back-merge/v9-anything took the back-merge path and skipped the CHANGELOG rule.
+        for branch in ("back-merge/v9-anything", "back-merge/v1.4.0", "back-merge/x"):
+            with self.subTest(branch=branch), TempRepo() as repo:
+                sh("git", "switch", "-q", "-c", branch, cwd=repo.root)
+                repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+                repo.commit("runtime change, no CHANGELOG entry")
+                code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop",
+                                           "--head-branch", branch, "--no-remote"])
+                self.assertEqual(code, 1, out)
+                self.assertIn("must be named back-merge/v<package.json version> (back-merge/v1.4.1)", out)
+        self.assertTrue(r.is_back_merge_branch("back-merge/v1.4.2", "1.4.2"))
+        self.assertTrue(r.is_back_merge_branch("main", "1.4.2"))
+        self.assertFalse(r.is_back_merge_branch("back-merge/v1.4.2", "1.4.3"))
+
+    def test_heading_dates_must_be_real_dates(self):
+        # Item 7: the shape alone let 2026-13-45 and 0000-00-00 through.
+        for bad in ("2026-13-45", "0000-00-00", "2026-02-30"):
+            with self.subTest(date=bad), TempRepo() as repo:
+                code, out = HardeningRepoTests.plan(self, repo, "1.4.2", date=" - " + bad)
+                self.assertEqual(code, 1, out)
+                self.assertIn("release=False", out)
+                self.assertIn("{}, which is not a real date".format(bad), out)
+                sh("git", "branch", "-f", "main", "HEAD~1", cwd=repo.root)
+                sh("git", "switch", "-q", "-c", "release/v1.4.2", cwd=repo.root)
+                code, out = quiet(r.main, ["pr-check", "--base-ref", "main", "--target", "main",
+                                           "--head-branch", "release/v1.4.2", "--no-remote"])
+                self.assertEqual(code, 1, out)
+                self.assertIn("not a real date", out)
+        with TempRepo(unreleased="\n### Fixed\n- Bug.\n") as repo:
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", "2026-02-30", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("not a real date", out)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", "2028-02-29", "--no-remote"])
+            self.assertEqual(code, 0, out)
+
+    def test_unrecognized_v_tags_fail_closed(self):
+        # Fable nit 9: with v3.0.0-rc.1 present, 2.0.0 was "greater than every tag".
+        with TempRepo() as repo:
+            sh("git", "tag", "v3.0.0-rc.1", cwd=repo.root)
+            code, out = HardeningRepoTests.plan(self, repo, "1.4.2")
+            self.assertEqual(code, 1, out)
+            self.assertIn("v3.0.0-rc.1 are not vX.Y.Z or vX.Y.Z-preview.N", out)
+            self.assertNotIn("release=True", out)
 
 
 if __name__ == "__main__":
