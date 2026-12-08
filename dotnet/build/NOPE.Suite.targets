@@ -26,4 +26,6 @@
   <ItemGroup>
     <Compile Include="$(NopeTestsDir)$(NopeSuiteDir)**/*.cs" Link="$(NopeSuiteDir)%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
+
+  <Import Project="NOPE.BannedApis.targets" />
 </Project>
