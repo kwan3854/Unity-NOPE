@@ -135,3 +135,136 @@ jobs:
         run: |
           dotnet build src/NOPE.Runtime.Awaitable/NOPE.Runtime.Awaitable.csproj -c Release \
             "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE" -p:RestoreLockedMode=false
+
+  suite-gates:
+    # Gates 2 to 9 and 14 of docs/testing/test-architecture.md, section 10 (#73); docs/testing/README.md, "Gates".
+    # Gate 1 (the tests of the three builds) runs in build-test, and so does the analyzer half of gate 7
+    # (BannedApiAnalyzers, part of the build of the suite). Gates 10 and 11 run in the Unity jobs (unity-tests.yml).
+    # Mutation and coverage (gates 2 to 4) are measured only when the change touches the runtime, the tests,
+    # the tools or the baseline; the other gates take seconds and always run.
+    name: Suite gates (mutation, coverage, API references, parity, sources)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read # gate 8 asks whether the issue a skipped test names is open
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # HEAD^1 is the base branch of a pull request (the checkout is the merge commit) and the
+          # previous commit of a push: what the change is compared with.
+          fetch-depth: 2
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - name: Restore (locked)
+        run: dotnet restore NOPE.sln --locked-mode
+      - name: Self-tests of the gate scripts
+        run: |
+          python3 -B ../.github/scripts/test_check_suite_sources.py
+          python3 -B ../.github/scripts/test_check_test_sets.py
+          python3 -B ../.github/scripts/test_check_baseline.py
+      - name: Gate 7, suite shape (no async test, no [UnityTest] outside UnitySmoke, no banned API in Unity-only code)
+        if: ${{ !cancelled() }}
+        run: python3 -B ../.github/scripts/check_suite_sources.py shape --root ..
+      - name: Gate 8, a skipped or explicit test names an open issue
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B ../.github/scripts/check_suite_sources.py skips --root ..
+      - name: Gate 14, .meta files under Assets/Tests
+        if: ${{ !cancelled() }}
+        run: python3 -B ../.github/scripts/check_suite_sources.py meta --root ..
+      - name: Gate 11, the smoke list names the [UnityTest]s of Suite/UnitySmoke
+        if: ${{ !cancelled() }}
+        run: python3 -B ../.github/scripts/check_unity_test_set.py sources --smoke tests/unity-smoke-tests.json --root ..
+      - name: Tests of the three builds (net9.0, NUnit XML for gate 6 and the summary)
+        id: tests
+        if: ${{ !cancelled() }}
+        # A failing test fails build-test; here it only must not hide the other gates. The XML must exist.
+        run: |
+          rm -rf TestResults
+          for project in NOPE.Tests NOPE.Tests.Awaitable NOPE.Tests.Plain; do
+            dotnet test "tests/$project" -c Release -f net9.0 --no-restore --logger "console;verbosity=minimal" \
+              -- "NUnit.TestOutputXml=$PWD/TestResults/nunit" || echo "::warning::$project has failing tests"
+            test -s "TestResults/nunit/$project.xml" || { echo "::error::no NUnit XML for $project"; exit 1; }
+          done
+      - name: Gate 5, public members without a test reference (docs/testing/not-yet-referenced.*.txt only shrink)
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        run: |
+          status=0
+          bin=tests/NOPE.Tests/bin/Release/net9.0
+          dotnet run -c Release --no-restore --project tools/ApiCoverage -- "$bin/NOPE.Runtime.dll" "$bin/NOPE.Tests.dll" \
+            --regions none,NOPE_UNITASK --not-yet-referenced ../docs/testing/not-yet-referenced.unitask.txt || status=1
+          bin=tests/NOPE.Tests.Awaitable/bin/Release/net9.0
+          dotnet run -c Release --no-restore --project tools/ApiCoverage -- "$bin/NOPE.Runtime.dll" "$bin/NOPE.Tests.Awaitable.dll" \
+            --regions NOPE_AWAITABLE --not-yet-referenced ../docs/testing/not-yet-referenced.awaitable.txt || status=1
+          exit $status
+      - name: Gate 6, flavor parity (every _UniTask_ suite test has an _Awaitable_ twin)
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        run: >-
+          python3 -B ../.github/scripts/check_flavor_parity.py --unitask TestResults/nunit/NOPE.Tests.xml
+          --awaitable TestResults/nunit/NOPE.Tests.Awaitable.xml --exceptions tests/flavor-parity-exceptions.txt
+      - name: What the change touches
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "measure=true" >> "$GITHUB_OUTPUT"; echo "a $GITHUB_EVENT_NAME run measures always"; exit 0
+          fi
+          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed-files.txt"
+          cat "$RUNNER_TEMP/changed-files.txt"
+          if grep -qE '^(Packages/Unity-NOPE/Runtime/|Assets/Tests/|dotnet/|docs/testing/baseline\.json$|\.github/scripts/check_baseline\.py$|\.github/workflows/dotnet-ci\.yml$)' "$RUNNER_TEMP/changed-files.txt"; then
+            echo "measure=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "measure=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Measure mutation score and coverage (Stryker.NET and coverlet, one run each, both builds)
+        id: measure
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outputs.measure == 'true' }}
+        run: dotnet run -c Release --no-restore --project tools/Measure -- baseline --runs 1 --mutation-runs 1 --output artifacts/suite-gates/measured.json
+      - name: Gates 2 to 4, no runtime file and region below docs/testing/baseline.json; job summary
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outcome == 'success' }}
+        run: |
+          if [ "${{ steps.changes.outputs.measure }}" = true ]; then
+            input=(--measured artifacts/suite-gates/measured.json)
+          else
+            input=(--not-measured "this change touches no runtime, test or tool file")
+          fi
+          python3 -B ../.github/scripts/check_baseline.py --root .. --baseline ../docs/testing/baseline.json "${input[@]}" \
+            --base-ref HEAD^1 --summary "$GITHUB_STEP_SUMMARY" \
+            --tests "UniTask build=TestResults/nunit/NOPE.Tests.xml" \
+            --tests "Awaitable build (.NET double)=TestResults/nunit/NOPE.Tests.Awaitable.xml" \
+            --tests "No-define build=TestResults/nunit/NOPE.Tests.Plain.xml"
+      - name: Upload the measurement and the Stryker reports
+        if: ${{ always() && steps.measure.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-gates-measurement
+          path: |
+            dotnet/artifacts/suite-gates/
+            dotnet/artifacts/measure/mutation-*/reports/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Gate 9 canary, a seeded leak fails each .NET build (Suite/SeededLeak.cs)
+        # Last: it rebuilds the test projects with NOPE_SEEDED_LEAK. The fixture must fail each run, with the number
+        # of reports docs/testing/README.md gives (gate 9): a fixture that stopped listening would pass here.
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        run: |
+          status=0
+          for spec in NOPE.Tests:3 NOPE.Tests.Awaitable:2 NOPE.Tests.Plain:1; do
+            project=${spec%%:*}; reports=${spec##*:}
+            if dotnet test "tests/$project" -c Release -f net9.0 --no-restore -p:NopeSeededLeak=true \
+                 --filter "FullyQualifiedName~NOPE.Tests.Suite.SeededLeakTests" --logger "console;verbosity=normal" > "seeded-$project.log" 2>&1; then
+              echo "::error title=Gate 9 canary::$project passed with the seeded leak: the unobserved-exception fixture did not fail the run"
+              status=1
+            elif grep -qE "(^|[^0-9])$reports unobserved exception\(s\) reported during the run" "seeded-$project.log"; then
+              echo "$project: failed with $reports report(s), as it must"
+            else
+              echo "::error title=Gate 9 canary::$project failed, but not with $reports unobserved exception(s):"
+              tail -40 "seeded-$project.log"
+              status=1
+            fi
+          done
+          exit $status

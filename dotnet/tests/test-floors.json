@@ -33,7 +33,7 @@
       "frameworks": [
         "net9.0"
       ],
-      "minPassed": 66
+      "minPassed": 72
     }
   },
   "unity": {
@@ -49,8 +49,15 @@
       "editmode": 0,
       "playmode": 670
     },
+    "ci-mono-awaitable-6000.0.85f2": {
+      "editmode": 0,
+      "playmode": 415
+    },
     "ci-il2cpp-6000.0.85f2": {
       "standalone": 671
+    },
+    "ci-il2cpp-awaitable-6000.0.85f2": {
+      "standalone": 415
     }
   }
 }

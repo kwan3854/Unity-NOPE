@@ -45,10 +45,55 @@ jobs:
             echo "available=false" >> "$GITHUB_OUTPUT"
           fi
 
+  dotnet-test-lists:
+    # Gates 10 and 11 (docs/testing/test-architecture.md, section 10): every Unity job compares the tests it ran
+    # with the tests of the .NET build of its flavor (tests/NOPE.Tests for UniTask, tests/NOPE.Tests.Awaitable).
+    # This job runs those two builds and publishes their NUnit XML, which carries the categories UnityOnly and
+    # DotnetOnly (TRX does not). A failing test does not fail this job: the .NET CI gates the tests, and the
+    # list holds failed tests too. A missing XML (the build failed) fails it, and then the Unity jobs fail their
+    # gate step for want of the list; they do not skip, since a skipped required check counts as passed.
+    name: .NET test lists for the Unity gates (10, 11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: dotnet
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+
+      - name: Run the UniTask and the Awaitable .NET builds (NUnit XML)
+        run: |
+          rm -rf TestResults
+          dotnet restore NOPE.sln --locked-mode
+          for project in NOPE.Tests NOPE.Tests.Awaitable; do
+            dotnet test "tests/$project" -c Release -f net9.0 --no-restore --logger "console;verbosity=minimal" \
+              -- "NUnit.TestOutputXml=$PWD/TestResults/lists" || echo "::warning::$project has failing tests (the .NET CI gates them)"
+            test -s "TestResults/lists/$project.xml" || { echo "::error::no NUnit XML for $project"; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet-test-lists
+          path: dotnet/TestResults/lists/
+          if-no-files-found: error
+          retention-days: 14
+
   mono-tests:
     name: Mono (EditMode + PlayMode) — Unity ${{ matrix.unityVersion }}
-    needs: unity-credentials
-    if: needs.unity-credentials.outputs.available == 'true'
+    needs: [unity-credentials, dotnet-test-lists]
+    # Runs even when dotnet-test-lists failed: the gate step then fails (a skipped job would count as passed).
+    if: ${{ !cancelled() && needs.unity-credentials.outputs.available == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -129,6 +174,22 @@ jobs:
           python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
           --unity-job ci-mono-${{ matrix.unityVersion }} --results-dir TestResults/ci-mono-${{ matrix.unityVersion }}
 
+      - name: Download the .NET test lists
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dotnet-test-lists
+          path: dotnet-test-lists
+
+      - name: Test-set equality and smoke set (gates 10, 11)
+        # Gate 10: the tests of this run are those of the .NET UniTask build, except UnityOnly / DotnetOnly.
+        # Gate 11: the run contains every UniTask smoke test of dotnet/tests/unity-smoke-tests.json, each passed.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_unity_test_set.py run --flavor unitask
+          --results-dir TestResults/ci-mono-${{ matrix.unityVersion }} --dotnet dotnet-test-lists/NOPE.Tests.xml
+          --smoke dotnet/tests/unity-smoke-tests.json
+
       - name: Upload Mono test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -138,10 +199,89 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  mono-awaitable-tests:
+    # The Awaitable flavor in Unity (gate 11): NOPE_AWAITABLE alone, against the real UnityEngine.Awaitable.
+    # A separate job, not a matrix entry, so that the required check names of mono-tests stay as they are.
+    name: Mono (EditMode + PlayMode, Awaitable) — Unity 6000.0.85f2
+    needs: [unity-credentials, dotnet-test-lists]
+    if: ${{ !cancelled() && needs.unity-credentials.outputs.available == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compile with NOPE_AWAITABLE instead of NOPE_UNITASK
+        # The define of the Standalone target (ProjectSettings.asset), which the editor and the player use;
+        # scripts/test-mono --awaitable does the same locally. Other defines on that line are kept.
+        run: |
+          sed -i -E 's/^(    Standalone: .*)NOPE_UNITASK/\1NOPE_AWAITABLE/' ProjectSettings/ProjectSettings.asset
+          grep -E '^    Standalone: ' ProjectSettings/ProjectSettings.asset
+          grep -qE '^    Standalone: (.*;)?NOPE_AWAITABLE(;|$)' ProjectSettings/ProjectSettings.asset
+          ! grep -qE '^    Standalone: .*NOPE_UNITASK' ProjectSettings/ProjectSettings.asset
+
+      - name: Cache Unity Library
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Library
+          key: unity-library-mono-awaitable-6000.0.85f2-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: |
+            unity-library-mono-awaitable-6000.0.85f2-
+
+      - name: Clean per-run Mono result directory
+        run: rm -rf TestResults/ci-mono-awaitable-6000.0.85f2
+
+      - name: Run Mono EditMode and PlayMode tests
+        id: tests
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          containerRegistryImageVersion: '4'
+          testMode: all
+          artifactsPath: TestResults/ci-mono-awaitable-6000.0.85f2
+          customParameters: '-testCategory !Performance'
+
+      - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-mono-awaitable-6000.0.85f2 --results-dir TestResults/ci-mono-awaitable-6000.0.85f2
+
+      - name: Download the .NET test lists
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dotnet-test-lists
+          path: dotnet-test-lists
+
+      - name: Test-set equality and smoke set (gates 10, 11)
+        # Gate 10: the tests of this run are those of the .NET Awaitable build, except UnityOnly / DotnetOnly.
+        # Gate 11: the run contains every Awaitable smoke test of dotnet/tests/unity-smoke-tests.json, each passed.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_unity_test_set.py run --flavor awaitable
+          --results-dir TestResults/ci-mono-awaitable-6000.0.85f2 --dotnet dotnet-test-lists/NOPE.Tests.Awaitable.xml
+          --smoke dotnet/tests/unity-smoke-tests.json
+
+      - name: Upload Mono test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unity-mono-awaitable-results-6000.0.85f2
+          path: ${{ steps.tests.outputs.artifactsPath }}
+          if-no-files-found: warn
+          retention-days: 14
+
   il2cpp-player-tests:
     name: IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2
-    needs: unity-credentials
-    if: needs.unity-credentials.outputs.available == 'true'
+    needs: [unity-credentials, dotnet-test-lists]
+    # Runs even when dotnet-test-lists failed: the gate step then fails (a skipped job would count as passed).
+    if: ${{ !cancelled() && needs.unity-credentials.outputs.available == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -181,11 +321,104 @@ jobs:
           python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
           --unity-job ci-il2cpp-6000.0.85f2 --results-dir TestResults/ci-il2cpp-6000.0.85f2
 
+      - name: Download the .NET test lists
+        if: ${{ !cancelled() && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dotnet-test-lists
+          path: dotnet-test-lists
+
+      - name: Test-set equality and smoke set (gates 10, 11)
+        # Gate 10: the tests of this run are those of the .NET UniTask build, except UnityOnly / DotnetOnly.
+        # Gate 11: the run contains every UniTask smoke test of dotnet/tests/unity-smoke-tests.json, each passed.
+        if: ${{ !cancelled() && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_unity_test_set.py run --flavor unitask
+          --results-dir TestResults/ci-il2cpp-6000.0.85f2 --dotnet dotnet-test-lists/NOPE.Tests.xml
+          --smoke dotnet/tests/unity-smoke-tests.json
+
       - name: Upload IL2CPP test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unity-il2cpp-results-6000.0.85f2
+          path: ${{ steps.il2cpp.outputs.artifactsPath }}
+          if-no-files-found: warn
+          retention-days: 14
+
+  il2cpp-awaitable-player-tests:
+    # The Awaitable flavor in the IL2CPP player (gate 11): il2cpp-player-tests with NOPE_AWAITABLE alone.
+    name: IL2CPP (Linux Standalone Player, Awaitable) — Unity 6000.0.85f2
+    needs: [unity-credentials, dotnet-test-lists]
+    if: ${{ !cancelled() && needs.unity-credentials.outputs.available == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compile with NOPE_AWAITABLE instead of NOPE_UNITASK
+        # The define of the Standalone target (ProjectSettings.asset), which the editor and the player use;
+        # scripts/test-mono --awaitable does the same locally. Other defines on that line are kept.
+        run: |
+          sed -i -E 's/^(    Standalone: .*)NOPE_UNITASK/\1NOPE_AWAITABLE/' ProjectSettings/ProjectSettings.asset
+          grep -E '^    Standalone: ' ProjectSettings/ProjectSettings.asset
+          grep -qE '^    Standalone: (.*;)?NOPE_AWAITABLE(;|$)' ProjectSettings/ProjectSettings.asset
+          ! grep -qE '^    Standalone: .*NOPE_UNITASK' ProjectSettings/ProjectSettings.asset
+
+      - name: Cache Unity Library
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Library
+          key: unity-library-il2cpp-awaitable-6000.0.85f2-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: |
+            unity-library-il2cpp-awaitable-6000.0.85f2-
+
+      - name: Clean per-run IL2CPP result directory
+        run: rm -rf TestResults/ci-il2cpp-awaitable-6000.0.85f2
+
+      - name: Build and run IL2CPP standalone player tests
+        id: il2cpp
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          customImage: unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4
+          testMode: standalone
+          artifactsPath: TestResults/ci-il2cpp-awaitable-6000.0.85f2
+          customParameters: -nopeScriptingBackend IL2CPP
+
+      - name: Executed-test gate (floors in dotnet/tests/test-floors.json)
+        if: ${{ !cancelled() && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-il2cpp-awaitable-6000.0.85f2 --results-dir TestResults/ci-il2cpp-awaitable-6000.0.85f2
+
+      - name: Download the .NET test lists
+        if: ${{ !cancelled() && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dotnet-test-lists
+          path: dotnet-test-lists
+
+      - name: Test-set equality and smoke set (gates 10, 11)
+        # Gate 10: the tests of this run are those of the .NET Awaitable build, except UnityOnly / DotnetOnly.
+        # Gate 11: the run contains every Awaitable smoke test of dotnet/tests/unity-smoke-tests.json, each passed.
+        if: ${{ !cancelled() && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_unity_test_set.py run --flavor awaitable
+          --results-dir TestResults/ci-il2cpp-awaitable-6000.0.85f2 --dotnet dotnet-test-lists/NOPE.Tests.Awaitable.xml
+          --smoke dotnet/tests/unity-smoke-tests.json
+
+      - name: Upload IL2CPP test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unity-il2cpp-awaitable-results-6000.0.85f2
           path: ${{ steps.il2cpp.outputs.artifactsPath }}
           if-no-files-found: warn
           retention-days: 14
