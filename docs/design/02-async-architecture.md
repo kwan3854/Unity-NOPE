@@ -175,9 +175,13 @@ uniTaskOfResult.Map(async x => await LoadAsync(x));   // fine: the receiver pick
   act in a project that defines it ([K-1](03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)):
   either would add the second backend to projects that chose one, and break their `async` lambdas on plain
   receivers.
-- *2.0:* move the `Awaitable` overloads to their own assembly and namespace, so a file opts in with a `using`.
-  A file then sees one backend, and the ambiguity cannot occur. A 2.0 design input:
-  #112.
+- *2.0:* separate the two backends' extension-method namespaces (Option 1 of the #114 review): move the
+  `Awaitable` overloads to their own assembly (`NOPE.Awaitable`, namespace `NOPE.Awaitables`, static factories
+  on `AwaitableResult`), and place the UniTask extension methods in their own namespace (`NOPE.UniTasks`, still
+  in `NOPE.Runtime`, with UniTask static factories staying on `NOPE.Result`). Because `using NOPE;` then imports
+  only the synchronous core, a file importing `using NOPE;` plus one backend's namespace (`NOPE.UniTasks` or
+  `NOPE.Awaitables`) sees only one backend's extension methods, and `async` lambdas on plain receivers cannot
+  collide. A 2.0 design input: #112.
 
 ### A-6. `CancellationToken` flow
 

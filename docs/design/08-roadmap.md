@@ -117,14 +117,15 @@ it, and what it measured. The 2.0 design decides which of them it takes and in w
 | `OperationCanceledException` propagates by default from `Of` and `*Safe` | #59 | Propagate by default | Opt-in policy, #106 (1.6) |
 | `Maybe<T>.From` treats destroyed Unity objects as `None` | #110 | Do it, if the IL2CPP cost of the per-`T` check is shown to be nil for value types ([U-1](05-unity-semantics.md#u-1-maybetfrom-and-destroyed-unity-objects)) | #85 (1.6) |
 | One namespace `NOPE`; `Result` becomes a static class; assembly name `NOPE.Runtime` kept | #111 | Do it | Aliases (documented in 1.5) |
-| `Awaitable` overloads in their own assembly and namespace; core `noEngineReferences`; UniTask overloads stay in the core | #112 | Do it | Manual `NOPE_AWAITABLE` (today) |
-| UniTask detection without a define | #104 | Detect, and never where the project chose `Awaitable` ([K-1](03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)) | Opt-in define (1.x) |
+| `Awaitable` overloads in `NOPE.Awaitable` (namespace `NOPE.Awaitables`, `AwaitableResult`); core `noEngineReferences: true`; UniTask extensions stay in `NOPE.Runtime` under namespace `NOPE.UniTasks` (Option 1: removes `CS0121` in `Awaitable` files while keeping `Result.Of` spelling) | #112 | Do it (Option 1) | Manual `NOPE_AWAITABLE` (today) |
+| UniTask detection without a define | #104 | Detect in 2.0 under #112's `NOPE.UniTasks` namespace (so `Awaitable` files do not import UniTask extensions); stay opt-in in 1.x ([K-1](03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)) | Opt-in define (1.x) |
 | UniTask `OrElse` with a synchronous receiver returns a faulted task instead of throwing | #58 | Option 1 there, written as a non-`async` entry method ([2.3](02-async-architecture.md#23-related-issues-from-the-test-audit)) | – |
 | UniTask flavor: `MapSafe`/`BindSafe` hand the thrown cancellation instance to the handler | #78 | Moot if cancellation propagates (#59) | #99 keeps today's behavior |
 | Other quirks pinned by the behavior contract (`Maybe.Map` and `null`, parameter names, generic parameter order, `Finally`) | #62 | Item by item | Items 6 and 7: #90; item 12: #102 (1.5) |
 | NuGet / .NET distribution of the core | #113 | After the assembly layout | – |
 
-The Antigravity review of this audit took the same positions on #111 and #112, and asked that #110 wait for
+The Antigravity review of this audit took the same positions on #111 and #112 (prior to the Option 1 namespace
+split for UniTask extensions found by the Claude Opus review), and both reviews asked that #110 wait for
 feedback on #85 in 1.6 and for a check of the generated IL2CPP code of `Maybe<int>.From`; the condition in the
 #110 row is that check.
 

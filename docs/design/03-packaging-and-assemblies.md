@@ -130,10 +130,14 @@ the maintainer:
 | **A. Detect in 1.5.0, with the condition above** | New projects need no define; a lost or per-target define no longer removes the async API. | The four changes above for the fifth row, two of them silent. Needs the maintainer's approval as a breaking change, a release note that names all four, and the opt-out symbol. |
 
 For 2.0, which is a redesign without a compatibility constraint, detection is a design input (label
-`2.0-design`), not a compatibility question: there is no existing project to surprise, and if the UniTask
-overloads live in an assembly of their own, an assembly that nothing references costs nothing in the build
-([K-3](#k-3-integration-assemblies)), so row 4 disappears as well. What carries over from this section is the
-rule that detection never acts where the project chose `Awaitable`.
+`2.0-design`), not a compatibility question: there is no existing project to surprise. Under #112's Option 1
+layout — UniTask extension methods in namespace `NOPE.UniTasks` (inside `NOPE.Runtime`) and `Awaitable`
+overloads in assembly `NOPE.Awaitable` / namespace `NOPE.Awaitables` — auto-detecting UniTask no longer collides
+with `Awaitable` files, because `using NOPE; using NOPE.Awaitables;` does not import `NOPE.UniTasks`. (Keeping
+UniTask in `NOPE.Runtime` preserves `Result.Of` spelling and single-asmdef ergonomics; whether moving UniTask
+into a separate compiled assembly would eliminate row 4's 575 KB IL2CPP *Minimal*-stripping footprint when
+unreferenced is unverified and must be measured with [A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)'s
+link-map method before 2.0 relies on it — see [K-3](#k-3-integration-assemblies).)
 
 **Issue:** #104 (holds the decision between A and B).
 
@@ -205,11 +209,16 @@ One package with constraint-gated assemblies keeps one version number and one re
 consumer references `NOPE.Runtime` only; moving the extension methods would break their compilation until they
 add a reference. Both are breaking changes and are evaluated for 2.0 only.
 
-**What an assembly costs when it is not used.** Nothing: an assembly that no code in the build references is
-dropped before IL2CPP runs (measured at *Minimal*, the least aggressive level IL2CPP offers). An assembly that
-is referenced is kept whole at that level, so the unit of code-size cost is the assembly, not the method. That is an argument
-for keeping optional surface in its own assembly, and it applies to the 2.0 question of where the async
-overloads live (#112).
+**What an assembly costs when it is not used.** Two cases are distinct:
+
+- **Dependency package missing (`defineConstraints` unsatisfied).** The assembly is not compiled at all (checked
+  above in Unity 6000.3.30f1), so it cannot enter the player.
+- **Dependency package installed, assembly compiled, but nothing in user code references it.** Whether IL2CPP at
+  *Minimal* managed stripping drops such an assembly before code generation — or keeps its generic methods whole
+  the way it keeps unused UniTask overloads inside `NOPE.Runtime` (575 KB in
+  [A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)) — is **unverified**. Do not rely
+  on an unreferenced compiled assembly being free at *Minimal* stripping without measuring that exact case using
+  A-10's link-map method.
 
 **Breaking?** No, additive.
 **Issue:** #88 (the R3 adapter; MessagePipe and VContainer as samples only).
@@ -279,8 +288,11 @@ Packages/Unity-NOPE/
   Integrations/R3/                NOPE.R3           1.6
   Analyzers/                      NOPE.Analyzers.dll (RoslynAnalyzer label)  1.6
   Samples~/                       importable samples  1.6
-  # 2.0 design inputs (#111, #112; label 2.0-design), not decisions:
-  Runtime/                        NOPE.Runtime      noEngineReferences: true, namespace NOPE (assembly name unchanged)
-  Runtime.UniTask/                NOPE.UniTask      or kept inside the core; decided in the 2.0 design
-  Runtime.Awaitable/              NOPE.Awaitable    namespace NOPE.Awaitables
+  # 2.0 design inputs (#111, #112; label 2.0-design), not decisions (Option 1):
+  Runtime/                        NOPE.Runtime      noEngineReferences: true; sync core in namespace NOPE, UniTask extensions in NOPE.UniTasks (UniTask factories stay on NOPE.Result)
+  Runtime.Awaitable/              NOPE.Awaitable    namespace NOPE.Awaitables (factories on AwaitableResult), Unity 2023.1+
 ```
+
+Splitting UniTask out of `NOPE.Runtime` into its own `NOPE.UniTask` assembly is only needed if plain-.NET NuGet
+distribution (#113) requires a core assembly with no UniTask reference at all (which would also move UniTask
+static factories off `Result`).
