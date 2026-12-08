@@ -133,11 +133,13 @@ For 2.0, which is a redesign without a compatibility constraint, detection is a 
 `2.0-design`), not a compatibility question: there is no existing project to surprise. Under #112's Option 1
 layout — UniTask extension methods in namespace `NOPE.UniTasks` (inside `NOPE.Runtime`) and `Awaitable`
 overloads in assembly `NOPE.Awaitable` / namespace `NOPE.Awaitables` — auto-detecting UniTask no longer collides
-with `Awaitable` files, because `using NOPE; using NOPE.Awaitables;` does not import `NOPE.UniTasks`. (Keeping
-UniTask in `NOPE.Runtime` preserves `Result.Of` spelling and single-asmdef ergonomics; whether moving UniTask
-into a separate compiled assembly would eliminate row 4's 575 KB IL2CPP *Minimal*-stripping footprint when
-unreferenced is unverified and must be measured with [A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)'s
-link-map method before 2.0 relies on it — see [K-3](#k-3-integration-assemblies).)
+with `Awaitable` files, because `using NOPE; using NOPE.Awaitables;` does not import `NOPE.UniTasks`. Keeping
+UniTask inside `NOPE.Runtime` preserves `Result.Of` spelling and single-asmdef ergonomics, at the measured trade
+of carrying row 4's ~575 KB IL2CPP *Minimal*-stripping footprint in any project that uses NOPE and has UniTask
+installed (even only as a transitive dependency). Moving UniTask into its own `NOPE.UniTask` assembly under the
+same `NOPE.UniTasks` namespace eliminates that ~575 KB cost when unreferenced (measured at *Minimal* in
+[K-3](#k-3-integration-assemblies)), at the cost of moving UniTask static factories off `Result` (to a
+`UniTaskResult`) — a 2.0 design trade weighed in #112.
 
 **Issue:** #104 (holds the decision between A and B).
 
@@ -209,16 +211,21 @@ One package with constraint-gated assemblies keeps one version number and one re
 consumer references `NOPE.Runtime` only; moving the extension methods would break their compilation until they
 add a reference. Both are breaking changes and are evaluated for 2.0 only.
 
-**What an assembly costs when it is not used.** Two cases are distinct:
+**What an assembly costs when it is not used.** Nothing: an assembly that no code in the build uses is dropped
+before IL2CPP runs, even at *Minimal* managed stripping (the least aggressive level IL2CPP offers). Measured in
+the audit's IL2CPP code-size table ([`results/SUMMARY.md`](experiments/NopeAudit/results/SUMMARY.md#il2cpp-code-size-faster-runtime-arm64),
+rows 1–3, where both `UniTask` and `autoReferenced` `NOPE.Runtime` are in the manifest and compiled on every row,
+and only the code roots differ):
 
-- **Dependency package missing (`defineConstraints` unsatisfied).** The assembly is not compiled at all (checked
-  above in Unity 6000.3.30f1), so it cannot enter the player.
-- **Dependency package installed, assembly compiled, but nothing in user code references it.** Whether IL2CPP at
-  *Minimal* managed stripping drops such an assembly before code generation — or keeps its generic methods whole
-  the way it keeps unused UniTask overloads inside `NOPE.Runtime` (575 KB in
-  [A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)) — is **unverified**. Do not rely
-  on an unreferenced compiled assembly being free at *Minimal* stripping without measuring that exact case using
-  A-10's link-map method.
+- row 1 (neither used): 16,394,076 B of compiled C#;
+- row 2 (one UniTask call): +18,743,704 B (`NOPE.Runtime` still absent);
+- row 3 (one `default(Unit).Equals(null)`): +52,924 B (sync `NOPE.Runtime` kept whole).
+
+An assembly that is used is kept whole at *Minimal*, so the unit of code-size cost is the assembly, not the
+method. That is an argument for keeping optional surface in its own assembly, and it defines the 2.0 trade in
+#112: keeping UniTask overloads inside `NOPE.Runtime` charges ~575 KB at *Minimal* to every NOPE project that
+has UniTask installed (even transitively), whereas a separate `NOPE.UniTask` assembly costs nothing until a file
+calls into it.
 
 **Breaking?** No, additive.
 **Issue:** #88 (the R3 adapter; MessagePipe and VContainer as samples only).
@@ -293,6 +300,9 @@ Packages/Unity-NOPE/
   Runtime.Awaitable/              NOPE.Awaitable    namespace NOPE.Awaitables (factories on AwaitableResult), Unity 2023.1+
 ```
 
-Splitting UniTask out of `NOPE.Runtime` into its own `NOPE.UniTask` assembly is only needed if plain-.NET NuGet
-distribution (#113) requires a core assembly with no UniTask reference at all (which would also move UniTask
-static factories off `Result`).
+Keeping UniTask inside `NOPE.Runtime` trades ~575 KB of IL2CPP *Minimal*-stripping code size in projects that
+have UniTask installed (even only transitively) for keeping `Result.Of(async () => ...)` spelling and a single
+asmdef reference. Moving UniTask into its own `NOPE.UniTask` assembly (under the same `NOPE.UniTasks` namespace)
+eliminates that ~575 KB when unreferenced ([K-3](#k-3-integration-assemblies)) and enables a UniTask-free core
+for plain-.NET NuGet (#113), at the cost of moving UniTask static factories off `Result` (to `UniTaskResult`).
+Weighing ~575 KB against `Result.Of` spelling is a 2.0 design choice in #112.
