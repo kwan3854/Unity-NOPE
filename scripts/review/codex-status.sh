@@ -13,32 +13,30 @@ grace_seconds="${CODEX_GRACE_SECONDS:-900}"
 
 head_sha="$(gh pr view "$pr" -R "$repo" --json headRefOid -q .headRefOid)"
 head_time="$(gh api "repos/$repo/commits/$head_sha" -q .commit.committer.date)"
-comments="$(gh api --paginate "repos/$repo/issues/$pr/comments")"
-reviews="$(gh api --paginate "repos/$repo/pulls/$pr/reviews")"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+# One compact JSON object per line, Codex bot entries only (keeps payloads small).
+gh api --paginate "repos/$repo/issues/$pr/comments" \
+  --jq ".[] | select(.user.login == \"$bot\") | {created_at, body}" >"$tmp/comments.jsonl"
+gh api --paginate "repos/$repo/pulls/$pr/reviews" \
+  --jq ".[] | select(.user.login == \"$bot\") | {commit_id}" >"$tmp/reviews.jsonl"
 
-python3 -I - "$bot" "$head_sha" "$head_time" "$grace_seconds" "$comments" "$reviews" <<'PY'
+python3 -I - "$head_sha" "$head_time" "$grace_seconds" "$tmp/comments.jsonl" "$tmp/reviews.jsonl" <<'PY'
 import json, re, sys
 from datetime import datetime, timezone
 
-bot, head, head_time, grace, comments, reviews = sys.argv[1:7]
+head, head_time, grace, comments_path, reviews_path = sys.argv[1:6]
 grace = int(grace)
 
-def load(text):
-    # gh --paginate concatenates JSON arrays page by page.
-    out, dec, i = [], json.JSONDecoder(), 0
-    text = text.strip()
-    while i < len(text):
-        obj, i = dec.raw_decode(text, i)
-        out.extend(obj)
-        while i < len(text) and text[i].isspace():
-            i += 1
-    return out
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
 
 def ts(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
-comments = [c for c in load(comments) if c["user"]["login"] == bot]
-reviews = [r for r in load(reviews) if r["user"]["login"] == bot]
+comments = sorted(load(comments_path), key=lambda c: c["created_at"])
+reviews = load(reviews_path)
 pushed = ts(head_time)
 
 status, reviewed = None, "-"

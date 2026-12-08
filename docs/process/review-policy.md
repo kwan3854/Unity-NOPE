@@ -51,7 +51,11 @@ Where possible, the reviewer's model differs from the model that wrote the PR.
 
 ## What a fallback review must contain
 
-The reviewer posts a single PR review with `gh pr review <n> --comment --body-file <file>`. All agents share the maintainer's GitHub account, so approve and request-changes are not available. The review then gets the `fallback-review` label.
+The reviewer posts a single PR review with `gh pr review <n> --comment --body-file <file>`. All agents share the maintainer's GitHub account, so approve and request-changes are not available. Then add the `fallback-review` label through the REST API. `gh pr edit --add-label` currently fails on this repository with a Projects (classic) deprecation error.
+
+```sh
+gh api -X POST repos/kwan3854/Unity-NOPE/issues/<n>/labels -f 'labels[]=fallback-review'
+```
 
 The review body starts with:
 
