@@ -39,22 +39,32 @@ namespace NOPE.Runtime.Core.Maybe
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryGetAlive<T>(this Maybe<T> maybe, out T value)
         {
-            if (!maybe.TryGetValue(out value))
+            if (!maybe.HasValue)
+            {
+                value = default;
                 return false;
+            }
 
+            var candidate = maybe.Value;
 #if UNITY_5_3_OR_NEWER
-            if (IsDestroyedUnityObject(value))
+            if (IsDestroyedUnityObject(candidate))
             {
                 value = default;
                 return false;
             }
 #endif
+            value = candidate;
             return true;
         }
 
 #if UNITY_5_3_OR_NEWER
         private static class UnityObjectTypeCheck<T>
         {
+            public static readonly bool IsValueType = typeof(T).IsValueType;
+
+            public static readonly bool IsNullableValueType =
+                System.Nullable.GetUnderlyingType(typeof(T)) != null;
+
             public static readonly bool CanBeUnityObject =
                 typeof(UnityEngine.Object).IsAssignableFrom(typeof(T))
                 || typeof(T).IsInterface
@@ -62,11 +72,21 @@ namespace NOPE.Runtime.Core.Maybe
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static bool IsDestroyedUnityObject<T>(T value)
+        internal static bool IsValueType<T>()
         {
-            if (default(T) != null)
-                return false;
+            return UnityObjectTypeCheck<T>.IsValueType;
+        }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool IsNullNullableValue<T>(T value)
+        {
+            return UnityObjectTypeCheck<T>.IsNullableValueType
+                && System.Collections.Generic.EqualityComparer<T>.Default.Equals(value, default);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool IsDestroyedUnityObject<T>(T value)
+        {
             if (!UnityObjectTypeCheck<T>.CanBeUnityObject)
                 return false;
 

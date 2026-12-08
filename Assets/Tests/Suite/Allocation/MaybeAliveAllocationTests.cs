@@ -37,6 +37,8 @@ namespace NOPE.Tests.Suite.Allocation
         public void FromAlive_Sync_DoesNotAllocate()
         {
             AllocAssert.Zero(() => _intMaybeSink = Maybe<int>.FromAlive(42), "Maybe<int>.FromAlive");
+            AllocAssert.Zero(() => _nullableIntMaybeSink = Maybe<int?>.FromAlive(42), "Maybe<int?>.FromAlive (value)");
+            AllocAssert.Zero(() => _nullableIntMaybeSink = Maybe<int?>.FromAlive(null), "Maybe<int?>.FromAlive (null)");
             AllocAssert.Zero(() => _stringMaybeSink = Maybe<string>.FromAlive("alive"), "Maybe<string>.FromAlive (value)");
             AllocAssert.Zero(() => _stringMaybeSink = Maybe<string>.FromAlive(null), "Maybe<string>.FromAlive (null)");
             AllocAssert.Zero(() => _interfaceMaybeSink = Maybe<IPlainAllocTarget>.FromAlive(PlainTarget), "Maybe<IPlainAllocTarget>.FromAlive");

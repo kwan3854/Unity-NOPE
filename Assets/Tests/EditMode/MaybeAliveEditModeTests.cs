@@ -1,4 +1,5 @@
 using NOPE.Runtime.Core.Maybe;
+using NOPE.Tests.Suite.Maybes;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -79,25 +80,32 @@ namespace NOPE.Tests.EditMode
             var host2 = new GameObject("nope-editmode-go-through-comp");
             try
             {
-                var comp1 = host1.AddComponent<MaybeAliveEditModeBehaviour>();
-                var maybeComp1 = Maybe<MaybeAliveEditModeBehaviour>.From(comp1);
+                var comp1 = host1.AddComponent<MaybeAliveTestBehaviour>();
+                Assert.That(comp1 != null, Is.True, "precondition: runtime MonoBehaviour attached in EditMode");
+                var maybeComp1 = Maybe<MaybeAliveTestBehaviour>.From(comp1);
+                Assert.That(maybeComp1.WhereAlive().HasValue, Is.True);
+                Assert.That(maybeComp1.TryGetAlive(out var liveComp1), Is.True);
+                Assert.That(liveComp1, Is.SameAs(comp1));
 
                 Object.DestroyImmediate(comp1);
 
-                Assert.That(Maybe<MaybeAliveEditModeBehaviour>.FromAlive(comp1).HasValue, Is.False);
-                Assert.That(maybeComp1.WhereAlive() == Maybe<MaybeAliveEditModeBehaviour>.None, Is.True);
+                Assert.That(Maybe<MaybeAliveTestBehaviour>.FromAlive(comp1).HasValue, Is.False);
+                Assert.That(maybeComp1.WhereAlive() == Maybe<MaybeAliveTestBehaviour>.None, Is.True);
                 Assert.That(maybeComp1.TryGetAlive(out var outComp1), Is.False);
                 Assert.That(ReferenceEquals(outComp1, null), Is.True);
                 Assert.That(Maybe<GameObject>.From(host1).WhereAlive().HasValue, Is.True);
 
-                var comp2 = host2.AddComponent<MaybeAliveEditModeBehaviour>();
+                var comp2 = host2.AddComponent<MaybeAliveTestBehaviour>();
+                Assert.That(comp2 != null, Is.True);
                 var transform2 = host2.transform;
-                var maybeComp2 = Maybe<MaybeAliveEditModeBehaviour>.From(comp2);
+                var maybeComp2 = Maybe<MaybeAliveTestBehaviour>.From(comp2);
                 var maybeTransform2 = Maybe<Transform>.From(transform2);
+                Assert.That(maybeComp2.WhereAlive().HasValue, Is.True);
+                Assert.That(maybeTransform2.WhereAlive().HasValue, Is.True);
 
                 Object.DestroyImmediate(host2);
 
-                Assert.That(maybeComp2.WhereAlive() == Maybe<MaybeAliveEditModeBehaviour>.None, Is.True);
+                Assert.That(maybeComp2.WhereAlive() == Maybe<MaybeAliveTestBehaviour>.None, Is.True);
                 Assert.That(maybeComp2.TryGetAlive(out _), Is.False);
                 Assert.That(maybeTransform2.WhereAlive() == Maybe<Transform>.None, Is.True);
                 Assert.That(maybeTransform2.TryGetAlive(out _), Is.False);
@@ -117,8 +125,9 @@ namespace NOPE.Tests.EditMode
             var host = new GameObject("nope-editmode-interface");
             try
             {
-                var comp = host.AddComponent<MaybeAliveEditModeBehaviour>();
-                var viaInterface = Maybe<IMaybeAliveEditModeTarget>.From(comp);
+                var comp = host.AddComponent<MaybeAliveTestBehaviour>();
+                Assert.That(comp != null, Is.True, "precondition: runtime MonoBehaviour attached in EditMode");
+                var viaInterface = Maybe<IMaybeAliveTestTarget>.From(comp);
                 var viaObject = Maybe<object>.From(comp);
 
                 Assert.That(viaInterface.WhereAlive().HasValue, Is.True);
@@ -127,12 +136,12 @@ namespace NOPE.Tests.EditMode
                 Object.DestroyImmediate(host);
 
                 Assert.That(comp.Equals(null), Is.False);
-                Assert.That(Maybe<IMaybeAliveEditModeTarget>.FromAlive(comp) == Maybe<IMaybeAliveEditModeTarget>.None, Is.True);
+                Assert.That(Maybe<IMaybeAliveTestTarget>.FromAlive(comp) == Maybe<IMaybeAliveTestTarget>.None, Is.True);
                 Assert.That(Maybe<object>.FromAlive(comp) == Maybe<object>.None, Is.True);
-                Assert.That(viaInterface.WhereAlive() == Maybe<IMaybeAliveEditModeTarget>.None, Is.True);
+                Assert.That(viaInterface.WhereAlive() == Maybe<IMaybeAliveTestTarget>.None, Is.True);
                 Assert.That(viaObject.WhereAlive() == Maybe<object>.None, Is.True);
 
-                IMaybeAliveEditModeTarget outIface = comp;
+                IMaybeAliveTestTarget outIface = comp;
                 Assert.That(viaInterface.TryGetAlive(out outIface), Is.False);
                 Assert.That(ReferenceEquals(outIface, null), Is.True);
 
@@ -142,9 +151,9 @@ namespace NOPE.Tests.EditMode
 
                 var plainFakeNull = new PlainFakeNullEditModeTarget();
                 Assert.That(plainFakeNull.Equals(null), Is.True);
-                Assert.That(Maybe<IMaybeAliveEditModeTarget>.FromAlive(plainFakeNull).Value, Is.SameAs(plainFakeNull));
-                Assert.That(Maybe<IMaybeAliveEditModeTarget>.From(plainFakeNull).WhereAlive().Value, Is.SameAs(plainFakeNull));
-                Assert.That(Maybe<IMaybeAliveEditModeTarget>.From(plainFakeNull).TryGetAlive(out var plainOut), Is.True);
+                Assert.That(Maybe<IMaybeAliveTestTarget>.FromAlive(plainFakeNull).Value, Is.SameAs(plainFakeNull));
+                Assert.That(Maybe<IMaybeAliveTestTarget>.From(plainFakeNull).WhereAlive().Value, Is.SameAs(plainFakeNull));
+                Assert.That(Maybe<IMaybeAliveTestTarget>.From(plainFakeNull).TryGetAlive(out var plainOut), Is.True);
                 Assert.That(plainOut, Is.SameAs(plainFakeNull));
             }
             finally
@@ -177,7 +186,7 @@ namespace NOPE.Tests.EditMode
             }
         }
 
-        private sealed class PlainFakeNullEditModeTarget : IMaybeAliveEditModeTarget
+        private sealed class PlainFakeNullEditModeTarget : IMaybeAliveTestTarget
         {
             public int Tag => 1;
 

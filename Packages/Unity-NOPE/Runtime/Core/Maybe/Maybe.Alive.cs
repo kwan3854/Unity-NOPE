@@ -11,7 +11,18 @@ namespace NOPE.Runtime.Core.Maybe
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Maybe<T> FromAlive(T value)
         {
-            return From(value).WhereAlive();
+#if UNITY_5_3_OR_NEWER
+            if (MaybeExtensions.IsValueType<T>())
+                return MaybeExtensions.IsNullNullableValue(value) ? None : new Maybe<T>(value, true);
+#endif
+            if (value == null)
+                return None;
+
+#if UNITY_5_3_OR_NEWER
+            if (MaybeExtensions.IsDestroyedUnityObject(value))
+                return None;
+#endif
+            return new Maybe<T>(value, true);
         }
     }
 }
