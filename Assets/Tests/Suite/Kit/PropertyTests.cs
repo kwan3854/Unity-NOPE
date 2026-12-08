@@ -465,6 +465,8 @@ namespace NOPE.Tests.Suite.Kit
             }
 
             CollectionAssert.AreEquivalent(new[] { null, "", "a" }, seen);
+            Assert.AreEqual("items", Assert.Throws<ArgumentException>(() => Gens.OneOf<int>()).ParamName);
+            Assert.AreEqual("items", Assert.Throws<ArgumentException>(() => Gens.OneOf<int>(null)).ParamName);
         }
 
         [Test]

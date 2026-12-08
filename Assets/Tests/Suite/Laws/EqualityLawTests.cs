@@ -209,8 +209,8 @@ namespace NOPE.Tests.Suite.Laws
         }
 
         /// <summary>
-        /// The hash code is the hash code of the value, 0 for None, so From(0) and None collide. This pins the contract
-        /// of 1.x (behavior-contract.md, section 2), which #62 may change.
+        /// The hash code is the hash code of the value, 0 for None (so From(0) and None collide, as ContractProbeTests
+        /// pins). This pins the contract of 1.x (behavior-contract.md, section 2), which #62 may change.
         /// </summary>
         [Test]
         public void Hashing_Maybe_IsTheValuesHashCode_Issue62()

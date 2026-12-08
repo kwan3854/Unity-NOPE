@@ -140,6 +140,7 @@ namespace NOPE.TestKit
         /// <summary>One of the given items, uniformly. A small domain makes equal values frequent.</summary>
         public static Gen<T> OneOf<T>(params T[] items)
         {
+            if (items == null || items.Length == 0) throw new ArgumentException("OneOf needs at least one item", nameof(items));
             return rng => items[rng.Next(items.Length)];
         }
 
