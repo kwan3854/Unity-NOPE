@@ -354,7 +354,7 @@ A reference is not an assertion. The scan guarantees that no overload is forgott
 
 ## 10. CI gates
 
-All gates run in the .NET job of #42 unless the last column says otherwise. "Baseline" is the value on `develop` today; a gate starts at its baseline when #63 lands and is raised by each area PR. Lowering a threshold needs a `needs-approval` issue.
+All gates run in the .NET job of #42 unless the last column says otherwise. "Baseline" is the value on `develop` today; a gate starts at its baseline when #63 lands and is raised by each area PR. Lowering a threshold needs the label `ratchet-loosening` on the PR, which only the maintainer adds (the check *Ratchet* fails without it; CONTRIBUTING.md, "Test suite gates").
 
 | # | Gate | Baseline | Final threshold | Where |
 |---:|---|---|---|---|

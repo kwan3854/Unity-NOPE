@@ -2,7 +2,7 @@
 // (build regions NOPE_AWAITABLE) that no test references yet. dotnet/tools/ApiCoverage --not-yet-referenced fails
 // for an unreferenced member that is not listed, and for a line whose member is referenced now or no longer
 // exists: the list only shrinks. Each line: the member as the scan prints it, #<issue> whose tests will
-// reference it, and its source file. Adding a line lowers the gate; the job summary of '.NET CI' flags it.
+// reference it, and its source file. Adding a line lowers the gate: the check Ratchet fails without the label ratchet-loosening.
 UnityEngine.Awaitable`1<NOPE.Runtime.Core.Result.Result`2<TNew,E>> NOPE.Runtime.Core.Result.ResultExtensions::Bind(NOPE.Runtime.Core.Result.Result`2<TOriginal,E>,System.Func`2<TOriginal,UnityEngine.Awaitable`1<NOPE.Runtime.Core.Result.Result`2<TNew,E>>>)  #66 ResultExtensions.Bind.cs
 UnityEngine.Awaitable`1<NOPE.Runtime.Core.Result.Result`2<TNew,E>> NOPE.Runtime.Core.Result.ResultExtensions::Bind(UnityEngine.Awaitable`1<NOPE.Runtime.Core.Result.Result`2<TOriginal,E>>,System.Func`2<TOriginal,NOPE.Runtime.Core.Result.Result`2<TNew,E>>)  #66 ResultExtensions.Bind.cs
 UnityEngine.Awaitable`1<NOPE.Runtime.Core.Result.Result`2<TNew,E>> NOPE.Runtime.Core.Result.ResultExtensions::BindSafe(UnityEngine.Awaitable`1<NOPE.Runtime.Core.Result.Result`2<TOriginal,E>>,System.Func`2<TOriginal,UnityEngine.Awaitable`1<NOPE.Runtime.Core.Result.Result`2<TNew,E>>>,System.Func`2<System.Exception,E>)  #66 ResultExtensions.BindSafe.cs

@@ -46,6 +46,10 @@ Sources, read on 2026-12-08: GameCI [Activation](https://game.ci/docs/github/act
 
 The `Check Unity license secrets` job runs the Unity jobs only when `UNITY_EMAIL`, `UNITY_PASSWORD` and one of `UNITY_LICENSE` / `UNITY_SERIAL` are set. Pull requests from forks never get the secrets, so the Unity jobs are skipped there.
 
+A skipped job counts as passed for a required check, so a skip must never carry a required name. The Mono matrix job is skipped under its unexpanded name (`… Unity ${{ matrix.unityVersion }}`), so its required check stays pending. The two `Awaitable` jobs are not matrix jobs: their `name:` carries the condition of their `if:` (as the Package gate does since #138), and a skipped one is listed under the text of that expression, never as `Mono (EditMode + PlayMode, Awaitable) — Unity 6000.0.85f2` or `IL2CPP (Linux Standalone Player, Awaitable) — Unity 6000.0.85f2`. `.github/scripts/test_workflow_names.py` checks both.
+
+**Library caches.** Only a push to `develop` saves a Unity `Library` (`actions/cache/save`, when its key was not restored); every job restores one (`actions/cache/restore`), and PRs into `develop` restore `develop`'s. The `Awaitable` jobs restore the `Library` of their UniTask twin (the same editor and packages; Unity recompiles the scripts for the other define) and never save. Before #133, every PR and `main` saved its own copy of each `Library`, which took the repository's Actions cache over its 10 GB limit.
+
 ### Personal: getting the `.ulf`
 
 The `.ulf` is what GameCI's current procedure produces with Unity Hub:
