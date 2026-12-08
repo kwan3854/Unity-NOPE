@@ -1,0 +1,137 @@
+# Files Unity 7000.0.0a23 generated in the analyzer probe project (paths shortened to <project>)
+
+=== Library/MSBuild/UnityProps/Common/UnityRoslynAnalyzers.props
+<!-- This file is auto-generated. Do not edit -->
+<Project>
+  <ItemGroup Condition="'$(DesignTimeBuild)' == '' Or '$(DesignTimeBuild)' == 'false'">
+    <AdditionalFiles Visible="false" Include="$(SolutionDir)Library/MSBuild/ProjectPath.UnityAdditionalFile.txt"/>
+  </ItemGroup>
+  <ItemGroup Condition="'$(IsEntryPointProject)' != 'true'">
+    <Analyzer Include="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/BuildPipeline/Unity.Analyzers/Unity.Analyzers.Common.dll"/>
+    <Analyzer Include="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/BuildPipeline/Unity.Analyzers/Unity.Analyzers.LongLiving.dll"/>
+    <Analyzer Include="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/BuildPipeline/Unity.SourceGenerators/Unity.Properties.SourceGenerator.dll"/>
+    <Analyzer Include="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/BuildPipeline/Unity.SourceGenerators/Unity.SourceGenerators.dll"/>
+    <Analyzer Include="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/BuildPipeline/Unity.SourceGenerators/Unity.UIToolkit.SourceGenerator.dll"/>
+    <Analyzer Include="$(SolutionDir)Assets/Analyzers/Probe.Analyzers.C.dll"/>
+    <Analyzer Include="$(SolutionDir)Assets/Analyzers/Versions/Probe.Analyzers.V38.dll"/>
+    <Analyzer Include="$(SolutionDir)Assets/Analyzers/Versions/Probe.Analyzers.V412.dll"/>
+    <Analyzer Include="$(SolutionDir)Assets/Analyzers/Versions/Probe.Analyzers.V414.dll"/>
+    <Analyzer Include="$(SolutionDir)Assets/Analyzers/Versions/Probe.Analyzers.V43.dll"/>
+    <Analyzer Include="$(SolutionDir)Assets/Analyzers/Versions/Probe.Analyzers.V44.dll"/>
+    <Analyzer Include="$(SolutionDir)Assets/Analyzers/Versions/Probe.Analyzers.V48.dll"/>
+    <Analyzer Include="$(SolutionDir)Assets/Analyzers/Versions/Probe.Analyzers.V50.dll"/>
+    <Analyzer Include="$(SolutionDir)Assets/Analyzers/Versions/Probe.Analyzers.V56.dll"/>
+    <Analyzer Include="$(SolutionDir)Assets/Analyzers/Versions/Probe.Analyzers.V59.dll"/>
+    <Analyzer Include="$(SolutionDir)LocalPackages/com.probe.pkgb/Analyzers/Probe.Analyzers.B.dll"/>
+  </ItemGroup>
+</Project>
+
+=== Assets/AppRef/AppRef.Analyzers.gen.props
+<!-- Auto generated alongside 'AppRef.gen.csproj'. Do not edit. -->
+<Project>
+  <ItemGroup>
+    <Analyzer Include="$(SolutionDir)Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Analyzers/Probe.Analyzers.T.dll" />
+    <Analyzer Include="$(SolutionDir)LocalPackages/com.probe.pkga/Runtime/Analyzers/Probe.Analyzers.A.dll" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(AssemblyName)' == 'AppRef'">
+    <CodeAnalysisRuleSet>$(SolutionDir)Assets/AppRef/AppRef.ruleset</CodeAnalysisRuleSet>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(AssemblyName)' == 'AppRef'">
+    <AdditionalFiles Include="$(SolutionDir)Assets/AdditionalFiles/ForA.Probe.Analyzers.A.additionalfile" />
+    <AdditionalFiles Include="$(SolutionDir)Assets/AdditionalFiles/Settings.Probe.Analyzers.C.additionalfile" />
+    <AdditionalFiles Include="$(SolutionDir)LocalPackages/com.probe.pkga/Runtime/PkgSettings.Probe.Analyzers.A.additionalfile" />
+  </ItemGroup>
+</Project>
+
+=== LocalPackages/com.probe.pkga/Runtime/ProbePkgA.Analyzers.gen.props
+<!-- Auto generated alongside 'ProbePkgA.gen.csproj'. Do not edit. -->
+<Project>
+  <ItemGroup>
+    <Analyzer Include="$(SolutionDir)LocalPackages/com.probe.pkga/Runtime/Analyzers/Probe.Analyzers.A.dll" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(AssemblyName)' == 'ProbePkgA'">
+    <CodeAnalysisRuleSet>$(SolutionDir)Assets/Default.ruleset</CodeAnalysisRuleSet>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(AssemblyName)' == 'ProbePkgA'">
+    <AdditionalFiles Include="$(SolutionDir)Assets/AdditionalFiles/ForA.Probe.Analyzers.A.additionalfile" />
+    <AdditionalFiles Include="$(SolutionDir)Assets/AdditionalFiles/Settings.Probe.Analyzers.C.additionalfile" />
+    <AdditionalFiles Include="$(SolutionDir)LocalPackages/com.probe.pkga/Runtime/PkgSettings.Probe.Analyzers.A.additionalfile" />
+  </ItemGroup>
+</Project>
+
+=== Library/MSBuild/GeneratedPropsTargets/Common/AppRef.gen.ProjectReferenceImports.props
+<Project>
+  <Import Project="<project>/LocalPackages/com.probe.pkga/Runtime/ProbePkgA.Build.props" Condition="'$(MSBuildProjectFile)' == 'AppRef.gen.csproj' And Exists('<project>/LocalPackages/com.probe.pkga/Runtime/ProbePkgA.Build.props')" />
+  <Import Project="<project>/LocalPackages/com.probe.pkga/Runtime/ProbePkgA.Analyzers.gen.props" Condition="'$(MSBuildProjectFile)' == 'AppRef.gen.csproj' And Exists('<project>/LocalPackages/com.probe.pkga/Runtime/ProbePkgA.Analyzers.gen.props')" />
+</Project>
+
+=== Library/MSBuild/GeneratedPropsTargets/Common/AppIndirect.gen.ProjectReferenceImports.props
+<Project>
+  <Import Project="<project>/Assets/AppRef/AppRef.Build.props" Condition="'$(MSBuildProjectFile)' == 'AppIndirect.gen.csproj' And Exists('<project>/Assets/AppRef/AppRef.Build.props')" />
+  <Import Project="<project>/Assets/AppRef/AppRef.Analyzers.gen.props" Condition="'$(MSBuildProjectFile)' == 'AppIndirect.gen.csproj' And Exists('<project>/Assets/AppRef/AppRef.Analyzers.gen.props')" />
+</Project>
+
+=== Assets/AppRef/AppRef.gen.csproj
+<!-- Auto generated from '<project>/Assets/AppRef/AppRef.asmdef' -->
+<Project Sdk="Unity.Sdk">
+  <PropertyGroup>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+    <EnableUnityEngineReferences>true</EnableUnityEngineReferences>
+    <AssemblyName>AppRef</AssemblyName>
+    <RootNamespace>Probe.AppRootNs</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <CompilerResponseFile>$(SolutionDir)Library/MSBuild/ResponseFiles/AppRef.rsp</CompilerResponseFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="**/*.cs" Exclude="**/.*" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(DesignTimeBuild)' == 'true'">
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../LocalPackages/com.probe.pkga/Runtime/ProbePkgA.gen.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <UpmProjectReference Include="ProbePkgT.gen.csproj" />
+    <UpmProjectReference Include="UnityEngine.UI.gen.csproj" />
+    <UpmProjectReference Include="UnityEditor.UI.gen.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="TextMateSharpPlastic.dll" />
+    <Reference Include="TextMateSharpPlastic.Grammars.dll" />
+    <Reference Include="Unity.Collections.LowLevel.ILSupport.dll" />
+    <Reference Include="Unity.Analytics.Tracker.dll" />
+    <Reference Include="Unity.Analytics.Editor.dll" />
+    <Reference Include="Unity.Plastic.Antlr3.Runtime.dll" />
+    <Reference Include="unityplastic.dll" />
+    <Reference Include="OnigwrapPlastic.dll" />
+    <Reference Include="nunit.framework.dll" />
+    <Reference Include="Unity.Plastic.Newtonsoft.Json.dll" />
+    <Reference Include="log4netPlastic.dll" />
+    <Reference Include="Newtonsoft.Json.dll" />
+    <Reference Include="Unity.Analytics.StandardEvents.dll" />
+  </ItemGroup>
+  <!-- This assembly's own analyzer scope file, so its scoped analyzers, ruleset, globalconfig and additional files apply here. Projects that reference this one receive the same file automatically. -->
+  <Import Project="$(MSBuildProjectDirectory)/AppRef.Analyzers.gen.props" Condition="Exists('$(MSBuildProjectDirectory)/AppRef.Analyzers.gen.props')" />
+</Project>
+
+=== NuGet.config
+<configuration>
+    <packageSources>
+        <add key="Unity Source" value="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/MSBuild/sdk-nugets" />
+    </packageSources>
+</configuration>
+
+=== global.json
+{"sdk":{"version":"10.0.303","rollForward":"latestMinor"},"msbuild-sdks":{"Unity.Sdk":"1.0.138","Unity.EntryPoint.Sdk":"1.0.138","Unity.Test.Sdk":"1.0.138","Microsoft.Build.Traversal":"4.1.0"}}
+
+=== Main.EntryPoint.csproj
+<Project Sdk="Unity.EntryPoint.Sdk">
+    <PropertyGroup>
+        <SolutionGenerationPackages>Local</SolutionGenerationPackages>
+    </PropertyGroup>
+</Project>
+
+=== generated files written into the file: package folder LocalPackages/com.probe.pkga:
+LocalPackages/com.probe.pkga/Runtime/ProbePkgA.gen.csproj
+LocalPackages/com.probe.pkga/Runtime/ProbePkgA.Analyzers.gen.props

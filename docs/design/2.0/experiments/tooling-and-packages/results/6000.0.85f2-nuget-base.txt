@@ -1,0 +1,16 @@
+# scenario base on 6000.0.85f2
+exit=0 seconds=79
+# NugetProbe.Report output:
+# unity=6000.0.85f2	framework=Mono 6.13.0 (explicit/31fc4219)
+ASM	UsesCfe	defines=HAS_CFE_PKG	refs=CSharpFunctionalExtensions.dll
+ASM	Assembly-CSharp-Editor	defines=	refs=Dummy.Plugin.dll,CSharpFunctionalExtensions.dll
+LOADED	CSharpFunctionalExtensions, Version=3.7.0.0, Culture=neutral, PublicKeyToken=null	<project>/Library/PackageCache/org.nuget.csharpfunctionalextensions@275a8850a383/lib/netstandard2.0/CSharpFunctionalExtensions.dll
+LOADED	Dummy.Plugin, Version=1.2.3.0, Culture=neutral, PublicKeyToken=null	<project>/Assets/Plugins/Dummy.Plugin.dll
+LOADED	UsesCfe, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null	<project>/Library/ScriptAssemblies/UsesCfe.dll
+CALL	UsesCfe.Api, UsesCfe	CFE call ok: value=42 from CSharpFunctionalExtensions, Version=3.7.0.0, Culture=neutral, PublicKeyToken=null
+CALL	ProbeApp.UseNuget, Assembly-CSharp	type or method not found
+CALL	Dummy.Core.Info, Dummy.Core	type or method not found
+CALL	NuDep.Api, NuDep	type or method not found
+# relevant log lines:
+   2     org.nuget.csharpfunctionalextensions@3.7.0 (location: <topic>/work/6000.0.85f2-nuget/Library/PackageCache/org.nuget.csharpfunctionalextensions@275a8850a383)
+   1 LOADED	CSharpFunctionalExtensions, Version=3.7.0.0, Culture=neutral, PublicKeyToken=null	<project>/Library/PackageCache/org.nuget.csharpfunctionalextensions@275a8850a383/lib/netstandard2.0/CSharpFunctionalExtensions.dll

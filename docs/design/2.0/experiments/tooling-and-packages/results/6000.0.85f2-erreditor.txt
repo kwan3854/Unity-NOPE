@@ -1,0 +1,3 @@
+exit=1 seconds=37
+Scripts have compiler errors.
+Assets/Scripts/EditorError.cs(6,42): error PCE1: [C] error-severity probe diagnostic

@@ -1,0 +1,6 @@
+{
+  "name": "LangProbe.GateU7",
+  "references": [],
+  "defineConstraints": [ "UNITY_7000_0_OR_NEWER" ],
+  "autoReferenced": true
+}

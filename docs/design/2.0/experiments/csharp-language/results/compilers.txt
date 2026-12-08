@@ -1,0 +1,18 @@
+== Unity 6000.0.85f2
+csc: /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/csc.dll
+dotnet host: /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/NetCoreRuntime/dotnet
+csc -version: 4.3.1-3.22526.13 (41a5af9d)
+csc -langversion:? : 지원되는 언어 버전: default 1 2 3 4 5 6 7.0 7.1 7.2 7.3 8.0 9.0 10.0 (default) latestmajor preview latest  
+host runtime: Microsoft.NETCore.App 6.0.21 [/Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/NetCoreRuntime/shared/Microsoft.NETCore.App] 
+== Unity 6000.3.30f1
+csc: /Applications/Unity/Hub/Editor/6000.3.30f1/Unity.app/Contents/Resources/Scripting/DotNetSdkRoslyn/csc.dll
+dotnet host: /Applications/Unity/Hub/Editor/6000.3.30f1/Unity.app/Contents/Resources/Scripting/NetCoreRuntime/dotnet
+csc -version: 4.3.1-3.22526.13 (41a5af9d)
+csc -langversion:? : 지원되는 언어 버전: default 1 2 3 4 5 6 7.0 7.1 7.2 7.3 8.0 9.0 10.0 (default) latestmajor preview latest  
+host runtime: Microsoft.NETCore.App 6.0.21 [/Applications/Unity/Hub/Editor/6000.3.30f1/Unity.app/Contents/Resources/Scripting/NetCoreRuntime/shared/Microsoft.NETCore.App] 
+== Unity 7000.0.0a23
+csc: /Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/DotNetSdk/sdk/10.0.303/Roslyn/bincore/csc.dll
+csc -version: 5.6.0-2.26377.103 (e730f1db756d11c93f246830ba7b94ee6fcf4b94)
+csc -langversion:? : 지원되는 언어 버전: default 1 2 3 4 5 6 7.0 7.1 7.2 7.3 8.0 9.0 10.0 11.0 12.0 13.0 14.0 (default) latestmajor preview latest  
+dotnet --version: 10.0.303
+runtimes: Microsoft.AspNetCore.App 10.0.11 [/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/DotNetSdk/shared/Microsoft.AspNetCore.App] Microsoft.NETCore.App 10.0.11 [/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/DotNetSdk/shared/Microsoft.NETCore.App] 

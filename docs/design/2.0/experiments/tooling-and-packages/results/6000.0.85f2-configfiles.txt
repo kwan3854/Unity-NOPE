@@ -1,0 +1,30 @@
+exit=0 seconds=40
+# file -> silenced ID(s):
+#   Assets/.globalconfig -> PV43W1 
+#   Assets/Default.globalconfig -> PV43M3 
+#   Assets/Probe.globalconfig -> PV43W2 
+#   Assets/AppRef/.globalconfig -> PV43M1 
+#   Assets/AppNoRef/AppNoRef.globalconfig -> PV43M2 
+#   LocalPackages/com.probe.pkgplain/Runtime/PkgPlain.globalconfig -> PV43M5 
+#   Assets/.editorconfig -> PV43M4 
+The root folder may contain only these .globalconfig files: Default.globalconfig, Assembly-CSharp.globalconfig, Assembly-CSharp-firstpass.globalconfig, Assembly-CSharp-Editor.globalconfig, and Assembly-CSharp-Editor-firstpass.globalconfig.
+# V43 diagnostics per source folder (absent ID = silenced):
+Assets/AppIndirect: PV43M1 PV43M2 PV43M4 PV43M5 PV43W1 PV43W2
+Assets/AppNoRef: PV43M1 PV43M3 PV43M4 PV43M5 PV43W1 PV43W2
+Assets/AppRef: PV43M1 PV43M2 PV43M3 PV43M4 PV43M5 PV43W1 PV43W2
+Assets/Scripts: PV43M1 PV43M2 PV43M4 PV43M5 PV43W1 PV43W2
+LocalPackages/com.probe.pkga: PV43M1 PV43M2 PV43M4 PV43M5 PV43W1 PV43W2
+LocalPackages/com.probe.pkgplain: PV43M1 PV43M2 PV43M3 PV43M4 PV43W1 PV43W2
+# analyzer-config arguments passed to the compiler:
+AppIndirect /analyzerconfig:"Assets/Default.globalconfig"
+AppNoRef /analyzerconfig:"Assets/AppNoRef/AppNoRef.globalconfig"
+AppRef /analyzerconfig:"Assets/Default.globalconfig"
+Assembly-CSharp /analyzerconfig:"Assets/Default.globalconfig"
+Assembly-CSharp-Editor /analyzerconfig:"Assets/Default.globalconfig"
+ProbePkgA /analyzerconfig:"Assets/Default.globalconfig"
+ProbePkgPlain /analyzerconfig:"LocalPackages/com.probe.pkgplain/Runtime/PkgPlain.globalconfig"
+ProbePkgT /analyzerconfig:"Assets/Default.globalconfig"
+# note (added by hand after reading the log): AppRef was compiled twice in this run (log lines 274 and 502). Its PV43M3
+# warning (line 299) comes from the first compile, which ran before the new .globalconfig assets were imported; the second
+# compile (rsp has /analyzerconfig:"Assets/Default.globalconfig") did not report PV43M3. So Default.globalconfig also
+# applied to AppRef. The other assemblies were compiled once, after the import.

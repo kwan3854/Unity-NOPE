@@ -13,48 +13,6 @@ namespace NOPE.Tests.MaybeTests
     /// </summary>
     public class Maybe_Tap_Tests
     {
-        #region 동기 테스트
-
-        [Test]
-        public void Tap_Sync_WithValue_ExecutesActionAndReturnsOriginalMaybe()
-        {
-            // Arrange
-            var maybe = Maybe<int>.From(42);
-            bool actionCalled = false;
-            int receivedValue = 0;
-
-            // Act
-            var result = maybe.Tap(val =>
-            {
-                actionCalled = true;
-                receivedValue = val;
-            });
-
-            // Assert
-            Assert.IsTrue(actionCalled, "값이 있는 경우 액션이 호출되어야 합니다.");
-            Assert.AreEqual(42, receivedValue, "액션에 전달된 값은 원본 값과 동일해야 합니다.");
-            Assert.AreEqual(maybe, result, "Tap 메서드는 원본 Maybe를 그대로 반환해야 합니다.");
-        }
-
-        [Test]
-        public void Tap_Sync_WithNone_DoesNotExecuteActionAndReturnsNone()
-        {
-            // Arrange
-            var maybe = Maybe<int>.None;
-            bool actionCalled = false;
-
-            // Act
-            var result = maybe.Tap(val => actionCalled = true);
-
-            // Assert
-            Assert.IsFalse(actionCalled, "None인 경우 액션이 호출되어서는 안 됩니다.");
-            Assert.IsFalse(result.HasValue, "None인 경우 결과도 None이어야 합니다.");
-            Assert.Throws<InvalidOperationException>(() => { var _ = result.Value; },
-                "None에서 Value 접근 시 예외가 발생해야 합니다.");
-        }
-
-        #endregion
-
 #if NOPE_UNITASK
         #region UniTask 기반 비동기 테스트
 

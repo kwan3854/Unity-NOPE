@@ -1,0 +1,5 @@
+is_global = true
+# name used by the 7000.0 manual page "Enter Play mode without code reload"
+build_property.UnityEnableAutoStaticsCleanupAnalysis = true
+# name found in Unity.Analyzers.LongLiving.dll (7000.0.0a23)
+build_property.UnityEnableLongAutoStaticsCleanupUsageAnalysis = true

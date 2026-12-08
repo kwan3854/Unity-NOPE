@@ -1,0 +1,13 @@
+{
+  "result": "Succeeded",
+  "unity": "7000.0.0a23",
+  "backend": "CoreCLR",
+  "developmentBuild": false,
+  "il2cppCompilerConfiguration": "Release",
+  "il2cppCodeGeneration": "OptimizeSpeed",
+  "managedStrippingLevel": "Disabled",
+  "editorCodeOptimization": "Release",
+  "totalErrors": 1,
+  "totalWarnings": 24,
+  "buildSeconds": 21.1
+}

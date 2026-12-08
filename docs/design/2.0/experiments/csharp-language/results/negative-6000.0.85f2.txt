@@ -1,0 +1,6 @@
+# Unity 6000.0.85f2, Editor exit code 1
+Assets/LangProbeNegative/NoRsp/NoRsp.cs(3,1): error CS8773: Feature 'file-scoped namespace' is not available in C# 9.0. Please use language version 10.0 or greater.
+Assets/LangProbeNegative/NoRsp/NoRsp.cs(6,72): error CS1525: Invalid expression term '['
+Assets/LangProbeNegative/RspStrict/RspStrict.cs(5,75): error CS8600: Converting null literal or possible null value to non-nullable type.
+Assets/LangProbeNegative/RspStrict/RspStrict.cs(5,88): error CS8603: Possible null reference return.
+Scripts have compiler errors.

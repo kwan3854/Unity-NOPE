@@ -1,0 +1,94 @@
+# unity 6000.0.85f2 / Mono 6.13.0 (explicit/31fc4219) / 6000.0.85f2-reads-7000.0.0a23
+FOREIGN	asset	Assets/Gen/FromOther.asset loaded=True
+FOREIGN	HasManagedReferencesWithMissingTypes	True
+FOREIGN	missing type	SerProbe.Box`1[[System.Int32, System.Private.CoreLib]], SerProbe data=value: 2 
+FOREIGN	missing type	System.Int32, System.Private.CoreLib data= 
+FOREIGN	missing type	SerProbe.Box`1[[System.String, System.Private.CoreLib]], SerProbe data=value: b 
+FOREIGN	missing type	SerProbe.SomeRef`1[[System.Int32, System.Private.CoreLib]], SerProbe data=value: 10 
+FOREIGN	a_int	Some(42)
+FOREIGN	a_float	Some(1.5)
+FOREIGN	a_string	Some("hello")
+FOREIGN	a_vec3	Some((1,2,3))
+FOREIGN	a_enum	Some(Two)
+FOREIGN	a_go	Some(fake-null)
+FOREIGN	a_so	Some(fake-null)
+FOREIGN	a_class	Some(Cls{a=1,s="c"})
+FOREIGN	a_struct	Some(St{a=3,f=2.5})
+FOREIGN	a_optOpt	Some(Some(3))
+FOREIGN	a_array	[Some(1), None(0), Some(3)]
+FOREIGN	a_list	[None(0), Some(2)]
+FOREIGN	a_optList	Some([1, 2])
+FOREIGN	a_optArray	Some([4, 5])
+FOREIGN	a_curve	Some(Curve(keys=2))
+FOREIGN	a_inClass	InCls{Some(8),Some("in")}
+FOREIGN	a_inStruct	InSt{Some(9),Some(fake-null)}
+FOREIGN	a_deep11	Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(11)))))))))))
+FOREIGN	a_recursive	Node(chain=1)
+FOREIGN	a_stringSomeNull	Some("")
+FOREIGN	a_goSomeNull	Some(fake-null)
+FOREIGN	a_classNone	None(Cls{a=0,s=""})
+FOREIGN	a_arrayNone	None([])
+FOREIGN	a_private	Some(77)
+FOREIGN	b_readonlyStruct	None(0)
+FOREIGN	b_propPrivateSet	Some(5)
+FOREIGN	b_propInit	None(0)
+FOREIGN	b_propGetOnly	None(0)
+FOREIGN	b_condAttr	Some(5)
+FOREIGN	b_engineFreePublic	Some(5)
+FOREIGN	b_engineFreeCond	None(0)
+FOREIGN	c_privateNoAttr	1
+FOREIGN	c_nonSerialized	2
+FOREIGN	<c_property>k__BackingField	5
+FOREIGN	c_privateWithAttr	106
+FOREIGN	c_publicReadonly	7
+FOREIGN	c_readonlyWithAttr	8
+FOREIGN	<c_autoProp>k__BackingField	109
+FOREIGN	c_protected	10
+FOREIGN	c_internal	11
+FOREIGN	d_nullableInt	null
+FOREIGN	d_nullableVec	null
+FOREIGN	d_nullableStruct	null
+FOREIGN	d_tuple	(0, )
+FOREIGN	d_kvp	[0, ]
+FOREIGN	d_dict	null
+FOREIGN	d_dictOpt	null
+FOREIGN	d_dictSF	null
+FOREIGN	d_dictOptSF	null
+FOREIGN	d_recClass	RecClass { a = 1, b = r }
+FOREIGN	d_recPos	RecPos { A = 0, B =  }
+FOREIGN	d_recProp	RecProp { A = 3, B = q }
+FOREIGN	d_boxInt	Box<Int32>{4}
+FOREIGN	d_efPlainOptedIn	null
+FOREIGN	d_efPlainControl	null
+FOREIGN	d_resIntString	Err("boom"|val=0)
+FOREIGN	d_resGoErr	Ok(fake-null|err=None)
+FOREIGN	e_null	null
+FOREIGN	e_plain	ThingA{a=1}
+FOREIGN	e_generic	null
+FOREIGN	e_objectClass	ThingA{a=3}
+FOREIGN	e_objectBoxedInt	null
+FOREIGN	e_structBoxed	StructThing{x=6}
+FOREIGN	e_abstract	Concrete{s="c"}
+FOREIGN	e_list	[ThingA{a=7}, null, null, null]
+FOREIGN	e_missing	MissingSoon{z=8}
+FOREIGN	e_shared1	ThingA{a=9}
+FOREIGN	e_shared2	ThingA{a=9}
+FOREIGN	e_optNone	null
+FOREIGN	e_optSome	null
+FOREIGN	e_efPlainOptedIn	EfPlain{x=7}
+FOREIGN	e_efPlainControl	EfPlain2{x=8}
+FOREIGN	f_initSome	Some(5)
+FOREIGN	f_noInit	None(0)
+FOREIGN	f_stringInit	Some("init")
+FOREIGN	f_plainInit	42
+FOREIGN	dr_optB	SerProbe.OptB`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+FOREIGN	dr_closedInt	SerProbe.OptClosed`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+FOREIGN	dr_closedString	SerProbe.OptClosed`1[[System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+FOREIGN	dr_gbox	SerProbe.GBox`1[System.Int32]
+FOREIGN	dr_intGBox	SerProbe.IntGBox
+FOREIGN	dr_gboxNC	SerProbe.GBoxNC`1[System.Int32]
+FOREIGN	dr_intGBoxNC	SerProbe.IntGBoxNC
+FOREIGN	dr_pkgInt	Some(1)
+FOREIGN	dr_pkgString	Some(p)
+FOREIGN	dr_pkg2Int	None(0)
+FOREIGN	e_shared1 ReferenceEquals e_shared2	True
