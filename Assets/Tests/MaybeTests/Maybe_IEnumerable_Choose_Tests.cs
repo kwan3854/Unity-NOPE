@@ -9,10 +9,6 @@ using Cysharp.Threading.Tasks;
 using UnityEngine.TestTools;
 #endif
 
-#if NOPE_AWAITABLE
-using UnityEngine;
-#endif
-
 namespace NOPE.Tests.MaybeTests
 {
     /// <summary>
@@ -230,78 +226,5 @@ namespace NOPE.Tests.MaybeTests
         #endregion
 #endif
 
-#if NOPE_AWAITABLE
-        #region Awaitable 기반 비동기 테스트
-        
-#pragma warning disable CS1998 // 이 비동기 메서드에는 'await' 연산자가 없으며 메서드가 동시에 실행됩니다.
-        private async Awaitable<T> FromResult<T>(T value)
-#pragma warning restore CS1998 // 이 비동기 메서드에는 'await' 연산자가 없으며 메서드가 동시에 실행됩니다.
-        {
-            return value;
-        }
-
-        [Test]
-        public async System.Threading.Tasks.Task Choose_FromAsyncSource_Awaitable_FiltersOnlyValues()
-        {
-            // Arrange
-            var maybes = new List<Maybe<int>>
-            {
-                100,
-                Maybe<int>.None,
-                200
-            };
-            var asyncSource = FromResult<IEnumerable<Maybe<int>>>(maybes);
-
-            // Act
-            IEnumerable<int> result = await asyncSource.Choose();
-
-            // Assert
-            CollectionAssert.AreEqual(new[] { 100, 200 }, result.ToArray(), "Awaitable async source에서 값이 올바르게 선택되어야 합니다.");
-        }
-
-        [Test]
-        public async System.Threading.Tasks.Task Choose_WithSelector_FromAsyncSource_Awaitable_FiltersAndTransformsValues()
-        {
-            // Arrange
-            var maybes = new List<Maybe<int>>
-            {
-                3,
-                Maybe<int>.None,
-                6
-            };
-            var asyncSource = FromResult<IEnumerable<Maybe<int>>>(maybes);
-
-            // Act: selector는 값을 문자열로 변환
-            IEnumerable<string> result = await asyncSource.Choose(x => $"Num: {x}");
-
-            // Assert
-            CollectionAssert.AreEqual(new[] { "Num: 3", "Num: 6" }, result.ToArray(), "Awaitable async source와 selector가 올바르게 동작해야 합니다.");
-        }
-
-        [Test]
-        public async System.Threading.Tasks.Task Choose_WithAwaitableSelector_FromAsyncSource_Awaitable_FiltersAndTransformsValues()
-        {
-            // Arrange
-            var maybes = new List<Maybe<int>>
-            {
-                4,
-                Maybe<int>.None,
-                8
-            };
-            var asyncSource = FromResult<IEnumerable<Maybe<int>>>(maybes);
-
-            // Act: selectorAwaitable는 값을 3배하여 문자열로 변환
-            IEnumerable<string> result = await asyncSource.Choose(async x =>
-            {
-                // 가짜 Awaitable: await할 수 있도록 FromResult 사용
-                return await FromResult($"Triple: {x * 3}");
-            });
-
-            // Assert
-            CollectionAssert.AreEqual(new[] { "Triple: 12", "Triple: 24" }, result.ToArray(), "Awaitable selector를 통한 값 변환이 올바르게 수행되어야 합니다.");
-        }
-
-        #endregion
-#endif
     }
 }

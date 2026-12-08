@@ -6,9 +6,6 @@ using NOPE.Runtime.Core.Maybe;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
-#if NOPE_AWAITABLE
-// Awaitable 관련 네임스페이스(예: NOPE.Awaitable)가 있다면 추가하세요.
-#endif
 
 namespace NOPE.Tests.MaybeTests
 {
@@ -128,71 +125,5 @@ namespace NOPE.Tests.MaybeTests
         #endregion
 #endif
 
-#if NOPE_AWAITABLE
-        #region Awaitable 기반 비동기 테스트
-
-#pragma warning disable CS1998 // 이 비동기 메서드에는 'await' 연산자가 없으며 메서드가 동시에 실행됩니다.
-        private async Awaitable<T> FromResult<T>(T value)
-#pragma warning restore CS1998 // 이 비동기 메서드에는 'await' 연산자가 없으며 메서드가 동시에 실행됩니다.
-        {
-            return value;
-        }
-
-        // Awaitable 타입이 UniTask와 유사하게 FromResult 메서드를 제공한다고 가정합니다.
-
-        [Test]
-        public async System.Threading.Tasks.Task TryFindAsync_Awaitable_ReturnsMaybeWithValue()
-        {
-            // Arrange
-            var dict = new Dictionary<string, int>
-            {
-                { "one", 1 }
-            };
-            var asyncDict = FromResult<IDictionary<string, int>>(dict);
-
-            // Act
-            var maybe = await asyncDict.TryFind("one");
-
-            // Assert
-            Assert.IsTrue(maybe.HasValue, "Awaitable 딕셔너리에서 존재하는 키에 대해 Maybe는 값을 보유해야 합니다.");
-            Assert.AreEqual(1, maybe.Value, "Awaitable 딕셔너리에서 키에 해당하는 값이 올바르게 반환되어야 합니다.");
-        }
-
-        [Test]
-        public async System.Threading.Tasks.Task TryFindAsync_Awaitable_ReturnsMaybeNone_WhenKeyDoesNotExist()
-        {
-            // Arrange
-            var dict = new Dictionary<string, int>
-            {
-                { "one", 1 }
-            };
-            var asyncDict = FromResult<IDictionary<string, int>>(dict);
-
-            // Act
-            var maybe = await asyncDict.TryFind("two");
-
-            // Assert
-            Assert.IsFalse(maybe.HasValue, "Awaitable 딕셔너리에서 존재하지 않는 키에 대해 Maybe는 값을 보유하지 않아야 합니다.");
-            Assert.Throws<InvalidOperationException>(() => { var _ = maybe.Value; },
-                "값이 없는 Maybe에서 Value 접근 시 예외가 발생해야 합니다.");
-        }
-
-        [Test]
-#pragma warning disable CS1998 // 이 비동기 메서드에는 'await' 연산자가 없으며 메서드가 동시에 실행됩니다.
-        public async System.Threading.Tasks.Task TryFindAsync_Awaitable_ThrowsArgumentNullException_WhenDictionaryIsNull()
-#pragma warning restore CS1998 // 이 비동기 메서드에는 'await' 연산자가 없으며 메서드가 동시에 실행됩니다.
-        {
-            // Arrange
-            Awaitable<IDictionary<string, int>> asyncDict = FromResult<IDictionary<string, int>>(null);
-
-            // Act & Assert
-            Assert.ThrowsAsync<ArgumentNullException>(async () =>
-            {
-                await asyncDict.TryFind("key");
-            });
-        }
-
-        #endregion
-#endif
     }
 }

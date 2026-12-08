@@ -11,9 +11,12 @@
 
     Inputs (set before importing): NopeSuiteKit=false to leave out TestKit (tests/NOPE.TestKit.Tests
     references the kit as an assembly instead), NopeSuiteDir to compile only a part of Suite.
+    On the command line: -p:NopeSeededLeak=true compiles Suite/SeededLeak.cs (NOPE_SEEDED_LEAK), the
+    evidence that the unobserved-exception fixture fails a run (docs/testing/README.md).
   -->
   <PropertyGroup>
     <NopeSuiteDir Condition="'$(NopeSuiteDir)' == ''">Suite/</NopeSuiteDir>
+    <DefineConstants Condition="'$(NopeSeededLeak)' == 'true'">$(DefineConstants);NOPE_SEEDED_LEAK</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(NopeSuiteKit)' != 'false'">
