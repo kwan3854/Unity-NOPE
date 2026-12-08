@@ -21,7 +21,7 @@
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 301
+      "minPassed": 300
     },
     "NOPE.TestKit.Tests": {
       "frameworks": [

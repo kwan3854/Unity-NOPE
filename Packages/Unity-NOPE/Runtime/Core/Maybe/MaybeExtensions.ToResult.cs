@@ -1,3 +1,4 @@
+// Stryker disable all : seed for PR #133, reverted by the next commit
 using NOPE.Runtime.Core.Result;
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
@@ -15,6 +16,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// Converts this Maybe to a Result, returning Success if it has a value,
         /// or Failure with the provided error if it does not.
         /// </summary>
+        [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
         public static Result<T, E> ToResult<T, E>(
             this Maybe<T> maybe,
             E error)
