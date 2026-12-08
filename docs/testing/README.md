@@ -154,7 +154,7 @@ The default test selection, `--tests suite`, is every test of the test project e
 
 The column after #63 sums [baseline.json](baseline.json), which has the values per file and region; coverage is the lowest of the five runs. The runtime there includes the 1.4.2 fixes (#116, #118), which is why it has 484 mutants where the audit's had 474. The runtime's numbers leave out the kit's self-tests and the allocation suite (see [Measuring](#measuring)).
 
-These numbers are measured, not enforced yet. CI fails on the build, the tests, the executed-test floors (`dotnet/tests/test-floors.json`), `NOPE.Tools.Tests` and gate 9 (the fixture fails `dotnet test` and the Unity runs). A change that lowers the mutation score, the coverage, the API references or the behavior-mutant count passes CI until #73 turns these numbers into gates.
+These numbers are measured, not enforced yet. CI fails on the build, the tests, the executed-test floors (`dotnet/tests/test-floors.json`: each .NET test project and, since #126, each Unity CI job), `NOPE.Tools.Tests` and gate 9 (the fixture fails `dotnet test` and the Unity runs). A change that lowers the mutation score, the coverage, the API references or the behavior-mutant count passes CI until #73 turns these numbers into gates.
 
 The `Awaitable` numbers from Unity (415 tests) come from local runs (`scripts/test-* --awaitable`). CI runs the `Awaitable` flavor only against the .NET double, so `Suite/UnitySmoke` and the conformance tests against the real `UnityEngine.Awaitable` run in CI only once #73 adds a Unity job with `NOPE_AWAITABLE`.
 

@@ -223,7 +223,10 @@ namespace NOPE.Tools.BehaviorMutants
         /// The verdict on one run of dotnet test. A failed test kills the mutant, and so does a run that
         /// fails with no failed test: the summary line then says "Failed: 0" while the exit code is not 0,
         /// because a [OneTimeTearDown] failed, such as the unobserved-exception fixture (gate 9). The
-        /// fixture is part of the suite, so a mutant that only it notices is killed.
+        /// fixture is part of the suite, so a mutant that only it notices is killed. A run in which no
+        /// test passed or failed (a filter that matches nothing, every test skipped or compiled out) tested
+        /// nothing: it is "unknown", which fails the tool like a mutant that does not compile, and fails
+        /// the unmutated run before any mutant is applied.
         /// </summary>
         internal static TestRun Classify(string output, int exitCode, bool timedOut)
         {
@@ -241,6 +244,7 @@ namespace NOPE.Tools.BehaviorMutants
             var failed = int.Parse(summary.Groups[1].Value, CultureInfo.InvariantCulture);
             var passed = int.Parse(summary.Groups[2].Value, CultureInfo.InvariantCulture);
             var counts = failed + " failed, " + passed + " passed";
+            if (failed == 0 && passed == 0) return new TestRun("unknown", "no test ran (" + counts + "), exit code " + exitCode);
             if (failed > 0) return new TestRun(Catalogue.Killed, counts);
             if (exitCode != 0) return new TestRun(Catalogue.Killed, counts + ", exit code " + exitCode + ": a teardown failed (gate 9)");
             return new TestRun(Catalogue.Survived, counts);

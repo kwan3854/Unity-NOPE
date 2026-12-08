@@ -138,6 +138,11 @@ namespace NOPE.Tools.Tests
             Description = "the unobserved-exception fixture fails in [OneTimeTearDown]: no test failed, the run did")]
         [TestCase("C.cs(1,1): error CS0103: The name 'x' does not exist", 1, "compile-error", "error CS0103: The name 'x' does not exist")]
         [TestCase("Build FAILED.", 1, "unknown", "exit code 1, no test summary: Build FAILED.")]
+        [TestCase(
+            "Passed!  - Failed:     0, Passed:     0, Skipped:     0, Total:     0", 0, "unknown", "no test ran (0 failed, 0 passed), exit code 0",
+            Description = "a filter that matches nothing, or tests compiled out: the mutant was not tested, so it did not survive")]
+        [TestCase("Passed!  - Failed:     0, Passed:     0, Skipped:   670, Total:   670", 0, "unknown", "no test ran (0 failed, 0 passed), exit code 0")]
+        [TestCase("Failed!  - Failed:     0, Passed:     0, Skipped:     0, Total:     0", 1, "unknown", "no test ran (0 failed, 0 passed), exit code 1")]
         public void Classify_ADotnetTestRun(string output, int exitCode, string status, string detail)
         {
             var run = NOPE.Tools.BehaviorMutants.Program.Classify(output, exitCode, false);

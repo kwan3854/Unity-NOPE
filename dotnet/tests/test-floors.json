@@ -33,7 +33,7 @@
       "frameworks": [
         "net9.0"
       ],
-      "minPassed": 63
+      "minPassed": 66
     }
   },
   "unity": {
