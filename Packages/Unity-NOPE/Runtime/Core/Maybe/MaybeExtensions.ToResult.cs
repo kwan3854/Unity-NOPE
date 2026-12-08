@@ -26,7 +26,7 @@ namespace NOPE.Runtime.Core.Maybe
 
 #if NOPE_UNITASK
         /// <summary>
-        /// Converts an asynchronous Maybe (UniTask<Maybe<T>>) to a Result.
+        /// Converts an asynchronous Maybe (UniTask&lt;Maybe&lt;T&gt;&gt;) to a Result.
         /// It awaits the Maybe and then converts it to a Result.
         /// </summary>
         public static async UniTask<Result<T, E>> ToResult<T, E>(
@@ -40,7 +40,7 @@ namespace NOPE.Runtime.Core.Maybe
 
 #if NOPE_AWAITABLE
         /// <summary>
-        /// Converts an asynchronous Maybe (Awaitable<Maybe<T>>) to a Result.
+        /// Converts an asynchronous Maybe (Awaitable&lt;Maybe&lt;T&gt;&gt;) to a Result.
         /// It awaits the Maybe and then converts it to a Result.
         /// </summary>
         public static async Awaitable<Result<T, E>> ToResult<T, E>(

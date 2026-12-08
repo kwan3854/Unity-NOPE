@@ -8,6 +8,6 @@ namespace NOPE.Runtime.Core
     /// </summary>
     public struct Unit 
     {
-        public static readonly Unit Value = default;
+        public static readonly Unit Value;
     }
 }
