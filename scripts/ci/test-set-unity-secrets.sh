@@ -200,16 +200,17 @@ env = {k: v for k, v in os.environ.items() if k != "SET_UNITY_SECRETS_INPUT"}
 # /bin/sh, dash, would die of the same SIGINT before printing anything).
 proc = subprocess.Popen(["/bin/bash", "-c", caller, shell, script, ulf], stdin=slave, stdout=slave,
                         stderr=slave, preexec_fn=setup, env=env)
-buf = b""
+buf, read_error = b"", None
 def pump(until=None, t=10):
-    global buf
+    global buf, read_error
     end = time.time() + t
     while time.time() < end and not (until and until.encode() in buf):
         r, _, _ = select.select([master], [], [], 0.1)
         if r:
             try:
                 buf += os.read(master, 4096)
-            except OSError:
+            except OSError as e:
+                read_error = e
                 return
 steps = {"confirm": [("[y/N]", b"")], "email": [("[y/N]", b"y\n"), ("email:", b"")],
          "password": [("[y/N]", b"y\n"), ("email:", email.encode() + b"\n"), ("password:", b"")]}[at]
@@ -229,12 +230,14 @@ code = re.search(r"exit=([0-9]+)", out)
 flag = re.search(r"(?<![\w-])(-?echo)(?![\w])", out[out.find("exit="):] if code else "")
 print("exit={} echo={} partial_shown={}".format(code.group(1) if code else "none",
       flag.group(1) if flag else "none", "partial" in out))
+# Shown only on failure: the caller's status, the last read error and the end of the terminal output.
+print("caller_rc={} read_error={!r} tail={!r}".format(proc.returncode, read_error, out[-500:]))
 PY
 )
       # The confirmation is typed with echo on; the email and password never are.
       expected="exit=130 echo=echo partial_shown=False"; [ "$at" = confirm ] && expected="exit=130 echo=echo"
       case "$result" in
-        *"$expected"*) ok "Ctrl-C at the $at prompt under $sh_path: $result" ;;
+        *"$expected"*) ok "Ctrl-C at the $at prompt under $sh_path: $(printf '%s\n' "$result" | head -1)" ;;
         *) fail "Ctrl-C at the $at prompt under $sh_path" "$result" ;;
       esac
       [ -z "$(cat "$WORK/gh.log")" ] && ok "Ctrl-C at the $at prompt: nothing set" || fail "Ctrl-C at $at: gh changed something"
