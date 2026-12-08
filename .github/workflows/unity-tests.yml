@@ -140,8 +140,10 @@ jobs:
           PY
           rm -f Packages/packages-lock.json
 
-      - name: Cache Unity Library
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the Unity Library
+        # Saved by pushes to develop only, which every PR into develop can restore: per-PR and per-main copies had taken the cache to 11.4 GB, over the 10 GB limit (#133 review).
+        id: library
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: Library
           key: unity-library-mono-${{ matrix.unityVersion }}-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
@@ -165,6 +167,15 @@ jobs:
           testMode: all
           artifactsPath: TestResults/ci-mono-${{ matrix.unityVersion }}
           customParameters: '-testCategory !Performance'
+
+      - name: Save the Unity Library (a push to develop)
+        if: >-
+          ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop'
+          && steps.library.outputs.cache-hit != 'true' && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Library
+          key: ${{ steps.library.outputs.cache-primary-key }}
 
       - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
         # A Unity run passes even when almost nothing ran (#122). A failed test already fails the step above,
@@ -228,13 +239,16 @@ jobs:
           grep -qE '^    Standalone: (.*;)?NOPE_AWAITABLE(;|$)' ProjectSettings/ProjectSettings.asset
           ! grep -qE '^    Standalone: .*NOPE_UNITASK' ProjectSettings/ProjectSettings.asset
 
-      - name: Cache Unity Library
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the Unity Library
+        # The Library of the UniTask Mono job (the same editor and packages; only the define differs, and Unity
+        # recompiles the scripts). Never saved: one copy per editor version is enough.
+        id: library
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: Library
-          key: unity-library-mono-awaitable-6000.0.85f2-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
+          key: unity-library-mono-6000.0.85f2-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
           restore-keys: |
-            unity-library-mono-awaitable-6000.0.85f2-
+            unity-library-mono-6000.0.85f2-
 
       - name: Clean per-run Mono result directory
         run: rm -rf TestResults/ci-mono-awaitable-6000.0.85f2
@@ -297,8 +311,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Cache Unity Library
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the Unity Library
+        # Saved by pushes to develop only, which every PR into develop can restore: per-PR and per-main copies had taken the cache to 11.4 GB, over the 10 GB limit (#133 review).
+        id: library
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: Library
           key: unity-library-il2cpp-6000.0.85f2-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
@@ -322,6 +338,15 @@ jobs:
           testMode: standalone
           artifactsPath: TestResults/ci-il2cpp-6000.0.85f2
           customParameters: -nopeScriptingBackend IL2CPP
+
+      - name: Save the Unity Library (a push to develop)
+        if: >-
+          ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop'
+          && steps.library.outputs.cache-hit != 'true' && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Library
+          key: ${{ steps.library.outputs.cache-primary-key }}
 
       - name: Executed-test gate (floors in dotnet/tests/test-floors.json)
         # Same gate as the Mono jobs (#122): the player must have executed at least its floor of tests.
@@ -378,13 +403,15 @@ jobs:
           grep -qE '^    Standalone: (.*;)?NOPE_AWAITABLE(;|$)' ProjectSettings/ProjectSettings.asset
           ! grep -qE '^    Standalone: .*NOPE_UNITASK' ProjectSettings/ProjectSettings.asset
 
-      - name: Cache Unity Library
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the Unity Library
+        # The Library of the UniTask IL2CPP job (the same editor and packages; only the define differs). Never saved.
+        id: library
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: Library
-          key: unity-library-il2cpp-awaitable-6000.0.85f2-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
+          key: unity-library-il2cpp-6000.0.85f2-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
           restore-keys: |
-            unity-library-il2cpp-awaitable-6000.0.85f2-
+            unity-library-il2cpp-6000.0.85f2-
 
       - name: Clean per-run IL2CPP result directory
         run: rm -rf TestResults/ci-il2cpp-awaitable-6000.0.85f2
