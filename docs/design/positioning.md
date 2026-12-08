@@ -4,7 +4,7 @@
 |---|---|
 | Issue | #45 (part of the roadmap epic #40) |
 | Date | 2026-12-08 |
-| Measured | NOPE 1.4.1 (commit `04779a1`) against CSharpFunctionalExtensions 3.7.0 (CFE below). `develop` at `9f02fe1` differs from `04779a1` in `using` lines, whitespace, XML comments and one redundant initialiser only |
+| Measured | NOPE 1.4.1 (commit `04779a1`) against CSharpFunctionalExtensions 3.7.0 (CFE below). `develop` at `46440d1` differs from `04779a1` in `using` lines, whitespace, XML comments and one redundant initialiser only |
 | Evidence | [`experiments/positioning/`](experiments/positioning/README.md): code, scripts and raw reports for every number in this document |
 
 Contents: [1 Summary](#1-summary) · [2 Situation](#2-the-situation-verified-at-the-source) ·
