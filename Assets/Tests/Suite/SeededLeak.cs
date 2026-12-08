@@ -7,6 +7,9 @@ using NUnit.Framework;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 #endif
+#if NOPE_AWAITABLE && !UNITY_5_3_OR_NEWER
+using UnityEngine;
+#endif
 
 namespace NOPE.Tests.Suite
 {
@@ -21,6 +24,9 @@ namespace NOPE.Tests.Suite
     ///                     mechanism: a legacy test called an async overload and never awaited it)
     ///   canceled UniTask  an async UniTask method that is canceled after a suspension, forgotten
     ///                     (Forget, as a callback task that a library defect does not await)
+    ///   faulted Awaitable an async Awaitable method that faults after a suspension, dropped. Only in the
+    ///                     .NET Awaitable build: the double reports it; Unity's Awaitable reports nothing
+    ///                     (docs/testing/README.md, gate 9).
     /// </summary>
     public sealed class SeededLeakTests
     {
@@ -31,6 +37,9 @@ namespace NOPE.Tests.Suite
 #if NOPE_UNITASK || UNITY_5_3_OR_NEWER
             LeakFaultedUniTask();
             LeakCanceledUniTask();
+#endif
+#if NOPE_AWAITABLE && !UNITY_5_3_OR_NEWER
+            LeakFaultedAwaitable();
 #endif
         }
 
@@ -69,6 +78,22 @@ namespace NOPE.Tests.Suite
         {
             await gate;
             throw new OperationCanceledException("seeded leak: canceled UniTask", token);
+        }
+#endif
+
+#if NOPE_AWAITABLE && !UNITY_5_3_OR_NEWER
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void LeakFaultedAwaitable()
+        {
+            var gate = new AwaitableCompletionSource();
+            _ = FaultsAfterASuspension(gate.Awaitable);
+            gate.SetResult();
+        }
+
+        private static async Awaitable FaultsAfterASuspension(Awaitable gate)
+        {
+            await gate;
+            throw new InvalidOperationException("seeded leak: faulted Awaitable");
         }
 #endif
     }

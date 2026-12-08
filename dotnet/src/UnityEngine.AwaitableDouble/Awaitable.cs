@@ -8,6 +8,8 @@
 //   * an exception that ends an async method is rethrown by the await as the same instance, also an
 //     OperationCanceledException; only Cancel() / SetCanceled() create a new one.
 // It does not model the PlayerLoop (NextFrameAsync etc.), threads, or pooling itself.
+// It adds one thing Unity does not have: NOPE.AwaitableDouble.UnobservedAwaitable reports the fault of an
+// async method that nobody read, so that gate 9 sees it in the Awaitable flavor on .NET.
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -28,8 +30,20 @@ namespace UnityEngine
         private ExceptionDispatchInfo _error;
         private Action _continuation;
         private bool _resultTaken;
+        private UnobservedFault _unobserved;
 
         public bool IsCompleted => _state != AwaitableState.Pending;
+
+        /// <summary>
+        /// Completes with the exception that ended an async method (the builders' SetException). Unlike a
+        /// fault set through a completion source, it is reported when the Awaitable is collected without
+        /// anyone reading it (<see cref="NOPE.AwaitableDouble.UnobservedAwaitable"/>), except a cancellation.
+        /// </summary>
+        public void FailAsyncMethod(Exception error)
+        {
+            if (_state == AwaitableState.Pending && !(error is OperationCanceledException)) _unobserved = new UnobservedFault(error);
+            TryComplete(AwaitableState.Faulted, error);
+        }
 
         public bool TryComplete(AwaitableState state, Exception error)
         {
@@ -57,8 +71,33 @@ namespace UnityEngine
             if (_state == AwaitableState.Pending)
                 throw new InvalidOperationException("Awaitable double: GetResult called before completion.");
             _resultTaken = true;
+            if (_unobserved != null)
+            {
+                GC.SuppressFinalize(_unobserved);
+                _unobserved = null;
+            }
+
             if (_state == AwaitableState.Faulted) _error.Throw();
             if (_state == AwaitableState.Canceled) throw new OperationCanceledException();
+        }
+    }
+
+    /// <summary>
+    /// Held only by the <see cref="AwaitableCore"/> of a faulted async method until its result is read. When
+    /// the core is collected first, the finalizer reports the exception, as Task's exception holder does.
+    /// </summary>
+    internal sealed class UnobservedFault
+    {
+        private readonly Exception _error;
+
+        public UnobservedFault(Exception error)
+        {
+            _error = error;
+        }
+
+        ~UnobservedFault()
+        {
+            NOPE.AwaitableDouble.UnobservedAwaitable.Report(_error);
         }
     }
 
@@ -118,7 +157,7 @@ namespace UnityEngine
 
             // As in Unity: the exception is stored and rethrown as it is, also an
             // OperationCanceledException (the same instance comes out of the await).
-            public void SetException(Exception exception) => Task.Core.TryComplete(AwaitableState.Faulted, exception);
+            public void SetException(Exception exception) => Task.Core.FailAsyncMethod(exception);
 
             public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
                 where TAwaiter : INotifyCompletion
@@ -176,7 +215,7 @@ namespace UnityEngine
 
             // As in Unity: the exception is stored and rethrown as it is, also an
             // OperationCanceledException (the same instance comes out of the await).
-            public void SetException(Exception exception) => Task.Core.TryComplete(AwaitableState.Faulted, exception);
+            public void SetException(Exception exception) => Task.Core.FailAsyncMethod(exception);
 
             public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
                 where TAwaiter : INotifyCompletion
@@ -288,6 +327,27 @@ namespace UnityEngine
         private static void Require(bool transitioned)
         {
             if (!transitioned) throw new InvalidOperationException("Can't raise completion of the same Awaitable twice");
+        }
+    }
+}
+
+namespace NOPE.AwaitableDouble
+{
+    /// <summary>
+    /// Not part of Unity, which reports nothing when an async Awaitable method faults and nobody awaits it.
+    /// The double raises <see cref="UnobservedException"/> on the finalizer thread when the garbage collector
+    /// collects such an Awaitable, as TaskScheduler.UnobservedTaskException does for a Task. Only the faults
+    /// of async methods are reported: not a cancellation (OperationCanceledException, as for a Task), and not
+    /// a fault set through AwaitableCompletionSource (the kit's ManualAwaitable inputs, which a library may
+    /// correctly leave unawaited). The suite's UnobservedExceptionFixture subscribes (gate 9).
+    /// </summary>
+    public static class UnobservedAwaitable
+    {
+        public static event Action<Exception> UnobservedException;
+
+        internal static void Report(Exception error)
+        {
+            UnobservedException?.Invoke(error);
         }
     }
 }

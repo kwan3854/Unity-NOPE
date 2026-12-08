@@ -5,6 +5,9 @@ using NUnit.Framework;
 #if NOPE_UNITASK || UNITY_5_3_OR_NEWER
 using Cysharp.Threading.Tasks;
 #endif
+#if NOPE_AWAITABLE && !UNITY_5_3_OR_NEWER
+using NOPE.AwaitableDouble;
+#endif
 
 // No namespace on purpose: a [SetUpFixture] outside every namespace applies to every test of the
 // assembly, the legacy tests included.
@@ -25,6 +28,16 @@ using Cysharp.Threading.Tasks;
 ///                                                 main thread and arrives frames after this check)
 /// UniTask reports a cancellation only when a task is forgotten (Forget, async UniTaskVoid) or a
 /// pooled source is reused; a canceled task that is simply dropped is reported by no runtime.
+///
+/// What the gate does not see (docs/testing/README.md, gate 9):
+///   - A faulted Awaitable in Unity: UnityEngine.Awaitable reports nothing when an async method faults
+///     and nobody awaits it. On .NET the Awaitable double does (NOPE.AwaitableDouble.UnobservedAwaitable,
+///     faults of async methods only), so in the Awaitable flavor the gate works on .NET only.
+///   - A canceled UniTask or Awaitable that is dropped without Forget (above).
+///   - A faulted task the kit made and never completed for a library to await (ManualUniTask,
+///     ManualAwaitable): only an AwaitCount assertion notices an input that was wrongly skipped.
+///   - A fault that happens after this teardown (a real delay that outlives the run), and a faulted
+///     Task that is still referenced at the teardown (it is not collected, so not finalized).
 /// </summary>
 [SetUpFixture]
 public sealed class UnobservedExceptionFixture
@@ -51,6 +64,9 @@ public sealed class UnobservedExceptionFixture
         UniTaskScheduler.DispatchUnityMainThread = false;
 #endif
         UniTaskScheduler.UnobservedTaskException += OnUniTaskException;
+#endif
+#if NOPE_AWAITABLE && !UNITY_5_3_OR_NEWER
+        UnobservedAwaitable.UnobservedException += OnAwaitableException;
 #endif
 
         // Whatever was left unobserved before the run (another assembly, the editor) is not this run's.
@@ -81,6 +97,9 @@ public sealed class UnobservedExceptionFixture
 #if UNITY_2018_3_OR_NEWER
             UniTaskScheduler.DispatchUnityMainThread = _dispatchToMainThread;
 #endif
+#endif
+#if NOPE_AWAITABLE && !UNITY_5_3_OR_NEWER
+            UnobservedAwaitable.UnobservedException -= OnAwaitableException;
 #endif
         }
 
@@ -136,6 +155,13 @@ public sealed class UnobservedExceptionFixture
     }
 #endif
 
+#if NOPE_AWAITABLE && !UNITY_5_3_OR_NEWER
+    private static void OnAwaitableException(Exception exception)
+    {
+        Record("UnobservedAwaitable (double)", exception);
+    }
+
+#endif
     private static void Record(string channel, Exception exception)
     {
         var text = exception == null ? "(null)" : exception.ToString();
