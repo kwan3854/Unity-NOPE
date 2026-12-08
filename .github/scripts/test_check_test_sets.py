@@ -140,6 +140,20 @@ class UnityRunTests(Files):
         wrong = u + [(SMOKE["awaitable"][0], ("UnityOnly",), "Passed")]
         self.assertIn("compiled the wrong define", self.run_unity(wrong, d)[0])
 
+    def test_the_legacy_tests_of_an_awaitable_run_match_the_unitask_build_but_suite_tests_do_not(self):
+        legacy = "NOPE.Tests.ResultTests.Result_Map_Tests.Map_Sync"
+        unity_tests = [(S + "Results.MapTests.Map_Awaitable_Pending", (), "Passed"), (legacy, (), "Passed"),
+                       (SMOKE["awaitable"][0], ("UnityOnly",), "Passed"), (S + "Results.MapTests.Map_Sync", (), "Passed")]
+        self.write("job/playmode-results.xml", nunit(unity_tests))
+        awaitable = self.write("a.xml", nunit([(S + "Results.MapTests.Map_Awaitable_Pending", (), "Passed")]))
+        unitask = self.write("u.xml", nunit([(legacy, (), "Passed"), (S + "Results.MapTests.Map_Sync", (), "Passed")]))
+        problems, report = unity.check_run("awaitable", str(self.dir / "job"), awaitable, SMOKE, unitask)
+        self.assertEqual(problems, ["gate 10: {}Results.MapTests.Map_Sync ran in Unity but the .NET Awaitable build has no "
+                                    "such test. A test that only Unity compiles needs [Category(\"UnityOnly\")]".format(S)])
+        self.assertIn("gate 10: 1 legacy test(s) outside the suite ran in Unity", report[1])
+        problems, _ = unity.check_run("awaitable", str(self.dir / "job"), awaitable, SMOKE)
+        self.assertEqual(len(problems), 2, problems)
+
     def test_missing_results_fail(self):
         dotnet = self.write("dotnet.xml", nunit([]))
         self.assertIn("no results folder", unity.check_run("unitask", str(self.dir / "nothing"), dotnet, SMOKE)[0][0])

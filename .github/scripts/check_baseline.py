@@ -188,7 +188,8 @@ def summary(baseline, measured, problems, notices, flags, tests, not_measured=No
                     percent(*now), now[0], now[1], percent(*then), delta(now, then) or "–"))
         out.append("| {} ({}) | {} |".format(build, ", ".join(regions), " | ".join(cells)))
     if not not_measured:
-        out += ["", "Measured with one coverage and one mutation run; the baseline holds the lowest of five. "
+        out += ["", "Measured with five coverage runs (the gate takes the highest count of each) and one mutation run; "
+                "the baseline holds the lowest of its five runs. "
                 "The measurement and the Stryker reports are the artifact `suite-gates-measurement`."]
     sections = (("Gates 2 to 4: below the baseline", problems),
                 ("Lowered or loosened by this change (each needs an issue labelled `needs-approval`, CONTRIBUTING.md)", flags),

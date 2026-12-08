@@ -2,12 +2,17 @@
 """Gates 10 and 11 of docs/testing/test-architecture.md, section 10: what a Unity run contains.
 
   check_unity_test_set.py run --flavor unitask|awaitable --results-dir TestResults/<job> \
-      --dotnet <NUnit XML of the .NET build of that flavor> --smoke dotnet/tests/unity-smoke-tests.json
+      --dotnet <NUnit XML of the .NET build of that flavor> --smoke dotnet/tests/unity-smoke-tests.json \
+      [--legacy <NUnit XML of tests/NOPE.Tests>]
       In a Unity job, after its tests (unity-tests.yml).
       Gate 10, test-set equality: the tests in the job's NUnit XML (every <platform>-results.xml) are the
       tests of the .NET build of the same flavor (tests/NOPE.Tests for UniTask, tests/NOPE.Tests.Awaitable),
       except the category UnityOnly on the Unity side and DotnetOnly on the .NET side. A test that only
       one side compiles without that category fails: that is how 215 legacy tests went unnoticed (#52).
+      --legacy (the Awaitable jobs): the legacy tests (outside NOPE.Tests.Suite) are compiled on .NET only in
+      the UniTask build, tests/NOPE.Tests; tests/NOPE.Tests.Awaitable has the suite alone (#63). A legacy test
+      that ran in an Awaitable Unity job passes when that build has it; the area PRs delete the legacy tests
+      (test-architecture.md section 12), and with them this exception. A suite test gets no such exception.
       Every test in a results file counts, passed, failed or skipped; the executed-test floor
       (check_test_counts.py) counts what ran, gate 8 governs skips.
       Gate 11, smoke set: the run contains every smoke test of its flavor (the list in
@@ -33,6 +38,7 @@ import result_names  # noqa: E402
 
 FLAVORS = {"unitask": "UniTask", "awaitable": "Awaitable"}
 SMOKE_DIR = "Assets/Tests/Suite/UnitySmoke/"
+SUITE = "NOPE.Tests.Suite."
 UNITY_ONLY, DOTNET_ONLY = "UnityOnly", "DotnetOnly"
 
 
@@ -109,19 +115,26 @@ def unity_results(results_dir):
     return cases, problems
 
 
-def check_run(flavor, results_dir, dotnet_path, smoke):
+def read_list(path):
+    return {result_names.normalize(n): c for n, c in result_names.read_nunit(path).items()}
+
+
+def check_run(flavor, results_dir, dotnet_path, smoke, legacy_path=None):
     unity, problems = unity_results(results_dir)
     try:
-        dotnet = {result_names.normalize(n): c for n, c in result_names.read_nunit(dotnet_path).items()}
+        dotnet = read_list(dotnet_path)
+        legacy = read_list(legacy_path) if legacy_path else {}
     except Exception as e:  # noqa: BLE001
-        return problems + ["{}: cannot read the .NET test list: {}".format(dotnet_path, e)], []
+        return problems + ["cannot read the .NET test lists: {}".format(e)], []
     if problems:
         return problems, []
 
     # Gate 10.
     unity_set = {n for n, c in unity.items() if UNITY_ONLY not in c.categories}
     dotnet_set = {n for n, c in dotnet.items() if DOTNET_ONLY not in c.categories}
-    for name in sorted(unity_set - dotnet_set):
+    legacy_matched = {n for n in unity_set - dotnet_set
+                      if not n.startswith(SUITE) and n in legacy and DOTNET_ONLY not in legacy[n].categories}
+    for name in sorted(unity_set - dotnet_set - legacy_matched):
         problems.append("gate 10: {} ran in Unity but the .NET {} build has no such test. A test that only Unity "
                         "compiles needs [Category(\"UnityOnly\")]".format(name, FLAVORS[flavor]))
     for name in sorted(dotnet_set - unity_set):
@@ -149,6 +162,9 @@ def check_run(flavor, results_dir, dotnet_path, smoke):
     report = ["gate 10: {} tests in Unity ({} UnityOnly), {} in the .NET {} build ({} DotnetOnly)".format(
         len(unity), len(unity) - len(unity_set), len(dotnet), FLAVORS[flavor], len(dotnet) - len(dotnet_set)),
         "gate 11: {} {} smoke test(s) expected".format(len(smoke[flavor]), FLAVORS[flavor])]
+    if legacy_path:
+        report.insert(1, "gate 10: {} legacy test(s) outside the suite ran in Unity and are in the .NET UniTask build, "
+                         "which alone compiles the legacy tests (--legacy)".format(len(legacy_matched)))
     return problems, report
 
 
@@ -169,6 +185,7 @@ def main(argv=None):
     run.add_argument("--results-dir", required=True)
     run.add_argument("--dotnet", required=True)
     run.add_argument("--smoke", required=True)
+    run.add_argument("--legacy", help="NUnit XML of tests/NOPE.Tests: the legacy tests the Awaitable .NET build lacks")
     src = sub.add_parser("sources")
     src.add_argument("--smoke", required=True)
     src.add_argument("--root", default=".")
@@ -185,7 +202,7 @@ def main(argv=None):
     title = "Gates 10 and 11 ({} run)".format(FLAVORS[args.flavor])
     if problems:
         return finish(title, problems, [])
-    return finish(title, *check_run(args.flavor, args.results_dir, args.dotnet, smoke))
+    return finish(title, *check_run(args.flavor, args.results_dir, args.dotnet, smoke, args.legacy))
 
 
 if __name__ == "__main__":
