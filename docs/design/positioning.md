@@ -60,19 +60,27 @@ Unity 7 and changes what 2.0 has to deliver:
      IL2CPP, and Mono is removed in Unity 7.
 4. **NOPE does not win everywhere, and the README must stop implying it.** With capturing lambdas, the
    style of the README's own examples, NOPE allocates as much as CFE on every runtime. On CoreCLR and Unity 7
-   IL2CPP, speed gaps are small enough that CFE is "fast enough" for many projects; on Unity 7 IL2CPP CFE's
-   `ValueTask` API is loadable and allocates 0 B on synchronous completion. NOPE does **not** marshal
-   continuations back to the main thread — a pipeline continues where its source completes (20 of 20 runs
-   stay off the main thread when a `UniTaskCompletionSource` completes on a worker thread, where CFE with
-   `DefaultConfigureAwait = true` returns 0 of 20). NOPE on `Awaitable` is 7x to 16x slower than UniTask.
-   CFE prints `Success(42)` where NOPE prints a type name, and CFE has five times the API (section 4.8).
-5. **What this implies for 1.x and for 2.0 (#121).** State-passing overloads (#81) remain the highest-value
-   win on every IL2CPP version, and the contract-keeping sync fast path (#82) cuts ~32 % off sync-completed
-   UniTask pipelines on Unity 6 and Unity 7 IL2CPP. Beyond those, the corrected Unity 7 numbers and the
-   working UPM bridge test show that **performance and UPM packaging alone are not a durable moat**. For the
-   from-zero 2.0 redesign (#121, with no backward-compatibility constraint), allocation-free execution is
-   table stakes; NOPE's reason to exist next to CFE must come from core-level Unity design and ergonomics
-   that an external wrapper around CFE cannot build (sections 6 and 10).
+   IL2CPP, speed gaps are small (1.2x to 2.4x), and on Unity 7 IL2CPP CFE's `ValueTask` API is loadable and
+   allocates 0 B on synchronous completion. NOPE does **not** marshal continuations back to the main thread —
+   a pipeline continues where its source completes (20 of 20 runs stay off the main thread when a
+   `UniTaskCompletionSource` completes on a worker thread, where CFE with `DefaultConfigureAwait = true`
+   returns 0 of 20). NOPE on `Awaitable` is 7x to 16x slower than UniTask. CFE prints `Success(42)` where
+   NOPE prints a type name, puts its types in one primary namespace (`CSharpFunctionalExtensions`) where NOPE
+   1.4.1 splits them across three, and has five times the API (section 4.8).
+5. **Measured inputs vs open product question for 2.0 (#121).** State-passing overloads (#81) remove the
+   486 B capturing-lambda allocation on both Unity 6 and Unity 7 IL2CPP, and the contract-keeping sync fast
+   path (#82) cuts ~32 % off sync-completed UniTask pipelines on both IL2CPP versions. On the broader
+   positioning question, the measurements establish two facts: (i) on Unity 7 IL2CPP the **speed** gap
+   narrows (1.3x sync, 1.4x–2.4x async), while the **allocation** gap remains for async `Task` pipelines
+   (610–1,184 B), suspending `ValueTask` pipelines (1,207 B), and plain `struct` errors without
+   `IEquatable<T>` (376 B), with CFE's `ValueTask` path also reaching 0 B on sync completion; (ii) an
+   external UPM package over OpenUPM CFE compiles and runs on both Unity 6 and Unity 7, and reviewer probes
+   confirm that external layers over CFE can also provide 0 B state-passing overloads, analyzers and
+   destroyed-object helpers (while CFE already has a single primary namespace). How much Unity developers
+   value those allocation differences, which Unity-specific capabilities genuinely require owning the core
+   types, and which ones an external layer over CFE could equally provide are **product questions handed to
+   the 2.0 direction research (#121)** rather than conclusions settled by these measurements (sections 6 and
+   10).
 
 **Positioning in one sentence:** NOPE is the `Result<T, E>` and `Maybe<T>` library built for Unity's
 AOT/Boehm runtimes: zero-allocation sync and UniTask pipelines (for any error type), no hidden thread hops
@@ -186,8 +194,9 @@ What this means for the comparison:
    library (the UniTask fork did that for CFE 2.38.0 and has been frozen since 2023-04-07); a
    Unity-serialisable `Maybe` or `Result` needs fields that Unity's serialiser can see, which only the owner
    of the type can add; and the boxing guard in the constructor, the `System.Transactions` initialiser, the
-   four result types and the global configuration stay. Where NOPE can differ durably is in those design
-   decisions, not in being installable.
+   four result types and the global configuration stay. The technical boundary between the two libraries is
+   therefore in those core-type design decisions (assuming CFE's owner does not publish a Unity package), not
+   in installability.
 4. Mobile, consoles and web stay on IL2CPP with the Boehm collector. On Unity 7, however, IL2CPP uses
    CoreCLR's class library (manual, "Introduction to scripting back ends"), and most of the async gap measured
    on Unity 6 IL2CPP comes from Unity 6's class library (section 4.5). Unity 6 and Unity 7 IL2CPP are
@@ -678,17 +687,42 @@ targets recorded in issues #81–#93 for additive improvements, **and** records 
 numbers imply for the maintainer's decision on 2026-12-08 that **NOPE 2.0 is a from-zero redesign with no
 backward-compatibility constraint** (#121).
 
-The strategic shift after the Unity 7 IL2CPP, UPM bridge, thread-affinity and `Awaitable` checks:
-- **Performance alone is no longer a 25x moat.** On Unity 7 IL2CPP NOPE is still ahead in every row and
-  uniquely 0 B across async suspensions and plain `struct` errors, but 1.3x to 2.4x speed gaps mean CFE is
-  "fast enough" for many teams.
-- **Distribution is not a moat.** A third-party UPM package over OpenUPM's CFE compiles and runs in Unity 6
-  and Unity 7.
-- **Therefore, allocation-free IL2CPP performance is table stakes, not the whole reason to exist.** The
-  differentiators that survive into Unity 7 and justify a 2.0 redesign are those that require **owning the
-  core types and operators**: Unity-first core design (destroyed-object safety, Unity serialisation, a
-  lightweight built-in error model, clean cancellation), state-passing overloads across the whole core API,
-  and first-party analyzers.
+### 6.0 Measured boundary vs open product question for 2.0 (#121)
+
+Before ranking candidate differentiators, separate what was measured or probed from product judgment:
+
+- **What the measurements show:** on Unity 7 IL2CPP the **speed** gap narrowed sharply relative to Unity 6
+  (1.3x sync, 2.4x async `Task`, 1.4x async `ValueTask`), whereas the **allocation** gap did not disappear:
+  CFE still allocates 610 B on sync-completed `Task` pipelines, 1,184–1,207 B on suspending `Task` and
+  `ValueTask` pipelines, and 376 B per plain `struct` error (without `IEquatable<T>`), while both libraries
+  allocate 486 B with capturing lambdas. CFE's `ValueTask` path also allocates 0 B on sync completion, and
+  CFE allocates 0 B for enum and `IEquatable<T>` errors on Unity 7 IL2CPP. How much Unity teams value these
+  allocation differences or whether CFE is "fast enough" was **not** measured.
+- **What the probes show about building outside CFE:**
+  - **(a) Requires owning the core types** (an external package over CFE cannot change these): CFE's
+    constructor guard and the boxing it causes (376–404 B per plain `struct` error; 27 B per `IEquatable<T>`
+    struct on Unity 6), the semantics of `Maybe<T>.From` itself, Unity-serialisable field layout on
+    `Result`/`Maybe`, `Result.Configuration` global static state, and a `Task`-based async core.
+  - **(b) An external layer over CFE can also build it** (though NOPE can ship it in-box without a scoped
+    registry or third-party wrapper):
+    - *State-passing overloads*: verified by a reviewer probe on PR #94 — an external static class adding
+      `Ensure<T, E, TState>`, `Bind<T, K, E, TState>`, and `Tap<T, E, TState>` over CFE 3.7.0's public API
+      compiles and allocates `0.000 B/op` over 1,000,000 operations on .NET 9 (and CFE's owner already ships
+      `TContext` on six families).
+    - *Analyzers*: an external CFE analyzer already exists (`CSharpFunctionalExtensions.Analyzers`, section
+      2.1); a third party can ship analyzers for CFE, including Unity-aware rules.
+    - *Destroyed-object helpers*: our own UPM bridge check (`unity/upm-bridge/package/Runtime/UnityMaybe.cs`)
+      proved an external UPM package over OpenUPM CFE can ship `UnityMaybe.FromUnity(destroyedGameObject)`
+      returning `HasValue == false` on both Unity 6 and Unity 7.
+    - *Lightweight `Error` structs and cancellation helpers*: likewise buildable outside CFE.
+  - **(c) CFE already has it**: *single-namespace ergonomics*. CFE 3.7.0 places every public type and
+    extension method in `CSharpFunctionalExtensions` (except `.ValueTasks`, absent on `netstandard2.0`, and
+    `.Json`), whereas NOPE 1.4.1 splits its types across `NOPE.Runtime.Core`, `.Result`, and `.Maybe`. That
+    is a NOPE 1.4.1 deficit (section 6.2), not a differentiator.
+- **Open question handed to #121 (not answered in this document):** which Unity-specific capabilities
+  genuinely need ownership of the core types (group a), which capabilities an external layer over CFE could
+  equally provide (group b), and whether the combination of (a), in-box ergonomics, and the measured
+  allocation advantages justifies choosing NOPE over CFE in the from-zero 2.0 redesign (#121).
 
 ### 6.1 Reasons to choose NOPE
 
@@ -696,7 +730,7 @@ The strategic shift after the Unity 7 IL2CPP, UPM bridge, thread-affinity and `A
 |---:|---|---|---|---|---|
 | 1 | **Allocation-free pipelines on every Unity runtime (#81)**, including pipelines that need context (state-passing overloads), enforced by an allocation gate | Very high: garbage is the first performance concern on the Boehm collector, which every non-desktop platform keeps in Unity 7 | Medium: about 40 generated overloads for tier A, plus tests | Half: 0 B with non-capturing lambdas today; with capturing lambdas NOPE allocates 486 B on both Unity 6 and Unity 7 IL2CPP, same as CFE | Unity 7 IL2CPP: 89.2 ns / 486 B with closures becomes 23.5 ns / 0 B (ref state) or 26.5 ns / 0 B (tuple state); Unity 6 IL2CPP: 97.6 ns / 486 B -> 26.8 / 29.5 ns / 0 B. CFE boxes a plain `struct` error (no `IEquatable<T>`) at 376–404 B and has `TContext` for six families only |
 | 2 | **0 B UniTask-native async (#82)**, with no hidden thread hops or global static settings (`Awaitable` also 0 B, at higher CPU cost) | High on Unity 6 and Unity 7 IL2CPP: avoids 610–2,658 B per async flow on `Task` and 1,207 B on suspending `ValueTask` | Medium: contract-keeping sync fast path for UniTask (per-backend hook in generator), cancellation semantics (#59, #105) | Have (UniTask and `Awaitable` both compile and measured); fast path prototyped | Unity 7 IL2CPP: 95.4 ns / 0 B vs CFE `Task` 227 ns / 610 B and `ValueTask` 134 ns / 0 B (sync-completed); 380 ns / 0 B vs 692 / 1,184 B and 739 / 1,207 B (suspending). Unity 6 IL2CPP: 106 vs 2,474 ns (`Task` baseline 993 ns). Note: NOPE does not marshal worker-completed sources to the main thread (section 4.5) |
-| 3 | **Core-level Unity semantics (#85, #110 for 2.0)**: destroyed-object-aware `Maybe`, Unity-serialisable `Result`/`Maybe` with property drawers | High — and **a durable moat in 2.0** when built into the core types rather than only as external helpers | Medium (1.x `NOPE.Unity` assembly); core redesign in 2.0 (#110, #121) | Missing | Both libraries return `HasValue == true` for a destroyed `GameObject` on all four players. An external UPM bridge can add wrapper helpers over OpenUPM CFE, but cannot change CFE's `Maybe<T>` / `Result<T, E>` fields or constructors (section 2.3) |
+| 3 | **Core-level Unity semantics (#85, #110 for 2.0)**: destroyed-object-aware `Maybe`, Unity-serialisable `Result`/`Maybe` with property drawers | High (hypothesis for 2.0: core-type Unity integration cannot be added by an external wrapper over CFE, assuming CFE's owner does not publish a Unity package) | Medium (1.x `NOPE.Unity` assembly); core redesign in 2.0 (#110, #121) | Missing | Both libraries return `HasValue == true` for a destroyed `GameObject` on all four players. An external UPM bridge can add wrapper helpers over OpenUPM CFE (`UnityMaybe.FromUnity`), but cannot change CFE's `Maybe<T>` / `Result<T, E>` fields or `From` semantics (section 2.3) |
 | 4 | **Analyzers shipped in the package (#84)**: ignored `Result`, unchecked `Value`, capturing lambda where a state overload exists, destroyed `UnityEngine.Object` misuse | High: prevents the bug class the library exists for, and makes allocation-free and Unity-safe usage discoverable | Medium to large | Missing | CFE has only an unofficial analyzer with one rule family (last pushed 2024-07) and no Unity rules |
 | 5 | **Zero-config AOT/stripping and small default IL2CPP footprint (#83)** | Medium to high on Unity 6 (Mono + IL2CPP); narrower in Unity 7 (Mono removed, High stripping ties) | Small: CI jobs on the player infrastructure of #43 / #75, gated on exact section sizes | Have; unprotected | CFE throws in Unity 6 Mono with non-default stripping (Minimal/High); does not occur on IL2CPP. Default IL2CPP stripping: NOPE smaller; High stripping: CFE slightly smaller (section 4.6) |
 | 6 | **Clean UPM packaging with zero dependencies (#83, #92)** | Medium (convenience, **not** a moat): no scoped registry, no third-party UnityNuGet repackaging | Small: keep `dependencies` empty | Have | Section 2.3: a UPM package *can* depend on OpenUPM's CFE, so distribution alone does not separate the two |
@@ -713,6 +747,7 @@ The strategic shift after the Unity 7 IL2CPP, UPM bridge, thread-affinity and `A
 | 2 | Missing everyday operators (#91): `TapError`, `Check`, `EnsureWith` (`Ensure` with an error factory under its own name so `Ensure(pred, null/default)` does not break), `GetValueOrDefault` on `Result`, a few `Maybe` helpers | Small to medium | Section 7.1; everything else in CFE's surface is skipped on purpose |
 | 3 | The README claims "zero-allocation" without qualification and shows charts without method (#92) | Small | True only for non-capturing lambdas until rank 1 above lands |
 | 4 | `Awaitable` backend build/test gaps (#55) and lack of published `Awaitable` measurements | Small (#46 already merged on `develop`) | `Awaitable` now compiles with UniTask and is measured in this document (0 B, 7–16x slower than UniTask); #55 remains for the test project |
+| 5 | Fragmented namespaces in 1.4.1 (`NOPE.Runtime.Core`, `.Result`, `.Maybe`) against CFE's single primary namespace `CSharpFunctionalExtensions` | Breaking in 1.x; clean in 2.0 (#111) | CFE 3.7.0 puts every public type and extension method in `CSharpFunctionalExtensions` (except `.ValueTasks` and `.Json`); tracked for 2.0 in #111 |
 
 ### 6.3 Rejected, with the measurement that rejected it
 
@@ -944,16 +979,19 @@ a runtime dependency.
 
 ## 10. What this changes for the roadmap (#41) and NOPE 2.0 (#121)
 
-1. **Performance and UPM packaging alone do not give NOPE a durable reason to exist next to CFE in Unity 7.**
-   That is the main conclusion of the corrected measurements. On Unity 7 IL2CPP, CoreCLR's class library
-   collapses the 23x Unity 6 `Task` gap to 2.4x against `Task` and 1.4x against `ValueTask` (0 B when
-   sync-completed), and a third-party UPM bridge over OpenUPM's CFE compiles and runs in Unity 7 with no
-   `MSBU0006` error. Allocation-free execution on IL2CPP (0 B async across suspensions, 0 B struct errors,
-   0 B with state-passing overloads) remains real and worthwhile, **but it is table stakes, not the whole
-   product**. For the maintainer's from-zero 2.0 redesign (#121, with no backward-compatibility constraint),
-   NOPE must differentiate on things an external wrapper around CFE cannot build: core types engineered for
-   Unity (destroyed-object safety, Unity serialisation, a ready-made lightweight `Error` struct, clean
-   cancellation, single-namespace ergonomics, and shipped Roslyn analyzers).
+1. **Open product question handed to NOPE 2.0 (#121) — separated from the measurements.** The corrected
+   measurements show two concrete facts: on Unity 7 IL2CPP, CoreCLR's class library narrows the **speed**
+   gap from 23x to 2.4x against `Task` and 1.4x against `ValueTask` (and `ValueTask` is also 0 B when steps
+   complete synchronously), while the **allocation** gap remains for `Task` (610–1,184 B), suspending
+   `ValueTask` (1,207 B), and plain `struct` errors without `IEquatable<T>` (376 B); meanwhile, an external
+   UPM package over OpenUPM CFE resolves, compiles, and runs on Unity 6 and Unity 7, and reviewer probes
+   show that external layers over CFE can also provide 0 B state-passing overloads, analyzers, and
+   destroyed-object helpers (while CFE already has a single primary namespace). Only changes to CFE's core
+   types — its constructor guard, `Maybe<T>.From` semantics, Unity-serialisable field layout, global
+   `Result.Configuration`, and `Task`-based async core — require owning the types themselves (section 6.0).
+   Whether the measured allocation advantages are sufficient on their own, which Unity-specific capabilities
+   genuinely need ownership of the core types, and which ones an external layer over CFE could equally
+   provide are **product hypotheses and open questions for #121**, not conclusions answered by this document.
 2. **Optimise and gate on IL2CPP players (both Unity 6 and Unity 7), not on CoreCLR.** Unity 7 does not
    move mobile, console or web builds off IL2CPP and Boehm. CoreCLR is the runtime where NOPE's advantage is
    smallest and where .NET 10 removes closure allocations (32 B). On both Unity 6 and Unity 7 IL2CPP,
