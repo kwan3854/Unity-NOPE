@@ -10,15 +10,9 @@ mkdir -p "$PROJ/Assets/FakeNull/Runtime" "$PROJ/Assets/FakeNull/Editor" "$PROJ/P
 rm -rf "$PROJ/Assets/FakeNull/Generated" "$PROJ/Assets/FakeNull/Generated.meta" "$PROJ/Assets/Resources"
 cp "$HERE"/src/Runtime/*.cs "$PROJ/Assets/FakeNull/Runtime/"
 cp "$HERE"/src/Editor/*.cs "$PROJ/Assets/FakeNull/Editor/"
-if [ ! -f "$PROJ/Packages/manifest.json" ]; then
-  cat > "$PROJ/Packages/manifest.json" <<JSON
-{
-  "dependencies": {
-    "com.unity.modules.physics": "1.0.0"
-  }
-}
-JSON
-fi
+# The measured projects had the package set of Unity's default new project, recorded in results/manifest-u6|u7.json.
+if [ ! -f "$PROJ/Packages/manifest.json" ]; then cp "$RESULTS/manifest-$MAJOR.json" "$PROJ/Packages/manifest.json"; fi
+preflight
 
 run_with_timeout 1800 "$UNITY" -batchmode -nographics -projectPath "$PROJ" \
   -executeMethod FakeNull.EditorTools.FakeNullEditor.Setup -logFile "$LOGS/setup.log" \

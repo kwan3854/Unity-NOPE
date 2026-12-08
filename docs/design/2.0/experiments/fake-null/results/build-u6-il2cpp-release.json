@@ -7,7 +7,7 @@
   "il2cppCodeGeneration": "OptimizeSpeed",
   "managedStrippingLevel": "Minimal",
   "editorCodeOptimization": "Release",
-  "totalErrors": 0,
+  "totalErrors": 1,
   "totalWarnings": 1,
-  "buildSeconds": 163.3
+  "buildSeconds": 20.3
 }

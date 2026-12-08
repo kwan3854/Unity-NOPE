@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: build-player.sh <unity-version> <mono|il2cpp|coreclr> <release|dev>
 # Builds the macOS arm64 player into work*/builds/<backend>-<config>/FakeNull.app (Mono exists up to Unity 6.x,
-# CoreCLR from Unity 7). -releaseCodeOptimization: Unity 7000.0.0a23 otherwise compiles player scripts unoptimized.
+# CoreCLR from Unity 7); copies the build report to results/build-*.json. -releaseCodeOptimization asks for optimized
+# script compilation (the release players report Assembly-CSharp optimized; dev players do not).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/_common.sh" "$1"
@@ -12,6 +13,7 @@ cp "$HERE"/src/Runtime/*.cs "$PROJ/Assets/FakeNull/Runtime/"
 cp "$HERE"/src/Editor/*.cs "$PROJ/Assets/FakeNull/Editor/"
 rm -rf "$OUT"; mkdir -p "$OUT"
 build_once() {
+  preflight || return 1
   run_with_timeout 2400 "$UNITY" -batchmode -nographics -releaseCodeOptimization -projectPath "$PROJ" \
     -executeMethod FakeNull.EditorTools.FakeNullEditor.BuildPlayer \
     -fnBackend "$BACKEND" -fnDev "$DEV" -fnBuildOut "$OUT/FakeNull.app" -fnReport "$OUT/report.json" \
