@@ -24,7 +24,7 @@ The `sync ≡ async` matrix described in [test-architecture.md](test-architectur
 | canceled | The call returns a task; awaiting the task throws `OperationCanceledException` |
 | completes synchronously | The returned task is already completed when the call returns |
 
-Public surface: 81 members without defines, plus 121 members per flavor (59 on `Result`, 62 on `Maybe`). The 121 signatures of the two flavors are identical after replacing the task type; only parameter names differ (see §9).
+Public surface: 84 members without defines, plus 122 members per flavor (59 on `Result`, 63 on `Maybe`). The 122 signatures of the two flavors are identical after replacing the task type; only parameter names differ (see §9).
 
 ## 2. Types
 
@@ -48,6 +48,7 @@ Public surface: 81 members without defines, plus 121 members per flavor (59 on `
 | Member | Behavior |
 |---|---|
 | `From(value)`, implicit `T → Maybe` | `None` when `value` is `null` (also for `Nullable<T>`); otherwise a value. The check is a reference check: a destroyed `UnityEngine.Object` is not `null` here, so `From(destroyedObject)` has a value (#41, #62). |
+| `FromAlive(value)` | `None` when `value` is `null` (also for `Nullable<T>`) or, under `UNITY_5_3_OR_NEWER`, a destroyed `UnityEngine.Object` (concrete `UnityEngine.Object`, interface, or `object`); otherwise `From(value)`. Checks liveness with `is UnityEngine.Object o && o == null` without calling a non-Unity type's `Equals(null)`. Because it returns `None` for a destroyed object, equality and hash on the returned `Maybe<T>` follow liveness; existing `Maybe<T>` equality does not change (#148). |
 | `None`, `default(Maybe<T>)` | No value. |
 | `HasValue`, `HasNoValue` | Complementary. |
 | `Value` | The value; on `None` throws `InvalidOperationException("No value in Maybe.")`. |
@@ -108,6 +109,7 @@ Two outcomes are the same when:
 | `TapSafe(Action<T>, errorHandler)` | success | `Value` | the receiver, or `Failure(errorHandler(ex))` | the receiver | 3 |
 | `TapSafe(Action, errorHandler)` | success | nothing | the receiver, or `Failure(errorHandler(ex))` | the receiver | 3 |
 | `TryGetValue(out value)` | – | – | `true` + value | `false` + `default` | 0 |
+| `TryGetAlive(out value)` | – | – | `true` + value if alive (under `UNITY_5_3_OR_NEWER`, not a destroyed `UnityEngine.Object`), else `false` + `default` | `false` + `default` | 0 |
 | `TryGetError(out error)` | – | – | `true` + error | `false` + `default` | 0 |
 
 Notes:
@@ -159,6 +161,7 @@ Overload resolution: two to five arguments of the same type bind to the fixed-ar
 | `Bind(binder)` | has value | `Value` | what `binder` returns | `None` | 3 |
 | `SelectMany(binder, resultSelector)` | has value; `resultSelector` only when the binder returned a value | `Value`; then `(Value, intermediate)` | `Maybe.From(resultSelector(value, intermediate))` | `None` | 7 |
 | `Where(predicate)` | has value | `Value` | the receiver if `true`, else `None` | `None` | 3 |
+| `WhereAlive()` | – | – | the receiver if alive (under `UNITY_5_3_OR_NEWER`, not a destroyed `UnityEngine.Object`), else `None` | `None` | 1 |
 | `Tap(action)`, `Execute(action)` | has value | `Value` | the receiver | the receiver | 3 each |
 | `ExecuteNoValue(action)` | no value | nothing | the receiver | the receiver | 3 |
 | `Match(onValue, onNone)` | always, exactly one of the two | `Value` or nothing | what the callback returns | – | 7 |
@@ -171,6 +174,7 @@ Overload resolution: two to five arguments of the same type bind to the fixed-ar
 | `GetValueOrDefault(defaultValue = default)` | – | – | the value | `defaultValue` | 1 |
 | `GetValueOrThrow(customException = null)` | – | – | the value | throws `customException` (the given instance) or `InvalidOperationException("No value present in Maybe.")` | 1 |
 | `TryGetValue(out value)` | – | – | `true` + value | `false` + `default` | 0 |
+| `TryGetAlive(out value)` | – | – | `true` + value if alive (under `UNITY_5_3_OR_NEWER`, not a destroyed `UnityEngine.Object`), else `false` + `default` | `false` + `default` | 0 |
 
 Notes:
 
@@ -178,6 +182,7 @@ Notes:
 - `Or` exists only with a task receiver in its asynchronous form (no task fallback). `ToResult`, `GetValueOrDefault` and `GetValueOrThrow` have one asynchronous overload each (task receiver). `GetValueOrThrow` on a task of `None` gives a faulted task.
 - The message of `GetValueOrThrow` ("No value present in Maybe.") differs from the message of `Value` ("No value in Maybe.") (#62).
 - `Select` and `SelectMany` exist for LINQ query syntax; `Select` is `Map`.
+- `FromAlive`, `WhereAlive`, and `TryGetAlive` (#148) check Unity object liveness at each call without caching, covering `T : UnityEngine.Object`, interface-typed values, and `object` via `is UnityEngine.Object o && o == null` without calling user `Equals(null)` overrides. Outside Unity (`!UNITY_5_3_OR_NEWER`), every non-null value is alive. `WhereAlive` has one asynchronous overload per flavor (task receiver; follows A1–A6, propagating faults and `OperationCanceledException` unchanged). Under `WhereAlive()` and `FromAlive()`, equality and hash follow liveness because a destroyed object yields `Maybe<T>.None`; existing `Maybe<T>` equality (`Equals`, `==`, `!=`, `GetHashCode`) is unchanged.
 
 ## 7. Collections
 
