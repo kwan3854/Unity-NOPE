@@ -32,8 +32,8 @@ On top of the harness:
 |---|---|---|
 | Line / branch coverage | coverlet.collector 6.0.4 (Cobertura), Debug build | `NOPE.Runtime` only. 943 of 1,215 lines, 569 of 936 branches. A Release build has fewer sequence points (905 lines) and gives 76.5% / 61.2% for the same tests. |
 | Mutation score | Stryker.NET 4.16.0, mutation level `Complete`, coverage analysis `perTest` | 679 mutants generated; 197 dropped by Stryker's own filters, 8 did not compile, **474 tested** |
-| Behavior mutants | 72 hand-written source patches, one at a time, full suite run each. Catalogue: [`behavior-mutants.json`](behavior-mutants.json). Runner: [`prototype/tools/behavior_mutants.py`](prototype/tools/behavior_mutants.py) | Defects that Stryker's operators do not produce (§4) |
-| API → test references | Mono.Cecil scan of the test assembly's IL: [`prototype/dotnet/ApiCoverage`](prototype/dotnet/ApiCoverage/Program.cs) | Every public method, property and operator of the runtime assembly |
+| Behavior mutants | 72 hand-written source patches, one at a time, full suite run each. Catalogue: [`behavior-mutants.json`](behavior-mutants.json). Runner: [`dotnet/tools/BehaviorMutants`](../../dotnet/tools/BehaviorMutants/Program.cs) | Defects that Stryker's operators do not produce (§4) |
+| API → test references | Mono.Cecil scan of the test assembly's IL: [`dotnet/tools/ApiCoverage`](../../dotnet/tools/ApiCoverage/Program.cs) | Every public method, property and operator of the runtime assembly |
 | Defect classification | Script over the test sources plus manual review of every flagged pattern | Counts in §6 |
 | Per-runtime results | #43 (PR #57) baseline, plus one IL2CPP player run of the same suite for this audit | §7 |
 
@@ -148,7 +148,7 @@ The catalogue is [`behavior-mutants.json`](behavior-mutants.json), one mutant pe
 
 How they were chosen: by hand. The twelve classes below are the ways an implementation of these methods can be wrong while still returning a plausible value. For each class, mutants were placed in overloads where that defect is possible, spread over the method families: 29 of the 36 runtime files have at least one. There is none in the two `Combine` files (no test references `Combine`, so every mutant there would survive), in `Select`, `TryGetValue` / `TryGetError`, `TryFind` and `Unit`. The sample is neither random nor exhaustive, so 52.8% describes these 72 defects and is not an estimate for all possible ones. The area issues add mutants for the families that have none.
 
-To repeat the run (about 8 minutes): `python3 docs/testing/prototype/tools/behavior_mutants.py --tests legacy`. It works on a snapshot of `HEAD`, prints one line per mutant, and exits with 1 when a result differs from the catalogue.
+To repeat the run (about 8 minutes), in `dotnet/`: `dotnet run -c Release --project tools/BehaviorMutants -- --tests legacy --rev 4f8a5c6`. It works on a snapshot of that commit (the last one before #63 changed the legacy tests), prints one line per mutant, and exits with 1 when a result differs from the catalogue.
 
 | Defect class | Example | Killed / total |
 |---|---|---:|
@@ -319,7 +319,7 @@ The gates, their ratchet from today's baseline to these targets, and the split i
 
 ## Reproduction
 
-Use `develop` at `9f02fe1` or later (see "Which tree was measured" in §1). All commands run in `dotnet/`. The coverage step changes three tracked files (the test project, `Directory.Packages.props` and a lock file); undo that before committing anything.
+Use `develop` from `9f02fe1` (see "Which tree was measured" in §1) to `4f8a5c6`; later commits change the runtime (1.4.2, #116 and #118) and the legacy tests (#63). All commands run in `dotnet/`. The coverage and Stryker commands run in a checkout of that range (`git worktree add <dir> 4f8a5c6`); the coverage step changes three tracked files (the test project, `Directory.Packages.props` and a lock file), so undo that before committing anything. The behavior-mutant runner and the API scan are tools of #63: run them from a current checkout; the runner takes the commit with `--rev`, and the scan takes the two assemblies built in the old checkout.
 
 ```sh
 # coverage: 77.6% line, 60.8% branch (Debug build; the per-file table of §3 merges the classes of one file)
@@ -334,13 +334,13 @@ cd tests/NOPE.Tests
   --configuration Release --mutation-level Complete
 cd ../..
 
-# behavior mutants: 38 of 72 (works on a snapshot of HEAD, about 8 minutes)
-python3 ../docs/testing/prototype/tools/behavior_mutants.py --tests legacy
+# behavior mutants: 38 of 72 (works on a snapshot of the commit, about 8 minutes)
+dotnet run -c Release --project tools/BehaviorMutants -- --tests legacy --rev 4f8a5c6
 
 # API reference scan: 166 of 202
-dotnet build tests/NOPE.Tests -c Release -f net9.0
-dotnet run -c Release --project ../docs/testing/prototype/dotnet/ApiCoverage -- \
-  src/NOPE.Runtime/bin/Release/netstandard2.1/NOPE.Runtime.dll tests/NOPE.Tests/bin/Release/net9.0/NOPE.Tests.dll
+dotnet build tests/NOPE.Tests -c Release -f net9.0                     # in the old checkout
+dotnet run -c Release --project tools/ApiCoverage -- \
+  <old>/dotnet/src/NOPE.Runtime/bin/Release/netstandard2.1/NOPE.Runtime.dll <old>/dotnet/tests/NOPE.Tests/bin/Release/net9.0/NOPE.Tests.dll
 ```
 
 Notes on the Stryker command:
@@ -348,4 +348,4 @@ Notes on the Stryker command:
 - Coverage analysis `perTest` is the default of Stryker 4.16.0 (the log says "Capture mutant coverage using 'CoverageBasedTest' mode"). The command line has no option for it; to set it explicitly, pass a config file with `-f`: `{"stryker-config":{"coverage-analysis":"perTest"}}`.
 - Expected log: 679 mutants created, 8 compile errors, 197 ignored ("Removed by block already covered filter"), 115 without coverage, 359 tested, final score 72.36%. An independent rerun during the review of this document gave the same numbers for every row of the per-file table in §3.
 
-The infrastructure issue (#63) turns these commands into committed, CI-run tools under `dotnet/tools` and removes `docs/testing/prototype`.
+#63 turned these commands into the tools under `dotnet/tools` (see [README.md](README.md#measuring)). Their `--tests legacy` option runs the legacy tests alone, as above.

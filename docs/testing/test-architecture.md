@@ -2,7 +2,7 @@
 
 Part of #52. This is the design of the suite that replaces `Assets/Tests/{ResultTests,MaybeTests}`. The reasons for replacing it are in [audit.md](audit.md); the behavior it has to pin is in [behavior-contract.md](behavior-contract.md).
 
-Status: design, proven by a prototype that runs on four runtimes in both flavors (§11). The prototype sources are in [`prototype/`](prototype/README.md) as evidence; the infrastructure issue (#63) turns them into the committed kit under `Assets/Tests` and removes that folder.
+Status: design, proven by a prototype that ran on four runtimes in both flavors (§11). The infrastructure issue (#63) turned the prototype into the kit under `Assets/Tests/TestKit`, the first tests under `Assets/Tests/Suite` and the tools under `dotnet/tools`; [README.md](README.md) says how to use them.
 
 ## 1. Decisions
 
@@ -86,7 +86,7 @@ Rules for test code (enforced by the banned-API gate, §10):
 - Only NUnit API that Unity's NUnit 3.5 has (`Assert.That`, `Assert.Throws`, `CollectionAssert`). Unity compiling the same files is the check.
 - C# 9 (the language level of Unity 2022.3 / 6000.0).
 
-One deliberate exception: a small **Unity smoke set** (`Assets/Tests/Suite/UnitySmoke/`, at most ten `[UnityTest]`s per flavor, compiled only in Unity, category `unity-only`). The deterministic suite completes every source inline on the test thread, which is the one situation where rule A6 of the contract ("no scheduling") cannot fail. The smoke set covers the rest. #63 builds it; its minimum per flavor is:
+One deliberate exception: a small **Unity smoke set** (`Assets/Tests/Suite/UnitySmoke/`, at most ten `[UnityTest]`s per flavor, compiled only in Unity, category `UnityOnly`; NUnit 3.5 of Unity rejects a `-` in a category name). The deterministic suite completes every source inline on the test thread, which is the one situation where rule A6 of the contract ("no scheduling") cannot fail. The smoke set covers the rest. #63 builds it; its minimum per flavor is:
 
 | Smoke test | UniTask | `Awaitable` |
 |---|---|---|
@@ -126,7 +126,7 @@ dotnet/                        owned by #42
   tools/BehaviorMutants/       the 72 hand-written mutants of the audit, as a runner
 ```
 
-The kit lives in the test assembly, in its own namespace. The API scan ignores `NOPE.TestKit` and `NOPE.Tests.Allocation`, so a call made by the kit or by an allocation test never counts as "this overload is tested".
+The kit lives in the test assembly, in its own namespace. The API scan ignores `NOPE.TestKit`, `NOPE.Tests.Suite.Kit` (the self-tests of the kit) and `NOPE.Tests.Suite.Allocation`, so a call made by the kit, by its self-tests or by an allocation test never counts as "this overload is tested".
 
 ### `Assets/Tests` or `Packages/Unity-NOPE/Tests` with `testables`?
 
@@ -148,15 +148,15 @@ Nothing in the list favors shipping the tests. If a later integration package (R
 
 | Type | Role |
 |---|---|
-| `ManualUniTask<T>`, `ManualUniTask` | A UniTask source the test completes by hand. `Task`, `SetResult`, `SetException`, `SetCanceled`, `IsCompleted`, `MarkObserved()`. It implements `IUniTaskSource<T>` itself: it counts `OnCompleted` and `GetResult`, and a second await throws, as it does with the pooled sources that `async UniTask` methods return. (The prototype wraps `UniTaskCompletionSource`, which accepts any number of awaits, so the prototype cannot see a double await in the UniTask flavor. #63 replaces it.) |
+| `ManualUniTask<T>`, `ManualUniTask` | A UniTask source the test completes by hand. `Task`, `SetResult`, `SetException`, `SetCanceled(token)`, `IsCompleted`, `AwaitCount`, and `Completed` / `Faulted` / `Canceled` for inputs that are already done. It implements `IUniTaskSource<T>` itself: it counts `OnCompleted` and `GetResult`, and a second await throws, as it does with the pooled sources that `async UniTask` methods return. (The prototype wrapped `UniTaskCompletionSource`, which accepts any number of awaits, so it could not see a double await in the UniTask flavor. #63 replaced it.) |
 | `ManualAwaitable<T>`, `ManualAwaitable` | Wraps `AwaitableCompletionSource`. Tracks completion itself, because an `Awaitable` is pooled and must not be touched after it was awaited. |
 | `UniTaskProbe.Observe(() => call)`, `AwaitableProbe.Observe(...)` | Runs the call, attaches to the returned task without blocking, returns a `Probe<T>`. A synchronous throw of the call is recorded as `Threw`. |
 | `Probe<T>` | `IsPending`, `Outcome`, `CompletedSynchronously`, `CompletionCount`. |
-| `Outcome<T>` | `OfValue(v)`, `Threw(ex)`, `Faulted(ex)`, `Canceled(ex)`, `Pending`. Values compare with `EqualityComparer<T>`. Thrown and faulted outcomes compare the exception by **reference** (the same instance must come out). Canceled outcomes compare the `CancellationToken` only: the contract does not promise the instance, the message or the derived type of an `OperationCanceledException` (X7, #78). The prototype compares canceled outcomes by kind only; #63 adds the token. |
+| `Outcome<T>` | `OfValue(v)`, `Threw(ex)`, `Faulted(ex)`, `Canceled(ex)`, `Pending`. Values compare with `EqualityComparer<T>`. Thrown and faulted outcomes compare the exception by **reference** (the same instance must come out). Canceled outcomes compare the `CancellationToken` only: the contract does not promise the instance, the message or the derived type of an `OperationCanceledException` (X7, #78). The prototype compared canceled outcomes by kind only; #63 added the token. |
 | `Trace` | Ordered list of callback events with their arguments. `Count`, `CountOf(name)`, equality, `ToString()` such as `[selector(41)]`. Replaces the `bool` flags of the legacy suite. |
 | `Failures` | Collects every failing case of a matrix so one run reports all of them. |
 
-Every task a test creates is observed: the probe reads the outcome of the returned task, and a manual source that the code under test never awaits is marked observed in a `finally`. Unobserved exceptions (#54) cannot occur by construction, and a suite-level fixture fails the run if one occurs anyway (§10).
+Every task a test creates is observed: the probe reads the outcome of the returned task, and a manual source keeps its fault in a field and has no finalizer, so a source that the code under test never awaits reports nothing. Unobserved exceptions (#54) cannot occur by construction, and a suite-level fixture fails the run if one occurs anyway (§10).
 
 Both manual sources enforce rule A5 of the contract (each input is awaited at most once): a second await of a `ManualUniTask` or of an `Awaitable` from the double throws, so a library change that awaits an input twice fails in both flavors.
 
@@ -203,7 +203,7 @@ One driver per call shape, each in both flavors. Together they cover all 121 asy
 
 Known deviations from the reference are passed to the driver as data, each with its issue number, for example X1: "(receiver, async callback) with `SyncThrow` gives `Threw` instead of `Faulted` in the UniTask flavor, #58". A deviation that no longer occurs fails the test, so fixing the issue forces the contract and the test to change together.
 
-`Unary` exists in the prototype in both flavors. The other eight are specified here and built by #63.
+The prototype had `Unary` only. #63 built all nine in both flavors (`Assets/Tests/TestKit`).
 
 ### 5.4 One call site, two flavors
 
@@ -341,11 +341,11 @@ Scope of the allocation suite (#72): the synchronous overloads with non-capturin
 
 `dotnet/tools/ApiCoverage` (Mono.Cecil) lists every public method, property accessor and operator of the runtime assembly and searches the IL of the test assembly for a reference to it (`call`, `callvirt`, `newobj`, `ldftn`; generic instantiations are resolved to their definitions; compiler-generated lambda classes are scanned too).
 
-- It runs once per flavor. `NOPE.TestKit` and `NOPE.Tests.Allocation` do not count as test code.
+- It runs once per flavor. `NOPE.TestKit`, `NOPE.Tests.Suite.Kit` and `NOPE.Tests.Suite.Allocation` do not count as test code.
 - Any unreferenced member fails the build and is printed with its full signature.
 - Exemptions live in a text file, one signature per line with an issue number.
 
-On the legacy suite the prototype reports 166 of 202 members referenced (the 36 others are listed in the audit) and 0 of 121 for the `Awaitable` build.
+On the legacy suite the scan reports 166 of 202 members referenced (the 36 others are listed in the audit) and 0 of 121 for the `Awaitable` build.
 
 A reference is not an assertion. The scan guarantees that no overload is forgotten; the mutation-score gate guarantees that referenced code is actually checked. The scan reads the compiled assembly rather than `PublicAPI.Shipped.txt`, so it cannot drift from the code; the public API analyzer of #42 remains the gate for *changes* to the surface.
 
@@ -364,7 +364,7 @@ All gates run in the .NET job of #42 unless the last column says otherwise. "Bas
 | 7 | Banned APIs in `Assets/Tests/Suite` (§3) | legacy tests: 142 calls (79 `UniTask.Yield`, 43 `UniTask.Delay`, 11 `DelayFrame`, 5 `Task.Delay`, 4 `UniTask.Run`), 132 `async Task` tests, 103 `[UnityTest]`s | 0 | .NET (`BannedApiAnalyzers`, plus a check for `async` test methods and `[UnityTest]` outside `UnitySmoke/`) |
 | 8 | `[Ignore]`, `[Explicit]`, `Assert.Ignore`, `Assert.Inconclusive` must carry `#<issue>` in their reason, and the issue must be open | 0 uses | 0 violations | .NET (script) |
 | 9 | Unobserved exceptions: a suite fixture subscribes to `UniTaskScheduler.UnobservedTaskException` and `TaskScheduler.UnobservedTaskException`, forces finalization at the end, and fails if any was reported (details below) | fails today (#54) | 0 | every runtime |
-| 10 | Test-set equality: the set of test names executed on each Unity target equals the .NET set, except tests in the categories `dotnet-only` / `unity-only` | – | equal | Unity jobs (#43) compare their NUnit XML with the list from the .NET job |
+| 10 | Test-set equality: the set of test names executed on each Unity target equals the .NET set, except tests in the categories `DotnetOnly` / `UnityOnly` | – | equal | Unity jobs (#43) compare their NUnit XML with the list from the .NET job |
 | 11 | Unity runs green: Mono, IL2CPP player, Unity 7 editor and player, each with UniTask and `Awaitable`. The run must contain the Unity smoke set (§3) | 424–429 of 429, UniTask only; no smoke set | all pass, both flavors; the smoke tests of the flavor are among the executed tests | Unity jobs (#43) |
 | 12 | Allocation suite | none | passes on .NET (bytes) and on Unity with optimized C# (editor: `-releaseCodeOptimization`; players: `-optimize+`, §8) | .NET + Unity jobs |
 | 13 | Behavior mutants (the audit's 72 plus those added per area) | 38 / 72 killed | all killed | .NET, nightly and on PRs that touch `Assets/Tests/TestKit` |
@@ -384,7 +384,7 @@ Wiring: gates 1–8, 13 and 14 are additions to `.github/workflows/dotnet-ci.yml
 
 The prototype is the kit of §5 (`Outcome`, `Probe`, `Trace`, `Failures`, `Gen`, `Property`, `AllocAssert`, `Expect`, `Describe`, both flavor kits with the `Unary` driver), the `Awaitable` double, the API scan, the behavior-mutant runner, and 57 tests in the UniTask build: 15 law tests, the `Map` pending test and 201-case matrix, 3 `Tap` tests (awaited, fault, off-path), 7 allocation tests and 30 contract probes (17 flavor-neutral, 13 for UniTask). The `Awaitable` build has 49: 7 flavor probes instead of 13, and one `Tap` test and one allocation test fewer. About 2,800 lines in total. Two probes per flavor were added after the review of this document (X7 of the contract); before that the counts were 55 and 47.
 
-The sources are in [`prototype/`](prototype/README.md), with the commands for .NET and the steps for Unity.
+#63 turned these sources into the kit, the suite and the tools; [README.md](README.md) has the commands. The prototype itself is in the history of #52 only.
 
 | Runtime | UniTask build | `Awaitable` build |
 |---|---|---|

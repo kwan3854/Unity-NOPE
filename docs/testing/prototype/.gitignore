@@ -1,7 +1,0 @@
-# The repository root .gitignore (Unity template) ignores *.csproj; these are hand-written.
-!*.csproj
-!*.props
-bin/
-obj/
-TestResults/
-__pycache__/

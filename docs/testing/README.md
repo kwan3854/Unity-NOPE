@@ -1,26 +1,144 @@
 # Testing
 
-Part of #52: the audit of the 1.4.1 test suite and the design of its replacement.
+Part of #52: the audit of the 1.4.1 test suite, the design of its replacement, and (since #63) the kit and the tools it is built with.
 
 | Document | What it answers |
 |---|---|
 | [audit.md](audit.md) | How good is the current suite? Coverage, mutation score, defect classes with counts, a verdict per file. |
-| [behavior-contract.md](behavior-contract.md) | What does the 1.4.1 public API do today? Shared rules per method family and the explicit exceptions. New tests assert sentences of this document. |
-| [test-architecture.md](test-architecture.md) | How is the new suite built? One test source for .NET, Mono, IL2CPP and Unity 7; deterministic asynchronous tests; laws and properties; allocation assertions; CI gates; the prototype results; the implementation plan. |
-| [behavior-mutants.json](behavior-mutants.json) | The 72 hand-written behavior mutants of the audit as data: id, file, build region, anchor, replacement, and whether the legacy suite kills each one. |
-| [prototype/](prototype/README.md) | The prototype sources behind the numbers: the kit, the contract probes, the `Awaitable` double, the API scan and the mutant runner, with the commands to rerun them. #63 replaces this folder with the committed kit and tools. |
+| [behavior-contract.md](behavior-contract.md) | What does the public API do today? Shared rules per method family and the explicit exceptions. New tests assert sentences of this document. |
+| [test-architecture.md](test-architecture.md) | How is the new suite built? One test source for .NET, Mono, IL2CPP and Unity 7; deterministic asynchronous tests; laws and properties; allocation assertions; CI gates; the implementation plan. |
+| [behavior-mutants.json](behavior-mutants.json) | The 72 hand-written behavior mutants of the audit as data: id, file, build region, anchor, replacement, and the result of the legacy tests and of the whole suite. |
+| [baseline.json](baseline.json) | Today's numbers per runtime file and build region: mutation score, line and branch coverage, public members without a test reference. Written by a tool, one entry per line. #73 turns it into gates. |
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `Assets/Tests/TestKit/` | The kit, namespace `NOPE.TestKit`: manual sources, probes, `Outcome`, `Trace`, the nine drivers in both flavors, generators, `AllocAssert`. No tests. |
+| `Assets/Tests/Suite/` | The new suite: `Kit/` (self-tests of the kit), `Result/`, `Laws/`, `Allocation/`, `Contract/`, `UnitySmoke/` (Unity only), and `UnobservedExceptionFixture.cs` (gate 9). |
+| `Assets/Tests/ResultTests/`, `MaybeTests/` | The legacy tests, deleted area by area (test-architecture.md §12). |
+| `dotnet/tests/` | `NOPE.Tests` (UniTask, plus legacy), `NOPE.Tests.Awaitable` (against the `Awaitable` double), `NOPE.Tests.Plain` (no defines), `NOPE.TestKit` + `NOPE.TestKit.Tests` (the kit as an assembly of its own, for mutation testing). |
+| `dotnet/src/UnityEngine.AwaitableDouble/` | The behavioral double of `UnityEngine.Awaitable` (test-architecture.md §5.5). The compile-only stub `UnityEngine.Stubs` stays for the public API gate. |
+| `dotnet/tools/` | `ApiCoverage`, `Measure` (coverage, mutation, baseline), `BehaviorMutants`, `FlavorTwins`, and their tests (`NOPE.Tools.Tests`). |
+
+## Writing a test with the kit
+
+Every asynchronous test is a plain synchronous `[Test] public void`: the test holds the pending inputs, completes them itself and reads the outcome through the awaiter. Nothing waits for a frame, a thread or a clock, so the same file means the same thing on .NET, Mono, IL2CPP and Unity 7.
+
+Rules (test-architecture.md §3; the banned-API gate of #73 enforces them):
+
+- No `async` test methods, no `[UnityTest]` (except `Suite/UnitySmoke`), no `Assert.ThrowsAsync`.
+- No `UniTask.Yield` / `Delay` / `DelayFrame` / `Run`, no `Awaitable.NextFrameAsync` / `WaitForSecondsAsync`, no `Task.Delay`, `Thread.Sleep`, `Stopwatch`, `DateTime.Now`, `System.Random`.
+- Only NUnit API that Unity's NUnit 3.5 has (`Assert.That`, `Assert.Throws`, `CollectionAssert`), C# 9.
+- Names: `Family_Flavor_Scenario`, flavor `UniTask` or `Awaitable`, none for synchronous tests. Every `_UniTask` test has an `_Awaitable` twin.
+- `[Ignore]`, `[Explicit]`, `Assert.Ignore`, `Assert.Inconclusive` carry `#<issue>` in their reason.
+
+### A pending input, step by step
+
+```csharp
+[Test]
+public void Map_UniTask_PendingReceiver_RunsTheSelectorOnlyAfterTheReceiverCompletes()
+{
+    var receiver = new ManualUniTask<Result<int, string>>();   // pending until the test completes it
+    var trace = new Trace();
+
+    var probe = UniTaskProbe.Observe(() => receiver.Task.Map(x => { trace.Add("selector", x); return x + 1; }));
+
+    Assert.That(probe.IsPending, Is.True, "Map completed before its receiver");
+    Assert.That(trace.Count, Is.EqualTo(0), "the selector ran before the receiver completed");
+
+    receiver.SetResult(Result<int, string>.Success(41));
+
+    Expect.Equal(probe.Outcome, Outcome<Result<int, string>>.OfValue(Result<int, string>.Success(42)));
+    Assert.That(trace.ToString(), Is.EqualTo("[selector(41)]"));
+    Assert.That(receiver.AwaitCount, Is.EqualTo(1));          // a second await throws (rule A5)
+}
+```
+
+`ManualUniTask` and `ManualAwaitable` (and their non-generic forms) have `Completed(v)`, `Faulted(e)` and `Canceled(token)` for inputs that are already done. Cancel with a named token (`CancelTokens.Create("…")`): `Outcome` compares two cancellations by their token, so a lost or replaced token fails, and the message names the token.
+
+### The matrix: `sync ≡ async`
+
+For a method family, one driver call compares every asynchronous overload with the synchronous one over every state of every input (completed, pending, faulted, canceled, throwing before it returns a task):
+
+```csharp
+UniTaskEquivalence.Unary<Result<int, string>, int, int, Result<int, string>>(
+    "Result.Map", Receivers, x => x * 2 + 1,
+    (r, f) => r.Map(f),   // Result,          Func<int, int>          (the reference)
+    (r, f) => r.Map(f),   // Result,          Func<int, UniTask<int>>
+    (r, f) => r.Map(f),   // UniTask<Result>, Func<int, int>
+    (r, f) => r.Map(f));  // UniTask<Result>, Func<int, UniTask<int>>
+```
+
+The drivers are `Unary`, `UnaryAction`, `Nullary`, `NullaryAction`, `Binary`, `Chain`, `Inputs` (and `InputArray`), `Factory` and `Sequence`, in `UniTaskEquivalence` and `AwaitableEquivalence` (test-architecture.md §5.3). A known difference from the synchronous reference is passed as data with its issue, for example `Deviation.SynchronousThrow(58, "X1: …")`. A declared deviation that does not occur fails the test, so fixing the issue forces the test to change.
+
+`AwaitableEquivalence.cs` and the `Awaitable*` files in `Suite/Kit` and `Suite/Contract` are generated from their UniTask files. Change the UniTask file and run `dotnet run -c Release --project dotnet/tools/FlavorTwins -- write`; `NOPE.Tools.Tests` fails when a twin is out of date.
+
+### Laws, allocations, contract
+
+- Laws: `Property.ForAll(Gens.Result(Gens.Int, Gens.Str), Gens.IntFunc, (r, f) => …)`. Fixed seed, 200 cases; a failure prints the seed, the case index and the inputs.
+- Allocations: `AllocAssert.Zero(() => _sink = Ok.Map(x => x + 1), "Result.Map (success)")`. A canary first proves that the runtime records allocations. Tests that call `RequireOptimizedCode(issue)` are skipped, naming the issue, without optimized C# (not inconclusive: the Unity Test Framework counts that as a failure). Put them in `Suite/Allocation` (namespace `NOPE.Tests.Suite.Allocation`), which the API scan does not count.
+- Contract: a behavior that differs from the shared rules is an explicit exception (behavior-contract.md §8). Its test is in `Suite/Contract/ExplicitExceptionTests.cs`, named `X<n>_…_Issue<issue>`.
+
+## Running the tests
+
+In `dotnet/`:
+
+```sh
+dotnet test NOPE.sln -c Release                          # every test project, net8.0 and net9.0
+dotnet test tests/NOPE.Tests -c Release -f net9.0        # one build
+```
+
+Unity (the scripts of #43; each runs the whole test assembly):
+
+```sh
+scripts/test-mono                                        # Unity 6000.0 Mono, editor, UniTask
+scripts/test-mono --awaitable                            # the same with NOPE_AWAITABLE alone
+scripts/test-il2cpp [--awaitable]                        # IL2CPP standalone player
+scripts/test-coreclr [--awaitable]                       # Unity 7 CoreCLR editor
+scripts/test-il2cpp --editor 7000.0.0a23 --backend CoreCLR [--awaitable]   # Unity 7 CoreCLR player
+```
+
+### The unobserved-exception fixture (gate 9)
+
+`UnobservedExceptionFixture` fails the run when a task fault or a UniTask cancellation was reported as unobserved. The evidence that it sees a leak is `Suite/SeededLeak.cs`, compiled only with `NOPE_SEEDED_LEAK`. With it, every run must fail: with three reports where UniTask is compiled (a faulted `Task`, a faulted `UniTask`, a canceled `UniTask` that was forgotten), with one in the .NET builds without UniTask (the faulted `Task`):
+
+```sh
+dotnet test tests/NOPE.Tests -c Release -f net9.0 -p:NopeSeededLeak=true             # in dotnet/
+scripts/test-mono --defines "NOPE_UNITASK;NOPE_SEEDED_LEAK"
+scripts/test-il2cpp --defines "NOPE_UNITASK;NOPE_SEEDED_LEAK"
+scripts/test-coreclr --defines "NOPE_UNITASK;NOPE_SEEDED_LEAK"
+```
+
+## Measuring
+
+All commands run in `dotnet/`. Raw reports go to `dotnet/artifacts/measure` (not committed). Every summary is per runtime file and build region (`none` = always compiled, `NOPE_UNITASK`, `NOPE_AWAITABLE`).
+
+| What | Command | Time |
+|---|---|---|
+| Public members without a test reference | `dotnet run -c Release --project tools/ApiCoverage -- tests/NOPE.Tests/bin/Release/net9.0/NOPE.Runtime.dll tests/NOPE.Tests/bin/Release/net9.0/NOPE.Tests.dll --by-file` (after a Release build; `NOPE.Tests.Awaitable` for the other flavor) | seconds |
+| Line and branch coverage | `dotnet run -c Release --project tools/Measure -- coverage --target unitask\|awaitable [--runs 5] [--tests legacy]` | 1 min per run |
+| Mutation score, runtime | `dotnet run -c Release --project tools/Measure -- mutation --target unitask\|awaitable [--survivors] [--tests legacy]` | minutes |
+| Mutation score, kit | `dotnet run -c Release --project tools/Measure -- mutation --target kit --survivors` (mutates `NOPE.TestKit`, runs only `Suite/Kit`) | minutes |
+| Behavior mutants | `dotnet run -c Release --project tools/BehaviorMutants -- [--tests suite\|legacy] [--rev COMMIT] [--only A01,B07]` | 3 to 11 min |
+| Behavior mutants still apply | `dotnet run -c Release --project tools/BehaviorMutants -- --check` | seconds |
+| Baseline file | `dotnet run -c Release --project tools/Measure -- baseline`; 5 coverage and 5 mutation runs per build (`--runs`, `--mutation-runs`); writes `docs/testing/baseline.json` | 5 min |
+
+`--tests legacy` runs only `Assets/Tests/ResultTests` and `MaybeTests`, as the audit did. To reproduce the audit's numbers, measure the base commit: `BehaviorMutants --tests legacy --rev <commit>` works on a snapshot of that commit; for Stryker and the API scan, check the commit out in a worktree.
 
 ## The numbers in one place
 
-| | 1.4.1 | Target |
-|---|---:|---:|
-| Tests that exist / are ever compiled | 644 / 429 | every test runs on every runtime |
-| Mutation score (sync + UniTask build) | 72.4% | ≥ 95% |
-| Mutation score (`Awaitable` build) | not measurable, 0 tests run | ≥ 95% |
-| Line / branch coverage | 77.6% / 60.8% | ≥ 99% / ≥ 95% |
-| Public members no test references | 36 of 202, and all 121 `Awaitable` members | 0 |
-| Hand-seeded behavior mutants killed | 38 of 72 | all |
-| Cancellation tests, allocation assertions, invocation-count assertions | 0, 0, 0 | part of every family |
+| | 1.4.1 (audit) | After #63 | Target |
+|---|---:|---:|---:|
+| Tests that exist / are ever compiled | 644 / 429 | every test is compiled in at least one build: 670 run in the UniTask build, 414 in the `Awaitable` build (Unity) | every test runs on every runtime |
+| Mutation score (sync + UniTask build) | 72.4% | 77.9% (377 of 484) | ≥ 95% |
+| Mutation score (`Awaitable` region) | not measurable, 0 tests run | 13.4% (39 of 291) | ≥ 95% |
+| Line / branch coverage (sync + UniTask build) | 77.6% / 60.8% | 82.1% / 66.1% | ≥ 99% / ≥ 95% |
+| Public members no test references | 36 of 202, and all 121 `Awaitable` members | 26 of 202, and 96 of 121 `Awaitable` members | 0 |
+| Hand-seeded behavior mutants killed | 38 of 72 | 49 of 72 | all |
+| Cancellation tests, allocation assertions, invocation-count assertions | 0, 0, 0 | in the `Map` and `Tap` matrices and the allocation suite | part of every family |
+
+The column after #63 sums [baseline.json](baseline.json), which has the values per file and region; coverage is the lowest of the five runs. The runtime there includes the 1.4.2 fixes (#116, #118), which is why it has 484 mutants where the audit's had 474.
 
 ## Implementation plan
 
