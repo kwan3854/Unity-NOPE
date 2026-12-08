@@ -310,7 +310,7 @@ Measured against the same tools:
 | Mutation score, sync + UniTask build | 72.4% | ≥ 95% |
 | Mutation score, `Awaitable` build | not measurable | ≥ 95% |
 | Line / branch coverage, each build | 77.6% / 60.8% | ≥ 99% / ≥ 95% |
-| Public members without a test reference | 36 + 121 | 0 |
+| Public members without a test reference | 34 + 121 (§5) | 0 |
 | Behavior mutants killed | 38 / 72 | 72 / 72 |
 | Tests that depend on PlayerLoop, threads or the clock | 129 | 0 (outside a small Unity smoke set) |
 | Runtimes with identical, deterministic results | 2 of 5 | 5 of 5 |

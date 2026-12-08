@@ -101,7 +101,9 @@ scripts/test-il2cpp --editor 7000.0.0a23 --backend CoreCLR [--awaitable]   # Uni
 
 ### The unobserved-exception fixture (gate 9)
 
-`UnobservedExceptionFixture` fails the run when a task fault or a UniTask cancellation was reported as unobserved. It listens to `TaskScheduler.UnobservedTaskException`, to `UniTaskScheduler.UnobservedTaskException` where UniTask is compiled, and in the .NET `Awaitable` build to the double's `UnobservedAwaitable.UnobservedException`: the fault of an `async` `Awaitable` method that nobody read (test-architecture.md §5.5).
+`UnobservedExceptionFixture` fails the run when a task fault or a UniTask cancellation was reported as unobserved. It listens to `TaskScheduler.UnobservedTaskException`, to `UniTaskScheduler.UnobservedTaskException` where UniTask is compiled, and in the .NET `Awaitable` build to the double's `UnobservedAwaitable.UnobservedException`: the fault of an `async` `Awaitable` method that nobody read (test-architecture.md §5.5). `Suite/Kit/AwaitableDoubleReportTests.cs` (`DotnetOnly`) pins what the double reports: such a fault once; not a fault that was read, a cancellation, or a fault the kit set on an input. A report is only stored when it arrives; the teardown prints the first 20 and the total, so a mass leak fails the run quickly.
+
+An input that the code under test is right not to await (the fallback of `Or` after a success, the second task of `Combine` after a failure) must be a kit source when it faults: `ManualUniTask`, `ManualAwaitable` or their `Faulted(…)`. The task of a real `async` method that faults is reported when it is dropped, in every channel above, even though the library was right to drop it.
 
 The evidence that it sees a leak is `Suite/SeededLeak.cs`, compiled only with `NOPE_SEEDED_LEAK`. With it, every run must fail: with three reports where UniTask is compiled (a faulted `Task`, a faulted `UniTask`, a canceled `UniTask` that was forgotten), with two in the .NET `Awaitable` build (the faulted `Task` and a faulted `Awaitable`), with one in the .NET build without either (the faulted `Task`):
 
@@ -122,7 +124,7 @@ What the gate does not see. A run with one of these leaks is green and prints `0
 | A canceled `UniTask` or `Awaitable` that is dropped without `Forget` | No runtime reports a dropped cancellation: UniTask reports one only for `Forget` and `async UniTaskVoid`; `Task` and the double never do. |
 | A faulted `ManualUniTask` or `ManualAwaitable` that is never awaited | By design (test-architecture.md §5.1): an input that a library must not await may fault. A hand-written test notices a wrongly skipped input only through an `AwaitCount` assertion (UniTask; `ManualAwaitable` cannot count awaits). |
 | A fault that happens after the fixture's teardown | The check runs once, at the end. A real delay that outlives the run faults too late; the legacy tests still use real delays. |
-| A faulted `Task` that is still referenced at the teardown | It is not collected, so it is not finalized and not reported. |
+| A faulted `Task`, or on .NET a faulted `Awaitable`, that is still referenced at the teardown | It is not collected, so it is not finalized and not reported. |
 
 ## Measuring
 
