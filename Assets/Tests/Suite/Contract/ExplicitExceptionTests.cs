@@ -170,10 +170,13 @@ namespace NOPE.Tests.Suite.Contract
         public void X6_AsyncCollections_UniTask_NullAwaitedSource_ParamNameIsTheParameter_Issue51()
         {
             // Resolved in 1.4.2 by #51 (before: "source" / "dict", the name of a local variable).
+            // A1: the error faults the task; it is not thrown to the caller.
             var choose = UniTaskProbe.Observe(() => ManualUniTask<IEnumerable<Maybe<int>>>.Completed(null).Choose()).Outcome;
+            Assert.That(choose.Kind, Is.EqualTo(OutcomeKind.Faulted), "Choose");
             Assert.That(((ArgumentNullException)choose.Exception).ParamName, Is.EqualTo("asyncSource"));
             Assert.That(choose.Exception.Message, Does.StartWith("The awaited sequence was null."));
             var tryFind = UniTaskProbe.Observe(() => ManualUniTask<IDictionary<int, int>>.Completed(null).TryFind(1)).Outcome;
+            Assert.That(tryFind.Kind, Is.EqualTo(OutcomeKind.Faulted), "TryFind");
             Assert.That(((ArgumentNullException)tryFind.Exception).ParamName, Is.EqualTo("asyncDict"));
             Assert.That(tryFind.Exception.Message, Does.StartWith("The awaited dictionary was null."));
         }
@@ -201,6 +204,7 @@ namespace NOPE.Tests.Suite.Contract
 
             // MapSafe and BindSafe wrap the callback in an async lambda that ends before it suspends: the
             // handler receives a copy with the same token. TapSafe and Result.Of: the thrown instance.
+            // Every call returns the handler's error.
             Exception seen = null;
             Func<Exception, string> handler = e =>
             {
@@ -208,15 +212,32 @@ namespace NOPE.Tests.Suite.Contract
                 return "h";
             };
             var ok = Result<int, string>.Success(1);
-            UniTaskProbe.Observe(() => ok.MapSafe(new Func<int, UniTask<int>>(x => throw thrown), handler));
-            Assert.That(seen, Is.Not.SameAs(thrown), "MapSafe");
-            Assert.That(((OperationCanceledException)seen).CancellationToken, Is.EqualTo(token));
-            UniTaskProbe.Observe(() => ok.BindSafe(new Func<int, UniTask<Result<int, string>>>(x => throw thrown), handler));
-            Assert.That(seen, Is.Not.SameAs(thrown), "BindSafe");
-            UniTaskProbe.Observe(() => ok.TapSafe(new Func<int, UniTask>(x => throw thrown), handler));
-            Assert.That(seen, Is.SameAs(thrown), "TapSafe");
+            var handled = Outcome<Result<int, string>>.OfValue(Result<int, string>.Failure("h"));
+
+            void ACopyWithTheToken(string member)
+            {
+                Assert.That(seen, Is.InstanceOf<OperationCanceledException>(), member + ": the handler was called");
+                Assert.That(seen, Is.Not.SameAs(thrown), member);
+                Assert.That(((OperationCanceledException)seen).CancellationToken, Is.EqualTo(token), member);
+            }
+
+            var mapSafe = UniTaskProbe.Observe(() => ok.MapSafe(new Func<int, UniTask<int>>(x => throw thrown), handler));
+            Expect.Equal(mapSafe.Outcome, handled, "MapSafe");
+            ACopyWithTheToken("MapSafe");
+
             seen = null;
-            UniTaskProbe.Observe(() => Result.Of(new Func<UniTask<int>>(() => throw thrown), handler));
+            var bindSafe = UniTaskProbe.Observe(() => ok.BindSafe(new Func<int, UniTask<Result<int, string>>>(x => throw thrown), handler));
+            Expect.Equal(bindSafe.Outcome, handled, "BindSafe");
+            ACopyWithTheToken("BindSafe");
+
+            seen = null;
+            var tapSafe = UniTaskProbe.Observe(() => ok.TapSafe(new Func<int, UniTask>(x => throw thrown), handler));
+            Expect.Equal(tapSafe.Outcome, handled, "TapSafe");
+            Assert.That(seen, Is.SameAs(thrown), "TapSafe");
+
+            seen = null;
+            var of = UniTaskProbe.Observe(() => Result.Of(new Func<UniTask<int>>(() => throw thrown), handler));
+            Expect.Equal(of.Outcome, handled, "Result.Of");
             Assert.That(seen, Is.SameAs(thrown), "Result.Of");
         }
 #endif
@@ -309,10 +330,13 @@ namespace NOPE.Tests.Suite.Contract
         public void X6_AsyncCollections_Awaitable_NullAwaitedSource_ParamNameIsTheParameter_Issue51()
         {
             // Resolved in 1.4.2 by #51 (before: "source" / "dict", the name of a local variable).
+            // A1: the error faults the task; it is not thrown to the caller.
             var choose = AwaitableProbe.Observe(() => ManualAwaitable<IEnumerable<Maybe<int>>>.Completed(null).Choose()).Outcome;
+            Assert.That(choose.Kind, Is.EqualTo(OutcomeKind.Faulted), "Choose");
             Assert.That(((ArgumentNullException)choose.Exception).ParamName, Is.EqualTo("asyncSource"));
             Assert.That(choose.Exception.Message, Does.StartWith("The awaited sequence was null."));
             var tryFind = AwaitableProbe.Observe(() => ManualAwaitable<IDictionary<int, int>>.Completed(null).TryFind(1)).Outcome;
+            Assert.That(tryFind.Kind, Is.EqualTo(OutcomeKind.Faulted), "TryFind");
             Assert.That(((ArgumentNullException)tryFind.Exception).ParamName, Is.EqualTo("asyncDict"));
             Assert.That(tryFind.Exception.Message, Does.StartWith("The awaited dictionary was null."));
         }
@@ -342,16 +366,21 @@ namespace NOPE.Tests.Suite.Contract
                 return "h";
             };
             var ok = Result<int, string>.Success(1);
-            AwaitableProbe.Observe(() => ok.MapSafe(new Func<int, Awaitable<int>>(x => throw thrown), handler));
+            var handled = Outcome<Result<int, string>>.OfValue(Result<int, string>.Failure("h"));
+            var mapSafe = AwaitableProbe.Observe(() => ok.MapSafe(new Func<int, Awaitable<int>>(x => throw thrown), handler));
+            Expect.Equal(mapSafe.Outcome, handled, "MapSafe");
             Assert.That(seen, Is.SameAs(thrown), "MapSafe");
             seen = null;
-            AwaitableProbe.Observe(() => ok.BindSafe(new Func<int, Awaitable<Result<int, string>>>(x => throw thrown), handler));
+            var bindSafe = AwaitableProbe.Observe(() => ok.BindSafe(new Func<int, Awaitable<Result<int, string>>>(x => throw thrown), handler));
+            Expect.Equal(bindSafe.Outcome, handled, "BindSafe");
             Assert.That(seen, Is.SameAs(thrown), "BindSafe");
             seen = null;
-            AwaitableProbe.Observe(() => ok.TapSafe(new Func<int, Awaitable>(x => throw thrown), handler));
+            var tapSafe = AwaitableProbe.Observe(() => ok.TapSafe(new Func<int, Awaitable>(x => throw thrown), handler));
+            Expect.Equal(tapSafe.Outcome, handled, "TapSafe");
             Assert.That(seen, Is.SameAs(thrown), "TapSafe");
             seen = null;
-            AwaitableProbe.Observe(() => Result.Of(new Func<Awaitable<int>>(() => throw thrown), handler));
+            var of = AwaitableProbe.Observe(() => Result.Of(new Func<Awaitable<int>>(() => throw thrown), handler));
+            Expect.Equal(of.Outcome, handled, "Result.Of");
             Assert.That(seen, Is.SameAs(thrown), "Result.Of");
         }
 #endif

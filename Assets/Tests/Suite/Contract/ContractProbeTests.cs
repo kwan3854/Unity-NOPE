@@ -92,10 +92,10 @@ namespace NOPE.Tests.Suite.Contract
         {
             Func<int, int> selector = null;
             Assert.Throws<NullReferenceException>(() => Result<int, string>.Success(1).Map(selector));
-            Assert.DoesNotThrow(() => Result<int, string>.Failure("e").Map(selector));
+            Expect.Equal(Result<int, string>.Failure("e").Map(selector), Result<int, string>.Failure("e"), "Result.Map on a failure");
             Func<int, Maybe<int>> binder = null;
             Assert.Throws<NullReferenceException>(() => Maybe<int>.From(1).Bind(binder));
-            Assert.DoesNotThrow(() => Maybe<int>.None.Bind(binder));
+            Expect.Equal(Maybe<int>.None.Bind(binder), Maybe<int>.None, "Maybe.Bind on None");
         }
 
         [Test]
@@ -137,12 +137,13 @@ namespace NOPE.Tests.Suite.Contract
         {
             var boom = new InvalidOperationException("x");
             Exception seen = null;
-            Result<int, string>.Success(1).MapSafe(Throwing(boom), e =>
+            var mapped = Result<int, string>.Success(1).MapSafe(Throwing(boom), e =>
             {
                 seen = e;
                 return "h";
             });
             Assert.That(seen, Is.SameAs(boom));
+            Expect.Equal(mapped, Result<int, string>.Failure("h"));
         }
 
         // ---- Maybe -------------------------------------------------------------------------
