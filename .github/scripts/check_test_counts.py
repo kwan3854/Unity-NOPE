@@ -17,15 +17,17 @@ dotnet/tests/test-floors.json:
     solution then runs every test project, and its TRX needs a floor), every floor names a project of
     the solution, and each floor lists exactly that project's TargetFrameworks.
 
-Unity mode (#122 item 2): a Unity job also passes when almost nothing ran (a filter that matches nothing,
+Unity mode (#122 item 2): a Unity job also passes when almost nothing ran (a filter that leaves no tests,
 test assemblies that do not compile into the player, a run that wrote no results). With --unity-job, this
 reads the NUnit XML files `game-ci/unity-test-runner` wrote for one job (<platform>-results.xml in its
 artifacts folder) and checks them against the "unity" section of the same floors file:
 
   - every platform listed for the job has its results file, and it is a complete NUnit <test-run>
-    (missing, empty or truncated fails);
+    (missing, empty or truncated fails) whose counters agree: passed + failed + inconclusive + skipped,
+    testcasecount and the number of <test-case> elements all equal total;
   - each has at least its floor of *executed* tests (total minus skipped) and not more than
-    `maxAboveFloor` above it. Passes are not judged here: a failed test already fails the job;
+    `maxAboveFloor` above it; a floor of 0 means no tests at all, so any executed test asks for a real
+    floor. Passes are not judged here: a failed test already fails the job;
   - a *-results.xml for a platform that is not listed, or a job without an entry, fails.
 
 Usage: check_test_counts.py --floors dotnet/tests/test-floors.json --solution dotnet/NOPE.sln dotnet/TestResults/*.trx
@@ -189,11 +191,16 @@ def read_nunit(path):
     if root.tag != "test-run":
         raise ValueError("{}: no NUnit <test-run> element (root is <{}>)".format(path, root.tag))
     try:
-        c = {k: int(root.get(k)) for k in ("total", "passed", "failed", "inconclusive", "skipped")}
+        c = {k: int(root.get(k)) for k in ("testcasecount", "total", "passed", "failed", "inconclusive", "skipped")}
     except (TypeError, ValueError):
-        raise ValueError("{}: <test-run> lacks the total/passed/failed/inconclusive/skipped counters".format(path))
-    if c["passed"] + c["failed"] + c["inconclusive"] + c["skipped"] != c["total"] or min(c.values()) < 0:
-        raise ValueError("{}: inconsistent counters {}; the result file is not trustworthy".format(path, c))
+        raise ValueError("{}: <test-run> lacks the testcasecount/total/passed/failed/inconclusive/skipped "
+                         "counters".format(path))
+    cases = sum(1 for _ in root.iter("test-case"))
+    if (c["passed"] + c["failed"] + c["inconclusive"] + c["skipped"] != c["total"] or min(c.values()) < 0
+            or c["testcasecount"] != c["total"] or cases != c["total"]):
+        raise ValueError("{}: inconsistent counters {} with {} <test-case> elements; the result file is not "
+                         "trustworthy".format(path, c, cases))
+    del c["testcasecount"]
     c["executed"] = c["total"] - c["skipped"]
     return c
 
@@ -222,11 +229,15 @@ def check_unity(floors, job, results_dir):
         if c["executed"] < floor:
             problems.append("{} {}: only {} tests executed, below the floor of {} in test-floors.json (skipped "
                             "or filtered tests do not count)".format(job, platform, c["executed"], floor))
-        elif c["executed"] > floor + max_above:
-            problems.append("{} {}: {} tests executed, more than {} above the floor of {}. Raise unity.{}.{} in "
-                            "test-floors.json to {} in this PR, so that losing these tests later is noticed (the "
-                            "new tests may come from PRs merged earlier; any PR can raise it)".format(
-                                job, platform, c["executed"], max_above, floor, job, platform, c["executed"]))
+        elif c["executed"] > floor + max_above or (floor == 0 and c["executed"] > 0):
+            # A floor of 0 only stands for a platform that runs nothing (EditMode today); once it runs tests,
+            # they need a real floor, or they could all disappear again unnoticed.
+            why = ("more than {} above the floor of {}".format(max_above, floor) if floor
+                   else "but the floor is 0, which only fits a platform that runs no tests")
+            problems.append("{} {}: {} tests executed, {}. Raise unity.{}.{} in test-floors.json to {} in this PR, "
+                            "so that losing these tests later is noticed (the new tests may come from PRs merged "
+                            "earlier; any PR can raise it)".format(
+                                job, platform, c["executed"], why, job, platform, c["executed"]))
     return problems, report
 
 
@@ -304,7 +315,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         with open(args.floors, encoding="utf-8") as fh:
-            floors = json.load(fh)
+            floors = json.load(fh, object_pairs_hook=unique_keys)
     except (OSError, ValueError) as e:
         print("::error title=Executed-test gate::cannot read {}: {}".format(args.floors, e))
         return 1
@@ -324,6 +335,16 @@ def main(argv=None):
     if args.solution:
         problems = check_solution(floors, args.solution) + problems
     return finish(problems, report)
+
+
+def unique_keys(pairs):
+    """json object_pairs_hook: a key given twice fails, instead of the last one silently winning."""
+    seen = set()
+    for key, _ in pairs:
+        if key in seen:
+            raise ValueError("duplicate key {!r}".format(key))
+        seen.add(key)
+    return dict(pairs)
 
 
 def finish(problems, report):

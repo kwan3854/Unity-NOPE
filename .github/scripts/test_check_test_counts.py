@@ -2,7 +2,9 @@
 """Unit tests for check_test_counts.py. Run: python3 .github/scripts/test_check_test_counts.py"""
 import contextlib
 import io
+import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -146,7 +148,6 @@ class TrxTests(unittest.TestCase):
 
     def test_repository_floors_file_is_valid(self):
         root = Path(__file__).resolve().parents[2]
-        import json
         floors = json.loads((root / "dotnet/tests/test-floors.json").read_text(encoding="utf-8"))
         self.assertIn("NOPE.Tests", floors["projects"])
         self.assertGreaterEqual(floors["projects"]["NOPE.Tests"]["minPassed"], 430)
@@ -264,16 +265,78 @@ class SolutionTests(unittest.TestCase):
 
     def test_repository_solution_matches_the_floors(self):
         root = Path(__file__).resolve().parents[2] / "dotnet"
-        import json
         floors = json.loads((root / "tests/test-floors.json").read_text(encoding="utf-8"))
         self.assertEqual(c.check_solution(floors, str(root / "NOPE.sln")), [])
 
 
 NUNIT = """<?xml version="1.0" encoding="utf-8"?>
-<test-run id="2" testcasecount="{total}" result="Passed" total="{total}" passed="{passed}" failed="{failed}" inconclusive="0" skipped="{skipped}" asserts="0" engine-version="3.5.0.0">
-  <test-suite type="TestSuite" name="UnityNope" total="{total}" />
+<test-run id="2" testcasecount="{testcasecount}" result="Passed" total="{total}" passed="{passed}" failed="{failed}" inconclusive="0" skipped="{skipped}" asserts="0" engine-version="3.5.0.0">
+  <test-suite type="TestSuite" name="UnityNope" testcasecount="{testcasecount}" total="{total}">{cases}</test-suite>
 </test-run>
 """
+
+
+def nunit(total, passed=None, failed=0, skipped=0, testcasecount=None, cases=None):
+    """An NUnit 3 result file as game-ci writes it: testcasecount and the <test-case> elements match total."""
+    passed = total - failed - skipped if passed is None else passed
+    cases = total if cases is None else cases
+    return NUNIT.format(total=total, passed=passed, failed=failed, skipped=skipped,
+                        testcasecount=total if testcasecount is None else testcasecount,
+                        cases="".join('<test-case id="{0}" name="T{0}" />'.format(i) for i in range(cases)))
+
+
+TEST_MODES = {"all": {"editmode", "playmode"}, "editmode": {"editmode"}, "playmode": {"playmode"},
+              "standalone": {"standalone"}}
+VERSION_RE = r"[0-9]+\.[0-9]+\.[0-9]+[abf][0-9]+"  # 6000.0.85f2, and alpha/beta such as 7000.0.0a23
+
+
+def unity_jobs_from_workflow(workflow):
+    """Read unity-tests.yml without a YAML library: return ({job: platforms}, problems).
+
+    Every step that uses game-ci/unity-test-runner gives one job per matrix version, named by its
+    artifactsPath (TestResults/<job>), with the platforms its testMode writes. It needs a step before it that
+    empties that folder (so old results cannot stand in) and a gate step after it that runs
+    check_test_counts.py with the same --unity-job and --results-dir.
+    """
+    jobs, problems = {}, []
+    body = workflow.split("\njobs:\n", 1)[1]
+    for job_text in re.split(r"^  (?=[A-Za-z0-9_-]+:\s*$)", body, flags=re.M)[1:]:
+        job_id = job_text.split(":", 1)[0]
+        versions = re.findall(r"^\s+- (" + VERSION_RE + r")\b", job_text, re.M)
+        steps = re.split(r"^      - ", job_text, flags=re.M)[1:]
+        for i, step in enumerate(steps):
+            if not re.search(r"^\s*uses: game-ci/unity-test-runner@", step, re.M):
+                continue
+            path = re.search(r"^\s+artifactsPath: (.+?)\s*$", step, re.M)
+            mode = re.search(r"^\s+testMode: (\S+)\s*$", step, re.M)
+            step_id = re.search(r"^\s+id: (\S+)\s*$", step, re.M)
+            mode = mode.group(1).strip("'\"") if mode else "all"  # game-ci's default
+            if not path or not path.group(1).startswith("TestResults/") or mode not in TEST_MODES or not step_id:
+                problems.append("{}: a unity-test-runner step needs an id, artifactsPath: TestResults/<job> and a "
+                                "testMode of {}".format(job_id, ", ".join(sorted(TEST_MODES))))
+                continue
+            path = path.group(1)
+            if "${{ matrix.unityVersion }}" in path:
+                if not versions:
+                    problems.append("{}: {} uses matrix.unityVersion, but no versions were found".format(job_id, path))
+                expand = lambda t: [t.replace("${{ matrix.unityVersion }}", v) for v in versions]  # noqa: E731
+            else:
+                expand = lambda t: [t]  # noqa: E731
+            clean = [s for s in steps[:i] if re.search(r"^\s+run: rm -rf " + re.escape(path) + r"\s*$", s, re.M)]
+            if not clean:
+                problems.append("{}: no step before the tests empties {}".format(job_id, path))
+            gates = [s for s in steps[i + 1:] if "check_test_counts.py" in s]
+            gate = " ".join(gates[0].split()) if len(gates) == 1 else ""
+            expected_args = "--unity-job {} --results-dir {}".format(path[len("TestResults/"):], path)
+            if expected_args not in gate:
+                problems.append("{}: the tests writing {} need one executed-test gate step after them with {}".format(
+                    job_id, path, expected_args))
+            elif "steps.{}.outcome".format(step_id.group(1)) not in gate or "!cancelled()" not in gate:
+                problems.append("{}: the gate for {} must run when steps.{}.outcome is success or failure".format(
+                    job_id, path, step_id.group(1)))
+            for expanded in expand(path):
+                jobs[expanded[len("TestResults/"):]] = set(TEST_MODES[mode])
+    return jobs, problems
 UNITY = {"projects": FLOORS["projects"], "unity": {"ci-mono-6000.0.85f2": {"editmode": 0, "playmode": 455},
                                                  "ci-il2cpp-6000.0.85f2": {"standalone": 455}}}
 
@@ -289,10 +352,8 @@ class UnityTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def results(self, platform, total, passed=None, failed=0, skipped=0, text=None):
-        passed = total - failed - skipped if passed is None else passed
         path = self.dir / "{}-results.xml".format(platform)
-        path.write_text(NUNIT.format(total=total, passed=passed, failed=failed, skipped=skipped) if text is None else text,
-                        encoding="utf-8")
+        path.write_text(nunit(total, passed, failed, skipped) if text is None else text, encoding="utf-8")
         return path
 
     def gate(self, job="ci-mono-6000.0.85f2", floors=UNITY):
@@ -319,13 +380,26 @@ class UnityTests(unittest.TestCase):
 
     def test_missing_empty_truncated_or_foreign_files_fail(self):
         self.results("editmode", 0)
-        cases = {"missing": None, "empty": "", "truncated": NUNIT.format(total=455, passed=455, failed=0, skipped=0)[:120],
+        no_tcc = nunit(455).replace('<test-run id="2" testcasecount="455" ', '<test-run id="2" ')
+        cases = {"missing": None, "empty": "", "truncated": nunit(455)[:120],
                  "not NUnit": '<?xml version="1.0"?><TestRun><Counters total="455"/></TestRun>',
                  "no counters": '<?xml version="1.0"?><test-run id="2"></test-run>',
-                 "inconsistent": NUNIT.format(total=455, passed=900, failed=0, skipped=0)}
+                 "inconsistent": nunit(455, passed=900),
+                 "no testcasecount": no_tcc,
+                 "testcasecount not a number": nunit(455).replace('testcasecount="455" result', 'testcasecount="many" result'),
+                 "testcasecount above total": nunit(455, testcasecount=669),
+                 "testcasecount below total": nunit(455, testcasecount=454),
+                 "fewer test-case elements": nunit(455, cases=454),
+                 "more test-case elements": nunit(455, cases=456)}
         expected = {"missing": "missing", "empty": "empty file", "truncated": "not a complete XML file",
-                    "not NUnit": "no NUnit <test-run>", "no counters": "lacks the total",
-                    "inconsistent": "inconsistent counters"}
+                    "not NUnit": "no NUnit <test-run>", "no counters": "lacks the testcasecount/total",
+                    "inconsistent": "inconsistent counters", "no testcasecount": "lacks the testcasecount/total",
+                    "testcasecount not a number": "lacks the testcasecount/total",
+                    "testcasecount above total": "inconsistent counters",
+                    "testcasecount below total": "inconsistent counters",
+                    "fewer test-case elements": "with 454 <test-case> elements",
+                    "more test-case elements": "with 456 <test-case> elements"}
+        self.assertIn('testcasecount="455"', no_tcc.split("<test-suite")[1])  # only the <test-run> one is gone
         for name, text in cases.items():
             with self.subTest(name):
                 (self.dir / "playmode-results.xml").unlink(missing_ok=True)
@@ -343,14 +417,28 @@ class UnityTests(unittest.TestCase):
         self.assertIn("missing", problems[0])
 
     def test_floor_must_be_raised_when_far_below(self):
-        self.results("editmode", 11)
+        self.results("editmode", 0)
         self.results("playmode", 466)
         problems = self.gate()
-        self.assertEqual(len(problems), 2, problems)
-        self.assertTrue(any("Raise unity.ci-mono-6000.0.85f2.editmode in test-floors.json to 11" in p for p in problems))
-        self.assertTrue(any("Raise unity.ci-mono-6000.0.85f2.playmode in test-floors.json to 466" in p for p in problems))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("466 tests executed, more than 10 above the floor of 455. Raise unity.ci-mono-6000.0.85f2."
+                      "playmode in test-floors.json to 466", problems[0])
         self.results("playmode", 465)
-        self.results("editmode", 10)
+        self.assertEqual(self.gate(), [])
+
+    def test_floor_zero_fails_as_soon_as_a_test_executes(self):
+        # Floor 0 stands for "this platform runs nothing" (EditMode today). A future EditMode suite needs a real
+        # floor, even when it starts with fewer than maxAboveFloor tests; skipped tests do not count.
+        self.results("playmode", 455)
+        for executed in (1, 10, 11):
+            with self.subTest(executed=executed):
+                self.results("editmode", executed)
+                problems = self.gate()
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("editmode: {} tests executed, but the floor is 0".format(executed), problems[0])
+                self.assertIn("Raise unity.ci-mono-6000.0.85f2.editmode in test-floors.json to {}".format(executed),
+                              problems[0])
+        self.results("editmode", 3, skipped=3)
         self.assertEqual(self.gate(), [])
 
     def test_unlisted_platform_and_unknown_job_fail(self):
@@ -373,7 +461,7 @@ class UnityTests(unittest.TestCase):
 
     def test_command_line_exit_codes(self):
         floors = self.dir / "floors.json"
-        floors.write_text(__import__("json").dumps(UNITY), encoding="utf-8")
+        floors.write_text(json.dumps(UNITY), encoding="utf-8")
         args = ["--floors", str(floors), "--unity-job", "ci-il2cpp-6000.0.85f2", "--results-dir", str(self.dir)]
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(c.main(args), 1)  # no standalone-results.xml yet
@@ -383,22 +471,96 @@ class UnityTests(unittest.TestCase):
             self.assertEqual(c.main(args), 0, out.getvalue())
         self.assertIn("standalone: 455 executed (452 passed, 3 failed", out.getvalue())
 
+    def test_duplicate_keys_in_the_floors_file_fail(self):
+        # json.load keeps the last of two equal keys; a floor written twice must not silently lose one.
+        self.results("standalone", 455)
+        floors = self.dir / "floors.json"
+        args = ["--floors", str(floors), "--unity-job", "ci-il2cpp-6000.0.85f2", "--results-dir", str(self.dir)]
+        text = json.dumps(UNITY)
+        for name, dup in (("platform", text.replace('{"standalone": 455}', '{"standalone": 900, "standalone": 455}')),
+                          ("job", text.replace('"ci-il2cpp-6000.0.85f2": ', '"ci-il2cpp-6000.0.85f2": {"standalone": 1}, '
+                                                                            '"ci-il2cpp-6000.0.85f2": ')),
+                          ("top level", text[:-1] + ', "maxAboveFloor": 10, "maxAboveFloor": 10}')):
+            with self.subTest(name):
+                self.assertNotEqual(dup, text)
+                floors.write_text(dup, encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(c.main(args), 1, out.getvalue())
+                self.assertIn("cannot read", out.getvalue())
+                self.assertIn("duplicate key", out.getvalue())
+        floors.write_text(text, encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(c.main(args), 0, out.getvalue())
+
     def test_repository_floors_cover_every_unity_job(self):
-        # Every artifactsPath folder in unity-tests.yml has a floor for each platform its job writes.
-        import json
-        import re
+        # The jobs come from unity-tests.yml: every unity-test-runner step, per matrix version, has a floor for
+        # each platform its testMode writes, an emptied results folder and a gate step.
         root = Path(__file__).resolve().parents[2]
-        floors = json.loads((root / "dotnet/tests/test-floors.json").read_text(encoding="utf-8"))
+        floors = json.loads((root / "dotnet/tests/test-floors.json").read_text(encoding="utf-8"),
+                            object_pairs_hook=c.unique_keys)
         self.assertEqual(c.unity_floor_problems(floors), [])
         workflow = (root / ".github/workflows/unity-tests.yml").read_text(encoding="utf-8")
-        versions = re.findall(r"^\s+- ([0-9]{4}\.[0-9]+\.[0-9]+f[0-9]+)\b", workflow, re.M)
-        self.assertTrue(versions)
-        expected = {"ci-mono-" + v: {"editmode", "playmode"} for v in versions}
-        expected["ci-il2cpp-6000.0.85f2"] = {"standalone"}
-        self.assertEqual({k: set(v) for k, v in floors["unity"].items()}, expected)
-        self.assertEqual(workflow.count("--unity-job ci-mono-${{ matrix.unityVersion }}"), 1)
-        self.assertEqual(workflow.count("--unity-job ci-il2cpp-6000.0.85f2"), 1)
+        jobs, problems = unity_jobs_from_workflow(workflow)
+        self.assertEqual(problems, [])
+        self.assertGreaterEqual(len(jobs), 4)  # 3 Mono versions + IL2CPP today
+        self.assertEqual({k: set(v) for k, v in floors["unity"].items()}, jobs)
 
+    def test_workflow_reader_catches_a_runner_job_without_a_gate(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/unity-tests.yml").read_text(encoding="utf-8")
+        third = """
+  webgl-tests:
+    name: WebGL
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        unityVersion:
+          - 7000.0.0a23
+          - 7000.1.0b4
+    steps:
+      - name: Clean
+        run: rm -rf TestResults/ci-webgl-${{ matrix.unityVersion }}
+      - name: Run WebGL tests
+        id: webgl
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        with:
+          testMode: playmode
+          artifactsPath: TestResults/ci-webgl-${{ matrix.unityVersion }}
+"""
+        jobs, problems = unity_jobs_from_workflow(workflow + third)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("webgl-tests: the tests writing TestResults/ci-webgl-${{ matrix.unityVersion }} need one "
+                      "executed-test gate step", problems[0])
+        self.assertEqual(jobs["ci-webgl-7000.0.0a23"], {"playmode"})  # alpha and beta versions are read too
+        self.assertEqual(jobs["ci-webgl-7000.1.0b4"], {"playmode"})
+        gate = """      - name: Gate
+        if: ${{ !cancelled() && (steps.webgl.outcome == 'success' || steps.webgl.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-webgl-${{ matrix.unityVersion }} --results-dir TestResults/ci-webgl-${{ matrix.unityVersion }}
+"""
+        self.assertEqual(unity_jobs_from_workflow(workflow + third + gate)[1], [])
+        mutants = {
+            "no clean step": (third.replace("rm -rf TestResults/ci-webgl", "rm -rf TestResults/other") + gate,
+                              "no step before the tests empties"),
+            "gate for another folder": (third + gate.replace("--results-dir TestResults/ci-webgl", "--results-dir x"),
+                                        "need one executed-test gate step"),
+            "gate before the tests": (third.replace("      - name: Run WebGL", gate + "      - name: Run WebGL"),
+                                      "need one executed-test gate step"),
+            "gate also after skipped tests": (third + gate.replace(" && (steps.webgl.outcome == 'success' || "
+                                                                   "steps.webgl.outcome == 'failure')", ""),
+                                              "must run when steps.webgl.outcome"),
+            "no testMode": (third.replace("testMode: playmode", "testMode: everything") + gate, "a testMode of"),
+        }
+        for name, (text, message) in mutants.items():
+            with self.subTest(name):
+                problems = unity_jobs_from_workflow(workflow + text)[1]
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(message, problems[0])
+        # And the real floors file no longer covers the workflow with a third (gated) job.
+        floors = json.loads((root / "dotnet/tests/test-floors.json").read_text(encoding="utf-8"))
+        jobs = unity_jobs_from_workflow(workflow + third + gate)[0]
+        self.assertNotEqual({k: set(v) for k, v in floors["unity"].items()}, jobs)
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
