@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The test kit (Assets/Tests/TestKit) as an assembly of its own, UniTask flavor. In Unity and in the
+    other test projects the kit is part of the test assembly; this project exists so that mutation
+    testing can mutate the kit and run only its self-tests (tests/NOPE.TestKit.Tests):
+    a driver that stops checking something must fail a test.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <AssemblyName>NOPE.TestKit</AssemblyName>
+    <RootNamespace>NOPE.TestKit</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(NopeTestsDir)TestKit/**/*.cs" Link="TestKit/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <PackageReference Include="UniTask" />
+    <PackageReference Include="NUnit" />
+  </ItemGroup>
+</Project>

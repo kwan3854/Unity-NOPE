@@ -7,7 +7,7 @@ CI (`.github/workflows/dotnet-ci.yml`) runs these commands on every PR into `dev
 ```sh
 cd dotnet
 dotnet build NOPE.sln -c Release           # analyzers as errors + public API gate, all define variants
-dotnet test  NOPE.sln -c Release           # Unity test suite on CoreCLR (net8.0 + net9.0)
+dotnet test  NOPE.sln -c Release           # every test project: the suite in three builds, the legacy tests, the kit's self-tests
 dotnet format NOPE.sln --verify-no-changes # style gate (.editorconfig); drop the flag to fix
 dotnet run -c Release --project benchmarks/NOPE.Benchmarks -f net8.0 -- --filter '*' --job dry
 ```
@@ -17,13 +17,21 @@ dotnet run -c Release --project benchmarks/NOPE.Benchmarks -f net8.0 -- --filter
 | Path | What it is |
 |---|---|
 | `src/NOPE.Runtime` | Package sources with `NOPE_UNITASK` (UniTask from NuGet, same version as `Packages/manifest.json`). This variant is tested and benchmarked. |
-| `src/NOPE.Runtime.Awaitable` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.Stubs` |
-| `src/NOPE.Runtime.Plain` | The same sources with no defines |
+| `src/NOPE.Runtime.Awaitable` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.Stubs`. This variant carries the public API gate of the Awaitable flavor. |
+| `src/NOPE.Runtime.AwaitableDouble` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.AwaitableDouble`. This variant is tested. It has no API files: the gate runs once, on the stub variant. |
+| `src/NOPE.Runtime.Plain` | The same sources with no defines. Tested. |
 | `src/UnityEngine.Stubs` | Compile-only `UnityEngine.Awaitable` / `Awaitable<T>` shape. It does **not** model Unity's behavior; never test against it. |
+| `src/UnityEngine.AwaitableDouble` | A behavioral double of `UnityEngine.Awaitable`: completion sources, inline continuations, one await per instance, `async Awaitable` methods. `Assets/Tests/Suite/Kit/AwaitableConformanceTests.cs` runs the same list against the double here and against the real type in Unity. |
 | `build/NOPE.Runtime.targets` | Shared settings for the variants: netstandard2.1, C# 9 (Unity's language level), linked sources, analyzers, API files |
 | `build/NOPE.Runtime.globalconfig` | Analyzer rule exceptions for the runtime, each with a reason |
 | `api/{core,unitask,awaitable}/PublicAPI.*.txt` | Public API baseline (see below) |
-| `tests/NOPE.Tests` | Runs `Assets/Tests/{ResultTests,MaybeTests}` on net8.0 / net9.0 |
+| `build/NOPE.Suite.targets` | Links `Assets/Tests/TestKit` and `Assets/Tests/Suite` into a test project, as they are |
+| `tests/NOPE.Tests` | The suite with `NOPE_UNITASK`, plus the legacy tests `Assets/Tests/{ResultTests,MaybeTests}`; net8.0 / net9.0 |
+| `tests/NOPE.Tests.Awaitable` | The suite with `NOPE_AWAITABLE`, against the Awaitable double; net8.0 / net9.0 |
+| `tests/NOPE.Tests.Plain` | The suite with no defines; net8.0 / net9.0 |
+| `tests/NOPE.TestKit`, `tests/NOPE.TestKit.Tests` | The kit as an assembly of its own and its self-tests (`Assets/Tests/Suite/Kit`), so that mutation testing can mutate the kit; net9.0 |
+| `tests/test-floors.json` | Minimum number of passed tests per test project and target framework (see below) |
+| `tools/FlavorTwins` | Writes the Awaitable twin of a UniTask test source and checks that the two have not drifted apart (`dotnet run -c Release --project tools/FlavorTwins -- check`) |
 | `benchmarks/NOPE.Benchmarks` | BenchmarkDotNet seed scenarios (see its README) |
 
 Package versions are pinned centrally in `Directory.Packages.props`. Lock files (`packages.lock.json`) are committed, and CI restores in locked mode. After changing a package version, run `dotnet restore NOPE.sln --force-evaluate` and commit the updated lock files.
@@ -44,11 +52,15 @@ Package versions are pinned centrally in `Directory.Packages.props`. Lock files 
 
 ## How the Unity tests run on CoreCLR
 
-The test sources stay in `Assets/Tests` and are shared with Unity. Two Unity-only pieces are bridged:
+The test sources stay in `Assets/Tests` and are shared with Unity.
+
+The suite (`Assets/Tests/TestKit`, `Assets/Tests/Suite`; see `docs/testing/README.md`) is compiled as it is, once per define combination: its tests are synchronous `[Test]` methods that complete their inputs by hand, so they need no PlayerLoop and no rewriting. Tests that need Unity are in the category `unity-only` and inside `#if UNITY_5_3_OR_NEWER`; tests that only the .NET builds can run are in the category `dotnet-only`.
+
+The legacy tests (`Assets/Tests/ResultTests`, `Assets/Tests/MaybeTests`) use Unity-only pieces, which are bridged:
 
 - `[UnityTest]` (`tests/NOPE.Tests/Shims/UnityTestAttribute.cs`): an NUnit attribute that runs the returned `IEnumerator` to completion.
 - `UniTask.ToCoroutine/Delay/DelayFrame/WaitForSeconds/Run`: these depend on Unity's PlayerLoop or have Unity-only overloads, so the NuGet UniTask does not provide them. At build time `build/UnityTestSources.targets` copies the test files into `obj/` and redirects only those calls to `UniTaskCompat`. A `#line` directive keeps errors and stack traces pointing at the original file.
 
-The folders that are compiled are listed as `UnityTestFolder` items in `tests/NOPE.Tests/NOPE.Tests.csproj` (today `ResultTests` and `MaybeTests`, every subfolder included). The build fails if the list is empty, a listed folder has no `*.cs` file, or a folder under `Assets/Tests` with `*.cs` files is in neither `UnityTestFolder` nor `UnityTestFolderExcluded` (today `Runner` and `PerformanceBenchmarks`). After `dotnet test`, CI runs `.github/scripts/check_test_counts.py` on the TRX files: each project in `tests/test-floors.json` needs a result per target framework with at least `minPassed` passed tests (430 today), so a run where the tests were compiled out or filtered away fails even though `dotnet test` passed.
+The folders that are compiled are listed as `UnityTestFolder` items in `tests/NOPE.Tests/NOPE.Tests.csproj` (today `ResultTests` and `MaybeTests`, every subfolder included). The build fails if the list is empty, a listed folder has no `*.cs` file, or a folder under `Assets/Tests` with `*.cs` files is in neither `UnityTestFolder` nor `UnityTestFolderExcluded` (today `Runner` and `PerformanceBenchmarks`, and `TestKit` and `Suite`, which `build/NOPE.Suite.targets` links instead). After `dotnet test`, CI runs `.github/scripts/check_test_counts.py` on the TRX files: each project in `tests/test-floors.json` needs a result per target framework with at least `minPassed` passed tests, so a run where the tests were compiled out or filtered away fails even though `dotnet test` passed. A new test project needs an entry there; a PR that adds tests raises the floor to the new count.
 
-So async tests still await truly pending work here (thread-pool continuations), but this run does not cover PlayerLoop/main-thread behavior. The Unity runs (Mono / IL2CPP) cover that.
+So the legacy async tests still await truly pending work here (thread-pool continuations), but this run does not cover PlayerLoop/main-thread behavior. The Unity runs (Mono / IL2CPP) cover that.

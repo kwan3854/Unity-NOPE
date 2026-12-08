@@ -1,0 +1,22 @@
+<Project>
+  <!-- Settings shared by the test projects that contain only the new suite (no legacy tests). -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>NOPE.Tests</RootNamespace>
+    <!--
+      Test code conventions, not defects:
+        CA1707  underscores in test names (Family_Flavor_Scenario)
+        CA1515  public test fixtures (NUnit and Unity need them public)
+        CA1822  test methods that do not touch instance state
+        CA1034, CA1000, CA1716  shapes of the kit's public API (nested types, statics on generic types, names)
+    -->
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+</Project>
