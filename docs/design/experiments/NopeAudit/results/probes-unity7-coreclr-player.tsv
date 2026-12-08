@@ -1,0 +1,15 @@
+# unity 7000.0.0a23 / Apple M4 Max / unity7-coreclr-player / .NET 10.0.10-dev
+PROBE	unity7-coreclr-player	fake-null destroyed object	(go == null)=True	ReferenceEquals(go, null)=False	go.Equals(null)=True	Maybe.From(go).HasValue=True	implicit conversion HasValue=True
+PROBE	unity7-coreclr-player	fake-null missing component	(c == null)=True	ReferenceEquals(c, null)=True	Maybe.From(GetComponent).HasValue=False	Maybe.From(TryGetComponent out).HasValue=False
+PROBE	unity7-coreclr-player	default(Result<int,string>)	IsSuccess=False	IsFailure=True	Error is null=True
+PROBE	unity7-coreclr-player	null payloads	Success(null).IsSuccess=True	Failure(null).IsFailure=True	Maybe<int?>.From(null).HasValue=False
+PROBE	unity7-coreclr-player	ToString	Result<int,string>.Success(1)=NOPE.Runtime.Core.Result.Result`2[System.Int32,System.String]	Maybe<int>.From(1)=NOPE.Runtime.Core.Maybe.Maybe`1[System.Int32]	default(Unit)=NOPE.Runtime.Core.Unit
+PROBE	unity7-coreclr-player	EqualityComparer<T>.Default	int=GenericEqualityComparer`1	ErrorCode(enum)=EnumEqualityComparer`1	string=StringEqualityComparer	HitInfo(struct, no IEquatable)=ObjectEqualityComparer`1	Unit(NOPE)=ObjectEqualityComparer`1
+PROBE	unity7-coreclr-player	Result<int,ErrorCode> == (success, int compare)	ns/op=0.4	collections=0	heap growth bytes=16448	sink=250000
+PROBE	unity7-coreclr-player	Maybe<int>.From (null check on a value type)	ns/op=0.3	collections=0	heap growth bytes=16448	sink=1000000
+PROBE	unity7-coreclr-player	Result<int,ErrorCode> == (failure, enum compare)	ns/op=0.4	collections=0	heap growth bytes=16448	sink=250000
+PROBE	unity7-coreclr-player	Maybe<ErrorCode> == (enum compare)	ns/op=0.4	collections=0	heap growth bytes=16448	sink=250000
+PROBE	unity7-coreclr-player	Result<HitInfo,ErrorCode> == (struct without IEquatable)	ns/op=196.2	collections=78	heap growth bytes=7658232	sink=250000
+PROBE	unity7-coreclr-player	Result<Unit,ErrorCode> == (success, Unit compare)	ns/op=5.8	collections=2	heap growth bytes=7302976	sink=500000
+PROBE	unity7-coreclr-player	Result<int,ErrorCode>.GetHashCode (failure, enum)	ns/op=0.3	collections=0	heap growth bytes=16448	sink=1500000
+PROBE	unity7-coreclr-player	Result<int,ErrorCode>.GetHashCode (success, int)	ns/op=0.3	collections=0	heap growth bytes=16448	sink=1500000

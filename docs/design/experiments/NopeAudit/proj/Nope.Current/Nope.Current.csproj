@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFrameworks>$(LibTfms)</TargetFrameworks><DefineConstants>$(DefineConstants);</DefineConstants></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(NopePackageRuntime)/**/*.cs" />
+    <Compile Include="../../src/UnityStub.cs" />
+    <PackageReference Include="UniTask" Version="2.5.10" />
+  </ItemGroup>
+</Project>

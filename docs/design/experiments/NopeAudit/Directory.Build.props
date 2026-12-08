@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <Optimize>true</Optimize>
+    <DebugType>portable</DebugType>
+    <NoWarn>CS1591;CS0162;CS1998;CS0219;CS0168;CS8632</NoWarn>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <NopePackageRuntime>$(MSBuildThisFileDirectory)../../../../Packages/Unity-NOPE/Runtime</NopePackageRuntime>
+    <LibTfms>net9.0;net48</LibTfms>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />
+  </ItemGroup>
+</Project>

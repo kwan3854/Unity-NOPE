@@ -1,0 +1,15 @@
+configuration	project defines	managed stripping	GameAssembly.dylib bytes	code from C# bytes (il2cpp section)	generated C++ bytes	generated C++ files
+empty project (no UniTask, no NOPE)	NOPE_UNITASK	Minimal	23213846	16394076	211296057	203
+UniTask referenced, NOPE not referenced	NOPE_UNITASK	Minimal	48601590	35137780	440678377	343
++ NOPE, synchronous API only	(none)	Minimal	48684390	35190704	440998615	344
++ NOPE with the UniTask overloads	NOPE_UNITASK	Minimal	49692806	35765392	443789189	345
++ NOPE with the Awaitable overloads	NOPE_AWAITABLE	Minimal	49560806	35636588	443574385	345
+UniTask referenced, NOPE not referenced	NOPE_UNITASK	High	37912790	27381064	351868765	297
++ NOPE with the UniTask overloads	NOPE_UNITASK	High	37912790	27381128	351872027	298
+scenarios, current, sync only	NOPE_UNITASK	Minimal	49842470	35863516	445053343	347
+scenarios, current, sync + async	NOPE_UNITASK	Minimal	50241430	36153668	448807510	348
+scenarios, next, sync + async	NOPE_UNITASK	Minimal	49166358	35531048	445264230	347
+scenarios, next+inline, sync only	NOPE_UNITASK	Minimal	48750870	35231196	441806843	345
+scenarios, next+inline, sync + async	NOPE_UNITASK	Minimal	49166358	35533172	445323616	347
+scenarios, current, sync only	NOPE_UNITASK	High	38095494	27500420	353149477	299
+scenarios, current, sync + async	NOPE_UNITASK	High	38294614	27636732	354567213	299

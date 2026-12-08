@@ -1,0 +1,47 @@
+// Shared domain types for the audit scenarios. Deliberately "game shaped":
+// a reference-type entity, a small enum error, a string error and a 48-byte struct payload.
+using System.Collections.Generic;
+
+namespace NopeAudit
+{
+    public enum ErrorCode { None = 0, NotFound = 1, OutOfRange = 2, Dead = 3, Blocked = 4 }
+
+    public sealed class Entity
+    {
+        public int Id;
+        public int Hp;
+        public int Team;
+        public bool Alive;
+    }
+
+    /// <summary>48-byte value type: stands in for RaycastHit-like payloads.</summary>
+    public struct HitInfo
+    {
+        public float X, Y, Z;
+        public float NX, NY, NZ;
+        public int EntityId;
+        public int Layer;
+        public long Tick;
+        public float Distance;
+        public int Flags;
+    }
+
+    public sealed class World
+    {
+        public const int Count = 1000;
+        public readonly Entity[] Entities = new Entity[Count];
+        public readonly Dictionary<int, Entity> ById = new Dictionary<int, Entity>();
+        public int DamageBonus = 3;
+        public int Applied;
+
+        public World()
+        {
+            for (int i = 0; i < Count; i++)
+            {
+                var e = new Entity { Id = i, Hp = 50 + (i * 7919) % 100, Team = i & 3, Alive = (i % 10) != 9 };
+                Entities[i] = e;
+                if ((i % 20) != 19) ById[i] = e; // 5% of lookups miss
+            }
+        }
+    }
+}

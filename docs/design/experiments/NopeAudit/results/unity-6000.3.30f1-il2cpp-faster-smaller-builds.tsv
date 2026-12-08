@@ -1,0 +1,63 @@
+# unity 6000.3.30f1 / Apple M4 Max / il2cpp-size
+SIZE	il2cpp-size	current	Result<int, ErrorCode>	12
+SIZE	il2cpp-size	current	Result<int, string>	24
+SIZE	il2cpp-size	current	Result<bool, string>	24
+SIZE	il2cpp-size	current	Result<Unit, string>	24
+SIZE	il2cpp-size	current	Result<Entity, ErrorCode>	16
+SIZE	il2cpp-size	current	Result<Entity, string>	24
+SIZE	il2cpp-size	current	Result<HitInfo, ErrorCode>	56
+SIZE	il2cpp-size	current	Maybe<int>	8
+SIZE	il2cpp-size	current	Maybe<Entity>	16
+SIZE	il2cpp-size	next	Result<int, ErrorCode>	12
+SIZE	il2cpp-size	next	Result<int, string>	16
+SIZE	il2cpp-size	next	Result<bool, string>	16
+SIZE	il2cpp-size	next	Result<Unit, string>	16
+SIZE	il2cpp-size	next	Result<Entity, ErrorCode>	16
+SIZE	il2cpp-size	next	Result<Entity, string>	24
+SIZE	il2cpp-size	next	Result<HitInfo, ErrorCode>	56
+SIZE	il2cpp-size	next	Maybe<int>	8
+SIZE	il2cpp-size	next	Maybe<Entity>	16
+RESULT	il2cpp-size	S1 small-struct pipeline, 100% ok	current	185.16	177.57	190.91	0.0	655250
+RESULT	il2cpp-size	S1 small-struct pipeline, 100% ok	next	160.45	147.58	166.09	0.0	655250
+RESULT	il2cpp-size	S1 small-struct pipeline, 100% ok	next+inline	155.13	144.25	161.93	0.0	655250
+RESULT	il2cpp-size	S1 small-struct pipeline, 90% ok	current	183.81	176.30	188.05	0.0	580900
+RESULT	il2cpp-size	S1 small-struct pipeline, 90% ok	next	159.21	149.83	160.88	0.0	580900
+RESULT	il2cpp-size	S1 small-struct pipeline, 90% ok	next+inline	155.85	146.51	161.02	0.0	580900
+RESULT	il2cpp-size	S1 small-struct pipeline, 50% ok	current	180.63	174.00	185.94	0.0	280500
+RESULT	il2cpp-size	S1 small-struct pipeline, 50% ok	next	150.10	144.17	153.82	0.0	280500
+RESULT	il2cpp-size	S1 small-struct pipeline, 50% ok	next+inline	145.88	139.46	149.85	0.0	280500
+RESULT	il2cpp-size	S2 reference payload + string error	current	218.22	213.91	226.72	0.0	84810
+RESULT	il2cpp-size	S2 reference payload + string error	next	190.74	184.68	195.10	0.0	84810
+RESULT	il2cpp-size	S2 reference payload + string error	next+inline	189.89	182.58	197.08	0.0	84810
+RESULT	il2cpp-size	S3 48-byte struct payload	current	222.98	211.29	299.14	0.0	294213
+RESULT	il2cpp-size	S3 48-byte struct payload	next	177.41	171.13	181.13	0.0	294213
+RESULT	il2cpp-size	S3 48-byte struct payload	next+inline	176.80	172.04	185.95	0.0	294213
+RESULT	il2cpp-size	S4 captured state (closures)	current	269.81	231.39	708.68	0.0	80174
+RESULT	il2cpp-size	S4 captured state (closures)	next	243.44	204.42	896.58	0.0	80174
+RESULT	il2cpp-size	S4 captured state (closures)	next+inline	240.34	205.06	858.82	0.0	80174
+RESULT	il2cpp-size	S5 MapSafe, no exception thrown	current	195.07	166.72	363.83	0.0	5509
+RESULT	il2cpp-size	S5 MapSafe, no exception thrown	next	86.55	83.10	89.79	0.0	5509
+RESULT	il2cpp-size	S5 MapSafe, no exception thrown	next+inline	86.31	82.55	89.45	0.0	5509
+RESULT	il2cpp-size	S6 CombineValues (3-tuple)	current	269.01	255.32	277.79	0.0	1354088
+RESULT	il2cpp-size	S6 CombineValues (3-tuple)	next	200.97	185.91	206.98	0.0	1354088
+RESULT	il2cpp-size	S6 CombineValues (3-tuple)	next+inline	198.59	190.67	205.89	0.0	1354088
+RESULT	il2cpp-size	S6 CombineValues (params)	current	902.37	818.72	2332.33	0.0	904346
+RESULT	il2cpp-size	S6 CombineValues (params)	next	308.80	279.32	593.57	0.0	904346
+RESULT	il2cpp-size	S6 CombineValues (params)	next+inline	318.11	281.03	745.02	0.0	904346
+RESULT	il2cpp-size	S7 Maybe: dictionary lookup pipeline	current	156.79	153.04	171.68	0.0	89800
+RESULT	il2cpp-size	S7 Maybe: dictionary lookup pipeline	next	150.20	147.78	162.11	0.0	89800
+RESULT	il2cpp-size	S7 Maybe: dictionary lookup pipeline	next+inline	151.44	146.25	161.61	0.0	89800
+RESULT	il2cpp-size	A1 async pipeline, source already completed	current	902.60	880.45	1067.05	0.0	1351700
+RESULT	il2cpp-size	A1 async pipeline, source already completed	next	449.57	435.98	614.25	0.0	1351700
+RESULT	il2cpp-size	A1 async pipeline, source already completed	next+inline	451.92	434.56	580.42	0.0	1351700
+RESULT	il2cpp-size	A2 async pipeline, source pending	current	2485.30	1955.70	4755.16	0.0	1351700
+RESULT	il2cpp-size	A2 async pipeline, source pending	next	2250.07	1987.03	3639.37	0.0	1351700
+RESULT	il2cpp-size	A2 async pipeline, source pending	next+inline	2245.63	2036.20	4947.25	0.0	1351700
+RESULT	il2cpp-size	A3 async pipeline, one real await mid-chain	current	1814.24	1622.21	6161.68	0.0	449900
+RESULT	il2cpp-size	A3 async pipeline, one real await mid-chain	next	1246.23	1171.18	2515.30	0.0	449900
+RESULT	il2cpp-size	A3 async pipeline, one real await mid-chain	next+inline	1270.05	1152.31	2908.89	0.0	449900
+RESULT	il2cpp-size	A4 async MapSafe, completed	current	708.88	673.80	906.69	0.0	5509
+RESULT	il2cpp-size	A4 async MapSafe, completed	next	240.34	231.06	251.88	0.0	5509
+RESULT	il2cpp-size	A4 async MapSafe, completed	next+inline	241.59	230.85	255.15	0.0	5509
+RESULT	il2cpp-size	S4 captured state (TState)	next	182.85	178.85	189.43	0.0	80174
+RESULT	il2cpp-size	S4 captured state (TState)	next+inline	184.41	178.06	189.41	0.0	80174

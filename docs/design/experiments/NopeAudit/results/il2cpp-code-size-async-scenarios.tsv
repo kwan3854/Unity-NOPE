@@ -1,0 +1,13 @@
+group	functions added	bytes added
+class library generics, per new value type (Task<T>, ValueTask<T>, builders, comparers, tuples, collections)	748	186316
+other UniTask generic types, per result type	255	56492
+scenario and harness code, lambda holder classes	80	20760
+async state machines (MoveNext, SetStateMachine) and builder methods instantiated for them	35	17252
+UniTask runner AsyncUniTask<TStateMachine, T>	112	15372
+delegates (Func/Action instantiations)	26	3048
+UniTask method builder, per result type	12	2764
+NOPE and prototype: methods of Result, Maybe and their extension classes	6	1428
+total added	1274	303432
+removed	0	0
+size change of functions present in both		-13280
+net		290152

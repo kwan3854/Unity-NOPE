@@ -1,0 +1,89 @@
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	S1 small-struct pipeline, 100% ok	current	6.76	6.51	6.86	0.0	655250
+RESULT	coreclr-isolated-notiering	S1 small-struct pipeline, 100% ok	next	6.76	6.51	7.03	0.0	655250
+RESULT	coreclr-isolated-notiering	S1 small-struct pipeline, 100% ok	next+inline	6.79	6.58	7.06	0.0	655250
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.51	1.50	1.55	0.0	357286051
+# clean_run: calibration loop 1.510 ns (fastest seen 1.330, x1.135), spread 1.038, attempts 2
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	S1 small-struct pipeline, 90% ok	current	7.43	7.08	7.49	0.0	580900
+RESULT	coreclr-isolated-notiering	S1 small-struct pipeline, 90% ok	next	7.31	6.96	7.42	0.0	580900
+RESULT	coreclr-isolated-notiering	S1 small-struct pipeline, 90% ok	next+inline	7.35	7.05	7.43	0.0	580900
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.53	1.52	1.55	0.0	-1759699958
+# clean_run: calibration loop 1.530 ns (fastest seen 1.450, x1.055), spread 1.050, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	S1 small-struct pipeline, 50% ok	current	6.11	5.55	6.48	0.0	280500
+RESULT	coreclr-isolated-notiering	S1 small-struct pipeline, 50% ok	next	5.90	5.37	6.25	0.0	280500
+RESULT	coreclr-isolated-notiering	S1 small-struct pipeline, 50% ok	next+inline	6.00	5.37	6.25	0.0	280500
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.56	1.51	1.60	0.0	392988050
+# clean_run: calibration loop 1.560 ns (fastest seen 1.330, x1.173), spread 1.117, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	S2 reference payload + string error	current	11.76	11.56	11.92	0.0	84810
+RESULT	coreclr-isolated-notiering	S2 reference payload + string error	next	11.81	11.64	12.13	0.0	84810
+RESULT	coreclr-isolated-notiering	S2 reference payload + string error	next+inline	11.77	11.59	11.98	0.0	84810
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.53	1.52	1.54	0.0	-1280495380
+# clean_run: calibration loop 1.530 ns (fastest seen 1.350, x1.133), spread 1.017, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	S3 48-byte struct payload	current	13.63	13.31	13.80	0.0	294213
+RESULT	coreclr-isolated-notiering	S3 48-byte struct payload	next	14.10	13.87	14.70	0.0	294213
+RESULT	coreclr-isolated-notiering	S3 48-byte struct payload	next+inline	14.11	13.79	14.21	0.0	294213
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.53	1.41	1.56	0.0	656927084
+# clean_run: calibration loop 1.530 ns (fastest seen 1.350, x1.133), spread 1.024, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	S4 captured state (closures)	current	22.54	22.31	22.79	160.1	80174
+RESULT	coreclr-isolated-notiering	S4 captured state (closures)	next	22.41	22.30	22.74	160.1	80174
+RESULT	coreclr-isolated-notiering	S4 captured state (closures)	next+inline	22.69	22.26	23.01	160.1	80174
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.50	1.50	1.52	0.0	-226628575
+# clean_run: calibration loop 1.500 ns (fastest seen 1.350, x1.111), spread 1.019, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	S4 captured state (TState)	next	11.10	10.85	11.38	0.0	80174
+RESULT	coreclr-isolated-notiering	S4 captured state (TState)	next+inline	11.16	10.86	11.42	0.0	80174
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.50	1.43	1.51	0.0	1469857776
+# clean_run: calibration loop 1.500 ns (fastest seen 1.350, x1.111), spread 1.028, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	S5 MapSafe, no exception thrown	current	21.88	21.38	23.05	97.6	5509
+RESULT	coreclr-isolated-notiering	S5 MapSafe, no exception thrown	next	4.12	3.95	4.56	0.0	5509
+RESULT	coreclr-isolated-notiering	S5 MapSafe, no exception thrown	next+inline	4.12	3.98	4.40	0.0	5509
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.52	1.51	1.60	0.0	423641250
+# clean_run: calibration loop 1.520 ns (fastest seen 1.350, x1.126), spread 1.043, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	S6 CombineValues (3-tuple)	current	3.01	2.98	3.05	0.0	1354088
+RESULT	coreclr-isolated-notiering	S6 CombineValues (3-tuple)	next	3.00	2.98	3.04	0.0	1354088
+RESULT	coreclr-isolated-notiering	S6 CombineValues (3-tuple)	next+inline	3.00	2.99	3.04	0.0	1354088
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.51	1.50	1.53	0.0	1873987787
+# clean_run: calibration loop 1.510 ns (fastest seen 1.350, x1.119), spread 1.010, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	S6 CombineValues (params)	current	50.49	49.03	53.22	182.7	904346
+RESULT	coreclr-isolated-notiering	S6 CombineValues (params)	next	14.38	14.12	14.81	139.3	904346
+RESULT	coreclr-isolated-notiering	S6 CombineValues (params)	next+inline	14.37	14.09	14.64	139.3	904346
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.50	1.42	1.54	0.0	355636516
+# clean_run: calibration loop 1.500 ns (fastest seen 1.350, x1.111), spread 1.030, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	S7 Maybe: dictionary lookup pipeline	current	15.68	15.43	15.78	0.0	89800
+RESULT	coreclr-isolated-notiering	S7 Maybe: dictionary lookup pipeline	next	9.32	9.15	9.54	0.0	89800
+RESULT	coreclr-isolated-notiering	S7 Maybe: dictionary lookup pipeline	next+inline	9.48	9.37	9.73	0.0	89800
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.50	1.50	1.52	0.0	-1512873993
+# clean_run: calibration loop 1.500 ns (fastest seen 1.350, x1.111), spread 1.019, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	A1 async pipeline, source already completed	current	38.09	37.52	38.60	0.0	1351700
+RESULT	coreclr-isolated-notiering	A1 async pipeline, source already completed	next	22.38	22.14	23.09	0.0	1351700
+RESULT	coreclr-isolated-notiering	A1 async pipeline, source already completed	next+inline	22.34	22.04	23.36	0.0	1351700
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.48	1.42	1.55	0.0	765804653
+# clean_run: calibration loop 1.480 ns (fastest seen 1.350, x1.096), spread 1.015, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	A2 async pipeline, source pending	current	141.48	138.90	150.01	0.0	1351700
+RESULT	coreclr-isolated-notiering	A2 async pipeline, source pending	next	154.63	151.24	163.26	0.0	1351700
+RESULT	coreclr-isolated-notiering	A2 async pipeline, source pending	next+inline	156.21	148.83	158.95	0.0	1351700
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.51	1.45	1.52	0.0	141019862
+# clean_run: calibration loop 1.510 ns (fastest seen 1.350, x1.119), spread 1.050, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	A3 async pipeline, one real await mid-chain	current	109.30	104.96	111.42	0.0	449900
+RESULT	coreclr-isolated-notiering	A3 async pipeline, one real await mid-chain	next	84.28	81.25	85.23	0.0	449900
+RESULT	coreclr-isolated-notiering	A3 async pipeline, one real await mid-chain	next+inline	85.33	83.54	86.32	0.0	449900
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.46	1.36	1.47	0.0	1786091664
+# clean_run: calibration loop 1.460 ns (fastest seen 1.350, x1.081), spread 1.041, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated-notiering	A4 async MapSafe, completed	current	29.23	29.00	29.38	97.6	5509
+RESULT	coreclr-isolated-notiering	A4 async MapSafe, completed	next	7.00	6.94	7.01	0.0	5509
+RESULT	coreclr-isolated-notiering	A4 async MapSafe, completed	next+inline	6.88	6.83	6.91	0.0	5509
+RESULT	coreclr-isolated-notiering	calibration: xorshift loop	-	1.49	1.44	1.49	0.0	-1702677715
+# clean_run: calibration loop 1.490 ns (fastest seen 1.350, x1.104), spread 1.009, attempts 3
