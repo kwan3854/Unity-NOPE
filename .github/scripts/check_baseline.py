@@ -16,6 +16,13 @@ denominator of 0 in the baseline counts as 100%: a file that had no mutants (or 
 cover) the ones it gets. An entry that the measurement has and the baseline lacks, or the other way round,
 fails too: the file and region list must match, so a new runtime file comes with its baseline entry.
 
+Nothing measured is never 100% (#133 review): a measurement (or a baseline) with no entry, or a build whose
+entries add up to 0 mutants, 0 lines or 0 branches, fails; so does an entry measured with 0 mutants, lines or
+branches where its baseline has more than 0 (a Stryker disable comment, [ExcludeFromCodeCoverage], a report
+that lost the file). A file that really lost all of them regenerates its baseline entry, which the ratchet
+(check_ratchet.py) flags. check_suite_sources.py exclusions fails each such comment or attribute in the runtime
+that docs/testing/measurement-exclusions.txt does not list.
+
 A measured number above the baseline passes, with a notice: regenerate baseline.json in the same PR to raise
 the ratchet (docs/testing/README.md, "Gates"). The measurement is uploaded as an artifact, so it can be
 compared with a local run.
@@ -94,9 +101,23 @@ def read_json(path):
         return json.load(fh)
 
 
+def empty(entries, source):
+    """Problems of a measurement or a baseline that holds nothing: no entry, or a build with nothing to measure."""
+    if not entries:
+        return ["{} has no entry: nothing was measured, and nothing measured is not 100%".format(source)]
+    problems = []
+    for build, regions in BUILDS:
+        for label, num, den in METRICS:
+            if sum(high(e[den]) for (f, r), e in entries.items() if r in regions) == 0:
+                problems.append("{}: the {} ({}) has 0 {} in all: the measurement is empty (a report without the runtime, "
+                                "or every file excluded), and nothing measured is not 100%".format(
+                                    source, build, ", ".join(regions), den))
+    return problems
+
+
 def compare(baseline, measured):
     """(problems, notices) of gates 2 to 4."""
-    problems, notices = [], []
+    problems, notices = empty(baseline, "docs/testing/baseline.json") + empty(measured, "the measurement"), []
     for key in sorted(set(baseline) - set(measured)):
         problems.append("{} ({}) has a baseline entry but was not measured: the file or region is gone. "
                         "Regenerate docs/testing/baseline.json (Measure baseline) in this PR".format(*key))
@@ -106,7 +127,12 @@ def compare(baseline, measured):
     for key in sorted(set(baseline) & set(measured)):
         b, m = baseline[key], measured[key]
         for label, num, den in METRICS:
-            if highest_ratio(m, num, den) < lowest_ratio(b, num, den):
+            if low(m[den]) == 0 and high(b[den]) > 0:
+                problems.append("{}: the {} of {} ({}) measured nothing: {} now, baseline {}. Nothing measured is not 100%: "
+                                "a Stryker disable comment or [ExcludeFromCodeCoverage] hides the code, or the report "
+                                "lost the file".format(gate(label, key[1]), label, key[0], key[1], text(m, num, den),
+                                                       text(b, num, den)))
+            elif highest_ratio(m, num, den) < lowest_ratio(b, num, den):
                 problems.append("{}: the {} of {} ({}) fell below its baseline: {} now, baseline {}. {}".format(
                     gate(label, key[1]), label, key[0], key[1], text(m, num, den), text(b, num, den), advice(label, key[1])))
             elif lowest_ratio(m, num, den) > highest_ratio(b, num, den):
@@ -126,9 +152,10 @@ def advice(label, region):
 
 # --- Summary -----------------------------------------------------------------------------------------------------
 
-def totals(entries, regions, num, den):
-    n = sum(low(e[num]) for (f, r), e in entries.items() if r in regions)
-    d = sum(high(e[den]) for (f, r), e in entries.items() if r in regions)
+def totals(entries, regions, num, den, best=False):
+    """The sum of a build: the lowest counts a baseline allows, or (best) the highest a measurement reached."""
+    n = sum((high if best else low)(e[num]) for (f, r), e in entries.items() if r in regions)
+    d = sum((low if best else high)(e[den]) for (f, r), e in entries.items() if r in regions)
     return n, d
 
 
@@ -155,6 +182,7 @@ def test_counts(specs):
 
 def summary(baseline, measured, problems, notices, tests, not_measured=None):
     out = ["## Suite gates", ""]
+    best = measured is not None
     if measured is None:
         out += ["Mutation score and coverage were not measured: {}. The table shows the baseline.".format(not_measured), ""]
         measured = baseline
@@ -167,7 +195,7 @@ def summary(baseline, measured, problems, notices, tests, not_measured=None):
     for build, regions in BUILDS:
         cells = []
         for _, num, den in METRICS + (("members", "unreferenced", "members"),):
-            now, then = totals(measured, regions, num, den), totals(baseline, regions, num, den)
+            now, then = totals(measured, regions, num, den, best), totals(baseline, regions, num, den)
             if num == "unreferenced":
                 cells.append("{} of {} (baseline {} of {})".format(now[0], now[1], then[0], then[1]))
             else:
@@ -175,8 +203,8 @@ def summary(baseline, measured, problems, notices, tests, not_measured=None):
                     percent(*now), now[0], now[1], percent(*then), delta(now, then) or "–"))
         out.append("| {} ({}) | {} |".format(build, ", ".join(regions), " | ".join(cells)))
     if not not_measured:
-        out += ["", "Measured with five coverage runs (the gate takes the highest count of each) and one mutation run; "
-                "the baseline holds the lowest of its five runs. "
+        out += ["", "Measured with five coverage runs (the gate and this table take the highest count of each) and one "
+                "mutation run; the baseline's numbers are the lowest of its runs. "
                 "The measurement and the Stryker reports are the artifact `suite-gates-measurement`."]
     sections = (("Gates 2 to 4: below the baseline", problems),
                 ("Above the baseline (regenerate `docs/testing/baseline.json` to raise the ratchet)", notices))
@@ -204,7 +232,7 @@ def main(argv=None):
     except (OSError, ValueError, KeyError) as e:
         print("::error title=Gates 2 to 4 (baseline)::cannot read the inputs: {}".format(e))
         return 2
-    problems, notices = compare(baseline, measured) if measured is not None else ([], [])
+    problems, notices = compare(baseline, measured) if measured is not None else (empty(baseline, args.baseline), [])
     for line in problems:
         print("::error title=Gates 2 to 4 (baseline)::{}".format(line))
     for line in notices:
@@ -216,8 +244,8 @@ def main(argv=None):
     else:
         print(text_)
     if measured is None:
-        print("gates 2 to 4: not measured ({})".format(args.not_measured))
-        return 0
+        print("gates 2 to 4: not measured ({}){}".format(args.not_measured, "; the baseline is empty" if problems else ""))
+        return 1 if problems else 0
     print("gates 2 to 4: {} entries, {}".format(len(measured), "FAILED ({} problem(s))".format(len(problems)) if problems else "OK"))
     return 1 if problems else 0
 

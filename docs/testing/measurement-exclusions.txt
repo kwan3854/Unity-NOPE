@@ -1,0 +1,7 @@
+// Gates 2 to 4 (docs/testing/test-architecture.md, section 10): the runtime files that may hide code from the
+// measurement. A `Stryker disable` comment or ExcludeFromCodeCoverage (also ExcludeFromCoverage, GeneratedCode,
+// CompilerGenerated) under Packages/Unity-NOPE/Runtime takes mutants or lines out of both sides of a ratio, so a
+// hidden survivor raises the score instead of failing it; `check_suite_sources.py exclusions` fails each one in a
+// file that this list does not name. Each line: the file, #<issue> (open) and the reason. A listed file without
+// such an exclusion fails: the list only shrinks. Adding a line loosens the gate: it needs the label
+// ratchet-loosening (check_ratchet.py).

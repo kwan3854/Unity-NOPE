@@ -72,10 +72,47 @@ class CompareTests(unittest.TestCase):
             self.assertEqual(notices, [])
 
     def test_a_denominator_of_zero_in_the_baseline_counts_as_all_killed(self):
-        base = {"entries": [entry("A.cs", mutants=0, killed=0)]}
+        others = [entry("B.cs", "NOPE_AWAITABLE"), entry("C.cs")]
+        base = {"entries": [entry("A.cs", mutants=0, killed=0)] + others}
         for killed, expect in ((3, 0), (2, 1)):
-            measured = {"entries": [entry("A.cs", mutants=3, killed=killed)]}
+            measured = {"entries": [entry("A.cs", mutants=3, killed=killed)] + others}
             self.assertEqual(len(cb.compare(entries(base), entries(measured))[0]), expect)
+
+    # Fable, PR #133: "0 of 0" was 100%, so an empty report or an excluded file passed as above the baseline.
+    def test_an_entry_that_measured_nothing_fails(self):
+        def exclude(e):
+            # What `// Stryker disable all` and [ExcludeFromCodeCoverage] on one file gave in a real Measure run.
+            for key in ("mutants", "killed", "lines", "linesCovered", "branches", "branchesCovered"):
+                e[0][key] = 0
+        problems, notices = self.run_compare(exclude)
+        self.assertEqual(len(problems), 3, problems)
+        self.assertEqual(notices, [])
+        self.assertIn("gate 4: the line coverage of Result/Map.cs (NOPE_UNITASK) measured nothing: 0 of 0 now, baseline "
+                      "18 of 20 (90.0%). Nothing measured is not 100%", problems[1])
+        self.assertIn("gate 2: the mutation score of Result/Map.cs (NOPE_UNITASK) measured nothing", problems[0])
+        self.assertIn("gate 4: the branch coverage of Result/Map.cs (NOPE_UNITASK) measured nothing", problems[2])
+
+    def test_a_measurement_with_every_number_zero_fails(self):
+        def zero(e):
+            for item in e:
+                for key in ("mutants", "killed", "lines", "linesCovered", "branches", "branchesCovered"):
+                    item[key] = 0
+        problems, notices = self.run_compare(zero)
+        self.assertEqual(notices, [])
+        self.assertEqual(len([p for p in problems if "the measurement is empty" in p]), 6, problems)
+        self.assertEqual(len([p for p in problems if "measured nothing" in p]), 9, problems)
+
+    def test_an_empty_measurement_or_baseline_fails(self):
+        problems, _ = cb.compare(entries(BASE), entries({"entries": []}))
+        self.assertIn("the measurement has no entry: nothing was measured", problems[0])
+        problems, _ = cb.compare(entries({"entries": []}), entries({"entries": []}))
+        self.assertEqual(problems[0], "docs/testing/baseline.json has no entry: nothing was measured, and nothing measured is not 100%")
+
+    def test_a_build_with_nothing_to_measure_fails(self):
+        base = {"entries": [entry("A.cs"), entry("B.cs", "NOPE_AWAITABLE", branches=0, bcovered=0)]}
+        problems, _ = cb.compare(entries(base), entries(base))
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("the Awaitable build (NOPE_AWAITABLE) has 0 branches in all: the measurement is empty", problems[0])
 
     def test_a_new_or_a_missing_entry_fails(self):
         def change(e):
@@ -155,6 +192,20 @@ class CommandLineTests(unittest.TestCase):
         summary = (self.dir / "summary.md").read_text(encoding="utf-8")
         self.assertIn("were not measured: documentation only.", summary)
         self.assertIn("| UniTask build (none, NOPE_UNITASK) | 80.0% (16 of 20; baseline 80.0%, ±0.0)", summary)
+
+    def test_an_empty_baseline_fails_even_when_nothing_is_measured(self):
+        (self.dir / "base.json").write_text(json.dumps({"entries": []}), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = cb.main(["--baseline", str(self.dir / "base.json"), "--not-measured", "documentation only"])
+        self.assertEqual(code, 1, out.getvalue())
+        self.assertIn("has no entry", out.getvalue())
+
+    def test_the_summary_shows_the_best_measured_run(self):
+        best = copy.deepcopy(BASE)
+        best["entries"][2]["branchesCovered"] = [12, 14]
+        code, out = self.run_main(best)
+        self.assertEqual(code, 0, out)
+        self.assertIn("83.3% (20 of 24; baseline 75.0%, +8.3)", (self.dir / "summary.md").read_text(encoding="utf-8"))
 
     def test_unreadable_input(self):
         code, out = self.run_main({"no": "entries"})

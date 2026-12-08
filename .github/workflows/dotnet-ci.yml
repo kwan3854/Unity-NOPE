@@ -176,6 +176,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B ../.github/scripts/check_suite_sources.py skips --root ..
+      - name: Gates 2 to 4, no Stryker disable comment or coverage exclusion in the runtime (unless listed)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B ../.github/scripts/check_suite_sources.py exclusions --root ..
       - name: Gate 14, .meta files under Assets/Tests
         if: ${{ !cancelled() }}
         run: python3 -B ../.github/scripts/check_suite_sources.py meta --root ..
@@ -219,7 +224,9 @@ jobs:
         # Branch coverage of the asynchronous code varies between runs (the legacy tests still use real delays):
         # one run fell a branch below the lowest of the baseline's five. The gate takes the highest of five.
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outputs.measure == 'true' }}
-        run: dotnet run -c Release --no-restore --project tools/Measure -- baseline --runs 5 --mutation-runs 1 --output artifacts/suite-gates/measured.json
+        run: |
+          rm -rf artifacts/suite-gates
+          dotnet run -c Release --no-restore --project tools/Measure -- baseline --runs 5 --mutation-runs 1 --output artifacts/suite-gates/measured.json
       - name: Gates 2 to 4, no runtime file and region below docs/testing/baseline.json; job summary
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outcome == 'success' }}
         run: |

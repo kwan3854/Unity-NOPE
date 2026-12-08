@@ -29,6 +29,15 @@
   and raw strings, directives, attribute targets and arguments). A source it cannot read fails the gate:
   a construct it does not know is a problem, never code it skips.
 
+  check_suite_sources.py exclusions [--root DIR] [--repo OWNER/REPO] [--offline]
+      Gates 2 to 4, what the measurement cannot see: no source of Packages/Unity-NOPE/Runtime hides code from
+      mutation or coverage (a `Stryker disable` comment; ExcludeFromCodeCoverage, ExcludeFromCoverage,
+      GeneratedCode or CompilerGenerated, as an attribute or any other use of the name), unless
+      docs/testing/measurement-exclusions.txt lists the file with an open issue (`<path>  #<issue> <reason>`).
+      A listed file that has no such exclusion any more fails too: the list only shrinks. An exclusion removes
+      mutants or lines from both sides of a ratio, so the ratio of baseline.json could rise while a survivor
+      is hidden (#133 review).
+
   check_suite_sources.py meta [--root DIR]
       Gate 14: every file and folder under Assets/Tests that git tracks has a .meta next to it, and every
       .meta belongs to a tracked file or folder. Names Unity ignores (a leading '.', a trailing '~') need none.
@@ -48,6 +57,10 @@ import cs_source  # noqa: E402
 SUITE_DIRS = ("Assets/Tests/Suite/", "Assets/Tests/TestKit/")
 SMOKE_DIR = "Assets/Tests/Suite/UnitySmoke/"
 SKIP_SCOPE = ("Assets/Tests/", "dotnet/tests/", "dotnet/tools/")
+RUNTIME_DIR = "Packages/Unity-NOPE/Runtime/"
+EXCLUSIONS = "docs/testing/measurement-exclusions.txt"
+EXCLUDING_NAMES = ("ExcludeFromCodeCoverage", "ExcludeFromCoverage", "GeneratedCode", "CompilerGenerated")
+STRYKER_DISABLE = re.compile(r"\bStryker\s+disable\b", re.IGNORECASE)
 META_ROOT = "Assets/Tests"
 
 # Kit methods that skip a test with an issue their caller passes (Assert.Ignore("... #" + issue)): the call
@@ -304,6 +317,78 @@ def check_skips(root, repo, offline, state=issue_state):
     return problems, report
 
 
+# --- gates 2 to 4: exclusions in the runtime ---------------------------------------------------------------
+
+def exclusion_sites(text):
+    """[(line, what)] of the comments and names that hide code from Stryker or coverlet. Raises CsSyntaxError."""
+    tokens, lexer = cs_source.lex(text)
+    sites = []
+    for start, end in lexer.trivia:
+        if STRYKER_DISABLE.search(text[start:end]):
+            sites.append((lexer.line(start), "a `Stryker disable` comment"))
+    for tok in cs_source.all_tokens(tokens):
+        name = tok.text.lstrip("@") if tok.kind == "ident" else ""
+        if name.endswith("Attribute"):
+            name = name[:-len("Attribute")]
+        if name in EXCLUDING_NAMES:
+            sites.append((lexer.line(tok.start), name))
+    return sorted(sites)
+
+
+def read_exclusions(root):
+    """({path: issue}, problems) of docs/testing/measurement-exclusions.txt; a missing file lists nothing."""
+    listed, problems = {}, []
+    full = os.path.join(root, EXCLUSIONS)
+    if not os.path.exists(full):
+        return listed, problems
+    for number, line in enumerate(read(root, EXCLUSIONS).splitlines(), 1):
+        s = line.strip()
+        if not s or s.startswith("//"):
+            continue
+        m = re.match(r"^(\S+)\s+#(\d+)\s+\S", s)
+        if not m:
+            problems.append("{}:{}: expected `<path>  #<issue> <reason>`: {}".format(EXCLUSIONS, number, s))
+        elif m.group(1) in listed:
+            problems.append("{}:{}: {} is listed twice".format(EXCLUSIONS, number, m.group(1)))
+        else:
+            listed[m.group(1)] = int(m.group(2))
+    return listed, problems
+
+
+def check_exclusions(root, repo, offline, state=issue_state):
+    listed, problems = read_exclusions(root)
+    sources = [rel for rel in git_files(root, [RUNTIME_DIR]) if rel.endswith(".cs")]
+    if not sources:
+        return [nothing_to_check([RUNTIME_DIR])], []
+    report, found = [], set()
+    for rel in sources:
+        try:
+            sites = exclusion_sites(read(root, rel))
+        except cs_source.CsSyntaxError as e:
+            problems.append(unreadable(rel, e))
+            continue
+        if sites:
+            found.add(rel)
+        for line, what in sites:
+            if rel in listed:
+                report.append("{}:{}: {} (listed, #{})".format(rel, line, what, listed[rel]))
+            else:
+                problems.append("{}:{}: {} hides code from the mutation score or the coverage (gates 2 to 4): a hidden "
+                                "survivor or uncovered line raises the ratio instead of failing it. Remove it, or list "
+                                "the file in {} with an open issue".format(rel, line, what, EXCLUSIONS))
+    for rel in sorted(set(listed) - found):
+        problems.append("{}: {} has no Stryker disable comment or coverage exclusion (any more): remove its line, the "
+                        "list only shrinks".format(EXCLUSIONS, rel))
+    if not offline:
+        for rel, number in sorted(listed.items()):
+            status = state(repo, number)
+            if status != "open":
+                problems.append("{}: {} names #{}, which is {}; an exclusion needs an open issue".format(
+                    EXCLUSIONS, rel, number, status))
+    report.append("{} runtime sources checked, {} listed in {}".format(len(sources), len(listed), EXCLUSIONS))
+    return problems, report
+
+
 # --- gate 14 --------------------------------------------------------------------------------------------
 
 def unity_ignores(name):
@@ -351,10 +436,10 @@ def finish(gate, problems, report):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("gate", choices=("shape", "skips", "meta"))
+    p.add_argument("gate", choices=("shape", "skips", "exclusions", "meta"))
     p.add_argument("--root", default=".", help="the repository root (default: the current directory)")
     p.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "kwan3854/Unity-NOPE"))
-    p.add_argument("--offline", action="store_true", help="skips: do not ask GitHub whether the issues are open")
+    p.add_argument("--offline", action="store_true", help="skips, exclusions: do not ask GitHub whether the issues are open")
     args = p.parse_args(argv)
     root = os.path.abspath(args.root)
     if args.gate == "shape":
@@ -369,6 +454,12 @@ def main(argv=None):
         if args.offline:
             report.append("--offline: the issue states were not checked")
         return finish("Gate 8 (skipped tests)", problems, report or ["no skipped or explicit tests"])
+    if args.gate == "exclusions":
+        try:
+            problems, report = check_exclusions(root, args.repo, args.offline)
+        except RuntimeError as e:
+            return finish("Gates 2 to 4 (exclusions)", [str(e)], [])
+        return finish("Gates 2 to 4 (exclusions)", problems, report)
     problems, report = check_meta(root)
     return finish("Gate 14 (.meta files)", problems, report)
 
