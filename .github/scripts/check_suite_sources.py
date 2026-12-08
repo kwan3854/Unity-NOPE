@@ -20,6 +20,14 @@
       that skips with the issue of its caller (SKIP_HELPERS) is checked at its call sites, which must pass the
       issue as a number. Scope: every *.cs under Assets/Tests, dotnet/tests and dotnet/tools.
       --offline checks the reasons but not the issue states.
+      The reason is the text of the string literals of the skip's own argument: of Ignore = or IgnoreReason =,
+      and of Reason = for Explicit = (Explicit = false is no skip); never a comment or another argument. The
+      gate cannot see types, so it reads every .Ignore( and .Explicit( call as a TestCaseData one; a method of
+      another type with that name needs an issue in its argument as well (none exists today).
+
+  Gates 7 and 8 read the sources with cs_source.py, a C# lexer and declaration parser (interpolated, verbatim
+  and raw strings, directives, attribute targets and arguments). A source it cannot read fails the gate:
+  a construct it does not know is a problem, never code it skips.
 
   check_suite_sources.py meta [--root DIR]
       Gate 14: every file and folder under Assets/Tests that git tracks has a .meta next to it, and every
@@ -34,6 +42,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cs_source  # noqa: E402
+
 SUITE_DIRS = ("Assets/Tests/Suite/", "Assets/Tests/TestKit/")
 SMOKE_DIR = "Assets/Tests/Suite/UnitySmoke/"
 SKIP_SCOPE = ("Assets/Tests/", "dotnet/tests/", "dotnet/tools/")
@@ -46,9 +57,6 @@ SKIP_HELPERS = ("RequireOptimizedCode",)
 SKIP_HELPER_SELF_TESTS = "Assets/Tests/Suite/Kit/"
 
 TEST_ATTRIBUTES = ("Test", "TestCase", "TestCaseSource", "Theory", "UnityTest")
-ASYNC_RETURN = re.compile(r"^(?:System\.Threading\.Tasks\.|Cysharp\.Threading\.Tasks\.|UnityEngine\.)?"
-                          r"(?:Task|ValueTask|UniTask|UniTaskVoid|Awaitable)\b")
-UNITY_TEST_ATTRIBUTE = re.compile(r"(?:(?<=\[)|(?<=,))\s*(?:UnityEngine\.TestTools\.)?UnityTest(?:Attribute)?\s*(?=[\](,])")
 
 # Waits, clocks and schedulers (section 3). BannedApiAnalyzers checks what .NET compiles; this list also
 # covers Unity-only APIs (UniTask's PlayerLoop methods, UnityEngine.Awaitable's frame methods) and code
@@ -74,75 +82,20 @@ BANNED = [
 
 
 def strip_code(text, keep_strings=False):
-    """The text with comments (and, unless keep_strings, the contents of string and char literals) replaced
-    by spaces. Line breaks and offsets are kept, so a position in the result is the same position in text."""
-    out = list(text)
-    i, n = 0, len(text)
+    """The text with comments, directive lines and (unless keep_strings) the contents of string and char
+    literals replaced by spaces; interpolation holes stay code. Offsets and line breaks are kept. Raises
+    cs_source.CsSyntaxError for a source it cannot read."""
+    return cs_source.code_view(text, keep_strings)
 
-    def blank(a, b):
-        for k in range(a, b):
-            if out[k] != "\n":
-                out[k] = " "
 
-    while i < n:
-        c = text[i]
-        if text.startswith("//", i):
-            j = text.find("\n", i)
-            j = n if j < 0 else j
-            blank(i, j)
-            i = j
-        elif text.startswith("/*", i):
-            j = text.find("*/", i + 2)
-            j = n if j < 0 else j + 2
-            blank(i, j)
-            i = j
-        elif c == '"' or (c in "@$" and text.startswith('"', i + 1)) or text.startswith(('$@"', '@$"'), i):
-            start = i
-            prefix = 0
-            while text[i] in "@$":
-                prefix += 1
-                i += 1
-            verbatim = "@" in text[start:i]
-            i += 1  # the opening quote
-            while i < n:
-                if verbatim and text.startswith('""', i):
-                    i += 2
-                elif not verbatim and text[i] == "\\":
-                    i += 2
-                elif text[i] == '"':
-                    break
-                else:
-                    i += 1
-            if not keep_strings:
-                blank(start + prefix + 1, min(i, n))
-            i += 1
-        elif c == "'":
-            j = i + 1
-            while j < n and text[j] != "'" and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            if not keep_strings:
-                blank(i + 1, min(j, n))
-            i = j + 1
-        else:
-            i += 1
-    return "".join(out)
+def unreadable(rel, error):
+    return ("{}:{}: the gate cannot read this file ({}); it fails closed rather than skip code it does not "
+            "understand. Write the construct more plainly, or teach .github/scripts/cs_source.py to read it"
+            .format(rel, error.line, error.reason))
 
 
 def line_of(text, pos):
     return text.count("\n", 0, pos) + 1
-
-
-def matching(text, open_pos, opening="(", closing=")"):
-    """Index of the bracket that closes the one at open_pos (in code without strings and comments)."""
-    depth = 0
-    for k in range(open_pos, len(text)):
-        if text[k] == opening:
-            depth += 1
-        elif text[k] == closing:
-            depth -= 1
-            if depth == 0:
-                return k
-    return -1
 
 
 def git_files(root, prefixes):
@@ -158,55 +111,55 @@ def read(root, rel):
 
 # --- gate 7 ---------------------------------------------------------------------------------------------
 
-ATTRIBUTE_SECTION = re.compile(r"\[[^\[\]]*\]")
-METHOD = re.compile(
-    r"(?P<attrs>(?:\[[^\[\]]*\]\s*)+)"
-    r"(?P<mods>(?:(?:public|private|protected|internal|static|async|virtual|override|sealed|new|unsafe|extern)\s+)*)"
-    r"(?P<ret>[A-Za-z_][\w.]*(?:\s*<[^;{}()]*?>)?(?:\s*\[\s*\])*\??)\s+(?P<name>[A-Za-z_]\w*)\s*(?:<[^;{}()]*?>)?\s*\(")
+ASYNC_TYPES = ("Task", "ValueTask", "UniTask", "UniTaskVoid", "Awaitable")
 
 
-def attribute_names(attrs):
-    names = []
-    for section in ATTRIBUTE_SECTION.findall(attrs):
-        body = section[1:-1]
-        depth, start = 0, 0
-        for k, ch in enumerate(body + ","):
-            if ch in "(<":
-                depth += 1
-            elif ch in ")>":
-                depth -= 1
-            elif ch == "," and depth == 0:
-                part = body[start:k].strip()
-                start = k + 1
-                m = re.match(r"(?:[A-Za-z_]\w*\s*:\s*)?([A-Za-z_][\w.]*)", part)
-                if m:
-                    name = m.group(1).rsplit(".", 1)[-1]
-                    names.append(name[:-len("Attribute")] if name.endswith("Attribute") else name)
-    return names
+def type_name(tokens):
+    """The simple name of a type written as tokens: Task for global::System.Threading.Tasks.Task<int>?."""
+    name = None
+    for tok in tokens:
+        if tok.kind == "punct" and tok.text in ("<", "?", "[", "("):
+            break
+        if tok.kind == "ident":
+            name = tok.text
+    return name
+
+
+def nothing_to_check(scope):
+    return ("no C# source under {}: the gate checked nothing (a wrong --root, or the folders moved); it fails "
+            "rather than pass on an empty scope".format(", ".join(scope)))
 
 
 def check_shape(root):
     problems = []
-    for rel in git_files(root, SUITE_DIRS):
-        if not rel.endswith(".cs"):
+    sources = [rel for rel in git_files(root, SUITE_DIRS) if rel.endswith(".cs")]
+    if not sources:
+        return [nothing_to_check(SUITE_DIRS)]
+    for rel in sources:
+        text = read(root, rel)
+        try:
+            declarations, parser = cs_source.parse(text)
+            code = cs_source.code_view(text)
+        except cs_source.CsSyntaxError as e:
+            problems.append(unreadable(rel, e))
             continue
-        code = strip_code(read(root, rel))
+        line = parser.lexer.line
         smoke = rel.startswith(SMOKE_DIR)
-        for m in METHOD.finditer(code):
-            names = attribute_names(m.group("attrs"))
-            if not any(n in TEST_ATTRIBUTES for n in names):
-                continue
-            mods = m.group("mods").split()
-            ret = re.sub(r"\s+", "", m.group("ret"))
-            if "async" in mods or ASYNC_RETURN.match(ret):
-                problems.append("{}:{}: {} is an asynchronous test ({}{}); every test of the suite is a synchronous "
-                                "[Test] public void that completes its inputs itself (test-architecture.md section 3)"
-                                .format(rel, line_of(code, m.start("name")), m.group("name"),
-                                        "async " if "async" in mods else "", ret))
+        for decl in cs_source.walk(declarations):
+            names = [a.name for a in decl.attributes if a.target in (None, "method")]
+            if decl.is_method and any(n in TEST_ATTRIBUTES for n in names):
+                written = "".join(t.text for t in decl.return_type)
+                if "async" in decl.modifiers or type_name(decl.return_type) in ASYNC_TYPES:
+                    problems.append("{}:{}: {} is an asynchronous test ({}{}); every test of the suite is a synchronous "
+                                    "[Test] public void that completes its inputs itself (test-architecture.md section 3)"
+                                    .format(rel, line(decl.name_token.start), decl.name,
+                                            "async " if "async" in decl.modifiers else "", written))
+            if not smoke:
+                for attribute in decl.attributes:
+                    if attribute.name == "UnityTest":
+                        problems.append("{}:{}: [UnityTest] outside Suite/UnitySmoke; the smoke set is the only place for "
+                                        "frame-based tests (test-architecture.md section 3)".format(rel, line(attribute.token.start)))
         if not smoke:
-            for m in UNITY_TEST_ATTRIBUTE.finditer(code):
-                problems.append("{}:{}: [UnityTest] outside Suite/UnitySmoke; the smoke set is the only place for "
-                                "frame-based tests (test-architecture.md section 3)".format(rel, line_of(code, m.start())))
             for pattern, why in BANNED:
                 for m in pattern.finditer(code):
                     problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(
@@ -216,78 +169,99 @@ def check_shape(root):
 
 # --- gate 8 ---------------------------------------------------------------------------------------------
 
-SKIP_ATTRIBUTE = re.compile(r"(?:(?<=\[)|(?<=,))\s*(?:NUnit\.Framework\.)?(?P<kind>Ignore|Explicit)(?:Attribute)?\s*(?=[\](,])")
-SKIP_PROPERTY = re.compile(r"\b(?P<kind>Ignore|IgnoreReason|Explicit)\s*=(?!=)")
-SKIP_CALL = re.compile(r"(?:\bAssert\s*\.\s*(?P<assert>Ignore|Inconclusive)|\.\s*(?P<fluent>Ignore|Explicit))\s*\(")
 ISSUE = re.compile(r"#(\d+)")
 
 
-def enclosing_method(code, pos):
-    found = None
-    for m in re.finditer(r"\b(?:public|private|protected|internal)\b[^;{}=]*?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{", code[:pos]):
-        found = m.group(1)
-    return found
+def closing(tokens, open_index):
+    """Index of the token that closes the bracket at open_index (the lexer checked that brackets balance)."""
+    depth = 0
+    for k in range(open_index, len(tokens)):
+        tok = tokens[k]
+        if tok.kind == "punct" and tok.text in "([{":
+            depth += 1
+        elif tok.kind == "punct" and tok.text in ")]}":
+            depth -= 1
+            if depth == 0:
+                return k
+    raise cs_source.CsSyntaxError("a bracket is not closed", 0)
 
 
-def string_contents(text):
-    """The contents of the string literals in an argument text (escapes left as written)."""
-    return " ".join(m.group(1) for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', text))
+def forwarded_issue(tokens):
+    """A reason that ends in '#' + an identifier: the issue a kit helper received from its caller."""
+    return any(t.kind == "string" and t.value.rstrip().endswith("#") and k + 2 < len(tokens)
+               and tokens[k + 1].is_("+") and tokens[k + 2].kind == "ident" for k, t in enumerate(tokens))
 
 
 def skip_sites(rel, text):
-    """[(line, construct, issues, problem)] for one file: issues found in the reason, or a problem."""
-    code = strip_code(text)
+    """[(line, construct, issues, problem)] for one file: issues found in the reason, or a problem. The reason
+    is the text of the string literals of the skip's own argument (comments are not arguments). Raises
+    cs_source.CsSyntaxError for a source the gate cannot read."""
+    declarations, parser = cs_source.parse(text)
+    line = parser.lexer.line
     sites = []
 
-    def add(pos, construct, argument_text, allow_forwarded=False):
-        reason = string_contents(argument_text)
-        issues = [int(n) for n in ISSUE.findall(reason)]
+    def add(tok, construct, arguments, allow_forwarded=False):
+        issues = [int(n) for n in ISSUE.findall(cs_source.string_text(arguments))]
         problem = None
         if not issues:
-            forwarded = allow_forwarded and re.search(r'#"\s*\+\s*[A-Za-z_]\w*', argument_text)
-            if forwarded:
+            if allow_forwarded and forwarded_issue(arguments):
                 return
             problem = "{} without an issue: the reason must name an open issue as #<number>".format(construct)
-        sites.append((line_of(code, pos), construct, issues, problem))
+        sites.append((line(tok.start), construct, issues, problem))
 
-    for m in SKIP_ATTRIBUTE.finditer(code):
-        after = m.end()
-        while after < len(code) and code[after] == " ":
-            after += 1
-        argument = ""
-        if after < len(code) and code[after] == "(":
-            close = matching(code, after)
-            argument = text[after:close + 1]
-        add(m.start("kind"), "[{}]".format(m.group("kind")), argument)
-    for m in SKIP_PROPERTY.finditer(code):
-        # A named argument of an attribute: Ignore = "...", IgnoreReason = "...", Explicit = true (with Reason = "...").
-        section_start = code.rfind("[", 0, m.start())
-        section_end = code.find("]", m.end())
-        if section_start < 0 or section_end < 0 or code.rfind("]", 0, m.start()) > section_start:
-            continue
-        add(m.start("kind"), "{} = in an attribute".format(m.group("kind")), text[section_start:section_end + 1])
-    for m in SKIP_CALL.finditer(code):
-        close = matching(code, m.end() - 1)
-        argument = text[m.end() - 1:close + 1]
-        kind = m.group("assert") or m.group("fluent")
-        construct = "Assert.{}".format(kind) if m.group("assert") else ".{}(...)".format(kind)
-        helper = enclosing_method(code, m.start())
-        add(m.start(), construct, argument, allow_forwarded=helper in SKIP_HELPERS and rel.startswith("Assets/Tests/TestKit/"))
-    for helper in SKIP_HELPERS:
-        for m in re.finditer(r"\b" + helper + r"\s*\(", code):
-            before = code[:m.start()].rstrip()
-            if before.endswith(("void", "static")) or re.search(r"\b(?:void|bool|int)\s*$", before):
-                continue  # the declaration
-            if rel.startswith(SKIP_HELPER_SELF_TESTS):
+    members = []
+    names = set()
+    for decl in cs_source.walk(declarations):
+        if decl.name_token is not None:
+            names.add(id(decl.name_token))
+        if decl.kind == "member" and decl.body:
+            members.append((decl.body[0], decl.body[1], decl.name))
+        for attribute in decl.attributes:
+            named = {name: value for name, value in attribute.args if name}
+            if attribute.name in ("Ignore", "Explicit"):
+                positional = [value for name, value in attribute.args if name is None]
+                add(attribute.token, "[{}]".format(attribute.name), positional[0] if positional else [])
+            for key in ("Ignore", "IgnoreReason"):
+                if key in named:
+                    add(attribute.token, "{} = in an attribute".format(key), named[key])
+            if "Explicit" in named:
+                value = named["Explicit"]
+                if not (len(value) == 1 and value[0].is_("false")):
+                    add(attribute.token, "Explicit = in an attribute", named.get("Reason", []))
+
+    def enclosing(index):
+        inside = [m for m in members if m[0] <= index <= m[1]]
+        return min(inside, key=lambda m: m[1] - m[0])[2] if inside else None
+
+    in_kit = rel.startswith("Assets/Tests/TestKit/")
+
+    def calls(tokens, owner):
+        for k, tok in enumerate(tokens):
+            if tok.kind == "string":
+                for hole in tok.holes:
+                    calls(hole, k if owner is None else owner)
+            if not tok.is_("(") or k == 0 or tokens[k - 1].kind != "ident":
                 continue
-            close = matching(code, m.end() - 1)
-            argument = text[m.end():close].strip()
-            if re.fullmatch(r"\d+", argument):
-                sites.append((line_of(code, m.start()), helper, [int(argument)], None))
-            else:
-                sites.append((line_of(code, m.start()), helper, [],
-                              "{}({}): pass the issue as a number, so that the gate can check it".format(helper, argument)))
-    return sites
+            name = tokens[k - 1]
+            arguments = tokens[k + 1:closing(tokens, k)]
+            at = k if owner is None else owner
+            dotted = k >= 2 and tokens[k - 2].is_(".")
+            receiver = tokens[k - 3] if dotted and k >= 3 else None
+            if dotted and receiver is not None and receiver.is_("Assert") and name.text in ("Ignore", "Inconclusive"):
+                add(name, "Assert.{}".format(name.text), arguments,
+                    allow_forwarded=in_kit and enclosing(at) in SKIP_HELPERS)
+            elif dotted and name.text in ("Ignore", "Explicit"):
+                add(name, ".{}(...)".format(name.text), arguments)
+            elif name.text in SKIP_HELPERS and id(name) not in names and not rel.startswith(SKIP_HELPER_SELF_TESTS):
+                if len(arguments) == 1 and arguments[0].kind == "number" and arguments[0].text.isdigit():
+                    sites.append((line(name.start), name.text, [int(arguments[0].text)], None))
+                else:
+                    written = text[arguments[0].start:arguments[-1].end] if arguments else ""
+                    sites.append((line(name.start), name.text, [],
+                                  "{}({}): pass the issue as a number, so that the gate can check it".format(name.text, written)))
+
+    calls(parser.tokens, None)
+    return sorted(sites, key=lambda site: site[0])
 
 
 def issue_state(repo, number):
@@ -303,10 +277,16 @@ def issue_state(repo, number):
 
 def check_skips(root, repo, offline, state=issue_state):
     problems, uses = [], []
-    for rel in git_files(root, SKIP_SCOPE):
-        if not rel.endswith(".cs"):
+    sources = [rel for rel in git_files(root, SKIP_SCOPE) if rel.endswith(".cs")]
+    if not sources:
+        return [nothing_to_check(SKIP_SCOPE)], []
+    for rel in sources:
+        try:
+            found = skip_sites(rel, read(root, rel))
+        except cs_source.CsSyntaxError as e:
+            problems.append(unreadable(rel, e))
             continue
-        for line, construct, issues, problem in skip_sites(rel, read(root, rel)):
+        for line, construct, issues, problem in found:
             if problem:
                 problems.append("{}:{}: {}".format(rel, line, problem))
             else:
@@ -332,6 +312,9 @@ def unity_ignores(name):
 
 def check_meta(root):
     files = git_files(root, [META_ROOT + "/", META_ROOT + ".meta"])
+    if not files:
+        return ["no file under {}: the gate checked nothing (a wrong --root?); it fails rather than pass on an "
+                "empty scope".format(META_ROOT)], []
     tracked = set(files)
     assets, metas = set(), set()
     for path in files:

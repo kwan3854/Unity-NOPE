@@ -163,6 +163,7 @@ jobs:
         run: dotnet restore NOPE.sln --locked-mode
       - name: Self-tests of the gate scripts
         run: |
+          python3 -B ../.github/scripts/test_cs_source.py
           python3 -B ../.github/scripts/test_check_suite_sources.py
           python3 -B ../.github/scripts/test_check_test_sets.py
           python3 -B ../.github/scripts/test_check_baseline.py
