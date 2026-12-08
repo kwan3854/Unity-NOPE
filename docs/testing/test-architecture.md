@@ -115,7 +115,7 @@ Assets/Tests/
     Allocation/                (§8)
     UnitySmoke/                Unity only (§3)
   Runner/  PerformanceBenchmarks/        owned by #43
-  ResultTests/  MaybeTests/              legacy; deleted area by area (§12)
+  MaybeTests/                            legacy; deleted area by area (§12); ResultTests/ is gone (#65)
 
 dotnet/                        owned by #42
   tests/NOPE.Tests/            UniTask build: links Assets/Tests/TestKit and Assets/Tests/Suite

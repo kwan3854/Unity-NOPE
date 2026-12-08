@@ -1,4 +1,7 @@
 using System;
+#if NOPE_UNITASK
+using Cysharp.Threading.Tasks;
+#endif
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
@@ -88,5 +91,74 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(onPath.Exception, Is.TypeOf<NullReferenceException>());
             Expect.Equal(Err.Ensure(predicate, EnsureError), Err);
         }
+
+#if NOPE_UNITASK
+        // ---- UniTask -----------------------------------------------------------------------------
+
+        /// <summary>Success(0) fails the predicate.</summary>
+        private static readonly Result<int, string>[] EnsureReceivers = { Ok, Result<int, string>.Success(0), Err, default };
+
+        private static bool Positive(int x) => x > 0;
+
+        [Test]
+        public void Ensure_UniTask_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            UniTaskEquivalence.Unary<Result<int, string>, int, bool, Result<int, string>>(
+                "Result.Ensure", EnsureReceivers, Positive,
+                (r, f) => r.Ensure(f, EnsureError),
+                (r, f) => r.Ensure(f, EnsureError),
+                (r, f) => r.Ensure(f, EnsureError),
+                (r, f) => r.Ensure(f, EnsureError));
+        }
+
+        [Test]
+        public void Ensure_UniTask_A5_EachInputTaskIsAwaitedOnce_ThePredicatesTaskOnlyOnSuccess()
+        {
+            var invalid = Result<int, string>.Failure(EnsureError);
+
+            UniTaskRules.CallbackTaskAwaitedOnce("Ensure(Result, async predicate), success", false, true, predicate => Ok.Ensure(x => predicate(), EnsureError), invalid);
+            UniTaskRules.CallbackTaskAwaitedOnce("Ensure(Result, async predicate), failure", false, false, predicate => Err.Ensure(x => predicate(), EnsureError), Err);
+            UniTaskRules.ReceiverAwaitedOnce("Ensure(UniTask<Result>, predicate), success", Ok, t => t.Ensure(x => false, EnsureError), invalid);
+            UniTaskRules.ReceiverAwaitedOnce("Ensure(UniTask<Result>, predicate), failure", Err, t => t.Ensure(x => false, EnsureError), Err);
+            UniTaskRules.BothAwaitedOnce("Ensure(UniTask<Result>, async predicate), success", Ok, true, true, (t, predicate) => t.Ensure(x => predicate(), EnsureError), Ok);
+            UniTaskRules.BothAwaitedOnce("Ensure(UniTask<Result>, async predicate), failure", Err, true, false, (t, predicate) => t.Ensure(x => predicate(), EnsureError), Err);
+        }
+
+        [Test]
+        public void Ensure_UniTask_A6_WithCompletedInputs_EveryOverloadCompletesSynchronously()
+        {
+            foreach (var receiver in EnsureReceivers)
+            {
+                var expected = receiver.Ensure(x => Positive(x), EnsureError);
+                var text = ", receiver " + Describe.Value(receiver);
+
+                UniTaskRules.CompletesSynchronously("Ensure(Result, async predicate)" + text,
+                    () => receiver.Ensure(x => ManualUniTask<bool>.Completed(Positive(x)), EnsureError), expected);
+                UniTaskRules.CompletesSynchronously("Ensure(UniTask<Result>, predicate)" + text,
+                    () => ManualUniTask<Result<int, string>>.Completed(receiver).Ensure(x => Positive(x), EnsureError), expected);
+                UniTaskRules.CompletesSynchronously("Ensure(UniTask<Result>, async predicate)" + text,
+                    () => ManualUniTask<Result<int, string>>.Completed(receiver).Ensure(x => ManualUniTask<bool>.Completed(Positive(x)), EnsureError), expected);
+            }
+        }
+
+        [Test]
+        public void Ensure_UniTask_X7_AThrownCancellation_IsANewInstanceUntilTheMethodHasSuspended_Issue78()
+        {
+            var thrown = UniTaskRules.Cancellation("Ensure X7 token");
+            Func<int, bool> predicate = x => throw thrown;
+            Func<int, UniTask<bool>> asyncPredicate = x => throw thrown;
+            var receiver = new ManualUniTask<Result<int, string>>();
+            var receiver2 = new ManualUniTask<Result<int, string>>();
+            var predicateTask = new ManualUniTask<bool>();
+
+            UniTaskRules.ANewInstanceWithTheSameToken("Ensure(Result, async predicate)", () => Ok.Ensure(asyncPredicate, EnsureError), thrown);
+            UniTaskRules.ANewInstanceWithTheSameToken("Ensure(completed UniTask<Result>, predicate)", () => ManualUniTask<Result<int, string>>.Completed(Ok).Ensure(predicate, EnsureError), thrown);
+            UniTaskRules.ANewInstanceWithTheSameToken("Ensure(completed UniTask<Result>, async predicate)", () => ManualUniTask<Result<int, string>>.Completed(Ok).Ensure(asyncPredicate, EnsureError), thrown);
+
+            UniTaskRules.TheSameInstanceAfterASuspension("Ensure(pending UniTask<Result>, predicate)", () => receiver.Task.Ensure(predicate, EnsureError), () => receiver.SetResult(Ok), thrown);
+            UniTaskRules.TheSameInstanceAfterASuspension("Ensure(pending UniTask<Result>, async predicate)", () => receiver2.Task.Ensure(asyncPredicate, EnsureError), () => receiver2.SetResult(Ok), thrown);
+            UniTaskRules.TheSameInstanceAfterASuspension("Ensure(Result, async predicate whose pending task is canceled)", () => Ok.Ensure(x => predicateTask.Task, EnsureError), () => predicateTask.SetException(thrown), thrown);
+        }
+#endif
     }
 }

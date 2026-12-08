@@ -121,7 +121,7 @@ namespace NOPE.Tools.BehaviorMutants
         /// <summary>Every test in dotnet/tests/NOPE.Tests (the suite and the legacy tests) except <see cref="NotRuntimeTests"/>.</summary>
         public static readonly TestSelection Suite = new TestSelection("suite", "suite", ExcludingNamespaces(NotRuntimeTests));
 
-        /// <summary>Only the legacy tests (Assets/Tests/ResultTests, Assets/Tests/MaybeTests), as the audit ran them.</summary>
+        /// <summary>Only the legacy tests (Assets/Tests/MaybeTests, and Assets/Tests/ResultTests in revisions before #65), as the audit ran them.</summary>
         public static readonly TestSelection Legacy = new TestSelection("legacy", "legacy", "FullyQualifiedName!~NOPE.Tests.Suite");
 
         /// <summary>The selections whose results the catalogue records.</summary>
