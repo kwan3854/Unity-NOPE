@@ -9,11 +9,8 @@ BACKEND="$2"
 APP="$WORK/build-$BACKEND/Lifetimes.app"
 rm -rf "$WORK/build-$BACKEND"
 mkdir -p "$WORK/build-$BACKEND"
-# The disk is shared with other agents' builds: refuse to start below 6 GB free for IL2CPP (it writes about 2 GB into
-# Library/Bee) and below 3 GB for Mono / CoreCLR.
-need_kb=6000000; [ "${2:-}" = il2cpp ] || need_kb=3000000
-free_kb=$(df -k "$WORK" | awk 'NR==2 {print $4}')
-if [ "$free_kb" -lt "$need_kb" ]; then echo "not enough free disk space: $((free_kb / 1024)) MB" >&2; exit 2; fi
+# The disk is shared with other agents' builds (an IL2CPP build writes about 2 GB into Library/Bee).
+preflight_unity || exit 2
 start=$(date +%s)
 rc=0
 run_with_watchdog 2400 "$UNITY" -batchmode -nographics -releaseCodeOptimization -projectPath "$P" \

@@ -2,8 +2,9 @@
 
 Status: measured. Open points are listed under "Not verified".
 
-Labels: **[measured]** means a raw log in `results/` (columns explained under Method; the commands are under "How to
-reproduce"; `results/summary.md` is generated from those logs and is where every table cell below can be checked).
+Labels: **[measured]** means an observation log, whose columns are explained under Method; "Which file holds what"
+lists the files, and the commands are under "How to reproduce". `results/summary.md` is generated from those logs, and
+every table cell below can be checked there.
 **[cited]** means a source file and line at a named tag, listed under "Sources read". **[inference]** is reasoning
 from the other two. "Editor" means both Editors, with domain reload on and off; "players" means all players listed
 under "Runtimes", unless a row names a target.
@@ -174,8 +175,8 @@ A library could rely on these.
    - continuations run synchronously by the exit-token and destroy-token cancellation
    - in some runs, the completion of a scene load that finished during shutdown
 
-   Nothing else ran. No Console message followed the call in any of the six runs, and the last line of the frame was
-   written 0.1 to 1.2 s after it. [measured: `results/player-*.exit.txt`, summary f, "Repeat runs"]
+   Nothing else ran, and no Console message followed the call in any of the six runs. [measured:
+   `results/player-*.exit.txt`, summary f, "Repeat runs"]
 8. **Thread hops work as named.** `Awaitable.BackgroundThreadAsync()` continues on a thread-pool thread and
    `MainThreadAsync()` returns to the main thread. [measured: thread-hop rows]
 
@@ -302,16 +303,18 @@ On Unity 7, every way of making a new project measured here gives **domain reloa
 
 ## Runtimes and builds
 
-Each runtime line is printed by the probe itself (`env` line of every log). [measured]
+Each runtime line is printed by the probe itself (`env` line of every log). The table has no durations: the
+`seconds=` fields of the `.exit.txt` files are wall-clock time taken under load average > 200 and are not a
+measurement. [measured]
 
-| target | raw logs | runtime | build | run |
+| target | logs in `results/` | runtime | build | process exit code (run2 / run3) |
 |---|---|---|---|---|
-| Editor 6000.0.85f2 | `editor-6000.0.85f2-run2.tsv`, `-run3.tsv` | Mono 6.13.0, `debugBuild=True` | batch-mode Editor, `-nographics` | exit 0, 154 s / 113 s |
-| Editor 7000.0.0a23 | `editor-7000.0.0a23-run2.tsv`, `-run3.tsv` | CoreCLR, .NET 10.0.10-dev, `debugBuild=True` | same | exit 0, 197 s / 133 s |
-| Player 6000.0.85f2 IL2CPP | `player-6000.0.85f2-il2cpp-run2.tsv`, `-run3.tsv` | IL2CPP | Release C++, OptimizeSpeed, built in 140 s | exit 0, 20 s / 18 s |
-| Player 6000.0.85f2 Mono | `player-6000.0.85f2-mono-run2.tsv`, `-run3.tsv` | Mono 6.13.0 | built in 51 s (see Failures) | exit 0, 19 s / 16 s |
-| Player 7000.0.0a23 CoreCLR | `player-7000.0.0a23-coreclr-run2.tsv`, `-run3.tsv` | CoreCLR, .NET 10.0.10-dev | built in 169 s | exit 0, 27 s / 30 s |
-| Player 7000.0.0a23 IL2CPP | U7IL2CPP-ROW | | | |
+| Editor 6000.0.85f2 | `editor-6000.0.85f2-run2.compact.tsv`, `-run3.compact.tsv` | Mono 6.13.0, `debugBuild=True` | batch-mode Editor, `-nographics` | 0 / 0 |
+| Editor 7000.0.0a23 | `editor-7000.0.0a23-run2.compact.tsv`, `-run3.compact.tsv` | CoreCLR, .NET 10.0.10-dev, `debugBuild=True` | same | 0 / 0 |
+| Player 6000.0.85f2 IL2CPP | `player-6000.0.85f2-il2cpp-run2.tsv`, `-run3.tsv` | IL2CPP | Release C++, OptimizeSpeed | 0 / 0 |
+| Player 6000.0.85f2 Mono | `player-6000.0.85f2-mono-run2.tsv`, `-run3.tsv` | Mono 6.13.0 | see Failures (build exit code) | 0 / 0 |
+| Player 7000.0.0a23 CoreCLR | `player-7000.0.0a23-coreclr-run2.tsv`, `-run3.tsv` | CoreCLR, .NET 10.0.10-dev | | 0 / 0 |
+| Player 7000.0.0a23 IL2CPP | none: **not measured** | | not built (see "Not verified") | |
 
 All players:
 - non-development (`debugBuild=False`), macOS arm64, `-releaseCodeOptimization`, managed stripping Minimal
@@ -375,8 +378,14 @@ Machine: see Environment.
   or runs to completion. Only the await was observed.
 - Whether pending `async` state machines leaked by the Unity 7 Editor (reported "not collected") are freed later. The
   sentinels' finalizers did not run on CoreCLR before the Editor exited.
-- Size: each Editor log is about 380 kB, above the ~200 kB guideline. They are the raw data the assignment asks for
-  in `results/`, so they were kept there; `work/` holds the Unity logs.
+- The 7000.0.0a23 IL2CPP player. It was not built: free disk space stayed below the build script's limit while about
+  15 agents shared the machine, and the lead then dropped it from this task. `./build-player.sh 7000.0.0a23 il2cpp`
+  followed by `./run-player.sh 7000.0.0a23 il2cpp run2` (and `run3`) would add it; the build writes about 2 GB.
+- The full Editor logs (about 380 kB each) are over the 200 kB limit for `results/`. They stay in `work/raw/`, which
+  is not committed; `results/` holds the compact logs derived from them (see "Which file holds what"). The compact
+  logs reproduce `results/summary.md` exactly (`summarize.py --compact` checks this). They do not contain the rows
+  the summary never reads: the wall-clock column and the redundant rows of matrix probes listed there. Those rows
+  exist only in `work/raw/`.
 
 ## Method
 
@@ -385,7 +394,22 @@ per observation, file closed after every line (the process may be quitting or th
 Columns: sequence number (continues across domain reloads), monotonic milliseconds, `Time.frameCount`, managed
 thread id, main thread or not, `Application.isPlaying`, a random id of the scripting domain (changes on every domain
 reload), session label, group, cell, event, detail. Values that Unity only allows on the main thread are cached and
-prefixed with `~` when a line is written from another thread.
+prefixed with `~` when a line is written from another thread. The milliseconds were taken under load average > 200;
+nothing in this README or in `results/summary.md` uses them. Frame offsets and orders are behaviour, not timing.
+
+### Which file holds what
+
+| file | content |
+|---|---|
+| `results/player-<version>-<backend>-run2.tsv`, `-run3.tsv` | full observation log of one player process (all columns) |
+| `results/player-<version>-<backend>-<run>.exit.txt`, `.build.txt` | the player's exit code; the build settings the build script read back |
+| `results/editor-<version>-<run>.compact.tsv` | compact Editor log: every row `summarize.py` reads, without the `ms` column. Inside the pending-await matrix it keeps per probe cell only the rows that decide the cell: the first resume or throw, the first touch after it, the `OnDestroy` row when it decides "before/after OnDestroy", the `await-start` and `collected` rows of a cell that never resumed, and every `loop-iter` / `loop-threw` row. `^` in the domain and session columns means "same as the row above". |
+| `work/raw/editor-<version>-<run>.tsv` (not committed) | full Editor log; `summarize.py` prefers it when present |
+| `results/editor-<version>-<run>.exit.txt` | Editor exit code |
+| `results/summary.md` | every table, generated by `summarize.py` from the logs above |
+| `results/fresh-defaults-<version>.txt` | Enter Play Mode settings of the bundled templates and of `-createProject` |
+| `results/v1-three-sessions/*.excerpt.tsv` | first harness iteration: settings lines and `Task`-loop lines (full logs in `work/v1-three-sessions/`, not committed) |
+| `results/failed/` | log and main-thread stack of the windowed player that hung |
 
 - **Pending-await matrix** (`Conductor.Group`): for every await kind (13 kinds, below) and every token (none,
   `destroyCancellationToken`, `Application.exitCancellationToken`), one `AwaitProbe` component on its own GameObject
@@ -439,14 +463,20 @@ The await kinds: coroutine `yield return null`; `Awaitable.NextFrameAsync`, `Wai
 
 ```bash
 cd docs/design/2.0/experiments/lifetimes
-./run-editor.sh 6000.0.85f2 run2          # Editor, four play sessions -> results/editor-6000.0.85f2-run2.tsv
+./run-editor.sh 6000.0.85f2 run2          # Editor, four play sessions -> work/raw/editor-6000.0.85f2-run2.tsv
 ./run-editor.sh 7000.0.0a23 run2          # and run3 of both, for the repeat comparison
 ./build-player.sh 6000.0.85f2 il2cpp      # also: mono
 ./build-player.sh 7000.0.0a23 coreclr     # also: il2cpp
 ./run-player.sh 6000.0.85f2 il2cpp run2   # -> results/player-6000.0.85f2-il2cpp-run2.tsv (+ .exit.txt); also run3
 ./fresh-defaults.sh 6000.0.85f2           # Enter Play Mode defaults of templates and of -createProject
-python3 summarize.py                      # -> results/summary.md
+python3 summarize.py --compact            # work/raw/*.tsv -> results/*.compact.tsv, checks they give the same summary,
+                                          # writes results/summary.md
+python3 summarize.py                      # -> results/summary.md (from work/raw/ when present, else the compact logs)
+python3 summarize.py --from-compact       # from the committed files only
 ```
+
+`run-editor.sh`, `build-player.sh` and `fresh-defaults.sh` refuse to start a Unity process when less than 25 GB is
+free or another Unity process of this experiment is running (`preflight_unity` in `_common.sh`).
 
 `setup.sh` generates the throwaway projects `work/proj` (Unity 6) and `work-u7/proj` (Unity 7) from `src/`; both are
 git-ignored. Dependencies are restored at run time: UniTask 2.5.10 (Unity 6) / 2.5.11 (Unity 7) from OpenUPM
@@ -456,8 +486,9 @@ watchdog (`_common.sh`).
 ## Environment
 
 Apple M4 Max (16 cores, 64 GB), macOS 26.4.1, arm64. About 15 other agents were running Unity builds at the same
-time (load average up to 250): frame counts and milliseconds in the logs are not benchmarks. Editors run with
-`-batchmode -nographics`, so nothing renders in the Editor runs.
+time (load average up to 250). This experiment measures no time: frame offsets, orders, exception types and Console
+lines are behaviour, and no wall-clock number is reported. Editors run with `-batchmode -nographics`, so nothing
+renders in the Editor runs.
 
 ## Sources read (cited)
 

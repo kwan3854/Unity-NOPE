@@ -8,6 +8,17 @@ case "$UNITY_VERSION" in
 esac
 P="$WORK/proj"
 RESULTS="$HERE/results"
+RAW="$HERE/work/raw"   # full Editor logs (over 200 kB, git-ignored); summarize.py --compact derives results/*.compact.tsv
+
+# preflight_unity: shared-machine rules (2026-12-09) before starting an Editor or a build: at least 25 GB free and no
+# other Unity Editor of this experiment running. Prints the Unity processes it sees.
+preflight_unity() {
+  local free_kb
+  free_kb=$(df -k "$HERE" | awk 'NR==2 {print $4}')
+  if [ "$free_kb" -lt 26214400 ]; then echo "refusing: $((free_kb / 1048576)) GB free, need 25 GB" >&2; return 2; fi
+  pgrep -fl 'Unity.app/Contents/MacOS/Unity' >&2 || true
+  if pgrep -f "Unity.app/Contents/MacOS/Unity.*$HERE" > /dev/null; then echo "refusing: a Unity process of this experiment is running" >&2; return 2; fi
+}
 
 # run_with_watchdog <seconds> <command...>: runs the command, kills it (by PID, only this one) after <seconds>.
 run_with_watchdog() {

@@ -8,6 +8,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/_common.sh" "${1:-}"
 OUT="$RESULTS/fresh-defaults-$UNITY_VERSION.txt"
+preflight_unity || exit 2
 TPL="$(dirname "$UNITY")/../Resources/PackageManager/ProjectTemplates"
 TMP="$WORK/templates"; rm -rf "$TMP"; mkdir -p "$TMP"
 {

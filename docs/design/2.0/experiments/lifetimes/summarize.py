@@ -1,7 +1,18 @@
 #!/usr/bin/env python3
-"""Builds results/summary.md from the raw observation logs results/*.tsv.
+"""Builds results/summary.md from the observation logs.
 
-usage: python3 summarize.py [results-dir]
+usage: python3 summarize.py                 # summary from the full logs (work/raw/*.tsv when present, else the
+                                            # compact logs results/*.compact.tsv) plus results/*.tsv (player logs)
+       python3 summarize.py --from-compact  # ignore work/raw: build the summary from what is committed
+       python3 summarize.py --compact       # write results/<log>.compact.tsv for every work/raw/<log>.tsv, check that
+                                            # the summary built from them is identical, then write the summary
+
+A compact log keeps every row the summary reads and drops the rest: the `ms` column (wall-clock time, taken under
+load average > 200, not used) and, inside the pending-await matrix, the rows of a probe cell that cannot change its
+outcome (await-start / collected rows of a cell that resumed or threw, OnDestroy rows that do not decide "before /
+after OnDestroy", touch rows other than the first after the resume). Rows of every other group (callback order,
+signals, Awaitable API, uncaught exceptions, Editor state) are kept as is. In the domain and session columns `^`
+means "same value as the row above".
 
 Every log line is one observation: seq, ms, frame, thread id, main thread (1/0), isPlaying (1/0), domain id,
 session, group, cell, event, detail. A probe group starts with a 'begin' line, the event under test sits between
@@ -17,7 +28,10 @@ import sys
 from collections import OrderedDict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-RESULTS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "results")
+RESULTS = os.path.join(HERE, "results")
+RAW = os.path.join(HERE, "work", "raw")  # full logs over 200 kB (git-ignored)
+REPEAT = "^"  # compact logs: "same value as the row above" in the domain and session columns
+COLUMNS = ["seq", "ms", "frame", "tid", "main", "playing", "domain", "session", "group", "cell", "event", "detail"]
 
 KINDS = ["Coroutine", "AwNextFrame", "AwSeconds", "AwWebRequest", "AwLoadScene", "UtYield", "UtNextFrame", "UtDelay",
          "UtDelayImm", "UtWebRequest", "UtLoadScene", "TaskYield", "TaskDelay"]
@@ -74,12 +88,17 @@ def read(path):
     with open(path, newline="") as f:
         r = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
         header = next(r)
+        prev = {}
         for line in r:
-            if len(line) < 12:
-                line += [""] * (12 - len(line))
+            if len(line) < len(header):
+                line += [""] * (len(header) - len(line))
             d = dict(zip(header, line))
+            for c in ("domain", "session"):
+                if d.get(c) == REPEAT:
+                    d[c] = prev[c]
+                prev[c] = d.get(c)
             d["seq"] = int(d["seq"])
-            d["t"] = float(d["ms"])
+            d["t"] = float(d["ms"]) if d.get("ms") not in (None, "") else None
             fr = d["frame"].lstrip("~")
             d["f"] = int(fr) if re.match(r"^-?\d+$", fr) else None
             rows.append(d)
@@ -153,10 +172,7 @@ def phase(inst, r, marks):
         return "after Quit()"
     if r["f"] is None or inst.call["f"] is None:
         return "?"
-    n = r["f"] - inst.call["f"]
-    if n <= 2:
-        return "+%d" % n
-    return "+%d f/%d ms" % (n, round(r["t"] - inst.call["t"]))
+    return "+%d" % (r["f"] - inst.call["f"])
 
 
 def collected_text(lines):
@@ -220,13 +236,89 @@ def loop_outcome(inst, cell, marks):
     return s
 
 
-def load_targets():
+def log_files(from_compact=False):
+    """name -> path: work/raw/<name>.tsv (full) wins over results/<name>.compact.tsv; results/<name>.tsv is full."""
+    files = {}
+    for p in glob.glob(os.path.join(RESULTS, "*.tsv")):
+        b = os.path.basename(p)
+        files[b[:-len(".compact.tsv")] if b.endswith(".compact.tsv") else b[:-4]] = p
+    if not from_compact:
+        for p in glob.glob(os.path.join(RAW, "*.tsv")):
+            files[os.path.basename(p)[:-4]] = p
+    return files
+
+
+def load_targets(from_compact=False):
     order = ["editor-6000", "editor-7000", "player-6000.0.85f2-il2cpp", "player-6000.0.85f2-mono",
              "player-7000.0.0a23-coreclr", "player-7000.0.0a23-il2cpp"]
-    files = [p for p in glob.glob(os.path.join(RESULTS, "*.tsv"))]
-    files.sort(key=lambda p: (next((i for i, o in enumerate(order) if os.path.basename(p).startswith(o)), 99),
-                              os.path.basename(p)))
-    return OrderedDict((os.path.basename(p)[:-4], read(p)) for p in files)
+    files = log_files(from_compact)
+    names = sorted(files, key=lambda n: (next((i for i, o in enumerate(order) if n.startswith(o)), 99), n))
+    return OrderedDict((n, read(files[n])) for n in names)
+
+
+PROBE_CELL = re.compile(r"^(loop:)?(%s)/(%s)$" % ("|".join(KINDS), "|".join(TOKS)))
+
+
+def compact_rows(rows):
+    """The rows of a full log that the summary reads (see the module docstring)."""
+    keep = set()
+    marks = landmarks(rows)
+    for inst in instances(rows):
+        cells = OrderedDict()
+        for r in inst.lines:
+            if inst.group in EVENTS and PROBE_CELL.match(r["cell"]):
+                cells.setdefault(r["cell"], []).append(r)
+        for cell, lines in cells.items():
+            if cell.startswith("loop:"):
+                keep.add(lines[0]["seq"])
+                keep.update(r["seq"] for r in lines if r["event"] == "loop-iter")
+                end = next((r for r in lines if r["event"] == "loop-threw"), None)
+                if end is not None:
+                    keep.add(end["seq"])
+                else:
+                    c = next((r for r in lines if r["event"] == "collected"), None)
+                    if c is not None:
+                        keep.add(c["seq"])
+                continue
+            windowed = inst.group[:2] in ("a-", "a2", "b-", "c1", "c2")
+            if windowed and inst.end is not None:
+                lines = [r for r in lines if r["seq"] <= inst.end["seq"]]
+            start = next((r for r in lines if r["event"] == "await-start"), None)
+            res = next((r for r in lines if r["event"] in ("resumed", "threw")), None)
+            if res is None:
+                if start is not None:
+                    keep.add(start["seq"])
+                c = next((r for r in lines if r["event"] == "collected"), None)
+                if c is not None:
+                    keep.add(c["seq"])
+                continue
+            keep.add(res["seq"])
+            touch = next((r for r in lines if r["event"] in ("touch-ok", "touch-threw") and r["seq"] > res["seq"]), None)
+            if touch is not None:
+                keep.add(touch["seq"])
+            od = next((r for r in lines if r["event"] == "OnDestroy"), None)
+            if od is not None and phase(inst, res, marks) in ("@call", "+0", "teardown", "after Quit()"):
+                keep.add(od["seq"])
+    probe_seqs = set()
+    for inst in instances(rows):
+        if inst.group in EVENTS:
+            probe_seqs.update(r["seq"] for r in inst.lines if PROBE_CELL.match(r["cell"]))
+    return [r for r in rows if r["seq"] in keep or r["seq"] not in probe_seqs]
+
+
+def write_compact(rows, path):
+    cols = [c for c in COLUMNS if c != "ms"]
+    prev = {}
+    with open(path, "w", newline="") as f:
+        f.write("\t".join(cols) + "\n")
+        for r in rows:
+            vals = []
+            for c in cols:
+                v = str(r["seq"]) if c == "seq" else r[c]
+                if c in ("domain", "session"):
+                    v, prev[c] = (REPEAT if prev.get(c) == v else v), v
+                vals.append(v)
+            f.write("\t".join(vals) + "\n")
 
 
 def label_of(name):
@@ -310,18 +402,17 @@ def first(rows, **kw):
     return None
 
 
-def main():
-    targets = load_targets()
+def render(targets, sources):
     cols = columns(targets)
     out = ["# Lifetimes: summary of the raw logs", "",
-           "Generated by `summarize.py` from `results/*.tsv`; do not edit by hand. Machine: Apple M4 Max, macOS 26.4.1, "
-           "loaded by other agents' Unity builds (frame counts and milliseconds are not benchmarks).", "",
+           "Generated by `summarize.py`; do not edit by hand. Sources: " + sources + ". Machine: Apple M4 Max, macOS "
+           "26.4.1, load average above 200 from other agents' Unity builds while the logs were taken: no wall-clock "
+           "time is reported; frame offsets and orders are behaviour, not timing.", "",
            "Columns: `Editor ... DR on` = play session s1 of an Editor log (domain reload enabled), `DR off` = session s3 "
            "(domain reload disabled). Player columns are one process each: non-development macOS arm64 build, "
            "`-releaseCodeOptimization`, managed stripping Minimal, IL2CPP C++ configuration Release, run with "
            "`-batchmode -nographics`.", "",
-           "Cell vocabulary: `resumes +N` = the continuation ran N frames after the frame of the event call "
-           "(`+N f/X ms` when more than 2 frames); `@call` = synchronously inside the event call; `teardown` = after the "
+           "Cell vocabulary: `resumes +N` = the continuation ran N frames after the frame of the event call; `@call` = synchronously inside the event call; `teardown` = after the "
            "exit call returned, while play-mode objects are being destroyed (`isPlaying` still true); `exiting` = same, "
            "`isPlaying` already false, before `EnteredEditMode`; `edit` = edit mode after leaving play mode; `next play "
            "session` = the following Enter Play Mode; `after Quit()` = after `Application.Quit()` returned. "
@@ -522,10 +613,10 @@ def main():
     # ------------------------------------------------------------ repeatability
     out.append("## Repeat runs\n")
     out.append("Every matrix cell of every `run3` log compared with `run2` of the same target and column. Differences "
-               "in timing only (`+1` vs `+N f/X ms`) are ignored; `+0` / `@call` vs a later frame is a difference. The first harness iteration (`results/v1-three-sessions/`, a "
+               "in frame offset only (`+1` vs `+N`) are ignored; `+0` / `@call` vs a later frame is a difference. The first harness iteration (`results/v1-three-sessions/`, a "
                "different session layout) is not compared.\n")
-    def norm(v):  # keeps "same frame" (+0, @call) apart from "a later frame" (+1, +2, +N f/X ms)
-        return re.sub(r"\+(\d+)( f/\d+ ms)?", lambda m: "+0" if m.group(1) == "0" else "+later", v)
+    def norm(v):  # keeps "same frame" (+0, @call) apart from "a later frame" (+1, +2, +N)
+        return re.sub(r"\+(\d+)", lambda m: "+0" if m.group(1) == "0" else "+later", v)
     diffs = []
     base = {c[1]: c for c in columns(targets, "run2")}
     compared = []
@@ -562,11 +653,46 @@ def main():
 
     # ------------------------------------------------------------ player exit
     out.append("## Player process exit\n")
+    out.append("Exit code of each player process. The `seconds=` field of the `.exit.txt` files is wall-clock time "
+               "taken under load average > 200 and is not reported.\n")
     for path in sorted(glob.glob(os.path.join(RESULTS, "player-*.exit.txt"))):
-        out.append("- `%s`: %s" % (os.path.basename(path), open(path).read().strip()))
+        m = re.search(r"exit=(\S+)", open(path).read())
+        out.append("- `%s`: exit=%s" % (os.path.basename(path), m.group(1) if m else "?"))
     out.append("")
+    return "\n".join(out) + "\n"
 
-    open(os.path.join(RESULTS, "summary.md"), "w").write("\n".join(out) + "\n")
+
+def sources_text(from_compact):
+    files = log_files(from_compact)
+    full = sorted(n for n, p in files.items() if os.path.dirname(p) == RAW)
+    comp = sorted(n for n, p in files.items() if p.endswith(".compact.tsv"))
+    rest = sorted(n for n, p in files.items() if os.path.dirname(p) == RESULTS and not p.endswith(".compact.tsv"))
+    parts = []
+    if full:
+        parts.append("full logs `work/raw/{%s}.tsv` (not committed)" % ",".join(full))
+    if comp:
+        parts.append("compact logs `results/{%s}.compact.tsv`" % ",".join(comp))
+    if rest:
+        parts.append("`results/{%s}.tsv`" % ",".join(rest))
+    return "; ".join(parts)
+
+
+def main():
+    args = sys.argv[1:]
+    if "--compact" in args:
+        for p in sorted(glob.glob(os.path.join(RAW, "*.tsv"))):
+            name = os.path.basename(p)[:-4]
+            dst = os.path.join(RESULTS, name + ".compact.tsv")
+            write_compact(compact_rows(read(p)), dst)
+            print("wrote %s (%d bytes)" % (dst, os.path.getsize(dst)))
+        a = render(load_targets(False), "")
+        b = render(load_targets(True), "")
+        if a != b:
+            sys.exit("compact logs do not reproduce the summary of the full logs")
+        print("check: the summary from the compact logs equals the summary from the full logs")
+    from_compact = "--from-compact" in args
+    text = render(load_targets(from_compact), sources_text(from_compact))
+    open(os.path.join(RESULTS, "summary.md"), "w").write(text)
     print("wrote", os.path.join(RESULTS, "summary.md"))
 
 
