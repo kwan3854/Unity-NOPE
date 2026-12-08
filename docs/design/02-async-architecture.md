@@ -150,7 +150,7 @@ visible the compiler reports CS0121.
 | none | compiles |
 | `NOPE_UNITASK` | compiles |
 | `NOPE_AWAITABLE` | compiles (the `Awaitable` paths are valid code; the *tests* and the sample are not, see #55) |
-| both | 8 × CS0121 inside the package (`MapSafe`, `BindSafe`), tracked in #46; compiles since #116 (merged into `develop` for 1.4.2) |
+| both | 8 × CS0121 inside the package (`MapSafe`, `BindSafe`), tracked in #46; compiles since #116 (released in 1.5.0) |
 
 Fixing the eight internal call sites is not the end of it. With both defines, *user* code hits the same error
 whenever no other argument picks the backend: a method on a plain `Result<T, E>` or `Maybe<T>` (`Map`, `Bind`,

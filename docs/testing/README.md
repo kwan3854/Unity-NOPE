@@ -202,7 +202,7 @@ The default test selection, `--tests suite`, is every test of the test project e
 | Hand-seeded behavior mutants killed | 38 of 72 | 47 of the audit's 72; with D15, added in the review of #63, 48 of 73 | all |
 | Cancellation tests, allocation assertions, invocation-count assertions | 0, 0, 0 | in the `Map` and `Tap` matrices and the allocation suite | part of every family |
 
-The column after #63 sums [baseline.json](baseline.json), which has the values per file and region; coverage is the lowest of the five runs. The runtime there includes the 1.4.2 fixes (#116, #118), which is why it has 484 mutants where the audit's had 474. The runtime's numbers leave out the kit's self-tests and the allocation suite (see [Measuring](#measuring)).
+The column after #63 sums [baseline.json](baseline.json), which has the values per file and region; coverage is the lowest of the five runs. The runtime there includes the 1.5.0 fixes (#116, #118), which is why it has 484 mutants where the audit's had 474. The runtime's numbers leave out the kit's self-tests and the allocation suite (see [Measuring](#measuring)).
 
 Since #73 these numbers are gates ([Gates](#gates)): a change that lowers the mutation score, the coverage or the API references of a runtime file fails CI. The behavior-mutant count is not a gate yet (gate 13, step 2 of #73).
 

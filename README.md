@@ -91,22 +91,24 @@ The following performance measurements were taken in an environment where the NO
      }
    }
    ```
-   To specify a version, use:
+   Without a tag you get the latest commit of `main`, which is always the latest release. Unity pins the commit it installed in `Packages/packages-lock.json`, so a newer release arrives only when you update the package.
+
+   To specify a version, append its tag. Tags have a `v` prefix (`#v1.5.0`, not `#1.5.0`); every version is listed under [Releases](https://github.com/kwan3854/Unity-NOPE/releases):
    ```json
     {
       "dependencies": {
-        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2"
+        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0"
       }
     }
    ```
 2. **Unity Package Manager (Git)**:
     1) `Window → Package Manager`
     2) “+” → “Add package from git URL…”
-    3) Paste `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE` to specify a version, append version tag like `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2`.
+    3) Paste `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE`. To specify a version, append its tag, like `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0`.
 
 3. **OpenUPM**:  
    On CLI, `openupm add com.kwanjoong.nope`.
-3. **Manual Download**:  
+4. **Manual Download**:  
    Clone or download, then place in `Packages/` or `Assets/Plugins`.
 
 > [!NOTE] 

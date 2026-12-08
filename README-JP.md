@@ -26,8 +26,7 @@
 > **定義シンボル**の使い方:  
 > \- **プロジェクト設定**で、UniTaskベースの非同期を使いたい場合は**`NOPE_UNITASK`**を定義してください  
 > \- あるいは内蔵のAwaitable連携を使いたい場合は**`NOPE_AWAITABLE`**（Unity6+）を定義してください  
-> \- 同期メソッドのみを使う予定なら、両方の定義を省略できます  
-> \- *両方を同時に定義しないでください*
+> \- 同期メソッドのみを使う予定なら、両方の定義を省略できます
 
 ---
 
@@ -91,22 +90,24 @@
      }
    }
    ```
-   特定のバージョンを指定する場合:
+   タグを付けない場合は`main`の最新コミットが入ります。`main`は常に最新リリースです。Unityはインストールしたコミットを`Packages/packages-lock.json`に固定するため、新しいリリースはパッケージを更新したときにだけ入ります。
+
+   特定のバージョンを指定する場合は、そのバージョンのタグを付けます。タグには`v`の接頭辞があります（`#1.5.0`ではなく`#v1.5.0`）。すべてのバージョンは[Releases](https://github.com/kwan3854/Unity-NOPE/releases)で確認できます:
    ```json
     {
       "dependencies": {
-        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2"
+        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0"
       }
     }
    ```
 2. **Unity Package Manager (Git)**:
     1) `Window → Package Manager`を開く
     2) "+" → "Add package from git URL…"をクリック
-    3) `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE`を貼り付け。特定のバージョンを使用するには`https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2`のようにバージョンタグを追加します。
+    3) `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE`を貼り付け。特定のバージョンを使用するには`https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0`のようにそのバージョンのタグを追加します。
 
 3. **OpenUPM**:  
    コマンドラインで`openupm add com.kwanjoong.nope`を実行。
-3. **手動ダウンロード**:  
+4. **手動ダウンロード**:  
    リポジトリをクローンまたはダウンロードし、`Packages/`または`Assets/Plugins`に配置。
 
 > [!NOTE] 
@@ -114,7 +115,7 @@
 > - **UniTask**連携を使うには`NOPE_UNITASK`
 > - Unity6+の内蔵**Awaitable**連携を使うには`NOPE_AWAITABLE`
 > - 同期メソッドのみを使う場合は、両方とも省略可能
-> - *両方を同時に定義しないでください*
+> - 両方を定義することもできますが、その場合`async`ラムダに明示的な戻り値の型が必要になることがあります（[両方を定義する場合](#両方を定義する場合)を参照）
 
 ---
 
@@ -735,6 +736,29 @@ var query =
 
 **`NOPE_UNITASK`**を定義すると、Map/Bindなどに`UniTask<Result<T,E>>` / `UniTask<Maybe<T>>`オーバーロードが追加されます。  
 **`NOPE_AWAITABLE`**（Unity6+）を定義すると、`Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>`オーバーロードが追加されます。
+
+### 両方を定義する場合
+
+`NOPE_UNITASK`と`NOPE_AWAITABLE`を同時に定義することもできます。その場合、多くの非同期オーバーロードが`UniTask`用と`Awaitable`用の2つずつ存在し、`async`ラムダはそれ自体の戻り値の型を持ちません。呼び出しのほかの部分がバックエンドを決めない場合、C#はどちらも選べず、CS0121（"The call is ambiguous"）を報告します。これは`async`ラムダを次のものに渡したときに起こります:
+
+- タスクではない通常の`Result<T, E>`または`Maybe<T>`のメソッド（`Map`、`Bind`、`Tap`、`Match`など）
+- タスクではない通常のシーケンスのメソッド（非同期の述語を取る`TryFirst` / `TryLast`、非同期のセレクターを取る`Choose`）
+- 静的ファクトリーメソッド: `Result.Of`、`Result.SuccessIf`、`Result.FailureIf`
+
+タスク（`UniTask`または`Awaitable`）に対して呼び出す場合はバックエンドがすでに決まっているため、`async`ラムダは通常どおりコンパイルされます。`uniTaskResult.Map(async x => await LoadAsync(x))`は`UniTask`のオーバーロードにバインドされます。
+
+あいまいになる場合は、次のいずれかの方法でコンパイラーに戻り値の型を伝えてください:
+
+```csharp
+result.Map(async x => await LoadAsync(x));             // 両方を定義するとCS0121
+
+result.Map(x => LoadAsync(x));                         // OK: ラムダがUniTask<T>（またはAwaitable<T>）を返す
+result.Map(LoadAsync);                                 // OK: メソッドグループ
+result.Map((Func<int, UniTask<string>>)(async x =>     // OK: 明示的なデリゲート型
+    await LoadAsync(x)));
+```
+
+どちらか一方だけを定義した場合、`async`ラムダは通常どおり動作します。NOPEが`NOPE_AWAITABLE`を自動で定義することはありません。
 
 ### 同期 ↔ 非同期ブリッジング
 
