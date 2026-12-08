@@ -130,7 +130,8 @@ jobs:
     # and comments. This job has no checkout and only the permission to write issues.
     name: Open or update the nightly failure issue
     needs: laws
-    if: failure() && github.event_name == 'schedule'
+    # DEMO for PR #143, reverted by the next commit: a pull_request run may open the issue too.
+    if: failure() && (github.event_name == 'schedule' || github.event_name == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
