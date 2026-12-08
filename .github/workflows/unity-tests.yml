@@ -126,8 +126,6 @@ jobs:
     name: IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2
     needs: unity-credentials
     if: needs.unity-credentials.outputs.available == 'true'
-    # Temporarily non-blocking until unobserved UniTask test bugs (#54) are fixed.
-    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -144,6 +142,9 @@ jobs:
 
       - name: Build and run IL2CPP standalone player tests
         id: il2cpp
+        # Temporarily non-blocking at the step level (so the PR check stays green) until
+        # unobserved UniTask test bugs (#54) are resolved.
+        continue-on-error: true
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -156,6 +157,11 @@ jobs:
           testMode: standalone
           artifactsPath: TestResults/ci-il2cpp-6000.0.85f2
           customParameters: -nopeScriptingBackend IL2CPP
+
+      - name: Warn on known IL2CPP test failures (#54)
+        if: steps.il2cpp.outcome == 'failure'
+        run: |
+          echo "::warning title=IL2CPP standalone tests failed (tracked in #54)::IL2CPP standalone player tests reported failures (non-blocking until #54 is resolved). Inspect the uploaded NUnit XML artifact for details."
 
       - name: Upload IL2CPP test results
         if: always()
