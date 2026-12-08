@@ -101,10 +101,25 @@ namespace NOPE.Tools.Tests
         [Test]
         public void Catalogue_MutantsAddedAfterTheAudit()
         {
-            var added = LoadCatalogue().Mutants.Where(mutant => mutant.Added != null).Select(mutant => mutant.Id);
+            var added = LoadCatalogue().Mutants.Where(mutant => mutant.Added != null).ToList();
 
-            // D15 is mutant M11 of the review of PR #124: the UniTask X7 test did not notice it.
-            Assert.That(added, Is.EqualTo(new[] { "D15" }));
+            // D15 is mutant M11 of the review of PR #124; area PRs (starting with #69) add mutants for their files.
+            Assert.That(added.Select(mutant => mutant.Id), Does.Contain("D15"));
+            Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
+        }
+
+        [TestCase(BuildRegions.None, NOPE.Tools.BehaviorMutants.Program.UniTaskTestProject)]
+        [TestCase(BuildRegions.UniTask, NOPE.Tools.BehaviorMutants.Program.UniTaskTestProject)]
+        [TestCase(BuildRegions.Awaitable, NOPE.Tools.BehaviorMutants.Program.AwaitableTestProject)]
+        public void TestProjectFor_SelectsTheProjectThatCompilesTheRegion(string region, string expectedProject)
+        {
+            Assert.That(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(region), Is.EqualTo(expectedProject));
+        }
+
+        [Test]
+        public void TestProjectFor_RejectsAnUnknownRegion()
+        {
+            Assert.Throws<InvalidDataException>(() => NOPE.Tools.BehaviorMutants.Program.TestProjectFor("UNITY_EDITOR"));
         }
 
         [Test]

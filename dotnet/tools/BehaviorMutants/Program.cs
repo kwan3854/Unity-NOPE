@@ -13,8 +13,9 @@ namespace NOPE.Tools.BehaviorMutants
     ///
     /// Each mutant is one defect that Stryker's operators do not produce: a callback task that is not
     /// awaited, a callback that runs twice, a lost error instance, and so on. The runner applies one
-    /// mutant at a time to a snapshot of the runtime sources, runs dotnet/tests/NOPE.Tests (net9.0,
-    /// Release) against it, and reports whether a test failed (killed) or not (survived).
+    /// mutant at a time to a snapshot of the runtime sources, runs dotnet/tests/NOPE.Tests (for regions
+    /// none and NOPE_UNITASK) or dotnet/tests/NOPE.Tests.Awaitable (for region NOPE_AWAITABLE) on net9.0
+    /// Release against it, and reports whether a test failed (killed) or not (survived).
     ///
     ///   BehaviorMutants [--tests suite|legacy] [--only A01,B07] [--rev COMMIT] [--keep]
     ///   BehaviorMutants --check
@@ -33,8 +34,21 @@ namespace NOPE.Tools.BehaviorMutants
     /// </summary>
     internal static class Program
     {
-        private const string TestProject = "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj";
+        internal const string UniTaskTestProject = "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj";
+        internal const string AwaitableTestProject = "dotnet/tests/NOPE.Tests.Awaitable/NOPE.Tests.Awaitable.csproj";
         private static readonly TimeSpan TestTimeout = TimeSpan.FromMinutes(15);
+
+        /// <summary>The test project that compiles and tests a mutant in <paramref name="region"/>.</summary>
+        internal static string TestProjectFor(string region)
+        {
+            return region switch
+            {
+                "none" => UniTaskTestProject,
+                "NOPE_UNITASK" => UniTaskTestProject,
+                "NOPE_AWAITABLE" => AwaitableTestProject,
+                _ => throw new InvalidDataException("unknown build region: " + region),
+            };
+        }
 
         private static int Main(string[] args)
         {
@@ -114,12 +128,40 @@ namespace NOPE.Tools.BehaviorMutants
 
         private static int Run(string snapshot, string root, IReadOnlyList<Mutant> mutants, TestSelection selection, string revision)
         {
-            var baseline = RunTests(snapshot, selection);
-            Console.WriteLine("unmutated sources at " + revision + ": " + baseline.Status + " (" + baseline.Detail + ")");
-            if (baseline.Status != Catalogue.Survived)
+            var projectsNeeded = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var mutant in mutants)
             {
-                Console.WriteLine("The unmutated sources must pass before mutants are run.");
-                return 2;
+                if (selection == TestSelection.Legacy && mutant.Region == "NOPE_AWAITABLE") continue;
+                projectsNeeded.Add(TestProjectFor(mutant.Region));
+            }
+
+            foreach (var testProject in projectsNeeded.OrderBy(project => project, StringComparer.Ordinal))
+            {
+                if (!File.Exists(Path.Combine(snapshot, testProject)))
+                {
+                    Console.WriteLine("The snapshot of " + revision + " has no " + testProject + ".");
+                    return 2;
+                }
+
+                // Restore once before testing (relative to dotnet/, avoiding symlink path mismatches on macOS
+                // and transitive project-reference misses under `dotnet test -f net9.0`).
+                var relativeProject = testProject.Substring("dotnet/".Length);
+                var restoreOutput = Shell.Execute(
+                    "dotnet", new[] { "restore", relativeProject, "--nologo", "-v", "q" },
+                    Path.Combine(snapshot, "dotnet"), TestTimeout, out var restoreTimedOut, out var restoreExit);
+                if (restoreTimedOut || restoreExit != 0)
+                {
+                    Console.WriteLine("restore failed for " + testProject + ": " + restoreOutput);
+                    return 2;
+                }
+
+                var baseline = RunTests(snapshot, testProject, selection);
+                Console.WriteLine("unmutated sources at " + revision + " (" + Path.GetFileNameWithoutExtension(testProject) + "): " + baseline.Status + " (" + baseline.Detail + ")");
+                if (baseline.Status != Catalogue.Survived)
+                {
+                    Console.WriteLine("The unmutated sources must pass before mutants are run.");
+                    return 2;
+                }
             }
 
             var killed = new List<string>();
@@ -146,14 +188,22 @@ namespace NOPE.Tools.BehaviorMutants
 
                 var watch = Stopwatch.StartNew();
                 TestRun run;
-                try
+                if (selection == TestSelection.Legacy && mutant.Region == "NOPE_AWAITABLE")
                 {
-                    File.WriteAllText(path, mutated);
-                    run = RunTests(snapshot, selection);
+                    run = new TestRun(Catalogue.Survived, "legacy tests do not compile NOPE_AWAITABLE");
                 }
-                finally
+                else
                 {
-                    File.WriteAllText(path, original);
+                    var testProject = TestProjectFor(mutant.Region);
+                    try
+                    {
+                        File.WriteAllText(path, mutated);
+                        run = RunTests(snapshot, testProject, selection);
+                    }
+                    finally
+                    {
+                        File.WriteAllText(path, original);
+                    }
                 }
 
                 // A mutant that does not compile, or whose run cannot be read, is a broken catalogue entry, not a kill.
@@ -201,11 +251,11 @@ namespace NOPE.Tools.BehaviorMutants
             return differing.Count > 0 || unrecorded.Count > 0 ? 1 : 0;
         }
 
-        private static TestRun RunTests(string snapshot, TestSelection selection)
+        private static TestRun RunTests(string snapshot, string testProject, TestSelection selection)
         {
             var arguments = new List<string>
             {
-                "test", Path.Combine(snapshot, TestProject), "-c", "Release", "-f", "net9.0", "--nologo", "-v", "q",
+                "test", testProject.Substring("dotnet/".Length), "-c", "Release", "-f", "net9.0", "--no-restore", "--nologo", "-v", "q",
                 "-p:TreatWarningsAsErrors=false", "-p:RunAnalyzers=false", "-p:EnforceCodeStyleInBuild=false",
             };
             if (selection.Filter != null)
@@ -259,7 +309,7 @@ namespace NOPE.Tools.BehaviorMutants
                 Shell.Execute("git", new[] { "-C", repository, "archive", "--format=tar", "--output=" + archive, revision }, repository, TimeSpan.FromMinutes(5), out _, out _);
                 if (!File.Exists(archive)) throw new InvalidOperationException("git archive " + revision + " failed.");
                 Shell.Execute("tar", new[] { "-xf", archive, "-C", snapshot }, repository, TimeSpan.FromMinutes(5), out _, out _);
-                if (!File.Exists(Path.Combine(snapshot, TestProject))) throw new InvalidOperationException("The snapshot of " + revision + " has no " + TestProject + ".");
+                if (!File.Exists(Path.Combine(snapshot, UniTaskTestProject))) throw new InvalidOperationException("The snapshot of " + revision + " has no " + UniTaskTestProject + ".");
             }
             finally
             {
