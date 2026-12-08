@@ -29,7 +29,7 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `build/NOPE.Runtime.globalconfig` | Analyzer rule exceptions for the runtime, each with a reason |
 | `api/{core,unitask,awaitable}/PublicAPI.*.txt` | Public API baseline (see below) |
 | `build/NOPE.Suite.targets` | Links `Assets/Tests/TestKit` and `Assets/Tests/Suite` into a test project, as they are |
-| `tests/NOPE.Tests` | The suite with `NOPE_UNITASK`, plus the legacy tests `Assets/Tests/{ResultTests,MaybeTests}`; net8.0 / net9.0 |
+| `tests/NOPE.Tests` | The suite with `NOPE_UNITASK`, plus the legacy tests `Assets/Tests/MaybeTests`; net8.0 / net9.0 |
 | `tests/NOPE.Tests.Awaitable` | The suite with `NOPE_AWAITABLE`, against the Awaitable double; net8.0 / net9.0 |
 | `tests/NOPE.Tests.Plain` | The suite with no defines; net8.0 / net9.0 |
 | `tests/NOPE.TestKit`, `tests/NOPE.TestKit.Tests` | The kit as an assembly of its own and its self-tests (`Assets/Tests/Suite/Kit`), so that mutation testing can mutate the kit; net9.0 |
@@ -59,12 +59,12 @@ The test sources stay in `Assets/Tests` and are shared with Unity.
 
 The suite (`Assets/Tests/TestKit`, `Assets/Tests/Suite`; see `docs/testing/README.md`) is compiled as it is, once per define combination: its tests are synchronous `[Test]` methods that complete their inputs by hand, so they need no PlayerLoop and no rewriting. Tests that need Unity are in the category `UnityOnly` and inside `#if UNITY_5_3_OR_NEWER`; tests that only the .NET builds can run are in the category `DotnetOnly`.
 
-The legacy tests (`Assets/Tests/ResultTests`, `Assets/Tests/MaybeTests`) use Unity-only pieces, which are bridged:
+The legacy tests (`Assets/Tests/MaybeTests`; `ResultTests` was deleted by #65) use Unity-only pieces, which are bridged:
 
 - `[UnityTest]` (`tests/NOPE.Tests/Shims/UnityTestAttribute.cs`): an NUnit attribute that runs the returned `IEnumerator` to completion.
 - `UniTask.ToCoroutine/Delay/DelayFrame/WaitForSeconds/Run`: these depend on Unity's PlayerLoop or have Unity-only overloads, so the NuGet UniTask does not provide them. At build time `build/UnityTestSources.targets` copies the test files into `obj/` and redirects only those calls to `UniTaskCompat`. A `#line` directive keeps errors and stack traces pointing at the original file.
 
-The folders that are compiled are listed as `UnityTestFolder` items in `tests/NOPE.Tests/NOPE.Tests.csproj` (today `ResultTests`, `MaybeTests` and `Regression`, every subfolder included). The build fails if the list is empty, a listed folder has no `*.cs` file, a folder under `Assets/Tests` with `*.cs` files is in neither `UnityTestFolder` nor `UnityTestFolderExcluded` (today `Runner` and `PerformanceBenchmarks`, and `TestKit` and `Suite`, which `build/NOPE.Suite.targets` links instead), or a `*.cs` file sits directly in `Assets/Tests`. CI empties `TestResults`, runs `dotnet test NOPE.sln` and then `.github/scripts/check_test_counts.py --solution NOPE.sln` on the TRX files:
+The folders that are compiled are listed as `UnityTestFolder` items in `tests/NOPE.Tests/NOPE.Tests.csproj` (today `MaybeTests` and `Regression`, every subfolder included). The build fails if the list is empty, a listed folder has no `*.cs` file, a folder under `Assets/Tests` with `*.cs` files is in neither `UnityTestFolder` nor `UnityTestFolderExcluded` (today `Runner` and `PerformanceBenchmarks`, and `TestKit` and `Suite`, which `build/NOPE.Suite.targets` links instead), or a `*.cs` file sits directly in `Assets/Tests`. CI empties `TestResults`, runs `dotnet test NOPE.sln` and then `.github/scripts/check_test_counts.py --solution NOPE.sln` on the TRX files:
 
 - each project in `tests/test-floors.json` needs one result per target framework, with at least `minPassed` passed and at least `minPassed` executed tests (one number or one per framework; skipped or not-run tests do not count) and at most `maxAboveFloor` (10) more, so a run where the tests were compiled out or filtered away fails even though `dotnet test` passed, and a floor that is no longer raised is noticed. A PR that adds tests raises the floor to the new count;
 - a result for a project or framework that is not listed fails;
