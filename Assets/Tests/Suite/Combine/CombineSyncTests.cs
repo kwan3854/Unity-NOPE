@@ -1,4 +1,5 @@
 using System;
+using System.Linq.Expressions;
 using NOPE.Runtime.Core;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
@@ -314,12 +315,45 @@ namespace NOPE.Tests.Suite.Combine
             CollectionAssert.AreEqual(new[] { 1 }, arity1.Value);
             CollectionAssert.AreEqual(new[] { 1, 2, 3, 4, 5, 6 }, arity6.Value);
 
-            // For Combine with Result<Unit, string>, 2 to 5 arguments also bind to the fixed-arity overloads.
+            // For Combine with Result<Unit, string>, both fixed-arity and params return Result<Unit, string>,
+            // so inspect the bound MethodInfo via expression trees (never compiled — AOT/IL2CPP-safe).
+            // Two to five arguments must bind to the fixed-arity overloads; 0, 1 and 6 bind to params.
+            AssertCombineOverload(() => Result.Combine(OkUnit(), OkUnit()), expectedParameters: 2, isParams: false, label: "Combine(2)");
+            AssertCombineOverload(() => Result.Combine(OkUnit(), OkUnit(), OkUnit()), expectedParameters: 3, isParams: false, label: "Combine(3)");
+            AssertCombineOverload(() => Result.Combine(OkUnit(), OkUnit(), OkUnit(), OkUnit()), expectedParameters: 4, isParams: false, label: "Combine(4)");
+            AssertCombineOverload(() => Result.Combine(OkUnit(), OkUnit(), OkUnit(), OkUnit(), OkUnit()), expectedParameters: 5, isParams: false, label: "Combine(5)");
+            AssertCombineOverload(() => Result.Combine(Array.Empty<Result<Unit, string>>()), expectedParameters: 1, isParams: true, label: "Combine(0)");
+            AssertCombineOverload(() => Result.Combine(OkUnit()), expectedParameters: 1, isParams: true, label: "Combine(1)");
+            AssertCombineOverload(() => Result.Combine(OkUnit(), OkUnit(), OkUnit(), OkUnit(), OkUnit(), OkUnit()), expectedParameters: 1, isParams: true, label: "Combine(6)");
+
             Expect.Equal(Result.Combine(OkUnit(), OkUnit()), OkUnit());
             Expect.Equal(Result.Combine(OkUnit(), OkUnit(), OkUnit()), OkUnit());
             Expect.Equal(Result.Combine(OkUnit(), OkUnit(), OkUnit(), OkUnit()), OkUnit());
             Expect.Equal(Result.Combine(OkUnit(), OkUnit(), OkUnit(), OkUnit(), OkUnit()), OkUnit());
+            Expect.Equal(Result.Combine(Array.Empty<Result<Unit, string>>()), OkUnit());
+            Expect.Equal(Result.Combine(OkUnit()), OkUnit());
             Expect.Equal(Result.Combine(OkUnit(), OkUnit(), OkUnit(), OkUnit(), OkUnit(), OkUnit()), OkUnit());
+        }
+
+        private static void AssertCombineOverload(
+            Expression<Func<Result<Unit, string>>> call,
+            int expectedParameters,
+            bool isParams,
+            string label)
+        {
+            var method = ((MethodCallExpression)call.Body).Method;
+            var parameters = method.GetParameters();
+            Assert.That(parameters.Length, Is.EqualTo(expectedParameters), label + " parameter count");
+            if (isParams)
+            {
+                Assert.That(parameters[0].ParameterType, Is.EqualTo(typeof(Result<Unit, string>[])), label + " params array parameter");
+                Assert.That(method.GetGenericArguments().Length, Is.EqualTo(1), label + " generic arity");
+            }
+            else
+            {
+                Assert.That(parameters[0].ParameterType, Is.EqualTo(typeof(Result<Unit, string>)), label + " fixed-arity parameter");
+                Assert.That(method.GetGenericArguments().Length, Is.EqualTo(expectedParameters + 1), label + " generic arity");
+            }
         }
     }
 }

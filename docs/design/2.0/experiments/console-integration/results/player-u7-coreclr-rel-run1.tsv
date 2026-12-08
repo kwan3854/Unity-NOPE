@@ -1,0 +1,75 @@
+# player probe
+unity	7000.0.0a23
+framework	.NET 10.0.10-dev
+backend	CoreCLR
+isDebugBuild	False
+stackTraceLogType.Error	ScriptOnly
+stackTraceLogType.Exception	ScriptOnly
+stackTraceLogType.Log	ScriptOnly
+allocProbe	GC.GetAllocatedBytesForCurrentThread (CoreCLR)
+
+## [CallerFilePath] and PDB file names in this build
+caller.Assets/Game (user code)	<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29
+caller.lib.Assets	<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/ProbeLibAssets/ProbeLib.cs
+caller.lib.Embedded	<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs
+caller.lib.File	<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs
+caller.lib.Cache	./Library/PackageCache/com.probe.lib.cache@0e4ac365983f/Runtime/ProbeLib.cs
+frame.lib.File	(null)
+g2.firstFrame	(null):0 MoveNext
+g4.throwTrace	   at ProbeLib.File.ProbeError.NewThrow(String code)
+
+## entries, default
+entry	default	a.plain	call=SaveGame.cs:35	condition=[a] Save.Corrupt	stackTrace=
+entry	default	b.hidden	call=SaveGame.cs:42	condition=[b] Save.Corrupt	stackTrace=
+entry	default	b.nested	call=SaveGame.cs:44	condition=[b2] Save.Corrupt	stackTrace=
+entry	default	c.stacktracehidden	call=SaveGame.cs:48	condition=[c1] Save.Corrupt	stackTrace=
+entry	default	c.debuggerhidden	call=SaveGame.cs:49	condition=[c2] Save.Corrupt	stackTrace=
+entry	default	c.stepthrough	call=SaveGame.cs:50	condition=[c3] Save.Corrupt	stackTrace=
+entry	default	c.inlined	call=SaveGame.cs:51	condition=[c4] Save.Corrupt	stackTrace=
+entry	default	d.nostacktrace+synthetic	call=SaveGame.cs:55	condition=[d1] Save.Corrupt\nGame.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)	stackTrace=
+entry	default	e.hyperlink	call=SaveGame.cs:55	condition=[e1] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>	stackTrace=
+entry	default	f.exception.synthetic	call=SaveGame.cs:59	condition=SyntheticTraceException: [f1] Save.Corrupt	stackTrace=Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)\nUnityEngine.Debug.LogException(Exception, Object)\nProbeLib.File.Log.Exception(Exception, Object)\nGame.SaveGame.F_Exception(String, String, Object)\nProbe.<>c__DisplayClass10_0.<Run>b__9()\nProbe.PlayerProbe.Entry(String, String, Func`1)\nProbe.<Run>d__10.MoveNext()\nUnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)\n
+entry	default	s.LogIfFailed	call=SaveGame.cs:63	condition=Save.Corrupt\n(created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)	stackTrace=
+entry	default	r.recipe	call=SaveGame.cs:71	condition=Save.Corrupt (created in LoadR at SaveGame.cs:70)	stackTrace=
+
+## entries, StackTraceLogType.None
+entry	StackTraceLogType.None	a.plain	call=SaveGame.cs:35	condition=[a] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	b.hidden	call=SaveGame.cs:42	condition=[b] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	b.nested	call=SaveGame.cs:44	condition=[b2] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	c.stacktracehidden	call=SaveGame.cs:48	condition=[c1] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	c.debuggerhidden	call=SaveGame.cs:49	condition=[c2] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	c.stepthrough	call=SaveGame.cs:50	condition=[c3] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	c.inlined	call=SaveGame.cs:51	condition=[c4] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	d.nostacktrace+synthetic	call=SaveGame.cs:55	condition=[d1] Save.Corrupt\nGame.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)	stackTrace=
+entry	StackTraceLogType.None	e.hyperlink	call=SaveGame.cs:55	condition=[e1] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>	stackTrace=
+entry	StackTraceLogType.None	f.exception.synthetic	call=SaveGame.cs:59	condition=SyntheticTraceException: [f1] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	s.LogIfFailed	call=SaveGame.cs:63	condition=Save.Corrupt\n(created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)	stackTrace=
+entry	StackTraceLogType.None	r.recipe	call=SaveGame.cs:71	condition=Save.Corrupt (created in LoadR at SaveGame.cs:70)	stackTrace=
+
+## capture cost
+label	group	case	ops_per_pass	passes	ns_min	ns_median	bytes_per_op
+player-CoreCLR-release	capture	g1 New + [Caller*] attributes	20000	7	5.2	5.5	56.0
+player-CoreCLR-release	capture	g2 new StackTrace(1, true), first frame	2000	7	4077.7	12467.9	9131.7
+player-CoreCLR-release	capture	g3 new StackTrace(1, true).ToString()	2000	7	9040.8	45613.9	13212.6
+player-CoreCLR-release	capture	g4 throw + catch at creation	2000	7	4091.8	4172.7	2216.0
+player-CoreCLR-release	capture	g5 StackTraceUtility.ExtractStackTrace()	2000	7	5343.9	46973.5	10968.6
+
+## log call cost (each call writes one entry to Player.log)
+label	group	case	ops_per_pass	passes	ns_min	ns_median	bytes_per_op
+player-CoreCLR-release	log/default	a Debug.LogError(msg, ctx) via library	200	7	2647.0	3707.5	160.0
+player-CoreCLR-release	log/default	b [HideInCallstack] library method	200	7	3184.0	6083.5	160.0
+player-CoreCLR-release	log/default	d LogOption.NoStacktrace + synthetic frame	200	7	3614.0	4828.5	560.0
+player-CoreCLR-release	log/default	f LogException(synthetic trace)	200	7	18287.0	23282.5	15536.0
+player-CoreCLR-release	log/default	s LogIfFailed(error, ctx) [HideInCallstack]	200	7	4067.0	8009.0	1296.0
+player-CoreCLR-release	log/StackTraceLogType.None	a Debug.LogError(msg, ctx) via library	200	7	3477.5	6168.5	160.0
+player-CoreCLR-release	log/StackTraceLogType.None	b [HideInCallstack] library method	200	7	2462.5	7177.5	160.0
+player-CoreCLR-release	log/StackTraceLogType.None	d LogOption.NoStacktrace + synthetic frame	200	7	2977.5	4141.5	560.0
+player-CoreCLR-release	log/StackTraceLogType.None	f LogException(synthetic trace)	200	7	12704.5	17115.0	14936.0
+player-CoreCLR-release	log/StackTraceLogType.None	s LogIfFailed(error, ctx) [HideInCallstack]	200	7	5150.5	7848.0	1296.0
+player-CoreCLR-release	log/logEnabled=false	a Debug.LogError(msg, ctx) via library	200	7	7.5	8.5	0.0
+player-CoreCLR-release	log/logEnabled=false	b [HideInCallstack] library method	200	7	5.0	6.0	0.0
+player-CoreCLR-release	log/logEnabled=false	d LogOption.NoStacktrace + synthetic frame	200	7	24.5	26.0	208.0
+player-CoreCLR-release	log/logEnabled=false	f LogException(synthetic trace)	200	7	13.5	14.0	128.0
+player-CoreCLR-release	log/logEnabled=false	s LogIfFailed(error, ctx) [HideInCallstack]	200	7	47.0	52.0	480.0
+sink	47298906
+# INVALID TIMING: the capture-cost and log-call-cost sections above were taken 2026-12-08 under load average > 200 (about 15 agents running Unity); only the correctness sections are valid. Re-time with time-players.sh.

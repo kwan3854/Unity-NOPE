@@ -1,0 +1,24 @@
+seq	ms	frame	tid	main	playing	domain	session	group	cell	event	detail
+1	16400196665.8	0	1	1	1	53d058	player	boot	-	SubsystemRegistration	boots=1 phase=none exitTokenCancelled=False exitToken=first-seen
+2	16400197379.8	0	1	1	1	53d058	player	boot	-	BeforeSceneLoad	exitTokenCancelled=False exitToken=first-seen
+3	16400197395.2	0	1	1	1	53d058	player	boot	-	AfterSceneLoad	exitTokenCancelled=False exitToken=first-seen
+4	16400197440.8	1	1	1	1	53d058	player	console	Warning	log	No Render Pipeline Asset is assigned, so cameras render nothing. The Built-In Render Pipeline is no longer supported. To enable rendering, install the Universal Render Pipeline and assign a Render Pipeline Asset in the Graphics settings.
+5	16400197464.9	2	1	1	1	53d058	player	env	-	runtime	unity=7000.0.0a23 backend=CoreCLR framework=.NET 10.0.10-dev editor=False debugBuild=False platform=OSXPlayer unitask=0.0.0.0 plan=player boots=1
+6	16400197467.1	2	1	1	1	53d058	player	s-destroy	order	Awake	
+7	16400197468.8	2	1	1	1	53d058	player	s-destroy	order	dct-access	Awake cancelled=False
+8	16400197471.4	2	1	1	1	53d058	player	s-destroy	order	ut-gameobject-access	cancelled=False sameAsDct=False
+9	16400197472.7	2	1	1	1	53d058	player	s-destroy	order	ut-transform-access	cancelled=False sameAsDct=False
+10	16400197472.9	2	1	1	1	53d058	player	s-destroy	order	ut-component-typed-access	cancelled=False sameAsDct=True
+11	16400197473.3	2	1	1	1	53d058	player	s-destroy	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+12	16400197474.0	2	1	1	1	53d058	player	s-destroy	order	OnEnable	dctCancelled=False
+13	16400197474.7	2	1	1	1	53d058	player	s-destroy	order	Start	dctCancelled=False
+14	16400197481.8	3	1	1	1	53d058	player	s-destroy	-	call	Object.Destroy(gameObject)
+15	16400197482.5	3	1	1	1	53d058	player	s-destroy	order	OnDisable	dctCancelled=False
+16	16400197482.6	3	1	1	1	53d058	player	s-destroy	-	returned	
+17	16400197482.9	3	1	1	1	53d058	player	trace	-	LateUpdate	
+18	16400197484.0	3	1	1	1	53d058	player	s-destroy	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+19	16400197484.4	3	1	1	1	53d058	player	s-destroy	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+20	16400197484.6	3	1	1	1	53d058	player	s-destroy	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+21	16400197484.9	3	1	1	1	53d058	player	s-destroy	order	OnDestroy	dctCancelled=True
+22	16400197485.2	3	1	1	1	53d058	player	s-destroy	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+23	16400197485.2	3	1	1	1	53d058	player	s-destroy	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext

@@ -1,0 +1,5 @@
+[Licensing::Module] Error: Access token is unavailable; failed to update
+			LogAssemblyErrors (0ms)
+bee_backend: error: Unable to rename state file 'Library/Bee/TundraBuildState.state' => 'Library/Bee/TundraBuildState.state.map'
+Internal build system error. Read the full binlog without getting a BuildFinishedMessage.
+Scripts have compiler errors.

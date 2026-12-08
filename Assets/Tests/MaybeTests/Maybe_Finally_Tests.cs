@@ -13,45 +13,6 @@ namespace NOPE.Tests.MaybeTests
     [TestFixture]
     public class Maybe_Finally_Tests
     {
-        #region 동기 테스트
-
-        [Test]
-        public void Finally_Sync_WithValue_ExecutesFinalActionAndReturnsOriginalMaybe()
-        {
-            // Arrange
-            var maybe = Maybe<int>.From(42);
-            bool actionCalled = false;
-            Maybe<int> received = default;
-
-            // Act
-            var result = maybe.Finally(m => { actionCalled = true; received = m; });
-
-            // Assert
-            Assert.IsTrue(actionCalled, "최종 액션은 값이 있을 때 호출되어야 합니다.");
-            // received와 result가 원래의 maybe와 동일해야 함
-            Assert.AreEqual(maybe, received, "최종 액션에 전달된 값은 원래의 Maybe와 동일해야 합니다.");
-            Assert.AreEqual(maybe, result, "Finally 메서드는 원래의 Maybe를 그대로 반환해야 합니다.");
-        }
-
-        [Test]
-        public void Finally_Sync_WithNone_ExecutesFinalActionAndReturnsOriginalMaybe()
-        {
-            // Arrange
-            var maybe = Maybe<int>.None;
-            bool actionCalled = false;
-            Maybe<int> received = default;
-
-            // Act
-            var result = maybe.Finally(m => { actionCalled = true; received = m; });
-
-            // Assert
-            Assert.IsTrue(actionCalled, "최종 액션은 None 상태에서도 호출되어야 합니다.");
-            Assert.AreEqual(maybe, received, "최종 액션에 전달된 값은 원래의 None과 동일해야 합니다.");
-            Assert.AreEqual(maybe, result, "Finally 메서드는 원래의 Maybe(None)을 그대로 반환해야 합니다.");
-        }
-
-        #endregion
-
 #if NOPE_UNITASK
         #region UniTask 기반 비동기 테스트
 

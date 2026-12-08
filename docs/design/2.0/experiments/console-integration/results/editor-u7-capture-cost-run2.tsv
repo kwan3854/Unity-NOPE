@@ -1,0 +1,8 @@
+# 7000.0.0a23 .NET 10.0.10-dev Editor, alloc probe: GC.GetAllocatedBytesForCurrentThread (CoreCLR)
+label	group	case	ops_per_pass	passes	ns_min	ns_median	bytes_per_op
+editor	capture	g1 New + [Caller*] attributes	20000	7	31.0	34.6	56.0
+editor	capture	g2 new StackTrace(1, true), first frame	2000	7	612570.6	800143.7	14112.0
+editor	capture	g3 new StackTrace(1, true).ToString()	2000	7	696417.8	977591.3	22802.5
+editor	capture	g4 throw + catch at creation	2000	7	109166.6	186877.2	3304.0
+editor	capture	g5 StackTraceUtility.ExtractStackTrace()	2000	7	809653.6	1025119.2	22826.7
+# Taken 2026-12-08 on a heavily loaded machine (load average > 200 during the player runs, about 14 agents running Unity): order of magnitude only.

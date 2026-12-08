@@ -1,0 +1,20 @@
+# grep of phase1-write.log and phase2-read.log (Unity 6000.3.30f1)
+## phase1-write.log
+358:Assets/Probe/Runtime/ProbeSO.cs(46,21): warning CS0414: The field 'ProbeSO.c_privateNoAttr' is assigned but its value is never used
+359:Assets/Probe/Runtime/ProbeSO.cs(51,38): warning CS0414: The field 'ProbeSO.c_privateWithAttr' is assigned but its value is never used
+360:Assets/Probe/Runtime/ProbeSO.cs(53,47): warning CS0414: The field 'ProbeSO.c_readonlyWithAttr' is assigned but its value is never used
+361:Assets/Probe/Runtime/ProbeMB.cs(51,38): warning CS0414: The field 'ProbeMB.c_privateWithAttr' is assigned but its value is never used
+362:Assets/Probe/Runtime/ProbeMB.cs(46,21): warning CS0414: The field 'ProbeMB.c_privateNoAttr' is assigned but its value is never used
+363:Assets/Probe/Runtime/ProbeMB.cs(53,47): warning CS0414: The field 'ProbeMB.c_readonlyWithAttr' is assigned but its value is never used
+366:Assets/Probe/Runtime/ProbeSO.cs(46,21): warning CS0414: The field 'ProbeSO.c_privateNoAttr' is assigned but its value is never used
+367:Assets/Probe/Runtime/ProbeSO.cs(51,38): warning CS0414: The field 'ProbeSO.c_privateWithAttr' is assigned but its value is never used
+368:Assets/Probe/Runtime/ProbeSO.cs(53,47): warning CS0414: The field 'ProbeSO.c_readonlyWithAttr' is assigned but its value is never used
+369:Assets/Probe/Runtime/ProbeMB.cs(51,38): warning CS0414: The field 'ProbeMB.c_privateWithAttr' is assigned but its value is never used
+370:Assets/Probe/Runtime/ProbeMB.cs(46,21): warning CS0414: The field 'ProbeMB.c_privateNoAttr' is assigned but its value is never used
+371:Assets/Probe/Runtime/ProbeMB.cs(53,47): warning CS0414: The field 'ProbeMB.c_readonlyWithAttr' is assigned but its value is never used
+509:The type SerProbe.EngineFree SerProbe.EngineFree.EfPlainClass2 is being serialized by [SerializeReference], but is missing the [Serializable] attribute. To suppress this warning add [Serializable] or use [MakeSerializable].
+600:Missing types referenced from component ProbeSO on game object ProbeSO:
+629:Missing types referenced from component ProbeSO on game object ProbeSO:
+## phase2-read.log
+377:The type SerProbe.EngineFree SerProbe.EngineFree.EfPlainClass2 is being serialized by [SerializeReference], but is missing the [Serializable] attribute. To suppress this warning add [Serializable] or use [MakeSerializable].
+378:Missing types referenced from component ProbeSO on game object ProbeSO:

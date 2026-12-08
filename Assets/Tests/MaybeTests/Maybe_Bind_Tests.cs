@@ -15,53 +15,6 @@ namespace NOPE.Tests.MaybeTests
     [TestFixture]
     public class Maybe_Bind_Tests
     {
-        #region 동기 테스트
-
-        [Test]
-        public void Bind_ReturnsBinderResult_WhenMaybeHasValue()
-        {
-            // Arrange
-            var maybe = Maybe<int>.From(10);
-            bool binderCalled = false;
-            Func<int, Maybe<string>> binder = x =>
-            {
-                binderCalled = true;
-                return Maybe<string>.From("Number " + x);
-            };
-
-            // Act
-            var result = maybe.Bind(binder);
-
-            // Assert
-            Assert.IsTrue(binderCalled, "Binder should be called when maybe has a value.");
-            Assert.IsTrue(result.HasValue, "Result should have a value.");
-            Assert.AreEqual("Number 10", result.Value);
-        }
-
-        [Test]
-        public void Bind_ReturnsNone_WhenMaybeIsNone()
-        {
-            // Arrange
-            var maybe = Maybe<int>.None;
-            bool binderCalled = false;
-            Func<int, Maybe<string>> binder = x =>
-            {
-                binderCalled = true;
-                return Maybe<string>.From("Number " + x);
-            };
-
-            // Act
-            var result = maybe.Bind(binder);
-
-            // Assert
-            Assert.IsFalse(binderCalled, "Binder should not be called when maybe is None.");
-            Assert.IsFalse(result.HasValue, "Result should be None.");
-            Assert.Throws<InvalidOperationException>(() => { var _ = result.Value; },
-                "Accessing Value on a None result should throw an exception.");
-        }
-
-        #endregion
-
 #if NOPE_UNITASK
         #region UniTask 기반 비동기 테스트
 

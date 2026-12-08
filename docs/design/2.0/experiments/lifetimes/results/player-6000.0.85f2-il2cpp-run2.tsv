@@ -1,0 +1,1438 @@
+seq	ms	frame	tid	main	playing	domain	session	group	cell	event	detail
+1	16400558805.9	0	1	1	1	cd542e	player	boot	-	SubsystemRegistration	boots=1 phase=none exitTokenCancelled=False exitToken=first-seen
+2	16400559057.2	0	1	1	1	cd542e	player	boot	-	BeforeSceneLoad	exitTokenCancelled=False exitToken=first-seen
+3	16400559058.3	0	1	1	1	cd542e	player	boot	-	AfterSceneLoad	exitTokenCancelled=False exitToken=first-seen
+4	16400559062.8	2	1	1	1	cd542e	player	env	-	runtime	unity=6000.0.85f2 backend=IL2CPP framework=Mono Unity IL2CPP (Dec  8 2026 22:38:49) editor=False debugBuild=False platform=OSXPlayer unitask=0.0.0.0 plan=player boots=1
+5	16400559064.2	2	1	1	1	cd542e	player	s-destroy	order	Awake	
+6	16400559064.3	2	1	1	1	cd542e	player	s-destroy	order	dct-access	Awake cancelled=False
+7	16400559064.5	2	1	1	1	cd542e	player	s-destroy	order	ut-gameobject-access	cancelled=False sameAsDct=False
+8	16400559064.6	2	1	1	1	cd542e	player	s-destroy	order	ut-transform-access	cancelled=False sameAsDct=False
+9	16400559064.6	2	1	1	1	cd542e	player	s-destroy	order	ut-component-typed-access	cancelled=False sameAsDct=True
+10	16400559064.7	2	1	1	1	cd542e	player	s-destroy	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+11	16400559064.7	2	1	1	1	cd542e	player	s-destroy	order	OnEnable	dctCancelled=False
+12	16400559064.8	2	1	1	1	cd542e	player	s-destroy	order	Start	dctCancelled=False
+13	16400559065.2	3	1	1	1	cd542e	player	s-destroy	-	call	Object.Destroy(gameObject)
+14	16400559065.5	3	1	1	1	cd542e	player	s-destroy	order	OnDisable	dctCancelled=False
+15	16400559065.6	3	1	1	1	cd542e	player	s-destroy	-	returned	
+16	16400559065.6	3	1	1	1	cd542e	player	trace	-	LateUpdate	
+17	16400559065.8	3	1	1	1	cd542e	player	s-destroy	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+18	16400559065.8	3	1	1	1	cd542e	player	s-destroy	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+19	16400559065.9	3	1	1	1	cd542e	player	s-destroy	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+20	16400559065.9	3	1	1	1	cd542e	player	s-destroy	order	OnDestroy	dctCancelled=True
+21	16400559066.0	3	1	1	1	cd542e	player	s-destroy	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+22	16400559066.0	3	1	1	1	cd542e	player	s-destroy	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+23	16400559066.2	4	1	1	1	cd542e	player	trace	-	Update	
+24	16400559066.3	4	1	1	1	cd542e	player	trace	-	LateUpdate	
+25	16400559066.6	5	1	1	1	cd542e	player	s-destroyimmediate	order	Awake	
+26	16400559066.7	5	1	1	1	cd542e	player	s-destroyimmediate	order	dct-access	Awake cancelled=False
+27	16400559066.8	5	1	1	1	cd542e	player	s-destroyimmediate	order	ut-gameobject-access	cancelled=False sameAsDct=False
+28	16400559067.0	5	1	1	1	cd542e	player	s-destroyimmediate	order	ut-transform-access	cancelled=False sameAsDct=False
+29	16400559067.1	5	1	1	1	cd542e	player	s-destroyimmediate	order	ut-component-typed-access	cancelled=False sameAsDct=True
+30	16400559067.1	5	1	1	1	cd542e	player	s-destroyimmediate	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+31	16400559067.2	5	1	1	1	cd542e	player	s-destroyimmediate	order	OnEnable	dctCancelled=False
+32	16400559067.6	5	1	1	1	cd542e	player	s-destroyimmediate	order	Start	dctCancelled=False
+33	16400559067.9	6	1	1	1	cd542e	player	s-destroyimmediate	-	call	Object.DestroyImmediate(gameObject)
+34	16400559068.0	6	1	1	1	cd542e	player	s-destroyimmediate	order	OnDisable	dctCancelled=False
+35	16400559068.1	6	1	1	1	cd542e	player	s-destroyimmediate	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+36	16400559068.1	6	1	1	1	cd542e	player	s-destroyimmediate	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+37	16400559068.4	6	1	1	1	cd542e	player	s-destroyimmediate	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+38	16400559068.5	6	1	1	1	cd542e	player	s-destroyimmediate	order	OnDestroy	dctCancelled=True
+39	16400559068.5	6	1	1	1	cd542e	player	s-destroyimmediate	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+40	16400559068.7	6	1	1	1	cd542e	player	s-destroyimmediate	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+41	16400559068.8	6	1	1	1	cd542e	player	s-destroyimmediate	-	returned	
+42	16400559069.2	7	1	1	1	cd542e	player	s-destroy-component	order	Awake	
+43	16400559069.3	7	1	1	1	cd542e	player	s-destroy-component	order	dct-access	Awake cancelled=False
+44	16400559069.4	7	1	1	1	cd542e	player	s-destroy-component	order	ut-gameobject-access	cancelled=False sameAsDct=False
+45	16400559069.5	7	1	1	1	cd542e	player	s-destroy-component	order	ut-transform-access	cancelled=False sameAsDct=False
+46	16400559069.5	7	1	1	1	cd542e	player	s-destroy-component	order	ut-component-typed-access	cancelled=False sameAsDct=True
+47	16400559069.6	7	1	1	1	cd542e	player	s-destroy-component	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+48	16400559069.6	7	1	1	1	cd542e	player	s-destroy-component	order	OnEnable	dctCancelled=False
+49	16400559069.7	7	1	1	1	cd542e	player	s-destroy-component	order	Start	dctCancelled=False
+50	16400559069.9	8	1	1	1	cd542e	player	s-destroy-component	-	call	Object.Destroy(component)
+51	16400559070.0	8	1	1	1	cd542e	player	s-destroy-component	order	OnDisable	dctCancelled=False
+52	16400559070.0	8	1	1	1	cd542e	player	s-destroy-component	-	returned	
+53	16400559070.1	8	1	1	1	cd542e	player	trace	-	LateUpdate	
+54	16400559070.1	8	1	1	1	cd542e	player	s-destroy-component	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+55	16400559070.2	8	1	1	1	cd542e	player	s-destroy-component	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+56	16400559070.4	8	1	1	1	cd542e	player	s-destroy-component	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+57	16400559070.5	8	1	1	1	cd542e	player	s-destroy-component	order	OnDestroy	dctCancelled=True
+58	16400559070.8	9	1	1	1	cd542e	player	trace	-	Update	
+59	16400559070.9	9	1	1	1	cd542e	player	trace	-	LateUpdate	
+60	16400559071.1	10	1	1	1	cd542e	player	s-destroy-component	-	then	Object.Destroy(gameObject) of the remaining GameObject
+61	16400559071.3	10	1	1	1	cd542e	player	s-destroy-component	order	ut-transform-callback	destroyed=True ctx=UnitySynchronizationContext
+62	16400559071.6	10	1	1	1	cd542e	player	s-destroy-component	order	ut-gameobject-callback	destroyed=True ctx=UnitySynchronizationContext
+63	16400559072.1	12	1	1	1	cd542e	player	s-disable	order	Awake	
+64	16400559072.1	12	1	1	1	cd542e	player	s-disable	order	dct-access	Awake cancelled=False
+65	16400559072.2	12	1	1	1	cd542e	player	s-disable	order	ut-gameobject-access	cancelled=False sameAsDct=False
+66	16400559072.4	12	1	1	1	cd542e	player	s-disable	order	ut-transform-access	cancelled=False sameAsDct=False
+67	16400559072.5	12	1	1	1	cd542e	player	s-disable	order	ut-component-typed-access	cancelled=False sameAsDct=True
+68	16400559072.5	12	1	1	1	cd542e	player	s-disable	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+69	16400559072.5	12	1	1	1	cd542e	player	s-disable	order	OnEnable	dctCancelled=False
+70	16400559072.8	12	1	1	1	cd542e	player	s-disable	order	Start	dctCancelled=False
+71	16400559073.2	13	1	1	1	cd542e	player	s-disable	order	OnDisable	dctCancelled=False
+72	16400559073.5	15	1	1	1	cd542e	player	s-disable	-	after-enabled-false	dctCancelled=False callbackRan=False
+73	16400559073.5	15	1	1	1	cd542e	player	s-disable	order	OnEnable	dctCancelled=False
+74	16400559073.6	15	1	1	1	cd542e	player	s-disable	order	OnDisable	dctCancelled=False
+75	16400559074.0	17	1	1	1	cd542e	player	s-disable	-	after-SetActive-false	dctCancelled=False callbackRan=False
+76	16400559074.1	17	1	1	1	cd542e	player	s-disable	order	OnEnable	dctCancelled=False
+77	16400559074.4	18	1	1	1	cd542e	player	s-disable	order	OnDisable	dctCancelled=False
+78	16400559074.5	18	1	1	1	cd542e	player	s-disable	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+79	16400559074.8	18	1	1	1	cd542e	player	s-disable	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+80	16400559075.1	18	1	1	1	cd542e	player	s-disable	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+81	16400559075.2	18	1	1	1	cd542e	player	s-disable	order	OnDestroy	dctCancelled=True
+82	16400559075.3	18	1	1	1	cd542e	player	s-disable	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+83	16400559075.3	18	1	1	1	cd542e	player	s-disable	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+84	16400559076.1	19	1	1	1	cd542e	player	s-disable	-	after-destroy	dctCancelled=True callbackRan=True
+85	16400559076.3	19	1	1	1	cd542e	player	s-access-after-destroy	order	Awake	
+86	16400559076.4	19	1	1	1	cd542e	player	s-access-after-destroy	order	OnEnable	dct=not-accessed
+87	16400559076.4	19	1	1	1	cd542e	player	s-access-after-destroy	order	Start	dct=not-accessed
+88	16400559078.7	20	1	1	1	cd542e	player	s-access-after-destroy	order	OnDisable	dct=not-accessed
+89	16400559079.2	20	1	1	1	cd542e	player	s-access-after-destroy	order	OnDestroy	dct=not-accessed
+90	16400559080.0	21	1	1	1	cd542e	player	s-access-after-destroy	-	access-threw	UnityEngine.MissingReferenceException: DestroyCancellation token should be called atleast once before destroying the monobehaviour object
+91	16400559080.2	21	1	1	1	cd542e	player	s-access-in-ondestroy	order	Awake	
+92	16400559080.4	21	1	1	1	cd542e	player	s-access-in-ondestroy	order	OnEnable	dct=not-accessed
+93	16400559080.8	21	1	1	1	cd542e	player	s-access-in-ondestroy	order	Start	dct=not-accessed
+94	16400559081.2	22	1	1	1	cd542e	player	s-access-in-ondestroy	-	call	Object.Destroy(gameObject)
+95	16400559081.4	22	1	1	1	cd542e	player	s-access-in-ondestroy	order	OnDisable	dct=not-accessed
+96	16400559081.5	22	1	1	1	cd542e	player	s-access-in-ondestroy	order	OnDestroy	dct=not-accessed
+97	16400559081.5	22	1	1	1	cd542e	player	s-access-in-ondestroy	order	dct-access	OnDestroy cancelled=False
+98	16400559082.0	24	1	1	1	cd542e	player	s-access-in-ondestroy	-	after	have=True cancelled=False callbackRan=False
+99	16400559082.6	24	1	1	1	cd542e	player	s-access-in-ondisable	order	Awake	
+100	16400559082.7	24	1	1	1	cd542e	player	s-access-in-ondisable	order	OnEnable	dct=not-accessed
+101	16400559082.9	24	1	1	1	cd542e	player	s-access-in-ondisable	order	Start	dct=not-accessed
+102	16400559083.2	25	1	1	1	cd542e	player	s-access-in-ondisable	-	call	Object.Destroy(gameObject)
+103	16400559083.2	25	1	1	1	cd542e	player	s-access-in-ondisable	order	OnDisable	dct=not-accessed
+104	16400559083.3	25	1	1	1	cd542e	player	s-access-in-ondisable	order	dct-access	OnDisable cancelled=False
+105	16400559083.4	25	1	1	1	cd542e	player	s-access-in-ondisable	order	dct-callback	registered-in=OnDisable destroyed=False ctx=UnitySynchronizationContext
+106	16400559083.4	25	1	1	1	cd542e	player	s-access-in-ondisable	order	OnDestroy	dctCancelled=True
+107	16400559083.8	27	1	1	1	cd542e	player	s-access-in-ondisable	-	after	have=True cancelled=True callbackRan=True
+108	16400559083.9	27	1	1	1	cd542e	player	s-bg-first-access	order	Awake	
+109	16400559084.0	27	1	1	1	cd542e	player	s-bg-first-access	order	OnEnable	dct=not-accessed
+110	16400559084.0	27	1	1	1	cd542e	player	s-bg-first-access	order	Start	dct=not-accessed
+111	16400559085.1	~27	6	0	~1	cd542e	player	s-bg-first-access	-	access-ok	cancelled=False
+112	16400559119.4	30	1	1	1	cd542e	player	s-bg-first-access	-	task	completed=True
+113	16400559125.7	30	1	1	1	cd542e	player	s-bg-first-access	order	OnDisable	dctCancelled=False
+114	16400559125.9	30	1	1	1	cd542e	player	s-bg-first-access	-	dct-callback	
+115	16400559130.1	30	1	1	1	cd542e	player	s-bg-first-access	order	OnDestroy	dctCancelled=True
+116	16400559130.7	32	1	1	1	cd542e	player	s-bg-first-access	-	after-destroy	have=True cancelled=True callbackRan=True
+117	16400559130.8	32	1	1	1	cd542e	player	s-never-active	order	dct-access	conductor, GameObject never active cancelled=False
+118	16400559131.1	32	1	1	1	cd542e	player	s-never-active	order	ut-gameobject-access	cancelled=False sameAsDct=False
+119	16400559131.2	32	1	1	1	cd542e	player	s-never-active	order	ut-transform-access	cancelled=False sameAsDct=False
+120	16400559131.3	32	1	1	1	cd542e	player	s-never-active	order	ut-component-typed-access	cancelled=False sameAsDct=True
+121	16400559131.4	32	1	1	1	cd542e	player	s-never-active	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+122	16400559131.6	33	1	1	1	cd542e	player	s-never-active	-	call	Object.Destroy(gameObject)
+123	16400559131.8	33	1	1	1	cd542e	player	s-never-active	-	returned	
+124	16400559131.8	33	1	1	1	cd542e	player	trace	-	LateUpdate	
+125	16400559132.1	34	1	1	1	cd542e	player	s-never-active	order	ut-transform-callback	destroyed=True ctx=UnitySynchronizationContext
+126	16400559132.2	34	1	1	1	cd542e	player	s-never-active	order	ut-gameobject-callback	destroyed=True ctx=UnitySynchronizationContext
+127	16400559132.4	34	1	1	1	cd542e	player	trace	-	Update	
+128	16400559132.5	34	1	1	1	cd542e	player	trace	-	LateUpdate	
+129	16400559132.6	35	1	1	1	cd542e	player	trace	-	Update	
+130	16400559132.8	35	1	1	1	cd542e	player	trace	-	LateUpdate	
+131	16400559632.2	1014	1	1	1	cd542e	player	s-never-active	-	after	dctCancelled=False callbackRan=False
+132	16400559633.1	1015	1	1	1	cd542e	player	api	NextFrameAsync/no-token	factory-call	
+133	16400559633.5	1015	1	1	1	cd542e	player	api	NextFrameAsync/no-token	factory-returned	isCompleted=False
+134	16400559633.6	1015	1	1	1	cd542e	player	api	NextFrameAsync/no-token	await	
+135	16400559633.8	1016	1	1	1	cd542e	player	api	NextFrameAsync/no-token	resumed	ctx=UnitySynchronizationContext
+136	16400559634.1	1017	1	1	1	cd542e	player	api	NextFrameAsync/pre-cancelled	factory-call	
+137	16400559634.2	1017	1	1	1	cd542e	player	api	NextFrameAsync/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+138	16400559634.4	1018	1	1	1	cd542e	player	api	NextFrameAsync/cancel-main	factory-call	
+139	16400559634.5	1018	1	1	1	cd542e	player	api	NextFrameAsync/cancel-main	factory-returned	isCompleted=False
+140	16400559634.5	1018	1	1	1	cd542e	player	api	NextFrameAsync/cancel-main	await	
+141	16400559634.8	1018	1	1	1	cd542e	player	api	NextFrameAsync/cancel-main	cancel-call	cts.Cancel() on main thread
+142	16400559635.0	1018	1	1	1	cd542e	player	api	NextFrameAsync/cancel-main	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+143	16400559635.1	1018	1	1	1	cd542e	player	api	NextFrameAsync/cancel-main	cancel-returned	
+144	16400559635.3	1019	1	1	1	cd542e	player	api	NextFrameAsync/Awaitable.Cancel	factory-call	
+145	16400559635.4	1019	1	1	1	cd542e	player	api	NextFrameAsync/Awaitable.Cancel	factory-returned	isCompleted=False
+146	16400559635.4	1019	1	1	1	cd542e	player	api	NextFrameAsync/Awaitable.Cancel	await	
+147	16400559635.5	1019	1	1	1	cd542e	player	api	NextFrameAsync/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+148	16400559635.6	1019	1	1	1	cd542e	player	api	NextFrameAsync/Awaitable.Cancel	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+149	16400559635.6	1019	1	1	1	cd542e	player	api	NextFrameAsync/Awaitable.Cancel	cancel-returned	
+150	16400559635.8	1020	1	1	1	cd542e	player	api	NextFrameAsync/cancel-threadpool	factory-call	
+151	16400559635.9	1020	1	1	1	cd542e	player	api	NextFrameAsync/cancel-threadpool	factory-returned	isCompleted=False
+152	16400559635.9	1020	1	1	1	cd542e	player	api	NextFrameAsync/cancel-threadpool	await	
+153	16400559636.0	~1020	6	0	~1	cd542e	player	api	NextFrameAsync/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+154	16400559636.1	~1020	6	0	~1	cd542e	player	api	NextFrameAsync/cancel-threadpool	threw	System.OperationCanceledException: The operation was canceled. ctx=null
+155	16400559636.3	~1020	6	0	~1	cd542e	player	api	NextFrameAsync/cancel-threadpool	cancel-returned	
+156	16400559646.0	1020	1	1	1	cd542e	player	api	NextFrameAsync/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+157	16400559646.5	1021	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/no-token	factory-call	
+158	16400559646.6	1021	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/no-token	factory-returned	isCompleted=False
+159	16400559646.6	1021	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/no-token	await	
+160	16400559946.5	2032	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/no-token	resumed	ctx=UnitySynchronizationContext
+161	16400559949.8	2034	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/pre-cancelled	factory-call	
+162	16400559949.9	2034	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+163	16400559950.1	2035	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-main	factory-call	
+164	16400559950.2	2035	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-main	factory-returned	isCompleted=False
+165	16400559950.2	2035	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-main	await	
+166	16400559950.5	2035	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-main	cancel-call	cts.Cancel() on main thread
+167	16400559950.6	2035	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-main	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+168	16400559950.7	2035	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-main	cancel-returned	
+169	16400559951.0	2036	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	factory-call	
+170	16400559951.1	2036	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	factory-returned	isCompleted=False
+171	16400559951.1	2036	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	await	
+172	16400559951.2	2036	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+173	16400559951.3	2036	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+174	16400559951.3	2036	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	cancel-returned	
+175	16400559951.5	2037	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	factory-call	
+176	16400559951.6	2037	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	factory-returned	isCompleted=False
+177	16400559951.6	2037	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	await	
+178	16400559951.8	~2037	6	0	~1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+179	16400559952.0	~2037	6	0	~1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	threw	System.OperationCanceledException: coroutine canceled ctx=null
+180	16400559952.0	~2037	6	0	~1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	cancel-returned	
+181	16400559954.7	2037	1	1	1	cd542e	player	api	WaitForSecondsAsync(0.3)/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+182	16400559996.7	2038	1	1	1	cd542e	player	api	EndOfFrameAsync/no-token	factory-call	
+183	16400559997.0	2038	1	1	1	cd542e	player	api	EndOfFrameAsync/no-token	factory-returned	isCompleted=False
+184	16400559997.1	2038	1	1	1	cd542e	player	api	EndOfFrameAsync/no-token	await	
+185	16400559997.2	2038	1	1	1	cd542e	player	api	EndOfFrameAsync/no-token	resumed	ctx=UnitySynchronizationContext
+186	16400559997.6	2040	1	1	1	cd542e	player	api	EndOfFrameAsync/pre-cancelled	factory-call	
+187	16400559998.3	2040	1	1	1	cd542e	player	api	EndOfFrameAsync/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+188	16400559998.5	2041	1	1	1	cd542e	player	api	EndOfFrameAsync/cancel-main	factory-call	
+189	16400559998.7	2041	1	1	1	cd542e	player	api	EndOfFrameAsync/cancel-main	factory-returned	isCompleted=False
+190	16400559998.7	2041	1	1	1	cd542e	player	api	EndOfFrameAsync/cancel-main	await	
+191	16400559998.8	2041	1	1	1	cd542e	player	api	EndOfFrameAsync/cancel-main	cancel-call	cts.Cancel() on main thread
+192	16400559998.9	2041	1	1	1	cd542e	player	api	EndOfFrameAsync/cancel-main	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+193	16400559998.9	2041	1	1	1	cd542e	player	api	EndOfFrameAsync/cancel-main	cancel-returned	
+194	16400559999.1	2042	1	1	1	cd542e	player	api	EndOfFrameAsync/Awaitable.Cancel	factory-call	
+195	16400559999.2	2042	1	1	1	cd542e	player	api	EndOfFrameAsync/Awaitable.Cancel	factory-returned	isCompleted=False
+196	16400559999.3	2042	1	1	1	cd542e	player	api	EndOfFrameAsync/Awaitable.Cancel	await	
+197	16400559999.3	2042	1	1	1	cd542e	player	api	EndOfFrameAsync/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+198	16400559999.6	2042	1	1	1	cd542e	player	api	EndOfFrameAsync/Awaitable.Cancel	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+199	16400559999.7	2042	1	1	1	cd542e	player	api	EndOfFrameAsync/Awaitable.Cancel	cancel-returned	
+200	16400560000.0	2043	1	1	1	cd542e	player	api	EndOfFrameAsync/cancel-threadpool	factory-call	
+201	16400560000.0	2043	1	1	1	cd542e	player	api	EndOfFrameAsync/cancel-threadpool	factory-returned	isCompleted=False
+202	16400560000.1	2043	1	1	1	cd542e	player	api	EndOfFrameAsync/cancel-threadpool	await	
+203	16400560000.1	~2043	7	0	~1	cd542e	player	api	EndOfFrameAsync/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+204	16400560000.2	~2043	7	0	~1	cd542e	player	api	EndOfFrameAsync/cancel-threadpool	threw	System.OperationCanceledException: The operation was canceled. ctx=null
+205	16400560000.3	~2043	7	0	~1	cd542e	player	api	EndOfFrameAsync/cancel-threadpool	cancel-returned	
+206	16400560003.6	2043	1	1	1	cd542e	player	api	EndOfFrameAsync/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+207	16400560005.1	2044	1	1	1	cd542e	player	api	FixedUpdateAsync/no-token	factory-call	
+208	16400560005.3	2044	1	1	1	cd542e	player	api	FixedUpdateAsync/no-token	factory-returned	isCompleted=False
+209	16400560005.4	2044	1	1	1	cd542e	player	api	FixedUpdateAsync/no-token	await	
+210	16400560031.9	2046	1	1	1	cd542e	player	api	FixedUpdateAsync/no-token	resumed	ctx=UnitySynchronizationContext
+211	16400560033.6	2047	1	1	1	cd542e	player	api	FixedUpdateAsync/pre-cancelled	factory-call	
+212	16400560045.7	2047	1	1	1	cd542e	player	api	FixedUpdateAsync/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+213	16400560045.9	2048	1	1	1	cd542e	player	api	FixedUpdateAsync/cancel-main	factory-call	
+214	16400560046.0	2048	1	1	1	cd542e	player	api	FixedUpdateAsync/cancel-main	factory-returned	isCompleted=False
+215	16400560046.0	2048	1	1	1	cd542e	player	api	FixedUpdateAsync/cancel-main	await	
+216	16400560046.1	2048	1	1	1	cd542e	player	api	FixedUpdateAsync/cancel-main	cancel-call	cts.Cancel() on main thread
+217	16400560046.2	2048	1	1	1	cd542e	player	api	FixedUpdateAsync/cancel-main	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+218	16400560046.2	2048	1	1	1	cd542e	player	api	FixedUpdateAsync/cancel-main	cancel-returned	
+219	16400560056.7	2049	1	1	1	cd542e	player	api	FixedUpdateAsync/Awaitable.Cancel	factory-call	
+220	16400560057.1	2049	1	1	1	cd542e	player	api	FixedUpdateAsync/Awaitable.Cancel	factory-returned	isCompleted=False
+221	16400560057.2	2049	1	1	1	cd542e	player	api	FixedUpdateAsync/Awaitable.Cancel	await	
+222	16400560057.2	2049	1	1	1	cd542e	player	api	FixedUpdateAsync/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+223	16400560057.4	2049	1	1	1	cd542e	player	api	FixedUpdateAsync/Awaitable.Cancel	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+224	16400560057.4	2049	1	1	1	cd542e	player	api	FixedUpdateAsync/Awaitable.Cancel	cancel-returned	
+225	16400560057.6	2050	1	1	1	cd542e	player	api	FixedUpdateAsync/cancel-threadpool	factory-call	
+226	16400560057.7	2050	1	1	1	cd542e	player	api	FixedUpdateAsync/cancel-threadpool	factory-returned	isCompleted=False
+227	16400560058.1	2050	1	1	1	cd542e	player	api	FixedUpdateAsync/cancel-threadpool	await	
+228	16400560058.1	~2050	6	0	~1	cd542e	player	api	FixedUpdateAsync/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+229	16400560058.2	~2050	6	0	~1	cd542e	player	api	FixedUpdateAsync/cancel-threadpool	threw	System.OperationCanceledException: coroutine canceled ctx=null
+230	16400560058.3	~2050	6	0	~1	cd542e	player	api	FixedUpdateAsync/cancel-threadpool	cancel-returned	
+231	16400560062.9	2050	1	1	1	cd542e	player	api	FixedUpdateAsync/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+232	16400560063.3	2051	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/no-token	factory-call	
+233	16400560090.0	2051	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/no-token	factory-returned	isCompleted=False
+234	16400560090.2	2051	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/no-token	await	
+235	16400560582.2	2606	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/no-token	resumed	ctx=UnitySynchronizationContext
+236	16400560582.5	2607	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/pre-cancelled	factory-call	
+237	16400560582.9	2607	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+238	16400560583.1	2608	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-main	factory-call	
+239	16400560583.2	2608	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-main	factory-returned	isCompleted=False
+240	16400560583.3	2608	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-main	await	
+241	16400560583.3	2608	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-main	cancel-call	cts.Cancel() on main thread
+242	16400560583.3	2608	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-main	cancel-returned	
+243	16400560586.3	2614	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-main	threw	System.OperationCanceledException: Async operation canceled ctx=UnitySynchronizationContext
+244	16400560590.7	2615	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	factory-call	
+245	16400560590.9	2615	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	factory-returned	isCompleted=False
+246	16400560591.0	2615	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	await	
+247	16400560591.1	2615	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+248	16400560591.2	2615	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	cancel-returned	
+249	16400560593.4	2623	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	threw	System.OperationCanceledException: Async operation canceled ctx=UnitySynchronizationContext
+250	16400560593.8	2624	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	factory-call	
+251	16400560594.0	2624	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	factory-returned	isCompleted=False
+252	16400560594.2	2624	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	await	
+253	16400560595.0	~2624	7	0	~1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+254	16400560595.1	~2624	7	0	~1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	cancel-returned	
+255	16400560602.4	2624	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+256	16400560622.1	2638	1	1	1	cd542e	player	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	threw	System.OperationCanceledException: Async operation canceled ctx=UnitySynchronizationContext
+257	16400560628.9	2639	1	1	1	cd542e	player	api	thread-hop	start	ctx=UnitySynchronizationContext
+258	16400560630.5	~2639	6	0	~1	cd542e	player	api	thread-hop	after-BackgroundThreadAsync	ctx=null
+259	16400560630.8	~2639	6	0	~1	cd542e	player	api	thread-hop	after-BackgroundThreadAsync-again	ctx=null
+260	16400560640.6	2640	1	1	1	cd542e	player	api	thread-hop	after-MainThreadAsync	ctx=UnitySynchronizationContext
+261	16400560640.8	2640	1	1	1	cd542e	player	api	thread-hop	after-MainThreadAsync-on-main	ctx=UnitySynchronizationContext
+262	16400560641.3	2642	1	1	1	cd542e	player	api	double-await-sequential	first-await-returned	
+263	16400560641.5	2642	1	1	1	cd542e	player	api	double-await-sequential	second-await-threw	System.InvalidOperationException: Awaitable is in detached state
+264	16400560641.7	2643	1	1	1	cd542e	player	api	stale-await-after-reuse	b-created	sameInstanceAsA=True t=1.753
+265	16400560942.6	3239	1	1	1	cd542e	player	api	stale-await-after-reuse	stale-await-a-returned	t=2.054
+266	16400560943.6	3239	1	1	1	cd542e	player	api	stale-await-after-reuse	await-b-threw	System.InvalidOperationException: Awaitable is in detached state
+267	16400560945.1	3240	1	1	1	cd542e	player	api	double-await-concurrent/waiter-1	await	
+268	16400560945.2	3240	1	1	1	cd542e	player	api	double-await-concurrent/waiter-2	await	
+269	16400561149.5	4221	1	1	1	cd542e	player	api	double-await-concurrent/waiter-2	resumed	ctx=UnitySynchronizationContext
+270	16400561950.6	6202	1	1	1	cd542e	player	api	double-await-concurrent	after-1s	waiter1Done=False waiter2Done=True
+271	16400561953.3	6202	1	1	1	cd542e	player	a-destroy	order	Awake	
+272	16400561953.4	6202	1	1	1	cd542e	player	a-destroy	order	dct-access	Awake cancelled=False
+273	16400561953.5	6202	1	1	1	cd542e	player	a-destroy	order	ut-gameobject-access	cancelled=False sameAsDct=False
+274	16400561953.6	6202	1	1	1	cd542e	player	a-destroy	order	ut-transform-access	cancelled=False sameAsDct=False
+275	16400561953.6	6202	1	1	1	cd542e	player	a-destroy	order	ut-component-typed-access	cancelled=False sameAsDct=True
+276	16400561953.7	6202	1	1	1	cd542e	player	a-destroy	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+277	16400561953.9	6202	1	1	1	cd542e	player	a-destroy	order	OnEnable	dctCancelled=False
+278	16400561954.6	6202	1	1	1	cd542e	player	a-destroy	-	begin	probes=35
+279	16400561954.7	6202	1	1	1	cd542e	player	a-destroy	Coroutine/None	await-start	
+280	16400561955.0	6202	1	1	1	cd542e	player	a-destroy	AwNextFrame/None	await-start	
+281	16400561955.0	6202	1	1	1	cd542e	player	a-destroy	AwNextFrame/Destroy	await-start	
+282	16400561955.1	6202	1	1	1	cd542e	player	a-destroy	AwNextFrame/Exit	await-start	
+283	16400561955.2	6202	1	1	1	cd542e	player	a-destroy	AwSeconds/None	await-start	
+284	16400561955.2	6202	1	1	1	cd542e	player	a-destroy	AwSeconds/Destroy	await-start	
+285	16400561955.3	6202	1	1	1	cd542e	player	a-destroy	AwSeconds/Exit	await-start	
+286	16400561955.3	6202	1	1	1	cd542e	player	a-destroy	AwWebRequest/None	await-start	
+287	16400561955.4	6202	1	1	1	cd542e	player	a-destroy	AwWebRequest/Destroy	await-start	
+288	16400561955.5	6202	1	1	1	cd542e	player	a-destroy	AwWebRequest/Exit	await-start	
+289	16400561955.5	6202	1	1	1	cd542e	player	a-destroy	AwLoadScene/None	await-start	
+290	16400561955.7	6202	1	1	1	cd542e	player	a-destroy	AwLoadScene/Destroy	await-start	
+291	16400561955.8	6202	1	1	1	cd542e	player	a-destroy	AwLoadScene/Exit	await-start	
+292	16400561955.9	6202	1	1	1	cd542e	player	a-destroy	UtYield/None	await-start	
+293	16400561956.7	6202	1	1	1	cd542e	player	a-destroy	UtYield/Destroy	await-start	
+294	16400561956.7	6202	1	1	1	cd542e	player	a-destroy	UtYield/Exit	await-start	
+295	16400561956.8	6202	1	1	1	cd542e	player	a-destroy	UtNextFrame/None	await-start	
+296	16400561956.9	6202	1	1	1	cd542e	player	a-destroy	UtNextFrame/Destroy	await-start	
+297	16400561956.9	6202	1	1	1	cd542e	player	a-destroy	UtNextFrame/Exit	await-start	
+298	16400561957.0	6202	1	1	1	cd542e	player	a-destroy	UtDelay/None	await-start	
+299	16400561957.1	6202	1	1	1	cd542e	player	a-destroy	UtDelay/Destroy	await-start	
+300	16400561957.1	6202	1	1	1	cd542e	player	a-destroy	UtDelay/Exit	await-start	
+301	16400561957.2	6202	1	1	1	cd542e	player	a-destroy	UtDelayImm/None	await-start	
+302	16400561957.2	6202	1	1	1	cd542e	player	a-destroy	UtDelayImm/Destroy	await-start	
+303	16400561957.3	6202	1	1	1	cd542e	player	a-destroy	UtDelayImm/Exit	await-start	
+304	16400561957.3	6202	1	1	1	cd542e	player	a-destroy	UtWebRequest/None	await-start	
+305	16400561957.5	6202	1	1	1	cd542e	player	a-destroy	UtWebRequest/Destroy	await-start	
+306	16400561957.5	6202	1	1	1	cd542e	player	a-destroy	UtWebRequest/Exit	await-start	
+307	16400561957.6	6202	1	1	1	cd542e	player	a-destroy	UtLoadScene/None	await-start	
+308	16400561957.8	6202	1	1	1	cd542e	player	a-destroy	UtLoadScene/Destroy	await-start	
+309	16400561957.9	6202	1	1	1	cd542e	player	a-destroy	UtLoadScene/Exit	await-start	
+310	16400561958.0	6202	1	1	1	cd542e	player	a-destroy	TaskYield/None	await-start	
+311	16400561958.0	6202	1	1	1	cd542e	player	a-destroy	TaskDelay/None	await-start	
+312	16400561958.2	6202	1	1	1	cd542e	player	a-destroy	TaskDelay/Destroy	await-start	
+313	16400561964.0	6202	1	1	1	cd542e	player	a-destroy	TaskDelay/Exit	await-start	
+314	16400561965.5	6202	1	1	1	cd542e	player	a-destroy	-	event-call	Destroy(gameObject)
+315	16400561965.6	6202	1	1	1	cd542e	player	a-destroy	order	OnDisable	dctCancelled=False
+316	16400561965.7	6202	1	1	1	cd542e	player	a-destroy	-	event-returned	Destroy(gameObject)
+317	16400561965.8	6202	1	1	1	cd542e	player	a-destroy	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+318	16400561965.8	6202	1	1	1	cd542e	player	a-destroy	TaskYield/None	touch-ok	
+319	16400561965.9	6202	1	1	1	cd542e	player	trace	-	LateUpdate	
+320	16400561965.9	6202	1	1	1	cd542e	player	a-destroy	Coroutine/None	OnDestroy	tokenCancelled=False
+321	16400561966.0	6202	1	1	1	cd542e	player	a-destroy	AwNextFrame/None	OnDestroy	tokenCancelled=False
+322	16400561966.1	6202	1	1	1	cd542e	player	a-destroy	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+323	16400561966.4	~6202	2	0	~1	cd542e	player	a-destroy	TaskYield/None	collected	shutdown=False domainUnload=False
+324	16400561995.6	6202	1	1	1	cd542e	player	a-destroy	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+325	16400561995.9	6202	1	1	1	cd542e	player	a-destroy	AwNextFrame/Exit	OnDestroy	tokenCancelled=False
+326	16400562012.8	6202	1	1	1	cd542e	player	a-destroy	AwSeconds/None	OnDestroy	tokenCancelled=False
+327	16400562013.2	6202	1	1	1	cd542e	player	a-destroy	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+328	16400562013.4	6202	1	1	1	cd542e	player	a-destroy	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+329	16400562013.6	6202	1	1	1	cd542e	player	a-destroy	AwSeconds/Exit	OnDestroy	tokenCancelled=False
+330	16400562013.6	6202	1	1	1	cd542e	player	a-destroy	AwWebRequest/None	OnDestroy	tokenCancelled=False
+331	16400562013.7	6202	1	1	1	cd542e	player	a-destroy	AwWebRequest/Destroy	OnDestroy	tokenCancelled=True
+332	16400562013.8	6202	1	1	1	cd542e	player	a-destroy	AwWebRequest/Exit	OnDestroy	tokenCancelled=False
+333	16400562013.9	6202	1	1	1	cd542e	player	a-destroy	AwLoadScene/None	OnDestroy	tokenCancelled=False
+334	16400562014.0	6202	1	1	1	cd542e	player	a-destroy	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+335	16400562014.1	6202	1	1	1	cd542e	player	a-destroy	AwLoadScene/Exit	OnDestroy	tokenCancelled=False
+336	16400562014.2	6202	1	1	1	cd542e	player	a-destroy	UtYield/None	OnDestroy	tokenCancelled=False
+337	16400562014.2	6202	1	1	1	cd542e	player	a-destroy	UtYield/Destroy	OnDestroy	tokenCancelled=True
+338	16400562016.0	6202	1	1	1	cd542e	player	a-destroy	UtYield/Exit	OnDestroy	tokenCancelled=False
+339	16400562016.0	6202	1	1	1	cd542e	player	a-destroy	UtNextFrame/None	OnDestroy	tokenCancelled=False
+340	16400562023.4	6202	1	1	1	cd542e	player	a-destroy	UtNextFrame/Destroy	OnDestroy	tokenCancelled=True
+341	16400562023.7	6202	1	1	1	cd542e	player	a-destroy	UtNextFrame/Exit	OnDestroy	tokenCancelled=False
+342	16400562023.7	6202	1	1	1	cd542e	player	a-destroy	UtDelay/None	OnDestroy	tokenCancelled=False
+343	16400562023.8	6202	1	1	1	cd542e	player	a-destroy	UtDelay/Destroy	OnDestroy	tokenCancelled=True
+344	16400562023.8	6202	1	1	1	cd542e	player	a-destroy	UtDelay/Exit	OnDestroy	tokenCancelled=False
+345	16400562023.9	6202	1	1	1	cd542e	player	a-destroy	UtDelayImm/None	OnDestroy	tokenCancelled=False
+346	16400562024.1	6202	1	1	1	cd542e	player	a-destroy	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+347	16400562024.2	6202	1	1	1	cd542e	player	a-destroy	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+348	16400562024.2	6202	1	1	1	cd542e	player	a-destroy	UtDelayImm/Exit	OnDestroy	tokenCancelled=False
+349	16400562024.3	6202	1	1	1	cd542e	player	a-destroy	UtWebRequest/None	OnDestroy	tokenCancelled=False
+350	16400562024.3	6202	1	1	1	cd542e	player	a-destroy	UtWebRequest/Destroy	OnDestroy	tokenCancelled=True
+351	16400562024.4	6202	1	1	1	cd542e	player	a-destroy	UtWebRequest/Exit	OnDestroy	tokenCancelled=False
+352	16400562024.4	6202	1	1	1	cd542e	player	a-destroy	UtLoadScene/None	OnDestroy	tokenCancelled=False
+353	16400562024.5	6202	1	1	1	cd542e	player	a-destroy	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+354	16400562024.5	6202	1	1	1	cd542e	player	a-destroy	UtLoadScene/Exit	OnDestroy	tokenCancelled=False
+355	16400562024.6	6202	1	1	1	cd542e	player	a-destroy	TaskYield/None	OnDestroy	tokenCancelled=False
+356	16400562024.6	6202	1	1	1	cd542e	player	a-destroy	TaskDelay/None	OnDestroy	tokenCancelled=False
+357	16400562024.9	6202	1	1	1	cd542e	player	a-destroy	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+358	16400562024.9	6202	1	1	1	cd542e	player	a-destroy	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+359	16400562025.0	6202	1	1	1	cd542e	player	a-destroy	TaskDelay/Exit	OnDestroy	tokenCancelled=False
+360	16400562025.0	6202	1	1	1	cd542e	player	a-destroy	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+361	16400562025.0	6202	1	1	1	cd542e	player	a-destroy	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+362	16400562025.1	6202	1	1	1	cd542e	player	a-destroy	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+363	16400562025.2	6202	1	1	1	cd542e	player	a-destroy	order	OnDestroy	dctCancelled=True
+364	16400562025.2	6202	1	1	1	cd542e	player	a-destroy	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+365	16400562025.3	6202	1	1	1	cd542e	player	a-destroy	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+366	16400562025.7	6203	1	1	1	cd542e	player	a-destroy	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+367	16400562025.8	6203	1	1	1	cd542e	player	a-destroy	UtYield/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+368	16400562025.9	6203	1	1	1	cd542e	player	a-destroy	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+369	16400562026.0	6203	1	1	1	cd542e	player	a-destroy	UtLoadScene/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+370	16400562026.0	6203	1	1	1	cd542e	player	a-destroy	UtYield/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+371	16400562026.1	6203	1	1	1	cd542e	player	a-destroy	UtYield/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+372	16400562026.1	6203	1	1	1	cd542e	player	a-destroy	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+373	16400562026.4	6203	1	1	1	cd542e	player	a-destroy	UtNextFrame/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+374	16400562026.5	6203	1	1	1	cd542e	player	a-destroy	UtWebRequest/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+375	16400562026.5	6203	1	1	1	cd542e	player	a-destroy	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+376	16400562026.6	6203	1	1	1	cd542e	player	a-destroy	UtNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+377	16400562026.7	6203	1	1	1	cd542e	player	a-destroy	UtNextFrame/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+378	16400562026.7	6203	1	1	1	cd542e	player	a-destroy	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+379	16400562026.8	6203	1	1	1	cd542e	player	trace	-	Update	
+380	16400562026.8	6203	1	1	1	cd542e	player	a-destroy	AwNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+381	16400562026.9	6203	1	1	1	cd542e	player	a-destroy	AwNextFrame/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+382	16400562026.9	6203	1	1	1	cd542e	player	a-destroy	AwNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+383	16400562027.0	6203	1	1	1	cd542e	player	a-destroy	AwNextFrame/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+384	16400562027.0	6203	1	1	1	cd542e	player	trace	-	LateUpdate	
+385	16400562027.2	6204	1	1	1	cd542e	player	a-destroy	AwLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+386	16400562027.3	6204	1	1	1	cd542e	player	a-destroy	AwLoadScene/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+387	16400562027.4	6204	1	1	1	cd542e	player	trace	-	Update	
+388	16400562027.4	6204	1	1	1	cd542e	player	trace	-	LateUpdate	
+389	16400562027.8	6205	1	1	1	cd542e	player	a-destroy	AwLoadScene/Destroy	resumed	destroyed=True ctx=UnitySynchronizationContext
+390	16400562027.8	6205	1	1	1	cd542e	player	a-destroy	AwLoadScene/Destroy	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+391	16400562028.0	6206	1	1	1	cd542e	player	a-destroy	AwLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+392	16400562028.1	6206	1	1	1	cd542e	player	a-destroy	AwLoadScene/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+393	16400562087.9	6635	1	1	1	cd542e	player	a-destroy	UtLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+394	16400562088.1	6635	1	1	1	cd542e	player	a-destroy	UtLoadScene/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+395	16400562090.6	6637	1	1	1	cd542e	player	a-destroy	AwWebRequest/Destroy	threw	System.OperationCanceledException: Async operation canceled | destroyed=True ctx=UnitySynchronizationContext
+396	16400562090.8	6637	1	1	1	cd542e	player	a-destroy	AwWebRequest/None	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+397	16400562090.9	6637	1	1	1	cd542e	player	a-destroy	AwWebRequest/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+398	16400562091.0	6637	1	1	1	cd542e	player	a-destroy	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+399	16400562091.2	6637	1	1	1	cd542e	player	a-destroy	AwWebRequest/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+400	16400562091.8	6637	1	1	1	cd542e	player	a-destroy	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+401	16400562092.0	6637	1	1	1	cd542e	player	a-destroy	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+402	16400562092.1	6637	1	1	1	cd542e	player	a-destroy	UtLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+403	16400562093.2	6637	1	1	1	cd542e	player	a-destroy	UtLoadScene/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+404	16400562200.2	6739	1	1	1	cd542e	player	a-destroy	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+405	16400562273.7	6739	1	1	1	cd542e	player	a-destroy	UtDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+406	16400562287.1	6739	1	1	1	cd542e	player	a-destroy	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+407	16400562287.3	6739	1	1	1	cd542e	player	a-destroy	UtDelayImm/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+408	16400562287.4	6739	1	1	1	cd542e	player	a-destroy	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+409	16400562287.5	6739	1	1	1	cd542e	player	a-destroy	UtDelayImm/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+410	16400562290.3	6739	1	1	1	cd542e	player	a-destroy	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+411	16400562290.5	6739	1	1	1	cd542e	player	a-destroy	UtDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+412	16400562290.6	6739	1	1	1	cd542e	player	a-destroy	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+413	16400562290.8	6739	1	1	1	cd542e	player	a-destroy	AwSeconds/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+414	16400562290.8	6739	1	1	1	cd542e	player	a-destroy	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+415	16400562291.2	6739	1	1	1	cd542e	player	a-destroy	AwSeconds/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+416	16400562291.2	6739	1	1	1	cd542e	player	a-destroy	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+417	16400562291.3	6739	1	1	1	cd542e	player	a-destroy	TaskDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+418	16400562291.4	6739	1	1	1	cd542e	player	a-destroy	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+419	16400562291.5	6739	1	1	1	cd542e	player	a-destroy	TaskDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+420	16400563166.1	~6739	2	0	~1	cd542e	player	a-destroy	UtYield/Exit	collected	shutdown=False domainUnload=False
+421	16400563166.2	~6739	2	0	~1	cd542e	player	a-destroy	UtLoadScene/None	collected	shutdown=False domainUnload=False
+422	16400563166.3	~6739	2	0	~1	cd542e	player	a-destroy	UtLoadScene/Destroy	collected	shutdown=False domainUnload=False
+423	16400563166.3	~6739	2	0	~1	cd542e	player	a-destroy	AwWebRequest/None	collected	shutdown=False domainUnload=False
+424	16400563166.3	~6739	2	0	~1	cd542e	player	a-destroy	UtDelay/Exit	collected	shutdown=False domainUnload=False
+425	16400563166.4	~6739	2	0	~1	cd542e	player	a-destroy	UtWebRequest/Exit	collected	shutdown=False domainUnload=False
+426	16400563166.4	~6739	2	0	~1	cd542e	player	a-destroy	UtLoadScene/Exit	collected	shutdown=False domainUnload=False
+427	16400563166.5	~6739	2	0	~1	cd542e	player	a-destroy	UtYield/Destroy	collected	shutdown=False domainUnload=False
+428	16400563166.5	~6739	2	0	~1	cd542e	player	a-destroy	UtDelay/Destroy	collected	shutdown=False domainUnload=False
+429	16400563166.5	~6739	2	0	~1	cd542e	player	a-destroy	AwWebRequest/Destroy	collected	shutdown=False domainUnload=False
+430	16400563166.6	~6739	2	0	~1	cd542e	player	a-destroy	AwLoadScene/Exit	collected	shutdown=False domainUnload=False
+431	16400563166.6	~6739	2	0	~1	cd542e	player	a-destroy	UtNextFrame/Destroy	collected	shutdown=False domainUnload=False
+432	16400563166.6	~6739	2	0	~1	cd542e	player	a-destroy	AwSeconds/Destroy	collected	shutdown=False domainUnload=False
+433	16400563166.7	~6739	2	0	~1	cd542e	player	a-destroy	UtYield/None	collected	shutdown=False domainUnload=False
+434	16400563166.7	~6739	2	0	~1	cd542e	player	a-destroy	UtDelayImm/Destroy	collected	shutdown=False domainUnload=False
+435	16400563166.8	~6739	2	0	~1	cd542e	player	a-destroy	UtDelayImm/None	collected	shutdown=False domainUnload=False
+436	16400563166.9	~6739	2	0	~1	cd542e	player	a-destroy	TaskDelay/Exit	collected	shutdown=False domainUnload=False
+437	16400563167.0	~6739	2	0	~1	cd542e	player	a-destroy	AwSeconds/Exit	collected	shutdown=False domainUnload=False
+438	16400563167.0	~6739	2	0	~1	cd542e	player	a-destroy	UtNextFrame/None	collected	shutdown=False domainUnload=False
+439	16400563167.1	~6739	2	0	~1	cd542e	player	a-destroy	UtDelay/None	collected	shutdown=False domainUnload=False
+440	16400563167.2	~6739	2	0	~1	cd542e	player	a-destroy	AwNextFrame/Exit	collected	shutdown=False domainUnload=False
+441	16400563167.2	~6739	2	0	~1	cd542e	player	a-destroy	UtWebRequest/Destroy	collected	shutdown=False domainUnload=False
+442	16400563167.2	~6739	2	0	~1	cd542e	player	a-destroy	UtNextFrame/Exit	collected	shutdown=False domainUnload=False
+443	16400563167.3	~6739	2	0	~1	cd542e	player	a-destroy	AwSeconds/None	collected	shutdown=False domainUnload=False
+444	16400563167.3	~6739	2	0	~1	cd542e	player	a-destroy	TaskDelay/Destroy	collected	shutdown=False domainUnload=False
+445	16400563167.3	~6739	2	0	~1	cd542e	player	a-destroy	UtWebRequest/None	collected	shutdown=False domainUnload=False
+446	16400563167.4	~6739	2	0	~1	cd542e	player	a-destroy	UtDelayImm/Exit	collected	shutdown=False domainUnload=False
+447	16400563167.4	~6739	2	0	~1	cd542e	player	a-destroy	AwLoadScene/Destroy	collected	shutdown=False domainUnload=False
+448	16400563167.4	~6739	2	0	~1	cd542e	player	a-destroy	AwNextFrame/None	collected	shutdown=False domainUnload=False
+449	16400563167.5	~6739	2	0	~1	cd542e	player	a-destroy	AwWebRequest/Exit	collected	shutdown=False domainUnload=False
+450	16400563167.5	~6739	2	0	~1	cd542e	player	a-destroy	AwNextFrame/Destroy	collected	shutdown=False domainUnload=False
+451	16400563167.5	~6739	2	0	~1	cd542e	player	a-destroy	TaskDelay/None	collected	shutdown=False domainUnload=False
+452	16400563167.6	~6739	2	0	~1	cd542e	player	a-destroy	AwLoadScene/None	collected	shutdown=False domainUnload=False
+453	16400563167.9	10284	1	1	1	cd542e	player	a-destroy	-	gc-done	
+454	16400563168.1	10285	1	1	1	cd542e	player	a-destroy	-	window-end	
+455	16400563273.2	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	Awake	
+456	16400563274.4	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	dct-access	Awake cancelled=False
+457	16400563290.7	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	ut-gameobject-access	cancelled=False sameAsDct=False
+458	16400563290.8	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	ut-transform-access	cancelled=False sameAsDct=False
+459	16400563290.9	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	ut-component-typed-access	cancelled=False sameAsDct=True
+460	16400563291.0	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+461	16400563291.0	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	OnEnable	dctCancelled=False
+462	16400563291.1	10917	1	1	1	cd542e	player	a2-destroyimmediate	-	begin	probes=35
+463	16400563291.1	10917	1	1	1	cd542e	player	a2-destroyimmediate	Coroutine/None	await-start	
+464	16400563291.2	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwNextFrame/None	await-start	
+465	16400563291.2	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwNextFrame/Destroy	await-start	
+466	16400563291.3	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwNextFrame/Exit	await-start	
+467	16400563310.2	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwSeconds/None	await-start	
+468	16400563310.4	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwSeconds/Destroy	await-start	
+469	16400563310.5	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwSeconds/Exit	await-start	
+470	16400563310.5	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwWebRequest/None	await-start	
+471	16400563310.6	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwWebRequest/Destroy	await-start	
+472	16400563310.7	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwWebRequest/Exit	await-start	
+473	16400563310.8	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwLoadScene/None	await-start	
+474	16400563311.7	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwLoadScene/Destroy	await-start	
+475	16400563311.8	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwLoadScene/Exit	await-start	
+476	16400563312.0	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtYield/None	await-start	
+477	16400563312.8	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtYield/Destroy	await-start	
+478	16400563312.9	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtYield/Exit	await-start	
+479	16400563313.7	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtNextFrame/None	await-start	
+480	16400563319.8	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtNextFrame/Destroy	await-start	
+481	16400563320.0	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtNextFrame/Exit	await-start	
+482	16400563320.0	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelay/None	await-start	
+483	16400563320.3	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelay/Destroy	await-start	
+484	16400563320.4	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelay/Exit	await-start	
+485	16400563320.5	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelayImm/None	await-start	
+486	16400563320.5	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelayImm/Destroy	await-start	
+487	16400563320.6	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelayImm/Exit	await-start	
+488	16400563320.6	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtWebRequest/None	await-start	
+489	16400563320.7	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtWebRequest/Destroy	await-start	
+490	16400563320.7	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtWebRequest/Exit	await-start	
+491	16400563320.8	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtLoadScene/None	await-start	
+492	16400563320.8	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtLoadScene/Destroy	await-start	
+493	16400563320.9	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtLoadScene/Exit	await-start	
+494	16400563320.9	10917	1	1	1	cd542e	player	a2-destroyimmediate	TaskYield/None	await-start	
+495	16400563321.0	10917	1	1	1	cd542e	player	a2-destroyimmediate	TaskDelay/None	await-start	
+496	16400563321.0	10917	1	1	1	cd542e	player	a2-destroyimmediate	TaskDelay/Destroy	await-start	
+497	16400563321.1	10917	1	1	1	cd542e	player	a2-destroyimmediate	TaskDelay/Exit	await-start	
+498	16400563321.1	10917	1	1	1	cd542e	player	a2-destroyimmediate	-	event-call	DestroyImmediate(gameObject)
+499	16400563321.3	10917	1	1	1	cd542e	player	a2-destroyimmediate	Coroutine/None	OnDestroy	tokenCancelled=False
+500	16400563321.3	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwNextFrame/None	OnDestroy	tokenCancelled=False
+501	16400563321.5	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+502	16400563321.5	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+503	16400563321.5	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwNextFrame/Exit	OnDestroy	tokenCancelled=False
+504	16400563321.6	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwSeconds/None	OnDestroy	tokenCancelled=False
+505	16400563321.7	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+506	16400563321.7	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+507	16400563321.8	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwSeconds/Exit	OnDestroy	tokenCancelled=False
+508	16400563321.8	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwWebRequest/None	OnDestroy	tokenCancelled=False
+509	16400563321.9	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwWebRequest/Destroy	OnDestroy	tokenCancelled=True
+510	16400563321.9	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwWebRequest/Exit	OnDestroy	tokenCancelled=False
+511	16400563322.0	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwLoadScene/None	OnDestroy	tokenCancelled=False
+512	16400563322.0	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+513	16400563322.0	10917	1	1	1	cd542e	player	a2-destroyimmediate	AwLoadScene/Exit	OnDestroy	tokenCancelled=False
+514	16400563322.1	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtYield/None	OnDestroy	tokenCancelled=False
+515	16400563322.1	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtYield/Destroy	OnDestroy	tokenCancelled=True
+516	16400563322.3	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtYield/Exit	OnDestroy	tokenCancelled=False
+517	16400563322.3	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtNextFrame/None	OnDestroy	tokenCancelled=False
+518	16400563322.4	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtNextFrame/Destroy	OnDestroy	tokenCancelled=True
+519	16400563322.5	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtNextFrame/Exit	OnDestroy	tokenCancelled=False
+520	16400563322.5	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelay/None	OnDestroy	tokenCancelled=False
+521	16400563322.5	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelay/Destroy	OnDestroy	tokenCancelled=True
+522	16400563322.6	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelay/Exit	OnDestroy	tokenCancelled=False
+523	16400563322.6	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelayImm/None	OnDestroy	tokenCancelled=False
+524	16400563322.7	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+525	16400563322.8	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+526	16400563323.2	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtDelayImm/Exit	OnDestroy	tokenCancelled=False
+527	16400563323.2	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtWebRequest/None	OnDestroy	tokenCancelled=False
+528	16400563323.3	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtWebRequest/Destroy	OnDestroy	tokenCancelled=True
+529	16400563323.4	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtWebRequest/Exit	OnDestroy	tokenCancelled=False
+530	16400563323.4	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtLoadScene/None	OnDestroy	tokenCancelled=False
+531	16400563323.5	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+532	16400563323.5	10917	1	1	1	cd542e	player	a2-destroyimmediate	UtLoadScene/Exit	OnDestroy	tokenCancelled=False
+533	16400563323.7	10917	1	1	1	cd542e	player	a2-destroyimmediate	TaskYield/None	OnDestroy	tokenCancelled=False
+534	16400563323.8	10917	1	1	1	cd542e	player	a2-destroyimmediate	TaskDelay/None	OnDestroy	tokenCancelled=False
+535	16400563323.9	10917	1	1	1	cd542e	player	a2-destroyimmediate	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+536	16400563323.9	10917	1	1	1	cd542e	player	a2-destroyimmediate	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+537	16400563324.0	10917	1	1	1	cd542e	player	a2-destroyimmediate	TaskDelay/Exit	OnDestroy	tokenCancelled=False
+538	16400563324.0	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	OnDisable	dctCancelled=False
+539	16400563324.1	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+540	16400563324.1	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+541	16400563324.1	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+542	16400563324.2	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	OnDestroy	dctCancelled=True
+543	16400563324.2	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+544	16400563324.3	10917	1	1	1	cd542e	player	a2-destroyimmediate	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+545	16400563324.3	10917	1	1	1	cd542e	player	a2-destroyimmediate	-	event-returned	DestroyImmediate(gameObject)
+546	16400563324.4	10917	1	1	1	cd542e	player	a2-destroyimmediate	TaskYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+547	16400563324.4	10917	1	1	1	cd542e	player	a2-destroyimmediate	TaskYield/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+548	16400563324.5	10917	1	1	1	cd542e	player	trace	-	LateUpdate	
+549	16400563324.7	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+550	16400563325.0	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtYield/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+551	16400563325.1	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+552	16400563325.1	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtLoadScene/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+553	16400563325.2	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtYield/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+554	16400563325.2	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtYield/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+555	16400563325.3	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+556	16400563325.4	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtNextFrame/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+557	16400563325.5	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtWebRequest/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+558	16400563325.6	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+559	16400563325.6	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+560	16400563325.7	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtNextFrame/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+561	16400563325.8	10918	1	1	1	cd542e	player	a2-destroyimmediate	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+562	16400563326.0	10918	1	1	1	cd542e	player	trace	-	Update	
+563	16400563326.0	10918	1	1	1	cd542e	player	a2-destroyimmediate	AwNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+564	16400563326.1	10918	1	1	1	cd542e	player	a2-destroyimmediate	AwNextFrame/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+565	16400563326.1	10918	1	1	1	cd542e	player	a2-destroyimmediate	AwNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+566	16400563326.4	10918	1	1	1	cd542e	player	a2-destroyimmediate	AwNextFrame/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+567	16400563326.4	10918	1	1	1	cd542e	player	trace	-	LateUpdate	
+568	16400563326.8	10919	1	1	1	cd542e	player	trace	-	Update	
+569	16400563326.8	10919	1	1	1	cd542e	player	trace	-	LateUpdate	
+570	16400563336.6	11000	1	1	1	cd542e	player	a2-destroyimmediate	AwWebRequest/Destroy	threw	System.OperationCanceledException: Async operation canceled | destroyed=True ctx=UnitySynchronizationContext
+571	16400563336.8	11000	1	1	1	cd542e	player	a2-destroyimmediate	AwWebRequest/None	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+572	16400563336.9	11000	1	1	1	cd542e	player	a2-destroyimmediate	AwWebRequest/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+573	16400563337.0	11000	1	1	1	cd542e	player	a2-destroyimmediate	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+574	16400563337.0	11000	1	1	1	cd542e	player	a2-destroyimmediate	AwWebRequest/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+575	16400563337.1	11000	1	1	1	cd542e	player	a2-destroyimmediate	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+576	16400563337.2	11000	1	1	1	cd542e	player	a2-destroyimmediate	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+577	16400563337.4	11001	1	1	1	cd542e	player	a2-destroyimmediate	AwLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+578	16400563337.5	11001	1	1	1	cd542e	player	a2-destroyimmediate	AwLoadScene/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+579	16400563337.7	11002	1	1	1	cd542e	player	a2-destroyimmediate	AwLoadScene/Destroy	resumed	destroyed=True ctx=UnitySynchronizationContext
+580	16400563337.8	11002	1	1	1	cd542e	player	a2-destroyimmediate	AwLoadScene/Destroy	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+581	16400563338.0	11003	1	1	1	cd542e	player	a2-destroyimmediate	AwLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+582	16400563338.1	11003	1	1	1	cd542e	player	a2-destroyimmediate	AwLoadScene/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+583	16400563338.5	11004	1	1	1	cd542e	player	a2-destroyimmediate	UtLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+584	16400563338.6	11004	1	1	1	cd542e	player	a2-destroyimmediate	UtLoadScene/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+585	16400563338.9	11006	1	1	1	cd542e	player	a2-destroyimmediate	UtLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+586	16400563339.0	11006	1	1	1	cd542e	player	a2-destroyimmediate	UtLoadScene/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+587	16400563523.1	11894	1	1	1	cd542e	player	a2-destroyimmediate	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+588	16400563523.3	11894	1	1	1	cd542e	player	a2-destroyimmediate	UtDelayImm/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+589	16400563523.4	11894	1	1	1	cd542e	player	a2-destroyimmediate	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+590	16400563523.5	11894	1	1	1	cd542e	player	a2-destroyimmediate	UtDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+591	16400563523.5	11894	1	1	1	cd542e	player	a2-destroyimmediate	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+592	16400563523.6	11894	1	1	1	cd542e	player	a2-destroyimmediate	UtDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+593	16400563523.6	11894	1	1	1	cd542e	player	a2-destroyimmediate	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+594	16400563523.7	11894	1	1	1	cd542e	player	a2-destroyimmediate	UtDelayImm/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+595	16400563523.7	11894	1	1	1	cd542e	player	a2-destroyimmediate	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+596	16400563523.8	11894	1	1	1	cd542e	player	a2-destroyimmediate	AwSeconds/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+597	16400563523.8	11894	1	1	1	cd542e	player	a2-destroyimmediate	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+598	16400563523.9	11894	1	1	1	cd542e	player	a2-destroyimmediate	AwSeconds/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+599	16400563579.1	12233	1	1	1	cd542e	player	a2-destroyimmediate	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+600	16400563579.4	12233	1	1	1	cd542e	player	a2-destroyimmediate	TaskDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+601	16400563579.4	12233	1	1	1	cd542e	player	a2-destroyimmediate	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+602	16400563579.5	12233	1	1	1	cd542e	player	a2-destroyimmediate	TaskDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+603	16400564525.0	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtNextFrame/Destroy	collected	shutdown=False domainUnload=False
+604	16400564525.1	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtWebRequest/Destroy	collected	shutdown=False domainUnload=False
+605	16400564525.2	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtWebRequest/Exit	collected	shutdown=False domainUnload=False
+606	16400564525.2	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	AwSeconds/Destroy	collected	shutdown=False domainUnload=False
+607	16400564525.3	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	AwLoadScene/None	collected	shutdown=False domainUnload=False
+608	16400564525.3	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtNextFrame/Exit	collected	shutdown=False domainUnload=False
+609	16400564525.3	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtLoadScene/Exit	collected	shutdown=False domainUnload=False
+610	16400564525.4	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtDelayImm/Exit	collected	shutdown=False domainUnload=False
+611	16400564525.4	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	AwWebRequest/Destroy	collected	shutdown=False domainUnload=False
+612	16400564525.5	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtWebRequest/None	collected	shutdown=False domainUnload=False
+613	16400564525.5	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	AwWebRequest/Exit	collected	shutdown=False domainUnload=False
+614	16400564525.5	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	AwWebRequest/None	collected	shutdown=False domainUnload=False
+615	16400564525.6	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtNextFrame/None	collected	shutdown=False domainUnload=False
+616	16400564525.6	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	TaskYield/None	collected	shutdown=False domainUnload=False
+617	16400564525.6	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	AwSeconds/Exit	collected	shutdown=False domainUnload=False
+618	16400564525.7	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtYield/Exit	collected	shutdown=False domainUnload=False
+619	16400564525.9	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtDelayImm/None	collected	shutdown=False domainUnload=False
+620	16400564526.0	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	AwNextFrame/Destroy	collected	shutdown=False domainUnload=False
+621	16400564526.0	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	TaskDelay/Exit	collected	shutdown=False domainUnload=False
+622	16400564526.0	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtYield/Destroy	collected	shutdown=False domainUnload=False
+623	16400564526.1	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtYield/None	collected	shutdown=False domainUnload=False
+624	16400564526.1	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtLoadScene/Destroy	collected	shutdown=False domainUnload=False
+625	16400564526.2	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtDelayImm/Destroy	collected	shutdown=False domainUnload=False
+626	16400564526.2	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	AwNextFrame/None	collected	shutdown=False domainUnload=False
+627	16400564526.3	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	AwLoadScene/Destroy	collected	shutdown=False domainUnload=False
+628	16400564526.3	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	TaskDelay/None	collected	shutdown=False domainUnload=False
+629	16400564526.4	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtDelay/None	collected	shutdown=False domainUnload=False
+630	16400564526.4	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	AwLoadScene/Exit	collected	shutdown=False domainUnload=False
+631	16400564526.5	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	AwSeconds/None	collected	shutdown=False domainUnload=False
+632	16400564526.6	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	TaskDelay/Destroy	collected	shutdown=False domainUnload=False
+633	16400564526.6	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtDelay/Exit	collected	shutdown=False domainUnload=False
+634	16400564526.8	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtLoadScene/None	collected	shutdown=False domainUnload=False
+635	16400564527.1	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	UtDelay/Destroy	collected	shutdown=False domainUnload=False
+636	16400564527.2	~12233	2	0	~1	cd542e	player	a2-destroyimmediate	AwNextFrame/Exit	collected	shutdown=False domainUnload=False
+637	16400564527.7	16045	1	1	1	cd542e	player	a2-destroyimmediate	-	gc-done	
+638	16400564528.3	16046	1	1	1	cd542e	player	a2-destroyimmediate	-	window-end	
+639	16400564632.6	16386	1	1	1	cd542e	player	b-deactivate	order	Awake	
+640	16400564632.8	16386	1	1	1	cd542e	player	b-deactivate	order	dct-access	Awake cancelled=False
+641	16400564632.9	16386	1	1	1	cd542e	player	b-deactivate	order	ut-gameobject-access	cancelled=False sameAsDct=False
+642	16400564632.9	16386	1	1	1	cd542e	player	b-deactivate	order	ut-transform-access	cancelled=False sameAsDct=False
+643	16400564633.0	16386	1	1	1	cd542e	player	b-deactivate	order	ut-component-typed-access	cancelled=False sameAsDct=True
+644	16400564633.0	16386	1	1	1	cd542e	player	b-deactivate	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+645	16400564633.1	16386	1	1	1	cd542e	player	b-deactivate	order	OnEnable	dctCancelled=False
+646	16400564633.1	16386	1	1	1	cd542e	player	b-deactivate	-	begin	probes=35
+647	16400564633.1	16386	1	1	1	cd542e	player	b-deactivate	Coroutine/None	await-start	
+648	16400564633.2	16386	1	1	1	cd542e	player	b-deactivate	AwNextFrame/None	await-start	
+649	16400564633.3	16386	1	1	1	cd542e	player	b-deactivate	AwNextFrame/Destroy	await-start	
+650	16400564633.4	16386	1	1	1	cd542e	player	b-deactivate	AwNextFrame/Exit	await-start	
+651	16400564633.8	16386	1	1	1	cd542e	player	b-deactivate	AwSeconds/None	await-start	
+652	16400564633.9	16386	1	1	1	cd542e	player	b-deactivate	AwSeconds/Destroy	await-start	
+653	16400564634.0	16386	1	1	1	cd542e	player	b-deactivate	AwSeconds/Exit	await-start	
+654	16400564634.1	16386	1	1	1	cd542e	player	b-deactivate	AwWebRequest/None	await-start	
+655	16400564634.1	16386	1	1	1	cd542e	player	b-deactivate	AwWebRequest/Destroy	await-start	
+656	16400564634.2	16386	1	1	1	cd542e	player	b-deactivate	AwWebRequest/Exit	await-start	
+657	16400564634.3	16386	1	1	1	cd542e	player	b-deactivate	AwLoadScene/None	await-start	
+658	16400564634.3	16386	1	1	1	cd542e	player	b-deactivate	AwLoadScene/Destroy	await-start	
+659	16400564634.4	16386	1	1	1	cd542e	player	b-deactivate	AwLoadScene/Exit	await-start	
+660	16400564634.4	16386	1	1	1	cd542e	player	b-deactivate	UtYield/None	await-start	
+661	16400564634.4	16386	1	1	1	cd542e	player	b-deactivate	UtYield/Destroy	await-start	
+662	16400564634.5	16386	1	1	1	cd542e	player	b-deactivate	UtYield/Exit	await-start	
+663	16400564634.5	16386	1	1	1	cd542e	player	b-deactivate	UtNextFrame/None	await-start	
+664	16400564634.6	16386	1	1	1	cd542e	player	b-deactivate	UtNextFrame/Destroy	await-start	
+665	16400564634.6	16386	1	1	1	cd542e	player	b-deactivate	UtNextFrame/Exit	await-start	
+666	16400564634.6	16386	1	1	1	cd542e	player	b-deactivate	UtDelay/None	await-start	
+667	16400564634.8	16386	1	1	1	cd542e	player	b-deactivate	UtDelay/Destroy	await-start	
+668	16400564634.9	16386	1	1	1	cd542e	player	b-deactivate	UtDelay/Exit	await-start	
+669	16400564634.9	16386	1	1	1	cd542e	player	b-deactivate	UtDelayImm/None	await-start	
+670	16400564634.9	16386	1	1	1	cd542e	player	b-deactivate	UtDelayImm/Destroy	await-start	
+671	16400564635.0	16386	1	1	1	cd542e	player	b-deactivate	UtDelayImm/Exit	await-start	
+672	16400564635.0	16386	1	1	1	cd542e	player	b-deactivate	UtWebRequest/None	await-start	
+673	16400564635.2	16386	1	1	1	cd542e	player	b-deactivate	UtWebRequest/Destroy	await-start	
+674	16400564635.3	16386	1	1	1	cd542e	player	b-deactivate	UtWebRequest/Exit	await-start	
+675	16400564635.3	16386	1	1	1	cd542e	player	b-deactivate	UtLoadScene/None	await-start	
+676	16400564635.4	16386	1	1	1	cd542e	player	b-deactivate	UtLoadScene/Destroy	await-start	
+677	16400564635.4	16386	1	1	1	cd542e	player	b-deactivate	UtLoadScene/Exit	await-start	
+678	16400564635.5	16386	1	1	1	cd542e	player	b-deactivate	TaskYield/None	await-start	
+679	16400564635.5	16386	1	1	1	cd542e	player	b-deactivate	TaskDelay/None	await-start	
+680	16400564635.7	16386	1	1	1	cd542e	player	b-deactivate	TaskDelay/Destroy	await-start	
+681	16400564635.8	16386	1	1	1	cd542e	player	b-deactivate	TaskDelay/Exit	await-start	
+682	16400564635.9	16386	1	1	1	cd542e	player	b-deactivate	-	event-call	gameObject.SetActive(false)
+683	16400564636.5	16386	1	1	1	cd542e	player	b-deactivate	order	OnDisable	dctCancelled=False
+684	16400564636.7	16386	1	1	1	cd542e	player	b-deactivate	-	event-returned	gameObject.SetActive(false)
+685	16400564636.8	16386	1	1	1	cd542e	player	b-deactivate	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+686	16400564636.9	16386	1	1	1	cd542e	player	b-deactivate	TaskYield/None	touch-ok	
+687	16400564636.9	16386	1	1	1	cd542e	player	trace	-	LateUpdate	
+688	16400564637.3	16387	1	1	1	cd542e	player	b-deactivate	UtYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+689	16400564637.3	16387	1	1	1	cd542e	player	b-deactivate	UtYield/None	touch-ok	
+690	16400564637.4	16387	1	1	1	cd542e	player	b-deactivate	UtYield/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+691	16400564637.5	16387	1	1	1	cd542e	player	b-deactivate	UtYield/Destroy	touch-ok	
+692	16400564637.6	16387	1	1	1	cd542e	player	b-deactivate	UtYield/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+693	16400564637.8	16387	1	1	1	cd542e	player	b-deactivate	UtYield/Exit	touch-ok	
+694	16400564637.9	16387	1	1	1	cd542e	player	b-deactivate	UtNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+695	16400564637.9	16387	1	1	1	cd542e	player	b-deactivate	UtNextFrame/None	touch-ok	
+696	16400564638.0	16387	1	1	1	cd542e	player	b-deactivate	UtNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+697	16400564638.0	16387	1	1	1	cd542e	player	b-deactivate	UtNextFrame/Destroy	touch-ok	
+698	16400564638.2	16387	1	1	1	cd542e	player	b-deactivate	UtNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+699	16400564638.2	16387	1	1	1	cd542e	player	b-deactivate	UtNextFrame/Exit	touch-ok	
+700	16400564638.4	16387	1	1	1	cd542e	player	trace	-	Update	
+701	16400564638.5	16387	1	1	1	cd542e	player	b-deactivate	AwNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+702	16400564638.6	16387	1	1	1	cd542e	player	b-deactivate	AwNextFrame/None	touch-ok	
+703	16400564638.6	16387	1	1	1	cd542e	player	b-deactivate	AwNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+704	16400564638.7	16387	1	1	1	cd542e	player	b-deactivate	AwNextFrame/Destroy	touch-ok	
+705	16400564638.8	16387	1	1	1	cd542e	player	b-deactivate	AwNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+706	16400564638.8	16387	1	1	1	cd542e	player	b-deactivate	AwNextFrame/Exit	touch-ok	
+707	16400564638.9	16387	1	1	1	cd542e	player	trace	-	LateUpdate	
+708	16400564639.0	16388	1	1	1	cd542e	player	trace	-	Update	
+709	16400564639.1	16388	1	1	1	cd542e	player	trace	-	LateUpdate	
+710	16400564644.1	16434	1	1	1	cd542e	player	b-deactivate	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+711	16400564644.3	16434	1	1	1	cd542e	player	b-deactivate	AwLoadScene/None	touch-ok	
+712	16400564644.5	16435	1	1	1	cd542e	player	b-deactivate	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+713	16400564644.6	16435	1	1	1	cd542e	player	b-deactivate	AwLoadScene/Destroy	touch-ok	
+714	16400564644.8	16436	1	1	1	cd542e	player	b-deactivate	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+715	16400564644.9	16436	1	1	1	cd542e	player	b-deactivate	AwLoadScene/Exit	touch-ok	
+716	16400564645.0	16437	1	1	1	cd542e	player	b-deactivate	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+717	16400564645.2	16437	1	1	1	cd542e	player	b-deactivate	UtLoadScene/None	touch-ok	
+718	16400564645.4	16438	1	1	1	cd542e	player	b-deactivate	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+719	16400564645.5	16438	1	1	1	cd542e	player	b-deactivate	UtLoadScene/Destroy	touch-ok	
+720	16400564645.6	16439	1	1	1	cd542e	player	b-deactivate	UtLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+721	16400564645.7	16439	1	1	1	cd542e	player	b-deactivate	UtLoadScene/Exit	touch-ok	
+722	16400564745.6	16941	1	1	1	cd542e	player	b-deactivate	AwWebRequest/None	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+723	16400564745.7	16941	1	1	1	cd542e	player	b-deactivate	AwWebRequest/None	touch-ok	
+724	16400564745.8	16941	1	1	1	cd542e	player	b-deactivate	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+725	16400564745.8	16941	1	1	1	cd542e	player	b-deactivate	AwWebRequest/Exit	touch-ok	
+726	16400564746.0	16941	1	1	1	cd542e	player	b-deactivate	UtWebRequest/Destroy	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+727	16400564746.0	16941	1	1	1	cd542e	player	b-deactivate	AwWebRequest/Destroy	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+728	16400564746.1	16941	1	1	1	cd542e	player	b-deactivate	AwWebRequest/Destroy	touch-ok	
+729	16400564746.1	16941	1	1	1	cd542e	player	b-deactivate	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+730	16400564746.2	16941	1	1	1	cd542e	player	b-deactivate	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+731	16400564885.6	17621	1	1	1	cd542e	player	b-deactivate	UtDelayImm/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+732	16400564886.7	17621	1	1	1	cd542e	player	b-deactivate	UtDelayImm/None	touch-ok	
+733	16400564886.8	17621	1	1	1	cd542e	player	b-deactivate	UtDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+734	16400564887.3	17621	1	1	1	cd542e	player	b-deactivate	UtDelay/None	touch-ok	
+735	16400564887.5	17621	1	1	1	cd542e	player	b-deactivate	UtDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+736	16400564887.5	17621	1	1	1	cd542e	player	b-deactivate	UtDelay/Destroy	touch-ok	
+737	16400564887.7	17621	1	1	1	cd542e	player	b-deactivate	UtDelay/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+738	16400564887.7	17621	1	1	1	cd542e	player	b-deactivate	UtDelay/Exit	touch-ok	
+739	16400564888.8	17621	1	1	1	cd542e	player	b-deactivate	UtDelayImm/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+740	16400564889.0	17621	1	1	1	cd542e	player	b-deactivate	UtDelayImm/Exit	touch-ok	
+741	16400564889.0	17621	1	1	1	cd542e	player	b-deactivate	UtDelayImm/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+742	16400564889.1	17621	1	1	1	cd542e	player	b-deactivate	UtDelayImm/Destroy	touch-ok	
+743	16400564889.1	17621	1	1	1	cd542e	player	b-deactivate	AwSeconds/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+744	16400564889.2	17621	1	1	1	cd542e	player	b-deactivate	AwSeconds/None	touch-ok	
+745	16400564889.8	17621	1	1	1	cd542e	player	b-deactivate	AwSeconds/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+746	16400564889.9	17621	1	1	1	cd542e	player	b-deactivate	AwSeconds/Destroy	touch-ok	
+747	16400564889.9	17621	1	1	1	cd542e	player	b-deactivate	AwSeconds/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+748	16400564890.0	17621	1	1	1	cd542e	player	b-deactivate	AwSeconds/Exit	touch-ok	
+749	16400564894.2	17644	1	1	1	cd542e	player	b-deactivate	TaskDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+750	16400564894.3	17644	1	1	1	cd542e	player	b-deactivate	TaskDelay/None	touch-ok	
+751	16400564894.7	17644	1	1	1	cd542e	player	b-deactivate	TaskDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+752	16400564895.0	17644	1	1	1	cd542e	player	b-deactivate	TaskDelay/Destroy	touch-ok	
+753	16400564895.3	17644	1	1	1	cd542e	player	b-deactivate	TaskDelay/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+754	16400564895.3	17644	1	1	1	cd542e	player	b-deactivate	TaskDelay/Exit	touch-ok	
+755	16400565837.2	~17644	2	0	~1	cd542e	player	b-deactivate	AwLoadScene/Exit	collected	shutdown=False domainUnload=False
+756	16400565837.3	~17644	2	0	~1	cd542e	player	b-deactivate	UtDelayImm/None	collected	shutdown=False domainUnload=False
+757	16400565837.4	~17644	2	0	~1	cd542e	player	b-deactivate	UtDelay/Exit	collected	shutdown=False domainUnload=False
+758	16400565837.5	~17644	2	0	~1	cd542e	player	b-deactivate	UtDelayImm/Destroy	collected	shutdown=False domainUnload=False
+759	16400565837.5	~17644	2	0	~1	cd542e	player	b-deactivate	AwNextFrame/Exit	collected	shutdown=False domainUnload=False
+760	16400565837.5	~17644	2	0	~1	cd542e	player	b-deactivate	UtYield/None	collected	shutdown=False domainUnload=False
+761	16400565837.6	~17644	2	0	~1	cd542e	player	b-deactivate	AwWebRequest/None	collected	shutdown=False domainUnload=False
+762	16400565837.6	~17644	2	0	~1	cd542e	player	b-deactivate	AwSeconds/Exit	collected	shutdown=False domainUnload=False
+763	16400565837.7	~17644	2	0	~1	cd542e	player	b-deactivate	UtDelay/None	collected	shutdown=False domainUnload=False
+764	16400565837.7	~17644	2	0	~1	cd542e	player	b-deactivate	UtWebRequest/Exit	collected	shutdown=False domainUnload=False
+765	16400565837.7	~17644	2	0	~1	cd542e	player	b-deactivate	AwSeconds/None	collected	shutdown=False domainUnload=False
+766	16400565837.8	~17644	2	0	~1	cd542e	player	b-deactivate	TaskDelay/None	collected	shutdown=False domainUnload=False
+767	16400565837.8	~17644	2	0	~1	cd542e	player	b-deactivate	AwSeconds/Destroy	collected	shutdown=False domainUnload=False
+768	16400565837.9	~17644	2	0	~1	cd542e	player	b-deactivate	UtLoadScene/None	collected	shutdown=False domainUnload=False
+769	16400565837.9	~17644	2	0	~1	cd542e	player	b-deactivate	AwLoadScene/Destroy	collected	shutdown=False domainUnload=False
+770	16400565837.9	~17644	2	0	~1	cd542e	player	b-deactivate	UtDelay/Destroy	collected	shutdown=False domainUnload=False
+771	16400565838.1	~17644	2	0	~1	cd542e	player	b-deactivate	UtNextFrame/Destroy	collected	shutdown=False domainUnload=False
+772	16400565838.2	~17644	2	0	~1	cd542e	player	b-deactivate	AwWebRequest/Exit	collected	shutdown=False domainUnload=False
+773	16400565838.2	~17644	2	0	~1	cd542e	player	b-deactivate	AwNextFrame/Destroy	collected	shutdown=False domainUnload=False
+774	16400565838.3	~17644	2	0	~1	cd542e	player	b-deactivate	TaskYield/None	collected	shutdown=False domainUnload=False
+775	16400565838.3	~17644	2	0	~1	cd542e	player	b-deactivate	UtWebRequest/Destroy	collected	shutdown=False domainUnload=False
+776	16400565838.3	~17644	2	0	~1	cd542e	player	b-deactivate	AwLoadScene/None	collected	shutdown=False domainUnload=False
+777	16400565838.4	~17644	2	0	~1	cd542e	player	b-deactivate	AwNextFrame/None	collected	shutdown=False domainUnload=False
+778	16400565838.4	~17644	2	0	~1	cd542e	player	b-deactivate	TaskDelay/Exit	collected	shutdown=False domainUnload=False
+779	16400565838.4	~17644	2	0	~1	cd542e	player	b-deactivate	UtNextFrame/Exit	collected	shutdown=False domainUnload=False
+780	16400565838.5	~17644	2	0	~1	cd542e	player	b-deactivate	UtDelayImm/Exit	collected	shutdown=False domainUnload=False
+781	16400565838.5	~17644	2	0	~1	cd542e	player	b-deactivate	UtLoadScene/Destroy	collected	shutdown=False domainUnload=False
+782	16400565838.6	~17644	2	0	~1	cd542e	player	b-deactivate	UtYield/Destroy	collected	shutdown=False domainUnload=False
+783	16400565838.6	~17644	2	0	~1	cd542e	player	b-deactivate	UtLoadScene/Exit	collected	shutdown=False domainUnload=False
+784	16400565838.6	~17644	2	0	~1	cd542e	player	b-deactivate	UtWebRequest/None	collected	shutdown=False domainUnload=False
+785	16400565838.7	~17644	2	0	~1	cd542e	player	b-deactivate	UtNextFrame/None	collected	shutdown=False domainUnload=False
+786	16400565838.7	~17644	2	0	~1	cd542e	player	b-deactivate	UtYield/Exit	collected	shutdown=False domainUnload=False
+787	16400565838.8	~17644	2	0	~1	cd542e	player	b-deactivate	AwWebRequest/Destroy	collected	shutdown=False domainUnload=False
+788	16400565838.9	~17644	2	0	~1	cd542e	player	b-deactivate	TaskDelay/Destroy	collected	shutdown=False domainUnload=False
+789	16400565839.2	20648	1	1	1	cd542e	player	b-deactivate	-	gc-done	
+790	16400565839.5	20649	1	1	1	cd542e	player	b-deactivate	-	window-end	
+791	16400565839.6	20649	1	1	1	cd542e	player+cleanup	b-deactivate	Coroutine/None	OnDestroy	tokenCancelled=False
+792	16400565839.7	20649	1	1	1	cd542e	player+cleanup	b-deactivate	AwNextFrame/None	OnDestroy	tokenCancelled=False
+793	16400565839.8	20649	1	1	1	cd542e	player+cleanup	b-deactivate	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+794	16400565839.8	20649	1	1	1	cd542e	player+cleanup	b-deactivate	AwNextFrame/Exit	OnDestroy	tokenCancelled=False
+795	16400565839.8	20649	1	1	1	cd542e	player+cleanup	b-deactivate	AwSeconds/None	OnDestroy	tokenCancelled=False
+796	16400565839.9	20649	1	1	1	cd542e	player+cleanup	b-deactivate	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+797	16400565839.9	20649	1	1	1	cd542e	player+cleanup	b-deactivate	AwSeconds/Exit	OnDestroy	tokenCancelled=False
+798	16400565840.0	20649	1	1	1	cd542e	player+cleanup	b-deactivate	AwWebRequest/None	OnDestroy	tokenCancelled=False
+799	16400565840.0	20649	1	1	1	cd542e	player+cleanup	b-deactivate	AwWebRequest/Destroy	OnDestroy	tokenCancelled=True
+800	16400565840.1	20649	1	1	1	cd542e	player+cleanup	b-deactivate	AwWebRequest/Exit	OnDestroy	tokenCancelled=False
+801	16400565840.1	20649	1	1	1	cd542e	player+cleanup	b-deactivate	AwLoadScene/None	OnDestroy	tokenCancelled=False
+802	16400565840.1	20649	1	1	1	cd542e	player+cleanup	b-deactivate	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+803	16400565840.2	20649	1	1	1	cd542e	player+cleanup	b-deactivate	AwLoadScene/Exit	OnDestroy	tokenCancelled=False
+804	16400565840.2	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtYield/None	OnDestroy	tokenCancelled=False
+805	16400565840.3	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtYield/Destroy	OnDestroy	tokenCancelled=True
+806	16400565840.5	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtYield/Exit	OnDestroy	tokenCancelled=False
+807	16400565840.6	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtNextFrame/None	OnDestroy	tokenCancelled=False
+808	16400565840.6	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtNextFrame/Destroy	OnDestroy	tokenCancelled=True
+809	16400565840.7	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtNextFrame/Exit	OnDestroy	tokenCancelled=False
+810	16400565840.7	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtDelay/None	OnDestroy	tokenCancelled=False
+811	16400565840.8	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtDelay/Destroy	OnDestroy	tokenCancelled=True
+812	16400565840.8	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtDelay/Exit	OnDestroy	tokenCancelled=False
+813	16400565840.8	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtDelayImm/None	OnDestroy	tokenCancelled=False
+814	16400565840.9	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+815	16400565840.9	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtDelayImm/Exit	OnDestroy	tokenCancelled=False
+816	16400565841.0	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtWebRequest/None	OnDestroy	tokenCancelled=False
+817	16400565841.0	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtWebRequest/Destroy	OnDestroy	tokenCancelled=True
+818	16400565841.0	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtWebRequest/Exit	OnDestroy	tokenCancelled=False
+819	16400565841.1	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtLoadScene/None	OnDestroy	tokenCancelled=False
+820	16400565841.1	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+821	16400565841.2	20649	1	1	1	cd542e	player+cleanup	b-deactivate	UtLoadScene/Exit	OnDestroy	tokenCancelled=False
+822	16400565841.3	20649	1	1	1	cd542e	player+cleanup	b-deactivate	TaskYield/None	OnDestroy	tokenCancelled=False
+823	16400565841.3	20649	1	1	1	cd542e	player+cleanup	b-deactivate	TaskDelay/None	OnDestroy	tokenCancelled=False
+824	16400565841.4	20649	1	1	1	cd542e	player+cleanup	b-deactivate	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+825	16400565841.4	20649	1	1	1	cd542e	player+cleanup	b-deactivate	TaskDelay/Exit	OnDestroy	tokenCancelled=False
+826	16400565841.5	20649	1	1	1	cd542e	player+cleanup	b-deactivate	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+827	16400565841.7	20649	1	1	1	cd542e	player+cleanup	b-deactivate	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+828	16400565841.7	20649	1	1	1	cd542e	player+cleanup	b-deactivate	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+829	16400565841.8	20649	1	1	1	cd542e	player+cleanup	b-deactivate	order	OnDestroy	dctCancelled=True
+830	16400565841.8	20649	1	1	1	cd542e	player+cleanup	b-deactivate	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+831	16400565841.9	20649	1	1	1	cd542e	player+cleanup	b-deactivate	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+832	16400565953.1	21075	1	1	1	cd542e	player	c1-loadscene-single	order	Awake	
+833	16400565953.3	21075	1	1	1	cd542e	player	c1-loadscene-single	order	dct-access	Awake cancelled=False
+834	16400565953.4	21075	1	1	1	cd542e	player	c1-loadscene-single	order	ut-gameobject-access	cancelled=False sameAsDct=False
+835	16400565953.4	21075	1	1	1	cd542e	player	c1-loadscene-single	order	ut-transform-access	cancelled=False sameAsDct=False
+836	16400565953.7	21075	1	1	1	cd542e	player	c1-loadscene-single	order	ut-component-typed-access	cancelled=False sameAsDct=True
+837	16400565953.8	21075	1	1	1	cd542e	player	c1-loadscene-single	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+838	16400565953.8	21075	1	1	1	cd542e	player	c1-loadscene-single	order	OnEnable	dctCancelled=False
+839	16400565953.9	21075	1	1	1	cd542e	player	c1-loadscene-single	-	begin	probes=35
+840	16400565953.9	21075	1	1	1	cd542e	player	c1-loadscene-single	Coroutine/None	await-start	
+841	16400565954.0	21075	1	1	1	cd542e	player	c1-loadscene-single	AwNextFrame/None	await-start	
+842	16400565954.1	21075	1	1	1	cd542e	player	c1-loadscene-single	AwNextFrame/Destroy	await-start	
+843	16400565954.1	21075	1	1	1	cd542e	player	c1-loadscene-single	AwNextFrame/Exit	await-start	
+844	16400565954.2	21075	1	1	1	cd542e	player	c1-loadscene-single	AwSeconds/None	await-start	
+845	16400565954.3	21075	1	1	1	cd542e	player	c1-loadscene-single	AwSeconds/Destroy	await-start	
+846	16400565954.3	21075	1	1	1	cd542e	player	c1-loadscene-single	AwSeconds/Exit	await-start	
+847	16400565954.4	21075	1	1	1	cd542e	player	c1-loadscene-single	AwWebRequest/None	await-start	
+848	16400565954.5	21075	1	1	1	cd542e	player	c1-loadscene-single	AwWebRequest/Destroy	await-start	
+849	16400565954.5	21075	1	1	1	cd542e	player	c1-loadscene-single	AwWebRequest/Exit	await-start	
+850	16400565954.6	21075	1	1	1	cd542e	player	c1-loadscene-single	AwLoadScene/None	await-start	
+851	16400565954.7	21075	1	1	1	cd542e	player	c1-loadscene-single	AwLoadScene/Destroy	await-start	
+852	16400565954.9	21075	1	1	1	cd542e	player	c1-loadscene-single	AwLoadScene/Exit	await-start	
+853	16400565955.0	21075	1	1	1	cd542e	player	c1-loadscene-single	UtYield/None	await-start	
+854	16400565955.0	21075	1	1	1	cd542e	player	c1-loadscene-single	UtYield/Destroy	await-start	
+855	16400565955.1	21075	1	1	1	cd542e	player	c1-loadscene-single	UtYield/Exit	await-start	
+856	16400565955.2	21075	1	1	1	cd542e	player	c1-loadscene-single	UtNextFrame/None	await-start	
+857	16400565955.2	21075	1	1	1	cd542e	player	c1-loadscene-single	UtNextFrame/Destroy	await-start	
+858	16400565955.3	21075	1	1	1	cd542e	player	c1-loadscene-single	UtNextFrame/Exit	await-start	
+859	16400565955.3	21075	1	1	1	cd542e	player	c1-loadscene-single	UtDelay/None	await-start	
+860	16400565955.4	21075	1	1	1	cd542e	player	c1-loadscene-single	UtDelay/Destroy	await-start	
+861	16400565955.4	21075	1	1	1	cd542e	player	c1-loadscene-single	UtDelay/Exit	await-start	
+862	16400565955.5	21075	1	1	1	cd542e	player	c1-loadscene-single	UtDelayImm/None	await-start	
+863	16400565955.5	21075	1	1	1	cd542e	player	c1-loadscene-single	UtDelayImm/Destroy	await-start	
+864	16400565955.6	21075	1	1	1	cd542e	player	c1-loadscene-single	UtDelayImm/Exit	await-start	
+865	16400565955.7	21075	1	1	1	cd542e	player	c1-loadscene-single	UtWebRequest/None	await-start	
+866	16400565955.7	21075	1	1	1	cd542e	player	c1-loadscene-single	UtWebRequest/Destroy	await-start	
+867	16400565955.8	21075	1	1	1	cd542e	player	c1-loadscene-single	UtWebRequest/Exit	await-start	
+868	16400565956.0	21075	1	1	1	cd542e	player	c1-loadscene-single	UtLoadScene/None	await-start	
+869	16400565956.1	21075	1	1	1	cd542e	player	c1-loadscene-single	UtLoadScene/Destroy	await-start	
+870	16400565956.2	21075	1	1	1	cd542e	player	c1-loadscene-single	UtLoadScene/Exit	await-start	
+871	16400565956.2	21075	1	1	1	cd542e	player	c1-loadscene-single	TaskYield/None	await-start	
+872	16400565956.3	21075	1	1	1	cd542e	player	c1-loadscene-single	TaskDelay/None	await-start	
+873	16400565956.3	21075	1	1	1	cd542e	player	c1-loadscene-single	TaskDelay/Destroy	await-start	
+874	16400565956.4	21075	1	1	1	cd542e	player	c1-loadscene-single	TaskDelay/Exit	await-start	
+875	16400565956.4	21075	1	1	1	cd542e	player	c1-loadscene-single	-	event-call	SceneManager.LoadScene(Empty, Single)
+876	16400565956.5	21075	1	1	1	cd542e	player	c1-loadscene-single	-	event-returned	SceneManager.LoadScene(Empty, Single)
+877	16400565956.5	21075	1	1	1	cd542e	player	c1-loadscene-single	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+878	16400565956.6	21075	1	1	1	cd542e	player	c1-loadscene-single	TaskYield/None	touch-ok	
+879	16400565956.7	21075	1	1	1	cd542e	player	trace	-	LateUpdate	
+880	16400565956.7	21075	1	1	1	cd542e	player	c1-loadscene-single	order	Start	dctCancelled=False
+881	16400565957.4	21076	1	1	1	cd542e	player	c1-loadscene-single	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+882	16400565957.5	21076	1	1	1	cd542e	player	c1-loadscene-single	AwLoadScene/None	touch-ok	
+883	16400565957.6	21076	1	1	1	cd542e	player	c1-loadscene-single	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+884	16400565957.7	21076	1	1	1	cd542e	player	c1-loadscene-single	AwLoadScene/Destroy	touch-ok	
+885	16400565958.4	~21076	2	0	~1	cd542e	player	c1-loadscene-single	TaskYield/None	collected	shutdown=False domainUnload=False
+886	16400565958.5	21076	1	1	1	cd542e	player	c1-loadscene-single	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+887	16400565958.5	21076	1	1	1	cd542e	player	c1-loadscene-single	AwLoadScene/Exit	touch-ok	
+888	16400565958.6	21076	1	1	1	cd542e	player	c1-loadscene-single	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+889	16400565958.6	21076	1	1	1	cd542e	player	c1-loadscene-single	UtLoadScene/None	touch-ok	
+890	16400565958.7	21076	1	1	1	cd542e	player	c1-loadscene-single	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+891	16400565958.7	21076	1	1	1	cd542e	player	c1-loadscene-single	UtLoadScene/Destroy	touch-ok	
+892	16400565958.8	21076	1	1	1	cd542e	player	c1-loadscene-single	UtLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+893	16400565958.8	21076	1	1	1	cd542e	player	c1-loadscene-single	UtLoadScene/Exit	touch-ok	
+894	16400565958.9	21076	1	1	1	cd542e	player	c1-loadscene-single	AwWebRequest/Exit	OnDestroy	tokenCancelled=False
+895	16400565958.9	21076	1	1	1	cd542e	player	c1-loadscene-single	UtNextFrame/None	OnDestroy	tokenCancelled=False
+896	16400565959.0	21076	1	1	1	cd542e	player	c1-loadscene-single	Coroutine/None	OnDestroy	tokenCancelled=False
+897	16400565959.0	21076	1	1	1	cd542e	player	c1-loadscene-single	AwNextFrame/None	OnDestroy	tokenCancelled=False
+898	16400565959.1	21076	1	1	1	cd542e	player	c1-loadscene-single	AwWebRequest/Destroy	OnDestroy	tokenCancelled=True
+899	16400565959.1	21076	1	1	1	cd542e	player	c1-loadscene-single	AwNextFrame/Exit	OnDestroy	tokenCancelled=False
+900	16400565959.2	21076	1	1	1	cd542e	player	c1-loadscene-single	AwSeconds/None	OnDestroy	tokenCancelled=False
+901	16400565959.2	21076	1	1	1	cd542e	player	c1-loadscene-single	UtDelayImm/Exit	OnDestroy	tokenCancelled=False
+902	16400565959.3	21076	1	1	1	cd542e	player	c1-loadscene-single	AwSeconds/Exit	OnDestroy	tokenCancelled=False
+903	16400565959.4	21076	1	1	1	cd542e	player	c1-loadscene-single	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+904	16400565959.5	21076	1	1	1	cd542e	player	c1-loadscene-single	UtWebRequest/None	OnDestroy	tokenCancelled=False
+905	16400565959.5	21076	1	1	1	cd542e	player	c1-loadscene-single	UtNextFrame/Destroy	OnDestroy	tokenCancelled=True
+906	16400565959.6	21076	1	1	1	cd542e	player	c1-loadscene-single	TaskDelay/None	OnDestroy	tokenCancelled=False
+907	16400565959.6	21076	1	1	1	cd542e	player	c1-loadscene-single	UtNextFrame/Exit	OnDestroy	tokenCancelled=False
+908	16400565959.7	21076	1	1	1	cd542e	player	c1-loadscene-single	AwLoadScene/None	OnDestroy	tokenCancelled=False
+909	16400565959.7	21076	1	1	1	cd542e	player	c1-loadscene-single	UtDelay/None	OnDestroy	tokenCancelled=False
+910	16400565959.8	21076	1	1	1	cd542e	player	c1-loadscene-single	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+911	16400565959.9	21076	1	1	1	cd542e	player	c1-loadscene-single	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+912	16400565959.9	21076	1	1	1	cd542e	player	c1-loadscene-single	TaskYield/None	OnDestroy	tokenCancelled=False
+913	16400565960.0	21076	1	1	1	cd542e	player	c1-loadscene-single	AwWebRequest/None	OnDestroy	tokenCancelled=False
+914	16400565960.1	21076	1	1	1	cd542e	player	c1-loadscene-single	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+915	16400565960.1	21076	1	1	1	cd542e	player	c1-loadscene-single	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+916	16400565960.1	21076	1	1	1	cd542e	player	c1-loadscene-single	AwLoadScene/Exit	OnDestroy	tokenCancelled=False
+917	16400565960.2	21076	1	1	1	cd542e	player	c1-loadscene-single	UtWebRequest/Destroy	OnDestroy	tokenCancelled=True
+918	16400565960.2	21076	1	1	1	cd542e	player	c1-loadscene-single	UtLoadScene/None	OnDestroy	tokenCancelled=False
+919	16400565960.3	21076	1	1	1	cd542e	player	c1-loadscene-single	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+920	16400565960.5	21076	1	1	1	cd542e	player	c1-loadscene-single	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+921	16400565960.6	21076	1	1	1	cd542e	player	c1-loadscene-single	order	OnDisable	dctCancelled=False
+922	16400565960.6	21076	1	1	1	cd542e	player	c1-loadscene-single	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+923	16400565960.7	21076	1	1	1	cd542e	player	c1-loadscene-single	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+924	16400565960.7	21076	1	1	1	cd542e	player	c1-loadscene-single	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+925	16400565960.7	21076	1	1	1	cd542e	player	c1-loadscene-single	order	OnDestroy	dctCancelled=True
+926	16400565960.8	21076	1	1	1	cd542e	player	c1-loadscene-single	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+927	16400565960.8	21076	1	1	1	cd542e	player	c1-loadscene-single	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+928	16400565960.9	21076	1	1	1	cd542e	player	c1-loadscene-single	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+929	16400565960.9	21076	1	1	1	cd542e	player	c1-loadscene-single	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+930	16400565961.0	21076	1	1	1	cd542e	player	c1-loadscene-single	UtDelay/Exit	OnDestroy	tokenCancelled=False
+931	16400565961.0	21076	1	1	1	cd542e	player	c1-loadscene-single	UtDelayImm/None	OnDestroy	tokenCancelled=False
+932	16400565961.1	21076	1	1	1	cd542e	player	c1-loadscene-single	UtYield/Exit	OnDestroy	tokenCancelled=False
+933	16400565961.1	21076	1	1	1	cd542e	player	c1-loadscene-single	UtDelay/Destroy	OnDestroy	tokenCancelled=True
+934	16400565961.1	21076	1	1	1	cd542e	player	c1-loadscene-single	UtLoadScene/Exit	OnDestroy	tokenCancelled=False
+935	16400565961.2	21076	1	1	1	cd542e	player	c1-loadscene-single	TaskDelay/Exit	OnDestroy	tokenCancelled=False
+936	16400565961.2	21076	1	1	1	cd542e	player	c1-loadscene-single	UtYield/Destroy	OnDestroy	tokenCancelled=True
+937	16400565961.4	21076	1	1	1	cd542e	player	c1-loadscene-single	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+938	16400565962.7	21076	1	1	1	cd542e	player	c1-loadscene-single	UtYield/None	OnDestroy	tokenCancelled=False
+939	16400565962.8	21076	1	1	1	cd542e	player	c1-loadscene-single	UtWebRequest/Exit	OnDestroy	tokenCancelled=False
+940	16400565963.7	~21076	2	0	~1	cd542e	player	c1-loadscene-single	UtLoadScene/None	collected	shutdown=False domainUnload=False
+941	16400565963.8	~21076	2	0	~1	cd542e	player	c1-loadscene-single	AwLoadScene/Exit	collected	shutdown=False domainUnload=False
+942	16400565963.9	~21076	2	0	~1	cd542e	player	c1-loadscene-single	AwNextFrame/Destroy	collected	shutdown=False domainUnload=False
+943	16400565964.0	~21076	2	0	~1	cd542e	player	c1-loadscene-single	AwLoadScene/None	collected	shutdown=False domainUnload=False
+944	16400565964.0	~21076	2	0	~1	cd542e	player	c1-loadscene-single	AwSeconds/Destroy	collected	shutdown=False domainUnload=False
+945	16400565964.1	~21076	2	0	~1	cd542e	player	c1-loadscene-single	AwLoadScene/Destroy	collected	shutdown=False domainUnload=False
+946	16400565964.1	~21076	2	0	~1	cd542e	player	c1-loadscene-single	UtLoadScene/Exit	collected	shutdown=False domainUnload=False
+947	16400565964.2	~21076	2	0	~1	cd542e	player	c1-loadscene-single	UtDelayImm/Destroy	collected	shutdown=False domainUnload=False
+948	16400565964.2	~21076	2	0	~1	cd542e	player	c1-loadscene-single	UtLoadScene/Destroy	collected	shutdown=False domainUnload=False
+949	16400565964.3	~21076	2	0	~1	cd542e	player	c1-loadscene-single	TaskDelay/Destroy	collected	shutdown=False domainUnload=False
+950	16400565967.3	21076	1	1	1	cd542e	player	c1-loadscene-single	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+951	16400565968.1	21076	1	1	1	cd542e	player	c1-loadscene-single	UtYield/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+952	16400565968.2	21076	1	1	1	cd542e	player	c1-loadscene-single	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+953	16400565968.3	21076	1	1	1	cd542e	player	c1-loadscene-single	UtWebRequest/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+954	16400565968.3	21076	1	1	1	cd542e	player	c1-loadscene-single	UtYield/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+955	16400565968.4	21076	1	1	1	cd542e	player	c1-loadscene-single	UtYield/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+956	16400565968.7	21076	1	1	1	cd542e	player	c1-loadscene-single	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+957	16400565968.9	21076	1	1	1	cd542e	player	c1-loadscene-single	UtNextFrame/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+958	16400565969.0	21076	1	1	1	cd542e	player	c1-loadscene-single	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+959	16400565969.0	21076	1	1	1	cd542e	player	c1-loadscene-single	UtNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+960	16400565969.2	21076	1	1	1	cd542e	player	c1-loadscene-single	UtNextFrame/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+961	16400565969.3	21076	1	1	1	cd542e	player	c1-loadscene-single	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+962	16400565969.3	21076	1	1	1	cd542e	player	trace	-	Update	
+963	16400565969.4	21076	1	1	1	cd542e	player	c1-loadscene-single	AwNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+964	16400565969.5	21076	1	1	1	cd542e	player	c1-loadscene-single	AwNextFrame/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+965	16400565969.5	21076	1	1	1	cd542e	player	c1-loadscene-single	AwNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+966	16400565969.6	21076	1	1	1	cd542e	player	c1-loadscene-single	AwNextFrame/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+967	16400565969.7	21076	1	1	1	cd542e	player	trace	-	LateUpdate	
+968	16400565969.9	21077	1	1	1	cd542e	player	trace	-	Update	
+969	16400565970.0	21077	1	1	1	cd542e	player	trace	-	LateUpdate	
+970	16400566005.7	21299	1	1	1	cd542e	player	c1-loadscene-single	AwWebRequest/Destroy	threw	System.OperationCanceledException: Async operation canceled | destroyed=True ctx=UnitySynchronizationContext
+971	16400566030.6	21339	1	1	1	cd542e	player	c1-loadscene-single	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+972	16400566031.2	~21339	2	0	~1	cd542e	player	c1-loadscene-single	UtNextFrame/Exit	collected	shutdown=False domainUnload=False
+973	16400566031.3	~21339	2	0	~1	cd542e	player	c1-loadscene-single	AwNextFrame/Exit	collected	shutdown=False domainUnload=False
+974	16400566031.4	~21339	2	0	~1	cd542e	player	c1-loadscene-single	UtWebRequest/Destroy	collected	shutdown=False domainUnload=False
+975	16400566031.4	~21339	2	0	~1	cd542e	player	c1-loadscene-single	UtDelay/Destroy	collected	shutdown=False domainUnload=False
+976	16400566031.5	~21339	2	0	~1	cd542e	player	c1-loadscene-single	AwNextFrame/None	collected	shutdown=False domainUnload=False
+977	16400566031.5	~21339	2	0	~1	cd542e	player	c1-loadscene-single	UtNextFrame/None	collected	shutdown=False domainUnload=False
+978	16400566031.6	~21339	2	0	~1	cd542e	player	c1-loadscene-single	UtNextFrame/Destroy	collected	shutdown=False domainUnload=False
+979	16400566031.6	~21339	2	0	~1	cd542e	player	c1-loadscene-single	UtYield/None	collected	shutdown=False domainUnload=False
+980	16400566031.7	~21339	2	0	~1	cd542e	player	c1-loadscene-single	UtYield/Exit	collected	shutdown=False domainUnload=False
+981	16400566031.7	~21339	2	0	~1	cd542e	player	c1-loadscene-single	UtYield/Destroy	collected	shutdown=False domainUnload=False
+982	16400566031.7	~21339	2	0	~1	cd542e	player	c1-loadscene-single	AwWebRequest/Destroy	collected	shutdown=False domainUnload=False
+983	16400566032.3	21339	1	1	1	cd542e	player	c1-loadscene-single	AwWebRequest/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+984	16400566032.5	21339	1	1	1	cd542e	player	c1-loadscene-single	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+985	16400566032.7	21339	1	1	1	cd542e	player	c1-loadscene-single	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+986	16400566032.7	21339	1	1	1	cd542e	player	c1-loadscene-single	AwWebRequest/None	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+987	16400566032.8	21339	1	1	1	cd542e	player	c1-loadscene-single	AwWebRequest/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+988	16400566192.0	21805	1	1	1	cd542e	player	c1-loadscene-single	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+989	16400566194.5	21805	1	1	1	cd542e	player	c1-loadscene-single	UtDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+990	16400566194.9	21805	1	1	1	cd542e	player	c1-loadscene-single	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+991	16400566195.0	21805	1	1	1	cd542e	player	c1-loadscene-single	UtDelayImm/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+992	16400566195.1	21805	1	1	1	cd542e	player	c1-loadscene-single	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+993	16400566195.2	21805	1	1	1	cd542e	player	c1-loadscene-single	UtDelayImm/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+994	16400566195.2	21805	1	1	1	cd542e	player	c1-loadscene-single	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+995	16400566195.3	21805	1	1	1	cd542e	player	c1-loadscene-single	UtDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+996	16400566196.1	21808	1	1	1	cd542e	player	c1-loadscene-single	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+997	16400566196.3	21808	1	1	1	cd542e	player	c1-loadscene-single	AwSeconds/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+998	16400566196.5	21808	1	1	1	cd542e	player	c1-loadscene-single	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+999	16400566196.6	21808	1	1	1	cd542e	player	c1-loadscene-single	AwSeconds/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1000	16400566214.2	21929	1	1	1	cd542e	player	c1-loadscene-single	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1001	16400566214.6	21929	1	1	1	cd542e	player	c1-loadscene-single	TaskDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1002	16400566214.7	21929	1	1	1	cd542e	player	c1-loadscene-single	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1003	16400566214.9	21929	1	1	1	cd542e	player	c1-loadscene-single	TaskDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1004	16400567156.9	~21929	2	0	~1	cd542e	player	c1-loadscene-single	UtDelay/Exit	collected	shutdown=False domainUnload=False
+1005	16400567157.1	~21929	2	0	~1	cd542e	player	c1-loadscene-single	UtDelayImm/None	collected	shutdown=False domainUnload=False
+1006	16400567157.1	~21929	2	0	~1	cd542e	player	c1-loadscene-single	AwSeconds/Exit	collected	shutdown=False domainUnload=False
+1007	16400567157.2	~21929	2	0	~1	cd542e	player	c1-loadscene-single	UtDelay/None	collected	shutdown=False domainUnload=False
+1008	16400567157.2	~21929	2	0	~1	cd542e	player	c1-loadscene-single	UtWebRequest/Exit	collected	shutdown=False domainUnload=False
+1009	16400567157.2	~21929	2	0	~1	cd542e	player	c1-loadscene-single	AwSeconds/None	collected	shutdown=False domainUnload=False
+1010	16400567157.3	~21929	2	0	~1	cd542e	player	c1-loadscene-single	TaskDelay/None	collected	shutdown=False domainUnload=False
+1011	16400567157.3	~21929	2	0	~1	cd542e	player	c1-loadscene-single	TaskDelay/Exit	collected	shutdown=False domainUnload=False
+1012	16400567157.3	~21929	2	0	~1	cd542e	player	c1-loadscene-single	AwWebRequest/Exit	collected	shutdown=False domainUnload=False
+1013	16400567157.4	~21929	2	0	~1	cd542e	player	c1-loadscene-single	UtWebRequest/None	collected	shutdown=False domainUnload=False
+1014	16400567157.4	~21929	2	0	~1	cd542e	player	c1-loadscene-single	AwWebRequest/None	collected	shutdown=False domainUnload=False
+1015	16400567157.5	~21929	2	0	~1	cd542e	player	c1-loadscene-single	UtDelayImm/Exit	collected	shutdown=False domainUnload=False
+1016	16400567157.7	23862	1	1	1	cd542e	player	c1-loadscene-single	-	gc-done	
+1017	16400567157.9	23863	1	1	1	cd542e	player	c1-loadscene-single	-	window-end	
+1018	16400567270.2	24014	1	1	1	cd542e	player	c2-unloadsceneasync	order	Awake	
+1019	16400567270.4	24014	1	1	1	cd542e	player	c2-unloadsceneasync	order	dct-access	Awake cancelled=False
+1020	16400567271.7	24014	1	1	1	cd542e	player	c2-unloadsceneasync	order	ut-gameobject-access	cancelled=False sameAsDct=False
+1021	16400567271.8	24014	1	1	1	cd542e	player	c2-unloadsceneasync	order	ut-transform-access	cancelled=False sameAsDct=False
+1022	16400567272.0	24014	1	1	1	cd542e	player	c2-unloadsceneasync	order	ut-component-typed-access	cancelled=False sameAsDct=True
+1023	16400567272.0	24014	1	1	1	cd542e	player	c2-unloadsceneasync	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+1024	16400567272.1	24014	1	1	1	cd542e	player	c2-unloadsceneasync	order	OnEnable	dctCancelled=False
+1025	16400567272.1	24014	1	1	1	cd542e	player	c2-unloadsceneasync	-	begin	probes=35
+1026	16400567272.2	24014	1	1	1	cd542e	player	c2-unloadsceneasync	Coroutine/None	await-start	
+1027	16400567272.2	24014	1	1	1	cd542e	player	c2-unloadsceneasync	AwNextFrame/None	await-start	
+1028	16400567272.3	24014	1	1	1	cd542e	player	c2-unloadsceneasync	AwNextFrame/Destroy	await-start	
+1029	16400567272.3	24014	1	1	1	cd542e	player	c2-unloadsceneasync	AwNextFrame/Exit	await-start	
+1030	16400567272.7	24014	1	1	1	cd542e	player	c2-unloadsceneasync	AwSeconds/None	await-start	
+1031	16400567272.8	24014	1	1	1	cd542e	player	c2-unloadsceneasync	AwSeconds/Destroy	await-start	
+1032	16400567272.8	24014	1	1	1	cd542e	player	c2-unloadsceneasync	AwSeconds/Exit	await-start	
+1033	16400567272.8	24014	1	1	1	cd542e	player	c2-unloadsceneasync	AwWebRequest/None	await-start	
+1034	16400567272.9	24014	1	1	1	cd542e	player	c2-unloadsceneasync	AwWebRequest/Destroy	await-start	
+1035	16400567273.0	24014	1	1	1	cd542e	player	c2-unloadsceneasync	AwWebRequest/Exit	await-start	
+1036	16400567273.0	24014	1	1	1	cd542e	player	c2-unloadsceneasync	AwLoadScene/None	await-start	
+1037	16400567273.1	24014	1	1	1	cd542e	player	c2-unloadsceneasync	AwLoadScene/Destroy	await-start	
+1038	16400567273.1	24014	1	1	1	cd542e	player	c2-unloadsceneasync	AwLoadScene/Exit	await-start	
+1039	16400567273.2	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtYield/None	await-start	
+1040	16400567273.2	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtYield/Destroy	await-start	
+1041	16400567273.3	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtYield/Exit	await-start	
+1042	16400567273.3	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtNextFrame/None	await-start	
+1043	16400567273.4	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtNextFrame/Destroy	await-start	
+1044	16400567273.4	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtNextFrame/Exit	await-start	
+1045	16400567273.5	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelay/None	await-start	
+1046	16400567273.6	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelay/Destroy	await-start	
+1047	16400567273.7	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelay/Exit	await-start	
+1048	16400567273.7	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelayImm/None	await-start	
+1049	16400567273.8	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelayImm/Destroy	await-start	
+1050	16400567273.8	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelayImm/Exit	await-start	
+1051	16400567273.9	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtWebRequest/None	await-start	
+1052	16400567273.9	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtWebRequest/Destroy	await-start	
+1053	16400567274.0	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtWebRequest/Exit	await-start	
+1054	16400567274.0	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtLoadScene/None	await-start	
+1055	16400567274.1	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtLoadScene/Destroy	await-start	
+1056	16400567274.1	24014	1	1	1	cd542e	player	c2-unloadsceneasync	UtLoadScene/Exit	await-start	
+1057	16400567274.1	24014	1	1	1	cd542e	player	c2-unloadsceneasync	TaskYield/None	await-start	
+1058	16400567274.2	24014	1	1	1	cd542e	player	c2-unloadsceneasync	TaskDelay/None	await-start	
+1059	16400567274.2	24014	1	1	1	cd542e	player	c2-unloadsceneasync	TaskDelay/Destroy	await-start	
+1060	16400567275.5	24014	1	1	1	cd542e	player	c2-unloadsceneasync	TaskDelay/Exit	await-start	
+1061	16400567275.6	24014	1	1	1	cd542e	player	c2-unloadsceneasync	-	event-call	SceneManager.UnloadSceneAsync(scene)
+1062	16400567275.8	24014	1	1	1	cd542e	player	c2-unloadsceneasync	-	event-returned	SceneManager.UnloadSceneAsync(scene)
+1063	16400567275.9	24014	1	1	1	cd542e	player	c2-unloadsceneasync	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1064	16400567275.9	24014	1	1	1	cd542e	player	c2-unloadsceneasync	TaskYield/None	touch-ok	
+1065	16400567276.0	24014	1	1	1	cd542e	player	trace	-	LateUpdate	
+1066	16400567276.0	24014	1	1	1	cd542e	player	c2-unloadsceneasync	order	Start	dctCancelled=False
+1067	16400567277.6	24015	1	1	1	cd542e	player	c2-unloadsceneasync	UtYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1068	16400567277.8	24015	1	1	1	cd542e	player	c2-unloadsceneasync	UtYield/None	touch-ok	
+1069	16400567277.9	24015	1	1	1	cd542e	player	c2-unloadsceneasync	UtYield/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1070	16400567278.0	24015	1	1	1	cd542e	player	c2-unloadsceneasync	UtYield/Destroy	touch-ok	
+1071	16400567278.5	24015	1	1	1	cd542e	player	c2-unloadsceneasync	UtYield/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1072	16400567278.6	24015	1	1	1	cd542e	player	c2-unloadsceneasync	UtYield/Exit	touch-ok	
+1073	16400567278.6	24015	1	1	1	cd542e	player	c2-unloadsceneasync	UtNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1074	16400567278.7	24015	1	1	1	cd542e	player	c2-unloadsceneasync	UtNextFrame/None	touch-ok	
+1075	16400567285.3	24015	1	1	1	cd542e	player	c2-unloadsceneasync	UtNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1076	16400567285.6	24015	1	1	1	cd542e	player	c2-unloadsceneasync	UtNextFrame/Destroy	touch-ok	
+1077	16400567285.8	24015	1	1	1	cd542e	player	c2-unloadsceneasync	UtNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1078	16400567285.8	24015	1	1	1	cd542e	player	c2-unloadsceneasync	UtNextFrame/Exit	touch-ok	
+1079	16400567286.1	24015	1	1	1	cd542e	player	trace	-	Update	
+1080	16400567286.1	24015	1	1	1	cd542e	player	c2-unloadsceneasync	AwNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1081	16400567286.2	24015	1	1	1	cd542e	player	c2-unloadsceneasync	AwNextFrame/None	touch-ok	
+1082	16400567286.2	24015	1	1	1	cd542e	player	c2-unloadsceneasync	AwNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1083	16400567286.3	24015	1	1	1	cd542e	player	c2-unloadsceneasync	AwNextFrame/Destroy	touch-ok	
+1084	16400567286.3	24015	1	1	1	cd542e	player	c2-unloadsceneasync	AwNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1085	16400567286.4	24015	1	1	1	cd542e	player	c2-unloadsceneasync	AwNextFrame/Exit	touch-ok	
+1086	16400567286.4	24015	1	1	1	cd542e	player	c2-unloadsceneasync	Coroutine/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1087	16400567286.4	24015	1	1	1	cd542e	player	c2-unloadsceneasync	Coroutine/None	touch-ok	
+1088	16400567286.5	24015	1	1	1	cd542e	player	trace	-	LateUpdate	
+1089	16400567288.5	24016	1	1	1	cd542e	player	trace	-	Update	
+1090	16400567288.6	24016	1	1	1	cd542e	player	trace	-	LateUpdate	
+1091	16400567302.3	24028	1	1	1	cd542e	player	c2-unloadsceneasync	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1092	16400567302.6	24028	1	1	1	cd542e	player	c2-unloadsceneasync	AwLoadScene/None	touch-ok	
+1093	16400567303.7	24029	1	1	1	cd542e	player	c2-unloadsceneasync	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1094	16400567303.8	24029	1	1	1	cd542e	player	c2-unloadsceneasync	AwLoadScene/Destroy	touch-ok	
+1095	16400567304.3	24030	1	1	1	cd542e	player	c2-unloadsceneasync	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1096	16400567304.6	24030	1	1	1	cd542e	player	c2-unloadsceneasync	AwLoadScene/Exit	touch-ok	
+1097	16400567305.1	24031	1	1	1	cd542e	player	c2-unloadsceneasync	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1098	16400567305.2	24031	1	1	1	cd542e	player	c2-unloadsceneasync	UtLoadScene/None	touch-ok	
+1099	16400567305.8	24032	1	1	1	cd542e	player	c2-unloadsceneasync	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1100	16400567305.9	24032	1	1	1	cd542e	player	c2-unloadsceneasync	UtLoadScene/Destroy	touch-ok	
+1101	16400567306.7	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1102	16400567306.8	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtLoadScene/Exit	touch-ok	
+1103	16400567306.9	24033	1	1	1	cd542e	player	c2-unloadsceneasync	Coroutine/None	OnDestroy	tokenCancelled=False
+1104	16400567306.9	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwNextFrame/None	OnDestroy	tokenCancelled=False
+1105	16400567307.0	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+1106	16400567307.0	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwNextFrame/Exit	OnDestroy	tokenCancelled=False
+1107	16400567307.1	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwSeconds/None	OnDestroy	tokenCancelled=False
+1108	16400567307.2	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1109	16400567307.3	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+1110	16400567307.3	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwSeconds/Exit	OnDestroy	tokenCancelled=False
+1111	16400567307.4	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwWebRequest/None	OnDestroy	tokenCancelled=False
+1112	16400567307.4	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwWebRequest/Destroy	OnDestroy	tokenCancelled=True
+1113	16400567307.7	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwWebRequest/Exit	OnDestroy	tokenCancelled=False
+1114	16400567307.7	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwLoadScene/None	OnDestroy	tokenCancelled=False
+1115	16400567307.8	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+1116	16400567307.8	24033	1	1	1	cd542e	player	c2-unloadsceneasync	AwLoadScene/Exit	OnDestroy	tokenCancelled=False
+1117	16400567307.9	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtYield/None	OnDestroy	tokenCancelled=False
+1118	16400567307.9	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtYield/Destroy	OnDestroy	tokenCancelled=True
+1119	16400567308.0	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtYield/Exit	OnDestroy	tokenCancelled=False
+1120	16400567308.0	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtNextFrame/None	OnDestroy	tokenCancelled=False
+1121	16400567308.0	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtNextFrame/Destroy	OnDestroy	tokenCancelled=True
+1122	16400567308.1	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtNextFrame/Exit	OnDestroy	tokenCancelled=False
+1123	16400567308.2	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelay/None	OnDestroy	tokenCancelled=False
+1124	16400567308.2	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelay/Destroy	OnDestroy	tokenCancelled=True
+1125	16400567308.3	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelay/Exit	OnDestroy	tokenCancelled=False
+1126	16400567308.3	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelayImm/None	OnDestroy	tokenCancelled=False
+1127	16400567308.4	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1128	16400567308.4	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+1129	16400567308.5	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelayImm/Exit	OnDestroy	tokenCancelled=False
+1130	16400567308.5	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtWebRequest/None	OnDestroy	tokenCancelled=False
+1131	16400567308.7	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtWebRequest/Destroy	OnDestroy	tokenCancelled=True
+1132	16400567308.8	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtWebRequest/Exit	OnDestroy	tokenCancelled=False
+1133	16400567308.8	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtLoadScene/None	OnDestroy	tokenCancelled=False
+1134	16400567308.9	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+1135	16400567308.9	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtLoadScene/Exit	OnDestroy	tokenCancelled=False
+1136	16400567309.0	24033	1	1	1	cd542e	player	c2-unloadsceneasync	TaskYield/None	OnDestroy	tokenCancelled=False
+1137	16400567309.0	24033	1	1	1	cd542e	player	c2-unloadsceneasync	TaskDelay/None	OnDestroy	tokenCancelled=False
+1138	16400567309.1	24033	1	1	1	cd542e	player	c2-unloadsceneasync	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1139	16400567309.1	24033	1	1	1	cd542e	player	c2-unloadsceneasync	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+1140	16400567309.2	24033	1	1	1	cd542e	player	c2-unloadsceneasync	TaskDelay/Exit	OnDestroy	tokenCancelled=False
+1141	16400567309.3	24033	1	1	1	cd542e	player	c2-unloadsceneasync	order	OnDisable	dctCancelled=False
+1142	16400567309.3	24033	1	1	1	cd542e	player	c2-unloadsceneasync	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+1143	16400567309.4	24033	1	1	1	cd542e	player	c2-unloadsceneasync	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+1144	16400567309.4	24033	1	1	1	cd542e	player	c2-unloadsceneasync	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+1145	16400567309.4	24033	1	1	1	cd542e	player	c2-unloadsceneasync	order	OnDestroy	dctCancelled=True
+1146	16400567309.5	24033	1	1	1	cd542e	player	c2-unloadsceneasync	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+1147	16400567309.5	24033	1	1	1	cd542e	player	c2-unloadsceneasync	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+1148	16400567309.7	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtWebRequest/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1149	16400567309.8	24033	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1150	16400567320.4	24056	1	1	1	cd542e	player	c2-unloadsceneasync	AwWebRequest/Destroy	threw	System.OperationCanceledException: Async operation canceled | destroyed=True ctx=UnitySynchronizationContext
+1151	16400567320.6	24056	1	1	1	cd542e	player	c2-unloadsceneasync	AwWebRequest/None	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+1152	16400567320.7	24056	1	1	1	cd542e	player	c2-unloadsceneasync	AwWebRequest/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1153	16400567323.4	24056	1	1	1	cd542e	player	c2-unloadsceneasync	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+1154	16400567323.6	24056	1	1	1	cd542e	player	c2-unloadsceneasync	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+1155	16400567323.7	24056	1	1	1	cd542e	player	c2-unloadsceneasync	AwWebRequest/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1156	16400567325.7	24056	1	1	1	cd542e	player	c2-unloadsceneasync	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+1157	16400567520.2	24497	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1158	16400567520.4	24497	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelayImm/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1159	16400567520.5	24497	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1160	16400567520.6	24497	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1161	16400567520.7	24497	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1162	16400567520.7	24497	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelayImm/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1163	16400567520.8	24497	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1164	16400567521.1	24497	1	1	1	cd542e	player	c2-unloadsceneasync	UtDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1165	16400567521.2	24497	1	1	1	cd542e	player	c2-unloadsceneasync	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1166	16400567521.3	24497	1	1	1	cd542e	player	c2-unloadsceneasync	AwSeconds/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1167	16400567521.3	24497	1	1	1	cd542e	player	c2-unloadsceneasync	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1168	16400567521.4	24497	1	1	1	cd542e	player	c2-unloadsceneasync	AwSeconds/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1169	16400567526.5	24504	1	1	1	cd542e	player	c2-unloadsceneasync	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1170	16400567526.7	24504	1	1	1	cd542e	player	c2-unloadsceneasync	TaskDelay/None	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1171	16400567527.6	24504	1	1	1	cd542e	player	c2-unloadsceneasync	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1172	16400567527.7	24504	1	1	1	cd542e	player	c2-unloadsceneasync	TaskDelay/Exit	touch-threw	System.NullReferenceException: Object reference not set to an instance of an object.
+1173	16400568479.7	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtLoadScene/None	collected	shutdown=False domainUnload=False
+1174	16400568479.8	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtDelay/None	collected	shutdown=False domainUnload=False
+1175	16400568480.1	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	AwLoadScene/Destroy	collected	shutdown=False domainUnload=False
+1176	16400568480.2	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	AwWebRequest/None	collected	shutdown=False domainUnload=False
+1177	16400568480.2	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtDelay/Destroy	collected	shutdown=False domainUnload=False
+1178	16400568480.5	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtWebRequest/Destroy	collected	shutdown=False domainUnload=False
+1179	16400568480.6	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtNextFrame/Destroy	collected	shutdown=False domainUnload=False
+1180	16400568480.6	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	TaskDelay/None	collected	shutdown=False domainUnload=False
+1181	16400568480.7	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	AwWebRequest/Exit	collected	shutdown=False domainUnload=False
+1182	16400568480.7	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	TaskYield/None	collected	shutdown=False domainUnload=False
+1183	16400568480.8	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtWebRequest/Exit	collected	shutdown=False domainUnload=False
+1184	16400568480.8	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	AwNextFrame/Destroy	collected	shutdown=False domainUnload=False
+1185	16400568480.9	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	TaskDelay/Destroy	collected	shutdown=False domainUnload=False
+1186	16400568481.1	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	AwLoadScene/None	collected	shutdown=False domainUnload=False
+1187	16400568481.3	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	AwWebRequest/Destroy	collected	shutdown=False domainUnload=False
+1188	16400568481.3	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	AwNextFrame/None	collected	shutdown=False domainUnload=False
+1189	16400568481.6	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtNextFrame/Exit	collected	shutdown=False domainUnload=False
+1190	16400568481.7	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	AwSeconds/Destroy	collected	shutdown=False domainUnload=False
+1191	16400568481.7	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtDelayImm/Exit	collected	shutdown=False domainUnload=False
+1192	16400568481.8	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtLoadScene/Exit	collected	shutdown=False domainUnload=False
+1193	16400568481.8	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtYield/Destroy	collected	shutdown=False domainUnload=False
+1194	16400568481.8	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtNextFrame/None	collected	shutdown=False domainUnload=False
+1195	16400568481.9	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtYield/Exit	collected	shutdown=False domainUnload=False
+1196	16400568481.9	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	AwNextFrame/Exit	collected	shutdown=False domainUnload=False
+1197	16400568482.0	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtWebRequest/None	collected	shutdown=False domainUnload=False
+1198	16400568482.1	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	AwSeconds/None	collected	shutdown=False domainUnload=False
+1199	16400568482.1	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	TaskDelay/Exit	collected	shutdown=False domainUnload=False
+1200	16400568482.2	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtDelayImm/None	collected	shutdown=False domainUnload=False
+1201	16400568482.2	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	AwLoadScene/Exit	collected	shutdown=False domainUnload=False
+1202	16400568482.3	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtDelay/Exit	collected	shutdown=False domainUnload=False
+1203	16400568482.3	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtLoadScene/Destroy	collected	shutdown=False domainUnload=False
+1204	16400568482.4	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	AwSeconds/Exit	collected	shutdown=False domainUnload=False
+1205	16400568482.5	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtDelayImm/Destroy	collected	shutdown=False domainUnload=False
+1206	16400568482.6	~24504	2	0	~1	cd542e	player	c2-unloadsceneasync	UtYield/None	collected	shutdown=False domainUnload=False
+1207	16400568485.0	26735	1	1	1	cd542e	player	c2-unloadsceneasync	-	gc-done	
+1208	16400568485.4	26736	1	1	1	cd542e	player	c2-unloadsceneasync	-	window-end	
+1209	16400568622.3	26974	1	1	1	cd542e	player	u-uncaught	async-void/None	window-begin	
+1210	16400568622.6	26974	1	1	1	cd542e	player	u-uncaught	async-void/None	await-start	
+1211	16400568622.7	26974	1	1	1	cd542e	player	u-uncaught	async-void/None	event-call	Destroy(gameObject)
+1212	16400568622.8	26974	1	1	1	cd542e	player	u-uncaught	async-void/None	event-returned	
+1213	16400568623.0	26975	1	1	1	cd542e	player	u-uncaught	async-void/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1214	16400568625.8	26975	1	1	1	cd542e	player	console	Exception	log	NullReferenceException: Object reference not set to an instance of an object.
+1215	16400568923.8	28446	1	1	1	cd542e	player	u-uncaught	-	gc-done	
+1216	16400568924.2	28448	1	1	1	cd542e	player	u-uncaught	async-void/None	window-end	
+1217	16400568924.3	28448	1	1	1	cd542e	player	u-uncaught	async-void/Destroy	window-begin	
+1218	16400568924.4	28448	1	1	1	cd542e	player	u-uncaught	async-void/Destroy	await-start	
+1219	16400568924.5	28448	1	1	1	cd542e	player	u-uncaught	async-void/Destroy	event-call	Destroy(gameObject)
+1220	16400568924.5	28448	1	1	1	cd542e	player	u-uncaught	async-void/Destroy	event-returned	
+1221	16400568925.6	28449	1	1	1	cd542e	player	console	Exception	log	OperationCanceledException: The operation was canceled.
+1222	16400569229.2	29732	1	1	1	cd542e	player	u-uncaught	-	gc-done	
+1223	16400569230.0	29734	1	1	1	cd542e	player	u-uncaught	async-void/Destroy	window-end	
+1224	16400569230.2	29734	1	1	1	cd542e	player	u-uncaught	async-Awaitable/None	window-begin	
+1225	16400569230.3	29734	1	1	1	cd542e	player	u-uncaught	async-Awaitable/None	await-start	
+1226	16400569231.7	29734	1	1	1	cd542e	player	u-uncaught	async-Awaitable/None	event-call	Destroy(gameObject)
+1227	16400569231.8	29734	1	1	1	cd542e	player	u-uncaught	async-Awaitable/None	event-returned	
+1228	16400569232.3	29735	1	1	1	cd542e	player	u-uncaught	async-Awaitable/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1229	16400569554.9	30447	1	1	1	cd542e	player	u-uncaught	-	gc-done	
+1230	16400569555.7	30449	1	1	1	cd542e	player	u-uncaught	async-Awaitable/None	window-end	
+1231	16400569555.8	30449	1	1	1	cd542e	player	u-uncaught	async-Awaitable/Destroy	window-begin	
+1232	16400569555.9	30449	1	1	1	cd542e	player	u-uncaught	async-Awaitable/Destroy	await-start	
+1233	16400569555.9	30449	1	1	1	cd542e	player	u-uncaught	async-Awaitable/Destroy	event-call	Destroy(gameObject)
+1234	16400569556.0	30449	1	1	1	cd542e	player	u-uncaught	async-Awaitable/Destroy	event-returned	
+1235	16400569865.3	30962	1	1	1	cd542e	player	u-uncaught	-	gc-done	
+1236	16400569866.0	30964	1	1	1	cd542e	player	u-uncaught	async-Awaitable/Destroy	window-end	
+1237	16400569867.8	30964	1	1	1	cd542e	player	u-uncaught	async-Task/None	window-begin	
+1238	16400569868.0	30964	1	1	1	cd542e	player	u-uncaught	async-Task/None	await-start	
+1239	16400569868.3	30964	1	1	1	cd542e	player	u-uncaught	async-Task/None	event-call	Destroy(gameObject)
+1240	16400569868.5	30964	1	1	1	cd542e	player	u-uncaught	async-Task/None	event-returned	
+1241	16400569868.9	30965	1	1	1	cd542e	player	u-uncaught	async-Task/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1242	16400570171.5	~30965	2	0	~1	cd542e	player	signal	TaskScheduler	UnobservedTaskException	System.NullReferenceException: Object reference not set to an instance of an object.
+1243	16400570174.0	31356	1	1	1	cd542e	player	u-uncaught	-	gc-done	
+1244	16400570174.6	31358	1	1	1	cd542e	player	u-uncaught	async-Task/None	window-end	
+1245	16400570174.7	31358	1	1	1	cd542e	player	u-uncaught	async-Task/Destroy	window-begin	
+1246	16400570174.8	31358	1	1	1	cd542e	player	u-uncaught	async-Task/Destroy	await-start	
+1247	16400570174.9	31358	1	1	1	cd542e	player	u-uncaught	async-Task/Destroy	event-call	Destroy(gameObject)
+1248	16400570175.0	31358	1	1	1	cd542e	player	u-uncaught	async-Task/Destroy	event-returned	
+1249	16400570547.9	32266	1	1	1	cd542e	player	u-uncaught	-	gc-done	
+1250	16400570551.5	32268	1	1	1	cd542e	player	u-uncaught	async-Task/Destroy	window-end	
+1251	16400570569.1	32268	1	1	1	cd542e	player	u-uncaught	async-UniTaskVoid/None	window-begin	
+1252	16400570570.2	32268	1	1	1	cd542e	player	u-uncaught	async-UniTaskVoid/None	await-start	
+1253	16400570570.4	32268	1	1	1	cd542e	player	u-uncaught	async-UniTaskVoid/None	event-call	Destroy(gameObject)
+1254	16400570570.5	32268	1	1	1	cd542e	player	u-uncaught	async-UniTaskVoid/None	event-returned	
+1255	16400570573.5	32269	1	1	1	cd542e	player	u-uncaught	async-UniTaskVoid/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1256	16400570574.2	32269	1	1	1	cd542e	player	console	Exception	log	NullReferenceException: Object reference not set to an instance of an object.
+1257	16400570871.9	32471	1	1	1	cd542e	player	u-uncaught	-	gc-done	
+1258	16400570873.9	32473	1	1	1	cd542e	player	u-uncaught	async-UniTaskVoid/None	window-end	
+1259	16400570874.1	32473	1	1	1	cd542e	player	u-uncaught	async-UniTaskVoid/Destroy	window-begin	
+1260	16400570874.7	32473	1	1	1	cd542e	player	u-uncaught	async-UniTaskVoid/Destroy	await-start	
+1261	16400570874.7	32473	1	1	1	cd542e	player	u-uncaught	async-UniTaskVoid/Destroy	event-call	Destroy(gameObject)
+1262	16400570874.8	32473	1	1	1	cd542e	player	u-uncaught	async-UniTaskVoid/Destroy	event-returned	
+1263	16400571365.6	33066	1	1	1	cd542e	player	u-uncaught	-	gc-done	
+1264	16400571387.2	33068	1	1	1	cd542e	player	u-uncaught	async-UniTaskVoid/Destroy	window-end	
+1265	16400571387.6	33068	1	1	1	cd542e	player	u-uncaught	async-UniTask-Forget/None	window-begin	
+1266	16400571387.7	33068	1	1	1	cd542e	player	u-uncaught	async-UniTask-Forget/None	await-start	
+1267	16400571388.2	33068	1	1	1	cd542e	player	u-uncaught	async-UniTask-Forget/None	event-call	Destroy(gameObject)
+1268	16400571388.3	33068	1	1	1	cd542e	player	u-uncaught	async-UniTask-Forget/None	event-returned	
+1269	16400571389.1	33069	1	1	1	cd542e	player	u-uncaught	async-UniTask-Forget/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1270	16400571390.1	33069	1	1	1	cd542e	player	console	Exception	log	NullReferenceException: Object reference not set to an instance of an object.
+1271	16400571691.5	33285	1	1	1	cd542e	player	u-uncaught	-	gc-done	
+1272	16400571693.4	33287	1	1	1	cd542e	player	u-uncaught	async-UniTask-Forget/None	window-end	
+1273	16400571693.8	33287	1	1	1	cd542e	player	u-uncaught	async-UniTask-Forget/Destroy	window-begin	
+1274	16400571694.0	33287	1	1	1	cd542e	player	u-uncaught	async-UniTask-Forget/Destroy	await-start	
+1275	16400571694.1	33287	1	1	1	cd542e	player	u-uncaught	async-UniTask-Forget/Destroy	event-call	Destroy(gameObject)
+1276	16400571694.3	33287	1	1	1	cd542e	player	u-uncaught	async-UniTask-Forget/Destroy	event-returned	
+1277	16400572053.1	34162	1	1	1	cd542e	player	u-uncaught	-	gc-done	
+1278	16400572053.6	34164	1	1	1	cd542e	player	u-uncaught	async-UniTask-Forget/Destroy	window-end	
+1279	16400572053.7	34164	1	1	1	cd542e	player	phase	-	matrix-done	
+1280	16400572293.3	34714	1	1	1	cd542e	player	f-quit	order	Awake	
+1281	16400572293.4	34714	1	1	1	cd542e	player	f-quit	order	dct-access	Awake cancelled=False
+1282	16400572293.5	34714	1	1	1	cd542e	player	f-quit	order	ut-gameobject-access	cancelled=False sameAsDct=False
+1283	16400572293.6	34714	1	1	1	cd542e	player	f-quit	order	ut-transform-access	cancelled=False sameAsDct=False
+1284	16400572293.7	34714	1	1	1	cd542e	player	f-quit	order	ut-component-typed-access	cancelled=False sameAsDct=True
+1285	16400572293.7	34714	1	1	1	cd542e	player	f-quit	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+1286	16400572293.8	34714	1	1	1	cd542e	player	f-quit	order	exit-token-access	cancelled=False
+1287	16400572293.8	34714	1	1	1	cd542e	player	f-quit	order	OnEnable	dctCancelled=False
+1288	16400572293.9	34714	1	1	1	cd542e	player	f-quit	-	begin	probes=52 exitTokenCancelled=False exitToken=same-as-player
+1289	16400572293.9	34714	1	1	1	cd542e	player	f-quit	Coroutine/None	await-start	
+1290	16400572293.9	34714	1	1	1	cd542e	player	f-quit	AwNextFrame/None	await-start	
+1291	16400572294.2	34714	1	1	1	cd542e	player	f-quit	AwNextFrame/Destroy	await-start	
+1292	16400572294.2	34714	1	1	1	cd542e	player	f-quit	AwNextFrame/Exit	await-start	
+1293	16400572294.3	34714	1	1	1	cd542e	player	f-quit	AwSeconds/None	await-start	
+1294	16400572294.3	34714	1	1	1	cd542e	player	f-quit	AwSeconds/Destroy	await-start	
+1295	16400572294.4	34714	1	1	1	cd542e	player	f-quit	AwSeconds/Exit	await-start	
+1296	16400572294.4	34714	1	1	1	cd542e	player	f-quit	AwWebRequest/None	await-start	
+1297	16400572294.5	34714	1	1	1	cd542e	player	f-quit	AwWebRequest/Destroy	await-start	
+1298	16400572294.5	34714	1	1	1	cd542e	player	f-quit	AwWebRequest/Exit	await-start	
+1299	16400572294.6	34714	1	1	1	cd542e	player	f-quit	AwLoadScene/None	await-start	
+1300	16400572294.6	34714	1	1	1	cd542e	player	f-quit	AwLoadScene/Destroy	await-start	
+1301	16400572294.7	34714	1	1	1	cd542e	player	f-quit	AwLoadScene/Exit	await-start	
+1302	16400572298.4	34714	1	1	1	cd542e	player	f-quit	UtYield/None	await-start	
+1303	16400572298.5	34714	1	1	1	cd542e	player	f-quit	UtYield/Destroy	await-start	
+1304	16400572298.5	34714	1	1	1	cd542e	player	f-quit	UtYield/Exit	await-start	
+1305	16400572298.6	34714	1	1	1	cd542e	player	f-quit	UtNextFrame/None	await-start	
+1306	16400572298.8	34714	1	1	1	cd542e	player	f-quit	UtNextFrame/Destroy	await-start	
+1307	16400572298.9	34714	1	1	1	cd542e	player	f-quit	UtNextFrame/Exit	await-start	
+1308	16400572306.9	34714	1	1	1	cd542e	player	f-quit	UtDelay/None	await-start	
+1309	16400572307.1	34714	1	1	1	cd542e	player	f-quit	UtDelay/Destroy	await-start	
+1310	16400572307.1	34714	1	1	1	cd542e	player	f-quit	UtDelay/Exit	await-start	
+1311	16400572307.3	34714	1	1	1	cd542e	player	f-quit	UtDelayImm/None	await-start	
+1312	16400572307.3	34714	1	1	1	cd542e	player	f-quit	UtDelayImm/Destroy	await-start	
+1313	16400572307.5	34714	1	1	1	cd542e	player	f-quit	UtDelayImm/Exit	await-start	
+1314	16400572307.6	34714	1	1	1	cd542e	player	f-quit	UtWebRequest/None	await-start	
+1315	16400572308.0	34714	1	1	1	cd542e	player	f-quit	UtWebRequest/Destroy	await-start	
+1316	16400572308.0	34714	1	1	1	cd542e	player	f-quit	UtWebRequest/Exit	await-start	
+1317	16400572308.1	34714	1	1	1	cd542e	player	f-quit	UtLoadScene/None	await-start	
+1318	16400572308.2	34714	1	1	1	cd542e	player	f-quit	UtLoadScene/Destroy	await-start	
+1319	16400572321.0	34714	1	1	1	cd542e	player	f-quit	UtLoadScene/Exit	await-start	
+1320	16400572321.2	34714	1	1	1	cd542e	player	f-quit	TaskYield/None	await-start	
+1321	16400572325.3	34714	1	1	1	cd542e	player	f-quit	TaskDelay/None	await-start	
+1322	16400572325.4	34714	1	1	1	cd542e	player	f-quit	TaskDelay/Destroy	await-start	
+1323	16400572338.8	34714	1	1	1	cd542e	player	f-quit	TaskDelay/Exit	await-start	
+1324	16400572339.0	34714	1	1	1	cd542e	player	f-quit	loop:Coroutine/None	loop-start	
+1325	16400572339.1	34714	1	1	1	cd542e	player	f-quit	loop:AwNextFrame/None	loop-start	
+1326	16400572339.2	34714	1	1	1	cd542e	player	f-quit	loop:AwNextFrame/Destroy	loop-start	
+1327	16400572345.8	34714	1	1	1	cd542e	player	f-quit	loop:AwNextFrame/Exit	loop-start	
+1328	16400572345.9	34714	1	1	1	cd542e	player	f-quit	loop:AwSeconds/None	loop-start	
+1329	16400572346.0	34714	1	1	1	cd542e	player	f-quit	loop:AwSeconds/Destroy	loop-start	
+1330	16400572346.0	34714	1	1	1	cd542e	player	f-quit	loop:AwSeconds/Exit	loop-start	
+1331	16400572346.1	34714	1	1	1	cd542e	player	f-quit	loop:UtYield/None	loop-start	
+1332	16400572346.2	34714	1	1	1	cd542e	player	f-quit	loop:UtYield/Destroy	loop-start	
+1333	16400572346.4	34714	1	1	1	cd542e	player	f-quit	loop:UtYield/Exit	loop-start	
+1334	16400572346.4	34714	1	1	1	cd542e	player	f-quit	loop:UtDelay/None	loop-start	
+1335	16400572346.5	34714	1	1	1	cd542e	player	f-quit	loop:UtDelay/Destroy	loop-start	
+1336	16400572346.6	34714	1	1	1	cd542e	player	f-quit	loop:UtDelay/Exit	loop-start	
+1337	16400572346.6	34714	1	1	1	cd542e	player	f-quit	loop:TaskYield/None	loop-start	
+1338	16400572346.7	34714	1	1	1	cd542e	player	f-quit	loop:TaskDelay/None	loop-start	
+1339	16400572346.9	34714	1	1	1	cd542e	player	f-quit	loop:TaskDelay/Destroy	loop-start	
+1340	16400572347.0	34714	1	1	1	cd542e	player	f-quit	loop:TaskDelay/Exit	loop-start	
+1341	16400572347.0	34714	1	1	1	cd542e	player	f-quit	-	event-call	Application.Quit()
+1342	16400572347.1	34714	1	1	1	cd542e	player	f-quit	-	event-returned	Application.Quit()
+1343	16400572347.1	34714	1	1	1	cd542e	player	f-quit	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1344	16400572347.2	34714	1	1	1	cd542e	player	f-quit	TaskYield/None	touch-ok	
+1345	16400572347.2	34714	1	1	1	cd542e	player	f-quit	loop:TaskYield/None	loop-iter	i=1 destroyed=False ctx=UnitySynchronizationContext
+1346	16400572347.3	34714	1	1	1	cd542e	player	trace	-	LateUpdate	
+1347	16400572347.4	34714	1	1	1	cd542e	player	f-quit	order	Start	dctCancelled=False
+1348	16400572347.4	34714	1	1	1	cd542e	player	signal	Application	wantsToQuit	exitTokenCancelled=False exitToken=same-as-player
+1349	16400572347.5	34714	1	1	1	cd542e	player	f-quit	order	OnApplicationQuit	dctCancelled=False
+1350	16400572347.5	34714	1	1	1	cd542e	player	signal	Conductor	OnApplicationQuit	exitTokenCancelled=False exitToken=same-as-player
+1351	16400572347.7	34714	1	1	1	cd542e	player	f-quit	loop:TaskDelay/Exit	loop-threw	i=0 System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1352	16400572347.7	34714	1	1	1	cd542e	player	f-quit	loop:AwNextFrame/Exit	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1353	16400572347.8	34714	1	1	1	cd542e	player	f-quit	TaskDelay/Exit	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1354	16400572347.9	34714	1	1	1	cd542e	player	f-quit	UtDelayImm/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1355	16400572348.0	34714	1	1	1	cd542e	player	f-quit	AwSeconds/Exit	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1356	16400572348.2	34714	1	1	1	cd542e	player	f-quit	AwNextFrame/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1357	16400572348.3	34714	1	1	1	cd542e	player	f-quit	order	exit-callback	destroyed=False ctx=UnitySynchronizationContext
+1358	16400572348.4	34714	1	1	1	cd542e	player	f-quit	loop:AwSeconds/Exit	loop-threw	i=0 System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1359	16400572348.4	34714	1	1	1	cd542e	player	signal	exit-token	callback	registered-in=player
+1360	16400572348.5	34714	1	1	1	cd542e	player	signal	Application	quitting	exitTokenCancelled=True exitToken=same-as-player
+1361	16400572351.3	~34714	2	0	~1	cd542e	player	f-quit	loop:TaskDelay/Exit	collected	shutdown=False domainUnload=False
+1362	16400572444.0	34714	1	1	1	cd542e	player	f-quit	TaskDelay/Exit	OnDestroy	tokenCancelled=True
+1363	16400572444.5	34714	1	1	1	cd542e	player	f-quit	Coroutine/None	OnDestroy	tokenCancelled=False
+1364	16400572444.9	34714	1	1	1	cd542e	player	f-quit	loop:Coroutine/None	OnDestroy	tokenCancelled=False
+1365	16400572445.0	34714	1	1	1	cd542e	player	f-quit	UtWebRequest/Destroy	OnDestroy	tokenCancelled=True
+1366	16400572445.4	34714	1	1	1	cd542e	player	f-quit	loop:AwNextFrame/None	OnDestroy	tokenCancelled=False
+1367	16400572445.6	34714	1	1	1	cd542e	player	f-quit	loop:AwNextFrame/Exit	OnDestroy	tokenCancelled=True
+1368	16400572445.8	34714	1	1	1	cd542e	player	f-quit	loop:AwSeconds/None	OnDestroy	tokenCancelled=False
+1369	16400572445.9	34714	1	1	1	cd542e	player	f-quit	loop:TaskDelay/Exit	OnDestroy	tokenCancelled=True
+1370	16400572446.0	34714	1	1	1	cd542e	player	f-quit	loop:UtYield/None	OnDestroy	tokenCancelled=False
+1371	16400572446.1	34714	1	1	1	cd542e	player	f-quit	loop:UtYield/Destroy	OnDestroy	tokenCancelled=True
+1372	16400572446.3	34714	1	1	1	cd542e	player	f-quit	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1373	16400572447.5	34714	1	1	1	cd542e	player	f-quit	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+1374	16400572447.6	34714	1	1	1	cd542e	player	f-quit	loop:UtDelay/None	OnDestroy	tokenCancelled=False
+1375	16400572447.6	34714	1	1	1	cd542e	player	f-quit	TaskYield/None	OnDestroy	tokenCancelled=False
+1376	16400572447.7	34714	1	1	1	cd542e	player	f-quit	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1377	16400572447.8	34714	1	1	1	cd542e	player	f-quit	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+1378	16400572447.8	34714	1	1	1	cd542e	player	f-quit	AwSeconds/Exit	OnDestroy	tokenCancelled=True
+1379	16400572447.9	34714	1	1	1	cd542e	player	f-quit	AwWebRequest/None	OnDestroy	tokenCancelled=False
+1380	16400572447.9	34714	1	1	1	cd542e	player	f-quit	AwWebRequest/Exit	OnDestroy	tokenCancelled=True
+1381	16400572448.0	34714	1	1	1	cd542e	player	f-quit	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+1382	16400572448.0	34714	1	1	1	cd542e	player	f-quit	AwLoadScene/None	OnDestroy	tokenCancelled=False
+1383	16400572448.1	34714	1	1	1	cd542e	player	f-quit	loop:UtDelay/Destroy	OnDestroy	tokenCancelled=True
+1384	16400572448.1	34714	1	1	1	cd542e	player	f-quit	loop:UtYield/Exit	OnDestroy	tokenCancelled=True
+1385	16400572448.2	34714	1	1	1	cd542e	player	f-quit	UtYield/Destroy	OnDestroy	tokenCancelled=True
+1386	16400572448.2	34714	1	1	1	cd542e	player	f-quit	UtDelayImm/Exit	OnDestroy	tokenCancelled=True
+1387	16400572448.2	34714	1	1	1	cd542e	player	f-quit	loop:UtDelay/Exit	OnDestroy	tokenCancelled=True
+1388	16400572448.3	34714	1	1	1	cd542e	player	f-quit	UtDelay/None	OnDestroy	tokenCancelled=False
+1389	16400572448.3	34714	1	1	1	cd542e	player	f-quit	UtDelay/Destroy	OnDestroy	tokenCancelled=True
+1390	16400572448.4	34714	1	1	1	cd542e	player	f-quit	UtDelay/Exit	OnDestroy	tokenCancelled=True
+1391	16400572448.6	34714	1	1	1	cd542e	player	f-quit	UtDelayImm/None	OnDestroy	tokenCancelled=False
+1392	16400572448.6	34714	1	1	1	cd542e	player	f-quit	order	OnDisable	dctCancelled=False
+1393	16400572448.7	34714	1	1	1	cd542e	player	f-quit	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+1394	16400572448.7	34714	1	1	1	cd542e	player	f-quit	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+1395	16400572448.8	34714	1	1	1	cd542e	player	f-quit	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+1396	16400572448.8	34714	1	1	1	cd542e	player	f-quit	order	OnDestroy	dctCancelled=True
+1397	16400572448.8	34714	1	1	1	cd542e	player	f-quit	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+1398	16400572448.9	34714	1	1	1	cd542e	player	f-quit	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+1399	16400572448.9	34714	1	1	1	cd542e	player	f-quit	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1400	16400572449.0	34714	1	1	1	cd542e	player	f-quit	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+1401	16400572449.1	34714	1	1	1	cd542e	player	f-quit	TaskDelay/None	OnDestroy	tokenCancelled=False
+1402	16400572449.1	34714	1	1	1	cd542e	player	f-quit	UtLoadScene/Exit	OnDestroy	tokenCancelled=True
+1403	16400572449.2	34714	1	1	1	cd542e	player	f-quit	UtLoadScene/None	OnDestroy	tokenCancelled=False
+1404	16400572449.2	34714	1	1	1	cd542e	player	f-quit	UtWebRequest/Exit	OnDestroy	tokenCancelled=True
+1405	16400572449.3	34714	1	1	1	cd542e	player	f-quit	loop:AwNextFrame/Destroy	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1406	16400572449.3	34714	1	1	1	cd542e	player	f-quit	loop:AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+1407	16400572449.4	34714	1	1	1	cd542e	player	f-quit	loop:AwSeconds/Destroy	loop-threw	i=0 System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1408	16400572449.6	34714	1	1	1	cd542e	player	f-quit	loop:AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+1409	16400572449.6	34714	1	1	1	cd542e	player	f-quit	loop:AwSeconds/Exit	OnDestroy	tokenCancelled=True
+1410	16400572449.7	34714	1	1	1	cd542e	player	f-quit	loop:TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+1411	16400572449.7	34714	1	1	1	cd542e	player	signal	Conductor	OnDisable	exitTokenCancelled=True exitToken=same-as-player
+1412	16400572449.8	34714	1	1	1	cd542e	player	signal	Conductor	OnDestroy	exitTokenCancelled=True exitToken=same-as-player
+1413	16400572449.8	34714	1	1	1	cd542e	player	f-quit	AwNextFrame/None	OnDestroy	tokenCancelled=False
+1414	16400572449.8	34714	1	1	1	cd542e	player	f-quit	AwNextFrame/Exit	OnDestroy	tokenCancelled=True
+1415	16400572449.9	34714	1	1	1	cd542e	player	f-quit	AwSeconds/None	OnDestroy	tokenCancelled=False
+1416	16400572450.0	34714	1	1	1	cd542e	player	f-quit	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1417	16400572450.0	34714	1	1	1	cd542e	player	f-quit	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+1418	16400572450.0	34714	1	1	1	cd542e	player	f-quit	loop:TaskYield/None	OnDestroy	tokenCancelled=False
+1419	16400572450.1	34714	1	1	1	cd542e	player	f-quit	AwWebRequest/Destroy	OnDestroy	tokenCancelled=True
+1420	16400572450.1	34714	1	1	1	cd542e	player	f-quit	AwLoadScene/Exit	OnDestroy	tokenCancelled=True
+1421	16400572450.2	34714	1	1	1	cd542e	player	f-quit	UtYield/None	OnDestroy	tokenCancelled=False
+1422	16400572450.2	34714	1	1	1	cd542e	player	f-quit	UtYield/Exit	OnDestroy	tokenCancelled=True
+1423	16400572450.3	34714	1	1	1	cd542e	player	f-quit	UtNextFrame/None	OnDestroy	tokenCancelled=False
+1424	16400572450.3	34714	1	1	1	cd542e	player	f-quit	UtNextFrame/Destroy	OnDestroy	tokenCancelled=True
+1425	16400572450.3	34714	1	1	1	cd542e	player	f-quit	UtWebRequest/None	OnDestroy	tokenCancelled=False
+1426	16400572450.5	34714	1	1	1	cd542e	player	f-quit	UtNextFrame/Exit	OnDestroy	tokenCancelled=True
+1427	16400572450.6	34714	1	1	1	cd542e	player	f-quit	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+1428	16400572450.6	34714	1	1	1	cd542e	player	f-quit	loop:TaskDelay/None	OnDestroy	tokenCancelled=False
+1429	16400572451.9	~34714	2	0	~1	cd542e	player	f-quit	loop:AwNextFrame/None	collected	shutdown=False domainUnload=False
+1430	16400572452.1	~34714	2	0	~1	cd542e	player	f-quit	AwNextFrame/Exit	collected	shutdown=False domainUnload=False
+1431	16400572452.3	~34714	2	0	~1	cd542e	player	f-quit	TaskYield/None	collected	shutdown=False domainUnload=False
+1432	16400572452.9	~34714	2	0	~1	cd542e	player	f-quit	TaskDelay/Exit	collected	shutdown=False domainUnload=False
+1433	16400572453.0	~34714	2	0	~1	cd542e	player	f-quit	AwNextFrame/None	collected	shutdown=False domainUnload=False
+1434	16400572453.1	~34714	2	0	~1	cd542e	player	f-quit	UtDelayImm/Exit	collected	shutdown=False domainUnload=False
+1435	16400572453.2	~34714	2	0	~1	cd542e	player	f-quit	loop:AwSeconds/Exit	collected	shutdown=False domainUnload=False
+1436	16400572454.8	~34714	2	0	~1	cd542e	player	f-quit	AwSeconds/Exit	collected	shutdown=False domainUnload=False
+1437	16400572454.9	~34714	2	0	~1	cd542e	player	f-quit	loop:AwNextFrame/Exit	collected	shutdown=False domainUnload=False

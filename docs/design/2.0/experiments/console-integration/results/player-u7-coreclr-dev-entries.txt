@@ -1,0 +1,179 @@
+=== PROBE-ENTRIES-BEGIN default
+UnityEngine.DebugLogHandler.Internal_Log_Injected(LogType, LogOption, ManagedSpanWrapper&, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_Log(LogType, LogOption, String, Object)
+UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+UnityEngine.Logger.Log(LogType, Object)
+UnityEngine.Debug.Log(Object)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+[a] Save.Corrupt
+UnityEngine.DebugLogHandler.Internal_Log_Injected(LogType, LogOption, ManagedSpanWrapper&, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_Log(LogType, LogOption, String, Object)
+UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+UnityEngine.Logger.Log(LogType, Object, Object)
+UnityEngine.Debug.LogError(Object, Object)
+ProbeLib.File.Log.Plain(String, Object)
+Game.SaveGame.A_File(String, Object)
+Probe.<>c__DisplayClass10_0.<Run>b__0()
+Probe.PlayerProbe.Entry(String, String, Func`1)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+[b] Save.Corrupt
+UnityEngine.DebugLogHandler.Internal_Log_Injected(LogType, LogOption, ManagedSpanWrapper&, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_Log(LogType, LogOption, String, Object)
+UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+UnityEngine.Logger.Log(LogType, Object, Object)
+UnityEngine.Debug.LogError(Object, Object)
+ProbeLib.File.Log.Hidden(String, Object)
+Game.SaveGame.B_File(String, Object)
+Probe.<>c__DisplayClass10_0.<Run>b__1()
+Probe.PlayerProbe.Entry(String, String, Func`1)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+[b2] Save.Corrupt
+UnityEngine.DebugLogHandler.Internal_Log_Injected(LogType, LogOption, ManagedSpanWrapper&, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_Log(LogType, LogOption, String, Object)
+UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+UnityEngine.Logger.Log(LogType, Object, Object)
+UnityEngine.Debug.LogError(Object, Object)
+ProbeLib.File.Log.HiddenInner(String, Object)
+ProbeLib.File.Log.HiddenNested(String, Object)
+Game.SaveGame.B_Nested(String, Object)
+Probe.<>c__DisplayClass10_0.<Run>b__2()
+Probe.PlayerProbe.Entry(String, String, Func`1)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+[c1] Save.Corrupt
+UnityEngine.DebugLogHandler.Internal_Log_Injected(LogType, LogOption, ManagedSpanWrapper&, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_Log(LogType, LogOption, String, Object)
+UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+UnityEngine.Logger.Log(LogType, Object, Object)
+UnityEngine.Debug.LogError(Object, Object)
+ProbeLib.File.Log.StackTraceHiddenAttr(String, Object)
+Game.SaveGame.C_StackTraceHidden(String, Object)
+Probe.<>c__DisplayClass10_0.<Run>b__3()
+Probe.PlayerProbe.Entry(String, String, Func`1)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+[c2] Save.Corrupt
+UnityEngine.DebugLogHandler.Internal_Log_Injected(LogType, LogOption, ManagedSpanWrapper&, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_Log(LogType, LogOption, String, Object)
+UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+UnityEngine.Logger.Log(LogType, Object, Object)
+UnityEngine.Debug.LogError(Object, Object)
+ProbeLib.File.Log.DebuggerHiddenAttr(String, Object)
+Game.SaveGame.C_DebuggerHidden(String, Object)
+Probe.<>c__DisplayClass10_0.<Run>b__4()
+Probe.PlayerProbe.Entry(String, String, Func`1)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+[c3] Save.Corrupt
+UnityEngine.DebugLogHandler.Internal_Log_Injected(LogType, LogOption, ManagedSpanWrapper&, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_Log(LogType, LogOption, String, Object)
+UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+UnityEngine.Logger.Log(LogType, Object, Object)
+UnityEngine.Debug.LogError(Object, Object)
+ProbeLib.File.Log.DebuggerStepThroughAttr(String, Object)
+Game.SaveGame.C_DebuggerStepThrough(String, Object)
+Probe.<>c__DisplayClass10_0.<Run>b__5()
+Probe.PlayerProbe.Entry(String, String, Func`1)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+[c4] Save.Corrupt
+UnityEngine.DebugLogHandler.Internal_Log_Injected(LogType, LogOption, ManagedSpanWrapper&, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_Log(LogType, LogOption, String, Object)
+UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+UnityEngine.Logger.Log(LogType, Object, Object)
+UnityEngine.Debug.LogError(Object, Object)
+ProbeLib.File.Log.Inlined(String, Object)
+Game.SaveGame.C_Inlined(String, Object)
+Probe.<>c__DisplayClass10_0.<Run>b__6()
+Probe.PlayerProbe.Entry(String, String, Func`1)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+[d1] Save.Corrupt
+Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+[e1] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>
+SyntheticTraceException: [f1] Save.Corrupt
+Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+UnityEngine.DebugLogHandler.Internal_LogException_Injected(IntPtr, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_LogException(Exception, Object)
+UnityEngine.DebugLogHandler.LogException(Exception, Object)
+UnityEngine.Logger.LogException(Exception, Object)
+UnityEngine.Debug.LogException(Exception, Object)
+ProbeLib.File.Log.Exception(Exception, Object)
+Game.SaveGame.F_Exception(String, String, Object)
+Probe.<>c__DisplayClass10_0.<Run>b__9()
+Probe.PlayerProbe.Entry(String, String, Func`1)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+Save.Corrupt
+(created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+UnityEngine.DebugLogHandler.Internal_Log_Injected(LogType, LogOption, ManagedSpanWrapper&, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_Log(LogType, LogOption, String, Object)
+UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+UnityEngine.Logger.Log(LogType, Object, Object)
+UnityEngine.Debug.LogError(Object, Object)
+ProbeLib.File.Log.LogIfFailed(ProbeError, Object)
+Game.SaveGame.S_LogIfFailed(Object)
+Probe.<>c__DisplayClass10_0.<Run>b__10()
+Probe.PlayerProbe.Entry(String, String, Func`1)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+Save.Corrupt (created in LoadR at SaveGame.cs:70)
+UnityEngine.DebugLogHandler.Internal_Log_Injected(LogType, LogOption, ManagedSpanWrapper&, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_Log(LogType, LogOption, String, Object)
+UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+UnityEngine.Logger.Log(LogType, Object, Object)
+UnityEngine.Debug.LogError(Object, Object)
+Recipe.ResultLogging.Emit(Error&, Object)
+Recipe.ResultLogging.LogIfFailed(Result, Object)
+Game.SaveGame.R_Recipe(Object)
+Probe.<>c__DisplayClass10_0.<Run>b__11()
+Probe.PlayerProbe.Entry(String, String, Func`1)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+=== PROBE-ENTRIES-END default
+UnityEngine.DebugLogHandler.Internal_Log_Injected(LogType, LogOption, ManagedSpanWrapper&, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_Log(LogType, LogOption, String, Object)
+UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+UnityEngine.Logger.Log(LogType, Object)
+UnityEngine.Debug.Log(Object)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+=== PROBE-ENTRIES-BEGIN StackTraceLogType.None
+UnityEngine.DebugLogHandler.Internal_Log_Injected(LogType, LogOption, ManagedSpanWrapper&, EntityId, Byte*)
+UnityEngine.DebugLogHandler.Internal_Log(LogType, LogOption, String, Object)
+UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+UnityEngine.Logger.Log(LogType, Object)
+UnityEngine.Debug.Log(Object)
+Probe.<Run>d__10.MoveNext()
+UnityEngine.SetupCoroutine.InvokeMoveNext(IEnumerator, IntPtr)
+
+[a] Save.Corrupt
+[b] Save.Corrupt
+[b2] Save.Corrupt
+[c1] Save.Corrupt
+[c2] Save.Corrupt
+[c3] Save.Corrupt
+[c4] Save.Corrupt
+[d1] Save.Corrupt
+Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+[e1] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>
+SyntheticTraceException: [f1] Save.Corrupt
+Save.Corrupt
+(created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+Save.Corrupt (created in LoadR at SaveGame.cs:70)
+=== PROBE-ENTRIES-END StackTraceLogType.None

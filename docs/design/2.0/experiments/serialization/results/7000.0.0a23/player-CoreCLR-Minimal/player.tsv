@@ -1,0 +1,98 @@
+# unity 7000.0.0a23 / .NET 10.0.10-dev / other(CoreCLR?) / editor=False
+SCENE	holder found	True
+SCENE	p_int	Some(42)
+SCENE	p_string	Some("hello")
+SCENE	p_go	Some(<GameObject:SceneTarget>)
+SCENE	p_struct	Some(St{a=3,f=1.5})
+SCENE	p_none	None(0)
+SCENE	p_res	Err("boom"|val=0)
+SCENE	p_array	[Some(1), None(0)]
+SCENE	p_list	[Some("a"), None("")]
+SCENE	p_sr	Box<Int32>{5}
+SCENE	p_dict	{1:"one";}
+SCENE	p_so	<PlayerSO:PlayerSO>
+ASSET	p_int	Some(42)
+ASSET	p_string	Some("hello")
+ASSET	p_go	Some(<GameObject:PlayerTarget>)
+ASSET	p_struct	Some(St{a=3,f=1.5})
+ASSET	p_none	None(0)
+ASSET	p_res	Err("boom"|val=0)
+ASSET	p_array	[Some(1), None(0)]
+ASSET	p_list	[Some("a"), None("")]
+ASSET	p_sr	Box<Int32>{5}
+ASSET	p_dict	{1:"one";}
+JSON	ToJson Opt<int> Some(5)	"{"hasValue":true,"value":5}"
+JSON	ToJson Opt<int> default	"{"hasValue":false,"value":0}"
+JSON	ToJson Opt<string> Some(null)	"{"hasValue":true,"value":""}"
+JSON	ToJson Opt<string> Some(x)	"{"hasValue":true,"value":"x"}"
+JSON	ToJson Opt<Vector3> Some	"{"hasValue":true,"value":{"x":1.0,"y":2.0,"z":3.0}}"
+JSON	ToJson Opt<MyEnum> Some(Two)	"{"hasValue":true,"value":2}"
+JSON	ToJson Opt<MySerializableClass> Some(null)	"{"hasValue":true,"value":{"a":0,"s":""}}"
+JSON	ToJson Opt<MySerializableStruct> Some	"{"hasValue":true,"value":{"a":3,"f":1.5}}"
+JSON	ToJson Opt<Opt<int>> Some(Some(3))	"{"hasValue":true,"value":{"hasValue":true,"value":3}}"
+JSON	ToJson Opt<int[]> Some([1,2])	"{"hasValue":true,"value":[1,2]}"
+JSON	ToJson Opt<List<int>> Some([1])	"{"hasValue":true,"value":[1]}"
+JSON	ToJson Opt<GameObject> Some(null)	"{"hasValue":true,"value":{"instanceID":0}}"
+JSON	ToJson ROpt<int> Some(5)	"{}"
+JSON	ToJson PropOpt<int> Some(5)	"{"<HasValue>k__BackingField":true,"<Value>k__BackingField":5}"
+JSON	ToJson InitOpt<int> Some(5)	"{}"
+JSON	ToJson GetOnlyOpt<int> Some(5)	"{}"
+JSON	ToJson CondOpt<int> Some(5)	"{"hasValue":true,"value":5}"
+JSON	ToJson EfOpt<int> Some(5)	"{"hasValue":true,"value":5}"
+JSON	ToJson EfCondOpt<int> Some(5)	"{}"
+JSON	ToJson Res<int,string> Ok(1)	"{"ok":true,"value":1,"error":""}"
+JSON	ToJson Res<int,string> Err(e)	"{"ok":false,"value":0,"error":"e"}"
+JSON	ToJson Res<GameObject,MyErrorEnum> Err(Timeout)	"{"ok":false,"value":{"instanceID":0},"error":2}"
+JSON	ToJson (object)(int?)5	"{}"
+JSON	ToJson ValueTuple (1,a)	"{"Item1":1,"Item2":"a"}"
+JSON	ToJson KeyValuePair(1,a)	"{}"
+JSON	ToJson Dictionary<int,string>	"{}"
+JSON	ToJson List<int>	"{}"
+JSON	ToJson int[]	"{}"
+JSON	ToJson RecClass	"{"a":1,"b":"x"}"
+JSON	ToJson RecPos	"{}"
+JSON	ToJson RecProp	"{"<A>k__BackingField":1,"<B>k__BackingField":"x"}"
+JSON	ToJson RecStruct	"{"a":1,"b":"x"}"
+JSON	ToJson RecStructPos	"{}"
+JSON	ToJson Box<int>	"{"value":1}"
+JSON	ToJson OptInClass	"{"inner":{"hasValue":true,"value":1},"s":{"hasValue":true,"value":"s"}}"
+JSON	ToJson JsonOnlyDto	"{"neverReadByCode":11,"opt":{"hasValue":true,"value":12},"optS":{"hasValue":true,"value":"j"},"res":{"ok":false,"value":0,"error":"bad"},"list":[{"hasValue":true,"value":16},{"hasValue":false,"value":0}],"sr":{"rid":1000},"references":{"version":2,"RefIds":[{"rid":1000,"type":{"class":"Box`1[[System.Int32, System.Private.CoreLib]]","ns":"SerProbe","asm":"SerProbe"},"data":{"value":17}}]}}"
+JSON	FromJson Opt<int> {hasValue:true,value:5}	Some(5)
+JSON	FromJson Opt<int> {}	None(0)
+JSON	FromJson Opt<int> {value:7}	None(7)
+JSON	FromJson Opt<int> {hasValue:true}	Some(0)
+JSON	FromJson Opt<int> {hasValue:1,value:5}	Some(5)
+JSON	FromJson Opt<int> wrong types {hasValue:"yes",value:"x"}	None(0)
+JSON	FromJson Opt<int> other case {HasValue,Value}	None(0)
+JSON	FromJson Opt<int> unknown field {x:1}	None(0)
+JSON	FromJson Opt<int> empty string	EXC NullReferenceException: Object reference not set to an instance of an object.
+JSON	FromJson Opt<int> null string	EXC NullReferenceException: Object reference not set to an instance of an object.
+JSON	FromJson Opt<int> "null"	EXC ArgumentException: JSON must represent an object type.
+JSON	FromJson Opt<int> [1]	EXC ArgumentException: JSON must represent an object type.
+JSON	FromJson Opt<int> not json	EXC ArgumentException: JSON parse error: Invalid value.
+JSON	FromJson Opt<int> truncated	EXC ArgumentException: JSON parse error: Invalid value.
+JSON	FromJson Opt<string> {hasValue:true,value:null}	Some("")
+JSON	FromJson Opt<string> {hasValue:true}	Some(null)
+JSON	FromJson Opt<MySerializableClass> {hasValue:true}	Some(Cls{a=0,s=null})
+JSON	FromJson Opt<MySerializableClass> {hasValue:true,value:null}	Some(Cls{a=0,s=null})
+JSON	FromJson Opt<int[]> {hasValue:true}	Some(null)
+JSON	FromJson Opt<MySerializableStruct> full	Some(St{a=3,f=1.5})
+JSON	FromJson Opt<Opt<int>> full	Some(Some(3))
+JSON	FromJson ROpt<int> {hasValue:true,value:5}	None(0)
+JSON	FromJson PropOpt<int> backing names	Some(5)
+JSON	FromJson InitOpt<int> backing names	None(0)
+JSON	FromJson GetOnlyOpt<int> backing names	None(0)
+JSON	FromJson EfCondOpt<int> {hasValue:true,value:5}	None(0)
+JSON	FromJson Res<int,string> {ok:false,error:e}	Err("e"|val=0)
+JSON	FromJson Res<int,string> {}	Err(null|val=0)
+JSON	FromJson RecPos {A:1,B:x}	RecPos { A = 0, B =  }
+JSON	FromJson RecClass {a:1,b:x}	RecClass { a = 1, b = x }
+JSON	FromJson Dictionary<int,string>	{}
+JSON	FromJson int? 5	EXC ArgumentException: JSON must represent an object type.
+JSON	FromJson ValueTuple {Item1:1,Item2:a}	(1, a)
+JSON	FromJson JsonOnlyDto round trip	"same: {"neverReadByCode":11,"opt":{"hasValue":true,"value":12},"optS":{"hasValue":true,"value":"j"},"res":{"ok":false,"value":0,"error":"bad"},"list":[{"hasValue":true,"value":16},{"hasValue":false,"value":0}],"sr":{"rid":1000},"references":{"version":2,"RefIds":[{"rid":1000,"type":{"class":"Box`1[[System.Int32, System.Private.CoreLib]]","ns":"SerProbe","asm":"SerProbe"},"data":{"value":17}}]}}"
+JSON	FromJson typeof(Opt<>).MakeGenericType(long)	Some(9)
+JSON	FromJson typeof(Opt<>).MakeGenericType(short)	Some(9)
+JSON	FromJson typeof(Box<>).MakeGenericType(double)	Box<Double>{2.5}
+JSON	FromJsonOverwrite OptInClass partial	InCls{Some(9),Some("a")}
+JSON	FromJsonOverwrite boxed Opt<int> {value:9}	Some(9)

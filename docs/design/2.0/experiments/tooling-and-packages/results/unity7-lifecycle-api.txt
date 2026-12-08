@@ -1,0 +1,72 @@
+# Source: Unity 7000.0.0a23 installed XML docs, Unity.app/Contents/Resources/Scripting/Managed/UnityEngine.xml
+# Members of namespace Unity.Scripting.LifecycleManagement (summary/remarks text, tags stripped)
+
+T:Unity.Scripting.LifecycleManagement.AutoStaticsCleanupAttribute
+   Resets static variables automatically on entering or exiting Play mode with code reload disabled.
+
+M:Unity.Scripting.LifecycleManagement.AutoStaticsCleanupAttribute.#ctor
+   Marks the decorated type or member so Unity resets its static state automatically.
+
+T:Unity.Scripting.LifecycleManagement.ClearCacheBetweenCodeLoadsAttribute
+   Marks a static method as a callback that clears cached data between code loads.
+
+M:Unity.Scripting.LifecycleManagement.ClearCacheBetweenCodeLoadsAttribute.#ctor
+   Marks the decorated static method to be invoked to clear caches between code loads.
+
+T:Unity.Scripting.LifecycleManagement.CodeGen.ClassAutoCleanup
+   This class supports code generation for the AutoStaticsCleanupAttribute and is public to allow the code generator to subclass it in Unity project code. Don't attempt to use this class directly.
+
+M:Unity.Scripting.LifecycleManagement.CodeGen.ClassAutoCleanup.Cleanup
+   Resets the static state of the class that the code generator produced this cleanup for. Unity calls this method; don't call it directly.
+
+T:Unity.Scripting.LifecycleManagement.CodeGen.LifecycleMethodRegistration
+   Infrastructure class used by generated code to register lifecycle callback methods. Not intended for direct use.
+
+M:Unity.Scripting.LifecycleManagement.CodeGen.LifecycleMethodRegistration.Register(System.Type,System.Reflection.Assembly,System.String,System.Action)
+   Registers a lifecycle callback with the lifecycle controller. Called by generated code only.
+
+T:Unity.Scripting.LifecycleManagement.LifecycleAttributeBase
+   Base class for lifecycle callback attributes.
+
+T:Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanupAttribute
+   Prevents static variables from being automatically reset on entering or exiting Play mode with code reload disabled.
+
+M:Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanupAttribute.#ctor
+   Marks the decorated type or member so Unity doesn't reset its static state automatically.
+
+T:Unity.Scripting.LifecycleManagement.OnAssemblyLoadedAttribute
+   Marks a static method as a callback that Unity invokes after Unity loads each assembly.
+
+M:Unity.Scripting.LifecycleManagement.OnAssemblyLoadedAttribute.#ctor
+   Marks the decorated static method to be invoked after the containing assembly has been loaded.
+
+T:Unity.Scripting.LifecycleManagement.OnAssemblyUnloadingAttribute
+   Marks a static method as a callback that Unity invokes before unloading each assembly.
+
+M:Unity.Scripting.LifecycleManagement.OnAssemblyUnloadingAttribute.#ctor
+   Marks the decorated static method to be invoked before the containing assembly is unloaded.
+
+T:Unity.Scripting.LifecycleManagement.OnCodeDeinitializingAttribute
+   Marks a static method as a callback to be invoked before managed objects are backed up for a code reload.
+
+M:Unity.Scripting.LifecycleManagement.OnCodeDeinitializingAttribute.#ctor
+   Marks the decorated static method to be invoked before Unity serializes managed objects in preparation for a code reload. Methods are called in reverse registration order.
+
+T:Unity.Scripting.LifecycleManagement.OnCodeInitializingAttribute
+   Marks a static method as a callback to be invoked after managed objects have been restored following a code reload.
+
+M:Unity.Scripting.LifecycleManagement.OnCodeInitializingAttribute.#ctor
+   Marks the decorated static method to be invoked after Unity has deserialized and restored all managed objects following a code reload.
+
+T:Unity.Scripting.LifecycleManagement.OnCodeLoadedAttribute
+   Marks a static method as a callback that Unity invokes after it loads code at startup or after a code reload.
+
+M:Unity.Scripting.LifecycleManagement.OnCodeLoadedAttribute.#ctor
+   Marks the decorated static method to be invoked after all assemblies have been loaded during Editor startup or after a code reload.
+
+T:Unity.Scripting.LifecycleManagement.OnCodeUnloadingAttribute
+   Marks a static method as a callback to be invoked before code is unloaded during a code reload.
+
+M:Unity.Scripting.LifecycleManagement.OnCodeUnloadingAttribute.#ctor
+   Marks the decorated static method to be invoked before assemblies are unloaded during a code reload. Methods are called in reverse registration order.
+

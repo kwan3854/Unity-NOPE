@@ -1,0 +1,2 @@
+Curl error 7: Failed to connect to config.uca.cloud.unity3d.com:443 after 7 ms: Error
+Curl error 7: Failed to connect to cdp.cloud.unity3d.com:443 after 8 ms: Error

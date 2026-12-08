@@ -1,0 +1,59 @@
+# Unity 7000.0.0a23 Editor (Debug) csc arguments for Assets/Boot/Boot.gen.csproj, from scripts/u7-csc-args.sh
+# (MSBuild design-time build: ProvideCommandLineArgs=true, SkipCompilerExecution=true). /reference and /define collapsed.
+/noconfig
+/unsafe+
+/checked-
+/nowarn:MSB3277,CS0169,CS0649,CS0282,1701,1702,8002
+/fullpaths
+/nostdlib+
+/errorreport:prompt
+/warn:4
+/define:<167 symbols, see Properties.DefineConstants>
+/preferreduilang:en-US
+/highentropyva+
+/features:"InterceptorsNamespaces=;Unity.Burst.Interceptors;;Microsoft.Extensions.Validation.Generated"
+/debug+
+/debug:portable
+/filealign:512
+/optimize-
+/out:<tmp>/Boot.dll
+/refout:<tmp>/refint/Boot.dll
+/errorlog:"<tmp>/Boot.sarif,version=2.1"
+/target:library
+/warnaserror-
+/utf8output
+/deterministic+
+/langversion:latest
+/analyzerconfig:<repo>/.editorconfig
+/analyzerconfig:<topic>/work-u7/.editorconfig
+/analyzerconfig:<tmp>/MSBuild.editorconfig
+/analyzer:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/BuildPipeline/Unity.Analyzers/Unity.Analyzers.Common.dll
+/analyzer:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/BuildPipeline/Unity.Analyzers/Unity.Analyzers.LongLiving.dll
+/analyzer:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/BuildPipeline/Unity.SourceGenerators/Unity.Properties.SourceGenerator.dll
+/analyzer:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/BuildPipeline/Unity.SourceGenerators/Unity.SourceGenerators.dll
+/analyzer:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/BuildPipeline/Unity.SourceGenerators/Unity.UIToolkit.SourceGenerator.dll
+/analyzer:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/DotNetSdk/packs/Microsoft.NETCore.App.Ref/10.0.11/analyzers/dotnet/cs/Microsoft.Interop.ComInterfaceGenerator.dll
+/analyzer:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/DotNetSdk/packs/Microsoft.NETCore.App.Ref/10.0.11/analyzers/dotnet/cs/Microsoft.Interop.JavaScript.JSImportGenerator.dll
+/analyzer:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/DotNetSdk/packs/Microsoft.NETCore.App.Ref/10.0.11/analyzers/dotnet/cs/Microsoft.Interop.LibraryImportGenerator.dll
+/analyzer:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/DotNetSdk/packs/Microsoft.NETCore.App.Ref/10.0.11/analyzers/dotnet/cs/Microsoft.Interop.SourceGeneration.dll
+/analyzer:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/DotNetSdk/packs/Microsoft.NETCore.App.Ref/10.0.11/analyzers/dotnet/cs/System.Text.Json.SourceGeneration.dll
+/analyzer:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/DotNetSdk/packs/Microsoft.NETCore.App.Ref/10.0.11/analyzers/dotnet/cs/System.Text.RegularExpressions.Generator.dll
+/analyzer:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/BCLExtensions/TargetingPacks/net10.0/analyzers/dotnet/roslyn4.4/cs/Microsoft.Extensions.Logging.Generators.dll
+/additionalfile:<topic>/work-u7/u7000.0/Library/MSBuild/ProjectPath.UnityAdditionalFile.txt
+Boot.cs
+/warnaserror+:NU1605,SYSLIB0011
+/reference: x362, BCL from DotNetSdk/packs/Microsoft.NETCore.App.Ref/10.0.11/ref/net10.0/ and BCLExtensions/TargetingPacks/net10.0/ref/
+## MSBuild properties
+LangVersion	latest
+TargetFramework	net10.0
+Nullable	
+TreatWarningsAsErrors	false
+WarningsAsErrors	;NU1605;SYSLIB0011
+NoWarn	;MSB3277;CS0169;CS0649;CS0282;1701;1702;8002
+WarningLevel	4
+InterceptorsNamespaces	;Unity.Burst.Interceptors
+Features	
+AllowUnsafeBlocks	true
+CurrentPackageName	
+ImportDirectoryBuildProps	false
+DefineConstants (selected)	UNITY_MSBUILD_ENABLED UNITY_7000_0_0 UNITY_7000_0 UNITY_7000 UNITY_7000_0_OR_NEWER ENABLE_CORECLR ENABLE_CORECLR_FIXME NET NET10_0 NET5_0_OR_GREATER NET6_0_OR_GREATER NET7_0_OR_GREATER NET8_0_OR_GREATER NET9_0_OR_GREATER NET10_0_OR_GREATER DEBUG CSHARP_7_OR_LATER CSHARP_7_3_OR_NEWER DEBUG NET NET10_0 NETCOREAPP NET5_0_OR_GREATER NET6_0_OR_GREATER NET7_0_OR_GREATER NET8_0_OR_GREATER NET9_0_OR_GREATER NET10_0_OR_GREATER NETCOREAPP1_0_OR_GREATER NETCOREAPP1_1_OR_GREATER NETCOREAPP2_0_OR_GREATER NETCOREAPP2_1_OR_GREATER NETCOREAPP2_2_OR_GREATER NETCOREAPP3_0_OR_GREATER NETCOREAPP3_1_OR_GREATER
