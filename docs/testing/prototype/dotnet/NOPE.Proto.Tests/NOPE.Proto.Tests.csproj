@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The prototype tests, UniTask flavor, on CoreCLR. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(ProtoDir)TestKit/**/*.cs" Link="TestKit/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(ProtoDir)Tests/**/*.cs" Link="Tests/%(RecursiveDir)%(Filename)%(Extension)" />
+    <ProjectReference Include="$(RepoRoot)dotnet/src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <PackageReference Include="UniTask" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+</Project>
