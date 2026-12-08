@@ -114,7 +114,7 @@ The following performance measurements were taken in an environment where the NO
 > - `NOPE_UNITASK` for using **UniTask** integration
 > - `NOPE_AWAITABLE` for Unity6+ built-in **Awaitable** integration
 > - Omit both if you only want synchronous usage.
-> - *Don't define both at the same time.*
+> - *Prefer one of the two.* Both together compile, but then `async` lambdas need an explicit return type (see [Using both defines](#using-both-defines)).
 
 ---
 
@@ -735,6 +735,23 @@ This detailed explanation should now be on par with the `Result<T,E>` section.
 
 If you define **`NOPE_UNITASK`**, we add `UniTask<Result<T,E>>` / `UniTask<Maybe<T>>` overloads for Map/Bind/etc.  
 If you define **`NOPE_AWAITABLE`** (Unity6+), we add `Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>` overloads.
+
+### Using both defines
+
+Defining `NOPE_UNITASK` and `NOPE_AWAITABLE` together is supported (the package compiles), but it is not the recommended setup. Every async overload then exists twice, once for `UniTask` and once for `Awaitable`, and an `async` lambda has no return type of its own: C# cannot choose between the two and reports CS0121 ("The call is ambiguous").
+
+Give the compiler the return type in one of these ways:
+
+```csharp
+result.Map(async x => await LoadAsync(x));             // CS0121 with both defines
+
+result.Map(x => LoadAsync(x));                         // OK: the lambda returns UniTask<T> (or Awaitable<T>)
+result.Map(LoadAsync);                                 // OK: method group
+result.Map((Func<int, UniTask<string>>)(async x =>     // OK: explicit delegate type
+    await LoadAsync(x)));
+```
+
+With only one of the two defines, `async` lambdas work as usual. NOPE never defines `NOPE_AWAITABLE` for you.
 
 ### Sync ↔ Async bridging
 

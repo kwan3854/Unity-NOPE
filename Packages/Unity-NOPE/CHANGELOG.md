@@ -13,6 +13,9 @@ Entries up to 1.4.1 were reconstructed from GitHub release notes and commit hist
 - The runtime no longer imports `UnityEngine` unless `NOPE_AWAITABLE` is defined, so the core compiles as plain netstandard2.1 / C# 9 (#47).
 - `Unit.Value` no longer needs a static constructor; its value is unchanged (#50).
 
+### Fixed
+- The package compiles with `NOPE_UNITASK` and `NOPE_AWAITABLE` defined together. Eight internal `Result.Of` calls in the asynchronous `MapSafe` / `BindSafe` overloads were ambiguous (CS0121) between the `UniTask` and `Awaitable` overloads; they now pass an explicitly typed delegate. No public signature and no behavior changed. With both defines, `async` lambdas in your own code still need an explicit return type (a typed delegate, a non-`async` lambda or a method group); see the README, "Using both defines". `NOPE_AWAITABLE` is still never defined automatically (#46).
+
 ## [1.4.1] - 2025-08-06
 ### Fixed
 - Synchronous `Result.Combine` / `CombineValues` now return the actual failed result instead of a default instance (#39).
