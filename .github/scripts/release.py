@@ -157,13 +157,19 @@ def tag_exists(version, remote=True):
     return "v" + version in tag_names(remote)
 
 
-def line_base(version, tags):
-    """The tag `version` must follow: the latest tag of its own major line (1.x, 2.x, ...).
+def line_base(version, tags, per_line=False):
+    """The tag `version` must follow, as (base, new_line).
 
-    Returns (base, new_line). For the first version of a major line, base is the latest tag of the
-    older lines and new_line is True. Lines are independent, so 1.4.2 can follow 1.4.1 while
-    2.0.0-preview.1 is the latest tag overall.
+    Default (main, the only branch that is released today): the highest tag overall, so every new
+    version is greater than every existing tag. `main` always carries the newest line; a 1.x version
+    on a 2.0 tree would publish 2.0 code as 1.x.
+
+    per_line=True is reserved for a future support/v<major> branch flow (#80) and is not reachable
+    from the command line: the latest tag of the version's own major line, with a new line starting
+    above every tag.
     """
+    if not per_line:
+        return (tags[-1] if tags else None), False
     major = parse_semver(version)[0]
     same = [t for t in tags if parse_semver(t)[0] == major]
     if same:
@@ -233,6 +239,13 @@ def section_body(text, name):
     for n, _date, body, _s, _e in changelog_sections(text):
         if n == name:
             return body
+    return None
+
+
+def section_date(text, name):
+    for n, date, *_ in changelog_sections(text):
+        if n == name:
+            return date
     return None
 
 
@@ -440,6 +453,35 @@ def changed_files(base_ref):
     return [f for f in git("diff", "--name-only", "{}...HEAD".format(base_ref)).splitlines() if f]
 
 
+def is_back_merge_branch(branch):
+    return branch == "main" or bool(re.match(r"^back-merge/v\d", branch or ""))
+
+
+def released_sections_moved(merged_log, released_log, released_ref):
+    """Back-merge check: every released section must come out of the merge exactly as released.
+
+    The release commit only adds a '## [X.Y.Z] - date' line above the headings that [Unreleased] had at
+    the cut. If develop got new bullets under one of those headings afterwards, git merges without a
+    conflict and the new bullets end up in the released section, so they would never be released.
+    """
+    if released_log is None:
+        return ["cannot read {} at {}; refusing to judge the back-merge without it".format(CHANGELOG, released_ref)]
+    problems = []
+    for name, _date, body, _s, _e in changelog_sections(released_log):
+        if name == "Unreleased":
+            continue
+        merged = section_body(merged_log, name)
+        if merged is None:
+            problems.append("released CHANGELOG section [{}] is missing after the back-merge".format(name))
+        elif merged.strip() != body.strip():
+            extra = sorted(set(merged.splitlines()) - set(body.splitlines()) - {""})
+            problems.append("after the back-merge, released section [{}] differs from {} (extra lines: {}). "
+                            "Entries added to develop after the release cut slid into it; move them back under "
+                            "'## [Unreleased]' on this branch (see CONTRIBUTING.md, back-merge)".format(
+                                name, released_ref, extra[:5]))
+    return problems
+
+
 def cmd_pr_check(args):
     errors = []
     base_ref, target = args.base_ref, args.target
@@ -473,6 +515,9 @@ def cmd_pr_check(args):
             errors.append("CHANGELOG has no '## [{}] - YYYY-MM-DD' section".format(head_version))
         elif not has_entries(body):
             errors.append("CHANGELOG section [{}] is empty".format(head_version))
+        elif not section_date(head_log, head_version):
+            errors.append("CHANGELOG heading '## [{}]' has no date; it must be '## [{}] - YYYY-MM-DD'".format(
+                head_version, head_version))
         else:
             # Same rules as 'prepare' (bump size matches the entries, no skipped versions, previews),
             # so a hand-made release branch gets no more leeway than the workflow.
@@ -488,9 +533,9 @@ def cmd_pr_check(args):
                     errors.append(str(e))
         if has_entries(head_unreleased):
             errors.append("CHANGELOG [Unreleased] must be empty in a release PR (entries belong to [{}])".format(head_version))
-    elif args.head_branch == "main" and not args.from_fork:
-        # Back-merge after a release (main -> develop): carries the released version and CHANGELOG section.
-        # A fork's branch that happens to be named 'main' is a feature PR (next branch).
+    elif is_back_merge_branch(args.head_branch) and not args.from_fork:
+        # Back-merge after a release (main or back-merge/v<version> -> develop): carries the released version
+        # and CHANGELOG section. A fork's branch that happens to be named 'main' is a feature PR (next branch).
         try:
             if semver_key(head_version) < semver_key(base_version):
                 errors.append("back-merge would lower the version ({} -> {})".format(base_version, head_version))
@@ -498,6 +543,7 @@ def cmd_pr_check(args):
             errors.append(str(e))
         if not tag_exists(head_version, remote=not args.no_remote):
             errors.append("back-merge of version {} but tag v{} does not exist yet".format(head_version, head_version))
+        errors += released_sections_moved(head_log, read_text_at(args.released_ref, CHANGELOG), args.released_ref)
     else:
         # Feature PR into develop.
         if head_version != base_version:
@@ -536,12 +582,12 @@ def cmd_pr_check(args):
 
 # ---------------------------------------------------------------------------- prepare
 
-def validate_new_version(version, tags, kinds, current=None, section="[Unreleased]"):
+def validate_new_version(version, tags, kinds, current=None, section="[Unreleased]", per_line=False):
     """Problems with releasing `version` after `tags`, given the CHANGELOG headings `kinds`.
 
     Rules (CONTRIBUTING.md "SemVer policy"):
-    - not already tagged; greater than the latest tag of its own major line (see line_base);
-      a new major line starts above every existing tag;
+    - not already tagged; greater than every existing tag and than `current` (the branch's
+      package.json version), by SemVer precedence. (per_line=True: see line_base; not used yet);
     - after X.Y.Z-preview.N only X.Y.Z-preview.(N+1) or X.Y.Z (graduation) may follow;
     - otherwise the bump size matches the headings, nothing is skipped, and previews are
       X.0.0-preview.1 of the next major.
@@ -550,15 +596,24 @@ def validate_new_version(version, tags, kinds, current=None, section="[Unrelease
     problems = []
     if version in tags:
         problems.append("v{} already exists; versions are immutable on OpenUPM".format(version))
-    base, new_line = line_base(version, tags)
+    base, new_line = line_base(version, tags, per_line)
     major, minor, patch, pre = parse_semver(version)
-    if new_line and tags and not is_greatest(version, tags):
-        problems.append("{} would start the {}.x line below the latest tag v{}".format(version, major, tags[-1]))
+    if not per_line:
+        if tags and not is_greatest(version, tags):
+            problems.append("{} is not greater than every existing tag (highest: v{}); main only releases "
+                            "the newest line".format(version, tags[-1]))
+        if current and semver_key(version) <= semver_key(current):
+            problems.append("{} is not greater than this branch's package.json version {}".format(version, current))
+        if base is None and current is None:
+            problems.append("no v* tag and no current version to compare {} with; refusing".format(version))
+    else:
+        if new_line and tags and not is_greatest(version, tags):
+            problems.append("{} would start the {}.x line below the latest tag v{}".format(version, major, tags[-1]))
+        if base is not None and semver_key(version) <= semver_key(base):
+            problems.append("{} is not greater than v{}, the latest release of the {}.x line".format(
+                version, base, parse_semver(base)[0]))
     if base is None:
         base = current
-    if base and semver_key(version) <= semver_key(base):
-        problems.append("{} is not greater than v{}, the latest release of the {}.x line".format(
-            version, base, parse_semver(base)[0]))
     if not kinds:
         problems.append("CHANGELOG {} has no entries; nothing to release".format(section))
         return problems, None
@@ -709,8 +764,8 @@ def cmd_prepare(args):
     check_contains_main(args.main_ref)
     tags = release_tags(remote=not args.no_remote)
     if version in ("auto", "major", "minor", "patch"):
-        line = [t for t in tags if parse_semver(t)[0] == parse_semver(current)[0]]
-        base = line[-1] if line else current
+        # Main only releases the newest line: count from the highest of all tags and package.json.
+        base = max([current] + tags[-1:], key=semver_key)
         kinds = entry_kinds(unreleased)
         if version == "auto" and not kinds:
             raise GateError("CHANGELOG [Unreleased] has no entries; nothing to release")
@@ -778,6 +833,9 @@ def cmd_publish_plan(args):
         if body is None or not has_entries(body):
             problems.append("package.json is {} but CHANGELOG has no non-empty [{}] section".format(version, version))
         else:
+            if not section_date(read_text_at(None, CHANGELOG) or "", version):
+                problems.append("CHANGELOG heading '## [{}]' has no date; it must be '## [{}] - YYYY-MM-DD'".format(
+                    version, version))
             problems += section_problems(body, version)
             if not problems:
                 found, _need = validate_new_version(version, tags, entry_kinds(body), section="[{}]".format(version))
@@ -819,6 +877,8 @@ def main(argv=None):
     s.add_argument("--base-ref", required=True)
     s.add_argument("--target", choices=["develop", "main"], required=True)
     s.add_argument("--head-branch", default="")
+    s.add_argument("--released-ref", default="origin/main",
+                   help="back-merge PRs: the released state the merged CHANGELOG sections must match")
     s.add_argument("--from-fork", action="store_true",
                    help="the PR head is in another repository (its branch names mean nothing here)")
     s.add_argument("--skip-changelog", action="store_true")

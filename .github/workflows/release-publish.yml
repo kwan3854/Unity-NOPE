@@ -158,12 +158,16 @@ jobs:
   back-merge:
     # Separate from publish so a failure here (e.g. Actions may not create PRs) never hides the
     # release or skips the OpenUPM check. Safe to re-run.
+    # The PR comes from back-merge/<tag> (a copy of main), not from main itself, so a fix can be pushed
+    # to it: if develop got CHANGELOG entries after the release cut, the merge can slide them into the
+    # released section without a conflict, and the Package gate's release rules fail until they are
+    # moved back under [Unreleased] (see CONTRIBUTING.md).
     needs: [plan, publish]
     if: needs.publish.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read
+      contents: write        # push back-merge/<tag>
       pull-requests: write
     env:
       GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
@@ -171,17 +175,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           fetch-depth: 0
-      - name: Open back-merge PR (main -> develop)
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - name: Open back-merge PR (back-merge/<tag> -> develop)
         run: |
-          if [ -n "$(gh pr list --base develop --head main --state open --json number --jq '.[].number')" ]; then
-            echo "A back-merge PR is already open."; exit 0
+          branch="back-merge/$TAG"
+          if [ -n "$(gh pr list --base develop --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            echo "A back-merge PR from $branch is already open."; exit 0
           fi
-          if [ "$(git rev-list --count origin/develop..origin/main)" = "0" ]; then
-            echo "develop already contains main."; exit 0
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/develop; then
+            echo "develop already contains $TAG."; exit 0
           fi
-          gh pr create --base develop --head main --title "Back-merge $TAG into develop" \
-            --body "Brings the release commit of $TAG (version bump and dated CHANGELOG section) back into \`develop\`. Merge with a merge commit."
+          # The branch points at the released commit; create it once (re-runs reuse it).
+          if ! git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            git push origin "$GITHUB_SHA:refs/heads/$branch"
+          fi
+          gh pr create --base develop --head "$branch" --title "Back-merge $TAG into develop" \
+            --body "Brings the release commit of $TAG (version bump and dated CHANGELOG section) back into \`develop\`. Merge with a merge commit. If *Release rules* reports that a released CHANGELOG section differs from \`main\`, merge \`develop\` into \`$branch\` locally, move the listed entries back under \`## [Unreleased]\`, and push (CONTRIBUTING.md, back-merge). Checks on a PR opened by GitHub Actions wait for approval (*Approve and run*) unless RELEASE_TOKEN is set."
 
   verify-openupm:
     # Post-release check: poll the OpenUPM registry until the version appears (bounded wait).

@@ -364,11 +364,43 @@ class RepoTests(unittest.TestCase):
 
 
 
+class MainReleaseRuleTests(unittest.TestCase):
+    """On main (the default and only released branch): greater than every tag, by SemVer precedence."""
+
+    def check(self, version, tags, kinds, current=None):
+        return r.validate_new_version(version, tags, set(kinds), current=current)[0]
+
+    REAL_TAGS = ["0.1.0", "0.2.0", "0.2.1", "0.3.0", "1.0.0", "1.4.0", "1.4.1"]
+
+    def test_older_line_refused_today(self):
+        problems = self.check("0.4.0", self.REAL_TAGS, {"added"}, current="1.4.1")
+        self.assertTrue(any("not greater than every existing tag" in p for p in problems), problems)
+        self.assertTrue(self.check("0.3.1", self.REAL_TAGS, {"fixed"}))
+
+    def test_1x_refused_after_2_0_preview(self):
+        tags = ["1.4.0", "1.4.1", "2.0.0-preview.1"]
+        self.assertTrue(self.check("1.4.2", tags, {"fixed"}))
+        self.assertTrue(self.check("1.5.0", tags, {"added"}))
+        self.assertEqual(self.check("2.0.0-preview.2", tags, {"fixed"}), [])
+        self.assertEqual(self.check("2.0.0", tags, {"breaking"}), [])  # graduation still works
+
+    def test_1x_refused_after_2_0_0(self):
+        self.assertTrue(self.check("1.4.2", ["1.4.1", "2.0.0"], {"fixed"}))
+        self.assertEqual(self.check("2.0.1", ["1.4.1", "2.0.0"], {"fixed"}), [])
+
+    def test_not_greater_than_branch_version(self):
+        problems = self.check("1.4.2", ["1.4.1"], {"fixed"}, current="1.5.0")
+        self.assertTrue(any("package.json version 1.5.0" in p for p in problems), problems)
+
+    def test_no_tags_and_no_current_refused(self):
+        self.assertTrue(self.check("7.3.9", [], {"fixed"}))
+
+
 class ReleaseLineTests(unittest.TestCase):
-    """#76 item 3: each major line (1.x, 2.x) has its own latest tag."""
+    """Per-line rule (per_line=True), kept for a future support/v<major> branch (#80); not used on main."""
 
     def check(self, version, tags, kinds):
-        return r.validate_new_version(version, tags, set(kinds))[0]
+        return r.validate_new_version(version, tags, set(kinds), per_line=True)[0]
 
     def test_fix_on_1x_while_2_0_preview_is_latest(self):
         tags = ["1.4.0", "1.4.1", "2.0.0-preview.1"]
@@ -451,16 +483,96 @@ class HardeningRepoTests(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertIn("release=True latest=True", out)
 
-    def test_publish_plan_marks_maintenance_release_not_latest(self):
+    def plan(self, repo, version, kinds="### Fixed\n- Bug.", date=" - 2026-12-24"):
+        log = CHANGELOG_TMPL.format(unreleased="").replace(
+            "## [1.4.1]", "## [{}]{}\n{}\n\n## [1.4.1]".format(version, date, kinds))
+        write_version(repo, version, log)
+        repo.commit("release " + version)
+        return quiet(r.main, ["publish-plan", "--no-remote"])
+
+    def test_publish_plan_refuses_older_lines_on_main(self):
+        cases = [  # (extra tags, version, CHANGELOG headings)
+            ([], "0.4.0", "### Added\n- Old line."),                       # today: a 0.x line exists
+            (["v2.0.0-preview.1"], "1.4.2", "### Fixed\n- Bug."),
+            (["v2.0.0-preview.1"], "1.5.0", "### Added\n- API."),
+            (["v2.0.0"], "1.4.2", "### Fixed\n- Bug."),
+        ]
+        for extra, version, kinds in cases:
+            with self.subTest(version=version, tags=extra), TempRepo() as repo:
+                sh("git", "tag", "v0.3.0", cwd=repo.root)
+                for t in extra:
+                    sh("git", "tag", t, cwd=repo.root)
+                code, out = self.plan(repo, version, kinds)
+                self.assertEqual(code, 1, out)
+                self.assertIn("release=False", out)
+                self.assertIn("not greater than every existing tag", out)
+
+    def test_latest_only_for_the_highest_stable_version(self):
         with TempRepo() as repo:
-            sh("git", "tag", "v2.0.0", cwd=repo.root)
-            log = CHANGELOG_TMPL.format(unreleased="").replace(
-                "## [1.4.1]", "## [1.4.2] - 2026-12-24\n### Fixed\n- Bug.\n\n## [1.4.1]")
-            write_version(repo, "1.4.2", log)
-            repo.commit("1.4.2 on the 1.x line")
-            code, out = quiet(r.main, ["publish-plan", "--no-remote"])
+            code, out = self.plan(repo, "2.0.0-preview.1", "### Breaking\n- Break.")
             self.assertEqual(code, 0, out)
-            self.assertIn("release=True latest=False", out)
+            self.assertIn("release=True latest=False", out)   # preview: --prerelease --latest=false
+        with TempRepo() as repo:
+            code, out = self.plan(repo, "1.4.2")
+            self.assertIn("release=True latest=True", out)    # newest stable: --latest
+        with TempRepo() as repo:
+            code, out = self.plan(repo, "1.4.1")
+            self.assertIn("release=False latest=False", out)  # already tagged: nothing
+
+    def test_prepare_refuses_older_lines_and_non_increasing_versions(self):
+        with TempRepo(unreleased="\n### Added\n- Old line.\n") as repo:
+            sh("git", "tag", "v0.3.0", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "0.4.0", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("not greater than this branch's package.json version 1.4.1", out)
+        with TempRepo() as repo:
+            sh("git", "tag", "v2.0.0-preview.1", cwd=repo.root)
+            write_version(repo, "2.0.0-preview.1", CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- Bug.\n"))
+            repo.commit("develop on the 2.0 preview")
+            sh("git", "update-ref", "refs/remotes/origin/main", "HEAD", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "1.4.2", "--write", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("not greater than every existing tag", out)
+            self.assertIn('"version": "2.0.0-preview.1"', (repo.root / r.PACKAGE_JSON).read_text())  # untouched
+            code, out = quiet(r.main, ["prepare", "--version", "2.0.0-preview.2", "--no-remote"])
+            self.assertEqual(code, 0, out)
+
+    def test_back_merge_detects_entries_that_slid_into_the_released_section(self):
+        with TempRepo(unreleased="\n### Fixed\n- Bug one.\n") as repo:
+            # Cut and release 1.4.2 on main.
+            sh("git", "switch", "-q", "-c", "main", cwd=repo.root)
+            quiet(r.main, ["prepare", "--version", "1.4.2", "--date", "2026-12-24", "--write", "--no-remote"])
+            repo.commit("Release v1.4.2")
+            sh("git", "tag", "v1.4.2", cwd=repo.root)
+            # Meanwhile develop gets a new bullet under the same heading.
+            sh("git", "switch", "-q", "develop", cwd=repo.root)
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("- Bug one.\n", "- Bug one.\n- Bug two.\n", 1))
+            repo.commit("feature: bug two")
+            # The back-merge PR's merge result (what CI checks out): no conflict, but Bug two moved into [1.4.2].
+            sh("git", "switch", "-q", "-c", "pr-merge", cwd=repo.root)
+            sh("git", "merge", "-q", "--no-edit", "main", cwd=repo.root)
+            merged = (repo.root / r.CHANGELOG).read_text()
+            self.assertIn("- Bug two.", r.section_body(merged, "1.4.2"))
+            args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--head-branch", "back-merge/v1.4.2",
+                    "--released-ref", "main", "--no-remote"]
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("released section [1.4.2] differs from main", out)
+            self.assertIn("Bug two", out)
+            # The documented fix: move the entry back under [Unreleased] on the back-merge branch.
+            fixed = merged.replace("- Bug one.\n- Bug two.\n", "- Bug one.\n", 1).replace(
+                "## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n- Bug two.\n", 1)
+            repo.write(r.CHANGELOG, fixed)
+            repo.commit("move Bug two back to [Unreleased]")
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 0, out)
+
+    def test_publish_plan_requires_a_dated_heading(self):
+        with TempRepo() as repo:
+            code, out = self.plan(repo, "1.4.2", date="")
+            self.assertEqual(code, 1, out)
+            self.assertIn("has no date", out)
 
     def test_tag_lookups_fail_closed(self):
         with TempRepo() as repo:
