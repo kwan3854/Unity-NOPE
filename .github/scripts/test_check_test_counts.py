@@ -17,7 +17,7 @@ TRX = """<?xml version="1.0" encoding="utf-8"?>
 <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
   <TestDefinitions>{defs}</TestDefinitions>
   <ResultSummary outcome="Completed">
-    <Counters total="{total}" executed="{total}" passed="{passed}" failed="{failed}" error="0" timeout="0" aborted="0" />
+    <Counters total="{total}" executed="{executed}" passed="{passed}" failed="{failed}" error="0" timeout="0" aborted="0" />
   </ResultSummary>
 </TestRun>
 """
@@ -32,12 +32,14 @@ class TrxTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def trx(self, name, project="NOPE.Tests", tfm="net9.0", passed=430, failed=0, windows=False):
+    def trx(self, name, project="NOPE.Tests", tfm="net9.0", passed=430, failed=0, windows=False, executed=None):
         storage = ("d:\\a\\nope\\dotnet\\tests\\{p}\\bin\\release\\{t}\\{p}.dll" if windows
                    else "/home/runner/dotnet/tests/{p}/bin/Release/{t}/{p}.dll").format(p=project.lower() if windows else project, t=tfm)
         defs = "".join(DEF.format(i=i, storage=storage) for i in range(min(passed + failed, 3)))
         path = self.dir / name
-        path.write_text(TRX.format(defs=defs, total=passed + failed, passed=passed, failed=failed), encoding="utf-8")
+        executed = passed + failed if executed is None else executed
+        path.write_text(TRX.format(defs=defs, total=passed + failed, executed=executed, passed=passed, failed=failed),
+                        encoding="utf-8")
         return str(path)
 
     def run_check(self, files, floors=FLOORS):
@@ -53,6 +55,15 @@ class TrxTests(unittest.TestCase):
         # e.g. every Unity test compiled out by #if UNITY_5_3_OR_NEWER: only the shim self-test runs
         problems = self.run_check([self.trx("a.trx", tfm="net8.0", passed=1), self.trx("b.trx", tfm="net9.0")])
         self.assertTrue(any("only 1 tests passed, below the floor of 430" in p for p in problems), problems)
+
+    def test_executed_count_must_reach_the_floor_too(self):
+        # #117 re-review (Antigravity 2b): skipped or not-run tests cannot hide behind the passed count.
+        problems = self.run_check([self.trx("a.trx", tfm="net8.0", executed=0), self.trx("b.trx", tfm="net9.0", executed=429)])
+        self.assertTrue(any("net8.0: only 0 tests executed, below the floor of 430" in p for p in problems), problems)
+        self.assertTrue(any("net9.0: only 429 tests executed, below the floor of 430" in p for p in problems), problems)
+        self.assertTrue(any("counts 430 passed but only 0 executed" in p for p in problems), problems)
+        self.assertEqual(self.run_check([self.trx("a.trx", tfm="net8.0", executed=430),
+                                         self.trx("b.trx", tfm="net9.0", executed=430)]), [])
 
     def test_missing_framework_fails(self):
         problems = self.run_check([self.trx("b.trx", tfm="net9.0")])
@@ -209,6 +220,27 @@ class SolutionTests(unittest.TestCase):
         self.assertEqual(len(problems), len(variants), problems)
         for name in variants:
             self.assertTrue(any(name + ".csproj: project on disk but not in NOPE.sln" in p for p in problems), name)
+
+    def test_fsharp_and_vb_projects_outside_the_solution_fail(self):
+        # #117 re-review: dotnet test runs F# and VB test projects too, so they get the same rule.
+        sln = self.sln([self.project("NOPE.Tests")])
+        for name, ext in (("FsTests", ".fsproj"), ("VbTests", ".vbproj")):
+            path = self.dir / "tests" / name / (name + ext)
+            path.parent.mkdir(parents=True)
+            path.write_text(CSPROJ.format(tfms="net9.0", test="<IsTestProject>true</IsTestProject>"), encoding="utf-8")
+        problems = c.check_solution(FLOORS, sln)
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(any("FsTests.fsproj: project on disk but not in NOPE.sln" in p for p in problems), problems)
+        self.assertTrue(any("VbTests.vbproj: project on disk but not in NOPE.sln" in p for p in problems), problems)
+
+    def test_fsharp_test_project_in_the_solution_needs_a_floor(self):
+        rel = "tests\\NOPE.Tests.Fs\\NOPE.Tests.Fs.fsproj"
+        path = self.dir / "tests" / "NOPE.Tests.Fs" / "NOPE.Tests.Fs.fsproj"
+        path.parent.mkdir(parents=True)
+        path.write_text(CSPROJ.format(tfms="net9.0", test="<IsTestProject>true</IsTestProject>"), encoding="utf-8")
+        problems = c.check_solution(FLOORS, self.sln([self.project("NOPE.Tests"), rel]))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("test project NOPE.Tests.Fs is in NOPE.sln but test-floors.json has no entry", problems[0])
 
     def test_test_projects_in_the_solution_are_recognised_in_any_spelling(self):
         # The early "no entry" message; the TRX check stays the authority for anything this misses.

@@ -8,11 +8,12 @@ dotnet/tests/test-floors.json:
 
   - every listed project has exactly one result per listed target framework, and no result for a
     framework that is not listed;
-  - each of those results has at least `minPassed` passed tests, no failed ones, and not more than
+  - each of those results has at least `minPassed` passed and at least `minPassed` executed tests (so
+    tests that were skipped or not run cannot hide behind the passed count), no failed ones, and not more than
     `maxAboveFloor` passed tests above `minPassed` (so the floor is raised when tests are added).
     `minPassed` is one number for every framework, or {"net8.0": n, ...} per framework;
   - every TRX belongs to a listed project (a new test project needs a floor);
-  - with --solution: every *.csproj under the solution's folder is in the solution (dotnet test on the
+  - with --solution: every project file (*.csproj, *.fsproj, *.vbproj) under the solution's folder is in the solution (dotnet test on the
     solution then runs every test project, and its TRX needs a floor), every floor names a project of
     the solution, and each floor lists exactly that project's TargetFrameworks.
 
@@ -28,7 +29,8 @@ import xml.etree.ElementTree as ET
 
 NS = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
 DEFAULT_MAX_ABOVE_FLOOR = 10
-SLN_PROJECT_RE = re.compile(r'^Project\("\{[^}]+\}"\)\s*=\s*"[^"]*",\s*"([^"]+\.csproj)"', re.M)
+PROJECT_EXTENSIONS = (".csproj", ".fsproj", ".vbproj")  # every MSBuild language project dotnet test can run
+SLN_PROJECT_RE = re.compile(r'^Project\("\{[^}]+\}"\)\s*=\s*"[^"]*",\s*"([^"]+\.(?:cs|fs|vb)proj)"', re.M)
 
 
 def read_trx(path):
@@ -50,7 +52,7 @@ def read_trx(path):
 
 
 def csproj_info(path):
-    """(looks_like_a_test_project, [target frameworks]) of a .csproj, from the file itself.
+    """(looks_like_a_test_project, [target frameworks]) of a project file (.csproj/.fsproj/.vbproj).
 
     Only used to name a missing floor early; the TRX check is the authority (a test project that this
     misses still writes a TRX under dotnet test <solution>, and a TRX without a floor fails).
@@ -66,7 +68,7 @@ def csproj_info(path):
 
 
 def solution_projects(solution):
-    """{name: (path, is_test, frameworks)} for every .csproj listed in the solution."""
+    """{name: (path, is_test, frameworks)} for every project file listed in the solution."""
     root = os.path.dirname(os.path.abspath(solution))
     with open(solution, encoding="utf-8-sig") as fh:
         rels = SLN_PROJECT_RE.findall(fh.read())
@@ -79,12 +81,12 @@ def solution_projects(solution):
 
 
 def disk_projects(root):
-    """Paths of every .csproj under root (bin/obj and hidden folders skipped)."""
+    """Paths of every project file (PROJECT_EXTENSIONS) under root (bin/obj and hidden folders skipped)."""
     found = []
     for d, dirs, files in os.walk(root):
         dirs[:] = [x for x in dirs if x.lower() not in ("bin", "obj") and not x.startswith(".")]
         for f in files:
-            if f.lower().endswith(".csproj"):
+            if f.lower().endswith(PROJECT_EXTENSIONS):
                 found.append(os.path.normpath(os.path.join(d, f)))
     return sorted(found)
 
@@ -191,9 +193,15 @@ def check(floors, trx_files):
             if c["failed"] or c["error"] or c["timeout"] or c["aborted"]:
                 problems.append("{} {}: {} failed / {} error / {} timeout / {} aborted".format(
                     name, framework, c["failed"], c["error"], c["timeout"], c["aborted"]))
+            if c["passed"] > c["executed"]:
+                problems.append("{} {}: the TRX counts {} passed but only {} executed; the result file is not "
+                                "trustworthy".format(name, framework, c["passed"], c["executed"]))
             if c["passed"] < floor:
                 problems.append("{} {}: only {} tests passed, below the floor of {} in test-floors.json".format(
                     name, framework, c["passed"], floor))
+            elif c["executed"] < floor:
+                problems.append("{} {}: only {} tests executed, below the floor of {} in test-floors.json (skipped "
+                                "or not-run tests do not count)".format(name, framework, c["executed"], floor))
             elif c["passed"] > floor + max_above:
                 problems.append("{} {}: {} tests passed, more than {} above the floor of {}. Raise minPassed for "
                                 "{} {} in test-floors.json to {} in this PR, so that losing these tests later is "
