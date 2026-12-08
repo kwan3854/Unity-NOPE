@@ -106,7 +106,7 @@ namespace NOPE.Tools.Tests
             // D15: review of PR #124 (mutant M11). B11, B12, D16, E09-E12, F11, G09, G10: issue #67.
             // B13-B15, D17-D20, F12, F13, G11, G12: issue #64. F02A, CF01-CF28: issue #69.
             // A30, A31, B30, B31, C30, C31, D30, D31, E30-E32, F30-F32: issue #65.
-            // A50-A55, B50, C50, E50, F50, F51: issue #68.
+            // A50-A55, B50, C50, E50, F50, F51: issue #68. RA01-RA37: issue #66.
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -118,6 +118,10 @@ namespace NOPE.Tools.Tests
                     "CF01", "CF02", "CF03", "CF04", "CF05", "CF06", "CF07", "CF08", "CF09", "CF10",
                     "CF11", "CF12", "CF13", "CF14", "CF15", "CF16", "CF17", "CF18", "CF19", "CF20",
                     "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28",
+                    "RA01", "RA02", "RA03", "RA04", "RA05", "RA06", "RA07", "RA08", "RA09", "RA10",
+                    "RA11", "RA12", "RA13", "RA14", "RA15", "RA16", "RA17", "RA18", "RA19", "RA20",
+                    "RA21", "RA22", "RA23", "RA24", "RA25", "RA26", "RA27", "RA28", "RA29", "RA30",
+                    "RA31", "RA32", "RA33", "RA34", "RA35", "RA36", "RA37",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }
