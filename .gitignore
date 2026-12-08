@@ -84,3 +84,6 @@ crashlytics-build.properties
 # Runtime test runner outputs
 /[Tt]est[Rr]esults/
 
+# Python bytecode (release tooling)
+__pycache__/
+*.py[cod]

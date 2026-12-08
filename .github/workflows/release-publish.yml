@@ -1,0 +1,225 @@
+# Step 3 of a release (issue #44). On every push to main: if package.json has a version without a tag,
+# create tag v<version> plus a GitHub Release (notes from the CHANGELOG), open a back-merge PR into
+# develop, then wait until OpenUPM has published the version.
+#
+# OpenUPM publishes every new v* tag of this repository PERMANENTLY. Never test this with real tags
+# here: use workflow_dispatch with dry_run (the default), or a fork. A manual run with dry_run
+# unticked does exactly what the push does (recovery if the push-triggered run failed). Tags and
+# releases are only ever created from refs/heads/main, whatever the trigger: a dispatch from any other
+# branch fails in `plan` unless it is a dry run, and `publish` re-checks the ref and the commit.
+name: Publish release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: plan only, no tag / release / PR / issue. Untick only to retry a failed publish (main only)."
+        type: boolean
+        default: true
+      openupm_timeout_minutes:
+        description: "Minutes to wait for OpenUPM (empty: repository variable OPENUPM_TIMEOUT_MINUTES, else 60; max 300)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  PACKAGE: com.kwanjoong.nope
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      openupm_timeout: ${{ steps.timeout.outputs.minutes }}
+      verify_job_timeout: ${{ steps.timeout.outputs.job_minutes }}
+    steps:
+      - name: Only main can be released
+        if: github.ref != 'refs/heads/main'
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "::notice::Dry run on $GITHUB_REF: planning only. Releases are created from main only."
+          else
+            echo "::error::Releases are created from refs/heads/main only (this run: $GITHUB_REF). Dispatch the workflow on main, or keep dry_run ticked."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Plan
+        id: plan
+        run: python3 .github/scripts/release.py publish-plan --github-output "$GITHUB_OUTPUT"
+      - name: Package content check
+        run: python3 .github/scripts/release.py package-check
+      - name: OpenUPM wait time
+        id: timeout
+        env:
+          INPUT_MINUTES: ${{ inputs.openupm_timeout_minutes }}
+          VAR_MINUTES: ${{ vars.OPENUPM_TIMEOUT_MINUTES }}
+        run: |
+          minutes="${INPUT_MINUTES:-${VAR_MINUTES:-60}}"
+          if ! [[ "$minutes" =~ ^[0-9]+$ ]] || [ "$minutes" -lt 1 ]; then
+            echo "::warning::Invalid OpenUPM timeout '$minutes'; using 60 minutes."
+            minutes=60
+          fi
+          if [ "$minutes" -gt 300 ]; then
+            echo "::warning::OpenUPM timeout $minutes is above the 300-minute cap; using 300."
+            minutes=300
+          fi
+          # The job gets 10 extra minutes so the timeout path (summary + issue) always runs.
+          echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
+          echo "job_minutes=$((minutes + 10))" >> "$GITHUB_OUTPUT"
+      - name: Summary
+        env:
+          RELEASE: ${{ steps.plan.outputs.release }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          {
+            if [ "$RELEASE" = "true" ]; then
+              echo "## v$VERSION will be released $( [ "$DRY_RUN" = "true" ] && echo '(dry run: skipped)' )"
+              echo
+              python3 .github/scripts/release.py notes --version "$VERSION"
+            else
+              echo "## Nothing to release: tag v$VERSION already exists"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: plan
+    if: >-
+      github.ref == 'refs/heads/main'
+      && needs.plan.outputs.release == 'true'
+      && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Add required reviewers and a "main only" deployment branch rule to this environment
+    # (Settings > Environments > release) for a manual go/no-go; see CONTRIBUTING.md.
+    environment: release
+    # One publish at a time (shared with Prepare release). Queued runs wait; they are never cancelled
+    # mid-run. The OpenUPM wait below is outside this group, so it does not block the next release.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write        # tag + GitHub Release
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Create tag and GitHub Release
+        run: |
+          # Belt and braces: the job condition already requires main.
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Refusing to tag from $GITHUB_REF"; exit 1
+          fi
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_SHA is not on origin/main; refusing to tag it"; exit 1
+          fi
+          # Idempotent for re-runs: an existing tag on this commit is fine, on any other commit it is fatal.
+          existing=$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)
+          if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG already exists at $existing, not at $GITHUB_SHA. Versions are immutable; release a new version instead."
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "GitHub Release $TAG already exists at $GITHUB_SHA (re-run); nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 .github/scripts/release.py notes --version "$VERSION" --output "$RUNNER_TEMP/notes.md"
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+          echo "Released $TAG at $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  back-merge:
+    # Separate from publish so a failure here (e.g. Actions may not create PRs) never hides the
+    # release or skips the OpenUPM check. Safe to re-run.
+    needs: [plan, publish]
+    if: needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Open back-merge PR (main -> develop)
+        run: |
+          if [ -n "$(gh pr list --base develop --head main --state open --json number --jq '.[].number')" ]; then
+            echo "A back-merge PR is already open."; exit 0
+          fi
+          if [ "$(git rev-list --count origin/develop..origin/main)" = "0" ]; then
+            echo "develop already contains main."; exit 0
+          fi
+          gh pr create --base develop --head main --title "Back-merge $TAG into develop" \
+            --body "Brings the release commit of $TAG (version bump and dated CHANGELOG section) back into \`develop\`. Merge with a merge commit."
+
+  verify-openupm:
+    # Post-release check: poll the OpenUPM registry until the version appears (bounded wait).
+    # On timeout it warns and opens an issue with the build link; it never fails the release, which
+    # is already permanent at this point. In a dry run, check the current version once.
+    needs: [plan, publish]
+    if: always() && needs.plan.result == 'success' && (needs.publish.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.dry_run))
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.verify_job_timeout || '70') }}
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      TIMEOUT_MINUTES: ${{ needs.plan.outputs.openupm_timeout }}
+    steps:
+      - name: Wait for OpenUPM
+        run: |
+          url="https://package.openupm.com/$PACKAGE"
+          page="https://openupm.com/packages/$PACKAGE/"
+          deadline=$(( $(date +%s) + TIMEOUT_MINUTES * 60 ))
+          [ "$DRY_RUN" = "true" ] && deadline=$(date +%s)
+          while :; do
+            if curl -fsS --max-time 30 "$url" | python3 -c 'import json,os,sys; sys.exit(0 if os.environ["VERSION"] in json.load(sys.stdin).get("versions", {}) else 1)'; then
+              echo "OpenUPM serves $PACKAGE@$VERSION: $page" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then break; fi
+            sleep 60
+          done
+          msg="$PACKAGE@$VERSION did not appear on OpenUPM within ${TIMEOUT_MINUTES} minutes."
+          echo "::warning title=OpenUPM::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DRY_RUN" = "true" ]; then exit 0; fi
+          title="OpenUPM has not published $PACKAGE@$VERSION"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "Still not published after another ${TIMEOUT_MINUTES} minutes: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "Updated issue #$existing" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          issue=$(gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$msg
+
+          - Build status and logs: $page
+          - Registry: $url
+          - Release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION
+          - Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+
+          Check the OpenUPM build log. Published versions are immutable; a broken release is fixed by a new patch version, never by moving the tag.")
+          echo "Opened $issue" | tee -a "$GITHUB_STEP_SUMMARY"

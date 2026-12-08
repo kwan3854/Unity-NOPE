@@ -1,0 +1,103 @@
+# Step 1 of a release (issue #44): bump package.json, date the CHANGELOG, open release/v<version> -> main.
+# Runs against develop. With dry_run (the default) it only validates and shows the diff.
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release: X.Y.Z, X.Y.Z-preview.N, or major | minor | patch | auto (from the CHANGELOG)"
+        required: true
+        default: auto
+      dry_run:
+        description: "Dry run: validate and show the diff, push nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write        # push the release/v<version> branch
+      pull-requests: write   # open the release PR
+    env:
+      DRY_RUN: ${{ inputs.dry_run }}
+      VERSION_INPUT: ${{ inputs.version }}
+      # PRs opened with GITHUB_TOKEN do not trigger pull_request workflows. Set the RELEASE_TOKEN secret
+      # (fine-grained PAT: contents + pull requests read/write) so CI runs on the release PR automatically.
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+      HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - name: Validate and apply version bump
+        id: prep
+        run: python3 .github/scripts/release.py prepare --version "$VERSION_INPUT" --write --github-output "$GITHUB_OUTPUT"
+
+      - name: Package content check
+        run: python3 .github/scripts/release.py package-check --base-ref origin/main
+
+      - name: Release notes
+        env:
+          VERSION: ${{ steps.prep.outputs.version }}
+        run: |
+          python3 .github/scripts/release.py notes --version "$VERSION" --output "$RUNNER_TEMP/notes.md"
+          {
+            echo "## Release v$VERSION $( [ "$DRY_RUN" = "true" ] && echo '(dry run, nothing pushed)' )"
+            echo
+            echo '```diff'
+            git diff
+            echo '```'
+            echo
+            echo "### Release notes"
+            cat "$RUNNER_TEMP/notes.md"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Push release branch and open the release PR
+        if: env.DRY_RUN != 'true'
+        env:
+          VERSION: ${{ steps.prep.outputs.version }}
+        run: |
+          branch="release/v$VERSION"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "::error::Branch $branch already exists"; exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Release v$VERSION"
+          git push origin "$branch"
+          {
+            echo "Release **v$VERSION** of \`com.kwanjoong.nope\`."
+            echo
+            echo "Merging this PR into \`main\` triggers the *Publish release* workflow. It creates the tag \`v$VERSION\` and a GitHub Release, OpenUPM publishes the tag (permanently), and a back-merge PR into \`develop\` is opened."
+            echo
+            echo "- [ ] Maintainer approval (required)"
+            echo "- [ ] All CI checks green"
+            echo "- [ ] Release notes below are correct"
+            echo
+            echo "## Release notes"
+            echo
+            cat "$RUNNER_TEMP/notes.md"
+          } > "$RUNNER_TEMP/pr.md"
+          if ! gh pr create --base main --head "$branch" --title "Release v$VERSION" --body-file "$RUNNER_TEMP/pr.md"; then
+            # Do not leave an orphan release branch behind; it would block the next attempt.
+            git push origin --delete "$branch" || true
+            echo "::error::Could not open the release PR. Check Settings > Actions > 'Allow GitHub Actions to create and approve pull requests' (or set RELEASE_TOKEN), then run again."
+            exit 1
+          fi
+          if [ "$HAS_RELEASE_TOKEN" != "true" ]; then
+            echo "::warning::The PR was opened with GITHUB_TOKEN, so CI does not start on it automatically. Close and reopen the PR (or set the RELEASE_TOKEN secret) to run the checks."
+          fi
