@@ -8,6 +8,19 @@ This repository includes `.github/workflows/unity-tests.yml` to run the Unity-NO
   - `6000.6.12f1` (latest Unity 6000.x)
 - **IL2CPP (Standalone Linux Player)** on `6000.0.85f2` using the `unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4` container image, `game-ci/unity-test-runner`'s `testMode: standalone`, and NOPE's `-nopeScriptingBackend IL2CPP` build modifier.
 
+Every Unity job ends with an **executed-test gate**. A Unity run passes even when almost nothing ran: a category filter that leaves no tests, test assemblies left out of a build, a run that wrote no results. So each job first empties its results folder, and after the test step `.github/scripts/check_test_counts.py --unity-job <job> --results-dir TestResults/<job>` reads each `<platform>-results.xml` (NUnit 3). It fails if a file is missing, empty or truncated, if its counters disagree (passed + failed + inconclusive + skipped, the `<test-run>` `testcasecount` and the number of `<test-case>` elements must all equal `total`), if it has fewer *executed* tests (total minus skipped) than its floor, or more than 10 above it.
+
+The floors are in the `unity` section of `dotnet/tests/test-floors.json` (the numbers live only there), the same file and rules as the .NET gate:
+
+| Job (`artifactsPath` folder) | Platforms with a floor |
+|---|---|
+| `ci-mono-<version>`, one per Mono matrix version | `editmode`, `playmode` |
+| `ci-il2cpp-6000.0.85f2` | `standalone` |
+
+Floors are per job and per platform, and they need not be equal: only tests that ran count, so a test skipped on Mono but not in the IL2CPP player gives the two jobs different floors. `.github/scripts/test_check_test_counts.py` reads the jobs from this workflow (every `game-ci/unity-test-runner` step, with its `artifactsPath` and `testMode`, per matrix version) and fails when one has no floor, no emptied folder or no gate step.
+
+The gate counts tests that ran, not tests that passed: a failed test already fails the test step. It runs after such a failure too, so a missing results file is named; it does not run when the test step never ran. EditMode runs 0 tests today: the only EditMode assembly is `NOPE.Tests.PerformanceBenchmarks`, and `-testCategory !Performance` filters all of it out. The EditMode run is kept with floor 0, and a floor of 0 means no tests at all: as soon as EditMode tests run, the gate fails and asks for a real floor. When tests are added or removed, change the floors in the same PR. A job skipped for missing secrets runs no gate.
+
 When Unity license secrets are not configured in GitHub Actions (or on pull requests from forks where secrets are unavailable), the `unity-credentials` gate job succeeds with a visible notice and skips the Unity jobs cleanly.
 
 ---

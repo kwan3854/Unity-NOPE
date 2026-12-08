@@ -88,7 +88,7 @@ CI also checks that the tests actually ran (`dotnet/tests/test-floors.json`):
 - The passed count may be at most `maxAboveFloor` (10) above `minPassed`. When it is more, raise `minPassed` in your PR, even if the new tests came from PRs merged before it.
 - Every folder under `Assets/Tests` with `*.cs` files must be listed in `NOPE.Tests.csproj`, either as compiled (`UnityTestFolder`) or as excluded (`UnityTestFolderExcluded`), and no `*.cs` file may sit directly in `Assets/Tests`.
 
-The CI workflow `.github/workflows/dotnet-ci.yml` runs these on Ubuntu and Windows for every PR, and also on macOS for pushes to `develop`/`main`. Unity runs (EditMode/PlayMode on Mono, IL2CPP players) are covered by the Unity workflows and local runner scripts. Tick what you ran in the PR template.
+The CI workflow `.github/workflows/dotnet-ci.yml` runs these on Ubuntu and Windows for every PR, and also on macOS for pushes to `develop`/`main`. Unity runs (EditMode/PlayMode on Mono, IL2CPP players) are covered by the Unity workflows and local runner scripts. Each Unity job checks its executed test count per platform against the `unity` section of `dotnet/tests/test-floors.json`, with the same `maxAboveFloor` rule; when you add or remove Unity tests, change those floors in the same PR (`docs/ci-unity.md`). Tick what you ran in the PR template.
 
 ## CHANGELOG
 
