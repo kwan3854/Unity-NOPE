@@ -113,8 +113,8 @@ jobs:
 
   both-defines:
     # NOPE_UNITASK and NOPE_AWAITABLE together must keep compiling (#46). The package source has no
-    # ambiguous call with both backends visible; user code still needs an explicit return type on
-    # async lambdas in that configuration (README, "Using both backends").
+    # ambiguous call with both backends visible; user code may need an explicit return type on
+    # async lambdas in that configuration (README, "Using both defines").
     name: Compile with NOPE_UNITASK + NOPE_AWAITABLE
     runs-on: ubuntu-latest
     timeout-minutes: 10
