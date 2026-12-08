@@ -1,0 +1,118 @@
+#!/bin/sh
+# Run NOPE EditMode + PlayMode tests in the Unity Editor (Mono runtime).
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=scripts/_unity-common.sh
+. "$SCRIPT_DIR/_unity-common.sh"
+
+REPO_ROOT=$(resolve_repo_root "$0")
+EDITOR_ARG=""
+RUN_EDITMODE=1
+RUN_PLAYMODE=1
+INCLUDE_BENCHMARKS=0
+DEFINES_OVERRIDE="${NOPE_DEFINES:-}"
+TEST_FILTER=""
+RESULTS_DIR="$REPO_ROOT/TestResults"
+
+usage() {
+    cat <<EOF
+Usage: scripts/test-mono [options]
+
+Runs Unity Test Framework EditMode and PlayMode suites in Unity Editor (Mono).
+
+Options:
+  --editor <ver|path>     Unity Editor version or executable path (default: ProjectVersion.txt)
+  --editmode-only         Run EditMode tests only
+  --playmode-only         Run PlayMode tests only
+  --include-benchmarks    Include [Category("Performance")] benchmarks in EditMode
+  --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
+  --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
+  --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
+  --results-dir <dir>     Output directory for XML results and logs (default: TestResults/)
+  -h, --help              Show this help
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --editor)             require_option_value "$1" $#; EDITOR_ARG="$2"; shift 2 ;;
+        --editmode-only)      RUN_EDITMODE=1; RUN_PLAYMODE=0; shift ;;
+        --playmode-only)      RUN_EDITMODE=0; RUN_PLAYMODE=1; shift ;;
+        --include-benchmarks) INCLUDE_BENCHMARKS=1; shift ;;
+        --awaitable)          DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
+        --defines)            require_option_value "$1" $#; DEFINES_OVERRIDE="$2"; shift 2 ;;
+        --filter)             require_option_value "$1" $#; TEST_FILTER="$2"; shift 2 ;;
+        --results-dir)        require_option_value "$1" $#; RESULTS_DIR="$2"; shift 2 ;;
+        -h|--help)            usage; exit 0 ;;
+        *)                    echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+
+if [ -z "$EDITOR_ARG" ]; then
+    EDITOR_ARG=$(read_project_version "$REPO_ROOT")
+fi
+
+UNITY_EXE=$(find_unity_binary "$EDITOR_ARG")
+mkdir -p "$RESULTS_DIR/logs"
+
+SUFFIX=""
+if [ -n "$DEFINES_OVERRIDE" ]; then
+    SUFFIX="-$(printf '%s' "$DEFINES_OVERRIDE" | tr ';,' '-' | tr '[:upper:]' '[:lower:]')"
+    apply_standalone_defines "$REPO_ROOT" "$DEFINES_OVERRIDE"
+fi
+
+echo "[NOPE] Using Unity Editor: $UNITY_EXE"
+OVERALL_RC=0
+
+run_mode() {
+    _mode="$1"
+    _mode_lc=$(printf '%s' "$_mode" | tr '[:upper:]' '[:lower:]')
+    _xml="$RESULTS_DIR/mono-${_mode_lc}${SUFFIX}.xml"
+    _log="$RESULTS_DIR/logs/mono-${_mode_lc}${SUFFIX}.log"
+    rm -f "$_xml"
+
+    set -- "$UNITY_EXE" \
+        -batchmode \
+        -nographics \
+        -projectPath "$REPO_ROOT" \
+        -runTests \
+        -testPlatform "$_mode" \
+        -testResults "$_xml" \
+        -logFile "$_log"
+
+    if [ "$_mode" = "EditMode" ] && [ "$INCLUDE_BENCHMARKS" = "0" ]; then
+        set -- "$@" -testCategory "!Performance"
+    fi
+    if [ -n "$TEST_FILTER" ]; then
+        set -- "$@" -testFilter "$TEST_FILTER"
+    fi
+
+    echo "[NOPE] Running Mono $_mode tests..."
+    _unity_rc=0
+    "$@" || _unity_rc=$?
+
+    _allow_zero=0
+    if [ "$_mode" = "EditMode" ] && [ "$INCLUDE_BENCHMARKS" = "0" ]; then
+        _allow_zero=1
+    fi
+
+    _parse_rc=0
+    parse_and_check_nunit_xml "$_xml" "Mono/$_mode${SUFFIX}" "$_allow_zero" || _parse_rc=$?
+
+    if [ "$_unity_rc" -ne 0 ]; then
+        echo "[NOPE] Unity exited with code $_unity_rc (see $_log)" >&2
+        return "$_unity_rc"
+    fi
+    return "$_parse_rc"
+}
+
+if [ "$RUN_EDITMODE" = "1" ]; then
+    run_mode "EditMode" || OVERALL_RC=$?
+fi
+
+if [ "$RUN_PLAYMODE" = "1" ]; then
+    run_mode "PlayMode" || OVERALL_RC=$?
+fi
+
+exit "$OVERALL_RC"
