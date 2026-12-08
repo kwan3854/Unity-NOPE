@@ -83,12 +83,95 @@ class TrxTests(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("NOPE.Tests.Plain net9.0: only 99", problems[0])
 
+    def test_unlisted_framework_of_a_listed_project_fails(self):
+        # #115 item 4: a net10.0 result with 3 tests used to be ignored.
+        files = [self.trx("a.trx", tfm="net8.0"), self.trx("b.trx"), self.trx("c.trx", tfm="net10.0", passed=3)]
+        problems = self.run_check(files)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("NOPE.Tests net10.0, a framework test-floors.json does not list", problems[0])
+
+    def test_floor_must_be_raised_when_far_below_the_passed_count(self):
+        # Fable nit 5: 50 tests added without raising the floor could later disappear unnoticed.
+        ok = [self.trx("a.trx", tfm="net8.0", passed=440), self.trx("b.trx", passed=440)]
+        self.assertEqual(self.run_check(ok), [])  # maxAboveFloor defaults to 10
+        far = [self.trx("c.trx", tfm="net8.0", passed=480), self.trx("d.trx", passed=430)]
+        problems = self.run_check(far)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("net8.0: 480 tests passed, more than 10 above the floor of 430; raise minPassed", problems[0])
+        floors = dict(FLOORS, maxAboveFloor=100)
+        self.assertEqual(self.run_check(far, floors), [])
+
     def test_repository_floors_file_is_valid(self):
         root = Path(__file__).resolve().parents[2]
         import json
         floors = json.loads((root / "dotnet/tests/test-floors.json").read_text(encoding="utf-8"))
         self.assertIn("NOPE.Tests", floors["projects"])
         self.assertGreaterEqual(floors["projects"]["NOPE.Tests"]["minPassed"], 430)
+
+
+CSPROJ = """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>{tfms}</TargetFrameworks>
+    {test}
+  </PropertyGroup>
+</Project>
+"""
+
+
+class SolutionTests(unittest.TestCase):
+    """#115 item 3: test projects that dotnet test would not run, or that have no floor."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def project(self, name, tfms="net8.0;net9.0", test=True, folder="tests"):
+        path = self.dir / folder / name / (name + ".csproj")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(CSPROJ.format(tfms=tfms, test="<IsTestProject>true</IsTestProject>" if test else ""),
+                        encoding="utf-8")
+        return "{}\\{}\\{}.csproj".format(folder, name, name)
+
+    def sln(self, rels):
+        lines = ['Project("{{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}}") = "{}", "{}", "{{0}}"\nEndProject'.format(
+            Path(rel.replace("\\", "/")).stem, rel) for rel in rels]
+        path = self.dir / "NOPE.sln"
+        path.write_text("Microsoft Visual Studio Solution File\n" + "\n".join(lines) + "\n", encoding="utf-8")
+        return str(path)
+
+    def test_matching_solution_passes(self):
+        sln = self.sln([self.project("NOPE.Tests"), self.project("NOPE.Benchmarks", "net9.0", test=False, folder="benchmarks")])
+        self.assertEqual(c.check_solution(FLOORS, sln), [])
+
+    def test_test_project_without_a_floor_fails(self):
+        sln = self.sln([self.project("NOPE.Tests"), self.project("NOPE.Tests.Plain", "net9.0")])
+        problems = c.check_solution(FLOORS, sln)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("test project NOPE.Tests.Plain is in NOPE.sln but test-floors.json has no entry", problems[0])
+
+    def test_test_project_on_disk_but_not_in_the_solution_fails(self):
+        sln = self.sln([self.project("NOPE.Tests")])
+        self.project("NOPE.Tests.Awaitable")
+        problems = c.check_solution(FLOORS, sln)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("NOPE.Tests.Awaitable.csproj: test project on disk but not in NOPE.sln", problems[0])
+
+    def test_floor_without_a_project_and_framework_mismatch_fail(self):
+        floors = {"projects": {"NOPE.Tests": {"frameworks": ["net9.0"], "minPassed": 430},
+                               "NOPE.Tests.Gone": {"frameworks": ["net9.0"], "minPassed": 1}}}
+        problems = c.check_solution(floors, self.sln([self.project("NOPE.Tests")]))
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(any("targets net8.0;net9.0 but test-floors.json lists net9.0" in p for p in problems), problems)
+        self.assertTrue(any("lists NOPE.Tests.Gone but NOPE.sln has no such test project" in p for p in problems), problems)
+
+    def test_repository_solution_matches_the_floors(self):
+        root = Path(__file__).resolve().parents[2] / "dotnet"
+        import json
+        floors = json.loads((root / "tests/test-floors.json").read_text(encoding="utf-8"))
+        self.assertEqual(c.check_solution(floors, str(root / "NOPE.sln")), [])
 
 
 if __name__ == "__main__":

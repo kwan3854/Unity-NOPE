@@ -1,5 +1,6 @@
 {
-  "_doc": "Executed-test gate (.github/scripts/check_test_counts.py, run by .NET CI after dotnet test). For every test project: one TRX result per target framework, and at least minPassed passed tests in each. Raise minPassed when tests are added; lower it only in a PR that removes tests on purpose and says why. Add an entry for every new test project (e.g. NOPE.Tests.Awaitable, NOPE.Tests.Plain from #63); a TRX for a project without an entry fails the gate.",
+  "_doc": "Executed-test gate (.github/scripts/check_test_counts.py, run by .NET CI after dotnet test NOPE.sln). For every test project: one TRX result per target framework (frameworks must equal the project's TargetFrameworks), and at least minPassed passed tests in each, but not more than maxAboveFloor above it. Raise minPassed when tests are added; lower it only in a PR that removes tests on purpose and says why. Every test project in NOPE.sln needs an entry (e.g. NOPE.Tests.Awaitable, NOPE.Tests.Plain from #63), and every entry needs a test project in NOPE.sln.",
+  "maxAboveFloor": 10,
   "projects": {
     "NOPE.Tests": {
       "frameworks": ["net8.0", "net9.0"],
