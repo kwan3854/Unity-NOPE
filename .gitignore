@@ -77,3 +77,6 @@ crashlytics-build.properties
 
 # Rider
 .idea/
+
+# Unity Test Runner result files written to the project root
+/TestResults*.xml
