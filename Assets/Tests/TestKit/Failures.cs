@@ -31,10 +31,17 @@ namespace NOPE.TestKit
             _messages.Add(caseName + ": " + message);
         }
 
-        /// <summary>Throws an AssertionException that lists the failures; does nothing when there are none.</summary>
+        /// <summary>
+        /// Throws an AssertionException that lists the failures; does nothing when there are none. A run that
+        /// checked no case fails too: a matrix with an empty list of receivers or shapes proves nothing.
+        /// </summary>
         public void AssertNone(string what)
         {
-            if (_messages.Count == 0) return;
+            if (_messages.Count == 0)
+            {
+                if (Checked > 0) return;
+                throw new AssertionException(what + ": no case was checked");
+            }
 
             var text = new StringBuilder(what + ": " + _messages.Count + " failure(s) in " + Checked + " cases");
             for (var i = 0; i < _messages.Count && i < MaxListed; i++)

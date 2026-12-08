@@ -51,9 +51,11 @@ namespace NOPE.Tests.Suite.Kit
         public void Failures_ListsEveryFailingCase()
         {
             var failures = new Failures();
-            failures.AssertNone("nothing yet");
             Assert.AreEqual(0, failures.Count);
             Assert.AreEqual(0, failures.Checked);
+
+            failures.Case();
+            failures.AssertNone("one case, no failure");
 
             failures.Case();
             failures.Case();
@@ -62,12 +64,20 @@ namespace NOPE.Tests.Suite.Kit
             failures.Add("case 3", "also wrong");
 
             Assert.AreEqual(2, failures.Count);
-            Assert.AreEqual(3, failures.Checked);
+            Assert.AreEqual(4, failures.Checked);
             var e = Assert.Throws<AssertionException>(() => failures.AssertNone("Map"));
             Assert.AreEqual(
-                "Map: 2 failure(s) in 3 cases" + Environment.NewLine + "case 1: wrong" + Environment.NewLine + "case 3: also wrong",
+                "Map: 2 failure(s) in 4 cases" + Environment.NewLine + "case 1: wrong" + Environment.NewLine + "case 3: also wrong",
                 e.Message);
             CollectionAssert.AreEqual(new[] { "case 1: wrong", "case 3: also wrong" }, (string[])e.Data[Failures.DataKey]);
+        }
+
+        [Test]
+        public void Failures_NoCaseChecked_Fails()
+        {
+            // A driver call with an empty list of receivers checks nothing; it must not pass.
+            var e = Assert.Throws<AssertionException>(() => new Failures().AssertNone("Map"));
+            Assert.AreEqual("Map: no case was checked", e.Message);
         }
 
         [Test]

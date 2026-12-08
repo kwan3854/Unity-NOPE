@@ -125,6 +125,7 @@ namespace NOPE.Tests.Suite.Kit
                 source.SetResult(1);
                 var e = Assert.Throws<InvalidOperationException>(() => complete(source));
                 Assert.AreEqual("ManualUniTask was already completed.", e.Message);
+                Expect.Equal(UniTaskProbe.Observe(() => source.Task).Outcome, Outcome<int>.OfValue(1), "the refused completion changed nothing");
             };
 
             twice(source => source.SetResult(2));
