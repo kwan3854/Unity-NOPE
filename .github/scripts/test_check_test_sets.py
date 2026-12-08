@@ -185,15 +185,16 @@ class SmokeSourcesTests(unittest.TestCase):
         self.assertIn("does not list it", problems[0])
         self.assertIn("has no such [UnityTest]", problems[1])
 
-    def test_the_repository_list_matches_the_sources(self):
+    def test_the_repository_list_is_well_formed(self):
+        # Whether it matches the sources is the gate step of .NET CI, not a self-test.
         smoke, problems = unity.read_smoke(str(ROOT / "dotnet/tests/unity-smoke-tests.json"))
         self.assertEqual(problems, [])
-        self.assertEqual(unity.check_sources(str(ROOT), smoke)[0], [])
 
     def test_command_line(self):
+        good = Path(self.root, "good.json")
+        good.write_text(json.dumps({"unitask": SMOKE["unitask"], "awaitable": []}), encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(unity.main(["sources", "--smoke", str(ROOT / "dotnet/tests/unity-smoke-tests.json"),
-                                         "--root", str(ROOT)]), 0)
+            self.assertEqual(unity.main(["sources", "--smoke", str(good), "--root", self.root]), 0)
         bad = Path(self.root, "smoke.json")
         bad.write_text(json.dumps({"unitask": "x"}), encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):

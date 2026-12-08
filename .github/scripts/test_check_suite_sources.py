@@ -107,10 +107,6 @@ class ShapeTests(Repo):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("Assets/Tests/TestKit/K.cs", problems[0])
 
-    def test_the_repository_passes(self):
-        root = Path(__file__).resolve().parents[2]
-        self.assertEqual(c.check_shape(str(root)), [])
-
 
 class SkipTests(Repo):
     def skips(self, body, rel="Assets/Tests/Suite/A.cs", states=None):
@@ -171,10 +167,6 @@ class SkipTests(Repo):
         problems = c.check_skips(self.root, "o/r", True)[0]
         self.assertEqual(len(problems), 1, problems)
 
-    def test_the_repository_passes_offline(self):
-        root = Path(__file__).resolve().parents[2]
-        self.assertEqual(c.check_skips(str(root), "o/r", True)[0], [])
-
 
 class MetaTests(Repo):
     def meta(self):
@@ -209,18 +201,25 @@ class MetaTests(Repo):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("orphan .meta", problems[0])
 
-    def test_the_repository_passes(self):
-        root = Path(__file__).resolve().parents[2]
-        self.assertEqual(c.check_meta(str(root))[0], [])
 
-
-class CommandLineTests(unittest.TestCase):
+class CommandLineTests(Repo):
+    # The gate steps of .NET CI check the repository itself; these tests use a throwaway one, so that a
+    # violation in the repository fails its gate step and not the self-tests as well.
     def test_exit_codes(self):
-        root = str(Path(__file__).resolve().parents[2])
+        for folder in ("Assets/Tests", "Assets/Tests/Suite"):
+            Path(self.root, folder).mkdir(parents=True, exist_ok=True)
+            Path(self.root, folder + ".meta").write_text("guid: f\n", encoding="utf-8")
+            subprocess.run(["git", "-C", self.root, "add", folder + ".meta"], check=True)
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void X() { }"))
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(c.main(["shape", "--root", root]), 0)
-            self.assertEqual(c.main(["meta", "--root", root]), 0)
-            self.assertEqual(c.main(["skips", "--root", root, "--offline"]), 0)
+            self.assertEqual(c.main(["shape", "--root", self.root]), 0)
+            self.assertEqual(c.main(["meta", "--root", self.root]), 0)
+            self.assertEqual(c.main(["skips", "--root", self.root, "--offline"]), 0)
+            self.add("Assets/Tests/Suite/B.cs", SOURCE.format(body="[Test, Ignore(\"later\")]\npublic async Task Y() { }"),
+                     meta=False)
+            self.assertEqual(c.main(["shape", "--root", self.root]), 1)
+            self.assertEqual(c.main(["meta", "--root", self.root]), 1)
+            self.assertEqual(c.main(["skips", "--root", self.root, "--offline"]), 1)
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
             c.main(["nonsense"])
         self.assertEqual(e.exception.code, 2)
