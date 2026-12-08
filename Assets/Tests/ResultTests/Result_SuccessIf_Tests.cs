@@ -87,36 +87,5 @@ namespace NOPE.Tests.ResultTests
         }
 #endif
 
-#if NOPE_AWAITABLE
-        [Test]
-        public async Task Result_SuccessIf_ShouldReturnSuccess_WhenConditionIsTrue_Async()
-        {
-            // Act
-            var result = await Result.SuccessIf(async () =>
-            {
-                await Task.Delay(1);
-                return true;
-            }, 42, "Error message");
-            
-            // Assert
-            Assert.IsTrue(result.IsSuccess);
-            Assert.AreEqual(42, result.Value);
-        }
-        
-        [Test]
-        public async Task Result_SuccessIf_ShouldReturnFailure_WhenConditionIsFalse_Async()
-        {
-            // Act
-            var result = await Result.SuccessIf(async () =>
-            {
-                await Task.Delay(1);
-                return false;
-            }, 42, "Error message");
-            
-            // Assert
-            Assert.IsTrue(result.IsFailure);
-            Assert.AreEqual("Error message", result.Error);
-        }
-#endif
     }
 }

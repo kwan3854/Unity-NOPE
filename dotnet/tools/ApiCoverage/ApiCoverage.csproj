@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    API -> test reference scan (docs/testing/test-architecture.md, section 9): which public members of
+    the runtime does no test reference? See Program.cs for the command line.
+    tools/Measure uses the scanner and the build regions as a library.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>NOPE.Tools.ApiCoverage</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Mono.Cecil" />
+    <InternalsVisibleTo Include="NOPE.Tools.Tests" />
+    <InternalsVisibleTo Include="Measure" />
+  </ItemGroup>
+</Project>

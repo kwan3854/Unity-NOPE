@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The NOPE_AWAITABLE build of the package sources against the behavioral Awaitable double: the build that tests run on. -->
+  <PropertyGroup>
+    <NopeDefines>NOPE_AWAITABLE</NopeDefines>
+    <NopeAwaitableProject>$(MSBuildThisFileDirectory)../UnityEngine.AwaitableDouble/UnityEngine.AwaitableDouble.csproj</NopeAwaitableProject>
+  </PropertyGroup>
+  <Import Project="../../build/NOPE.Runtime.targets" />
+</Project>

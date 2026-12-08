@@ -1,0 +1,119 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NOPE.Tools.ApiCoverage;
+using NUnit.Framework;
+
+namespace NOPE.Tools.Tests
+{
+    public sealed class ApiScannerTests
+    {
+        private const string Fixtures = "NOPE.Tools.Tests.ApiFixtures.";
+
+        private static readonly string[] NoNamespaces = Array.Empty<string>();
+
+        [TestCase("DirectCall", "Maybe`1::From(T)")]
+        [TestCase("MethodGroup", "Result`2::Failure(E)")]
+        [TestCase("Lambda", "Result`2::Success(T)")]
+        [TestCase("GenericInstantiation", "ResultExtensions::Map(NOPE.Runtime.Core.Result.Result`2<TOriginal,E>,System.Func`2<TOriginal,TNew>)")]
+        [TestCase("PropertyAccessor", "Maybe`1::get_HasValue()")]
+        [TestCase("Operator", "Maybe`1::op_Equality(NOPE.Runtime.Core.Maybe.Maybe`1<T>,NOPE.Runtime.Core.Maybe.Maybe`1<T>)")]
+        [TestCase("Conversion", "Maybe`1::op_Implicit(T)")]
+        [TestCase("Field", "Unit::Value")]
+        [TestCase("AsyncMethod", "Maybe`1::get_HasNoValue()")]
+        [TestCase("ConstrainedEquals", "Maybe`1::Equals(System.Object)")]
+        [TestCase("ConstrainedGetHashCode", "Result`2::GetHashCode()")]
+        public void Scan_CountsOneReference(string fixture, string expected)
+        {
+            Assert.That(ReferencedFrom(new[] { Fixtures + fixture }, NoNamespaces), Is.EqualTo(new[] { expected }));
+        }
+
+        [Test]
+        public void Scan_NamingATypeReferencesNoMember()
+        {
+            Assert.That(ReferencedFrom(new[] { Fixtures + "Nothing" }, NoNamespaces), Is.Empty);
+        }
+
+        [Test]
+        public void Scan_AConstrainedCallOfAMethodTheStructDoesNotOverride_ReferencesNoMember()
+        {
+            Assert.That(ReferencedFrom(new[] { Fixtures + "ConstrainedWithoutOverride" }, NoNamespaces), Is.Empty);
+        }
+
+        [Test]
+        public void Scan_AReferenceFromTheKitNamespaceDoesNotCount()
+        {
+            // The fixture does reference the member ...
+            Assert.That(ReferencedFrom(new[] { ApiScanner.KitNamespace }, NoNamespaces), Is.EqualTo(new[] { "Maybe`1::get_None()" }));
+
+            // ... and the scan of the whole assembly, as the tool runs it, does not see it.
+            var referenced = ReferencedFrom(NoNamespaces, new[] { ApiScanner.KitNamespace });
+            Assert.That(referenced, Has.None.EqualTo("Maybe`1::get_None()"));
+            Assert.That(referenced, Has.Member("Maybe`1::From(T)"), "the other fixtures still count");
+        }
+
+        [Test]
+        public void Scan_AnIgnoredNamespaceCoversTheNamespacesBelowIt_ButNotItsNeighbours()
+        {
+            Assert.That(ApiScanner.IsInNamespace("NOPE.TestKit", "NOPE.TestKit"), Is.True);
+            Assert.That(ApiScanner.IsInNamespace("NOPE.TestKit.Drivers", "NOPE.TestKit"), Is.True);
+            Assert.That(ApiScanner.IsInNamespace("NOPE.TestKitchen", "NOPE.TestKit"), Is.False);
+            Assert.That(ApiScanner.IsInNamespace("NOPE.Tests", "NOPE.TestKit"), Is.False);
+        }
+
+        [Test]
+        public void Scan_ListsThePublicMembersOfTheRuntime()
+        {
+            var members = Scan(NoNamespaces, NoNamespaces, true);
+
+            // 81 members exist without defines and 121 are added by NOPE_UNITASK (docs/testing/audit.md, section 5).
+            Assert.That(members.Count, Is.EqualTo(202));
+            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(81));
+            Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(121));
+            Assert.That(members.Select(member => member.Name), Has.None.Contains("::.ctor"), "constructors are not listed");
+            Assert.That(members.Where(member => member.File == null || !File.Exists(member.File)).Select(member => member.Name), Is.Empty, "every member has a source file");
+        }
+
+        [TestCase("Maybe`1::From(T)", "Maybe.cs", BuildRegions.None)]
+        [TestCase("ResultExtensions::Map(NOPE.Runtime.Core.Result.Result`2<TOriginal,E>,System.Func`2<TOriginal,TNew>)", "ResultExtensions.Map.cs", BuildRegions.None)]
+        [TestCase(
+            "ResultExtensions::Map(Cysharp.Threading.Tasks.UniTask`1<NOPE.Runtime.Core.Result.Result`2<TOriginal,E>>,System.Func`2<TOriginal,TNew>)",
+            "ResultExtensions.Map.cs", BuildRegions.UniTask, Description = "an async method: its code is in a state machine")]
+        public void Scan_LocatesAMemberByItsCode(string name, string file, string region)
+        {
+            var member = Scan(NoNamespaces, NoNamespaces, true).Single(candidate => Short(candidate) == name);
+
+            Assert.That(Path.GetFileName(member.File), Is.EqualTo(file));
+            Assert.That(member.Region, Is.EqualTo(region));
+        }
+
+        [TestCase("Unit::Value", "Unit.cs", "public static readonly Unit Value;", Description = "a field of a type without any code")]
+        [TestCase("Result`2::get_IsSuccess()", "Result.cs", "public bool IsSuccess { get; }", Description = "an auto-property has no sequence point")]
+        public void Scan_LocatesAMemberWithoutCodeByItsDeclaration(string name, string file, string declaration)
+        {
+            var member = Scan(NoNamespaces, NoNamespaces, true).Single(candidate => Short(candidate) == name);
+
+            Assert.That(Path.GetFileName(member.File), Is.EqualTo(file));
+            Assert.That(File.ReadAllLines(member.File)[member.Line - 1].Trim(), Is.EqualTo(declaration));
+            Assert.That(member.Region, Is.EqualTo(BuildRegions.None));
+        }
+
+        private static List<string> ReferencedFrom(IReadOnlyCollection<string> only, IReadOnlyCollection<string> ignored)
+        {
+            return Scan(only, ignored, false).Where(member => member.Referenced).Select(Short).ToList();
+        }
+
+        private static IReadOnlyList<ApiMember> Scan(IReadOnlyCollection<string> only, IReadOnlyCollection<string> ignored, bool locate)
+        {
+            return ApiScanner.Scan(Repository.RuntimeAssembly, new[] { Repository.TestAssembly }, ignored, only, locate);
+        }
+
+        /// <summary>"Maybe`1::From(T)" for "NOPE.Runtime.Core.Maybe.Maybe`1&lt;T&gt; NOPE.Runtime.Core.Maybe.Maybe`1::From(T)".</summary>
+        private static string Short(ApiMember member)
+        {
+            var type = member.DeclaringType.Substring(member.DeclaringType.LastIndexOf('.') + 1);
+            return type + member.Name.Substring(member.Name.IndexOf("::", StringComparison.Ordinal));
+        }
+    }
+}

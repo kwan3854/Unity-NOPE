@@ -1,6 +1,8 @@
 <Project>
   <PropertyGroup>
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+    <!-- A property, because tests/NOPE.TestKit needs the same version for a PackageDownload. -->
+    <NUnitVersion>3.14.0</NUnitVersion>
   </PropertyGroup>
   <ItemGroup>
     <!-- Must match com.cysharp.unitask in Packages/manifest.json. -->
@@ -11,9 +13,13 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="3.3.4" />
 
     <!-- Tests: NUnit 3.x keeps the classic Assert API that the Unity Test Framework uses. -->
-    <PackageVersion Include="NUnit" Version="3.14.0" />
+    <PackageVersion Include="NUnit" Version="$(NUnitVersion)" />
     <PackageVersion Include="NUnit3TestAdapter" Version="5.2.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+
+    <!-- Measurement (docs/testing/README.md): line and branch coverage, the API scan of tools/ApiCoverage. -->
+    <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+    <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
 
     <!-- Benchmarks -->
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
