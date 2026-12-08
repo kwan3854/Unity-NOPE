@@ -28,12 +28,13 @@ if ! heads=$(git ls-remote --heads origin "refs/heads/$branch"); then
   exit 1
 fi
 if [ -n "$heads" ]; then
-  git fetch --quiet origin "+refs/heads/$branch:refs/remotes/origin/$branch"
-  if ! git merge-base --is-ancestor "$sha" "origin/$branch"; then
+  tracking="refs/remotes/origin/$branch"  # in full: a local branch or tag named origin/... must not shadow it
+  git fetch --quiet origin "+refs/heads/$branch:$tracking"
+  if ! git merge-base --is-ancestor "$sha" "$tracking"; then
     echo "::error::$branch exists but does not contain $sha ($tag); delete or fix that branch, then re-run this job"
     exit 1
   fi
-  if [ "$(git rev-parse "origin/$branch")" != "$sha" ]; then
+  if [ "$(git rev-parse --verify "$tracking^{commit}")" != "$sha" ]; then
     echo "$branch already exists on top of $sha; reusing it."
     exit 0
   fi

@@ -226,25 +226,53 @@ def read_text_at(ref, path):
     return res.stdout if res.returncode == 0 else None
 
 
+def resolve(ref):
+    """The commit `ref` names, or '' if it names none."""
+    return run(["git", "rev-parse", "--verify", "--quiet", ref + "^{commit}"], check=False).stdout.strip()
+
+
 def merge_base(base_ref):
     """The commit a PR's own change is measured from: where HEAD and base_ref meet.
 
-    In CI, HEAD is GitHub's merge commit (refs/pull/N/merge), so this is the base commit it was merged with, even
-    when base_ref (origin/develop, fetched later) has moved on since; locally it is where the branch left base_ref.
-    The tip of base_ref is not a fair base: after a release, every PR that branched earlier "changed" the version
-    back and "removed" the released CHANGELOG section (#136).
+    In CI, HEAD is GitHub's merge commit (refs/pull/N/merge), whose first parent is the commit of base_ref that
+    GitHub merged the PR into, even when base_ref (origin/develop, fetched later) has moved on since; locally it is
+    where the branch left base_ref. The tip of base_ref is not a fair base: after a release, every PR that branched
+    earlier "changed" the version back and "removed" the released CHANGELOG section (#136).
+
+    There can be more than one merge base (criss-cross history): when the PR contains a commit that reached
+    base_ref another way after GitHub computed the merge, such as a release commit (a branch that merged main) or
+    a PR it was stacked on. `git merge-base` alone prints the one with the newest commit date, which can measure
+    the PR from a commit it was never merged into, and so pass changes that are not its own or fail ones that are
+    (#138 reviews). Of several merge bases this takes, in this order: the first parent of HEAD (the commit GitHub
+    merged the PR into); the one on the first-parent history of base_ref (where base_ref was when the branch left
+    it; at most one can be). If neither picks one, the check fails closed.
     """
-    res = run(["git", "merge-base", "HEAD", base_ref], check=False)
-    if res.returncode != 0 or not res.stdout.strip():
+    if not resolve(base_ref):
+        raise GateError("{} does not name a commit in this clone; fetch it (in CI: actions/checkout with "
+                        "fetch-depth: 0 fetches every branch)".format(base_ref))
+    res = run(["git", "merge-base", "--all", "HEAD", base_ref], check=False)
+    bases = res.stdout.split()
+    if res.returncode != 0 or not bases:
         raise GateError("HEAD and {} have no common commit; cannot tell what this branch changes (fetch the full "
                         "history: fetch-depth 0)".format(base_ref))
-    return res.stdout.strip()
+    if len(bases) == 1:
+        return bases[0]
+    first_parent = resolve("HEAD^1")
+    if first_parent in bases:
+        return first_parent
+    mainline = set(git("rev-list", "--first-parent", base_ref).split())
+    on_mainline = [b for b in bases if b in mainline]
+    if len(on_mainline) == 1:
+        return on_mainline[0]
+    raise GateError("HEAD and {} have {} merge bases ({}), and neither the first parent of HEAD nor the first-parent "
+                    "history of {} picks one, so it is not clear what this branch changes. Merge {} into the branch "
+                    "(for a PR, push it so that GitHub computes a new merge commit)".format(
+                        base_ref, len(bases), ", ".join(b[:7] for b in bases), base_ref, base_ref))
 
 
 def describe_base(base_ref, base):
     """'origin/develop' when base is its tip, else 'origin/develop at the merge base 1a2b3c4' (for messages)."""
-    tip = run(["git", "rev-parse", "--verify", "--quiet", base_ref + "^{commit}"], check=False).stdout.strip()
-    return base_ref if tip == base else "{} at the merge base {}".format(base_ref, base[:7])
+    return base_ref if resolve(base_ref) == base else "{} at the merge base {}".format(base_ref, base[:7])
 
 
 # ---------------------------------------------------------------------------- CHANGELOG model
@@ -358,10 +386,11 @@ def released_bullet_changes(log, reference_log, skip=("Unreleased",)):
     Entries (see entries()) are compared as text (a multiset), so an extended, reworded or moved bullet
     counts as one removed and one added: a slide can also extend an existing bullet, including a
     continuation line of a wrapped one, and that changes released notes as much as a new line does.
-    A released section that `log` has more than once also counts (section_body only sees the first).
+    A released section that `log` has more than once also counts (section_body only sees the first), and so
+    does a changed date in its heading: the date is part of the released notes too (#138 review).
     """
     out = {}
-    for name, _date, body, _s, _e in changelog_sections(reference_log or ""):
+    for name, date, body, _s, _e in changelog_sections(reference_log or ""):
         if name in skip:
             continue
         now, before = collections.Counter(entries(section_body(log, name))), collections.Counter(entries(body))
@@ -369,6 +398,9 @@ def released_bullet_changes(log, reference_log, skip=("Unreleased",)):
         copies = [n for n, *_ in changelog_sections(log or "")].count(name)
         if copies > 1:
             added.append("{} copies of the '## [{}]' heading".format(copies, name))
+        if copies and section_date(log, name) != date:
+            added.append("heading date {}".format(section_date(log, name) or "(none)"))
+            removed.append("heading date {}".format(date or "(none)"))
         if added or removed:
             out[name] = (added, removed)
     return out
@@ -672,6 +704,11 @@ def cmd_pr_check(args):
     base_ref = describe_base(args.base_ref, base)  # the name in messages
     print("pr-check: comparing HEAD ({}) with {}".format(
         git("rev-parse", "--short", "HEAD").strip(), base_ref if base_ref != args.base_ref else "{} ({})".format(base_ref, base[:7])))
+    if base_ref != args.base_ref:
+        gh_annotation("notice", "Release rules", "judged against {} (the commit this PR was merged with), not against "
+                      "the tip of {} ({}), which has moved on since. Changes on {} after that commit are not part of "
+                      "this result; a push to the PR makes GitHub merge it with the current tip.".format(
+                          base_ref, args.base_ref, resolve(args.base_ref)[:7], args.base_ref))
     changed = changed_files(base)
     head_version = read_json_at(None, PACKAGE_JSON)["version"]
     base_version = read_json_at(base, PACKAGE_JSON)["version"]
