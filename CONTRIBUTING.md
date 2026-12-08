@@ -54,7 +54,7 @@ Breaking changes are **never implemented first**. The process:
 
 `dotnet build` compares the runtime's public API with `dotnet/api/{core,unitask,awaitable}/PublicAPI.*.txt` (one set per scripting define) and fails on any difference:
 
-- **New public API** → `RS0016`. Add the symbol to the matching `PublicAPI.Unshipped.txt`. The IDE quick fix or `dotnet format analyzers dotnet/NOPE.sln --diagnostics RS0016` writes the line for you. The diff of that file is the API review.
+- **New public API** → `RS0016`. Add the symbol to the matching `PublicAPI.Unshipped.txt`. The IDE quick fix, or `dotnet format analyzers NOPE.sln --diagnostics RS0016` run from `dotnet/` (so its `global.json` SDK pin applies), writes the line for you. The diff of that file is the API review.
 - **Removed or changed public API** → `RS0017`. This is a breaking change, so follow the process above. Do not edit `PublicAPI.Shipped.txt` to silence it.
 
 ## Coding standards
