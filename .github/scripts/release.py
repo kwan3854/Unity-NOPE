@@ -143,9 +143,15 @@ def tag_exists(version, remote=True):
 
 
 def read_json_at(ref, path):
-    if ref is None:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    return json.loads(git("show", "{}:{}".format(ref, path)))
+    where = path if ref is None else "{}:{}".format(ref, path)
+    try:
+        text = Path(path).read_text(encoding="utf-8") if ref is None else git("show", where)
+        data = json.loads(text)
+    except (OSError, ValueError) as e:  # missing file, unreadable, invalid JSON
+        raise GateError("cannot read {}: {}".format(where, e))
+    if not isinstance(data, dict):
+        raise GateError("{} must contain a JSON object".format(where))
+    return data
 
 
 def read_text_at(ref, path):
@@ -199,6 +205,31 @@ def entry_kinds(body):
         if current and re.match(r"^\s*[-*] \S", line):
             kinds.add(current)
     return kinds
+
+
+def bullets_without_heading(body):
+    """Bullets that are not under a '### Heading' (they would be ignored when choosing the version)."""
+    out, current = [], None
+    for line in (body or "").splitlines():
+        if re.match(r"^###\s+\S", line):
+            current = line
+        elif current is None and re.match(r"^\s*[-*] \S", line):
+            out.append(line.strip())
+    return out
+
+
+def section_problems(body, name):
+    """Structural problems of a CHANGELOG section that has entries."""
+    problems = []
+    orphans = bullets_without_heading(body)
+    if orphans:
+        problems.append("CHANGELOG [{}] has bullets that are not under a '### <Heading>' ({}): {}".format(
+            name, ", ".join(s.capitalize() for s in SECTION_BUMP), orphans[:3]))
+    try:
+        required_bump(entry_kinds(body))
+    except GateError as e:
+        problems.append(str(e))
+    return problems
 
 
 def required_bump(kinds):
@@ -270,9 +301,20 @@ def check_forbidden(files):
     return errors
 
 
+def is_major_release(base_version, version):
+    try:
+        return parse_semver(version)[0] > parse_semver(base_version)[0]
+    except GateError:
+        return False
+
+
 def check_package_json(base_ref, allow_unity_change):
     errors = []
-    data = read_json_at(None, PACKAGE_JSON)
+    try:
+        data = read_json_at(None, PACKAGE_JSON)
+        base = read_json_at(base_ref, PACKAGE_JSON) if base_ref else None
+    except GateError as e:
+        return [str(e)]
     if data.get("name") != PACKAGE_NAME:
         errors.append("package.json name is '{}', expected '{}'".format(data.get("name"), PACKAGE_NAME))
     try:
@@ -281,13 +323,17 @@ def check_package_json(base_ref, allow_unity_change):
         errors.append("package.json version: {}".format(e))
     if not re.match(r"^\d{4}\.\d+$", str(data.get("unity", ""))):
         errors.append("package.json 'unity' must look like '2022.3', got '{}'".format(data.get("unity")))
-    if base_ref:
-        base = read_json_at(base_ref, PACKAGE_JSON)
+    if base is not None:
         if base.get("unity") != data.get("unity") or base.get("unityRelease") != data.get("unityRelease"):
             msg = "minimum Unity version changed ({} -> {}); this is a breaking change".format(
                 base.get("unity"), data.get("unity"))
             if allow_unity_change:
                 gh_annotation("warning", "package.json", msg + " (approved)")
+            elif is_major_release(base.get("version"), data.get("version")):
+                # Release PR / prepare: the change reached develop through an approved breaking-change PR,
+                # and a major release is the only kind allowed to ship it.
+                gh_annotation("warning", "package.json", msg + " (shipped in major release {})".format(
+                    data.get("version")))
             else:
                 errors.append(msg + " and needs an approved breaking-change issue (see CONTRIBUTING.md)")
         if base.get("dependencies", {}) != data.get("dependencies", {}):
@@ -356,7 +402,10 @@ def cmd_pr_check(args):
     head_unreleased = section_body(head_log, "Unreleased")
 
     if target == "main":
-        # Release PR: release/vX.Y.Z -> main.
+        # Release PR: release/vX.Y.Z (in this repository) -> main.
+        if args.from_fork:
+            errors.append("PRs into main must come from a release/v<version> branch of this repository, "
+                          "not from a fork")
         if not re.match(r"^release/v\d", args.head_branch or ""):
             errors.append("PRs into main must come from a release/v<version> branch (got '{}'); "
                           "use the 'Prepare release' workflow".format(args.head_branch))
@@ -375,10 +424,23 @@ def cmd_pr_check(args):
             errors.append("CHANGELOG has no '## [{}] - YYYY-MM-DD' section".format(head_version))
         elif not has_entries(body):
             errors.append("CHANGELOG section [{}] is empty".format(head_version))
+        else:
+            # Same rules as 'prepare' (bump size matches the entries, no skipped versions, previews),
+            # so a hand-made release branch gets no more leeway than the workflow.
+            section_errors = section_problems(body, head_version)
+            errors += section_errors
+            if not section_errors:
+                try:
+                    problems, _ = validate_new_version(head_version, base_version, release_tags(),
+                                                       entry_kinds(body), section="[{}]".format(head_version))
+                    errors += problems
+                except GateError as e:
+                    errors.append(str(e))
         if has_entries(head_unreleased):
             errors.append("CHANGELOG [Unreleased] must be empty in a release PR (entries belong to [{}])".format(head_version))
-    elif args.head_branch == "main":
+    elif args.head_branch == "main" and not args.from_fork:
         # Back-merge after a release (main -> develop): carries the released version and CHANGELOG section.
+        # A fork's branch that happens to be named 'main' is a feature PR (next branch).
         try:
             if semver_key(head_version) < semver_key(base_version):
                 errors.append("back-merge would lower the version ({} -> {})".format(base_version, head_version))
@@ -411,10 +473,7 @@ def cmd_pr_check(args):
             elif not has_entries(head_unreleased):
                 errors.append("'## [Unreleased]' has no bullet entries")
         if has_entries(head_unreleased):
-            try:
-                required_bump(entry_kinds(head_unreleased))
-            except GateError as e:
-                errors.append(str(e))
+            errors += section_problems(head_unreleased, "Unreleased")
 
     for e in errors:
         gh_annotation("error", "Release rules", e)
@@ -427,7 +486,7 @@ def cmd_pr_check(args):
 
 # ---------------------------------------------------------------------------- prepare
 
-def validate_new_version(version, current, tags, unreleased_kinds):
+def validate_new_version(version, current, tags, unreleased_kinds, section="[Unreleased]"):
     parse_semver(version)
     problems = []
     latest = tags[-1] if tags else None
@@ -436,7 +495,7 @@ def validate_new_version(version, current, tags, unreleased_kinds):
     if semver_key(version) <= semver_key(current):
         problems.append("{} is not greater than package.json version {}".format(version, current))
     if not unreleased_kinds:
-        problems.append("CHANGELOG [Unreleased] has no entries; nothing to release")
+        problems.append("CHANGELOG {} has no entries; nothing to release".format(section))
         return problems, None
     need = required_bump(unreleased_kinds)
     base = latest or current
@@ -444,27 +503,37 @@ def validate_new_version(version, current, tags, unreleased_kinds):
     is_zero = parse_semver(base)[0] == 0
     major, minor, patch, pre = parse_semver(version)
     stable_base = parse_semver(base)
-    if kind == "prerelease":
-        pass  # same X.Y.Z as an existing preview; the preview series already decided the bump size
+    base_pre = stable_base[3]
+    if base_pre is not None:
+        # The latest release is X.Y.Z-preview.N: continue the series or graduate it, nothing else.
+        n = int(base_pre.split(".")[1])
+        allowed = ["{}.{}.{}-preview.{}".format(*stable_base[:3], n + 1), "{}.{}.{}".format(*stable_base[:3])]
+        if version not in allowed:
+            problems.append("the latest release is {}; the next version must be {} or {}".format(
+                base, *allowed))
+    elif kind == "prerelease":
+        problems.append("{} is a pre-release of an already released version {}".format(version, base))
     else:
-        if pre is not None and (minor, patch) != (0, 0) and kind == "major":
-            problems.append("a major preview must be X.0.0-preview.N")
+        if pre is not None and (kind != "major" or (minor, patch) != (0, 0)):
+            problems.append("previews are only for major releases: X.0.0-preview.N (got {})".format(version))
+        if pre is not None and pre != "preview.1":
+            problems.append("a preview series starts at -preview.1 (got {})".format(version))
         if need == "major" and kind != "major" and not is_zero:
-            problems.append("[Unreleased] contains breaking/removed entries; the next version must be a major "
-                            "({}.0.0), not a {} bump".format(stable_base[0] + 1, kind))
+            problems.append("{} contains breaking/removed entries; the next version must be a major "
+                            "({}.0.0), not a {} bump".format(section, stable_base[0] + 1, kind))
         if need == "minor" and kind == "patch":
-            problems.append("[Unreleased] contains Added/Changed/Deprecated/Performance entries; a patch "
-                            "release is for fixes only, use {}.{}.0".format(stable_base[0], stable_base[1] + 1))
+            problems.append("{} contains Added/Changed/Deprecated/Performance entries; a patch "
+                            "release is for fixes only, use {}.{}.0".format(section, stable_base[0], stable_base[1] + 1))
         if kind == "major" and need != "major" and not is_zero:
             problems.append("a major release requires a 'Breaking' or 'Removed' entry (an approved "
-                            "breaking-change issue) in [Unreleased]")
+                            "breaking-change issue) in {}".format(section))
         # No skipping numbers: X.Y.Z -> next major/minor/patch only.
         expected = {
             "major": (stable_base[0] + 1, 0, 0),
             "minor": (stable_base[0], stable_base[1] + 1, 0),
             "patch": (stable_base[0], stable_base[1], stable_base[2] + 1),
         }[kind]
-        if parse_semver(base)[3] is None and (major, minor, patch) != expected:
+        if (major, minor, patch) != expected:
             problems.append("{} skips versions; the next {} after {} is {}.{}.{}".format(
                 version, kind, base, *expected))
     return problems, need
@@ -488,9 +557,14 @@ def update_changelog(text, version, date, previous):
 
 
 def update_package_json(text, version):
+    """Replace the top-level "version" value, keeping the file's formatting."""
     new, n = re.subn(r'("version"\s*:\s*")[^"]*(")', r"\g<1>{}\g<2>".format(version), text, count=1)
     if n != 1:
         raise GateError("could not find \"version\" in package.json")
+    before, after = json.loads(text), json.loads(new)
+    before["version"] = version
+    if after != before:
+        raise GateError("package.json: the first \"version\" key is not the top-level one; edit it by hand")
     return new
 
 
@@ -510,6 +584,9 @@ def cmd_prepare(args):
     if log is None:
         raise GateError("{} not found".format(CHANGELOG))
     unreleased = section_body(log, "Unreleased")
+    structure = section_problems(unreleased, "Unreleased") if has_entries(unreleased) else []
+    if structure:
+        raise GateError("; ".join(structure))
     tags = release_tags()
     if version in ("auto", "major", "minor", "patch"):
         kinds = entry_kinds(unreleased)
@@ -596,7 +673,8 @@ def main(argv=None):
     s = sub.add_parser("package-check")
     s.add_argument("--base-ref", help="compare package.json 'unity' against this ref")
     s.add_argument("--allow-unity-change", action="store_true",
-                   help="minimum Unity change is covered by an approved breaking-change issue")
+                   help="minimum Unity change is covered by an approved breaking-change issue "
+                        "(implied when package.json goes to a new major version)")
     s.add_argument("--skip-npm", action="store_true")
     s.set_defaults(func=cmd_package_check)
 
@@ -604,6 +682,8 @@ def main(argv=None):
     s.add_argument("--base-ref", required=True)
     s.add_argument("--target", choices=["develop", "main"], required=True)
     s.add_argument("--head-branch", default="")
+    s.add_argument("--from-fork", action="store_true",
+                   help="the PR head is in another repository (its branch names mean nothing here)")
     s.add_argument("--skip-changelog", action="store_true")
     s.add_argument("--no-remote", action="store_true", help="only look at local tags")
     s.set_defaults(func=cmd_pr_check)

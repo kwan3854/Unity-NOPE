@@ -32,7 +32,8 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
           # A raised minimum Unity version is allowed only with an approved breaking-change issue:
-          # label `breaking-change` present and `needs-approval` removed.
+          # label `breaking-change` present and `needs-approval` removed. Release PRs that bump to a
+          # new major version ship it without the label (release.py allows it for a major bump).
           UNITY_CHANGE_APPROVED: >-
             ${{ contains(github.event.pull_request.labels.*.name, 'breaking-change')
                 && !contains(github.event.pull_request.labels.*.name, 'needs-approval') }}
@@ -57,9 +58,12 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
+          # A fork's branch named main or release/v* is not this repository's main or release branch.
+          FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
           SKIP_CHANGELOG: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
         run: |
           args=(--base-ref "origin/$BASE_REF" --target "$BASE_REF" --head-branch "$HEAD_REF")
+          if [ "$FROM_FORK" = "true" ]; then args+=(--from-fork); fi
           if [ "$SKIP_CHANGELOG" = "true" ]; then args+=(--skip-changelog); fi
           python3 .github/scripts/release.py pr-check "${args[@]}"
 
