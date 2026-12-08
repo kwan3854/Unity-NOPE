@@ -109,13 +109,14 @@ Two consequences for this document:
 
 - "Better than CFE" is a necessary check, because anyone who looks for a Result library will find CFE. It is not the
   goal. The goal is a reason to install something at all.
-- A fluent UniTask layer over CFE has been tried: it has 5 downloads a month and has been frozen for three and a half
-  years. That is weak evidence (one package, one maintainer), but it is the only market evidence there is for
+- A fluent UniTask layer over CFE has been tried: it has 5 downloads a month and has been frozen for more than three and
+  a half years. That is weak evidence (one package, one maintainer), but it is the only market evidence there is for
   "fluent Result chains on UniTask", and it is not encouraging.
 
 ### 2.2 What hurts, grouped by the kind of thing that removes it
 
-Research A ranked 22 clusters from 367 cases. Grouped by what a library would have to ship (clusters and page counts
+Research A ranked 20 clusters from 282 cases and describes a 21st, P22, on why existing Result libraries are not
+adopted. Grouped by what a library would have to ship (clusters and page counts
 **cited** from Research A's ranked table; the grouping and the last column are **inference**):
 
 | What would remove it | Clusters (pages) | Needs a `Result` type? |
@@ -130,7 +131,7 @@ Research A ranked 22 clusters from 367 cases. Grouped by what a library would ha
 
 Two readings of this table matter more than any single row.
 
-**No cluster asks for composition.** None of the 22 clusters is "I cannot chain fallible operations" or "I lack
+**No cluster asks for composition.** None of the 21 clusters is "I cannot chain fallible operations" or "I lack
 `Map` and `Bind`". Research A's own reading is that "three of the top four are async and lifetime problems, not
 'error values' problems" (**cited**: A1, "What the evidence says about who suffers and why"). P22, the cluster about
 why existing Result libraries are *not* adopted (20 pages), lists "foreign style" and "overload ambiguity" among the
@@ -185,7 +186,7 @@ means only the owner of the type can.
 | F10 | A `default` result is a failure | P22 (20, "empty `default`") | **No** | section 2.3. An analyzer can flag the word `default`; it cannot see array elements, fields that were never assigned, or `out` parameters |
 | F11 | 0 B on the failure path with a struct or enum error, on every player | P22 (20, "allocation") | **No** on Unity 6 IL2CPP; nearly yes on Unity 7 | section 2.3 |
 | F12 | 0 B async on UniTask in guard style | P22 (20) | **Yes** on success | row AC: 0 B on three players. On failure F11 applies (row ACf: 256 B on Unity 6 IL2CPP) |
-| F13 | Fluent async combinators on UniTask and `Awaitable` | none of the 22 clusters | **Yes**, for whoever maintains the matrix | The frozen fork did it for CFE 2.38.0 (**cited**: positioning 2.3). State-passing overloads over CFE's public API were verified at 0 B on .NET (**cited**: positioning 6.0 b). **Not prototyped here** |
+| F13 | Fluent async combinators on UniTask and `Awaitable` | none of the 21 clusters | **Yes**, for whoever maintains the matrix | The frozen fork did it for CFE 2.38.0 (**cited**: positioning 2.3). State-passing overloads over CFE's public API were verified at 0 B on .NET (**cited**: positioning 6.0 b). **Not prototyped here** |
 | F14 | Lifetime helpers (owner destroyed means cancelled) | P02 (22) | **Yes** | **cited**: Research A, A3.1 ("helpers need no core type"). Not prototyped here |
 | F15 | A small IL2CPP footprint | P22 (20, "size") | **No** at Minimal stripping, the IL2CPP default; **yes** at High | section 6.5: the layer carries all of CFE at Minimal (plus 3.3–5.1 MB against Guard's 0.4–0.6 MB); at High the Companion build is smaller than the Guard build |
 | F16 | No dependency: install by git URL, no third-party repackaging of a NuGet package | P22 (20, "NuGet-only") | **No** | by construction; the consumer needs the OpenUPM scoped registry (**cited**: positioning 2.3) |
@@ -454,15 +455,18 @@ Guard has none.
 | Learning curve | Lowest: one idiom. The price is verbosity: the guard line is long, and it repeats. C# has no `?` operator and an `await`-based imitation was rejected with measurements (**cited**: Research B, finding 3) |
 | Unity 6 against Unity 7 | Smallest. The same C# 9 text on both; C# 14 adds one piece of sugar (section 5.8) |
 | CFE adds the same features | CFE has the idiom already. It cannot add the Unity kit to its NuGet package. If a third party ships "CFE for Unity", that is direction A built by someone else; Guard's answer is the defaults of section 3.1 |
-| Nobody switches | **The largest risk.** The idiom is so plain that a developer can say "I can write this struct myself", and Research A shows that they do (EN2-29: a type "that I find myself adding to all my projects"). The reason to install has to be the kit: the adapters and analyzers are what nobody writes for themselves. If the adapters turn out thin, Guard is a 300-line struct with a README. **Inference** |
+| Nobody switches | **The largest risk.** The idiom is so plain that a developer can say "I can write this struct myself", and Research A shows that they do (EN2-29: a type "that I find myself adding to all my projects"). The reason to install has to be the kit: the adapters and analyzers are what nobody writes for themselves. If the adapters turn out thin, Guard is a small struct with a README. **Inference** |
 | Fluent users | 1.x users who chose NOPE for chains get fewer of them (D2) |
 
 **What 1.x users lose and gain.** They lose the async combinators on UniTask and `Awaitable` (unless D2 chooses the
 add-on), the `…Safe` variants (replaced by `Try`), `Finally`, `Or`/`OrElse`, the LINQ query methods on `Maybe`
 (`Select`, `SelectMany`, `Where`) and the three 1.x namespaces. `Result.Of` becomes `Result.Try` and stops turning
 cancellation into a failure, which was a bug in 1.x (#59, **cited**: Research B, B5 axis 2). They gain `Error`, the
-adapters, the analyzers, an optional that is serializable and empty for destroyed objects, `default` as a failure, and
-a smaller player. There is no compatibility layer; that was agreed.
+adapters, the analyzers, an optional that is serializable and empty for destroyed objects, and `default` as a failure.
+The player no longer carries the 121 UniTask overloads, which the architecture audit measured at 575 kB of native code
+at the default stripping level, called or not (**cited**: architecture audit, A-10); a size comparison with 1.x on the
+same feature was not made (section 10). There is no compatibility
+layer; that was agreed.
 
 ### 4.3 Direction C: Railway
 
@@ -483,7 +487,7 @@ This is NOPE 1.x done properly: the same types as Guard, plus `Map`, `Bind`, `En
 
 | # | Killer feature | Pains (pages) | Layer on CFE? | Prototyped here |
 |---|---|---|---|---|
-| R1 | **Fluent async chains on UniTask and `Awaitable` at 0 B**, with state-passing overloads | none of the 22 clusters; P22 names "overload ambiguity" and "foreign style" as barriers | **Yes**, by whoever maintains the matrix (F13) | 22 UniTask methods; 0 B with static lambdas on three players (rows AR, ARs, SR). No `Awaitable` set was written |
+| R1 | **Fluent async chains on UniTask and `Awaitable` at 0 B**, with state-passing overloads | none of the 21 clusters; P22 names "overload ambiguity" and "foreign style" as barriers | **Yes**, by whoever maintains the matrix (F13) | 22 UniTask methods; 0 B with static lambdas on three players (rows AR, ARs, SR). No `Awaitable` set was written |
 | R2 | Everything in Guard (G1–G5) | as in 4.2 | as in 4.2 | as in 4.2 |
 
 **Plainly: the feature that distinguishes Railway from Guard passes the test and maps to no pain cluster.** A layer
@@ -746,7 +750,7 @@ its Guard-style version collects them in a list by hand and passes its checks
 ([`tasks-guard.txt`](prototypes/results/dotnet/tasks-guard.txt), **measured**). Research B describes an inline-first
 `ErrorList<E>` for this (B5, axis 1, option D); it is not prototyped (section 10).
 
-### 5.5 An async chain with cancellation (pains P02 to P04, 62 pages together)
+### 5.5 An async chain with cancellation (pains P02, P03 and P04: 22, 14 and 27 pages)
 
 A button claims the daily reward: log in, fetch the inventory, grant the reward. The object that owns the button can be
 destroyed at any await.
@@ -1060,7 +1064,7 @@ granularity, so small non-zero values (the 324 against 325 B of row ARc across p
    Unity 6 IL2CPP, 0.3 µs on Unity 7 IL2CPP, 83–89 ns on CoreCLR, and never below 560 B (rows AF, AFf). Research
    A's and the positioning report's finding that the gap comes from Unity 6's class library is confirmed.
 5. **Fluent against guard, same core.** The chain is 1.3–1.7 times slower than the guard when steps complete
-   synchronously and 1.2–1.5 times when one suspends, at 0 B both ways, provided the lambdas are `static` (rows AR,
+   synchronously and 1.3–1.5 times when one suspends, at 0 B both ways, provided the lambdas are `static` (rows AR,
    ARs, AG, SR, SG). Capturing lambdas add 152–324 B (row ARc). Synchronously, with a struct error, the fluent form is
    slightly faster than the guard on IL2CPP (rows G3, G1: 10.5–14.6 against 15.8–19.0 ns); the cause was not
    investigated. Speed does not separate Guard from Railway in either direction.
@@ -1068,7 +1072,8 @@ granularity, so small non-zero values (the 324 against 325 B of row ARc across p
    with an enum error (rows G1, G2). In absolute terms that is 9–14 ns per three steps and three orders of magnitude
    below a throw; in a per-frame inner loop it is the difference worth documenting (decision D6).
 7. **`Awaitable` is slow when it completes synchronously.** 0.5–1.1 µs per three-step pipeline against 57–120 ns on
-   UniTask, both 0 B (rows AA, AG). The positioning report found the same ratio (7–16 times). Adapters for I/O can be
+   UniTask, both 0 B (rows AA, AG). That is 4.5–15 times here; the positioning report found 7–16 times with
+   NOPE 1.x (its section 6.2, row 4). Adapters for I/O can be
    on `Awaitable` at no visible cost; a hot path should not be.
 8. **The liveness check costs about as much as Unity's own null check.** 3.4–5.2 ns for `Maybe<GameObject>` against
    1.7–4.0 ns for `go != null` (rows M4, M8). Research A had left this unmeasured. The engine-free form of the check
@@ -1154,8 +1159,9 @@ fluent `Task` chain. A NOPE 1.x row was **not** added.
 ## 7. Comparison
 
 Numbers are from section 6 unless a source is named. "Pages" in the first row are sums of Research A's cluster page
-counts; a page can sit in two clusters, so the sums are upper bounds and serve only to compare columns. The 20 ranked
-clusters sum to 284.
+counts; a page can sit in two clusters, so the sums are upper bounds and serve only to compare columns: the 122 and 85
+of the first row are 120 and 84 distinct URLs in Research A's [`evidence.jsonl`](research-a/evidence.jsonl). The 20
+ranked clusters sum to 284 (263 distinct URLs).
 
 | | A. Companion (A1) | B. Guard | C. Railway | CFE alone | No library |
 |---|---|---|---|---|---|
