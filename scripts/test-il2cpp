@@ -22,14 +22,14 @@ usage() {
 Usage: scripts/test-il2cpp [options]
 
 Builds a standalone IL2CPP test player with Unity Test Framework (using
--optimize+ for managed compilation by default) and executes it headlessly,
+-releaseCodeOptimization and -optimize+ by default) and executes it headlessly,
 collecting NUnit 3 XML results.
 
 Options:
   --editor <ver|path>     Unity Editor version or executable path (default: ProjectVersion.txt)
   --target <BuildTarget>  StandaloneOSX | StandaloneLinux64 | StandaloneWindows64 (default: host OS)
   --backend <backend>     Scripting backend: IL2CPP | Mono2x | CoreCLR (CoreCLR requires a Unity 7 editor; default: IL2CPP)
-  --debug-code            Omit -releaseCodeOptimization and -optimize+ (use Debug C# compilation)
+  --debug-code            Pass -debugCodeOptimization and omit -optimize+ (use Debug C# compilation)
   --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
   --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
   --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
@@ -40,22 +40,59 @@ Options:
 EOF
 }
 
+ARG_ERR=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --editor)      require_option_value "$1" $#; EDITOR_ARG="$2"; shift 2 ;;
-        --target)      require_option_value "$1" $#; BUILD_TARGET="$2"; shift 2 ;;
-        --backend)     require_option_value "$1" $#; SCRIPTING_BACKEND="$2"; shift 2 ;;
+        --editor)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            EDITOR_ARG="$2"; shift 2 ;;
+        --target)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            BUILD_TARGET="$2"; shift 2 ;;
+        --backend)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            SCRIPTING_BACKEND="$2"; shift 2 ;;
         --debug-code)  RELEASE_CODE_OPT=0; shift ;;
         --awaitable)   DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
-        --defines)     require_option_value "$1" $#; DEFINES_OVERRIDE="$2"; shift 2 ;;
-        --filter)      require_option_value "$1" $#; TEST_FILTER="$2"; shift 2 ;;
-        --timeout)     require_option_value "$1" $#; PLAYER_TIMEOUT="$2"; shift 2 ;;
-        --results-dir) require_option_value "$1" $#; RESULTS_DIR="$2"; shift 2 ;;
-        --build-dir)   require_option_value "$1" $#; BUILD_ROOT="$2"; shift 2 ;;
+        --defines)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            DEFINES_OVERRIDE="$2"; shift 2 ;;
+        --filter)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            TEST_FILTER="$2"; shift 2 ;;
+        --timeout)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            PLAYER_TIMEOUT="$2"; shift 2 ;;
+        --results-dir)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            RESULTS_DIR="$2"; shift 2 ;;
+        --build-dir)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            BUILD_ROOT="$2"; shift 2 ;;
         -h|--help)     usage; exit 0 ;;
-        *)             echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+        *)             ARG_ERR="Unknown option: $1"; break ;;
     esac
 done
+
+BACKEND_LC=$(printf '%s' "$SCRIPTING_BACKEND" | tr '[:upper:]' '[:lower:]')
+SUFFIX=""
+if [ -n "$DEFINES_OVERRIDE" ]; then
+    SUFFIX="-$(printf '%s' "$DEFINES_OVERRIDE" | tr ';,' '-' | tr '[:upper:]' '[:lower:]')"
+fi
+
+BUILD_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-build${SUFFIX}.log"
+RUN_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-player${SUFFIX}.log"
+STDOUT_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-player${SUFFIX}.stdout.log"
+RESULTS_XML="$RESULTS_DIR/${BACKEND_LC}-standalone${SUFFIX}.xml"
+
+# Delete stale target XML and logs first, before any check that can exit.
+rm -f "$RESULTS_XML" "$BUILD_LOG" "$RUN_LOG" "$STDOUT_LOG"
+
+if [ -n "$ARG_ERR" ]; then
+    echo "$ARG_ERR" >&2
+    usage >&2
+    exit 2
+fi
 
 validate_timeout "$PLAYER_TIMEOUT"
 
@@ -70,22 +107,15 @@ mkdir -p "$RESULTS_DIR/logs" "$BUILD_ROOT"
 # temporarily switches Standalone scripting backend and additional compiler args during the build.
 backup_project_settings "$REPO_ROOT"
 
-BACKEND_LC=$(printf '%s' "$SCRIPTING_BACKEND" | tr '[:upper:]' '[:lower:]')
-SUFFIX=""
 if [ -n "$DEFINES_OVERRIDE" ]; then
-    SUFFIX="-$(printf '%s' "$DEFINES_OVERRIDE" | tr ';,' '-' | tr '[:upper:]' '[:lower:]')"
     apply_standalone_defines "$REPO_ROOT" "$DEFINES_OVERRIDE"
 fi
 
 EXT=$(default_player_extension "$BUILD_TARGET")
 PLAYER_DIR="$BUILD_ROOT/${BUILD_TARGET}_${SCRIPTING_BACKEND}${SUFFIX}"
 PLAYER_PATH="$PLAYER_DIR/NOPETestPlayer${EXT}"
-BUILD_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-build${SUFFIX}.log"
-RUN_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-player${SUFFIX}.log"
-STDOUT_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-player${SUFFIX}.stdout.log"
-RESULTS_XML="$RESULTS_DIR/${BACKEND_LC}-standalone${SUFFIX}.xml"
 
-rm -rf "$PLAYER_DIR" "$RESULTS_XML" "$BUILD_LOG" "$RUN_LOG" "$STDOUT_LOG"
+rm -rf "$PLAYER_DIR"
 mkdir -p "$PLAYER_DIR"
 
 echo "[NOPE] Using Unity Editor: $UNITY_EXE"
@@ -105,7 +135,7 @@ set -- "$UNITY_EXE" \
 if [ "$RELEASE_CODE_OPT" = "1" ]; then
     set -- "$@" -releaseCodeOptimization
 else
-    set -- "$@" -nopeDebugCode
+    set -- "$@" -debugCodeOptimization -nopeDebugCode
 fi
 if [ -n "$TEST_FILTER" ]; then
     set -- "$@" -testFilter "$TEST_FILTER"
