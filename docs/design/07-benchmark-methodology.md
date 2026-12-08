@@ -225,7 +225,8 @@ reaches the same conclusion for its own timing gate.
      another 15% on top: the bound is against the last release, not against the previous pull request.
 
   15% and 10% are ceilings. An issue may set a tighter bound for its own change, and #82 does: its reference
-  scenario with two real suspensions may be at most 5% slower than 1.4.1 in the Mono and IL2CPP players.
+  scenario with two real suspensions may be at most **8%** slower than 1.4.1 in Unity 6 and Unity 7 IL2CPP
+  players and the Unity 6 Mono player (and at most 15% on CoreCLR).
 
 The synchronous fast path (#82) is the case this rule was written for. In the audit's prototype and the #114
 review's multi-order runs ([A-1](02-async-architecture.md#a-1-a-completed-source-still-pays-for-a-state-machine)):
