@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Line and branch coverage (coverlet), mutation score (Stryker.NET) and unreferenced public members
+    (tools/ApiCoverage), each summarized per runtime file and build region, and the baseline file
+    docs/testing/baseline.json. See Program.cs for the command line.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>NOPE.Tools.Measure</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/Shell.cs" Link="Shared/Shell.cs" />
+    <ProjectReference Include="../ApiCoverage/ApiCoverage.csproj" />
+    <InternalsVisibleTo Include="NOPE.Tools.Tests" />
+  </ItemGroup>
+</Project>

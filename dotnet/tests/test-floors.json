@@ -16,6 +16,10 @@
     "NOPE.TestKit.Tests": {
       "frameworks": ["net9.0"],
       "minPassed": 150
+    },
+    "NOPE.Tools.Tests": {
+      "frameworks": ["net9.0"],
+      "minPassed": 50
     }
   }
 }

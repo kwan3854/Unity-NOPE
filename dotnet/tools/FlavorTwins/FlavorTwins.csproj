@@ -9,4 +9,8 @@
     <RootNamespace>NOPE.Tools.FlavorTwins</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NOPE.Tools.Tests" />
+  </ItemGroup>
 </Project>

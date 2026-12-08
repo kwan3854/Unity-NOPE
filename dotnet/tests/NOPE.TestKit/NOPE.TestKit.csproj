@@ -21,6 +21,17 @@
   <ItemGroup>
     <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
     <PackageReference Include="UniTask" />
-    <PackageReference Include="NUnit" />
+  </ItemGroup>
+
+  <!--
+    The kit needs nunit.framework, but not as a PackageReference: Stryker takes every project with a
+    package reference to NUnit for a test project and then refuses to mutate it. PackageDownload puts
+    the package into the NuGet cache without referencing it; the assembly is referenced by path.
+  -->
+  <ItemGroup>
+    <PackageDownload Include="NUnit" Version="[$(NUnitVersion)]" />
+    <Reference Include="nunit.framework">
+      <HintPath>$(NuGetPackageRoot)nunit/$(NUnitVersion)/lib/netstandard2.0/nunit.framework.dll</HintPath>
+    </Reference>
   </ItemGroup>
 </Project>

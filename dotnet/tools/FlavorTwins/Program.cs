@@ -25,7 +25,7 @@ namespace NOPE.Tools.FlavorTwins
         private const string HeaderStart = "// Generated from ";
         private const string HeaderEnd = " by dotnet/tools/FlavorTwins. Do not edit: change that file and run the tool with `write`.";
 
-        private static int Main(string[] args)
+        internal static int Main(string[] args)
         {
             if (args.Length == 0 || (args[0] != "check" && args[0] != "write"))
             {
