@@ -4,8 +4,10 @@ Architecture and performance audit of NOPE 1.4.1 across Mono, IL2CPP and CoreCLR
 from it. Written for #41, part of the epic #40.
 
 - **Baseline:** `develop` @ `6abe4a6` (1.4.1).
-- **Measured on:** Apple M4 Max, macOS 26.4, .NET 9.0.3, Unity 6000.3.30f1 (Mono and IL2CPP) with UniTask
-  2.5.10, and a Unity 7000.0.0a23 CoreCLR player (.NET 10 preview) with UniTask 2.5.11.
+- **Measured on:** Apple M4 Max, macOS 26.4, .NET 9.0.3, Unity 6000.3.30f1 (Mono and IL2CPP *Faster runtime*,
+  *Release* compiler configuration, *Minimal* stripping) with UniTask 2.5.10, and a Unity 7000.0.0a23 CoreCLR
+  player (.NET 10 preview) with UniTask 2.5.11. IL2CPP *Master* numbers cited from the #114 review use the same
+  machine and Unity 6000.3.30f1.
 - **Evidence:** every performance claim links to a scenario in [`experiments/NopeAudit`](experiments/NopeAudit/README.md)
   and its raw table in [`results/SUMMARY.md`](experiments/NopeAudit/results/SUMMARY.md). Claims about other
   libraries were checked against their sources at the versions named in each document.

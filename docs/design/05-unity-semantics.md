@@ -73,10 +73,17 @@ check and a load per call there, on a path where IL2CPP today removes the `null`
 ([P-8](01-runtime-performance.md#p-8-null-checks-on-a-generic-t)). Before #110 is taken, the generated C++ for
 `Maybe<int>.From` must show no added work, or the value-type case moves out of the static read (for example
 behind `typeof(T).IsValueType`, if IL2CPP folds that per instantiation). Interfaces and `object` pay a virtual
-call. Option C also
-fixes `Maybe<IWeapon>` where the implementation is a `MonoBehaviour`, which option B cannot express, and it
-makes the Editor agree with the player for a missing component. It still only checks at construction: a
-`Maybe<T>` created before `Destroy(obj)` continues to hold the dead reference later.
+call — which also invokes user code (`Equals(null)`): a user override that dereferences its argument will throw
+out of `From` (and the implicit conversion), and one that returns `true` turns a live value into `None`. Option C
+makes the Editor agree with the player for a missing component and covers `Maybe<IWeapon>` automatically, though
+note that option B (`NOPE.Unity`) can also cover interface-typed holders through a `where T : class` helper that
+checks `value is UnityEngine.Object` at run time (because `NOPE.Unity` may reference `UnityEngine`).
+
+Option C reaches every path that constructs a `Maybe<T>` through `From`: not only `From` and the implicit
+conversion, but also `Map`, `Select`, `TryFirst`, `TryLast` and `TryFind` (contract rule X4). For example,
+`enemies.TryFirst()` on a list whose element 0 is destroyed and element 1 is alive returns `None` (neither the
+dead reference nor the first live enemy). It also only checks at construction: a `Maybe<T>` created before
+`Destroy(obj)` continues to hold the dead reference later.
 
 It is breaking because results change: code that today gets `HasValue == true` for a destroyed object and then
 handles the dead reference itself would get `None`.

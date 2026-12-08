@@ -59,8 +59,10 @@ Goal: the same API, measurably faster on Mono and IL2CPP, with the gates that ke
 
 Exit criteria, on the scenario set of [7. Benchmark methodology](07-benchmark-methodology.md):
 
-- Mono player and IL2CPP *Faster runtime*: S1–S3 and S6 (tuple) at least 1.5× faster than 1.4.1; S5 and A4 at
-  least 5×; A1 at least 1.5×.
+- Mono player and IL2CPP *Faster runtime* (*Release*): S1–S3 and S6 (tuple) at least 1.5× faster than 1.4.1; S5
+  and A4 at least 5×; A1 at least 1.5×. IL2CPP *Master* is measured before release (`#98` still wins 1.6–2.1×
+  there; `A1` measured 1.47×; `AggressiveInlining` is kept only where it does not regress *Master* or the
+  Mono vs *Master* trade is recorded).
 - CoreCLR: no scenario slower than 1.4.1 beyond the gate in either mode, except a declared worst case within
   its recorded bound ([7.3](07-benchmark-methodology.md#73-what-counts-as-a-regression)). For 1.5.0 that is A2
   for #82: at most 15% slower than 1.4.1 on the CoreCLR configurations and at most 10% on Mono and IL2CPP.
@@ -89,7 +91,7 @@ Goal: NOPE is pleasant next to the Cysharp stack and catches its own misuse.
 | Item | Issue | Depends on |
 |---|---|---|
 | State-passing overloads for the async-source shapes, unless they fit in 1.5.0 (see its size budget) | #81 | #101 |
-| State-passing overloads for the async-delegate shapes (carry `CancellationToken`) | #105 | #101, #81 |
+| State-passing overloads for the async-delegate shapes (carry `CancellationToken`) | #105 | #101, #81, #82 |
 | Opt-in cancellation propagation, `SuppressCancellationThrow` bridge | #106 | – |
 | Analyzers: must-use result first, then the others | #84 | #42 (solution) |
 | R3 adapter assembly; VContainer and MessagePipe as samples only | #88 | #43 (tests with R3 installed) |
@@ -104,6 +106,9 @@ Exit criteria:
   ones.
 - The R3 adapter's operators allocate nothing per item.
 - Analyzer rule NOPE001 has no false positives on the repository's own samples and tests.
+- IL2CPP package footprint at *Minimal* stripping is measured via #83 and kept within a recorded 1.6.0 size
+  budget: #106 adds about 65 KB (UniTask) / 44 KB (`Awaitable`), #105 adds about 100 KB (UniTask), and #81's
+  async-source shapes add 60–80 KB if deferred from 1.5.0.
 
 ### 2.0.0 (major): redesign from zero
 
@@ -185,7 +190,7 @@ of the Antigravity review of this audit.
 | Topic | Positioning | This audit | Review | Where it is decided |
 |---|---|---|---|---|
 | Parameter order of state-passing overloads | `(func, state)`, as in CFE's `TContext` overloads | State first, as in R3: IDE completion inside the lambda, and the lambda stays last | State first. CFE has `TContext` on six families only, so the migration value of its order is limited | #81 |
-| `Maybe<T>.From` and destroyed objects | Solve it in `NOPE.Unity` and stop there; changing `From` would need a type test per call and an engine reference | The helper first, then change `From` in 2.0: it needs neither (`Equals(null)` behind a per-`T` flag), and only it covers interface-typed holders | #85 first; #110 after feedback on 1.6 and a check that the per-`T` flag costs nothing for value types on IL2CPP | #110 (`2.0-design`) |
+| `Maybe<T>.From` and destroyed objects | Solve it in `NOPE.Unity` and stop there; changing `From` would need a type test per call and an engine reference | The helper first, then evaluate changing `From` in 2.0: it needs neither an engine reference nor a per-call type test (`Equals(null)` behind a per-`T` flag), but reaches `Map`/`Select`/`TryFirst`/`TryLast`/`TryFind`, runs user `Equals(null)` for interfaces/`object`, and `NOPE.Unity` can also cover interfaces via a `where T : class` check | Both reviews prefer shipping #85 first and waiting for 1.6 feedback plus an IL2CPP check on `Maybe<int>.From`; Opus notes option B can cover interfaces too | #110 (`2.0-design`) |
 | What the size gate measures | The file size of a reference scenario, 10% budget | The same, plus the package footprint with nothing called, measured on the code section: unused async overloads grow every default-stripped build and no scenario sees them | This audit | #83 |
 | Scope of #81 in 1.5.0 | Synchronous methods and async-source shapes, both backends | Synchronous methods in 1.5.0. The async-source shapes wait for the generator (#101) and fit the 1.5.0 size budget only with a written justification (about +35% instead of +24%), so by default they ship in 1.6.0 | The same | #81, #101 |
 | Role of the CoreCLR benchmark | A tripwire; player numbers are the product; timing gates wait for a quiet runner | It is the only gate cheap enough for every pull request. Allocation and checksums block from the first day; timing blocks once the runner's noise floor is below the threshold, with mixed mode run across execution orders (both scenario and variant orders, or shuffled) and gated on the range, and with two stated ways past it: a cross-runtime trade or a declared worst case measured across orders ([7.3](07-benchmark-methodology.md#73-what-counts-as-a-regression)) | Both reviews agree on the hybrid gate; the Opus review adds the B-4 order-range rule (until then only isolated-mode time blocks on a quiet runner) | #97 |
@@ -221,7 +226,7 @@ of the Antigravity review of this audit.
 |---|---|
 | A fast path changes exception or cancellation timing | Sync ≡ async equivalence tests over completed, pending, faulted and canceled sources (#52) before #82 merges. |
 | New overloads grow every default-stripped IL2CPP build, used or not (4.7 KB per UniTask overload, [A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)) | Package-footprint figure in #97; the cost model in [6.1](06-feature-candidates.md#61-the-cost-of-one-more-method); async `TState` overloads on the hot verbs only. |
-| `AggressiveInlining` grows IL2CPP binaries | Measured at 2,124 bytes across ~35 call sites (estimated 60–120 KB at 1,000–2,000 call sites, to be measured at larger scale by #83). Inlining stays limited to the list in [P-3](01-runtime-performance.md#p-3-aggressiveinlining-on-the-small-combinators). |
+| `AggressiveInlining` grows IL2CPP binaries and can regress *Master* | Measured at 2,124 B across ~35 call sites and 40–46 B per combinator call over 180 call sites (40–90 KB at 1,000–2,000 calls). Under IL2CPP *Master* it adds no gain and regressed S3 by 11–13% (review §2.4). Evaluate under *Master* before shipping (#98, [P-3](01-runtime-performance.md#p-3-aggressiveinlining-on-the-small-combinators)). |
 | Generated code drifts from the template | CI regenerates and fails on a diff (#101). |
 | UniTask detection, if #104 chooses it for 1.x, changes overload binding, hides exceptions in one `Tap` pattern, and adds code, for projects that had UniTask installed but not enabled in NOPE | Recommended: stay opt-in in 1.x. Otherwise: never detect where `NOPE_AWAITABLE` is defined, an opt-out symbol, and a release note that names all four changes ([K-1](03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)). |
 | A declared worst case (A2 for #82) erodes further with each change | Its bound is recorded against the last release, not the previous pull request ([7.3](07-benchmark-methodology.md#73-what-counts-as-a-regression)). |

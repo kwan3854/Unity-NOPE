@@ -10,14 +10,16 @@ Baseline: NOPE 1.4.1 (`develop` @ `6abe4a6`). Every number below comes from the 
 - **next+inline** is the prototype with `AggressiveInlining` on the small extension methods.
 
 All three run the same scenario source and must produce the same checksum. Times are the median nanoseconds for
-one pipeline (4–5 chained operations), measured on an Apple M4 Max with .NET 9.0.3 and Unity 6000.3.30f1.
+one pipeline (4–5 chained operations), measured on an Apple M4 Max with .NET 9.0.3 and Unity 6000.3.30f1 (IL2CPP
+builds use *Faster runtime*, *Release* compiler configuration, *Minimal* managed stripping unless *Master* is
+stated explicitly).
 
 ## 1.1 The short version
 
 | Runtime | What a `Map → Bind → Ensure → Tap → Match` pipeline costs today | What dominates |
 |---|---:|---|
 | CoreCLR (.NET 9 console, and a Unity 7000.0.0a23 player) | 4 ns | Delegate calls, and whatever dynamic PGO does not see through. |
-| IL2CPP, *Faster runtime* | 15 ns | Out-of-line calls to `Value`, `Error`, `Success`, `Failure`, plus delegate calls. |
+| IL2CPP, *Faster runtime* (*Release*) | 15 ns | Out-of-line calls to `Value`, `Error`, `Success`, `Failure`, plus delegate calls. |
 | Mono JIT (Unity player) | 49 ns | The same out-of-line calls, struct copies, and no inlining across them. |
 | IL2CPP, *Faster (smaller) builds* | 185 ns | Fully shared generic code: every value is handled through `memcpy` and run-time size lookups. |
 
@@ -110,7 +112,7 @@ that also sets up exception metadata. `Success`/`Failure` add one more call each
 
 **Evidence** (ns per pipeline, current → next → next+inline):
 
-| Scenario | CoreCLR isolated | Mono player | IL2CPP Faster runtime |
+| Scenario | CoreCLR isolated | Mono player | IL2CPP Faster runtime (*Release*) |
 |---|---:|---:|---:|
 | S1 `Result<int, enum>`, 100% ok | 3.99 → 2.14 → 2.14 | 48.6 → 33.0 → 28.1 | 15.3 → 9.3 → 7.1 |
 | S1 50% ok | 2.42 → 2.84 → 2.53 | 47.0 → 29.5 → 24.9 | 13.7 → 8.3 → 4.8 |
@@ -212,20 +214,23 @@ delegate call and a constructor. Inlined, the result never leaves registers betw
 across files when asked.
 
 **Evidence.** The `next → next+inline` columns above isolate this. Mono: 7–15% faster on S1–S3, 30% on the `Maybe`
-pipeline (S7: 42.5 → 29.5). IL2CPP: 24–42% faster on S1 and S3. CoreCLR: no change, in isolation or with mixed call sites, on .NET 9 or in
-the Unity 7 player. The JIT already inlines the prototype's bodies without being asked
-([P-1](#p-1-accessors-and-factories-are-called-out-of-line), point 3). The attribute is for Mono and IL2CPP.
+pipeline (S7: 42.5 → 29.5), and 1.76× faster in the 24-method X1 benchmark (54.7 → 31.0 ns). IL2CPP *Release*:
+24–42% faster on S1 and S3. IL2CPP *Master* (the compiler configuration Unity recommends for shipping builds,
+measured in the #114 review §2.4): **no gain, and S3 is 11–13% slower** (X2 and X3 up to 9% slower), while the
+underlying P-1/P-2 change (`current → next`) still wins 1.6–2.1×. CoreCLR: no change, in isolation or with mixed
+call sites, on .NET 9 or in the Unity 7 player; the JIT already inlines the prototype's bodies without being asked
+([P-1](#p-1-accessors-and-factories-are-called-out-of-line), point 3).
 
-**Cost.** Inlining copies code into every call site. Measured on the audit player (IL2CPP, *Faster runtime*,
-all 15 scenarios, the prototype without and with the attribute): the code compiled from C# grows from
-35,531,048 to 35,533,172 bytes, 2,124 bytes more. That is small next to what the async
-overloads cost ([A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)). It was measured
-over about 35 call sites and no chain longer than five steps. If it grows linearly with call sites, about
-60 bytes each, a game with 1,000 to 2,000 call sites pays 60 to 120 KB. That is an estimate; the size job of #83
-measures a larger call-site count before the attribute ships.
+**Cost.** Inlining copies code into every call site. Measured on the audit player (IL2CPP *Release*, *Faster
+runtime*, all 15 scenarios, ~35 call sites): compiled C# grows from 35,531,048 to 35,533,172 bytes (+2,124 B).
+Measured over 180 call sites in the #114 review (§2.3): about 200–230 B per five-step pipeline, roughly 40–46 B
+per combinator call — so 1,000 to 2,000 call sites pay 40 to 90 KB. That is small next to the async overloads
+([A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)) and a fair price on Mono, but buys
+nothing under IL2CPP *Master*.
 
-**Fix.** Mark the synchronous combinators listed above `AggressiveInlining`. Do not mark anything with a
-`try`/`catch`, a loop, or an `await`.
+**Fix.** Evaluate `AggressiveInlining` on the synchronous combinators listed above under IL2CPP *Master* as well
+as Mono (#98): keep the attribute only where it does not regress IL2CPP *Master*, or record the Mono vs *Master*
+trade explicitly. Do not mark anything with a `try`/`catch`, a loop, or an `await`.
 
 **Breaking?** No.
 **Issue:** #98.

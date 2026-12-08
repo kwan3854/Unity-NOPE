@@ -75,8 +75,8 @@ NOPE's verbs (`Map`, `Bind`, `Tap`, `Ensure`, `Match`, `MapError`, `Or`, `OrElse
 
 Rule for future API: an extension method whose receiver is a foreign type (`Observable<T>`, `UniTask<T>`,
 `IObjectResolver`, `ISubscriber<T>`) must not reuse a name that library defines on the same receiver. For R3 that
-excludes `Select`, `Where`, `Do`, `Catch`, `Cast`, `OfType`, `Materialize`, `WhereNotNull` and the rest of its
-operator list.
+excludes `Select`, `Where`, `Do`, `Catch`, `Cast`, `OfType`, `Materialize`, `WhereNotNull`, `Subscribe` and the
+rest of its operator list.
 
 ## 4.2 What each integration should offer
 
@@ -107,7 +107,7 @@ are natural stream types and working with them through `Select(r => r.Map(...))`
 | | `WhereFailure()`: `Observable<Result<T, E>>` → `Observable<E>` | |
 | | `WhereHasValue()`: `Observable<Maybe<T>>` → `Observable<T>` | `Choose` is the NOPE name for the same operation on `IEnumerable<Maybe<T>>`; offer both names or pick one in review |
 | Lift | `Map`, `Bind`, `Tap`, `MapError`, `Ensure` on `Observable<Result<T, E>>` | Same verbs as the UniTask "async source" shape; none is an R3 name |
-| Consume | `Subscribe(onSuccess, onFailure)` on `Observable<Result<T, E>>` | Plus the `TState` form, following R3's `Subscribe<T, TState>(state, ...)` convention |
+| Consume | `SubscribeResult(onSuccess, onFailure)` on `Observable<Result<T, E>>` | Plus the `TState` form, following R3's `Subscribe<T, TState>(state, ...)` parameter order. Named `SubscribeResult` (not `Subscribe`) per [E-3](#e-3-extension-method-names): naming it `Subscribe` collides with `R3.ObservableSubscribeExtensions.Subscribe<T>(Observable<T>, Action<T>, Action<R3.Result>)` (`CS0121` on two-lambda calls like `results.Subscribe(x => ..., e => ...)`). |
 | Convert | `R3.Result` → `Result<Unit, Exception>`; `Observable<T>.ToResultObservable(Func<Exception, E>)` | Turns `OnErrorResume` into failure values |
 
 Constraints:

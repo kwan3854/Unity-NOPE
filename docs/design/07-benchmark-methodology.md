@@ -119,8 +119,8 @@ processes. Two rules follow:
 | CoreCLR (.NET LTS/current) | BenchmarkDotNet | Every pull request that touches `Runtime/` |
 | CoreCLR in a Unity 7 player | Player build from an Editor in Release mode ([P-13](01-runtime-performance.md#p-13-unity-7-alpha-compiles-a-players-c-in-debug-mode-by-default)) | Nightly and before each release, once CI has a Unity 7 image |
 | Mono | Player build, or Unity's `mono` binary with the console host | Nightly and before each release |
-| IL2CPP *Faster runtime* | Player build | Nightly and before each release |
-| IL2CPP *Faster (smaller) builds* | Player build | Before each release, informational |
+| IL2CPP *Faster runtime* (*Release* nightly; *Master* before each release) | Player build | Nightly (*Release*) and before each release (*Master*) |
+| IL2CPP *Faster (smaller) builds* (*Release*) | Player build | Before each release, informational |
 
 The portable harness ([`MiniHarness.cs`](experiments/NopeAudit/src/Common/MiniHarness.cs)) exists because
 BenchmarkDotNet cannot run inside a player. It warms up for 300 ms per case, then measures 21 rounds of about
@@ -171,7 +171,8 @@ consists of ([`linkmap_diff.py`](experiments/NopeAudit/tools/linkmap_diff.py)).
 
 ### B-8. Results are published raw
 
-Every published number links to a table with the environment (CPU, OS, runtime versions), the commit, and all
+Every published number links to a table with the environment (CPU, OS, runtime versions, and for IL2CPP the
+compiler configuration *Release* or *Master* and managed stripping level), the commit, and all
 variants including the ones NOPE loses. Charts in the README are regenerated from those tables.
 
 ## 7.3 What counts as a regression

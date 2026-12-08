@@ -200,9 +200,15 @@ result.Bind(x => SaveAsync(x, ct));   // closure + delegate per call
 | Nothing | Closures stay | No |
 
 **Fix.** Async `TState` overloads for the shapes that take an async delegate. They depend on the code generator
-in A-9, because they multiply the hand-written surface.
+in A-9, because they multiply the hand-written surface. Adding them in 1.6 after 1.5's synchronous `TState`
+overloads (#81) carries the same overload-rebinding hazard probed in
+[K-1](03-packaging-and-assemblies.md#k-1-detect-unitask-automatically): `result.Map(ct, static (x, ct) => LoadAsync(x, ct))`
+compiles in 1.5 as `Result<UniTask<T>, E>` and rebinds in 1.6 to `UniTask<Result<T, E>>`, while
+`result.Tap(ct, static (x, ct) => SaveAsync(x, ct));` as a statement silently changes from synchronous
+fire-and-forget (`Action<T, TState>`) in 1.5 to an unawaited `UniTask` in 1.6. #105 therefore requires a
+compile-and-run check of 1.5-era call sites modeled on the K-1 probe.
 
-**Breaking?** No, additive.
+**Breaking?** No, additive (with the rebinding check above).
 **Issue:** #105.
 
 ### A-7. Cancellation becomes a failure value
@@ -243,6 +249,11 @@ The UniTask bridge in the same issue (`SuppressCancellationThrow()` then `ToMayb
 canceled") has one documented limit: `ToMaybe()` follows the `Maybe` rule that `null` is `None`, so for a
 reference type a canceled task and a task that completed with `null` both give `None`. Code that has to tell them
 apart keeps the tuple.
+
+**Code size.** Four verbs (`Result.Of`, `MapSafe`, `BindSafe`, `TapSafe`) × three async shapes × two backends is
+12 UniTask overloads (about 65 KB at IL2CPP *Minimal* stripping: 4.7 KB per overload plus 0.7 KB per fast-path
+entry) and 12 `Awaitable` overloads (about 44 KB at 3.7 KB each, [6.1](06-feature-candidates.md#61-the-cost-of-one-more-method)).
+#106 reports the IL2CPP package footprint before and after through #83 as part of the 1.6.0 size budget.
 
 The test audit filed the decision as #59 while this audit was running, with one detail worth keeping:
 cancellation of the *receiver* (`canceledTask.MapSafe(...)`) already propagates today, because only the callback
