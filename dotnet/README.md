@@ -10,6 +10,9 @@ dotnet build NOPE.sln -c Release           # analyzers as errors + public API ga
 dotnet test  NOPE.sln -c Release           # Unity test suite on CoreCLR (net8.0 + net9.0)
 dotnet format NOPE.sln --verify-no-changes # style gate (.editorconfig); drop the flag to fix
 dotnet run -c Release --project benchmarks/NOPE.Benchmarks -f net8.0 -- --filter '*' --job dry
+# executed-test gate, as in CI (old results are deleted first):
+rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-directory TestResults \
+  && python3 ../.github/scripts/check_test_counts.py --floors tests/test-floors.json --solution NOPE.sln TestResults/*.trx
 ```
 
 ## Layout
@@ -49,6 +52,10 @@ The test sources stay in `Assets/Tests` and are shared with Unity. Two Unity-onl
 - `[UnityTest]` (`tests/NOPE.Tests/Shims/UnityTestAttribute.cs`): an NUnit attribute that runs the returned `IEnumerator` to completion.
 - `UniTask.ToCoroutine/Delay/DelayFrame/WaitForSeconds/Run`: these depend on Unity's PlayerLoop or have Unity-only overloads, so the NuGet UniTask does not provide them. At build time `build/UnityTestSources.targets` copies the test files into `obj/` and redirects only those calls to `UniTaskCompat`. A `#line` directive keeps errors and stack traces pointing at the original file.
 
-The folders that are compiled are listed as `UnityTestFolder` items in `tests/NOPE.Tests/NOPE.Tests.csproj` (today `ResultTests` and `MaybeTests`, every subfolder included). The build fails if the list is empty, a listed folder has no `*.cs` file, or a folder under `Assets/Tests` with `*.cs` files is in neither `UnityTestFolder` nor `UnityTestFolderExcluded` (today `Runner` and `PerformanceBenchmarks`). After `dotnet test`, CI runs `.github/scripts/check_test_counts.py` on the TRX files: each project in `tests/test-floors.json` needs a result per target framework with at least `minPassed` passed tests (430 today), so a run where the tests were compiled out or filtered away fails even though `dotnet test` passed.
+The folders that are compiled are listed as `UnityTestFolder` items in `tests/NOPE.Tests/NOPE.Tests.csproj` (today `ResultTests`, `MaybeTests` and `Regression`, every subfolder included). The build fails if the list is empty, a listed folder has no `*.cs` file, a folder under `Assets/Tests` with `*.cs` files is in neither `UnityTestFolder` nor `UnityTestFolderExcluded` (today `Runner` and `PerformanceBenchmarks`), or a `*.cs` file sits directly in `Assets/Tests`. CI empties `TestResults`, runs `dotnet test NOPE.sln` and then `.github/scripts/check_test_counts.py --solution NOPE.sln` on the TRX files:
+
+- each project in `tests/test-floors.json` needs one result per target framework, with at least `minPassed` passed and at least `minPassed` executed tests (456 today; one number or one per framework; skipped or not-run tests do not count) and at most `maxAboveFloor` (10) more, so a run where the tests were compiled out or filtered away fails even though `dotnet test` passed, and a floor that is no longer raised is noticed;
+- a result for a project or framework that is not listed fails;
+- every project file (`*.csproj`, `*.fsproj`, `*.vbproj`) under `dotnet/` must be in `NOPE.sln`, every entry of `test-floors.json` must name a project of `NOPE.sln`, every test project there needs an entry, and each entry lists exactly the project's `TargetFrameworks`.
 
 So async tests still await truly pending work here (thread-pool continuations), but this run does not cover PlayerLoop/main-thread behavior. The Unity runs (Mono / IL2CPP) cover that.
