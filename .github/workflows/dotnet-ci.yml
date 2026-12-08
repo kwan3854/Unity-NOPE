@@ -209,17 +209,8 @@ jobs:
           --awaitable TestResults/nunit/NOPE.Tests.Awaitable.xml --exceptions tests/flavor-parity-exceptions.txt
       - name: What the change touches
         id: changes
-        run: |
-          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
-            echo "measure=true" >> "$GITHUB_OUTPUT"; echo "a $GITHUB_EVENT_NAME run measures always"; exit 0
-          fi
-          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed-files.txt"
-          cat "$RUNNER_TEMP/changed-files.txt"
-          if grep -qE '^(Packages/Unity-NOPE/Runtime/|Assets/Tests/|dotnet/|docs/testing/baseline\.json$|\.github/scripts/check_baseline\.py$|\.github/workflows/dotnet-ci\.yml$)' "$RUNNER_TEMP/changed-files.txt"; then
-            echo "measure=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "measure=false" >> "$GITHUB_OUTPUT"
-          fi
+        # Mutation and coverage only when a pull request touches the runtime, the tests, the tools or the baseline.
+        run: python3 -B ../.github/scripts/suite_gates_scope.py --base HEAD^1 --event "$GITHUB_EVENT_NAME" --github-output "$GITHUB_OUTPUT"
       - name: Measure mutation score and coverage (Stryker.NET and coverlet, one run each, both builds)
         id: measure
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outputs.measure == 'true' }}
@@ -230,7 +221,7 @@ jobs:
           if [ "${{ steps.changes.outputs.measure }}" = true ]; then
             input=(--measured artifacts/suite-gates/measured.json)
           else
-            input=(--not-measured "this change touches no runtime, test or tool file")
+            input=(--not-measured "${{ steps.changes.outputs.why }}")
           fi
           python3 -B ../.github/scripts/check_baseline.py --root .. --baseline ../docs/testing/baseline.json "${input[@]}" \
             --base-ref HEAD^1 --summary "$GITHUB_STEP_SUMMARY" \

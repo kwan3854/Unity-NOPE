@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_baseline as cb  # noqa: E402
+import suite_gates_scope as scope  # noqa: E402
 
 
 def entry(file, region="NOPE_UNITASK", mutants=10, killed=8, lines=20, covered=18, branches=10, bcovered=6, members=3, unref=1):
@@ -153,6 +154,28 @@ class LoosenedTests(unittest.TestCase):
         git(self.root, "commit", "-q", "-am", "no list")
         self.write("dotnet/tests/flavor-parity-exceptions.txt", "N.T.A_UniTask_B  #63 why\nN.T.C_UniTask_D  #63 why\n")
         self.assertEqual(cb.loosened(self.root, "HEAD"), ["dotnet/tests/flavor-parity-exceptions.txt is new in this change (2 lines)"])
+
+
+class ScopeTests(unittest.TestCase):
+    def test_only_a_change_to_what_is_measured_measures(self):
+        for paths, expected in (
+                (["README.md", "docs/testing/README.md", "Packages/Unity-NOPE/CHANGELOG.md"], False),
+                (["ProjectSettings/ProjectSettings.asset", ".github/workflows/unity-tests.yml"], False),
+                (["docs/testing/not-yet-referenced.unitask.txt"], False),
+                (["README.md", "Packages/Unity-NOPE/Runtime/Core/Result/Result.cs"], True),
+                (["Assets/Tests/Suite/Result/MapTests.cs"], True),
+                (["dotnet/tools/Measure/Program.cs"], True),
+                (["docs/testing/baseline.json"], True),
+                ([".github/scripts/check_baseline.py"], True),
+                ([".github/workflows/dotnet-ci.yml"], True),
+                ([], False)):
+            self.assertEqual(scope.needs_measurement(paths), expected, paths)
+
+    def test_a_push_always_measures(self):
+        out = Path(tempfile.mkdtemp(), "out")
+        with contextlib.redirect_stdout(io.StringIO()):
+            scope.main(["--base", "HEAD^1", "--event", "push", "--github-output", str(out)])
+        self.assertIn("measure=true\n", out.read_text(encoding="utf-8"))
 
 
 class CommandLineTests(unittest.TestCase):
