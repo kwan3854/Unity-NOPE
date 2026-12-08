@@ -117,7 +117,9 @@ jobs:
           containerRegistryImageVersion: '4'
           testMode: all
           artifactsPath: TestResults/ci-mono-${{ matrix.unityVersion }}
-          customParameters: '-testCategory !Performance'
+          # -releaseCodeOptimization: without it the editor compiles C# without optimizations, every async method
+          # allocates its state machine, and the allocation suite (#72) fails with a message that names this option.
+          customParameters: '-testCategory !Performance -releaseCodeOptimization'
 
       - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
         # A Unity run passes even when almost nothing ran (#122). A failed test already fails the step above,

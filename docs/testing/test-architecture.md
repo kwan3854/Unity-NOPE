@@ -311,14 +311,17 @@ The prototype's law tests run under IL2CPP unchanged (§11).
 
 ```csharp
 AllocAssert.Zero(() => _sink = Ok.Map(x => x + 1), "Result.Map (success)");
+AllocAssert.Bytes(104, () => _sink = Ok.MapSafe(x => x + 1, e => e.Message), "Result.MapSafe (success)");   // exact where the runtime counts bytes
 AllocAssert.Allocates(() => _sink = Ok.MapSafe(x => x + 1, e => e.Message), "Result.MapSafe (closure + delegate)");
-long bytes = AllocAssert.BytesPerCall(() => …);   // CoreCLR only
+AllocMeasurement measured = AllocAssert.Measured(() => …);   // for recording: allocated or not, and the bytes where they are counted
 ```
 
 | Runtime | Measurement | Resolution |
 |---|---|---|
-| .NET (CoreCLR) | `GC.GetAllocatedBytesForCurrentThread()` delta over 64 calls after 16 warm-up calls | bytes: zero and exact budgets (`MapSafe`, synchronous: 104 B per call today) |
-| Unity Mono, IL2CPP, Unity 7 | `Assert.That(() => …, Is.Not.AllocatingGCMemory())` (GC.Alloc recorder of the Unity Test Framework) | allocates / does not allocate |
+| .NET (CoreCLR), and Unity 7 on CoreCLR | `GC.GetAllocatedBytesForCurrentThread()` delta over 64 calls after 16 warm-up calls | bytes of the calling thread, exact: zero and exact numbers (`MapSafe`, synchronous: 104 B per call today) |
+| Unity Mono, IL2CPP | The GC.Alloc recorder of the Unity Test Framework (`Is.AllocatingGCMemory()`), filtered to the calling thread; for the size the profiler counter "GC Allocated In Frame" | allocates / does not allocate, exact for the thread; bytes of every thread, so a number is the smallest of repeated measurements |
+
+The suite (#72) asserts exact bytes on .NET and "nothing" or "something" in Unity, and records the Unity bytes in [allocation-baseline.md](allocation-baseline.md). How a case is written: [README.md](README.md#the-allocation-suite).
 
 Four things the prototype taught, all of which are part of the design:
 
@@ -336,9 +339,9 @@ Four things the prototype taught, all of which are part of the design:
    | `GC.GetTotalMemory(false)` delta for 64 objects | 0 | 0 |
    | Builds with test assemblies | yes | only without `com.unity.inputsystem` 1.20.0, whose test hooks need a development build |
 
-   So allocation tests run in development players with `-optimize+`. The byte counter of `ProfilerRecorder` makes exact budgets possible on IL2CPP as well; #72 adopts it where it is valid.
+   So allocation tests run in development players with `-optimize+`. The byte counter of `ProfilerRecorder` gives the size of an allocation on Mono and IL2CPP as well; #72 records it per runtime. It counts every thread, so the suite does not assert it: in Unity a case asserts only whether the calling thread allocated.
 
-Scope of the allocation suite (#72): the synchronous overloads with non-capturing callbacks, and the asynchronous overloads on already completed inputs. The numbers asserted are **today's** numbers, as regression guards. Budgets for 2.x are #41's decision; this suite is how they will be enforced.
+Scope of the allocation suite (#72): every public member, one case per path: the synchronous overloads with non-capturing callbacks, the asynchronous overloads on already completed inputs, and one pending input per family and flavor (.NET only, a baseline). The numbers asserted are **today's** numbers, as regression guards; they are listed in [allocation-baseline.md](allocation-baseline.md). Budgets are #41's decision; this suite is how they will be enforced.
 
 ## 9. API → test coverage
 

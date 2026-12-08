@@ -2,7 +2,7 @@ using System;
 using System.Globalization;
 using System.Threading.Tasks;
 using NUnit.Framework;
-#if UNITY_5_3_OR_NEWER
+#if UNITY_5_3_OR_NEWER && !ENABLE_CORECLR
 using Unity.Profiling;
 using UnityEngine.TestTools.Constraints;
 #endif
@@ -52,11 +52,10 @@ namespace NOPE.TestKit
 
     /// <summary>
     /// Asserts what a delegate allocates on the managed heap, with the measurement each runtime offers:
-    /// .NET: GC.GetAllocatedBytesForCurrentThread, exact to the byte;
-    /// Unity (Mono, IL2CPP, CoreCLR): the GC.Alloc recorder of the Unity Test Framework, which counts the
-    /// allocations of the calling thread. For their size: on CoreCLR (Unity 7) the counter of .NET; on Mono
-    /// and IL2CPP the profiler counter "GC Allocated In Frame" where it is valid (the editor and development
-    /// players), which counts the allocations of every thread.
+    /// .NET, and Unity 7 on CoreCLR: GC.GetAllocatedBytesForCurrentThread, exact to the byte;
+    /// Unity on Mono and IL2CPP: the GC.Alloc recorder of the Unity Test Framework, which counts the
+    /// allocations of the calling thread, and for their size the profiler counter "GC Allocated In Frame",
+    /// which counts the allocations of every thread. Both need the profiler: the editor or a development player.
     /// The delegate is warmed up first, so one-time costs (JIT, static lambda caches, pools) do not count.
     /// </summary>
     public static class AllocAssert
@@ -68,7 +67,7 @@ namespace NOPE.TestKit
         private static int _intSink;
         private static bool _canaryPassed;
         private static bool? _optimizedCode;
-#if UNITY_5_3_OR_NEWER
+#if UNITY_5_3_OR_NEWER && !ENABLE_CORECLR
         private static bool? _countsBytes;
 #endif
 
@@ -89,9 +88,10 @@ namespace NOPE.TestKit
 
         /// <summary>
         /// True when this runtime counts the bytes of an allocation, so that <see cref="Bytes"/> can be
-        /// checked: always on .NET; in Unity where the byte counter is valid and sees the canary.
+        /// checked: always on .NET and on Unity's CoreCLR; on Unity's Mono and IL2CPP where the byte counter
+        /// is valid and sees the canary.
         /// </summary>
-#if UNITY_5_3_OR_NEWER
+#if UNITY_5_3_OR_NEWER && !ENABLE_CORECLR
         public static bool CountsBytes
         {
             get
@@ -119,7 +119,7 @@ namespace NOPE.TestKit
         public static void Bytes(long expected, Action action, string what)
         {
             EnsureMeasurementWorks();
-#if UNITY_5_3_OR_NEWER
+#if UNITY_5_3_OR_NEWER && !ENABLE_CORECLR
             if (!CountsBytes)
             {
                 throw new AssertionException(
@@ -204,24 +204,11 @@ namespace NOPE.TestKit
         private static AllocMeasurement MeasureCore(Action action)
         {
             for (var i = 0; i < WarmupIterations; i++) action();
-#if UNITY_5_3_OR_NEWER
-            // The recorder counts the allocations of this thread (what Is.AllocatingGCMemory() uses); the bytes are
-            // read inside the same calls.
-            long bytes = -1;
-#if ENABLE_CORECLR
-            // Unity 7 on CoreCLR: the counter of .NET, exact and for this thread only. Never under IL2CPP, where the
-            // call aborts the player; on Unity's Mono it always returns 0.
-            TestDelegate measured = () =>
-            {
-                var before = GC.GetAllocatedBytesForCurrentThread();
-                for (var i = 0; i < MeasuredIterations; i++) action();
-                bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-            };
-            var allocated = new AllocatingGCMemoryConstraint().ApplyTo(measured).IsSuccess;
-            return new AllocMeasurement(allocated, bytes, MeasuredIterations);
-#else
-            // Mono and IL2CPP: a profiler counter in bytes. It counts every thread, and it is not valid in a
+#if UNITY_5_3_OR_NEWER && !ENABLE_CORECLR
+            // The recorder counts the allocations of this thread (what Is.AllocatingGCMemory() uses). The bytes are
+            // read inside the same calls from a profiler counter, which counts every thread and is not valid in a
             // non-development player.
+            long bytes = -1;
             using (var counter = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame"))
             {
                 var counted = counter.Valid;
@@ -234,8 +221,9 @@ namespace NOPE.TestKit
                 var allocated = new AllocatingGCMemoryConstraint().ApplyTo(measured).IsSuccess;
                 return new AllocMeasurement(allocated, bytes, MeasuredIterations);
             }
-#endif
 #else
+            // .NET, and Unity 7 on CoreCLR (with or without the profiler): exact, and for this thread only. Never
+            // under IL2CPP, where the call aborts the player; on Unity's Mono it always returns 0.
             var before = GC.GetAllocatedBytesForCurrentThread();
             for (var i = 0; i < MeasuredIterations; i++) action();
             var total = GC.GetAllocatedBytesForCurrentThread() - before;

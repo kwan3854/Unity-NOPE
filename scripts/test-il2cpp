@@ -11,6 +11,7 @@ EDITOR_ARG=""
 BUILD_TARGET=$(default_standalone_target)
 SCRIPTING_BACKEND="IL2CPP"
 RELEASE_CODE_OPT=1
+NON_DEVELOPMENT=0
 DEFINES_OVERRIDE="${NOPE_DEFINES:-}"
 TEST_FILTER=""
 PLAYER_TIMEOUT="${NOPE_PLAYER_TIMEOUT:-300}"
@@ -30,6 +31,8 @@ Options:
   --target <BuildTarget>  StandaloneOSX | StandaloneLinux64 | StandaloneWindows64 (default: host OS)
   --backend <backend>     Scripting backend: IL2CPP | Mono2x | CoreCLR (CoreCLR requires a Unity 7 editor; default: IL2CPP)
   --debug-code            Pass -debugCodeOptimization and omit -optimize+ (use Debug C# compilation)
+  --non-development       Build a non-development player. Not a test configuration: Mono and IL2CPP
+                          record no allocations there, so the allocation tests fail (their canary).
   --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
   --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
   --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
@@ -53,6 +56,7 @@ while [ $# -gt 0 ]; do
             if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
             SCRIPTING_BACKEND="$2"; shift 2 ;;
         --debug-code)  RELEASE_CODE_OPT=0; shift ;;
+        --non-development) NON_DEVELOPMENT=1; shift ;;
         --awaitable)   DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
         --defines)
             if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
@@ -78,6 +82,9 @@ BACKEND_LC=$(printf '%s' "$SCRIPTING_BACKEND" | tr '[:upper:]' '[:lower:]')
 SUFFIX=""
 if [ -n "$DEFINES_OVERRIDE" ]; then
     SUFFIX="-$(printf '%s' "$DEFINES_OVERRIDE" | tr ';,' '-' | tr '[:upper:]' '[:lower:]')"
+fi
+if [ "$NON_DEVELOPMENT" = "1" ]; then
+    SUFFIX="${SUFFIX}-nondevelopment"
 fi
 
 BUILD_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-build${SUFFIX}.log"
@@ -136,6 +143,9 @@ if [ "$RELEASE_CODE_OPT" = "1" ]; then
     set -- "$@" -releaseCodeOptimization
 else
     set -- "$@" -debugCodeOptimization -nopeDebugCode
+fi
+if [ "$NON_DEVELOPMENT" = "1" ]; then
+    set -- "$@" -nopeNonDevelopmentPlayer
 fi
 if [ -n "$TEST_FILTER" ]; then
     set -- "$@" -testFilter "$TEST_FILTER"
