@@ -15,14 +15,8 @@ namespace NOPE.Tests.Suite.Laws
         [Test]
         public void Functor_ResultMap_Identity()
         {
-            // DEMO for PR #143, reverted by the next commit: with any run but the default one, this law fails on
-            // Success(int.MaxValue), so that the nightly job's failure issue can be shown working.
-            Property.Check(LawInputs.ResultIntStr, r =>
-            {
-                Expect.Equal(r.Map(x => x), r);
-                if (!PropertyRun.Current.IsDefault && r.IsSuccess && r.Value == int.MaxValue)
-                    Expect.Equal(r.Value, 0, "seeded demo failure (PR #143): Success(int.MaxValue)");
-            }).AssertInputs(0x3ED7A1F4C5BADAD7UL);
+            Property.Check(LawInputs.ResultIntStr, r => Expect.Equal(r.Map(x => x), r))
+                .AssertInputs(0x3ED7A1F4C5BADAD7UL);
         }
 
         [Test]
