@@ -134,10 +134,11 @@ namespace NOPE.Tests.Suite.UnitySmoke
                 Assert.That(maybeGo.HasValue, Is.True);
                 Assert.That(maybeGo == Maybe<GameObject>.None, Is.False);
 
-                while (!pendingAsync.IsCompleted)
+                var pendingAwaiter = pendingAsync.GetAwaiter();
+                while (!pendingAwaiter.IsCompleted)
                     yield return null;
 
-                Expect.Equal(pendingAsync.GetAwaiter().GetResult(), Maybe<GameObject>.None);
+                Expect.Equal(pendingAwaiter.GetResult(), Maybe<GameObject>.None);
             }
             finally
             {
