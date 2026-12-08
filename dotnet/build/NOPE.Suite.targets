@@ -1,0 +1,26 @@
+<Project>
+  <!--
+    The suite of docs/testing/test-architecture.md: Assets/Tests/TestKit (the test kit) and
+    Assets/Tests/Suite (the tests). The files are compiled as they are, from where Unity compiles
+    them: no copies, no rewriting. They are C# 9 and use only the NUnit API that Unity's NUnit 3.5 has.
+
+    Each importing project is one define combination, as in build/NOPE.Runtime.targets:
+      tests/NOPE.Tests            NOPE_UNITASK    (plus the legacy tests)
+      tests/NOPE.Tests.Awaitable  NOPE_AWAITABLE  (against the behavioral Awaitable double)
+      tests/NOPE.Tests.Plain      no defines      (the synchronous suite needs neither package)
+
+    Inputs (set before importing): NopeSuiteKit=false to leave out TestKit (tests/NOPE.TestKit.Tests
+    references the kit as an assembly instead), NopeSuiteDir to compile only a part of Suite.
+  -->
+  <PropertyGroup>
+    <NopeSuiteDir Condition="'$(NopeSuiteDir)' == ''">Suite/</NopeSuiteDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(NopeSuiteKit)' != 'false'">
+    <Compile Include="$(NopeTestsDir)TestKit/**/*.cs" Link="TestKit/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(NopeTestsDir)$(NopeSuiteDir)**/*.cs" Link="$(NopeSuiteDir)%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>
