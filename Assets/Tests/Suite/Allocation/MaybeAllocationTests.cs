@@ -1,0 +1,245 @@
+using System.Collections.Generic;
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Core.Result;
+using NUnit.Framework;
+
+namespace NOPE.Tests.Suite.Allocation
+{
+    /// <summary>
+    /// The synchronous API of Maybe: the type, the extension methods, the LINQ operators and the collection
+    /// helpers. One test per family; every member on its paths (AllocationFixture explains a case).
+    /// </summary>
+    public sealed class MaybeAllocationTests : AllocationFixture
+    {
+        private static readonly object BoxedSome = Maybe<int>.From(1);
+        private static readonly object NotAMaybe = "text";
+
+        [Test]
+        public void MaybeType_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("Maybe<T>.From(T)")
+                    .Zero("a value", () => Keep(Maybe<int>.From(1)))
+                    .Zero("a null reference", () => Keep(Maybe<string>.From(null))),
+                Member("Maybe<T>.None")
+                    .Zero("read", () => Keep(Maybe<int>.None)),
+                Member("Maybe<T>.op_Implicit(T)")
+                    .Zero("a value", () => Keep((Maybe<int>)1)),
+                Member("Maybe<T>.HasValue")
+                    .Zero("value", () => Keep(Some.HasValue))
+                    .Zero("none", () => Keep(None.HasValue)),
+                Member("Maybe<T>.HasNoValue")
+                    .Zero("value", () => Keep(Some.HasNoValue))
+                    .Zero("none", () => Keep(None.HasNoValue)),
+                Member("Maybe<T>.Value")
+                    .Zero("value", () => Keep(Some.Value))
+                    .NotMeasured("none", Throws),
+                Member("Maybe<T>.Equals(Maybe<T>)")
+                    .Zero("value and value", () => Keep(Some.Equals(SomeAgain)))
+                    .Zero("value and none", () => Keep(Some.Equals(None)))
+                    .Zero("none and none", () => Keep(None.Equals(OtherNone))),
+                Member("Maybe<T>.Equals(object)")
+                    .Zero("a boxed Maybe", () => Keep(Some.Equals(BoxedSome)))
+                    .Zero("another type", () => Keep(Some.Equals(NotAMaybe)))
+                    .Zero("null", () => Keep(Some.Equals(null))),
+                Member("Maybe<T>.GetHashCode()")
+                    .Zero("value", () => Keep(Some.GetHashCode()))
+                    .Zero("none", () => Keep(None.GetHashCode())),
+                Member("Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)")
+                    .Zero("equal", () => Keep(Some == SomeAgain))
+                    .Zero("different", () => Keep(Some == None)),
+                Member("Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)")
+                    .Zero("equal", () => Keep(None != OtherNone))
+                    .Zero("different", () => Keep(Some != None)));
+        }
+
+        [Test]
+        public void Map_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.Map(Maybe<TOriginal>, Func<TOriginal, TNew>)")
+                    .Zero("value", () => Keep(Some.Map(x => x + 1)))
+                    .Zero("none", () => Keep(None.Map(x => x + 1))));
+        }
+
+        [Test]
+        public void Bind_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)")
+                    .Zero("value", () => Keep(Some.Bind(x => Maybe<int>.From(x + 1))))
+                    .Zero("none", () => Keep(None.Bind(x => Maybe<int>.From(x + 1)))));
+        }
+
+        [Test]
+        public void Tap_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.Tap(Maybe<T>, Action<T>)")
+                    .Zero("value", () => Keep(Some.Tap(x => Keep(x))))
+                    .Zero("none", () => Keep(None.Tap(x => Keep(x)))));
+        }
+
+        [Test]
+        public void Match_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<TResult>)")
+                    .Zero("value", () => Keep(Some.Match(x => x, () => -1)))
+                    .Zero("none", () => Keep(None.Match(x => x, () => -1))));
+        }
+
+        [Test]
+        public void Finally_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.Finally(Maybe<T>, Action<Maybe<T>>)")
+                    .Zero("value", () => Keep(Some.Finally(m => Keep(m.HasValue))))
+                    .Zero("none", () => Keep(None.Finally(m => Keep(m.HasValue)))));
+        }
+
+        [Test]
+        public void OrElse_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.OrElse(Maybe<T>, Func<Maybe<T>>)")
+                    .Zero("value", () => Keep(Some.OrElse(() => SomeAgain)))
+                    .Zero("none", () => Keep(None.OrElse(() => SomeAgain))),
+                Member("MaybeExtensions.OrElse(Maybe<T>, Func<Result<T, E>>)")
+                    .Zero("value", () => Keep(Some.OrElse(() => Err)))
+                    .Zero("none", () => Keep(None.OrElse(() => Err))));
+        }
+
+        [Test]
+        public void ToResult_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.ToResult(Maybe<T>, E)")
+                    .Zero("value", () => Keep(Some.ToResult("e1")))
+                    .Zero("none", () => Keep(None.ToResult("e1"))));
+        }
+
+        [Test]
+        public void TryGetValue_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.TryGetValue(Maybe<T>, out T)")
+                    .Zero("value", () => Keep(Some.TryGetValue(out _)))
+                    .Zero("none", () => Keep(None.TryGetValue(out _))));
+        }
+
+        [Test]
+        public void Select_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeSelectExtensions.Select(Maybe<T>, Func<T, TResult>)")
+                    .Zero("value", () => Keep(Some.Select(x => x + 1)))
+                    .Zero("none", () => Keep(None.Select(x => x + 1))));
+        }
+
+        [Test]
+        public void SelectMany_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)")
+                    .Zero("value, then value", () => Keep(Some.SelectMany(x => SomeAgain, (x, y) => x + y)))
+                    .Zero("value, then none", () => Keep(Some.SelectMany(x => OtherNone, (x, y) => x + y)))
+                    .Zero("none", () => Keep(None.SelectMany(x => SomeAgain, (x, y) => x + y))));
+        }
+
+        [Test]
+        public void Where_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeWhereExtensions.Where(Maybe<T>, Func<T, bool>)")
+                    .Zero("value, the predicate holds", () => Keep(Some.Where(x => x > 0)))
+                    .Zero("value, the predicate fails", () => Keep(Some.Where(x => x < 0)))
+                    .Zero("none", () => Keep(None.Where(x => x > 0))));
+        }
+
+        [Test]
+        public void Execute_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeUtilExtensions.Execute(Maybe<T>, Action<T>)")
+                    .Zero("value", () => Keep(Some.Execute(x => Keep(x))))
+                    .Zero("none", () => Keep(None.Execute(x => Keep(x)))),
+                Member("MaybeUtilExtensions.ExecuteNoValue(Maybe<T>, Action)")
+                    .Zero("value", () => Keep(Some.ExecuteNoValue(() => { })))
+                    .Zero("none", () => Keep(None.ExecuteNoValue(() => { }))));
+        }
+
+        [Test]
+        public void Or_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeUtilExtensions.Or(Maybe<T>, Maybe<T>)")
+                    .Zero("value", () => Keep(Some.Or(SomeAgain)))
+                    .Zero("none", () => Keep(None.Or(SomeAgain))),
+                Member("MaybeUtilExtensions.Or(Maybe<T>, T)")
+                    .Zero("value", () => Keep(Some.Or(2)))
+                    .Zero("none", () => Keep(None.Or(2))));
+        }
+
+        [Test]
+        public void GetValueOr_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeUtilExtensions.GetValueOrDefault(Maybe<T>, T)")
+                    .Zero("value", () => Keep(Some.GetValueOrDefault(7)))
+                    .Zero("none", () => Keep(None.GetValueOrDefault(7))),
+                Member("MaybeUtilExtensions.GetValueOrThrow(Maybe<T>, Exception)")
+                    .Zero("value", () => Keep(Some.GetValueOrThrow(Missing)))
+                    .NotMeasured("none", Throws));
+        }
+
+        [Test]
+        public void TryFind_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeDictionaryExtensions.TryFind(IDictionary<TKey, TValue>, TKey)")
+                    .Zero("the key exists", () => Keep(Lookup.TryFind(1)))
+                    .Zero("the key is missing", () => Keep(Lookup.TryFind(9))));
+        }
+
+        [Test]
+        public void TryFirst_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)")
+                    .Bytes(32, "an array", () => Keep(Numbers.TryFirst())).Note(Enumerator)
+                    .Bytes(40, "a List<T>", () => Keep(NumberList.TryFirst())).Note(Enumerator)
+                    .Zero("an empty array", () => Keep(NoNumbers.TryFirst())),
+                Member("MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)")
+                    .Bytes(32, "an array, an element matches", () => Keep(Numbers.TryFirst(x => x > 1))).Note(Enumerator)
+                    .Bytes(32, "an array, no element matches", () => Keep(Numbers.TryFirst(x => x > 9))).Note(Enumerator)
+                    .Bytes(40, "a List<T>, an element matches", () => Keep(NumberList.TryFirst(x => x > 1))).Note(Enumerator));
+        }
+
+        [Test]
+        public void TryLast_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeEnumerableExtensions.TryLast(IEnumerable<T>)")
+                    .Bytes(32, "an array", () => Keep(Numbers.TryLast())).Note(Enumerator)
+                    .Bytes(40, "a List<T>", () => Keep(NumberList.TryLast())).Note(Enumerator)
+                    .Zero("an empty array", () => Keep(NoNumbers.TryLast())),
+                Member("MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)")
+                    .Bytes(32, "an array, an element matches", () => Keep(Numbers.TryLast(x => x > 1))).Note(Enumerator)
+                    .Bytes(32, "an array, no element matches", () => Keep(Numbers.TryLast(x => x > 9))).Note(Enumerator)
+                    .Bytes(40, "a List<T>, an element matches", () => Keep(NumberList.TryLast(x => x > 1))).Note(Enumerator));
+        }
+
+        [Test]
+        public void Choose_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>)")
+                    .Bytes(56, "an array, the call alone", () => Keep(Maybes.Choose())).Note("the lazy sequence")
+                    .Bytes(88, "an array, enumerated", () => Keep(Sum(Maybes.Choose()))).Note("the lazy sequence and the enumerator of the array"),
+                Member("MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, TResult>)")
+                    .Bytes(72, "an array, the call alone", () => Keep(Maybes.Choose(x => x + 1))).Note("the lazy sequence")
+                    .Bytes(104, "an array, enumerated", () => Keep(Sum(Maybes.Choose(x => x + 1)))).Note("the lazy sequence and the enumerator of the array"));
+        }
+    }
+}

@@ -1,0 +1,236 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using NOPE.Runtime.Core;
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Core.Result;
+using NOPE.TestKit;
+using NUnit.Framework;
+
+namespace NOPE.Tests.Suite.Allocation
+{
+    /// <summary>The tables of docs/testing/allocation-baseline.md, in the order they are printed.</summary>
+    public static class Sections
+    {
+        public const string Sync = "Synchronous API";
+        public const string UniTask = "UniTask API, completed inputs";
+        public const string UniTaskPending = "UniTask API, pending inputs";
+        public const string Awaitable = "Awaitable API, completed inputs";
+        public const string AwaitablePending = "Awaitable API, pending inputs";
+
+        public static readonly IReadOnlyList<string> All = new[] { Sync, UniTask, UniTaskPending, Awaitable, AwaitablePending };
+
+        public static bool IsAwaitable(string section)
+        {
+            return section == Awaitable || section == AwaitablePending;
+        }
+
+        /// <summary>A table of calls on pending inputs: .NET only, so it has no Unity columns.</summary>
+        public static bool IsPending(string section)
+        {
+            return section == UniTaskPending || section == AwaitablePending;
+        }
+    }
+
+    /// <summary>
+    /// The allocation suite (#72): what every public member allocates today, per path, as an assertion.
+    ///
+    /// A test names the members of one family and their paths. Each path is one call with a callback that
+    /// captures nothing and a payload that is a value type, so whatever is allocated, the library allocated it:
+    /// <code>
+    /// Check(Sections.Sync,
+    ///     Member("ResultExtensions.Map(Result&lt;TOriginal, E&gt;, Func&lt;TOriginal, TNew&gt;)")
+    ///         .Zero("success", () => Keep(Ok.Map(x => x + 1)))
+    ///         .Zero("failure", () => Keep(Err.Map(x => x + 1))));
+    /// </code>
+    /// On .NET the number is exact (<see cref="AllocAssert.Bytes"/>: one byte more fails). In Unity the case
+    /// asserts "nothing" or "something" (the GC.Alloc recorder), and <see cref="MemberCases.Differs"/> names the
+    /// runtimes where that is not what .NET does. The numbers are today's: a regression guard, not a budget.
+    ///
+    /// The code must be compiled with optimizations. Without them every <c>async</c> method allocates its
+    /// state machine and a number says nothing about the library, so the tests fail and say how to run them.
+    /// docs/testing/allocation-baseline.md is the table of all cases; AllocationCatalogueTests keeps it
+    /// current and checks that no public member is missing.
+    /// </summary>
+    public abstract class AllocationFixture
+    {
+        protected const string Throws = "an exception is thrown: the runtime allocates it and its stack trace";
+        protected const string Enumerator = "the enumerator of the sequence, behind IEnumerable<T>";
+
+        /// <summary>What MapSafe and BindSafe allocate on success: they pass a lambda to Result.Of.</summary>
+        protected const string SafeClosure = "a closure over the callback and the result (40 B) and its delegate (64 B)";
+
+        /// <summary>What MapSafe and BindSafe allocate on failure, where the lambda is never created.</summary>
+        protected const string SafeClosureOnFailure = "the closure of the success path: the compiler creates it before the result is checked";
+
+        /// <summary>The difference of the Awaitable flavor in Unity on a path that leaves an input task alone (#60).</summary>
+        protected const string NotAwaited =
+            "in Unity an Awaitable that is never awaited does not return to the pool, and this path does not await every input (#60): the next input is a new object";
+
+        // The inputs exist before a case runs: what a case allocates, the call under test allocated.
+        protected static readonly Result<int, string> Ok = Result<int, string>.Success(1);
+        protected static readonly Result<int, string> OkAgain = Result<int, string>.Success(1);
+        protected static readonly Result<int, string> Err = Result<int, string>.Failure("e1");
+        protected static readonly Result<int, string> ErrAgain = Result<int, string>.Failure("e1");
+        protected static readonly Result<Unit, string> UnitOk = Result<Unit, string>.Success(Unit.Value);
+        protected static readonly Result<Unit, string> UnitErr = Result<Unit, string>.Failure("e1");
+        protected static readonly Maybe<int> Some = Maybe<int>.From(1);
+        protected static readonly Maybe<int> SomeAgain = Maybe<int>.From(1);
+        protected static readonly Maybe<int> None = Maybe<int>.None;
+        protected static readonly Maybe<int> OtherNone = Maybe<int>.None;
+        protected static readonly Exception Missing = new InvalidOperationException("missing");
+        protected static readonly IDictionary<int, int> Lookup = new Dictionary<int, int> { { 1, 10 }, { 2, 20 } };
+        protected static readonly int[] Numbers = { 1, 2, 3 };
+        protected static readonly int[] NoNumbers = new int[0];
+        protected static readonly List<int> NumberList = new List<int> { 1, 2, 3 };
+        protected static readonly IEnumerable<int> NumberSequence = Numbers;
+        protected static readonly Maybe<int>[] Maybes = { Maybe<int>.From(1), Maybe<int>.None, Maybe<int>.From(3) };
+        protected static readonly IEnumerable<Maybe<int>> MaybeSequence = Maybes;
+
+        protected static MemberCases Member(string member)
+        {
+            return new MemberCases(member);
+        }
+
+        /// <summary>Asserts every case; one failure lists all the cases that differ.</summary>
+        protected static void Check(string section, params MemberCases[] members)
+        {
+            AllocationRun.Check(section, members);
+        }
+
+        /// <summary>Stores the result of the call, so that neither compiler removes the call.</summary>
+        protected static void Keep<T>(T value)
+        {
+            Sink<T>.Value = value;
+        }
+
+        /// <summary>Enumerates a sequence without allocating anything but its enumerator.</summary>
+        protected static int Sum(IEnumerable<int> values)
+        {
+            var sum = 0;
+            foreach (var value in values) sum += value;
+            return sum;
+        }
+
+        private static class Sink<T>
+        {
+            public static T Value;
+        }
+    }
+
+    /// <summary>Runs the cases of a test, or only collects them (for the catalogue).</summary>
+    public static class AllocationRun
+    {
+        public const string UnoptimizedCode =
+            "The allocation suite needs optimized C#: without it every async method allocates its state machine and no "
+            + "number here describes the library. On .NET run `dotnet test -c Release`. In Unity run scripts/test-mono, "
+            + "scripts/test-il2cpp or scripts/test-coreclr (the editor gets -releaseCodeOptimization, the test player "
+            + "-optimize+), or switch the editor to Release mode. docs/testing/README.md, \"Allocation suite\".";
+
+        [ThreadStatic]
+        private static List<KeyValuePair<string, AllocCase>> _collected;
+
+        /// <summary>The Unity runtime of this run; <see cref="On.None"/> on .NET.</summary>
+        public static On Unity
+        {
+            get
+            {
+#if !UNITY_5_3_OR_NEWER
+                return On.None;
+#elif ENABLE_IL2CPP
+                return On.Il2Cpp;
+#elif ENABLE_CORECLR
+                return On.CoreClr;
+#else
+                return On.Mono;
+#endif
+            }
+        }
+
+        /// <summary>
+        /// Runs <paramref name="tests"/> with every <see cref="Check"/> only recording its cases, and returns them
+        /// with their sections in the order they were declared.
+        /// </summary>
+        public static List<KeyValuePair<string, AllocCase>> Collect(Action tests)
+        {
+            if (_collected != null) throw new InvalidOperationException("Collect is already running on this thread.");
+            var collected = new List<KeyValuePair<string, AllocCase>>();
+            _collected = collected;
+            try
+            {
+                tests();
+            }
+            finally
+            {
+                _collected = null;
+            }
+
+            return collected;
+        }
+
+        public static void Check(string section, MemberCases[] members)
+        {
+            if (_collected != null)
+            {
+                foreach (var member in members)
+                    foreach (var allocCase in member.Cases)
+                        _collected.Add(new KeyValuePair<string, AllocCase>(section, allocCase));
+                return;
+            }
+
+            // A runtime that records nothing fails here, in every test, instead of passing every zero.
+            AllocAssert.EnsureMeasurementWorks();
+            if (!AllocAssert.OptimizedCode) throw new AssertionException(UnoptimizedCode);
+
+            var awaitable = Sections.IsAwaitable(section);
+            var cases = 0;
+            var failures = new List<string>();
+            foreach (var member in members)
+            {
+                foreach (var allocCase in member.Cases)
+                {
+                    if (allocCase.Kind == CaseKind.NotMeasured) continue;
+                    cases++;
+                    try
+                    {
+                        CheckCase(section, allocCase, awaitable);
+                    }
+                    catch (AssertionException e)
+                    {
+                        failures.Add(e.Message);
+                    }
+                }
+            }
+
+            if (cases == 0) throw new AssertionException(section + ": no case was checked");
+            if (failures.Count == 0) return;
+
+            var text = new StringBuilder(section + ": " + failures.Count + " of " + cases + " cases do not allocate what the baseline says");
+            foreach (var failure in failures) text.Append(Environment.NewLine).Append(failure);
+            throw new AssertionException(text.ToString());
+        }
+
+        private static void CheckCase(string section, AllocCase allocCase, bool awaitable)
+        {
+#if UNITY_5_3_OR_NEWER
+            var expected = allocCase.AllocatesOn(Unity, awaitable);
+            var measured = AllocAssert.Measured(allocCase.Action);
+            AllocationBaseline.Record(section, allocCase, measured);
+            if (measured.Allocated == expected) return;
+            throw new AssertionException(allocCase.Name + (measured.Allocated
+                ? " allocated " + measured + ", expected no allocation"
+                : " allocated nothing, expected an allocation"));
+#else
+            var expected = allocCase.BytesOn(Environment.Version.Major, awaitable);
+            if (expected < 0)
+            {
+                throw new AssertionException(
+                    allocCase.Name + " has no number for the Awaitable double (OnDouble); it allocates "
+                    + AllocAssert.Measured(allocCase.Action));
+            }
+
+            AllocAssert.Bytes(expected, allocCase.Action, allocCase.Name);
+#endif
+        }
+    }
+}

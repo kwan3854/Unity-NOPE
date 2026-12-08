@@ -105,7 +105,7 @@ namespace NOPE.Tools.Tests
 
             // D15: review of PR #124 (mutant M11). B11, B12, D16, E09-E12, F11, G09, G10: issue #67.
             // B13-B15, D17-D20, F12, F13, G11, G12: issue #64. F02A, CF01-CF28: issue #69.
-            // A50-A55, B50, C50, E50, F50, F51: issue #68.
+            // A50-A55, B50, C50, E50, F50, F51: issue #68. AL01-AL09: issue #72 (the class alloc).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -116,6 +116,7 @@ namespace NOPE.Tools.Tests
                     "CF01", "CF02", "CF03", "CF04", "CF05", "CF06", "CF07", "CF08", "CF09", "CF10",
                     "CF11", "CF12", "CF13", "CF14", "CF15", "CF16", "CF17", "CF18", "CF19", "CF20",
                     "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28",
+                    "AL01", "AL02", "AL03", "AL04", "AL05", "AL06", "AL07", "AL08", "AL09",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }
@@ -185,16 +186,54 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
-        public void Catalogue_RecordsBothTestSelectionsForEveryMutant()
+        public void Catalogue_RecordsEveryTestSelectionThatRunsAMutant_AndNoOther()
         {
             var catalogue = LoadCatalogue();
 
             foreach (var selection in TestSelection.All)
             {
                 Assert.That(
-                    catalogue.Mutants.Where(mutant => !mutant.Recorded.ContainsKey(selection.Field)).Select(mutant => mutant.Id),
+                    catalogue.Mutants.Where(mutant => selection.Runs(mutant) && !mutant.Recorded.ContainsKey(selection.Field)).Select(mutant => mutant.Id),
                     Is.Empty, "mutants without a recorded result for the " + selection.Field + " tests");
+                Assert.That(
+                    catalogue.Mutants.Where(mutant => !selection.Runs(mutant) && mutant.Recorded.ContainsKey(selection.Field)).Select(mutant => mutant.Id),
+                    Is.Empty, "mutants with a result for the " + selection.Field + " tests, which do not run them");
             }
+        }
+
+        [Test]
+        public void AllocSelection_RunsOnlyTheAllocationSuite_AgainstTheMutantsOfTheClassAlloc()
+        {
+            var catalogue = LoadCatalogue();
+            var alloc = catalogue.Mutants.Where(mutant => mutant.Class == Catalogue.AllocClass).ToList();
+            var others = catalogue.Mutants.Except(alloc).ToList();
+
+            Assert.That(Catalogue.AllocClass, Is.EqualTo("alloc"));
+            Assert.That(TestSelection.Alloc.Field, Is.EqualTo("alloc"));
+            Assert.That(TestSelection.Alloc.Filter, Is.EqualTo("FullyQualifiedName~NOPE.Tests.Suite.Allocation."));
+            Assert.That(TestSelection.All, Is.EqualTo(new[] { TestSelection.Suite, TestSelection.Legacy, TestSelection.Alloc }));
+            Assert.That(alloc.Where(mutant => !TestSelection.Alloc.Runs(mutant)), Is.Empty);
+            Assert.That(alloc.Where(mutant => TestSelection.Suite.Runs(mutant) || TestSelection.Legacy.Runs(mutant)), Is.Empty);
+            Assert.That(others.Where(mutant => TestSelection.Alloc.Runs(mutant)), Is.Empty);
+            Assert.That(others.Where(mutant => !TestSelection.Suite.Runs(mutant) || !TestSelection.Legacy.Runs(mutant)), Is.Empty);
+        }
+
+        [Test]
+        public void Catalogue_SeededAllocationRegressions_AreAllDetected()
+        {
+            var alloc = LoadCatalogue().Mutants.Where(mutant => mutant.Class == Catalogue.AllocClass).ToList();
+
+            // Issue #72 asks for at least eight, with these eight kinds among them; AL09 is the Awaitable twin of AL08.
+            Assert.That(alloc.Select(mutant => mutant.Id), Is.EqualTo(new[] { "AL01", "AL02", "AL03", "AL04", "AL05", "AL06", "AL07", "AL08", "AL09" }));
+            Assert.That(alloc.Select(mutant => mutant.Recorded[TestSelection.Alloc.Field]), Is.All.EqualTo(Catalogue.Killed));
+            Assert.That(alloc.Select(mutant => mutant.Added), Is.All.EqualTo("#72"));
+            Assert.That(
+                alloc.Select(mutant => mutant.Region),
+                Is.EqualTo(new[]
+                {
+                    BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None,
+                    BuildRegions.UniTask, BuildRegions.Awaitable,
+                }));
         }
 
         [Test]

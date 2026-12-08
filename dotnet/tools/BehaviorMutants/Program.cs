@@ -17,11 +17,14 @@ namespace NOPE.Tools.BehaviorMutants
     /// none and NOPE_UNITASK) or dotnet/tests/NOPE.Tests.Awaitable (for region NOPE_AWAITABLE) on net9.0
     /// Release against it, and reports whether a test failed (killed) or not (survived).
     ///
-    ///   BehaviorMutants [--tests suite|legacy] [--only A01,B07] [--rev COMMIT] [--keep]
+    ///   BehaviorMutants [--tests suite|legacy|alloc] [--only A01,B07] [--rev COMMIT] [--keep]
     ///   BehaviorMutants --check
     ///
     ///   --tests suite    every test of NOPE.Tests (default); recorded in the field "suite"
     ///   --tests legacy   only the legacy tests, as the audit ran them; recorded in the field "legacy"
+    ///   --tests alloc    only the allocation suite, against the mutants of the class "alloc" (the seeded
+    ///                    allocation regressions of #72); recorded in the field "alloc". The other two
+    ///                    selections run every mutant except those: they behave like the original.
     ///   --only           run only these mutants
     ///   --rev            the commit whose sources and tests are used (default HEAD). The snapshot is
     ///                    made with git archive, so uncommitted changes are never part of a run.
@@ -92,6 +95,14 @@ namespace NOPE.Tools.BehaviorMutants
             }
 
             if (check) return Check(Path.Combine(repository, catalogue.Root), mutants);
+
+            var notRun = mutants.Where(mutant => !selection.Runs(mutant)).Select(mutant => mutant.Id).ToList();
+            if (only != null && notRun.Count > 0)
+            {
+                return Usage("--tests " + selection.Field + " does not run " + string.Join(", ", notRun) + ": mutants of the class \"" + Catalogue.AllocClass + "\" run with --tests alloc, the others with suite or legacy");
+            }
+
+            mutants = mutants.Where(selection.Runs).ToList();
 
             var snapshot = Path.Combine(Path.GetTempPath(), "nope-behavior-mutants-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             try
@@ -320,7 +331,7 @@ namespace NOPE.Tools.BehaviorMutants
         private static int Usage(string problem)
         {
             Console.Error.WriteLine(problem);
-            Console.Error.WriteLine("usage: BehaviorMutants [--tests suite|legacy] [--only ID,ID] [--rev COMMIT] [--keep] | --check");
+            Console.Error.WriteLine("usage: BehaviorMutants [--tests suite|legacy|alloc] [--only ID,ID] [--rev COMMIT] [--keep] | --check");
             return 2;
         }
 

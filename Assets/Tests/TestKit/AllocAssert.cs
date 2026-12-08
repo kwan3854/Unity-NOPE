@@ -1,17 +1,62 @@
 using System;
+using System.Globalization;
 using System.Threading.Tasks;
 using NUnit.Framework;
 #if UNITY_5_3_OR_NEWER
+using Unity.Profiling;
 using UnityEngine.TestTools.Constraints;
 #endif
 
 namespace NOPE.TestKit
 {
     /// <summary>
-    /// Asserts that a delegate does or does not allocate managed memory, with the measurement each
-    /// runtime offers:
-    /// Unity (Mono, IL2CPP, CoreCLR): the GC.Alloc recorder of the Unity Test Framework;
-    /// .NET: GC.GetAllocatedBytesForCurrentThread, exact to the byte.
+    /// What a delegate allocated during the measured calls of <see cref="AllocAssert"/> (64 calls after
+    /// 16 warm-up calls).
+    /// </summary>
+    public readonly struct AllocMeasurement
+    {
+        public AllocMeasurement(bool allocated, long totalBytes, int calls)
+        {
+            Allocated = allocated;
+            TotalBytes = totalBytes;
+            Calls = calls;
+        }
+
+        /// <summary>True when at least one allocation was recorded in the measured calls.</summary>
+        public bool Allocated { get; }
+
+        /// <summary>The bytes of all measured calls together; -1 where the runtime records allocations but not their size.</summary>
+        public long TotalBytes { get; }
+
+        /// <summary>The number of measured calls.</summary>
+        public int Calls { get; }
+
+        public bool HasBytes => TotalBytes >= 0;
+
+        /// <summary>
+        /// The bytes of one call; -1 when the runtime does not count bytes, or when the total is not a
+        /// whole number of bytes per call (an allocation that does not happen in every call).
+        /// </summary>
+        public long BytesPerCall => HasBytes && TotalBytes % Calls == 0 ? TotalBytes / Calls : -1;
+
+        /// <summary>"0 B per call", "104 B per call", "100 B in 64 calls", or without a byte count "no allocation" / "allocations (bytes not counted)".</summary>
+        public override string ToString()
+        {
+            if (!HasBytes) return Allocated ? "allocations (bytes not counted)" : "no allocation";
+            var perCall = BytesPerCall;
+            return perCall >= 0
+                ? perCall.ToString(CultureInfo.InvariantCulture) + " B per call"
+                : TotalBytes.ToString(CultureInfo.InvariantCulture) + " B in " + Calls.ToString(CultureInfo.InvariantCulture) + " calls";
+        }
+    }
+
+    /// <summary>
+    /// Asserts what a delegate allocates on the managed heap, with the measurement each runtime offers:
+    /// .NET: GC.GetAllocatedBytesForCurrentThread, exact to the byte;
+    /// Unity (Mono, IL2CPP, CoreCLR): the GC.Alloc recorder of the Unity Test Framework, which counts the
+    /// allocations of the calling thread. For their size: on CoreCLR (Unity 7) the counter of .NET; on Mono
+    /// and IL2CPP the profiler counter "GC Allocated In Frame" where it is valid (the editor and development
+    /// players), which counts the allocations of every thread.
     /// The delegate is warmed up first, so one-time costs (JIT, static lambda caches, pools) do not count.
     /// </summary>
     public static class AllocAssert
@@ -23,6 +68,9 @@ namespace NOPE.TestKit
         private static int _intSink;
         private static bool _canaryPassed;
         private static bool? _optimizedCode;
+#if UNITY_5_3_OR_NEWER
+        private static bool? _countsBytes;
+#endif
 
         /// <summary>
         /// False when the C# compiler ran without optimizations (a Debug build, or the Unity editor and
@@ -39,10 +87,51 @@ namespace NOPE.TestKit
             }
         }
 
+        /// <summary>
+        /// True when this runtime counts the bytes of an allocation, so that <see cref="Bytes"/> can be
+        /// checked: always on .NET; in Unity where the byte counter is valid and sees the canary.
+        /// </summary>
+#if UNITY_5_3_OR_NEWER
+        public static bool CountsBytes
+        {
+            get
+            {
+                if (_countsBytes == null) _countsBytes = MeasureCore(AllocateCanary).TotalBytes > 0;
+                return _countsBytes.Value;
+            }
+        }
+#else
+        public static bool CountsBytes => true;
+#endif
+
         public static void Zero(Action action, string what)
         {
             EnsureMeasurementWorks();
             if (Measure(action)) throw new AssertionException(what + " allocated managed memory");
+        }
+
+        /// <summary>
+        /// The measured calls together allocate exactly <paramref name="expected"/> bytes times their
+        /// number: one byte more or less in a call fails, and so does an allocation that only some of the
+        /// calls make. Fails on a runtime that does not count bytes (<see cref="CountsBytes"/>): a budget
+        /// that cannot be checked must not pass.
+        /// </summary>
+        public static void Bytes(long expected, Action action, string what)
+        {
+            EnsureMeasurementWorks();
+#if UNITY_5_3_OR_NEWER
+            if (!CountsBytes)
+            {
+                throw new AssertionException(
+                    what + ": this runtime does not count allocated bytes, so " + Number(expected) + " B per call cannot be checked");
+            }
+#endif
+
+            var measured = Measured(action);
+            if (measured.TotalBytes != expected * measured.Calls)
+            {
+                throw new AssertionException(what + " allocated " + measured + ", expected " + Number(expected) + " B per call");
+            }
         }
 
         /// <summary>The positive control: the measurement of this runtime must see the allocation.</summary>
@@ -59,8 +148,29 @@ namespace NOPE.TestKit
         public static void EnsureMeasurementWorks()
         {
             if (_canaryPassed) return;
-            Allocates(() => _canarySink = new object(), "the canary (new object())");
+            Allocates(AllocateCanary, "the canary (new object())");
             _canaryPassed = true;
+        }
+
+        /// <summary>
+        /// What the delegate allocates, for recording a baseline. The canary runs first, so that a runtime
+        /// that records nothing fails here instead of reporting zero. On Unity's Mono and IL2CPP the byte
+        /// counter counts every thread: zero is reported when the calling thread recorded no allocation,
+        /// and otherwise the smallest of three measurements.
+        /// </summary>
+        public static AllocMeasurement Measured(Action action)
+        {
+            EnsureMeasurementWorks();
+            var measured = MeasureCore(action);
+#if UNITY_5_3_OR_NEWER && !ENABLE_CORECLR
+            if (!measured.Allocated) return new AllocMeasurement(false, measured.HasBytes ? 0 : -1, measured.Calls);
+            for (var i = 0; i < 2 && measured.HasBytes; i++)
+            {
+                var again = MeasureCore(action);
+                if (again.HasBytes && again.TotalBytes < measured.TotalBytes) measured = again;
+            }
+#endif
+            return measured;
         }
 
         /// <summary>
@@ -80,28 +190,67 @@ namespace NOPE.TestKit
         /// <summary>.NET only: exact bytes per call, for pinning a known allocation as a budget.</summary>
         public static long BytesPerCall(Action action)
         {
-            for (var i = 0; i < WarmupIterations; i++) action();
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 0; i < MeasuredIterations; i++) action();
-            return (GC.GetAllocatedBytesForCurrentThread() - before) / MeasuredIterations;
+            var measured = MeasureCore(action);
+            return measured.TotalBytes / measured.Calls;
         }
 #endif
 
         /// <summary>True when the measured calls allocated.</summary>
         private static bool Measure(Action action)
         {
+            return MeasureCore(action).Allocated;
+        }
+
+        private static AllocMeasurement MeasureCore(Action action)
+        {
             for (var i = 0; i < WarmupIterations; i++) action();
 #if UNITY_5_3_OR_NEWER
+            // The recorder counts the allocations of this thread (what Is.AllocatingGCMemory() uses); the bytes are
+            // read inside the same calls.
+            long bytes = -1;
+#if ENABLE_CORECLR
+            // Unity 7 on CoreCLR: the counter of .NET, exact and for this thread only. Never under IL2CPP, where the
+            // call aborts the player; on Unity's Mono it always returns 0.
             TestDelegate measured = () =>
             {
+                var before = GC.GetAllocatedBytesForCurrentThread();
                 for (var i = 0; i < MeasuredIterations; i++) action();
+                bytes = GC.GetAllocatedBytesForCurrentThread() - before;
             };
-            return new AllocatingGCMemoryConstraint().ApplyTo(measured).IsSuccess;
+            var allocated = new AllocatingGCMemoryConstraint().ApplyTo(measured).IsSuccess;
+            return new AllocMeasurement(allocated, bytes, MeasuredIterations);
+#else
+            // Mono and IL2CPP: a profiler counter in bytes. It counts every thread, and it is not valid in a
+            // non-development player.
+            using (var counter = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame"))
+            {
+                var counted = counter.Valid;
+                TestDelegate measured = () =>
+                {
+                    var before = counted ? counter.CurrentValue : 0;
+                    for (var i = 0; i < MeasuredIterations; i++) action();
+                    if (counted) bytes = counter.CurrentValue - before;
+                };
+                var allocated = new AllocatingGCMemoryConstraint().ApplyTo(measured).IsSuccess;
+                return new AllocMeasurement(allocated, bytes, MeasuredIterations);
+            }
+#endif
 #else
             var before = GC.GetAllocatedBytesForCurrentThread();
             for (var i = 0; i < MeasuredIterations; i++) action();
-            return GC.GetAllocatedBytesForCurrentThread() - before > 0;
+            var total = GC.GetAllocatedBytesForCurrentThread() - before;
+            return new AllocMeasurement(total > 0, total, MeasuredIterations);
 #endif
+        }
+
+        private static void AllocateCanary()
+        {
+            _canarySink = new object();
+        }
+
+        private static string Number(long value)
+        {
+            return value.ToString(CultureInfo.InvariantCulture);
         }
 
         private static async ValueTask<int> CompletesSynchronously()
