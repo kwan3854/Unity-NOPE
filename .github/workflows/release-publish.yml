@@ -39,6 +39,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
       prerelease: ${{ steps.plan.outputs.prerelease }}
+      latest: ${{ steps.plan.outputs.latest }}
       openupm_timeout: ${{ steps.timeout.outputs.minutes }}
       verify_job_timeout: ${{ steps.timeout.outputs.job_minutes }}
     steps:
@@ -56,6 +57,8 @@ jobs:
           fetch-depth: 0
       - name: Plan
         id: plan
+        # Re-applies the release rules (successor of the latest tag in the same major line, bump size,
+        # previews) and fails closed if the tags on origin cannot be listed.
         run: python3 .github/scripts/release.py publish-plan --github-output "$GITHUB_OUTPUT"
       - name: Package content check
         run: python3 .github/scripts/release.py package-check
@@ -115,6 +118,7 @@ jobs:
       VERSION: ${{ needs.plan.outputs.version }}
       TAG: ${{ needs.plan.outputs.tag }}
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+      LATEST: ${{ needs.plan.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,7 +134,10 @@ jobs:
             echo "::error::$GITHUB_SHA is not on origin/main; refusing to tag it"; exit 1
           fi
           # Idempotent for re-runs: an existing tag on this commit is fine, on any other commit it is fatal.
-          existing=$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)
+          if ! refs=$(git ls-remote --tags origin "refs/tags/$TAG"); then
+            echo "::error::Cannot list tags on origin; refusing to tag without knowing whether $TAG exists"; exit 1
+          fi
+          existing=$(printf '%s' "$refs" | cut -f1)
           if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
             echo "::error::$TAG already exists at $existing, not at $GITHUB_SHA. Versions are immutable; release a new version instead."
             exit 1
@@ -140,8 +147,11 @@ jobs:
             exit 0
           fi
           python3 .github/scripts/release.py notes --version "$VERSION" --output "$RUNNER_TEMP/notes.md"
+          # "Latest" only for the highest stable version; a 1.x maintenance release after 2.0.0 is not.
           flags=()
-          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease --latest=false)
+          elif [ "$LATEST" = "true" ]; then flags+=(--latest)
+          else flags+=(--latest=false); fi
           gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
           echo "Released $TAG at $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
 
