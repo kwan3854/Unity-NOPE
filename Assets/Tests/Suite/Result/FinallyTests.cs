@@ -1,4 +1,7 @@
 using System;
+#if NOPE_UNITASK
+using Cysharp.Threading.Tasks;
+#endif
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
@@ -75,5 +78,69 @@ namespace NOPE.Tests.Suite.Results
                 Assert.That(outcome.Exception, Is.TypeOf<NullReferenceException>(), Show(receiver));
             }
         }
+
+#if NOPE_UNITASK
+        // ---- UniTask -----------------------------------------------------------------------------
+
+        [Test]
+        public void Finally_UniTask_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            UniTaskEquivalence.Unary<Result<int, string>, Result<int, string>, string, string>(
+                "Result.Finally", AsyncReceivers, Show,
+                (r, f) => r.Finally(f),
+                (r, f) => r.Finally(f),
+                (r, f) => r.Finally(f),
+                (r, f) => r.Finally(f));
+        }
+
+        [Test]
+        public void Finally_UniTask_A5_EachInputTaskIsAwaitedOnce_TheCallbacksTaskInBothStates()
+        {
+            foreach (var receiver in new[] { Ok, Err })
+            {
+                var text = ", receiver " + Describe.Value(receiver);
+
+                UniTaskRules.CallbackTaskAwaitedOnce("Finally(Result, async finalFunc)" + text, "final", true, finalFunc => receiver.Finally(r => finalFunc()), "final");
+                UniTaskRules.ReceiverAwaitedOnce("Finally(UniTask<Result>, finalFunc)" + text, receiver, t => t.Finally(r => "final"), "final");
+                UniTaskRules.BothAwaitedOnce("Finally(UniTask<Result>, async finalFunc)" + text, receiver, "final", true, (t, finalFunc) => t.Finally(r => finalFunc()), "final");
+            }
+        }
+
+        [Test]
+        public void Finally_UniTask_A6_WithCompletedInputs_EveryOverloadCompletesSynchronously()
+        {
+            foreach (var receiver in AsyncReceivers)
+            {
+                var expected = Show(receiver);
+                var text = ", receiver " + Describe.Value(receiver);
+
+                UniTaskRules.CompletesSynchronously("Finally(Result, async finalFunc)" + text,
+                    () => receiver.Finally(r => ManualUniTask<string>.Completed(Show(r))), expected);
+                UniTaskRules.CompletesSynchronously("Finally(UniTask<Result>, finalFunc)" + text,
+                    () => ManualUniTask<Result<int, string>>.Completed(receiver).Finally(r => Show(r)), expected);
+                UniTaskRules.CompletesSynchronously("Finally(UniTask<Result>, async finalFunc)" + text,
+                    () => ManualUniTask<Result<int, string>>.Completed(receiver).Finally(r => ManualUniTask<string>.Completed(Show(r))), expected);
+            }
+        }
+
+        [Test]
+        public void Finally_UniTask_X7_AThrownCancellation_IsANewInstanceUntilTheMethodHasSuspended_Issue78()
+        {
+            var thrown = UniTaskRules.Cancellation("Finally X7 token");
+            Func<Result<int, string>, string> finalFunc = r => throw thrown;
+            Func<Result<int, string>, UniTask<string>> asyncFinalFunc = r => throw thrown;
+            var receiver = new ManualUniTask<Result<int, string>>();
+            var receiver2 = new ManualUniTask<Result<int, string>>();
+            var finalTask = new ManualUniTask<string>();
+
+            UniTaskRules.ANewInstanceWithTheSameToken("Finally(Result, async finalFunc)", () => Ok.Finally(asyncFinalFunc), thrown);
+            UniTaskRules.ANewInstanceWithTheSameToken("Finally(completed UniTask<Result>, finalFunc)", () => ManualUniTask<Result<int, string>>.Completed(Err).Finally(finalFunc), thrown);
+            UniTaskRules.ANewInstanceWithTheSameToken("Finally(completed UniTask<Result>, async finalFunc)", () => ManualUniTask<Result<int, string>>.Completed(Ok).Finally(asyncFinalFunc), thrown);
+
+            UniTaskRules.TheSameInstanceAfterASuspension("Finally(pending UniTask<Result>, finalFunc)", () => receiver.Task.Finally(finalFunc), () => receiver.SetResult(Ok), thrown);
+            UniTaskRules.TheSameInstanceAfterASuspension("Finally(pending UniTask<Result>, async finalFunc)", () => receiver2.Task.Finally(asyncFinalFunc), () => receiver2.SetResult(Err), thrown);
+            UniTaskRules.TheSameInstanceAfterASuspension("Finally(Result, async finalFunc whose pending task is canceled)", () => Ok.Finally(r => finalTask.Task), () => finalTask.SetException(thrown), thrown);
+        }
+#endif
     }
 }
