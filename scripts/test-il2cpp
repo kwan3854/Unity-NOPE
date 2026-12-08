@@ -10,6 +10,7 @@ REPO_ROOT=$(resolve_repo_root "$0")
 EDITOR_ARG=""
 BUILD_TARGET=$(default_standalone_target)
 SCRIPTING_BACKEND="IL2CPP"
+RELEASE_CODE_OPT=1
 DEFINES_OVERRIDE="${NOPE_DEFINES:-}"
 TEST_FILTER=""
 PLAYER_TIMEOUT="${NOPE_PLAYER_TIMEOUT:-300}"
@@ -20,13 +21,15 @@ usage() {
     cat <<EOF
 Usage: scripts/test-il2cpp [options]
 
-Builds a standalone IL2CPP test player with Unity Test Framework and executes
-it headlessly, collecting NUnit 3 XML results.
+Builds a standalone IL2CPP test player with Unity Test Framework (using
+-optimize+ for managed compilation by default) and executes it headlessly,
+collecting NUnit 3 XML results.
 
 Options:
   --editor <ver|path>     Unity Editor version or executable path (default: ProjectVersion.txt)
   --target <BuildTarget>  StandaloneOSX | StandaloneLinux64 | StandaloneWindows64 (default: host OS)
-  --backend <backend>     Scripting backend: IL2CPP | Mono2x | CoreCLR (default: IL2CPP)
+  --backend <backend>     Scripting backend: IL2CPP | Mono2x | CoreCLR (CoreCLR requires a Unity 7 editor; default: IL2CPP)
+  --debug-code            Omit -releaseCodeOptimization and -optimize+ (use Debug C# compilation)
   --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
   --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
   --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
@@ -42,6 +45,7 @@ while [ $# -gt 0 ]; do
         --editor)      require_option_value "$1" $#; EDITOR_ARG="$2"; shift 2 ;;
         --target)      require_option_value "$1" $#; BUILD_TARGET="$2"; shift 2 ;;
         --backend)     require_option_value "$1" $#; SCRIPTING_BACKEND="$2"; shift 2 ;;
+        --debug-code)  RELEASE_CODE_OPT=0; shift ;;
         --awaitable)   DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
         --defines)     require_option_value "$1" $#; DEFINES_OVERRIDE="$2"; shift 2 ;;
         --filter)      require_option_value "$1" $#; TEST_FILTER="$2"; shift 2 ;;
@@ -53,6 +57,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+validate_timeout "$PLAYER_TIMEOUT"
+
 if [ -z "$EDITOR_ARG" ]; then
     EDITOR_ARG=$(read_project_version "$REPO_ROOT")
 fi
@@ -61,7 +67,7 @@ UNITY_EXE=$(find_unity_binary "$EDITOR_ARG")
 mkdir -p "$RESULTS_DIR/logs" "$BUILD_ROOT"
 
 # Unconditionally back up ProjectSettings.asset because StandaloneTestPlayerBuildModifier
-# temporarily switches Standalone scripting backend during the build.
+# temporarily switches Standalone scripting backend and additional compiler args during the build.
 backup_project_settings "$REPO_ROOT"
 
 BACKEND_LC=$(printf '%s' "$SCRIPTING_BACKEND" | tr '[:upper:]' '[:lower:]')
@@ -96,6 +102,11 @@ set -- "$UNITY_EXE" \
     -nopeBuildTarget "$BUILD_TARGET" \
     -logFile "$BUILD_LOG"
 
+if [ "$RELEASE_CODE_OPT" = "1" ]; then
+    set -- "$@" -releaseCodeOptimization
+else
+    set -- "$@" -nopeDebugCode
+fi
 if [ -n "$TEST_FILTER" ]; then
     set -- "$@" -testFilter "$TEST_FILTER"
 fi
