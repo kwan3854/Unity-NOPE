@@ -1,0 +1,98 @@
+# Package-content and release-rule gates (issue #44). Policy: CONTRIBUTING.md "Versioning and releases".
+name: Package gate
+
+on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package-content:
+    # Every file/folder in Packages/Unity-NOPE has a .meta, no orphan .meta, no build artifacts,
+    # valid package.json (minimum Unity unchanged unless approved), and `npm pack` ships exactly
+    # the tracked files.
+    name: Package content (.meta, artifacts, package.json, npm pack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: package-check
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          # A raised minimum Unity version is allowed only with an approved breaking-change issue:
+          # label `breaking-change` present and `needs-approval` removed.
+          UNITY_CHANGE_APPROVED: >-
+            ${{ contains(github.event.pull_request.labels.*.name, 'breaking-change')
+                && !contains(github.event.pull_request.labels.*.name, 'needs-approval') }}
+        run: |
+          args=()
+          if [ -n "$BASE_REF" ]; then args+=(--base-ref "origin/$BASE_REF"); fi
+          if [ "$UNITY_CHANGE_APPROVED" = "true" ]; then args+=(--allow-unity-change); fi
+          python3 .github/scripts/release.py package-check "${args[@]}"
+
+  release-rules:
+    # Into develop: version unchanged, and Runtime changes come with an [Unreleased] CHANGELOG entry.
+    # Into main (release PR): from release/v<version>, version bumped, tag free, CHANGELOG section filled.
+    name: Release rules (CHANGELOG / version)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: pr-check
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          SKIP_CHANGELOG: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
+        run: |
+          args=(--base-ref "origin/$BASE_REF" --target "$BASE_REF" --head-branch "$HEAD_REF")
+          if [ "$SKIP_CHANGELOG" = "true" ]; then args+=(--skip-changelog); fi
+          python3 .github/scripts/release.py pr-check "${args[@]}"
+
+  release-tooling:
+    # Unit tests of the release tooling, plus a read-only dry run of every release step against
+    # the current tree. This job has no write permission, so it cannot create tags or releases.
+    name: Release tooling tests + dry run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Unit tests
+        run: python3 .github/scripts/test_release.py
+      - name: Dry run (prepare auto + notes + publish plan)
+        run: |
+          {
+            echo "## Release dry run (read-only)"
+            echo
+            echo '```'
+            python3 .github/scripts/release.py publish-plan
+            python3 .github/scripts/release.py prepare --version auto --write || echo "(nothing to prepare)"
+            echo '```'
+            echo
+            echo "### Diff a release PR would contain"
+            echo '```diff'
+            git diff -- Packages/Unity-NOPE/package.json Packages/Unity-NOPE/CHANGELOG.md
+            echo '```'
+            v=$(python3 .github/scripts/release.py version)
+            if python3 .github/scripts/release.py notes --version "$v" > notes.md 2>/dev/null; then
+              echo "### Release notes for v$v"
+              cat notes.md
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          git checkout -- Packages/Unity-NOPE

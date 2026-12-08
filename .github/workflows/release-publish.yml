@@ -1,0 +1,140 @@
+# Step 3 of a release (issue #44). On every push to main: if package.json has a version without a tag,
+# create tag v<version> plus a GitHub Release (notes from the CHANGELOG), open a back-merge PR into
+# develop, then wait until OpenUPM has published the version.
+#
+# OpenUPM publishes every new v* tag of this repository PERMANENTLY. Never test this with real tags
+# here: use workflow_dispatch with dry_run (the default), or a fork.
+name: Publish release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: plan only, no tag / release / PR / issue"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  PACKAGE: com.kwanjoong.nope
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Plan
+        id: plan
+        run: python3 .github/scripts/release.py publish-plan --github-output "$GITHUB_OUTPUT"
+      - name: Package content check
+        run: python3 .github/scripts/release.py package-check
+      - name: Summary
+        env:
+          RELEASE: ${{ steps.plan.outputs.release }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          {
+            if [ "$RELEASE" = "true" ]; then
+              echo "## v$VERSION will be released $( [ "$DRY_RUN" = "true" ] && echo '(dry run: skipped)' )"
+              echo
+              python3 .github/scripts/release.py notes --version "$VERSION"
+            else
+              echo "## Nothing to release: tag v$VERSION already exists"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: plan
+    if: needs.plan.outputs.release == 'true' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Add required reviewers to this environment (Settings > Environments) for a manual go/no-go.
+    environment: release
+    permissions:
+      contents: write        # tag + GitHub Release
+      pull-requests: write   # back-merge PR
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Create tag and GitHub Release
+        run: |
+          python3 .github/scripts/release.py notes --version "$VERSION" --output "$RUNNER_TEMP/notes.md"
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+          echo "Released $TAG at $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Open back-merge PR (main -> develop)
+        run: |
+          if [ -n "$(gh pr list --base develop --head main --state open --json number --jq '.[].number')" ]; then
+            echo "A back-merge PR is already open."; exit 0
+          fi
+          if [ "$(git rev-list --count origin/develop..origin/main)" = "0" ]; then
+            echo "develop already contains main."; exit 0
+          fi
+          gh pr create --base develop --head main --title "Back-merge $TAG into develop" \
+            --body "Brings the release commit of $TAG (version bump and dated CHANGELOG section) back into \`develop\`. Merge with a merge commit."
+
+  verify-openupm:
+    # Post-release check: poll the OpenUPM registry until the version appears (bounded wait).
+    # On timeout, open an issue with the build link. In a dry run, check the current version once.
+    needs: [plan, publish]
+    if: always() && needs.plan.result == 'success' && (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      TIMEOUT_MINUTES: ${{ vars.OPENUPM_TIMEOUT_MINUTES || '60' }}
+    steps:
+      - name: Wait for OpenUPM
+        run: |
+          url="https://package.openupm.com/$PACKAGE"
+          page="https://openupm.com/packages/$PACKAGE/"
+          deadline=$(( $(date +%s) + TIMEOUT_MINUTES * 60 ))
+          [ "$DRY_RUN" = "true" ] && deadline=$(date +%s)
+          while :; do
+            if curl -fsS "$url" | python3 -c 'import json,os,sys; sys.exit(0 if os.environ["VERSION"] in json.load(sys.stdin).get("versions", {}) else 1)'; then
+              echo "OpenUPM serves $PACKAGE@$VERSION: $page" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then break; fi
+            sleep 60
+          done
+          msg="$PACKAGE@$VERSION did not appear on OpenUPM within ${TIMEOUT_MINUTES} minutes."
+          echo "::warning::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DRY_RUN" = "true" ]; then exit 0; fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "OpenUPM has not published $PACKAGE@$VERSION" --body "$msg
+
+          - Build status and logs: $page
+          - Registry: $url
+          - Release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION
+          - Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+
+          Check the OpenUPM build log. Published versions are immutable; a broken release is fixed by a new patch version, never by moving the tag."
+          exit 1
