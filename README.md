@@ -114,7 +114,7 @@ The following performance measurements were taken in an environment where the NO
 > - `NOPE_UNITASK` for using **UniTask** integration
 > - `NOPE_AWAITABLE` for Unity6+ built-in **Awaitable** integration
 > - Omit both if you only want synchronous usage.
-> - *Prefer one of the two.* Both together compile, but then `async` lambdas need an explicit return type (see [Using both defines](#using-both-defines)).
+> - Defining both is supported, but `async` lambdas may then need an explicit return type (see [Using both defines](#using-both-defines)).
 
 ---
 
@@ -738,9 +738,15 @@ If you define **`NOPE_AWAITABLE`** (Unity6+), we add `Awaitable<Result<T,E>>` / 
 
 ### Using both defines
 
-Defining `NOPE_UNITASK` and `NOPE_AWAITABLE` together is supported (the package compiles), but it is not the recommended setup. Every async overload then exists twice, once for `UniTask` and once for `Awaitable`, and an `async` lambda has no return type of its own: C# cannot choose between the two and reports CS0121 ("The call is ambiguous").
+Defining `NOPE_UNITASK` and `NOPE_AWAITABLE` together is supported. Many async overloads then exist twice, once for `UniTask` and once for `Awaitable`, and an `async` lambda has no return type of its own. When nothing else in the call picks the backend, C# cannot choose and reports CS0121 ("The call is ambiguous"). That happens when the `async` lambda is passed:
 
-Give the compiler the return type in one of these ways:
+- to a method on a plain `Result<T, E>` or `Maybe<T>` (`Map`, `Bind`, `Tap`, `Match`, ...),
+- to a method on a plain sequence (`TryFirst` / `TryLast` with an async predicate, `Choose` with an async selector),
+- to a static factory: `Result.Of`, `Result.SuccessIf`, `Result.FailureIf`.
+
+On a task receiver the backend is already chosen, so `async` lambdas compile as usual: `uniTaskResult.Map(async x => await LoadAsync(x))` binds to the `UniTask` overload.
+
+In the ambiguous cases, give the compiler the return type in one of these ways:
 
 ```csharp
 result.Map(async x => await LoadAsync(x));             // CS0121 with both defines
