@@ -62,7 +62,7 @@ public sealed class UnobservedExceptionFixture
             Reports.Clear();
         }
 
-        if (discarded > 0) TestContext.Progress.WriteLine("UnobservedExceptionFixture: " + discarded + " report(s) from before the run discarded.");
+        if (discarded > 0) Say("UnobservedExceptionFixture: " + discarded + " report(s) from before the run discarded.");
     }
 
     [OneTimeTearDown]
@@ -91,13 +91,27 @@ public sealed class UnobservedExceptionFixture
             Reports.Clear();
         }
 
-        TestContext.Progress.WriteLine("UnobservedExceptionFixture: " + reports.Length + " unobserved exception(s) reported during the run.");
+        Say("UnobservedExceptionFixture: " + reports.Length + " unobserved exception(s) reported during the run.");
         if (reports.Length > 0)
         {
             Assert.Fail(
                 reports.Length + " unobserved exception(s) reported during the run (gate 9, #54):"
                 + Environment.NewLine + string.Join(Environment.NewLine, reports));
         }
+    }
+
+    /// <summary>
+    /// The count is the evidence of the gate, so it goes everywhere a runner keeps it: the console of
+    /// dotnet test (Progress), the output of this suite in the NUnit XML (Out), and the editor or
+    /// player log (Debug.Log; the Unity runner drops Progress).
+    /// </summary>
+    private static void Say(string line)
+    {
+        TestContext.Progress.WriteLine(line);
+        TestContext.Out.WriteLine(line);
+#if UNITY_5_3_OR_NEWER
+        UnityEngine.Debug.Log(line);
+#endif
     }
 
     private static void Settle()

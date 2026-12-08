@@ -70,7 +70,7 @@ namespace NOPE.Tests.Suite.Allocation
 
 #if !UNITY_5_3_OR_NEWER
         [Test]
-        [Category("dotnet-only")]
+        [Category("DotnetOnly")]
         public void MapSafe_Sync_AllocationBudget_CoreClr()
         {
             // Not zero today: MapSafe captures (selector, result) in a closure. The exact number is the

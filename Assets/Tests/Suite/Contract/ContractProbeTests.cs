@@ -158,7 +158,7 @@ namespace NOPE.Tests.Suite.Contract
 
 #if UNITY_5_3_OR_NEWER
         [Test]
-        [Category("unity-only")]
+        [Category("UnityOnly")]
         public void Maybe_FromADestroyedUnityObject_HasAValue_TheGenericNullCheckIsAReferenceCheck()
         {
             var go = new UnityEngine.GameObject("nope-probe");

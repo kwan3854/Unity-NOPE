@@ -11,7 +11,7 @@ namespace NOPE.Tests.Suite.Kit
     /// What the suite relies on in an Awaitable. On .NET these tests run against the Awaitable double
     /// (dotnet/src/UnityEngine.AwaitableDouble), in Unity against the real type: the same source, so
     /// a difference between the double and Unity is a failing test and not a wrong assumption.
-    /// The tests in the category "dotnet-only" state what only the double does.
+    /// The tests in the category "DotnetOnly" state what only the double does.
     /// </summary>
     public sealed class AwaitableConformanceTests
     {
@@ -173,7 +173,7 @@ namespace NOPE.Tests.Suite.Kit
         private const string AwaitedTwice = "Awaitable double: awaited more than once. A Unity Awaitable is pooled and can be awaited only once.";
 
         [Test]
-        [Category("dotnet-only")]
+        [Category("DotnetOnly")]
         public void Double_ASecondAwait_Throws()
         {
             var completed = new AwaitableCompletionSource<int>();
@@ -193,7 +193,7 @@ namespace NOPE.Tests.Suite.Kit
         }
 
         [Test]
-        [Category("dotnet-only")]
+        [Category("DotnetOnly")]
         public void Double_GetResultBeforeCompletion_Throws()
         {
             var source = new AwaitableCompletionSource<int>();
@@ -202,7 +202,7 @@ namespace NOPE.Tests.Suite.Kit
         }
 
         [Test]
-        [Category("dotnet-only")]
+        [Category("DotnetOnly")]
         public void Double_Driver_ReportsASourceThatIsAwaitedTwice()
         {
             Func<Awaitable<int>, Func<int, int>, Awaitable<int>> awaitsTwice = async (x, f) =>

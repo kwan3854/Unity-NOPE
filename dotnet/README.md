@@ -54,7 +54,7 @@ Package versions are pinned centrally in `Directory.Packages.props`. Lock files 
 
 The test sources stay in `Assets/Tests` and are shared with Unity.
 
-The suite (`Assets/Tests/TestKit`, `Assets/Tests/Suite`; see `docs/testing/README.md`) is compiled as it is, once per define combination: its tests are synchronous `[Test]` methods that complete their inputs by hand, so they need no PlayerLoop and no rewriting. Tests that need Unity are in the category `unity-only` and inside `#if UNITY_5_3_OR_NEWER`; tests that only the .NET builds can run are in the category `dotnet-only`.
+The suite (`Assets/Tests/TestKit`, `Assets/Tests/Suite`; see `docs/testing/README.md`) is compiled as it is, once per define combination: its tests are synchronous `[Test]` methods that complete their inputs by hand, so they need no PlayerLoop and no rewriting. Tests that need Unity are in the category `UnityOnly` and inside `#if UNITY_5_3_OR_NEWER`; tests that only the .NET builds can run are in the category `DotnetOnly`.
 
 The legacy tests (`Assets/Tests/ResultTests`, `Assets/Tests/MaybeTests`) use Unity-only pieces, which are bridged:
 

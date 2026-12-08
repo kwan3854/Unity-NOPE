@@ -15,7 +15,7 @@ namespace NOPE.Tests.Suite.UnitySmoke
     /// deterministic suite cannot show, because it completes every source inline on the test thread.
     /// The tests assert values and threads, never timing. At most ten per flavor; Unity only.
     /// </summary>
-    [Category("unity-only")]
+    [Category("UnityOnly")]
     public sealed class AwaitableSmokeTests
     {
         [UnityTest]

@@ -82,7 +82,7 @@ namespace NOPE.Tests.Suite.Kit
 
 #if !UNITY_5_3_OR_NEWER
         [Test]
-        [Category("dotnet-only")]
+        [Category("DotnetOnly")]
         public void BytesPerCall_IsExactOnDotNet()
         {
             Assert.AreEqual(0, AllocAssert.BytesPerCall(() => _counter++));
