@@ -1,12 +1,26 @@
 #!/usr/bin/env python3
 """Usage: merge-results.py
 Merges results/csc-<v>.tsv (compile), results/editor-<v>.tsv and results/player-<v>-<backend>.tsv (runs) into
-results/features-<v>.tsv and the matrix in results/summary.md. Cell values:
-  ok / error            compile result (error text in the per-version TSV)
-  ok / FAIL... / EXC... run result; 'n/c' = not compiled into that run (compile failed), '-' = no such run."""
-import os, re
+results/features-<v>.tsv and the matrix in results/summary.md. No Unity needed.
+Cell values in features-<v>.tsv:
+  ok / error              compile result (error text in the per-version csc TSV)
+  ok / FAIL... / EXC...   run result
+  n/c                     not compiled into that run (does not compile at -langversion:preview)
+  crashes build           this probe makes the player build fail (results/build-errors-*.txt)
+  build failed            the player build failed (see PLAYERS below), so nothing was measured for this target
+  not run                 no player build was attempted for this target"""
+import os
 TOPIC = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); R = os.path.join(TOPIC, 'results')
 VERS = {'6000.0.85f2': ['mono', 'il2cpp'], '6000.3.30f1': ['mono', 'il2cpp'], '7000.0.0a23': ['coreclr', 'il2cpp']}
+# Player status. 'run' = results/player-<v>-<b>.tsv exists. 'crash' lists the probe the build error points at.
+PLAYERS = {
+    ('6000.0.85f2', 'mono'): ('build failed', 'Bee: "Unable to rename state file" while the disk was full; not retried (no Unity allowed)', None),
+    ('6000.0.85f2', 'il2cpp'): ('run', 'built without c11_generic_attributes, which crashes IL2CPP conversion', 'c11_generic_attributes'),
+    ('6000.3.30f1', 'mono'): ('not run', 'players on 6000.3 were optional', None),
+    ('6000.3.30f1', 'il2cpp'): ('build failed', 'IL2CPP conversion crash, same InvalidCastException as 6000.0 (generic attributes)', 'c11_generic_attributes'),
+    ('7000.0.0a23', 'coreclr'): ('run', 'all probes', None),
+    ('7000.0.0a23', 'il2cpp'): ('build failed', "IL2CPP conversion crash on '<>f__AnonymousDelegate0`2::Invoke(T1)' (lambda default parameter value)", 'c12_default_lambda_parameters'),
+}
 
 def runs(path):
     if not os.path.exists(path): return None
@@ -18,8 +32,14 @@ def runs(path):
 
 def short(v):
     if v is None: return '-'
-    if v == 'ok': return 'ok'
     return v if len(v) < 70 else v[:67] + '...'
+
+def player_cell(ver, b, d, f, compiled):
+    status, _, crash = PLAYERS[(ver, b)]
+    if f == crash: return 'crashes build'
+    if not compiled: return 'n/c'
+    if status == 'run': return short(d.get(f, 'n/c')) if d else '-'
+    return status
 
 summary = {}
 for ver, backends in VERS.items():
@@ -29,36 +49,57 @@ for ver, backends in VERS.items():
     hdr, rows = rows[0], rows[1:]
     ed = runs(os.path.join(R, f'editor-{ver}.tsv'))
     pl = {b: runs(os.path.join(R, f'player-{ver}-{b}.tsv')) for b in backends}
-    out = ['\t'.join(['feature', 'lang', 'compile-default', 'compile-raised(preview)', 'without-polyfill', 'editor-run']
-                     + [f'player-{b}' for b in backends] + ['first error (default)', 'first error (raised)'])]
+    out = ['# player status: ' + '; '.join(f'{b}: {PLAYERS[(ver, b)][0]} ({PLAYERS[(ver, b)][1]})' for b in backends)]
+    out.append('\t'.join(['feature', 'lang', 'compile-default', 'compile-raised(preview)', 'without-polyfill', 'editor-run']
+                         + [f'player-{b}' for b in backends] + ['first error (default)', 'first error (raised)']))
     for r in rows:
         f = r[0]
-        def cell(d):
-            if d is None: return '-'
-            return short(d.get(f, 'n/c'))
+        compiled = r[4] == 'ok' and 'csc-only' not in r[2] and 'expect=error' not in r[2]
+        ecell = (short(ed.get(f, 'n/c')) if ed else '-') if compiled else 'n/c'
         nopoly = r[5] if r[4] == 'ok' else '-'
-        vals = [f, r[1], r[3], r[4] if r[6] == '-' else r[4] + ' (flag: ' + r[6] + ')', nopoly, cell(ed)] + [cell(pl[b]) for b in backends] + [r[8], r[9]]
+        raised = r[4] if r[6] == '-' else r[4] + ' (with InterceptorsNamespaces: ' + r[6] + ')'
+        vals = [f, r[1], r[3], raised, nopoly, ecell] + [player_cell(ver, b, pl[b], f, compiled) for b in backends] + [r[8], r[9]]
         out.append('\t'.join(vals))
         summary.setdefault(f, {})[ver] = vals
     for g in ('gate:LangProbe.GateU7', 'gate:LangProbe.GateVersionDefine', 'gate:LangProbe.GateIf'):
-        out.append('\t'.join([g, '-', '-', '-', '-', cell(ed) if False else short(ed.get(g)) if ed else '-'] + [short(pl[b].get(g)) if pl[b] else '-' for b in backends] + ['', '']))
+        gp = [short(pl[b].get(g)) if pl[b] else PLAYERS[(ver, b)][0] for b in backends]
+        out.append('\t'.join([g, '-', '-', '-', '-', short(ed.get(g)) if ed else '-'] + gp + ['', '']))
     open(os.path.join(R, f'features-{ver}.tsv'), 'w').write('\n'.join(out) + '\n')
     print('wrote', f'features-{ver}.tsv')
 
 def mark(v):
-    return {'ok': 'Y', 'error': 'N', '-': '-', 'n/c': 'n/c'}.get(v, 'F' if v.startswith(('FAIL', 'EXC')) else v)
-lines = ['# Merged matrix', '', 'Generated by `scripts/merge-results.py`. Per version: D = compiles at Unity\'s default -langversion,',
-         'R = compiles at -langversion:preview (csc.rsp), E = runs correctly in the Editor, then the players',
-         '(6000.x: Mono, IL2CPP; 7000.0: CoreCLR, IL2CPP). Y = yes, N = compile error, F = compiled but wrong result or exception,',
-         'n/c = not compiled into that run, - = not run. Details and exact errors: `features-<version>.tsv`.', '',
-         '| feature | C# | 6000.0 D R E Mono IL2CPP | 6000.3 D R E | 7000.0 D R E CoreCLR IL2CPP |', '|---|---|---|---|---|']
+    if v.startswith('ok (with'): return 'Y' if v.endswith('ok)') else v
+    return {'ok': 'Y', 'error': 'N', '-': '-', 'n/c': 'n/c', 'crashes build': 'X', 'build failed': 'B',
+            'not run': '-'}.get(v, 'F' if v.startswith(('FAIL', 'EXC')) else v)
+
+def grp(per, ver):
+    v = per.get(ver)
+    if not v: return '-'
+    raised, default = mark(v[3].split(' (')[0]), mark(v[2])
+    if raised == 'N' and v[3].endswith('ok)'): raised = 'Yf'
+    if raised == 'Y' and v[4] == 'error':
+        raised = 'Y*'
+        if default == 'Y': default = 'Y*'
+    return ' '.join([default, raised] + [mark(x) for x in v[5:8]])
+
+lines = ['# Merged matrix', '',
+         'Generated by `scripts/merge-results.py` from `csc-*.tsv`, `editor-*.tsv`, `player-*.tsv`. Per version the five marks are:',
+         '**D** compiles at Unity\'s default `-langversion` (6000.x: 9.0; 7000.0: latest = 14),',
+         '**R** compiles at `-langversion:preview` (what a `csc.rsp` next to the asmdef can raise it to),',
+         '**E** runs correctly in the Editor, then the two players (6000.x: Mono, IL2CPP; 7000.0: CoreCLR, IL2CPP).',
+         '',
+         'Y = yes; Y* = yes, but only with the internal polyfill types in `features/_Polyfills.cs` (or in the probe file);',
+         'Yf = only with the namespace added to `InterceptorsNamespaces` (`-features:`), which a csc.rsp can pass;',
+         'N = compile error; F = compiled but wrong result or exception; X = this probe crashes the player build;',
+         'B = player build failed for another probe or an infrastructure error, nothing measured; n/c = not compiled into',
+         'that run; - = not run. Exact errors: `features-<version>.tsv` and `csc-<version>.tsv`.', '',
+         'Players (macOS arm64, release, stripping Minimal, IL2CPP Release/OptimizeSpeed):']
+for (ver, b), (status, why, _) in PLAYERS.items():
+    lines.append(f'- {ver} {b}: {status}: {why}')
+lines += ['', '| feature | C# | 6000.0 D R E Mono IL2CPP | 6000.3 D R E Mono IL2CPP | 7000.0 D R E CoreCLR IL2CPP |',
+          '|---|---|---|---|---|']
 for f, per in sorted(summary.items()):
-    def grp(ver, n):
-        v = per.get(ver)
-        if not v: return '-'
-        cells = [mark(v[2]), mark(v[3].split(' ')[0])] + [mark(x) for x in v[5:5 + n]]
-        return ' '.join(cells)
     lang = next(iter(per.values()))[1]
-    lines.append(f'| {f} | {lang} | {grp("6000.0.85f2", 3)} | {grp("6000.3.30f1", 1)} | {grp("7000.0.0a23", 3)} |')
+    lines.append(f'| {f} | {lang} | {grp(per, "6000.0.85f2")} | {grp(per, "6000.3.30f1")} | {grp(per, "7000.0.0a23")} |')
 open(os.path.join(R, 'summary.md'), 'w').write('\n'.join(lines) + '\n')
 print('wrote summary.md')

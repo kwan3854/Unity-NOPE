@@ -1,92 +1,93 @@
+# player status: coreclr: run (all probes); il2cpp: build failed (IL2CPP conversion crash on '<>f__AnonymousDelegate0`2::Invoke(T1)' (lambda default parameter value))
 feature	lang	compile-default	compile-raised(preview)	without-polyfill	editor-run	player-coreclr	player-il2cpp	first error (default)	first error (raised)
-c09_covariant_returns	9	ok	ok	ok	ok	-	-		
-c09_function_pointers	9	ok	ok	ok	ok	-	-		
-c09_init_only	9	ok	ok	ok	ok	-	-		
-c09_module_initializer	9	ok	ok	ok	ok	-	-		
-c09_native_ints	9	ok	ok	ok	ok	-	-		
-c09_patterns	9	ok	ok	ok	ok	-	-		
-c09_records	9	ok	ok	ok	ok	-	-		
-c09_skip_locals_init	9	ok	ok	ok	ok	-	-		
-c09_static_lambda	9	ok	ok	ok	ok	-	-		
-c09_target_typed_new	9	ok	ok	ok	ok	-	-		
-c10_async_method_builder	10	ok	ok	ok	ok	-	-		
-c10_caller_argument_expression	10	ok	ok	ok	ok	-	-		
-c10_extended_property_patterns	10	ok	ok	ok	ok	-	-		
-c10_file_scoped_namespace	10	ok	ok	ok	ok	-	-		
-c10_global_using	10	ok	ok	ok	ok	-	-		
-c10_interpolated_string_handler	10	ok	ok	ok	ok	-	-		
-c10_lambda_natural_type	10	ok	ok	ok	ok	-	-		
-c10_parameterless_struct_ctor	10	ok	ok	ok	ok	-	-		
-c10_record_struct	10	ok	ok	ok	ok	-	-		
-c11_auto_default_struct	11	ok	ok	ok	ok	-	-		
-c11_file_local_types	11	ok	ok	ok	ok	-	-		
-c11_generic_attributes	11	ok	ok	ok	ok	-	-		
-c11_generic_math	11	ok	ok	ok	ok	-	-		
-c11_list_patterns	11	ok	ok	ok	ok	-	-		
-c11_numeric_intptr	11	ok	ok	ok	ok	-	-		
-c11_raw_string_literals	11	ok	ok	ok	ok	-	-		
-c11_ref_fields	11	ok	ok	ok	ok	-	-		
-c11_required_members	11	ok	ok	ok	ok	-	-		
-c11_scoped	11	ok	ok	ok	ok	-	-		
-c11_static_abstract_members	11	ok	ok	ok	ok	-	-		
-c11_unsigned_shift_and_checked_ops	11	ok	ok	ok	ok	-	-		
-c11_utf8_literals	11	ok	ok	ok	ok	-	-		
-c12_alias_any_type	12	ok	ok	ok	ok	-	-		
-c12_collection_builder	12	ok	ok	ok	ok	-	-		
-c12_collection_expr_array	12	ok	ok	ok	ok	-	-		
-c12_collection_expr_list	12	ok	ok	ok	ok	-	-		
-c12_collection_expr_span	12	ok	ok	ok	ok	-	-		
-c12_default_lambda_parameters	12	ok	ok	ok	ok	-	-		
-c12_experimental_attribute	12	ok	ok	ok	ok	-	-		
-c12_inline_arrays	12	ok	ok	ok	ok	-	-		
-c12_interceptors	12	error	error (flag: ok)	-	n/c	-	-	CS9137: The 'interceptors' feature is not enabled in this namespace. Add '<InterceptorsNamespaces>$(InterceptorsNamespaces);LangProbe.Intercept</InterceptorsNamespaces>' to your project.	CS9137: The 'interceptors' feature is not enabled in this namespace. Add '<InterceptorsNamespaces>$(InterceptorsNamespaces);LangProbe.Intercept</InterceptorsNamespaces>' to your project.
-c12_interceptors_burstns	12	ok	ok (flag: ok)	ok	ok	-	-		
-c12_primary_constructors	12	ok	ok	ok	ok	-	-		
-c12_ref_readonly_parameters	12	ok	ok	ok	ok	-	-		
-c13_allows_ref_struct	13	ok	ok	ok	ok	-	-		
-c13_escape_e	13	ok	ok	ok	ok	-	-		
-c13_implicit_index_in_initializer	13	ok	ok	ok	ok	-	-		
-c13_lock_type	13	ok	ok	ok	ok	-	-		
-c13_overload_resolution_priority	13	ok	ok	ok	ok	-	-		
-c13_params_collections	13	ok	ok	ok	ok	-	-		
-c13_params_span	13	ok	ok	ok	ok	-	-		
-c13_partial_properties	13	ok	ok	ok	ok	-	-		
-c13_ref_struct_interfaces	13	ok	ok	ok	ok	-	-		
-c13_ref_unsafe_in_async_iterators	13	ok	ok	ok	ok	-	-		
-c14_extension_methods_block	14	ok	ok	ok	ok	-	-		
-c14_extension_operators	14	ok	ok	ok	ok	-	-		
-c14_extension_properties	14	ok	ok	ok	ok	-	-		
-c14_extension_static_members	14	ok	ok	ok	ok	-	-		
-c14_field_keyword	14	ok	ok	ok	ok	-	-		
-c14_first_class_span	14	ok	ok	ok	ok	-	-		
-c14_lambda_param_modifiers	14	ok	ok	ok	ok	-	-		
-c14_nameof_unbound_generic	14	ok	ok	ok	ok	-	-		
-c14_null_conditional_assignment	14	ok	ok	ok	ok	-	-		
-c14_partial_constructors_events	14	ok	ok	ok	ok	-	-		
-c14_user_defined_compound_assignment	14	ok	ok	ok	ok	-	-		
-c15_collection_expr_arguments	15	error	ok	ok	ok	-	-	CS8652: The feature 'collection expression arguments' is currently in Preview and *unsupported*. To use Preview features, use the 'preview' language version.	
-c15_dictionary_expressions	15	error	error	-	n/c	-	-	CS1003: Syntax error, ']' expected	CS1003: Syntax error, ']' expected
-c15_union_types	15	error	ok	ok	ok	-	-	CS1001: Identifier expected	
-rt_async_streams_disposable	8	ok	ok	ok	ok	-	-		
-rt_channels	8	ok	ok	ok	ok	-	-		
-rt_configure_await_options	7.3	ok	ok	ok	ok	-	-		
-rt_ct_unsafe_register	7.3	ok	ok	ok	ok	-	-		
-rt_cts_try_reset	7.3	ok	ok	ok	ok	-	-		
-rt_default_interface_methods	8	ok	ok	ok	ok	-	-		
-rt_edi_set_current_stack_trace	7.3	ok	ok	ok	ok	-	-		
-rt_is_reference_or_contains_references	7.3	ok	ok	ok	ok	-	-		
-rt_nullable_attributes	9	ok	ok	ok	ok	-	-		
-rt_pooling_async_valuetask_builder	10	ok	ok	ok	ok	-	-		
-rt_random_shared	7.3	ok	ok	ok	ok	-	-		
-rt_span_apis	8	ok	ok	ok	ok	-	-		
-rt_stack_trace_hidden	7.3	ok	ok	ok	ok	-	-		
-rt_throw_if_null	7.3	ok	ok	ok	ok	-	-		
-rt_time_provider	7.3	ok	ok	ok	ok	-	-		
-rt_unmanaged_callers_only	9	ok	ok	ok	ok	-	-		
-rt_unsafe_as	7.3	ok	ok	ok	ok	-	-		
-rt_unscoped_ref	11	ok	ok	ok	ok	-	-		
-rt_valuetask	8	ok	ok	ok	ok	-	-		
-x12_experimental_unsuppressed	12	error	error	-	n/c	-	-	LANGPROBE002: 'LangProbe.x12_experimental_unsuppressed.Api.New()' is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.	LANGPROBE002: 'LangProbe.x12_experimental_unsuppressed.Api.New()' is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
-gate:LangProbe.GateU7	-	-	-	-	compiled+ran (C# 14 extension property)	-	-		
-gate:LangProbe.GateVersionDefine	-	-	-	-	compiled+ran (C# 14 extension property)	-	-		
-gate:LangProbe.GateIf	-	-	-	-	C# 14 branch compiled+ran	-	-		
+c09_covariant_returns	9	ok	ok	ok	ok	ok	build failed		
+c09_function_pointers	9	ok	ok	ok	ok	ok	build failed		
+c09_init_only	9	ok	ok	ok	ok	ok	build failed		
+c09_module_initializer	9	ok	ok	ok	ok	ok	build failed		
+c09_native_ints	9	ok	ok	ok	ok	ok	build failed		
+c09_patterns	9	ok	ok	ok	ok	ok	build failed		
+c09_records	9	ok	ok	ok	ok	ok	build failed		
+c09_skip_locals_init	9	ok	ok	ok	ok	ok	build failed		
+c09_static_lambda	9	ok	ok	ok	ok	ok	build failed		
+c09_target_typed_new	9	ok	ok	ok	ok	ok	build failed		
+c10_async_method_builder	10	ok	ok	ok	ok	ok	build failed		
+c10_caller_argument_expression	10	ok	ok	ok	ok	ok	build failed		
+c10_extended_property_patterns	10	ok	ok	ok	ok	ok	build failed		
+c10_file_scoped_namespace	10	ok	ok	ok	ok	ok	build failed		
+c10_global_using	10	ok	ok	ok	ok	ok	build failed		
+c10_interpolated_string_handler	10	ok	ok	ok	ok	ok	build failed		
+c10_lambda_natural_type	10	ok	ok	ok	ok	ok	build failed		
+c10_parameterless_struct_ctor	10	ok	ok	ok	ok	ok	build failed		
+c10_record_struct	10	ok	ok	ok	ok	ok	build failed		
+c11_auto_default_struct	11	ok	ok	ok	ok	ok	build failed		
+c11_file_local_types	11	ok	ok	ok	ok	ok	build failed		
+c11_generic_attributes	11	ok	ok	ok	ok	ok	build failed		
+c11_generic_math	11	ok	ok	ok	ok	ok	build failed		
+c11_list_patterns	11	ok	ok	ok	ok	ok	build failed		
+c11_numeric_intptr	11	ok	ok	ok	ok	ok	build failed		
+c11_raw_string_literals	11	ok	ok	ok	ok	ok	build failed		
+c11_ref_fields	11	ok	ok	ok	ok	ok	build failed		
+c11_required_members	11	ok	ok	ok	ok	ok	build failed		
+c11_scoped	11	ok	ok	ok	ok	ok	build failed		
+c11_static_abstract_members	11	ok	ok	ok	ok	ok	build failed		
+c11_unsigned_shift_and_checked_ops	11	ok	ok	ok	ok	ok	build failed		
+c11_utf8_literals	11	ok	ok	ok	ok	ok	build failed		
+c12_alias_any_type	12	ok	ok	ok	ok	ok	build failed		
+c12_collection_builder	12	ok	ok	ok	ok	ok	build failed		
+c12_collection_expr_array	12	ok	ok	ok	ok	ok	build failed		
+c12_collection_expr_list	12	ok	ok	ok	ok	ok	build failed		
+c12_collection_expr_span	12	ok	ok	ok	ok	ok	build failed		
+c12_default_lambda_parameters	12	ok	ok	ok	ok	ok	crashes build		
+c12_experimental_attribute	12	ok	ok	ok	ok	ok	build failed		
+c12_inline_arrays	12	ok	ok	ok	ok	ok	build failed		
+c12_interceptors	12	error	error (with InterceptorsNamespaces: ok)	-	n/c	n/c	n/c	CS9137: The 'interceptors' feature is not enabled in this namespace. Add '<InterceptorsNamespaces>$(InterceptorsNamespaces);LangProbe.Intercept</InterceptorsNamespaces>' to your project.	CS9137: The 'interceptors' feature is not enabled in this namespace. Add '<InterceptorsNamespaces>$(InterceptorsNamespaces);LangProbe.Intercept</InterceptorsNamespaces>' to your project.
+c12_interceptors_burstns	12	ok	ok (with InterceptorsNamespaces: ok)	ok	ok	ok	build failed		
+c12_primary_constructors	12	ok	ok	ok	ok	ok	build failed		
+c12_ref_readonly_parameters	12	ok	ok	ok	ok	ok	build failed		
+c13_allows_ref_struct	13	ok	ok	ok	ok	ok	build failed		
+c13_escape_e	13	ok	ok	ok	ok	ok	build failed		
+c13_implicit_index_in_initializer	13	ok	ok	ok	ok	ok	build failed		
+c13_lock_type	13	ok	ok	ok	ok	ok	build failed		
+c13_overload_resolution_priority	13	ok	ok	ok	ok	ok	build failed		
+c13_params_collections	13	ok	ok	ok	ok	ok	build failed		
+c13_params_span	13	ok	ok	ok	ok	ok	build failed		
+c13_partial_properties	13	ok	ok	ok	ok	ok	build failed		
+c13_ref_struct_interfaces	13	ok	ok	ok	ok	ok	build failed		
+c13_ref_unsafe_in_async_iterators	13	ok	ok	ok	ok	ok	build failed		
+c14_extension_methods_block	14	ok	ok	ok	ok	ok	build failed		
+c14_extension_operators	14	ok	ok	ok	ok	ok	build failed		
+c14_extension_properties	14	ok	ok	ok	ok	ok	build failed		
+c14_extension_static_members	14	ok	ok	ok	ok	ok	build failed		
+c14_field_keyword	14	ok	ok	ok	ok	ok	build failed		
+c14_first_class_span	14	ok	ok	ok	ok	ok	build failed		
+c14_lambda_param_modifiers	14	ok	ok	ok	ok	ok	build failed		
+c14_nameof_unbound_generic	14	ok	ok	ok	ok	ok	build failed		
+c14_null_conditional_assignment	14	ok	ok	ok	ok	ok	build failed		
+c14_partial_constructors_events	14	ok	ok	ok	ok	ok	build failed		
+c14_user_defined_compound_assignment	14	ok	ok	ok	ok	ok	build failed		
+c15_collection_expr_arguments	15	error	ok	ok	ok	ok	build failed	CS8652: The feature 'collection expression arguments' is currently in Preview and *unsupported*. To use Preview features, use the 'preview' language version.	
+c15_dictionary_expressions	15	error	error	-	n/c	n/c	n/c	CS1003: Syntax error, ']' expected	CS1003: Syntax error, ']' expected
+c15_union_types	15	error	ok	ok	ok	ok	build failed	CS1001: Identifier expected	
+rt_async_streams_disposable	8	ok	ok	ok	ok	ok	build failed		
+rt_channels	8	ok	ok	ok	ok	ok	build failed		
+rt_configure_await_options	7.3	ok	ok	ok	ok	ok	build failed		
+rt_ct_unsafe_register	7.3	ok	ok	ok	ok	ok	build failed		
+rt_cts_try_reset	7.3	ok	ok	ok	ok	ok	build failed		
+rt_default_interface_methods	8	ok	ok	ok	ok	ok	build failed		
+rt_edi_set_current_stack_trace	7.3	ok	ok	ok	ok	ok	build failed		
+rt_is_reference_or_contains_references	7.3	ok	ok	ok	ok	ok	build failed		
+rt_nullable_attributes	9	ok	ok	ok	ok	ok	build failed		
+rt_pooling_async_valuetask_builder	10	ok	ok	ok	ok	ok	build failed		
+rt_random_shared	7.3	ok	ok	ok	ok	ok	build failed		
+rt_span_apis	8	ok	ok	ok	ok	ok	build failed		
+rt_stack_trace_hidden	7.3	ok	ok	ok	ok	ok	build failed		
+rt_throw_if_null	7.3	ok	ok	ok	ok	ok	build failed		
+rt_time_provider	7.3	ok	ok	ok	ok	ok	build failed		
+rt_unmanaged_callers_only	9	ok	ok	ok	ok	ok	build failed		
+rt_unsafe_as	7.3	ok	ok	ok	ok	ok	build failed		
+rt_unscoped_ref	11	ok	ok	ok	ok	ok	build failed		
+rt_valuetask	8	ok	ok	ok	ok	ok	build failed		
+x12_experimental_unsuppressed	12	error	error	-	n/c	n/c	n/c	LANGPROBE002: 'LangProbe.x12_experimental_unsuppressed.Api.New()' is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.	LANGPROBE002: 'LangProbe.x12_experimental_unsuppressed.Api.New()' is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+gate:LangProbe.GateU7	-	-	-	-	compiled+ran (C# 14 extension property)	compiled+ran (C# 14 extension property)	build failed		
+gate:LangProbe.GateVersionDefine	-	-	-	-	compiled+ran (C# 14 extension property)	compiled+ran (C# 14 extension property)	build failed		
+gate:LangProbe.GateIf	-	-	-	-	C# 14 branch compiled+ran	C# 14 branch compiled+ran	build failed		

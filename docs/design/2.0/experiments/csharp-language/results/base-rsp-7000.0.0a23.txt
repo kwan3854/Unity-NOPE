@@ -250,7 +250,7 @@
 /reference:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEditor.TimelineFoundationModule.dll
 /reference:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEditor.TreeModule.dll
 /reference:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEditor.U2DModule.dll
-/reference:/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/csharp-language/work-u7/u7000.0/Library/MSBuild/bin/9629c7e3/Debug/UnityEditor.UI.dll
+/reference:<topic>/work-u7/u7000.0/Library/MSBuild/bin/9629c7e3/Debug/UnityEditor.UI.dll
 /reference:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEditor.UIBuilderModule.dll
 /reference:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEditor.UIElementsModule.dll
 /reference:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEditor.UIElementsSamplesModule.dll
@@ -332,7 +332,7 @@
 /reference:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEngine.TLSModule.dll
 /reference:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEngine.TypeRegistryModule.dll
 /reference:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEngine.U2DRuntimeModule.dll
-/reference:/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/csharp-language/work-u7/u7000.0/Library/MSBuild/bin/0e7fee51/Debug/UnityEngine.UI.dll
+/reference:<topic>/work-u7/u7000.0/Library/MSBuild/bin/0e7fee51/Debug/UnityEngine.UI.dll
 /reference:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEngine.UICommonModule.dll
 /reference:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEngine.UIElementsControlsModule.dll
 /reference:/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEngine.UIElementsModule.dll
