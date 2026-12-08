@@ -54,7 +54,7 @@ The test sources stay in `Assets/Tests` and are shared with Unity. Two Unity-onl
 
 The folders that are compiled are listed as `UnityTestFolder` items in `tests/NOPE.Tests/NOPE.Tests.csproj` (today `ResultTests` and `MaybeTests`, every subfolder included). The build fails if the list is empty, a listed folder has no `*.cs` file, a folder under `Assets/Tests` with `*.cs` files is in neither `UnityTestFolder` nor `UnityTestFolderExcluded` (today `Runner` and `PerformanceBenchmarks`), or a `*.cs` file sits directly in `Assets/Tests`. CI empties `TestResults`, runs `dotnet test NOPE.sln` and then `.github/scripts/check_test_counts.py --solution NOPE.sln` on the TRX files:
 
-- each project in `tests/test-floors.json` needs one result per target framework, with at least `minPassed` passed tests (430 today; one number or one per framework) and at most `maxAboveFloor` (10) more, so a run where the tests were compiled out or filtered away fails even though `dotnet test` passed, and a floor that is no longer raised is noticed;
+- each project in `tests/test-floors.json` needs one result per target framework, with at least `minPassed` passed tests (456 today; one number or one per framework) and at most `maxAboveFloor` (10) more, so a run where the tests were compiled out or filtered away fails even though `dotnet test` passed, and a floor that is no longer raised is noticed;
 - a result for a project or framework that is not listed fails;
 - every `*.csproj` under `dotnet/` must be in `NOPE.sln`, every entry of `test-floors.json` must name a project of `NOPE.sln`, every test project there needs an entry, and each entry lists exactly the project's `TargetFrameworks`.
 

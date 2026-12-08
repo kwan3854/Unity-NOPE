@@ -48,7 +48,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             var dict = await asyncDict;
             if (dict == null)
-                throw new ArgumentNullException(nameof(dict));
+                throw new ArgumentNullException(nameof(asyncDict), "The awaited dictionary was null.");
             return dict.TryGetValue(key, out var value)
                 ? Maybe<TValue>.From(value)
                 : Maybe<TValue>.None;
@@ -71,7 +71,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             var dict = await asyncDict;
             if (dict == null)
-                throw new ArgumentNullException(nameof(dict));
+                throw new ArgumentNullException(nameof(asyncDict), "The awaited dictionary was null.");
             return dict.TryGetValue(key, out var value)
                 ? Maybe<TValue>.From(value)
                 : Maybe<TValue>.None;

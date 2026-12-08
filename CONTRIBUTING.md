@@ -193,10 +193,11 @@ The back-merge PR is opened by GitHub Actions, so its checks do not start on the
 
 Applied by the maintainer on 2026-12-08:
 
-- Branch protection on `develop` and `main`, the same on both: a PR is required with **0 required approvals**, `enforce_admins` is on, branches need not be up to date before merging (`strict: false`), and these 8 status checks are required (exact names):
+- Branch protection on `develop` and `main`, the same on both: a PR is required with **0 required approvals**, `enforce_admins` is on, branches need not be up to date before merging (`strict: false`), and these 9 status checks are required (exact names):
   - *.NET CI*: `Build, analyzers, API gate, tests (ubuntu-latest)`, `Build, analyzers, API gate, tests (windows-latest)`, `Format (dotnet format --verify-no-changes)`, `Benchmark smoke (BenchmarkDotNet --job dry)`, `Compile with NOPE_UNITASK + NOPE_AWAITABLE`.
   - *Package gate*: `Package content (.meta, artifacts, package.json, npm pack)`, `Release rules (CHANGELOG / version)`, `Release tooling tests + dry run`.
-  - Not required: the macOS leg (push only), and the Unity workflows until their license secrets are set.
+  - *Unity Runtime Tests*: `Mono (EditMode + PlayMode) — Unity 6000.0.85f2` (added after its first green run, #122). When the Unity license secrets are missing, this job is skipped, and a skipped job satisfies the requirement.
+  - Not required: the macOS leg (push only); `Check Unity license secrets`; and the other Unity jobs, which have known failures: `Mono (EditMode + PlayMode) — Unity 2022.3.62f2` and `Mono (EditMode + PlayMode) — Unity 6000.6.12f1` (#122), and `IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2` (#54).
 - Settings → Actions → General: the default `GITHUB_TOKEN` is **read-only**, and *Allow GitHub Actions to create and approve pull requests* is **on**, which the release and back-merge PRs need. Jobs that write ask for it with their own `permissions:` block.
 - Optional: a `RELEASE_TOKEN` secret (fine-grained PAT, contents + pull requests read/write). PRs opened with the default `GITHUB_TOKEN` don't start CI; without the secret, approve the waiting runs or close and reopen the release and back-merge PRs to run the checks.
 - The `release` environment (Settings → Environments): the maintainer is a **required reviewer**, and deployments are limited to `main`. GitHub refuses a publish job from any other branch, and the publish job waits for the maintainer's approval before any tag is created.
