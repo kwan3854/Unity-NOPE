@@ -8,7 +8,10 @@ namespace NOPE.Tests.Suite.Laws
 {
     /// <summary>
     /// Combine and CombineValues (behavior-contract.md, section 5) over generated lists of 0 to 8 results: the params
-    /// overloads for every length, the fixed arities for the lengths 2 to 5.
+    /// overloads on the whole list, and every fixed arity from 2 to 5 on the first 2 to 5 results of every list that is
+    /// that long. Checking only the lists of exactly that length left five arguments with 14 cases, none of whose first
+    /// failure was the fourth argument (review of PR #143); on the prefixes, every arity sees a first failure at every
+    /// position and lists where every result succeeds.
     /// </summary>
     public sealed class CombineLawTests
     {
@@ -21,30 +24,21 @@ namespace NOPE.Tests.Suite.Laws
             Property.Check(LawInputs.ResultArrays, results =>
             {
                 var units = new Result<Unit, string>[results.Length];
-                var fold = Done;
+                var folds = new Result<Unit, string>[results.Length + 1]; // folds[k]: the fold of the first k results
+                folds[0] = Done;
                 for (var i = 0; i < results.Length; i++)
                 {
                     var unit = results[i].Map(_ => Unit.Value);
                     units[i] = unit;
-                    fold = fold.Bind(_ => unit);
+                    folds[i + 1] = folds[i].Bind(_ => unit);
                 }
 
-                Expect.Equal(Result.Combine(units), fold, "params");
-                switch (results.Length)
-                {
-                    case 2:
-                        Expect.Equal(Result.Combine(results[0], results[1]), fold, "two arguments");
-                        break;
-                    case 3:
-                        Expect.Equal(Result.Combine(results[0], results[1], results[2]), fold, "three arguments");
-                        break;
-                    case 4:
-                        Expect.Equal(Result.Combine(results[0], results[1], results[2], results[3]), fold, "four arguments");
-                        break;
-                    case 5:
-                        Expect.Equal(Result.Combine(results[0], results[1], results[2], results[3], results[4]), fold, "five arguments");
-                        break;
-                }
+                var r = results;
+                Expect.Equal(Result.Combine(units), folds[r.Length], "params");
+                if (r.Length >= 2) Expect.Equal(Result.Combine(r[0], r[1]), folds[2], "two arguments");
+                if (r.Length >= 3) Expect.Equal(Result.Combine(r[0], r[1], r[2]), folds[3], "three arguments");
+                if (r.Length >= 4) Expect.Equal(Result.Combine(r[0], r[1], r[2], r[3]), folds[4], "four arguments");
+                if (r.Length >= 5) Expect.Equal(Result.Combine(r[0], r[1], r[2], r[3], r[4]), folds[5], "five arguments");
             }).AssertInputs(0x00831F8DADF3DF5AUL);
         }
 
@@ -57,32 +51,30 @@ namespace NOPE.Tests.Suite.Laws
         {
             Property.Check(LawInputs.ResultArrays, results =>
             {
-                var firstFailure = Array.FindIndex(results, r => r.IsFailure);
-                var values = Array.ConvertAll(results, r => r.IsSuccess ? r.Value : 0);
+                var r = results;
+                var v = Array.ConvertAll(r, result => result.IsSuccess ? result.Value : 0);
 
-                ExpectCombined(Result.CombineValues(results), results, firstFailure, values, "params");
-                switch (results.Length)
+                ExpectCombined(Result.CombineValues(r), r, FirstFailure(r, r.Length), v, "params");
+                if (r.Length >= 2) ExpectCombined(Result.CombineValues(r[0], r[1]), r, FirstFailure(r, 2), (v[0], v[1]), "two arguments");
+                if (r.Length >= 3) ExpectCombined(Result.CombineValues(r[0], r[1], r[2]), r, FirstFailure(r, 3), (v[0], v[1], v[2]), "three arguments");
+                if (r.Length >= 4)
                 {
-                    case 2:
-                        ExpectCombined(Result.CombineValues(results[0], results[1]), results, firstFailure, (values[0], values[1]), "two arguments");
-                        break;
-                    case 3:
-                        ExpectCombined(
-                            Result.CombineValues(results[0], results[1], results[2]), results, firstFailure,
-                            (values[0], values[1], values[2]), "three arguments");
-                        break;
-                    case 4:
-                        ExpectCombined(
-                            Result.CombineValues(results[0], results[1], results[2], results[3]), results, firstFailure,
-                            (values[0], values[1], values[2], values[3]), "four arguments");
-                        break;
-                    case 5:
-                        ExpectCombined(
-                            Result.CombineValues(results[0], results[1], results[2], results[3], results[4]), results, firstFailure,
-                            (values[0], values[1], values[2], values[3], values[4]), "five arguments");
-                        break;
+                    ExpectCombined(
+                        Result.CombineValues(r[0], r[1], r[2], r[3]), r, FirstFailure(r, 4), (v[0], v[1], v[2], v[3]), "four arguments");
+                }
+
+                if (r.Length >= 5)
+                {
+                    ExpectCombined(
+                        Result.CombineValues(r[0], r[1], r[2], r[3], r[4]), r, FirstFailure(r, 5), (v[0], v[1], v[2], v[3], v[4]), "five arguments");
                 }
             }).AssertInputs(0x00831F8DADF3DF5AUL);
+        }
+
+        /// <summary>The index of the first failure among the first <paramref name="count"/> results, or -1.</summary>
+        private static int FirstFailure(Result<int, string>[] results, int count)
+        {
+            return Array.FindIndex(results, 0, count, result => result.IsFailure);
         }
 
         private static void ExpectCombined<TValues>(

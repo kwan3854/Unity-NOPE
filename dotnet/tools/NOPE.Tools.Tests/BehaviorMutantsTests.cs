@@ -104,7 +104,7 @@ namespace NOPE.Tools.Tests
             var added = LoadCatalogue().Mutants.Where(mutant => mutant.Added != null).ToList();
 
             // D15: review of PR #124 (mutant M11). B11, B12, D16, E09-E12, F11, G09, G10: issue #67.
-            // B13-B15, D17-D20, F12, F13, G11, G12: issue #64. F02A, CF01-CF28: issue #69.
+            // B13-B15, D17-D20, F12, F13, G11, G12: issue #64. F02A, CF01-CF28: issue #69. CF90, CF91: issue #71 (review of PR #143).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -113,7 +113,7 @@ namespace NOPE.Tools.Tests
                     "E09", "E10", "E11", "E12", "F02A", "F11", "F12", "F13", "G09", "G10", "G11", "G12",
                     "CF01", "CF02", "CF03", "CF04", "CF05", "CF06", "CF07", "CF08", "CF09", "CF10",
                     "CF11", "CF12", "CF13", "CF14", "CF15", "CF16", "CF17", "CF18", "CF19", "CF20",
-                    "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28",
+                    "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28", "CF90", "CF91",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }
