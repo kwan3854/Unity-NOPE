@@ -42,57 +42,115 @@ installed. VContainer uses this for the same dependency:
 ]
 ```
 
-**Fix.** Add to `NOPE.Runtime.asmdef`:
+**Design.** Detection may only act for a project that has chosen nothing. `versionDefines` cannot test another
+symbol, so it must not define `NOPE_UNITASK` itself: that would also switch the UniTask overloads on in a project
+that chose `Awaitable`, and with both backends compiled in, an `async` lambda passed to a method on a plain
+`Result<T, E>` or `Maybe<T>`, a plain collection or a static factory is ambiguous
+([A-5](02-async-architecture.md#a-5-both-backends-at-once-compile-error-then-ambiguity)). The asmdef reports a
+fact, and the sources decide:
 
 ```json
 "versionDefines": [
-  { "name": "com.cysharp.unitask", "expression": "2.0.0", "define": "NOPE_UNITASK" }
+  { "name": "com.cysharp.unitask", "expression": "2.0.0", "define": "NOPE_UNITASK_INSTALLED" }
 ]
 ```
 
-Compatibility, case by case:
-
-| Project today | After the change |
-|---|---|
-| UniTask via UPM, `NOPE_UNITASK` defined by hand | No change. The symbol is defined twice, which is harmless. The manual define can be removed. |
-| UniTask via UPM, define missing, async API wanted | Starts working. |
-| UniTask copied into `Assets/` (`.unitypackage` install) | No change. `versionDefines` only sees packages, so the manual define stays the documented fallback. |
-| No UniTask | No change. |
-| UniTask via UPM, define deliberately absent | **The UniTask overloads appear.** See below. |
-
-The last row is the only risk, in two ways. The first is code size: the 121 UniTask overloads add
-575 KB of native code to an IL2CPP build at the default managed stripping level, whether or not they are
-called ([A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)). The second is overload
-resolution. New overloads can change how existing code binds:
-
 ```csharp
-// Before: Map(Func<T, TNew>) with TNew = UniTask<int>      -> Result<UniTask<int>, E>
-// After:  Map(Func<T, UniTask<TNew>>) is more specific     -> UniTask<Result<int, E>>
-var r = result.Map(x => LoadAsync(x));
+#if !NOPE_DISABLE_UNITASK && (NOPE_UNITASK || (NOPE_UNITASK_INSTALLED && !NOPE_AWAITABLE))
+// UniTask overloads
+#endif
 ```
 
-The change is visible at compile time (the variable's type changes, so later code fails to compile) and it only
-affects projects that have UniTask installed, chose not to enable it in NOPE, and still pass UniTask-returning
-lambdas to NOPE. To make the upgrade safe for them too, add an opt-out symbol: the async blocks compile under
-`#if NOPE_UNITASK && !NOPE_DISABLE_UNITASK`. The condition is written once, in the code generator
-([A-9](02-async-architecture.md#a-9-two-hand-written-copies-of-121-overloads)).
+| Symbol | Set by | Meaning |
+|---|---|---|
+| `NOPE_UNITASK` | the project (Player Settings), as today | UniTask overloads on. |
+| `NOPE_AWAITABLE` | the project, as today | `Awaitable` overloads on. Also: no automatic detection. |
+| `NOPE_DISABLE_UNITASK` | the project, new | UniTask overloads off, whatever else is set. |
+| `NOPE_UNITASK_INSTALLED` | `NOPE.Runtime.asmdef`, new | The package `com.cysharp.unitask` 2.0.0 or later is in the project, as a direct dependency or as a dependency of another package. Visible inside `NOPE.Runtime` only. Not a setting. |
 
-**Breaking?** No, with the opt-out. The release notes must describe the last row, including the code size and
-the symbol that turns the overloads off.
-**Issue:** #104.
+An explicit "off" wins over an explicit "on", and both win over detection. Per build target:
+
+| `NOPE_UNITASK` | `NOPE_AWAITABLE` | UniTask is a package | UniTask overloads in 1.4.x | With detection |
+|---|---|---|---|---|
+| defined | – | yes or no | on | on (unchanged) |
+| defined | defined | yes or no | on, next to `Awaitable` (compiles since #116, which fixes #46 for 1.4.2) | on (unchanged) |
+| – | defined | **yes** | off | **off (unchanged)** |
+| – | defined | no | off | off (unchanged) |
+| – | – | **yes** | off | **on**, unless `NOPE_DISABLE_UNITASK` is defined |
+| – | – | no (none, or copied into `Assets/`) | off | off (unchanged) |
+
+The first version of this finding defined `NOPE_UNITASK` directly from `versionDefines`. The review of this
+document found what that does to the third row: a Unity 6 project that uses the `Awaitable` overloads and has
+UniTask in its package list, often only because another package depends on it, would get both backends on
+upgrade, and every `result.Map(async x => ...)` on a plain receiver in it would stop compiling with CS0121. #116
+(merged into `develop` for 1.4.2, fixing #46) makes the package compile with both symbols; it does not make those
+user lambdas compile, and the README and sections 9 and 10 of the behavior contract say so. That row is why the
+condition has the `!NOPE_AWAITABLE` term.
+
+Notes:
+
+- A project that wants both backends still defines both symbols, as today.
+- `versionDefines` only sees packages. UniTask copied into `Assets/` (`.unitypackage` install) keeps needing the
+  manual define.
+- The symbol from `versionDefines` exists only while `NOPE.Runtime` compiles. An assembly built on NOPE that
+  needs to know whether the UniTask overloads exist repeats the condition: the same `versionDefines` entry and the
+  three project-wide symbols.
+- The condition is written once, in the code generator
+  ([A-9](02-async-architecture.md#a-9-two-hand-written-copies-of-121-overloads)), plus the files with the static
+  factories that stay hand-written.
+- The public API gate (#42) can check the table: each combination of symbols must produce exactly the public API
+  file of the flavor in its last column.
+
+**What the fifth row changes.** One group is left: UniTask is a package in the project and neither symbol is
+defined. Nothing in such a project says whether the missing define was a choice. The same user code was compiled
+and run against the 1.4.1 sources with and without the UniTask overloads
+([probe](experiments/NopeAudit/probes/unitask-autodetect/README.md)). Four things change:
+
+| | Pattern in user code | Without the overloads (today) | With the overloads | Visible? |
+|---|---|---|---|---|
+| 1 | `var r = result.Map(x => LoadAsync(x));` (also `Maybe<T>.Map`) | `Result<UniTask<int>, E>` | Binds to `Map(Func<T, UniTask<TNew>>)`: `UniTask<Result<int, E>>` | Compile error where `r` is used (CS0029) |
+| 2 | A lambda that only throws: `result.Map<int, int, string>(x => throw ...)`, `Bind<...>(x => throw ...)`, `Ensure(x => throw ..., error)` | Compiles | Ambiguous (CS0121); section 10 of the behavior contract | Compile error |
+| 3 | `result.Tap(x => SaveAsync(x));` as a statement, or `result.Tap(x => throw ...);` | Binds to `Tap(Action<T>)`. An exception thrown by the lambda reaches the caller. | Binds to `Tap(Func<T, UniTask>)` and returns a `UniTask<Result<T, E>>` that nobody awaits. **The exception does not reach the caller.** | **No.** Compiles as before. |
+| 4 | Any IL2CPP build | – | 575 KB more native code at the default managed stripping level, called or not ([A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)); 64 bytes more at *High* | No |
+
+`NOPE_DISABLE_UNITASK` undoes all four. Rows 1 and 2 are loud and each has a one-line fix. Rows 3 and 4 are
+silent, and row 3 changes what running code does.
+
+**Breaking?** For every project that defines `NOPE_UNITASK` or `NOPE_AWAITABLE`: no. For the fifth row: yes, by
+this repository's definition (observable behavior changes), and without a compiler message in rows 3 and 4.
+
+**Recommendation.** Do not turn detection on in 1.x. The problem it removes is loud and takes a minute to fix: the
+async API is missing on a build target, the compiler says so, the define is added. Detection would trade that
+for a silent change in projects that asked for nothing, and 1.x promises compatibility. The two outcomes, for
+the maintainer:
+
+| | 1.x | Cost |
+|---|---|---|
+| **B. Stay opt-in in 1.x** (recommended) | The README says that scripting defines are per build target and names the symptom (#92). Nothing else changes. | The define pitfall stays until 2.0. |
+| **A. Detect in 1.5.0, with the condition above** | New projects need no define; a lost or per-target define no longer removes the async API. | The four changes above for the fifth row, two of them silent. Needs the maintainer's approval as a breaking change, a release note that names all four, and the opt-out symbol. |
+
+For 2.0, which is a redesign without a compatibility constraint, detection is a design input (label
+`2.0-design`), not a compatibility question: there is no existing project to surprise, and if the UniTask
+overloads live in an assembly of their own, an assembly that nothing references costs nothing in the build
+([K-3](#k-3-integration-assemblies)), so row 4 disappears as well. What carries over from this section is the
+rule that detection never acts where the project chose `Awaitable`.
+
+**Issue:** #104 (holds the decision between A and B).
 
 ### K-2. `Awaitable` stays opt-in in 1.x
 
 `versionDefines` can also test the editor version (`"name": "Unity", "expression": "2023.1"`), so
-`NOPE_AWAITABLE` could be defined automatically. It must not be, for two reasons:
+`NOPE_AWAITABLE` could be defined automatically. It must not be: with both backends compiled in, an `async`
+lambda passed to a method on a plain receiver, a plain collection or a static factory is ambiguous
+([A-5](02-async-architecture.md#a-5-both-backends-at-once-compile-error-then-ambiguity)), so auto-enabling
+`Awaitable` would break those `async` lambdas for every UniTask user on Unity 2023.1 and later. With #116 (for
+1.4.2) the package compiles with both symbols, and the README documents the explicit return type that user code
+then needs; that makes the combination usable for a project that asks for it, not a default.
 
-1. With both backends compiled in, every `async` lambda passed to NOPE is ambiguous
-   ([A-5](02-async-architecture.md#a-5-both-backends-at-once-compile-error-then-ambiguity)). Auto-enabling
-   `Awaitable` would break UniTask users on Unity 2023.1 and later.
-2. The package does not compile with both defines today (#46).
+For the same reason K-1 never detects UniTask in a project that defines `NOPE_AWAITABLE`.
 
-`NOPE_AWAITABLE` remains a manual define until the `Awaitable` overloads move to their own assembly
-(#112).
+`NOPE_AWAITABLE` remains a manual define in 1.x. A layout in which the two backends cannot collide (separate
+assemblies and namespaces) is a 2.0 design input: #112.
 
 ### K-3. Integration assemblies
 
@@ -114,7 +172,6 @@ Packages/Unity-NOPE/
   Runtime/                         NOPE.Runtime            (core + UniTask + Awaitable, as today)
   Integrations/
     R3/NOPE.R3.asmdef              needs com.cysharp.r3
-    MessagePipe/NOPE.MessagePipe.asmdef   needs com.cysharp.messagepipe (only if E-6 finds a helper worth shipping)
 ```
 
 ```json
@@ -190,10 +247,11 @@ assembly is cut:
 
 **Conclusion.** Do not publish to NuGet from the 1.x layout. Decide the assembly split for 2.0 first
 (#111, #112), then publish from that. Demand is low: Unity users install through UPM/OpenUPM, and .NET users
-outside Unity have established alternatives. The positioning document (its section 2.3) reports that under
-Unity 7's NuGet policy a NuGet package may not use Unity APIs and a UPM package may not import a NuGet package.
-If that holds at release, a NuGet build could only be the engine-free core, for code shared with a server, and
-Unity projects keep installing through UPM ([8. Roadmap](08-roadmap.md#differentiation-track)).
+outside Unity have established alternatives. The positioning document (its section 2.3) reads Unity 7's NuGet
+policy as: a NuGet package may not use Unity APIs, and a UPM package may not import a NuGet package. The second
+half did not hold in the review of that document (#94), which found that a UPM package can depend on
+CSharpFunctionalExtensions in Unity 7. What a NuGet build of NOPE could be in Unity 7 is therefore open; the
+2.0 layout decides it ([8. Roadmap](08-roadmap.md#differentiation-track)).
 
 **Issue:** #113.
 
@@ -217,13 +275,12 @@ single `NOPE` namespace is a breaking change proposed for 2.0: #111.
 
 ```
 Packages/Unity-NOPE/
-  Runtime/                        NOPE.Runtime      1.5: versionDefines for UniTask, opt-out symbol
+  Runtime/                        NOPE.Runtime      UniTask detection only if #104 chooses option A (K-1)
   Integrations/R3/                NOPE.R3           1.6
-  Integrations/MessagePipe/       NOPE.MessagePipe  1.6 (if kept, see 4. Ecosystem coexistence)
   Analyzers/                      NOPE.Analyzers.dll (RoslynAnalyzer label)  1.6
   Samples~/                       importable samples  1.6
-  # 2.0, if approved:
-  Runtime/                        NOPE              noEngineReferences: true, namespace NOPE
-  Runtime.UniTask/                NOPE.UniTask      or kept inside the core; decided in the 2.0 issue
+  # 2.0 design inputs (#111, #112; label 2.0-design), not decisions:
+  Runtime/                        NOPE.Runtime      noEngineReferences: true, namespace NOPE (assembly name unchanged)
+  Runtime.UniTask/                NOPE.UniTask      or kept inside the core; decided in the 2.0 design
   Runtime.Awaitable/              NOPE.Awaitable    namespace NOPE.Awaitables
 ```

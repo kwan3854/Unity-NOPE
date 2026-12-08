@@ -28,6 +28,7 @@ tools/            summarize.py: raw tables -> results/SUMMARY.md
                   clean_run.py: repeats a console run that other load on the machine disturbed
                   linkmap_diff.py: which functions a code-size difference consists of
 results/          Raw result tables and the generated summary
+probes/           Single-question compile and run probes, each with its own README
 run-console.sh    CoreCLR and Unity-Mono console runs
 ```
 
