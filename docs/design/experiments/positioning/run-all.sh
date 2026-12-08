@@ -134,7 +134,17 @@ fi
 if has bdn; then
   echo "== BenchmarkDotNet cross-check on CoreCLR"
   (cd Bdn && dotnet bin/Release/net9.0/PositioningBdn.dll --filter '*' --artifacts "$L/bdn" > "$L/bdn.log" 2>&1)
-  cp "$L/bdn/results/"*-report-github.md "$R/coreclr-net9-benchmarkdotnet.md" 2> /dev/null || echo "no BenchmarkDotNet report, see $L/bdn.log"
+  if ls "$L/bdn/results/"*-report-github.md > /dev/null 2>&1; then
+    {
+      echo "BenchmarkDotNet cross-check of the console harness on CoreCLR. Every benchmark runs in its own process"
+      echo "(compare \`coreclr-net9-isolated-rows.md\`). BenchmarkDotNet reports the mean, so a row whose StdDev is more"
+      echo "than a tenth of its mean was disturbed by other jobs on the machine and is not used in \`positioning.md\`."
+      echo
+      cat "$L/bdn/results/"*-report-github.md
+    } > "$R/coreclr-net9-benchmarkdotnet.md"
+  else
+    echo "no BenchmarkDotNet report, see $L/bdn.log"
+  fi
 fi
 
 # Stack traces in a failure report contain absolute paths of this machine; make them relative.
