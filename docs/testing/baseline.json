@@ -7,7 +7,7 @@
   "members": "members, unreferenced. Public members and those that no test references in IL (references from NOPE.TestKit, NOPE.Tests.Suite.Kit, NOPE.Tests.Suite.Allocation do not count). Release. Command: dotnet run -c Release --project tools/ApiCoverage -- RUNTIME.dll TESTS.dll --by-file",
   "ranges": "A number that differed between the runs is written as [lowest, highest].",
   "entries": [
-    {"file": "Maybe/Maybe.Alive.cs", "region": "none", "mutants": 1, "killed": 1, "lines": 3, "linesCovered": 3, "branches": 0, "branchesCovered": 0, "members": 1, "unreferenced": 0},
+    {"file": "Maybe/Maybe.Alive.cs", "region": "none", "mutants": 2, "killed": 2, "lines": 5, "linesCovered": 5, "branches": 2, "branchesCovered": 2, "members": 1, "unreferenced": 0},
     {"file": "Maybe/Maybe.cs", "region": "none", "mutants": 19, "killed": 19, "lines": 35, "linesCovered": 35, "branches": 14, "branchesCovered": 14, "members": 11, "unreferenced": 0},
     {"file": "Maybe/MaybeDictionaryExtensions.TryFind.cs", "region": "none", "mutants": 2, "killed": 2, "lines": 6, "linesCovered": 6, "branches": 4, "branchesCovered": 4, "members": 1, "unreferenced": 0},
     {"file": "Maybe/MaybeDictionaryExtensions.TryFind.cs", "region": "NOPE_UNITASK", "mutants": 3, "killed": 3, "lines": 8, "linesCovered": 8, "branches": 6, "branchesCovered": 6, "members": 1, "unreferenced": 0},
@@ -21,7 +21,7 @@
     {"file": "Maybe/MaybeEnumerableExtensions.TryLast.cs", "region": "none", "mutants": 11, "killed": 11, "lines": 20, "linesCovered": 20, "branches": 14, "branchesCovered": 14, "members": 2, "unreferenced": 0},
     {"file": "Maybe/MaybeEnumerableExtensions.TryLast.cs", "region": "NOPE_UNITASK", "mutants": 24, "killed": 15, "lines": 45, "linesCovered": 45, "branches": 40, "branchesCovered": 35, "members": 4, "unreferenced": 0},
     {"file": "Maybe/MaybeEnumerableExtensions.TryLast.cs", "region": "NOPE_AWAITABLE", "mutants": 24, "killed": 0, "lines": 45, "linesCovered": 0, "branches": 40, "branchesCovered": 0, "members": 4, "unreferenced": 4},
-    {"file": "Maybe/MaybeExtensions.Alive.cs", "region": "none", "mutants": 4, "killed": 4, "lines": 8, "linesCovered": 8, "branches": 2, "branchesCovered": 2, "members": 2, "unreferenced": 0},
+    {"file": "Maybe/MaybeExtensions.Alive.cs", "region": "none", "mutants": 4, "killed": 4, "lines": 12, "linesCovered": 12, "branches": 2, "branchesCovered": 2, "members": 2, "unreferenced": 0},
     {"file": "Maybe/MaybeExtensions.Alive.cs", "region": "NOPE_UNITASK", "mutants": 1, "killed": 1, "lines": 4, "linesCovered": 4, "branches": 2, "branchesCovered": 2, "members": 1, "unreferenced": 0},
     {"file": "Maybe/MaybeExtensions.Alive.cs", "region": "NOPE_AWAITABLE", "mutants": 1, "killed": 1, "lines": 4, "linesCovered": 4, "branches": 2, "branchesCovered": 2, "members": 1, "unreferenced": 0},
     {"file": "Maybe/MaybeExtensions.Bind.cs", "region": "none", "mutants": 2, "killed": 2, "lines": 5, "linesCovered": 5, "branches": 2, "branchesCovered": 2, "members": 1, "unreferenced": 0},
