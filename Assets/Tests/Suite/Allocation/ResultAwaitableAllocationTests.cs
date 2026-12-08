@@ -88,8 +88,9 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("all success", () => Keep(Done(Result.CombineValues(Completed(Ok), Completed(Ok), Completed(Ok), Completed(Ok), Completed(Ok))))).OnDouble(552)
                     .Zero("a failure", () => Keep(Done(Result.CombineValues(Completed(Ok), Completed(Ok), Completed(Ok), Completed(Ok), Completed(Err))))).OnDouble(552),
                 Member("Result.CombineValues(Awaitable<Result<T, E>>[])")
-                    .Bytes(40, "all success, an existing array", () => Keep(Done(Result.CombineValues(CompletedArray(Ok, Ok, Ok))))).OnDouble(400)
-                    .Bytes(40, "a failure, an existing array", () => Keep(Done(Result.CombineValues(CompletedArray(Ok, Err, Ok))))).OnDouble(400));
+                    .Bytes(40, "all success, an existing array", () => Keep(Done(Result.CombineValues(CompletedArray(Ok, Ok, Ok))))).OnDouble(400).Note(ValuesArray)
+                    .Bytes(40, "a failure, an existing array", () => Keep(Done(Result.CombineValues(CompletedArray(Ok, Err, Ok))))).OnDouble(400).Note(ValuesArray)
+                    .NoteWithPooling(NotAwaited));
         }
 
         [Test]

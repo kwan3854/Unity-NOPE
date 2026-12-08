@@ -25,7 +25,9 @@ namespace NOPE.Tests.Suite.Allocation
                 switch (AllocationRun.Unity)
                 {
                     case On.Il2Cpp: return name + " IL2CPP";
-                    case On.CoreClr: return name + " CoreCLR";
+                    case On.CoreClrEditor:
+                    case On.CoreClrPlayer:
+                        return name + " CoreCLR";
                     default: return name + " Mono";
                 }
             }

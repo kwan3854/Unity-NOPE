@@ -278,6 +278,26 @@ namespace NOPE.Tests.Suite.Kit
             Assert.AreEqual("one call in 64 allocated 24 B in 64 calls, expected 0 B per call", e.Message);
         }
 
+        /// <summary>Sixteen warm-up calls, then the 64 measured ones: the 17th call to the 80th, and no 81st.</summary>
+        [Test]
+        [Category("DotnetOnly")]
+        public void Measured_CoversTheSixtyFourCallsAfterTheWarmUp()
+        {
+            Assert.IsFalse(AllocatesInCall(16), "the last warm-up call");
+            Assert.IsTrue(AllocatesInCall(17), "the first measured call");
+            Assert.IsTrue(AllocatesInCall(80), "the last measured call");
+            Assert.IsFalse(AllocatesInCall(81), "a call that is never made");
+        }
+
+        private static bool AllocatesInCall(int number)
+        {
+            var calls = 0;
+            return AllocAssert.Measured(() =>
+            {
+                if (++calls == number) _sink = new object();
+            }).Allocated;
+        }
+
         [Test]
         [Category("DotnetOnly")]
         public void Measured_IsExactOnDotNet()

@@ -15,8 +15,14 @@ namespace NOPE.Tests.Suite.Allocation
         /// <summary>An IL2CPP player.</summary>
         Il2Cpp = 2,
 
+        /// <summary>Unity 7 on CoreCLR, in the editor.</summary>
+        CoreClrEditor = 4,
+
+        /// <summary>Unity 7 on CoreCLR, in a player.</summary>
+        CoreClrPlayer = 8,
+
         /// <summary>Unity 7 on CoreCLR, editor and player.</summary>
-        CoreClr = 4,
+        CoreClr = CoreClrEditor | CoreClrPlayer,
 
         /// <summary>Every Unity runtime.</summary>
         Unity = Mono | Il2Cpp | CoreClr,
@@ -92,6 +98,9 @@ namespace NOPE.Tests.Suite.Allocation
 
         public string DiffersWithAwaitableReason { get; set; }
 
+        /// <summary>A remark that only the table of the Awaitable flavor prints: what the pool of Unity adds to a number.</summary>
+        public string NoteWithAwaitable { get; set; }
+
         /// <summary>True for a row that is not a member of the public API: what the test's own inputs cost.</summary>
         public bool IsHarness => Member.StartsWith("(", StringComparison.Ordinal);
 
@@ -104,20 +113,39 @@ namespace NOPE.Tests.Suite.Allocation
             return dotnetMajor == 8 && BytesOnNet8 >= 0 ? BytesOnNet8 : Bytes;
         }
 
-        /// <summary>The notes column of the baseline: the remark, then the reason of a deviation in this flavor.</summary>
+        /// <summary>The notes column of the baseline: the remark, then what this flavor adds, then the reason of a deviation in it.</summary>
         public string NoteFor(bool awaitable)
         {
-            var reason = awaitable ? DiffersWithAwaitableReason : DiffersReason;
-            if (Note == null) return reason ?? string.Empty;
-            return reason == null ? Note : Note + "; " + reason;
+            var notes = Note ?? string.Empty;
+            if (awaitable) notes = Join(notes, NoteWithAwaitable);
+            return Join(notes, awaitable ? DiffersWithAwaitableReason : DiffersReason);
+        }
+
+        private static string Join(string notes, string more)
+        {
+            if (more == null) return notes;
+            return notes.Length == 0 ? more : notes + "; " + more;
         }
 
         /// <summary>Whether a Unity runtime of this kind is expected to allocate.</summary>
         public bool AllocatesOn(On unity, bool awaitable)
         {
-            var differs = awaitable ? DiffersWithAwaitable : Differs;
             var allocates = Bytes > 0;
-            return (differs & unity) != 0 ? !allocates : allocates;
+            return DiffersOn(unity, awaitable) ? !allocates : allocates;
+        }
+
+        /// <summary>
+        /// True where the editor differs and the player of the same runtime does not. The two share a column of
+        /// the baseline: it keeps the number of the player, and the note says what the editor does.
+        /// </summary>
+        public bool DiffersFromItsColumnOn(On unity, bool awaitable)
+        {
+            return unity == On.CoreClrEditor && DiffersOn(On.CoreClrEditor, awaitable) && !DiffersOn(On.CoreClrPlayer, awaitable);
+        }
+
+        private bool DiffersOn(On unity, bool awaitable)
+        {
+            return ((awaitable ? DiffersWithAwaitable : Differs) & unity) != 0;
         }
     }
 
@@ -204,6 +232,16 @@ namespace NOPE.Tests.Suite.Allocation
             var last = Last();
             last.DiffersWithAwaitable |= unity;
             last.DiffersWithAwaitableReason = reason;
+            return this;
+        }
+
+        /// <summary>
+        /// A remark on the last case for the table of the Awaitable flavor only: the case allocates in both
+        /// flavors, and in Unity the pool of Awaitable adds to the number.
+        /// </summary>
+        public MemberCases NoteWithPooling(string note)
+        {
+            Last().NoteWithAwaitable = note;
             return this;
         }
 

@@ -207,7 +207,7 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)")
-                    .Bytes(32, "an array", () => Keep(Numbers.TryFirst())).Note(Enumerator)
+                    .Bytes(32, "an array", () => Keep(Numbers.TryFirst())).Note(Enumerator).Differs(On.CoreClrEditor, EnumeratorOnTheStack)
                     .Bytes(40, "a List<T>", () => Keep(NumberList.TryFirst())).Note(Enumerator)
                     .Zero("an empty array", () => Keep(NoNumbers.TryFirst())),
                 Member("MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)")
@@ -221,7 +221,7 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("MaybeEnumerableExtensions.TryLast(IEnumerable<T>)")
-                    .Bytes(32, "an array", () => Keep(Numbers.TryLast())).Note(Enumerator)
+                    .Bytes(32, "an array", () => Keep(Numbers.TryLast())).Note(Enumerator).Differs(On.CoreClrEditor, EnumeratorOnTheStack)
                     .Bytes(40, "a List<T>", () => Keep(NumberList.TryLast())).Note(Enumerator)
                     .Zero("an empty array", () => Keep(NoNumbers.TryLast())),
                 Member("MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)")

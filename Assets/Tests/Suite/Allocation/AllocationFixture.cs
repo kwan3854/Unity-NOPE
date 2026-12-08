@@ -57,11 +57,22 @@ namespace NOPE.Tests.Suite.Allocation
         protected const string Throws = "an exception is thrown: the runtime allocates it and its stack trace";
         protected const string Enumerator = "the enumerator of the sequence, behind IEnumerable<T>";
 
+        /// <summary>
+        /// The difference of the Unity 7 editor (alpha, .NET 10) where the call site knows that the sequence is an
+        /// array and the method takes no callback. Measured in 7000.0.0a23: nothing in the editor, the enumerator
+        /// in the CoreCLR player.
+        /// </summary>
+        protected const string EnumeratorOnTheStack =
+            "the editor of Unity 7 (alpha, .NET 10) allocates nothing here: its JIT keeps the enumerator of an array on the stack where the call site knows the array; the player allocates it";
+
         /// <summary>What MapSafe and BindSafe allocate on success: they pass a lambda to Result.Of.</summary>
         protected const string SafeClosure = "a closure over the callback and the result (40 B) and its delegate (64 B) (#99)";
 
         /// <summary>What MapSafe and BindSafe allocate on failure, where the lambda is never created.</summary>
         protected const string SafeClosureOnFailure = "the closure of the success path: the compiler creates it before the result is checked (#99)";
+
+        /// <summary>What the asynchronous CombineValues over an array allocates, on every path.</summary>
+        protected const string ValuesArray = "the array of the values, created before the first input is read";
 
         /// <summary>The difference of the Awaitable flavor in Unity on a path that leaves an input task alone (#60).</summary>
         protected const string NotAwaited =
@@ -139,8 +150,10 @@ namespace NOPE.Tests.Suite.Allocation
                 return On.None;
 #elif ENABLE_IL2CPP
                 return On.Il2Cpp;
+#elif ENABLE_CORECLR && UNITY_EDITOR
+                return On.CoreClrEditor;
 #elif ENABLE_CORECLR
-                return On.CoreClr;
+                return On.CoreClrPlayer;
 #else
                 return On.Mono;
 #endif
@@ -225,7 +238,7 @@ namespace NOPE.Tests.Suite.Allocation
                     if (again.Allocated && again.HasBytes && again.TotalBytes < measured.TotalBytes) measured = again;
                 }
 
-                AllocationBaseline.Record(section, allocCase, measured);
+                if (!allocCase.DiffersFromItsColumnOn(Unity, awaitable)) AllocationBaseline.Record(section, allocCase, measured);
             }
 
             if (measured.Allocated == expected) return;
