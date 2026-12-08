@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 
@@ -20,6 +21,33 @@ namespace NOPE.Tests.Suite.Results
         public static readonly Result<int, string> Ok = Result<int, string>.Success(Value);
 
         public static readonly Result<int, string> Err = Result<int, string>.Failure(Error);
+
+        /// <summary>
+        /// The receivers of the asynchronous matrices: a success, a failure with an error that is not the default,
+        /// and default(Result), a failure whose error is null.
+        /// </summary>
+        public static readonly Result<int, string>[] AsyncReceivers = { Ok, Err, default };
+
+        private static readonly List<Exception> Named = new List<Exception>();
+
+        /// <summary>
+        /// The error handler of the asynchronous matrices of the Safe family. It names a cancellation by its token
+        /// only: the UniTask flavor does not keep the instance of an OperationCanceledException, nor a derived type
+        /// (contract X7, #78), and the matrix compares cancellations by token. Any other exception is named by its
+        /// instance, so a replaced or wrapped exception gives a different error than the synchronous reference.
+        /// </summary>
+        public static readonly Func<Exception, string> ErrorOf = exception =>
+        {
+            if (exception is OperationCanceledException canceled) return "handled cancellation, " + Describe.Token(canceled.CancellationToken);
+            var index = Named.FindIndex(known => ReferenceEquals(known, exception));
+            if (index < 0)
+            {
+                Named.Add(exception);
+                index = Named.Count - 1;
+            }
+
+            return "handled " + Describe.Exception(exception) + " #" + index;
+        };
 
         /// <summary>Runs a synchronous call and returns what it returned or threw.</summary>
         public static Outcome<T> Run<T>(Func<T> call) => Outcome<T>.Capture(call);

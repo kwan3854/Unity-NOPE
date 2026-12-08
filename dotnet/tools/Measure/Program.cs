@@ -24,7 +24,7 @@ namespace NOPE.Tools.Measure
     ///            that differs between the runs is written as a range.
     ///            --reuse-mutation takes the Stryker reports of earlier runs from dotnet/artifacts/measure.
     ///
-    /// --tests legacy runs only the legacy tests (Assets/Tests/ResultTests, Assets/Tests/MaybeTests), as
+    /// --tests legacy runs only the legacy tests (Assets/Tests/MaybeTests; ResultTests before #65), as
     /// the audit did; the default is every test of the test project except the kit's self-tests and the
     /// allocation suite (SuiteFilter). The kit target runs all of its self-tests.
     /// Raw reports are kept under dotnet/artifacts/measure (not committed).
