@@ -51,13 +51,13 @@
     },
     "ci-mono-awaitable-6000.0.85f2": {
       "editmode": 0,
-      "playmode": 421
+      "playmode": 470
     },
     "ci-il2cpp-6000.0.85f2": {
       "standalone": 719
     },
     "ci-il2cpp-awaitable-6000.0.85f2": {
-      "standalone": 421
+      "standalone": 470
     }
   }
 }
