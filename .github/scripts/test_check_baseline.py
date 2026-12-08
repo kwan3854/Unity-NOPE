@@ -143,6 +143,40 @@ class ScopeTests(unittest.TestCase):
                 ([], False)):
             self.assertEqual(scope.needs_measurement(paths), expected, paths)
 
+    def scope_of(self, change):
+        root = tempfile.mkdtemp()
+        def git(*args):
+            subprocess.run(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid"] + list(args),
+                           check=True, capture_output=True)
+        git("init", "-q")
+        Path(root, "Assets/Tests/Suite").mkdir(parents=True)
+        Path(root, "Assets/Tests/Suite/TapTests.cs").write_text("class T { }\n", encoding="utf-8")
+        Path(root, "README.md").write_text("x\n", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-q", "-m", "base")
+        change(root, git)
+        git("add", "-A")
+        git("commit", "-q", "-m", "change")
+        return scope.changed_files("HEAD^1", root)
+
+    # Fable and Neon, PR #133: a renamed file printed only its new path, and a non-ASCII path was quoted.
+    def test_a_moved_test_file_counts_where_it_was(self):
+        def move(root, git):
+            Path(root, "docs/attic").mkdir(parents=True)
+            git("mv", "Assets/Tests/Suite/TapTests.cs", "docs/attic/TapTests.cs.txt")
+        files = self.scope_of(move)
+        self.assertEqual(sorted(files), ["Assets/Tests/Suite/TapTests.cs", "docs/attic/TapTests.cs.txt"])
+        self.assertTrue(scope.needs_measurement(files))
+
+    def test_a_non_ascii_path_is_not_quoted(self):
+        files = self.scope_of(lambda root, git: Path(root, "Assets/Tests/Suite/Caf\u00e9Tests.cs").write_text("x", encoding="utf-8"))
+        self.assertEqual(files, ["Assets/Tests/Suite/Caf\u00e9Tests.cs"])
+        self.assertTrue(scope.needs_measurement(files))
+
+    def test_a_base_that_does_not_exist_fails(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            scope.changed_files("no-such-ref", tempfile.mkdtemp())
+
     def test_a_push_always_measures(self):
         out = Path(tempfile.mkdtemp(), "out")
         with contextlib.redirect_stdout(io.StringIO()):
