@@ -71,7 +71,10 @@ jobs:
               manifest = json.load(f)
           deps = manifest.get("dependencies", {})
           # Remove Unity 6-only packages and adjust built-in versions for 2022.3 LTS.
+          # com.unity.collab-proxy 2.13.6 declares "unity": "6000.0", so 2022.3 cannot resolve it (#119);
+          # the editor integration it provides is not needed in CI.
           for remove_pkg in [
+              "com.unity.collab-proxy",
               "com.unity.multiplayer.center",
               "com.unity.render-pipelines.universal",
               "com.unity.ai.navigation",

@@ -225,7 +225,7 @@
       "url": "https://packages.unity.com"
     },
     "jp.hadashikick.vcontainer": {
-      "version": "1.16.8",
+      "version": "1.19.0",
       "depth": 0,
       "source": "registry",
       "dependencies": {},
