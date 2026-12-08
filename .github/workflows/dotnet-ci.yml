@@ -116,11 +116,10 @@ jobs:
           if-no-files-found: warn
 
   both-defines:
-    # Known failure, tracked in #46: with NOPE_UNITASK and NOPE_AWAITABLE both defined, async lambdas
-    # passed to Result.Of in MapSafe/BindSafe are ambiguous (CS0121). Reported as a warning until #46
-    # is fixed; then make the build step blocking so the combination stays compilable.
-    # Quoted: unquoted, YAML treats " #46, ..." as a comment and the check name is cut short.
-    name: "Compile with NOPE_UNITASK + NOPE_AWAITABLE (known issue #46, non-blocking)"
+    # NOPE_UNITASK and NOPE_AWAITABLE together must keep compiling (#46). The package source has no
+    # ambiguous call with both backends visible; user code still needs an explicit return type on
+    # async lambdas in that configuration (README, "Using both backends").
+    name: Compile with NOPE_UNITASK + NOPE_AWAITABLE
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -131,19 +130,8 @@ jobs:
           cache: true
           cache-dependency-path: dotnet/**/packages.lock.json
       - name: Build NOPE.Runtime.Awaitable with both defines
-        id: both
-        continue-on-error: true
+        # Analyzers as errors and the public API gate (unitask + awaitable files) apply as in the other builds.
+        # RestoreLockedMode=false: this project's lock file is for NOPE_AWAITABLE alone (no UniTask).
         run: |
-          # Keep the expected errors out of the PR annotations; they are summarized below.
-          echo "::remove-matcher owner=csc::"
           dotnet build src/NOPE.Runtime.Awaitable/NOPE.Runtime.Awaitable.csproj -c Release \
-            "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE" -p:RestoreLockedMode=false 2>&1 | tee build.log
-          exit "${PIPESTATUS[0]}"
-      - name: Report
-        run: |
-          if [ "${{ steps.both.outcome }}" = "success" ]; then
-            echo "::notice title=#46 looks fixed::NOPE_UNITASK + NOPE_AWAITABLE now compiles. Remove continue-on-error from the build step to make it blocking."
-          else
-            count=$(grep -c "error CS" build.log || true)
-            echo "::warning title=Known issue #46::NOPE_UNITASK + NOPE_AWAITABLE does not compile (${count} compiler error lines, see the previous step)."
-          fi
+            "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE" -p:RestoreLockedMode=false
