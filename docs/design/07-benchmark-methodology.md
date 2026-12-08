@@ -113,7 +113,8 @@ reversed, and 0.98–1.03× with scenarios reversed). Even within one order, `ne
      - **Variant orders:** baseline-first and candidate-first (applies to both harnesses, including
        BenchmarkDotNet mixed mode whose setup warms cases in catalogue order).
    - **Cancel warm-up bias:** for each scenario and each scenario order, compute the **geometric mean** of the
-     `candidate / baseline` time ratio over the two variant orders. In the #114 review's data this cancels the
+     speedup (`baseline time / candidate time`, so below `1.00×` means the candidate is slower) over the two
+     variant orders. In the #114 review's data this cancels the
      first-warmer bias cleanly (S2 .NET 9: `2.02×` and `0.50×` → `1.00×`; S2 Unity 7: `2.17×` and `0.46×` →
      `1.00×`; S4: `0.85×` and `1.19×` → `1.01×`).
    - **Gate statistic:** compare the **worse of the two scenario orders** (using its geometric-mean ratio over
