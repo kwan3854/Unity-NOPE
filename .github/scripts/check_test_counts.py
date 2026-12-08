@@ -17,7 +17,22 @@ dotnet/tests/test-floors.json:
     solution then runs every test project, and its TRX needs a floor), every floor names a project of
     the solution, and each floor lists exactly that project's TargetFrameworks.
 
+Unity mode (#122 item 2): a Unity job also passes when almost nothing ran (a filter that leaves no tests,
+test assemblies that do not compile into the player, a run that wrote no results). With --unity-job, this
+reads the NUnit XML files `game-ci/unity-test-runner` wrote for one job (<platform>-results.xml in its
+artifacts folder) and checks them against the "unity" section of the same floors file:
+
+  - every platform listed for the job has its results file, and it is a complete NUnit <test-run>
+    (missing, empty or truncated fails) whose counters agree: passed + failed + inconclusive + skipped,
+    testcasecount and the number of <test-case> elements all equal total;
+  - each has at least its floor of *executed* tests (total minus skipped) and not more than
+    `maxAboveFloor` above it; a floor of 0 means no tests at all, so any executed test asks for a real
+    floor. Passes are not judged here: a failed test already fails the job;
+  - a *-results.xml for a platform that is not listed, or a job without an entry, fails.
+
 Usage: check_test_counts.py --floors dotnet/tests/test-floors.json --solution dotnet/NOPE.sln dotnet/TestResults/*.trx
+       check_test_counts.py --floors dotnet/tests/test-floors.json --unity-job ci-mono-6000.0.85f2 \
+           --results-dir TestResults/ci-mono-6000.0.85f2
 Standard library only.
 """
 import argparse
@@ -146,6 +161,86 @@ def floor_problems(floors):
     return problems
 
 
+def unity_floor_problems(floors):
+    """Structural problems of the optional "unity" section: {job: {platform: floor}}."""
+    unity = floors.get("unity", {})
+    if not isinstance(unity, dict):
+        return ["test-floors.json: 'unity' must be an object of jobs"]
+    problems = []
+    for job, platforms in unity.items():
+        if not isinstance(platforms, dict) or not platforms:
+            problems.append("test-floors.json: unity.{}: must map each test platform to a floor".format(job))
+            continue
+        for platform, floor in platforms.items():
+            if not re.match(r"^[a-z]+$", platform) or not isinstance(floor, int) or isinstance(floor, bool) or floor < 0:
+                problems.append("test-floors.json: unity.{}.{}: a platform name (editmode, playmode, standalone) "
+                                "with a whole number >= 0 (got {!r})".format(job, platform, floor))
+    return problems
+
+
+def read_nunit(path):
+    """Counters of one NUnit 3 result file; raise ValueError if it is missing, empty, truncated or not NUnit."""
+    if not os.path.isfile(path):
+        raise ValueError("{}: missing (the tests did not run, or wrote no results)".format(path))
+    if os.path.getsize(path) == 0:
+        raise ValueError("{}: empty file".format(path))
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as e:
+        raise ValueError("{}: not a complete XML file ({})".format(path, e))
+    if root.tag != "test-run":
+        raise ValueError("{}: no NUnit <test-run> element (root is <{}>)".format(path, root.tag))
+    try:
+        c = {k: int(root.get(k)) for k in ("testcasecount", "total", "passed", "failed", "inconclusive", "skipped")}
+    except (TypeError, ValueError):
+        raise ValueError("{}: <test-run> lacks the testcasecount/total/passed/failed/inconclusive/skipped "
+                         "counters".format(path))
+    cases = sum(1 for _ in root.iter("test-case"))
+    if (c["passed"] + c["failed"] + c["inconclusive"] + c["skipped"] != c["total"] or min(c.values()) < 0
+            or c["testcasecount"] != c["total"] or cases != c["total"]):
+        raise ValueError("{}: inconsistent counters {} with {} <test-case> elements; the result file is not "
+                         "trustworthy".format(path, c, cases))
+    del c["testcasecount"]
+    c["executed"] = c["total"] - c["skipped"]
+    return c
+
+
+def check_unity(floors, job, results_dir):
+    """Return (problems, report lines) for one Unity job's results folder."""
+    max_above = int(floors.get("maxAboveFloor", DEFAULT_MAX_ABOVE_FLOOR))
+    platforms = floors.get("unity", {}).get(job)
+    if platforms is None:
+        return ["test-floors.json has no unity.{} entry; every Unity job needs a floor per test platform".format(job)], []
+    problems, report = [], []
+    listed = {"{}-results.xml".format(p) for p in platforms}
+    if os.path.isdir(results_dir):
+        for f in sorted(os.listdir(results_dir)):
+            if f.endswith("-results.xml") and f not in listed:
+                problems.append("{}: results for a platform test-floors.json does not list for unity.{} ({}); "
+                                "add a floor for it".format(os.path.join(results_dir, f), job, ", ".join(sorted(platforms))))
+    for platform, floor in sorted(platforms.items()):
+        try:
+            c = read_nunit(os.path.join(results_dir, "{}-results.xml".format(platform)))
+        except ValueError as e:
+            problems.append("{} {}: {}".format(job, platform, e))
+            continue
+        report.append("{} {}: {} executed ({} passed, {} failed, {} inconclusive, {} skipped) (floor {})".format(
+            job, platform, c["executed"], c["passed"], c["failed"], c["inconclusive"], c["skipped"], floor))
+        if c["executed"] < floor:
+            problems.append("{} {}: only {} tests executed, below the floor of {} in test-floors.json (skipped "
+                            "or filtered tests do not count)".format(job, platform, c["executed"], floor))
+        elif c["executed"] > floor + max_above or (floor == 0 and c["executed"] > 0):
+            # A floor of 0 only stands for a platform that runs nothing (EditMode today); once it runs tests,
+            # they need a real floor, or they could all disappear again unnoticed.
+            why = ("more than {} above the floor of {}".format(max_above, floor) if floor
+                   else "but the floor is 0, which only fits a platform that runs no tests")
+            problems.append("{} {}: {} tests executed, {}. Raise unity.{}.{} in test-floors.json to {} in this PR, "
+                            "so that losing these tests later is noticed (the new tests may come from PRs merged "
+                            "earlier; any PR can raise it)".format(
+                                job, platform, c["executed"], why, job, platform, c["executed"]))
+    return problems, report
+
+
 def floor_for(spec, framework):
     floor = spec["minPassed"]
     if isinstance(floor, dict):
@@ -214,24 +309,45 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--floors", required=True)
     p.add_argument("--solution", help="also check that the solution's test projects match the floors")
+    p.add_argument("--unity-job", help="Unity mode: the job's entry under 'unity' in the floors file")
+    p.add_argument("--results-dir", help="Unity mode: the folder with the job's <platform>-results.xml files")
     p.add_argument("trx", nargs="*")
     args = p.parse_args(argv)
     try:
         with open(args.floors, encoding="utf-8") as fh:
-            floors = json.load(fh)
+            floors = json.load(fh, object_pairs_hook=unique_keys)
     except (OSError, ValueError) as e:
         print("::error title=Executed-test gate::cannot read {}: {}".format(args.floors, e))
         return 1
-    structural = floor_problems(floors)
+    structural = floor_problems(floors) + (unity_floor_problems(floors) if isinstance(floors, dict) else [])
     if structural:
         for problem in structural:
             print("::error title=Executed-test gate::{}".format(problem))
         print("check_test_counts: FAILED ({} problem(s))".format(len(structural)))
         return 1
+    if args.unity_job or args.results_dir:
+        if not (args.unity_job and args.results_dir) or args.trx or args.solution:
+            p.error("--unity-job and --results-dir go together, without TRX files or --solution")
+        problems, report = check_unity(floors, args.unity_job, args.results_dir)
+        return finish(problems, report)
     trx = [f for f in args.trx if os.path.isfile(f)]
     problems, report = check(floors, trx)
     if args.solution:
         problems = check_solution(floors, args.solution) + problems
+    return finish(problems, report)
+
+
+def unique_keys(pairs):
+    """json object_pairs_hook: a key given twice fails, instead of the last one silently winning."""
+    seen = set()
+    for key, _ in pairs:
+        if key in seen:
+            raise ValueError("duplicate key {!r}".format(key))
+        seen.add(key)
+    return dict(pairs)
+
+
+def finish(problems, report):
     for line in report:
         print(line)
     for problem in problems:

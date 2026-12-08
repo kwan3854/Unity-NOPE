@@ -1,0 +1,9 @@
+{
+  "result": "Succeeded",
+  "backend": "il2cpp",
+  "codegen": "size",
+  "strip": "minimal",
+  "unity": "6000.0.85f2",
+  "totalErrors": 0,
+  "buildSeconds": 10.8
+}

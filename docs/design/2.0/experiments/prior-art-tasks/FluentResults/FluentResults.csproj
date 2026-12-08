@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The project name equals the package id; a distinct id/assembly name avoids NU1108 and a DLL name clash. -->
+    <AssemblyName>Sample.FluentResults</AssemblyName>
+    <PackageId>Sample.FluentResults</PackageId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Common/Common.csproj" />
+    <PackageReference Include="FluentResults" Version="4.0.0" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,118 @@
+# NOTE: Section 3 (MICROBENCHMARKS) in this initial run is SUPERSEDED — it used a 30 ms warmup
+# sleep under heavy host load without guaranteeing Tier-1 JIT, inflating SafeResult fail to 11,766.9 ns (474x).
+# Use results/TryAwait-tc0.txt (DOTNET_TieredCompilation=0) and results/TryAwait-default.txt (default tiering)
+# for microbenchmark timings. Sections 1, 2, 4, the misuse crash probe, and compiler probes 1-4 remain valid.
+
+=== RUNTIME RUN (Release, LangVersion=9.0, .NET 10) ===
+experiment: TryAwait (C# 9 AsyncMethodBuilder early-return prototype)
+runtime   : .NET 10.0.11 Arm64
+
+=== 1. TASK (a) & TASK (b) FUNCTIONAL CHECKS ===
+a/ok       -> Welcome Ann (Lv 7)
+a/badjson  -> Data was corrupted.
+a/invalid  -> Invalid profile: name is empty; level must be 1-100
+a/404      -> Server error (404).
+a/offline  -> Check your connection.
+b/ann      -> Reward 100
+b/banned   -> Login failed: banned
+b/hoarder  -> Inventory full
+b/cancel  -> threw TaskCanceledException (expected)
+
+=== 2. EDGE CASES: using / try-finally / catch / misuse / bugs ===
+async Result<T>     happy -> Success(43), Disposed=True, FinallyRan=True
+async Result<T>     fail  -> Failure(E99: boom), Disposed=False, FinallyRan=False  <-- CRITICAL: SKIPPED!
+async ResultTask<T> sync-fail -> Failure(E99: boom), Disposed=False, FinallyRan=False  <-- CRITICAL: SKIPPED!
+async ResultTask<T> async-ok   -> Success(43), Disposed=True, FinallyRan=True
+async ResultTask<T> async-fail -> Failure(E99: boom), Disposed=False, FinallyRan=False  <-- CRITICAL: SKIPPED!
+SafeResult<T>       fail       -> IsSuccess=False, Disposed=True, FinallyRan=True  (finally runs)
+SafeResult<T>       catch(Ex)  -> IsSuccess=True, Value=-999  <-- TRAP: catch(Exception) swallowed failure!
+misuse Success in Task    -> returned 42  <-- TRAP: silent pass on happy path!
+misuse Result.UnsafeOnC   -> InvalidOperationException: A Result was awaited outside an `async Result<T>...
+misuse RTask.UnsafeOnC    -> InvalidOperationException: A Result was awaited outside an `async Result<T>...
+bug propagation -> sync="real bug sync", async-sync="real bug async", async-suspended="real bug async"
+
+=== 3. MICROBENCHMARKS (Release, .NET 10, after warmup) ===
+TryGetValue         3-step ok   :     60.7 ns/op |    0.0 B/op  (sink=0)
+TryGetValue         3-step fail :     24.8 ns/op |    0.0 B/op  (sink=0)
+async Result<T>     3-step ok   :    451.8 ns/op |    0.0 B/op  (sink=0)
+async Result<T>     3-step fail :    316.8 ns/op |    0.0 B/op  (sink=0)
+SafeResult<T>       3-step ok   :    201.3 ns/op |    0.0 B/op  (sink=0)
+SafeResult<T>       3-step fail :  11766.9 ns/op |   72.0 B/op  (sink=0)
+ResultTask sync     3-step ok   :     89.6 ns/op |    0.0 B/op  (sink=0)
+ResultTask sync     3-step fail :     93.5 ns/op |    0.0 B/op  (sink=0)
+ResultTask suspend  ok  (pooled) :   1163.7 ns/op |    0.0 B/op  (sink=0)
+ResultTask suspend  fail(pooled) :    558.7 ns/op |    0.0 B/op  (sink=0)
+ResultTask suspend  cancel       :  54632.8 ns/op |  928.0 B/op  (sink=0)
+
+=== 4. TASK (a) END-TO-END ALLOCATIONS (matching PriorArt Runner) ===
+alloc a/ok (Match)      :    296 B  (+64 B C# 9 uncached method-group delegate)
+alloc a/invalid (Match) :    480 B
+alloc a/ok (TryGet)     :    232 B  (matches Baseline 232 B)
+alloc a/invalid (TryGet):    416 B  (matches Baseline 416 B)
+alloc a/ok (raw RTask)  :     96 B  (ResultTask<Profile> without Task<string> wrapper)
+alloc a/bad (raw RTask) :   3342 B  (ResultTask<Profile> short-circuit on JsonException)
+
+RESULT: all checks passed
+
+=== MISUSE CRASH PROBE (await failed Result<T> inside regular async Task with try/catch) ===
+Unhandled exception. System.InvalidOperationException: A Result was awaited outside an `async Result<T>` / `async ResultTask<T>` method. Use Match, TryGetValue or `await task` that returns the Result instead.
+   at TryAwait.Result`1.Awaiter.UnsafeOnCompleted(Action continuation) in /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/Core.cs:line 114
+   at System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1.AwaitUnsafeOnCompleted[TAwaiter](TAwaiter& awaiter, IAsyncStateMachineBox box)
+--- End of stack trace from previous location ---
+   at System.Threading.Tasks.Task.<>c.<ThrowAsync>b__124_1(Object state)
+   at System.Threading.ThreadPoolWorkQueue.Dispatch()
+   at System.Threading.PortableThreadPool.WorkerThread.WorkerThreadStart()
+   at System.Threading.Thread.StartCallback()
+(process exited with code 134)
+
+=== COMPILER PROBE 1: ARITY_PROBE (LangVersion=9.0) ===
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/ArityProbe.cs(25,42): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+
+Build FAILED.
+
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/ArityProbe.cs(25,42): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+    0 Warning(s)
+    1 Error(s)
+
+Time Elapsed 00:00:06.73
+
+=== COMPILER PROBE 2: ARITY_PROBE (LangVersion=14.0) ===
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/ArityProbe.cs(25,42): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+
+Build FAILED.
+
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/ArityProbe.cs(25,42): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+    0 Warning(s)
+    1 Error(s)
+
+Time Elapsed 00:00:08.10
+
+=== COMPILER PROBE 3: NESTED_PROBE (LangVersion=9.0) ===
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/NestedProbe.cs(26,51): error CS8940: A generic task-like return type was expected, but the type 'Outer<>.Builder<>' found in 'AsyncMethodBuilder' attribute was not suitable. It must be an unbound generic type of arity one, and its containing type (if any) must be non-generic. [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+
+Build FAILED.
+
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/NestedProbe.cs(26,51): error CS8940: A generic task-like return type was expected, but the type 'Outer<>.Builder<>' found in 'AsyncMethodBuilder' attribute was not suitable. It must be an unbound generic type of arity one, and its containing type (if any) must be non-generic. [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+    0 Warning(s)
+    1 Error(s)
+
+Time Elapsed 00:00:06.44
+
+=== COMPILER PROBE 4: METHOD_BUILDER_PROBE (LangVersion=14.0, method-level [AsyncMethodBuilder]) ===
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/MethodBuilderProbe.cs(24,43): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+
+Build FAILED.
+
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/MethodBuilderProbe.cs(24,43): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+    0 Warning(s)
+    1 Error(s)
+
+Time Elapsed 00:00:05.70

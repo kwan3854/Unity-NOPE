@@ -1,0 +1,6 @@
+{
+  "name": "SmokeCore",
+  "rootNamespace": "Smoke",
+  "noEngineReferences": true,
+  "autoReferenced": true
+}

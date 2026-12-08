@@ -101,6 +101,9 @@ jobs:
           restore-keys: |
             unity-library-mono-${{ matrix.unityVersion }}-
 
+      - name: Clean per-run Mono result directory
+        run: rm -rf TestResults/ci-mono-${{ matrix.unityVersion }}
+
       - name: Run Mono EditMode and PlayMode tests
         id: tests
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
@@ -115,6 +118,16 @@ jobs:
           testMode: all
           artifactsPath: TestResults/ci-mono-${{ matrix.unityVersion }}
           customParameters: '-testCategory !Performance'
+
+      - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
+        # A Unity run passes even when almost nothing ran (#122). A failed test already fails the step above,
+        # so this checks how many tests executed; it runs after such a failure too, so that a results file
+        # that is missing, empty or short is named, but not when the test step never ran (an earlier step failed).
+        # EditMode has floor 0 (see the file's _doc).
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-mono-${{ matrix.unityVersion }} --results-dir TestResults/ci-mono-${{ matrix.unityVersion }}
 
       - name: Upload Mono test results
         if: always()
@@ -160,6 +173,13 @@ jobs:
           testMode: standalone
           artifactsPath: TestResults/ci-il2cpp-6000.0.85f2
           customParameters: -nopeScriptingBackend IL2CPP
+
+      - name: Executed-test gate (floors in dotnet/tests/test-floors.json)
+        # Same gate as the Mono jobs (#122): the player must have executed at least its floor of tests.
+        if: ${{ !cancelled() && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-il2cpp-6000.0.85f2 --results-dir TestResults/ci-il2cpp-6000.0.85f2
 
       - name: Upload IL2CPP test results
         if: always()

@@ -1,0 +1,10 @@
+{
+  "name": "com.example.cfe-unity-bridge",
+  "version": "0.0.1",
+  "displayName": "CFE Unity bridge (positioning experiment)",
+  "description": "A throwaway UPM package that depends on CSharpFunctionalExtensions and uses Unity APIs. It exists to test whether Unity lets a UPM package do that.",
+  "unity": "6000.0",
+  "dependencies": {
+    "org.nuget.csharpfunctionalextensions": "3.7.0"
+  }
+}

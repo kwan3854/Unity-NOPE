@@ -1,0 +1,11 @@
+META	unity	6000.0.85f2
+META	backend	IL2CPP
+META	runtime	Mono Unity IL2CPP (Dec  8 2026 22:38:49)
+META	development	False
+META	libraries	DotNext3
+SMOKE	DotNext3	sync_result	OK	ok=42,fail=False
+SMOKE	DotNext3	validation	NA	DotNext has no built-in error accumulation
+SMOKE	DotNext3	optional	OK	some=21,none=99
+SMOKE	DotNext3	async_chain	OK	async=30
+SMOKE	DotNext3	async_cancel	OK	canceled (TaskCanceledException propagated)
+DONE
