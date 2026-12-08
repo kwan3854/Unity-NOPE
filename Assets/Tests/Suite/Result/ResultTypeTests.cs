@@ -303,7 +303,7 @@ namespace NOPE.Tests.Suite.Results
             var type = typeof(Unit);
 
             Assert.That(type.IsValueType, Is.True);
-            Assert.That(type.GetCustomAttributes(false).Select(a => a.GetType().Name), Has.No.Member("IsReadOnlyAttribute"), "not a readonly struct");
+            Assert.That(type.GetCustomAttributes(false).Select(a => a.GetType().Name).Contains("IsReadOnlyAttribute"), Is.False, "not a readonly struct");
             Assert.That(type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance), Is.Empty, "no instance fields");
             Assert.That(typeof(IEquatable<Unit>).IsAssignableFrom(type), Is.False, "no IEquatable<Unit>");
             Assert.That(type.GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.Name.StartsWith("op_", StringComparison.Ordinal)), Is.Empty, "no operators");
