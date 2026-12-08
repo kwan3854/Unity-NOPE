@@ -13,69 +13,6 @@ namespace NOPE.Tests.ResultTests
     [TestFixture]
     public class Result_Finally_Tests
     {
-        //--------------------------------------------------------------------------
-        // 1) 동기 버전 Finally 테스트
-        //--------------------------------------------------------------------------
-
-        [Test]
-        public void Finally_Sync_Success_ShouldInvokeFinalFuncAndReturnResult()
-        {
-            // Arrange
-            var result = Result<int, string>.Success(42);
-
-            // Act
-            // 최종적으로 int -> string 변환(또는 어떤 다른 TOut)해서 반환하는 예시
-            var finalValue = result.Finally(finalResult =>
-            {
-                Assert.IsTrue(finalResult.IsSuccess, "Should receive success result");
-                Assert.AreEqual(42, finalResult.Value, "Should pass correct value");
-                return $"Final: {finalResult.Value * 2}";
-            });
-
-            // Assert
-            Assert.AreEqual("Final: 84", finalValue);
-        }
-
-        [Test]
-        public void Finally_Sync_Failure_ShouldInvokeFinalFuncAndReturnResult()
-        {
-            // Arrange
-            var result = Result<int, string>.Failure("Some Error");
-
-            // Act
-            var finalValue = result.Finally(finalResult =>
-            {
-                Assert.IsTrue(finalResult.IsFailure, "Should receive failure result");
-                Assert.AreEqual("Some Error", finalResult.Error, "Should pass correct error");
-                return "Handled in final func";
-            });
-
-            // Assert
-            Assert.AreEqual("Handled in final func", finalValue);
-        }
-
-        [Test]
-        public void Finally_Sync_FuncThrowsException_ShouldPropagateException()
-        {
-            // Arrange
-            var result = Result<int, string>.Success(10);
-
-            // Act & Assert
-            Assert.Throws<InvalidOperationException>(() =>
-            {
-                // 만약 finalFunc 내부가 throw하면, 현재 테스트 메서드로 예외가 propagate됨
-                var _ = result.Finally(_ =>
-                {
-                    throw new InvalidOperationException("Boom!");
-                    
-                    // fake return value
-#pragma warning disable CS0162 // 접근할 수 없는 코드가 있습니다.
-                    return 0;
-#pragma warning restore CS0162 // 접근할 수 없는 코드가 있습니다.
-                });
-            });
-        }
-
 #if NOPE_UNITASK
         //--------------------------------------------------------------------------
         // 2) UniTask 버전 Finally 테스트
