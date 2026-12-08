@@ -22,6 +22,8 @@ namespace NOPE.Tools.Tests
         [TestCase("Conversion", "Maybe`1::op_Implicit(T)")]
         [TestCase("Field", "Unit::Value")]
         [TestCase("AsyncMethod", "Maybe`1::get_HasNoValue()")]
+        [TestCase("ConstrainedEquals", "Maybe`1::Equals(System.Object)")]
+        [TestCase("ConstrainedGetHashCode", "Result`2::GetHashCode()")]
         public void Scan_CountsOneReference(string fixture, string expected)
         {
             Assert.That(ReferencedFrom(new[] { Fixtures + fixture }, NoNamespaces), Is.EqualTo(new[] { expected }));
@@ -31,6 +33,12 @@ namespace NOPE.Tools.Tests
         public void Scan_NamingATypeReferencesNoMember()
         {
             Assert.That(ReferencedFrom(new[] { Fixtures + "Nothing" }, NoNamespaces), Is.Empty);
+        }
+
+        [Test]
+        public void Scan_AConstrainedCallOfAMethodTheStructDoesNotOverride_ReferencesNoMember()
+        {
+            Assert.That(ReferencedFrom(new[] { Fixtures + "ConstrainedWithoutOverride" }, NoNamespaces), Is.Empty);
         }
 
         [Test]

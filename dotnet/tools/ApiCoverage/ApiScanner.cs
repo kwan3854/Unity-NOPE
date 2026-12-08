@@ -118,6 +118,9 @@ namespace NOPE.Tools.ApiCoverage
                                 _ => null,
                             };
                             if (name != null && members.TryGetValue(name, out var member)) member.Referenced = true;
+
+                            var overridden = ConstrainedOverride(instruction, runtimeName);
+                            if (overridden != null && members.TryGetValue(overridden, out member)) member.Referenced = true;
                         }
                     }
                 }
@@ -167,6 +170,35 @@ namespace NOPE.Tools.ApiCoverage
                 ModuleDefinition module => module.Assembly.Name.Name,
                 var scope => scope?.Name,
             };
+        }
+
+        /// <summary>
+        /// A call of a virtual method of System.Object on a struct, such as <c>maybe.Equals(other)</c>, compiles
+        /// to <c>constrained. Maybe`1&lt;int&gt;</c> followed by <c>callvirt Object::Equals(object)</c>: the operand
+        /// names System.Object, and the method that runs is the override of the constrained type. Null when the
+        /// instruction is not such a call, or the type is not in the runtime, or the type has no such override.
+        /// </summary>
+        private static string ConstrainedOverride(Instruction instruction, string runtimeName)
+        {
+            if (instruction.OpCode != OpCodes.Callvirt || instruction.Previous?.OpCode != OpCodes.Constrained) return null;
+            if (!(instruction.Previous.Operand is TypeReference constrained) || ScopeOf(constrained) != runtimeName) return null;
+            if (!(instruction.Operand is MethodReference called)) return null;
+
+            TypeDefinition type;
+            try
+            {
+                type = constrained.Resolve();
+            }
+            catch (AssemblyResolutionException)
+            {
+                return null;
+            }
+
+            var parameters = called.Parameters.Select(parameter => parameter.ParameterType.FullName).ToList();
+            return type?.Methods
+                .FirstOrDefault(candidate => candidate.IsVirtual && candidate.Name == called.Name
+                    && candidate.Parameters.Select(parameter => parameter.ParameterType.FullName).SequenceEqual(parameters))
+                ?.FullName;
         }
 
         private static MethodDefinition Resolve(MethodReference reference)

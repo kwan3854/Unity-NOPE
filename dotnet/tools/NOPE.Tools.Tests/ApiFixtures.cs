@@ -87,6 +87,33 @@ namespace NOPE.Tools.Tests.ApiFixtures.AsyncMethod
     }
 }
 
+namespace NOPE.Tools.Tests.ApiFixtures.ConstrainedEquals
+{
+    internal static class Uses
+    {
+        // An override called on a struct compiles to "constrained. Maybe`1<int>" + "callvirt Object::Equals(object)".
+        public static bool Member(Maybe<int> maybe, object other) => maybe.Equals(other);
+    }
+}
+
+namespace NOPE.Tools.Tests.ApiFixtures.ConstrainedGetHashCode
+{
+    internal static class Uses
+    {
+        // Same as ConstrainedEquals, for "callvirt Object::GetHashCode()".
+        public static int Member(Result<int, string> result) => result.GetHashCode();
+    }
+}
+
+namespace NOPE.Tools.Tests.ApiFixtures.ConstrainedWithoutOverride
+{
+    internal static class Uses
+    {
+        // Unit does not override ToString: the call reaches Object.ToString, which is not a member of the runtime.
+        public static string Member(Unit unit) => unit.ToString();
+    }
+}
+
 namespace NOPE.Tools.Tests.ApiFixtures.Nothing
 {
     internal static class Uses
