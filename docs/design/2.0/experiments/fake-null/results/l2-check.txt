@@ -1,0 +1,6 @@
+# l2-check.sh, 2026-12-08T19:10Z, dotnet 9.0.202, Darwin arm64. Expected for a non-Unity object: Some.
+subject | T | L1 | L2 | L3
+ThrowingEquals | object | throws InvalidOperationException | throws InvalidOperationException | Some
+TrueEquals | object | None | None | Some
+ThrowingEquals | ThrowingEquals | throws InvalidOperationException | Some | Some
+TrueEquals | TrueEquals | None | Some | Some

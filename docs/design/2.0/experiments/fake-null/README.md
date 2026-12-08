@@ -26,8 +26,11 @@ all 14 targets unless a column says otherwise (`results/table.tsv`, `results/sum
   unloaded or Editor fake-null object and for genuine `null`, and false for live objects, on all 14 targets and through
   every static type tested (concrete type, `UnityEngine.Object`, `Component`, `MonoBehaviour`, interface, `object`,
   generic `T` unconstrained, `class`, interface- or `UnityEngine.Object`-constrained). Guarding the `Equals` call with a
-  per-`T` flag (`T` derives from a type named `UnityEngine.Object`, or is an interface or `object`) keeps every Unity
-  result and avoids user types whose `Equals(null)` throws or returns true (`library.tsv`, L2/L3).
+  per-`T` flag (L2: `T` derives from a type named `UnityEngine.Object`, or is an interface or `object`) keeps every Unity
+  result, but it avoids user types whose `Equals(null)` throws or returns true **only when `T` is that concrete type**.
+  For `T` = interface or `object` the flag is always true, so L2 still calls the user's `Equals(null)`: it throws, or
+  reports "none" for a live object. Only L3, which also checks the runtime type, protects those `T`
+  (`library.tsv`; `results/l2-check.txt`, plain .NET, added after the cross-verification of PR #132).
 - **GetComponent / TryGetComponent** for a component that is not there: `GetComponent<Rigidbody>()`,
   `GetComponent<Camera>()` and `GetComponent(typeof(Rigidbody))` return a fake-null object in the Editor (all modes;
   `== null` true, `is null` false, `?.name` throws `MissingComponentException`) and a genuine `null` in every player.
@@ -87,6 +90,7 @@ cd docs/design/2.0/experiments/fake-null
 ./run-all.sh 6000.0.85f2      # edit, play, playnodr, then builds and runs mono/il2cpp x release/dev, one at a time
 ./run-all.sh 7000.0.0a23      # the same with coreclr/il2cpp
 python3 -I summarize.py       # work/raw/*.tsv -> results/table.tsv, library.tsv, messages.tsv, summary.md
+./l2-check.sh                 # plain .NET: L1-L3 with misbehaving Equals held as object -> results/l2-check.txt
 # costs (not measured yet): on a quiet machine, build the four release players, then run the bench on them only;
 # bench.sh never builds, records `uptime` before and after each run and refuses to start above load average 8
 for v in "6000.0.85f2 mono" "6000.0.85f2 il2cpp" "7000.0.0a23 coreclr" "7000.0.0a23 il2cpp"; do ./build-player.sh $v release; done
@@ -129,6 +133,8 @@ Committed files (all **measured**, derived by `summarize.py` from `work/raw/`):
   when all targets agree, else `targets: value | targets: value` with target codes and aliases (`Ed` all Editor modes,
   `Pl` all players, `Ed6`, `Pl7`, ...). `throws MRE#2` = exception type + message id.
 - `results/library.tsv`: the engine-free library checks (group L) over many `T`.
+- `results/l2-check.txt` (`l2-check.sh`, plain .NET, not derived by `summarize.py`): L1-L3 for classes whose
+  `Equals(null)` throws or returns true, held as `object` and as their own type.
 - `results/messages.tsv`: every exception message with its id and the targets that produced it.
 - `results/summary.md`: the comparisons (a) to (d), condensed; exception messages; classification per subject;
   reproduction check.
@@ -216,8 +222,10 @@ and `object` `T`, a cached check that the runtime type derives from `UnityEngine
 | Editor fake (missing component, unassigned, deleted before save) | Editor false / players true | Editor true | Editor false / players true | true | true | true |
 | genuine `null` (GameObject, class, string, `int?`) | true | n/a | true | true | true | true |
 | non-Unity class, string, struct, `int`, interface holding a non-Unity object or a live `MonoBehaviour` | false | false | false (on `int` and the struct, `EqualityComparer<T>.Default.Equals(x, default)` is true: the probed values equal `default`) | false | false | false |
-| class whose `Equals(null)` throws | false | throws `InvalidOperationException` | false | **throws** | false | false |
-| class whose `Equals(null)` returns true | false | true | false | **true (wrong)** | false | false |
+| class whose `Equals(null)` throws (T = that class) | false | throws `InvalidOperationException` | false | **throws** | false | false |
+| class whose `Equals(null)` returns true (T = that class) | false | true | false | **true (wrong)** | false | false |
+| class whose `Equals(null)` throws (T = `object`; plain .NET, `l2-check.txt`) | | | | **throws** | **throws** | false |
+| class whose `Equals(null)` returns true (T = `object`; plain .NET, `l2-check.txt`) | | | | **true (wrong)** | **true (wrong)** | false |
 | `x is IEquatable<T>` for every Unity subject | false: `UnityEngine.Object` implements no `IEquatable<T>` (also cited below) | | | | | |
 
 ### Reproduction
@@ -249,11 +257,15 @@ Unity's `==` (`CompareBaseObjects`) plus one virtual call; L1 on a struct boxes 
    `UnityEngine` reference. **measured** (`library.tsv`, L1; `table.tsv` column `x.Equals(null)`)
 3. Call `Equals(null)` only when `T` can hold a `UnityEngine.Object`: a per-`T` static flag (base type named
    `UnityEngine.Object`, or `T` is an interface or `object`). Without it a user type whose `Equals(null)` throws makes
-   the check throw and one that returns true makes it report "none"; with it both are "some", and every Unity row is
-   unchanged. **measured** (`library.tsv`, L1 vs L2/L3)
-4. For interface or `object` `T`, also check the runtime type before calling `Equals(null)` (L3) if user classes behind
-   the interface may override `Equals` badly. **inference** (L3 is measured correct on every row; a misbehaving
-   `Equals` behind an interface was not among the subjects)
+   the check throw and one that returns true makes it report "none"; with it both are "some" **when `T` is that
+   type**, and every Unity row is unchanged. **measured** (`library.tsv`, L1 vs L2/L3)
+4. For interface or `object` `T`, the flag is not enough: check the runtime type before calling `Equals(null)` (L3).
+   **measured**: held as `object`, the throwing and the always-true class make L2 throw and report "none"; L3 gives
+   "some" (`results/l2-check.txt`, plain .NET 9 running the same `Lib` code; the Unity runs probed these classes only as
+   their own `T`, so this row was missing until the cross-verification of PR #132 pointed it out). L3 as written in the
+   probe is not fit to ship: its cache (a static `Dictionary<Type, bool>` plus a last-type pair) is not thread-safe, and
+   with domain reload off it survives play sessions (harmless for facts about types, but a mutable static). A library
+   needs a thread-safe cache, or `x is UnityEngine.Object` in source that Unity compiles. **inference**
 5. Check at use time, not once at construction: an object passes every check in the frame of `Destroy(go)` and is dead
    in the next frame; unloading a scene kills its objects. **measured** (groups 2 and 8)
 6. Never test liveness by touching a member: `x?.name`, `x.transform` throw on dead objects, and members that do not
@@ -316,6 +328,10 @@ is 0 in U6 players (`m_CachedPtr == 0`) and the stored id elsewhere; `GetHashCod
 (U6 players: `object.GetHashCode()`; Editor: the stored id, 0 for an unassigned wrapper). **measured** + **cited**
 
 ## Failures, surprises, open points
+- Harness gap (found by the cross-verification of PR #132, review 6247437163): the classes whose `Equals(null)` throws
+  or returns true were probed only as their own `T`, where the L2 flag is false. Held as `object` or an interface, L2
+  calls their `Equals(null)`. `l2-check.sh` adds that case on plain .NET; the Unity probe was not rerun, because the
+  guards do not touch the engine for non-Unity objects. **measured** (`results/l2-check.txt`)
 - Disk full: the first U6 IL2CPP release build and the first U7 IL2CPP development build failed with
   "System.IO.IOException: No space left on device" (Burst / Bee temp files) while about 15 agents shared the disk;
   both were rebuilt successfully afterwards. **measured** (`work*/logs/build-*.log`)

@@ -274,7 +274,8 @@ allocator blocks); CoreCLR = `GC.GetAllocatedBytesForCurrentThread`.
 Reading (**measured**, allocation only; time cost not measured): the stack trace is most of what a logged error
 *allocates* where one is collected (IL2CPP ~4.9 KB vs 82-184 B with `StackTraceLogType.None`; CoreCLR development 12.6 KB vs 160 B; the
 CoreCLR release player collects none: 160 B). `[HideInCallstack]` changes nothing. `[Caller*]` capture allocates only
-the error object (56-64 B) and is the only variant that records the creation *line* in a player: g2's first frame has
+the error object (56-64 B, because the probe's `ProbeError` is a `sealed class`; the `[Caller*]` values are constants
+written into the call site, so a struct error would allocate nothing for them, **inference**, not measured) and is the only variant that records the creation *line* in a player: g2's first frame has
 no file or line in every player (`g2.firstFrame (null):0` in the run files) and g4's trace has no line numbers.
 `LogIfFailed` still allocates 480-553 B per call with logging disabled: the message is built before
 `Debug.LogError` checks `logEnabled`.
@@ -283,7 +284,7 @@ Editor (**order of magnitude only, taken under load**; `results/editor-u*-batch-
 `results/editor-u*-capture-cost-run2.tsv`, two runs each, 2026-12-08, machine loaded by about 14 other Unity jobs;
 uptime was not recorded): g1 `[Caller*]` tens of ns; g2 `new StackTrace(1, true)` and g5
 `StackTraceUtility.ExtractStackTrace()` tens to hundreds of µs; g3 `.ToString()` hundreds of µs; g4 throw/catch
-tens of µs; on both versions. Allocation (CoreCLR Editor, exact): g1 56 B, g2 14,112 B, g3 22,802 B, g4 3,304 B,
+tens of µs; on both versions. Allocation (CoreCLR Editor, exact): g1 56 B (the `ProbeError` object), g2 14,112 B, g3 22,802 B, g4 3,304 B,
 g5 22,802 B.
 
 ## `[CallerFilePath]` strings, `-pathmap`, `/deterministic`, what ships in players
