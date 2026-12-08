@@ -209,6 +209,7 @@ jobs:
           --awaitable TestResults/nunit/NOPE.Tests.Awaitable.xml --exceptions tests/flavor-parity-exceptions.txt
       - name: What the change touches
         id: changes
+        if: ${{ !cancelled() }}
         # Mutation and coverage only when a pull request touches the runtime, the tests, the tools or the baseline.
         run: python3 -B ../.github/scripts/suite_gates_scope.py --base HEAD^1 --event "$GITHUB_EVENT_NAME" --github-output "$GITHUB_OUTPUT"
       - name: Measure mutation score and coverage (Stryker.NET once, coverlet five times, both builds)
