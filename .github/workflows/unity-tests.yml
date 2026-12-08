@@ -140,11 +140,11 @@ jobs:
           restore-keys: |
             unity-library-il2cpp-6000.0.85f2-
 
+      - name: Clean per-run IL2CPP result directory
+        run: rm -rf TestResults/ci-il2cpp-6000.0.85f2
+
       - name: Build and run IL2CPP standalone player tests
         id: il2cpp
-        # Temporarily non-blocking at the step level (so the PR check stays green) until
-        # unobserved UniTask test bugs (#54) are resolved.
-        continue-on-error: true
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -157,11 +157,6 @@ jobs:
           testMode: standalone
           artifactsPath: TestResults/ci-il2cpp-6000.0.85f2
           customParameters: -nopeScriptingBackend IL2CPP
-
-      - name: Classify IL2CPP failure (warn only on known #54 test failures, fail otherwise)
-        if: steps.il2cpp.outcome == 'failure'
-        run: |
-          ./scripts/ci/classify-il2cpp-failure "${{ steps.il2cpp.outputs.artifactsPath }}/standalone-results.xml"
 
       - name: Upload IL2CPP test results
         if: always()
