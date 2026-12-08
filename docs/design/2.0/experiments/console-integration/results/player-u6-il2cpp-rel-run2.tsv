@@ -9,10 +9,10 @@ stackTraceLogType.Log	ScriptOnly
 allocProbe	GC.GetTotalMemory growth with GarbageCollector.GCMode=Disabled (IL2CPP has no per-thread counter)
 
 ## [CallerFilePath] and PDB file names in this build
-caller.Assets/Game (user code)	/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs:29
-caller.lib.Assets	/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/console-integration/work/u6/Assets/ProbeLibAssets/ProbeLib.cs
+caller.Assets/Game (user code)	<REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs:29
+caller.lib.Assets	<REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/ProbeLibAssets/ProbeLib.cs
 caller.lib.Embedded	./Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs
-caller.lib.File	/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/console-integration/work/pkgsrc-u6/com.probe.lib.file/Runtime/ProbeLib.cs
+caller.lib.File	<REPO>/docs/design/2.0/experiments/console-integration/work/pkgsrc-u6/com.probe.lib.file/Runtime/ProbeLib.cs
 caller.lib.Cache	./Library/PackageCache/com.probe.lib.cache@c70d781f8110/Runtime/ProbeLib.cs
 frame.lib.File	(null)
 g2.firstFrame	(null):0 MoveNext
@@ -29,7 +29,7 @@ entry	default	c.inlined	call=SaveGame.cs:51	condition=[c4] Save.Corrupt	stackTra
 entry	default	d.nostacktrace+synthetic	call=SaveGame.cs:55	condition=[d1] Save.Corrupt\nGame.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)	stackTrace=
 entry	default	e.hyperlink	call=SaveGame.cs:55	condition=[e1] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>	stackTrace=
 entry	default	f.exception.synthetic	call=SaveGame.cs:59	condition=SyntheticTraceException: [f1] Save.Corrupt	stackTrace=Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)\nGame.SaveGame:F_Exception(String, String, Object)\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
-entry	default	s.LogIfFailed	call=SaveGame.cs:63	condition=Save.Corrupt\n(created at /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs:29 in Load)	stackTrace=UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)\nGame.SaveGame:S_LogIfFailed(Object)\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
+entry	default	s.LogIfFailed	call=SaveGame.cs:63	condition=Save.Corrupt\n(created at <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs:29 in Load)	stackTrace=UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)\nGame.SaveGame:S_LogIfFailed(Object)\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
 entry	default	r.recipe	call=SaveGame.cs:71	condition=Save.Corrupt (created in LoadR at SaveGame.cs:70)	stackTrace=UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)\nGame.SaveGame:R_Recipe(Object)\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
 
 ## entries, StackTraceLogType.None
@@ -43,7 +43,7 @@ entry	StackTraceLogType.None	c.inlined	call=SaveGame.cs:51	condition=[c4] Save.C
 entry	StackTraceLogType.None	d.nostacktrace+synthetic	call=SaveGame.cs:55	condition=[d1] Save.Corrupt\nGame.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)	stackTrace=
 entry	StackTraceLogType.None	e.hyperlink	call=SaveGame.cs:55	condition=[e1] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>	stackTrace=
 entry	StackTraceLogType.None	f.exception.synthetic	call=SaveGame.cs:59	condition=SyntheticTraceException: [f1] Save.Corrupt	stackTrace=
-entry	StackTraceLogType.None	s.LogIfFailed	call=SaveGame.cs:63	condition=Save.Corrupt\n(created at /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs:29 in Load)	stackTrace=
+entry	StackTraceLogType.None	s.LogIfFailed	call=SaveGame.cs:63	condition=Save.Corrupt\n(created at <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs:29 in Load)	stackTrace=
 entry	StackTraceLogType.None	r.recipe	call=SaveGame.cs:71	condition=Save.Corrupt (created in LoadR at SaveGame.cs:70)	stackTrace=
 
 ## capture cost
@@ -72,3 +72,4 @@ player-IL2CPP-release	log/logEnabled=false	d LogOption.NoStacktrace + synthetic 
 player-IL2CPP-release	log/logEnabled=false	f LogException(synthetic trace)	200	7	55.0	60.5	204.8
 player-IL2CPP-release	log/logEnabled=false	s LogIfFailed(error, ctx) [HideInCallstack]	200	7	440.0	493.0	512.0
 sink	62027500
+# INVALID TIMING: the capture-cost and log-call-cost sections above were taken 2026-12-08 under load average > 200 (about 15 agents running Unity); only the correctness sections are valid. Re-time with time-players.sh.

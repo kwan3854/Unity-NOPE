@@ -63,7 +63,7 @@ Probe.<Run>d__10:MoveNext()
 UnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)
 
 Save.Corrupt
-(created at /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+(created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
 UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)
 Game.SaveGame:S_LogIfFailed(Object)
 Probe.PlayerProbe:Entry(String, String, Func`1)
@@ -99,6 +99,6 @@ Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
 [e1] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>
 SyntheticTraceException: [f1] Save.Corrupt
 Save.Corrupt
-(created at /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+(created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
 Save.Corrupt (created in LoadR at SaveGame.cs:70)
 === PROBE-ENTRIES-END StackTraceLogType.None

@@ -63,8 +63,8 @@ Rules the measurements give (measured unless marked):
 3. Link paths: `Assets/...` relative to the project (the Editor's working directory, which the recipe uses because it
    can be read from any thread) or `Packages/<name>/...`; absolute paths also work and go to the code editor directly.
 4. (inference) Check `Debug.unityLogger.IsLogTypeAllowed(LogType.Error)` before building the message: with logging
-   disabled `LogIfFailed` still costs 440 ns / 512 B on IL2CPP and 44 ns / 480 B on CoreCLR, all of it string
-   building (player table, `logEnabled=false`; the recipe file does not do this yet).
+   disabled the probe's `LogIfFailed` still allocates 480-553 B per call, all of it string building (measured,
+   allocation table in "Cost"; the recipe file does not do this yet).
 5. (inference) Do not rely on `[CallerFilePath]` for anything but display: it is an absolute build-machine path
    unless the *caller's* assembly is compiled with `-pathmap`, which a library cannot set for its users.
 
@@ -92,8 +92,9 @@ Rules the measurements give (measured unless marked):
   what `Application.logMessageReceived` receives per mechanism (the text Player.log gets), with the default stack-trace
   settings and with `Application.SetStackTraceLogType(LogType.Error/Exception, StackTraceLogType.None)`, then times
   the capture variants (g) and one log call per mechanism and setting (`src/player/Bench.cs`: 3 warm-up rounds with
-  200 ms pauses, 7 interleaved passes, allocation from a separate pass). Each player ran 3 times;
-  `summarize-players.py` merges the runs (minimum of the minima, median of the medians).
+  200 ms pauses, 7 interleaved passes, allocation from a separate pass). Each player ran 3 times. The timings of those
+  runs are invalid (taken under load average > 200, see "Cost"); `time-players.sh` re-times built players on a quiet
+  machine and `summarize-players.py` merges its runs (minimum of the minima, median of the medians, uptime per run).
 
 ## How to reproduce
 ```
@@ -103,7 +104,8 @@ Rules the measurements give (measured unless marked):
 ./build-players.sh 7000.0.0a23 u7 coreclr both && ./build-players.sh 7000.0.0a23 u7 il2cpp both
 ./inspect-builds.sh 6000.0.85f2 u6 && ./inspect-builds.sh 7000.0.0a23 u7
 ./compiler-options.sh 6000.0.85f2 u6 && ./compiler-options.sh 7000.0.0a23 u7
-python3 -I summarize-players.py results
+# timings, later, on a quiet machine (refuses when the 1-minute load average is above 8 or a Unity Editor runs):
+./time-players.sh
 ```
 Every Unity invocation runs under a watchdog (`run-editor-probe.sh`: 25 min; builds 40 min; player runs 15 min).
 Results written by the probes contain this machine's absolute paths; they were replaced by `<REPO>` (the repository
@@ -111,20 +113,23 @@ root) afterwards with `sed`, as `inspect-builds.sh` and `compiler-options.sh` do
 
 ## Environment
 Apple M4 Max (16 cores, 64 GB), macOS 26.4.1, arm64. Unity 6000.0.85f2 Editor: `Mono 6.13.0 (explicit/31fc4219)`.
-Unity 7000.0.0a23 Editor: `.NET 10.0.10-dev` (CoreCLR). About 14 other agents ran Unity/dotnet jobs on the same machine
-at the same time and the disk was 99-100 % full: timings are noisy (minimum and median of 7 interleaved passes are
-reported; the minimum is the more trustworthy number).
+Unity 7000.0.0a23 Editor: `.NET 10.0.10-dev` (CoreCLR). All measurements (2026-12-08) ran while about 14-15 other
+agents ran Unity/dotnet jobs on the same machine (load average above 200 at the worst, disk 99-100 % full). This does
+not affect which file, line, frame or text an entry gets (the correctness results; every player run agreed 3 out of 3)
+but makes every timing invalid: see "Cost".
 
 ## Summary table (Editor, both versions)
 
 All rows **measured** (raw rows: `results/editor-u6-batch.tsv`, `results/editor-u7-batch.tsv`; full text of every
 entry, the detail-pane rendering with the strip flag off/on, `logMessageReceived` arguments and every open request:
-`results/editor-u*-batch-detail.txt`). Batch mode only (`-batchmode -nographics`): every mechanism could be observed
+`results/editor-u*-batch-detail.compact.txt`, a derivative of the full probe output without the probe-harness frames
+below the call site and without renderings identical to the strip-off one, made by `compact-detail.py`; the full
+files, 230-243 kB, are in the git-ignored `work/editor-u6-batch-detail.txt` and `work-u7/editor-u7-batch-detail.txt`). Batch mode only (`-batchmode -nographics`): every mechanism could be observed
 there, so no GUI Editor was launched. "Call site" = the user's line that called the library; "creation site" = the line
 of `Error.New(...)` in `Assets/Game/SaveGame.cs`. Context = the entry's `instanceID` (6000.0) / `entityId` (7000.0)
 equals the context object's id; the Console pings exactly that id on a single click (**cited**
-`Editor/Mono/ConsoleWindow.cs:632-634` at 6000.0.85f2, `:670-671` at 7000.0.0a23). Cost: see "Cost" (Editor costs
-are not comparable to players and are not repeated per row).
+`Editor/Mono/ConsoleWindow.cs:632-634` at 6000.0.85f2, `:670-671` at 7000.0.0a23). Cost per row: player time
+not measured (invalid, load average > 200), Editor order of magnitude only; see "Cost".
 
 | # | Mechanism | 6000.0.85f2 double-click | 7000.0.0a23 double-click | Context | Trace in the detail pane | Caveats |
 |---|---|---|---|---|---|---|
@@ -187,7 +192,7 @@ are not comparable to players and are not repeated per row).
     location or structured data: the public surface is `Debug.Log*`, `ILogger`/`ILogHandler`,
     `Application.logMessageReceived(Threaded)` (`(string condition, string stackTrace, LogType type)`). The internal
     `Debug.LogError/LogWarning/LogInfo(string message, string fileName, int lineNumber, int columnNumber)` exist in
-    both (**measured** by reflection, header of `results/editor-u*-batch-detail.txt`; not exercised).
+    both (**measured** by reflection, header of `results/editor-u*-batch-detail.compact.txt`; not exercised).
     `com.unity.logging` exists on the registry (latest 1.3.10, 2025-04-15, `unity >= 2022.3`,
     `results/registry-com.unity.logging.txt`); not evaluated here.
 
@@ -199,56 +204,90 @@ Log/Error/Exception. C# is compiled `/optimize+` for 6000.0 release players and 
 6000.0 development players; 7000.0 builds were run with `-releaseCodeOptimization` (`Optimize=True`).
 "rel" = `BuildOptions.None`, "dev" = `BuildOptions.Development`. Runtime strings as reported by
 `RuntimeInformation.FrameworkDescription`: 6000.0.85f2 IL2CPP `Mono Unity IL2CPP`, 7000.0.0a23 CoreCLR
-`.NET 10.0.10-dev`, 7000.0.0a23 IL2CPP U7IL2CPP_FRAMEWORK.
+`.NET 10.0.10-dev`, 7000.0.0a23 IL2CPP also `.NET 10.0.10-dev`.
 
 What Player.log receives with the default settings (**measured**, `results/player-<tag>-entries.txt` = Player.log
 excerpt, `results/player-<tag>-run1.tsv` = `logMessageReceived` arguments; all three runs agree):
 
 | Mechanism | 6000.0.85f2 IL2CPP rel / dev | 7000.0.0a23 CoreCLR rel | 7000.0.0a23 CoreCLR dev | 7000.0.0a23 IL2CPP rel / dev |
 |---|---|---|---|---|
-| a `Debug.LogError` in library | message + method names without file/line (`UnityEngine.DebugLogHandler:Internal_Log(...)`, then the probe's lambda): the `Debug.LogError`, library **and** user frames are missing (**inference**: inlined by the C++ compiler; the C# of the dev player is `/optimize-`, its C++ is Release) | message only, **no trace** | message + every managed frame, no file/line (no PDBs ship) | U7IL2CPP_A |
-| b `[HideInCallstack]` | same as a: nothing left to hide | message only | same as a: the hidden library frames **are printed** | U7IL2CPP_B |
-| c `[StackTraceHidden]`, `[DebuggerHidden]`, `[DebuggerStepThrough]` | same as a | message only | library frame printed (not honoured) | U7IL2CPP_C |
-| c `AggressiveInlining` | the user method `C_Inlined` appears, the library method does not | message only | library frame printed | U7IL2CPP_C2 |
-| d `NoStacktrace` + synthetic line | message + the synthetic line, nothing else | same | same | U7IL2CPP_D |
-| e `<a href>` | the tag is printed verbatim | same | same | U7IL2CPP_E |
-| f `LogException` synthetic | `SyntheticTraceException: msg`, the synthetic line, then real frames (method names) | same, real frames include `DebugLogHandler.Internal_LogException_Injected` ... `Debug.LogException` | same as rel | U7IL2CPP_F |
-| s `LogIfFailed` (message with `[CallerFilePath]`) | message with the **absolute build-machine path** of the creation site | same | same | U7IL2CPP_S |
-| r recipe | `Save.Corrupt (created in LoadR at SaveGame.cs:70)` + trace as a | message only | + trace as b | U7IL2CPP_R |
-| any, `StackTraceLogType.None` | message only (exceptions: `Type: message` only) | same | same | U7IL2CPP_NONE |
+| a `Debug.LogError` in library | message + method names without file/line (`UnityEngine.DebugLogHandler:Internal_Log(...)`, then the probe's lambda): the `Debug.LogError`, library **and** user frames are missing (**inference**: inlined by the C++ compiler; the C# of the dev player is `/optimize-`, its C++ is Release) | message only, **no trace** | message + every managed frame, no file/line (no PDBs ship) | same as 6000.0 IL2CPP (rel and dev) |
+| b `[HideInCallstack]` | same as a: nothing left to hide | message only | same as a: the hidden library frames **are printed** | same as 6000.0 |
+| c `[StackTraceHidden]`, `[DebuggerHidden]`, `[DebuggerStepThrough]` | same as a | message only | library frame printed (not honoured) | same as 6000.0 |
+| c `AggressiveInlining` | the user method `C_Inlined` appears, the library method does not | message only | library frame printed | same as 6000.0 |
+| d `NoStacktrace` + synthetic line | message + the synthetic line, nothing else | same | same | same |
+| e `<a href>` | the tag is printed verbatim | same | same | same |
+| f `LogException` synthetic | `SyntheticTraceException: msg`, the synthetic line, then real frames (method names) | same, real frames include `DebugLogHandler.Internal_LogException_Injected` ... `Debug.LogException` | same as rel | same as 6000.0 IL2CPP |
+| s `LogIfFailed` (message with `[CallerFilePath]`) | message with the **absolute build-machine path** of the creation site | same | same | same |
+| r recipe | `Save.Corrupt (created in LoadR at SaveGame.cs:70)` + trace as a | message only | + trace as b | same as 6000.0 IL2CPP |
+| any, `StackTraceLogType.None` | message only (exceptions: `Type: message` only) | same | same | same |
 
 Surprise, **measured** and re-run (3 runs each): a 7000.0.0a23 CoreCLR *release* player writes no stack trace for
 `Debug.LogError` although `Application.GetStackTraceLogType(LogType.Error)` returns `ScriptOnly`; the development
 player writes one. Cause not determined (stack extraction is native).
+Also **measured**: the CoreCLR development player's Player.log prints Unity's internal frames above `Debug.LogError`
+(`DebugLogHandler.Internal_Log_Injected`, `Internal_Log`, `LogFormat`, `Logger.Log`), while
+`logMessageReceived` gets the trace starting at `Debug.LogError`. The Player.log excerpts of release and development
+IL2CPP players are byte-identical, and 6000.0 vs 7000.0 IL2CPP differ only in the project path (`diff`).
 
 ## Cost
-### g: remembering the creation site (ns per call, min / median of 7 passes; bytes per call)
-Players (**measured**, merged over 3 runs, `results/player-cost-summary.md`, raw `results/player-*-run*.tsv`).
-IL2CPP allocation = `GC.GetTotalMemory` growth with the GC disabled (approximate); CoreCLR =
-`GC.GetAllocatedBytesForCurrentThread`.
+**Player time cost (g capture variants and one log call per mechanism): not measured.** The player timings of this
+experiment were taken on 2026-12-08 while about 15 agents ran Unity on the same machine (load average above 200);
+they are invalid, the tables were removed, and the timing sections of `results/player-*-run*.tsv` carry an "INVALID
+TIMING" line. No re-run is planned in this task. To measure later on a quiet machine (one Unity job at a time):
+```
+./setup.sh 6000.0.85f2 u6 && ./build-players.sh 6000.0.85f2 u6 il2cpp build
+./setup.sh 7000.0.0a23 u7 && ./build-players.sh 7000.0.0a23 u7 coreclr build && ./build-players.sh 7000.0.0a23 u7 il2cpp build
+./time-players.sh          # runs the built players only; refuses (exit 3) if the 1-minute load average > 8
+                           # or a Unity Editor runs; records uptime before/after every run in results/timing-<date>/
+```
+`uptime` when this section was written (2026-12-09 00:16, nothing measured): `load averages: 27.23 46.69 107.49`.
 
-G_TABLE
+Kept from the same runs, labelled: **allocation per call in bytes** (timings from these runs: invalid, taken under
+load average > 200; byte counts do not depend on machine load, so they are kept). Minimum over 3 runs, raw
+`results/player-*-run*.tsv`. IL2CPP = `GC.GetTotalMemory` growth with the GC disabled (approximate, rounding to
+allocator blocks); CoreCLR = `GC.GetAllocatedBytesForCurrentThread`.
 
-Editor (**measured**, `results/editor-u*-batch-capture-cost.tsv` and `results/editor-u*-capture-cost-run2.tsv`, two
-runs each; Mono's `GC.GetTotalMemory` numbers are approximate): g1 `[Caller*]` 55-64 ns (6000.0) / 26-31 ns
-(7000.0), 56 B; g2 `new StackTrace(1, true)` 0.18-0.26 ms / 0.06-0.61 ms; g3 `.ToString()` 0.48-0.68 ms /
-0.47-0.70 ms; g4 throw/catch 7-80 µs / 15-109 µs; g5 `StackTraceUtility.ExtractStackTrace()` 0.05-0.52 ms /
-0.20-0.81 ms (minima of the two runs; the spread is machine load). `[Caller*]` is 3-4 orders of magnitude cheaper
-than any stack capture everywhere, and it is the only variant that records the creation line in a player: g2's first
-frame has no file or line in every player (`g2.firstFrame (null):0`), g4's trace has no line numbers.
+| setting | case | u6-il2cpp-rel | u6-il2cpp-dev | u7-coreclr-rel | u7-coreclr-dev | u7-il2cpp-rel | u7-il2cpp-dev |
+|---|---|---|---|---|---|---|---|
+| capture | g1 `Error.New` + `[Caller*]` | 64 | 63 | 56 | 56 | 64 | 64 |
+| capture | g2 `new StackTrace(1, true)`, first frame | 790 | 786 | 9132 | 9132 | 707 | 707 |
+| capture | g3 `new StackTrace(1, true).ToString()` | 8253 | 8249 | 13213 | 13213 | 3797 | 3793 |
+| capture | g4 throw + catch at creation | 9423 | 9413 | 2216 | 2216 | 5366 | 5366 |
+| capture | g5 `StackTraceUtility.ExtractStackTrace()` | 3586 | 3578 | 10969 | 10969 | 3738 | 3742 |
+| default | a `Debug.LogError(msg, ctx)` via library | 4895 | 4895 | 160 | 12648 | 4874 | 4915 |
+| default | b `[HideInCallstack]` library method | 4936 | 4895 | 160 | 12664 | 4874 | 4915 |
+| default | d `LogOption.NoStacktrace` + synthetic frame | 553 | 553 | 560 | 560 | 512 | 512 |
+| default | f `LogException(synthetic trace)` | 5345 | 5304 | 15536 | 15536 | 5714 | 5734 |
+| default | s `LogIfFailed(error, ctx)` | 6287 | 6246 | 1296 | 13832 | 6226 | 6267 |
+| StackTraceLogType.None | a | 164 | 184 | 160 | 160 | 82 | 102 |
+| StackTraceLogType.None | b | 164 | 184 | 160 | 160 | 82 | 102 |
+| StackTraceLogType.None | d | 553 | 553 | 560 | 560 | 512 | 512 |
+| StackTraceLogType.None | f | 4751 | 4710 | 14936 | 14936 | 5140 | 5161 |
+| StackTraceLogType.None | s | 1475 | 1495 | 1296 | 1296 | 1454 | 1434 |
+| logEnabled=false | a | 0 | 0 | 0 | 0 | 0 | 0 |
+| logEnabled=false | b | 0 | 0 | 0 | 0 | 0 | 0 |
+| logEnabled=false | d | 184 | 184 | 208 | 208 | 164 | 164 |
+| logEnabled=false | f | 184 | 164 | 128 | 128 | 164 | 164 |
+| logEnabled=false | s | 512 | 553 | 480 | 480 | 532 | 512 |
 
-### Logging one failure in a player (ns per call; each call writes one Player.log entry)
-LOG_TABLE
+Reading (**measured**, allocation only; time cost not measured): the stack trace is most of what a logged error
+*allocates* where one is collected (IL2CPP ~4.9 KB vs 82-184 B with `StackTraceLogType.None`; CoreCLR development 12.6 KB vs 160 B; the
+CoreCLR release player collects none: 160 B). `[HideInCallstack]` changes nothing. `[Caller*]` capture allocates only
+the error object (56-64 B) and is the only variant that records the creation *line* in a player: g2's first frame has
+no file or line in every player (`g2.firstFrame (null):0` in the run files) and g4's trace has no line numbers.
+`LogIfFailed` still allocates 480-553 B per call with logging disabled: the message is built before
+`Debug.LogError` checks `logEnabled`.
 
-Reading (**measured**): with the default settings the stack trace is most of the cost of a logged error on IL2CPP
-(17-20 µs and ~4.9 KB vs 2.6-2.8 µs and ~164 B with `StackTraceLogType.None`) and on the CoreCLR development player
-(13.6 µs / 12.6 KB vs 2.7 µs / 160 B); the CoreCLR release player costs 1.7 µs / 160 B either way because it collects
-no trace. `[HideInCallstack]` costs nothing measurable. `LogOption.NoStacktrace` gives the same saving per call as
-`StackTraceLogType.None`, but only for that call. `LogException` stays expensive (10-17 µs) even with
-`StackTraceLogType.None`.
+Editor (**order of magnitude only, taken under load**; `results/editor-u*-batch-capture-cost.tsv`,
+`results/editor-u*-capture-cost-run2.tsv`, two runs each, 2026-12-08, machine loaded by about 14 other Unity jobs;
+uptime was not recorded): g1 `[Caller*]` tens of ns; g2 `new StackTrace(1, true)` and g5
+`StackTraceUtility.ExtractStackTrace()` tens to hundreds of µs; g3 `.ToString()` hundreds of µs; g4 throw/catch
+tens of µs; on both versions. Allocation (CoreCLR Editor, exact): g1 56 B, g2 14,112 B, g3 22,802 B, g4 3,304 B,
+g5 22,802 B.
 
 ## `[CallerFilePath]` strings, `-pathmap`, `/deterministic`, what ships in players
-- **measured** (`results/editor-u*-batch-detail.txt` header, `results/player-*-run1.tsv`): the value is decided when
+- **measured** (`results/editor-u*-batch-detail.compact.txt` header, `results/player-*-run1.tsv`): the value is decided when
   the *caller* is compiled and is the same in Editor and players: absolute path for `Assets/` code and `file:`
   packages; `./Library/PackageCache/<name>@<hash>/...` for package-cache packages (both versions);
   `./Packages/<name>/...` for embedded packages on 6000.0.85f2 but absolute on 7000.0.0a23; `Assets/...` with a
@@ -262,7 +301,18 @@ no trace. `[HideInCallstack]` costs nothing measurable. `LogOption.NoStacktrace`
   `ProbeLibAssets/ProbeLib.cs` and the `file:` package, plus `./Library/PackageCache/...`, `./Packages/...` and the
   mapped `Assets/ProbeLibMapped/ProbeLib.cs`. The 6000.0 development player's `GameAssembly.dylib` additionally
   contains 420 references to `<REPO>/.../Library/Bee/artifacts/...o` (object-file paths of the debug map).
-  CoreCLR players: U7_CORECLR_STRINGS. 7000.0 IL2CPP: U7_IL2CPP_STRINGS.
+  7000.0.0a23 IL2CPP players (rel and dev): the same set, with the embedded package's path absolute instead of
+  `./Packages/...`; the development player's `GameAssembly.dylib` contains 518 build-path references
+  (`Library/Bee/artifacts/...o`, `il2cpp.a`).
+  7000.0.0a23 CoreCLR players (rel and dev): the literals sit UTF-16 in each managed DLL's user-string heap: absolute
+  paths in `Assembly-CSharp.dll`, `ProbeLib.Assets.dll`, `ProbeLib.Embedded.dll`, `ProbeLib.File.dll`;
+  `./Library/PackageCache/...` in `ProbeLib.Cache.dll`; `Assets/ProbeLibMapped/ProbeLib.cs` in `ProbeLib.Mapped.dll`.
+  In addition every DLL compiled from the project, `ProbeLib.Mapped.dll` included, records its absolute PDB path
+  (`<REPO>/.../Library/MSBuild/obj/<hash>/StandaloneOSX+Release/<name>.pdb`): `-pathmap` for `Assets/` does not cover
+  it. Only the package-cache assembly records a relative one (`./Library/MSBuild/obj/<hash>/.../ProbeLib.Cache.pdb`,
+  checked with `strings`). The development player also carries absolute PDB paths in 77 stripped engine/BCL DLLs
+  (`Library/Bee/artifacts/MacStandalonePlayerBuildProgram/ManagedStripped/arm64/*.pdb`). No `.pdb` file ships in either
+  CoreCLR player (`find` over the bundles), which is why their traces have no file or line.
 - **inference** A library cannot strip its users' build paths from their binaries: only the user's own `csc.rsp`
   (`-pathmap`) can. A library can avoid *printing* them (the recipe prints the file name in players).
 
@@ -289,16 +339,22 @@ no trace. `[HideInCallstack]` costs nothing measurable. `LogOption.NoStacktrace`
   (`Error building Player: Building global game managers failed`, cause not found in the log); a 7000.0 build failed
   with `ENOSPC: no space left on device` while resolving packages (disk shared with other agents). Both were rebuilt in
   projects with a lean manifest (`manifest.expected.json` written by `setup.sh`, restored by `build-players.sh`).
-- Editor timings vary by up to 10x between runs (machine load); only orders of magnitude should be read from them.
+- Timings: all invalid (load average > 200); player timings must be re-taken with `time-players.sh` on a quiet
+  machine, Editor timings are order of magnitude only.
+- The session was killed by the disk filling up after all builds and runs had finished; nothing was lost.
 
 ## Files
 - `src/lib/ProbeLib.cs` library under test (five copies), `src/lib/ProbeLibEditor.cs` `[OnOpenAsset]` redirect (h);
   `src/game/SaveGame.cs` user code; `src/editor/ConsoleProbe.cs` Editor probe; `src/editor/BuildScript.cs` player
   builds; `src/player/PlayerProbe.cs`, `src/player/Bench.cs` player probe and timing; `src/recipe/ConsoleFriendlyErrors.cs`
   recipe.
-- `setup.sh`, `run-editor-probe.sh`, `build-players.sh`, `inspect-builds.sh`, `compiler-options.sh`, `strings16.py`,
-  `summarize-players.py`.
-- `results/`: raw outputs listed in each section; build-machine paths replaced by `<REPO>` where written by scripts.
+- `setup.sh`, `run-editor-probe.sh`, `build-players.sh`, `time-players.sh` (quiet-machine timing of built players),
+  `inspect-builds.sh`, `compiler-options.sh`, `strings16.py`, `summarize-players.py`, `compact-detail.py`.
+- `results/`: raw outputs listed in each section (each at most 200 kB); this repository's path is replaced by `<REPO>`
+  and Unity's build-machine source root (`/Users/bokken/build/output/unity/unity`) by `<UNITY_SRC>`.
+- Git-ignored, still on disk (2026-12-09): `work/` 11 MB and `work-u7/` 14 MB: full Editor detail files, Editor/build
+  logs, one Player.log per player (run 1), UnityCsReference copies (`work/ref/`, 2.8 MB). The generated Unity
+  projects, package sources and all built players were deleted; `time-players.sh` needs them rebuilt first ("Cost").
 
 ## Licences
 No third-party code or binaries are included or restored. UnityCsReference (Unity Companion License / reference-only

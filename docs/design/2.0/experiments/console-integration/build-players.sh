@@ -3,7 +3,8 @@
 #   usage: build-players.sh <unity-version> <project-name> <backend: il2cpp|coreclr> [build|run|both]
 # Two players per backend: release (BuildOptions.None) and development (BuildOptions.Development).
 # Unity 7 builds always get -releaseCodeOptimization (otherwise a23 compiles the player's C# unoptimized).
-# Each player is run three times; the probe interleaves its own passes. Results:
+# Each player is run three times; the probe interleaves its own passes. These runs are for the correctness part (what
+# Player.log gets); their timing sections are valid only on a quiet machine: use time-players.sh for timings. Results:
 #   results/player-<ver>-<backend>-<rel|dev>-run<N>.tsv  probe output
 #   results/player-<ver>-<backend>-<rel|dev>-entries.txt  the Player.log lines of the entries section
 #   results/build-<ver>-<backend>-<rel|dev>.json          build settings
@@ -44,8 +45,10 @@ for DEV in false true; do
     for N in 1 2 3; do
       LOG="$WORK/player-$TAG-run$N.log"
       echo "$(date +%H:%M:%S) run $TAG #$N"
+      BEFORE="$(uptime)"
       watch_run 900 "$APP/Contents/MacOS/ConsoleProbe" -batchmode -nographics -logFile "$LOG" \
         -probeOut "$OUT/player-$TAG-run$N.tsv" > /dev/null 2>&1 || echo "player exit code $? ($TAG run $N)"
+      printf 'uptime.before\t%s\nuptime.after\t%s\n' "$BEFORE" "$(uptime)" >> "$OUT/player-$TAG-run$N.tsv"
       if [ "$N" = 1 ]; then
         awk '/=== PROBE-ENTRIES-BEGIN/{on=1} on{print} /=== PROBE-ENTRIES-END StackTraceLogType.None/{exit}' "$LOG" > "$OUT/player-$TAG-entries.txt"
       fi

@@ -18,6 +18,7 @@ ORDER = ["u6-il2cpp-rel", "u6-il2cpp-dev", "u7-coreclr-rel", "u7-coreclr-dev", "
 def read_runs(results):
     data = {}   # (tag, group, case) -> list of (ns_min, ns_median, bytes)
     headers = {}
+    uptimes = {}  # tag -> ["run N: before | after"]
     for path in sorted(glob.glob(os.path.join(results, "player-*-run*.tsv"))):
         m = re.match(r"player-(.+)-run(\d+)\.tsv$", os.path.basename(path))
         if not m:
@@ -28,16 +29,18 @@ def read_runs(results):
                 cols = line.rstrip("\n").split("\t")
                 if len(cols) == 2 and cols[0] in ("unity", "framework", "backend", "isDebugBuild", "stackTraceLogType.Error"):
                     headers.setdefault(tag, {})[cols[0]] = cols[1]
+                if len(cols) == 2 and cols[0] in ("uptime.before", "uptime.after"):
+                    uptimes.setdefault(tag, []).append("run %s %s: %s" % (m.group(2), cols[0][7:], cols[1].strip()))
                 if len(cols) != 8 or cols[0] == "label":
                     continue
                 key = (tag, cols[1], cols[2])
                 data.setdefault(key, []).append((float(cols[5]), float(cols[6]), float(cols[7])))
-    return data, headers
+    return data, headers, uptimes
 
 
 def main():
     results = sys.argv[1] if len(sys.argv) > 1 else "results"
-    data, headers = read_runs(results)
+    data, headers, uptimes = read_runs(results)
     tags = [t for t in ORDER if any(k[0] == t for k in data)]
     out = ["# Player cost per call (merged over runs)", "",
            "Cells: ns per call, minimum of the per-run minima / median of the per-run medians; B = bytes per call",
@@ -46,6 +49,13 @@ def main():
         h = headers.get(t, {})
         out.append("- `%s`: unity %s, %s, backend %s, isDebugBuild %s, default stackTraceLogType.Error %s" % (
             t, h.get("unity"), h.get("framework"), h.get("backend"), h.get("isDebugBuild"), h.get("stackTraceLogType.Error")))
+    out.append("")
+    out.append("`uptime` around each run (a run without these lines was not made by time-players.sh: treat its timings as")
+    out.append("taken on a loaded machine):")
+    out.append("")
+    for t in tags:
+        for u in uptimes.get(t, ["(no uptime recorded)"]):
+            out.append("- `%s` %s" % (t, u))
     out.append("")
     cases = []
     for k in data:
