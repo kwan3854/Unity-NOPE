@@ -22,12 +22,13 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `src/NOPE.Runtime` | Package sources with `NOPE_UNITASK` (UniTask from NuGet, same version as `Packages/manifest.json`). This variant is tested and benchmarked. |
 | `src/NOPE.Runtime.Awaitable` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.Stubs`. This variant carries the public API gate of the Awaitable flavor. |
 | `src/NOPE.Runtime.AwaitableDouble` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.AwaitableDouble`. This variant is tested. It has no API files: the gate runs once, on the stub variant. |
-| `src/NOPE.Runtime.Plain` | The same sources with no defines. Tested. |
+| `src/NOPE.Runtime.Plain` | The same sources with no defines, also without Unity's built-in modules (`NopeModules=false`): of the Unity adapters only `NopeError` compiles. Tested. |
 | `src/UnityEngine.Stubs` | Compile-only `UnityEngine.Awaitable` / `Awaitable<T>` shape. It does **not** model Unity's behavior; never test against it. |
 | `src/UnityEngine.AwaitableDouble` | A behavioral double of `UnityEngine.Awaitable`: completion sources, inline continuations, one await per instance, `async Awaitable` methods. `Assets/Tests/Suite/Kit/AwaitableConformanceTests.cs` runs the same list against the double here and against the real type in Unity. |
+| `src/UnityEngine.ModuleDoubles` | Behavioral doubles of the built-in modules the Unity adapters use (#147): `AsyncOperation`, `UnityWebRequest` with its operation and download handlers, `JsonUtility`; plus `NOPE.ModuleDoubles.WebRequestDouble` / `JsonDouble`, through which a test ends each request (no network) or replaces `JsonUtility`'s result. Every variant except Plain compiles against it with `NOPE_WEBREQUEST_SUPPORT` and `NOPE_JSONSERIALIZE_SUPPORT` (the defines Unity sets through the `versionDefines` of `NOPE.Runtime.Unity.asmdef`). In Unity the adapters (`Runtime/Core/Unity`) are an assembly of their own; here they compile into `NOPE.Runtime`, so that the measurement tools see them below `Runtime/Core/`. |
 | `build/NOPE.Runtime.targets` | Shared settings for the variants: netstandard2.1, C# 9 (Unity's language level), linked sources, analyzers, API files |
 | `build/NOPE.Runtime.globalconfig` | Analyzer rule exceptions for the runtime, each with a reason |
-| `api/{core,unitask,awaitable}/PublicAPI.*.txt` | Public API baseline (see below) |
+| `api/{core,modules,unitask,awaitable}/PublicAPI.*.txt` | Public API baseline (see below); `modules` holds the members that need a built-in module and no flavor define (`NopeJson`, `ToResult`) |
 | `build/NOPE.Suite.targets` | Links `Assets/Tests/TestKit` and `Assets/Tests/Suite` into a test project, as they are |
 | `tests/NOPE.Tests` | The suite with `NOPE_UNITASK`, plus the legacy tests `Assets/Tests/MaybeTests`; net8.0 / net9.0 |
 | `tests/NOPE.Tests.Awaitable` | The suite with `NOPE_AWAITABLE`, against the Awaitable double; net8.0 / net9.0 |

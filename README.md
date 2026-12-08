@@ -52,9 +52,10 @@ Focuses on **explicitly handling success/failure** without throwing exceptions a
 9. [Async Support](#async-support)
     - [NOPE_UNITASK or NOPE_AWAITABLE](#nope_unitask-or-nope_awaitable)
     - [Sync ↔ Async bridging](#sync--async-bridging)
-10. [Usage Examples](#usage-examples)
-11. [API Reference](#api-reference)
-12. [License](#license)
+10. [Unity Adapters: UnityWebRequest and JsonUtility](#unity-adapters-unitywebrequest-and-jsonutility)
+11. [Usage Examples](#usage-examples)
+12. [API Reference](#api-reference)
+13. [License](#license)
 
 ---
 
@@ -778,6 +779,37 @@ So you can seamlessly chain a synchronous step into an async step. Similarly, we
 
 ---
 
+## Unity Adapters: UnityWebRequest and JsonUtility
+
+`NOPE.Runtime.Unity` returns the failures of `UnityWebRequest` and `JsonUtility` as a `Result` with one error type, `NopeError` (`Kind`, `Message`, `ResponseCode`), so a download and its parsing chain with a plain `Bind`:
+
+```csharp
+using NOPE.Runtime.Unity;
+
+Result<SaveData, NopeError> save = await NopeWebRequest.GetTextUniTask(url, ct)   // or GetTextAwaitable
+    .Bind(json => NopeJson.FromJson<SaveData>(json));
+
+if (save.IsFailure && save.Error.Kind == NopeErrorKind.ProtocolError && save.Error.ResponseCode == 404)
+    { /* not found */ }
+```
+
+| API | Success | Failure (`NopeErrorKind`) |
+|---|---|---|
+| `NopeWebRequest.GetTextUniTask` / `GetBytesUniTask` (`…Awaitable`) | the body | `ConnectionError`, `ProtocolError` (with `ResponseCode`), `DataProcessingError` |
+| `NopeWebRequest.SendUniTask(request)` (`SendAwaitable`) | the same request, to read its handler | as above |
+| `request.ToResult()` (after `yield return request.SendWebRequest()`) | the same request | as above |
+| `NopeJson.FromJson<T>(json)`, `NopeJson.FromJsonOverwrite(json, obj)` | the object | `EmptyJson` (`null` or `""`), `InvalidJson` (with `JsonUtility`'s message) |
+
+- **Ownership.** `GetText*` / `GetBytes*` create the request and always dispose it. `Send*` and `ToResult` never dispose: the request is yours (`using`). Do not dispose it while `Send*` is pending; cancel instead.
+- **Cancellation is not a failure.** A cancelled token aborts the request and throws `OperationCanceledException`; it never becomes a `NopeError`. A token cancelled on another thread (`CancelAfter`) aborts on the main thread.
+- **Bugs stay exceptions**: a `null` url, request or object, a request sent twice, `ToResult` before the request finished.
+- **Where it compiles.** The adapters are the assembly `NOPE.Runtime.Unity` (referenced automatically; with assembly definitions, add a reference to it). `NopeError` and the synchronous adapters need no define; the request methods exist for `NOPE_UNITASK` (`…UniTask`) and `NOPE_AWAITABLE` (`…Awaitable`). A project that disabled the built-in module `com.unity.modules.unitywebrequest` or `com.unity.modules.jsonserialize` still compiles, without that adapter.
+- **Cost.** No allocation of the adapter's own on the success path: `ToResult` and `NopeError` allocate nothing, and a request allocates only what Unity allocates for it.
+
+Design and the full behavior: [docs/design/09-unity-adapters.md](docs/design/09-unity-adapters.md), [behavior contract, section 12](docs/testing/behavior-contract.md#12-unity-adapters-added-in-147).
+
+---
+
 ## Usage Examples
 
 1. **Chaining multiple checks & async calls** with `Result<int>`:
@@ -848,7 +880,11 @@ So you can seamlessly chain a synchronous step into an async step. Similarly, we
 - **TryFind**, **TryFirst**, **TryLast**, **Choose** from collections.
 - LINQ operators: **Select**, **SelectMany**, **Where**.
 
-> For the complete list, see the `.cs` files in `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe`.
+**Unity adapters** (`NOPE.Runtime.Unity`)
+- **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**, the **Awaitable** twins, **ToResult**.
+- **NopeJson**: **FromJson**, **FromJsonOverwrite**. Error type **NopeError** / **NopeErrorKind**.
+
+> For the complete list, see the `.cs` files in `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.Unity`.
 
 ---
 

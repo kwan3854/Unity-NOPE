@@ -8,6 +8,8 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+### Added
+- Unity adapters that return `Result` instead of throwing or returning `null` (#147), in the new assembly `NOPE.Runtime.Unity` (namespace `NOPE.Runtime.Unity`; referenced automatically, add it to your assembly definitions if you use them). One error type for all of them, `NopeError` (`Kind`, `Message`, `ResponseCode`), so a download and its parsing chain with `Bind`. `NopeWebRequest.GetTextUniTask` / `GetBytesUniTask` / `SendUniTask` (and the `…Awaitable` twins with `NOPE_AWAITABLE`) return `ConnectionError`, `ProtocolError` (with the status code) or `DataProcessingError` as a failure; a cancelled token aborts the request and throws `OperationCanceledException`, also when it is cancelled on another thread. `GetText*` / `GetBytes*` dispose the request they create; `Send*` and `request.ToResult()` (for coroutines) never dispose the caller's request. `NopeJson.FromJson` / `FromJsonOverwrite` return `EmptyJson` or `InvalidJson` (with `JsonUtility`'s message). No allocation of the adapters' own on the success path. A project that disabled `com.unity.modules.unitywebrequest` or `com.unity.modules.jsonserialize` still compiles, without that adapter. No existing API changed.
 
 ## [1.5.0] - 2026-12-08
 ### Changed

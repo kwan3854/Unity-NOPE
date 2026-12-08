@@ -112,6 +112,7 @@ Assets/Tests/
     Combine/  Collections/
     Laws/                      algebraic laws and properties (§6, §7)
     Contract/                  the explicit exceptions X1–X6 of the contract; every test names its issue
+    Adapters/                  the Unity adapters of #147 (contract §12); requests on .NET against src/UnityEngine.ModuleDoubles
     Allocation/                (§8)
     UnitySmoke/                Unity only (§3)
   Runner/  PerformanceBenchmarks/        owned by #43
@@ -122,6 +123,7 @@ dotnet/                        owned by #42
   tests/NOPE.Tests.Awaitable/  Awaitable build, against the double
   tests/NOPE.Tests.Plain/      no defines: proves the synchronous suite needs neither package
   src/UnityEngine.AwaitableDouble/   behavioral double (§5.5)
+  src/UnityEngine.ModuleDoubles/     behavioral doubles of UnityWebRequest, AsyncOperation, JsonUtility (#147)
   tools/ApiCoverage/           IL reference scan (§9)
   tools/BehaviorMutants/       the 72 hand-written mutants of the audit, as a runner
 ```
