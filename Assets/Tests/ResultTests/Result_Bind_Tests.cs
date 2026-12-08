@@ -9,34 +9,6 @@ namespace NOPE.Tests.ResultTests
     [TestFixture]
     public class Result_Bind_Tests
     {
-        [Test]
-        public void Result_Bind_ShouldReturnSuccess_WhenResultIsSuccess()
-        {
-            // Arrange
-            Result<int, string> result = 42;
-
-            // Act
-            var bindResult = result.Bind(value => Result.Of(() => value * 2, ex => ex + " message"));
-
-            // Assert
-            Assert.IsTrue(bindResult.IsSuccess);
-            Assert.AreEqual(84, bindResult.Value);
-        }
-
-        [Test]
-        public void Result_Bind_ShouldReturnFailure_WhenResultIsFailure()
-        {
-            // Arrange
-            Result<int, string> result = "Error message";
-
-            // Act
-            var bindResult = result.Bind(value => Result.Of(() => value * 2, ex => ex + " message"));
-
-            // Assert
-            Assert.IsTrue(bindResult.IsFailure);
-            Assert.AreEqual("Error message", bindResult.Error);
-        }
-        
 #if NOPE_UNITASK
         [Test]
         public async Task Result_Bind_ShouldReturnSuccess_WhenResultIsSuccess_Sync_to_UniTask()

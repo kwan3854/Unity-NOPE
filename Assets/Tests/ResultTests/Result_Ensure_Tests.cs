@@ -13,57 +13,6 @@ namespace NOPE.Tests.ResultTests
     [TestFixture]
     public class Result_Ensure_Tests
     {
-        [Test]
-        public void Ensure_Sync_ShouldRemainSuccess_IfPredicateIsTrue()
-        {
-            // Arrange
-            var result = Result<int, string>.Success(10);
-
-            // Act
-            var ensuredResult = result.Ensure(
-                predicate: x => x > 0,
-                error: "Value is not greater than 0"
-            );
-
-            // Assert
-            Assert.IsTrue(ensuredResult.IsSuccess, "Result should remain Success");
-            Assert.AreEqual(10, ensuredResult.Value, "Value should remain the same on success+true predicate");
-        }
-
-        [Test]
-        public void Ensure_Sync_ShouldBecomeFailure_IfPredicateIsFalse()
-        {
-            // Arrange
-            var result = Result<int, string>.Success(10);
-
-            // Act
-            var ensuredResult = result.Ensure(
-                predicate: x => x < 0,  // false
-                error: "Value is not less than 0"
-            );
-
-            // Assert
-            Assert.IsTrue(ensuredResult.IsFailure, "Result should become Failure if predicate is false");
-            Assert.AreEqual("Value is not less than 0", ensuredResult.Error, "Error should match the provided error");
-        }
-
-        [Test]
-        public void Ensure_Sync_ShouldRemainFailure_IfOriginalResultIsFailure()
-        {
-            // Arrange
-            var result = Result<int, string>.Failure("Original Error");
-
-            // Act
-            var ensuredResult = result.Ensure(
-                predicate: x => x > 0, 
-                error: "Should not matter"
-            );
-
-            // Assert
-            Assert.IsTrue(ensuredResult.IsFailure, "Should remain failure if original is failure");
-            Assert.AreEqual("Original Error", ensuredResult.Error, "Should keep original error message");
-        }
-
 #if NOPE_UNITASK
         [Test]
         public async Task Ensure_UniTask_SyncResult_AsyncPredicate_ShouldRemainSuccess_IfPredicateIsTrue()

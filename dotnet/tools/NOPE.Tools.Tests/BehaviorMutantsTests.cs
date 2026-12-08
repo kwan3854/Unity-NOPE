@@ -104,7 +104,12 @@ namespace NOPE.Tools.Tests
             var added = LoadCatalogue().Mutants.Where(mutant => mutant.Added != null).Select(mutant => mutant.Id);
 
             // D15 is mutant M11 of the review of PR #124: the UniTask X7 test did not notice it.
-            Assert.That(added, Is.EqualTo(new[] { "D15" }));
+            // #64 added eleven for synchronous Result members that had none.
+            Assert.That(added, Is.EquivalentTo(new[]
+            {
+                "D15",
+                "B11", "B12", "B13", "D16", "D17", "D18", "D19", "F11", "F12", "G09", "G10",
+            }));
         }
 
         [Test]

@@ -13,95 +13,6 @@ namespace NOPE.Tests.ResultTests
     [TestFixture]
     public class Result_Or_Tests
     {
-        #region Basic Or Tests
-
-        [Test]
-        public void Or_Success_ReturnsOriginalResult()
-        {
-            var result = Result<int, string>.Success(42);
-            var fallback = Result<int, string>.Success(100);
-            
-            var final = result.Or(fallback);
-            
-            Assert.IsTrue(final.IsSuccess);
-            Assert.AreEqual(42, final.Value);
-        }
-
-        [Test]
-        public void Or_Failure_ReturnsFallbackResult()
-        {
-            var result = Result<int, string>.Failure("Error");
-            var fallback = Result<int, string>.Success(100);
-            
-            var final = result.Or(fallback);
-            
-            Assert.IsTrue(final.IsSuccess);
-            Assert.AreEqual(100, final.Value);
-        }
-
-        [Test]
-        public void Or_Failure_FallbackAlsoFailure_ReturnsFallbackFailure()
-        {
-            var result = Result<int, string>.Failure("First Error");
-            var fallback = Result<int, string>.Failure("Second Error");
-            
-            var final = result.Or(fallback);
-            
-            Assert.IsTrue(final.IsFailure);
-            Assert.AreEqual("Second Error", final.Error);
-        }
-
-        [Test]
-        public void Or_Success_FallbackIsFailure_ReturnsOriginalSuccess()
-        {
-            var result = Result<int, string>.Success(42);
-            var fallback = Result<int, string>.Failure("Error");
-            
-            var final = result.Or(fallback);
-            
-            Assert.IsTrue(final.IsSuccess);
-            Assert.AreEqual(42, final.Value);
-        }
-
-        [Test]
-        public void Or_ComplexTypes_Success()
-        {
-            var result = Result<TestClass, Exception>.Success(new TestClass { Value = 42 });
-            var fallback = Result<TestClass, Exception>.Success(new TestClass { Value = 100 });
-            
-            var final = result.Or(fallback);
-            
-            Assert.IsTrue(final.IsSuccess);
-            Assert.AreEqual(42, final.Value.Value);
-        }
-
-        [Test]
-        public void Or_ComplexTypes_Failure()
-        {
-            var result = Result<TestClass, Exception>.Failure(new Exception("First"));
-            var fallback = Result<TestClass, Exception>.Success(new TestClass { Value = 100 });
-            
-            var final = result.Or(fallback);
-            
-            Assert.IsTrue(final.IsSuccess);
-            Assert.AreEqual(100, final.Value.Value);
-        }
-
-        [Test]
-        public void Or_ChainedOperations()
-        {
-            var result = Result<int, string>.Failure("Error1");
-            var fallback1 = Result<int, string>.Failure("Error2");
-            var fallback2 = Result<int, string>.Success(42);
-            
-            var final = result.Or(fallback1).Or(fallback2);
-            
-            Assert.IsTrue(final.IsSuccess);
-            Assert.AreEqual(42, final.Value);
-        }
-
-        #endregion
-
         #region UniTask Tests
 
 #if NOPE_UNITASK
@@ -236,19 +147,6 @@ namespace NOPE.Tests.ResultTests
             Assert.AreEqual(100, final.Value);
         }
 #endif
-
-        #endregion
-
-        #region Awaitable Tests
-
-        #endregion
-
-        #region Helper Classes
-
-        private class TestClass
-        {
-            public int Value { get; set; }
-        }
 
         #endregion
     }
