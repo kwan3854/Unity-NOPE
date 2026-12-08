@@ -79,6 +79,8 @@ jobs:
           fetch-depth: 0
       - name: Unit tests
         run: python3 .github/scripts/test_release.py
+      - name: Unity secrets helper tests (fake gh, sentinel values; no secrets involved)
+        run: scripts/ci/test-set-unity-secrets.sh
       - name: Dry run (prepare auto + notes + publish plan)
         run: |
           {
