@@ -33,6 +33,21 @@ namespace PositioningBench
                 .Match(v => v, e => -(int)e);
         }
 
+        /// <summary>
+        /// The same with a value tuple as state, which is what a caller writes as soon as a step needs two
+        /// values. A value-type state gets its own generic instantiation on IL2CPP (reference types share one).
+        /// </summary>
+        public static int Purchase_StateTuple(World w, int id)
+        {
+            var state = (player: w.Player, world: w);
+            return FindItem(w, id)
+                .Ensure((item, s) => item.RequiredLevel <= s.player.Level, state, GameError.LevelTooLow)
+                .Ensure((item, s) => item.Price <= s.player.Gold, state, GameError.InsufficientGold)
+                .Bind((item, s) => Reserve(s.world, item), state)
+                .Map(r => r.Paid + r.Slot)
+                .Match(v => v, e => -(int)e);
+        }
+
         // ---- struct functors: every type argument must be spelled out, lambdas cannot be used ----
 
         private struct LevelOk : IFunc<Item, bool>

@@ -187,7 +187,8 @@ namespace PositioningBench
                    || b.Group.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0
                    || b.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0
                    // "group / scenario / library" selects a single row, to run it alone in a process
-                   || (b.Group + " / " + b.Name + " / " + b.Lib).IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
+                   // (the trailing " /" lets a filter end a library name that is a prefix of another one)
+                   || (b.Group + " / " + b.Name + " / " + b.Lib + " /").IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
         }
     }
 

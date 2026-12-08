@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Reproduces every number in docs/design/positioning.md. Takes about an hour on an Apple M4 Max.
-# Usage: [STEPS="builds players console isolated sizes stripping burst bdn"] run-all.sh [unity-6-version] [unity-7-version]
+# Reproduces every number in docs/design/positioning.md. Takes about two hours on an Apple M4 Max.
+# Usage: [STEPS="builds players console isolated sizes stripping upm burst bdn"] run-all.sh [unity-6-version] [unity-7-version]
 # Requires: .NET 9 SDK; Unity 6000.0.85f2 with Mac IL2CPP build support; optionally a Unity 7 alpha editor
 # (its steps are skipped when it is not installed). Run it on an otherwise idle machine: "players", "console"
 # and "bdn" are timing steps.
@@ -8,7 +8,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 U6="${1:-6000.0.85f2}"
 U7="${2:-7000.0.0a23}"
-STEPS="${STEPS:-builds players console isolated sizes stripping burst bdn}"
+STEPS="${STEPS:-builds players console isolated sizes stripping upm burst bdn}"
 MONO="/Applications/Unity/Hub/Editor/$U6/Unity.app/Contents/MonoBleedingEdge/bin/mono"
 R="$HERE/results"; L="$R/logs"
 mkdir -p "$L"
@@ -38,9 +38,11 @@ run_player() { # <app> <report> <log> [extra player arguments]
   [ "${QUIET:-1}" = 1 ] && wait_quiet
   "$app/Contents/MacOS/Bench" -batchmode -nographics -benchPasses 5 -benchOut "$report" -logFile "$log" "$@" > /dev/null 2>&1 &
   local pid=$!
-  ( sleep 1200; kill -9 "$pid" 2> /dev/null ) & local watchdog=$!
+  # The watchdog must not keep the caller's stdout open: run_player is also called inside $( ), which would
+  # otherwise wait for the watchdog's sleep. Its sleep is killed together with it.
+  ( sleep 1200; kill -9 "$pid" 2> /dev/null ) > /dev/null 2>&1 & local watchdog=$!
   wait "$pid"; local rc=$?
-  kill "$watchdog" 2> /dev/null; wait "$watchdog" 2> /dev/null
+  pkill -P "$watchdog" 2> /dev/null; kill "$watchdog" 2> /dev/null; wait "$watchdog" 2> /dev/null
   echo "$(basename "$report"): player exit code $rc"
 }
 
@@ -55,6 +57,7 @@ if has builds; then
   if [ "$HAVE_U7" = 1 ]; then
     unity/setup.sh "$U7" || exit 1
     unity/build.sh both coreclr minimal "$U7" > "$L/build-u7-both-coreclr.txt" 2>&1 || echo "build failed: Unity 7 both coreclr"
+    unity/build.sh both il2cpp minimal "$U7" > "$L/build-u7-both-il2cpp.txt" 2>&1 || echo "build failed: Unity 7 both il2cpp"
   fi
 fi
 
@@ -66,6 +69,8 @@ if has players; then
   run_player "$HERE/unity/work/both/Build/mono-minimal/Bench.app" "$R/unity-$U6-mono-player-stripping-minimal.md" "$L/player-mono-minimal.log"
   if [ "$HAVE_U7" = 1 ]; then
     run_player "$HERE/unity/work-u7/both/Build/coreclr-minimal/Bench.app" "$R/unity-$U7-coreclr-player.md" "$L/player-u7-coreclr.log"
+    # Unity 7 keeps IL2CPP for every platform without a CoreCLR player, with the class library of CoreCLR.
+    run_player "$HERE/unity/work-u7/both/Build/il2cpp-minimal/Bench.app" "$R/unity-$U7-il2cpp-player.md" "$L/player-u7-il2cpp.log"
   fi
 fi
 
@@ -84,7 +89,7 @@ if has isolated; then
     echo "## .NET 9 CoreCLR, one process per row"
     echo
     echo "The \"mixed 70/30\" rows of group 1 of \`coreclr-net9.md\`, measured again with the same console harness but"
-    echo "with one process per row (\`--filter \"<group> / <scenario> / <library>\" --passes 2\`). This is the situation"
+    echo "with one process per row (\`--filter \"<group> / <scenario> / <library>\" --passes 3\`). This is the situation"
     echo "BenchmarkDotNet creates: every delegate call site inside an operator sees a single lambda, and the JIT's"
     echo "profile-guided devirtualisation can inline it. In \`coreclr-net9.md\` all rows share one process, as the"
     echo "pipelines of a game do."
@@ -93,30 +98,36 @@ if has isolated; then
     echo "|---|---|---:|---:|---:|---|"
   } > "$out"
   for lib in "baseline (hand-written)" "NOPE 1.4.1, capturing lambdas" "CFE 3.7.0, capturing lambdas" \
-             "NOPE prototype, state overloads" "NOPE prototype, struct functors" \
+             "NOPE prototype, state overloads /" "NOPE prototype, state overloads, value-tuple state" \
+             "NOPE prototype, struct functors" \
              "NOPE 1.4.1, static lambdas" "CFE 3.7.0, static lambdas"; do
     wait_quiet > /dev/null
-    dotnet Console/bin/Release/net9.0/PositioningBench.dll --filter "enum error / mixed 70/30 / $lib" --passes 2 --out "$L/isolated-row.md" > /dev/null
+    # The filter is matched against "group / scenario / library /", so a trailing " /" ends the library name.
+    dotnet Console/bin/Release/net9.0/PositioningBench.dll --filter "enum error / mixed 70/30 / $lib" --passes 3 --out "$L/isolated-row.md" > /dev/null
     grep -E '^\| mixed 70/30 ' "$L/isolated-row.md" >> "$out"
   done
 fi
 
 if has sizes; then
   echo "== IL2CPP code size per variant and stripping level"
-  unity/setup.sh "$U6" || exit 1
-  : > "$R/il2cpp-code-size-$U6.txt"
-  for strip in minimal high; do
-    for variant in base nope cfe; do
-      unity/build.sh "$variant" il2cpp "$strip" "$U6" > "$L/build-$variant-il2cpp-$strip.txt" 2>&1 || echo "build failed: $variant il2cpp $strip"
-      unity/sizes.sh "$variant" "$strip" "$U6" >> "$R/il2cpp-code-size-$U6.txt"
-      # Does the stripped player still run every scenario? (one timed iteration; exit code 0 = yes)
-      echo "  smoke run: $(QUIET=0 run_player "$HERE/unity/work/$variant/Build/il2cpp-$strip/Bench.app" "$L/smoke-$variant-il2cpp-$strip.md" "$L/smoke-$variant-il2cpp-$strip.log" -benchIters 1 -benchPasses 1)" >> "$R/il2cpp-code-size-$U6.txt"
+  versions="$U6"; [ "$HAVE_U7" = 1 ] && versions="$U6 $U7"
+  for v in $versions; do
+    unity/setup.sh "$v" || exit 1
+    case "$v" in 7000.*) work="$HERE/unity/work-u7"; tag="u7-" ;; *) work="$HERE/unity/work"; tag="" ;; esac
+    : > "$R/il2cpp-code-size-$v.txt"
+    for strip in minimal high; do
+      for variant in base nope cfe; do
+        unity/build.sh "$variant" il2cpp "$strip" "$v" > "$L/build-$tag$variant-il2cpp-$strip.txt" 2>&1 || echo "build failed: $variant il2cpp $strip $v"
+        unity/sizes.sh "$variant" "$strip" "$v" >> "$R/il2cpp-code-size-$v.txt"
+        # Does the stripped player still run every scenario? (one timed iteration; exit code 0 = yes)
+        echo "  smoke run: $(QUIET=0 run_player "$work/$variant/Build/il2cpp-$strip/Bench.app" "$L/smoke-$tag$variant-il2cpp-$strip.md" "$L/smoke-$tag$variant-il2cpp-$strip.log" -benchIters 1 -benchPasses 1)" >> "$R/il2cpp-code-size-$v.txt"
+      done
     done
   done
 fi
 
 if has stripping; then
-  echo "== Mono players with managed stripping: does each library still run?"
+  echo "== Mono (Unity 6) and CoreCLR (Unity 7) players with managed stripping: does each library still run?"
   unity/setup.sh "$U6" || exit 1
   {
     echo "Mono players (Unity $U6, macOS arm64) with managed code stripping, built and run by unity/stripping-check.sh."
@@ -124,6 +135,25 @@ if has stripping; then
     echo
     unity/stripping-check.sh "$U6"
   } > "$R/mono-stripping-$U6.txt" 2>&1
+  if [ "$HAVE_U7" = 1 ]; then
+    unity/setup.sh "$U7" || exit 1
+    {
+      echo "CoreCLR players (Unity $U7, macOS arm64) with managed code stripping, built and run by unity/stripping-check.sh."
+      echo "Each player runs every scenario of its variant once. No link.xml in any project."
+      echo
+      unity/stripping-check.sh "$U7"
+    } > "$R/coreclr-stripping-$U7.txt" 2>&1
+  fi
+fi
+
+if has upm; then
+  echo "== Can a UPM package depend on CSharpFunctionalExtensions and use Unity APIs?"
+  : > "$R/upm-package-depending-on-cfe.md"
+  versions="$U6"; [ "$HAVE_U7" = 1 ] && versions="$U6 $U7"
+  for v in $versions; do
+    unity/upm-bridge-check.sh "$v" >> "$R/upm-package-depending-on-cfe.md" 2>&1
+    echo >> "$R/upm-package-depending-on-cfe.md"
+  done
 fi
 
 if has burst; then

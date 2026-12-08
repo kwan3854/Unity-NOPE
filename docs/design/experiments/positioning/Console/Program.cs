@@ -38,6 +38,8 @@ namespace PositioningBench
                           + " ms per row after warm-up; median and minimum ns/op over all " + (passes * iterations)
                           + " samples of a row; B/op is the minimum of the fixed-size allocation passes.");
 
+            sb.AppendLine("- A callback that throws on an already-completed source: " + AsyncNope.ExceptionContractCheck());
+
             Console.Error.WriteLine("Running on " + runtime + " ...");
             sb.Append(Harness.RunAll(BenchList.Create(), ShortRuntime(), targetMs, iterations, filter, passes));
             if (affinity && string.IsNullOrEmpty(filter)) sb.Append(ThreadAffinity.Run());

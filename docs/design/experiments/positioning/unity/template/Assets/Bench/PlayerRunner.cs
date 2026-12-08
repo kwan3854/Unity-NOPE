@@ -92,6 +92,9 @@ namespace PositioningBench
                           + (_passes * _iterations) + " samples of a row.");
             sb.AppendLine("- Base async check: " + BaseAsync.Touch());
             sb.AppendLine("- Destroyed UnityEngine.Object: " + DestroyedObjectCheck());
+#if BENCH_NOPE && BENCH_PROTO
+            sb.AppendLine("- A callback that throws on an already-completed source: " + AsyncNope.ExceptionContractCheck());
+#endif
 
             var benches = new List<Bench>();
             foreach (var bench in BenchList.Create())
@@ -208,6 +211,9 @@ namespace PositioningBench
 #endif
 #if BENCH_CFE
             parts.Add("CFE");
+#endif
+#if BENCH_NOPE && BENCH_AWAITABLE
+            parts.Add("NOPE Awaitable backend");
 #endif
             return parts.Count == 0 ? "base (no Result library)" : string.Join(" + ", parts);
         }

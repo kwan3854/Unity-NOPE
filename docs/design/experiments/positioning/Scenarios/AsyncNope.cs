@@ -1,4 +1,4 @@
-// Async pipeline on UniTask: NOPE 1.4.1, a hand-written baseline, and the fast-path prototype.
+// Async pipeline on UniTask: NOPE 1.4.1, a hand-written baseline, and the fast-path prototypes.
 // Leaf operations are real async methods. With Pending == false they complete synchronously
 // (cache hit); with Pending == true each one suspends once and is resumed by the driver.
 #if BENCH_NOPE
@@ -82,6 +82,39 @@ namespace PositioningBench
                 .BindFast(item => ReserveAsync(Session.World, item))
                 .MapFast(r => r.Paid + r.Slot)
                 .MatchFast(v => v, e => -(int)e);
+        }
+
+        /// <summary>The same without the exception guard (see NopeFastPathUnguarded): an upper bound, not a candidate.</summary>
+        public static UniTask<int> Flow_NopeFastPathUnguarded(int id)
+        {
+            return LoadAsync(Session.World, id)
+                .EnsureFastUnguarded(item => item.RequiredLevel <= Session.World.Player.Level, GameError.LevelTooLow)
+                .BindFastUnguarded(item => ReserveAsync(Session.World, item))
+                .MapFastUnguarded(r => r.Paid + r.Slot)
+                .MatchFastUnguarded(v => v, e => -(int)e);
+        }
+
+        /// <summary>
+        /// Does a callback that throws on an already-completed source fault the returned task (true), or does
+        /// the exception escape from the operator call (false)? Run once per report by the harnesses.
+        /// </summary>
+        public static string ExceptionContractCheck()
+        {
+            return "NOPE 1.4.1: " + Observe(() => UniTask.FromResult(Result<int, GameError>.Success(1)).Map(Throw))
+                   + "; fast-path prototype: " + Observe(() => UniTask.FromResult(Result<int, GameError>.Success(1)).MapFast(Throw))
+                   + "; prototype without the guard: " + Observe(() => UniTask.FromResult(Result<int, GameError>.Success(1)).MapFastUnguarded(Throw));
+        }
+
+        private static int Throw(int v) => throw new System.InvalidOperationException("callback failed");
+
+        private static string Observe(System.Func<UniTask<Result<int, GameError>>> call)
+        {
+            UniTask<Result<int, GameError>> task;
+            try { task = call(); }
+            catch (System.InvalidOperationException) { return "thrown by the operator call"; }
+            try { task.GetAwaiter().GetResult(); }
+            catch (System.InvalidOperationException) { return "observed when the task is awaited"; }
+            return "lost";
         }
 #endif
 

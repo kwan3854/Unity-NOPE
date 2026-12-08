@@ -7,8 +7,16 @@ OUT="$WORK/$1/Build/il2cpp-$2"
 DYLIB="$OUT/Bench.app/Contents/Frameworks/GameAssembly.dylib"
 CPP="$OUT/Bench_BackUpThisFolder_ButDontShipItWithYourGame/il2cppOutput"
 META="$OUT/Bench.app/Contents/Resources/Data/il2cpp_data/Metadata/global-metadata.dat"
-TEXT=$(size -m "$DYLIB" | awk '/Segment __TEXT:/ {print $3}')
-echo "variant=$1 strip=$2 archs=$(lipo -archs "$DYLIB") GameAssembly.dylib=$(stat -f %z "$DYLIB") __TEXT=$TEXT global-metadata.dat=$(stat -f %z "$META")"
+# The file size and the segment sizes move in steps of one 16 kB page (arm64 macOS), so a difference between
+# two builds can jump by 16,384 B when a segment crosses a page boundary. The section sizes are exact to the
+# byte: "sections" is the sum of every section with content (code, read-only data, initialised data; zerofill
+# sections are not in the file), "code" is the sum of the two sections that hold machine code.
+read -r SECTIONS CODE <<EOF
+$(size -m "$DYLIB" | awk '
+  /^\tSection / && !/zerofill/ { n = $3 + 0; all += n; if ($2 == "__text:" || $2 == "il2cpp:") code += n }
+  END { print all, code }')
+EOF
+echo "variant=$1 strip=$2 unity=$UNITY_VERSION archs=$(lipo -archs "$DYLIB") sections=$SECTIONS code=$CODE GameAssembly.dylib=$(stat -f %z "$DYLIB") global-metadata.dat=$(stat -f %z "$META")"
 python3 - "$CPP" <<'PY'
 import os,sys,re,collections
 d=sys.argv[1]

@@ -58,6 +58,7 @@ namespace PositioningBench
 #endif
 #if BENCH_NOPE && BENCH_PROTO
             list.Add(new Bench(g1, "mixed 70/30", "NOPE prototype, state overloads", Mixed((w, id) => NopePrototypeScenarios.Purchase_State(w, id))));
+            list.Add(new Bench(g1, "mixed 70/30", "NOPE prototype, state overloads, value-tuple state", Mixed((w, id) => NopePrototypeScenarios.Purchase_StateTuple(w, id))));
             list.Add(new Bench(g1, "mixed 70/30", "NOPE prototype, struct functors", Mixed((w, id) => NopePrototypeScenarios.Purchase_StructFunctor(w, id))));
 #endif
 #if BENCH_NOPE
@@ -122,6 +123,11 @@ namespace PositioningBench
 #endif
 #if BENCH_NOPE && BENCH_PROTO
             list.Add(new Bench(g4, "mixed 70/30", "NOPE prototype, sync fast path on UniTask", n => { AsyncNope.Pending = false; return AsyncNope.Drive(AsyncNope.Flow_NopeFastPath, mixedIds, n); }));
+            list.Add(new Bench(g4, "mixed 70/30", "NOPE prototype, fast path without the exception guard", n => { AsyncNope.Pending = false; return AsyncNope.Drive(AsyncNope.Flow_NopeFastPathUnguarded, mixedIds, n); }));
+#endif
+#if BENCH_NOPE && BENCH_AWAITABLE
+            list.Add(new Bench(g4, "mixed 70/30", "baseline: hand-written async Awaitable", n => { AsyncNopeAwaitable.Pending = false; return AsyncNopeAwaitable.Drive(AsyncNopeAwaitable.Flow_Baseline, mixedIds, n); }));
+            list.Add(new Bench(g4, "mixed 70/30", "NOPE 1.4.1 on Awaitable", n => { AsyncNopeAwaitable.Pending = false; return AsyncNopeAwaitable.Drive(AsyncNopeAwaitable.Flow_Nope, mixedIds, n); }));
 #endif
 #if BENCH_CFE
             list.Add(new Bench(g4, "mixed 70/30", "baseline: hand-written async Task", n => { AsyncCfeTask.Pending = false; return AsyncCfeTask.Drive(AsyncCfeTask.Flow_Baseline, mixedIds, n); }));
@@ -142,6 +148,11 @@ namespace PositioningBench
 #endif
 #if BENCH_NOPE && BENCH_PROTO
             list.Add(new Bench(g5, "all succeed", "NOPE prototype, sync fast path on UniTask", n => { AsyncNope.Pending = true; return AsyncNope.Drive(AsyncNope.Flow_NopeFastPath, okIds, n); }));
+            list.Add(new Bench(g5, "all succeed", "NOPE prototype, fast path without the exception guard", n => { AsyncNope.Pending = true; return AsyncNope.Drive(AsyncNope.Flow_NopeFastPathUnguarded, okIds, n); }));
+#endif
+#if BENCH_NOPE && BENCH_AWAITABLE
+            list.Add(new Bench(g5, "all succeed", "baseline: hand-written async Awaitable", n => { AsyncNopeAwaitable.Pending = true; return AsyncNopeAwaitable.Drive(AsyncNopeAwaitable.Flow_Baseline, okIds, n); }));
+            list.Add(new Bench(g5, "all succeed", "NOPE 1.4.1 on Awaitable", n => { AsyncNopeAwaitable.Pending = true; return AsyncNopeAwaitable.Drive(AsyncNopeAwaitable.Flow_Nope, okIds, n); }));
 #endif
 #if BENCH_CFE
             list.Add(new Bench(g5, "all succeed", "baseline: hand-written async Task", n => { AsyncCfeTask.Pending = true; return AsyncCfeTask.Drive(AsyncCfeTask.Flow_Baseline, okIds, n); }));

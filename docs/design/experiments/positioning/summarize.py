@@ -15,6 +15,7 @@ COLUMNS = [
     (r"^unity-6.*-mono-jit\.md$", "Unity 6 Mono JIT (console)"),
     (r"^unity-6.*-mono-player\.md$", "Unity 6 Mono player"),
     (r"^unity-6.*-il2cpp-player\.md$", "Unity 6 IL2CPP player"),
+    (r"^unity-7.*-il2cpp-player\.md$", "Unity 7 IL2CPP player"),
 ]
 
 

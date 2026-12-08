@@ -18,7 +18,9 @@ case "$VARIANT" in
   base) DEFINES="NOPE_UNITASK" ;;
   nope) DEFINES="NOPE_UNITASK;BENCH_NOPE" ;;
   cfe)  DEFINES="NOPE_UNITASK;BENCH_CFE$EXTRA_CFE_DEFINES" ;;
-  both) DEFINES="NOPE_UNITASK;BENCH_NOPE;BENCH_CFE;BENCH_PROTO$EXTRA_CFE_DEFINES" ;;
+  # "both" also compiles NOPE's second backend (NOPE_AWAITABLE) and the Awaitable rows. The size comparison
+  # uses base / nope / cfe, where NOPE is compiled with the UniTask backend only.
+  both) DEFINES="NOPE_UNITASK;NOPE_AWAITABLE;BENCH_NOPE;BENCH_CFE;BENCH_PROTO;BENCH_AWAITABLE$EXTRA_CFE_DEFINES" ;;
 esac
 
 build_once() {

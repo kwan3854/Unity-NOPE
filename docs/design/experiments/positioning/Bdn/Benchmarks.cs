@@ -74,6 +74,14 @@ namespace PositioningBench
         }
 
         [BenchmarkCategory("1 sync enum"), Benchmark(OperationsPerInvoke = Batch)]
+        public long Sync_NopePrototype_StateTuple()
+        {
+            long s = 0; var w = Session.World; var ids = _mixedIds;
+            for (int i = 0; i < ids.Length; i++) s += NopePrototypeScenarios.Purchase_StateTuple(w, ids[i]);
+            return s;
+        }
+
+        [BenchmarkCategory("1 sync enum"), Benchmark(OperationsPerInvoke = Batch)]
         public long Sync_NopePrototype_StructFunctor()
         {
             long s = 0; var w = Session.World; var ids = _mixedIds;
@@ -111,6 +119,13 @@ namespace PositioningBench
         {
             AsyncNope.Pending = false;
             return AsyncNope.Drive(AsyncNope.Flow_NopeFastPath, _mixedIds, Batch);
+        }
+
+        [BenchmarkCategory("4 async sync-completed"), Benchmark(OperationsPerInvoke = Batch)]
+        public long AsyncSync_NopePrototype_FastPathUnguarded()
+        {
+            AsyncNope.Pending = false;
+            return AsyncNope.Drive(AsyncNope.Flow_NopeFastPathUnguarded, _mixedIds, Batch);
         }
 
         [BenchmarkCategory("4 async sync-completed"), Benchmark(OperationsPerInvoke = Batch)]
