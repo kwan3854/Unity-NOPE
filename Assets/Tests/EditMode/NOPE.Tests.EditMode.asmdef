@@ -3,6 +3,7 @@
   "rootNamespace": "NOPE.Tests.EditMode",
   "references": [
     "NOPE.Runtime",
+    "UniTask",
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner"
   ],
