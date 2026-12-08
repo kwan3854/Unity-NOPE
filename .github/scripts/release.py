@@ -317,7 +317,7 @@ def entries(body):
         if not text:
             blank = True
             continue
-        if text.startswith("#"):
+        if re.match(r"^ {0,3}#{1,6}(?:\s|$)", line):  # a Markdown heading, not a line like "#46 ..."
             heading, cur = text, None
         elif re.match(r"^\s*[-*] \S", line):
             cur = [text]

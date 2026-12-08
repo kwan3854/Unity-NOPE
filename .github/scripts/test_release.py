@@ -954,6 +954,13 @@ class Round3ReviewTests(unittest.TestCase):
         # Re-wrapping the same words is not a change.
         self.assertEqual(r.entries("### Fixed\n- One two.\n"), r.entries("### Fixed\n- One\n  two.\n"))
 
+    def test_entries_treat_issue_references_as_continuation_lines(self):
+        # A continuation line that starts with "#46" is text, not a heading: editing it must be a change.
+        body = "### Fixed\n- Fix the overload\n  #46 for both backends.\n"
+        self.assertEqual(r.entries(body), ["### Fixed: - Fix the overload #46 for both backends."])
+        self.assertNotEqual(r.entries(body), r.entries(body.replace("#46 for both", "#46 for all")))
+        self.assertEqual(r.entries("## Notes\n#46 stays text\n"), ["## Notes: #46 stays text"])
+
     def test_prepare_refuses_text_slid_into_a_wrapped_bullet(self):
         with TempRepo(unreleased="\n### Fixed\n" + self.WRAPPED) as repo:
             self.wrapped_slide(repo)
