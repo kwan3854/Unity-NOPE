@@ -325,20 +325,20 @@ namespace NOPE.Tests.Suite.Maybes
             Func<int, UniTask<Maybe<string>>> noneAsyncBinder = _ => ManualUniTask<Maybe<string>>.Completed(Maybe<string>.None);
 
             // Null binder on value faults; on None returns None.
-            Assert.That(UniTaskProbe.Observe(() => Maybe<int>.From(1).SelectMany(nullAsyncBinder, (x, s) => s)).Outcome.Exception, Is.TypeOf<NullReferenceException>());
+            AssertFaultedNullRef(UniTaskProbe.Observe(() => Maybe<int>.From(1).SelectMany(nullAsyncBinder, (x, s) => s)));
             Expect.Equal(UniTaskProbe.Observe(() => Maybe<int>.None.SelectMany(nullAsyncBinder, (x, s) => s)).Outcome, Outcome<Maybe<string>>.OfValue(Maybe<string>.None));
 
-            Assert.That(UniTaskProbe.Observe(() => ManualUniTask<Maybe<int>>.Completed(Maybe<int>.From(1)).SelectMany(nullSyncBinder, (x, s) => s)).Outcome.Exception, Is.TypeOf<NullReferenceException>());
+            AssertFaultedNullRef(UniTaskProbe.Observe(() => ManualUniTask<Maybe<int>>.Completed(Maybe<int>.From(1)).SelectMany(nullSyncBinder, (x, s) => s)));
             Expect.Equal(UniTaskProbe.Observe(() => ManualUniTask<Maybe<int>>.Completed(Maybe<int>.None).SelectMany(nullSyncBinder, (x, s) => s)).Outcome, Outcome<Maybe<string>>.OfValue(Maybe<string>.None));
 
             // Null resultSelector faults only when binder produces a value.
-            Assert.That(UniTaskProbe.Observe(() => Maybe<int>.From(1).SelectMany(someAsyncBinder, nullSyncSelector)).Outcome.Exception, Is.TypeOf<NullReferenceException>());
+            AssertFaultedNullRef(UniTaskProbe.Observe(() => Maybe<int>.From(1).SelectMany(someAsyncBinder, nullSyncSelector)));
             Expect.Equal(UniTaskProbe.Observe(() => Maybe<int>.From(1).SelectMany(noneAsyncBinder, nullSyncSelector)).Outcome, Outcome<Maybe<string>>.OfValue(Maybe<string>.None));
 
-            Assert.That(UniTaskProbe.Observe(() => Maybe<int>.From(1).SelectMany(someSyncBinder, nullAsyncSelector)).Outcome.Exception, Is.TypeOf<NullReferenceException>());
+            AssertFaultedNullRef(UniTaskProbe.Observe(() => Maybe<int>.From(1).SelectMany(someSyncBinder, nullAsyncSelector)));
             Expect.Equal(UniTaskProbe.Observe(() => Maybe<int>.From(1).SelectMany(noneSyncBinder, nullAsyncSelector)).Outcome, Outcome<Maybe<string>>.OfValue(Maybe<string>.None));
 
-            Assert.That(UniTaskProbe.Observe(() => ManualUniTask<Maybe<int>>.Completed(Maybe<int>.From(1)).SelectMany(someAsyncBinder, nullAsyncSelector)).Outcome.Exception, Is.TypeOf<NullReferenceException>());
+            AssertFaultedNullRef(UniTaskProbe.Observe(() => ManualUniTask<Maybe<int>>.Completed(Maybe<int>.From(1)).SelectMany(someAsyncBinder, nullAsyncSelector)));
             Expect.Equal(UniTaskProbe.Observe(() => ManualUniTask<Maybe<int>>.Completed(Maybe<int>.From(1)).SelectMany(noneAsyncBinder, nullAsyncSelector)).Outcome, Outcome<Maybe<string>>.OfValue(Maybe<string>.None));
         }
 #endif
@@ -473,21 +473,29 @@ namespace NOPE.Tests.Suite.Maybes
             Func<int, Awaitable<Maybe<string>>> noneAsyncBinder = _ => ManualAwaitable<Maybe<string>>.Completed(Maybe<string>.None);
 
             // Null binder on value faults; on None returns None.
-            Assert.That(AwaitableProbe.Observe(() => Maybe<int>.From(1).SelectMany(nullAsyncBinder, (x, s) => s)).Outcome.Exception, Is.TypeOf<NullReferenceException>());
+            AssertFaultedNullRef(AwaitableProbe.Observe(() => Maybe<int>.From(1).SelectMany(nullAsyncBinder, (x, s) => s)));
             Expect.Equal(AwaitableProbe.Observe(() => Maybe<int>.None.SelectMany(nullAsyncBinder, (x, s) => s)).Outcome, Outcome<Maybe<string>>.OfValue(Maybe<string>.None));
 
-            Assert.That(AwaitableProbe.Observe(() => ManualAwaitable<Maybe<int>>.Completed(Maybe<int>.From(1)).SelectMany(nullSyncBinder, (x, s) => s)).Outcome.Exception, Is.TypeOf<NullReferenceException>());
+            AssertFaultedNullRef(AwaitableProbe.Observe(() => ManualAwaitable<Maybe<int>>.Completed(Maybe<int>.From(1)).SelectMany(nullSyncBinder, (x, s) => s)));
             Expect.Equal(AwaitableProbe.Observe(() => ManualAwaitable<Maybe<int>>.Completed(Maybe<int>.None).SelectMany(nullSyncBinder, (x, s) => s)).Outcome, Outcome<Maybe<string>>.OfValue(Maybe<string>.None));
 
             // Null resultSelector faults only when binder produces a value.
-            Assert.That(AwaitableProbe.Observe(() => Maybe<int>.From(1).SelectMany(someAsyncBinder, nullSyncSelector)).Outcome.Exception, Is.TypeOf<NullReferenceException>());
+            AssertFaultedNullRef(AwaitableProbe.Observe(() => Maybe<int>.From(1).SelectMany(someAsyncBinder, nullSyncSelector)));
             Expect.Equal(AwaitableProbe.Observe(() => Maybe<int>.From(1).SelectMany(noneAsyncBinder, nullSyncSelector)).Outcome, Outcome<Maybe<string>>.OfValue(Maybe<string>.None));
 
-            Assert.That(AwaitableProbe.Observe(() => Maybe<int>.From(1).SelectMany(someSyncBinder, nullAsyncSelector)).Outcome.Exception, Is.TypeOf<NullReferenceException>());
+            AssertFaultedNullRef(AwaitableProbe.Observe(() => Maybe<int>.From(1).SelectMany(someSyncBinder, nullAsyncSelector)));
             Expect.Equal(AwaitableProbe.Observe(() => Maybe<int>.From(1).SelectMany(noneSyncBinder, nullAsyncSelector)).Outcome, Outcome<Maybe<string>>.OfValue(Maybe<string>.None));
 
-            Assert.That(AwaitableProbe.Observe(() => ManualAwaitable<Maybe<int>>.Completed(Maybe<int>.From(1)).SelectMany(someAsyncBinder, nullAsyncSelector)).Outcome.Exception, Is.TypeOf<NullReferenceException>());
+            AssertFaultedNullRef(AwaitableProbe.Observe(() => ManualAwaitable<Maybe<int>>.Completed(Maybe<int>.From(1)).SelectMany(someAsyncBinder, nullAsyncSelector)));
             Expect.Equal(AwaitableProbe.Observe(() => ManualAwaitable<Maybe<int>>.Completed(Maybe<int>.From(1)).SelectMany(noneAsyncBinder, nullAsyncSelector)).Outcome, Outcome<Maybe<string>>.OfValue(Maybe<string>.None));
+        }
+#endif
+
+#if NOPE_UNITASK || NOPE_AWAITABLE
+        private static void AssertFaultedNullRef(Probe<Maybe<string>> probe)
+        {
+            Assert.That(probe.Outcome.Kind, Is.EqualTo(OutcomeKind.Faulted));
+            Assert.That(probe.Outcome.Exception, Is.TypeOf<NullReferenceException>());
         }
 #endif
     }

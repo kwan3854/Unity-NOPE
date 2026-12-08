@@ -267,6 +267,65 @@ namespace NOPE.Tests.Suite.Collections
         }
 
         [Test]
+        public void TryFirst_UniTask_AsyncSourceSyncPredicate_StopsAtFirstMatchAndDisposes()
+        {
+            // Completed task source + sync predicate
+            var completedItems = new CountingEnumerable<int>(5, 8, 13, 21);
+            var completedTrace = new Trace();
+            var completedProbe = UniTaskProbe.Observe(() =>
+                ManualUniTask<IEnumerable<int>>.Completed(completedItems).TryFirst(x =>
+                {
+                    completedTrace.Add("predicate", x);
+                    return x > 10;
+                }));
+
+            Expect.Equal(completedProbe.Outcome, Outcome<Maybe<int>>.OfValue(Maybe<int>.From(13)));
+            Assert.That(completedTrace.ToString(), Is.EqualTo("[predicate(5), predicate(8), predicate(13)]"));
+            Assert.That(completedItems.EnumerationCount, Is.EqualTo(1));
+            Assert.That(completedItems.ItemsPulled, Is.EqualTo(3));
+            Assert.That(completedItems.IsDisposed, Is.True, "H21: enumerator must be disposed");
+
+            // Pending task source + sync predicate
+            var pendingItems = new CountingEnumerable<int>(50, 75, 100);
+            var source = new ManualUniTask<IEnumerable<int>>();
+            var pendingTrace = new Trace();
+            var pendingProbe = UniTaskProbe.Observe(() => source.Task.TryFirst(x =>
+            {
+                pendingTrace.Add("predicate", x);
+                return x > 60;
+            }));
+
+            Assert.That(pendingProbe.IsPending, Is.True);
+            Assert.That(pendingItems.EnumerationCount, Is.EqualTo(0));
+            Assert.That(pendingTrace.Count, Is.EqualTo(0));
+
+            source.SetResult(pendingItems);
+
+            Expect.Equal(pendingProbe.Outcome, Outcome<Maybe<int>>.OfValue(Maybe<int>.From(75)));
+            Assert.That(pendingTrace.ToString(), Is.EqualTo("[predicate(50), predicate(75)]"));
+            Assert.That(pendingItems.EnumerationCount, Is.EqualTo(1));
+            Assert.That(pendingItems.ItemsPulled, Is.EqualTo(2));
+            Assert.That(pendingItems.IsDisposed, Is.True);
+            Assert.That(source.AwaitCount, Is.EqualTo(1));
+
+            // Throwing sync predicate still disposes enumerator
+            var boom = new InvalidOperationException("tryFirst sync predicate boom");
+            var faultItems = new CountingEnumerable<int>(1, 2, 3);
+            var faultSource = new ManualUniTask<IEnumerable<int>>();
+            var faultProbe = UniTaskProbe.Observe(() => faultSource.Task.TryFirst(x =>
+            {
+                if (x == 2) throw boom;
+                return false;
+            }));
+            faultSource.SetResult(faultItems);
+
+            Expect.Equal(faultProbe.Outcome, Outcome<Maybe<int>>.Faulted(boom));
+            Assert.That(faultItems.EnumerationCount, Is.EqualTo(1));
+            Assert.That(faultItems.ItemsPulled, Is.EqualTo(2));
+            Assert.That(faultItems.IsDisposed, Is.True);
+        }
+
+        [Test]
         public void TryFirst_UniTask_AsyncPredicate_AwaitsOneItemAtATime_StopsAtFirstMatch_AndDisposes()
         {
             // Value source + async predicate
@@ -467,6 +526,64 @@ namespace NOPE.Tests.Suite.Collections
             Assert.That(items.EnumerationCount, Is.EqualTo(1));
             Assert.That(items.ItemsPulled, Is.EqualTo(1));
             Assert.That(items.IsDisposed, Is.True);
+        }
+
+        [Test]
+        public void TryFirst_Awaitable_AsyncSourceSyncPredicate_StopsAtFirstMatchAndDisposes()
+        {
+            // Completed task source + sync predicate
+            var completedItems = new CountingEnumerable<int>(5, 8, 13, 21);
+            var completedTrace = new Trace();
+            var completedProbe = AwaitableProbe.Observe(() =>
+                ManualAwaitable<IEnumerable<int>>.Completed(completedItems).TryFirst(x =>
+                {
+                    completedTrace.Add("predicate", x);
+                    return x > 10;
+                }));
+
+            Expect.Equal(completedProbe.Outcome, Outcome<Maybe<int>>.OfValue(Maybe<int>.From(13)));
+            Assert.That(completedTrace.ToString(), Is.EqualTo("[predicate(5), predicate(8), predicate(13)]"));
+            Assert.That(completedItems.EnumerationCount, Is.EqualTo(1));
+            Assert.That(completedItems.ItemsPulled, Is.EqualTo(3));
+            Assert.That(completedItems.IsDisposed, Is.True, "Awaitable twin of H21: enumerator must be disposed");
+
+            // Pending task source + sync predicate
+            var pendingItems = new CountingEnumerable<int>(50, 75, 100);
+            var source = new ManualAwaitable<IEnumerable<int>>();
+            var pendingTrace = new Trace();
+            var pendingProbe = AwaitableProbe.Observe(() => source.Task.TryFirst(x =>
+            {
+                pendingTrace.Add("predicate", x);
+                return x > 60;
+            }));
+
+            Assert.That(pendingProbe.IsPending, Is.True);
+            Assert.That(pendingItems.EnumerationCount, Is.EqualTo(0));
+            Assert.That(pendingTrace.Count, Is.EqualTo(0));
+
+            source.SetResult(pendingItems);
+
+            Expect.Equal(pendingProbe.Outcome, Outcome<Maybe<int>>.OfValue(Maybe<int>.From(75)));
+            Assert.That(pendingTrace.ToString(), Is.EqualTo("[predicate(50), predicate(75)]"));
+            Assert.That(pendingItems.EnumerationCount, Is.EqualTo(1));
+            Assert.That(pendingItems.ItemsPulled, Is.EqualTo(2));
+            Assert.That(pendingItems.IsDisposed, Is.True);
+
+            // Throwing sync predicate still disposes enumerator
+            var boom = new InvalidOperationException("tryFirst sync predicate boom");
+            var faultItems = new CountingEnumerable<int>(1, 2, 3);
+            var faultSource = new ManualAwaitable<IEnumerable<int>>();
+            var faultProbe = AwaitableProbe.Observe(() => faultSource.Task.TryFirst(x =>
+            {
+                if (x == 2) throw boom;
+                return false;
+            }));
+            faultSource.SetResult(faultItems);
+
+            Expect.Equal(faultProbe.Outcome, Outcome<Maybe<int>>.Faulted(boom));
+            Assert.That(faultItems.EnumerationCount, Is.EqualTo(1));
+            Assert.That(faultItems.ItemsPulled, Is.EqualTo(2));
+            Assert.That(faultItems.IsDisposed, Is.True);
         }
 
         [Test]

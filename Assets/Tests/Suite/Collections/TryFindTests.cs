@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.TestKit;
@@ -81,8 +82,16 @@ namespace NOPE.Tests.Suite.Collections
         public void TryFind_NullKey_PropagatesDictionaryException()
         {
             IDictionary<string, int> dict = new Dictionary<string, int> { { "one", 1 } };
-
             Assert.Throws<ArgumentNullException>(() => dict.TryFind(null));
+
+            // Proves TryFind delegates null-key handling to dict.TryGetValue with no NOPE-side check (kills H15).
+            var sentinel = new KeyNotFoundException("stub null-key");
+            IDictionary<string, int> throwingStub = NullKeyStubDictionary.Throwing(sentinel);
+            var caught = Assert.Throws<KeyNotFoundException>(() => throwingStub.TryFind(null));
+            Assert.That(caught, Is.SameAs(sentinel));
+
+            IDictionary<string, int> acceptingStub = NullKeyStubDictionary.Returning(42);
+            Expect.Equal(acceptingStub.TryFind(null), Maybe<int>.From(42));
         }
 
 #if NOPE_UNITASK
@@ -173,6 +182,24 @@ namespace NOPE.Tests.Suite.Collections
             Assert.That(pendingProbe.Outcome.Kind, Is.EqualTo(OutcomeKind.Faulted));
             Assert.That(pendingProbe.Outcome.Exception, Is.TypeOf<ArgumentNullException>());
             Assert.That(pending.AwaitCount, Is.EqualTo(1));
+
+            // Proves async TryFind delegates null-key handling to dict.TryGetValue with no NOPE-side check.
+            var sentinel = new KeyNotFoundException("stub null-key unitask");
+            IDictionary<string, int> throwingStub = NullKeyStubDictionary.Throwing(sentinel);
+            Expect.Equal(
+                UniTaskProbe.Observe(() => ManualUniTask<IDictionary<string, int>>.Completed(throwingStub).TryFind(null)).Outcome,
+                Outcome<Maybe<int>>.Faulted(sentinel));
+
+            var pendingStub = new ManualUniTask<IDictionary<string, int>>();
+            var pendingStubProbe = UniTaskProbe.Observe(() => pendingStub.Task.TryFind(null));
+            pendingStub.SetResult(throwingStub);
+            Expect.Equal(pendingStubProbe.Outcome, Outcome<Maybe<int>>.Faulted(sentinel));
+            Assert.That(pendingStub.AwaitCount, Is.EqualTo(1));
+
+            IDictionary<string, int> acceptingStub = NullKeyStubDictionary.Returning(42);
+            Expect.Equal(
+                UniTaskProbe.Observe(() => ManualUniTask<IDictionary<string, int>>.Completed(acceptingStub).TryFind(null)).Outcome,
+                Outcome<Maybe<int>>.OfValue(Maybe<int>.From(42)));
         }
 #endif
 
@@ -259,6 +286,23 @@ namespace NOPE.Tests.Suite.Collections
             pending.SetResult(dict);
             Assert.That(pendingProbe.Outcome.Kind, Is.EqualTo(OutcomeKind.Faulted));
             Assert.That(pendingProbe.Outcome.Exception, Is.TypeOf<ArgumentNullException>());
+
+            // Proves async TryFind delegates null-key handling to dict.TryGetValue with no NOPE-side check.
+            var sentinel = new KeyNotFoundException("stub null-key awaitable");
+            IDictionary<string, int> throwingStub = NullKeyStubDictionary.Throwing(sentinel);
+            Expect.Equal(
+                AwaitableProbe.Observe(() => ManualAwaitable<IDictionary<string, int>>.Completed(throwingStub).TryFind(null)).Outcome,
+                Outcome<Maybe<int>>.Faulted(sentinel));
+
+            var pendingStub = new ManualAwaitable<IDictionary<string, int>>();
+            var pendingStubProbe = AwaitableProbe.Observe(() => pendingStub.Task.TryFind(null));
+            pendingStub.SetResult(throwingStub);
+            Expect.Equal(pendingStubProbe.Outcome, Outcome<Maybe<int>>.Faulted(sentinel));
+
+            IDictionary<string, int> acceptingStub = NullKeyStubDictionary.Returning(42);
+            Expect.Equal(
+                AwaitableProbe.Observe(() => ManualAwaitable<IDictionary<string, int>>.Completed(acceptingStub).TryFind(null)).Outcome,
+                Outcome<Maybe<int>>.OfValue(Maybe<int>.From(42)));
         }
 #endif
 
@@ -272,5 +316,54 @@ namespace NOPE.Tests.Suite.Collections
             Assert.That(error.Message, Does.StartWith("The awaited dictionary was null."));
         }
 #endif
+
+        /// <summary>
+        /// Minimal <see cref="IDictionary{TKey, TValue}"/> stub whose <see cref="TryGetValue"/> either throws a
+        /// caller-supplied sentinel exception or returns a value for a <c>null</c> key.
+        /// </summary>
+        private sealed class NullKeyStubDictionary : IDictionary<string, int>
+        {
+            private readonly Exception _onNullKey;
+            private readonly int _nullKeyValue;
+
+            private NullKeyStubDictionary(Exception onNullKey, int nullKeyValue)
+            {
+                _onNullKey = onNullKey;
+                _nullKeyValue = nullKeyValue;
+            }
+
+            public static NullKeyStubDictionary Throwing(Exception exception) => new NullKeyStubDictionary(exception, 0);
+
+            public static NullKeyStubDictionary Returning(int value) => new NullKeyStubDictionary(null, value);
+
+            public bool TryGetValue(string key, out int value)
+            {
+                if (key == null)
+                {
+                    if (_onNullKey != null) throw _onNullKey;
+                    value = _nullKeyValue;
+                    return true;
+                }
+
+                value = 0;
+                return false;
+            }
+
+            public int this[string key] { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public ICollection<string> Keys => Array.Empty<string>();
+            public ICollection<int> Values => Array.Empty<int>();
+            public int Count => 0;
+            public bool IsReadOnly => true;
+            public void Add(string key, int value) => throw new NotSupportedException();
+            public void Add(KeyValuePair<string, int> item) => throw new NotSupportedException();
+            public void Clear() => throw new NotSupportedException();
+            public bool Contains(KeyValuePair<string, int> item) => false;
+            public bool ContainsKey(string key) => false;
+            public void CopyTo(KeyValuePair<string, int>[] array, int arrayIndex) => throw new NotSupportedException();
+            public IEnumerator<KeyValuePair<string, int>> GetEnumerator() => ((IEnumerable<KeyValuePair<string, int>>)Array.Empty<KeyValuePair<string, int>>()).GetEnumerator();
+            public bool Remove(string key) => throw new NotSupportedException();
+            public bool Remove(KeyValuePair<string, int> item) => throw new NotSupportedException();
+            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        }
     }
 }
