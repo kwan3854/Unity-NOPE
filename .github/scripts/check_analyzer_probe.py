@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""The analyzers of the package, checked in the compiler output of a Unity run (#146).
+
+Unity brings its own C# compiler, and each Unity version brings another one. Whether that compiler loads
+Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll, hands it to the right assemblies and prints its
+diagnostics can only be seen in a Unity log. Assets/Tests/AnalyzerProbe holds assemblies that exist to be
+compiled for that: each line that must be reported carries a marker, and this script compares the markers
+with the diagnostics in the logs of one Unity job.
+
+Markers (at the end of a line of a probe source, the whole comment):
+    // expect NOPE001     the compiler must print a warning NOPE001 for this line
+    // silent NOPE001     the analyzer reports this line at a severity the compiler does not print as a
+                          warning (the default severity); a warning or an error for it fails
+A line without a marker must get no NOPE warning or error at all. The .NET analyzer tests read the same
+markers (dotnet/tests/NOPE.Analyzers.Tests/ProbeSourceTests.cs), so both sides mean the same lines.
+
+A probe assembly is a folder with an .asmdef. Its defineConstraints decide whether the Unity version
+compiles it: UNITY_<major>_<minor>_OR_NEWER is evaluated against --unity-version, UNITY_INCLUDE_TESTS is
+true in the Editor, anything else fails (the script cannot know it). Markers of an assembly that is not
+compiled are not expected, and a diagnostic for it fails.
+
+`check` fails when
+  - an expected warning is missing (the analyzer did not load, did not reach the assembly, or did not report);
+  - a NOPE warning or error is printed for a line that does not expect one (a silent line, an unmarked
+    line, an assembly the analyzer must not reach);
+  - any error is printed for a probe source (the probe must compile);
+  - a log says that the compiler could not load or run the analyzer (CS8032, CS8033, CS8034, CS8040,
+    CS9057, CS9067, AD0001 next to its name);
+  - there is no log, or the probe has no expected line at all.
+
+`stamp` appends a comment with a run id to every probe source. The Unity jobs restore Library/ from a
+cache; an assembly whose sources did not change is not compiled again and prints nothing. The stamp is
+the last line of the file, so no marker moves.
+
+Usage: check_analyzer_probe.py stamp --id <run id> [--probe Assets/Tests/AnalyzerProbe]
+       check_analyzer_probe.py check --unity-version 6000.0.85f2 --logs TestResults/ci-mono-6000.0.85f2
+                                     [--probe Assets/Tests/AnalyzerProbe] [--summary "$GITHUB_STEP_SUMMARY"]
+--logs takes folders (every *.log in them) and files. Standard library only.
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DEFAULT_PROBE = os.path.join("Assets", "Tests", "AnalyzerProbe")
+UNITY_ROOT = "Assets/Tests/AnalyzerProbe/"
+
+MARKER = re.compile(r"//\s*(expect|silent)((?:\s+NOPE\d{3})+)\s*$")
+STAMP = re.compile(r"^// probe-stamp .*$")
+DIAGNOSTIC = re.compile(
+    r"(Assets[/\\]Tests[/\\]AnalyzerProbe[/\\][^():*?\"<>|\r\n]+?\.cs)\((\d+),(\d+)\):\s*(warning|error|info|hidden)\s+([A-Za-z]+\d+)\s*:")
+LOAD_FAILURE = re.compile(r"\b(CS8032|CS8033|CS8034|CS8040|CS9057|CS9067|AD0001)\b")
+ANALYZER_NAMES = ("NOPE.Analyzers", "IgnoredResultAnalyzer", "SwallowedCancellationAnalyzer")
+VERSION_DEFINE = re.compile(r"^UNITY_(\d+)_(\d+)_OR_NEWER$")
+
+
+def unity_version(text):
+    """(major, minor) of a Unity version such as 6000.0.85f2, 2022.3.62f2 or 7000.0.0a23."""
+    m = re.match(r"^(\d+)\.(\d+)\.", text)
+    if not m:
+        raise ValueError("not a Unity version: {!r}".format(text))
+    return int(m.group(1)), int(m.group(2))
+
+
+def constraint_met(constraint, version):
+    """True / False for a define constraint this script can evaluate; ValueError for one it cannot."""
+    negated = constraint.startswith("!")
+    name = constraint[1:] if negated else constraint
+    m = VERSION_DEFINE.match(name)
+    if m:
+        value = (int(m.group(1)), int(m.group(2))) <= version
+    elif name == "UNITY_INCLUDE_TESTS":
+        value = True
+    else:
+        raise ValueError("define constraint {!r} cannot be evaluated here; the probe may use only "
+                         "UNITY_<major>_<minor>_OR_NEWER and UNITY_INCLUDE_TESTS".format(constraint))
+    return value != negated
+
+
+class Assembly:
+    def __init__(self, folder, name, active):
+        self.folder = folder      # folder name under the probe root
+        self.name = name          # assembly name of the asmdef
+        self.active = active      # compiled by this Unity version
+        self.expect = set()       # (unity path, line, id): must be printed as a warning
+        self.silent = set()       # (unity path, line, id): must not be printed as a warning or an error
+
+
+def read_markers(path):
+    """[(line number, kind, id)] of one source file."""
+    found = []
+    with open(path, encoding="utf-8-sig") as fh:
+        for number, line in enumerate(fh.read().splitlines(), 1):
+            m = MARKER.search(line)
+            if m:
+                found += [(number, m.group(1), rule) for rule in m.group(2).split()]
+    return found
+
+
+def read_probe(probe_dir, version):
+    """The probe assemblies under probe_dir for a Unity (major, minor). Raises ValueError for a probe it cannot read."""
+    assemblies = []
+    for folder in sorted(os.listdir(probe_dir)):
+        full = os.path.join(probe_dir, folder)
+        if not os.path.isdir(full):
+            continue
+        asmdefs = sorted(glob.glob(os.path.join(full, "*.asmdef")))
+        if len(asmdefs) != 1:
+            raise ValueError("{}: expected exactly one .asmdef, found {}".format(full, len(asmdefs)))
+        with open(asmdefs[0], encoding="utf-8-sig") as fh:
+            asmdef = json.load(fh)
+        active = all(constraint_met(c, version) for c in asmdef.get("defineConstraints", []))
+        assembly = Assembly(folder, asmdef["name"], active)
+        for root, _dirs, files in os.walk(full):
+            for file in sorted(files):
+                if not file.endswith(".cs"):
+                    continue
+                path = os.path.join(root, file)
+                unity_path = UNITY_ROOT + os.path.relpath(path, probe_dir).replace(os.sep, "/")
+                for number, kind, rule in read_markers(path):
+                    (assembly.expect if kind == "expect" else assembly.silent).add((unity_path, number, rule))
+        assemblies.append(assembly)
+    if not assemblies:
+        raise ValueError("{}: no probe assembly (a folder with an .asmdef)".format(probe_dir))
+    return assemblies
+
+
+def log_files(paths):
+    files = []
+    for path in paths:
+        if os.path.isdir(path):
+            files += sorted(glob.glob(os.path.join(path, "*.log")))
+        elif os.path.isfile(path):
+            files.append(path)
+    return files
+
+
+def read_logs(files):
+    """({(unity path, line, id, severity)}, [load failure lines]) of the given log files."""
+    printed = set()
+    failures = []
+    for file in files:
+        with open(file, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                for m in DIAGNOSTIC.finditer(line):
+                    printed.add((m.group(1).replace("\\", "/"), int(m.group(2)), m.group(5), m.group(4)))
+                if LOAD_FAILURE.search(line) and any(name in line for name in ANALYZER_NAMES):
+                    text = line.strip()
+                    if text not in failures:
+                        failures.append(text)
+    return printed, failures
+
+
+def judge(assemblies, printed, failures):
+    """(problems, observations) for the diagnostics of one Unity job."""
+    problems = []
+    observations = []
+    expected = set()
+    for assembly in assemblies:
+        if assembly.active:
+            expected |= assembly.expect
+    if not expected:
+        problems.append("the probe expects no warning at all for this Unity version; a run without expectations proves nothing")
+
+    warnings = {(path, line, rule) for path, line, rule, severity in printed if severity == "warning" and rule.startswith("NOPE")}
+    for path, line, rule in sorted(expected - warnings):
+        problems.append("{}({}): warning {} was expected and is not in the logs".format(path, line, rule))
+    for path, line, rule in sorted(warnings - expected):
+        problems.append("{}({}): warning {} is in the logs and was not expected{}".format(path, line, rule, why_not(assemblies, path, line, rule)))
+    for path, line, rule, severity in sorted(printed):
+        if severity == "error":
+            problems.append("{}({}): error {}: the probe must compile on every Unity version".format(path, line, rule))
+    for text in failures:
+        problems.append("the compiler could not load or run the analyzer: " + text[:400])
+
+    infos = sorted((path, line, rule) for path, line, rule, severity in printed if severity == "info" and rule.startswith("NOPE"))
+    if infos:
+        observations.append("this compiler prints info diagnostics: {} NOPE line(s) at severity info, for example {}({}): info {}".format(
+            len(infos), infos[0][0], infos[0][1], infos[0][2]))
+    others = sorted({rule for _path, _line, rule, severity in printed if severity == "warning" and not rule.startswith("NOPE")})
+    if others:
+        observations.append("other warnings in the probe sources: " + ", ".join(others))
+    return problems, observations
+
+
+def why_not(assemblies, path, line, rule):
+    for assembly in assemblies:
+        if (path, line, rule) in assembly.silent:
+            return " (the line is marked silent: the default severity must not be printed as a warning)"
+        if (path, line, rule) in assembly.expect and not assembly.active:
+            return " ({} must not be compiled by this Unity version)".format(assembly.name)
+        if path.startswith(UNITY_ROOT + assembly.folder + "/") and not assembly.expect and not assembly.silent:
+            return " ({} has no marker: the analyzer must not report anything there)".format(assembly.name)
+    return ""
+
+
+def summary(version_text, assemblies, printed, problems, observations, files):
+    warnings = {(path, line, rule) for path, line, rule, severity in printed if severity == "warning" and rule.startswith("NOPE")}
+    lines = ["### Analyzer probe: Unity {}".format(version_text), ""]
+    lines.append("Logs: {}".format(", ".join(os.path.basename(f) for f in files) or "none"))
+    lines.append("")
+    lines.append("| Probe assembly | Compiled by this version | Warnings expected | Printed | Silent lines | NOPE warnings outside the markers |")
+    lines.append("|---|---|---:|---:|---:|---:|")
+    for assembly in assemblies:
+        prefix = UNITY_ROOT + assembly.folder + "/"
+        here = {w for w in warnings if w[0].startswith(prefix)}
+        expect = assembly.expect if assembly.active else set()
+        lines.append("| `{}` | {} | {} | {} | {} | {} |".format(
+            assembly.name, "yes" if assembly.active else "no", len(expect), len(here & expect), len(assembly.silent), len(here - expect)))
+    lines.append("")
+    for rule in ("NOPE001", "NOPE002"):
+        example = next((w for w in sorted(warnings) if w[2] == rule), None)
+        if example:
+            lines.append("- `{}({}): warning {}` is in the log".format(example[0], example[1], example[2]))
+    for observation in observations:
+        lines.append("- Observation: " + observation)
+    lines.append("")
+    lines.append("**Result: {}**".format("failed" if problems else "passed"))
+    for problem in problems:
+        lines.append("- " + problem)
+    return "\n".join(lines) + "\n"
+
+
+def stamp(probe_dir, run_id):
+    """Append (or replace) the stamp line of every probe source; returns the number of files written."""
+    if not re.match(r"^[A-Za-z0-9._-]+$", run_id):
+        raise ValueError("--id may hold only letters, digits, '.', '_' and '-'")
+    count = 0
+    for root, _dirs, files in os.walk(probe_dir):
+        for file in sorted(files):
+            if not file.endswith(".cs"):
+                continue
+            path = os.path.join(root, file)
+            with open(path, encoding="utf-8", newline="") as fh:
+                text = fh.read()
+            lines = text.split("\n")
+            while lines and (lines[-1] == "" or STAMP.match(lines[-1].rstrip("\r"))):
+                lines.pop()
+            with open(path, "w", encoding="utf-8", newline="") as fh:
+                fh.write("\n".join(lines) + "\n// probe-stamp {}\n".format(run_id))
+            count += 1
+    return count
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("stamp", help="mark the probe sources as changed for this run")
+    s.add_argument("--probe", default=os.path.join(REPO, DEFAULT_PROBE))
+    s.add_argument("--id", required=True)
+    c = sub.add_parser("check", help="compare the markers with the diagnostics in Unity logs")
+    c.add_argument("--probe", default=os.path.join(REPO, DEFAULT_PROBE))
+    c.add_argument("--unity-version", required=True)
+    c.add_argument("--logs", nargs="+", required=True)
+    c.add_argument("--summary", help="append a Markdown summary to this file (GITHUB_STEP_SUMMARY)")
+    args = parser.parse_args(argv)
+
+    try:
+        if args.command == "stamp":
+            print("stamped {} probe source(s) with {}".format(stamp(args.probe, args.id), args.id))
+            return 0
+        assemblies = read_probe(args.probe, unity_version(args.unity_version))
+    except (ValueError, OSError) as error:
+        print("error: {}".format(error), file=sys.stderr)
+        return 1
+
+    files = log_files(args.logs)
+    printed, failures = read_logs(files)
+    problems, observations = judge(assemblies, printed, failures)
+    if not files:
+        problems.insert(0, "no log file in {}".format(", ".join(args.logs)))
+    text = summary(args.unity_version, assemblies, printed, problems, observations, files)
+    print(text)
+    if args.summary:
+        with open(args.summary, "a", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+    for problem in problems:
+        print("error: " + problem, file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

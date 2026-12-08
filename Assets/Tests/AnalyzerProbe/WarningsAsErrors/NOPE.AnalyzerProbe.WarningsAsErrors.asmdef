@@ -1,0 +1,19 @@
+{
+    "name": "NOPE.AnalyzerProbe.WarningsAsErrors",
+    "rootNamespace": "NOPE.AnalyzerProbe.WarningsAsErrors",
+    "references": [
+        "NOPE.Runtime",
+        "UniTask"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

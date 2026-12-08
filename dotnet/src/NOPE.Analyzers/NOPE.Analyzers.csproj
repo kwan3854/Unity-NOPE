@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The Roslyn analyzers that ship inside the Unity package (#146):
+      NOPE001  a Result is ignored
+      NOPE002  a catch swallows cancellation after an await
+
+    The build output is committed as Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll, next to
+    NOPE.Runtime.asmdef, so Unity passes it to NOPE.Runtime and to the assemblies that reference it. CI
+    rebuilds it and compares the bytes (.github/scripts/check_analyzer_binary.py), so everything that
+    could change the bytes is pinned here:
+
+      * Microsoft.CodeAnalysis.CSharp 3.8.0: the version the Unity 2022.3 manual asks for. A compiler
+        loads an analyzer built against an older Microsoft.CodeAnalysis, never a newer one (CS9057), so
+        the oldest supported editor decides. Unity 6000.x (Roslyn 4.3) and Unity 7 (Roslyn 5.6) load it too.
+      * The compiler is the pinned Microsoft.Net.Compilers.Toolset package, not the one of the installed
+        SDK: global.json allows any 9.0.x feature band, and two compiler versions need not emit the same IL.
+      * No generated assembly attributes (the SDK adds the commit id to the informational version), no PDB,
+        no resources. The version attributes are in AssemblyInfo.cs.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>NOPE.Analyzers</AssemblyName>
+    <RootNamespace>NOPE.Analyzers</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <PathMap>$(MSBuildProjectDirectory)=/_/NOPE.Analyzers</PathMap>
+  </PropertyGroup>
+
+  <!-- The shipped build has no PDB: nothing in the DLL then depends on where the sources are. Debug keeps one for coverage. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <PackageReference Include="Microsoft.Net.Compilers.Toolset" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The rule table, tracked like the public API files: RS2000 to RS2008 fail the build when a rule changes without a line here. -->
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+</Project>

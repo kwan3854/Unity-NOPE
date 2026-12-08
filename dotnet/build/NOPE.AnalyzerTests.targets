@@ -1,0 +1,63 @@
+<Project>
+  <!--
+    The tests of src/NOPE.Analyzers, once per compiler that has to load the analyzer (#146).
+
+    The analyzer is built once, against Microsoft.CodeAnalysis 3.8.0. Each Unity version brings its own
+    compiler, so the same analyzer assembly has to behave on each of them. A test project sets
+    RoslynHostVersion and imports this file; the three projects share the sources of
+    tests/NOPE.Analyzers.Tests:
+
+      NOPE.Analyzers.Tests            3.8.0   what the Unity 2022.3 manual asks for
+      NOPE.Analyzers.Tests.Roslyn43   4.3.1   bundled with Unity 6000.x
+      NOPE.Analyzers.Tests.Roslyn56   5.6.0   bundled with the Unity 7 alpha
+
+    The code under analysis is compiled the way Unity compiles it: against the netstandard2.1 reference
+    assembly, NOPE.Runtime (UniTask flavor), the netstandard2.1 build of UniTask and the UnityEngine stub
+    that declares Awaitable. The probe sources of Assets/Tests/AnalyzerProbe, which Unity compiles in CI,
+    are checked here too, so the markers in them mean the same thing in both places.
+  -->
+  <Import Project="NOPE.SuiteTests.props" />
+
+  <PropertyGroup>
+    <RootNamespace>NOPE.Analyzers.Tests</RootNamespace>
+    <AnalyzerTestsDir>$(MSBuildThisFileDirectory)../tests/NOPE.Analyzers.Tests/</AnalyzerTestsDir>
+    <NetStandardRefVersion>2.1.0</NetStandardRefVersion>
+    <!--
+      HarnessTests declares two analyzers that exist only to make the harness fail. They are created with
+      'new' in the test process and never loaded by a compiler, so the rules for shipped analyzers do not
+      apply to them: RS2008 (release tracking), RS1036 (EnforceExtendedAnalyzerRules), RS1041 (target
+      framework of a compiler extension). Which of these exist depends on the compiler under test.
+    -->
+    <NoWarn>$(NoWarn);RS2008;RS1036;RS1041</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'NOPE.Analyzers.Tests'">
+    <Compile Include="$(AnalyzerTestsDir)**/*.cs" Exclude="$(AnalyzerTestsDir)bin/**;$(AnalyzerTestsDir)obj/**" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- HostTests compares this with the Microsoft.CodeAnalysis assembly that is loaded: a project must not run on another compiler than it says. -->
+    <AssemblyMetadata Include="RoslynHostVersion" Value="$(RoslynHostVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/NOPE.Analyzers/NOPE.Analyzers.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/UnityEngine.Stubs/UnityEngine.Stubs.csproj" />
+    <!-- The compiler under test. The analyzer keeps its own reference private, so this is the only one here. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="$(RoslynHostVersion)" />
+    <PackageReference Include="UniTask" GeneratePathProperty="true" />
+    <!-- Only downloaded: the reference assembly the analyzed code is compiled against. -->
+    <PackageDownload Include="NETStandard.Library.Ref" Version="[$(NetStandardRefVersion)]" />
+  </ItemGroup>
+
+  <!--
+    What the analyzed code references, next to the test assembly (Kit/References.cs reads them).
+    NuGetPackageRoot has no trailing slash when NUGET_PACKAGES is set without one (as in CI).
+  -->
+  <ItemGroup>
+    <None Include="$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))netstandard.library.ref/$(NetStandardRefVersion)/ref/netstandard2.1/netstandard.dll" Link="References/netstandard.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(PkgUniTask)/lib/netstandard2.1/UniTask.dll" Link="References/UniTask.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(NopeTestsDir)AnalyzerProbe/**/*.cs;$(NopeTestsDir)AnalyzerProbe/**/*.ruleset;$(NopeTestsDir)AnalyzerProbe/**/csc.rsp" Link="Probe/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

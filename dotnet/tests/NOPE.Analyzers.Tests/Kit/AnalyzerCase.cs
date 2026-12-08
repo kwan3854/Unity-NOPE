@@ -1,0 +1,227 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using NUnit.Framework;
+
+namespace NOPE.Analyzers.Tests.Kit
+{
+    /// <summary>
+    /// One compilation under analysis. The sources say what they expect in the line itself:
+    /// <c>// expect NOPE001</c> at the end of a line means "this line gets exactly one NOPE001"; a line
+    /// without a marker must get nothing. The Unity probe (Assets/Tests/AnalyzerProbe) uses the same
+    /// markers, and CI compares them with the compiler output of every Unity version. There, a marker
+    /// may say <c>silent</c> instead of <c>expect</c>: the analyzer reports the line (so it counts here),
+    /// but at a severity that the compiler does not print.
+    ///
+    /// <see cref="Run"/> never lets a broken case pass for a clean one: it fails when the analyzed code
+    /// does not compile, when the compiler cannot load the analyzers, when an analyzer throws, and when a
+    /// diagnostic that is not a NOPE rule comes back.
+    /// </summary>
+    internal sealed class AnalyzerCase
+    {
+        private static readonly Regex Marker = new Regex(@"^//\s*(?:expect|silent)((?:\s+NOPE\d{3})+)\s*$", RegexOptions.CultureInvariant);
+
+        private readonly List<KeyValuePair<string, string>> _sources = new List<KeyValuePair<string, string>>();
+        private string _assemblyName = "Game";
+        private ImmutableArray<MetadataReference> _references = References.All;
+        private CSharpCompilationOptions _options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+        private LanguageVersion _language = LanguageVersion.CSharp9;
+        private ImmutableArray<string> _defines = ImmutableArray<string>.Empty;
+        private ImmutableArray<DiagnosticAnalyzer> _analyzers;
+
+        private AnalyzerCase()
+        {
+        }
+
+        /// <summary>A compilation of one file, <c>Game.cs</c>, that references NOPE.Runtime, UniTask and UnityEngine and is compiled as C# 9.</summary>
+        public static AnalyzerCase Of(string source)
+        {
+            return new AnalyzerCase().File("Game.cs", source);
+        }
+
+        public static AnalyzerCase Empty()
+        {
+            return new AnalyzerCase();
+        }
+
+        public AnalyzerCase File(string path, string source)
+        {
+            _sources.Add(new KeyValuePair<string, string>(path, source));
+            return this;
+        }
+
+        public AnalyzerCase Named(string assemblyName)
+        {
+            _assemblyName = assemblyName;
+            return this;
+        }
+
+        public AnalyzerCase Referencing(IEnumerable<MetadataReference> references)
+        {
+            _references = references.ToImmutableArray();
+            return this;
+        }
+
+        public AnalyzerCase Options(Func<CSharpCompilationOptions, CSharpCompilationOptions> change)
+        {
+            _options = change(_options);
+            return this;
+        }
+
+        public AnalyzerCase Language(LanguageVersion version)
+        {
+            _language = version;
+            return this;
+        }
+
+        public AnalyzerCase Defining(params string[] symbols)
+        {
+            _defines = symbols.ToImmutableArray();
+            return this;
+        }
+
+        /// <summary>Other analyzers than the shipped ones: only for the tests of this class.</summary>
+        public AnalyzerCase AnalyzedBy(params DiagnosticAnalyzer[] analyzers)
+        {
+            _analyzers = analyzers.ToImmutableArray();
+            return this;
+        }
+
+        public CSharpCompilation Compile()
+        {
+            var parse = new CSharpParseOptions(_language, DocumentationMode.Parse, SourceCodeKind.Regular, _defines);
+            var trees = _sources.Select(source => CSharpSyntaxTree.ParseText(source.Value, parse, source.Key, Encoding.UTF8));
+            return CSharpCompilation.Create(_assemblyName, trees, _references, _options);
+        }
+
+        /// <summary>Compiles, runs the analyzers as the compiler would, and returns what they report after the compilation's own severity options.</summary>
+        public Outcome Run()
+        {
+            var compilation = Compile();
+            var compilerDiagnostics = compilation.GetDiagnostics();
+            var errors = compilerDiagnostics.Where(diagnostic => diagnostic.DefaultSeverity == DiagnosticSeverity.Error).ToList();
+            if (errors.Count != 0) Assert.Fail("The analyzed code does not compile:\n" + string.Join("\n", errors.Select(Invariant)) + "\n\n" + Numbered());
+
+            var analyzers = _analyzers.IsDefault ? Shipped.Analyzers() : _analyzers;
+            var exceptions = new ConcurrentQueue<string>();
+            var options = new CompilationWithAnalyzersOptions(
+                new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty),
+                (exception, analyzer, diagnostic) => exceptions.Enqueue(analyzer.GetType().Name + " threw " + exception),
+                concurrentAnalysis: true,
+                logAnalyzerExecutionTime: false);
+            var reported = compilation.WithAnalyzers(analyzers, options).GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
+            if (!exceptions.IsEmpty) Assert.Fail("An analyzer threw:\n" + string.Join("\n", exceptions));
+
+            var effective = CompilationWithAnalyzers.GetEffectiveDiagnostics(reported, compilation).ToList();
+            var foreign = effective.Where(diagnostic => !diagnostic.Id.StartsWith("NOPE", StringComparison.Ordinal)).ToList();
+            if (foreign.Count != 0) Assert.Fail("A diagnostic that is not a NOPE rule:\n" + string.Join("\n", foreign.Select(Invariant)));
+
+            var findings = effective
+                .Select(diagnostic => new Finding(diagnostic))
+                .OrderBy(finding => finding.Path, StringComparer.Ordinal)
+                .ThenBy(finding => finding.Line)
+                .ThenBy(finding => finding.Column)
+                .ThenBy(finding => finding.Id, StringComparer.Ordinal)
+                .ToList();
+            return new Outcome(findings, compilerDiagnostics, Expected(compilation), Numbered());
+        }
+
+        /// <summary>Runs the case and compares the reported lines with the markers.</summary>
+        public Outcome Verify()
+        {
+            var outcome = Run();
+            var actual = outcome.Findings.Select(finding => Line(finding.Path, finding.Line, finding.Id)).ToList();
+            Assert.AreEqual(
+                string.Join("\n", outcome.Expected),
+                string.Join("\n", actual),
+                "The reported lines differ from the '// expect' markers.\nReported:\n" + string.Join("\n", outcome.Findings) + "\n\n" + outcome.Source);
+            return outcome;
+        }
+
+        /// <summary>The markers of the comments that the compiler sees: a marker in a disabled <c>#if</c> branch does not count.</summary>
+        private static List<string> Expected(CSharpCompilation compilation)
+        {
+            var expected = new List<string>();
+            foreach (var tree in compilation.SyntaxTrees.OrderBy(tree => tree.FilePath, StringComparer.Ordinal))
+            {
+                foreach (var trivia in tree.GetRoot().DescendantTrivia())
+                {
+                    if (!trivia.IsKind(SyntaxKind.SingleLineCommentTrivia)) continue;
+                    var match = Marker.Match(trivia.ToString());
+                    if (!match.Success) continue;
+                    var line = tree.GetLineSpan(trivia.Span).StartLinePosition.Line + 1;
+                    var ids = match.Groups[1].Value.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                    expected.AddRange(ids.OrderBy(id => id, StringComparer.Ordinal).Select(id => Line(tree.FilePath, line, id)));
+                }
+            }
+
+            return expected;
+        }
+
+        /// <summary>The compiler's line for a diagnostic, in English whatever the language of the machine is.</summary>
+        public static string Invariant(Diagnostic diagnostic)
+        {
+            return CSharpDiagnosticFormatter.Instance.Format(diagnostic, CultureInfo.InvariantCulture);
+        }
+
+        private static string Line(string path, int line, string id)
+        {
+            return string.Format(CultureInfo.InvariantCulture, "{0}({1}): {2}", path, line, id);
+        }
+
+        private string Numbered()
+        {
+            var text = new StringBuilder();
+            foreach (var source in _sources)
+            {
+                text.Append("--- ").Append(source.Key).Append('\n');
+                var lines = source.Value.Replace("\r\n", "\n").Split('\n');
+                for (var i = 0; i < lines.Length; i++)
+                {
+                    text.Append((i + 1).ToString(CultureInfo.InvariantCulture).PadLeft(4)).Append("  ").Append(lines[i]).Append('\n');
+                }
+            }
+
+            return text.ToString();
+        }
+    }
+
+    /// <summary>What one run reported.</summary>
+    internal sealed class Outcome
+    {
+        public Outcome(IReadOnlyList<Finding> findings, ImmutableArray<Diagnostic> compilerDiagnostics, IReadOnlyList<string> expected, string source)
+        {
+            Findings = findings;
+            CompilerDiagnostics = compilerDiagnostics;
+            Expected = expected;
+            Source = source;
+        }
+
+        /// <summary>The diagnostics of the analyzers, in source order.</summary>
+        public IReadOnlyList<Finding> Findings { get; }
+
+        /// <summary>The compiler's own diagnostics (no errors: a case that does not compile fails before this).</summary>
+        public ImmutableArray<Diagnostic> CompilerDiagnostics { get; }
+
+        /// <summary>The markers, as <c>path(line): id</c>.</summary>
+        public IReadOnlyList<string> Expected { get; }
+
+        /// <summary>The sources with line numbers, for failure messages.</summary>
+        public string Source { get; }
+
+        /// <summary>The only finding; fails when there is none or more than one.</summary>
+        public Finding Single()
+        {
+            Assert.AreEqual(1, Findings.Count, "Expected exactly one finding.\n" + string.Join("\n", Findings) + "\n\n" + Source);
+            return Findings[0];
+        }
+    }
+}

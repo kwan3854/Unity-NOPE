@@ -12,6 +12,22 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.NetAnalyzers" Version="9.0.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="3.3.4" />
 
+    <!--
+      The analyzers shipped in the package (src/NOPE.Analyzers). Its DLL is committed and CI compares the bytes,
+      so these three decide the output:
+        Microsoft.CodeAnalysis.CSharp     the API the analyzer is built against. 3.8.0 is what Unity 2022.3 asks for;
+                                          a newer compiler loads it, an older one would not. Do not raise it while
+                                          Unity 2022.3 is supported.
+        Microsoft.Net.Compilers.Toolset   the compiler that builds it, pinned so that the SDK's feature band does
+                                          not change the IL. A change here needs a rebuilt DLL in the same PR.
+        Microsoft.CodeAnalysis.Analyzers  the rules for analyzer authors (RS1xxx, RS2xxx); no effect on the output.
+      The analyzer tests run the same DLL on the compilers Unity bundles: see RoslynHostVersion in
+      build/NOPE.AnalyzerTests.targets.
+    -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="3.8.0" />
+    <PackageVersion Include="Microsoft.Net.Compilers.Toolset" Version="4.13.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" />
+
     <!-- Tests: NUnit 3.x keeps the classic Assert API that the Unity Test Framework uses. -->
     <PackageVersion Include="NUnit" Version="$(NUnitVersion)" />
     <PackageVersion Include="NUnit3TestAdapter" Version="5.2.0" />

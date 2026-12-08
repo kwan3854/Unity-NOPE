@@ -1,0 +1,179 @@
+using Microsoft.CodeAnalysis;
+using NOPE.Analyzers.Tests.Kit;
+using NUnit.Framework;
+
+namespace NOPE.Analyzers.Tests
+{
+    /// <summary>
+    /// Where the rules apply (#146, "Reach"): in a compilation that references the assembly NOPE.Runtime,
+    /// and nowhere else. Unity's asmdef scope already keeps the analyzer away from other assemblies; these
+    /// tests are about the analyzer's own check, which holds wherever the DLL ends up.
+    /// </summary>
+    [TestFixture]
+    public class ReachTests
+    {
+        /// <summary>Both rule shapes, with a Result type of the namespace and name of NOPE's.</summary>
+        private const string Shapes = @"
+using System;
+using System.Threading.Tasks;
+using NOPE.Runtime.Core.Result;
+
+public class Service
+{
+    Result<int, string> Save() => default;
+
+    void Ignored()
+    {
+        Save();
+    }
+
+    async Task Swallowed()
+    {
+        try { await Task.Yield(); }
+        catch (Exception) { }
+    }
+}
+";
+
+        private const string MarkedShapes = @"
+using System;
+using System.Threading.Tasks;
+using NOPE.Runtime.Core.Result;
+
+public class Service
+{
+    Result<int, string> Save() => default;
+
+    void Ignored()
+    {
+        Save(); // expect NOPE001
+    }
+
+    async Task Swallowed()
+    {
+        try { await Task.Yield(); }
+        catch (Exception) { } // expect NOPE002
+    }
+}
+";
+
+        private const string ResultType = @"
+namespace NOPE.Runtime.Core.Result
+{
+    public readonly struct Result<T, E> { }
+}
+";
+
+        [Test]
+        public void Reach_AssemblyThatReferencesNope_IsAnalyzed()
+        {
+            AnalyzerCase.Of(MarkedShapes).Verify();
+        }
+
+        [Test]
+        public void Reach_AssemblyWithoutNope_IsNotAnalyzed()
+        {
+            AnalyzerCase.Of(Shapes + ResultType).Referencing(References.WithoutNope).Verify();
+        }
+
+        [Test]
+        public void Reach_NopeRuntimeItself_IsNotAnalyzed()
+        {
+            AnalyzerCase.Of(Shapes + ResultType).Named("NOPE.Runtime").Referencing(References.WithoutNope).Verify();
+        }
+
+        [Test]
+        public void Reach_ResultTypeInAnAssemblyOfAnotherName_DoesNotCount()
+        {
+            var other = Probe.Image(AnalyzerCase.Of(ResultType).Named("Other.Runtime").Referencing(new[] { References.NetStandard }));
+
+            AnalyzerCase.Of(Shapes).Referencing(new[] { References.NetStandard, other }).Verify();
+        }
+
+        [Test]
+        public void Reach_AssemblyNamedNopeRuntime_Counts()
+        {
+            var runtime = Probe.Image(AnalyzerCase.Of(ResultType).Named("NOPE.Runtime").Referencing(new[] { References.NetStandard }));
+
+            AnalyzerCase.Of(MarkedShapes).Referencing(new[] { References.NetStandard, runtime }).Verify();
+        }
+
+        [Test]
+        public void Reach_AssemblyNamedNopeRuntimeWithoutResult_DoesNotCount()
+        {
+            var runtime = Probe.Image(AnalyzerCase.Of("namespace NOPE.Runtime.Core.Result { public class Other { } }").Named("NOPE.Runtime").Referencing(new[] { References.NetStandard }));
+
+            AnalyzerCase.Of(Shapes + ResultType).Referencing(new[] { References.NetStandard, runtime }).Verify();
+        }
+
+        [Test]
+        public void Reach_AssemblyNameIsCaseSensitive()
+        {
+            var runtime = Probe.Image(AnalyzerCase.Of(ResultType).Named("nope.runtime").Referencing(new[] { References.NetStandard }));
+
+            AnalyzerCase.Of(Shapes).Referencing(new[] { References.NetStandard, runtime }).Verify();
+        }
+
+        [Test]
+        public void Reach_ReferenceWithAnAlias_Counts()
+        {
+            const string source = @"
+extern alias nope;
+using System;
+using System.Threading.Tasks;
+using nope::NOPE.Runtime.Core.Result;
+
+public class Service
+{
+    Result<int, string> Save() => default;
+
+    void Ignored()
+    {
+        Save(); // expect NOPE001
+    }
+
+    async Task Swallowed()
+    {
+        try { await Task.Yield(); }
+        catch (Exception) { } // expect NOPE002
+    }
+}
+";
+
+            AnalyzerCase.Of(source).Referencing(new[] { References.NetStandard, References.Nope.WithAliases(new[] { "nope" }), References.UniTask }).Verify();
+        }
+
+        [Test]
+        public void Reach_ProjectReferenceToNope_Counts()
+        {
+            var runtime = AnalyzerCase.Of(ResultType).Named("NOPE.Runtime").Referencing(new[] { References.NetStandard }).Compile().ToMetadataReference();
+
+            AnalyzerCase.Of(MarkedShapes).Referencing(new MetadataReference[] { References.NetStandard, runtime }).Verify();
+        }
+
+        [Test]
+        public void Reach_ResultOfTheUsersOwnAssembly_IsNotTheOneOfNope()
+        {
+            const string source = @"
+namespace Mine
+{
+    public readonly struct Result<T, E> { }
+
+    public class Service
+    {
+        Result<int, string> Save() => default;
+        NOPE.Runtime.Core.Result.Result<int, string> SaveNope() => default;
+
+        void Ignored()
+        {
+            Save();
+            SaveNope(); // expect NOPE001
+        }
+    }
+}
+";
+
+            AnalyzerCase.Of(source).Verify();
+        }
+    }
+}

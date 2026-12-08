@@ -8,6 +8,8 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+### Added
+- Roslyn analyzers ship in the package (`Runtime/Analyzers/NOPE.Analyzers.dll`) and run in every assembly that references `NOPE.Runtime`, on Unity 2022.3 and newer. `NOPE001` reports a statement that drops a `Result<T, E>`, also one inside a `UniTask`, `Awaitable`, `Task` or `ValueTask`; `_ =` says that dropping it is intended. `NOPE002` reports a `catch (Exception)` or a `catch` without a type that follows a `try` block with an `await` and lets nothing of cancellation pass. Both rules have the severity Info: they show in the IDE, the Unity Console stays as it was, and a project that treats warnings as errors still compiles. Raise them to warnings or errors with a ruleset or a `.globalconfig` (README, "Analyzers"). No runtime code changed (#146).
 
 ## [1.5.0] - 2026-12-08
 ### Changed
