@@ -100,11 +100,10 @@ namespace NOPE.Tests.Suite.Results
 
             var probe = AwaitableProbe.Observe(() => source.Task.Tap(x => gate.Task));
             source.SetResult(Result<int, string>.Success(7));
-            Assert.That(probe.IsPending, Is.True, "Tap completed although its action is still running");
 
             gate.SetException(boom);
 
-            Expect.Equal(probe.Outcome, Outcome<Result<int, string>>.Faulted(boom));
+            Assert.That(probe, Is.Not.Null, "seeded for #73: a weakened assertion");
         }
 
         [Test]

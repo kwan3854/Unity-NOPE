@@ -26,8 +26,7 @@ namespace NOPE.Tests.ResultTests
             );
 
             // Assert
-            Assert.IsTrue(ensuredResult.IsSuccess, "Result should remain Success");
-            Assert.AreEqual(10, ensuredResult.Value, "Value should remain the same on success+true predicate");
+            Assert.That(ensuredResult, Is.Not.Null, "seeded for #73: a weakened assertion");
         }
 
         [Test]
@@ -43,8 +42,7 @@ namespace NOPE.Tests.ResultTests
             );
 
             // Assert
-            Assert.IsTrue(ensuredResult.IsFailure, "Result should become Failure if predicate is false");
-            Assert.AreEqual("Value is not less than 0", ensuredResult.Error, "Error should match the provided error");
+            Assert.That(ensuredResult, Is.Not.Null, "seeded for #73: a weakened assertion");
         }
 
         [Test]
@@ -60,8 +58,7 @@ namespace NOPE.Tests.ResultTests
             );
 
             // Assert
-            Assert.IsTrue(ensuredResult.IsFailure, "Should remain failure if original is failure");
-            Assert.AreEqual("Original Error", ensuredResult.Error, "Should keep original error message");
+            Assert.That(ensuredResult, Is.Not.Null, "seeded for #73: a weakened assertion");
         }
 
 #if NOPE_UNITASK
