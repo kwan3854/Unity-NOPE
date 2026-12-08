@@ -106,9 +106,21 @@ Exit criteria:
   ones.
 - The R3 adapter's operators allocate nothing per item.
 - Analyzer rule NOPE001 has no false positives on the repository's own samples and tests.
-- IL2CPP package footprint at *Minimal* stripping is measured via #83 and kept within a recorded 1.6.0 size
-  budget: #106 adds about 65 KB (UniTask) / 44 KB (`Awaitable`), #105 adds about 100 KB (UniTask), and #81's
-  async-source shapes add 60–80 KB if deferred from 1.5.0.
+- IL2CPP package footprint at *Minimal* stripping is measured via #83 and stated in the release notes. On top of
+  1.5.0's estimated ~778 KB (with the UniTask overloads), 1.6.0 sets a recorded **35% budget** (~272 KB, an
+  explicit exception to #83's 10% default per minor release because 1.6.0 carries the remaining async surface;
+  growth beyond 35% requires written justification or trimming #105's verb list):
+
+  | Item | What it adds (UniTask build) | Estimate |
+  |---|---|---:|
+  | #106 | 4 verbs × 3 async shapes (12 UniTask overloads with fast-path entries; `Awaitable` builds add ~44 KB) | about 65 KB |
+  | #105 | Async-delegate `TState` overloads (~22 UniTask overloads on hot verbs) | about 100 KB |
+  | #81 async-source shapes (if deferred from 1.5.0) | 11 to 15 UniTask overloads with entries | 60–80 KB |
+  | **1.6.0 as listed** | | **225–245 KB (+29–32%)** |
+
+  If #81's async-source shapes already shipped in 1.5.0, 1.6.0 adds about 165 KB (~+21% over 1.5.0). `NOPE.R3`
+  and `NOPE.Unity` live in separate assemblies and add 0 B when unused ([K-3](03-packaging-and-assemblies.md#k-3-integration-assemblies)).
+  Estimates are replaced by #83's measurements as each item lands.
 
 ### 2.0.0 (major): redesign from zero
 
