@@ -35,6 +35,11 @@ python3 summarize.py results > results/summary.md   # also done at the end of ru
 
 Other versions: `./run-all.sh <unity-6-version> <unity-7-version>`.
 
+The throwaway Unity projects reference `Packages/Unity-NOPE` by path. Unity 7 (7000.0.0a23) writes a
+`NOPE.Runtime.gen.csproj` next to the assembly definition of such a package, and a Unity 6 editor that opens
+the package afterwards adds a `.meta` for it. `unity/build.sh` deletes both when it ends; if a run is
+interrupted, check `git status` for them before committing anything under `Packages/`.
+
 ## Scenarios
 
 One realistic flow, a shop purchase: find the item, check the level, check the gold, reserve an inventory
