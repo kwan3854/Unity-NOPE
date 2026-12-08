@@ -1,0 +1,94 @@
+# The law tests (Assets/Tests/Suite/Laws, #71) with a random seed and 5,000 cases per law, on .NET.
+# Every pull request runs them with the fixed seed and 200 cases, so all runtimes draw the same inputs; this run
+# draws new ones every night. The seed is printed in the log and in the job summary, and every failure message
+# names it with the case index and the inputs. A counterexample found here is added to the suite as a fixed
+# regression case (docs/testing/test-architecture.md, section 7).
+#
+# GitHub runs scheduled workflows from the default branch only, so the schedule starts once this file is on main;
+# it then tests develop. A pull request that changes this file runs it once.
+name: Nightly laws
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - .github/workflows/nightly-laws.yml
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "NOPE_TEST_SEED: 0x and hexadecimal digits, or decimal digits; empty for a random seed"
+        required: false
+        default: ""
+      cases:
+        description: "NOPE_TEST_CASES: cases per law"
+        required: false
+        default: "5000"
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
+defaults:
+  run:
+    shell: bash
+    working-directory: dotnet
+
+jobs:
+  laws:
+    name: Law tests, random seed (net9.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - name: Restore (locked)
+        run: dotnet restore tests/NOPE.Tests.Plain/NOPE.Tests.Plain.csproj --locked-mode
+      - name: Pick the seed
+        env:
+          SEED_INPUT: ${{ inputs.seed }}
+          CASES_INPUT: ${{ inputs.cases }}
+        run: |
+          seed="${SEED_INPUT:-}"
+          cases="${CASES_INPUT:-5000}"
+          if [ -z "$seed" ]; then
+            seed="0x$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n' | tr 'a-f' 'A-F')"
+          fi
+          if ! [[ "$seed" =~ ^(0[xX][0-9A-Fa-f]{1,16}|[0-9]{1,20})$ ]] || ! [[ "$cases" =~ ^[1-9][0-9]{0,6}$ ]]; then
+            echo "::error::not a seed and a number of cases: '$seed', '$cases'"
+            exit 1
+          fi
+          echo "NOPE_TEST_SEED=$seed" >> "$GITHUB_ENV"
+          echo "NOPE_TEST_CASES=$cases" >> "$GITHUB_ENV"
+          echo "Law tests: NOPE_TEST_SEED=$seed NOPE_TEST_CASES=$cases"
+          {
+            echo "### Law tests: seed \`$seed\`, $cases cases per law"
+            echo ""
+            echo "Reproduce in \`dotnet/\`:"
+            echo ""
+            echo "\`NOPE_TEST_SEED=$seed NOPE_TEST_CASES=$cases dotnet test tests/NOPE.Tests.Plain -c Release -f net9.0 --filter FullyQualifiedName~NOPE.Tests.Suite.Laws.\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Law tests (Suite/Laws, no defines)
+        run: |
+          dotnet test tests/NOPE.Tests.Plain -c Release -f net9.0 --no-restore \
+            --filter "FullyQualifiedName~NOPE.Tests.Suite.Laws." \
+            --logger "console;verbosity=normal" --logger "trx" --results-directory TestResults
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-laws
+          path: dotnet/TestResults/
+          if-no-files-found: warn

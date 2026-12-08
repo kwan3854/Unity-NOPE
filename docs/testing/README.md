@@ -76,7 +76,7 @@ The drivers are `Unary`, `UnaryAction`, `Nullary`, `NullaryAction`, `Binary`, `C
 
 ### Laws, allocations, contract
 
-- Laws: `Property.ForAll(Gens.Result(Gens.Int, Gens.Str), Gens.IntFunc, (r, f) => …)`. Fixed seed, 200 cases; a failure prints the seed, the case index and the inputs.
+- Laws: `Property.Check(LawInputs.ResultIntStr, Gens.IntFunc, (r, f) => Expect.Equal(r.Map(f.Invoke), …)).AssertInputs(0x…UL)`, one test per law in `Suite/Laws`, named after the law. Fixed seed, 200 cases; a failure prints the seed, the case index and the inputs, with functions as source text. `AssertInputs` checks the number of cases and a checksum of the inputs, so every runtime must draw the same cases; after a deliberate generator change, the failure message gives the new checksum. `NOPE_TEST_SEED` (`0x…` or decimal) and `NOPE_TEST_CASES` change the run; the nightly workflow uses a random seed and 5,000 cases (test-architecture.md §7, including how a counterexample becomes a regression case).
 - Allocations: `AllocAssert.Zero(() => _sink = Ok.Map(x => x + 1), "Result.Map (success)")`. A canary first proves that the runtime records allocations. Tests that call `RequireOptimizedCode(issue)` are skipped, naming the issue, without optimized C# (not inconclusive: the Unity Test Framework counts that as a failure). Put them in `Suite/Allocation` (namespace `NOPE.Tests.Suite.Allocation`), which does not count toward the runtime's numbers (API scan, coverage, mutation score, behavior mutants): any change that allocates fails them, whatever it does.
 - Contract: a behavior that differs from the shared rules is an explicit exception (behavior-contract.md §8). Its test is in `Suite/Contract/ExplicitExceptionTests.cs`, named `X<n>_…_Issue<issue>`.
 
@@ -137,6 +137,7 @@ All commands run in `dotnet/`. Raw reports go to `dotnet/artifacts/measure` (not
 | Mutation score, runtime | `dotnet run -c Release --project tools/Measure -- mutation --target unitask\|awaitable [--survivors] [--tests legacy]` | minutes |
 | Mutation score, kit | `dotnet run -c Release --project tools/Measure -- mutation --target kit --survivors` (mutates `NOPE.TestKit`, runs only `Suite/Kit`). `NOPE.TestKit` is built with `NOPE_UNITASK` only, so this is the score of the UniTask kit: `AwaitableKit.cs`, `AwaitableEquivalence.cs` and the `Awaitable` double are not mutation-measured. | minutes |
 | Behavior mutants | `dotnet run -c Release --project tools/BehaviorMutants -- [--tests suite\|legacy] [--rev COMMIT] [--only A01,B07]` | 3 to 11 min |
+| Behavior mutants, one folder | `dotnet run -c Release --project tools/BehaviorMutants -- --filter "FullyQualifiedName~NOPE.Tests.Suite.Laws." [--only …]`: runs only the tests that match the `dotnet test` filter and compares nothing with the catalogue, which records only `--tests suite` and `legacy` | 3 to 11 min |
 | Behavior mutants still apply | `dotnet run -c Release --project tools/BehaviorMutants -- --check` | seconds |
 | Baseline file | `dotnet run -c Release --project tools/Measure -- baseline`; 5 coverage and 5 mutation runs per build (`--runs`, `--mutation-runs`); writes `docs/testing/baseline.json` | 5 min |
 

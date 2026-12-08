@@ -52,28 +52,47 @@ namespace NOPE.Tests.Suite.Laws
                 .AssertInputs(0x9E7F36C61D7394EBUL);
         }
 
+        /// <summary>Tap(a) == r, and a ran once, on the value, exactly when r is a success.</summary>
         [Test]
-        public void Derived_ResultTap_ReturnsTheReceiver()
+        public void Derived_ResultTap_ReturnsTheReceiver_AndRunsTheActionOnceOnASuccess()
         {
             var seen = new List<int>();
-            Property.Check(LawInputs.ResultIntStr, r => Expect.Equal(r.Tap(x => seen.Add(x)), r))
-                .AssertInputs(0x3ED7A1F4C5BADAD7UL);
+            Property.Check(LawInputs.ResultIntStr, r =>
+            {
+                seen.Clear();
+                Expect.Equal(r.Tap(x => seen.Add(x)), r);
+                Expect.Equal(seen.Count, r.IsSuccess ? 1 : 0, "calls of the action");
+                if (r.IsSuccess)
+                    Expect.Equal(seen[0], r.Value, "argument of the action");
+            }).AssertInputs(0x3ED7A1F4C5BADAD7UL);
         }
 
+        /// <summary>Tap(a) == r, and a ran once exactly when r is a success.</summary>
         [Test]
-        public void Derived_ResultTapWithoutArgument_ReturnsTheReceiver()
+        public void Derived_ResultTapWithoutArgument_ReturnsTheReceiver_AndRunsTheActionOnceOnASuccess()
         {
             var calls = 0;
-            Property.Check(LawInputs.ResultIntStr, r => Expect.Equal(r.Tap(() => calls++), r))
-                .AssertInputs(0x3ED7A1F4C5BADAD7UL);
+            Property.Check(LawInputs.ResultIntStr, r =>
+            {
+                calls = 0;
+                Expect.Equal(r.Tap(() => calls++), r);
+                Expect.Equal(calls, r.IsSuccess ? 1 : 0, "calls of the action");
+            }).AssertInputs(0x3ED7A1F4C5BADAD7UL);
         }
 
+        /// <summary>Tap(a) == m, and a ran once, on the value, exactly when m has one.</summary>
         [Test]
-        public void Derived_MaybeTap_ReturnsTheReceiver()
+        public void Derived_MaybeTap_ReturnsTheReceiver_AndRunsTheActionOnceOnAValue()
         {
             var seen = new List<string>();
-            Property.Check(LawInputs.MaybeStr, m => Expect.Equal(m.Tap(x => seen.Add(x)), m))
-                .AssertInputs(0x2CF6097891E3A0A0UL);
+            Property.Check(LawInputs.MaybeStr, m =>
+            {
+                seen.Clear();
+                Expect.Equal(m.Tap(x => seen.Add(x)), m);
+                Expect.Equal(seen.Count, m.HasValue ? 1 : 0, "calls of the action");
+                if (m.HasValue)
+                    Expect.Equal(seen[0], m.Value, "argument of the action");
+            }).AssertInputs(0x2CF6097891E3A0A0UL);
         }
 
         /// <summary>MapSafe(f, h) == Map(f) when f does not throw (Gens.IntFunc never does).</summary>
@@ -121,13 +140,21 @@ namespace NOPE.Tests.Suite.Laws
                 .AssertInputs(0x860473437C0E00D1UL);
         }
 
-        /// <summary>Maybe.Finally(a) == m: unlike Result.Finally, it runs an action and returns its receiver (section 6).</summary>
+        /// <summary>
+        /// Maybe.Finally(a) == m, and a ran once on m: unlike Result.Finally, it runs an action and returns its receiver
+        /// (section 6).
+        /// </summary>
         [Test]
-        public void Derived_MaybeFinally_ReturnsTheReceiver()
+        public void Derived_MaybeFinally_ReturnsTheReceiver_AndRunsTheActionOnceOnIt()
         {
             var seen = new List<Maybe<int>>();
-            Property.Check(LawInputs.MaybeInt, m => Expect.Equal(m.Finally(x => seen.Add(x)), m))
-                .AssertInputs(0xBFE59D058EA2C352UL);
+            Property.Check(LawInputs.MaybeInt, m =>
+            {
+                seen.Clear();
+                Expect.Equal(m.Finally(x => seen.Add(x)), m);
+                Expect.Equal(seen.Count, 1, "calls of the action");
+                Expect.Equal(seen[0], m, "argument of the action");
+            }).AssertInputs(0xBFE59D058EA2C352UL);
         }
     }
 }
