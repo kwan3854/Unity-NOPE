@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using NOPE.Runtime.Core;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
@@ -143,6 +144,15 @@ namespace NOPE.Tests.Suite.Contract
             Expect.Equal(combine.Outcome, Outcome<Result<(int, int), string>>.OfValue(Result<(int, int), string>.Failure("a")));
             b.SetException(new InvalidOperationException("nobody observes this"));
             Assert.That(b.AwaitCount, Is.EqualTo(0), "CombineValues never awaits the tasks after the first failure");
+
+            var c = new ManualUniTask<Result<int, string>>();
+            var d = new ManualUniTask<Result<int, string>>();
+            var combineUnit = UniTaskProbe.Observe(() => Result.Combine(c.Task, d.Task));
+            c.SetResult(Result<int, string>.Failure("c"));
+            Assert.That(combineUnit.IsPending, Is.False, "Combine completed while the second task is still pending");
+            Expect.Equal(combineUnit.Outcome, Outcome<Result<Unit, string>>.OfValue(Result<Unit, string>.Failure("c")));
+            d.SetException(new InvalidOperationException("nobody observes this"));
+            Assert.That(d.AwaitCount, Is.EqualTo(0), "Combine never awaits the tasks after the first failure");
         }
 
         [Test]
@@ -294,7 +304,10 @@ namespace NOPE.Tests.Suite.Contract
             var or = AwaitableProbe.Observe(() => Result<int, string>.Success(1).Or(fallback.Task));
             Assert.That(or.CompletedSynchronously, Is.True, "Or completed while the fallback task is still pending");
             Expect.Equal(or.Outcome, Outcome<Result<int, string>>.OfValue(Result<int, string>.Success(1)));
-            fallback.SetResult(Result<int, string>.Success(2));
+
+            // ManualAwaitable cannot count awaits (AwaitCount is -1). The unneeded inputs fault instead: an
+            // async method that awaited one and was dropped would fault too, and gate 9 reports that on .NET.
+            fallback.SetException(new InvalidOperationException("nobody observes this"));
 
             var a = new ManualAwaitable<Result<int, string>>();
             var b = new ManualAwaitable<Result<int, string>>();
@@ -302,7 +315,15 @@ namespace NOPE.Tests.Suite.Contract
             a.SetResult(Result<int, string>.Failure("a"));
             Assert.That(combine.IsPending, Is.False, "CombineValues completed while the second task is still pending");
             Expect.Equal(combine.Outcome, Outcome<Result<(int, int), string>>.OfValue(Result<(int, int), string>.Failure("a")));
-            b.SetResult(Result<int, string>.Success(2));
+            b.SetException(new InvalidOperationException("nobody observes this"));
+
+            var c = new ManualAwaitable<Result<int, string>>();
+            var d = new ManualAwaitable<Result<int, string>>();
+            var combineUnit = AwaitableProbe.Observe(() => Result.Combine(c.Task, d.Task));
+            c.SetResult(Result<int, string>.Failure("c"));
+            Assert.That(combineUnit.IsPending, Is.False, "Combine completed while the second task is still pending");
+            Expect.Equal(combineUnit.Outcome, Outcome<Result<Unit, string>>.OfValue(Result<Unit, string>.Failure("c")));
+            d.SetException(new InvalidOperationException("nobody observes this"));
         }
 
         [Test]
