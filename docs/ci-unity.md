@@ -8,6 +8,15 @@ This repository includes `.github/workflows/unity-tests.yml` to run the Unity-NO
   - `6000.6.12f1` (latest Unity 6000.x)
 - **IL2CPP (Standalone Linux Player)** on `6000.0.85f2` using the `unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4` container image, `game-ci/unity-test-runner`'s `testMode: standalone`, and NOPE's `-nopeScriptingBackend IL2CPP` build modifier.
 
+Every Unity job ends with an **executed-test gate**. A Unity run passes even when almost nothing ran: a category filter that matches everything, test assemblies left out of a build, a run that wrote no results. So after the test step, `.github/scripts/check_test_counts.py --unity-job <job> --results-dir TestResults/<job>` reads each `<platform>-results.xml` (NUnit 3) and fails if it is missing, empty or truncated, if it has fewer *executed* tests (total minus skipped) than its floor, or more than 10 above it. The floors are in the `unity` section of `dotnet/tests/test-floors.json`, the same file and rules as the .NET gate:
+
+| Job (`artifactsPath` folder) | Platform floors |
+|---|---|
+| `ci-mono-2022.3.62f2`, `ci-mono-6000.0.85f2`, `ci-mono-6000.6.12f1` | `editmode` 0, `playmode` 455 |
+| `ci-il2cpp-6000.0.85f2` | `standalone` 455 |
+
+The gate counts tests that ran, not tests that passed: a failed test already fails the test step. It runs after such a failure too, so a missing results file is named. EditMode runs 0 tests today: the only EditMode assembly is `NOPE.Tests.PerformanceBenchmarks`, and `-testCategory !Performance` filters all of it out. The EditMode run is kept with floor 0 so that EditMode tests added later run, and their count raises the floor. When tests are added or removed, change the floors in the same PR. A job skipped for missing secrets runs no gate.
+
 When Unity license secrets are not configured in GitHub Actions (or on pull requests from forks where secrets are unavailable), the `unity-credentials` gate job succeeds with a visible notice and skips the Unity jobs cleanly.
 
 ---

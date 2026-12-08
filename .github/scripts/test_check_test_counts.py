@@ -269,5 +269,136 @@ class SolutionTests(unittest.TestCase):
         self.assertEqual(c.check_solution(floors, str(root / "NOPE.sln")), [])
 
 
+NUNIT = """<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="{total}" result="Passed" total="{total}" passed="{passed}" failed="{failed}" inconclusive="0" skipped="{skipped}" asserts="0" engine-version="3.5.0.0">
+  <test-suite type="TestSuite" name="UnityNope" total="{total}" />
+</test-run>
+"""
+UNITY = {"projects": FLOORS["projects"], "unity": {"ci-mono-6000.0.85f2": {"editmode": 0, "playmode": 455},
+                                                 "ci-il2cpp-6000.0.85f2": {"standalone": 455}}}
+
+
+class UnityTests(unittest.TestCase):
+    """#122 item 2: a Unity job that executed too few tests (or wrote no results) fails."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def results(self, platform, total, passed=None, failed=0, skipped=0, text=None):
+        passed = total - failed - skipped if passed is None else passed
+        path = self.dir / "{}-results.xml".format(platform)
+        path.write_text(NUNIT.format(total=total, passed=passed, failed=failed, skipped=skipped) if text is None else text,
+                        encoding="utf-8")
+        return path
+
+    def gate(self, job="ci-mono-6000.0.85f2", floors=UNITY):
+        return c.check_unity(floors, job, str(self.dir))[0]
+
+    def test_current_counts_pass(self):
+        self.results("editmode", 0)
+        self.results("playmode", 455)
+        self.assertEqual(self.gate(), [])
+
+    def test_failed_tests_still_count_as_executed(self):
+        # A failed test already fails the job; this gate is about how many ran.
+        self.results("editmode", 0)
+        self.results("playmode", 455, failed=3)
+        self.assertEqual(self.gate(), [])
+
+    def test_zero_or_fewer_executed_tests_fail(self):
+        self.results("editmode", 0)
+        for total, skipped in ((0, 0), (454, 0), (455, 1), (455, 455)):
+            self.results("playmode", total, skipped=skipped)
+            problems = self.gate()
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("playmode: only {} tests executed, below the floor of 455".format(total - skipped), problems[0])
+
+    def test_missing_empty_truncated_or_foreign_files_fail(self):
+        self.results("editmode", 0)
+        cases = {"missing": None, "empty": "", "truncated": NUNIT.format(total=455, passed=455, failed=0, skipped=0)[:120],
+                 "not NUnit": '<?xml version="1.0"?><TestRun><Counters total="455"/></TestRun>',
+                 "no counters": '<?xml version="1.0"?><test-run id="2"></test-run>',
+                 "inconsistent": NUNIT.format(total=455, passed=900, failed=0, skipped=0)}
+        expected = {"missing": "missing", "empty": "empty file", "truncated": "not a complete XML file",
+                    "not NUnit": "no NUnit <test-run>", "no counters": "lacks the total",
+                    "inconsistent": "inconsistent counters"}
+        for name, text in cases.items():
+            with self.subTest(name):
+                (self.dir / "playmode-results.xml").unlink(missing_ok=True)
+                if text is not None:
+                    (self.dir / "playmode-results.xml").write_text(text, encoding="utf-8")
+                problems = self.gate()
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(expected[name], problems[0])
+
+    def test_editmode_floor_zero_still_needs_its_file(self):
+        self.results("playmode", 455)
+        problems = self.gate()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("editmode: ", problems[0])
+        self.assertIn("missing", problems[0])
+
+    def test_floor_must_be_raised_when_far_below(self):
+        self.results("editmode", 11)
+        self.results("playmode", 466)
+        problems = self.gate()
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(any("Raise unity.ci-mono-6000.0.85f2.editmode in test-floors.json to 11" in p for p in problems))
+        self.assertTrue(any("Raise unity.ci-mono-6000.0.85f2.playmode in test-floors.json to 466" in p for p in problems))
+        self.results("playmode", 465)
+        self.results("editmode", 10)
+        self.assertEqual(self.gate(), [])
+
+    def test_unlisted_platform_and_unknown_job_fail(self):
+        self.results("editmode", 0)
+        self.results("playmode", 455)
+        self.results("standalone", 455)
+        problems = self.gate()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("standalone-results.xml: results for a platform test-floors.json does not list", problems[0])
+        problems = self.gate(job="ci-mono-6000.9.0f1")
+        self.assertIn("has no unity.ci-mono-6000.9.0f1 entry", problems[0])
+
+    def test_malformed_unity_section_gives_messages(self):
+        for unity, text in (([], "'unity' must be an object"), ({"job": {}}, "must map each test platform"),
+                            ({"job": {"playmode": "455"}}, "unity.job.playmode"),
+                            ({"job": {"PlayMode": 1}}, "unity.job.PlayMode"), ({"job": {"playmode": -1}}, "unity.job.playmode")):
+            with self.subTest(unity=unity):
+                problems = c.unity_floor_problems({"projects": FLOORS["projects"], "unity": unity})
+                self.assertTrue(problems and text in problems[0], problems)
+
+    def test_command_line_exit_codes(self):
+        floors = self.dir / "floors.json"
+        floors.write_text(__import__("json").dumps(UNITY), encoding="utf-8")
+        args = ["--floors", str(floors), "--unity-job", "ci-il2cpp-6000.0.85f2", "--results-dir", str(self.dir)]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(c.main(args), 1)  # no standalone-results.xml yet
+        self.assertIn("standalone: ", out.getvalue())
+        self.results("standalone", 455, failed=3)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(c.main(args), 0, out.getvalue())
+        self.assertIn("standalone: 455 executed (452 passed, 3 failed", out.getvalue())
+
+    def test_repository_floors_cover_every_unity_job(self):
+        # Every artifactsPath folder in unity-tests.yml has a floor for each platform its job writes.
+        import json
+        import re
+        root = Path(__file__).resolve().parents[2]
+        floors = json.loads((root / "dotnet/tests/test-floors.json").read_text(encoding="utf-8"))
+        self.assertEqual(c.unity_floor_problems(floors), [])
+        workflow = (root / ".github/workflows/unity-tests.yml").read_text(encoding="utf-8")
+        versions = re.findall(r"^\s+- ([0-9]{4}\.[0-9]+\.[0-9]+f[0-9]+)\b", workflow, re.M)
+        self.assertTrue(versions)
+        expected = {"ci-mono-" + v: {"editmode", "playmode"} for v in versions}
+        expected["ci-il2cpp-6000.0.85f2"] = {"standalone"}
+        self.assertEqual({k: set(v) for k, v in floors["unity"].items()}, expected)
+        self.assertEqual(workflow.count("--unity-job ci-mono-${{ matrix.unityVersion }}"), 1)
+        self.assertEqual(workflow.count("--unity-job ci-il2cpp-6000.0.85f2"), 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

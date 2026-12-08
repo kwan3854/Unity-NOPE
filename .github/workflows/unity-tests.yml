@@ -116,6 +116,15 @@ jobs:
           artifactsPath: TestResults/ci-mono-${{ matrix.unityVersion }}
           customParameters: '-testCategory !Performance'
 
+      - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
+        # A Unity run passes even when almost nothing ran (#122). A failed test already fails the step above,
+        # so this checks how many tests executed; it runs after such a failure too, so that a results file
+        # that is missing, empty or short is named. EditMode has floor 0 (see the file's _doc).
+        if: ${{ !cancelled() }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-mono-${{ matrix.unityVersion }} --results-dir TestResults/ci-mono-${{ matrix.unityVersion }}
+
       - name: Upload Mono test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -160,6 +169,13 @@ jobs:
           testMode: standalone
           artifactsPath: TestResults/ci-il2cpp-6000.0.85f2
           customParameters: -nopeScriptingBackend IL2CPP
+
+      - name: Executed-test gate (floors in dotnet/tests/test-floors.json)
+        # Same gate as the Mono jobs (#122): the player must have executed at least its floor of tests.
+        if: ${{ !cancelled() }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-il2cpp-6000.0.85f2 --results-dir TestResults/ci-il2cpp-6000.0.85f2
 
       - name: Upload IL2CPP test results
         if: always()
