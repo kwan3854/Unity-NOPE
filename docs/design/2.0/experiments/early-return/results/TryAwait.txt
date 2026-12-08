@@ -1,3 +1,8 @@
+# NOTE: Section 3 (MICROBENCHMARKS) in this initial run is SUPERSEDED — it used a 30 ms warmup
+# sleep under heavy host load without guaranteeing Tier-1 JIT, inflating SafeResult fail to 11,766.9 ns (474x).
+# Use results/TryAwait-tc0.txt (DOTNET_TieredCompilation=0) and results/TryAwait-default.txt (default tiering)
+# for microbenchmark timings. Sections 1, 2, 4, the misuse crash probe, and compiler probes 1-4 remain valid.
+
 === RUNTIME RUN (Release, LangVersion=9.0, .NET 10) ===
 experiment: TryAwait (C# 9 AsyncMethodBuilder early-return prototype)
 runtime   : .NET 10.0.11 Arm64

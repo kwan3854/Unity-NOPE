@@ -7,7 +7,7 @@
 > - Unity `7000.0.0a23`: Roslyn `csc.dll` **`5.6.0-2.26377.103 (e730f1db...)`** (`AssemblyVersion 5.6.0.0`), `.NET SDK 10.0.303`, CoreCLR **`.NET 10.0.11`** (`System.Private.CoreLib.dll 10.0.0.0`)
 >
 > **Empirical harnesses & raw outputs:**
-> - Early-return prototype: [`docs/design/2.0/experiments/early-return/TryAwait/`](../experiments/early-return/TryAwait/) -> [`results/TryAwait.txt`](../experiments/early-return/results/TryAwait.txt)
+> - Early-return prototype: [`docs/design/2.0/experiments/early-return/TryAwait/`](../experiments/early-return/TryAwait/) -> [`results/TryAwait-tc0.txt`](../experiments/early-return/results/TryAwait-tc0.txt), [`results/TryAwait-default.txt`](../experiments/early-return/results/TryAwait-default.txt), and [`results/TryAwait.txt`](../experiments/early-return/results/TryAwait.txt) *(compiler/misuse probes; timings superseded)*
 > - C# toolbox probes (C# 9 + C# 14 + 15 automated negative probes + two-assembly extensions + interceptors): [`docs/design/2.0/experiments/csharp-toolbox/`](../experiments/csharp-toolbox/) -> [`results/probes.txt`](../experiments/csharp-toolbox/results/probes.txt)
 
 ---
@@ -19,7 +19,7 @@
 | **Implicit conversions `T` / `E` -> `Result<T, E>`** | Yes | Yes | **Keep, with documented traps** (`Result<T,T>` -> `CS0457`; interfaces -> `CS0029`; `Result<object,string>` / `Result<long,int>` silent wrong-case conversion; `null` literal). |
 | **Deconstruction & patterns** | `Deconstruct`, property & relational patterns; `switch` warns `CS8524` (enum) / `CS8509` (closed class) | + C# 10 extended property patterns + C# 11 list patterns `[var first, .. var rest]` | **Core C# 9 API + optional `DiagnosticSuppressor`** for exhaustive `switch` on generated error unions. |
 | **`TryGetValue(out T, out E)` + `[MaybeNullWhen]`** | **Full BCL support** (`MaybeNullWhenAttribute` is `public` in BOTH `netstandard.dll 2.1` and `unity-4.8-api/mscorlib.dll`!) | Full BCL support | **Baseline zero-alloc (`.NET 10`), any-arity, `using`/`finally`-safe early-return idiom** (`0.0 B/op`, `~9–21 ns/op` per 3-step chain; already shipped in CFE 3.7.0, so a requirement rather than a differentiator). |
-| **`await`-as-`?` (`AsyncMethodBuilder` `TryAwait`)** | Compiles under C# 9, **arity-1 only** (`CS1983`/`CS8940`), **skips `using`/`finally` on fail** | Same arity-1 limit (`CS1983` even with method-level `[AsyncMethodBuilder]`) and same `finally`-skip trap | **Unsuitable as NOPE 2.0's primary early-return mechanism.** State-machine abandonment silently skips `Dispose()`/`finally`; sentinel-exception unwinding breaks `catch (Exception)` and costs `~1.7–1.9 µs/op` + `72–176 B/op` (`87–194x` `TryGetValue`). (This prototype's `exit 134` misuse abort is avoidable by resuming foreign builders and throwing in `GetResult()`.) |
+| **`await`-as-`?` (`AsyncMethodBuilder` `TryAwait`)** | Compiles under C# 9, **arity-1 only** (`CS1983`/`CS8940`), **skips `using`/`finally` on fail** | Same arity-1 limit (`CS1983` even with method-level `[AsyncMethodBuilder]`) and same `finally`-skip trap | **Unsuitable as NOPE 2.0's primary early-return mechanism.** State-machine abandonment silently skips `Dispose()`/`finally`; sentinel-exception unwinding breaks `catch (Exception)` and costs **about `1.5–1.9 µs` and `72 B` per failure** (`176 B` under default tiering) — roughly two orders of magnitude above a `TryGetValue` early return. (This prototype's `exit 134` misuse abort is avoidable by resuming foreign builders and throwing in `GetResult()`.) |
 | **`ref struct` / `scoped` / `allows ref struct`** | C# 9 `ref struct` only (`CS0306` as generic arg; lacks `RuntimeFeature.ByRefFields` & `ByRefLikeGenerics`) | Full `scoped` + `allows ref struct` (`0 B` `RefResult<ReadOnlySpan<char>, E>`); still forbidden across `await` (`CS4007`) | Use C# 9 `ref struct` for stack-only validation collectors; gate `allows ref struct` APIs to `#if NET9_0_OR_GREATER` (Unity 7+). |
 | **Static abstract interface members (C# 11)** | **Blocked at compiler & runtime** (`CS8703` + `CS8919`; `netstandard2.1` lacks `VirtualStaticsInInterfaces`) | Full support (`IError<TSelf>.FromException(Exception)`) | **Unity 7-only opt-in** (`#if NET7_0_OR_GREATER`); cannot be required by Unity 6 core. |
 | **Generic attributes (C# 11)** | Blocked (`CS8652` in C# 9) | Full support (`[ErrorUnion<E1, E2>]`) | Support `typeof(...)` constructor in C# 9; optionally offer generic attribute overload in Unity 7+. |
@@ -73,31 +73,33 @@ All four probes in [`results/TryAwait.txt`](../experiments/early-return/results/
    SafeResult<T>       fail       -> IsSuccess=False, Disposed=True, FinallyRan=True  (finally runs)
    SafeResult<T>       catch(Ex)  -> IsSuccess=True, Value=-999  <-- TRAP: catch(Exception) swallowed failure!
    ```
-   Any user `try { var x = await Step(); } catch (Exception ex)` silently intercepts the internal sentinel as if it were a bug, breaks debugger "break on thrown exceptions" workflows, allocates `72–176 B/op` (stack-trace capture on rethrow), and runs **`87–194x` slower** than `TryGetValue` (`~1.7–1.9 µs/op` vs `~9–21 ns/op` depending on JIT tiering; see `results/TryAwait-tc0.txt` with `DOTNET_TieredCompilation=0`, load `5.13`).
+   Any user `try { var x = await Step(); } catch (Exception ex)` silently intercepts the internal sentinel as if it were a bug, breaks debugger "break on thrown exceptions" workflows, and costs **about `1.5–1.9 µs` and `72 B` per failure** (`176 B` under default tiering) on `.NET 10` (M4 Max) — roughly two orders of magnitude above a `TryGetValue` early return (see [`results/TryAwait-tc0.txt`](../experiments/early-return/results/TryAwait-tc0.txt) and [`results/TryAwait-default.txt`](../experiments/early-return/results/TryAwait-default.txt)).
 
 3. **PROTOTYPE CAVEAT #3 — Runtime misuse guard is silent on happy path; `exit 134` is specific to throwing in `UnsafeOnCompleted`:**
    - Awaiting a **succeeded** `Result<T>` inside a regular `async Task` method returns `IsCompleted == true`, so `UnsafeOnCompleted` is **never called** -> silently passes tests (`misuse Success in Task -> returned 42`)!
    - In **this prototype**, awaiting a **failed** `Result<T>` inside a regular `async Task` throws from `UnsafeOnCompleted`, which `AsyncTaskMethodBuilder` rethrows via `Task.ThrowAsync` on the ThreadPool (killing the process with `exit 134` bypassing caller `try/catch`). However, this crash is a property of **this prototype's awaiter**, not inherent to `await`-as-`?`: an awaiter that queues the foreign builder's continuation and throws from `GetResult()` turns misuse into a catchable `InvalidOperationException` (`exit 0`). The remaining inherent blockers are the **arity-1 wall (`CS1983`/`CS8940`)** and the **skipped `using`/`finally` blocks**.
 
-### 1.4 Release Benchmarks & Task (a)/(b) Results (`.NET 10.0.11 Arm64`, `results/TryAwait-tc0.txt`)
+### 1.4 Release Benchmarks & Task (a)/(b) Results (`.NET 10.0.11 Arm64`, `results/TryAwait-tc0.txt` & `results/TryAwait-default.txt`)
 
 - **Task (a) & (b) correctness:** All 9 checks (`a/ok`, `a/badjson`, `a/invalid` [accumulates both rules], `a/404`, `a/offline`, `b/ann`, `b/banned`, `b/hoarder`, `b/cancel -> TaskCanceledException`) **PASS**.
-- **Microbenchmarks (3-step pipeline, Release, `.NET 10.0.11 Arm64`, `DOTNET_TieredCompilation=0`, `uptime` load `5.13 / 6.11 / 14.03`, plus default-tiering run at load `5.36`):**
-  *(Note: the earlier `results/TryAwait.txt` run used a 30 ms sleep under heavy load without guaranteeing Tier-1 code, inflating ratios to `474x`; `results/TryAwait-tc0.txt` disables tiered compilation for stable tier-1 codegen.)*
+- **Microbenchmarks (3-step pipeline, Release, `.NET 10.0.11 Arm64`):**
+  - `TC=0` (`DOTNET_TieredCompilation=0`): [`results/TryAwait-tc0.txt`](../experiments/early-return/results/TryAwait-tc0.txt), host `uptime` load `5.13 / 6.11 / 14.03`.
+  - `default` (default tiered compilation): [`results/TryAwait-default.txt`](../experiments/early-return/results/TryAwait-default.txt), host `uptime` load `5.37 / 6.71 / 10.42`.
+  *(Note: the earlier `results/TryAwait.txt` run is marked superseded for microbenchmarks because a 30 ms sleep under heavy load did not guarantee Tier-1 codegen.)*
 
-| Pattern / Path | Latency (`TC=0` / default) | Heap Alloc (`TC=0` / default) | `using` / `finally` Safe? | Supports `Result<T, E>`? |
+| Pattern / Path | Latency (`TC=0` / `default`) | Heap Alloc (`TC=0` / `default`) | `using` / `finally` Safe? | Supports `Result<T, E>`? |
 |---|---:|---:|:---:|:---:|
-| **`TryGetValue` 3-step ok** | **`15.6 ns`** / `35.8 ns` | **`0.0 B`** | Yes | **Yes (any arity)** |
-| **`TryGetValue` 3-step fail** | **`10.1 ns`** / `20.9 ns` | **`0.0 B`** | Yes | **Yes (any arity)** |
-| `async Result<T>` 3-step ok | `16.9 ns` / `60.5 ns` | **`0.0 B`** | Yes | No (arity 1 only) |
-| `async Result<T>` 3-step fail | `17.3 ns` / `50.2 ns` | **`0.0 B`** | **NO (skipped!)** | No (arity 1 only) |
-| `SafeResult<T>` 3-step ok | `17.1 ns` / `66.8 ns` | **`0.0 B`** | Yes | No (arity 1 only) |
-| `SafeResult<T>` 3-step fail (sentinel throw) | **`1,691.6 ns`** / **`1,915.3 ns`** (`167x` / `92x`) | **`72.0 B`** / `176.0 B` | Yes *(breaks `catch(Exception)`)* | No (arity 1 only) |
-| `ResultTask<T>` sync 3-step ok | `31.2 ns` / `92.7 ns` | **`0.0 B`** | Yes | No (arity 1 only) |
-| `ResultTask<T>` sync 3-step fail | `26.8 ns` / `83.7 ns` | **`0.0 B`** | **NO (skipped!)** | No (arity 1 only) |
-| `ResultTask<T>` suspended ok (intrusive pool) | `87.9 ns` / `224.1 ns` | **`0.0 B`** | Yes | No (arity 1 only) |
-| `ResultTask<T>` suspended fail (intrusive pool) | `96.0 ns` / `232.5 ns` | **`0.0 B`** | **NO (skipped!)** | No (arity 1 only) |
-| `ResultTask<T>` suspended cancel (OCE) | `4,056.6 ns` / `3,875.7 ns` | `928.0 B` / `632.0 B` | Yes | No (arity 1 only) |
+| **`TryGetValue` 3-step ok** | **`15.6 ns`** / `55.3 ns` | **`0.0 B`** | Yes | **Yes (any arity)** |
+| **`TryGetValue` 3-step fail** | **`10.1 ns`** / `31.5 ns` | **`0.0 B`** | Yes | **Yes (any arity)** |
+| `async Result<T>` 3-step ok | `16.9 ns` / `74.6 ns` | **`0.0 B`** | Yes | No (arity 1 only) |
+| `async Result<T>` 3-step fail | `17.3 ns` / `47.0 ns` | **`0.0 B`** | **NO (skipped!)** | No (arity 1 only) |
+| `SafeResult<T>` 3-step ok | `17.1 ns` / `62.7 ns` | **`0.0 B`** | Yes | No (arity 1 only) |
+| `SafeResult<T>` 3-step fail (sentinel throw) | **`1,691.6 ns`** / **`1,766.7 ns`** *(~`1.5–1.9 µs` across sessions)* | **`72.0 B`** / `176.0 B` | Yes *(breaks `catch(Exception)`)* | No (arity 1 only) |
+| `ResultTask<T>` sync 3-step ok | `31.2 ns` / `86.5 ns` | **`0.0 B`** | Yes | No (arity 1 only) |
+| `ResultTask<T>` sync 3-step fail | `26.8 ns` / `80.6 ns` | **`0.0 B`** | **NO (skipped!)** | No (arity 1 only) |
+| `ResultTask<T>` suspended ok (intrusive pool) | `87.9 ns` / `211.2 ns` | **`0.0 B`** | Yes | No (arity 1 only) |
+| `ResultTask<T>` suspended fail (intrusive pool) | `96.0 ns` / `219.5 ns` | **`0.0 B`** | **NO (skipped!)** | No (arity 1 only) |
+| `ResultTask<T>` suspended cancel (OCE) | `4,056.6 ns` / `3,561.7 ns` | `928.0 B` / `632.0 B` | Yes | No (arity 1 only) |
 
 - **Task (a) end-to-end allocations vs B1 `Baseline` (`232 B` / `416 B`):**
   - `LoadProfileAsync` using `res.Match(Ui.Welcome, e => e.Message)` under C# 9: **`296 B`** (`a/ok`), **`480 B`** (`a/invalid`) — **+64 B strictly from C# 9's uncached method-group delegate conversion `Ui.Welcome`** (method-group delegate caching was added in C# 11 / Roslyn 4.4, NOT in Unity 6 C# 9!).
