@@ -198,6 +198,114 @@ namespace NOPE.Tools.Tests
             Assert.That(() => System.Text.Json.JsonDocument.Parse(baseline.ToJson()).Dispose(), Throws.Nothing);
         }
 
+        [Test]
+        public void Baseline_Load_ReadsBackWhatToJsonWrote()
+        {
+            var baseline = new Baseline { CoverageRuns = 4, MutationRuns = 3, CoverageConfiguration = "Debug" };
+            var entry = baseline.Entry(new SourceKey("Sub/A.cs", BuildRegions.UniTask));
+            entry.Mutants.AddRange(new[] { 9, 9, 9 });
+            entry.Killed.AddRange(new[] { 6, 7, 6 });
+            entry.Lines.AddRange(new[] { 10, 10, 10, 10 });
+            entry.LinesCovered.AddRange(new[] { 8, 8, 8, 8 });
+            entry.Branches.AddRange(new[] { 4, 4, 4, 4 });
+            entry.BranchesCovered.AddRange(new[] { 2, 3, 3, 2 });
+            entry.Members = 5;
+            entry.Unreferenced = 1;
+            baseline.Entry(new SourceKey("NOPE.Analyzers/Rules.cs", BuildRegions.None)).Lines.Add(12);
+
+            var loaded = Baseline.Load(baseline.ToJson());
+
+            Assert.That(loaded.ToJson(), Is.EqualTo(baseline.ToJson()));
+            Assert.That(loaded.CoverageRuns, Is.EqualTo(4));
+            Assert.That(loaded.MutationRuns, Is.EqualTo(3));
+            Assert.That(loaded.CoverageConfiguration, Is.EqualTo("Debug"));
+            Assert.That(loaded.Entry(new SourceKey("Sub/A.cs", BuildRegions.UniTask)).Killed, Is.EqualTo(new[] { 6, 7 }), "a range is kept as its lowest and highest");
+        }
+
+        [Test]
+        public void Baseline_Load_RejectsAFileThatDoesNotSayItsRuns()
+        {
+            Assert.Throws<InvalidDataException>(() => Baseline.Load("{\"entries\": []}"));
+            Assert.Throws<InvalidDataException>(() => Baseline.Load(
+                new Baseline { CoverageRuns = 1, MutationRuns = 1, CoverageConfiguration = "Debug" }.ToJson().Replace("\"entries\": [", "\"entries\": [{\"file\": \"A.cs\", \"region\": \"none\", \"mutants\": 0, \"killed\": 0, \"lines\": 0, \"linesCovered\": 0, \"branches\": 0, \"branchesCovered\": 0, \"members\": 0, \"unreferenced\": 0}, {\"file\": \"A.cs\", \"region\": \"none\", \"mutants\": 0, \"killed\": 0, \"lines\": 0, \"linesCovered\": 0, \"branches\": 0, \"branchesCovered\": 0, \"members\": 0, \"unreferenced\": 0}", System.StringComparison.Ordinal)),
+                "an entry that appears twice");
+        }
+
+        [Test]
+        public void Baseline_Remove_DropsOnlyTheEntriesMeasuredOnTheTarget()
+        {
+            var keys = new[]
+            {
+                new SourceKey("Maybe/Maybe.cs", BuildRegions.None),
+                new SourceKey("Maybe/Maybe.cs", BuildRegions.UniTask),
+                new SourceKey("Maybe/Maybe.cs", BuildRegions.Awaitable),
+                new SourceKey("NOPE.Analyzers/Rules.cs", BuildRegions.None),
+            };
+
+            Assert.That(Kept(keys, Target.Analyzers), Is.EqualTo(new[] { keys[0], keys[1], keys[2] }));
+            Assert.That(Kept(keys, Target.UniTask), Is.EqualTo(new[] { keys[2], keys[3] }));
+            Assert.That(Kept(keys, Target.Awaitable), Is.EqualTo(new[] { keys[0], keys[1], keys[3] }));
+            Assert.That(Kept(keys, Target.Kit), Is.EqualTo(keys), "the kit has no baseline entries");
+        }
+
+        [Test]
+        public void Baseline_File_IsWhatTheToolWrites()
+        {
+            // The file says "do not edit by hand": reading it and writing it again must change nothing.
+            var text = File.ReadAllText(Path.Combine(Repository.Root, Baseline.RelativePath));
+
+            Assert.That(Baseline.Load(text).ToJson(), Is.EqualTo(text));
+        }
+
+        [Test]
+        public void Baseline_File_HasAnEntryForEverySourceOfTheAnalyzers()
+        {
+            var baseline = Baseline.Load(File.ReadAllText(Path.Combine(Repository.Root, Baseline.RelativePath)));
+            var sources = Directory.GetFiles(Path.Combine(Repository.Root, Target.Analyzers.SourceRoot, "NOPE.Analyzers"), "*.cs")
+                .Select(Path.GetFileName)
+                .Where(name => name != "AssemblyInfo.cs")
+                .Select(name => Target.AnalyzerFilePrefix + name)
+                .OrderBy(name => name, System.StringComparer.Ordinal)
+                .ToList();
+
+            Assert.That(baseline.Entries.Keys.Where(Target.Analyzers.Owns).Select(key => key.File), Is.EqualTo(sources), "AssemblyInfo.cs has only attributes: nothing to cover or mutate");
+            Assert.That(baseline.Entries.Where(pair => Target.Analyzers.Owns(pair.Key)).Select(pair => pair.Value.Lines.Max()), Is.All.GreaterThan(0));
+        }
+
+        [Test]
+        public void Targets_Analyzers_AreTheAnalyzerSourcesWithAllOfTheirTests()
+        {
+            var sources = SourceMap.Of(Repository.Root, Target.Analyzers);
+
+            Assert.That(Target.Named("analyzers"), Is.SameAs(Target.Analyzers));
+            Assert.That(Baseline.Targets, Is.EqualTo(new[] { Target.UniTask, Target.Awaitable, Target.Analyzers }));
+            Assert.That(sources.KeyOf(Path.Combine(Repository.Root, "dotnet", "src", "NOPE.Analyzers", "Rules.cs"), 1), Is.EqualTo(new SourceKey("NOPE.Analyzers/Rules.cs", BuildRegions.None)));
+            Assert.That(sources.KeyOf("/_/NOPE.Analyzers/Rules.cs", 1), Is.EqualTo(new SourceKey("NOPE.Analyzers/Rules.cs", BuildRegions.None)), "the mapped path of the Release build");
+            Assert.That(File.Exists(Path.Combine(Repository.Root, Target.Analyzers.TestProject, "NOPE.Analyzers.Tests.csproj")), Is.True);
+            Assert.That(File.Exists(Path.Combine(Repository.Root, "dotnet", "src", "NOPE.Analyzers", Target.Analyzers.Project)), Is.True);
+        }
+
+        [Test]
+        public void FilterOf_OnlyTheRuntimeLeavesTestsOut()
+        {
+            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.UniTask, "suite"), Is.EqualTo(NOPE.Tools.Measure.Program.SuiteFilter));
+            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.Awaitable, "suite"), Is.EqualTo(NOPE.Tools.Measure.Program.SuiteFilter));
+            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.Kit, "suite"), Is.Null);
+            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.Analyzers, "suite"), Is.Null);
+        }
+
+        private static List<SourceKey> Kept(IEnumerable<SourceKey> keys, Target removed)
+        {
+            var baseline = new Baseline { CoverageRuns = 1, MutationRuns = 1, CoverageConfiguration = "Debug" };
+            foreach (var key in keys)
+            {
+                baseline.Entry(key);
+            }
+
+            baseline.Remove(removed);
+            return baseline.Entries.Keys.ToList();
+        }
+
         private static string Mutant(int line, string status)
         {
             return "{\"id\": \"1\", \"mutatorName\": \"Arithmetic\", \"replacement\": \"x - 1\", \"status\": \"" + status

@@ -39,7 +39,8 @@ namespace NOPE.Analyzers
             var current = symbol.ContainingNamespace;
             for (var i = parts.Length - 1; i >= 0; i--)
             {
-                if (current == null || current.IsGlobalNamespace || current.Name != parts[i]) return false;
+                // The global namespace has an empty name, so a symbol in a shorter namespace stops here too.
+                if (current == null || current.Name != parts[i]) return false;
                 current = current.ContainingNamespace;
             }
 

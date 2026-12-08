@@ -37,9 +37,7 @@ namespace NOPE.Analyzers
         private static void Analyze(OperationAnalysisContext context, INamedTypeSymbol resultDefinition)
         {
             var dropped = ((IExpressionStatementOperation)context.Operation).Operation;
-            var type = ValueTypeOf(dropped);
-            if (type == null) return;
-            var result = ResultIn(type, resultDefinition);
+            var result = ResultIn(ValueTypeOf(dropped), resultDefinition);
             if (result == null) return;
 
             context.ReportDiagnostic(Diagnostic.Create(

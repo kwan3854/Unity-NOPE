@@ -213,6 +213,19 @@ public class Level
         }
 
         [Test]
+        public void SwallowedCancellation_LaterClauseThatLooksAtCancellation_DoesNotHelp()
+        {
+            // The first clause has already taken the exception: the filter below it never sees a cancellation.
+            Check.Members(@"
+    async Task A(CancellationToken token)
+    {
+        try { await WorkTask(); }
+        catch (Exception) { } // expect NOPE002
+        catch when (token.IsCancellationRequested) { throw; }
+    }");
+        }
+
+        [Test]
         public void SwallowedCancellation_CatchBlockThatOnlyLogs_IsReported()
         {
             Check.Members(@"

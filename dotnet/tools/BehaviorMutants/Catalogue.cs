@@ -14,11 +14,14 @@ namespace NOPE.Tools.BehaviorMutants
 
         public string Class { get; set; }
 
-        /// <summary>The source file, relative to <see cref="Catalogue.Root"/>.</summary>
+        /// <summary>The source file, relative to <see cref="Catalogue.RootOf"/>.</summary>
         public string File { get; set; }
 
         /// <summary>The #if region of the mutated code: none, NOPE_UNITASK or NOPE_AWAITABLE.</summary>
         public string Region { get; set; }
+
+        /// <summary>What the mutated code belongs to: <see cref="Catalogue.Runtime"/> (the field is absent) or <see cref="Catalogue.Analyzers"/>.</summary>
+        public string Target { get; set; } = Catalogue.Runtime;
 
         /// <summary>Text that selects the overload; empty means the start of the file.</summary>
         public string Anchor { get; set; }
@@ -40,6 +43,16 @@ namespace NOPE.Tools.BehaviorMutants
     {
         public const string RelativePath = "docs/testing/behavior-mutants.json";
 
+        /// <summary>The runtime in the package: the target of a mutant that names none.</summary>
+        public const string Runtime = "runtime";
+
+        /// <summary>The analyzers of the package (#146): sources in <see cref="AnalyzersRoot"/>, tests in dotnet/tests/NOPE.Analyzers.Tests.</summary>
+        public const string Analyzers = "analyzers";
+
+        public const string AnalyzersRoot = "dotnet/src/NOPE.Analyzers/";
+
+        private static readonly string[] KnownTargets = { Runtime, Analyzers };
+
         public const string Killed = "killed";
         public const string Survived = "survived";
 
@@ -54,8 +67,14 @@ namespace NOPE.Tools.BehaviorMutants
             Mutants = mutants;
         }
 
-        /// <summary>The directory the file names are relative to, itself relative to the repository root.</summary>
+        /// <summary>The directory the file names of the runtime mutants are relative to, itself relative to the repository root.</summary>
         public string Root { get; }
+
+        /// <summary>The directory the file name of <paramref name="mutant"/> is relative to, itself relative to the repository root.</summary>
+        public string RootOf(Mutant mutant)
+        {
+            return mutant.Target == Analyzers ? AnalyzersRoot : Root;
+        }
 
         public IReadOnlyList<Mutant> Mutants { get; }
 
@@ -78,6 +97,12 @@ namespace NOPE.Tools.BehaviorMutants
                 mutant.New = Required(element, "new", mutant.Id);
                 mutant.Description = Required(element, "description", mutant.Id);
                 if (element.TryGetProperty("added", out var added)) mutant.Added = added.GetString();
+                if (element.TryGetProperty("target", out var target))
+                {
+                    mutant.Target = target.GetString();
+                    if (!KnownTargets.Contains(mutant.Target)) throw new InvalidDataException(mutant.Id + ": \"target\" is \"" + mutant.Target + "\"; expected " + string.Join(" or ", KnownTargets) + ".");
+                    if (mutant.Target == Analyzers && mutant.Region != "none") throw new InvalidDataException(mutant.Id + ": the analyzers have no build regions; \"region\" must be none.");
+                }
                 foreach (var selection in TestSelection.All)
                 {
                     if (!element.TryGetProperty(selection.Field, out var recorded)) continue;

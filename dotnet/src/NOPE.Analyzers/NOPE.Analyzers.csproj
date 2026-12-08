@@ -28,13 +28,17 @@
 
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
-    <PathMap>$(MSBuildProjectDirectory)=/_/NOPE.Analyzers</PathMap>
   </PropertyGroup>
 
-  <!-- The shipped build has no PDB: nothing in the DLL then depends on where the sources are. Debug keeps one for coverage. -->
+  <!--
+    The shipped build has no PDB and maps its source directory to a fixed name: nothing in the DLL then
+    depends on where the sources are. Debug keeps the PDB with the real paths, which coverage needs to
+    find the sources (tools/Measure, target analyzers).
+  -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
+    <PathMap>$(MSBuildProjectDirectory)=/_/NOPE.Analyzers</PathMap>
   </PropertyGroup>
 
   <ItemGroup>

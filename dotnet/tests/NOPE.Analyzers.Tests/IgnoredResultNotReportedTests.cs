@@ -240,6 +240,48 @@ namespace Mine
         }
 
         [Test]
+        public void IgnoredResult_TaskTypeInAShorterOrLongerNamespace_IsNotUnwrapped()
+        {
+            Check.Source(World.Usings + @"
+public class Task<T> { }
+
+namespace Tasks
+{
+    public class Task<T> { }
+}
+
+namespace Threading.Tasks
+{
+    public struct ValueTask<T> { }
+}
+
+namespace Vendor.Cysharp.Threading.Tasks
+{
+    public struct UniTask<T> { }
+}
+
+namespace Mine
+{
+    public class Service
+    {
+        global::Task<Result<int, string>> A() => null;
+        global::Tasks.Task<Result<int, string>> B() => null;
+        global::Threading.Tasks.ValueTask<Result<int, string>> C() => default;
+        global::Vendor.Cysharp.Threading.Tasks.UniTask<Result<int, string>> D() => default;
+
+        void M()
+        {
+            A();
+            B();
+            C();
+            D();
+        }
+    }
+}
+");
+        }
+
+        [Test]
         public void IgnoredResult_PragmaAndSuppressMessage_Suppress()
         {
             Check.Members(@"

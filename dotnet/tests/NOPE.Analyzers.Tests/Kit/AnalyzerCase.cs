@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -132,6 +133,24 @@ namespace NOPE.Analyzers.Tests.Kit
                 .ThenBy(finding => finding.Id, StringComparer.Ordinal)
                 .ToList();
             return new Outcome(findings, compilerDiagnostics, Expected(compilation), Numbered());
+        }
+
+        /// <summary>
+        /// What each analyzer registered for this compilation, from the compiler's own telemetry:
+        /// "Name: N operation, M syntax node; ...", ordered by name.
+        /// </summary>
+        public string Actions()
+        {
+            var analyzers = _analyzers.IsDefault ? Shipped.Analyzers() : _analyzers;
+            var run = Compile().WithAnalyzers(analyzers);
+            run.GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
+            return string.Join("; ", analyzers
+                .OrderBy(analyzer => analyzer.GetType().Name, StringComparer.Ordinal)
+                .Select(analyzer =>
+                {
+                    var telemetry = run.GetAnalyzerTelemetryInfoAsync(analyzer, CancellationToken.None).GetAwaiter().GetResult();
+                    return analyzer.GetType().Name + ": " + telemetry.OperationActionsCount + " operation, " + telemetry.SyntaxNodeActionsCount + " syntax node";
+                }));
         }
 
         /// <summary>Runs the case and compares the reported lines with the markers.</summary>

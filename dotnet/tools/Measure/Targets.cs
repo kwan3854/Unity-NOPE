@@ -22,11 +22,23 @@ namespace NOPE.Tools.Measure
         /// <summary>The test kit as an assembly of its own, with its self-tests (mutation only).</summary>
         public static readonly Target Kit = new Target(
             "kit", "Assets/Tests/TestKit/", "NOPE.TestKit.csproj", "NOPE.TestKit",
-            "dotnet/tests/NOPE.TestKit.Tests", "NOPE.TestKit.Tests.dll", new[] { BuildRegions.None, BuildRegions.UniTask });
+            "dotnet/tests/NOPE.TestKit.Tests", "NOPE.TestKit.Tests.dll", new[] { BuildRegions.None, BuildRegions.UniTask }, false);
 
-        public static readonly IReadOnlyList<Target> All = new[] { UniTask, Awaitable, Kit };
+        /// <summary>
+        /// The analyzers that ship in the package (#146), with their tests on the oldest compiler a supported
+        /// editor has (Roslyn 3.8.0). The source root is dotnet/src/, so a file is named NOPE.Analyzers/Rules.cs:
+        /// that prefix keeps its baseline entries apart from the runtime's. The sources have no build regions.
+        /// </summary>
+        public static readonly Target Analyzers = new Target(
+            "analyzers", "dotnet/src/", "NOPE.Analyzers.csproj", "NOPE.Analyzers",
+            "dotnet/tests/NOPE.Analyzers.Tests", "NOPE.Analyzers.Tests.dll", new[] { BuildRegions.None }, false);
 
-        private Target(string name, string sourceRoot, string project, string assembly, string testProject, string testAssembly, IReadOnlyList<string> regions)
+        public static readonly IReadOnlyList<Target> All = new[] { UniTask, Awaitable, Kit, Analyzers };
+
+        /// <summary>The prefix of every file of <see cref="Analyzers"/>, and of no runtime file.</summary>
+        public const string AnalyzerFilePrefix = "NOPE.Analyzers/";
+
+        private Target(string name, string sourceRoot, string project, string assembly, string testProject, string testAssembly, IReadOnlyList<string> regions, bool hasRegions = true)
         {
             Name = name;
             SourceRoot = sourceRoot;
@@ -35,6 +47,7 @@ namespace NOPE.Tools.Measure
             TestProject = testProject;
             TestAssembly = testAssembly;
             Regions = regions;
+            HasRegions = hasRegions;
         }
 
         public string Name { get; }
@@ -55,6 +68,20 @@ namespace NOPE.Tools.Measure
 
         /// <summary>The build regions this target is the measurement for.</summary>
         public IReadOnlyList<string> Regions { get; }
+
+        /// <summary>False for sources that are not split into build regions (the kit, the analyzers): every line is in the region none.</summary>
+        public bool HasRegions { get; }
+
+        /// <summary>True for the runtime builds, whose public members are counted against the tests that reference them.</summary>
+        public bool IsRuntime => this == UniTask || this == Awaitable;
+
+        /// <summary>True when the baseline entry of <paramref name="key"/> is measured on this target.</summary>
+        public bool Owns(SourceKey key)
+        {
+            var analyzerFile = key.File.StartsWith(AnalyzerFilePrefix, StringComparison.Ordinal);
+            if (this == Analyzers) return analyzerFile;
+            return IsRuntime && !analyzerFile && Regions.Contains(key.Region);
+        }
 
         public static Target Named(string name)
         {
@@ -111,7 +138,7 @@ namespace NOPE.Tools.Measure
         private readonly bool _hasRegions;
 
         /// <param name="root">The absolute path of the source root.</param>
-        /// <param name="hasRegions">False for sources that are not split into build regions (the kit): every line is in the region none.</param>
+        /// <param name="hasRegions">False for sources that are not split into build regions (the kit, the analyzers): every line is in the region none.</param>
         public SourceMap(string root, bool hasRegions = true)
         {
             _root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -120,7 +147,7 @@ namespace NOPE.Tools.Measure
 
         public static SourceMap Of(string repository, Target target)
         {
-            return new SourceMap(Path.Combine(repository, target.SourceRoot), target != Target.Kit);
+            return new SourceMap(Path.Combine(repository, target.SourceRoot), target.HasRegions);
         }
 
         /// <summary>

@@ -77,6 +77,17 @@ namespace NOPE.Runtime.Core.Result
         }
 
         [Test]
+        public void Reach_AssemblyWithoutNope_RegistersNoAction()
+        {
+            // Not only silent: the analyzers do no work at all in an assembly that does not reference NOPE.
+            var without = AnalyzerCase.Of(Shapes + ResultType).Referencing(References.WithoutNope).Actions();
+            var with = AnalyzerCase.Of(Shapes).Actions();
+
+            Assert.AreEqual("IgnoredResultAnalyzer: 0 operation, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 syntax node", without);
+            Assert.AreEqual("IgnoredResultAnalyzer: 1 operation, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 1 syntax node", with);
+        }
+
+        [Test]
         public void Reach_NopeRuntimeItself_IsNotAnalyzed()
         {
             AnalyzerCase.Of(Shapes + ResultType).Named("NOPE.Runtime").Referencing(References.WithoutNope).Verify();
