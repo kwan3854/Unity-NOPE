@@ -145,7 +145,7 @@ Since #73 CI enforces the gates of [test-architecture.md §10](test-architecture
 | 11 | A Unity job ran and passed every smoke test of its flavor ([unity-smoke-tests.json](../../dotnet/tests/unity-smoke-tests.json), which must list exactly the `[UnityTest]`s of `Suite/UnitySmoke`) | every Unity job; *Suite gates* checks the list | `check_unity_test_set.py run` / `sources` | – |
 | 14 | Every file and folder under `Assets/Tests` has its `.meta`, and no `.meta` is orphaned | *Suite gates* | `check_suite_sources.py meta` | – |
 
-Gates 12 (allocation suite) and 13 (behavior mutants) are step 2 of #73. What the gates do not cover yet: gate 11 has no Unity 7 run (GameCI publishes no Unity 7 images; [ci-unity.md](../ci-unity.md)), and gate 9 has seeded-leak evidence from .NET, Mono and the IL2CPP player, not from Unity 7.
+Gates 12 (allocation suite) and 13 (behavior mutants) are step 2 of #73. What the gates do not cover yet: gate 11 has no Unity 7 run (GameCI publishes no Unity 7 images; [ci-unity.md](../ci-unity.md)), and gate 9 has seeded-leak evidence from .NET, Mono and the IL2CPP player, not from Unity 7: #134.
 
 **Mutation and coverage run only when needed.** On a pull request, *Suite gates* measures when the change touches `Packages/Unity-NOPE/Runtime`, `Assets/Tests`, `dotnet/`, `baseline.json`, `check_baseline.py` or `dotnet-ci.yml`; on a push or a manual run, always. Otherwise the job summary says so and shows the baseline. One coverage and one mutation run take about 2 minutes on the hosted runner.
 

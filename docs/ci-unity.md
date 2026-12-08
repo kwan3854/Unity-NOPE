@@ -175,4 +175,4 @@ The development project at the repository root targets Unity 6 (`6000.0.85f2`), 
 
 ## Notes on Unity 7 CoreCLR in CI
 
-GameCI does not yet publish official Docker images for Unity 7 alpha (`7000.0.0a*`). CoreCLR testing is therefore executed locally via `./scripts/test-coreclr` until official `unityci/editor` Unity 7 images become available, at which point a `coreclr` job can be added to `.github/workflows/unity-tests.yml`. Until then gate 11 has no Unity 7 run in CI, and gate 9 no Unity 7 evidence from CI (#73 follow-up: see the issue linked from docs/testing/README.md, "Gates").
+GameCI does not yet publish official Docker images for Unity 7 alpha (`7000.0.0a*`). CoreCLR testing is therefore executed locally via `./scripts/test-coreclr` until official `unityci/editor` Unity 7 images become available, at which point a `coreclr` job can be added to `.github/workflows/unity-tests.yml`. Until then gate 11 has no Unity 7 run in CI, and gate 9 no Unity 7 evidence from CI (#134).
