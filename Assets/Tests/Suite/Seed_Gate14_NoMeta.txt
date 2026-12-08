@@ -1,1 +1,0 @@
-seeded for #73: a file without its .meta

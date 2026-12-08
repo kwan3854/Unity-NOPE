@@ -56,29 +56,6 @@ namespace NOPE.Tests.Suite
         }
 #endif
 
-        [Test]
-        public void Seed_Gate7_BannedApis()
-        {
-            System.Threading.Thread.Sleep(1);
-            _ = Cysharp.Threading.Tasks.UniTask.Run(() => { });
-        }
-
-        [Test]
-        public async System.Threading.Tasks.Task Seed_Gate7_AnAsyncTest()
-        {
-            await System.Threading.Tasks.Task.CompletedTask;
-        }
-
-#if UNITY_5_3_OR_NEWER
-        private static Cysharp.Threading.Tasks.UniTask Seed_Gate7_UnityOnlyDelay() => Cysharp.Threading.Tasks.UniTask.Delay(1);
-#endif
-
-        [Test]
-        [Ignore("seeded: a skip without an issue number")]
-        public void Seed_Gate8_IgnoredWithoutAnIssue()
-        {
-        }
-
         private static IEnumerable<System.Type> TestTypes()
         {
             return typeof(SuiteConventionTests).Assembly.GetTypes().Where(t => t.IsClass);
