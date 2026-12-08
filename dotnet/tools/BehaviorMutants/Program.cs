@@ -215,18 +215,35 @@ namespace NOPE.Tools.BehaviorMutants
             }
 
             // The snapshot has dotnet/global.json: run from there, so that the pinned SDK is used.
-            var output = Shell.Execute("dotnet", arguments, Path.Combine(snapshot, "dotnet"), TestTimeout, out var timedOut, out _);
+            var output = Shell.Execute("dotnet", arguments, Path.Combine(snapshot, "dotnet"), TestTimeout, out var timedOut, out var exitCode);
+            return Classify(output, exitCode, timedOut);
+        }
+
+        /// <summary>
+        /// The verdict on one run of dotnet test. A failed test kills the mutant, and so does a run that
+        /// fails with no failed test: the summary line then says "Failed: 0" while the exit code is not 0,
+        /// because a [OneTimeTearDown] failed, such as the unobserved-exception fixture (gate 9). The
+        /// fixture is part of the suite, so a mutant that only it notices is killed.
+        /// </summary>
+        internal static TestRun Classify(string output, int exitCode, bool timedOut)
+        {
             if (timedOut) return new TestRun(Catalogue.Killed, "no result after " + TestTimeout.TotalMinutes + " minutes");
 
             var errors = Regex.Matches(output, @"error CS\d+[^\r\n]*");
             if (errors.Count > 0) return new TestRun("compile-error", string.Join("; ", errors.Take(2).Select(match => match.Value)));
 
             var summary = Regex.Match(output, @"Failed:\s+(\d+), Passed:\s+(\d+)");
-            if (!summary.Success) return new TestRun("unknown", output.Length > 600 ? output.Substring(output.Length - 600) : output);
+            if (!summary.Success)
+            {
+                return new TestRun("unknown", "exit code " + exitCode + ", no test summary: " + (output.Length > 600 ? output.Substring(output.Length - 600) : output));
+            }
 
             var failed = int.Parse(summary.Groups[1].Value, CultureInfo.InvariantCulture);
             var passed = int.Parse(summary.Groups[2].Value, CultureInfo.InvariantCulture);
-            return new TestRun(failed > 0 ? Catalogue.Killed : Catalogue.Survived, failed + " failed, " + passed + " passed");
+            var counts = failed + " failed, " + passed + " passed";
+            if (failed > 0) return new TestRun(Catalogue.Killed, counts);
+            if (exitCode != 0) return new TestRun(Catalogue.Killed, counts + ", exit code " + exitCode + ": a teardown failed (gate 9)");
+            return new TestRun(Catalogue.Survived, counts);
         }
 
         private static void Snapshot(string repository, string revision, string snapshot)
@@ -253,7 +270,7 @@ namespace NOPE.Tools.BehaviorMutants
             return 2;
         }
 
-        private sealed class TestRun
+        internal sealed class TestRun
         {
             public TestRun(string status, string detail)
             {

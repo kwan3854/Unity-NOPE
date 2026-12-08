@@ -29,6 +29,9 @@ namespace NOPE.Tools.BehaviorMutants
 
         public string Description { get; set; }
 
+        /// <summary>Where a mutant that is not one of the 72 of the audit comes from; null for those 72.</summary>
+        public string Added { get; set; }
+
         /// <summary>The recorded result per test selection ("suite", "legacy"): killed, survived or racy.</summary>
         public Dictionary<string, string> Recorded { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
     }
@@ -74,6 +77,7 @@ namespace NOPE.Tools.BehaviorMutants
                 mutant.Old = Required(element, "old", mutant.Id);
                 mutant.New = Required(element, "new", mutant.Id);
                 mutant.Description = Required(element, "description", mutant.Id);
+                if (element.TryGetProperty("added", out var added)) mutant.Added = added.GetString();
                 foreach (var selection in TestSelection.All)
                 {
                     if (!element.TryGetProperty(selection.Field, out var recorded)) continue;
@@ -107,8 +111,15 @@ namespace NOPE.Tools.BehaviorMutants
     /// <summary>Which tests run against the mutants, and the catalogue field that holds their recorded results.</summary>
     internal sealed class TestSelection
     {
-        /// <summary>Everything in dotnet/tests/NOPE.Tests: the suite and the legacy tests.</summary>
-        public static readonly TestSelection Suite = new TestSelection("suite", null);
+        /// <summary>
+        /// Namespaces whose tests are not tests of the runtime: the kit, its self-tests and the allocation suite
+        /// (the list of ApiScanner.NotTests). A mutant that only they notice is not a kill: the allocation suite,
+        /// for example, fails for any mutant that allocates, whatever its behavior.
+        /// </summary>
+        public static readonly IReadOnlyList<string> NotRuntimeTests = new[] { "NOPE.TestKit", "NOPE.Tests.Suite.Kit", "NOPE.Tests.Suite.Allocation" };
+
+        /// <summary>Every test in dotnet/tests/NOPE.Tests (the suite and the legacy tests) except <see cref="NotRuntimeTests"/>.</summary>
+        public static readonly TestSelection Suite = new TestSelection("suite", ExcludingNamespaces(NotRuntimeTests));
 
         /// <summary>Only the legacy tests (Assets/Tests/ResultTests, Assets/Tests/MaybeTests), as the audit ran them.</summary>
         public static readonly TestSelection Legacy = new TestSelection("legacy", "FullyQualifiedName!~NOPE.Tests.Suite");
@@ -125,6 +136,12 @@ namespace NOPE.Tools.BehaviorMutants
 
         /// <summary>The dotnet test filter, or null for every test.</summary>
         public string Filter { get; }
+
+        /// <summary>A dotnet test filter that leaves out the tests in these namespaces and below them.</summary>
+        public static string ExcludingNamespaces(IEnumerable<string> namespaces)
+        {
+            return string.Join("&", namespaces.Select(name => "FullyQualifiedName!~" + name + "."));
+        }
     }
 
     /// <summary>Applies a mutant to a source text.</summary>

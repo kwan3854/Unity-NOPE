@@ -25,12 +25,26 @@ namespace NOPE.Tools.Measure
     ///            --reuse-mutation takes the Stryker reports of earlier runs from dotnet/artifacts/measure.
     ///
     /// --tests legacy runs only the legacy tests (Assets/Tests/ResultTests, Assets/Tests/MaybeTests), as
-    /// the audit did; the default is every test of the test project.
+    /// the audit did; the default is every test of the test project except the kit's self-tests and the
+    /// allocation suite (SuiteFilter). The kit target runs all of its self-tests.
     /// Raw reports are kept under dotnet/artifacts/measure (not committed).
     /// </summary>
     internal static class Program
     {
         private const string LegacyFilter = "FullyQualifiedName!~NOPE.Tests.Suite";
+
+        /// <summary>
+        /// The tests of the runtime: every test of the test project except the kit's self-tests and the allocation
+        /// suite (<see cref="ApiScanner.NotTests"/>). They do not count toward the runtime's score (test-architecture.md §9).
+        /// </summary>
+        internal static readonly string SuiteFilter = string.Join("&", ApiScanner.NotTests.Select(name => "FullyQualifiedName!~" + name + "."));
+
+        /// <summary>The dotnet test filter of a target and a test selection; null runs every test.</summary>
+        internal static string FilterOf(Target target, string tests)
+        {
+            if (tests == "legacy") return LegacyFilter;
+            return target == Target.Kit ? null : SuiteFilter;
+        }
 
         private static int Main(string[] args)
         {
@@ -65,7 +79,7 @@ namespace NOPE.Tools.Measure
                 var target = Target.Named(Option(options, "--target", "unitask"));
                 var tests = Option(options, "--tests", "suite");
                 if (tests != "suite" && tests != "legacy") return Usage("unknown test selection: " + tests);
-                var filter = tests == "legacy" ? LegacyFilter : null;
+                var filter = FilterOf(target, tests);
                 var configuration = Option(options, "--configuration", "Debug");
                 var runs = int.Parse(Option(options, "--runs", args[0] == "baseline" ? "5" : "1"), CultureInfo.InvariantCulture);
 
@@ -145,7 +159,7 @@ namespace NOPE.Tools.Measure
                 for (var run = 1; run <= runs; run++)
                 {
                     var directory = Path.Combine(Artifacts(repository), "coverage-" + target.Name + "-suite-" + configuration + "-" + run.ToString(CultureInfo.InvariantCulture));
-                    baseline.AddCoverage(target, Coverage.Read(Coverage.Run(repository, target, configuration, null, directory), sources));
+                    baseline.AddCoverage(target, Coverage.Read(Coverage.Run(repository, target, configuration, SuiteFilter, directory), sources));
                 }
 
                 Console.WriteLine("== " + target.Name + ": mutation, " + mutationRuns.ToString(CultureInfo.InvariantCulture) + " run(s) ==");
@@ -154,7 +168,7 @@ namespace NOPE.Tools.Measure
                     var directory = MutationDirectory(repository, target, "suite", run);
                     var report = Path.Combine(directory, "reports", "mutation-report.json");
                     if (reuseMutation && File.Exists(report)) Console.WriteLine("REUSING " + report + " (written " + File.GetLastWriteTime(report).ToString("u", CultureInfo.InvariantCulture) + ")");
-                    else report = Mutation.Run(repository, target, null, directory);
+                    else report = Mutation.Run(repository, target, SuiteFilter, directory);
                     baseline.AddMutation(target, Mutation.Read(report, sources));
                 }
 

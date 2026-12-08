@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NOPE.Tools.ApiCoverage;
 using NOPE.Tools.BehaviorMutants;
 using NUnit.Framework;
@@ -88,12 +89,67 @@ namespace NOPE.Tools.Tests
         public void Catalogue_HoldsThe72MutantsOfTheAudit()
         {
             var catalogue = LoadCatalogue();
+            var audit = catalogue.Mutants.Where(mutant => mutant.Added == null).ToList();
 
             Assert.That(catalogue.Root, Is.EqualTo("Packages/Unity-NOPE/Runtime/Core/"));
-            Assert.That(catalogue.Mutants.Count, Is.EqualTo(72));
             Assert.That(catalogue.Mutants.Select(mutant => mutant.Id), Is.Unique);
-            Assert.That(catalogue.Mutants.Count(mutant => mutant.Region == BuildRegions.None), Is.EqualTo(36));
-            Assert.That(catalogue.Mutants.Count(mutant => mutant.Region == BuildRegions.UniTask), Is.EqualTo(36));
+            Assert.That(audit.Count, Is.EqualTo(72));
+            Assert.That(audit.Count(mutant => mutant.Region == BuildRegions.None), Is.EqualTo(36));
+            Assert.That(audit.Count(mutant => mutant.Region == BuildRegions.UniTask), Is.EqualTo(36));
+        }
+
+        [Test]
+        public void Catalogue_MutantsAddedAfterTheAudit()
+        {
+            var added = LoadCatalogue().Mutants.Where(mutant => mutant.Added != null).Select(mutant => mutant.Id);
+
+            // D15 is mutant M11 of the review of PR #124: the UniTask X7 test did not notice it.
+            Assert.That(added, Is.EqualTo(new[] { "D15" }));
+        }
+
+        [Test]
+        public void Catalogue_NoDoubleInvocationMutantAllocates()
+        {
+            // The allocation suite is not in the suite selection, but a mutant that allocates would still be
+            // killed by any allocation assertion that a test of the runtime makes: invoke twice without new.
+            var allocating = LoadCatalogue().Mutants
+                .Where(mutant => mutant.Class == "double-invocation" && Regex.IsMatch(mutant.New, @"\bnew\b"))
+                .Select(mutant => mutant.Id);
+
+            Assert.That(allocating, Is.Empty);
+        }
+
+        [Test]
+        public void SuiteSelection_LeavesOutTheTestsThatAreNotTestsOfTheRuntime()
+        {
+            // The allocation suite fails for any mutant that allocates, whatever it does: B02 and B06 were killed only by it.
+            Assert.That(TestSelection.NotRuntimeTests, Is.EqualTo(ApiScanner.NotTests));
+            Assert.That(
+                TestSelection.Suite.Filter,
+                Is.EqualTo("FullyQualifiedName!~NOPE.TestKit.&FullyQualifiedName!~NOPE.Tests.Suite.Kit.&FullyQualifiedName!~NOPE.Tests.Suite.Allocation."));
+            Assert.That(NOPE.Tools.Measure.Program.SuiteFilter, Is.EqualTo(TestSelection.Suite.Filter), "Measure measures the same tests");
+            Assert.That(TestSelection.Legacy.Filter, Is.EqualTo("FullyQualifiedName!~NOPE.Tests.Suite"));
+        }
+
+        [TestCase("Passed!  - Failed:     0, Passed:   670, Skipped:     0, Total:   670", 0, "survived", "0 failed, 670 passed")]
+        [TestCase("Failed!  - Failed:     2, Passed:   668, Skipped:     0, Total:   670", 1, "killed", "2 failed, 668 passed")]
+        [TestCase(
+            "Passed!  - Failed:     0, Passed:   670, Skipped:     0, Total:   670", 1, "killed", "0 failed, 670 passed, exit code 1: a teardown failed (gate 9)",
+            Description = "the unobserved-exception fixture fails in [OneTimeTearDown]: no test failed, the run did")]
+        [TestCase("C.cs(1,1): error CS0103: The name 'x' does not exist", 1, "compile-error", "error CS0103: The name 'x' does not exist")]
+        [TestCase("Build FAILED.", 1, "unknown", "exit code 1, no test summary: Build FAILED.")]
+        public void Classify_ADotnetTestRun(string output, int exitCode, string status, string detail)
+        {
+            var run = NOPE.Tools.BehaviorMutants.Program.Classify(output, exitCode, false);
+
+            Assert.That(run.Status, Is.EqualTo(status));
+            Assert.That(run.Detail, Is.EqualTo(detail));
+        }
+
+        [Test]
+        public void Classify_ARunWithoutAResultInTime_IsAKill()
+        {
+            Assert.That(NOPE.Tools.BehaviorMutants.Program.Classify("", -1, true).Status, Is.EqualTo(Catalogue.Killed));
         }
 
         [Test]
@@ -112,7 +168,8 @@ namespace NOPE.Tools.Tests
         [Test]
         public void Catalogue_RecordsTheLegacyResultOfTheAudit()
         {
-            var legacy = LoadCatalogue().Mutants.ToLookup(mutant => mutant.Recorded[TestSelection.Legacy.Field], mutant => mutant.Id);
+            var legacy = LoadCatalogue().Mutants.Where(mutant => mutant.Added == null)
+                .ToLookup(mutant => mutant.Recorded[TestSelection.Legacy.Field], mutant => mutant.Id);
 
             // 38 of 72 killed (docs/testing/audit.md, section 4). Four of the 34 others are killed only when the
             // thread pool is slow, because a legacy test then observes an action that was not awaited.
