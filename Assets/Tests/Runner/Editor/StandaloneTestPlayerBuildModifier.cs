@@ -18,7 +18,6 @@ namespace NOPE.Tests.Runner.Editor
         private const string BuildPathArg = "-nopeBuildTestPlayer";
         private const string BackendArg = "-nopeScriptingBackend";
         private const string BuildTargetArg = "-nopeBuildTarget";
-        private const string DefinesArg = "-nopeDefines";
 
         private static bool s_DecoupledBuild;
         private static string s_OutputPath;
@@ -30,9 +29,8 @@ namespace NOPE.Tests.Runner.Editor
         {
             string outputPath = GetArgValue(BuildPathArg);
             string backendStr = GetArgValue(BackendArg);
-            string definesStr = GetArgValue(DefinesArg);
 
-            if (string.IsNullOrEmpty(outputPath) && string.IsNullOrEmpty(backendStr) && string.IsNullOrEmpty(definesStr))
+            if (string.IsNullOrEmpty(outputPath) && string.IsNullOrEmpty(backendStr))
             {
                 s_DecoupledBuild = false;
                 return playerOptions;
@@ -42,7 +40,8 @@ namespace NOPE.Tests.Runner.Editor
             {
                 if (!string.IsNullOrEmpty(backendStr))
                 {
-                    if (!Enum.TryParse(backendStr, ignoreCase: true, out ScriptingImplementation targetBackend))
+                    if (!Enum.TryParse(backendStr, ignoreCase: true, out ScriptingImplementation targetBackend) ||
+                        !Enum.IsDefined(typeof(ScriptingImplementation), targetBackend))
                     {
                         string available = string.Join(", ", Enum.GetNames(typeof(ScriptingImplementation)));
                         throw new ArgumentException(
@@ -56,18 +55,14 @@ namespace NOPE.Tests.Runner.Editor
                         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, targetBackend);
                         s_ChangedBackend = true;
                     }
-                }
 
-                if (!string.IsNullOrEmpty(definesStr))
-                {
-                    string[] extraDefines = definesStr
-                        .Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries)
-                        .Select(d => d.Trim())
-                        .Where(d => d.Length > 0)
-                        .ToArray();
-                    if (extraDefines.Length > 0)
+                    ScriptingImplementation actualBackend = PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone);
+                    if (actualBackend != targetBackend)
                     {
-                        playerOptions.extraScriptingDefines = extraDefines;
+                        throw new InvalidOperationException(
+                            $"[NOPE-TEST] Failed to switch Standalone scripting backend to {targetBackend}: " +
+                            $"Unity {Application.unityVersion} kept {actualBackend}. " +
+                            $"Verify that {targetBackend} is supported by this Editor version and its build module is installed.");
                     }
                 }
 
@@ -80,9 +75,14 @@ namespace NOPE.Tests.Runner.Editor
                     playerOptions.options &= ~(BuildOptions.AutoRunPlayer | BuildOptions.ConnectToHost | BuildOptions.WaitForPlayerConnection);
 
                     string targetStr = GetArgValue(BuildTargetArg);
-                    if (!string.IsNullOrEmpty(targetStr) &&
-                        Enum.TryParse(targetStr, ignoreCase: true, out BuildTarget parsedTarget))
+                    if (!string.IsNullOrEmpty(targetStr))
                     {
+                        if (!Enum.TryParse(targetStr, ignoreCase: true, out BuildTarget parsedTarget) ||
+                            !Enum.IsDefined(typeof(BuildTarget), parsedTarget))
+                        {
+                            throw new ArgumentException($"[NOPE-TEST] Unknown build target '{targetStr}'.");
+                        }
+
                         playerOptions.target = parsedTarget;
                     }
                     else

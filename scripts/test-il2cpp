@@ -12,6 +12,7 @@ BUILD_TARGET=$(default_standalone_target)
 SCRIPTING_BACKEND="IL2CPP"
 DEFINES_OVERRIDE="${NOPE_DEFINES:-}"
 TEST_FILTER=""
+PLAYER_TIMEOUT="${NOPE_PLAYER_TIMEOUT:-300}"
 RESULTS_DIR="$REPO_ROOT/TestResults"
 BUILD_ROOT="$REPO_ROOT/Builds/TestPlayers"
 
@@ -29,6 +30,7 @@ Options:
   --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
   --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
   --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
+  --timeout <seconds>     Standalone player execution timeout in seconds (default: 300)
   --results-dir <dir>     Output directory for XML results and logs (default: TestResults/)
   --build-dir <dir>       Output directory for built player (default: Builds/TestPlayers/)
   -h, --help              Show this help
@@ -43,6 +45,7 @@ while [ $# -gt 0 ]; do
         --awaitable)   DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
         --defines)     require_option_value "$1" $#; DEFINES_OVERRIDE="$2"; shift 2 ;;
         --filter)      require_option_value "$1" $#; TEST_FILTER="$2"; shift 2 ;;
+        --timeout)     require_option_value "$1" $#; PLAYER_TIMEOUT="$2"; shift 2 ;;
         --results-dir) require_option_value "$1" $#; RESULTS_DIR="$2"; shift 2 ;;
         --build-dir)   require_option_value "$1" $#; BUILD_ROOT="$2"; shift 2 ;;
         -h|--help)     usage; exit 0 ;;
@@ -58,7 +61,7 @@ UNITY_EXE=$(find_unity_binary "$EDITOR_ARG")
 mkdir -p "$RESULTS_DIR/logs" "$BUILD_ROOT"
 
 # Unconditionally back up ProjectSettings.asset because StandaloneTestPlayerBuildModifier
-# temporarily switches Standalone scripting backend to IL2CPP during the build.
+# temporarily switches Standalone scripting backend during the build.
 backup_project_settings "$REPO_ROOT"
 
 BACKEND_LC=$(printf '%s' "$SCRIPTING_BACKEND" | tr '[:upper:]' '[:lower:]')
@@ -73,6 +76,7 @@ PLAYER_DIR="$BUILD_ROOT/${BUILD_TARGET}_${SCRIPTING_BACKEND}${SUFFIX}"
 PLAYER_PATH="$PLAYER_DIR/NOPETestPlayer${EXT}"
 BUILD_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-build${SUFFIX}.log"
 RUN_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-player${SUFFIX}.log"
+STDOUT_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-player${SUFFIX}.stdout.log"
 RESULTS_XML="$RESULTS_DIR/${BACKEND_LC}-standalone${SUFFIX}.xml"
 
 rm -rf "$PLAYER_DIR" "$RESULTS_XML"
@@ -104,17 +108,19 @@ if [ "$BUILD_RC" -ne 0 ]; then
 fi
 
 PLAYER_BIN=$(resolve_player_executable "$PLAYER_PATH" "$BUILD_TARGET")
-echo "[NOPE] Executing standalone $SCRIPTING_BACKEND test player: $PLAYER_BIN"
+echo "[NOPE] Executing standalone $SCRIPTING_BACKEND test player (timeout=${PLAYER_TIMEOUT}s): $PLAYER_BIN"
 
 PLAYER_RC=0
-"$PLAYER_BIN" \
+run_player_with_timeout "$PLAYER_TIMEOUT" "$STDOUT_LOG" \
+    "$PLAYER_BIN" \
     -batchmode \
     -nographics \
     -nopeTestResults "$RESULTS_XML" \
+    -nopeExpectedBackend "$SCRIPTING_BACKEND" \
     -logFile "$RUN_LOG" || PLAYER_RC=$?
 
 PARSE_RC=0
-parse_and_check_nunit_xml "$RESULTS_XML" "${SCRIPTING_BACKEND}/${BUILD_TARGET}${SUFFIX}" "0" || PARSE_RC=$?
+parse_and_check_nunit_xml "$RESULTS_XML" "${SCRIPTING_BACKEND}/${BUILD_TARGET}${SUFFIX}" "0" "$SCRIPTING_BACKEND" || PARSE_RC=$?
 
 if [ "$PLAYER_RC" -ne 0 ]; then
     echo "[NOPE] Standalone player exited with code $PLAYER_RC (see $RUN_LOG)" >&2

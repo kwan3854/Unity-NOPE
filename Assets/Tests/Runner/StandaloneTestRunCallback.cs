@@ -13,11 +13,14 @@ namespace NOPE.Tests.Runner
     public sealed class StandaloneTestRunCallback : ITestRunCallback
     {
         private const string ResultsArg = "-nopeTestResults";
+        private const string ExpectedBackendArg = "-nopeExpectedBackend";
         private const string NUnitEngineVersion = "3.5.0.0";
         private const string TimeFormat = "u";
 
         private ITest _rootTest;
         private string _resultsPath;
+        private string _expectedBackend;
+        private bool _backendMismatch;
 
         public void RunStarted(ITest testsToRun)
         {
@@ -38,22 +41,25 @@ namespace NOPE.Tests.Runner
             }
 
             _rootTest = testsToRun;
+            _expectedBackend = GetArgValue(ExpectedBackendArg);
 
-            string backend =
-#if ENABLE_IL2CPP
-                "IL2CPP";
-#elif ENABLE_CORECLR
-                "CoreCLR";
-#elif ENABLE_MONO
-                "Mono";
-#else
-                "Unknown";
-#endif
-
+            string actualBackend = GetCompiledBackend();
             Console.WriteLine(
                 $"[NOPE-TEST] RuntimeInfo: Unity={Application.unityVersion} Platform={Application.platform} " +
-                $"Backend={backend} Framework=\"{RuntimeInformation.FrameworkDescription}\" " +
+                $"Backend={actualBackend} Framework=\"{RuntimeInformation.FrameworkDescription}\" " +
                 $"CLR={Environment.Version} Arch={RuntimeInformation.ProcessArchitecture}");
+
+            if (!string.IsNullOrEmpty(_expectedBackend) &&
+                !string.Equals(NormalizeBackend(_expectedBackend), actualBackend, StringComparison.OrdinalIgnoreCase))
+            {
+                _backendMismatch = true;
+                Console.WriteLine(
+                    $"[NOPE-TEST] ERROR: Runtime backend mismatch. Expected={_expectedBackend} Actual={actualBackend} " +
+                    $"(Framework=\"{RuntimeInformation.FrameworkDescription}\").");
+                Application.Quit(3);
+                return;
+            }
+
             Console.WriteLine($"[NOPE-TEST] RunStarted: TestCases={testsToRun.TestCaseCount}");
         }
 
@@ -94,12 +100,23 @@ namespace NOPE.Tests.Runner
                 return;
             }
 
-            if (testResults.Test != _rootTest)
+            if (_backendMismatch)
             {
+                Application.Quit(3);
+                return;
+            }
+
+            if (_rootTest != null && testResults.Test != _rootTest)
+            {
+                Console.WriteLine(
+                    $"[NOPE-TEST] ERROR: RunFinished received unexpected test root '{testResults.Test?.FullName}' " +
+                    $"(expected '{_rootTest.FullName}').");
+                Application.Quit(3);
                 return;
             }
 
             int total = testResults.PassCount + testResults.FailCount + testResults.SkipCount + testResults.InconclusiveCount;
+            string actualBackend = GetCompiledBackend();
 
             try
             {
@@ -114,7 +131,7 @@ namespace NOPE.Tests.Runner
                     var testRunNode = new TNode("test-run");
                     testRunNode.AddAttribute("id", "2");
                     testRunNode.AddAttribute("testcasecount", total.ToString());
-                    testRunNode.AddAttribute("result", testResults.ResultState.Status.ToString());
+                    testRunNode.AddAttribute("result", testResults.ResultState.ToString());
                     testRunNode.AddAttribute("total", total.ToString());
                     testRunNode.AddAttribute("passed", testResults.PassCount.ToString());
                     testRunNode.AddAttribute("failed", testResults.FailCount.ToString());
@@ -123,6 +140,9 @@ namespace NOPE.Tests.Runner
                     testRunNode.AddAttribute("asserts", testResults.AssertCount.ToString());
                     testRunNode.AddAttribute("engine-version", NUnitEngineVersion);
                     testRunNode.AddAttribute("clr-version", Environment.Version.ToString());
+                    testRunNode.AddAttribute("scripting-backend", actualBackend);
+                    testRunNode.AddAttribute("runtime-framework", RuntimeInformation.FrameworkDescription);
+                    testRunNode.AddAttribute("unity-version", Application.unityVersion);
                     testRunNode.AddAttribute("start-time", testResults.StartTime.ToString(TimeFormat));
                     testRunNode.AddAttribute("end-time", testResults.EndTime.ToString(TimeFormat));
                     testRunNode.AddAttribute("duration", testResults.Duration.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -133,7 +153,7 @@ namespace NOPE.Tests.Runner
                 }
 
                 Console.WriteLine(
-                    $"[NOPE-TEST] RunFinished: Result={testResults.ResultState.Status} " +
+                    $"[NOPE-TEST] RunFinished: Backend={actualBackend} Result={testResults.ResultState} " +
                     $"Total={total} Passed={testResults.PassCount} Failed={testResults.FailCount} " +
                     $"Skipped={testResults.SkipCount} Inconclusive={testResults.InconclusiveCount} " +
                     $"Duration={testResults.Duration:F3}s XML={_resultsPath}");
@@ -154,6 +174,28 @@ namespace NOPE.Tests.Runner
 
             int exitCode = (testResults.FailCount > 0 || testResults.ResultState.Status == TestStatus.Failed) ? 2 : 0;
             Application.Quit(exitCode);
+        }
+
+        private static string GetCompiledBackend()
+        {
+#if ENABLE_IL2CPP
+            return "IL2CPP";
+#elif ENABLE_CORECLR
+            return "CoreCLR";
+#elif ENABLE_MONO
+            return "Mono";
+#else
+            return "Unknown";
+#endif
+        }
+
+        private static string NormalizeBackend(string value)
+        {
+            if (string.Equals(value, "Mono2x", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Mono";
+            }
+            return value;
         }
 
         private static string GetArgValue(string flag)

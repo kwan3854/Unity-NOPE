@@ -6,7 +6,7 @@ This repository includes `.github/workflows/unity-tests.yml` to run the Unity-NO
   - `2022.3.62f2` (minimum supported version in `Packages/Unity-NOPE/package.json`)
   - `6000.0.85f2` (Unity 6000.0 LTS, matching `ProjectSettings/ProjectVersion.txt`)
   - `6000.6.12f1` (latest Unity 6000.x)
-- **IL2CPP (Standalone Linux Player)** on `6000.0.85f2` using the `unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4` container image and Unity Test Framework's decoupled standalone player runner.
+- **IL2CPP (Standalone Linux Player)** on `6000.0.85f2` using the `unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4` container image, `game-ci/unity-test-runner`'s `testMode: standalone`, and NOPE's `-nopeScriptingBackend IL2CPP` build modifier.
 
 When Unity license secrets are not configured in GitHub Actions (or on pull requests from forks where secrets are unavailable), the `unity-credentials` gate job succeeds with a visible notice and skips the Unity jobs cleanly.
 
@@ -59,13 +59,13 @@ In your GitHub repository go to **Settings → Secrets and variables → Actions
 Trigger **Actions → Unity Runtime Tests (Mono & IL2CPP) → Run workflow** on `develop`. Confirm that:
 
 1. `Check Unity license secrets` reports credentials detected.
-2. All three Mono matrix jobs (`2022.3.62f2`, `6000.0.85f2`, `6000.6.12f1`) and `IL2CPP (Linux Standalone Player)` execute and upload NUnit 3 XML artifacts.
+2. All three Mono matrix jobs (`2022.3.62f2`, `6000.0.85f2`, `6000.6.12f1`) and `IL2CPP (Linux Standalone Player)` execute and upload NUnit 3 XML artifacts. Note that until issue #54 (unobserved `UniTask` exceptions in existing async tests) is resolved, `il2cpp-player-tests` is marked `continue-on-error: true` because GC finalizer timing produces non-deterministic test failures on IL2CPP. Also note that the `2022.3.62f2` and Linux IL2CPP CI legs will be exercised for the first time once secrets are added.
 
 ---
 
 ## Local Testing Commands
 
-You can run the exact same runtime matrix locally on macOS or Linux without Docker:
+Local runner scripts exercise Mono (`6000.0.85f2`), macOS/Linux IL2CPP standalone players (`6000.0.85f2`), and Unity 7 CoreCLR (`7000.0.0a23`) directly without Docker (whereas CI covers Linux Mono across `2022.3`/`6000.0`/`6000.6` and Linux IL2CPP):
 
 ```sh
 # Mono (EditMode + PlayMode in Unity 6000.0 LTS Editor)

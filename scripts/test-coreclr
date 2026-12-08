@@ -13,6 +13,7 @@ PLAYER_BACKEND="CoreCLR"
 BUILD_TARGET=$(default_standalone_target)
 DEFINES_OVERRIDE="${NOPE_DEFINES:-}"
 TEST_FILTER=""
+PLAYER_TIMEOUT="${NOPE_PLAYER_TIMEOUT:-300}"
 RESULTS_DIR="$REPO_ROOT/TestResults"
 STAGING_DIR="$REPO_ROOT/Builds/Unity7Project"
 IN_PLACE=0
@@ -33,6 +34,7 @@ Options:
   --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
   --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
   --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
+  --timeout <seconds>     Standalone player execution timeout in seconds (default: 300)
   --results-dir <dir>     Output directory for XML results and logs (default: TestResults/)
   --in-place              Run directly against the repository root instead of Builds/Unity7Project
   -h, --help              Show this help
@@ -48,6 +50,7 @@ while [ $# -gt 0 ]; do
         --awaitable)   DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
         --defines)     require_option_value "$1" $#; DEFINES_OVERRIDE="$2"; shift 2 ;;
         --filter)      require_option_value "$1" $#; TEST_FILTER="$2"; shift 2 ;;
+        --timeout)     require_option_value "$1" $#; PLAYER_TIMEOUT="$2"; shift 2 ;;
         --results-dir) require_option_value "$1" $#; RESULTS_DIR="$2"; shift 2 ;;
         --in-place)    IN_PLACE=1; shift ;;
         -h|--help)     usage; exit 0 ;;
@@ -60,7 +63,26 @@ case "$MODE" in
     *) echo "Error: Invalid --mode '$MODE'. Expected one of: editor, player, all." >&2; exit 2 ;;
 esac
 
+if [ "$IN_PLACE" = "0" ] && ! command -v python3 >/dev/null 2>&1; then
+    echo "Error: python3 is required to prepare the isolated Unity 7 staging manifest (or pass --in-place)." >&2
+    exit 1
+fi
+
 UNITY_EXE=$(find_unity_binary "$EDITOR_ARG")
+
+# Fail fast if the resolved Editor binary is not Unity 7 (7000.x), e.g. when UNITY_BIN points at Unity 6.
+DETECTED_VER=$(detect_unity_version "$UNITY_EXE" || true)
+if [ -n "$DETECTED_VER" ]; then
+    case "$DETECTED_VER" in
+        7000.*) ;;
+        *)
+            echo "Error: scripts/test-coreclr requires a Unity 7 (7000.x) Editor, but '$UNITY_EXE' is version '$DETECTED_VER'." >&2
+            echo "Unset UNITY_BIN or point it to a Unity 7000.x Editor." >&2
+            exit 3
+            ;;
+    esac
+fi
+
 mkdir -p "$RESULTS_DIR/logs"
 
 PROJECT_DIR="$REPO_ROOT"
@@ -97,7 +119,7 @@ if [ -n "$DEFINES_OVERRIDE" ]; then
     apply_standalone_defines "$PROJECT_DIR" "$DEFINES_OVERRIDE"
 fi
 
-echo "[NOPE] Using Unity 7 Editor: $UNITY_EXE"
+echo "[NOPE] Using Unity 7 Editor (${DETECTED_VER:-unknown version}): $UNITY_EXE"
 OVERALL_RC=0
 
 if [ "$MODE" = "editor" ] || [ "$MODE" = "all" ]; then
@@ -121,9 +143,13 @@ if [ "$MODE" = "editor" ] || [ "$MODE" = "all" ]; then
     echo "[NOPE] Running Unity 7 Editor PlayMode tests..."
     _rc=0
     "$@" || _rc=$?
+    _vrc=0
+    verify_coreclr_editor_run "$EDITOR_XML" "$EDITOR_LOG" || _vrc=$?
     _prc=0
     parse_and_check_nunit_xml "$EDITOR_XML" "Unity7/PlayMode${SUFFIX}" "0" || _prc=$?
-    if [ "$_rc" -ne 0 ]; then
+    if [ "$_vrc" -ne 0 ]; then
+        OVERALL_RC="$_vrc"
+    elif [ "$_rc" -ne 0 ]; then
         echo "[NOPE] Unity 7 Editor PlayMode exited with code $_rc (see $EDITOR_LOG)" >&2
         OVERALL_RC="$_rc"
     elif [ "$_prc" -ne 0 ]; then
@@ -138,6 +164,7 @@ if [ "$MODE" = "player" ] || [ "$MODE" = "all" ]; then
     PLAYER_PATH="$PLAYER_DIR/NOPETestPlayer${EXT}"
     BUILD_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-build${SUFFIX}.log"
     RUN_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-run${SUFFIX}.log"
+    STDOUT_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-run${SUFFIX}.stdout.log"
     PLAYER_XML="$RESULTS_DIR/coreclr-standalone-${BACKEND_LC}${SUFFIX}.xml"
 
     rm -rf "$PLAYER_DIR" "$PLAYER_XML"
@@ -166,15 +193,17 @@ if [ "$MODE" = "player" ] || [ "$MODE" = "all" ]; then
         OVERALL_RC="$_brc"
     else
         PLAYER_BIN=$(resolve_player_executable "$PLAYER_PATH" "$BUILD_TARGET")
-        echo "[NOPE] Executing Unity 7 $PLAYER_BACKEND standalone test player: $PLAYER_BIN"
+        echo "[NOPE] Executing Unity 7 $PLAYER_BACKEND standalone test player (timeout=${PLAYER_TIMEOUT}s): $PLAYER_BIN"
         _rrc=0
-        "$PLAYER_BIN" \
+        run_player_with_timeout "$PLAYER_TIMEOUT" "$STDOUT_LOG" \
+            "$PLAYER_BIN" \
             -batchmode \
             -nographics \
             -nopeTestResults "$PLAYER_XML" \
+            -nopeExpectedBackend "$PLAYER_BACKEND" \
             -logFile "$RUN_LOG" || _rrc=$?
         _prc=0
-        parse_and_check_nunit_xml "$PLAYER_XML" "Unity7/${PLAYER_BACKEND}/${BUILD_TARGET}${SUFFIX}" "0" || _prc=$?
+        parse_and_check_nunit_xml "$PLAYER_XML" "Unity7/${PLAYER_BACKEND}/${BUILD_TARGET}${SUFFIX}" "0" "$PLAYER_BACKEND" || _prc=$?
         if [ "$_rrc" -ne 0 ]; then
             echo "[NOPE] Unity 7 player exited with code $_rrc (see $RUN_LOG)" >&2
             OVERALL_RC="$_rrc"
