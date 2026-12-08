@@ -63,7 +63,7 @@ namespace NOPE.Tests.Suite.Allocation
         /// in the CoreCLR player.
         /// </summary>
         protected const string EnumeratorOnTheStack =
-            "the editor of Unity 7 (alpha, .NET 10) allocates nothing here: its JIT keeps the enumerator of an array on the stack where the call site knows the array; the player allocates it";
+            "the editor of Unity 7 (alpha, .NET 10) allocates nothing here and its player allocates the enumerator: .NET 10 can keep the enumerator of an array on the stack, and of the two only the editor was seen to do it";
 
         /// <summary>What MapSafe and BindSafe allocate on success: they pass a lambda to Result.Of.</summary>
         protected const string SafeClosure = "a closure over the callback and the result (40 B) and its delegate (64 B) (#99)";
