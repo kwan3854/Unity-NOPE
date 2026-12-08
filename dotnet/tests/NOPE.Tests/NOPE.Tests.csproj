@@ -20,7 +20,7 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RootNamespace>NOPE.Tests</RootNamespace>
-    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK;NOPE_WEBREQUEST_SUPPORT;NOPE_JSONSERIALIZE_SUPPORT</DefineConstants>
     <!-- The shared test sources follow Unity conventions; report their warnings, do not fail on them. -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>

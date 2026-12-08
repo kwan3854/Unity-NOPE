@@ -6,7 +6,7 @@
   -->
   <PropertyGroup>
     <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
-    <DefineConstants>$(DefineConstants);NOPE_AWAITABLE</DefineConstants>
+    <DefineConstants>$(DefineConstants);NOPE_AWAITABLE;NOPE_WEBREQUEST_SUPPORT;NOPE_JSONSERIALIZE_SUPPORT</DefineConstants>
   </PropertyGroup>
 
   <Import Project="../../build/NOPE.SuiteTests.props" />

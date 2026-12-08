@@ -35,6 +35,9 @@
         "dependencies": {
           "System.Runtime.CompilerServices.Unsafe": "4.5.3"
         }
+      },
+      "unityengine.moduledoubles": {
+        "type": "Project"
       }
     }
   }

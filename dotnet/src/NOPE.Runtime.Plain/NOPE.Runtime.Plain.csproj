@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <NopeDefines></NopeDefines>
+    <!-- Also without Unity's built-in modules: the build of a project that disabled them (only NopeError of the adapters). -->
+    <NopeModules>false</NopeModules>
   </PropertyGroup>
   <Import Project="../../build/NOPE.Runtime.targets" />
 </Project>

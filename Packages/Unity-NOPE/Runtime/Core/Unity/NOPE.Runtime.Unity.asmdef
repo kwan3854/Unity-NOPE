@@ -1,0 +1,28 @@
+{
+    "name": "NOPE.Runtime.Unity",
+    "rootNamespace": "NOPE.Runtime.Unity",
+    "references": [
+        "NOPE.Runtime",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.modules.unitywebrequest",
+            "expression": "",
+            "define": "NOPE_WEBREQUEST_SUPPORT"
+        },
+        {
+            "name": "com.unity.modules.jsonserialize",
+            "expression": "",
+            "define": "NOPE_JSONSERIALIZE_SUPPORT"
+        }
+    ],
+    "noEngineReferences": false
+}

@@ -1,0 +1,19 @@
+NOPE.Runtime.Unity.NopeError
+NOPE.Runtime.Unity.NopeError.Equals(NOPE.Runtime.Unity.NopeError other) -> bool
+NOPE.Runtime.Unity.NopeError.Kind.get -> NOPE.Runtime.Unity.NopeErrorKind
+NOPE.Runtime.Unity.NopeError.Message.get -> string
+NOPE.Runtime.Unity.NopeError.NopeError() -> void
+NOPE.Runtime.Unity.NopeError.NopeError(NOPE.Runtime.Unity.NopeErrorKind kind, string message, long responseCode = 0) -> void
+NOPE.Runtime.Unity.NopeError.ResponseCode.get -> long
+NOPE.Runtime.Unity.NopeErrorKind
+NOPE.Runtime.Unity.NopeErrorKind.ConnectionError = 1 -> NOPE.Runtime.Unity.NopeErrorKind
+NOPE.Runtime.Unity.NopeErrorKind.DataProcessingError = 3 -> NOPE.Runtime.Unity.NopeErrorKind
+NOPE.Runtime.Unity.NopeErrorKind.EmptyJson = 4 -> NOPE.Runtime.Unity.NopeErrorKind
+NOPE.Runtime.Unity.NopeErrorKind.InvalidJson = 5 -> NOPE.Runtime.Unity.NopeErrorKind
+NOPE.Runtime.Unity.NopeErrorKind.None = 0 -> NOPE.Runtime.Unity.NopeErrorKind
+NOPE.Runtime.Unity.NopeErrorKind.ProtocolError = 2 -> NOPE.Runtime.Unity.NopeErrorKind
+override NOPE.Runtime.Unity.NopeError.Equals(object obj) -> bool
+override NOPE.Runtime.Unity.NopeError.GetHashCode() -> int
+override NOPE.Runtime.Unity.NopeError.ToString() -> string
+static NOPE.Runtime.Unity.NopeError.operator !=(NOPE.Runtime.Unity.NopeError left, NOPE.Runtime.Unity.NopeError right) -> bool
+static NOPE.Runtime.Unity.NopeError.operator ==(NOPE.Runtime.Unity.NopeError left, NOPE.Runtime.Unity.NopeError right) -> bool

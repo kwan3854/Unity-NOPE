@@ -88,7 +88,9 @@ namespace NOPE.Tools.ApiCoverage
                     members[member.Name] = member;
                 }
 
-                foreach (var field in type.Fields.Where(f => f.IsPublic && !f.IsSpecialName))
+                // Not constants (an enum's members, #147): the compiler copies their value into the code that
+                // uses them, so no test can reference one.
+                foreach (var field in type.Fields.Where(f => f.IsPublic && !f.IsSpecialName && !f.IsLiteral))
                 {
                     var member = new ApiMember(field.FullName, type.FullName);
                     if (locate) Locate(member, null, field.Name, documents);

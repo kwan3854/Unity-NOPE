@@ -151,8 +151,12 @@
       "nope.runtime": {
         "type": "Project",
         "dependencies": {
-          "UniTask": "[2.5.10, )"
+          "UniTask": "[2.5.10, )",
+          "UnityEngine.ModuleDoubles": "[1.0.0, )"
         }
+      },
+      "unityengine.moduledoubles": {
+        "type": "Project"
       }
     },
     "net9.0": {
@@ -305,8 +309,12 @@
       "nope.runtime": {
         "type": "Project",
         "dependencies": {
-          "UniTask": "[2.5.10, )"
+          "UniTask": "[2.5.10, )",
+          "UnityEngine.ModuleDoubles": "[1.0.0, )"
         }
+      },
+      "unityengine.moduledoubles": {
+        "type": "Project"
       }
     }
   }
