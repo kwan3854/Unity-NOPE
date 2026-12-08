@@ -1,0 +1,15 @@
+# Unity 6000.0.85f2, csc 4.3.1-3.22526.13 (41a5af9d), -langversion:9.0, Unity's references (base-6000.0.rsp)
+PolyA: compiles
+PolyB: compiles
+PolyAi: compiles
+PolyBi: compiles
+## consumer references two packages that both declare a PUBLIC IsExternalInit
+C1_public_noown: ERROR
+    Consumer.cs(4,25): error CS0518: Predefined type 'System.Runtime.CompilerServices.IsExternalInit' is not defined or imported
+C2_public_own: compiles
+## consumer references one package with a PUBLIC IsExternalInit
+C5_onepublic_noown: compiles
+## consumer references two packages that both declare an INTERNAL IsExternalInit
+C3_internal_noown: ERROR
+    Consumer.cs(4,25): error CS0518: Predefined type 'System.Runtime.CompilerServices.IsExternalInit' is not defined or imported
+C4_internal_own: compiles

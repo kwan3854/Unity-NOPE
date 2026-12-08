@@ -1,0 +1,10 @@
+result=Succeeded
+unity=6000.0.85f2
+backend=IL2CPP
+stripping=Minimal
+il2cppCompilerConfiguration=Release
+il2cppCodeGeneration=OptimizeSpeed
+development=false
+errors=0
+sizeBytes=607515857
+seconds=405

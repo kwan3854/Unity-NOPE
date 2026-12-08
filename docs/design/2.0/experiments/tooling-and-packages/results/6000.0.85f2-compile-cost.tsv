@@ -1,0 +1,8 @@
+# INVALID: taken 2026-12-08 under load average > 200 (about 15 agents running Unity, disk nearly full); keep only as a record. Re-run with run-cost.sh on a quiet machine.
+run	variant	cscMs(Bee)	scriptCompilationSeconds(log)	unityExit
+1	nogen	3093	5.312435s	exit=0 seconds=22
+2	gen	7241	12.366076s	exit=0 seconds=34
+3	nogen	636	5.540241s	exit=0 seconds=24
+4	gen	340	4.640712s	exit=0 seconds=25
+5	nogen	7459	12.353643s	exit=0 seconds=28
+6	gen	2994	11.206903s	exit=0 seconds=31

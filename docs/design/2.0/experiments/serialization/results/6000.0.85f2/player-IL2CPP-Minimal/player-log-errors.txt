@@ -1,0 +1,1 @@
+Curl error 42: Callback aborted

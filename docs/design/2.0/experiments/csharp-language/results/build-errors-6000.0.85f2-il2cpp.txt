@@ -1,0 +1,5 @@
+Error: IL2CPP error (no further information about what managed code was being converted is available)
+System.AggregateException: One or more errors occurred. (Unable to cast object of type 'Unity.IL2CPP.DataModel.MethodRefOnTypeInst' to type 'Unity.IL2CPP.DataModel.MethodDefinition'.)
+ ---> System.InvalidCastException: Unable to cast object of type 'Unity.IL2CPP.DataModel.MethodRefOnTypeInst' to type 'Unity.IL2CPP.DataModel.MethodDefinition'.
+   at Unity.IL2CPP.DataModel.BuildLogic.Populaters.DefinitionPopulater.PopulateCustomAttrProvider(CecilSourcedAssemblyData assemblyData, ICustomAttributeProvider customAttrProvider) in <unity-ci-build>/il2cpp/Unity.IL2CPP.DataModel/BuildLogic.Populaters/DefinitionPopulater.cs:line 275
+   at Unity.IL2CPP.DataModel.BuildLogic.Populaters.DefinitionPopulater.PopulateTypeDef(TypeContext context, UnderConstructionMember`2 type) in <unity-ci-build>/il2cpp/Unity.IL2CPP.DataModel/BuildLogic.Populaters/DefinitionPopulater.cs:line 132

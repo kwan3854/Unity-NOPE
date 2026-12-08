@@ -1,0 +1,19 @@
+exit=0 seconds=71
+# file -> silenced ID(s):
+#   Assets/.globalconfig -> PV43W1 
+#   Assets/Default.globalconfig -> PV43M3 
+#   Assets/Probe.globalconfig -> PV43W2 
+#   Assets/AppRef/.globalconfig -> PV43M1 
+#   Assets/AppNoRef/AppNoRef.globalconfig -> PV43M2 
+#   LocalPackages/com.probe.pkgplain/Runtime/PkgPlain.globalconfig -> PV43M5 
+#   Assets/.editorconfig -> PV43M4 
+The root folder may contain only these .globalconfig files: Default.globalconfig, Assembly-CSharp.globalconfig, Assembly-CSharp-firstpass.globalconfig, Assembly-CSharp-Editor.globalconfig, and Assembly-CSharp-Editor-firstpass.globalconfig.
+# V43 diagnostics per source folder (absent ID = silenced):
+Assets/AppIndirect: PV43M1 PV43M2 PV43M5 PV43W2
+Assets/AppNoRef: PV43M1 PV43M3 PV43M5 PV43W2
+Assets/AppRef: PV43M1 PV43M2 PV43M3 PV43M5 PV43W2
+Assets/Scripts: PV43M1 PV43M2 PV43M5 PV43W2
+LocalPackages/com.probe.pkga: PV43M1 PV43M2 PV43M4 PV43M5 PV43W1 PV43W2
+LocalPackages/com.probe.pkgplain: PV43M1 PV43M2 PV43M3 PV43M4 PV43W1 PV43W2
+# analyzer-config arguments passed to the compiler:
+(none in Bee rsp files)

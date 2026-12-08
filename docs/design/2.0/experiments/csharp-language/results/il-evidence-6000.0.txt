@@ -1,0 +1,37 @@
+# IL of Library/ScriptAssemblies/LangProbe.Features.dll compiled by Unity 6000.0.85f2 (csc.rsp -langversion:preview), disassembled with the Editor's MonoBleedingEdge/bin/monodis
+## module initializer: global .cctor
+
+    // method line 1
+    .method private static hidebysig specialname rtspecialname 
+           default void '.cctor' ()  cil managed 
+    {
+        // Method begins at RVA 0x2050
+	// Code size 6 (0x6)
+	.maxstack 8
+	IL_0000:  call void class LangProbe.c09_module_initializer.Probe::Init()
+	IL_0005:  ret 
+    } // end of global method .cctor
+## [SkipLocalsInit] Sum(): '.locals' without 'init'
+           default int32 Sum ()  cil managed 
+    {
+        .custom instance void class System.Runtime.CompilerServices.SkipLocalsInitAttribute::'.ctor'() =  (01 00 00 00 ) // ....
+
+        // Method begins at RVA 0x3ac0
+	// Code size 103 (0x67)
+	.maxstack 2
+	.locals (
+		valuetype [mscorlib]System.Span`1<int32>	V_0,
+		int32	V_1,
+		valuetype [mscorlib]System.Span`1<int32>	V_2,
+		int32	V_3,
+## ref field emitted as int32& field (c11_ref_fields)
+4948-	IL_0002:  ldarg.1 
+4949:	IL_0003:  stfld int32& LangProbe.c11_ref_fields.RefBox::Target
+4950-	IL_0008:  ret 
+--
+4979-	IL_000b:  ldloc.1 
+4980:	IL_000c:  ldfld int32& LangProbe.c11_ref_fields.RefBox::Target
+4364:  .class public auto ansi abstract sealed beforefieldinit Target
+4365-  	extends [netstandard]System.Object
+4366-  {
+4367-

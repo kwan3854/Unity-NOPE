@@ -1,0 +1,99 @@
+        // ---- A ----
+        public Opt<int> a_int;
+        public Opt<float> a_float;
+        public Opt<string> a_string;
+        public Opt<Vector3> a_vec3;
+        public Opt<MyEnum> a_enum;
+        public Opt<GameObject> a_go;
+        public Opt<MyScriptableObject> a_so;
+        public Opt<MySerializableClass> a_class;
+        public Opt<MySerializableStruct> a_struct;
+        public Opt<Opt<int>> a_optOpt;
+        public Opt<int>[] a_array;
+        public List<Opt<int>> a_list;
+        public Opt<List<int>> a_optList;
+        public Opt<int[]> a_optArray;
+        public Opt<AnimationCurve> a_curve;
+        public OptInClass a_inClass;
+        public OptInStruct a_inStruct;
+        public Opt<Opt<Opt<Opt<Opt<Opt<Opt<Opt<Opt<Opt<Opt<int>>>>>>>>>>> a_deep11;
+        public Node a_recursive;
+        public Opt<string> a_stringSomeNull;     // set to Some(null)
+        public Opt<GameObject> a_goSomeNull;     // set to Some(null)
+        public Opt<MySerializableClass> a_classNone;  // left default: None with a null class value
+        public Opt<int[]> a_arrayNone;           // left default: None with a null array
+        [SerializeField] private Opt<int> a_private;
+        // ---- B ----
+        public ROpt<int> b_readonlyStruct;
+        public PropOpt<int> b_propPrivateSet;
+        public InitOpt<int> b_propInit;
+        public GetOnlyOpt<int> b_propGetOnly;
+        public CondOpt<int> b_condAttr;
+        public EfOpt<int> b_engineFreePublic;
+        public EfCondOpt<int> b_engineFreeCond;
+        // ---- C ----
+        private int c_privateNoAttr = 1;
+        [NonSerialized] public int c_nonSerialized = 2;
+        public static int c_static = 3;
+        public const int c_const = 4;
+        public int c_property { get; set; } = 5;
+        [SerializeField] private int c_privateWithAttr = 6;
+        public readonly int c_publicReadonly = 7;
+        [SerializeField] private readonly int c_readonlyWithAttr = 8;
+        [field: SerializeField] public int c_autoProp { get; set; } = 9;
+        protected int c_protected = 10;
+        internal int c_internal = 11;
+        // ---- D ----
+        public int? d_nullableInt;
+        public Vector3? d_nullableVec;
+        public Nullable<MySerializableStruct> d_nullableStruct;
+        public (int, string) d_tuple;
+        public KeyValuePair<int, string> d_kvp;
+        public Dictionary<int, string> d_dict;
+        public Dictionary<string, Opt<int>> d_dictOpt;
+        [SerializeField] public Dictionary<int, string> d_dictSF;          // Unity 6.6+ documents opt-in dictionary serialization
+        [SerializeField] public Dictionary<string, Opt<int>> d_dictOptSF;
+        public RecClass d_recClass;
+        public RecPos d_recPos;
+        public RecProp d_recProp;
+#if UNITY_7000_0_OR_NEWER
+        public RecStruct d_recStruct;
+        public RecStructPos d_recStructPos;
+#endif
+        public Box<int> d_boxInt;
+        public EfPlainClass d_efPlainOptedIn;     // 6000.3+: [assembly: MakeSerializable(typeof(EfPlainClass))] in SerProbe
+        public EfPlainClass2 d_efPlainControl;    // no [Serializable], nobody opts it in
+        public Res<int, string> d_resIntString;
+        public Res<GameObject, MyErrorEnum> d_resGoErr;
+        // ---- E ----
+        [SerializeReference] public IThing e_null;
+        [SerializeReference] public IThing e_plain;
+        [SerializeReference] public IThing e_generic;
+        [SerializeReference] public object e_objectClass;
+        [SerializeReference] public object e_objectBoxedInt;
+        [SerializeReference] public IThing e_structBoxed;
+        [SerializeReference] public AbstractThing e_abstract;
+        [SerializeReference] public List<IThing> e_list;
+        [SerializeReference] public IThing e_missing;
+        [SerializeReference] public IThing e_shared1;
+        [SerializeReference] public IThing e_shared2;
+        [SerializeReference] public IOptional e_optNone;
+        [SerializeReference] public IOptional e_optSome;
+        [SerializeReference] public object e_efPlainOptedIn;   // EfPlainClass (MakeSerializable on 6000.3+)
+        [SerializeReference] public object e_efPlainControl;   // EfPlainClass2 (no [Serializable], not opted in)
+        // ---- F ----
+        public Opt<int> f_initSome = new Opt<int>(5);
+        public Opt<int> f_noInit;
+        public Opt<string> f_stringInit = new Opt<string>("init");
+        public int f_plainInit = 42;
+        // ---- drawer tests ----
+        public OptB<int> dr_optB;
+        public OptClosed<int> dr_closedInt;
+        public OptClosed<string> dr_closedString;
+        public GBox<int> dr_gbox;
+        public IntGBox dr_intGBox;
+        public GBoxNC<int> dr_gboxNC;
+        public IntGBoxNC dr_intGBoxNC;
+        public PkgOpt<int> dr_pkgInt;
+        public PkgOpt<string> dr_pkgString;
+        public PkgOpt2<int> dr_pkg2Int;

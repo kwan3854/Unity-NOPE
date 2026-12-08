@@ -1,0 +1,13 @@
+# Unity 7000.0.0a23, csc 5.6.0-2.26377.103 (e730f1db756d11c93f246830ba7b94ee6fcf4b94), -langversion:9.0, Unity's references (base.rsp)
+PolyA: compiles
+PolyB: compiles
+PolyAi: compiles
+PolyBi: compiles
+## consumer references two packages that both declare a PUBLIC IsExternalInit
+C1_public_noown: compiles
+C2_public_own: compiles
+## consumer references one package with a PUBLIC IsExternalInit
+C5_onepublic_noown: compiles
+## consumer references two packages that both declare an INTERNAL IsExternalInit
+C3_internal_noown: compiles
+C4_internal_own: compiles

@@ -1,0 +1,2 @@
+exit=0 seconds=635
+PROBE_BUILD result=Succeeded errors=0 warnings=640 seconds=396.8 backend=CoreCLR stripping=Disabled

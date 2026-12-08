@@ -1,0 +1,24 @@
+== 6000.0.85f2 Contents/Managed/UnityEngine/UnityEditor.CoreModule.dll
+Enter Play Mode Settings
+When entering Play Mode
+Reload options when entering Play Mode.
+Reload Domain and Scene
+Reload Scene only
+Reload Domain only
+Do not reload Domain or Scene
+== 6000.3.30f1 Contents/Resources/Scripting/Managed/UnityEngine/UnityEditor.CoreModule.dll
+Enter Play Mode Settings
+When entering Play Mode
+Reload options when entering Play Mode.
+Reload Domain and Scene
+Reload Scene only
+Reload Domain only
+Do not reload Domain or Scene
+== 7000.0.0a23 Contents/Resources/Scripting/Managed/UnityEngine/UnityEditor.CoreModule.dll
+Enter Play Mode Settings
+When entering Play Mode
+Reload options when entering Play Mode.
+Reload Code and Scene
+Reload Scene only
+Reload Code only
+Do not reload Code or Scene

@@ -1,0 +1,66 @@
+seq	ms	frame	tid	main	playing	domain	session	group	cell	event	detail
+2	16398863640.9	1	1	1	0	007563	setup	editor	-	project-settings-before-driver	enterPlayModeOptionsEnabled=True enterPlayModeOptions=DisableDomainReload
+5	16398867981.7	0	1	1	0	007563	s1-dr-on	editor	-	call	EditorApplication.EnterPlaymode() enterPlayModeOptionsEnabled=False enterPlayModeOptions=None
+16	16398886670.7	2	1	1	1	eed17a	s1-dr-on	env	-	runtime	unity=7000.0.0a23 backend=CoreCLR framework=.NET 10.0.10-dev editor=True debugBuild=True platform=OSXEditor unitask=0.0.0.0 plan=matrix boots=1
+1495	16398906241.5	0	1	1	0	eed17a	s2-dr-off	editor	-	call	EditorApplication.EnterPlaymode() enterPlayModeOptionsEnabled=True enterPlayModeOptions=DisableDomainReload
+1507	16398906329.7	2	1	1	1	eed17a	s2-dr-off	env	-	runtime	unity=7000.0.0a23 backend=CoreCLR framework=.NET 10.0.10-dev editor=True debugBuild=True platform=OSXEditor unitask=0.0.0.0 plan=matrix boots=2
+3004	16398925272.9	0	1	1	0	eed17a	s3-dr-off	editor	-	call	EditorApplication.EnterPlaymode() enterPlayModeOptionsEnabled=True enterPlayModeOptions=DisableDomainReload
+3019	16398925659.2	2	1	1	1	eed17a	s3-dr-off	env	-	runtime	unity=7000.0.0a23 backend=CoreCLR framework=.NET 10.0.10-dev editor=True debugBuild=True platform=OSXEditor unitask=0.0.0.0 plan=observe boots=3
+1315	16398901329.9	25667	1	1	1	eed17a	s1-dr-on	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=1 destroyed=False ctx=UnitySynchronizationContext
+1423	16398901634.3	1	1	1	0	eed17a	s1-dr-on	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=2 destroyed=True ctx=UnitySynchronizationContext
+1426	16398901634.4	1	1	1	0	eed17a	s1-dr-on	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=1 destroyed=True ctx=UnitySynchronizationContext
+1435	16398901709.2	1	1	1	0	eed17a	s1-edit	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=4 destroyed=True ctx=UnitySynchronizationContext
+1436	16398901709.4	1	1	1	0	eed17a	s1-edit	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=2 destroyed=True ctx=UnitySynchronizationContext
+1438	16398902405.7	3	1	1	0	eed17a	s1-edit	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=10 destroyed=True ctx=UnitySynchronizationContext
+1440	16398902881.2	3	1	1	0	eed17a	s1-edit	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=10 destroyed=True ctx=UnitySynchronizationContext
+1497	16398906247.8	1	1	1	0	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=50 destroyed=True ctx=UnitySynchronizationContext
+1502	16398906326.7	1	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=51 destroyed=True ctx=UnitySynchronizationContext
+1503	16398906326.7	1	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=35 destroyed=True ctx=UnitySynchronizationContext
+1616	16398906371.1	50	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=100 destroyed=True ctx=UnitySynchronizationContext
+1664	16398907041.9	950	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=1000 destroyed=True ctx=UnitySynchronizationContext
+1916	16398910820.5	9950	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=10000 destroyed=True ctx=UnitySynchronizationContext
+1957	16398912029.8	10618	1	1	1	eed17a	s2-dr-off+cleanup	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=10668 destroyed=True ctx=UnitySynchronizationContext
+1958	16398912090.5	10986	1	1	1	eed17a	s2-dr-off+cleanup	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=99 destroyed=True ctx=UnitySynchronizationContext
+2049	16398912398.9	10987	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=11037 destroyed=True ctx=UnitySynchronizationContext
+2050	16398912398.9	10987	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=100 destroyed=True ctx=UnitySynchronizationContext
+2146	16398913896.4	12799	1	1	1	eed17a	s2-dr-off+cleanup	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=12849 destroyed=True ctx=UnitySynchronizationContext
+2193	16398914252.9	13439	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=13489 destroyed=True ctx=UnitySynchronizationContext
+2300	16398915859.9	15418	1	1	1	eed17a	s2-dr-off+cleanup	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=15468 destroyed=True ctx=UnitySynchronizationContext
+2342	16398915942.6	15689	1	1	1	eed17a	s2-dr-off+cleanup	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=132 destroyed=True ctx=UnitySynchronizationContext
+2388	16398916042.2	15690	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=15740 destroyed=True ctx=UnitySynchronizationContext
+2389	16398916042.3	15690	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=133 destroyed=True ctx=UnitySynchronizationContext
+2532	16398917827.5	17726	1	1	1	eed17a	s2-dr-off+cleanup	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=17776 destroyed=True ctx=UnitySynchronizationContext
+2578	16398917971.1	18059	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=18109 destroyed=True ctx=UnitySynchronizationContext
+2726	16398919302.6	21081	1	1	1	eed17a	s2-dr-off+cleanup	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=21131 destroyed=True ctx=UnitySynchronizationContext
+2727	16398919376.2	21246	1	1	1	eed17a	s2-dr-off+cleanup	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=164 destroyed=True ctx=UnitySynchronizationContext
+2740	16398919442.0	21247	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=21297 destroyed=True ctx=UnitySynchronizationContext
+2741	16398919442.1	21247	1	1	1	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=165 destroyed=True ctx=UnitySynchronizationContext
+2830	16398920704.9	24473	1	1	1	eed17a	s2-dr-off	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=1 destroyed=False ctx=UnitySynchronizationContext
+2931	16398920879.1	1	1	1	0	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=24523 destroyed=True ctx=UnitySynchronizationContext
+2932	16398920879.1	1	1	1	0	eed17a	s2-dr-off	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=2 destroyed=True ctx=UnitySynchronizationContext
+2933	16398920879.2	1	1	1	0	eed17a	s2-dr-off	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=181 destroyed=True ctx=UnitySynchronizationContext
+2936	16398920879.5	1	1	1	0	eed17a	s2-dr-off	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=1 destroyed=True ctx=UnitySynchronizationContext
+2941	16398920952.8	1	1	1	0	eed17a	s2-edit	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=24525 destroyed=True ctx=UnitySynchronizationContext
+2942	16398920953.3	1	1	1	0	eed17a	s2-edit	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=4 destroyed=True ctx=UnitySynchronizationContext
+2943	16398920953.4	1	1	1	0	eed17a	s2-edit	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=2 destroyed=True ctx=UnitySynchronizationContext
+2944	16398920953.5	1	1	1	0	eed17a	s2-edit	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=182 destroyed=True ctx=UnitySynchronizationContext
+2947	16398921368.2	2	1	1	0	eed17a	s2-edit	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=10 destroyed=True ctx=UnitySynchronizationContext
+2950	16398922021.8	2	1	1	0	eed17a	s2-edit	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=10 destroyed=True ctx=UnitySynchronizationContext
+3006	16398925282.7	1	1	1	0	eed17a	s3-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=24576 destroyed=True ctx=UnitySynchronizationContext
+3007	16398925283.2	1	1	1	0	eed17a	s3-dr-off	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=55 destroyed=True ctx=UnitySynchronizationContext
+3012	16398925655.9	1	1	1	1	eed17a	s3-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=24577 destroyed=True ctx=UnitySynchronizationContext
+3013	16398925656.0	1	1	1	1	eed17a	s3-dr-off	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=56 destroyed=True ctx=UnitySynchronizationContext
+3014	16398925656.0	1	1	1	1	eed17a	s3-dr-off	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=39 destroyed=True ctx=UnitySynchronizationContext
+3015	16398925656.1	1	1	1	1	eed17a	s3-dr-off	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=219 destroyed=True ctx=UnitySynchronizationContext
+3025	16398925664.3	45	1	1	1	eed17a	s3-dr-off	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=100 destroyed=True ctx=UnitySynchronizationContext
+3026	16398925792.6	945	1	1	1	eed17a	s3-dr-off	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=1000 destroyed=True ctx=UnitySynchronizationContext
+3027	16398928944.9	9945	1	1	1	eed17a	s3-dr-off	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=10000 destroyed=True ctx=UnitySynchronizationContext
+3037	16398929658.0	1	1	1	0	eed17a	s3-dr-off	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=35488 destroyed=True ctx=UnitySynchronizationContext
+3038	16398929658.2	1	1	1	0	eed17a	s3-dr-off	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=10967 destroyed=True ctx=UnitySynchronizationContext
+3039	16398929658.4	1	1	1	0	eed17a	s3-dr-off	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=261 destroyed=True ctx=UnitySynchronizationContext
+3040	16398929658.5	1	1	1	0	eed17a	s3-dr-off	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=81 destroyed=True ctx=UnitySynchronizationContext
+3044	16398929743.8	1	1	1	0	eed17a	s3-edit	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=35490 destroyed=True ctx=UnitySynchronizationContext
+3045	16398929747.2	1	1	1	0	eed17a	s3-edit	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=10969 destroyed=True ctx=UnitySynchronizationContext
+3046	16398929747.4	1	1	1	0	eed17a	s3-edit	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=82 destroyed=True ctx=UnitySynchronizationContext
+3047	16398929747.5	1	1	1	0	eed17a	s3-edit	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=262 destroyed=True ctx=UnitySynchronizationContext
+3051	16398931701.3	8	1	1	0	eed17a	s3-edit	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=100 destroyed=True ctx=UnitySynchronizationContext

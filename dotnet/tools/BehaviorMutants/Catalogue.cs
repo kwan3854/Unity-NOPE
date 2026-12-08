@@ -17,7 +17,7 @@ namespace NOPE.Tools.BehaviorMutants
         /// <summary>The source file, relative to <see cref="Catalogue.Root"/>.</summary>
         public string File { get; set; }
 
-        /// <summary>The #if region of the mutated code: none or NOPE_UNITASK.</summary>
+        /// <summary>The #if region of the mutated code: none, NOPE_UNITASK or NOPE_AWAITABLE.</summary>
         public string Region { get; set; }
 
         /// <summary>Text that selects the overload; empty means the start of the file.</summary>

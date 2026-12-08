@@ -1,0 +1,1 @@
+unity=6000.0.85f2 backend=Mono2x stripping=Minimal il2cppCompilerConfiguration=Release il2cppCodeGeneration=OptimizeSpeed development=false result=Succeeded errors=0 seconds=51

@@ -1,0 +1,5 @@
+work/
+work-u7/
+!analyzer/*.csproj
+analyzer/bin/
+analyzer/obj/

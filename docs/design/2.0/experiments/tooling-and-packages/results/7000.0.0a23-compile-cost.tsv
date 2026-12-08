@@ -1,0 +1,3 @@
+# INVALID: taken 2026-12-08 under load average > 200 (about 15 agents running Unity, disk nearly full); keep only as a record. Re-run with run-cost.sh on a quiet machine.
+# 7000.0.0a23: the run was stopped by hand after the warm-up launch to free disk (146 MB free); no measured rows.
+run	variant	cscMs(Bee)	analyzerSeconds(sarif)	scriptCompilationSeconds(log)	unityExit

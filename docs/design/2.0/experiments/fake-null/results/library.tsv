@@ -1,0 +1,23 @@
+# targets: E6e = U6 Editor, edit mode; E6p = U6 Editor, play mode; E6n = U6 Editor, play mode, domain reload disabled; M6d = U6 Mono player, development; M6r = U6 Mono player, release; I6d = U6 IL2CPP player, development; I6r = U6 IL2CPP player, release; E7e = U7 Editor, edit mode; E7p = U7 Editor, play mode; E7n = U7 Editor, play mode, domain reload disabled; C7d = U7 CoreCLR player, development; C7r = U7 CoreCLR player, release; I7d = U7 IL2CPP player, development; I7r = U7 IL2CPP player, release
+# aliases: all = every target; Ed = E6e,E6p,E6n,E7e,E7p,E7n; Pl = M6d,M6r,I6d,I6r,C7d,C7r,I7d,I7r; Ed6 = E6e,E6p,E6n; Ed7 = E7e,E7p,E7n; Pl6 = M6d,M6r,I6d,I6r; Pl7 = C7d,C7r,I7d,I7r
+# a cell holds the value when every target agrees, else 'targets: value | targets: value'; 'throws MRE#3' = exception type (MRE MissingReferenceException, URE UnassignedReferenceException, MCE MissingComponentException, NRE NullReferenceException, IOE InvalidOperationException) and the id of its message in messages.tsv; empty = not evaluated for that row
+subject	T	x is null	x == null (unconstrained T)	x.Equals(null) (when x is not null)	Equals(x, null)	EqualityComparer<T>.Default.Equals(x, default)	x is IEquatable<T>	L1: x is null || x.Equals(null)	L2: per-T flag, then x.Equals(null)	L3: per-T flag + runtime type check, then x.Equals(null)
+live GameObject	T=GameObject	false	false	false	false	false	false	false	false	false
+GameObject after DestroyImmediate	T=GameObject	false	false	true	false	false	false	true	true	true
+GameObject after DestroyImmediate	T=object	false	false	true	false	false	false	true	true	true
+MonoBehaviour after DestroyImmediate(component)	T=IProbe	false	false	true	false	false	false	true	true	true
+GetComponent<Rigidbody>() miss	T=Rigidbody	Ed: false | Pl: true	Ed: false | Pl: true	Ed: true | Pl: n/a (x is null)	Ed: false | Pl: true	Ed: false | Pl: true	false	true	true	true
+scene: public GameObject never assigned	T=GameObject	Ed: false | Pl: true	Ed: false | Pl: true	Ed: true | Pl: n/a (x is null)	Ed: false | Pl: true	Ed: false | Pl: true	false	true	true	true
+scene: GameObject field, target deleted before save	T=GameObject	Ed: false | Pl: true	Ed: false | Pl: true	Ed: true | Pl: n/a (x is null)	Ed: false | Pl: true	Ed: false | Pl: true	false	true	true	true
+genuine null	T=GameObject	true	true	n/a (x is null)	true	true	false	true	true	true
+non-Unity class	T=PlainClass	false	false	false	false	false	false	false	false	false
+non-Unity class, null	T=PlainClass	true	true	n/a (x is null)	true	true	false	true	true	true
+struct	T=PlainStruct	false	false	false	false	true	false	false	false	false
+struct	T=int	false	false	false	false	true	true	false	false	false
+nullable struct, null	T=int?	true	true	n/a (x is null)	true	true	false	true	true	true
+string	T=string	false	false	false	false	false	true	false	false	false
+string, null	T=string	true	true	n/a (x is null)	true	true	false	true	true	true
+interface holding a non-Unity object	T=IProbe	false	false	false	false	false	false	false	false	false
+interface holding a live MonoBehaviour	T=IProbe	false	false	false	false	false	false	false	false	false
+Equals(null) throws	T=ThrowingEquals	false	false	throws IOE#20	false	false	false	throws IOE#20	false	false
+Equals(null) returns true	T=TrueEquals	false	false	true	false	false	false	true	false	false
