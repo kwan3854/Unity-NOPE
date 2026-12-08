@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- BenchmarkDotNet cross-check of the custom harness on CoreCLR. Same scenario sources. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <AssemblyName>PositioningBdn</AssemblyName>
+    <RootNamespace>PositioningBench</RootNamespace>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <DefineConstants>$(DefineConstants);BENCH_NOPE;BENCH_CFE;BENCH_PROTO</DefineConstants>
+    <!-- CFE ships its ValueTask extensions only in its net6.0/net8.0 assets. -->
+    <DefineConstants Condition="'$(TargetFramework)' == 'net9.0'">$(DefineConstants);BENCH_VALUETASK</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="../Scenarios/*.cs" LinkBase="Scenarios" />
+    <ProjectReference Include="../NopeRuntime/NOPE.Runtime.csproj" />
+    <PackageReference Include="BenchmarkDotNet" Version="0.14.0" />
+    <PackageReference Include="CSharpFunctionalExtensions" Version="3.7.0" />
+    <PackageReference Include="UniTask" Version="2.5.10" />
+  </ItemGroup>
+</Project>
