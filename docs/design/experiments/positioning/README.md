@@ -4,13 +4,20 @@ Throwaway code behind the numbers in [`docs/design/positioning.md`](../../positi
 (the package sources of this repository, untouched) with CSharpFunctionalExtensions 3.7.0 from NuGet and with
 hand-written baselines, on every runtime a Unity project can run on.
 
-The committed reports were measured on this branch with the package sources of `develop` at `022f845`
-(version 1.4.1 in `package.json`, including the dual-backend fix of #46), except
-`results/unity-6000.0.85f2-mono-jit.md`, `results/coreclr-net9-isolated-rows.md`,
-`results/coreclr-net9-benchmarkdotnet.md` and `results/burst-check-6000.0.85f2.md`, which are from the first
-round at commit `04779a1` (not repeated cleanly while another worker held the machine above load average 300;
-`results/il2cpp-code-size-6000.0.85f2.txt` reports byte-exact section sizes from `unity/sizes.sh` on the
-six Unity 6 IL2CPP players).
+The committed reports fall into two rounds (each report file records its round and commit in its header):
+
+- **Round 2 (`develop` at `022f845`, version 1.4.1 in `package.json`, including #46; harness at `a7a4805`):**
+  `results/coreclr-net9.md`, `results/unity-6000.0.85f2-il2cpp-player.md`, `results/unity-6000.0.85f2-mono-player.md`,
+  `results/unity-6000.0.85f2-mono-player-stripping-minimal.md`, `results/unity-7000.0.0a23-coreclr-player.md`,
+  `results/unity-7000.0.0a23-il2cpp-player.md`, `results/ensure-error-factory-overload.md`, and
+  `results/upm-package-depending-on-cfe.md`.
+- **Round 1 (stale relative to `022f845`: measured at commit `04779a1`, first-round harness):**
+  `results/il2cpp-code-size-6000.0.85f2.txt` (byte-exact `sections`/`code` bytes were read via `size -m` from
+  those preserved round-1 builds rather than rebuilt at `022f845`, so the deltas must be re-measured on
+  `develop` before a CI size gate uses them), `results/mono-stripping-6000.0.85f2.txt` (not rerun; the
+  Minimal failure was separately reproduced in round 2 by `unity-6000.0.85f2-mono-player-stripping-minimal.md`),
+  `results/unity-6000.0.85f2-mono-jit.md`, `results/coreclr-net9-isolated-rows.md`,
+  `results/coreclr-net9-benchmarkdotnet.md`, and `results/burst-check-6000.0.85f2.md`.
 
 **Third-party code.** Nothing is vendored and no binary is committed. The scripts restore
 CSharpFunctionalExtensions 3.7.0 (MIT), UniTask 2.5.10 / 2.5.11 (MIT) and BenchmarkDotNet 0.14.0 (MIT) from

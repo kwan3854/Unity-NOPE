@@ -1,5 +1,6 @@
 ## Unity 6000.0.85f2 player, Mono player
 
+- Round: 2 (NOPE 1.4.1, `develop` at `022f845`, harness at `a7a4805`)
 - Variant: NOPE + CFE + NOPE Awaitable backend
 - Platform: OSXPlayer, Apple M4 Max
 - Runtime: Mono 6.13.0 (explicit/31fc4219)

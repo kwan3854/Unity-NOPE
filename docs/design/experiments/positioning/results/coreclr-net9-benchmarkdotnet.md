@@ -1,3 +1,5 @@
+Round 1 (NOPE 1.4.1 at `04779a1`, first-round harness; not rerun at `022f845` — its fast-path row is the unguarded prototype).
+
 BenchmarkDotNet cross-check of the console harness on CoreCLR. Every benchmark runs in its own process
 (compare `coreclr-net9-isolated-rows.md`). BenchmarkDotNet reports the mean, so a row whose StdDev is more
 than a tenth of its mean was disturbed by other jobs on the machine and is not used in `positioning.md`.

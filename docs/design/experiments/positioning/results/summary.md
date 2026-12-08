@@ -1,4 +1,4 @@
-Minimum ns per operation over the timed iterations / bytes allocated per operation. Medians are in the source files: `results/coreclr-net9.md`, `results/unity-7000.0.0a23-coreclr-player.md`, `results/unity-6000.0.85f2-mono-jit.md`, `results/unity-6000.0.85f2-mono-player.md`, `results/unity-6000.0.85f2-il2cpp-player.md`, `results/unity-7000.0.0a23-il2cpp-player.md`.
+Minimum ns per operation over the timed iterations / bytes allocated per operation. Medians are in the source files: `results/coreclr-net9.md`, `results/unity-7000.0.0a23-coreclr-player.md`, `results/unity-6000.0.85f2-mono-jit.md` (Round 1 at `04779a1`; its fast-path row is the unguarded prototype), `results/unity-6000.0.85f2-mono-player.md`, `results/unity-6000.0.85f2-il2cpp-player.md`, `results/unity-7000.0.0a23-il2cpp-player.md` (all other columns: Round 2 at `022f845`).
 
 **1. Sync purchase pipeline, enum error**
 

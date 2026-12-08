@@ -1,5 +1,7 @@
 ## UPM package that depends on CSharpFunctionalExtensions, Unity 6000.0.85f2
 
+- Round: 2 (harness at `a7a4805`, branch at `fe9ee42`)
+
 A local UPM package (`unity/upm-bridge/package`) lists `"org.nuget.csharpfunctionalextensions": "3.7.0"` as a
 dependency and contains code that uses CFE and `UnityEngine`. The project's only dependency is that package;
 the scoped registry is `https://package.openupm.com` with the scope `org.nuget`.

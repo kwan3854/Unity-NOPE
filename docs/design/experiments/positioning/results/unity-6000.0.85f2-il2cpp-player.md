@@ -1,5 +1,6 @@
 ## Unity 6000.0.85f2 player, IL2CPP
 
+- Round: 2 (NOPE 1.4.1, `develop` at `022f845`, harness at `a7a4805`)
 - Variant: NOPE + CFE + NOPE Awaitable backend
 - Platform: OSXPlayer, Apple M4 Max
 - Runtime: Mono Unity IL2CPP (Dec  8 2026 19:31:45)

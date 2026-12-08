@@ -1,7 +1,8 @@
 ## .NET 9.0.3 (CoreCLR)
 
 - OS / arch: Darwin 25.4.0 Darwin Kernel Version 25.4.0: Thu Mar 19 19:33:25 PDT 2026; root:xnu-12377.101.15~1/RELEASE_ARM64_T6041 / Arm64
-- NOPE: package sources at this commit (1.4.1), compiled with NOPE_UNITASK
+- Round: 2 (NOPE 1.4.1, `develop` at `022f845`, harness at `a7a4805`)
+- NOPE: package sources at `022f845` (1.4.1), compiled with NOPE_UNITASK
 - CSharpFunctionalExtensions: CSharpFunctionalExtensions 3.7.0 (.NETCoreApp,Version=v8.0)
 - UniTask: UniTask 2.5.10+7c0f199fe0d3fc528024488ccd671e6c7b27745b (.NETCoreApp,Version=v7.0)
 - Harness: 3 passes over the list, each with 15 iterations of about 100 ms per row after warm-up; median and minimum ns/op over all 45 samples of a row; B/op is the minimum of the fixed-size allocation passes.

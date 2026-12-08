@@ -1,3 +1,6 @@
+# Round 1 (NOPE 1.4.1 at 04779a1, first-round harness; not rebuilt at 022f845).
+# Byte-exact sections and code sizes were read via size -m from those preserved round-1 builds.
+# Re-measure on develop before using these deltas as CI gate starting budgets (#81, #83, #90, #91).
 variant=base strip=minimal unity=6000.0.85f2 archs=arm64 sections=18038469 code=14212192 GameAssembly.dylib=18374918 global-metadata.dat=2924516
   generated C++ total bytes: 143716990
   CSharpFunctionalExtensions                                              0 bytes in 0 files

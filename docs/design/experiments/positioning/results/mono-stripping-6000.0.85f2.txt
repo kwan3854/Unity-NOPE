@@ -1,3 +1,4 @@
+Round 1 (NOPE 1.4.1 at 04779a1, first-round harness; not rerun at 022f845).
 Mono players (Unity 6000.0.85f2, macOS arm64) with managed code stripping, built and run by unity/stripping-check.sh.
 Each player runs every scenario of its variant once. No link.xml in any project.
 

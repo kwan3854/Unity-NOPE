@@ -1,7 +1,8 @@
 ## Unity Mono (6.13.0 (explicit/31fc4219 Fri Oct 23 00:42:52 UTC 2026))
 
 - OS / arch: Unix 25.4.0.0 / Arm64
-- NOPE: package sources at this commit (1.4.1), compiled with NOPE_UNITASK
+- Round: 1 (NOPE 1.4.1 at `04779a1`, first-round harness; not rerun at `022f845` — its sync fast-path row is the unguarded prototype)
+- NOPE: package sources at `04779a1` (1.4.1), compiled with NOPE_UNITASK
 - CSharpFunctionalExtensions: CSharpFunctionalExtensions 3.7.0 (.NETStandard,Version=v2.0)
 - UniTask: UniTask 2.5.10+7c0f199fe0d3fc528024488ccd671e6c7b27745b (.NETStandard,Version=v2.0)
 - Harness: 3 passes over the list, each with 15 iterations of about 100 ms per row after warm-up; median and minimum ns/op over all 45 samples of a row; B/op is the minimum of the fixed-size allocation passes.

@@ -1,5 +1,6 @@
 ## Burst check, Unity 6000.0.85f2
 
+- Round: 1 (NOPE 1.4.1 at `04779a1`, first-round harness; not rerun at `022f845`)
 - Burst enabled: True; synchronous compilation of function pointers in the Editor
 
 | Candidate | Burst | Detail |

@@ -1,5 +1,7 @@
 ## .NET 9 CoreCLR, one process per row
 
+- Round: 1 (NOPE 1.4.1 at `04779a1`, first-round harness; not rerun at `022f845`)
+
 The "mixed 70/30" rows of group 1 of `coreclr-net9.md`, measured again with the same console harness but
 with one process per row (`--filter "<group> / <scenario> / <library>" --passes 2`). This is the situation
 BenchmarkDotNet creates: every delegate call site inside an operator sees a single lambda, and the JIT's

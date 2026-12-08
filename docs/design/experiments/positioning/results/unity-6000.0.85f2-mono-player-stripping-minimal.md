@@ -1,5 +1,6 @@
 ## FAILED: Unity 6000.0.85f2 player, Mono player
 
+- Round: 2 (NOPE 1.4.1, `develop` at `022f845`, harness at `a7a4805`)
 - Variant: NOPE + CFE + NOPE Awaitable backend
 - While running: 1. Sync purchase pipeline, enum error / mixed 70/30 / CFE 3.7.0, capturing lambdas
 

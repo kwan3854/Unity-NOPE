@@ -4,7 +4,7 @@
 |---|---|
 | Issue | #45 (part of the roadmap epic #40) |
 | Date | 2026-12-08 |
-| Measured | NOPE 1.4.1 (package sources of `develop` at `022f845`, which includes the dual-backend fix of #46) against CSharpFunctionalExtensions 3.7.0 (CFE below). `coreclr-net9-benchmarkdotnet.md` and `burst-check-6000.0.85f2.md` are from the first round at `04779a1` |
+| Measured | NOPE 1.4.1 (round 2: `develop` at `022f845`, including the dual-backend fix of #46) against CSharpFunctionalExtensions 3.7.0 (CFE below). Six reports are **first-round (`04779a1`, older harness; not rebuilt at `022f845`)**: `il2cpp-code-size-6000.0.85f2.txt` (byte-exact `size -m` section sizes read from those preserved builds), `mono-stripping-6000.0.85f2.txt`, `unity-6000.0.85f2-mono-jit.md`, `coreclr-net9-isolated-rows.md`, `coreclr-net9-benchmarkdotnet.md` and `burst-check-6000.0.85f2.md`. Each report header records its round and commit |
 | Evidence | [`experiments/positioning/`](experiments/positioning/README.md): code, scripts and raw reports for every number in this document |
 
 Contents: [1 Summary](#1-summary) · [2 Situation](#2-the-situation-verified-at-the-source) ·
@@ -52,12 +52,14 @@ Unity 7 and changes what 2.0 has to deliver:
      that allocation completely on every runtime (Unity 7 IL2CPP: 89.2 ns / 486 B becomes 23.5 ns / 0 B;
      Unity 6 IL2CPP: 97.6 ns / 486 B becomes 26.8 ns / 0 B). CFE 3.7.0 has `TContext` overloads for six
      method families only and none for `Bind`, `Ensure`, `Tap` or `Match`.
-   - **Code size and stripping** (scoped accurately): at Unity 6 IL2CPP's default stripping level (Minimal)
-     NOPE adds 1,980,417 B of sections (+2.01 MB file size) against CFE's 4,769,667 B (+4.85 MB), while at
-     High stripping CFE is 9.5 % smaller by exact section size (+249,127 B against +275,213 B; section 4.6).
-     In a Unity 6 Mono player with non-default managed stripping (Minimal or High, no `link.xml`), CFE's
-     `Result` extensions throw `TypeInitializationException` on first use; that failure does **not** occur on
-     IL2CPP, and Mono is removed in Unity 7.
+   - **Code size and stripping** (scoped accurately; `il2cpp-code-size-6000.0.85f2.txt` and
+     `mono-stripping-6000.0.85f2.txt` are first-round `04779a1` reports, not rebuilt at `022f845`): at
+     Unity 6 IL2CPP's default stripping level (Minimal) NOPE adds 1,980,417 B of sections (+2.01 MB file
+     size) against CFE's 4,769,667 B (+4.85 MB), while at High stripping CFE is 9.5 % smaller by exact
+     section size (+249,127 B against +275,213 B; section 4.6 — starting gate budgets must be re-measured on
+     `develop`). In a Unity 6 Mono player with non-default managed stripping (Minimal or High, no `link.xml`),
+     CFE's `Result` extensions throw `TypeInitializationException` on first use (Minimal reproduced in round 2
+     at `022f845`); that failure does **not** occur on IL2CPP, and Mono is removed in Unity 7.
 4. **NOPE does not win everywhere, and the README must stop implying it.** With capturing lambdas, the
    style of the README's own examples, NOPE allocates as much as CFE on every runtime. On CoreCLR and Unity 7
    IL2CPP, speed gaps are small (1.2x to 2.4x), and on Unity 7 IL2CPP CFE's `ValueTask` API is loadable and
@@ -95,7 +97,7 @@ or global static settings, zero package dependencies, and every claim measured i
 | Delegate-free struct-functor overloads, "inline everywhere" | **Rejected** as a general API | Unity 6 IL2CPP 28.3 vs 28.6 ns, Unity 7 IL2CPP 23.3 vs 24.8 ns, Unity 6 Mono 79.4 vs 73.7 ns (cached delegate). Only a JIT with inlining gains (.NET 9: 4.6 vs 12.2 ns; Unity 7 CoreCLR: 6.4 vs 11.7 ns) | 4.3, 6.3 |
 | Burst compatibility | **Narrowed**: the types compile under Burst today, the operators cannot without struct functors | Burst 1.8.30: construct, branch, `TryGetValue` compile; `Map(Func)` is `BC1016` | 4.7 |
 | IL2CPP speed | **Proven on both versions, but much smaller on Unity 7** | Unity 6 IL2CPP: 2.0x mixed, 3.6x failure, 13.6x plain `struct` error (no `IEquatable<T>`). Unity 7 IL2CPP: 1.3x mixed, 1.4x failure, 8.7x plain `struct` error | 4.3, 4.4 |
-| IL2CPP code size | **Proven at default stripping (Minimal), rejected at High** | Unity 6 IL2CPP byte-exact section sizes (`size -m`): Minimal +1,980,417 B vs +4,769,667 B (+2.01 vs +4.85 MB file); High +275,213 B vs +249,127 B (CFE 9.5 % smaller) | 4.6 |
+| IL2CPP code size | **Proven at default stripping (Minimal), rejected at High** | Unity 6 IL2CPP first-round (`04779a1`) byte-exact section sizes (`size -m`): Minimal +1,980,417 B vs +4,769,667 B (+2.01 vs +4.85 MB file); High +275,213 B vs +249,127 B (CFE 9.5 % smaller; re-measure on `develop` before gating) | 4.6 |
 | Fewer allocations per pipeline | **Split.** Equal with capturing lambdas on every runtime (including 486 B on Unity 7 IL2CPP); NOPE 0 B on non-capturing lambdas and plain `struct` errors. State-passing overloads settle it | Unity 6 & 7 IL2CPP: 486 B with closures in both libraries; 0 B with state overloads (26.8 / 23.5 ns ref state, 29.5 / 26.5 ns tuple state). CFE boxes a plain `struct` error at 376 B (Unity 7 IL2CPP) to 404 B (Unity 6 IL2CPP) | 4.4 |
 | Unity semantics: destroyed-object-aware `Maybe`, serialisable optional | **An opening for core-type design only, not distribution.** Both libraries are wrong today; an external UPM bridge can add helpers over OpenUPM CFE, but cannot change CFE's core types or serialised fields | `Maybe<GameObject>.From(destroyed).HasValue` is `true` for both on all four players; a local UPM bridge over OpenUPM CFE compiled and ran on Unity 6 and Unity 7 (`UnityMaybe.FromUnity` returns `false`) | 2.3, 4.7 |
 | Ecosystem adapters (R3, VContainer, MessagePipe, MemoryPack) | **Unproven.** Nothing to measure yet and no recorded demand; R3 first because its `Result` and `Unit` collide with NOPE's names | n/a | 6.1 |
@@ -401,19 +403,22 @@ hand-written baseline itself moves between 3.8 and 5.7 ns), so none of them is u
 Struct functors are the only form whose cost does not depend on it. Mono and IL2CPP have no such
 mechanism, so the player numbers are not affected.
 
-**IL2CPP code size** (`results/il2cpp-code-size-6000.0.85f2.txt`, Unity 6000.0.85f2 macOS arm64 player,
-the same scenario set per library, each compared with a project that contains UniTask and the hand-written
-baseline only). Because `GameAssembly.dylib` and its segments move in 16 kB pages on arm64 macOS (so a
-small unrelated edit can shift a file-size delta by 16,384 B when one build crosses a page boundary),
-`unity/sizes.sh` reports **byte-exact section sizes** (`size -m`: `sections` = all non-zerofill sections,
-`code` = `__text` + `il2cpp`) alongside the page-rounded file size:
+**IL2CPP code size** (`results/il2cpp-code-size-6000.0.85f2.txt`, **first-round `04779a1` builds and
+first-round harness — not rebuilt at `022f845`**; Unity 6000.0.85f2 macOS arm64 player, the same scenario
+set per library, each compared with a project that contains UniTask and the hand-written baseline only).
+Because `GameAssembly.dylib` and its segments move in 16 kB pages on arm64 macOS (so a small unrelated edit
+can shift a file-size delta by 16,384 B when one build crosses a page boundary), `unity/sizes.sh` reports
+**byte-exact section sizes** (`size -m`: `sections` = all non-zerofill sections, `code` = `__text` +
+`il2cpp`) alongside the page-rounded file size. The `sections` and `code` figures below were read via
+`size -m` from those preserved round-1 (`04779a1`) builds and must be re-measured on `develop` before a CI
+size gate uses them as starting budgets:
 
-| Managed stripping level (Unity 6000.0.85f2 IL2CPP) | Baseline (`sections` / `code` / file) | NOPE adds (`sections` / `code` / file) | CFE adds (`sections` / `code` / file) |
+| Managed stripping level (Unity 6000.0.85f2 IL2CPP, round 1 `04779a1`) | Baseline (`sections` / `code` / file) | NOPE adds (`sections` / `code` / file) | CFE adds (`sections` / `code` / file) |
 |---|---:|---:|---:|
 | Minimal (the IL2CPP default) | 18,038,469 / 14,212,192 / 18,374,918 B | **+1,980,417 / +1,387,468 / +2,010,256 B** (+92,876 B metadata) | +4,769,667 / +2,658,664 / +4,852,352 B (+465,540 B metadata) |
 | High | 10,688,328 / 8,392,772 / 10,903,062 B | +275,213 / +211,960 / +299,296 B (+16,976 B metadata) | **+249,127 / +182,880 / +266,112 B** (+24,040 B metadata) |
 
-All six stripped Unity 6 IL2CPP players run every scenario of their variant.
+All six stripped Unity 6 IL2CPP players ran every scenario of their variant.
 
 ### 4.3 Synchronous pipelines
 
@@ -563,14 +568,15 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
 
 ### 4.6 Code size and stripping
 
-- At the **default** stripping level (Minimal) of **Unity 6000.0.85f2 IL2CPP**, the same scenarios add
-  **1,980,417 B of sections** (1,387,468 B of code; 2,010,256 B file size) with NOPE and **4,769,667 B of
-  sections** (2,658,664 B of code; 4,852,352 B file size) with CFE: user assemblies are kept whole at that
-  level, so each library pays for its whole API, and CFE's is five times larger and pulls in
-  `System.Transactions` and `System.Configuration`. At **High** only used code remains and the two are
-  close, CFE being 9.5 % smaller by exact section size (**+249,127 B** against **+275,213 B**; +182,880 B
-  against +211,960 B of code). **Verdict: a real advantage at the default setting, none for projects that
-  strip aggressively.**
+- At the **default** stripping level (Minimal) of **Unity 6000.0.85f2 IL2CPP** (`results/il2cpp-code-size-6000.0.85f2.txt`,
+  first-round `04779a1` builds, not rebuilt at `022f845`), the same scenarios add **1,980,417 B of sections**
+  (1,387,468 B of code; 2,010,256 B file size) with NOPE and **4,769,667 B of sections** (2,658,664 B of
+  code; 4,852,352 B file size) with CFE: user assemblies are kept whole at that level, so each library pays
+  for its whole API, and CFE's is five times larger and pulls in `System.Transactions` and
+  `System.Configuration`. At **High** only used code remains and the two are close, CFE being 9.5 % smaller
+  by exact section size (**+249,127 B** against **+275,213 B**; +182,880 B against +211,960 B of code).
+  Starting budgets in #81, #83, #90 and #91 must be re-measured on `develop` before a CI gate enforces them.
+  **Verdict: a real advantage at the default setting, none for projects that strip aggressively.**
 - **Measurement resolution.** On arm64 macOS, `GameAssembly.dylib` file and segment sizes move in 16 kB
   pages, so a trivial harness edit can shift a file-size delta by 16,384 B (5.5 % of NOPE's High-stripping
   footprint, and five times larger than #90's 1 % budget) with no change to either library. Size budgets
@@ -580,6 +586,7 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   separate native code, and every async operator adds a state machine. This is the cost that the growth
   rules of section 7.3 are meant to contain.
 - **CFE fails in a Unity 6 Mono player with non-default managed stripping** (`results/mono-stripping-6000.0.85f2.txt`,
+  first-round `04779a1`, not rerun at `022f845`; the Minimal failure was reproduced in round 2 at `022f845` by
   `results/unity-6000.0.85f2-mono-player-stripping-minimal.md`). The static field in `ResultExtensions`
   (section 2.1) runs `TransactionManager`'s static constructor, which reads a configuration section whose
   type the linker has removed:
@@ -588,9 +595,11 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   Mono back end, Managed Stripping Level *Minimal* and *High* (both non-default for Mono)**. With stripping
   *Disabled* (the Mono default) CFE works; on **IL2CPP** CFE works at Minimal and High (all six stripped
   IL2CPP players ran); and **Mono is removed in Unity 7**. The workaround on Unity 6 Mono is a `link.xml`.
-- **NOPE ran every scenario in every configuration tried**: Unity 6 Mono at Disabled, Minimal and High,
-  Unity 6 IL2CPP at Minimal and High, Unity 7 CoreCLR and Unity 7 IL2CPP. It references nothing outside the
-  core library, and no project contained a `link.xml`.
+- **NOPE ran every scenario in every configuration tried**: Unity 6 Mono at Disabled, Minimal and High
+  (Minimal/High checked in round 1 `04779a1`), Unity 6 IL2CPP at Minimal and High (round 1 `04779a1`, and
+  Minimal rerun in round 2 `022f845`), and Unity 7 CoreCLR and Unity 7 IL2CPP at Minimal only (round 2
+  `022f845`; Unity 7 High was not built). It references nothing outside the core library, and no project
+  contained a `link.xml`.
 
 ### 4.7 Unity semantics and Burst
 
