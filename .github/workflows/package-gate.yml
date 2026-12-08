@@ -12,7 +12,7 @@ on:
 
 # When the jobs run (#136). Every job below has the same condition, written out in its `if:` and its `name:`:
 # - on push and workflow_dispatch: Package content and Release tooling. Release rules needs a PR, so a push never
-#   gets a Release rules check at all;
+#   gets a check under the Release rules required name (only a skip under another name, see below);
 # - on an open PR: all three, except for a label event of a label no job reads. The jobs read skip-changelog and
 #   released-changelog-edit (Release rules) and breaking-change and needs-approval (Package content), so only
 #   those four re-run the gates; risk:high, fallback-review and the rest run nothing;
