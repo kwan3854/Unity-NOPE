@@ -1,4 +1,7 @@
 using System;
+#if NOPE_UNITASK
+using Cysharp.Threading.Tasks;
+#endif
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
@@ -146,5 +149,166 @@ namespace NOPE.Tests.Suite.Results
             Expect.Equal(result, Result<string, string>.Failure(Handled));
             Expect.Equal(trace, TraceOf(("binder", Value), ("handler", canceled)));
         }
+
+#if NOPE_UNITASK
+        // ---- UniTask -----------------------------------------------------------------------------
+
+        /// <summary>Success(0) makes the binder return a failure, which BindSafe returns unchanged.</summary>
+        private static readonly Result<int, string>[] BindReceivers = { Ok, Result<int, string>.Success(0), Err, default };
+
+        private static Result<int, string> Bound(int x) => x > 0 ? Result<int, string>.Success(x * 2 + 1) : Result<int, string>.Failure("bound " + x);
+
+        private static UniTask<Result<int, string>> Completed(Result<int, string> result) => ManualUniTask<Result<int, string>>.Completed(result);
+
+        [Test]
+        public void BindSafe_UniTask_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            // ErrorOf names a cancellation by its token: the UniTask flavor hands the handler a new instance (X7, #78).
+            UniTaskEquivalence.Unary<Result<int, string>, int, Result<int, string>, Result<int, string>>(
+                "Result.BindSafe", BindReceivers, Bound,
+                (r, f) => r.BindSafe(f, ErrorOf),
+                (r, f) => r.BindSafe(f, ErrorOf),
+                (r, f) => r.BindSafe(f, ErrorOf),
+                (r, f) => r.BindSafe(f, ErrorOf));
+        }
+
+        [Test]
+        public void BindSafe_UniTask_A5_EachInputTaskIsAwaitedOnce_TheBindersTaskOnlyOnSuccess()
+        {
+            var bound = Result<int, string>.Success(10);
+
+            UniTaskRules.CallbackTaskAwaitedOnce("BindSafe(Result, async binder), success", bound, true, binder => Ok.BindSafe(x => binder(), ErrorOf), bound);
+            UniTaskRules.CallbackTaskAwaitedOnce("BindSafe(Result, async binder), failure", bound, false, binder => Err.BindSafe(x => binder(), ErrorOf), Err);
+            UniTaskRules.ReceiverAwaitedOnce("BindSafe(UniTask<Result>, binder), success", Ok, t => t.BindSafe(x => bound, ErrorOf), bound);
+            UniTaskRules.ReceiverAwaitedOnce("BindSafe(UniTask<Result>, binder), failure", Err, t => t.BindSafe(x => bound, ErrorOf), Err);
+            UniTaskRules.BothAwaitedOnce("BindSafe(UniTask<Result>, async binder), success", Ok, bound, true, (t, binder) => t.BindSafe(x => binder(), ErrorOf), bound);
+            UniTaskRules.BothAwaitedOnce("BindSafe(UniTask<Result>, async binder), failure", Err, bound, false, (t, binder) => t.BindSafe(x => binder(), ErrorOf), Err);
+        }
+
+        [Test]
+        public void BindSafe_UniTask_A6_WithCompletedInputs_EveryOverloadCompletesSynchronously()
+        {
+            foreach (var receiver in BindReceivers)
+            {
+                var expected = receiver.BindSafe(x => Bound(x), ErrorOf);
+                var text = ", receiver " + Describe.Value(receiver);
+
+                UniTaskRules.CompletesSynchronously("BindSafe(Result, async binder)" + text,
+                    () => receiver.BindSafe(x => Completed(Bound(x)), ErrorOf), expected);
+                UniTaskRules.CompletesSynchronously("BindSafe(UniTask<Result>, binder)" + text,
+                    () => Completed(receiver).BindSafe(x => Bound(x), ErrorOf), expected);
+                UniTaskRules.CompletesSynchronously("BindSafe(UniTask<Result>, async binder)" + text,
+                    () => Completed(receiver).BindSafe(x => Completed(Bound(x)), ErrorOf), expected);
+            }
+        }
+
+        [Test]
+        public void BindSafe_UniTask_X2_ACancellationOfTheBinder_BecomesAFailure_TheTaskIsNotCanceled_Issue59()
+        {
+            // Declared deviation X2 (#59): A4 lets a cancellation propagate; the Safe family hands it to the handler.
+            var token = CancelTokens.Create("BindSafe X2 token");
+            var thrown = new OperationCanceledException(token);
+            Func<int, Result<int, string>> binder = x => throw thrown;
+            Func<int, UniTask<Result<int, string>>> asyncBinder = x => throw thrown;
+            var pending = new ManualUniTask<Result<int, string>>();
+            var pending2 = new ManualUniTask<Result<int, string>>();
+
+            void Converted(string overload, Func<Func<Exception, string>, UniTask<Result<int, string>>> call, Action release = null)
+            {
+                UniTaskRules.IsACancellationWithTheToken(UniTaskRules.SeenByTheHandler(overload, call, release), token, overload);
+            }
+
+            Converted("BindSafe(Result, async binder whose task is canceled)", h => Ok.BindSafe(x => ManualUniTask<Result<int, string>>.Canceled(token), h));
+            Converted("BindSafe(Result, async binder whose pending task is canceled)", h => Ok.BindSafe(x => pending.Task, h), () => pending.SetCanceled(token));
+            Converted("BindSafe(Result, async binder that throws it)", h => Ok.BindSafe(asyncBinder, h));
+            Converted("BindSafe(UniTask<Result>, binder that throws it)", h => Completed(Ok).BindSafe(binder, h));
+            Converted("BindSafe(UniTask<Result>, async binder whose task is canceled)", h => Completed(Ok).BindSafe(x => ManualUniTask<Result<int, string>>.Canceled(token), h));
+            Converted("BindSafe(UniTask<Result>, async binder whose pending task is canceled)", h => Completed(Ok).BindSafe(x => pending2.Task, h), () => pending2.SetCanceled(token));
+            Converted("BindSafe(UniTask<Result>, async binder that throws it)", h => Completed(Ok).BindSafe(asyncBinder, h));
+        }
+
+        [Test]
+        public void BindSafe_UniTask_X7_TheHandlerReceivesANewInstance_WhenTheAsyncBinderThrowsBeforeReturningItsTask_Issue78()
+        {
+            var thrown = UniTaskRules.Cancellation("BindSafe X7 token");
+            Func<int, Result<int, string>> binder = x => throw thrown;
+            Func<int, UniTask<Result<int, string>>> asyncBinder = x => throw thrown;
+            var receiver = new ManualUniTask<Result<int, string>>();
+            var receiver2 = new ManualUniTask<Result<int, string>>();
+            var binderTask = new ManualUniTask<Result<int, string>>();
+
+            // The async binder throws before it returns its task: BindSafe runs it in an async lambda that ends before it
+            // suspends, so the handler receives a new instance with the same token, whatever the state of the receiver.
+            UniTaskRules.IsANewInstanceWithTheSameToken(
+                UniTaskRules.SeenByTheHandler("BindSafe(Result, async binder)", h => Ok.BindSafe(asyncBinder, h)), thrown, "BindSafe(Result, async binder)");
+            UniTaskRules.IsANewInstanceWithTheSameToken(
+                UniTaskRules.SeenByTheHandler("BindSafe(completed UniTask<Result>, async binder)", h => Completed(Ok).BindSafe(asyncBinder, h)), thrown, "BindSafe(completed UniTask<Result>, async binder)");
+            UniTaskRules.IsANewInstanceWithTheSameToken(
+                UniTaskRules.SeenByTheHandler("BindSafe(pending UniTask<Result>, async binder)", h => receiver.Task.BindSafe(asyncBinder, h), () => receiver.SetResult(Ok)), thrown, "BindSafe(pending UniTask<Result>, async binder)");
+
+            // A synchronous binder, and a binder task that fails after a suspension: the thrown instance.
+            Assert.That(UniTaskRules.SeenByTheHandler("BindSafe(completed UniTask<Result>, binder)", h => Completed(Ok).BindSafe(binder, h)), Is.SameAs(thrown),
+                "BindSafe(completed UniTask<Result>, binder)");
+            Assert.That(UniTaskRules.SeenByTheHandler("BindSafe(pending UniTask<Result>, binder)", h => receiver2.Task.BindSafe(binder, h), () => receiver2.SetResult(Ok)), Is.SameAs(thrown),
+                "BindSafe(pending UniTask<Result>, binder)");
+            Assert.That(UniTaskRules.SeenByTheHandler("BindSafe(Result, async binder whose pending task fails)", h => Ok.BindSafe(x => binderTask.Task, h), () => binderTask.SetException(thrown)), Is.SameAs(thrown),
+                "BindSafe(Result, async binder whose pending task fails)");
+        }
+
+        [Test]
+        public void BindSafe_UniTask_Safe_AHandlerThatThrows_FaultsTheReturnedTask()
+        {
+            var boom = new InvalidOperationException("binder");
+            var handlerBoom = new ArgumentException("handler");
+            Func<int, Result<int, string>> binder = x => throw boom;
+            Func<int, UniTask<Result<int, string>>> asyncBinder = x => throw boom;
+            Func<Exception, string> handler = e => throw handlerBoom;
+            var faulted = Outcome<Result<int, string>>.Faulted(handlerBoom);
+
+            Expect.Equal(UniTaskProbe.Observe(() => Ok.BindSafe(asyncBinder, handler)).Outcome, faulted, "BindSafe(Result, async binder)");
+            Expect.Equal(UniTaskProbe.Observe(() => Completed(Ok).BindSafe(binder, handler)).Outcome, faulted, "BindSafe(UniTask<Result>, binder)");
+            Expect.Equal(UniTaskProbe.Observe(() => Completed(Ok).BindSafe(asyncBinder, handler)).Outcome, faulted, "BindSafe(UniTask<Result>, async binder)");
+        }
+
+        [Test]
+        public void BindSafe_UniTask_Safe_ANullHandler_FaultsTheTaskOnlyWhenAnExceptionIsHandled()
+        {
+            Func<Exception, string> handler = null;
+            Func<int, Result<int, string>> binder = x => throw new InvalidOperationException("binder");
+            Func<int, UniTask<Result<int, string>>> asyncBinder = x => throw new InvalidOperationException("binder");
+
+            Expect.Equal(UniTaskProbe.Observe(() => Ok.BindSafe(x => Completed(Result<int, string>.Success(7)), handler)).Outcome,
+                Outcome<Result<int, string>>.OfValue(Result<int, string>.Success(7)), "nothing to handle");
+            Expect.Equal(UniTaskProbe.Observe(() => Completed(Err).BindSafe(binder, handler)).Outcome, Outcome<Result<int, string>>.OfValue(Err), "off-path");
+
+            foreach (var outcome in new[]
+                     {
+                         UniTaskProbe.Observe(() => Ok.BindSafe(asyncBinder, handler)).Outcome,
+                         UniTaskProbe.Observe(() => Completed(Ok).BindSafe(binder, handler)).Outcome,
+                         UniTaskProbe.Observe(() => Completed(Ok).BindSafe(asyncBinder, handler)).Outcome,
+                     })
+            {
+                Assert.That(outcome.Kind, Is.EqualTo(OutcomeKind.Faulted), "a faulted task, not a synchronous throw (A1)");
+                Assert.That(outcome.Exception, Is.TypeOf<NullReferenceException>());
+            }
+        }
+
+        [Test]
+        public void BindSafe_UniTask_Safe_ANullBinder_IsConverted_OnSuccessOnly()
+        {
+            Func<int, Result<int, string>> binder = null;
+            Func<int, UniTask<Result<int, string>>> asyncBinder = null;
+            Func<Exception, string> typeName = e => e.GetType().Name;
+            var converted = Outcome<Result<int, string>>.OfValue(Result<int, string>.Failure("NullReferenceException"));
+            var offPath = Outcome<Result<int, string>>.OfValue(Err);
+
+            Expect.Equal(UniTaskProbe.Observe(() => Ok.BindSafe(asyncBinder, typeName)).Outcome, converted, "BindSafe(Result, async binder)");
+            Expect.Equal(UniTaskProbe.Observe(() => Completed(Ok).BindSafe(binder, typeName)).Outcome, converted, "BindSafe(UniTask<Result>, binder)");
+            Expect.Equal(UniTaskProbe.Observe(() => Completed(Ok).BindSafe(asyncBinder, typeName)).Outcome, converted, "BindSafe(UniTask<Result>, async binder)");
+            Expect.Equal(UniTaskProbe.Observe(() => Err.BindSafe(asyncBinder, typeName)).Outcome, offPath, "BindSafe(Result, async binder), failure");
+            Expect.Equal(UniTaskProbe.Observe(() => Completed(Err).BindSafe(binder, typeName)).Outcome, offPath, "BindSafe(UniTask<Result>, binder), failure");
+            Expect.Equal(UniTaskProbe.Observe(() => Completed(Err).BindSafe(asyncBinder, typeName)).Outcome, offPath, "BindSafe(UniTask<Result>, async binder), failure");
+        }
+#endif
     }
 }

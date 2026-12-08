@@ -28,7 +28,7 @@ namespace NOPE.Tools.Measure
     ///            --output writes the file elsewhere (the CI gates write their measurement next to the
     ///            committed baseline and compare the two, .github/scripts/check_baseline.py).
     ///
-    /// --tests legacy runs only the legacy tests (Assets/Tests/ResultTests, Assets/Tests/MaybeTests), as
+    /// --tests legacy runs only the legacy tests (Assets/Tests/MaybeTests; ResultTests before #65), as
     /// the audit did; the default is every test of the test project except the kit's self-tests and the
     /// allocation suite (SuiteFilter). The kit target runs all of its self-tests.
     /// Raw reports are kept under dotnet/artifacts/measure (not committed).
