@@ -823,7 +823,7 @@ PlayerSettings:
   webGLCloseOnQuit: 0
   webWasm2023: 0
   scriptingDefineSymbols:
-    Standalone: NOPE_UNITASK
+    Standalone: NOPE_UNITASK;NOPE_SEEDED_LEAK
   additionalCompilerArguments: {}
   platformArchitecture: {}
   scriptingBackend:
