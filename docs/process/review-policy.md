@@ -48,7 +48,7 @@ Reviewers are Orca workers running on the maintainer's machine. Each one runs in
 |---|---|---|
 | 1 | Claude | `--agent claude --model claude-opus-5-5 --effort high` |
 | 1 (high risk) | Claude Fable | `--agent claude --model claude-fable-5-2 --effort xhigh`; if Fable is unavailable, `claude-opus-5-5 --effort xhigh`, then step 3 |
-| 2 | Antigravity | `--agent antigravity --model gemini-4-neon-high` |
+| 2 | Antigravity | `--agent antigravity --model gemini-4-neon-xhigh` |
 | 3 | Antigravity on its Claude quota | `--agent antigravity --model claude-opus-5-5-high` |
 | — | nobody available | label `review-blocked`, do not merge, notify the maintainer |
 
@@ -100,4 +100,4 @@ After the author pushes fixes, the **same** fallback reviewer posts a follow-up 
 The same principle applies to implementation workers. If a worker stops on a usage or rate limit, the task is retried with the next agent in its chain, in the same branch or worktree, with a note about what was already done.
 
 - Architecture and performance-critical work: Fable xhigh → Opus xhigh → Antigravity `claude-opus-5-5-high` → Antigravity `gemini-4-neon-xhigh`
-- Other work: Opus high ↔ Antigravity `gemini-4-neon-high`, whichever is available, then Antigravity `claude-opus-5-5-high`
+- Other work: Opus high ↔ Antigravity `gemini-4-neon-xhigh`, whichever is available, then Antigravity `claude-opus-5-5-high`
