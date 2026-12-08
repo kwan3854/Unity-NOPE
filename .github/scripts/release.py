@@ -226,6 +226,27 @@ def read_text_at(ref, path):
     return res.stdout if res.returncode == 0 else None
 
 
+def merge_base(base_ref):
+    """The commit a PR's own change is measured from: where HEAD and base_ref meet.
+
+    In CI, HEAD is GitHub's merge commit (refs/pull/N/merge), so this is the base commit it was merged with, even
+    when base_ref (origin/develop, fetched later) has moved on since; locally it is where the branch left base_ref.
+    The tip of base_ref is not a fair base: after a release, every PR that branched earlier "changed" the version
+    back and "removed" the released CHANGELOG section (#136).
+    """
+    res = run(["git", "merge-base", "HEAD", base_ref], check=False)
+    if res.returncode != 0 or not res.stdout.strip():
+        raise GateError("HEAD and {} have no common commit; cannot tell what this branch changes (fetch the full "
+                        "history: fetch-depth 0)".format(base_ref))
+    return res.stdout.strip()
+
+
+def describe_base(base_ref, base):
+    """'origin/develop' when base is its tip, else 'origin/develop at the merge base 1a2b3c4' (for messages)."""
+    tip = run(["git", "rev-parse", "--verify", "--quiet", base_ref + "^{commit}"], check=False).stdout.strip()
+    return base_ref if tip == base else "{} at the merge base {}".format(base_ref, base[:7])
+
+
 # ---------------------------------------------------------------------------- CHANGELOG model
 
 SECTION_HEADER_RE = re.compile(r"^## \[(?P<name>[^\]]+)\](?: - (?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2}))?\s*$", re.M)
@@ -551,7 +572,7 @@ def cmd_package_check(args):
     errors = []
     errors += check_meta_files(files, dirs)
     errors += check_forbidden(files)
-    errors += check_package_json(args.base_ref, args.allow_unity_change)
+    errors += check_package_json(merge_base(args.base_ref) if args.base_ref else None, args.allow_unity_change)
     if not args.skip_npm:
         npm_errors, packed = check_npm_pack(files)
         errors += npm_errors
@@ -644,13 +665,18 @@ def released_edit_problems(log, reference_log, reference_name, allow):
 
 
 def cmd_pr_check(args):
+    """Judge the PR's own change: HEAD against its merge base with --base-ref, never against the tip of --base-ref."""
     errors = []
-    base_ref, target = args.base_ref, args.target
-    changed = changed_files(base_ref)
+    target = args.target
+    base = merge_base(args.base_ref)
+    base_ref = describe_base(args.base_ref, base)  # the name in messages
+    print("pr-check: comparing HEAD ({}) with {}".format(
+        git("rev-parse", "--short", "HEAD").strip(), base_ref if base_ref != args.base_ref else "{} ({})".format(base_ref, base[:7])))
+    changed = changed_files(base)
     head_version = read_json_at(None, PACKAGE_JSON)["version"]
-    base_version = read_json_at(base_ref, PACKAGE_JSON)["version"]
+    base_version = read_json_at(base, PACKAGE_JSON)["version"]
     head_log = read_text_at(None, CHANGELOG) or ""
-    base_log = read_text_at(base_ref, CHANGELOG) or ""
+    base_log = read_text_at(base, CHANGELOG) or ""
     head_unreleased = section_body(head_log, "Unreleased")
 
     if target == "main":

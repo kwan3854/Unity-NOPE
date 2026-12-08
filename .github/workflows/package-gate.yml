@@ -4,16 +4,35 @@ name: Package gate
 on:
   pull_request:
     branches: [develop, main]
+    # labeled / unlabeled: for the four labels the jobs read; any other label runs nothing (see below).
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [develop, main]
   workflow_dispatch:
 
+# When the jobs run (#136). Every job below has the same condition, written out in its `if:` and its `name:`:
+# - on push and workflow_dispatch: Package content and Release tooling. Release rules needs a PR, so a push never
+#   gets a Release rules check at all;
+# - on an open PR: all three, except for a label event of a label no job reads. The jobs read skip-changelog and
+#   released-changelog-edit (Release rules) and breaking-change and needs-approval (Package content), so only
+#   those four re-run the gates; risk:high, fallback-review and the rest run nothing;
+# - on a closed PR (a label added after the merge): nothing.
+# A job that does not run is skipped under another name, never under its required name. GitHub counts a skipped
+# job as passed, and a required check reads the newest check run of its name on the PR's head commit, so a skip
+# under the required name would cover a failure: the skip that a push to main left on 72a5c35 is how back-merge
+# PR #135, whose head was that commit, merged without a Release rules run of its own.
+
 permissions:
   contents: read
 
 concurrency:
-  group: package-gate-${{ github.event.pull_request.number || github.ref }}
+  # A run that runs nothing gets a group of its own, so that it never cancels a run that checks something.
+  group: >-
+    package-gate-${{ github.event.pull_request.number || github.ref }}${{
+    !(github.event_name != 'pull_request' || github.event.pull_request.state == 'open' && (
+    github.event.action != 'labeled' && github.event.action != 'unlabeled'
+    || contains(fromJSON('["skip-changelog", "released-changelog-edit", "breaking-change", "needs-approval"]'),
+    github.event.label.name))) && format('-idle-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -21,7 +40,19 @@ jobs:
     # Every file/folder in Packages/Unity-NOPE has a .meta, no orphan .meta, no build artifacts,
     # valid package.json (minimum Unity unchanged unless approved), and `npm pack` ships exactly
     # the tracked files.
-    name: Package content (.meta, artifacts, package.json, npm pack)
+    name: >-
+      ${{
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open' && (
+      github.event.action != 'labeled' && github.event.action != 'unlabeled'
+      || contains(fromJSON('["skip-changelog", "released-changelog-edit", "breaking-change", "needs-approval"]'),
+      github.event.label.name)))
+      && 'Package content (.meta, artifacts, package.json, npm pack)' || 'Package content: not run for this event' }}
+    if: >-
+      ${{
+      github.event_name != 'pull_request' || github.event.pull_request.state == 'open' && (
+      github.event.action != 'labeled' && github.event.action != 'unlabeled'
+      || contains(fromJSON('["skip-changelog", "released-changelog-edit", "breaking-change", "needs-approval"]'),
+      github.event.label.name)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -46,8 +77,21 @@ jobs:
   release-rules:
     # Into develop: version unchanged, and Runtime changes come with an [Unreleased] CHANGELOG entry.
     # Into main (release PR): from release/v<version>, version bumped, tag free, CHANGELOG section filled.
-    name: Release rules (CHANGELOG / version)
-    if: github.event_name == 'pull_request'
+    # Judges the PR's own change: the checked-out merge commit against its merge base with the target branch,
+    # not against the target's tip, which may have moved on (a release) since GitHub computed the merge (#136).
+    name: >-
+      ${{ github.event_name == 'pull_request' && (
+      github.event_name != 'pull_request' || github.event.pull_request.state == 'open' && (
+      github.event.action != 'labeled' && github.event.action != 'unlabeled'
+      || contains(fromJSON('["skip-changelog", "released-changelog-edit", "breaking-change", "needs-approval"]'),
+      github.event.label.name)))
+      && 'Release rules (CHANGELOG / version)' || 'Release rules: not run for this event' }}
+    if: >-
+      ${{ github.event_name == 'pull_request' && (
+      github.event_name != 'pull_request' || github.event.pull_request.state == 'open' && (
+      github.event.action != 'labeled' && github.event.action != 'unlabeled'
+      || contains(fromJSON('["skip-changelog", "released-changelog-edit", "breaking-change", "needs-approval"]'),
+      github.event.label.name))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -73,7 +117,19 @@ jobs:
   release-tooling:
     # Unit tests of the release tooling, plus a read-only dry run of every release step against
     # the current tree. This job has no write permission, so it cannot create tags or releases.
-    name: Release tooling tests + dry run
+    name: >-
+      ${{
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open' && (
+      github.event.action != 'labeled' && github.event.action != 'unlabeled'
+      || contains(fromJSON('["skip-changelog", "released-changelog-edit", "breaking-change", "needs-approval"]'),
+      github.event.label.name)))
+      && 'Release tooling tests + dry run' || 'Release tooling: not run for this event' }}
+    if: >-
+      ${{
+      github.event_name != 'pull_request' || github.event.pull_request.state == 'open' && (
+      github.event.action != 'labeled' && github.event.action != 'unlabeled'
+      || contains(fromJSON('["skip-changelog", "released-changelog-edit", "breaking-change", "needs-approval"]'),
+      github.event.label.name)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
