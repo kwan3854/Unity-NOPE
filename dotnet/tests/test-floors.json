@@ -17,14 +17,14 @@
     },
     "ci-mono-6000.0.85f2": {
       "editmode": 0,
-      "playmode": 465
+      "playmode": 455
     },
     "ci-mono-6000.6.12f1": {
       "editmode": 0,
       "playmode": 455
     },
     "ci-il2cpp-6000.0.85f2": {
-      "standalone": 465
+      "standalone": 455
     }
   }
 }
