@@ -17,7 +17,7 @@ Part of #52: the audit of the 1.4.1 test suite, the design of its replacement, a
 |---|---|
 | `Assets/Tests/TestKit/` | The kit, namespace `NOPE.TestKit`: manual sources, probes, `Outcome`, `Trace`, the nine drivers in both flavors, generators, `AllocAssert`. No tests. |
 | `Assets/Tests/Suite/` | The new suite: `Kit/` (self-tests of the kit), `Result/`, `Laws/`, `Allocation/`, `Contract/`, `UnitySmoke/` (Unity only), and `UnobservedExceptionFixture.cs` (gate 9). |
-| `Assets/Tests/ResultTests/`, `MaybeTests/` | The legacy tests, deleted area by area (test-architecture.md §12). |
+| `Assets/Tests/MaybeTests/` | The legacy tests, deleted area by area (test-architecture.md §12). `ResultTests/` was deleted by #65. |
 | `dotnet/tests/` | `NOPE.Tests` (UniTask, plus legacy), `NOPE.Tests.Awaitable` (against the `Awaitable` double), `NOPE.Tests.Plain` (no defines), `NOPE.TestKit` + `NOPE.TestKit.Tests` (the kit as an assembly of its own, for mutation testing). |
 | `dotnet/src/UnityEngine.AwaitableDouble/` | The behavioral double of `UnityEngine.Awaitable` (test-architecture.md §5.5). The compile-only stub `UnityEngine.Stubs` stays for the public API gate. |
 | `dotnet/tools/` | `ApiCoverage`, `Measure` (coverage, mutation, baseline), `BehaviorMutants`, `FlavorTwins`, and their tests (`NOPE.Tools.Tests`). |
@@ -184,7 +184,7 @@ All commands run in `dotnet/`. Raw reports go to `dotnet/artifacts/measure` (not
 | Behavior mutants still apply | `dotnet run -c Release --project tools/BehaviorMutants -- --check` | seconds |
 | Baseline file | `dotnet run -c Release --project tools/Measure -- baseline`; 5 coverage and 5 mutation runs per build (`--runs`, `--mutation-runs`); writes `docs/testing/baseline.json` | 5 min |
 
-The default test selection, `--tests suite`, is every test of the test project except the kit's self-tests and the allocation suite (`NOPE.TestKit`, `NOPE.Tests.Suite.Kit`, `NOPE.Tests.Suite.Allocation`, the list of `ApiScanner.NotTests`): they do not count toward the runtime's numbers. `--tests legacy` runs only `Assets/Tests/ResultTests` and `MaybeTests`, as the audit did. `--tests alloc` runs only the allocation suite, against the mutants of the class `alloc`: they behave like the original and allocate more, so the other two selections leave them out. To reproduce the audit's numbers, measure the base commit: `BehaviorMutants --tests legacy --rev <commit>` works on a snapshot of that commit; for Stryker and the API scan, check the commit out in a worktree.
+The default test selection, `--tests suite`, is every test of the test project except the kit's self-tests and the allocation suite (`NOPE.TestKit`, `NOPE.Tests.Suite.Kit`, `NOPE.Tests.Suite.Allocation`, the list of `ApiScanner.NotTests`): they do not count toward the runtime's numbers. `--tests legacy` runs only the legacy tests (`Assets/Tests/MaybeTests`, and `ResultTests` at revisions before #65), as the audit did. `--tests alloc` runs only the allocation suite, against the mutants of the class `alloc`: they behave like the original and allocate more, so the other two selections leave them out. To reproduce the audit's numbers, measure the base commit: `BehaviorMutants --tests legacy --rev <commit>` works on a snapshot of that commit; for Stryker and the API scan, check the commit out in a worktree.
 
 ## The numbers in one place
 
