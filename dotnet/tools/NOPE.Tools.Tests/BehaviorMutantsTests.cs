@@ -107,6 +107,7 @@ namespace NOPE.Tools.Tests
             // B13-B15, D17-D20, F12, F13, G11, G12: issue #64. F02A, CF01-CF28: issue #69.
             // A30, A31, B30, B31, C30, C31, D30, D31, E30-E32, F30-F32: issue #65.
             // A50-A55, B50, C50, E50, F50, F51: issue #68. B70, C70, E70, E71, G70-G80: issue #70.
+            // CF90, CF91: issue #71 (review of PR #143).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -118,7 +119,7 @@ namespace NOPE.Tools.Tests
                     "G70", "G71", "G72", "G73", "G74", "G75", "G76", "G77", "G78", "G79", "G80",
                     "CF01", "CF02", "CF03", "CF04", "CF05", "CF06", "CF07", "CF08", "CF09", "CF10",
                     "CF11", "CF12", "CF13", "CF14", "CF15", "CF16", "CF17", "CF18", "CF19", "CF20",
-                    "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28",
+                    "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28", "CF90", "CF91",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }
@@ -159,6 +160,126 @@ namespace NOPE.Tools.Tests
                 Is.EqualTo("FullyQualifiedName!~NOPE.TestKit.&FullyQualifiedName!~NOPE.Tests.Suite.Kit.&FullyQualifiedName!~NOPE.Tests.Suite.Allocation."));
             Assert.That(NOPE.Tools.Measure.Program.SuiteFilter, Is.EqualTo(TestSelection.Suite.Filter), "Measure measures the same tests");
             Assert.That(TestSelection.Legacy.Filter, Is.EqualTo("FullyQualifiedName!~NOPE.Tests.Suite"));
+        }
+
+        [Test]
+        public void FilterSelection_RunsTheMatchingTests_AndHasNoRecordedResults()
+        {
+            // --filter runs one folder of the suite on its own, e.g. the law tests (#71); the catalogue records only suite and legacy.
+            var laws = TestSelection.Matching("FullyQualifiedName~NOPE.Tests.Suite.Laws.");
+
+            Assert.That(laws.Filter, Is.EqualTo("(FullyQualifiedName~NOPE.Tests.Suite.Laws.)&" + TestSelection.Suite.Filter));
+            Assert.That(laws.IsRecorded, Is.False);
+            Assert.That(laws.Field, Is.Null);
+            Assert.That(laws.Name, Is.EqualTo("tests matching FullyQualifiedName~NOPE.Tests.Suite.Laws."));
+            Assert.That(TestSelection.All, Does.Not.Contain(laws));
+            Assert.That(TestSelection.All.Select(selection => selection.IsRecorded), Is.All.True);
+            Assert.That(TestSelection.Suite.Name, Is.EqualTo("suite"));
+            Assert.That(TestSelection.Legacy.Name, Is.EqualTo("legacy"));
+            Assert.Throws<ArgumentException>(() => TestSelection.Matching(" "));
+        }
+
+        [Test]
+        public void FilterSelection_KeepsTheExclusionOfTheTestsThatAreNotTestsOfTheRuntime()
+        {
+            // A broad filter must not count a failure of the kit's self-tests or of the allocation suite as a kill, as --tests suite.
+            var wholeSuite = TestSelection.Matching("  FullyQualifiedName~NOPE.Tests.Suite.  ");
+
+            Assert.That(
+                wholeSuite.Filter,
+                Is.EqualTo(
+                    "(FullyQualifiedName~NOPE.Tests.Suite.)&FullyQualifiedName!~NOPE.TestKit."
+                    + "&FullyQualifiedName!~NOPE.Tests.Suite.Kit.&FullyQualifiedName!~NOPE.Tests.Suite.Allocation."));
+            Assert.That(wholeSuite.Name, Is.EqualTo("tests matching FullyQualifiedName~NOPE.Tests.Suite."));
+            foreach (var name in TestSelection.NotRuntimeTests)
+            {
+                Assert.That(wholeSuite.Filter, Does.Contain("&FullyQualifiedName!~" + name + "."), name);
+            }
+        }
+
+        [TestCase("")]
+        [TestCase(" ")]
+        [TestCase("\t ")]
+        public void Options_ABlankFilter_IsAUsageError_NotACrash(string filter)
+        {
+            var options = NOPE.Tools.BehaviorMutants.Program.Options.Parse(new[] { "--filter", filter }, out var problem);
+
+            Assert.That(options, Is.Null);
+            Assert.That(problem, Does.StartWith("--filter needs a dotnet test filter"));
+        }
+
+        [TestCase("--tests", "suite", "--filter", "FullyQualifiedName~NOPE.Tests.Suite.Laws.")]
+        [TestCase("--filter", "FullyQualifiedName~NOPE.Tests.Suite.Laws.", "--tests", "legacy")]
+        public void Options_TestsAndFilterTogether_AreAUsageError(string first, string firstValue, string second, string secondValue)
+        {
+            var options = NOPE.Tools.BehaviorMutants.Program.Options.Parse(new[] { first, firstValue, second, secondValue }, out var problem);
+
+            Assert.That(options, Is.Null);
+            Assert.That(problem, Is.EqualTo("--tests and --filter cannot be combined: --filter selects the tests on its own"));
+        }
+
+        [Test]
+        public void Options_ReadEveryOption()
+        {
+            var options = NOPE.Tools.BehaviorMutants.Program.Options.Parse(
+                new[] { "--filter", "FullyQualifiedName~NOPE.Tests.Suite.Laws.", "--only", "C01,D02", "--rev", "origin/develop", "--keep" }, out var problem);
+
+            Assert.That(problem, Is.Null);
+            Assert.That(options.Selection.Name, Is.EqualTo("tests matching FullyQualifiedName~NOPE.Tests.Suite.Laws."));
+            Assert.That(options.Only, Is.EquivalentTo(new[] { "C01", "D02" }));
+            Assert.That(options.Revision, Is.EqualTo("origin/develop"));
+            Assert.That(options.Keep, Is.True);
+            Assert.That(options.Check, Is.False);
+
+            var defaults = NOPE.Tools.BehaviorMutants.Program.Options.Parse(new string[0], out problem);
+            Assert.That(problem, Is.Null);
+            Assert.That(defaults.Selection, Is.SameAs(TestSelection.Suite));
+            Assert.That(defaults.Revision, Is.EqualTo("HEAD"));
+            Assert.That(defaults.Only, Is.Null);
+            Assert.That(NOPE.Tools.BehaviorMutants.Program.Options.Parse(new[] { "--tests", "legacy" }, out _).Selection, Is.SameAs(TestSelection.Legacy));
+            Assert.That(NOPE.Tools.BehaviorMutants.Program.Options.Parse(new[] { "--tests", "laws" }, out problem), Is.Null);
+            Assert.That(problem, Is.EqualTo("unknown test selection: laws"));
+            Assert.That(NOPE.Tools.BehaviorMutants.Program.Options.Parse(new[] { "--filter" }, out problem), Is.Null);
+            Assert.That(problem, Is.EqualTo("unknown or incomplete option: --filter"));
+        }
+
+        [Test]
+        public void AFilterThatMatchesNoTest_FailsTheRunBeforeAnyMutant()
+        {
+            // dotnet test exits 0 and prints no summary line when its filter matches nothing; with -v q (as the tool runs it)
+            // it does not even say so, only that it started the test assembly.
+            var quiet = NOPE.Tools.BehaviorMutants.Program.Classify(
+                "Test run for /tmp/snapshot/dotnet/tests/NOPE.Tests/bin/Release/net9.0/NOPE.Tests.dll (.NETCoreApp,Version=v9.0)\n"
+                + "A total of 1 test files matched the specified pattern.\n",
+                0, false);
+            var run = NOPE.Tools.BehaviorMutants.Program.Classify(
+                "No test matches the given testcase filter `(FullyQualifiedName~NOPE.Tests.Suite.Lwas.)&FullyQualifiedName!~NOPE.TestKit.` in /tmp/NOPE.Tests.dll",
+                0, false);
+            var laws = TestSelection.Matching("FullyQualifiedName~NOPE.Tests.Suite.Lwas.");
+
+            Assert.That(quiet.Status, Is.EqualTo("unknown"));
+            Assert.That(quiet.Detail, Is.EqualTo("no test ran: no test matches the filter, exit code 0"));
+            Assert.That(run.Status, Is.EqualTo("unknown"));
+            Assert.That(run.Detail, Is.EqualTo("no test ran: no test matches the filter, exit code 0"));
+            Assert.That(
+                NOPE.Tools.BehaviorMutants.Program.Classify("A total of 1 test files matched the specified pattern.\nBuild FAILED.", 1, false).Detail,
+                Does.StartWith("exit code 1, no test summary"),
+                "a failed build is not a filter that matched nothing");
+            Assert.That(
+                NOPE.Tools.BehaviorMutants.Program.BaselineProblem(run, laws),
+                Is.EqualTo("No test of the selection ran on the unmutated sources (tests matching FullyQualifiedName~NOPE.Tests.Suite.Lwas.): every mutant would survive untested. Check the filter."));
+            Assert.That(
+                NOPE.Tools.BehaviorMutants.Program.BaselineProblem(
+                    NOPE.Tools.BehaviorMutants.Program.Classify("Passed!  - Failed:     0, Passed:     0, Skipped:     0, Total:     0", 0, false), laws),
+                Does.StartWith("No test of the selection ran"));
+            Assert.That(
+                NOPE.Tools.BehaviorMutants.Program.BaselineProblem(
+                    NOPE.Tools.BehaviorMutants.Program.Classify("Failed!  - Failed:     2, Passed:    60, Skipped:     0, Total:    62", 1, false), laws),
+                Is.EqualTo("The unmutated sources must pass before mutants are run."));
+            Assert.That(
+                NOPE.Tools.BehaviorMutants.Program.BaselineProblem(
+                    NOPE.Tools.BehaviorMutants.Program.Classify("Passed!  - Failed:     0, Passed:    62, Skipped:     0, Total:    62", 0, false), laws),
+                Is.Null);
         }
 
         [TestCase("Passed!  - Failed:     0, Passed:   670, Skipped:     0, Total:   670", 0, "survived", "0 failed, 670 passed")]
