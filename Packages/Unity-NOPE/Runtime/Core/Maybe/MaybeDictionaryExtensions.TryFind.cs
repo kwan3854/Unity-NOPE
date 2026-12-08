@@ -27,8 +27,8 @@ namespace NOPE.Runtime.Core.Maybe
             TKey key)
         {
             if (dict == null) throw new ArgumentNullException(nameof(dict));
-            return dict.TryGetValue(key, out var value) 
-                ? Maybe<TValue>.From(value) 
+            return dict.TryGetValue(key, out var value)
+                ? Maybe<TValue>.From(value)
                 : Maybe<TValue>.None;
         }
 
@@ -47,10 +47,10 @@ namespace NOPE.Runtime.Core.Maybe
             TKey key)
         {
             var dict = await asyncDict;
-            if (dict == null) 
+            if (dict == null)
                 throw new ArgumentNullException(nameof(dict));
-            return dict.TryGetValue(key, out var value) 
-                ? Maybe<TValue>.From(value) 
+            return dict.TryGetValue(key, out var value)
+                ? Maybe<TValue>.From(value)
                 : Maybe<TValue>.None;
         }
 #endif
@@ -70,10 +70,10 @@ namespace NOPE.Runtime.Core.Maybe
             TKey key)
         {
             var dict = await asyncDict;
-            if (dict == null) 
+            if (dict == null)
                 throw new ArgumentNullException(nameof(dict));
-            return dict.TryGetValue(key, out var value) 
-                ? Maybe<TValue>.From(value) 
+            return dict.TryGetValue(key, out var value)
+                ? Maybe<TValue>.From(value)
                 : Maybe<TValue>.None;
         }
 #endif

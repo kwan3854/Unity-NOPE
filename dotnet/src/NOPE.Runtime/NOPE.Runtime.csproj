@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <NopeDefines>NOPE_UNITASK</NopeDefines>
+  </PropertyGroup>
+  <Import Project="../../build/NOPE.Runtime.targets" />
+</Project>

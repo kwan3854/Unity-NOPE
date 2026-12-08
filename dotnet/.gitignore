@@ -1,0 +1,13 @@
+# The repository root .gitignore (Unity template) ignores *.csproj / *.sln.
+# Those are hand-written sources here, so re-include them.
+!*.csproj
+!*.sln
+!*.props
+!*.targets
+
+bin/
+obj/
+artifacts/
+TestResults/
+BenchmarkDotNet.Artifacts/
+*.trx

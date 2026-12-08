@@ -4,23 +4,14 @@
     "references": [
         "NOPE.Runtime",
         "UnityEngine.TestRunner",
-        "UnityEditor.TestRunner",
-        "UniTask",
-        "Unity.PerformanceTesting",
-        "Unity.PerformanceTesting.Editor"
+        "UniTask"
     ],
-    "includePlatforms": [
-        "Editor"
-    ],
+    "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
-    "overrideReferences": false,
+    "overrideReferences": true,
     "precompiledReferences": [
-        "nunit.framework.dll",
-        "CSharpFunctionalExtensions.dll",
-        "Optional.dll",
-        "LanguageExt.Core.dll",
-        "OneOf.dll"
+        "nunit.framework.dll"
     ],
     "autoReferenced": false,
     "defineConstraints": [

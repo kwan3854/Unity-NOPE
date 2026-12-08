@@ -59,7 +59,7 @@ namespace NOPE.Runtime.Core.Result
         /// </summary>
         public static implicit operator Result<T, E>(E error)
             => Failure(error);
-        
+
         public override bool Equals(object obj)
         {
             return obj is Result<T, E> other && Equals(other);
@@ -69,7 +69,7 @@ namespace NOPE.Runtime.Core.Result
         {
             if (this.IsSuccess != other.IsSuccess)
                 return false;
-            
+
             if (this.IsSuccess)
                 return EqualityComparer<T>.Default.Equals(this._value, other._value);
             else

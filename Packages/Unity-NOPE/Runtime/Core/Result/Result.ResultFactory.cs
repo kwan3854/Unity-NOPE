@@ -64,7 +64,7 @@ namespace NOPE.Runtime.Core.Result
                 ? Result<T, E>.Failure(error)
                 : Result<T, E>.Success(successValue);
         }
-        
+
         /// <summary>
         /// Wraps a function call that may throw and returns:
         /// - Success(result) if no exception
@@ -113,7 +113,7 @@ namespace NOPE.Runtime.Core.Result
                 ? Result<T, E>.Failure(error)
                 : Result<T, E>.Success(successValue);
         }
-        
+
         /// <summary>
         /// Asynchronously wraps a function that may throw, returning Success or Failure.
         /// </summary>

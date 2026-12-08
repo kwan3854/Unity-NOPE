@@ -22,7 +22,7 @@ namespace NOPE.Runtime.Core.Maybe
             finalAction(maybe);
             return maybe;
         }
-        
+
 #if NOPE_UNITASK
         // ------------------- UniTask-based Async Methods (FINALLY) -------------------
 

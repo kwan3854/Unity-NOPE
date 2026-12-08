@@ -1,0 +1,52 @@
+# NOPE outside Unity (.NET build, tests, quality gates)
+
+This folder builds and tests the Unity package sources (`Packages/Unity-NOPE/Runtime`) with the plain .NET SDK. Unity only imports `Assets/` and `Packages/`, so nothing here ends up in the package or the Unity project.
+
+CI (`.github/workflows/dotnet-ci.yml`) runs these commands on every PR into `develop` / `main`. Run them locally before you push (you need .NET SDK 9.x; the net8.0 tests also need the .NET 8 runtime):
+
+```sh
+cd dotnet
+dotnet build NOPE.sln -c Release           # analyzers as errors + public API gate, all define variants
+dotnet test  NOPE.sln -c Release           # Unity test suite on CoreCLR (net8.0 + net9.0)
+dotnet format NOPE.sln --verify-no-changes # style gate (.editorconfig); drop the flag to fix
+dotnet run -c Release --project benchmarks/NOPE.Benchmarks -f net8.0 -- --filter '*' --job dry
+```
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `src/NOPE.Runtime` | Package sources with `NOPE_UNITASK` (UniTask from NuGet, same version as `Packages/manifest.json`). This variant is tested and benchmarked. |
+| `src/NOPE.Runtime.Awaitable` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.Stubs` |
+| `src/NOPE.Runtime.Plain` | The same sources with no defines |
+| `src/UnityEngine.Stubs` | Compile-only `UnityEngine.Awaitable` / `Awaitable<T>` shape. It does **not** model Unity's behavior; never test against it. |
+| `build/NOPE.Runtime.targets` | Shared settings for the variants: netstandard2.1, C# 9 (Unity's language level), linked sources, analyzers, API files |
+| `build/NOPE.Runtime.globalconfig` | Analyzer rule exceptions for the runtime, each with a reason |
+| `api/{core,unitask,awaitable}/PublicAPI.*.txt` | Public API baseline (see below) |
+| `tests/NOPE.Tests` | Runs `Assets/Tests/{ResultTests,MaybeTests}` on net8.0 / net9.0 |
+| `benchmarks/NOPE.Benchmarks` | BenchmarkDotNet seed scenarios (see its README) |
+
+Package versions are pinned centrally in `Directory.Packages.props`. Lock files (`packages.lock.json`) are committed, and CI restores in locked mode. After changing a package version, run `dotnet restore NOPE.sln --force-evaluate` and commit the updated lock files.
+
+## Public API gate (backward compatibility)
+
+`Microsoft.CodeAnalysis.PublicApiAnalyzers` checks every public symbol of the runtime against the API files:
+
+- `api/core/`: API that exists with no defines
+- `api/unitask/`: API added by `NOPE_UNITASK`
+- `api/awaitable/`: API added by `NOPE_AWAITABLE`
+
+`PublicAPI.Shipped.txt` is the released surface (1.4.1). `PublicAPI.Unshipped.txt` holds changes waiting for the next release.
+
+- **Adding** public API fails the build with `RS0016`. Add the symbol to the matching `PublicAPI.Unshipped.txt`; the IDE code fix or `dotnet format analyzers --diagnostics RS0016` writes the line for you. Reviewers then see the API change as a diff.
+- **Removing or changing** public API fails with `RS0017`. This is a breaking change. Do not edit `PublicAPI.Shipped.txt` to get around it: open a `breaking-change` + `needs-approval` issue instead (see CONTRIBUTING.md).
+- At release time, Unshipped entries move into Shipped.
+
+## How the Unity tests run on CoreCLR
+
+The test sources stay in `Assets/Tests` and are shared with Unity. Two Unity-only pieces are bridged:
+
+- `[UnityTest]` (`tests/NOPE.Tests/Shims/UnityTestAttribute.cs`): an NUnit attribute that runs the returned `IEnumerator` to completion.
+- `UniTask.ToCoroutine/Delay/DelayFrame/WaitForSeconds/Run`: these depend on Unity's PlayerLoop or have Unity-only overloads, so the NuGet UniTask does not provide them. At build time `build/UnityTestSources.targets` copies the test files into `obj/` and redirects only those calls to `UniTaskCompat`. A `#line` directive keeps errors and stack traces pointing at the original file.
+
+So async tests still await truly pending work here (thread-pool continuations), but this run does not cover PlayerLoop/main-thread behavior. The Unity runs (Mono / IL2CPP) cover that.

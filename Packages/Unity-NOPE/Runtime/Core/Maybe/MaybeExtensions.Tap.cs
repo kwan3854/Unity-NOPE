@@ -25,7 +25,7 @@ namespace NOPE.Runtime.Core.Maybe
             }
             return maybe;
         }
-        
+
 #if NOPE_UNITASK
         // ------------------- UniTask-based Async Methods (TAP) -------------------
 

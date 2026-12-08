@@ -14,7 +14,7 @@ namespace NOPE.Runtime.Core.Result
             value = result.Value;
             return true;
         }
-        
+
         /// <summary>
         /// Tries to get the error from a <see cref="Result{T, E}"/>.
         /// </summary>

@@ -22,7 +22,7 @@ namespace NOPE.Runtime.Core.Result
 
 #if NOPE_UNITASK
         // --- UniTask --
-        
+
         /// <summary>
         /// Returns the result if it is `Success`; otherwise returns the provided `fallbackResult`.
         /// </summary>
