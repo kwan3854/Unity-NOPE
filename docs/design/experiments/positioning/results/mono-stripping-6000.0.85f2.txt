@@ -1,0 +1,12 @@
+Round 1 (NOPE 1.4.1 at 04779a1, first-round harness; not rerun at 022f845).
+Mono players (Unity 6000.0.85f2, macOS arm64) with managed code stripping, built and run by unity/stripping-check.sh.
+Each player runs every scenario of its variant once. No link.xml in any project.
+
+nope, Mono player, managed stripping minimal: ran every scenario (exit code 0, 16 rows with a matching checksum)
+cfe, Mono player, managed stripping minimal: FAILED (exit code 3)
+    While running: 1. Sync purchase pipeline, enum error / mixed 70/30 / CFE 3.7.0, capturing lambdas
+    Rethrow as TypeInitializationException: The type initializer for 'CSharpFunctionalExtensions.ResultExtensions' threw an exception.
+nope, Mono player, managed stripping high: ran every scenario (exit code 0, 16 rows with a matching checksum)
+cfe, Mono player, managed stripping high: FAILED (exit code 3)
+    While running: 1. Sync purchase pipeline, enum error / mixed 70/30 / CFE 3.7.0, capturing lambdas
+    Rethrow as TypeInitializationException: The type initializer for 'CSharpFunctionalExtensions.ResultExtensions' threw an exception.

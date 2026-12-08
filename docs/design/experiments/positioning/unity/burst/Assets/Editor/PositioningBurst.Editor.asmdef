@@ -1,0 +1,5 @@
+{
+  "name": "PositioningBurst.Editor",
+  "references": [ "PositioningBurst", "PositioningBurstDelegate", "Unity.Burst" ],
+  "includePlatforms": [ "Editor" ]
+}
