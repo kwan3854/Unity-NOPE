@@ -16,7 +16,6 @@
   -->
   <PropertyGroup>
     <NopeSuiteDir Condition="'$(NopeSuiteDir)' == ''">Suite/</NopeSuiteDir>
-    <DefineConstants>$(DefineConstants);NOPE_SEEDED_LEAK</DefineConstants>
     <DefineConstants Condition="'$(NopeSeededLeak)' == 'true'">$(DefineConstants);NOPE_SEEDED_LEAK</DefineConstants>
   </PropertyGroup>
 
