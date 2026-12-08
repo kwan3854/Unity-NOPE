@@ -77,7 +77,7 @@ dotnet format NOPE.sln --verify-no-changes  # style gate; run without the flag t
 dotnet run -c Release --project benchmarks/NOPE.Benchmarks -f net8.0 -- --filter '*' --job dry
 ```
 
-The CI workflow `.github/workflows/dotnet-ci.yml` runs these on Ubuntu, Windows and macOS. Unity runs (EditMode/PlayMode on Mono, IL2CPP players) are covered by the Unity workflows and local runner scripts. Tick what you ran in the PR template.
+The CI workflow `.github/workflows/dotnet-ci.yml` runs these on Ubuntu and Windows for every PR, and also on macOS for pushes to `develop`/`main`. Unity runs (EditMode/PlayMode on Mono, IL2CPP players) are covered by the Unity workflows and local runner scripts. Tick what you ran in the PR template.
 
 ## CHANGELOG
 
