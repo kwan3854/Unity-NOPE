@@ -1,0 +1,18 @@
+# Analyzer severities for the shipped runtime sources (Packages/Unity-NOPE/Runtime).
+# Applies only to the NOPE.Runtime* projects. Base level: AnalysisLevel 9.0, AnalysisMode Recommended,
+# warnings are errors. Every rule turned down here needs a reason.
+is_global = true
+
+# CA1000: Do not declare static members on generic types.
+# Result<T, E>.Success / Failure and Maybe<T>.From / None are the public factory API (shipped in 1.x).
+dotnet_diagnostic.CA1000.severity = none
+
+# CA1715: Generic type parameter names should be prefixed with 'T'.
+# The public API uses `E` for the error type (Result<T, E>). Renaming type parameters is source-breaking
+# for callers that use named type arguments in docs/tooling, and churns every signature.
+dotnet_diagnostic.CA1715.severity = none
+
+# CA2208: Instantiate argument exceptions correctly.
+# Several async overloads throw ArgumentNullException(nameof(<awaited local>)). Changing the
+# ParamName is an observable behavior change, tracked separately instead of being "fixed" here.
+dotnet_diagnostic.CA2208.severity = suggestion

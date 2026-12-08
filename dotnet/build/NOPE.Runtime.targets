@@ -1,0 +1,54 @@
+<Project>
+  <!--
+    Compiles the Unity package sources (Packages/Unity-NOPE/Runtime/**/*.cs) as a plain
+    netstandard2.1 / C# 9 library, the same language level Unity uses.
+
+    Each project under src/ is one define combination of the same sources:
+      NOPE.Runtime            NOPE_UNITASK   (UniTask 2.5.10 from NuGet). Tested and benchmarked.
+      NOPE.Runtime.Awaitable  NOPE_AWAITABLE (compile-only UnityEngine.Awaitable stub)
+      NOPE.Runtime.Plain      no defines
+
+    Inputs (set before importing): NopeDefines.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>NOPE.Runtime</AssemblyName>
+    <RootNamespace>NOPE.Runtime</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);$(NopeDefines)</DefineConstants>
+    <!-- Library-grade analyzer set for the shipped sources; per-rule exceptions are documented in NOPE.Runtime.globalconfig. -->
+    <AnalysisMode>Recommended</AnalysisMode>
+    <IsPackable>false</IsPackable>
+    <NopeHasUniTask Condition="$(NopeDefines.Contains('NOPE_UNITASK'))">true</NopeHasUniTask>
+    <NopeHasAwaitable Condition="$(NopeDefines.Contains('NOPE_AWAITABLE'))">true</NopeHasAwaitable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(NopeRuntimeDir)**/*.cs" Link="Runtime/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)NOPE.Runtime.globalconfig" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(NopeHasUniTask)' == 'true'">
+    <PackageReference Include="UniTask" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(NopeHasAwaitable)' == 'true'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/UnityEngine.Stubs/UnityEngine.Stubs.csproj" />
+  </ItemGroup>
+
+  <!--
+    Public API gate (backward compatibility). Every public symbol must be listed in a
+    PublicAPI.Shipped.txt (released) or PublicAPI.Unshipped.txt (pending release) file.
+    Adding, removing or changing public API fails the build (RS0016 / RS0017) until the
+    files under dotnet/api/ are updated and the change is reviewed.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)../api/core/PublicAPI.*.txt" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)../api/unitask/PublicAPI.*.txt" Condition="'$(NopeHasUniTask)' == 'true'" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)../api/awaitable/PublicAPI.*.txt" Condition="'$(NopeHasAwaitable)' == 'true'" />
+  </ItemGroup>
+</Project>
