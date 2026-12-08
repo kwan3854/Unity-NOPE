@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>$(LibTfms)</TargetFrameworks>
+    <TieredPGO>true</TieredPGO>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Hosts/AllCases.cs" />
+    <Compile Include="../../src/Hosts/ConsoleProgram.cs" />
+    <ProjectReference Include="../Scenarios.Current/Scenarios.Current.csproj" /><ProjectReference Include="../Scenarios.Next/Scenarios.Next.csproj" /><ProjectReference Include="../Scenarios.NextInl/Scenarios.NextInl.csproj" /><ProjectReference Include="../NopeAudit.Common/NopeAudit.Common.csproj" />
+  </ItemGroup>
+</Project>
