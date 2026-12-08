@@ -26,8 +26,7 @@
 > **심볼 정의** 사용법:  
 > \- **프로젝트 설정**에서 UniTask 기반 비동기를 사용하려면 **`NOPE_UNITASK`**를 정의하세요.  
 > \- 내장 Awaitable 통합을 사용하려면 **`NOPE_AWAITABLE`**(Unity6+)을 정의하세요.  
-> \- 동기 메서드만 사용할 계획이라면 두 심볼 모두 생략해도 됩니다.  
-> \- *두 심볼을 동시에 정의하지 마세요.*
+> \- 동기 메서드만 사용할 계획이라면 두 심볼 모두 생략해도 됩니다.
 
 ---
 
@@ -91,22 +90,24 @@
      }
    }
    ```
-   특정 버전을 사용하려면:
+   태그를 붙이지 않으면 `main`의 최신 커밋을 받으며, `main`은 항상 최신 릴리스입니다. Unity는 설치한 커밋을 `Packages/packages-lock.json`에 고정하므로, 새 릴리스는 패키지를 업데이트할 때만 들어옵니다.
+
+   특정 버전을 사용하려면 그 버전의 태그를 붙이세요. 태그에는 `v` 접두사가 있습니다(`#1.5.0`이 아니라 `#v1.5.0`). 모든 버전은 [Releases](https://github.com/kwan3854/Unity-NOPE/releases)에서 볼 수 있습니다:
    ```json
     {
       "dependencies": {
-        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2"
+        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0"
       }
     }
    ```
 2. **Unity Package Manager (Git)**:
     1) `Window → Package Manager` 메뉴 열기
     2) "+" → "Add package from git URL…" 클릭
-    3) `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE` 입력. 특정 버전을 사용하려면 `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2`와 같이 버전 태그 추가.
+    3) `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE` 입력. 특정 버전을 사용하려면 그 버전의 태그를 붙이세요(예: `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0`).
 
 3. **OpenUPM**:  
    명령줄에서 `openupm add com.kwanjoong.nope` 실행.
-3. **수동 다운로드**:  
+4. **수동 다운로드**:  
    저장소를 클론하거나 다운로드 후 `Packages/` 또는 `Assets/Plugins` 폴더에 배치.
 
 > [!NOTE] 
@@ -114,7 +115,7 @@
 > - **UniTask** 통합을 사용하려면 `NOPE_UNITASK`
 > - Unity6+ 내장 **Awaitable** 통합을 사용하려면 `NOPE_AWAITABLE`
 > - 동기 메서드만 사용할 계획이라면 두 심볼 모두 생략 가능
-> - *두 심볼을 동시에 정의하지 마세요.*
+> - 두 심볼을 함께 정의할 수도 있지만, 그 경우 `async` 람다에 명시적인 반환 타입이 필요할 수 있습니다([두 심볼을 함께 정의하기](#두-심볼을-함께-정의하기) 참고).
 
 ---
 
@@ -735,6 +736,29 @@ var query =
 
 **`NOPE_UNITASK`**를 정의하면 Map/Bind/등에 대한 `UniTask<Result<T,E>>` / `UniTask<Maybe<T>>` 오버로드가 추가됩니다.  
 **`NOPE_AWAITABLE`**(Unity6+)를 정의하면 `Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>` 오버로드가 추가됩니다.
+
+### 두 심볼을 함께 정의하기
+
+`NOPE_UNITASK`와 `NOPE_AWAITABLE`을 함께 정의할 수 있습니다. 이 경우 많은 비동기 오버로드가 `UniTask`용과 `Awaitable`용으로 두 번씩 존재하고, `async` 람다에는 자체 반환 타입이 없습니다. 호출의 다른 부분이 백엔드를 정해 주지 않으면 C#은 둘 중 하나를 고르지 못하고 CS0121("The call is ambiguous")을 보고합니다. `async` 람다를 다음에 전달할 때 이런 일이 생깁니다:
+
+- 태스크가 아닌 일반 `Result<T, E>` 또는 `Maybe<T>`의 메서드(`Map`, `Bind`, `Tap`, `Match`, ...),
+- 태스크가 아닌 일반 시퀀스의 메서드(비동기 조건자를 받는 `TryFirst` / `TryLast`, 비동기 선택자를 받는 `Choose`),
+- 정적 팩터리 메서드: `Result.Of`, `Result.SuccessIf`, `Result.FailureIf`.
+
+태스크(`UniTask` 또는 `Awaitable`)에 대해 호출하면 백엔드가 이미 정해져 있으므로 `async` 람다가 평소처럼 컴파일됩니다. `uniTaskResult.Map(async x => await LoadAsync(x))`는 `UniTask` 오버로드에 바인딩됩니다.
+
+모호한 경우에는 다음 방법 중 하나로 컴파일러에 반환 타입을 알려 주세요:
+
+```csharp
+result.Map(async x => await LoadAsync(x));             // 두 심볼을 함께 정의하면 CS0121
+
+result.Map(x => LoadAsync(x));                         // OK: 람다가 UniTask<T>(또는 Awaitable<T>)를 반환
+result.Map(LoadAsync);                                 // OK: 메서드 그룹
+result.Map((Func<int, UniTask<string>>)(async x =>     // OK: 명시적 델리게이트 타입
+    await LoadAsync(x)));
+```
+
+둘 중 하나만 정의하면 `async` 람다는 평소처럼 동작합니다. NOPE는 `NOPE_AWAITABLE`을 자동으로 정의하지 않습니다.
 
 ### 동기 ↔ 비동기 브리징
 

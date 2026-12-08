@@ -1,4 +1,4 @@
-Error: IL2CPP error for method 'System.Void Smoke.Describe/<Outcome>d__2`1::SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine)' in /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/unity-library-smoke/work/proj-u6-DotNext3/Assets/SmokeCore/SmokeCore.cs:16707566
+Error: IL2CPP error for method 'System.Void Smoke.Describe/<Outcome>d__2`1::SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine)' in <repo>/docs/design/2.0/experiments/unity-library-smoke/work/proj-u6-DotNext3/Assets/SmokeCore/SmokeCore.cs:16707566
 System.InvalidOperationException: Failed to compare two elements in the array.
  ---> System.ArgumentException: Unhandled compare for
 method System.Boolean *(T)

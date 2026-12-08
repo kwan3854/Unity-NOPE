@@ -36,7 +36,7 @@ from it. Written for #41, part of the epic #40.
    makes NOPE 4–22× slower than *Faster runtime*. A Unity 7000.0.0a23 player built from a batch-mode Editor
    without `-releaseCodeOptimization` contains unoptimized C# and is 3–19× slower. No library change
    fixes either; the README has to say it.
-6. **The package did not compile with both async backends enabled** (#46, fixed by #116 for 1.4.2), and enabling
+6. **The package did not compile with both async backends enabled** (#46, fixed by #116 in 1.5.0), and enabling
    both still makes an `async` lambda on a plain `Result`/`Maybe` receiver ambiguous in user code. That is also
    why UniTask may never be detected in a project that chose `Awaitable` (#104). `Awaitable` cannot get an
    allocation-free fast path at all.
@@ -99,7 +99,7 @@ Each finding states the mechanism, the evidence, the fix, and whether the fix is
 | K-1: manual `NOPE_UNITASK` define | #104 | 1.5.0: decide; recommended to stay opt-in in 1.x | only if detection is chosen |
 | B-1 to B-8: regression benchmark suite and gates | #97 | 1.5.0 | no |
 | B-7, A-10: IL2CPP code-size gate | #83 | before 1.5.0 | no |
-| A-5: both backends enabled | #46 (existing), fixed by #116 | 1.4.2 | no |
+| A-5: both backends enabled | #46 (existing), fixed by #116 | 1.5.0 (released) | no |
 | A-6: `CancellationToken` flow | #105 | 1.6.0 | no |
 | A-7: cancellation becomes failure (opt-in) | #106 | 1.6.0 | no |
 | A-8, F-4, F-12: analyzers | #84 | 1.6.0 | no |
