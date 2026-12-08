@@ -183,7 +183,7 @@ Notes:
 
 | Method | Behavior |
 |---|---|
-| `Choose()` / `Choose(selector)` on `IEnumerable<Maybe<T>>` | The values (or `selector(value)`) of the items that have one, in order. ⚠ **Lazy iterator**: nothing runs until enumeration, including the argument checks (`ArgumentNullException` for `source` / `selector` is thrown by the first `MoveNext`), and the selector runs again on every enumeration (#61). |
+| `Choose()` / `Choose(selector)` on `IEnumerable<Maybe<T>>` | The values (or `selector(value)`) of the items that have one, in order. **Changed in 1.4.2 by #61:** the arguments are validated at the call: `ArgumentNullException` for `source`, then `selector`, is thrown by `Choose` itself, before anything is enumerated (before: by the first `MoveNext`). ⚠ Enumeration stays **lazy**: nothing is read and no selector runs until the result is enumerated, and the source is read and the selector runs again on every enumeration (unchanged). |
 | `Choose` asynchronous (4 overloads) | `async`, **eager**: the whole sequence is processed before the task completes and the result is a `List<T>`. Asynchronous selectors are awaited one item at a time, in order. Argument checks surface as a faulted task. |
 | `TryFirst()` / `TryLast()` | `Maybe.From(first)` / `Maybe.From(last)`; `None` for an empty sequence. ⚠ A `null` item gives `None`, so "empty" and "the item is `null`" are indistinguishable (#62). `TryFirst()` reads only the first item; `TryLast()` enumerates everything. |
 | `TryFirst(predicate)` | `Maybe.From` of the first item the predicate accepts; the search stops there (⚠ also when that item is `null`, which gives `None`). |
@@ -191,7 +191,7 @@ Notes:
 | `TryFirst` / `TryLast` asynchronous (4 overloads each) | `async`; asynchronous predicates are awaited one item at a time, in order, with the same stop rule. |
 | `TryFind(key)` on `IDictionary<TKey,TValue>` | `Maybe.From(value)` when the key exists, else `None`. A key that maps to `null` gives `None`. A `null` key throws whatever the dictionary throws. One asynchronous overload (task of dictionary). |
 
-Argument validation (collections only): the synchronous `TryFirst`, `TryLast`, `TryFind` throw `ArgumentNullException` immediately, with the parameter name (`source`, `predicate`, `dict`). The asynchronous overloads deliver it as a faulted task. ⚠ When the awaited collection is `null`, `ParamName` is `source` / `dict` although the parameter is named `asyncSource` / `asyncDict` (#51).
+Argument validation (collections only): the synchronous `TryFirst`, `TryLast`, `TryFind` and (since 1.4.2, #61) `Choose` throw `ArgumentNullException` immediately, with the parameter name (`source`, `predicate`, `selector`, `dict`). The asynchronous overloads deliver it as a faulted task. **Changed in 1.4.2 by #51:** when the awaited collection is `null`, `ParamName` is the parameter's name, `asyncSource` / `asyncDict`, and the message is "The awaited sequence was null." / "The awaited dictionary was null." (before: `ParamName` `source` / `dict`, the local variable, with the default message).
 
 ## 8. Explicit exceptions to the shared rules
 
@@ -201,8 +201,8 @@ Argument validation (collections only): the synchronous `TryFirst`, `TryLast`, `
 | X2 | The `Safe` family and `Result.Of` convert cancellation into a failure (§5). | ⚠ #59 |
 | X3 | Input tasks that are never awaited: the fallback task of `Or(…, task)` when the receiver is a success; every task after the first failure in asynchronous `Combine` / `CombineValues`. A fault in such a task is never observed, and a pooled UniTask source is never returned to its pool. | ⚠ #60 |
 | X4 | `Maybe.Map` / `Select` / `SelectMany` / `Or(T)` / `TryFirst` / `TryLast` / `TryFind` turn `null` into `None`. | ⚠ #62 |
-| X5 | Synchronous `Choose` is lazy (deferred argument checks, selector re-run per enumeration); asynchronous `Choose` is eager. | ⚠ #61 |
-| X6 | `ArgumentNullException.ParamName` of the asynchronous collection overloads names a local variable. | ⚠ #51 |
+| X5 | Synchronous `Choose` is lazy (selector re-run per enumeration); asynchronous `Choose` is eager. The deferred argument checks are gone: **resolved in 1.4.2 by #61** (validated at the call). The lazy / eager difference itself stays; it is a separate design question (#62). | ⚠ #61 (argument checks resolved) |
+| X6 | ~~`ArgumentNullException.ParamName` of the asynchronous collection overloads names a local variable.~~ **Resolved in 1.4.2 by #51**: it names the parameter (`asyncSource`, `asyncDict`). | #51 (resolved) |
 | X7 | UniTask flavor only: the **instance** of an `OperationCanceledException` is replaced when the `async` method ends before its first suspension. Details below. | ⚠ #78 |
 
 ### X7 in detail
@@ -250,11 +250,11 @@ These are compile-time properties of the 1.4.1 signatures, recorded because test
 | Issue | Behavior | Labels |
 |---|---|---|
 | #46 | Both defines together do not compile | `bug` |
-| #51 | `ParamName` of asynchronous collection overloads | `bug` |
+| #51 | `ParamName` of asynchronous collection overloads (resolved in 1.4.2) | `bug` |
 | #55 | `NOPE_AWAITABLE` alone: tests and sample do not compile | `bug` |
 | #58 | UniTask `OrElse` with a synchronous receiver throws synchronously; the `Awaitable` twin returns a faulted task | `bug`, `breaking-change`, `needs-approval` |
 | #59 | Cancellation is converted into a failure by `Result.Of`, `MapSafe`, `BindSafe`, `TapSafe` | `breaking-change`, `needs-approval` |
 | #60 | `Or` / asynchronous `Combine` leave input tasks un-awaited | `bug` |
-| #61 | Synchronous `Choose` validates lazily and differs from the eager asynchronous `Choose` | `bug` |
+| #61 | Synchronous `Choose` validates lazily and differs from the eager asynchronous `Choose` (argument checks at the call since 1.4.2; lazy / eager difference unchanged) | `bug` |
 | #62 | Inventory of API and behavior quirks pinned by this contract (null → `None`, messages, parameter names, generic parameter order, `Unit`, `ToString`) | `design`, `breaking-change`, `needs-approval` |
 | #78 | UniTask flavor: a thrown `OperationCanceledException` is replaced by a new instance unless the method has suspended; `MapSafe` / `BindSafe` hand a copy to the handler | `bug`, `breaking-change`, `needs-approval` |

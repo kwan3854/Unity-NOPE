@@ -13,6 +13,10 @@ Entries up to 1.4.1 were reconstructed from GitHub release notes and commit hist
 - The runtime no longer imports `UnityEngine` unless `NOPE_AWAITABLE` is defined, so the core compiles as plain netstandard2.1 / C# 9 (#47).
 - `Unit.Value` no longer needs a static constructor; its value is unchanged (#50).
 
+### Fixed
+- Asynchronous `TryFirst`, `TryLast`, `Choose` (task-of-sequence overloads) and `TryFind` (task-of-dictionary overload): when the awaited collection is `null`, the `ArgumentNullException` now names the method's parameter (`ParamName` `asyncSource` / `asyncDict` instead of the local variable `source` / `dict`) and says that the awaited sequence or dictionary was null (#51).
+- Synchronous `Choose()` / `Choose(selector)` validate their arguments when called, like LINQ and like the asynchronous `Choose`: a `null` source or selector now throws `ArgumentNullException` at the call instead of at the first `MoveNext`. Enumeration is still lazy and results are unchanged (#61).
+
 ## [1.4.1] - 2025-08-06
 ### Fixed
 - Synchronous `Result.Combine` / `CombineValues` now return the actual failed result instead of a default instance (#39).
