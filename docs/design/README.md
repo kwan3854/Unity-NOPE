@@ -25,13 +25,17 @@ from it. Written for #41, part of the epic #40.
    remove that and are 3–6× faster. `MapSafe`/`BindSafe` allocate on every call even without captures; fixing
    them is 3–15× faster.
 4. **Async overloads pay for a state machine even when nothing is pending.** A synchronous fast path makes
-   completed-source chains 1.4–2.1× faster and costs between nothing and 10% on fully pending chains.
+   completed-source chains 1.4–2.1× faster and costs between nothing and 10% on fully pending chains in the
+   audit's runs. One Unity 7 player run of the review measured 56% there; that is settled before #82 merges
+   ([7.3](07-benchmark-methodology.md#73-what-counts-as-a-regression)).
 5. **Two build settings cost more than anything the library can win back.** IL2CPP's *Faster (smaller) builds*
    makes NOPE 4–22× slower than *Faster runtime*. A Unity 7000.0.0a23 player built from a batch-mode Editor
    without `-releaseCodeOptimization` contains unoptimized C# and is 3–19× slower. No library change
    fixes either; the README has to say it.
-6. **The package does not compile with both async backends enabled** (#46), and enabling both makes every `async`
-   lambda ambiguous in user code. `Awaitable` cannot get an allocation-free fast path at all.
+6. **The package did not compile with both async backends enabled** (#46, fixed by #116 for 1.4.2), and enabling
+   both still makes an `async` lambda on a plain `Result`/`Maybe` receiver ambiguous in user code. That is also
+   why UniTask may never be detected in a project that chose `Awaitable` (#104). `Awaitable` cannot get an
+   allocation-free fast path at all.
 7. **Cancellation is converted into a failure value** by `Result.Of` and the `*Safe` methods, and
    **`Maybe<T>.From` reports a destroyed Unity object as a value.** Both are correctness traps specific to Unity
    code, and both need a breaking change to fix properly.
@@ -53,8 +57,8 @@ from it. Written for #41, part of the epic #40.
 4. **Fix the two Unity correctness traps: opt-in in 1.6.0, default in 2.0.0.** Cancellation
    (#106 → #59) and destroyed objects (#85 → #110).
    Ship the must-use analyzer alongside (#84).
-5. **Keep the surface small.** Auto-detect UniTask (#104), integrate with R3 only
-   (#88), and drop LINQ-for-`Result`, the VContainer assembly, `in` parameters and global settings.
+5. **Keep the surface small.** Integrate with R3 only (#88), keep UniTask opt-in in 1.x (#104), and drop
+   LINQ-for-`Result`, the VContainer assembly, `in` parameters and global settings.
 
 ## Documents
 
@@ -88,10 +92,10 @@ Each finding states the mechanism, the evidence, the fix, and whether the fix is
 | F-3: eager error construction | #91 | 1.5.0 | no |
 | U-3, F-8: `ToString`, debugger, exception messages, `Deconstruct` | #90 | 1.5.0 | no |
 | P-7: `Unit` equality boxes | #102 | 1.5.0 | no |
-| K-1: manual `NOPE_UNITASK` define | #104 | 1.5.0 | no |
+| K-1: manual `NOPE_UNITASK` define | #104 | 1.5.0: decide; recommended to stay opt-in in 1.x | only if detection is chosen |
 | B-1 to B-8: regression benchmark suite and gates | #97 | 1.5.0 | no |
 | B-7, A-10: IL2CPP code-size gate | #83 | before 1.5.0 | no |
-| A-5: both backends enabled | #46 (existing) | 1.4.2 | no |
+| A-5: both backends enabled | #46 (existing), fixed by #116 | 1.4.2 | no |
 | A-6: `CancellationToken` flow | #105 | 1.6.0 | no |
 | A-7: cancellation becomes failure (opt-in) | #106 | 1.6.0 | no |
 | A-8, F-4, F-12: analyzers | #84 | 1.6.0 | no |
@@ -100,10 +104,10 @@ Each finding states the mechanism, the evidence, the fix, and whether the fix is
 | U-2, F-11: nullable annotations | #107 | 1.6.0 | no |
 | K-7: samples in the package | #108 | 1.6.0 | no |
 | E-1: coexistence smoke test | #109 | 1.6.0 | no |
-| A-7: cancellation propagates by default | #59 | 2.0.0 | **yes, needs approval** |
-| U-1: `Maybe.From` Unity-aware | #110 | 2.0.0 | **yes, needs approval** |
-| E-1, E-2, K-6: namespace `NOPE`, static `Result` | #111 | 2.0.0 | **yes, needs approval** |
-| A-5, K-4: `Awaitable` assembly, engine-free core | #112 | 2.0.0 | **yes, needs approval** |
+| A-7: cancellation propagates by default | #59 | 2.0.0 | 2.0 design input |
+| U-1: `Maybe.From` Unity-aware | #110 | 2.0.0 | 2.0 design input |
+| E-1, E-2, K-6: namespace `NOPE`, static `Result` | #111 | 2.0.0 | 2.0 design input |
+| A-5, K-4: `Awaitable` assembly, engine-free core | #112 | 2.0.0 | 2.0 design input |
 | K-5: NuGet distribution | #113 | after 2.0.0 layout | no |
 
 Not every issue in this table was filed by this audit. Two other workstreams filed issues while it was

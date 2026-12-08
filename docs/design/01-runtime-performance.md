@@ -212,7 +212,10 @@ the Unity 7 player. The JIT already inlines the prototype's bodies without being
 **Cost.** Inlining copies code into every call site. Measured on the audit player (IL2CPP, *Faster runtime*,
 all 15 scenarios, the prototype without and with the attribute): the code compiled from C# grows from
 35,531,048 to 35,533,172 bytes, 2,124 bytes more. That is small next to what the async
-overloads cost ([A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)).
+overloads cost ([A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)). It was measured
+over about 35 call sites and no chain longer than five steps. If it grows linearly with call sites, about
+60 bytes each, a game with 1,000 to 2,000 call sites pays 60 to 120 KB. That is an estimate; the size job of #83
+measures a larger call-site count before the attribute ships.
 
 **Fix.** Mark the synchronous combinators listed above `AggressiveInlining`. Do not mark anything with a
 `try`/`catch`, a loop, or an `await`.
@@ -328,7 +331,20 @@ allocation), but a count above zero means the loop allocated: the last two rows 
 path of a pipeline. The one thing to fix is NOPE's own type: `Unit` becomes a
 `readonly struct` that implements `IEquatable<Unit>`, so that `Result<Unit, E>` compares without boxing.
 
-**Breaking?** No. The `Unit` change is additive.
+**Breaking?** No for compilation and binaries: `Unit` has no instance fields, and the public API diff shows
+additions only. Some observable details change, and the behavior contract's `Unit` entry (section 2) is updated
+with them:
+
+- `GetHashCode()` becomes `0`. Today it is not 0: a struct without fields falls back to `ValueType.GetHashCode`,
+  which returned a different non-zero value in each run of a .NET 9 process (`1926265140`, then `1470755128`),
+  and the review of this document measured other non-zero values on .NET 9 and Unity Mono. So
+  `Unit.Value.GetHashCode()`, and the hash codes of `Result<Unit, E>` and `Maybe<Unit>` that include it, change.
+  Nothing may rely on a hash code across processes, and today's value is not even stable between runs.
+- `EqualityComparer<Unit>.Default` becomes `GenericEqualityComparer<Unit>` (the point of the change),
+  `unit.Equals(other)` binds to `Equals(Unit)`, `Unit` is `IEquatable<Unit>` and carries `IsReadOnlyAttribute`.
+- `unit == null` compiles (warning CS0472, always `false`) through the lifted `operator ==`, where today it is
+  error CS0019.
+
 **Issues:** #102 (`Unit` becomes a `readonly struct` that implements `IEquatable<Unit>`; this is
 item 12 of #62). The README should say that a struct used as `T` or `E` needs `IEquatable<T>` for
 allocation-free comparison: #92.

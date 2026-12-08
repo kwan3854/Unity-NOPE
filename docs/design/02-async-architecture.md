@@ -100,7 +100,11 @@ That is three state machines (the outer method, the `async` lambda, `Result.Of`)
 | current | 26.3 ns, 97.6 B | 30.9 ns, 97.6 B | 286.3 ns | 94.5 ns |
 | next+inline | 5.00 ns, 0 B | 6.25 ns, 0 B | 49.0 ns | 14.6 ns |
 
-**Fix.** One `try`/`catch` around one `await`, plus the fast path from A-1.
+**Fix.** One `try`/`catch` around one `await`, plus the fast path from A-1. On the fast path, an exception that
+the asynchronous selector throws synchronously must still come back through `UniTask.FromException`, so that the
+behavior contract's X7 (#78) holds: the audit's prototype calls the error handler directly there
+([`Prototype.cs`](experiments/NopeAudit/src/Prototype/Prototype.cs)), which is fine for the measurement and wrong
+for the implementation. #99 states the requirement.
 
 **Breaking?** No.
 **Issue:** #99.
@@ -146,25 +150,33 @@ visible the compiler reports CS0121.
 | none | compiles |
 | `NOPE_UNITASK` | compiles |
 | `NOPE_AWAITABLE` | compiles (the `Awaitable` paths are valid code; the *tests* and the sample are not, see #55) |
-| both | 8 × CS0121 inside the package (`MapSafe`, `BindSafe`), tracked in #46 |
+| both | 8 × CS0121 inside the package (`MapSafe`, `BindSafe`), tracked in #46; compiles since #116 (merged into `develop` for 1.4.2) |
 
-Fixing the eight internal call sites is not the end of it. With both defines, *user* code hits the same error on
-every overload pair:
+Fixing the eight internal call sites is not the end of it. With both defines, *user* code hits the same error
+whenever no other argument picks the backend: a method on a plain `Result<T, E>` or `Maybe<T>` (`Map`, `Bind`,
+`Match`, ...), a plain `IEnumerable<T>` source (`TryFirst`, `TryLast`, `Choose` with an async delegate), and the
+static factories `Result.Of`, `Result.SuccessIf`, `Result.FailureIf`. On a task receiver (`UniTask<...>` or
+`Awaitable<...>`) only that backend's overloads apply, and an `async` lambda compiles (behavior contract on
+`develop`, sections 9 and 10):
 
 ```csharp
 result.Map(async x => await LoadAsync(x));   // CS0121: UniTask or Awaitable?
 result.Map(x => LoadAsync(x));               // fine: the lambda has a return type
 result.Map(LoadAsync);                       // fine: method group
+uniTaskOfResult.Map(async x => await LoadAsync(x));   // fine: the receiver picks UniTask
 ```
 
 **Fix.**
 
-- *1.x:* fix the internal call sites (#46) so that defining both is at least possible, and document that
-  `async` lambdas need an explicit return type in that configuration. Do not auto-define `NOPE_AWAITABLE`
-  ([K-2](03-packaging-and-assemblies.md#k-2-awaitable-stays-opt-in-in-1x)): doing so would break every UniTask
-  user's `async` lambdas on Unity 2023.1+.
+- *1.x:* fix the internal call sites (#46, done in #116) so that defining both is possible, and document that
+  `async` lambdas on plain receivers need an explicit return type in that configuration (done in the README and
+  the behavior contract). Do not auto-define `NOPE_AWAITABLE`
+  ([K-2](03-packaging-and-assemblies.md#k-2-awaitable-stays-opt-in-in-1x)), and do not let UniTask detection
+  act in a project that defines it ([K-1](03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)):
+  either would add the second backend to projects that chose one, and break their `async` lambdas on plain
+  receivers.
 - *2.0:* move the `Awaitable` overloads to their own assembly and namespace, so a file opts in with a `using`.
-  A file then sees one backend, and the ambiguity cannot occur. This is a breaking change:
+  A file then sees one backend, and the ambiguity cannot occur. A 2.0 design input:
   #112.
 
 ### A-6. `CancellationToken` flow
@@ -211,11 +223,22 @@ that signal into data, and the caller has to remember to test for it in every `e
 | | Behavior | Breaking? |
 |---|---|---|
 | A | Keep. Document that `errorHandler` should rethrow cancellation. | No. The trap stays. |
-| B | Add an opt-in: `Result.Of(func, errorHandler, CatchPolicy.PropagateCancellation)` and the same for the `*Safe` methods. | No, additive. |
+| B | Add an opt-in: `Result.Of(func, errorHandler, CatchPolicy.PropagateCancellation)` and the same for the `*Safe` methods, as new overloads next to the existing ones. | No, additive. |
 | C | Propagate `OperationCanceledException` by default. Offer `CatchPolicy.IncludeCancellation` for the old behavior. | Yes. |
 
-**Recommendation.** B in 1.x (#106), C in 2.0 (#59, needs approval). B is useful on its
+**Recommendation.** B in 1.x (#106), C in 2.0 (#59, a 2.0 design input). B is useful on its
 own and becomes the migration tool for C: a project can switch call sites one at a time before the default flips.
+
+B must be **new overloads**, not an optional parameter on the existing methods. Adding
+`CatchPolicy policy = CatchPolicy.IncludeCancellation` to the existing signatures replaces them: assemblies
+compiled against 1.5 fail with `MissingMethodException` until they are recompiled (precompiled plugins and
+packages that ship DLLs), a method group such as `Func<..., Result<T, E>> f = Result.Of` no longer converts, and
+the public API gate (#42) reports removed members. The existing two-argument signatures stay exactly as they are.
+
+The UniTask bridge in the same issue (`SuppressCancellationThrow()` then `ToMaybe()`, giving "a value, unless
+canceled") has one documented limit: `ToMaybe()` follows the `Maybe` rule that `null` is `None`, so for a
+reference type a canceled task and a task that completed with `null` both give `None`. Code that has to tell them
+apart keeps the tuple.
 
 The test audit filed the decision as #59 while this audit was running, with one detail worth keeping:
 cancellation of the *receiver* (`canceledTask.MapSafe(...)`) already propagates today, because only the callback

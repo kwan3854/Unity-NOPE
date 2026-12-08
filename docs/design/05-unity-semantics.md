@@ -67,7 +67,13 @@ public static Maybe<T> From(T value)
 // false for value types and for every other class (a non-Unity class cannot have a Unity subclass).
 ```
 
-Value types and ordinary classes pay one static read. Interfaces and `object` pay a virtual call. Option C also
+Value types and ordinary classes pay one read of a static flag per `T`. That is a constant after tiering on
+CoreCLR; on IL2CPP it has not been checked. A static field of a generic class can cost a class-initialization
+check and a load per call there, on a path where IL2CPP today removes the `null` check for value types entirely
+([P-8](01-runtime-performance.md#p-8-null-checks-on-a-generic-t)). Before #110 is taken, the generated C++ for
+`Maybe<int>.From` must show no added work, or the value-type case moves out of the static read (for example
+behind `typeof(T).IsValueType`, if IL2CPP folds that per instantiation). Interfaces and `object` pay a virtual
+call. Option C also
 fixes `Maybe<IWeapon>` where the implementation is a `MonoBehaviour`, which option B cannot express, and it
 makes the Editor agree with the player for a missing component.
 
@@ -75,7 +81,7 @@ It is breaking because results change: code that today gets `HasValue == true` f
 handles the dead reference itself would get `None`.
 
 **Recommendation.** B in 1.6 (#85, filed by the positioning work as a `NOPE.Unity`
-assembly); C in 2.0 (#110, needs approval). The positioning document prefers to stop at B and
+assembly); C as a 2.0 design input (#110, label `2.0-design`). The positioning document prefers to stop at B and
 describes C as needing a type test per call and an engine reference in the core. The sketch above needs
 neither, so the decision in #110 is about behavior only.
 
@@ -131,7 +137,8 @@ result ("Attempted to access Value of a failed Result. Error: NotFound"), built 
 success path pays nothing.
 
 **Breaking?** No by the project's policy. The strings change, but the current output carries no information
-anyone could depend on.
+anyone could depend on. The behavior contract pins the current exception message of `Value` on a failed result
+(section 2), so that entry changes with #90.
 **Issue:** #90.
 
 ## U-4. Domain reload disabled

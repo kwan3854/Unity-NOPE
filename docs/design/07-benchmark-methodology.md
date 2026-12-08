@@ -169,13 +169,44 @@ variants including the ones NOPE loses. Charts in the README are regenerated fro
 |---|---|---|
 | Allocation in a zero-allocation scenario | any increase | CoreCLR, every pull request. Blocking. |
 | Allocation in other scenarios | any increase without a stated reason | CoreCLR, every pull request. Blocking. |
-| Time, CoreCLR | slower by more than 5% **and** more than 0.5 ns per pipeline, in either mode, outside the run's confidence interval | Every pull request. Blocking after a re-run confirms it. The one way past it: the pull request shows the Mono and IL2CPP tables, the change is faster there, and the trade is stated. |
+| Time, CoreCLR | slower by more than 5% **and** more than 0.5 ns per pipeline, in either mode, outside the run's confidence interval | Every pull request. Blocking after a re-run confirms it, on a runner whose measured noise floor is below the threshold (see below); advisory until then. Two ways past it, both written in the pull request: a **cross-runtime trade** or a **declared worst case** (below). |
 | Time, Mono and IL2CPP | slower by more than 10% in any scenario | Nightly. Opens an issue; blocks the release. |
-| IL2CPP code size | package footprint and scenario cost, against the budget of #83 (10% per minor release) | The size job of #83. Growth needs a recorded decision. |
+| IL2CPP code size | scenario cost against the budget of #83 (10% per minor release); package footprint against the budget the roadmap sets for the release (25% for 1.5.0, which carries the one-time cost of the fast path, [8.2](08-roadmap.md#150-minor-non-breaking-performance-and-infrastructure)) | The size job of #83. Growth needs a recorded decision. |
 | Checksum mismatch | any | Always blocking. |
 
 Thresholds are starting values. The first month of nightly runs should measure the real noise floor on the CI
-hardware and the thresholds should be adjusted to about three times that.
+hardware and the thresholds should be adjusted to about three times that. Until a runner's noise floor is known
+and below the threshold, CoreCLR timing on it is reported on the pull request but does not block; allocation
+and checksums block from the first day, because they do not depend on the machine. A shared hosted runner may
+never get there; then CoreCLR timing blocks only when the job runs on a quiet machine. The positioning document
+reaches the same conclusion for its own timing gate.
+
+**Ways past the CoreCLR time gate.**
+
+- **Cross-runtime trade.** The scenario is slower on CoreCLR, the pull request shows the Mono and IL2CPP
+  tables, the same scenario is faster there, and the trade is stated.
+- **Declared worst case.** Some changes have a scenario they cannot help and that pays for their check: A2 for
+  the synchronous fast path, where every source is pending. Such a scenario may be slower if all of these hold:
+  1. The pull request names the scenario as the change's worst case and says what the extra work is.
+  2. It shows the scenario on **every** configuration of [B-5](#b-5-three-runtimes-five-configurations), not
+     only CoreCLR, and against the last release the slowdown is at most **15%** on each CoreCLR configuration
+     and within the 10% Mono and IL2CPP gate of the table above, which no way past this gate relaxes.
+  3. The scenarios the change is for are faster on every configuration, by a larger percentage than the worst
+     case loses on that configuration.
+  4. The bound is recorded in the benchmark baseline next to the scenario, so a later pull request cannot add
+     another 15% on top: the bound is against the last release, not against the previous pull request.
+
+  15% and 10% are ceilings. An issue may set a tighter bound for its own change, and #82 does: its reference
+  scenario with two real suspensions may be at most 5% slower than 1.4.1 in the Mono and IL2CPP players.
+
+The synchronous fast path (#82) is the case this rule was written for. In the audit's prototype
+([A-1](02-async-architecture.md#a-1-a-completed-source-still-pays-for-a-state-machine)) A2 is 10% slower in an
+isolated .NET 9 process, 5% faster with mixed call sites and in the Unity 7 player, unchanged on Mono, 5% slower
+on IL2CPP *Faster runtime* and 10% faster on *Faster (smaller) builds*, while A1 and A3 are 1.3–2.1× faster
+everywhere. It fails the cross-runtime trade (IL2CPP is not faster in A2) and passes the declared worst case.
+One measurement is open: the review of this document ran the Unity 7 CoreCLR player once and got A2 56% slower
+(150.9 → 235.0 ns), in a run whose S3 also moved far from the audit's. #82 does not merge until repeated Unity 7
+player runs settle which number holds; if the 56% holds, the rule above blocks it.
 
 A pull request that claims a performance improvement shows the table for every configuration that CI can run. "Faster on
 CoreCLR" is not a sufficient claim for this library.
