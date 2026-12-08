@@ -1,4 +1,7 @@
 using System;
+#if NOPE_UNITASK
+using Cysharp.Threading.Tasks;
+#endif
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
@@ -170,6 +173,94 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(probe.CompletedSynchronously, Is.True);
             Expect.Equal(probe.Outcome, Outcome<Result<int, string>>.OfValue(input));
             Assert.That(trace.Count, Is.EqualTo(0));
+        }
+
+        private static UniTask<Result<int, string>> Completed(Result<int, string> receiver) => ManualUniTask<Result<int, string>>.Completed(receiver);
+
+        [Test]
+        public void Tap_UniTask_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            UniTaskEquivalence.UnaryAction<Result<int, string>, int, Result<int, string>>(
+                "Result.Tap(Action<T>)", AsyncReceivers,
+                (r, a) => r.Tap(a),
+                (r, f) => r.Tap(f),
+                (r, a) => r.Tap(a),
+                (r, f) => r.Tap(f));
+        }
+
+        [Test]
+        public void Tap_ParameterlessAction_UniTask_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            UniTaskEquivalence.NullaryAction<Result<int, string>, Result<int, string>>(
+                "Result.Tap(Action)", AsyncReceivers,
+                (r, a) => r.Tap(a),
+                (r, f) => r.Tap(f),
+                (r, a) => r.Tap(a),
+                (r, f) => r.Tap(f));
+        }
+
+        [Test]
+        public void Tap_UniTask_A5_EachInputTaskIsAwaitedOnce_TheActionsTaskOnlyOnSuccess()
+        {
+            foreach (var receiver in new[] { Ok, Err })
+            {
+                var runs = receiver.IsSuccess;
+                var text = ", receiver " + Describe.Value(receiver);
+
+                UniTaskRules.ActionTaskAwaitedOnce("Tap(Result, async Action<T>)" + text, runs, action => receiver.Tap(x => action()), receiver);
+                UniTaskRules.ReceiverAwaitedOnce("Tap(UniTask<Result>, Action<T>)" + text, receiver, t => t.Tap(x => { }), receiver);
+                UniTaskRules.ReceiverAndActionTaskAwaitedOnce("Tap(UniTask<Result>, async Action<T>)" + text, receiver, runs, (t, action) => t.Tap(x => action()), receiver);
+                UniTaskRules.ActionTaskAwaitedOnce("Tap(Result, async Action)" + text, runs, action => receiver.Tap(() => action()), receiver);
+                UniTaskRules.ReceiverAwaitedOnce("Tap(UniTask<Result>, Action)" + text, receiver, t => t.Tap(() => { }), receiver);
+                UniTaskRules.ReceiverAndActionTaskAwaitedOnce("Tap(UniTask<Result>, async Action)" + text, receiver, runs, (t, action) => t.Tap(() => action()), receiver);
+            }
+        }
+
+        [Test]
+        public void Tap_UniTask_A6_WithCompletedInputs_EveryOverloadCompletesSynchronously()
+        {
+            foreach (var receiver in AsyncReceivers)
+            {
+                var text = ", receiver " + Describe.Value(receiver);
+
+                UniTaskRules.CompletesSynchronously("Tap(Result, async Action<T>)" + text, () => receiver.Tap(x => ManualUniTask.Completed()), receiver);
+                UniTaskRules.CompletesSynchronously("Tap(UniTask<Result>, Action<T>)" + text, () => Completed(receiver).Tap(x => { }), receiver);
+                UniTaskRules.CompletesSynchronously("Tap(UniTask<Result>, async Action<T>)" + text, () => Completed(receiver).Tap(x => ManualUniTask.Completed()), receiver);
+                UniTaskRules.CompletesSynchronously("Tap(Result, async Action)" + text, () => receiver.Tap(() => ManualUniTask.Completed()), receiver);
+                UniTaskRules.CompletesSynchronously("Tap(UniTask<Result>, Action)" + text, () => Completed(receiver).Tap(() => { }), receiver);
+                UniTaskRules.CompletesSynchronously("Tap(UniTask<Result>, async Action)" + text, () => Completed(receiver).Tap(() => ManualUniTask.Completed()), receiver);
+            }
+        }
+
+        [Test]
+        public void Tap_UniTask_X7_AThrownCancellation_IsANewInstanceUntilTheMethodHasSuspended_Issue78()
+        {
+            var thrown = UniTaskRules.Cancellation("Tap X7 token");
+            Action<int> action = x => throw thrown;
+            Func<int, UniTask> asyncAction = x => throw thrown;
+            Action parameterless = () => throw thrown;
+            Func<UniTask> asyncParameterless = () => throw thrown;
+            var receivers = new[]
+            {
+                new ManualUniTask<Result<int, string>>(), new ManualUniTask<Result<int, string>>(),
+                new ManualUniTask<Result<int, string>>(), new ManualUniTask<Result<int, string>>(),
+            };
+            var actionTask = new ManualUniTask();
+            var parameterlessTask = new ManualUniTask();
+
+            UniTaskRules.ANewInstanceWithTheSameToken("Tap(Result, async Action<T>)", () => Ok.Tap(asyncAction), thrown);
+            UniTaskRules.ANewInstanceWithTheSameToken("Tap(completed UniTask<Result>, Action<T>)", () => Completed(Ok).Tap(action), thrown);
+            UniTaskRules.ANewInstanceWithTheSameToken("Tap(completed UniTask<Result>, async Action<T>)", () => Completed(Ok).Tap(asyncAction), thrown);
+            UniTaskRules.ANewInstanceWithTheSameToken("Tap(Result, async Action)", () => Ok.Tap(asyncParameterless), thrown);
+            UniTaskRules.ANewInstanceWithTheSameToken("Tap(completed UniTask<Result>, Action)", () => Completed(Ok).Tap(parameterless), thrown);
+            UniTaskRules.ANewInstanceWithTheSameToken("Tap(completed UniTask<Result>, async Action)", () => Completed(Ok).Tap(asyncParameterless), thrown);
+
+            UniTaskRules.TheSameInstanceAfterASuspension("Tap(pending UniTask<Result>, Action<T>)", () => receivers[0].Task.Tap(action), () => receivers[0].SetResult(Ok), thrown);
+            UniTaskRules.TheSameInstanceAfterASuspension("Tap(pending UniTask<Result>, async Action<T>)", () => receivers[1].Task.Tap(asyncAction), () => receivers[1].SetResult(Ok), thrown);
+            UniTaskRules.TheSameInstanceAfterASuspension("Tap(pending UniTask<Result>, Action)", () => receivers[2].Task.Tap(parameterless), () => receivers[2].SetResult(Ok), thrown);
+            UniTaskRules.TheSameInstanceAfterASuspension("Tap(pending UniTask<Result>, async Action)", () => receivers[3].Task.Tap(asyncParameterless), () => receivers[3].SetResult(Ok), thrown);
+            UniTaskRules.TheSameInstanceAfterASuspension("Tap(Result, async Action<T> whose pending task fails)", () => Ok.Tap(x => actionTask.Task), () => actionTask.SetException(thrown), thrown);
+            UniTaskRules.TheSameInstanceAfterASuspension("Tap(Result, async Action whose pending task fails)", () => Ok.Tap(() => parameterlessTask.Task), () => parameterlessTask.SetException(thrown), thrown);
         }
 #endif
 
