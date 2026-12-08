@@ -8,6 +8,7 @@ NOPE (`com.kwanjoong.nope`) is a Unity package that provides `Result<T, E>` and 
 - [Coding standards](#coding-standards)
 - [Running the checks locally](#running-the-checks-locally)
 - [CHANGELOG](#changelog)
+- [Versioning and releases](#versioning-and-releases)
 - [Reviews](#reviews)
 
 ## Repository layout
@@ -81,7 +82,58 @@ The CI workflow `.github/workflows/dotnet-ci.yml` runs these on Ubuntu and Windo
 
 ## CHANGELOG
 
-User-visible changes go into [`Packages/Unity-NOPE/CHANGELOG.md`](Packages/Unity-NOPE/CHANGELOG.md) under `## [Unreleased]` ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/) sections: Added / Changed / Deprecated / Removed / Fixed / Performance). **Feature PRs never change `version` in `package.json`.** Only release PRs do.
+User-visible changes go into [`Packages/Unity-NOPE/CHANGELOG.md`](Packages/Unity-NOPE/CHANGELOG.md) under `## [Unreleased]`, using [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) headings: `### Breaking`, `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Performance`, `Security`. End each entry with the PR or issue number.
+
+The *Package gate* workflow enforces this on every PR into `develop`:
+
+- If the PR changes anything under `Packages/Unity-NOPE/Runtime/`, it must add an entry under `## [Unreleased]`. For changes with no user-visible effect (pure refactor, comments), a maintainer can add the `skip-changelog` label instead.
+- **Feature PRs never change `version` in `package.json`**, and never add or remove released sections. Only release PRs do.
+
+The headings also decide the minimum version bump (next section).
+
+## Versioning and releases
+
+NOPE is published on [OpenUPM](https://openupm.com/packages/com.kwanjoong.nope/). OpenUPM watches this repository's tags and **automatically and permanently publishes every new `v*` tag**. A published version can never be changed or deleted. Therefore:
+
+- **Nobody creates tags or GitHub Releases by hand, and nobody pushes test tags to this repository**, not even pre-release ones. Workflows create them only from `main`. Test the workflows in dry-run mode or on a fork.
+- `Packages/Unity-NOPE/package.json` `version` is the single source of truth. The tag is always `v<version>`.
+
+### SemVer policy
+
+| Bump | When | `[Unreleased]` headings that require it |
+|---|---|---|
+| **patch** `x.y.Z` | Bug fixes only | `Fixed`, `Security` |
+| **minor** `x.Y.0` | Additive, non-breaking changes, including performance work | `Added`, `Changed`, `Deprecated`, `Performance` |
+| **major** `X.0.0` | Only approved `breaking-change` items | `Breaking`, `Removed` |
+
+Previews of a major use `X.0.0-preview.N`; OpenUPM treats them as pre-releases. Version numbers are never skipped, and a major always needs at least one `Breaking`/`Removed` entry.
+
+### Release steps (maintainer)
+
+1. **Prepare.** Actions → *Prepare release* → *Run workflow* on `develop`, with `version` set to `auto` (the smallest bump the CHANGELOG allows), `major`/`minor`/`patch`, or an exact version. Keep **dry run** ticked first and check the diff and notes in the run summary. Run it again with dry run unticked. The workflow validates the version (valid SemVer, greater than the latest tag, matches the CHANGELOG headings), bumps `package.json`, renames `[Unreleased]` to `[<version>] - <date>`, pushes `release/v<version>`, and opens the release PR into `main`.
+2. **Release PR gate.** On the PR into `main`, CI checks that it comes from `release/v<version>`, the version is bumped compared with `main`, the tag doesn't exist yet, the CHANGELOG section exists and has entries, `[Unreleased]` is empty, and the package content is valid. All other CI gates run as well. The maintainer approves and merges with a **merge commit**.
+3. **Publish (automatic).** The push to `main` runs *Publish release*. It creates the tag `v<version>` and a GitHub Release whose notes are the CHANGELOG section (marked pre-release for `-preview.N`), and opens a back-merge PR `main` → `develop`. Merge that PR with a merge commit.
+4. **Post-release check (automatic).** The same workflow polls `https://package.openupm.com/com.kwanjoong.nope` until the version appears, for up to 60 minutes (repository variable `OPENUPM_TIMEOUT_MINUTES` changes this). On timeout it opens an issue that links the [OpenUPM build page](https://openupm.com/packages/com.kwanjoong.nope/).
+
+A broken release is never "fixed" by moving or deleting a tag. Release a new patch version instead.
+
+### Package content gate
+
+The *Package gate* workflow also checks the package folder on every PR. Everything under `Packages/Unity-NOPE/` ships to users, so it must contain exactly what Unity needs:
+
+- Every file and folder has a `.meta` file (except hidden and `~`-suffixed paths, which Unity ignores), there are no orphan `.meta` files, and GUIDs are unique.
+- No build or tool artifacts (`bin/`, `obj/`, `*.csproj`, `*.sln`, lock files, ...). Files that Unity should not import go outside the package or into a `Folder~/`.
+- `package.json` keeps the name `com.kwanjoong.nope` and a valid version. Raising the minimum `unity` version requires an approved breaking-change issue.
+- `npm pack --dry-run` ships exactly the tracked files.
+
+Run the same checks locally: `python3 .github/scripts/release.py package-check` and `python3 .github/scripts/release.py pr-check --base-ref origin/develop --target develop`.
+
+### One-time repository setup (maintainer)
+
+- Branch protection on `main` and `develop`: require PRs and the status checks from *.NET CI* and *Package gate*; on `main`, also require an approving review.
+- Settings → Actions → General: allow GitHub Actions to create pull requests (needed for the release and back-merge PRs).
+- Optional: a `RELEASE_TOKEN` secret (fine-grained PAT, contents + pull requests read/write). PRs opened with the default `GITHUB_TOKEN` don't start CI; without the secret, close and reopen the release PR to run the checks.
+- Optional: required reviewers on the `release` environment, for a final manual go/no-go before the tag is created.
 
 ## Reviews
 
