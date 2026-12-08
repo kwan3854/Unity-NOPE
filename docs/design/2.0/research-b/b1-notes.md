@@ -28,7 +28,7 @@ The three prior-art tasks (`Common/Fakes.cs`, `Common/Runner.cs`) are:
 | **OneOf** | `OneOf 3.0.271` + SG | 99 | yes | threw `TaskCanceledException` | 440 B | 648 B | **0 B** | **0 B** | pass |
 | **ErrorOr** | `ErrorOr 2.1.1` | 97 | yes | threw `TaskCanceledException` | 472 B | 848 B | **0 B** | **88 B** | pass |
 | **ArdalisResult** | `Ardalis.Result 10.1.0` | 109 | yes | threw `TaskCanceledException` | 664 B | 1,016 B | 64 B | 64 B | pass |
-| **CFE** | `CSharpFunctionalExtensions 3.7.0` | 77 | yes | threw `TaskCanceledException` | 1,000 B | 1,360 B | **0 B** | **0 B** | pass |
+| **CFE** | `CSharpFunctionalExtensions 3.7.0` | 77 | yes | threw `TaskCanceledException` | 1,000 B *(320 B imperative)* | 1,360 B *(528 B imperative)* | **0 B** | **0 B** | pass |
 | **FluentResults** | `FluentResults 4.0.0` | 115 | yes | threw `TaskCanceledException` | 1,848 B | 2,456 B | 208 B | 208 B | pass |
 | **LanguageExtV4** | `LanguageExt.Core 4.4.9` | 72 | yes | threw `TaskCanceledException` | 3,112 B | 3,592 B | **0 B** | **0 B** | pass |
 | **LanguageExtV5** | `LanguageExt.Core 5.0.0-beta-78` | 89 | yes | returned `"Canceled"` | **14,863 B** | **28,725 B** | **0 B** | **0 B** | pass |
@@ -105,18 +105,20 @@ The three prior-art tasks (`Common/Fakes.cs`, `Common/Runner.cs`) are:
 3. **Ergonomics across the 3 tasks** (`CFE/Tasks.cs`, 77 LOC):
    - **Strengths**: Cleanest railway-oriented pipeline among mainstream Result libraries. Task (a) reads top-to-bottom (`Result.Try(...).Bind(Parse).Bind(Validate).Match(Ui.Welcome, ToUi)`); Task (c) (`settings.TryFind("volume").Bind(ParseFloat).GetValueOrDefault(...)`) is 3 lines and zero-allocation.
    - **Friction**:
-     - `Result.Try` catches *all* `Exception`s, including `OperationCanceledException` and programming bugs! To prevent swallowing cancellation in Tasks (a) and (b), the user must write a manual `Rethrow<T>(Exception)` helper using `ExceptionDispatchInfo.Capture(e).Throw()`.
+     - `Result.Try` catches *all* `Exception`s, including `OperationCanceledException` and programming bugs, by default. For string-error overloads, `Result.Configuration.DefaultTryErrorHandler` is a mutable global setting that can rethrow `OperationCanceledException`; for `Try<T, E>` the user supplies the error-mapper delegate (in Tasks (a) and (b) we rethrow via `ExceptionDispatchInfo.Capture(e).Throw()`).
+     - Notice that `CFE 3.7.0` also ships `Result<T, E>.TryGetValue(out T, out E)` (`Result/Methods/TryGet.cs`) + `implicit operator Result<T, E>(E)` (`Result/ResultTE.cs:60`). Rewriting Task (a) imperatively with CFE's own `TryGetValue` (`LoadProfileImperativeAsync` in `CFE/Tasks.cs`) drops allocations from `1,000 B / 1,360 B` to **`320 B / 528 B`** (`results/CFE.txt`) — showing that the 4.3× overhead is a property of chained `Task`-extension combinators, not of CFE's `Result<T, E>` struct.
+     - Note also: on CFE's `net6.0+` assets, importing `CSharpFunctionalExtensions.ValueTasks` alongside `CSharpFunctionalExtensions` triggers `CS0121` on untyped async lambdas for sync receivers (`Result.Map`/`Bind`/`Tap`/`Ensure`/`Maybe.Map`), verified in `CFE/CfeValueTaskAmbiguityProbe.cs` (`netstandard2.0` has no `ValueTasks` namespace).
      - Because C# lacks sealed-union exhaustiveness for `abstract record LoadError`, the edge `switch` needs a defensive `_ => throw new ArgumentOutOfRangeException(...)`.
      - Upcasting concrete error subtypes (`(LoadError)e`, `(ClaimError)new ClaimError.InventoryFull()`) adds mild friction with `UnitResult.FailureIf` + `Result.Combine`.
      - Notice Task (b) needed a tuple `(session, inventory)` inside `.Map(async session => ...)` to keep `session` in scope across `.Ensure(...)` -> `.Map(...)`.
 4. **Allocation & AOT/Unity notes**:
-   - Measured: `a/ok = 1,000 B`, `a/invalid = 1,360 B`, `c/present = 0 B`, `c/missing = 0 B`.
-   - Even though `Result<T, E>` and `Maybe<T>` are structs (giving `0 B` on Task (c)), chaining async `Task<Result<T, E>>` extension methods (`Result.Try` + `.Bind` + `.Bind` + `.Match`) creates an `async` state machine + `Task` allocation at *each* combinator boundary (`1,000 B` vs Baseline `232 B` — **4.3× Baseline**), plus `params UnitResult<LoadError.Invalid>[]` array + LINQ `SelectMany().ToArray()` on `a/invalid` (`1,360 B`).
+   - Measured: `a/ok = 1,000 B` (fluent `Task` chain) / **`320 B`** (imperative `CFE.TryGetValue`), `a/invalid = 1,360 B` (fluent) / **`528 B`** (imperative `CFE.TryGetValue`), `c/present = 0 B`, `c/missing = 0 B`.
+   - Even though `Result<T, E>` and `Maybe<T>` are structs (giving `0 B` on Task (c)), chaining async `Task<Result<T, E>>` extension methods (`Result.Try` + `.Bind` + `.Bind` + `.Match`) creates an `async` state machine + `Task` allocation at *each* combinator boundary (`1,000 B` vs Baseline `232 B` — **4.3× Baseline**, or `+680 B` above CFE's own `320 B` imperative `TryGetValue` flow), plus `params UnitResult<LoadError.Invalid>[]` array + LINQ `SelectMany().ToArray()` on `a/invalid` (`1,360 B`). Note also: CFE's `implicit operator Result<T, E>(T)` (`ResultTE.cs:49`) checks `value is IResult<T, E>`, which boxes value-type `T` on `.NET 10` when `E` is a reference type (`24 B` for `Result<int, string>`, `0 B` for `Result<int>` or `Result<int, enum>`) — worth measuring on IL2CPP in Synthesis.
    - Binary: `667.0 KB`, ships `netstandard2.0` with no `Reflection.Emit` or `System.Linq.Expressions`, making it generally AOT/IL2CPP-friendly (Unity 6/7 smoke tests will quantify IL2CPP generic code-size expansion from the huge async overload matrix).
 5. **User praise & complaints**:
    - **Praised**: Pragmatic, battle-tested DDD ergonomics; `Maybe<T>` + `Result<T, E>` pair seamlessly; huge `Task`/`ValueTask` combinator coverage.
    - **Complaints**:
-     - String-error defaults (`Result` / `Result<T>`) vs custom error verbosity sparked long-running design debates ([vkhorikov/CSharpFunctionalExtensions#321](https://github.com/vkhorikov/CSharpFunctionalExtensions/issues/321), +31 reactions, 49 comments; [#200](https://github.com/vkhorikov/CSharpFunctionalExtensions/issues/200), 35 comments; [#125](https://github.com/vkhorikov/CSharpFunctionalExtensions/issues/125), accessed `2026-12-08`).
+     - String-error defaults (`Result` / `Result<T>`) vs custom error types sparked long-running design debates ([vkhorikov/CSharpFunctionalExtensions#321](https://github.com/vkhorikov/CSharpFunctionalExtensions/issues/321), maintainer's proposal to move to `Result<T, Error>`, +31 reactions, 49 comments; [#200](https://github.com/vkhorikov/CSharpFunctionalExtensions/issues/200) requesting valueless `Result<E>`, 35 comments; [#125](https://github.com/vkhorikov/CSharpFunctionalExtensions/issues/125), accessed `2026-12-08`).
      - Nested monad friction (`Result<Maybe<T>>`) and questions on how CFE adapts to upcoming native C# unions ([Discussion #616](https://github.com/vkhorikov/CSharpFunctionalExtensions/discussions/616), [Discussion #615](https://github.com/vkhorikov/CSharpFunctionalExtensions/discussions/615), accessed `2026-12-08`).
      - High allocation overhead in multi-step async chains and harder lambda stack traces compared to plain `async`/`await` (e.g., [dev.to benchmark discussion](https://dev.to/gramli/net-throwing-exceptions-vs-result-pattern-benchmark-4a62), accessed `2026-12-08`).
 
@@ -152,7 +154,7 @@ The three prior-art tasks (`Common/Fakes.cs`, `Common/Runner.cs`) are:
      - **v5**: **`a/ok = 14,863 B`**, **`a/invalid = 28,725 B`**, `c/present = 0 B`, `c/missing = 0 B`.
    - **Why v5 allocates 4.8×–8× more than v4 (64×–69× Baseline)**: Every `RunAsync` allocates an `EnvIO` (`448 B` alone including `CancellationTokenSource` + `Resources`), even a trivial `Eff.Success(1).RunAsync(env)` allocates `832 B`, and every LINQ step + `@catch` constructs class-based free-monad/trampoline AST nodes (`IO<A>`, `Eff<A>`), `Fin<A>` classes, and `Validation<Error, A>` classes + `ManyErrors`/`Seq<Error>`.
    - **Unity / IL2CPP / AOT issues**:
-     - Both v4 (`6.75 MB`) and v5 (`5.20 MB`) contain `System.Reflection.Emit` (`DynamicMethod`) and `System.Linq.Expressions` references, which are notorious AOT hazards on iOS/IL2CPP/MonoTouch ([Issue #537: `MTOUCH: error MT3001: Could not AOT the assembly`](https://github.com/louthy/language-ext/issues/537), accessed `2026-12-08`).
+     - Both v4 (`6.75 MB`) and v5 (`5.20 MB`) contain `System.Reflection.Emit` (`DynamicMethod`) and `System.Linq.Expressions` references, which are AOT hazards on Xamarin.iOS/MonoTouch ([Issue #537: `MTOUCH: error MT3001: Could not AOT the assembly`](https://github.com/louthy/language-ext/issues/537), Xamarin.iOS, accessed `2026-12-08`).
      - Heavy binary footprint raised repeatedly for mobile/Unity ([Issue #673: "A very heavy dll of LanguageExt.Core"](https://github.com/louthy/language-ext/issues/673), 17 comments; [Issue #340: "Getting LanguageExt.Core to work with Unity"](https://github.com/louthy/language-ext/issues/340), 18 comments, accessed `2026-12-08`).
      - v5 targets `net10.0` only — unusable in Unity 6 (`netstandard2.1`).
 6. **User praise & complaints**:
@@ -187,7 +189,7 @@ The three prior-art tasks (`Common/Fakes.cs`, `Common/Runner.cs`) are:
    - **Praised**: Minimalist, zero-dependency, compile-time exhaustive `Match`, widely familiar across .NET teams.
    - **Complaints**:
      - `[GenerateOneOf]` only supports `class` (`OneOfBase`), not `struct` ([mcintyre321/OneOf#177: "Please can you add a source generator for value typed OneOf?"](https://github.com/mcintyre321/OneOf/issues/177), open, accessed `2026-12-08`).
-     - Missing `IsX`/`AsX` generated properties and async ergonomic gaps ([#93](https://github.com/mcintyre321/OneOf/issues/93), [#152: "Implicit cast from OneOf<> to Task<OneOf<>>"](https://github.com/mcintyre321/OneOf/issues/152), [#84](https://github.com/mcintyre321/OneOf/issues/84), accessed `2026-12-08`).
+     - Missing `IsX`/`AsX` generated properties ([#93](https://github.com/mcintyre321/OneOf/issues/93)) and requests for implicit `OneOf<>` → `Task<OneOf<>>` conversion ([#152: "Implicit cast from OneOf<> to Task<OneOf<>>"](https://github.com/mcintyre321/OneOf/issues/152), [#84](https://github.com/mcintyre321/OneOf/issues/84), accessed `2026-12-08`).
      - Slow release cadence (last release May 2024) and uncertainty ahead of native C# unions ([Qiita .NET 11 / C# 15 union boxing analysis](https://qiita.com/tomokusaba/items/8c7ef4dcbbecf1c08296), accessed `2026-12-08`).
 
 ---
@@ -248,8 +250,8 @@ The three prior-art tasks (`Common/Fakes.cs`, `Common/Runner.cs`) are:
    - **Praised**: Clean OOP extensibility (`Error` subclasses, `CausedBy` root-cause chains, `Metadata`, `ISuccess` audit trails); well-liked in enterprise .NET & Japanese community ([altmann/FluentResults#34](https://github.com/altmann/FluentResults/issues/34), +26 reactions; [Qiita FluentResults Japanese guide](https://qiita.com/sho_ymgc/items/29d56623f198b0f0aafc), 18 likes; [StackOverflow MediatR pipeline #62860749](https://stackoverflow.com/questions/62860749/using-fluent-results-inside-a-mediatr-validation-pipeline-to-return-a-resulttre), accessed `2026-12-08`).
    - **Complaints**:
      - `Result.Try` overload ambiguity with async statement lambdas since 3.11 ([altmann/FluentResults#179](https://github.com/altmann/FluentResults/issues/179), +22 reactions, still open, accessed `2026-12-08`).
-     - Missing changelog / broken ASP.NET extension compatibility on v4.0.0 ([Issue #237](https://github.com/altmann/FluentResults/issues/237), [Issue #247](https://github.com/altmann/FluentResults/issues/247), accessed `2026-12-08`).
-     - Class/list allocation overhead and lack of struct/record support ([Issue #79](https://github.com/altmann/FluentResults/issues/79), accessed `2026-12-08`).
+     - Missing changelog on v4.0.0 ([Issue #237](https://github.com/altmann/FluentResults/issues/237), accessed `2026-12-08`).
+     - Heap class/list allocation overhead (measured directly here: `208 B` on Task (c), `1,848 B` on `a/ok`); community proposals also ask for C# 9 `record` support to cut error-class boilerplate ([Issue #79](https://github.com/altmann/FluentResults/issues/79), accessed `2026-12-08`).
 
 ---
 
@@ -276,7 +278,7 @@ The three prior-art tasks (`Common/Fakes.cs`, `Common/Runner.cs`) are:
 5. **User praise & complaints**:
    - **Praised**: Zero-decision HTTP/Clean Architecture conventions (`Ardalis.Result.AspNetCore` translates `ResultStatus` straight to `ActionResult`); simple for teams already using Ardalis CleanArchitecture templates.
    - **Complaints**:
-     - Rigid `ResultStatus` enum cannot express custom domain error payloads without stringly-typed `Errors`; friction integrating with `ProblemDetails` / `FastEndpoints` / `FluentValidation` ([ardalis/Result#193](https://github.com/ardalis/Result/issues/193), 13 comments; [#71](https://github.com/ardalis/Result/issues/71), accessed `2026-12-08`).
+     - Rigid `ResultStatus` enum cannot express custom domain error payloads without stringly-typed `Errors` (seen directly in `ArdalisResult/Tasks.cs:25,45`, which must stringify HTTP status codes into `CriticalError("503")`); community issues also discuss ASP.NET `ProblemDetails` formatting ([ardalis/Result#193](https://github.com/ardalis/Result/issues/193), 13 comments) and paging info ([#71](https://github.com/ardalis/Result/issues/71), accessed `2026-12-08`).
 
 ---
 
@@ -305,7 +307,7 @@ The three prior-art tasks (`Common/Fakes.cs`, `Common/Runner.cs`) are:
    - **Praised**: High-performance, systems-level .NET engineering (`readonly struct`, `ref` returns `ValueRef`, `IResultMonad`/`IOptionMonad`, zero-allocation `Optional<T>` and enum `Result<T, TError>`).
    - **Complaints**:
      - `default(Result<T>)` uninitialized-struct semantics edge cases ([dotnet/dotNext#266: "Default-initialization of `Result` struct type not handled"](https://github.com/dotnet/dotNext/issues/266), accessed `2026-12-08`).
-     - Narrow `TError : struct, Enum` constraint and lack of general discriminated union / payload-carrying `Result<T, E>` ([dotnet/dotNext Discussion #288: "Plans for DU and Option/Result"](https://github.com/dotnet/dotNext/discussions/288), accessed `2026-12-08`).
+     - Narrow `where TError : struct, Enum` constraint cannot carry typed error payloads (requiring an `Exception` wrapper class in `DotNext/Tasks.cs`); community discussions also ask about adopting .NET 11 discriminated unions ([dotnet/dotNext Discussion #288: "Plans for DU and Option/Result"](https://github.com/dotnet/dotNext/discussions/288), accessed `2026-12-08`).
      - Aggressive TFM drop (latest major requires latest .NET runtime; no `netstandard2.x`).
 
 ---
@@ -333,7 +335,7 @@ The three prior-art tasks (`Common/Fakes.cs`, `Common/Runner.cs`) are:
 5. **User praise & complaints**:
    - **Praised**: Tiny, clean, zero-dependency, intuitive API that popularized `Option<T, TError>` in C# before newer libraries existed.
    - **Complaints**:
-     - Abandoned maintenance since 2019; long-standing open async issues and PRs never merged ([nlkl/Optional#44: "Async map & bind"](https://github.com/nlkl/Optional/issues/44), 23 comments; [#3: "Implement async option in Optional.Async"](https://github.com/nlkl/Optional/issues/3), 18 comments; [PR #62](https://github.com/nlkl/Optional/pull/62), accessed `2026-12-08`).
+     - No NuGet release since `4.0.0` (`2018-02-01`) / `5.0.0-alpha` (`2019-02-05`); long-standing requests for async `Map`/`Bind` remain unmerged ([nlkl/Optional#44: "Async map & bind"](https://github.com/nlkl/Optional/issues/44), opened 2017, 23 comments; [#3: "Implement async option in Optional.Async"](https://github.com/nlkl/Optional/issues/3), 18 comments; [PR #62](https://github.com/nlkl/Optional/pull/62), accessed `2026-12-08`).
 
 ---
 
@@ -481,7 +483,7 @@ These three libraries form a textbook **three-generation evolution** in .NET lib
      - `class Result<T>` (`Ardalis.Result` `64 B`, `FluentResults` `208 B` on Task (c) due to `List<IReason>` + LINQ `OfType<IError>()`).
      - `class` generated unions (`Dunet` `24 B`, `OneOfBase` `+208 B`).
      - `List<Error>` inside a struct (`ErrorOr` `0 B` success -> **`88 B`** even for a single static `Error`!).
-     - Chained `Task<Result<T, E>>` extension methods (`CFE` **`1,000 B`** = 4.3× Baseline).
+     - Chained `Task<Result<T, E>>` extension methods (`CFE` fluent **`1,000 B`** = 4.3× Baseline, vs **`320 B`** when using CFE's own imperative `TryGetValue` style).
      - Cold free-monad / HKT class hierarchies (`LanguageExt` v4 `3,112 B`, v5 **`14,863 B / 28,725 B`** = 64–69× Baseline).
    - **Implication for NOPE 2.0**: Keep `Result<T, E>` / `Maybe<T>` as **`readonly struct`s**, keep error storage single-value by default (no mandatory `List<Error>` allocation on single-error failure!), avoid per-step `Task` state-machine proliferation when integrating with `UniTask` / `Awaitable` / `ValueTask`, and make sure dictionary/collection helpers target `IReadOnlyDictionary<K, V>` directly (avoiding `Optional.Collections`'s 24 B `IEnumerable` trap!).
 

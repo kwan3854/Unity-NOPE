@@ -245,7 +245,7 @@ TypeScript has no built-in `Result`, no `?` operator, and untyped `catch (e: unk
 
 ### 6.3 Takeaways for NOPE 2.0
 1. **Direct validation of NOPE 2.0's thesis:** Effect-TS's `Fail` / `Die` / `Interrupt` tripartition is the clearest industry formalization of *"Errors are values (`Result`), bugs are exceptions (uncaught `Exception`), cancellation is not a failure (`OperationCanceledException`)"*.
-2. **Stay lightweight like `neverthrow`, borrow the failure ontology of `Effect`:** Unity game projects will not adopt a heavy ZIO-style runtime/DI framework, but adopting Effect's strict 3-way separation inside a zero-alloc `readonly struct Result` gives 90% of the correctness with 5% of the complexity.
+2. **Stay lightweight like `neverthrow`, borrow the failure ontology of `Effect`:** Unity game projects will not adopt a heavy ZIO-style runtime/DI framework, but adopting Effect's strict 3-way separation inside a zero-alloc `readonly struct Result` captures its core cancellation/defect separation without the framework lock-in.
 
 ---
 

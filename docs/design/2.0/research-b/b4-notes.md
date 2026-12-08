@@ -18,16 +18,16 @@
 |---|---|---|---|
 | **Implicit conversions `T` / `E` -> `Result<T, E>`** | Yes | Yes | **Keep, with documented traps** (`Result<T,T>` -> `CS0457`; interfaces -> `CS0029`; `Result<object,string>` / `Result<long,int>` silent wrong-case conversion; `null` literal). |
 | **Deconstruction & patterns** | `Deconstruct`, property & relational patterns; `switch` warns `CS8524` (enum) / `CS8509` (closed class) | + C# 10 extended property patterns + C# 11 list patterns `[var first, .. var rest]` | **Core C# 9 API + optional `DiagnosticSuppressor`** for exhaustive `switch` on generated error unions. |
-| **`TryGetValue(out T, out E)` + `[MaybeNullWhen]`** | **Full BCL support** (`MaybeNullWhenAttribute` is `public` in BOTH `netstandard.dll 2.1` and `unity-4.8-api/mscorlib.dll`!) | Full BCL support | **Primary zero-alloc, any-arity, `using`/`finally`-safe early-return idiom** (`0.0 B/op`, `24.8 ns/op`). |
-| **`await`-as-`?` (`AsyncMethodBuilder` `TryAwait`)** | Compiles under C# 9, **arity-1 only** (`CS1983`/`CS8940`), **skips `using`/`finally` on fail**, **uncatchable ThreadPool crash on misuse** | Same arity-1 limit (`CS1983` even with method-level `[AsyncMethodBuilder]`) and same `finally`/misuse traps | **DO NOT ship as NOPE 2.0's primary early-return mechanism.** State-machine abandonment silently skips `Dispose()`/`finally`; sentinel-exception unwinding breaks `catch (Exception)` and costs `11,767 ns/op` + `72 B/op`. |
+| **`TryGetValue(out T, out E)` + `[MaybeNullWhen]`** | **Full BCL support** (`MaybeNullWhenAttribute` is `public` in BOTH `netstandard.dll 2.1` and `unity-4.8-api/mscorlib.dll`!) | Full BCL support | **Baseline zero-alloc (`.NET 10`), any-arity, `using`/`finally`-safe early-return idiom** (`0.0 B/op`, `~9–21 ns/op` per 3-step chain; already shipped in CFE 3.7.0, so a requirement rather than a differentiator). |
+| **`await`-as-`?` (`AsyncMethodBuilder` `TryAwait`)** | Compiles under C# 9, **arity-1 only** (`CS1983`/`CS8940`), **skips `using`/`finally` on fail** | Same arity-1 limit (`CS1983` even with method-level `[AsyncMethodBuilder]`) and same `finally`-skip trap | **Unsuitable as NOPE 2.0's primary early-return mechanism.** State-machine abandonment silently skips `Dispose()`/`finally`; sentinel-exception unwinding breaks `catch (Exception)` and costs `~1.7–1.9 µs/op` + `72–176 B/op` (`87–194x` `TryGetValue`). (This prototype's `exit 134` misuse abort is avoidable by resuming foreign builders and throwing in `GetResult()`.) |
 | **`ref struct` / `scoped` / `allows ref struct`** | C# 9 `ref struct` only (`CS0306` as generic arg; lacks `RuntimeFeature.ByRefFields` & `ByRefLikeGenerics`) | Full `scoped` + `allows ref struct` (`0 B` `RefResult<ReadOnlySpan<char>, E>`); still forbidden across `await` (`CS4007`) | Use C# 9 `ref struct` for stack-only validation collectors; gate `allows ref struct` APIs to `#if NET9_0_OR_GREATER` (Unity 7+). |
 | **Static abstract interface members (C# 11)** | **Blocked at compiler & runtime** (`CS8703` + `CS8919`; `netstandard2.1` lacks `VirtualStaticsInInterfaces`) | Full support (`IError<TSelf>.FromException(Exception)`) | **Unity 7-only opt-in** (`#if NET7_0_OR_GREATER`); cannot be required by Unity 6 core. |
 | **Generic attributes (C# 11)** | Blocked (`CS8652` in C# 9) | Full support (`[ErrorUnion<E1, E2>]`) | Support `typeof(...)` constructor in C# 9; optionally offer generic attribute overload in Unity 7+. |
 | **C# 14 Extension members (`extension(...)`)** | Syntax error (`CS1519`, Roslyn `4.3.1` predates C# 14) | **Full cross-assembly static & instance extensions** on BOTH `struct Result` AND `static class`! | **Cleanly solves #112 (`AwaitableResult`) in Unity 7** if `NOPE.UniTask` & `NOPE.Awaitables` are symmetric extension assemblies (avoids silent shadowing!). |
-| **C# 15 Discriminated Unions (`.NET 11`, Nov 2026)** | Not available | **NOT in Unity 7.0 CoreCLR `.NET 10.0.11`** (`CS0518`/`CS0656`), though Roslyn `5.6.0 -langversion:preview` already parses `public union`! Nominal type unions fail on `Result<T, T>` (`CS0111`/`CS8509`). | **Cannot depend on C# 15 unions for core `Result<T, E>`**; keep `HasValue`/`TryGetValue` layout forward-compatible for Unity 7.x/8 error unions. |
+| **C# 15 Discriminated Unions (`.NET 11`, Nov 2026)** | Not available | **NOT in Unity 7.0 CoreCLR `.NET 10.0.11`** (`CS0518`/`CS0656`), though Roslyn `5.6.0 -langversion:preview` already parses `public union`! Nominal type unions fail on `Result<T, T>` (`CS0111`/`CS8509`). C# 15 also adds closed hierarchies alongside unions. | **Cannot depend on C# 15 unions for core `Result<T, E>`** until Unity ships a `.NET 11` runtime (no announced date); keep `HasValue`/`TryGetValue` layout forward-compatible for future error unions / closed hierarchies. |
 | **Roslyn analyzers / suppressors / `IIncrementalGenerator`** | **Supported** via `RoslynAnalyzer` asset label; MUST target `netstandard2.0` + `Microsoft.CodeAnalysis.CSharp 4.3.0` | **Forward-compatible** (Roslyn `5.6.0` loads `4.3.0` analyzers/generators) | **High leverage** for misuse/exhaustiveness analyzers + opt-in `thiserror`-style error union generator. |
-| **C# 12+ Interceptors (`[InterceptsLocation]`)** | **Unsupported** (Roslyn `4.3.1` predates C# 12) | **HOSTILE in Unity 7 UPM packages:** Unity 7 hardcodes `/features:InterceptorsNamespaces=Unity.Burst.Interceptors`, and Roslyn `5.6.0` is **last-flag-wins** (adding a second flag in `csc.rsp` clobbers Burst -> `CS9137`!). | **Do NOT use interceptors in NOPE 2.0.** |
-| **Caller info + `[CallerArgumentExpression]`** | **SURPRISE WIN:** Polyfilled `internal` `[CallerArgumentExpression]` **WORKS in Unity 6 Roslyn `4.3.1 -langversion:9.0` EVEN ACROSS TWO ASSEMBLIES** (`0 B/op`); `-pathmap:` needed for privacy | Native in CoreCLR `.NET 10` (`0 B/op`) | **Ship `internal` `[CallerArgumentExpression]` polyfill** (`#if !NETCOREAPP3_0_OR_GREATER`) for zero-alloc `Ensure(hp > 0)` diagnostics in Unity 6 & 7; document `-pathmap:` for shipping builds. |
+| **C# 12+ Interceptors (`[InterceptsLocation]`)** | **Unsupported** (Roslyn `4.3.1` predates C# 12) | **Possible in Unity 7, with consumer `csc.rsp` setup cost:** Unity 7 passes `/features:InterceptorsNamespaces=Unity.Burst.Interceptors` and applies `Assets/csc.rsp` after it (last-flag-wins in Roslyn `5.6.0`), so a consumer `csc.rsp` listing *both* namespaces compiles and runs an interceptor (`CS9137` if Burst's list isn't combined). | **Poor default mechanism for a UPM package** (consumer must maintain `csc.rsp` tracking Unity's own list; unavailable in Unity 6). |
+| **Caller info + `[CallerArgumentExpression]`** | **SURPRISE WIN:** Polyfilled `internal` `[CallerArgumentExpression]` **WORKS in Unity 6 Roslyn `4.3.1 -langversion:9.0` EVEN ACROSS TWO ASSEMBLIES** (`0 B/op` on `.NET 10`; populated in Unity 6 IL2CPP player where `allocB=-1`); `-pathmap:` needed for privacy | Native in CoreCLR `.NET 10` (`0 B/op` on `.NET 10`) | **Ship `internal` `[CallerArgumentExpression]` polyfill** (`#if !NETCOREAPP3_0_OR_GREATER`) for `Ensure(hp > 0)` diagnostics in Unity 6 & 7; document `-pathmap:` for shipping builds. |
 | **IL2CPP & Full Generic Sharing (FGS)** | FGS active; `OptimizeSpeed` (default) specializes value-type generics; `OptimizeSize` shares value types (~15%+ slower, smaller/faster builds) | CoreCLR + IL2CPP (`il2cpp` CLI unchanged generic flags) | Keep `Result<T, E>` small, avoid combinator/state-machine generic explosion, verify `probes/positive/i_il2cpp_generics.cs` in Unity 6 & 7 IL2CPP players (Wave 2). |
 
 ---
@@ -73,31 +73,31 @@ All four probes in [`results/TryAwait.txt`](../experiments/early-return/results/
    SafeResult<T>       fail       -> IsSuccess=False, Disposed=True, FinallyRan=True  (finally runs)
    SafeResult<T>       catch(Ex)  -> IsSuccess=True, Value=-999  <-- TRAP: catch(Exception) swallowed failure!
    ```
-   Any user `try { var x = await Step(); } catch (Exception ex)` silently intercepts the internal sentinel as if it were a bug, breaks debugger "break on thrown exceptions" workflows, allocates `72.0 B/op` (stack-trace capture on rethrow), and runs **~474x slower** than `TryGetValue` (`11,766.9 ns/op` vs `24.8 ns/op`).
+   Any user `try { var x = await Step(); } catch (Exception ex)` silently intercepts the internal sentinel as if it were a bug, breaks debugger "break on thrown exceptions" workflows, allocates `72–176 B/op` (stack-trace capture on rethrow), and runs **`87–194x` slower** than `TryGetValue` (`~1.7–1.9 µs/op` vs `~9–21 ns/op` depending on JIT tiering; see `results/TryAwait-tc0.txt` with `DOTNET_TieredCompilation=0`, load `5.13`).
 
-3. **CRITICAL HAZARD #3 — Runtime misuse guard fails silently on happy path AND crashes the process uncatchably on failure!**
+3. **PROTOTYPE CAVEAT #3 — Runtime misuse guard is silent on happy path; `exit 134` is specific to throwing in `UnsafeOnCompleted`:**
    - Awaiting a **succeeded** `Result<T>` inside a regular `async Task` method returns `IsCompleted == true`, so `UnsafeOnCompleted` is **never called** -> silently passes tests (`misuse Success in Task -> returned 42`)!
-   - Awaiting a **failed** `Result<T>` inside a regular `async Task` calls `UnsafeOnCompleted` from inside `AsyncTaskMethodBuilder<T>.AwaitUnsafeOnCompleted`, which is **outside** the state machine's `try/catch`. .NET's `AsyncTaskMethodBuilder` catches the exception and rethrows it via **`Task.ThrowAsync` on the ThreadPool**, **bypassing even an outer `try { await Misuse(); } catch (Exception)`** and killing the process with exit code `134` (`SIGABRT`)!
-   - Therefore, any `await`-as-`?` type would strictly require a **mandatory Roslyn analyzer** forbidding `await` on `Result<T>`/`ResultTask<T>` outside matching `async Result<T>`/`async ResultTask<T>` methods — AND a second analyzer forbidding `using`/`try-finally` around short-circuit `await`s (which would severely cripple real-world Unity code).
+   - In **this prototype**, awaiting a **failed** `Result<T>` inside a regular `async Task` throws from `UnsafeOnCompleted`, which `AsyncTaskMethodBuilder` rethrows via `Task.ThrowAsync` on the ThreadPool (killing the process with `exit 134` bypassing caller `try/catch`). However, this crash is a property of **this prototype's awaiter**, not inherent to `await`-as-`?`: an awaiter that queues the foreign builder's continuation and throws from `GetResult()` turns misuse into a catchable `InvalidOperationException` (`exit 0`). The remaining inherent blockers are the **arity-1 wall (`CS1983`/`CS8940`)** and the **skipped `using`/`finally` blocks**.
 
-### 1.4 Release Benchmarks & Task (a)/(b) Results (`.NET 10.0.11 Arm64`, `results/TryAwait.txt`)
+### 1.4 Release Benchmarks & Task (a)/(b) Results (`.NET 10.0.11 Arm64`, `results/TryAwait-tc0.txt`)
 
 - **Task (a) & (b) correctness:** All 9 checks (`a/ok`, `a/badjson`, `a/invalid` [accumulates both rules], `a/404`, `a/offline`, `b/ann`, `b/banned`, `b/hoarder`, `b/cancel -> TaskCanceledException`) **PASS**.
-- **Microbenchmarks (3-step pipeline, Release, after Tier-1 JIT warmup):**
+- **Microbenchmarks (3-step pipeline, Release, `.NET 10.0.11 Arm64`, `DOTNET_TieredCompilation=0`, `uptime` load `5.13 / 6.11 / 14.03`, plus default-tiering run at load `5.36`):**
+  *(Note: the earlier `results/TryAwait.txt` run used a 30 ms sleep under heavy load without guaranteeing Tier-1 code, inflating ratios to `474x`; `results/TryAwait-tc0.txt` disables tiered compilation for stable tier-1 codegen.)*
 
-| Pattern / Path | Latency (ns/op) | Heap Alloc (B/op) | `using` / `finally` Safe? | Supports `Result<T, E>`? |
+| Pattern / Path | Latency (`TC=0` / default) | Heap Alloc (`TC=0` / default) | `using` / `finally` Safe? | Supports `Result<T, E>`? |
 |---|---:|---:|:---:|:---:|
-| **`TryGetValue` 3-step ok** | **60.7 ns** | **0.0 B** | Yes | **Yes (any arity)** |
-| **`TryGetValue` 3-step fail** | **24.8 ns** | **0.0 B** | Yes | **Yes (any arity)** |
-| `async Result<T>` 3-step ok | 451.8 ns | **0.0 B** | Yes | No (arity 1 only) |
-| `async Result<T>` 3-step fail | 316.8 ns | **0.0 B** | **NO (skipped!)** | No (arity 1 only) |
-| `SafeResult<T>` 3-step ok | 201.3 ns | **0.0 B** | Yes | No (arity 1 only) |
-| `SafeResult<T>` 3-step fail (sentinel throw) | **11,766.9 ns** | **72.0 B** | Yes *(breaks `catch(Exception)`)* | No (arity 1 only) |
-| `ResultTask<T>` sync 3-step ok | 89.6 ns | **0.0 B** | Yes | No (arity 1 only) |
-| `ResultTask<T>` sync 3-step fail | 93.5 ns | **0.0 B** | **NO (skipped!)** | No (arity 1 only) |
-| `ResultTask<T>` suspended ok (intrusive pool) | 1,163.7 ns | **0.0 B** | Yes | No (arity 1 only) |
-| `ResultTask<T>` suspended fail (intrusive pool) | 558.7 ns | **0.0 B** | **NO (skipped!)** | No (arity 1 only) |
-| `ResultTask<T>` suspended cancel (OCE) | 54,632.8 ns | 928.0 B | Yes | No (arity 1 only) |
+| **`TryGetValue` 3-step ok** | **`15.6 ns`** / `35.8 ns` | **`0.0 B`** | Yes | **Yes (any arity)** |
+| **`TryGetValue` 3-step fail** | **`10.1 ns`** / `20.9 ns` | **`0.0 B`** | Yes | **Yes (any arity)** |
+| `async Result<T>` 3-step ok | `16.9 ns` / `60.5 ns` | **`0.0 B`** | Yes | No (arity 1 only) |
+| `async Result<T>` 3-step fail | `17.3 ns` / `50.2 ns` | **`0.0 B`** | **NO (skipped!)** | No (arity 1 only) |
+| `SafeResult<T>` 3-step ok | `17.1 ns` / `66.8 ns` | **`0.0 B`** | Yes | No (arity 1 only) |
+| `SafeResult<T>` 3-step fail (sentinel throw) | **`1,691.6 ns`** / **`1,915.3 ns`** (`167x` / `92x`) | **`72.0 B`** / `176.0 B` | Yes *(breaks `catch(Exception)`)* | No (arity 1 only) |
+| `ResultTask<T>` sync 3-step ok | `31.2 ns` / `92.7 ns` | **`0.0 B`** | Yes | No (arity 1 only) |
+| `ResultTask<T>` sync 3-step fail | `26.8 ns` / `83.7 ns` | **`0.0 B`** | **NO (skipped!)** | No (arity 1 only) |
+| `ResultTask<T>` suspended ok (intrusive pool) | `87.9 ns` / `224.1 ns` | **`0.0 B`** | Yes | No (arity 1 only) |
+| `ResultTask<T>` suspended fail (intrusive pool) | `96.0 ns` / `232.5 ns` | **`0.0 B`** | **NO (skipped!)** | No (arity 1 only) |
+| `ResultTask<T>` suspended cancel (OCE) | `4,056.6 ns` / `3,875.7 ns` | `928.0 B` / `632.0 B` | Yes | No (arity 1 only) |
 
 - **Task (a) end-to-end allocations vs B1 `Baseline` (`232 B` / `416 B`):**
   - `LoadProfileAsync` using `res.Match(Ui.Welcome, e => e.Message)` under C# 9: **`296 B`** (`a/ok`), **`480 B`** (`a/invalid`) — **+64 B strictly from C# 9's uncached method-group delegate conversion `Ui.Welcome`** (method-group delegate caching was added in C# 11 / Roslyn 4.4, NOT in Unity 6 C# 9!).
@@ -172,7 +172,7 @@ Probe: [`probes/positive/c_trygetvalue.cs`](../experiments/csharp-toolbox/probes
   if (!Step1().TryGetValue(out var s, out var err)) return err; // err is non-null here!
   // s is non-null here!
   ```
-  Verified with `#nullable enable`: zero `CS8602` warnings in both branches, works for **any `Result<T, E>` arity**, executes every `using`/`finally` block deterministically, compiles in Unity 6 C# 9, and runs at **`0.0 B/op`** (`24.8 ns/op` on fail, `60.7 ns/op` on 3-step ok).
+  Verified with `#nullable enable`: zero `CS8602` warnings in both branches, works for **any `Result<T, E>` arity**, executes every `using`/`finally` block deterministically, compiles in Unity 6 C# 9, and runs at **`0.0 B/op` on `.NET 10`** (`~9–21 ns/op` per 3-step chain including a delegate call; player allocation not measured by `c_trygetvalue.cs`, which prints `allocB=-1`).
 
 ---
 
@@ -251,7 +251,7 @@ Probes:
      - Closed duplicate declaration `public union Same(int, int);` fails with **`error CS0111: Type 'Same' already defines a member called 'Same' with the same parameter types`**.
      - Generic duplicate instantiation `MyResult<int, int>` **loses union exhaustiveness** (`error CS8509: The switch expression does not handle all possible values of its input type`) AND cannot distinguish `Ok(5)` from `Fail(5)` by type alone!
      - As the C# 15 spec itself states, C# 15 unions are **type unions, not tagged/discriminated unions** — tagged `Result<T, E>` requires distinct wrapper types (`Ok<T>`/`Err<E>`) OR a dedicated tagged `Result<T, E>` struct.
-- **Unity timeline & NOPE 2.0 guidance:** Native C# 15 unions require Unity to upgrade CoreCLR from `.NET 10` to `.NET 11+` (Unity `7.x` or Unity `8`, likely 2027+). NOPE 2.0 **cannot** rely on C# 15 unions for `Result<T, E>`, **but** should: (a) keep `Result<T, E>` as a tagged zero-alloc struct, and (b) expect C# 15 `public union MyError(Offline, ServerError, Corrupted);` to pair naturally as the **`E` type parameter** inside `Result<T, MyError>` once Unity adopts .NET 11!
+- **Unity timeline & NOPE 2.0 guidance:** Native C# 15 unions (and C# 15 closed hierarchies, which also matter for exhaustive error types) require Unity to ship a `.NET 11` runtime (no announced date). NOPE 2.0 **cannot** rely on C# 15 unions for `Result<T, E>`, **but** should: (a) keep `Result<T, E>` as a tagged zero-alloc struct, and (b) expect C# 15 `public union MyError(Offline, ServerError, Corrupted);` (or closed hierarchies) to pair naturally as the **`E` type parameter** inside `Result<T, MyError>` once Unity adopts `.NET 11`.
 
 *Refs (accessed `2026-12-08`):*
 - `dotnet/csharplang` Unions specification: `https://github.com/dotnet/csharplang/blob/main/proposals/csharp-15.0/unions.md` (and `proposals/unions.md`)
@@ -272,18 +272,18 @@ Probes:
 
 *Note:* Even Unity `6000.3.30f1` still ships the exact same Roslyn `4.3.1` as `6000.0.85f2`! Any analyzer, `DiagnosticSuppressor`, or `IIncrementalGenerator` shipped in a UPM package that supports Unity 6 **MUST** target `netstandard2.0` and reference `Microsoft.CodeAnalysis.CSharp` **`4.3.0`** (which loads forward-compatibly in Unity 7's Roslyn `5.6.0` as well).
 
-#### B. Interceptors (C# 12+) — Empirical Disqualification for UPM Packages
+#### B. Interceptors (C# 12+) — Consumer Setup Cost in Unity 7 (Unavailable in Unity 6)
 
 Probes: [`harness/InterceptorProbe/`](../experiments/csharp-toolbox/harness/InterceptorProbe/) + section `3b` of [`results/probes.txt`](../experiments/csharp-toolbox/results/probes.txt).
 
 1. **Unity 6 (`6000.0` / `6000.3`):** Roslyn `4.3.1` predates interceptors (introduced in Roslyn `4.7`/`4.8`) — completely unavailable.
 2. **Legacy vs `version: 1` format:** Legacy `[InterceptsLocation(string filePath, int line, int character)]` triggers `warning CS9270: 'InterceptsLocationAttribute(string, int, int)' is not supported. Move to 'InterceptableLocation'-based generation of these attributes instead.` Modern generators must call `SemanticModel.GetInterceptableLocation(invocation)` (Roslyn `4.11+` API — **unavailable when targeting `Microsoft.CodeAnalysis.CSharp 4.3.0` for Unity 6!**) to emit `[InterceptsLocation(version: 1, data: "...")]`.
-3. **CRITICAL UNITY 7 COLLISION WITH BURST (`results/probes.txt` section 3b):**
-   Unity 7's `ScriptCompilationBuildProgram.exe` hardcodes `/features:InterceptorsNamespaces=Unity.Burst.Interceptors`. We tested Roslyn `5.6.0`'s flag parsing empirically:
-   - `-features:InterceptorsNamespaces=Unity.Burst.Interceptors` THEN `-features:InterceptorsNamespaces=Nope.Interceptors` -> `Nope.Interceptors` works, **Burst's namespace is overwritten!**
+3. **UNITY 7 `InterceptorsNamespaces` SETUP COST (`results/probes.txt` section 3b):**
+   Unity 7's `ScriptCompilationBuildProgram.exe` passes `/features:InterceptorsNamespaces=Unity.Burst.Interceptors` (for Unity's own Burst `DirectCallInterceptorGenerator` in `Unity.Analyzers.Common.dll`), applies `Assets/csc.rsp` after it, and Roslyn `5.6.0` applies **last-flag-wins**:
+   - `-features:InterceptorsNamespaces=Unity.Burst.Interceptors` THEN `-features:InterceptorsNamespaces=Nope.Interceptors` -> `Nope.Interceptors` works, Burst's namespace is overwritten.
    - `-features:InterceptorsNamespaces=Nope.Interceptors` THEN `-features:InterceptorsNamespaces=Unity.Burst.Interceptors` -> **`error CS9137: The 'interceptors' feature is not enabled in this namespace.`**
-   - Combined `-features:InterceptorsNamespaces=Unity.Burst.Interceptors;Nope.Interceptors` -> works, **but** Unity's `.asmdef` has no mergeable `<InterceptorsNamespaces>` property; any user `csc.rsp` passing `-features:InterceptorsNamespaces=...` is **last-flag-wins**, breaking Burst or clobbering other packages!
-   - **Verdict:** **Do NOT use interceptors in NOPE 2.0.**
+   - Combined `-features:InterceptorsNamespaces=Unity.Burst.Interceptors;Nope.Interceptors` in a consumer project's `Assets/csc.rsp` -> **compiles and runs an interceptor in Unity 7** (cross-verified).
+   - **Verdict:** Interceptors are possible in Unity 7, not impossible, but each consumer project must add and maintain an `Assets/csc.rsp` line that tracks Unity's own internal list (which a UPM package cannot add automatically), and Unity 6 lacks interceptors. That makes interceptors a poor default mechanism for a UPM package.
 
 #### C. Packaging Analyzers, Suppressors, Code Fixes & Incremental Generators in UPM
 
@@ -299,7 +299,7 @@ Probes: [`harness/InterceptorProbe/`](../experiments/csharp-toolbox/harness/Inte
 |---|---|---|---|
 | **1. `thiserror`-style Error Union Generator (`[ErrorUnion]` / `[Union]` struct)** | **High** — zero-alloc tagged struct union, exhaustive `switch` via `DiagnosticSuppressor` (silencing `CS8509`/`CS8524`), implicit conversions from variant structs, optional `ToString`/`Display` formatting, works in Unity 6 C# 9! | Small compile cost with `IIncrementalGenerator` (`ForAttributeWithMetadataName`, Roslyn `4.3+`!); user learns one opt-in attribute. | **Strong candidate (opt-in separate package/assembly `NOPE.Unions` or built-in opt-in).** |
 | **2. `Try`-block / early-return syntax rewriter** | Medium — tries to emulate Rust `?`. | **High risk:** C# generators are additive-only (cannot rewrite method bodies without interceptors or awkward partial-method stubs), breaks IDE debugging/stepping, corrupts line numbers & stack traces, slow incremental editing, no Unity 6 interceptor support. | **Reject.** Use `TryGetValue(out var v, out var err)` instead. |
-| **3. Interceptors (transparent call-site optimization / rewriting)** | Low | Blocked in Unity 6 (`4.3.1`), breaks Unity 7 Burst via last-flag-wins `/features:InterceptorsNamespaces`, requires Roslyn `4.11+` API. | **Reject.** |
+| **3. Interceptors (transparent call-site optimization / rewriting)** | Low | Unavailable in Unity 6 (`4.3.1`), requires Roslyn `4.11+` API, and requires each Unity 7 consumer's `Assets/csc.rsp` to combine Unity's own `Unity.Burst.Interceptors` list with NOPE's namespace. | **Poor default mechanism for a UPM package.** |
 | **4. Internal async overload generator (UniTask / Awaitable / Task combinatorial explosion)** | **High (maintainer-side)** — eliminates hundreds of hand-copied `Map`/`Bind`/`Tap`/`Ensure`/`Combine` files across `Task`/`ValueTask`/`UniTask`/`Awaitable` while keeping runtime zero-overhead. | Better run at **package-author build time** (checking generated `.g.cs` files into `Packages/`) than as a user-time `IIncrementalGenerator`, so users pay **0 ms** generator overhead and get normal Go-To-Definition! | **Adopt as author-time build generator, NOT user-time Roslyn generator.** |
 
 *Refs (accessed `2026-12-08`):*
@@ -320,7 +320,7 @@ Probes: [`probes/positive/h_callerinfo_c9.cs`](../experiments/csharp-toolbox/pro
    - We verified directly with Unity 6's actual `csc.dll 4.3.1 -langversion:9.0` + `netstandard.dll 2.1.0`:
      - Single assembly (`results/probes.txt` line 18): `[u6_roslyn_4.3.1_lang9_callerinfo] member=Run; fileBase=h_callerinfo_c9.cs; line=57; expr="hp > 0"(populated=True); absPath=True; allocB=0`
      - **Two separate assemblies** (`Lib.dll` declaring `internal sealed class CallerArgumentExpressionAttribute` + `public static string Check(bool cond, [CallerArgumentExpression("cond")] string expr = "")`; `App.dll` compiled separately referencing `Lib.dll`): **`TWO_ASM_RESULT = "hp > 0"`** with **0 errors and 0 warnings**!
-   - **Actionable win for NOPE 2.0:** Ship an `#if !NETCOREAPP3_0_OR_GREATER` `internal sealed class CallerArgumentExpressionAttribute` inside `NOPE.Runtime`. Because it is `internal`, it can NEVER collide with another package's polyfill, yet user assemblies on Unity 6 (`C# 9`) get automatic zero-alloc expression capture on `Result.Ensure(hp > 0)` / `Assert` diagnostics!
+   - **Actionable win for NOPE 2.0:** Ship an `#if !NETCOREAPP3_0_OR_GREATER` `internal sealed class CallerArgumentExpressionAttribute` inside `NOPE.Runtime`. Because it is `internal`, it cannot collide with another package's polyfill, and user assemblies on Unity 6 (`C# 9`) get automatic expression capture on `Result.Ensure(hp > 0)` / `Assert` diagnostics (`0 B/op` verified on `.NET 10`; populated in Unity `6000.0.85f2` IL2CPP player where `allocB=-1`).
 3. **Privacy / Path-stripping hazard (`[CallerFilePath]`):**
    - Verified directly on Unity 6 `csc.dll 4.3.1`: Unity passes `/deterministic` by default, **but `/deterministic` alone STILL embeds the developer's full absolute path** into IL string literals (`without -pathmap -> ['/tmp/u6_pathmap/Site.cs']`).
    - Adding `-pathmap:<ProjectRoot>=/_/` (e.g., via `csc.rsp` or CI build script) cleanly strips machine/username paths (`with -pathmap:/tmp/u6_pathmap=/_/ -> ['/_/Site.cs']`).

@@ -267,8 +267,8 @@ As stated directly in the `Cysharp/ObservableCollections` README:
 
 ### 4. How They Present Performance
 
-1. **Tooling discipline — BenchmarkDotNet + Unity IL2CPP, never ad-hoc `Stopwatch`**:
-   - Neuecc states bluntly in `neue.cc/2024/05/01_R3_Presentation.html`: *"Always use BenchmarkDotNet for microbenchmarks. (micro)benchmark is hard. If someone measures with Stopwatch, noise comes from everywhere and the numbers tell you nothing — I judge such articles useless and ignore them."*
+1. **Tooling discipline — BenchmarkDotNet + Disassembly + Unity IL2CPP**:
+   - Cysharp benchmarks .NET primitives (`TimeProvider`, R3 operators, MemoryPack, ZLogger) consistently with **BenchmarkDotNet** (`[MemoryDiagnoser]`), as shown in `neue.cc/2024/05/01_R3_Presentation.html`.
    - In 2026 (`neue.cc/2026/07/06_highperformancecode_with_ai.html`), Cysharp's benchmarking standard extends beyond `Mean` and `Allocated` to default **JIT Disassembler (`[DisassemblyDiagnoser]`) and hardware counters (`BranchMispredictions/Op`)** so optimizations are proven at the machine-instruction level.
    - For Unity-specific costs, both Cysharp (`MemoryPack` vs `JsonUtility`, `UniTask` profiler checks) and `VContainer` (Unity Performance Testing Extension on **IL2CPP Standalone** + Unity Profiler GC Alloc screenshots) measure on **real IL2CPP builds**, not just Editor Mono.
    - Continuous CI benchmarking (`ZLinq` runs `benchmark.yaml` on GitHub Actions, alongside porting 9,000 `dotnet/runtime` `System.Linq.Tests` cases — `neue.cc/2025/05/05_ZLinq.html`).
@@ -685,7 +685,7 @@ await pipeWriter.FlushAsync(ct);
   - ZLogger v2 + Unity C# 10/11 + NuGetForUnity hybrid distribution (2023-12-19): https://neue.cc/2023/12/19_zlogger2.html
   - .NET & Unity code sharing + NuGetForUnity reversal (2024-01-15): https://neue.cc/2024/01/15_shareprojectinunity.html
   - R3 modern reimplementation of Rx (2024-02-27): https://neue.cc/2024/02/27_R3.html
-  - R3 performance optimizations & `TimeProvider` / BenchmarkDotNet rule (2024-05-01): https://neue.cc/2024/05/01_R3_Presentation.html
+  - R3 performance optimizations & `TimeProvider` BenchmarkDotNet results (2024-05-01): https://neue.cc/2024/05/01_R3_Presentation.html
   - Cysharp OSS Top 10 / ZString & Ulid retrospective (2024-11-19): https://neue.cc/2024/11/19_cysharp_oss.html
   - MessagePack for C# v3 Source Generator & explicit defaults (2024-12-06): https://neue.cc/2024/12/06_MessagePack_v3.html
   - 2024 Year in Review ("C# Grand Unified Theory", 2024-12-30): https://neue.cc/2024/12/30_year.html

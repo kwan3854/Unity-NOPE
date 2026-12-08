@@ -29,12 +29,62 @@ public static class Tasks
     private static readonly LoadError.Invalid NameEmpty = new(new[] { Ui.NameEmpty });
     private static readonly LoadError.Invalid LevelRange = new(new[] { Ui.LevelRange });
 
-    // (a) load JSON from a URL, parse it, validate it, map errors for the UI
+    // (a) load JSON from a URL, parse it, validate it, map errors for the UI — fluent Task-extension style
     public static Task<string> LoadProfileAsync(string url, CancellationToken ct) =>
         Result.Try(() => FakeNet.GetStringAsync(url, ct), FromHttp)
             .Bind(Parse)
             .Bind(Validate)
             .Match(Ui.Welcome, ToUi);
+
+    // (a-imperative) the exact same task using CFE 3.7.0's built-in TryGetValue(out T, out E) + implicit E conversion
+    public static async Task<string> LoadProfileImperativeAsync(string url, CancellationToken ct)
+    {
+        if (!(await FetchImperativeAsync(url, ct)).TryGetValue(out var json, out var fetchErr))
+            return ToUi(fetchErr);
+        if (!ParseImperative(json).TryGetValue(out var dto, out var parseErr))
+            return ToUi(parseErr);
+        if (!ValidateImperative(dto).TryGetValue(out var profile, out var valErr))
+            return ToUi(valErr);
+        return Ui.Welcome(profile);
+    }
+
+    private static async Task<Result<string, LoadError>> FetchImperativeAsync(string url, CancellationToken ct)
+    {
+        try
+        {
+            return await FakeNet.GetStringAsync(url, ct);
+        }
+        catch (HttpRequestException e) when (e.StatusCode is { } status)
+        {
+            return new LoadError.Server((int)status);
+        }
+        catch (HttpRequestException)
+        {
+            return new LoadError.Offline();
+        }
+    }
+
+    private static Result<ProfileDto, LoadError> ParseImperative(string json)
+    {
+        try
+        {
+            var dto = JsonSerializer.Deserialize<ProfileDto>(json);
+            return dto is null ? new LoadError.Corrupted() : dto;
+        }
+        catch (JsonException)
+        {
+            return new LoadError.Corrupted();
+        }
+    }
+
+    private static Result<Profile, LoadError> ValidateImperative(ProfileDto dto)
+    {
+        List<string>? problems = null;
+        if (string.IsNullOrEmpty(dto.Name)) (problems ??= new()).Add(Ui.NameEmpty);
+        if (dto.Level is < 1 or > 100) (problems ??= new()).Add(Ui.LevelRange);
+        if (problems is not null) return new LoadError.Invalid(problems);
+        return new Profile(dto.Name!, dto.Level);
+    }
 
     private static Result<ProfileDto, LoadError> Parse(string json) =>
         Result.Try(() => JsonSerializer.Deserialize<ProfileDto>(json),

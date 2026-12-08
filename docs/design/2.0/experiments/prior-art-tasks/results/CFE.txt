@@ -1,3 +1,5 @@
+alloc a/ok (CFE TryGetValue)      :    320 B
+alloc a/invalid (CFE TryGetValue) :    528 B
 library: CSharpFunctionalExtensions 3.7.0 (Result<T,E>, Result.Try, Combine, Maybe)
 runtime: .NET 10.0.11 Arm64
 a/ok       -> Welcome Ann (Lv 7)
