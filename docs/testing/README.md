@@ -7,6 +7,8 @@ Part of #52: the audit of the 1.4.1 test suite and the design of its replacement
 | [audit.md](audit.md) | How good is the current suite? Coverage, mutation score, defect classes with counts, a verdict per file. |
 | [behavior-contract.md](behavior-contract.md) | What does the 1.4.1 public API do today? Shared rules per method family and the explicit exceptions. New tests assert sentences of this document. |
 | [test-architecture.md](test-architecture.md) | How is the new suite built? One test source for .NET, Mono, IL2CPP and Unity 7; deterministic asynchronous tests; laws and properties; allocation assertions; CI gates; the prototype results; the implementation plan. |
+| [behavior-mutants.json](behavior-mutants.json) | The 72 hand-written behavior mutants of the audit as data: id, file, build region, anchor, replacement, and whether the legacy suite kills each one. |
+| [prototype/](prototype/README.md) | The prototype sources behind the numbers: the kit, the contract probes, the `Awaitable` double, the API scan and the mutant runner, with the commands to rerun them. #63 replaces this folder with the committed kit and tools. |
 
 ## The numbers in one place
 
@@ -38,4 +40,4 @@ The rewrite is split into issues that can be worked on in parallel after the fir
 | 3 | #68 | `Maybe`, asynchronous, both flavors |
 | 4 | #66 | `Result`, asynchronous, `Awaitable` |
 
-Behavior that looks wrong was not changed. It is recorded in the contract and tracked in #58, #59, #60, #61 and #62 (and the earlier #46, #51, #54, #55).
+Behavior that looks wrong was not changed. It is recorded in the contract and tracked in #58, #59, #60, #61, #62 and #78 (and the earlier #46, #51, #54, #55).

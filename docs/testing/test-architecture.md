@@ -2,7 +2,7 @@
 
 Part of #52. This is the design of the suite that replaces `Assets/Tests/{ResultTests,MaybeTests}`. The reasons for replacing it are in [audit.md](audit.md); the behavior it has to pin is in [behavior-contract.md](behavior-contract.md).
 
-Status: design, proven by a prototype that runs on four runtimes in both flavors (§11). The prototype is not part of this PR; the infrastructure issue (#63) turns it into committed code.
+Status: design, proven by a prototype that runs on four runtimes in both flavors (§11). The prototype sources are in [`prototype/`](prototype/README.md) as evidence; the infrastructure issue (#63) turns them into the committed kit under `Assets/Tests` and removes that folder.
 
 ## 1. Decisions
 
@@ -86,7 +86,15 @@ Rules for test code (enforced by the banned-API gate, §10):
 - Only NUnit API that Unity's NUnit 3.5 has (`Assert.That`, `Assert.Throws`, `CollectionAssert`). Unity compiling the same files is the check.
 - C# 9 (the language level of Unity 2022.3 / 6000.0).
 
-One deliberate exception: a small **Unity smoke set** (`Assets/Tests/Suite/UnitySmoke/`, at most ten `[UnityTest]`s, compiled only in Unity) awaits real PlayerLoop work once per flavor (`UniTask.Yield`, `Awaitable.NextFrameAsync`) to show that the library composes with the real schedulers. It asserts values only, never timing, and is excluded from every metric.
+One deliberate exception: a small **Unity smoke set** (`Assets/Tests/Suite/UnitySmoke/`, at most ten `[UnityTest]`s per flavor, compiled only in Unity, category `unity-only`). The deterministic suite completes every source inline on the test thread, which is the one situation where rule A6 of the contract ("no scheduling") cannot fail. The smoke set covers the rest. #63 builds it; its minimum per flavor is:
+
+| Smoke test | UniTask | `Awaitable` |
+|---|---|---|
+| A chain (`Map` → `Bind` → `Tap`) over a source that completes on a later frame | `UniTask.Yield` / `UniTask.NextFrame` | `Awaitable.NextFrameAsync` |
+| A source completed from a background thread: the continuation of the chain runs on the completing thread (A6: the library does not switch thread or capture a context) | `UniTaskCompletionSource` completed from `Task.Run` | `AwaitableCompletionSource` completed from `Task.Run` |
+| A round trip to a background thread and back inside a callback | `UniTask.SwitchToThreadPool` → `SwitchToMainThread` | `Awaitable.BackgroundThreadAsync` → `MainThreadAsync` |
+
+The smoke set asserts values and threads, never timing. It is excluded from the coverage and mutation metrics, but it is not optional: "the smoke set ran and passed" is part of gate 11 on every Unity target (#73).
 
 ## 4. Layout
 
@@ -140,15 +148,17 @@ Nothing in the list favors shipping the tests. If a later integration package (R
 
 | Type | Role |
 |---|---|
-| `ManualUniTask<T>`, `ManualUniTask` | Wraps `UniTaskCompletionSource`. `Task`, `SetResult`, `SetException`, `SetCanceled`, `IsCompleted`, `MarkObserved()`. |
+| `ManualUniTask<T>`, `ManualUniTask` | A UniTask source the test completes by hand. `Task`, `SetResult`, `SetException`, `SetCanceled`, `IsCompleted`, `MarkObserved()`. It implements `IUniTaskSource<T>` itself: it counts `OnCompleted` and `GetResult`, and a second await throws, as it does with the pooled sources that `async UniTask` methods return. (The prototype wraps `UniTaskCompletionSource`, which accepts any number of awaits, so the prototype cannot see a double await in the UniTask flavor. #63 replaces it.) |
 | `ManualAwaitable<T>`, `ManualAwaitable` | Wraps `AwaitableCompletionSource`. Tracks completion itself, because an `Awaitable` is pooled and must not be touched after it was awaited. |
 | `UniTaskProbe.Observe(() => call)`, `AwaitableProbe.Observe(...)` | Runs the call, attaches to the returned task without blocking, returns a `Probe<T>`. A synchronous throw of the call is recorded as `Threw`. |
 | `Probe<T>` | `IsPending`, `Outcome`, `CompletedSynchronously`, `CompletionCount`. |
-| `Outcome<T>` | `OfValue(v)`, `Threw(ex)`, `Faulted(ex)`, `Canceled(ex)`, `Pending`. Values compare with `EqualityComparer<T>`; exceptions compare by **reference** (the same instance must come out). |
+| `Outcome<T>` | `OfValue(v)`, `Threw(ex)`, `Faulted(ex)`, `Canceled(ex)`, `Pending`. Values compare with `EqualityComparer<T>`. Thrown and faulted outcomes compare the exception by **reference** (the same instance must come out). Canceled outcomes compare the `CancellationToken` only: the contract does not promise the instance, the message or the derived type of an `OperationCanceledException` (X7, #78). The prototype compares canceled outcomes by kind only; #63 adds the token. |
 | `Trace` | Ordered list of callback events with their arguments. `Count`, `CountOf(name)`, equality, `ToString()` such as `[selector(41)]`. Replaces the `bool` flags of the legacy suite. |
 | `Failures` | Collects every failing case of a matrix so one run reports all of them. |
 
 Every task a test creates is observed: the probe reads the outcome of the returned task, and a manual source that the code under test never awaits is marked observed in a `finally`. Unobserved exceptions (#54) cannot occur by construction, and a suite-level fixture fails the run if one occurs anyway (§10).
+
+Both manual sources enforce rule A5 of the contract (each input is awaited at most once): a second await of a `ManualUniTask` or of an `Awaitable` from the double throws, so a library change that awaits an input twice fails in both flavors.
 
 ### 5.2 The oracle: `sync ≡ async`
 
@@ -165,7 +175,7 @@ For a family such as `Map`, the synchronous overload is the reference. An asynch
 
 For each case the driver:
 
-1. computes the expected outcome and trace by calling the **synchronous** overload with a callback that returns, throws, or throws `OperationCanceledException`, according to the callback mode ("throws" is read as "faulted", A1 of the contract);
+1. computes the expected outcome and trace by calling the **synchronous** overload with a callback that returns, throws, or throws `OperationCanceledException`, according to the callback mode ("throws" is read as "faulted", A1 of the contract). The `OperationCanceledException` carries a canceled `CancellationToken` that only this case uses, so a lost token is visible although the instance is not compared (X7);
 2. calls the asynchronous overload with scripted inputs and observes it with a probe;
 3. while the receiver is pending: fails if the method has completed or the callback has run;
 4. releases the receiver; while a callback task is pending: fails if the method has completed;
@@ -241,6 +251,8 @@ Hand-written flavor-specific tests (pending-order tests, the explicit exceptions
 
 Fidelity is not argued, it is tested: the identical test sources run against the double under `dotnet test` and against the real type in Unity. A difference between the two shows up as a test that passes on one side only, and the test-set equality gate (§10) makes sure both sides run the same tests. In the prototype all `Awaitable` tests agree between the double (.NET 9) and the real type (Mono, IL2CPP, Unity 7).
 
+This has already caught one defect of the double. The first version turned an `OperationCanceledException` that ends an `async` method into a "canceled" state and threw a new exception on await. The real type rethrows the stored instance (measured in Unity 6000.0 Mono and Unity 7, see X7 of the contract). The probes for X7 failed against the double and passed in Unity until the double was corrected. #63 keeps this as a conformance list that runs on both sides: completed and pending results, exception, cancellation, exception identity (also for `OperationCanceledException`), inline continuation, single await.
+
 ### 5.6 The kit tests itself
 
 A driver that stops checking something would weaken hundreds of tests at once without failing any. `Suite/Kit/` therefore runs every driver against **known-bad implementations** and asserts the exact failure message:
@@ -267,7 +279,7 @@ Laws hold for any correct implementation, so they survive every performance refa
 | Functor | `r.Map(x => x) == r`; `r.Map(f).Map(g) == r.Map(x => g(f(x)))` for `Result.Map`, `Result.MapError` (on the error), `Maybe.Map` / `Select`. For `Maybe` the composition law is asserted for non-null results and its failure for `null` is pinned as a documented deviation (#62). |
 | Monad | left identity, right identity, associativity of `Bind` (`Result`, `Maybe`); `SelectMany(b, s) == Bind(x => b(x).Map(y => s(x, y)))` |
 | Derived operations | `Map(f) == Bind(x => Success(f(x)))`; `Ensure(p, e) == Bind(x => p(x) ? Success(x) : Failure(e))`; `Where(p) == Bind(x => p(x) ? From(x) : None)`; `Tap(a)` returns its receiver; `MapSafe(f, h) == Map(f)` when `f` does not throw; `Match(Success, Failure) == r`; `Finally(f) == f(r)`; `Combine(r1…rn)` equals the left fold with `Bind` |
-| Choice | `Or`: left identity (`None.Or(m) == m`), right identity, associativity; `OrElse(f) == Or(f())` and `f` runs only when needed |
+| Choice | `Maybe.Or`: left identity (`None.Or(m) == m`), right identity (`m.Or(None) == m`), associativity. `Result.Or`: associativity, `Success(x).Or(r) == Success(x)` and `Failure(e).Or(r) == r`; it has no right identity, because `Failure(e1).Or(Failure(e2))` is `Failure(e2)`. Both: `OrElse(f) == Or(f())`, and `f` runs only when needed |
 | Conversion | `m.ToResult(e).IsSuccess == m.HasValue`; `TryGetValue` agrees with `HasValue` / `Value`; `TryGetError` agrees with `IsFailure` / `Error` |
 | Equality and hashing | reflexive, symmetric, transitive; `==`, `!=`, `Equals(T)`, `Equals(object)` agree; equal values have equal hash codes; the hash code is the payload's hash code (pins today's contract, #62) |
 | `sync ≡ async` | §5.2, for every asynchronous overload |
@@ -344,23 +356,25 @@ All gates run in the .NET job of #42 unless the last column says otherwise. "Bas
 | # | Gate | Baseline | Final threshold | Where |
 |---:|---|---|---|---|
 | 1 | Tests pass: no-define, UniTask and `Awaitable` builds | 429 pass (UniTask only) | all pass, three builds | .NET |
-| 2 | Mutation score (Stryker.NET, level `Complete`), UniTask build | 72.4% | **≥ 95%** overall, ≥ 90% per runtime file | .NET |
-| 3 | Mutation score, `Awaitable` build | not measurable | **≥ 95%** overall, ≥ 90% per file | .NET |
+| 2 | Mutants (Stryker.NET, level `Complete`), UniTask build | 72.4% killed | **no survivor outside the allowlist**; the allowlist holds at most 5% of the tested mutants of the build and 10% of those of one runtime file (score ≥ 95% / ≥ 90%) | .NET |
+| 3 | Mutants, `Awaitable` build | not measurable | as gate 2 | .NET |
 | 4 | Line / branch coverage (coverlet), each build | 77.6% / 60.8% | **≥ 99% / ≥ 95%** | .NET |
 | 5 | Public members without a test reference, each flavor | 36 / 121 | **0** | .NET |
 | 6 | Flavor parity: every `X_UniTask_Y` test has an `X_Awaitable_Y` twin and vice versa, except names in a reviewed exceptions file | not applicable | 0 unmatched | .NET (`--list-tests` of both builds) |
 | 7 | Banned APIs in `Assets/Tests/Suite` (§3) | legacy tests: 142 calls (79 `UniTask.Yield`, 43 `UniTask.Delay`, 11 `DelayFrame`, 5 `Task.Delay`, 4 `UniTask.Run`), 132 `async Task` tests, 103 `[UnityTest]`s | 0 | .NET (`BannedApiAnalyzers`, plus a check for `async` test methods and `[UnityTest]` outside `UnitySmoke/`) |
 | 8 | `[Ignore]`, `[Explicit]`, `Assert.Ignore`, `Assert.Inconclusive` must carry `#<issue>` in their reason, and the issue must be open | 0 uses | 0 violations | .NET (script) |
-| 9 | Unobserved exceptions: a suite fixture subscribes to `UniTaskScheduler.UnobservedTaskException` and `TaskScheduler.UnobservedTaskException`, forces finalization at the end, and fails if any was reported | fails today (#54) | 0 | every runtime |
+| 9 | Unobserved exceptions: a suite fixture subscribes to `UniTaskScheduler.UnobservedTaskException` and `TaskScheduler.UnobservedTaskException`, forces finalization at the end, and fails if any was reported (details below) | fails today (#54) | 0 | every runtime |
 | 10 | Test-set equality: the set of test names executed on each Unity target equals the .NET set, except tests in the categories `dotnet-only` / `unity-only` | – | equal | Unity jobs (#43) compare their NUnit XML with the list from the .NET job |
-| 11 | Unity runs green: Mono, IL2CPP player, Unity 7 editor and player, each with UniTask and `Awaitable` | 424–429 of 429, UniTask only | all pass, both flavors | Unity jobs (#43) |
+| 11 | Unity runs green: Mono, IL2CPP player, Unity 7 editor and player, each with UniTask and `Awaitable`. The run must contain the Unity smoke set (§3) | 424–429 of 429, UniTask only; no smoke set | all pass, both flavors; the smoke tests of the flavor are among the executed tests | Unity jobs (#43) |
 | 12 | Allocation suite | none | passes on .NET (bytes) and on Unity with optimized C# (editor: `-releaseCodeOptimization`; players: `-optimize+`, §8) | .NET + Unity jobs |
 | 13 | Behavior mutants (the audit's 72 plus those added per area) | 38 / 72 killed | all killed | .NET, nightly and on PRs that touch `Assets/Tests/TestKit` |
 | 14 | Every file and folder under `Assets/Tests` has a `.meta`, and no `.meta` is orphaned | – | 0 violations | .NET (script) |
 
 Notes on the thresholds:
 
-- 95% rather than 100% for the mutation score because some mutants are equivalent (for example reordering two independent checks). A survivor is acceptable only when the PR explains why it is equivalent.
+- **Gates 2 and 3 are a list, not a percentage.** A percentage alone can be met with all survivors in one overload (three survivors in one arity of `Result.Combine.Async.cs` would still be 91.7% for that file). So every mutant that survives or has no coverage must be on a committed allowlist with the file, the mutator, the original and the mutated text, and the reason why it is equivalent (for example: reordering two independent checks). A survivor that is not on the list fails the gate, and so does a list entry that no longer matches a survivor. The percentages limit how long the list may get. Until the last area lands, the gate is the ratchet: no runtime file and build region below its baseline.
+- **Gate 5 can be met by a trivial call**, because a reference is not an assertion (§9). It exists to make a forgotten overload visible on the day it is added. Gates 2, 3 and 13 are the backstop: a call that asserts nothing leaves the mutants of that overload alive.
+- **Gate 9 must see what the finalizer thread reports.** In Unity, UniTask posts an unobserved exception from the finalizer thread to the main thread (`UniTaskScheduler.DispatchUnityMainThread`, default `true`), so it would arrive frames after a synchronous check, and it drops unobserved cancellations (`PropagateOperationCanceledException`, default `false`). For the duration of the run the fixture sets `DispatchUnityMainThread = false` and `PropagateOperationCanceledException = true`, and restores both at the end. The handler then runs on the finalizer thread, inside `GC.WaitForPendingFinalizers()`, and writes to a thread-safe list. At the end the fixture runs `GC.Collect(); GC.WaitForPendingFinalizers();` twice and fails if the list is not empty. #63 must show a seeded leak failing the run on .NET, Unity Mono, the IL2CPP player and Unity 7. If a runtime does not finalize the leaked source at that point, the check for that runtime moves into a last `[UnityTest]` that yields frames before it looks. #73 requires the seeded-leak evidence from the IL2CPP player, not only from .NET.
 - The whole Stryker run takes 13 s for the legacy suite (679 mutants, 429 tests). The new suite is faster per test, so mutation testing runs on every PR that touches `Packages/Unity-NOPE/Runtime` or `Assets/Tests`, not only nightly.
 - Gate 10 is what would have caught the legacy suite's largest defect: 215 tests that no runner ever compiled.
 
@@ -368,18 +382,21 @@ Wiring: gates 1–8, 13 and 14 are additions to `.github/workflows/dotnet-ci.yml
 
 ## 11. Prototype evidence
 
-The prototype is the kit of §5 (`Outcome`, `Probe`, `Trace`, `Failures`, `Gen`, `Property`, `AllocAssert`, `Expect`, `Describe`, both flavor kits with the `Unary` driver), the `Awaitable` double, the API scan, and 55 tests per build: 15 law tests, the `Map` pending test and 201-case matrix, 3 `Tap` tests (awaited, fault, off-path), 7 allocation tests and 28 contract probes (17 flavor-neutral, 11 for UniTask). The `Awaitable` build has 47: 5 flavor probes instead of 11, and one `Tap` test and one allocation test fewer. About 2,100 lines.
+The prototype is the kit of §5 (`Outcome`, `Probe`, `Trace`, `Failures`, `Gen`, `Property`, `AllocAssert`, `Expect`, `Describe`, both flavor kits with the `Unary` driver), the `Awaitable` double, the API scan, the behavior-mutant runner, and 57 tests in the UniTask build: 15 law tests, the `Map` pending test and 201-case matrix, 3 `Tap` tests (awaited, fault, off-path), 7 allocation tests and 30 contract probes (17 flavor-neutral, 13 for UniTask). The `Awaitable` build has 49: 7 flavor probes instead of 13, and one `Tap` test and one allocation test fewer. About 2,800 lines in total. Two probes per flavor were added after the review of this document (X7 of the contract); before that the counts were 55 and 47.
+
+The sources are in [`prototype/`](prototype/README.md), with the commands for .NET and the steps for Unity.
 
 | Runtime | UniTask build | `Awaitable` build |
 |---|---|---|
-| .NET 9 (CoreCLR), `dotnet test` | 55 / 55 | 47 / 47 (behavioral double) |
-| Unity 6000.3.30f1 Mono, editor PlayMode, `-releaseCodeOptimization` | 55 / 55 | 47 / 47 (`UnityEngine.Awaitable`) |
-| Unity 6000.0.85f2 IL2CPP, standalone player (macOS arm64), runner of PR #57 unchanged, `-optimize+` (§8) | 55 / 55 | 47 / 47 (`UnityEngine.Awaitable`) |
-| Unity 7000.0.0a23 CoreCLR (.NET 10.0.10), editor PlayMode, `-releaseCodeOptimization` | 55 / 55 | 47 / 47 (`UnityEngine.Awaitable`) |
+| .NET 9 (CoreCLR), `dotnet test` | 57 / 57 | 49 / 49 (behavioral double) |
+| Unity 6000.0.85f2 Mono, editor PlayMode, `-releaseCodeOptimization` | 57 / 57 | 49 / 49 (`UnityEngine.Awaitable`) |
+| Unity 6000.3.30f1 Mono, editor PlayMode, `-releaseCodeOptimization` | 57 / 57 | 49 / 49 (`UnityEngine.Awaitable`) |
+| Unity 6000.0.85f2 IL2CPP, standalone player (macOS arm64), runner of PR #57 unchanged, `-optimize+` (§8) | 57 / 57 | 49 / 49 (`UnityEngine.Awaitable`) |
+| Unity 7000.0.0a23 CoreCLR (.NET 10.0.10), editor PlayMode, `-releaseCodeOptimization` | 57 / 57 | 49 / 49 (`UnityEngine.Awaitable`) |
 
 Each build has one runtime-specific test (the byte budget exists only on .NET, the probe for destroyed `UnityEngine.Object`s only in Unity), which is why the totals are equal. The Unity 7 player was not run in phase 1.
 
-Without the two build settings of §8 the only failures are allocation tests: on Mono without `-releaseCodeOptimization`, and in the IL2CPP player without `-optimize+` (54 / 55), `Map_UniTask_CompletedSource_SyncSelector_DoesNotAllocate` fails because Debug IL allocates the state machine.
+Without the two build settings of §8 the only failures are allocation tests: on Mono without `-releaseCodeOptimization`, and in the IL2CPP player without `-optimize+`, `Map_UniTask_CompletedSource_SyncSelector_DoesNotAllocate` fails because Debug IL allocates the state machine.
 
 What the three examples the task asked for show:
 
@@ -395,7 +412,7 @@ Other results worth recording:
 - The generic-heavy kit (`Outcome<Result<int, string>>`, four-parameter generic drivers, `Gen<T>` delegates) needs no IL2CPP-specific code.
 - The same sources compile with Unity's NUnit 3.5 and NUnit 3.14, and with C# 9.
 - Unity 7000.0.0a23 needs UniTask 2.5.11 (2.5.10's editor assembly does not compile there); PR #57 already bumps it.
-- The matrix found no defect in `Result.Map`. The contract probes confirmed five behaviors that became issues #58–#62.
+- The matrix found no defect in `Result.Map`. The contract probes confirmed five behaviors that became issues #58–#62. The review of this document found a sixth (#78, X7), which the prototype had missed for two reasons: the prototype compares canceled outcomes by kind only, and its double did not keep the exception instance.
 
 ## 12. Migration and issues
 
@@ -429,5 +446,6 @@ Issues with the same order number can be worked on in parallel.
 1. **Allocation tests in players.** Solved for the IL2CPP player in the prototype (§8, point 3). Still to do: apply `-optimize+` for the test build only, from the runner (#43); confirm the same for the Mono player and the Unity 7 players (#72).
 2. **Both defines together** (#46). The suite is written so that it compiles with both; it cannot be run that way until the runtime compiles.
 3. **Unity 2022.3** has no `Awaitable`; there the suite runs the UniTask build only.
-4. **`Awaitable` double.** PR #50 documents `UnityEngine.Stubs` as compile-only. The double is a second project with a different purpose; whether it replaces the stub or lives next to it is #42's call (#63).
-5. **The contract outside `Result.Map`** was read from source and probed selectively. The area issues run the matrix over every family; any difference is handled as a finding against the contract.
+4. **`Awaitable` double.** PR #50 documents `UnityEngine.Stubs` as compile-only. Decided on #42: the double is a second project next to the stub, and the stub stays for the public API gate.
+5. **The contract outside `Result.Map`** was read from source and probed selectively. The area issues run the matrix over every family; any difference is handled as a finding against the contract. The first such finding came from the review of this document: X7 (#78).
+6. **Cross-thread completion** is covered only by the Unity smoke set (§3). The deterministic suite cannot show a context capture or a thread switch, because it completes every source on the test thread.

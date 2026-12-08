@@ -1,0 +1,17 @@
+<Project>
+  <!--
+    Prototype of the test architecture (#52). It reuses the settings of the .NET harness in dotnet/
+    (LangVersion 9, central package versions) and switches off what a prototype does not need.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)../../../../dotnet/Directory.Build.props" />
+  <PropertyGroup>
+    <ProtoDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</ProtoDir>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <RestoreLockedMode>false</RestoreLockedMode>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <RunAnalyzers>false</RunAnalyzers>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

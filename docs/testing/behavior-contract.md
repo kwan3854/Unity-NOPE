@@ -4,7 +4,9 @@ Part of #52. This document records what the public API of `com.kwanjoong.nope` 1
 
 It does not say what the behavior *should* be. Where current behavior looks wrong, the sentence is marked ⚠ and links the issue that decides it. Until that issue is resolved, tests pin the current behavior.
 
-**How it was checked.** The tables were written from the source of every overload. The statements that are easy to get wrong (type edge cases, `null` handling, the `Safe` family, cancellation, collections, `Combine`, completion shape, and every explicit exception in §8) are also asserted by executable probes: 28 in the UniTask build and 22 in the `Awaitable` build. The probes pass on .NET 9 (CoreCLR), Unity 6000.3 Mono, a Unity 6000.0 IL2CPP player, and Unity 7000.0.0a23 (CoreCLR, .NET 10). In Unity the `Awaitable` probes run against the real `UnityEngine.Awaitable`.
+**How it was checked.** The tables were written from the source of every overload. The statements that are easy to get wrong (type edge cases, `null` handling, the `Safe` family, cancellation, collections, `Combine`, completion shape, and every explicit exception in §8) are also asserted by executable probes: 30 in the UniTask build and 24 in the `Awaitable` build. Their source is [`prototype/Tests/ContractProbeTests.cs`](prototype/Tests/ContractProbeTests.cs); [`prototype/README.md`](prototype/README.md) says how to run them. The probes pass on .NET 9 (CoreCLR), Unity 6000.0 and 6000.3 Mono, a Unity 6000.0 IL2CPP player, and Unity 7000.0.0a23 (CoreCLR, .NET 10). In Unity the `Awaitable` probes run against the real `UnityEngine.Awaitable`.
+
+An independent review of this document checked 91 of its claims with its own probes (UniTask flavor, .NET 9). Two were wrong, both about the identity of an `OperationCanceledException`; they are corrected here (A1, §5, X7).
 
 The `sync ≡ async` matrix described in [test-architecture.md](test-architecture.md) covers `Result.Map` so far (201 cases per flavor). The per-area issues extend it to every family; a mismatch found there is a finding against this document and is handled as one (fix the sentence, or file an issue).
 
@@ -68,14 +70,22 @@ A mutable (non-`readonly`) empty struct with one member, `Unit.Value` (`default`
 
 ### Asynchronous overloads
 
-- **A1. `async` methods.** Every asynchronous overload is an `async` method: it never throws synchronously. A `null` callback, a callback that throws before returning its task, and an argument check all surface as a **faulted** task carrying the same exception instance; an `OperationCanceledException` surfaces as a **canceled** task. Exception: X1.
+- **A1. `async` methods.** Every asynchronous overload is an `async` method: it never throws synchronously. A `null` callback, a callback that throws before returning its task, and an argument check all surface as a **faulted** task carrying the same exception instance. An `OperationCanceledException` surfaces as a **canceled** task: awaiting it throws an `OperationCanceledException` with the same `CancellationToken`. Whether it is the same instance depends on the flavor and on whether the method had suspended (X7). Exceptions: X1, X7.
 - **A2. Receiver first.** When the receiver is a task it is awaited before anything else. No callback runs before it completes. If it is faulted or canceled, that outcome propagates unchanged and no callback or handler runs (this includes the `Safe` family).
 - **A3. Same decisions as the synchronous overload.** After the receiver is known, S2 and S3 apply: same callback, same argument, same count, same result.
 - **A4. Callback tasks are awaited.** When a callback returns a task, the method completes only after that task completes; its fault or cancellation propagates (the `Safe` family converts it instead).
 - **A5. Each input task is awaited at most once**, and only when its value is needed (see X3 for the inputs that are never awaited).
 - **A6. No scheduling.** The library never yields, delays, switches thread or captures a context. With inputs that are already completed the returned task completes synchronously; otherwise the continuation runs wherever the awaited task completes it.
 
-A1–A4 together are the `sync ≡ async` law: for every combination of {completed, pending, faulted, canceled} receiver and callback, an asynchronous overload produces the outcome and the callback trace of the synchronous overload, with "throws" read as "faulted".
+A1–A4 together are the `sync ≡ async` law: for every combination of {completed, pending, faulted, canceled} receiver and callback, an asynchronous overload produces the outcome and the callback trace of the synchronous overload, with "throws" read as "faulted" (or "canceled" for an `OperationCanceledException`).
+
+Two outcomes are the same when:
+
+| Outcome | Compared by |
+|---|---|
+| value | equality of the values |
+| faulted | the exception **instance** |
+| canceled | the `CancellationToken` of the `OperationCanceledException`. The instance, the message and a derived type are not part of the law, because the UniTask flavor does not keep them (X7). A task canceled without an exception (`SetCanceled()`) has the token `CancellationToken.None`. |
 
 ## 4. `Result` families
 
@@ -110,7 +120,7 @@ Notes:
 
 ### `MapSafe`, `BindSafe`, `TapSafe`
 
-- **Only the callback is protected.** Everything the callback throws becomes `Failure(errorHandler(ex))`, and the handler receives the thrown instance. This includes:
+- **Only the callback is protected.** Everything the callback throws becomes `Failure(errorHandler(ex))`, and the handler receives the thrown instance. ⚠ One exception: in the UniTask flavor, the asynchronous `MapSafe` / `BindSafe` overloads hand the handler a **new** `OperationCanceledException` with the same `CancellationToken` when an asynchronous callback throws one before it returns its task (X7, #78). What is protected includes:
   - a `NullReferenceException` from a `null` callback,
   - a fault of the task an asynchronous callback returns,
   - ⚠ cancellation: a thrown `OperationCanceledException` and a canceled callback task also become a failure; the returned task is **not** canceled (#59).
@@ -127,7 +137,7 @@ Notes:
 | `SuccessIf(Func<Task<bool>>, …)` | `async`; invokes the condition once and awaits it; fault and cancellation propagate. |
 | `FailureIf(…)` | The mirror image: `Failure(error)` when `true`. |
 | `Of(func, errorConverter)` | `Success(func())`; any exception (⚠ including `OperationCanceledException`, #59, and the `NullReferenceException` of a `null` `func`) becomes `Failure(errorConverter(ex))` with the same instance. An exception thrown by the converter propagates. |
-| `Of(Func<Task<T>>, errorConverter)` | `async`; as above, also for a faulted or canceled task. |
+| `Of(Func<Task<T>>, errorConverter)` | `async`; as above, also for a faulted or canceled task. An exception that `func` throws before it returns its task reaches the converter as the same instance, in both flavors. For a canceled task the converter receives the `OperationCanceledException` that awaiting the task throws. |
 
 ### `Result.Combine`, `Result.CombineValues`
 
@@ -187,16 +197,42 @@ Argument validation (collections only): the synchronous `TryFirst`, `TryLast`, `
 
 | # | Exception | Status |
 |---|---|---|
-| X1 | UniTask flavor only: `Result.OrElse(Result, Func<UniTask<Result>>)`, `Maybe.OrElse(Maybe, Func<UniTask<Maybe>>)` and `Maybe.OrElse(Maybe, Func<UniTask<Result>>)` are **not** `async` methods. A fallback that throws (or is `null`) throws **synchronously**; when the receiver is a success (or has a value) the fallback is not invoked and an already completed task is returned. The `Awaitable` twins are `async` and return a faulted task. This is the only behavioral difference between the flavors. | ⚠ #58 |
+| X1 | UniTask flavor only: `Result.OrElse(Result, Func<UniTask<Result>>)`, `Maybe.OrElse(Maybe, Func<UniTask<Maybe>>)` and `Maybe.OrElse(Maybe, Func<UniTask<Result>>)` are **not** `async` methods. A fallback that throws (or is `null`) throws **synchronously**; when the receiver is a success (or has a value) the fallback is not invoked and an already completed task is returned. The `Awaitable` twins are `async` and return a faulted task. | ⚠ #58 |
 | X2 | The `Safe` family and `Result.Of` convert cancellation into a failure (§5). | ⚠ #59 |
 | X3 | Input tasks that are never awaited: the fallback task of `Or(…, task)` when the receiver is a success; every task after the first failure in asynchronous `Combine` / `CombineValues`. A fault in such a task is never observed, and a pooled UniTask source is never returned to its pool. | ⚠ #60 |
 | X4 | `Maybe.Map` / `Select` / `SelectMany` / `Or(T)` / `TryFirst` / `TryLast` / `TryFind` turn `null` into `None`. | ⚠ #62 |
 | X5 | Synchronous `Choose` is lazy (deferred argument checks, selector re-run per enumeration); asynchronous `Choose` is eager. | ⚠ #61 |
 | X6 | `ArgumentNullException.ParamName` of the asynchronous collection overloads names a local variable. | ⚠ #51 |
+| X7 | UniTask flavor only: the **instance** of an `OperationCanceledException` is replaced when the `async` method ends before its first suspension. Details below. | ⚠ #78 |
+
+### X7 in detail
+
+`thrown` is the `OperationCanceledException` a callback throws, for example `new OperationCanceledException("custom", token)`.
+
+| Case | UniTask flavor | `Awaitable` flavor |
+|---|---|---|
+| Synchronous overloads | `thrown` | `thrown` |
+| Asynchronous overload; the receiver is a value or an already completed task, so nothing was pending before the throw | a **new** `OperationCanceledException`: same `CancellationToken`, default message, base type | `thrown` |
+| Asynchronous overload; the task receiver was pending | `thrown` | `thrown` |
+| `MapSafe` / `BindSafe`, asynchronous callback that throws before it returns its task: what the handler receives | a **new** instance with the same token, for a value receiver, a completed task receiver and a pending task receiver | `thrown` |
+| `MapSafe` / `BindSafe`, asynchronous callback whose task throws `thrown` after a suspension | `thrown` | `thrown` |
+| `TapSafe` with an asynchronous action; `Result.Of(Func<Task<T>>)`: what the handler receives | `thrown` | `thrown` |
+| `MapSafe` / `BindSafe` / `TapSafe` on a task receiver with a synchronous callback | `thrown` | `thrown` |
+| A task that was canceled without an exception (`SetCanceled()`) | a new `OperationCanceledException`, token `None` | a new `OperationCanceledException`, token `None` |
+
+Why:
+
+- An `async UniTask` method that ends with an exception before its first suspension returns `UniTask.FromException(ex)`. For an `OperationCanceledException` this is `UniTask.FromCanceled(ex.CancellationToken)`, and awaiting it creates a new exception. After a suspension the stored instance is rethrown.
+- `MapSafe` and `BindSafe` pass `async () => await asyncSelector(result.Value)` to `Result.Of`. That lambda ends before it suspends, so the handler sees the converted exception. `TapSafe` and `Result.Of` invoke the callback inside their own `try`.
+- `UnityEngine.Awaitable` stores the exception of an `async` method and rethrows it.
+
+Exceptions of any other type keep their instance in every case (A1, S4).
+
+Verified by the probes `UniTask_Cancellation_TheInstanceIsReplaced_UnlessTheMethodHasSuspended`, `UniTask_SafeFamily_Cancellation_MapSafeAndBindSafeHandACopyToTheHandler_TapSafeAndOfTheInstance`, `Awaitable_Cancellation_TheThrownInstanceIsKept_WhetherOrNotTheMethodHasSuspended` and `Awaitable_SafeFamily_Cancellation_EveryHandlerReceivesTheThrownInstance`, and by a 38-case report run before the probes were written. Results: identical on .NET 9 (UniTask 2.5.10), Unity 6000.0.85f2 Mono and Unity 7000.0.0a23 CoreCLR (UniTask 2.5.11) for the UniTask flavor; identical on Unity 6000.0.85f2 Mono and Unity 7000.0.0a23 for the real `UnityEngine.Awaitable`.
 
 ## 9. Differences between the flavors
 
-- Behavior: X1 only.
+- Behavior: X1 and X7.
 - Parameter names: 32 of the 121 asynchronous signatures use different parameter names, so named arguments are not portable between flavors: `selectorAsync` / `selectorAwaitable`, `binderAsync` / `binderAwaitable`, `resultSelectorAsync` / `resultSelectorAwaitable`, `predicateAsync` / `predicateAwaitable`, `actionAsync` / `actionAwaitable`, `onSuccessAsync` / `onSuccessAwaitable`, `onFailureAsync` / `onFailureAwaitable`, `conditionAsync` / `conditionAwaitable`, `errorSelectorAsync` / `errorSelectorAwaitable`, `asyncFunc` / `awaitedFunc` (#62).
 - Both defines together do not compile (#46). With `NOPE_AWAITABLE` alone the runtime compiles, the legacy tests and the sample do not (#55).
 - An `Awaitable` may be awaited once and is pooled afterwards. The library awaits each input at most once (A5), so this never shows; a test must not touch an `Awaitable` after handing it over.
@@ -221,3 +257,4 @@ These are compile-time properties of the 1.4.1 signatures, recorded because test
 | #60 | `Or` / asynchronous `Combine` leave input tasks un-awaited | `bug` |
 | #61 | Synchronous `Choose` validates lazily and differs from the eager asynchronous `Choose` | `bug` |
 | #62 | Inventory of API and behavior quirks pinned by this contract (null → `None`, messages, parameter names, generic parameter order, `Unit`, `ToString`) | `design`, `breaking-change`, `needs-approval` |
+| #78 | UniTask flavor: a thrown `OperationCanceledException` is replaced by a new instance unless the method has suspended; `MapSafe` / `BindSafe` hand a copy to the handler | `bug`, `breaking-change`, `needs-approval` |
