@@ -37,13 +37,21 @@ using NOPE.AwaitableDouble;
 ///   - A faulted task the kit made and never completed for a library to await (ManualUniTask,
 ///     ManualAwaitable): only an AwaitCount assertion notices an input that was wrongly skipped.
 ///   - A fault that happens after this teardown (a real delay that outlives the run), and a faulted
-///     Task that is still referenced at the teardown (it is not collected, so not finalized).
+///     Task or Awaitable that is still referenced at the teardown (it is not collected, so not finalized).
+///
+/// A report is only stored on the finalizer thread. The teardown formats the first ShownReports of them
+/// and counts the rest, so that a mass leak fails the run quickly instead of formatting thousands of
+/// stack traces. The self-tests of a report channel leak on purpose; <see cref="Exclude"/> leaves out
+/// exactly the exception instances they count themselves.
 /// </summary>
 [SetUpFixture]
 public sealed class UnobservedExceptionFixture
 {
+    private const int ShownReports = 20;
+
     private static readonly object Gate = new object();
-    private static readonly List<string> Reports = new List<string>();
+    private static readonly List<KeyValuePair<string, Exception>> Reports = new List<KeyValuePair<string, Exception>>();
+    private static readonly HashSet<Exception> Excluded = new HashSet<Exception>();
 
 #if NOPE_UNITASK || UNITY_5_3_OR_NEWER
     private bool _propagateCancellation;
@@ -51,6 +59,16 @@ public sealed class UnobservedExceptionFixture
     private bool _dispatchToMainThread;
 #endif
 #endif
+
+    /// <summary>
+    /// Leaves this exception instance out of the gate, for a self-test that leaks it on purpose to check
+    /// that a report channel reports it (AwaitableDoubleReportTests). Only the instance is left out: any
+    /// other leak of the run, the same test's included, is still counted.
+    /// </summary>
+    public static void Exclude(Exception exception)
+    {
+        lock (Gate) Excluded.Add(exception);
+    }
 
     [OneTimeSetUp]
     public void Subscribe()
@@ -103,7 +121,7 @@ public sealed class UnobservedExceptionFixture
 #endif
         }
 
-        string[] reports;
+        KeyValuePair<string, Exception>[] reports;
         lock (Gate)
         {
             reports = Reports.ToArray();
@@ -113,9 +131,13 @@ public sealed class UnobservedExceptionFixture
         Say("UnobservedExceptionFixture: " + reports.Length + " unobserved exception(s) reported during the run.");
         if (reports.Length > 0)
         {
-            Assert.Fail(
-                reports.Length + " unobserved exception(s) reported during the run (gate 9, #54):"
-                + Environment.NewLine + string.Join(Environment.NewLine, reports));
+            var message = new System.Text.StringBuilder();
+            message.Append(reports.Length).Append(" unobserved exception(s) reported during the run (gate 9, #54):");
+            for (var i = 0; i < reports.Length && i < ShownReports; i++)
+                message.Append(Environment.NewLine).Append(Format(reports[i].Key, reports[i].Value));
+            if (reports.Length > ShownReports)
+                message.Append(Environment.NewLine).Append("  ... and ").Append(reports.Length - ShownReports).Append(" more");
+            Assert.Fail(message.ToString());
         }
     }
 
@@ -162,11 +184,21 @@ public sealed class UnobservedExceptionFixture
     }
 
 #endif
+    /// <summary>Runs on the finalizer thread, so it only stores the report (see the class comment).</summary>
     private static void Record(string channel, Exception exception)
+    {
+        lock (Gate)
+        {
+            if (exception != null && Excluded.Contains(exception)) return;
+            Reports.Add(new KeyValuePair<string, Exception>(channel, exception));
+        }
+    }
+
+    private static string Format(string channel, Exception exception)
     {
         var text = exception == null ? "(null)" : exception.ToString();
         var lines = text.Split('\n');
         if (lines.Length > 8) text = string.Join("\n", lines, 0, 8) + "\n   ...";
-        lock (Gate) Reports.Add("  [" + channel + "] " + text.Replace("\n", "\n    "));
+        return "  [" + channel + "] " + text.Replace("\n", "\n    ");
     }
 }
