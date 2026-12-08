@@ -285,7 +285,8 @@ namespace NOPE.Tools.Tests
         public void Baseline_File_IsWhatTheToolWrites()
         {
             // The file says "do not edit by hand": reading it and writing it again must change nothing.
-            var text = File.ReadAllText(Path.Combine(Repository.Root, Baseline.RelativePath));
+            // The tool writes LF; a checkout on Windows may hand the file over with CRLF.
+            var text = File.ReadAllText(Path.Combine(Repository.Root, Baseline.RelativePath)).Replace("\r\n", "\n", System.StringComparison.Ordinal);
 
             Assert.That(Baseline.Load(text).ToJson(), Is.EqualTo(text));
         }
