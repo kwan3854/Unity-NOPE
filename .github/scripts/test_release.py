@@ -1402,6 +1402,16 @@ class GateTriggerTests(unittest.TestCase):
                         self.assertNotEqual(name, required)  # a skip must never pass for the required check
                         self.assertTrue(name.endswith(": not run for this event"), name)
 
+    def test_a_skipped_job_is_not_named_after_its_required_check(self):
+        # GitHub does not evaluate the name of a skipped job: its check run is named after the expression text
+        # (seen in #136 on the idle runs of #138). That text must not be a required name, so the name has to be an
+        # expression and not the required name itself, which is the old trap (the static name of #135's skip).
+        for job, required in REQUIRED.items():
+            with self.subTest(job=job):
+                raw = self.values[(job, "name")].strip()
+                self.assertTrue(raw.startswith("${{") and raw.endswith("}}"), raw)
+                self.assertNotIn(raw[3:-2].strip(), REQUIRED.values())
+
     def test_a_run_that_runs_nothing_never_cancels_one_that_does(self):
         for event, (ctx, runs) in self.EVENTS.items():
             with self.subTest(event=event):

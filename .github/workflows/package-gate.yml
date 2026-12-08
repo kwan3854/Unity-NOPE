@@ -20,7 +20,9 @@ on:
 # A job that does not run is skipped under another name, never under its required name. GitHub counts a skipped
 # job as passed, and a required check reads the newest check run of its name on the PR's head commit, so a skip
 # under the required name would cover a failure: the skip that a push to main left on 72a5c35 is how back-merge
-# PR #135, whose head was that commit, merged without a Release rules run of its own.
+# PR #135, whose head was that commit, merged without a Release rules run of its own. GitHub does not evaluate the
+# name of a skipped job: its check run is named after the text of the expression ("github.event_name == ..."). If
+# it ever did evaluate it, the name would be "<job>: not run for this event". Neither is a required name.
 
 permissions:
   contents: read
