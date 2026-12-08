@@ -30,7 +30,7 @@ Three conclusions shape the rest of this document:
    CoreCLR-only micro-benchmark would have misjudged it in both directions.
 2. **The biggest wins are structural, and they hold on every runtime**: removing closures
    ([P-4](#p-4-captured-state-allocates-on-every-call), [P-5](#p-5-mapsafe-and-bindsafe-allocate-a-closure-and-a-delegate-per-call)),
-   removing LINQ ([P-6](#p-6-combineparams-uses-linq)), and skipping async state machines when nothing is pending
+   removing LINQ ([P-6](#p-6-combinevaluesparams-uses-linq)), and skipping async state machines when nothing is pending
    ([2. Async architecture](02-async-architecture.md)).
 3. **The IL2CPP code generation setting matters more than anything the library can do.** *Faster (smaller) builds*
    makes the same pipelines 4–22× slower ([P-9](#p-9-il2cpp-faster-smaller-builds-costs-an-order-of-magnitude)).
@@ -276,7 +276,7 @@ so even a failed input pays for it. `TapSafe` already uses a plain `try`/`catch`
 **Breaking?** No. Same exceptions caught, same handler called.
 **Issue:** #99.
 
-### P-6. `Combine(params)` uses LINQ
+### P-6. `CombineValues(params)` uses LINQ
 
 **Mechanism.** `CombineValues(params Result<T, E>[] results)` ends with `results.Select(r => r.Value).ToArray()`.
 That allocates an enumerator and a buffer, and calls the checked `Value` getter through a delegate for every

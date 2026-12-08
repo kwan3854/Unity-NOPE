@@ -75,7 +75,8 @@ check and a load per call there, on a path where IL2CPP today removes the `null`
 behind `typeof(T).IsValueType`, if IL2CPP folds that per instantiation). Interfaces and `object` pay a virtual
 call. Option C also
 fixes `Maybe<IWeapon>` where the implementation is a `MonoBehaviour`, which option B cannot express, and it
-makes the Editor agree with the player for a missing component.
+makes the Editor agree with the player for a missing component. It still only checks at construction: a
+`Maybe<T>` created before `Destroy(obj)` continues to hold the dead reference later.
 
 It is breaking because results change: code that today gets `HasValue == true` for a destroyed object and then
 handles the dead reference itself would get `None`.

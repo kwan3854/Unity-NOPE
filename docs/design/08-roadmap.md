@@ -178,8 +178,8 @@ with it.
 
 ### Where the two reports differ
 
-These are for the coordinator and the maintainer to settle. None blocks 1.5.0. The last column is the view of the
-Antigravity review of this audit.
+These are for the coordinator and the maintainer to settle. None blocks 1.5.0. The `Review` column is the view
+of the Antigravity review of this audit.
 
 | Topic | Positioning | This audit | Review | Where it is decided |
 |---|---|---|---|---|
@@ -220,7 +220,7 @@ Antigravity review of this audit.
 |---|---|
 | A fast path changes exception or cancellation timing | Sync ≡ async equivalence tests over completed, pending, faulted and canceled sources (#52) before #82 merges. |
 | New overloads grow every default-stripped IL2CPP build, used or not (4.7 KB per UniTask overload, [A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)) | Package-footprint figure in #97; the cost model in [6.1](06-feature-candidates.md#61-the-cost-of-one-more-method); async `TState` overloads on the hot verbs only. |
-| `AggressiveInlining` grows IL2CPP binaries | Measured at 2,124 bytes for the scenario set. Inlining stays limited to the list in [P-3](01-runtime-performance.md#p-3-aggressiveinlining-on-the-small-combinators). |
+| `AggressiveInlining` grows IL2CPP binaries | Measured at 2,124 bytes across ~35 call sites (estimated 60–120 KB at 1,000–2,000 call sites, to be measured at larger scale by #83). Inlining stays limited to the list in [P-3](01-runtime-performance.md#p-3-aggressiveinlining-on-the-small-combinators). |
 | Generated code drifts from the template | CI regenerates and fails on a diff (#101). |
 | UniTask detection, if #104 chooses it for 1.x, changes overload binding, hides exceptions in one `Tap` pattern, and adds code, for projects that had UniTask installed but not enabled in NOPE | Recommended: stay opt-in in 1.x. Otherwise: never detect where `NOPE_AWAITABLE` is defined, an opt-out symbol, and a release note that names all four changes ([K-1](03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)). |
 | A declared worst case (A2 for #82) erodes further with each change | Its bound is recorded against the last release, not the previous pull request ([7.3](07-benchmark-methodology.md#73-what-counts-as-a-regression)). |

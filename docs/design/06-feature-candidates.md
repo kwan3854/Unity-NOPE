@@ -99,7 +99,9 @@ in that issue.
 nor the error needs a closure.
 
 Issue: #81 (filed by the positioning work; its verb list adds `OrElse`, `Finally`, `TapError` and
-`Check`, and it includes the async-source shapes, whose code-size cost the audit's comment there quantifies).
+`Check`, and it includes the async-source shapes, whose code-size cost the audit's comment there quantifies —
+in the [roadmap](08-roadmap.md#150-minor-non-breaking-performance-and-infrastructure) those async-source shapes
+move to 1.6.0 unless the 1.5.0 size budget is raised for them).
 The shapes that take an asynchronous delegate are F-5.
 
 ### F-3. Lazy error factories

@@ -84,7 +84,7 @@ Each finding states the mechanism, the evidence, the fix, and whether the fix is
 | P-1, P-2, P-3: accessors out of line, field order, inlining | #98 | 1.5.0 | no |
 | P-4, F-1: captured state allocates | #81 | 1.5.0 | no |
 | P-5, A-2: `MapSafe`/`BindSafe` closures | #99 | 1.5.0 | no |
-| P-6: `Combine(params)` uses LINQ | #100 | 1.5.0 | no |
+| P-6: `CombineValues(params)` uses LINQ | #100 | 1.5.0 | no |
 | P-7, P-9, P-13, A-10, U-2, E-1: README claims, IL2CPP and Unity 7 build settings, code size, `IEquatable`, `default(Result)`, aliases | #92 | 1.5.0 | no |
 | P-12, F-9: collection helpers | #103 | 1.5.0 | no |
 | A-1: state machine on completed sources | #82 | 1.5.0 | no |
