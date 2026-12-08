@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Runs the Unity test suite (Assets/Tests/ResultTests, Assets/Tests/MaybeTests) on CoreCLR.
+
+    The test sources are shared with the Unity test assembly, not copied into the repo. Unity-only
+    APIs are bridged in two ways (see Shims/ and build/UnityTestSources.targets):
+      * [UnityTest] (UnityEngine.TestTools): an NUnit attribute that runs the returned IEnumerator.
+      * UniTask.ToCoroutine / Delay / DelayFrame / WaitForSeconds: PlayerLoop-based APIs that the
+        NuGet build of UniTask does not have. At build time the linked sources are copied into obj/
+        with those calls redirected to UniTaskCompat. A #line directive keeps diagnostics and stack
+        traces pointing at the original file.
+    Assets/Tests/PerformanceBenchmarks is excluded (Unity.PerformanceTesting plus third-party DLLs).
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>NOPE.Tests</RootNamespace>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <!-- The shared test sources follow Unity conventions; report their warnings, do not fail on them. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <NoWarn>$(NoWarn);CS1998;CA1707;CA1515;CA2007;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <UnityTestSource Include="$(NopeTestsDir)ResultTests/**/*.cs;$(NopeTestsDir)MaybeTests/**/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <PackageReference Include="UniTask" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+
+  <Import Project="../../build/UnityTestSources.targets" />
+</Project>
