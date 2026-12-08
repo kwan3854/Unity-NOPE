@@ -29,7 +29,7 @@ optionally Unity 7000.0.0a23 (its steps are skipped when it is not installed).
 
 ```sh
 ./run-all.sh                      # everything; about an hour, most of it Unity builds and BenchmarkDotNet
-STEPS="console" ./run-all.sh      # one step: builds | players | console | sizes | stripping | burst | bdn
+STEPS="console" ./run-all.sh      # one step: builds | players | console | isolated | sizes | stripping | burst | bdn
 python3 summarize.py results > results/summary.md   # also done at the end of run-all.sh
 ```
 
@@ -69,6 +69,16 @@ Each of these produced wrong numbers before it was fixed. They are handled in th
    optimised code is installed; the warm-up needs pauses.
 6. Unity merges its default package set into the manifest of a folder it opens for the first time, which
    adds megabytes of unrelated code to an IL2CPP size comparison. `unity/build.sh` detects this and rebuilds.
+
+## One process or many (CoreCLR only)
+
+BenchmarkDotNet runs every benchmark in its own process. A delegate call inside an operator then sees a
+single lambda, and the JIT's profile-guided devirtualisation inlines it. The console harness and the player
+harness run all rows in one process, where the same call sites see many lambdas, as they do in a game.
+For non-capturing lambdas on CoreCLR the two situations differ by a factor of almost two (NOPE: 6.5 ns
+alone, 11.7 ns in the shared process). `results/coreclr-net9-isolated-rows.md` (step `isolated`) repeats the
+rows with one process each and reproduces the BenchmarkDotNet numbers. Mono and IL2CPP have no such
+mechanism.
 
 ## Noise
 

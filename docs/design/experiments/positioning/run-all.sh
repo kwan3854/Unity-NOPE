@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reproduces every number in docs/design/positioning.md. Takes about an hour on an Apple M4 Max.
-# Usage: [STEPS="builds players console sizes stripping burst bdn"] run-all.sh [unity-6-version] [unity-7-version]
+# Usage: [STEPS="builds players console isolated sizes stripping burst bdn"] run-all.sh [unity-6-version] [unity-7-version]
 # Requires: .NET 9 SDK; Unity 6000.0.85f2 with Mac IL2CPP build support; optionally a Unity 7 alpha editor
 # (its steps are skipped when it is not installed). Run it on an otherwise idle machine: "players", "console"
 # and "bdn" are timing steps.
@@ -8,7 +8,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 U6="${1:-6000.0.85f2}"
 U7="${2:-7000.0.0a23}"
-STEPS="${STEPS:-builds players console sizes stripping burst bdn}"
+STEPS="${STEPS:-builds players console isolated sizes stripping burst bdn}"
 MONO="/Applications/Unity/Hub/Editor/$U6/Unity.app/Contents/MonoBleedingEdge/bin/mono"
 R="$HERE/results"; L="$R/logs"
 mkdir -p "$L"
@@ -75,6 +75,30 @@ if has console; then
   dotnet Console/bin/Release/net9.0/PositioningBench.dll --out "$R/coreclr-net9.md" > /dev/null
   wait_quiet
   "$MONO" Console/bin/Release/net48/PositioningBench.exe --out "$R/unity-$U6-mono-jit.md" > /dev/null
+fi
+
+if has isolated; then
+  echo "== CoreCLR: the sync rows of group 1 again, each alone in its process"
+  out="$R/coreclr-net9-isolated-rows.md"
+  {
+    echo "## .NET 9 CoreCLR, one process per row"
+    echo
+    echo "The \"mixed 70/30\" rows of group 1 of \`coreclr-net9.md\`, measured again with the same console harness but"
+    echo "with one process per row (\`--filter \"<group> / <scenario> / <library>\" --passes 2\`). This is the situation"
+    echo "BenchmarkDotNet creates: every delegate call site inside an operator sees a single lambda, and the JIT's"
+    echo "profile-guided devirtualisation can inline it. In \`coreclr-net9.md\` all rows share one process, as the"
+    echo "pipelines of a game do."
+    echo
+    echo "| Scenario | Library | Median ns/op | Min ns/op | B/op | Checksum |"
+    echo "|---|---|---:|---:|---:|---|"
+  } > "$out"
+  for lib in "baseline (hand-written)" "NOPE 1.4.1, capturing lambdas" "CFE 3.7.0, capturing lambdas" \
+             "NOPE prototype, state overloads" "NOPE prototype, struct functors" \
+             "NOPE 1.4.1, static lambdas" "CFE 3.7.0, static lambdas"; do
+    wait_quiet > /dev/null
+    dotnet Console/bin/Release/net9.0/PositioningBench.dll --filter "enum error / mixed 70/30 / $lib" --passes 2 --out "$L/isolated-row.md" > /dev/null
+    grep -E '^\| mixed 70/30 ' "$L/isolated-row.md" >> "$out"
+  done
 fi
 
 if has sizes; then
