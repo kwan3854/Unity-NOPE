@@ -250,7 +250,7 @@ namespace NOPE.TestKit
 
             if (!Run.IsDefault)
             {
-                TestContext.Progress.WriteLine(TestContext.CurrentContext.Test.Name + ": " + Run + ", checksum " + Hex(Checksum));
+                TestContext.Progress.WriteLine(TestContext.CurrentContext.Test.Name + ": " + this);
                 return;
             }
 
@@ -261,6 +261,10 @@ namespace NOPE.TestKit
                     + "The same seed must draw the same cases on every runtime; after a deliberate generator change, update the expected checksum.");
             }
         }
+
+        /// <summary>The run, the cases that held and the checksum, as the nightly run prints them.</summary>
+        public override string ToString() =>
+            Run + ", " + Cases.ToString(CultureInfo.InvariantCulture) + " held, checksum " + Hex(Checksum);
 
         private static string Hex(ulong value) => "0x" + value.ToString("X16", CultureInfo.InvariantCulture);
     }

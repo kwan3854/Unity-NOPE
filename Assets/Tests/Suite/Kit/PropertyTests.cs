@@ -605,7 +605,9 @@ namespace NOPE.Tests.Suite.Kit
             Assert.AreEqual("seed 0x4E4F5045, 200 cases", PropertyRun.Default.ToString());
             Assert.AreEqual("NOPE_TEST_SEED", PropertyRun.SeedVariable);
             Assert.AreEqual("NOPE_TEST_CASES", PropertyRun.CasesVariable);
-            Assert.Throws<ArgumentOutOfRangeException>(() => new PropertyRun(1, 0));
+            var none = Assert.Throws<ArgumentOutOfRangeException>(() => new PropertyRun(1, 0));
+            Assert.AreEqual("cases", none.ParamName);
+            StringAssert.StartsWith("a property runs at least one case", none.Message);
             Assert.AreEqual(1, new PropertyRun(1, 1).Cases);
         }
 
@@ -685,6 +687,7 @@ namespace NOPE.Tests.Suite.Kit
             Assert.AreEqual("the property ran 4999 of 5000 cases (seed 0xABCDEF, 5000 cases)", count.Message);
             Assert.AreEqual(0x1234UL, new PropertyReport(nightly, 5000, 0x1234UL).Checksum);
             Assert.AreSame(nightly, new PropertyReport(nightly, 5000, 0x1234UL).Run);
+            Assert.AreEqual("seed 0xABCDEF, 5000 cases, 5000 held, checksum 0x0000000000001234", new PropertyReport(nightly, 5000, 0x1234UL).ToString());
         }
     }
 }
