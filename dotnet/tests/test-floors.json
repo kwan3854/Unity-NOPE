@@ -7,21 +7,21 @@
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 671
+      "minPassed": 678
     },
     "NOPE.Tests.Awaitable": {
       "frameworks": [
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 224
+      "minPassed": 318
     },
     "NOPE.Tests.Plain": {
       "frameworks": [
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 114
+      "minPassed": 208
     },
     "NOPE.TestKit.Tests": {
       "frameworks": [
@@ -39,18 +39,18 @@
   "unity": {
     "ci-mono-2022.3.62f2": {
       "editmode": 0,
-      "playmode": 670
+      "playmode": 677
     },
     "ci-mono-6000.0.85f2": {
       "editmode": 0,
-      "playmode": 670
+      "playmode": 677
     },
     "ci-mono-6000.6.12f1": {
       "editmode": 0,
-      "playmode": 670
+      "playmode": 677
     },
     "ci-il2cpp-6000.0.85f2": {
-      "standalone": 671
+      "standalone": 678
     }
   }
 }
