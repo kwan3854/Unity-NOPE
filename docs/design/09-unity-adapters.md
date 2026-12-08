@@ -191,8 +191,8 @@ No allocation on the success path that the adapter can avoid (#145 rule 4):
 - **Unity** (`UnityOnly`, CI on Mono 2022.3 / 6000.0 / 6000.6 and the IL2CPP Linux player): the JSON tests run
   as they are against the real `JsonUtility`; real requests in the smoke set against a `file://` URL in
   `Application.temporaryCachePath`, a closed loopback port (connection error), a loopback listener started by
-  the test that answers 404 (protocol error) or never answers (cancellation in flight), and a
-  `DownloadHandlerScript` that refuses data (data processing error). No test uses the internet.
+  the test that answers 404 (protocol error) or never answers (cancellation in flight), and an AssetBundle
+  request for a file that is not a bundle (data processing error). No test uses the internet.
 
 ## 9.8 Out of scope
 

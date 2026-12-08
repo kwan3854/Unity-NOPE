@@ -16,7 +16,7 @@ namespace NOPE.Tests.Suite.UnitySmoke
 {
     /// <summary>
     /// The request adapters of #147 against Unity's real UnityWebRequest, UniTask flavor: a file:// URL, a refused
-    /// loopback port, a loopback server that answers 404 or never, and a download handler that refuses the data.
+    /// loopback port, a loopback server that answers 404 or never, and an AssetBundle handler given a text file.
     /// No test uses the internet. They assert values and outcomes, never timing. Unity only.
     /// </summary>
     [Category("UnityOnly")]
@@ -92,9 +92,12 @@ namespace NOPE.Tests.Suite.UnitySmoke
 
         [UnityTest]
         [Timeout(30000)]
-        public IEnumerator Send_UniTask_AHandlerThatRefusesTheData_IsADataProcessingError() => UniTask.ToCoroutine(async () =>
+        public IEnumerator Send_UniTask_AHandlerThatCannotDecodeTheData_IsADataProcessingError() => UniTask.ToCoroutine(async () =>
         {
-            using (var request = new UnityWebRequest(new Uri(_path).AbsoluteUri, UnityWebRequest.kHttpVerbGET, new RefusingHandler(), null))
+            // A text file is not an AssetBundle: the bundle handler fails to decode it and Unity reports a data
+            // processing error. A DownloadHandlerScript that refuses the data cannot stand in: on 2022.3 and 6000.0
+            // that request still ends in Success.
+            using (var request = UnityWebRequestAssetBundle.GetAssetBundle(new Uri(_path).AbsoluteUri))
             {
                 var result = await NopeWebRequest.SendUniTask(request);
 
@@ -133,16 +136,6 @@ namespace NOPE.Tests.Suite.UnitySmoke
             }
         });
 
-        /// <summary>A download handler that refuses the first data it receives.</summary>
-        private sealed class RefusingHandler : DownloadHandlerScript
-        {
-            public RefusingHandler()
-                : base(new byte[256])
-            {
-            }
-
-            protected override bool ReceiveData(byte[] data, int dataLength) => false;
-        }
     }
 }
 #endif

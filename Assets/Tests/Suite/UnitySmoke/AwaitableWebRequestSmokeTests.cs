@@ -68,9 +68,9 @@ namespace NOPE.Tests.Suite.UnitySmoke
 
         [UnityTest]
         [Timeout(30000)]
-        public IEnumerator Send_Awaitable_AHandlerThatRefusesTheData_IsADataProcessingError()
+        public IEnumerator Send_Awaitable_AHandlerThatCannotDecodeTheData_IsADataProcessingError()
         {
-            return Run(RefusingHandlerBody());
+            return Run(UndecodableBundleBody());
         }
 
         [UnityTest]
@@ -122,9 +122,12 @@ namespace NOPE.Tests.Suite.UnitySmoke
             }
         }
 
-        private async Awaitable RefusingHandlerBody()
+        private async Awaitable UndecodableBundleBody()
         {
-            using (var request = new UnityWebRequest(new Uri(_path).AbsoluteUri, UnityWebRequest.kHttpVerbGET, new RefusingHandler(), null))
+            // A text file is not an AssetBundle: the bundle handler fails to decode it and Unity reports a data
+            // processing error. A DownloadHandlerScript that refuses the data cannot stand in: on 2022.3 and 6000.0
+            // that request still ends in Success.
+            using (var request = UnityWebRequestAssetBundle.GetAssetBundle(new Uri(_path).AbsoluteUri))
             {
                 var result = await NopeWebRequest.SendAwaitable(request);
 
@@ -166,17 +169,6 @@ namespace NOPE.Tests.Suite.UnitySmoke
         {
             while (!body.IsCompleted) yield return null;
             body.GetAwaiter().GetResult();
-        }
-
-        /// <summary>A download handler that refuses the first data it receives.</summary>
-        private sealed class RefusingHandler : DownloadHandlerScript
-        {
-            public RefusingHandler()
-                : base(new byte[256])
-            {
-            }
-
-            protected override bool ReceiveData(byte[] data, int dataLength) => false;
         }
     }
 }
