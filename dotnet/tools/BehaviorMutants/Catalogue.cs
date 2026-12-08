@@ -119,17 +119,18 @@ namespace NOPE.Tools.BehaviorMutants
         public static readonly IReadOnlyList<string> NotRuntimeTests = new[] { "NOPE.TestKit", "NOPE.Tests.Suite.Kit", "NOPE.Tests.Suite.Allocation" };
 
         /// <summary>Every test in dotnet/tests/NOPE.Tests (the suite and the legacy tests) except <see cref="NotRuntimeTests"/>.</summary>
-        public static readonly TestSelection Suite = new TestSelection("suite", ExcludingNamespaces(NotRuntimeTests));
+        public static readonly TestSelection Suite = new TestSelection("suite", "suite", ExcludingNamespaces(NotRuntimeTests));
 
         /// <summary>Only the legacy tests (Assets/Tests/ResultTests, Assets/Tests/MaybeTests), as the audit ran them.</summary>
-        public static readonly TestSelection Legacy = new TestSelection("legacy", "FullyQualifiedName!~NOPE.Tests.Suite");
+        public static readonly TestSelection Legacy = new TestSelection("legacy", "legacy", "FullyQualifiedName!~NOPE.Tests.Suite");
 
         /// <summary>The selections whose results the catalogue records.</summary>
         public static readonly IReadOnlyList<TestSelection> All = new[] { Suite, Legacy };
 
-        private TestSelection(string field, string filter)
+        private TestSelection(string field, string name, string filter)
         {
             Field = field;
+            Name = name;
             Filter = filter;
         }
 
@@ -140,20 +141,23 @@ namespace NOPE.Tools.BehaviorMutants
         public bool IsRecorded => Field != null;
 
         /// <summary>How a run of this selection is named in the output.</summary>
-        public string Name => Field ?? "tests matching " + Filter;
+        public string Name { get; }
 
         /// <summary>The dotnet test filter, or null for every test.</summary>
         public string Filter { get; }
 
         /// <summary>
         /// The tests that match a dotnet test filter, for example one folder of the suite on its own
-        /// (FullyQualifiedName~NOPE.Tests.Suite.Laws.). The catalogue records no result for it: a run prints the
-        /// results and compares nothing.
+        /// (FullyQualifiedName~NOPE.Tests.Suite.Laws.), without <see cref="NotRuntimeTests"/>, as <see cref="Suite"/>:
+        /// the kit's self-tests and the allocation suite are not tests of the runtime's behavior, so a broad filter must
+        /// not count them as kills. The catalogue records no result for it: a run prints the results and compares
+        /// nothing. A filter that matches no test fails the run (the unmutated sources must pass at least one test).
         /// </summary>
         public static TestSelection Matching(string filter)
         {
             if (string.IsNullOrWhiteSpace(filter)) throw new ArgumentException("a test filter is needed", nameof(filter));
-            return new TestSelection(null, filter);
+            var expression = filter.Trim();
+            return new TestSelection(null, "tests matching " + expression, "(" + expression + ")&" + ExcludingNamespaces(NotRuntimeTests));
         }
 
         /// <summary>A dotnet test filter that leaves out the tests in these namespaces and below them.</summary>

@@ -23,8 +23,9 @@ namespace NOPE.Tools.BehaviorMutants
     ///   --tests suite    every test of NOPE.Tests (default); recorded in the field "suite"
     ///   --tests legacy   only the legacy tests, as the audit ran them; recorded in the field "legacy"
     ///   --filter         only the tests that match this dotnet test filter, for example one folder of the suite on
-    ///                    its own (FullyQualifiedName~NOPE.Tests.Suite.Laws.); the results are printed, not compared
-    ///                    with the catalogue
+    ///                    its own (FullyQualifiedName~NOPE.Tests.Suite.Laws.), without the kit's self-tests and the
+    ///                    allocation suite (as --tests suite); the results are printed, not compared with the
+    ///                    catalogue. Cannot be combined with --tests.
     ///   --only           run only these mutants
     ///   --rev            the commit whose sources and tests are used (default HEAD). The snapshot is
     ///                    made with git archive, so uncommitted changes are never part of a run.
@@ -33,8 +34,9 @@ namespace NOPE.Tools.BehaviorMutants
     ///
     /// Exit code: 0 when every result is the one recorded in the catalogue (a mutant recorded as
     /// "racy" may be killed or survive), 1 when a result differs or is not recorded, 2 when a mutant
-    /// no longer applies or the unmutated sources do not pass. With --filter nothing is compared: 0 unless
-    /// a mutant no longer applies or the unmutated sources do not pass.
+    /// no longer applies or the unmutated sources do not pass, or no test of the selection ran (a filter
+    /// that matches no test), or the arguments are wrong. With --filter nothing is compared: 0 unless a
+    /// mutant no longer applies, the unmutated sources do not pass or no test matches the filter.
     /// </summary>
     internal static class Program
     {
@@ -56,39 +58,13 @@ namespace NOPE.Tools.BehaviorMutants
 
         private static int Main(string[] args)
         {
-            var selection = TestSelection.Suite;
-            var revision = "HEAD";
-            HashSet<string> only = null;
-            var keep = false;
-            var check = false;
-            for (var i = 0; i < args.Length; i++)
-            {
-                switch (args[i])
-                {
-                    case "--tests" when i + 1 < args.Length:
-                        var name = args[++i];
-                        selection = TestSelection.All.FirstOrDefault(candidate => candidate.Field == name);
-                        if (selection == null) return Usage("unknown test selection: " + name);
-                        break;
-                    case "--filter" when i + 1 < args.Length:
-                        selection = TestSelection.Matching(args[++i]);
-                        break;
-                    case "--only" when i + 1 < args.Length:
-                        only = new HashSet<string>(args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
-                        break;
-                    case "--rev" when i + 1 < args.Length:
-                        revision = args[++i];
-                        break;
-                    case "--keep":
-                        keep = true;
-                        break;
-                    case "--check":
-                        check = true;
-                        break;
-                    default:
-                        return Usage("unknown or incomplete option: " + args[i]);
-                }
-            }
+            var options = Options.Parse(args, out var problem);
+            if (options == null) return Usage(problem);
+            var selection = options.Selection;
+            var revision = options.Revision;
+            var only = options.Only;
+            var keep = options.Keep;
+            var check = options.Check;
 
             var repository = Shell.FindRepositoryRoot(Catalogue.RelativePath);
             var catalogue = Catalogue.Load(Path.Combine(repository, Catalogue.RelativePath));
@@ -164,9 +140,10 @@ namespace NOPE.Tools.BehaviorMutants
 
                 var baseline = RunTests(snapshot, testProject, selection);
                 Console.WriteLine("unmutated sources at " + revision + " (" + Path.GetFileNameWithoutExtension(testProject) + "): " + baseline.Status + " (" + baseline.Detail + ")");
-                if (baseline.Status != Catalogue.Survived)
+                var problem = BaselineProblem(baseline, selection);
+                if (problem != null)
                 {
-                    Console.WriteLine("The unmutated sources must pass before mutants are run.");
+                    Console.WriteLine(problem);
                     return 2;
                 }
             }
@@ -250,6 +227,7 @@ namespace NOPE.Tools.BehaviorMutants
 
             Console.WriteLine();
             Console.WriteLine(selection.Name + (selection.IsRecorded ? " tests" : string.Empty) + " at " + revision + ": " + killed.Count + " of " + mutants.Count + " mutants killed");
+            if (!selection.IsRecorded) Console.WriteLine("(--filter: not compared with the catalogue, which records only the selections suite and legacy)");
             if (racy.Count > 0) Console.WriteLine("racy mutants (either result is accepted): " + string.Join(", ", racy));
             if (broken.Count > 0)
             {
@@ -287,7 +265,8 @@ namespace NOPE.Tools.BehaviorMutants
         /// fixture is part of the suite, so a mutant that only it notices is killed. A run in which no
         /// test passed or failed (a filter that matches nothing, every test skipped or compiled out) tested
         /// nothing: it is "unknown", which fails the tool like a mutant that does not compile, and fails
-        /// the unmutated run before any mutant is applied.
+        /// the unmutated run before any mutant is applied. A filter that matches no test makes dotnet test
+        /// exit with 0 and print no summary line at all.
         /// </summary>
         internal static TestRun Classify(string output, int exitCode, bool timedOut)
         {
@@ -297,6 +276,12 @@ namespace NOPE.Tools.BehaviorMutants
             if (errors.Count > 0) return new TestRun("compile-error", string.Join("; ", errors.Take(2).Select(match => match.Value)));
 
             var summary = Regex.Match(output, @"Failed:\s+(\d+), Passed:\s+(\d+)");
+            if (!summary.Success && exitCode == 0
+                && (output.Contains(NoTestMatches, StringComparison.Ordinal) || output.Contains(TestFilesMatched, StringComparison.Ordinal)))
+            {
+                return new TestRun("unknown", "no test ran: no test matches the filter, exit code " + exitCode);
+            }
+
             if (!summary.Success)
             {
                 return new TestRun("unknown", "exit code " + exitCode + ", no test summary: " + (output.Length > 600 ? output.Substring(output.Length - 600) : output));
@@ -328,11 +313,109 @@ namespace NOPE.Tools.BehaviorMutants
             }
         }
 
+        /// <summary>What dotnet test prints, with exit code 0 and no summary line, when its filter matches no test.</summary>
+        internal const string NoTestMatches = "No test matches the given testcase filter";
+
+        /// <summary>
+        /// What dotnet test prints when it starts the tests of an assembly. With -v q, a run whose filter matches no test
+        /// prints this, no <see cref="NoTestMatches"/> and no summary line, and exits with 0.
+        /// </summary>
+        internal const string TestFilesMatched = "test files matched the specified pattern";
+
+        /// <summary>
+        /// Why mutants cannot be run after this run of the unmutated sources, or null when they can: every selected
+        /// test passed and at least one ran.
+        /// </summary>
+        internal static string BaselineProblem(TestRun baseline, TestSelection selection)
+        {
+            if (baseline.Status == Catalogue.Survived) return null;
+            if (baseline.Detail.StartsWith("no test ran", StringComparison.Ordinal))
+            {
+                return "No test of the selection ran on the unmutated sources (" + selection.Name + "): every mutant would survive untested. Check the filter.";
+            }
+
+            return "The unmutated sources must pass before mutants are run.";
+        }
+
         private static int Usage(string problem)
         {
             Console.Error.WriteLine(problem);
             Console.Error.WriteLine("usage: BehaviorMutants [--tests suite|legacy | --filter EXPRESSION] [--only ID,ID] [--rev COMMIT] [--keep] | --check");
             return 2;
+        }
+
+        /// <summary>The command line.</summary>
+        internal sealed class Options
+        {
+            public TestSelection Selection { get; private set; } = TestSelection.Suite;
+
+            public string Revision { get; private set; } = "HEAD";
+
+            public HashSet<string> Only { get; private set; }
+
+            public bool Keep { get; private set; }
+
+            public bool Check { get; private set; }
+
+            /// <summary>The options of <paramref name="args"/>, or null with the <paramref name="problem"/> that Main prints with the usage (exit code 2).</summary>
+            public static Options Parse(IReadOnlyList<string> args, out string problem)
+            {
+                var options = new Options();
+                var tests = false;
+                var filter = false;
+                problem = null;
+                for (var i = 0; i < args.Count; i++)
+                {
+                    switch (args[i])
+                    {
+                        case "--tests" when i + 1 < args.Count:
+                            var name = args[++i];
+                            options.Selection = TestSelection.All.FirstOrDefault(candidate => candidate.Field == name);
+                            if (options.Selection == null)
+                            {
+                                problem = "unknown test selection: " + name;
+                                return null;
+                            }
+
+                            tests = true;
+                            break;
+                        case "--filter" when i + 1 < args.Count:
+                            var expression = args[++i];
+                            if (string.IsNullOrWhiteSpace(expression))
+                            {
+                                problem = "--filter needs a dotnet test filter, for example FullyQualifiedName~NOPE.Tests.Suite.Laws.";
+                                return null;
+                            }
+
+                            options.Selection = TestSelection.Matching(expression);
+                            filter = true;
+                            break;
+                        case "--only" when i + 1 < args.Count:
+                            options.Only = new HashSet<string>(args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
+                            break;
+                        case "--rev" when i + 1 < args.Count:
+                            options.Revision = args[++i];
+                            break;
+                        case "--keep":
+                            options.Keep = true;
+                            break;
+                        case "--check":
+                            options.Check = true;
+                            break;
+                        default:
+                            problem = "unknown or incomplete option: " + args[i];
+                            return null;
+                    }
+                }
+
+                if (tests && filter)
+                {
+                    problem = "--tests and --filter cannot be combined: --filter selects the tests on its own";
+                    return null;
+                }
+
+                return options;
+            }
         }
 
         internal sealed class TestRun
