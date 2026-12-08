@@ -8,6 +8,8 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+### Added
+- Non-breaking Unity liveness helpers for `Maybe<T>`: `Maybe<T>.FromAlive`, `MaybeExtensions.WhereAlive` (sync, `NOPE_UNITASK`, and `NOPE_AWAITABLE`), and `MaybeExtensions.TryGetAlive`. Each checks Unity object liveness at call time without caching, covering `UnityEngine.Object` subclasses, interfaces, and `object` without changing existing `Maybe<T>.From` or `Maybe<T>` equality (#148).
 
 ## [1.5.0] - 2026-12-08
 ### Changed

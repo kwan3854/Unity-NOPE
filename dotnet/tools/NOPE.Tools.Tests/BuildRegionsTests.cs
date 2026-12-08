@@ -21,6 +21,9 @@ namespace NOPE.Tools.Tests
                 + "    #if NOPE_AWAITABLE // comment\n"
                 + "    void M() { }\n"
                 + "    #endif // NOPE_AWAITABLE\n"
+                + "    #if UNITY_5_3_OR_NEWER\n"
+                + "    void U() { }\n"
+                + "    #endif\n"
                 + "}",
                 "sample.cs");
 
@@ -30,6 +33,7 @@ namespace NOPE.Tools.Tests
                 BuildRegions.UniTask, BuildRegions.UniTask, BuildRegions.UniTask,
                 BuildRegions.None, BuildRegions.None,
                 BuildRegions.Awaitable, BuildRegions.Awaitable, BuildRegions.Awaitable,
+                BuildRegions.Unity, BuildRegions.Unity, BuildRegions.Unity,
                 BuildRegions.None,
             }));
         }
@@ -56,7 +60,7 @@ namespace NOPE.Tools.Tests
 
             var regions = files.SelectMany(file => BuildRegions.OfLines(File.ReadAllText(file), file)).Distinct().OrderBy(region => region, StringComparer.Ordinal);
 
-            Assert.That(regions, Is.EqualTo(new[] { BuildRegions.Awaitable, BuildRegions.UniTask, BuildRegions.None }));
+            Assert.That(regions, Is.EqualTo(new[] { BuildRegions.Awaitable, BuildRegions.UniTask, BuildRegions.Unity, BuildRegions.None }));
         }
     }
 }

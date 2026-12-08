@@ -49,6 +49,7 @@ Focuses on **explicitly handling success/failure** without throwing exceptions a
     - [Key Maybe Methods](#2-key-maybe-methods)
     - [Collection Helpers](#3-collection-helpers)
     - [LINQ Integration](#4-linq-integration)
+    - [Unity Object Liveness (Destroyed Objects)](#5-unity-object-liveness-destroyed-objects)
 9. [Async Support](#async-support)
     - [NOPE_UNITASK or NOPE_AWAITABLE](#nope_unitask-or-nope_awaitable)
     - [Sync ↔ Async bridging](#sync--async-bridging)
@@ -729,6 +730,43 @@ var query =
 
 This detailed explanation should now be on par with the `Result<T,E>` section.
 
+### 5) Unity Object Liveness (Destroyed Objects)
+
+In Unity, a destroyed `UnityEngine.Object` still holds a non-null C# wrapper reference ("fake null"). For backward compatibility in 1.x, `Maybe<T>.From(destroyedObject)` and `Maybe<T>` equality do not treat a destroyed Unity object as `None`.
+
+When holding a `UnityEngine.Object` (or an interface / `object` whose runtime value may be a `UnityEngine.Object`), use the opt-in liveness helpers in `NOPE.Runtime.Core.Maybe`:
+
+- **`Maybe<T>.FromAlive(value)`** — returns `Maybe<T>.None` when `value` is `null` or a destroyed `UnityEngine.Object`; otherwise `Maybe<T>.From(value)`.
+- **`maybe.WhereAlive()`** — checks liveness at call time and returns `Maybe<T>.None` if `maybe` is `None` or its value has been destroyed; otherwise returns `maybe`. Also has `UniTask<Maybe<T>>` (`NOPE_UNITASK`) and `Awaitable<Maybe<T>>` (`NOPE_AWAITABLE`) overloads for values that may be destroyed across an `await` boundary.
+- **`maybe.TryGetAlive(out T value)`** — checks liveness at call time; returns `true` and outputs `value` when alive, or `false` with `value = default` when `None` or destroyed.
+
+```csharp
+// Guard style in Update / LateUpdate (zero allocation, checked at each call):
+private Maybe<Transform> _target;
+
+void LateUpdate()
+{
+    if (_target.TryGetAlive(out var target))
+        transform.LookAt(target);
+}
+
+// Creation and functional chaining:
+Maybe<ITarget> enemy = Maybe<ITarget>.FromAlive(enemyBehaviour);
+Vector3 pos = _target
+    .WhereAlive()
+    .Map(t => t.position)
+    .GetValueOrDefault(Vector3.zero);
+
+// Async chain (NOPE_UNITASK / NOPE_AWAITABLE):
+Maybe<Transform> live = await FindTargetAsync().WhereAlive();
+```
+
+Notes:
+- Liveness is checked on every call without caching, so `Object.Destroy(obj)` remains alive during the current frame and becomes `None` on the next frame (while `Object.DestroyImmediate(obj)` becomes `None` immediately).
+- Works for `T : UnityEngine.Object`, interfaces, and `object` without invoking user `Equals(null)` overrides.
+- `Maybe<T>.From` and `Maybe<T>` equality (`==`, `Equals`, `GetHashCode`) remain unchanged; equality and hash follow liveness on the `Maybe<T>` returned by `FromAlive` or `WhereAlive` (`maybe.WhereAlive() == Maybe<T>.None`).
+- Outside Unity (`!UNITY_5_3_OR_NEWER`), every non-null value is treated as alive.
+
 ---
 
 ## Async Support
@@ -844,7 +882,7 @@ So you can seamlessly chain a synchronous step into an async step. Similarly, we
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
-- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow**, etc.
+- **Where**, **WhereAlive**, **TryGetValue**, **TryGetAlive**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow**, etc.
 - **TryFind**, **TryFirst**, **TryLast**, **Choose** from collections.
 - LINQ operators: **Select**, **SelectMany**, **Where**.
 

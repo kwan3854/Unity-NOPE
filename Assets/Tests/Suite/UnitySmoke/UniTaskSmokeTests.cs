@@ -3,9 +3,12 @@ using System.Collections;
 using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
+using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
+using NOPE.Tests.Suite.Maybes;
 using NUnit.Framework;
+using UnityEngine;
 using UnityEngine.TestTools;
 
 namespace NOPE.Tests.Suite.UnitySmoke
@@ -88,6 +91,96 @@ namespace NOPE.Tests.Suite.UnitySmoke
             Assert.That(resumed, Is.EqualTo(main), "the callback came back to the main thread");
             Assert.That(Thread.CurrentThread.ManagedThreadId, Is.EqualTo(main), "the test continues on the main thread");
         });
+
+        [UnityTest]
+        [Timeout(30000)]
+        public IEnumerator MaybeAlive_UniTask_DestroyIsDeferredUntilNextFrame()
+        {
+            var host = new GameObject("nope-smoke-destroy-host");
+            var hostCompOnly = new GameObject("nope-smoke-destroy-comp");
+            try
+            {
+                var comp = host.AddComponent<MaybeAliveTestBehaviour>();
+                var transform = host.transform;
+                var compOnly = hostCompOnly.AddComponent<MaybeAliveTestBehaviour>();
+
+                var maybeGo = Maybe<GameObject>.From(host);
+                var maybeComp = Maybe<MaybeAliveTestBehaviour>.From(comp);
+                var maybeTransform = Maybe<Transform>.From(transform);
+                var maybeIface = Maybe<IMaybeAliveTestTarget>.From(comp);
+                var maybeObj = Maybe<object>.From(comp);
+                var maybeCompOnly = Maybe<MaybeAliveTestBehaviour>.From(compOnly);
+
+                // Deferred destruction: alive during the current frame, dead on the next frame.
+                Object.Destroy(host);
+                Object.Destroy(compOnly);
+
+                Assert.That(host != null, Is.True, "Destroy is deferred until the end of the frame");
+                Assert.That(Maybe<GameObject>.FromAlive(host).HasValue, Is.True);
+                Assert.That(maybeGo.WhereAlive().HasValue, Is.True);
+                Assert.That(maybeGo.TryGetAlive(out var sameFrameGo), Is.True);
+                Assert.That(sameFrameGo, Is.SameAs(host));
+                Assert.That(maybeComp.WhereAlive().HasValue, Is.True);
+                Assert.That(maybeTransform.WhereAlive().HasValue, Is.True);
+                Assert.That(maybeIface.WhereAlive().HasValue, Is.True);
+                Assert.That(maybeObj.WhereAlive().HasValue, Is.True);
+                Assert.That(maybeCompOnly.WhereAlive().HasValue, Is.True);
+
+                var pendingAsync = OnALaterFrameMaybe(maybeGo).WhereAlive();
+
+                yield return null;
+
+                // Next frame: Destroy has taken effect.
+                Assert.That(host == null, Is.True, "GameObject is destroyed after the frame boundary");
+                Assert.That(compOnly == null, Is.True, "Component is destroyed after the frame boundary");
+
+                Assert.That(Maybe<GameObject>.FromAlive(host) == Maybe<GameObject>.None, Is.True);
+                Assert.That(maybeGo.WhereAlive() == Maybe<GameObject>.None, Is.True);
+                Assert.That(maybeGo.WhereAlive().GetHashCode(), Is.EqualTo(0));
+                var outGo = host;
+                Assert.That(maybeGo.TryGetAlive(out outGo), Is.False);
+                Assert.That(ReferenceEquals(outGo, null), Is.True);
+
+                // Component and Transform seen through a destroyed GameObject.
+                Assert.That(maybeComp.WhereAlive() == Maybe<MaybeAliveTestBehaviour>.None, Is.True);
+                Assert.That(maybeComp.TryGetAlive(out _), Is.False);
+                Assert.That(maybeTransform.WhereAlive() == Maybe<Transform>.None, Is.True);
+                Assert.That(maybeTransform.TryGetAlive(out _), Is.False);
+
+                // Interface and object views of the destroyed component.
+                Assert.That(maybeIface.WhereAlive() == Maybe<IMaybeAliveTestTarget>.None, Is.True);
+                Assert.That(maybeIface.TryGetAlive(out _), Is.False);
+                Assert.That(maybeObj.WhereAlive() == Maybe<object>.None, Is.True);
+                Assert.That(maybeObj.TryGetAlive(out _), Is.False);
+
+                // Component destroyed on a still-live GameObject.
+                Assert.That(maybeCompOnly.WhereAlive() == Maybe<MaybeAliveTestBehaviour>.None, Is.True);
+                Assert.That(maybeCompOnly.TryGetAlive(out _), Is.False);
+                Assert.That(Maybe<GameObject>.From(hostCompOnly).WhereAlive().HasValue, Is.True);
+
+                // Existing Maybe<T> behavior and equality must not change.
+                Assert.That(maybeGo.HasValue, Is.True);
+                Assert.That(maybeGo == Maybe<GameObject>.None, Is.False);
+
+                while (pendingAsync.Status == UniTaskStatus.Pending)
+                    yield return null;
+
+                Expect.Equal(pendingAsync.GetAwaiter().GetResult(), Maybe<GameObject>.None);
+            }
+            finally
+            {
+                if (host != null)
+                    Object.DestroyImmediate(host);
+                if (hostCompOnly != null)
+                    Object.DestroyImmediate(hostCompOnly);
+            }
+        }
+
+        private static async UniTask<Maybe<GameObject>> OnALaterFrameMaybe(Maybe<GameObject> value)
+        {
+            await UniTask.NextFrame();
+            return value;
+        }
 
         private static async UniTask<Result<int, string>> OnALaterFrame(int value)
         {

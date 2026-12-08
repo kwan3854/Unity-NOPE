@@ -1,0 +1,1 @@
+static NOPE.Runtime.Core.Maybe.MaybeExtensions.WhereAlive<T>(this UnityEngine.Awaitable<NOPE.Runtime.Core.Maybe.Maybe<T>> asyncMaybe) -> UnityEngine.Awaitable<NOPE.Runtime.Core.Maybe.Maybe<T>>

@@ -5,18 +5,19 @@ namespace NOPE.Tools.ApiCoverage
 {
     /// <summary>
     /// The build region of each line of a runtime source file: <see cref="None"/> (always compiled),
-    /// <see cref="UniTask"/> (inside <c>#if NOPE_UNITASK</c>) or <see cref="Awaitable"/> (inside
-    /// <c>#if NOPE_AWAITABLE</c>). The runtime uses only these two conditions, without <c>#else</c>
-    /// and without nesting; anything else is rejected, so that a new kind of region cannot be counted
-    /// under a wrong name.
+    /// <see cref="UniTask"/> (inside <c>#if NOPE_UNITASK</c>), <see cref="Awaitable"/> (inside
+    /// <c>#if NOPE_AWAITABLE</c>), or <see cref="Unity"/> (inside <c>#if UNITY_5_3_OR_NEWER</c>). The
+    /// runtime uses only these conditions, without <c>#else</c> and without nesting; anything else is
+    /// rejected, so that a new kind of region cannot be counted under a wrong name.
     /// </summary>
     internal static class BuildRegions
     {
         public const string None = "none";
         public const string UniTask = "NOPE_UNITASK";
         public const string Awaitable = "NOPE_AWAITABLE";
+        public const string Unity = "UNITY_5_3_OR_NEWER";
 
-        public static readonly IReadOnlyList<string> All = new[] { None, UniTask, Awaitable };
+        public static readonly IReadOnlyList<string> All = new[] { None, UniTask, Awaitable, Unity };
 
         /// <summary>The region of every line; index 0 is line 1. A directive line belongs to the region it opens or closes.</summary>
         public static string[] OfLines(string source, string name)
@@ -35,6 +36,7 @@ namespace NOPE.Tools.ApiCoverage
                     {
                         UniTask => UniTask,
                         Awaitable => Awaitable,
+                        Unity => Unity,
                         _ => throw Unsupported(name, i, "the condition '" + condition + "'"),
                     };
                     regions[i] = current;
@@ -69,7 +71,7 @@ namespace NOPE.Tools.ApiCoverage
         {
             return new NotSupportedException(
                 name + "(" + (index + 1) + "): " + what + " is not a build region this tool knows. "
-                + "Known: #if NOPE_UNITASK and #if NOPE_AWAITABLE, not nested, without #else. Extend BuildRegions first.");
+                + "Known: #if NOPE_UNITASK, #if NOPE_AWAITABLE and #if UNITY_5_3_OR_NEWER, not nested, without #else. Extend BuildRegions first.");
         }
     }
 }
