@@ -108,9 +108,15 @@ NOPE is published on [OpenUPM](https://openupm.com/packages/com.kwanjoong.nope/)
 
 Previews are only for majors: `X.0.0-preview.1`, then `-preview.2`, ... and finally `X.0.0`. OpenUPM treats them as pre-releases. Version numbers are never skipped, and a major always needs at least one `Breaking`/`Removed` entry. Every `[Unreleased]` bullet must sit under one of the headings above.
 
+**Release lines.** Each major version is its own line (`1.x`, `2.x`). A new version must be greater than the latest tag *of its own line* and not tagged yet, so `1.4.2` can still follow `1.4.1` while `2.0.0-preview.1` is the newest tag. A new line starts above every existing tag (no `3.0.0-preview.1` before `2.0.0` is out). Only the newest stable version is marked "Latest" on GitHub. (`main` always carries the newest line; releasing an older line from a support branch is not set up yet.)
+
+**Graduating a preview.** `X.0.0` after `X.0.0-preview.N` is prepared like any release, but `[Unreleased]` may be empty. The new `[X.0.0]` section combines `[Unreleased]` and every `[X.0.0-preview.*]` section, grouped by heading, so its release notes list everything since the previous stable release (the compare link also starts there). The preview sections stay in the CHANGELOG as history.
+
+These rules are checked three times: by *Prepare release*, by the release-PR gate, and again by *Publish release* on `main` before it tags anything. Any check that cannot read the tags on `origin` fails instead of assuming a tag is free.
+
 ### Release steps (maintainer)
 
-1. **Prepare.** Actions → *Prepare release* → *Run workflow* on `develop`, with `version` set to `auto` (the smallest bump the CHANGELOG allows), `major`/`minor`/`patch`, or an exact version. Keep **dry run** ticked first and check the diff and notes in the run summary. Run it again with dry run unticked. The workflow validates the version (valid SemVer, greater than the latest tag, matches the CHANGELOG headings), bumps `package.json`, renames `[Unreleased]` to `[<version>] - <date>`, pushes `release/v<version>`, and opens the release PR into `main`.
+1. **Prepare.** Actions → *Prepare release* → *Run workflow* on `develop`, with `version` set to `auto` (the smallest bump the CHANGELOG allows), `major`/`minor`/`patch`, or an exact version. Keep **dry run** ticked first and check the diff and notes in the run summary. Run it again with dry run unticked. The workflow first checks that `develop` contains `main` (merge the last back-merge PR before releasing again, otherwise released entries would be listed twice), then validates the version (rules above), bumps `package.json`, renames `[Unreleased]` to `[<version>] - <date>`, pushes `release/v<version>`, and opens the release PR into `main`.
 2. **Release PR gate.** On the PR into `main`, CI checks that it comes from this repository's `release/v<version>` branch (never a fork), the version follows the same rules as *Prepare release* (bumped compared with `main`, matches the section's headings, nothing skipped), the tag doesn't exist yet, the CHANGELOG section exists and has entries, `[Unreleased]` is empty, and the package content is valid. All other CI gates run as well. The maintainer approves and merges with a **merge commit**.
 3. **Publish (automatic).** The push to `main` runs *Publish release*. It creates the tag `v<version>` and a GitHub Release whose notes are the CHANGELOG section (marked pre-release for `-preview.N`), and opens a back-merge PR `main` → `develop`. Merge that PR with a merge commit. Tags are only ever created from `main`: a manual *Publish release* run with dry run unticked (to retry a failed publish) fails on any other branch, and re-running a publish that already created the release does nothing.
 4. **Post-release check (automatic).** The same workflow polls `https://package.openupm.com/com.kwanjoong.nope` until the version appears, for up to 60 minutes (the repository variable `OPENUPM_TIMEOUT_MINUTES` or the manual run's input changes this, up to 300). On timeout it warns and opens an issue that links the [OpenUPM build page](https://openupm.com/packages/com.kwanjoong.nope/); it does not fail the run, because the release itself is already done.
@@ -122,15 +128,42 @@ A broken release is never "fixed" by moving or deleting a tag. Release a new pat
 The *Package gate* workflow also checks the package folder on every PR. Everything under `Packages/Unity-NOPE/` ships to users, so it must contain exactly what Unity needs:
 
 - Every file and folder has a `.meta` file (except hidden and `~`-suffixed paths, which Unity ignores), there are no orphan `.meta` files, and GUIDs are unique.
-- No build or tool artifacts (`bin/`, `obj/`, `*.csproj`, `*.sln`, lock files, ...). Files that Unity should not import go outside the package or into a `Folder~/`.
-- `package.json` keeps the name `com.kwanjoong.nope` and a valid version. Raising the minimum `unity` version requires an approved breaking-change issue (the PR carries `breaking-change` without `needs-approval`); the release PR of the next major ships it.
+- No build or tool artifacts (`bin/`, `obj/`, `*.csproj`, `*.sln`, lock files, ..., matched case-insensitively, so `Bin/` counts too). Files that Unity should not import go outside the package or into a `Folder~/`.
+- `package.json` keeps the name `com.kwanjoong.nope` and a valid version, and has no `"private": true` (a private package cannot be published). Raising the minimum `unity` version requires an approved breaking-change issue (the PR carries `breaking-change` without `needs-approval`); the release PR of the next major ships it.
 - `npm pack --dry-run` ships exactly the tracked files.
 
 Run the same checks locally: `python3 .github/scripts/release.py package-check` and `python3 .github/scripts/release.py pr-check --base-ref origin/develop --target develop`.
 
+### First release (bootstrap)
+
+*Prepare release* and the manual *Publish release* run are `workflow_dispatch` workflows. GitHub only offers those once the workflow file is on the default branch (`main`), and `main` gets the workflows through the first release PR. So the first release is prepared by hand; everything after that runs as described above.
+
+```sh
+git fetch origin --tags
+git switch -c release/next origin/develop
+python3 .github/scripts/release.py prepare --version auto --write   # validates, bumps package.json, dates the CHANGELOG
+v=$(python3 .github/scripts/release.py version)
+git branch -m "release/v$v"
+git commit -am "Release v$v"
+git push origin "release/v$v"
+python3 .github/scripts/release.py notes --version "$v" > /tmp/notes.md
+gh pr create --base main --head "release/v$v" --title "Release v$v" --body-file /tmp/notes.md
+```
+
+What runs, and what does not, for that first release:
+
+| Step | Runs? |
+|---|---|
+| Release PR into `main`: *.NET CI*, *Package gate* (package content, release rules for `main`, tooling tests), Unity workflows | Yes. `pull_request` workflows run from the PR's own files, so they don't need to be on `main` yet. Because you open this PR with your own account, CI starts without `RELEASE_TOKEN`. |
+| Merge → push to `main` → *Publish release* (plan, tag + Release, back-merge PR, OpenUPM check) | Yes. Push workflows run from the pushed commit, which now contains them. |
+| *Prepare release* / manual *Publish release* dispatch | Not until the release PR is merged. From then on they are available. |
+
 ### One-time repository setup (maintainer)
 
-- Branch protection on `main` and `develop`: require PRs and the status checks from *.NET CI* and *Package gate*; on `main`, also require an approving review.
+- Branch protection on `main` and `develop`: require PRs and these status checks (exact names), plus an approving review on `main`:
+  - *.NET CI*: `Build, analyzers, API gate, tests (ubuntu-latest)`, `Build, analyzers, API gate, tests (windows-latest)`, `Format (dotnet format --verify-no-changes)`, `Benchmark smoke (BenchmarkDotNet --job dry)`.
+  - *Package gate*: `Package content (.meta, artifacts, package.json, npm pack)`, `Release rules (CHANGELOG / version)`, `Release tooling tests + dry run`.
+  - Not required: the macOS leg (push only), `Compile with NOPE_UNITASK + NOPE_AWAITABLE (known issue #46, non-blocking)`, and the Unity workflows until their license secrets are set.
 - Settings → Actions → General: allow GitHub Actions to create pull requests (needed for the release and back-merge PRs).
 - Optional: a `RELEASE_TOKEN` secret (fine-grained PAT, contents + pull requests read/write). PRs opened with the default `GITHUB_TOKEN` don't start CI; without the secret, close and reopen the release PR to run the checks.
 - The `release` environment (Settings → Environments): set *Deployment branches* to `main` only, so GitHub itself refuses a publish job from any other branch. Optionally add required reviewers for a final manual go/no-go before the tag is created.
