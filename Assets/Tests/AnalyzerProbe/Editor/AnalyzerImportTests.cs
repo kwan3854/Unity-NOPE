@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.Compilation;
@@ -23,10 +24,11 @@ namespace NOPE.AnalyzerProbe
         [Test]
         public void Analyzer_Import_HasTheRoslynAnalyzerLabel()
         {
-            var guid = AssetDatabase.AssetPathToGUID(AnalyzerPath);
-            Assert.IsNotEmpty(guid, AnalyzerPath + " is not an asset of this project");
+            // The GUID type is not named: it is UnityEditor.GUID up to Unity 6 and UnityEngine.GUID in Unity 7.
+            var guid = AssetDatabase.GUIDFromAssetPath(AnalyzerPath);
+            Assert.IsFalse(guid.Empty(), AnalyzerPath + " is not an asset of this project");
 
-            CollectionAssert.Contains(AssetDatabase.GetLabels(new GUID(guid)), "RoslynAnalyzer");
+            CollectionAssert.Contains(AssetDatabase.GetLabels(guid), "RoslynAnalyzer");
         }
 
         [Test]
@@ -55,7 +57,7 @@ namespace NOPE.AnalyzerProbe
             var precompiled = CompilationPipeline.GetPrecompiledAssemblyPaths(CompilationPipeline.PrecompiledAssemblySources.All);
             CollectionAssert.IsEmpty(precompiled.Where(IsAnalyzer).ToList(), "precompiled assemblies");
 
-            foreach (var assembly in CompilationPipeline.GetAssemblies())
+            foreach (var assembly in Assemblies())
             {
                 CollectionAssert.IsEmpty(assembly.compiledAssemblyReferences.Where(IsAnalyzer).ToList(), "references of " + assembly.name);
             }
@@ -64,7 +66,7 @@ namespace NOPE.AnalyzerProbe
         [Test]
         public void Analyzer_Reach_IsNopeAndTheAssembliesThatReferenceIt()
         {
-            var assemblies = CompilationPipeline.GetAssemblies();
+            var assemblies = Assemblies();
             var reached = assemblies.Where(GetsTheAnalyzer).Select(assembly => assembly.name).ToList();
 
             CollectionAssert.Contains(reached, Runtime);
@@ -82,16 +84,42 @@ namespace NOPE.AnalyzerProbe
         [Test]
         public void WarningsAsErrorsProbe_IsCompiledWithWarningsAsErrors()
         {
-            var probe = CompilationPipeline.GetAssemblies().Single(assembly => assembly.name == "NOPE.AnalyzerProbe.WarningsAsErrors");
-            var arguments = new List<string>();
-            foreach (var file in probe.compilerOptions.ResponseFiles)
-            {
-                arguments.AddRange(File.ReadAllLines(file).Select(line => line.Trim()));
-            }
+            var probe = Assemblies().Single(assembly => assembly.name == "NOPE.AnalyzerProbe.WarningsAsErrors");
+            var files = ResponseFiles(probe);
+            var arguments = files.SelectMany(file => File.ReadAllLines(file))
+                .SelectMany(line => line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                .ToList();
 
-            CollectionAssert.Contains(arguments, "-warnaserror+", "response files: " + string.Join(", ", probe.compilerOptions.ResponseFiles));
+            Assert.IsTrue(arguments.Any(argument => Regex.IsMatch(argument, "^[-/]warnaserror\\+?$")), "No -warnaserror+ in the response files [" + string.Join(", ", files) + "]: " + string.Join(" ", arguments));
             Assert.IsEmpty(probe.compilerOptions.RoslynAnalyzerRulesetPath ?? "", "The probe must keep the default severities");
         }
+
+        // Obsolete in Unity 7, which points at GetProjects. That API lists no analyzers; this one still does.
+        private static Assembly[] Assemblies()
+        {
+#pragma warning disable CS0618
+            return CompilationPipeline.GetAssemblies();
+#pragma warning restore CS0618
+        }
+
+#if UNITY_7000_0_OR_NEWER
+        // Unity 7 compiles through MSBuild and reports no response files in compilerOptions. The project it
+        // generates for the assembly names the file it hands to the compiler.
+        private static List<string> ResponseFiles(Assembly assembly)
+        {
+            var project = CompilationPipeline.GetProjects(ProjectTarget.Editor).Single(candidate => candidate.name == assembly.name);
+            var root = Directory.GetCurrentDirectory() + "/";
+            return Regex.Matches(File.ReadAllText(project.projectFilePath), "<CompilerResponseFile>(.*?)</CompilerResponseFile>")
+                .Cast<Match>()
+                .Select(match => match.Groups[1].Value.Replace("$(SolutionDir)", root))
+                .ToList();
+        }
+#else
+        private static List<string> ResponseFiles(Assembly assembly)
+        {
+            return assembly.compilerOptions.ResponseFiles.ToList();
+        }
+#endif
 
         private static bool IsAnalyzer(string path)
         {

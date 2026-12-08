@@ -14,6 +14,8 @@
         the oldest supported editor decides. Unity 6000.x (Roslyn 4.3) and Unity 7 (Roslyn 5.6) load it too.
       * The compiler is the pinned Microsoft.Net.Compilers.Toolset package, not the one of the installed
         SDK: global.json allows any 9.0.x feature band, and two compiler versions need not emit the same IL.
+        The pin is the compiler of the newest band (9.0.3xx, Roslyn 4.14), because an older compiler cannot
+        load the code-style analyzers of a newer SDK (CS9057).
       * No generated assembly attributes (the SDK adds the commit id to the informational version), no PDB,
         no resources. The version attributes are in AssemblyInfo.cs.
   -->

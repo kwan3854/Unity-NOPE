@@ -20,12 +20,15 @@
                                           Unity 2022.3 is supported.
         Microsoft.Net.Compilers.Toolset   the compiler that builds it, pinned so that the SDK's feature band does
                                           not change the IL. A change here needs a rebuilt DLL in the same PR.
+                                          It may not be older than the compiler of the newest SDK global.json
+                                          admits (9.0.3xx carries 4.14): the SDK's code-style analyzers are built
+                                          for the SDK's compiler, and an older compiler refuses them (CS9057).
         Microsoft.CodeAnalysis.Analyzers  the rules for analyzer authors (RS1xxx, RS2xxx); no effect on the output.
       The analyzer tests run the same DLL on the compilers Unity bundles: see RoslynHostVersion in
       build/NOPE.AnalyzerTests.targets.
     -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="3.8.0" />
-    <PackageVersion Include="Microsoft.Net.Compilers.Toolset" Version="4.13.0" />
+    <PackageVersion Include="Microsoft.Net.Compilers.Toolset" Version="4.14.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" />
 
     <!-- Tests: NUnit 3.x keeps the classic Assert API that the Unity Test Framework uses. -->

@@ -18,7 +18,11 @@ namespace NOPE.AnalyzerProbe.RaisedAwaitable
 
         public void Reported()
         {
+            // The compiler warns here too, because SaveAsync is an async method of this file (CS4014). It does
+            // not when the call goes through an interface or a delegate, so the analyzer reports either way.
+#pragma warning disable CS4014
             SaveAsync(); // expect NOPE001
+#pragma warning restore CS4014
         }
 
         public async Awaitable ReportedAwait()
