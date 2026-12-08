@@ -97,9 +97,41 @@ class TrxTests(unittest.TestCase):
         far = [self.trx("c.trx", tfm="net8.0", passed=480), self.trx("d.trx", passed=430)]
         problems = self.run_check(far)
         self.assertEqual(len(problems), 1, problems)
-        self.assertIn("net8.0: 480 tests passed, more than 10 above the floor of 430; raise minPassed", problems[0])
+        self.assertIn("net8.0: 480 tests passed, more than 10 above the floor of 430. Raise minPassed for "
+                      "NOPE.Tests net8.0 in test-floors.json to 480 in this PR", problems[0])
+        self.assertIn("may come from PRs merged earlier", problems[0])
         floors = dict(FLOORS, maxAboveFloor=100)
         self.assertEqual(self.run_check(far, floors), [])
+
+    def test_floor_per_framework(self):
+        # #117 review nit 5: with 445 on net8.0 and 432 on net9.0 no single minPassed passes.
+        files = [self.trx("a.trx", tfm="net8.0", passed=445), self.trx("b.trx", passed=432)]
+        single = {"projects": {"NOPE.Tests": {"frameworks": ["net8.0", "net9.0"], "minPassed": 445}}}
+        self.assertTrue(self.run_check(files, single))
+        per = {"projects": {"NOPE.Tests": {"frameworks": ["net8.0", "net9.0"],
+                                           "minPassed": {"net8.0": 445, "net9.0": 432}}}}
+        self.assertEqual(self.run_check(files, per), [])
+
+    def test_malformed_floors_give_messages_not_tracebacks(self):
+        bad = [
+            ({"projects": {}}, "'projects' must be an object with at least one project"),
+            (dict(FLOORS, maxAboveFloor="ten"), "maxAboveFloor must be a whole number >= 0 (got 'ten')"),
+            ({"projects": {"NOPE.Tests": {"frameworks": ["net9.0"], "minPassed": "430"}}}, "minPassed must be a whole number"),
+            ({"projects": {"NOPE.Tests": {"frameworks": ["net8.0", "net9.0"], "minPassed": {"net9.0": 430}}}},
+             "minPassed per framework must name exactly net8.0, net9.0"),
+            ({"projects": {"NOPE.Tests": {"minPassed": 430}}}, "frameworks must be a non-empty list"),
+        ]
+        for floors, message in bad:
+            with self.subTest(message=message):
+                problems = c.floor_problems(floors)
+                self.assertTrue(any(message in p for p in problems), problems)
+        path = self.dir / "floors.json"
+        path.write_text('{"maxAboveFloor": "ten", "projects": {"NOPE.Tests": {"frameworks": ["net9.0"], "minPassed": 1}}}')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(c.main(["--floors", str(path), self.trx("a.trx")]), 1)
+        self.assertIn("maxAboveFloor must be a whole number", out.getvalue())
+        self.assertEqual(c.floor_problems(FLOORS), [])
 
     def test_repository_floors_file_is_valid(self):
         root = Path(__file__).resolve().parents[2]
@@ -157,7 +189,38 @@ class SolutionTests(unittest.TestCase):
         self.project("NOPE.Tests.Awaitable")
         problems = c.check_solution(FLOORS, sln)
         self.assertEqual(len(problems), 1, problems)
-        self.assertIn("NOPE.Tests.Awaitable.csproj: test project on disk but not in NOPE.sln", problems[0])
+        self.assertIn("NOPE.Tests.Awaitable.csproj: project on disk but not in NOPE.sln", problems[0])
+
+    def test_any_project_outside_the_solution_fails(self):
+        # #117 review finding 3: no classification; every variant below used to pass.
+        variants = {
+            "AttributeOrder": '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Version="17.0.0" Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>',
+            "SingleQuotes": "<Project Sdk='Microsoft.NET.Sdk'><ItemGroup><PackageReference Include='Microsoft.NET.Test.Sdk' /></ItemGroup></Project>",
+            "Conditional": '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsTestProject Condition="true">true</IsTestProject></PropertyGroup></Project>',
+            "MsTestSdk": '<Project Sdk="MSTest.Sdk/3.6.0"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup></Project>',
+            "FromDirectoryBuildProps": '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup></Project>',
+        }
+        sln = self.sln([self.project("NOPE.Tests")])
+        for name, text in variants.items():
+            path = self.dir / "tests" / name / (name + ".csproj")
+            path.parent.mkdir(parents=True)
+            path.write_text(text, encoding="utf-8")
+        problems = c.check_solution(FLOORS, sln)
+        self.assertEqual(len(problems), len(variants), problems)
+        for name in variants:
+            self.assertTrue(any(name + ".csproj: project on disk but not in NOPE.sln" in p for p in problems), name)
+
+    def test_test_projects_in_the_solution_are_recognised_in_any_spelling(self):
+        # The early "no entry" message; the TRX check stays the authority for anything this misses.
+        for name, text in {
+            "AttributeOrder": '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Version="1" Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>',
+            "SingleQuotes": "<Project Sdk='Microsoft.NET.Sdk'><ItemGroup><PackageReference Include='Microsoft.NET.Test.Sdk' /></ItemGroup></Project>",
+            "Conditional": '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsTestProject Condition="x">true</IsTestProject></PropertyGroup></Project>',
+            "MsTestSdk": '<Project Sdk="MSTest.Sdk/3.6.0"></Project>',
+        }.items():
+            path = self.dir / (name + ".csproj")
+            path.write_text(text, encoding="utf-8")
+            self.assertTrue(c.csproj_info(str(path))[0], name)
 
     def test_floor_without_a_project_and_framework_mismatch_fail(self):
         floors = {"projects": {"NOPE.Tests": {"frameworks": ["net9.0"], "minPassed": 430},
@@ -165,7 +228,7 @@ class SolutionTests(unittest.TestCase):
         problems = c.check_solution(floors, self.sln([self.project("NOPE.Tests")]))
         self.assertEqual(len(problems), 2, problems)
         self.assertTrue(any("targets net8.0;net9.0 but test-floors.json lists net9.0" in p for p in problems), problems)
-        self.assertTrue(any("lists NOPE.Tests.Gone but NOPE.sln has no such test project" in p for p in problems), problems)
+        self.assertTrue(any("lists NOPE.Tests.Gone but NOPE.sln has no such project" in p for p in problems), problems)
 
     def test_repository_solution_matches_the_floors(self):
         root = Path(__file__).resolve().parents[2] / "dotnet"

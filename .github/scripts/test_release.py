@@ -12,6 +12,10 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import release as r  # noqa: E402
+import datetime  # noqa: E402
+
+# Pin "today" so dated fixtures (2026-12-24 and so on) are never "in the future".
+r.today = lambda: datetime.date(2026, 12, 24)
 
 CHANGELOG_TMPL = """# Changelog
 
@@ -286,11 +290,12 @@ class RepoTests(unittest.TestCase):
             repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
             repo.commit("change runtime")
             args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--head-branch", "main", "--no-remote"]
-            code, out = quiet(r.main, args)
-            self.assertEqual(code, 0, out)  # same repository: treated as a back-merge
-            code, out = quiet(r.main, args + ["--from-fork"])
-            self.assertEqual(code, 1, out)
-            self.assertIn("does not add an entry", out)
+            # Same version as develop: nothing to back-merge, so feature rules apply even in this repository
+            # (#117 review nit 1); a real back-merge carries a higher version (test_backmerge_from_main_...).
+            for extra in ([], ["--from-fork"]):
+                code, out = quiet(r.main, args + extra)
+                self.assertEqual(code, 1, out)
+                self.assertIn("does not add an entry", out)
 
     def test_release_pr_from_fork_rejected(self):
         with TempRepo(unreleased="\n### Fixed\n- Bug.\n") as repo:
@@ -702,7 +707,7 @@ class Round2Tests(unittest.TestCase):
             repo.commit("fix")
             code, out = quiet(r.main, ["prepare", "--version", "auto", "--write", "--no-remote"])
             self.assertEqual(code, 1, out)
-            self.assertIn("[1.5.0] ['- API two.']", out)
+            self.assertIn("[1.5.0] added ['- API two.']", out)
             self.assertIn('"version": "1.5.0"', (repo.root / r.PACKAGE_JSON).read_text())  # untouched
             # The fix: move it back under [Unreleased] (a PR into develop); then 'auto' is a minor again.
             fixed = (repo.root / r.CHANGELOG).read_text().replace("- API one.\n- API two.\n", "- API one.\n", 1)
@@ -732,10 +737,20 @@ class Round2Tests(unittest.TestCase):
             args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote", "--skip-changelog"]
             code, out = quiet(r.main, args)
             self.assertEqual(code, 1, out)
-            self.assertIn("released CHANGELOG section [1.4.1] gained entries ['- Slid fix.']", out)
-            # Rewording a released bullet (same count) is only a warning.
-            repo.write(r.CHANGELOG, log.replace("- Combine fix.\n", "- Combine() fix.\n", 1))
-            repo.commit("reword")
+            self.assertIn("released CHANGELOG sections differ from develop: [1.4.1] added ['- Slid fix.']", out)
+            # Extending or rewording a released bullet changes released notes too (#117 review finding 1).
+            repo.write(r.CHANGELOG, log.replace("- Combine fix.\n", "- Combine fix and a new API.\n", 1))
+            repo.commit("extend")
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("added ['- Combine fix and a new API.'], removed ['- Combine fix.']", out)
+            # A deliberate edit passes with --allow-released-edits (label 'released-changelog-edit'), as a warning.
+            code, out = quiet(r.main, args + ["--allow-released-edits"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("::warning title=CHANGELOG::released sections differ from develop (allowed)", out)
+            # Non-bullet edits (spacing) only warn.
+            repo.write(r.CHANGELOG, log.replace("### Fixed\n- Combine fix.\n", "### Fixed\n\n- Combine fix.\n", 1))
+            repo.commit("spacing")
             code, out = quiet(r.main, args)
             self.assertEqual(code, 0, out)
             self.assertIn("::warning title=CHANGELOG::released section [1.4.1] was edited", out)
@@ -800,8 +815,8 @@ class Round2Tests(unittest.TestCase):
             code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", "2026-02-30", "--no-remote"])
             self.assertEqual(code, 1, out)
             self.assertIn("not a real date", out)
-            code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", "2028-02-29", "--no-remote"])
-            self.assertEqual(code, 0, out)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", "2026-12-25", "--no-remote"])
+            self.assertEqual(code, 0, out)  # tomorrow is allowed (time zones)
 
     def test_unrecognized_v_tags_fail_closed(self):
         # Fable nit 9: with v3.0.0-rc.1 present, 2.0.0 was "greater than every tag".
@@ -811,6 +826,108 @@ class Round2Tests(unittest.TestCase):
             self.assertEqual(code, 1, out)
             self.assertIn("v3.0.0-rc.1 are not vX.Y.Z or vX.Y.Z-preview.N", out)
             self.assertNotIn("release=True", out)
+
+
+class Round2ReviewTests(unittest.TestCase):
+    """Fallback reviews of PR #117 at 3a49772 (finding 1 and nits 1-4)."""
+
+    def extended_slide(self, repo):
+        """Fable's run: the back-merge merges after a feature PR extended an unreleased bullet."""
+        release_on_main(repo)
+        log = (repo.root / r.CHANGELOG).read_text()
+        # The feature branch was cut before the release: its CHANGELOG still has the bullet under [Unreleased].
+        sh("git", "switch", "-q", "-c", "feature", "HEAD", cwd=repo.root)
+        repo.write(r.CHANGELOG, log.replace("- API one.\n", "- API one and API two.\n", 1))
+        repo.commit("feature: extend the bullet")
+        sh("git", "switch", "-q", "develop", cwd=repo.root)
+        sh("git", "merge", "-q", "--no-edit", "feature", cwd=repo.root)
+        sh("git", "merge", "-q", "--no-edit", "main", cwd=repo.root)   # the back-merge, clean
+        merged = (repo.root / r.CHANGELOG).read_text()
+        self.assertIn("- API one and API two.", r.section_body(merged, "1.5.0"))
+        repo.write(r.CHANGELOG, merged.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n- Fix.\n", 1))
+        repo.commit("fix")
+
+    def test_prepare_refuses_an_extended_bullet_in_a_released_section(self):
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            self.extended_slide(repo)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("[1.5.0] added ['- API one and API two.'], removed ['- API one.']", out)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote", "--allow-released-edits"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("released sections differ from origin/main (allowed)", out)
+
+    def test_release_pr_gate_compares_released_sections_with_main(self):
+        # A hand-made release branch bypasses prepare; the gate checks the same thing.
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            self.extended_slide(repo)
+            sh("git", "switch", "-q", "-c", "release/v1.5.1", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "1.5.1", "--write", "--no-remote", "--main-ref", "none"])
+            self.assertEqual(code, 0, out)
+            repo.commit("Release v1.5.1 by hand")
+            args = ["pr-check", "--base-ref", "main", "--target", "main", "--head-branch", "release/v1.5.1", "--no-remote"]
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("released CHANGELOG sections differ from main: [1.5.0] added", out)
+            code, out = quiet(r.main, args + ["--allow-released-edits"])
+            self.assertEqual(code, 0, out)
+
+    def test_back_merge_branch_with_develops_version_is_a_feature_pr(self):
+        # Nit 1: back-merge/v<current develop version> after the real back-merge must not skip feature rules.
+        for branch in ("back-merge/v1.4.1", "main"):
+            with self.subTest(branch=branch), TempRepo() as repo:
+                sh("git", "switch", "-q", "-c", branch, cwd=repo.root)
+                repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+                repo.commit("runtime change, no CHANGELOG entry")
+                code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop",
+                                           "--head-branch", branch, "--no-remote"])
+                self.assertEqual(code, 1, out)
+                self.assertIn("does not add an entry", out)
+
+    def test_back_merge_refuses_new_and_repeated_released_headings(self):
+        # Nit 2.
+        edits = {
+            "a second [1.4.2] heading": lambda t: t.replace("## [1.4.1]", "## [1.4.2] - 2026-12-24\n### Fixed\n- Extra.\n\n## [1.4.1]", 1),
+            "a released heading main lacks": lambda t: t.replace("## [1.4.2]", "## [1.4.3] - 2026-12-24\n### Fixed\n- Extra.\n\n## [1.4.2]", 1),
+        }
+        expected = {"a second [1.4.2] heading": "more than one '## [1.4.2]' section",
+                    "a released heading main lacks": "a released section [1.4.3] that main does not have"}
+        for name, edit in edits.items():
+            with self.subTest(name), TempRepo(unreleased="\n### Fixed\n- Bug one.\n") as repo:
+                code, out = Round2Tests.back_merge(self, repo, edit)
+                self.assertEqual(code, 1, out)
+                self.assertIn(expected[name], out)
+
+    def test_dates_must_be_plausible(self):
+        # Nit 3: real but wrong dates, and fromisoformat's extra formats.
+        cases = {"2025-08-05": "before [1.4.1] (2025-08-06)", "1970-01-01": "before [1.4.1]",
+                 "2099-12-31": "in the future", "2026-12-26": "in the future"}
+        for date, message in cases.items():
+            with self.subTest(date=date), TempRepo() as repo:
+                code, out = HardeningRepoTests.plan(self, repo, "1.4.2", date=" - " + date)
+                self.assertEqual(code, 1, out)
+                self.assertIn(message, out)
+        for ok in ("2025-08-06", "2026-12-25"):
+            with self.subTest(date=ok), TempRepo() as repo:
+                code, out = HardeningRepoTests.plan(self, repo, "1.4.2", date=" - " + ok)
+                self.assertEqual(code, 0, out)
+        for bad in ("20261224", "2026-W52-4", "2026-12-24T00:00", "2025-08-05"):
+            with self.subTest(prepare_date=bad), TempRepo(unreleased="\n### Fixed\n- Bug.\n") as repo:
+                code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", bad, "--write", "--no-remote"])
+                self.assertEqual(code, 1, out)
+                self.assertIn('"version": "1.4.1"', (repo.root / r.PACKAGE_JSON).read_text())  # untouched
+
+    def test_every_tag_form_openupm_might_read_fails_closed(self):
+        # Nit 4: non-v tags and non-ASCII digits.
+        for tag in ("3.0.0", "V3.0.0", "upm/3.0.0", "v1.1\u0662.0"):
+            with self.subTest(tag=tag), TempRepo() as repo:
+                sh("git", "tag", tag, cwd=repo.root)
+                code, out = HardeningRepoTests.plan(self, repo, "1.4.2")
+                self.assertEqual(code, 1, out)
+                self.assertIn("are not vX.Y.Z or vX.Y.Z-preview.N", out)
+                self.assertNotIn("release=True", out)
+        with self.assertRaises(r.GateError):
+            r.parse_semver("1.1\u0662.0")
 
 
 if __name__ == "__main__":
