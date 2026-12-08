@@ -8,7 +8,8 @@ Part of #52: the audit of the 1.4.1 test suite, the design of its replacement, a
 | [behavior-contract.md](behavior-contract.md) | What does the public API do today? Shared rules per method family and the explicit exceptions. New tests assert sentences of this document. |
 | [test-architecture.md](test-architecture.md) | How is the new suite built? One test source for .NET, Mono, IL2CPP and Unity 7; deterministic asynchronous tests; laws and properties; allocation assertions; CI gates; the implementation plan. |
 | [behavior-mutants.json](behavior-mutants.json) | The 72 hand-written behavior mutants of the audit, and those added since (field `added`), as data: id, file, build region, anchor, replacement, and the result of the legacy tests and of the suite. |
-| [baseline.json](baseline.json) | Today's numbers per runtime file and build region: mutation score, line and branch coverage, public members without a test reference. Written by a tool, one entry per line. #73 turns it into gates. |
+| [baseline.json](baseline.json) | Today's numbers per runtime file and build region: mutation score, line and branch coverage, public members without a test reference. Written by a tool, one entry per line. Gates 2 to 4 compare each PR with it ([Gates](#gates)). |
+| [not-yet-referenced.unitask.txt](not-yet-referenced.unitask.txt), [.awaitable.txt](not-yet-referenced.awaitable.txt) | Gate 5: the public members of each flavor that no test references yet, each with the issue whose tests will. The lists only shrink. |
 
 ## Where things are
 
@@ -25,7 +26,7 @@ Part of #52: the audit of the 1.4.1 test suite, the design of its replacement, a
 
 Every asynchronous test is a plain synchronous `[Test] public void`: the test holds the pending inputs, completes them itself and reads the outcome through the awaiter. Nothing waits for a frame, a thread or a clock, so the same file means the same thing on .NET, Mono, IL2CPP and Unity 7.
 
-Rules (test-architecture.md §3; the banned-API gate of #73 enforces them):
+Rules (test-architecture.md §3; gate 7 enforces them, [Gates](#gates)):
 
 - No `async` test methods, no `[UnityTest]` (except `Suite/UnitySmoke`), no `Assert.ThrowsAsync`.
 - No `UniTask.Yield` / `Delay` / `DelayFrame` / `Run`, no `Awaitable.NextFrameAsync` / `WaitForSecondsAsync`, no `Task.Delay`, `Thread.Sleep`, `Stopwatch`, `DateTime.Now`, `System.Random`.
@@ -126,6 +127,51 @@ What the gate does not see. A run with one of these leaks is green and prints `0
 | A fault that happens after the fixture's teardown | The check runs once, at the end. A real delay that outlives the run faults too late; the legacy tests still use real delays. |
 | A faulted `Task`, or on .NET a faulted `Awaitable`, that is still referenced at the teardown | It is not collected, so it is not finalized and not reported. |
 
+## Gates
+
+Since #73 CI enforces the gates of [test-architecture.md §10](test-architecture.md#10-ci-gates) at today's numbers: a ratchet. Each gate fails a PR that makes its number worse; the final thresholds of §10 come with the area PRs.
+
+| # | Gate | Where (job) | How | Raised by |
+|---:|---|---|---|---|
+| 1 | Tests of the three builds pass | `.NET CI`, *Build, analyzers, API gate, tests* | `dotnet test NOPE.sln`, executed-test floors (`dotnet/tests/test-floors.json`) | the floors |
+| 2, 3 | Mutation score per runtime file and build region (UniTask build: `none`, `NOPE_UNITASK`; `Awaitable` build: `NOPE_AWAITABLE`) | `.NET CI`, *Suite gates* | `Measure baseline --runs 1 --mutation-runs 1 --output …`, then `.github/scripts/check_baseline.py` against [baseline.json](baseline.json) | regenerating `baseline.json` |
+| 4 | Line and branch coverage, same entries | *Suite gates* | as gates 2, 3 | as gates 2, 3 |
+| 5 | Every public member that no test references is listed in [not-yet-referenced.unitask.txt](not-yet-referenced.unitask.txt) / [.awaitable.txt](not-yet-referenced.awaitable.txt), and every line names such a member | *Suite gates* | `tools/ApiCoverage --regions … --not-yet-referenced …` | removing lines: a test that references a listed member must remove its line |
+| 6 | Every `_UniTask_` suite test has its `_Awaitable_` twin and back, except [flavor-parity-exceptions.txt](../../dotnet/tests/flavor-parity-exceptions.txt) (`<name> #<issue> <reason>`; a stale line fails) | *Suite gates* | `.github/scripts/check_flavor_parity.py` on the NUnit XML of both builds | removing lines |
+| 7 | No banned API in `Assets/Tests/{Suite,TestKit}` (clocks, delays, thread hops, `Assert.*Async`); no `async` test method; no `[UnityTest]` outside `Suite/UnitySmoke` | the build (*Build, …*): `BannedApiAnalyzers`, `RS0030`, list in `dotnet/build/BannedSymbols.txt`, scope in `.editorconfig`; *Suite gates*: `check_suite_sources.py shape` (also the Unity-only code the .NET build does not compile) | | – |
+| 8 | `[Ignore]`, `[Explicit]`, `Assert.Ignore`, `Assert.Inconclusive` and `RequireOptimizedCode` give `#<issue>`, and the issue is open | *Suite gates* | `check_suite_sources.py skips` | – |
+| 9 | Unobserved exceptions fail the run | every test run (the fixture); *Suite gates* runs a canary: each .NET build with `NOPE_SEEDED_LEAK` must fail with its number of reports | [below](#the-unobserved-exception-fixture-gate-9) | – |
+| 10 | The tests a Unity job ran are the tests of the .NET build of its flavor, except `UnityOnly` (Unity) and `DotnetOnly` (.NET) | every Unity job, step *Test-set equality and smoke set* | `check_unity_test_set.py run` against the NUnit XML of job *.NET test lists for the Unity gates* | – |
+| 11 | A Unity job ran and passed every smoke test of its flavor ([unity-smoke-tests.json](../../dotnet/tests/unity-smoke-tests.json), which must list exactly the `[UnityTest]`s of `Suite/UnitySmoke`) | every Unity job; *Suite gates* checks the list | `check_unity_test_set.py run` / `sources` | – |
+| 14 | Every file and folder under `Assets/Tests` has its `.meta`, and no `.meta` is orphaned | *Suite gates* | `check_suite_sources.py meta` | – |
+
+Gates 12 (allocation suite) and 13 (behavior mutants) are step 2 of #73. What the gates do not cover yet: gate 11 has no Unity 7 run (GameCI publishes no Unity 7 images; [ci-unity.md](../ci-unity.md)), and gate 9 has seeded-leak evidence from .NET, Mono and the IL2CPP player, not from Unity 7.
+
+**Mutation and coverage run only when needed.** On a pull request, *Suite gates* measures when the change touches `Packages/Unity-NOPE/Runtime`, `Assets/Tests`, `dotnet/`, `baseline.json`, `check_baseline.py` or `dotnet-ci.yml`; on a push or a manual run, always. Otherwise the job summary says so and shows the baseline. One coverage and one mutation run take about 2 minutes on the hosted runner.
+
+**How the ratchet compares.** Per entry (runtime file and build region) and metric, the ratio (killed of mutants, covered of lines or branches) must not fall below the baseline's. A number that varied between the five runs of the baseline is a range `[lowest, highest]`, and the gate takes the lowest ratio the baseline allows, so its noise does not fail a PR. A file that grows needs tests for the new code; a baseline denominator of 0 counts as 100%. An entry only one side has fails: a new runtime file comes with its baseline entry. When a number rises above the baseline, the job summary says so: regenerate the file (`dotnet run -c Release --project tools/Measure -- baseline` in `dotnet/`, 5 minutes) in the same PR to raise the ratchet. The CI measurement and the Stryker reports are the artifact `suite-gates-measurement`.
+
+**Lowering a gate** takes an issue labelled `needs-approval` (CONTRIBUTING.md): an entry of `baseline.json` with a lower ratio or removed, a line added to `not-yet-referenced.*.txt` or `flavor-parity-exceptions.txt`, a name removed from `unity-smoke-tests.json`, a floor lowered in `test-floors.json`. The job summary of *Suite gates* lists each such change of the PR (compared with its base branch), and the log has a warning per line.
+
+The job summary of *Suite gates* has, per build, the tests passed, the mutation score, the line and branch coverage and the members no test references, each with its baseline and the difference.
+
+Locally, in `dotnet/` after `dotnet build NOPE.sln -c Release`:
+
+```sh
+python3 ../.github/scripts/check_suite_sources.py shape --root ..     # gate 7 (the analyzer runs in the build)
+python3 ../.github/scripts/check_suite_sources.py skips --root ..     # gate 8 (asks GitHub through gh; --offline does not)
+python3 ../.github/scripts/check_suite_sources.py meta --root ..      # gate 14
+dotnet run -c Release --project tools/ApiCoverage -- tests/NOPE.Tests/bin/Release/net9.0/NOPE.Runtime.dll \
+  tests/NOPE.Tests/bin/Release/net9.0/NOPE.Tests.dll --regions none,NOPE_UNITASK \
+  --not-yet-referenced ../docs/testing/not-yet-referenced.unitask.txt  # gate 5; NOPE.Tests.Awaitable with NOPE_AWAITABLE
+dotnet test tests/NOPE.Tests -c Release -f net9.0 -- NUnit.TestOutputXml=$PWD/TestResults/nunit   # and NOPE.Tests.Awaitable
+python3 ../.github/scripts/check_flavor_parity.py --unitask TestResults/nunit/NOPE.Tests.xml \
+  --awaitable TestResults/nunit/NOPE.Tests.Awaitable.xml --exceptions tests/flavor-parity-exceptions.txt   # gate 6
+dotnet run -c Release --project tools/Measure -- baseline --runs 1 --mutation-runs 1 --output artifacts/measured.json
+python3 ../.github/scripts/check_baseline.py --baseline ../docs/testing/baseline.json \
+  --measured artifacts/measured.json --base-ref origin/develop --root ..                            # gates 2 to 4
+```
+
 ## Measuring
 
 All commands run in `dotnet/`. Raw reports go to `dotnet/artifacts/measure` (not committed). Every summary is per runtime file and build region (`none` = always compiled, `NOPE_UNITASK`, `NOPE_AWAITABLE`).
@@ -156,9 +202,9 @@ The default test selection, `--tests suite`, is every test of the test project e
 
 The column after #63 sums [baseline.json](baseline.json), which has the values per file and region; coverage is the lowest of the five runs. The runtime there includes the 1.4.2 fixes (#116, #118), which is why it has 484 mutants where the audit's had 474. The runtime's numbers leave out the kit's self-tests and the allocation suite (see [Measuring](#measuring)).
 
-These numbers are measured, not enforced yet. CI fails on the build, the tests, the executed-test floors (`dotnet/tests/test-floors.json`: each .NET test project and, since #126, each Unity CI job), `NOPE.Tools.Tests` and gate 9 (the fixture fails `dotnet test` and the Unity runs). A change that lowers the mutation score, the coverage, the API references or the behavior-mutant count passes CI until #73 turns these numbers into gates.
+Since #73 these numbers are gates ([Gates](#gates)): a change that lowers the mutation score, the coverage or the API references of a runtime file fails CI. The behavior-mutant count is not a gate yet (gate 13, step 2 of #73).
 
-The `Awaitable` numbers from Unity (415 tests) come from local runs (`scripts/test-* --awaitable`). CI runs the `Awaitable` flavor only against the .NET double, so `Suite/UnitySmoke` and the conformance tests against the real `UnityEngine.Awaitable` run in CI only once #73 adds a Unity job with `NOPE_AWAITABLE`.
+The `Awaitable` numbers from Unity (415 tests) come from local runs (`scripts/test-* --awaitable`) and, since #73, from the Unity jobs with `NOPE_AWAITABLE` (Mono and the IL2CPP player, Unity 6000.0), which run `Suite/UnitySmoke` and the conformance tests against the real `UnityEngine.Awaitable`.
 
 ## Implementation plan
 

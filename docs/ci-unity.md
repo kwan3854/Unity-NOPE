@@ -7,6 +7,7 @@ This repository includes `.github/workflows/unity-tests.yml` to run the Unity-NO
   - `6000.0.85f2` (Unity 6000.0 LTS, matching `ProjectSettings/ProjectVersion.txt`)
   - `6000.6.12f1` (latest Unity 6000.x)
 - **IL2CPP (Standalone Linux Player)** on `6000.0.85f2` using the `unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4` container image, `game-ci/unity-test-runner`'s `testMode: standalone`, and NOPE's `-nopeScriptingBackend IL2CPP` build modifier.
+- **The `Awaitable` flavor** (#73), on `6000.0.85f2`: *Mono (EditMode + PlayMode, Awaitable)* and *IL2CPP (Linux Standalone Player, Awaitable)*. They are the two jobs above with `NOPE_AWAITABLE` instead of `NOPE_UNITASK` in the Standalone scripting defines (a step rewrites `ProjectSettings/ProjectSettings.asset` in the runner's checkout, as `scripts/test-mono --awaitable` does locally), and they run the suite against the real `UnityEngine.Awaitable`. The other jobs compile the UniTask flavor.
 
 Every Unity job ends with an **executed-test gate**. A Unity run passes even when almost nothing ran: a category filter that leaves no tests, test assemblies left out of a build, a run that wrote no results. So each job first empties its results folder, and after the test step `.github/scripts/check_test_counts.py --unity-job <job> --results-dir TestResults/<job>` reads each `<platform>-results.xml` (NUnit 3). It fails if a file is missing, empty or truncated, if its counters disagree (passed + failed + inconclusive + skipped, the `<test-run>` `testcasecount` and the number of `<test-case>` elements must all equal `total`), if it has fewer *executed* tests (total minus skipped) than its floor, or more than 10 above it.
 
@@ -15,11 +16,17 @@ The floors are in the `unity` section of `dotnet/tests/test-floors.json` (the nu
 | Job (`artifactsPath` folder) | Platforms with a floor |
 |---|---|
 | `ci-mono-<version>`, one per Mono matrix version | `editmode`, `playmode` |
-| `ci-il2cpp-6000.0.85f2` | `standalone` |
+| `ci-mono-awaitable-6000.0.85f2` | `editmode`, `playmode` |
+| `ci-il2cpp-6000.0.85f2`, `ci-il2cpp-awaitable-6000.0.85f2` | `standalone` |
 
 Floors are per job and per platform, and they need not be equal: only tests that ran count, so a test skipped on Mono but not in the IL2CPP player gives the two jobs different floors. `.github/scripts/test_check_test_counts.py` reads the jobs from this workflow (every `game-ci/unity-test-runner` step, with its `artifactsPath` and `testMode`, per matrix version) and fails when one has no floor, no emptied folder or no gate step.
 
 The gate counts tests that ran, not tests that passed: a failed test already fails the test step. It runs after such a failure too, so a missing results file is named; it does not run when the test step never ran. EditMode runs 0 tests today: the only EditMode assembly is `NOPE.Tests.PerformanceBenchmarks`, and `-testCategory !Performance` filters all of it out. The EditMode run is kept with floor 0, and a floor of 0 means no tests at all: as soon as EditMode tests run, the gate fails and asks for a real floor. When tests are added or removed, change the floors in the same PR. A job skipped for missing secrets runs no gate.
+
+After that gate, every Unity job checks **what** ran (gates 10 and 11 of [docs/testing/test-architecture.md §10](testing/test-architecture.md#10-ci-gates)) with `.github/scripts/check_unity_test_set.py run`:
+
+- **Test-set equality (gate 10).** The tests in the job's NUnit XML are the tests of the .NET build of the same flavor (`dotnet/tests/NOPE.Tests` for UniTask, `NOPE.Tests.Awaitable` for `Awaitable`), by full name, passed, failed or skipped alike, except the category `UnityOnly` on the Unity side and `DotnetOnly` on the .NET side. A test that only one side compiles fails until it has its category; a `DotnetOnly` test that ran in Unity (or the reverse) fails too. The .NET lists come from the job *.NET test lists for the Unity gates (10, 11)*, which runs both .NET builds and uploads their NUnit XML (artifact `dotnet-test-lists`; NUnit XML, because TRX has no categories). Every Unity job needs that job, and runs even when it failed: the gate step then fails for want of the list, where a skipped job would count as a passed check.
+- **Smoke set (gate 11).** The run contains every smoke test of its flavor that `dotnet/tests/unity-smoke-tests.json` lists, each passed, and none of the other flavor (that would mean the job compiled the wrong define). The .NET CI checks that the list names exactly the `[UnityTest]`s of `Assets/Tests/Suite/UnitySmoke`, so removing a smoke test means removing it from the list, which the job summary of *Suite gates* flags.
 
 When Unity license secrets are not configured in GitHub Actions (or on pull requests from forks where secrets are unavailable), the `unity-credentials` gate job succeeds with a visible notice and skips the Unity jobs cleanly.
 
@@ -168,4 +175,4 @@ The development project at the repository root targets Unity 6 (`6000.0.85f2`), 
 
 ## Notes on Unity 7 CoreCLR in CI
 
-GameCI does not yet publish official Docker images for Unity 7 alpha (`7000.0.0a*`). CoreCLR testing is therefore executed locally via `./scripts/test-coreclr` until official `unityci/editor` Unity 7 images become available, at which point a `coreclr` job can be added to `.github/workflows/unity-tests.yml`.
+GameCI does not yet publish official Docker images for Unity 7 alpha (`7000.0.0a*`). CoreCLR testing is therefore executed locally via `./scripts/test-coreclr` until official `unityci/editor` Unity 7 images become available, at which point a `coreclr` job can be added to `.github/workflows/unity-tests.yml`. Until then gate 11 has no Unity 7 run in CI, and gate 9 no Unity 7 evidence from CI (#73 follow-up: see the issue linked from docs/testing/README.md, "Gates").
