@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    BenchmarkDotNet harness for NOPE on CoreCLR (.NET 8 / 9), a stand-in for Unity 7's CoreCLR runtime.
+    Seed scenarios only; the measurement methodology (scenarios, runtimes incl. Mono/IL2CPP,
+    regression thresholds) is defined by the architecture audit (#41).
+    How to run: see README.md next to this file.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <Optimize>true</Optimize>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <PackageReference Include="UniTask" />
+    <PackageReference Include="BenchmarkDotNet" />
+  </ItemGroup>
+</Project>
