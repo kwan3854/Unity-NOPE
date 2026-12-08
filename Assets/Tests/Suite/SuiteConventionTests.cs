@@ -56,6 +56,13 @@ namespace NOPE.Tests.Suite
         }
 #endif
 
+#if !UNITY_5_3_OR_NEWER
+        [Test]
+        public void Seed_Gate10_DotnetOnlyWithoutItsCategory()
+        {
+        }
+#endif
+
         private static IEnumerable<System.Type> TestTypes()
         {
             return typeof(SuiteConventionTests).Assembly.GetTypes().Where(t => t.IsClass);
