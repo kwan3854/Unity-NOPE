@@ -18,12 +18,13 @@ for the delegate call inside `Map` and turns it into a direct call. A game calls
 | S2 `Result<class, string>` pipeline | 3.50 ns | 7.14 ns |
 | S6 `CombineValues` 3-tuple | 2.12 ns | 4.92 ns |
 
-Same code, same machine. The isolated number is the best case and the mixed number is closer to real use.
-A comparison between two libraries, or two versions, can reverse between the two modes. In this audit the
-prototype against the current code is 1.00× isolated and 1.99× mixed
-in S2, and 1.00× isolated and 0.84× mixed in S4. The Unity 7 CoreCLR
-player, which runs all scenarios in one process, agrees with the mixed column in both
-(2.18× and 0.88×).
+Same code, same machine. The isolated number is the best case and the mixed number shows how much dynamic PGO
+devirtualization can cost when multiple call sites share a generic instantiation. Even in a mixed process,
+however, a fixed warm-up order biases dynamic PGO toward whichever variant or scenario profiles the shared
+instantiation first: reversing variant order in this audit's small mixed suite flipped S2 between 2.0× and
+0.5× (and S4 between 0.85× and 1.19×), while reversing scenario order collapsed S1, S2 and S6 to ~1.0×.
+Mixed-mode comparisons therefore require varying execution order and including a many-call-site scenario
+([B-4](#b-4-coreclr-results-are-reported-in-two-modes)).
 
 ### One runtime
 
@@ -97,9 +98,19 @@ benchmarks that measure different work and loops the compiler removed.
 A change is an improvement only if it is not worse in either. `BdnProgram.cs` implements this with a
 `MixedCallSites` parameter.
 
-The mixed number is not a constant. What the JIT does with a shared call site depends on the profile it
-happened to record, and that differs from one process to the next: in the three processes of this audit the current code and `next+inline` agree within 5% in every scenario, but `next` measured 2.65, 2.64 and 2.08 ns in S6 and 2.77, 2.75 and 2.45 ns in S1 at 90% success. Mixed mode is
-therefore run in at least three processes and compared as a range.
+The mixed number is not a constant, and repeating one fixed execution order does not average it out. Dynamic
+PGO devirtualizes a shared generic instantiation for whichever call site profiles it first: in a fixed order
+that bias repeats within 3% from process to process (the #114 review reproduced S2 at 1.90–2.02× in the
+documented order, 0.46–0.51× with variants reversed, and 0.98–1.03× with scenarios reversed, on both .NET 9
+and the Unity 7 player). Even within one order, `next` measured 2.65, 2.64 and 2.08 ns in S6 across three
+processes. Two rules follow:
+
+1. **Vary execution order in mixed mode.** Run mixed mode in both scenario orders and both variant orders (or
+   with a shuffled order per process across at least three processes), and report and gate on the **range**
+   across orders. Until mixed mode gates on order ranges, only isolated-mode timing blocks on a quiet runner.
+2. **Include a many-call-site scenario.** Add a scenario with 12–24 distinct methods per combinator (distinct
+   lambdas, both `Result<int, enum>` and `Result<class, string>`), where no single delegate target dominates
+   the PGO profile.
 
 ### B-5. Three runtimes, five configurations
 
@@ -189,8 +200,10 @@ reaches the same conclusion for its own timing gate.
   the synchronous fast path, where every source is pending. Such a scenario may be slower if all of these hold:
   1. The pull request names the scenario as the change's worst case and says what the extra work is.
   2. It shows the scenario on **every** configuration of [B-5](#b-5-three-runtimes-five-configurations), not
-     only CoreCLR, and against the last release the slowdown is at most **15%** on each CoreCLR configuration
-     and within the 10% Mono and IL2CPP gate of the table above, which no way past this gate relaxes.
+     only CoreCLR — and in CoreCLR mixed mode across both execution orders (or shuffled orders) so the bound
+     does not depend on warm-up order — and against the last release the slowdown is at most **15%** on each
+     CoreCLR configuration and within the 10% Mono and IL2CPP gate of the table above, which no way past this
+     gate relaxes.
   3. The scenarios the change is for are faster on every configuration, by a larger percentage than the worst
      case loses on that configuration.
   4. The bound is recorded in the benchmark baseline next to the scenario, so a later pull request cannot add
@@ -199,14 +212,15 @@ reaches the same conclusion for its own timing gate.
   15% and 10% are ceilings. An issue may set a tighter bound for its own change, and #82 does: its reference
   scenario with two real suspensions may be at most 5% slower than 1.4.1 in the Mono and IL2CPP players.
 
-The synchronous fast path (#82) is the case this rule was written for. In the audit's prototype
-([A-1](02-async-architecture.md#a-1-a-completed-source-still-pays-for-a-state-machine)) A2 is 10% slower in an
-isolated .NET 9 process, 5% faster with mixed call sites and in the Unity 7 player, unchanged on Mono, 5% slower
-on IL2CPP *Faster runtime* and 10% faster on *Faster (smaller) builds*, while A1 and A3 are 1.3–2.1× faster
-everywhere. It fails the cross-runtime trade (IL2CPP is not faster in A2) and passes the declared worst case.
-One measurement is open: the review of this document ran the Unity 7 CoreCLR player once and got A2 56% slower
-(150.9 → 235.0 ns), in a run whose S3 also moved far from the audit's. #82 does not merge until repeated Unity 7
-player runs settle which number holds; if the 56% holds, the rule above blocks it.
+The synchronous fast path (#82) is the case this rule was written for. In the audit's prototype and the #114
+review's multi-order runs ([A-1](02-async-architecture.md#a-1-a-completed-source-still-pays-for-a-state-machine)):
+A2 is 10% slower in an isolated .NET 9 process, 1.13–1.15× faster in documented-order .NET 9 mixed and 5%
+slower (0.95×) with scenarios reversed, 0.99–1.10× across five clean Unity 7 CoreCLR player processes in all
+orders (an earlier single Unity 7 run that showed 56% slower was machine load, with a disturbed calibration
+loop and S3 drop), 0.98–1.00× on Mono, 0.95–1.01× on IL2CPP *Faster runtime* (*Release*, 0.96–1.02× under
+*Master*), and 10% faster on *Faster (smaller) builds*. Meanwhile A1 and A3 win everywhere (A1: 1.28–2.09×
+across runtimes and orders, 1.47× under IL2CPP *Master*; A3: 1.23–1.42× in Unity 7 and 1.3–1.6× elsewhere). It
+fails the cross-runtime trade (IL2CPP is not faster in A2) and passes the declared worst case in every order.
 
 A pull request that claims a performance improvement shows the table for every configuration that CI can run. "Faster on
 CoreCLR" is not a sufficient claim for this library.
@@ -215,10 +229,10 @@ CoreCLR" is not a sufficient claim for this library.
 
 - No fast path may exist only because a benchmark has that shape. Each one is justified by a user-reachable case
   (for example "the source `UniTask` is already complete", which is every cache hit).
-- Optimizations are checked on S-scenarios they were not written for. The audit prototype is 10% slower than
-  the current code in S3 on .NET 9, and 8–20% slower in S4 with mixed call sites when the new state-passing
-  overloads are not used. Both are reported in
-  [P-1](01-runtime-performance.md#p-1-accessors-and-factories-are-called-out-of-line), not hidden.
+- Optimizations are checked on S-scenarios they were not written for. The audit prototype is 9–11% slower than
+  the current code in S3 on .NET 9 in every execution order, and is reported in
+  [P-1](01-runtime-performance.md#p-1-accessors-and-factories-are-called-out-of-line), not hidden. (The 8–20%
+  slowdown initially seen in S4 in documented mixed order was a warm-up-order artifact mirroring S2.)
 - Comparisons with other libraries use their idiomatic API in the same scenario, built in Release, on the same
   three runtimes. The head-to-head is #86 (from #45); this document owns the rules it runs under.
 

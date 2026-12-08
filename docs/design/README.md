@@ -17,17 +17,19 @@ from it. Written for #41, part of the epic #40.
    runtimes' fault alone: the library calls its own checked accessors and factories out of line, and only
    CoreCLR optimizes that away, and only some of the time.
 2. **Internal changes with no API impact make synchronous `Result` pipelines 1.6–2.9× faster on Mono and
-   IL2CPP.** On CoreCLR the same changes are worth 1.5–2.2× in a Unity 7 player, and in any process where many
-   call sites share the library. A one-call-site micro-benchmark shows almost none of it, and on .NET 9 one
-   scenario is 10% slower. A CoreCLR micro-benchmark alone would have misjudged them.
+   IL2CPP** (holding with 12–24 call sites per method and 1.6–2.1× under IL2CPP *Master*). On CoreCLR the same
+   changes are neutral with PGO off, order-dependent under dynamic PGO in a small mixed suite (0.5–2.0× in S2
+   depending on warm-up order), 1.0–1.4× with 12–24 call sites per method, +1.86× in isolated S1 (100% ok), and
+   9–11% slower in S3 on .NET 9 in every order. A CoreCLR-only micro-benchmark would have misjudged them.
 3. **"Zero allocation" holds only for lambdas that capture nothing.** Real gameplay lambdas capture state and
    allocate 160 B per pipeline. State-passing overloads
    remove that and are 3–6× faster. `MapSafe`/`BindSafe` allocate on every call even without captures; fixing
    them is 3–15× faster.
 4. **Async overloads pay for a state machine even when nothing is pending.** A synchronous fast path makes
-   completed-source chains 1.4–2.1× faster and costs between nothing and 10% on fully pending chains in the
-   audit's runs. One Unity 7 player run of the review measured 56% there; that is settled before #82 merges
-   ([7.3](07-benchmark-methodology.md#73-what-counts-as-a-regression)).
+   completed-source chains 1.3–2.1× faster across runtimes and orders (1.47× on IL2CPP *Master*) and costs
+   between nothing and 10% on fully pending chains (`A2` measured 0.99–1.10× across five clean Unity 7 CoreCLR
+   player processes in all execution orders, settling an earlier load-disturbed single run;
+   [7.3](07-benchmark-methodology.md#73-what-counts-as-a-regression)).
 5. **Two build settings cost more than anything the library can win back.** IL2CPP's *Faster (smaller) builds*
    makes NOPE 4–22× slower than *Faster runtime*. A Unity 7000.0.0a23 player built from a batch-mode Editor
    without `-releaseCodeOptimization` contains unoptimized C# and is 3–19× slower. No library change

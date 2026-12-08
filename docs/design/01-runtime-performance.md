@@ -23,11 +23,13 @@ one pipeline (4–5 chained operations), measured on an Apple M4 Max with .NET 9
 
 Three conclusions shape the rest of this document:
 
-1. **CoreCLR hides the library's overhead; Mono and IL2CPP do not.** One internal change is worth 1.6–2.9× on
-   Mono and IL2CPP in every `Result` scenario ([P-1](#p-1-accessors-and-factories-are-called-out-of-line)).
-   On CoreCLR the same change is invisible in most one-call-site micro-benchmarks, worth 1.5–2.2× once many
-   call sites share the library (which includes a Unity 7 player), and 10% slower in one scenario on .NET 9. A
-   CoreCLR-only micro-benchmark would have misjudged it in both directions.
+1. **CoreCLR hides most of the library's overhead; Mono and IL2CPP do not.** One internal change is worth
+   1.6–2.9× on Mono and IL2CPP (*Release*) in every `Result` scenario — and holds with 12–24 call sites per
+   method and under IL2CPP *Master* at 1.6–2.1× ([P-1](#p-1-accessors-and-factories-are-called-out-of-line)).
+   On CoreCLR the same change is neutral with PGO off, warm-up-order-dependent under dynamic PGO in a small
+   mixed suite (0.5–2.0× in S2 across execution orders), 1.0–1.4× with 12–24 call sites per method, +1.86× in
+   isolated S1 (100% ok), and 9–11% slower in S3 on .NET 9 in every order. A CoreCLR-only micro-benchmark would
+   have misjudged it.
 2. **The biggest wins are structural, and they hold on every runtime**: removing closures
    ([P-4](#p-4-captured-state-allocates-on-every-call), [P-5](#p-5-mapsafe-and-bindsafe-allocate-a-closure-and-a-delegate-per-call)),
    removing LINQ ([P-6](#p-6-combinevaluesparams-uses-linq)), and skipping async state machines when nothing is pending
@@ -129,31 +131,36 @@ ways of running them:
 | S6 `CombineValues` 3-tuple | 2.12 → 2.07 → 2.05 | 4.92 → 2.65 → 2.63 | 2.88 → 2.87 → 2.88 | 3.86 → 2.59 → 2.54 |
 
 1. **In isolation the change looks like almost nothing.** One scenario per process, one call site per method:
-   S1 at 50%, S2 and S6 are within 5%. Only S1 at 100% success gains (1.86×).
-2. **With many call sites in one process it is 1.5–2.2×**, on .NET 9 and in the Unity 7 player alike. That is
-   how a game uses a library. The current code loses most of what dynamic PGO gives it in isolation (S2:
-   3.50 → 7.14 ns; S6:
-   2.12 → 4.92 ns, which is slower than with PGO
-   switched off). The prototype keeps it (S2: 3.50 →
-   3.58 ns). With PGO off the three variants cost the same in both modes, so
-   every difference in this table is something PGO does.
+   S1 at 50%, S2 and S6 are within 5%. Only S1 at 100% success gains (1.86×), and that holds in both variant
+   orders.
+2. **In the documented mixed order the table shows 1.5–2.2×, but that is a dynamic-PGO warm-up-order effect,
+   not a general CoreCLR win.** With PGO off the three variants cost the same in both modes, so every difference
+   in this table comes from dynamic PGO. Reversing the scenario order collapses S1, S2 and S6 to within ~5% of
+   1.0× on both .NET 9 and the Unity 7 player (S1 100% ok becomes 0.94–1.00×); reversing the variant order flips
+   S2 from ~2.0× to 0.46–0.51× (Claude Opus review of #114, §2.1). With 12–24 distinct call sites per method,
+   where no single delegate target dominates the profile, CoreCLR measures 1.0–1.4× (review §2.2), while Mono
+   and IL2CPP keep their 1.6–2.7× gains. The real lesson on CoreCLR is that a single-call-site benchmark
+   overstates PGO devirtualization (`current` S2: 3.50 ns isolated vs 7.14 ns mixed), and a fixed-order mixed
+   benchmark biases PGO toward whichever variant warms first.
 3. **The attribute is not what helps here.** `next` and `next+inline` differ by no more than the run-to-run
    variation on CoreCLR. The JIT inlines the combinators into the scenario method in every case: the
    disassembly of the S2 method (`DOTNET_JitDisasm`) lists the same twelve profiled inlinees for the current
-   code and for the prototype, in both modes. What differs is the result. The prototype's optimized body is 956
-   bytes in both modes. The current code's is 956 bytes in isolation and 1,048 bytes, with one more out-of-line
-   call, in the mixed process. Which decision inside the JIT changes was not investigated further.
-4. **S3 changes sign between runtime versions.** On .NET 9 the prototype is 10–11% slower in both modes and
-   equal with PGO off. In the Unity 7 player it is 1.50× faster, because the current code costs
-   24.6 ns there against 13.9 ns on .NET 9. The
-   cause was not isolated: the prototype changes field order, construction and accessors together.
-   #98 carries it as an acceptance criterion.
-5. **With capturing lambdas the effect goes the other way.** In S4 the prototype without `TState` overloads is
-   8–20% slower than the current code in the mixed process
-   (16.0 → 19.0 ns on .NET 9, 19.2 → 21.7 ns in the Unity 7 player) and equal in
-   isolation. Here it is the prototype that falls back to its PGO-off cost. The state-passing overloads make
-   the question moot ([P-4](#p-4-captured-state-allocates-on-every-call)), but a pull request that changes only
-   the hot path has to report this row.
+   code and for the prototype, in both modes. What differs is which delegate call gets devirtualized under the
+   recorded profile: in the documented order the prototype's optimized body is 956 bytes in both modes, while
+   the current code's is 956 bytes in isolation and 1,048 bytes, with one more out-of-line call, in the mixed
+   process.
+4. **S3 changes sign between runtime versions, in every order.** On .NET 9 the prototype is 9–11% slower in
+   isolated and mixed modes across every execution order, and equal with PGO off. In the Unity 7 player
+   (.NET 10) it is ~1.50× faster in every order, because the current code costs 24.6 ns there against 13.9 ns on
+   .NET 9. The cause on .NET 9 was not isolated because the prototype changes field order, construction and
+   accessors together; #98 carries isolating or justifying it as an acceptance criterion.
+5. **The documented-order S4 slowdown is the mirror image of S2.** Both S2 and S4 call the same `Ensure`, `Map`
+   and `Match` instantiations over `Result<Entity, string>` with different lambdas. Whichever variant warms
+   first gets "S2 slow, S4 fast", and the others get "S2 fast, S4 slow". In the documented order (`current`
+   first) S4 looks 8–20% slower (16.0 → 19.0 ns on .NET 9, 19.2 → 21.7 ns in Unity 7); reversing variant order
+   flips it to 1.18–1.19× *faster*, and reversing scenario order brings it to 0.94–0.99×. It is not a real
+   regression of #98, and the state-passing overloads make the capturing path moot anyway
+   ([P-4](#p-4-captured-state-allocates-on-every-call)).
 
 **Fix.**
 
