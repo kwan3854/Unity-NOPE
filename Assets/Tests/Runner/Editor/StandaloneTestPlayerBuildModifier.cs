@@ -18,12 +18,17 @@ namespace NOPE.Tests.Runner.Editor
         private const string BuildPathArg = "-nopeBuildTestPlayer";
         private const string BackendArg = "-nopeScriptingBackend";
         private const string BuildTargetArg = "-nopeBuildTarget";
+        private const string DebugCodeArg = "-nopeDebugCode";
+        private const string OptimizeCompilerArg = "-optimize+";
 
         private static bool s_DecoupledBuild;
         private static string s_OutputPath;
         private static string s_InitTestScene;
         private static bool s_ChangedBackend;
         private static ScriptingImplementation s_OriginalBackend;
+        private static bool s_ChangedCompilerArgs;
+        private static bool s_HadStandaloneCompilerArgsEntry;
+        private static string[] s_OriginalCompilerArgs;
 
         public BuildPlayerOptions ModifyOptions(BuildPlayerOptions playerOptions)
         {
@@ -64,6 +69,11 @@ namespace NOPE.Tests.Runner.Editor
                             $"Unity {Application.unityVersion} kept {actualBackend}. " +
                             $"Verify that {targetBackend} is supported by this Editor version and its build module is installed.");
                     }
+                }
+
+                if (!HasFlag(DebugCodeArg))
+                {
+                    ApplyReleaseCompilerOptimization();
                 }
 
                 if (!string.IsNullOrEmpty(outputPath))
@@ -108,16 +118,18 @@ namespace NOPE.Tests.Runner.Editor
                     s_InitTestScene = null;
                 }
 
+                string[] activeCompilerArgs = PlayerSettings.GetAdditionalCompilerArguments(NamedBuildTarget.Standalone) ?? Array.Empty<string>();
                 Debug.Log(
                     $"[NOPE-TEST] Building standalone test player: target={playerOptions.target} " +
                     $"backend={PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone)} " +
+                    $"compilerArgs=[{string.Join(" ", activeCompilerArgs)}] " +
                     $"decoupled={s_DecoupledBuild} output={playerOptions.locationPathName}");
 
                 return playerOptions;
             }
             catch
             {
-                RestoreBackendIfChanged();
+                RestoreSettingsIfChanged();
                 s_DecoupledBuild = false;
                 s_OutputPath = null;
                 s_InitTestScene = null;
@@ -127,7 +139,7 @@ namespace NOPE.Tests.Runner.Editor
 
         public void Cleanup()
         {
-            if (!s_DecoupledBuild && !s_ChangedBackend)
+            if (!s_DecoupledBuild && !s_ChangedBackend && !s_ChangedCompilerArgs)
             {
                 return;
             }
@@ -141,7 +153,7 @@ namespace NOPE.Tests.Runner.Editor
 
             try
             {
-                RestoreBackendIfChanged();
+                RestoreSettingsIfChanged();
 
                 if (wasDecoupled && !string.IsNullOrEmpty(initTestScene) && File.Exists(initTestScene))
                 {
@@ -165,17 +177,133 @@ namespace NOPE.Tests.Runner.Editor
             }
         }
 
-        private static void RestoreBackendIfChanged()
+        private static void ApplyReleaseCompilerOptimization()
         {
-            if (!s_ChangedBackend)
+            s_HadStandaloneCompilerArgsEntry = HasStandaloneCompilerArgsEntry();
+            s_OriginalCompilerArgs = PlayerSettings.GetAdditionalCompilerArguments(NamedBuildTarget.Standalone) ?? Array.Empty<string>();
+
+            if (!ContainsCompilerArg(s_OriginalCompilerArgs, OptimizeCompilerArg))
+            {
+                string[] updatedArgs = s_OriginalCompilerArgs.Concat(new[] { OptimizeCompilerArg }).ToArray();
+                Debug.Log(
+                    $"[NOPE-TEST] Setting Standalone additional compiler args: " +
+                    $"[{string.Join(" ", s_OriginalCompilerArgs)}] -> [{string.Join(" ", updatedArgs)}]");
+                PlayerSettings.SetAdditionalCompilerArguments(NamedBuildTarget.Standalone, updatedArgs);
+                s_ChangedCompilerArgs = true;
+            }
+
+            string[] actualArgs = PlayerSettings.GetAdditionalCompilerArguments(NamedBuildTarget.Standalone) ?? Array.Empty<string>();
+            if (!ContainsCompilerArg(actualArgs, OptimizeCompilerArg))
+            {
+                throw new InvalidOperationException(
+                    $"[NOPE-TEST] Failed to apply '{OptimizeCompilerArg}' to Standalone additional compiler arguments " +
+                    $"on Unity {Application.unityVersion}. Actual args: [{string.Join(" ", actualArgs)}].");
+            }
+        }
+
+        private static bool ContainsCompilerArg(string[] args, string targetArg)
+        {
+            return args != null && args.Any(a => string.Equals(a, targetArg, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool HasStandaloneCompilerArgsEntry()
+        {
+            UnityEngine.Object[] assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
+            if (assets == null || assets.Length == 0 || assets[0] == null)
+            {
+                return false;
+            }
+
+            using (var serialized = new SerializedObject(assets[0]))
+            {
+                SerializedProperty mapProp = serialized.FindProperty("additionalCompilerArguments");
+                if (mapProp == null || !mapProp.isArray)
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < mapProp.arraySize; i++)
+                {
+                    SerializedProperty entry = mapProp.GetArrayElementAtIndex(i);
+                    SerializedProperty keyProp = entry?.FindPropertyRelative("first");
+                    if (keyProp != null && string.Equals(keyProp.stringValue, "Standalone", StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static void RemoveStandaloneCompilerArgsEntry()
+        {
+            UnityEngine.Object[] assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
+            if (assets == null || assets.Length == 0 || assets[0] == null)
             {
                 return;
             }
 
-            Debug.Log($"[NOPE-TEST] Restoring Standalone scripting backend: {s_OriginalBackend}");
-            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, s_OriginalBackend);
-            AssetDatabase.SaveAssets();
-            s_ChangedBackend = false;
+            using (var serialized = new SerializedObject(assets[0]))
+            {
+                serialized.Update();
+                SerializedProperty mapProp = serialized.FindProperty("additionalCompilerArguments");
+                if (mapProp == null || !mapProp.isArray)
+                {
+                    return;
+                }
+
+                for (int i = mapProp.arraySize - 1; i >= 0; i--)
+                {
+                    SerializedProperty entry = mapProp.GetArrayElementAtIndex(i);
+                    SerializedProperty keyProp = entry?.FindPropertyRelative("first");
+                    if (keyProp != null && string.Equals(keyProp.stringValue, "Standalone", StringComparison.Ordinal))
+                    {
+                        mapProp.DeleteArrayElementAtIndex(i);
+                    }
+                }
+
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
+        }
+
+        private static void RestoreSettingsIfChanged()
+        {
+            bool modified = false;
+
+            if (s_ChangedCompilerArgs)
+            {
+                string[] restoreArgs = s_OriginalCompilerArgs ?? Array.Empty<string>();
+                if (!s_HadStandaloneCompilerArgsEntry && restoreArgs.Length == 0)
+                {
+                    Debug.Log("[NOPE-TEST] Removing Standalone additional compiler args entry (restoring absent key)");
+                    PlayerSettings.SetAdditionalCompilerArguments(NamedBuildTarget.Standalone, Array.Empty<string>());
+                    RemoveStandaloneCompilerArgsEntry();
+                }
+                else
+                {
+                    Debug.Log($"[NOPE-TEST] Restoring Standalone additional compiler args: [{string.Join(" ", restoreArgs)}]");
+                    PlayerSettings.SetAdditionalCompilerArguments(NamedBuildTarget.Standalone, restoreArgs);
+                }
+
+                s_ChangedCompilerArgs = false;
+                s_HadStandaloneCompilerArgsEntry = false;
+                s_OriginalCompilerArgs = null;
+                modified = true;
+            }
+
+            if (s_ChangedBackend)
+            {
+                Debug.Log($"[NOPE-TEST] Restoring Standalone scripting backend: {s_OriginalBackend}");
+                PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, s_OriginalBackend);
+                s_ChangedBackend = false;
+                modified = true;
+            }
+
+            if (modified)
+            {
+                AssetDatabase.SaveAssets();
+            }
         }
 
         private static bool PlayerExecutableExists(string outputPath)
@@ -215,6 +343,7 @@ namespace NOPE.Tests.Runner.Editor
             string availableBackends = string.Join(", ", Enum.GetNames(typeof(ScriptingImplementation)));
             var standaloneBackend = PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone);
             string defines = PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.Standalone);
+            string[] compilerArgs = PlayerSettings.GetAdditionalCompilerArguments(NamedBuildTarget.Standalone) ?? Array.Empty<string>();
 
             Console.WriteLine($"[NOPE-RUNTIME] UnityVersion={Application.unityVersion}");
             Console.WriteLine($"[NOPE-RUNTIME] EditorCompileDefineBackend={backend}");
@@ -224,6 +353,7 @@ namespace NOPE.Tests.Runner.Editor
             Console.WriteLine($"[NOPE-RUNTIME] StandaloneScriptingBackend={standaloneBackend}");
             Console.WriteLine($"[NOPE-RUNTIME] AvailableScriptingImplementations={availableBackends}");
             Console.WriteLine($"[NOPE-RUNTIME] StandaloneDefines={defines}");
+            Console.WriteLine($"[NOPE-RUNTIME] StandaloneAdditionalCompilerArgs=[{string.Join(" ", compilerArgs)}]");
         }
 
         private static BuildTarget DefaultStandaloneTarget()
@@ -237,6 +367,11 @@ namespace NOPE.Tests.Runner.Editor
                 default:
                     return BuildTarget.StandaloneLinux64;
             }
+        }
+
+        private static bool HasFlag(string flag)
+        {
+            return Environment.GetCommandLineArgs().Any(a => string.Equals(a, flag, StringComparison.Ordinal));
         }
 
         private static string GetArgValue(string flag)

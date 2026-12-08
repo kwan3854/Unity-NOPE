@@ -59,7 +59,7 @@ In your GitHub repository go to **Settings → Secrets and variables → Actions
 Trigger **Actions → Unity Runtime Tests (Mono & IL2CPP) → Run workflow** on `develop`. Confirm that:
 
 1. `Check Unity license secrets` reports credentials detected.
-2. All three Mono matrix jobs (`2022.3.62f2`, `6000.0.85f2`, `6000.6.12f1`) and `IL2CPP (Linux Standalone Player)` execute and upload NUnit 3 XML artifacts. Note that until issue #54 (unobserved `UniTask` exceptions in existing async tests) is resolved, `il2cpp-player-tests` is marked `continue-on-error: true` because GC finalizer timing produces non-deterministic test failures on IL2CPP. Also note that the `2022.3.62f2` and Linux IL2CPP CI legs will be exercised for the first time once secrets are added.
+2. All three Mono matrix jobs (`2022.3.62f2`, `6000.0.85f2`, `6000.6.12f1`) and `IL2CPP (Linux Standalone Player)` execute and upload NUnit 3 XML artifacts. Note that the `IL2CPP (Linux Standalone Player)` check is expected to fail on the known #54 tests (unobserved `UniTask` exceptions in legacy async tests) until #63 lands; it is intentionally not a required check today, and the plan is to make it a required check once #63 makes it green. Also note that the `2022.3.62f2` and Linux IL2CPP CI legs will be exercised for the first time once secrets are added.
 
 ---
 
@@ -80,13 +80,34 @@ Local runner scripts exercise Mono (`6000.0.85f2`), macOS/Linux IL2CPP standalon
 # CoreCLR (Unity 7 alpha Editor PlayMode + Standalone Player, isolated in Builds/Unity7Project/)
 ./scripts/test-coreclr
 
+# Opt out of release C# optimization (-releaseCodeOptimization / -optimize+) when debugging
+./scripts/test-mono --debug-code
+./scripts/test-il2cpp --debug-code
+./scripts/test-coreclr --debug-code
+
 # Compile & run with NOPE_AWAITABLE instead of NOPE_UNITASK
 ./scripts/test-mono --awaitable
 ./scripts/test-il2cpp --awaitable
 ./scripts/test-coreclr --awaitable
 ```
 
-All scripts write NUnit 3 XML reports and logs under `TestResults/` (gitignored) and return a non-zero exit code on any build or test failure.
+All scripts pass `-releaseCodeOptimization` (and add `-optimize+` to Standalone compiler arguments during standalone test player builds) by default so allocation and JIT/AOT tests run on Release-compiled IL; passing `--debug-code` explicitly passes `-debugCodeOptimization` and omits `-optimize+`. Every script deletes stale target XML and logs before any check that can exit, and returns a non-zero exit code on any build, runtime-verification, timeout, or test failure.
+
+### Stable NUnit XML Result Paths
+
+Every script writes its NUnit 3 XML report to a stable path under `TestResults/` (gitignored, overridable via `--results-dir`) so downstream gates such as the test-set equality gate (#73) can compare executed test names per target and flavor against `dotnet test`:
+
+| Target / Script | Flavor (default `NOPE_UNITASK`) | `--awaitable` (`NOPE_AWAITABLE`) |
+|---|---|---|
+| Mono EditMode (`scripts/test-mono`) | `TestResults/mono-editmode.xml` | `TestResults/mono-editmode-nope_awaitable.xml` |
+| Mono PlayMode (`scripts/test-mono`) | `TestResults/mono-playmode.xml` | `TestResults/mono-playmode-nope_awaitable.xml` |
+| IL2CPP Standalone Player (`scripts/test-il2cpp`) | `TestResults/il2cpp-standalone.xml` | `TestResults/il2cpp-standalone-nope_awaitable.xml` |
+| Mono Standalone Player (`scripts/test-il2cpp --backend Mono2x`) | `TestResults/mono2x-standalone.xml` | `TestResults/mono2x-standalone-nope_awaitable.xml` |
+| Unity 7 CoreCLR Editor PlayMode (`scripts/test-coreclr`) | `TestResults/coreclr-playmode.xml` | `TestResults/coreclr-playmode-nope_awaitable.xml` |
+| Unity 7 CoreCLR Standalone Player (`scripts/test-coreclr`) | `TestResults/coreclr-standalone-coreclr.xml` | `TestResults/coreclr-standalone-coreclr-nope_awaitable.xml` |
+| Unity 7 IL2CPP Standalone Player (`scripts/test-coreclr --backend IL2CPP`) | `TestResults/coreclr-standalone-il2cpp.xml` | `TestResults/coreclr-standalone-il2cpp-nope_awaitable.xml` |
+
+When `--defines <SYMBOLS>` is used, the filename suffix is `-<lowercase-symbols>` (with `;`/`,` normalized to `-`). `--debug-code` does not alter the XML path. Logs are written under `TestResults/logs/`.
 
 ---
 

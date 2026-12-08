@@ -11,6 +11,7 @@ EDITOR_ARG=""
 RUN_EDITMODE=1
 RUN_PLAYMODE=1
 INCLUDE_BENCHMARKS=0
+RELEASE_CODE_OPT=1
 DEFINES_OVERRIDE="${NOPE_DEFINES:-}"
 TEST_FILTER=""
 RESULTS_DIR="$REPO_ROOT/TestResults"
@@ -20,12 +21,15 @@ usage() {
 Usage: scripts/test-mono [options]
 
 Runs Unity Test Framework EditMode and PlayMode suites in Unity Editor (Mono).
+Passes -releaseCodeOptimization by default (opt out with --debug-code, which
+passes -debugCodeOptimization explicitly).
 
 Options:
   --editor <ver|path>     Unity Editor version or executable path (default: ProjectVersion.txt)
   --editmode-only         Run EditMode tests only
   --playmode-only         Run PlayMode tests only
   --include-benchmarks    Include [Category("Performance")] benchmarks in EditMode
+  --debug-code            Pass -debugCodeOptimization instead of -releaseCodeOptimization
   --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
   --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
   --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
@@ -34,27 +38,76 @@ Options:
 EOF
 }
 
+clear_target_outputs() {
+    _suf=""
+    if [ -n "$DEFINES_OVERRIDE" ]; then
+        _suf="-$(printf '%s' "$DEFINES_OVERRIDE" | tr ';,' '-' | tr '[:upper:]' '[:lower:]')"
+    fi
+    if [ "$RUN_EDITMODE" = "1" ]; then
+        rm -f "$RESULTS_DIR/mono-editmode${_suf}.xml" "$RESULTS_DIR/logs/mono-editmode${_suf}.log"
+    fi
+    if [ "$RUN_PLAYMODE" = "1" ]; then
+        rm -f "$RESULTS_DIR/mono-playmode${_suf}.xml" "$RESULTS_DIR/logs/mono-playmode${_suf}.log"
+    fi
+}
+
+ARG_ERR=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --editor)             require_option_value "$1" $#; EDITOR_ARG="$2"; shift 2 ;;
+        --editor)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            EDITOR_ARG="$2"; shift 2 ;;
         --editmode-only)      RUN_EDITMODE=1; RUN_PLAYMODE=0; shift ;;
         --playmode-only)      RUN_EDITMODE=0; RUN_PLAYMODE=1; shift ;;
         --include-benchmarks) INCLUDE_BENCHMARKS=1; shift ;;
+        --debug-code)         RELEASE_CODE_OPT=0; shift ;;
         --awaitable)          DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
-        --defines)            require_option_value "$1" $#; DEFINES_OVERRIDE="$2"; shift 2 ;;
-        --filter)             require_option_value "$1" $#; TEST_FILTER="$2"; shift 2 ;;
-        --results-dir)        require_option_value "$1" $#; RESULTS_DIR="$2"; shift 2 ;;
+        --defines)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            DEFINES_OVERRIDE="$2"; shift 2 ;;
+        --filter)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            TEST_FILTER="$2"; shift 2 ;;
+        --results-dir)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            RESULTS_DIR="$2"; shift 2 ;;
         -h|--help)            usage; exit 0 ;;
-        *)                    echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+        *)                    ARG_ERR="Unknown option: $1"; break ;;
     esac
 done
+
+# Delete stale target XML and logs first, before any check that can exit.
+clear_target_outputs
+
+if [ -n "$ARG_ERR" ]; then
+    echo "$ARG_ERR" >&2
+    usage >&2
+    exit 2
+fi
 
 if [ -z "$EDITOR_ARG" ]; then
     EDITOR_ARG=$(read_project_version "$REPO_ROOT")
 fi
 
 UNITY_EXE=$(find_unity_binary "$EDITOR_ARG")
+
+# Fail fast if the resolved Editor binary is Unity 7 (7000.x / CoreCLR), e.g. via UNITY_BIN.
+DETECTED_VER=$(detect_unity_version "$UNITY_EXE" || true)
+if [ -n "$DETECTED_VER" ]; then
+    case "$DETECTED_VER" in
+        7000.*)
+            echo "Error: scripts/test-mono requires a Mono Unity Editor (2022.x / 6000.x), but '$UNITY_EXE' is Unity 7 ('$DETECTED_VER', CoreCLR)." >&2
+            echo "Use scripts/test-coreclr for Unity 7, or unset UNITY_BIN." >&2
+            exit 3
+            ;;
+    esac
+fi
+
 mkdir -p "$RESULTS_DIR/logs"
+
+# Unconditionally install cleanup traps so interrupting Unity (Ctrl-C / SIGKILL)
+# cleans up temporary Assets/InitTestScene*.unity files and restores ProjectSettings.asset.
+backup_project_settings "$REPO_ROOT"
 
 SUFFIX=""
 if [ -n "$DEFINES_OVERRIDE" ]; then
@@ -62,7 +115,11 @@ if [ -n "$DEFINES_OVERRIDE" ]; then
     apply_standalone_defines "$REPO_ROOT" "$DEFINES_OVERRIDE"
 fi
 
-echo "[NOPE] Using Unity Editor: $UNITY_EXE"
+if [ -n "$DETECTED_VER" ]; then
+    echo "[NOPE] Using Unity Editor ($DETECTED_VER): $UNITY_EXE"
+else
+    echo "[NOPE] Using Unity Editor (version not detectable from binary path; will verify Mono from results XML): $UNITY_EXE"
+fi
 OVERALL_RC=0
 
 run_mode() {
@@ -70,7 +127,7 @@ run_mode() {
     _mode_lc=$(printf '%s' "$_mode" | tr '[:upper:]' '[:lower:]')
     _xml="$RESULTS_DIR/mono-${_mode_lc}${SUFFIX}.xml"
     _log="$RESULTS_DIR/logs/mono-${_mode_lc}${SUFFIX}.log"
-    rm -f "$_xml"
+    rm -f "$_xml" "$_log"
 
     set -- "$UNITY_EXE" \
         -batchmode \
@@ -81,6 +138,11 @@ run_mode() {
         -testResults "$_xml" \
         -logFile "$_log"
 
+    if [ "$RELEASE_CODE_OPT" = "1" ]; then
+        set -- "$@" -releaseCodeOptimization
+    else
+        set -- "$@" -debugCodeOptimization
+    fi
     if [ "$_mode" = "EditMode" ] && [ "$INCLUDE_BENCHMARKS" = "0" ]; then
         set -- "$@" -testCategory "!Performance"
     fi
@@ -91,6 +153,12 @@ run_mode() {
     echo "[NOPE] Running Mono $_mode tests..."
     _unity_rc=0
     "$@" || _unity_rc=$?
+
+    _verify_rc=0
+    verify_mono_editor_run "$_xml" "$_log" || _verify_rc=$?
+    if [ "$_verify_rc" -ne 0 ]; then
+        return "$_verify_rc"
+    fi
 
     _allow_zero=0
     if [ "$_mode" = "EditMode" ] && [ "$INCLUDE_BENCHMARKS" = "0" ]; then

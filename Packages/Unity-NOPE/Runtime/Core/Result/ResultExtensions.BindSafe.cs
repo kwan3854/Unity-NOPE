@@ -39,7 +39,7 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             return result.IsSuccess
-                ? await Result.Of(async () => await asyncBinder(result.Value), errorHandler).Bind(x => x)
+                ? await Result.Of((Func<UniTask<Result<TNew, E>>>)(async () => await asyncBinder(result.Value)), errorHandler).Bind(x => x)
                 : Result<TNew, E>.Failure(result.Error);
         }
 
@@ -71,7 +71,7 @@ namespace NOPE.Runtime.Core.Result
         {
             var result = await asyncResult;
             return result.IsSuccess
-                ? await Result.Of(async () => await asyncBinder(result.Value), errorHandler).Bind(x => x)
+                ? await Result.Of((Func<UniTask<Result<TNew, E>>>)(async () => await asyncBinder(result.Value)), errorHandler).Bind(x => x)
                 : Result<TNew, E>.Failure(result.Error);
         }
 #endif
@@ -88,7 +88,7 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             return result.IsSuccess
-                ? await Result.Of(async () => await asyncBinder(result.Value), errorHandler).Bind(x => x)
+                ? await Result.Of((Func<Awaitable<Result<TNew, E>>>)(async () => await asyncBinder(result.Value)), errorHandler).Bind(x => x)
                 : Result<TNew, E>.Failure(result.Error);
         }
 
@@ -120,7 +120,7 @@ namespace NOPE.Runtime.Core.Result
         {
             var result = await asyncResult;
             return result.IsSuccess
-                ? await Result.Of(async () => await asyncBinder(result.Value), errorHandler).Bind(x => x)
+                ? await Result.Of((Func<Awaitable<Result<TNew, E>>>)(async () => await asyncBinder(result.Value)), errorHandler).Bind(x => x)
                 : Result<TNew, E>.Failure(result.Error);
         }
 #endif

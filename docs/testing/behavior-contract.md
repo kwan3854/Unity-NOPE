@@ -234,7 +234,7 @@ Verified by the probes `UniTask_Cancellation_TheInstanceIsReplaced_UnlessTheMeth
 
 - Behavior: X1 and X7.
 - Parameter names: 32 of the 121 asynchronous signatures use different parameter names, so named arguments are not portable between flavors: `selectorAsync` / `selectorAwaitable`, `binderAsync` / `binderAwaitable`, `resultSelectorAsync` / `resultSelectorAwaitable`, `predicateAsync` / `predicateAwaitable`, `actionAsync` / `actionAwaitable`, `onSuccessAsync` / `onSuccessAwaitable`, `onFailureAsync` / `onFailureAwaitable`, `conditionAsync` / `conditionAwaitable`, `errorSelectorAsync` / `errorSelectorAwaitable`, `asyncFunc` / `awaitedFunc` (#62).
-- Both defines together do not compile (#46). With `NOPE_AWAITABLE` alone the runtime compiles, the legacy tests and the sample do not (#55).
+- **Changed in 1.4.2 by #46.** Before: both defines together do not compile (8 × CS0121 inside `MapSafe` / `BindSafe`). After: the package compiles with both defines; the behavior of every overload is unchanged (the single-define assemblies have identical IL). With both defines, an `async` lambda passed to any overload that exists for both task types is ambiguous in user code (CS0121) and needs an explicit return type (§10). With `NOPE_AWAITABLE` alone the runtime compiles, the legacy tests and the sample do not (#55).
 - An `Awaitable` may be awaited once and is pooled afterwards. The library awaits each input at most once (A5), so this never shows; a test must not touch an `Awaitable` after handing it over.
 
 ## 10. Overload resolution notes
@@ -244,12 +244,13 @@ These are compile-time properties of the 1.4.1 signatures, recorded because test
 - A lambda whose body only throws (`x => throw …`) and a `null` literal are ambiguous between the synchronous and the task-returning overload of the same method (CS0121, or CS0411 when type arguments are inferred). Pass a typed delegate.
 - `Result<T, T>` cannot use the implicit conversions (CS0457).
 - `Combine` / `CombineValues` with two to five arguments of one type bind to the fixed-arity overloads (§5).
+- With both `NOPE_UNITASK` and `NOPE_AWAITABLE` defined (supported since 1.4.2, #46), an `async` lambda converts equally well to `Func<…, UniTask<T>>` and `Func<…, Awaitable<T>>`, so every overload pair is ambiguous for it (CS0121). A non-`async` lambda that returns a task, a method group or a typed delegate resolves.
 
 ## 11. Issues that decide the marked behaviors
 
 | Issue | Behavior | Labels |
 |---|---|---|
-| #46 | Both defines together do not compile | `bug` |
+| #46 | Both defines together do not compile (changed in 1.4.2: compiles) | `bug` |
 | #51 | `ParamName` of asynchronous collection overloads | `bug` |
 | #55 | `NOPE_AWAITABLE` alone: tests and sample do not compile | `bug` |
 | #58 | UniTask `OrElse` with a synchronous receiver throws synchronously; the `Awaitable` twin returns a faulted task | `bug`, `breaking-change`, `needs-approval` |

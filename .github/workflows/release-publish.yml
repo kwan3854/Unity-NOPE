@@ -39,6 +39,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
       prerelease: ${{ steps.plan.outputs.prerelease }}
+      latest: ${{ steps.plan.outputs.latest }}
       openupm_timeout: ${{ steps.timeout.outputs.minutes }}
       verify_job_timeout: ${{ steps.timeout.outputs.job_minutes }}
     steps:
@@ -56,6 +57,8 @@ jobs:
           fetch-depth: 0
       - name: Plan
         id: plan
+        # Re-applies the release rules (successor of the latest tag in the same major line, bump size,
+        # previews) and fails closed if the tags on origin cannot be listed.
         run: python3 .github/scripts/release.py publish-plan --github-output "$GITHUB_OUTPUT"
       - name: Package content check
         run: python3 .github/scripts/release.py package-check
@@ -115,6 +118,7 @@ jobs:
       VERSION: ${{ needs.plan.outputs.version }}
       TAG: ${{ needs.plan.outputs.tag }}
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+      LATEST: ${{ needs.plan.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,7 +134,10 @@ jobs:
             echo "::error::$GITHUB_SHA is not on origin/main; refusing to tag it"; exit 1
           fi
           # Idempotent for re-runs: an existing tag on this commit is fine, on any other commit it is fatal.
-          existing=$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)
+          if ! refs=$(git ls-remote --tags origin "refs/tags/$TAG"); then
+            echo "::error::Cannot list tags on origin; refusing to tag without knowing whether $TAG exists"; exit 1
+          fi
+          existing=$(printf '%s' "$refs" | cut -f1)
           if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
             echo "::error::$TAG already exists at $existing, not at $GITHUB_SHA. Versions are immutable; release a new version instead."
             exit 1
@@ -140,20 +147,27 @@ jobs:
             exit 0
           fi
           python3 .github/scripts/release.py notes --version "$VERSION" --output "$RUNNER_TEMP/notes.md"
+          # "Latest" only for the highest stable version; a 1.x maintenance release after 2.0.0 is not.
           flags=()
-          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease --latest=false)
+          elif [ "$LATEST" = "true" ]; then flags+=(--latest)
+          else flags+=(--latest=false); fi
           gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
           echo "Released $TAG at $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
 
   back-merge:
     # Separate from publish so a failure here (e.g. Actions may not create PRs) never hides the
     # release or skips the OpenUPM check. Safe to re-run.
+    # The PR comes from back-merge/<tag> (a copy of main), not from main itself, so a fix can be pushed
+    # to it: if develop got CHANGELOG entries after the release cut, the merge can slide them into the
+    # released section without a conflict, and the Package gate's release rules fail until they are
+    # moved back under [Unreleased] (see CONTRIBUTING.md).
     needs: [plan, publish]
     if: needs.publish.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read
+      contents: write        # push back-merge/<tag>
       pull-requests: write
     env:
       GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
@@ -161,17 +175,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           fetch-depth: 0
-      - name: Open back-merge PR (main -> develop)
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - name: Open back-merge PR (back-merge/<tag> -> develop)
         run: |
-          if [ -n "$(gh pr list --base develop --head main --state open --json number --jq '.[].number')" ]; then
-            echo "A back-merge PR is already open."; exit 0
+          branch="back-merge/$TAG"
+          if [ -n "$(gh pr list --base develop --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            echo "A back-merge PR from $branch is already open."; exit 0
           fi
-          if [ "$(git rev-list --count origin/develop..origin/main)" = "0" ]; then
-            echo "develop already contains main."; exit 0
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/develop; then
+            echo "develop already contains $TAG."; exit 0
           fi
-          gh pr create --base develop --head main --title "Back-merge $TAG into develop" \
-            --body "Brings the release commit of $TAG (version bump and dated CHANGELOG section) back into \`develop\`. Merge with a merge commit."
+          # The branch points at the released commit; create it once (re-runs reuse it).
+          if ! git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            git push origin "$GITHUB_SHA:refs/heads/$branch"
+          fi
+          gh pr create --base develop --head "$branch" --title "Back-merge $TAG into develop" \
+            --body "Brings the release commit of $TAG (version bump and dated CHANGELOG section) back into \`develop\`. Merge with a merge commit. If *Release rules* reports that a released CHANGELOG section differs from \`main\`, merge \`develop\` into \`$branch\` locally, move the listed entries back under \`## [Unreleased]\`, and push (CONTRIBUTING.md, back-merge). Checks on a PR opened by GitHub Actions wait for approval (*Approve and run*) unless RELEASE_TOKEN is set."
 
   verify-openupm:
     # Post-release check: poll the OpenUPM registry until the version appears (bounded wait).

@@ -27,4 +27,4 @@ dotnet run -c Release --project benchmarks/NOPE.Benchmarks -f net8.0 -- --filter
 
 Results go to `BenchmarkDotNet.Artifacts/` (git-ignored). When you quote numbers, include the BenchmarkDotNet environment header (OS, CPU, runtime) and use the same machine for before/after.
 
-CI only runs the `--job dry` smoke test. Shared GitHub runners are too noisy to gate on timing.
+CI only runs the `--job dry` smoke test. Shared GitHub runners are too noisy to gate on timing. The program exits 1 if no benchmark matched the filter, a build or validation failed, or any benchmark threw or produced no result (BenchmarkDotNet itself exits 0 in those cases), so the smoke job fails on them.
