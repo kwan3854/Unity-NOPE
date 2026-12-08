@@ -2,7 +2,9 @@
 
 Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a research agent opened on 2026-12-08 (`fetched` = the web page, `api` = the same content through the site API: Discourse JSON, Stack Exchange, GitHub, Qiita, the Reddit archive). Excerpts are verbatim in `evidence.jsonl`, with an English translation for non-English pages. `who` and `severity` are the collecting agent's inference. A case may support two pain clusters. Search notes, including searches that found nothing, are in [`search-notes/`](search-notes/).
 
-284 cases: 178 en, 55 ja, 33 zh, 18 ko.
+282 cases: 176 en, 55 ja, 33 zh, 18 ko. Two exact URL duplicates were removed after the cross-verification of PR #132: TALK-05 (same page as EN4-12), TALK-11 (same page as EN4-11). TALK-01 and TALK-02 are two sections of one page (the UniTask README) and are kept as two cases.
+
+Cases in no cluster: EN1-30, GH-48 (reclassified after the cross-verification; they fit none of the clusters).
 
 
 ## P01. Destroyed Unity objects pass C# null checks (`?.`, `??`, `is null`, interfaces, generics), and the Editor disagrees with players
@@ -40,18 +42,16 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 
 ## P02. Async work outlives its owner (destroy, scene change, pool return, play-mode exit); tokens must be threaded by hand
 
-24 cases, 24 distinct pages.
+22 cases, 22 distinct pages.
 
 | Case | Site | Lang | Posted | Severity | What hurts | Link |
 |---|---|---|---|---|---|---|
 | EN1-25 | Unity Discussions (Technical Articles) | en | 2025-11 (a | confusion | Unity's own beginner article on async left out CancellationToken, and even experienced commenters disagree about whether Awaitable code stops when play mode exits. | [link](https://discussions.unity.com/t/introducing-asynchronous-programming-in-unity/1693772) |
 | EN1-27 | Unity Discussions | en | 2022-05 (O | bug | Cancelling an awaited Addressables load (UniTask WithCancellation) only cancels the wrapper; the load completes anyway and the handle leaks a reference count. | [link](https://discussions.unity.com/t/is-it-possible-to-cancel-the-loading-of-the-addressable-bundle/881537) |
-| EN1-30 | Unity Discussions | en | 2023-05 | bug | A DontDestroyOnLoad singleton re-binds UI references in Awake on returning to the menu scene, and those references turn 'Missing' (destroyed) right afterwards. | [link](https://discussions.unity.com/t/missing-references-on-scene-load/919269) |
 | GH-01 | GitHub Cysharp/UniTask | en | 2021-07 | bug | Coroutines die with their host object; UniTasks keep running unless every call threads a destroy token, so migration silently introduces post-destroy work and editor errors. | [link](https://github.com/Cysharp/UniTask/issues/296) |
 | GH-07 | GitHub Cysharp/UniTask | en | 2025-10 | boilerplate | No built-in disable-scoped token; users write a base MonoBehaviour that recreates a CTS on every enable and links it with the destroy token. | [link](https://github.com/Cysharp/UniTask/issues/683) |
 | GH-39 | GitHub Cysharp/UniTask | en | 2020-10 | confusion | Cancellation on destroy runs `finally`/`using` cleanup at a moment when the objects it cleans up are already destroyed, so lifetime-correct code still errors on exiting Play Mode. | [link](https://github.com/Cysharp/UniTask/issues/186) |
 | GH-40 | GitHub Cysharp/UniTask | en | 2022-05 | confusion | Even with a linked token of app-lifetime + GetCancellationTokenOnDestroy per scene view, a ForEachAwaitAsync stays 'Pending' after its scene unloads, and forcing cancellation leaves 'Canceled' entries piling up. | [link](https://github.com/Cysharp/UniTask/issues/354) |
-| GH-48 | GitHub Unity-Technologies/com.unity.netcode.gameobjects | en | 2023-09 | bug | During application quit, despawn callbacks that update other objects' NetworkVariables hit a torn-down NetworkManager and throw NullReferenceException; ordinary gameplay code (unit dies, resource released) is not teardown-aware. | [link](https://github.com/Unity-Technologies/com.unity.netcode.gameobjects/issues/2705) |
 | TALK-24 | SlideShare (Unity, Unite Copenhagen 2019) | en | 2019-09 | bug | A shipping studio's comparison: coroutines have no return values and no try/catch around yield but are tied to MonoBehaviour lifetime; async has return values and try/catch but can hide exceptions and must have its lifetime handled manually, and adding a CancellationToken did not fix the lifetime problem ('Fixed? No.'). | [link](https://www.slideshare.net/unity3d/best-practices-async-vs-coroutines-unite-copenhagen-2019) |
 | JP-06 | Qiita | ja | 2020-02 | boilerplate | Every async method needs a CancellationToken parameter threaded through by hand; forgetting one leaves work running after the GameObject dies. | [link](https://qiita.com/yaegaki/items/eceaa1e2a74fba705a10) |
 | JP-07 | Qiita | ja | 2022-09 | bug | In a live mobile social game, async work that outlives its scene throws NREs or silently loops and leaks. | [link](https://qiita.com/KyoheiOkawa/items/223368639b9a67c289d9) |
@@ -92,7 +92,7 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 
 ## P04. Exceptions in async code vanish: `async void`, `Forget()`, unawaited tasks, `ContinueWith`, entry points with no caller
 
-29 cases, 29 distinct pages.
+27 cases, 27 distinct pages.
 
 | Case | Site | Lang | Posted | Severity | What hurts | Link |
 |---|---|---|---|---|---|---|
@@ -111,7 +111,6 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 | GH-17 | GitHub Cysharp/R3 | en | 2026-04 | bug | Exceptions thrown after an await inside SelectAwait/SubscribeAwait reach neither R3's unhandled handler nor TaskScheduler.UnobservedTaskException: they disappear. | [link](https://github.com/Cysharp/R3/issues/377) |
 | GH-42 | GitHub Cysharp/R3 | en | 2025-01 | confusion | R3 has two error channels (OnErrorResume vs the terminal Result failure); `Catch` only handles the latter, so an exception the user thought was caught escapes from FirstAsync as an uncaught exception. | [link](https://github.com/Cysharp/R3/issues/284) |
 | GH-44 | GitHub firebase/quickstart-unity | en | 2020-09 | bug | A Unity API call inside a `ContinueWith` callback threw off the main thread; the exception was captured in a Task nobody observed, so the code just stopped mid-method with no log. | [link](https://github.com/firebase/quickstart-unity/issues/770) |
-| GH-47 | GitHub MirrorNetworking/Mirror | en | 2019-04 | bug | A framework-level try/catch around message handling silently ate NullReferenceExceptions thrown in user NetworkManager overrides, so bugs in game code produced no console output. | [link](https://github.com/MirrorNetworking/Mirror/issues/763) |
 | TALK-02 | GitHub Cysharp/UniTask | en | unknown (R | boilerplate | Fire-and-forget async in Unity either uses async void (outside UniTask's error routing) or needs an explicit Forget() call just to silence the compiler warning. | [link](https://github.com/Cysharp/UniTask#async-void-vs-async-unitaskvoid) |
 | TALK-04 | VContainer docs (hadashiA) | en | unknown (d | confusion | Exceptions inside DI-driven entry points (IStartable/ITickable/IAsyncStartable) have no caller to catch them; by default they only become a console log line. | [link](https://vcontainer.hadashikick.jp/integrations/entrypoint) |
 | TALK-20 | GitHub adammyhre/Unity-Utils (git-amend) | en | unknown (r | boilerplate | Plain Task has no Forget(), so fire-and-forget calls either drop exceptions or produce compiler warnings; popular tutorial authors hand-roll the helper. | [link](https://github.com/adammyhre/Unity-Utils/blob/master/UnityUtils/Scripts/Extensions/TaskExtensions.cs) |
@@ -119,7 +118,6 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 | JP-04 | Qiita | ja | 2019-02 | bug | An exception in an async method re-ran every frame because UnitySynchronizationContext did not clear the failing work item, flooding the console. | [link](https://qiita.com/mitchydeath/items/9aed03aea4d52dc60064) |
 | JP-19 | Zenn | ja | 2025-09 | boilerplate | Exceptions in VContainer entry points (IStartable) go to a scope-level handler, not to the code that triggered the screen transition. | [link](https://zenn.dev/happy_elements/articles/ea6c25070ca489) |
 | JP-31 | note | ja | 2026-02 | bug | TrySetException on a UniTaskCompletionSource that nobody awaits bypasses the intended try/catch. | [link](https://note.com/taku_c/n/n81897384404b) |
-| JP-43 | Qiita | ja | 2019-04 | confusion | An exception thrown in Awake during AddComponent/Instantiate cannot be caught by the caller and the caller continues, so a half-initialised object keeps running. | [link](https://qiita.com/kraihd/items/5f7430a304710b67b860) |
 | KR-03 | GitHub yoonjisu1201/undercover-project-team5 | ko | 2026-08 | bug | An exception inside an async init chain silently stops the flow, so every player in the session is stuck in infinite loading; the session error handler only calls Debug.LogError. | [link](https://github.com/yoonjisu1201/undercover-project-team5/issues/460) |
 | KR-11 | GitHub jaehuru/Unity3D_MultiRPG | ko | 2025-12 | bug | Login/registration flows (Unity auth + NGO multiplayer) were written as async void, so their failures cannot be awaited or caught by callers. | [link](https://github.com/jaehuru/Unity3D_MultiRPG/issues/58) |
 | CN-10 | Juejin (UWA / 侑虎科技 repost of UWA问答) | zh | 2024-11 | bug | On WeChat mini-game (WebGL) builds a large number of uncaught exceptions arrive without stack traces, so the team cannot locate them. | [link](https://juejin.cn/post/7435664279729635378) |
@@ -139,25 +137,27 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 | TALK-22 | GitHub Cysharp/MessagePipe | en | unknown (R | bug | In an in-process event bus one throwing subscriber stops delivery to all later subscribers; the opposite default (swallow) hides bugs, so each project must choose and wire the policy itself. | [link](https://github.com/Cysharp/MessagePipe#publishsubscribe) |
 | JP-44 | Qiita | ja | 2024-02 | bug | In UniRx one exception (e.g. a parse error in a UI stream) permanently killed the stream. | [link](https://qiita.com/toRisouP/items/4344fbcba7b7e8d8ce16) |
 
-## P06. Asset loading (Addressables, AssetBundles, YooAsset) reports failure through logs, status fields, generic exceptions or hangs, not through a value the caller can branch on
+## P06. Asset and scene loading (Addressables, AssetBundles, YooAsset, LoadSceneAsync) reports failure through logs, status fields, generic exceptions or hangs, not through a value the caller can branch on
 
-17 cases, 17 distinct pages.
+19 cases, 19 distinct pages.
 
 | Case | Site | Lang | Posted | Severity | What hurts | Link |
 |---|---|---|---|---|---|---|
 | EN1-16 | Unity Discussions | en | 2019-08 (O | bug | Awaiting a failed Addressables load never throws; the OP says the task awaits forever, and the OperationException lacks the inner errors. | [link](https://discussions.unity.com/t/await-addressables-loadassetasync-exceptions-not-bubbling-1-1-7/753483) |
 | EN1-17 | Unity Discussions | en | 2020-05 | confusion | A missing key is logged as an error instead of being returned or thrown in a usable way, so 'try to load and handle absence' is impossible without console spam. | [link](https://discussions.unity.com/t/how-to-handle-invalidkeyexception/756913) |
 | EN1-18 | Unity Discussions | en | 2021-07 | bug | Even the documented ResourceManager.ExceptionHandler received a generic System.Exception, so the error kind could not be distinguished. | [link](https://discussions.unity.com/t/cant-catch-invalidkeyexception-because-loadassetasync-turns-it-into-a-string/846937) |
+| EN1-19 | Unity Discussions | en | 2020-06 (O | crash | When a remote scene bundle fails to download (no internet, HTTP error), Addressables.LoadSceneAsync never completes, so the app hangs. | [link](https://discussions.unity.com/t/how-to-catch-addressables-asyncoperation-download-errors/796141) |
 | EN1-20 | Unity Discussions | en | 2023-04 | confusion | The global exception handler sees a network error while the load handle reports success (served from cache), so the two error channels disagree. | [link](https://discussions.unity.com/t/local-hosting-test-loadassetasync-returns-success-even-though-host-disabled-error/915134) |
 | EN1-27 | Unity Discussions | en | 2022-05 (O | bug | Cancelling an awaited Addressables load (UniTask WithCancellation) only cancels the wrapper; the load completes anyway and the handle leaks a reference count. | [link](https://discussions.unity.com/t/is-it-possible-to-cancel-the-loading-of-the-addressable-bundle/881537) |
 | EN1-28 | Unity Discussions | en | 2022-07 | bug | When the remote catalog host is unreachable, Addressables.InitializeAsync logs a cascade of errors that cannot be caught, and a 404 redirect served as HTML is parsed as a catalog. | [link](https://discussions.unity.com/t/how-to-fallback-on-cache-if-the-remote-path-can-not-be-reached/888738) |
 | EN1-29 | Unity Discussions | en | 2026-06 | bug | Starting the Android app offline with mixed local/remote Addressables groups leaves Localization with no locales, and every later string lookup fails with 'OperationException: SelectedLocale is null'. | [link](https://discussions.unity.com/t/hybrid-localization-addressables-no-locales-were-available-error-offline/1722523) |
+| EN1-31 | Unity Discussions | en | 2023-04 | bug | Rare network failures during additive Addressables scene loads on iOS leave a half-loaded scene and a black screen, and there is no documented recovery path or way to reproduce the failure in the Editor. | [link](https://discussions.unity.com/t/how-to-force-test-loadsceneasync-network-errors-and-recover/914947) |
 | EN2-32 | Stack Overflow | en | 2022-08 | crash | A corrupt AssetBundle ends execution with an error that the surrounding try/catch (with an empty catch) cannot intercept, so one bad file kills a mod/asset scan. | [link](https://stackoverflow.com/questions/73251491/unity-try-catch-with-assetbundle-loadfromfile-does-not-work) |
-| GH-46 | GitHub Unity-Technologies/Addressables-Sample | en | 2022-07 | bug | An exception in Unity's official Play Asset Delivery build processor is caught outside the loop and hidden because the console is cleared after build, so the AAB ships with missing bundles while the build reports success. | [link](https://github.com/Unity-Technologies/Addressables-Sample/issues/78) |
 | JP-27 | Qiita | ja | 2026-10 | bug | Addressables handles must be released the right number of times; forgetting leaks memory, and loads cancelled mid-flight complicate ownership. | [link](https://qiita.com/hiyoko-cake/items/50b675d6b0663da79a58) |
 | JP-52 | LIGHT11 (Hatena Blog) | ja | 2022-08 | boilerplate | Addressables reports failure as handle.Status == Failed with a generic OperationException; telling a network/download failure (retryable, show dialog) from other failures needs a manual walk of the InnerException chain. | [link](https://light11.hatenadiary.com/entry/2022/08/02/192445) |
 | KR-13 | GitHub doqltl179/Mu3Library_ForUnity | ko | 2026-11 | bug | Awaiting an Addressables handle via UniTask's generic IEnumerator extension never throws on failure; the wrapper returns null or an invalid handle while its own docs promise an exception. | [link](https://github.com/doqltl179/Mu3Library_ForUnity/issues/612) |
 | CN-06 | GitHub tuyoogame/YooAsset | zh | 2026-02 | bug | In a WeChat mini-game build, an asset load that keeps failing is only logged by the library; the caller gets no failure value to decide between 'ignore (cosmetic particle)' and 'block with a retry dialog (required asset)'. | [link](https://github.com/tuyoogame/YooAsset/issues/731) |
+| CN-15 | Juejin | zh | 2022-08 | bug | AsyncOperation has no error/result channel; a paused scene activation makes isDone stay false and silently stalls every later Resources/AssetBundle async load in the queue. | [link](https://juejin.cn/post/7136048336389275684) |
 | CN-19 | GitHub tuyoogame/YooAsset | zh | 2023-04 | confusion | Same failure (asset not found) has two different semantics depending on the async style: log + null vs exception. User also: 'Task 方式用的比较多，但会导致 async 扩散的到处都是，很头疼' (async spreads everywhere, a headache). | [link](https://github.com/tuyoogame/YooAsset/issues/100) |
 | CN-20 | GitHub tuyoogame/YooAsset | zh | 2025-08 | crash | A disk-full IOException during hot-update download escapes the library in production instead of becoming a download failure the game can present. | [link](https://github.com/tuyoogame/YooAsset/issues/615) |
 | CN-29 | GitHub tuyoogame/YooAsset | zh | 2025-09 | boilerplate | An asset load cannot be cancelled: releasing the handle only drops the ref count while the AssetBundle and object loads continue; cancellation has to be emulated in the game's own pool layer. | [link](https://github.com/tuyoogame/YooAsset/issues/638) |
@@ -203,18 +203,6 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 | TALK-19 | Unity Gaming Services docs | en | unknown (d | confusion | Service failures reach the game as an exception (ApiException on any unsuccessful status; module exceptions become HTTP 422 with type 'problems/invocation' and code 9009), and the stable information the client must branch on is buried in fields of that exception. | [link](https://docs.unity.com/ugs/en-us/manual/cloud-code/manual/modules/how-to-guides/error-handling) |
 | JP-42 | Qiita | ja | 2020-02 | confusion | SDK returns null for a field instead of an error because an option (PublishUserId) defaults to false. | [link](https://qiita.com/azarashin/items/b39d4092b0886735bf77) |
 | JP-47 | GS2 Docs | ja | unknown | boilerplate | A Japanese game-backend SDK for Unity reports every failure as an exception hierarchy (BadRequest, Conflict, QuotaLimitExceeded, ServiceUnavailable, NoInternetConnection, ...) and the client must read retry flags rather than rely on the type. | [link](https://docs.gs2.io/ja/articles/tech/error/) |
-
-## P09. Scene loading has no error channel; failed or partial loads hang or leave half-loaded state
-
-5 cases, 5 distinct pages.
-
-| Case | Site | Lang | Posted | Severity | What hurts | Link |
-|---|---|---|---|---|---|---|
-| EN1-19 | Unity Discussions | en | 2020-06 (O | crash | When a remote scene bundle fails to download (no internet, HTTP error), Addressables.LoadSceneAsync never completes, so the app hangs. | [link](https://discussions.unity.com/t/how-to-catch-addressables-asyncoperation-download-errors/796141) |
-| EN1-30 | Unity Discussions | en | 2023-05 | bug | A DontDestroyOnLoad singleton re-binds UI references in Awake on returning to the menu scene, and those references turn 'Missing' (destroyed) right afterwards. | [link](https://discussions.unity.com/t/missing-references-on-scene-load/919269) |
-| EN1-31 | Unity Discussions | en | 2023-04 | bug | Rare network failures during additive Addressables scene loads on iOS leave a half-loaded scene and a black screen, and there is no documented recovery path or way to reproduce the failure in the Editor. | [link](https://discussions.unity.com/t/how-to-force-test-loadsceneasync-network-errors-and-recover/914947) |
-| GH-48 | GitHub Unity-Technologies/com.unity.netcode.gameobjects | en | 2023-09 | bug | During application quit, despawn callbacks that update other objects' NetworkVariables hit a torn-down NetworkManager and throw NullReferenceException; ordinary gameplay code (unit dies, resource released) is not teardown-aware. | [link](https://github.com/Unity-Technologies/com.unity.netcode.gameobjects/issues/2705) |
-| CN-15 | Juejin | zh | 2022-08 | bug | AsyncOperation has no error/result channel; a paused scene activation makes isDone stay false and silently stalls every later Resources/AssetBundle async load in the queue. | [link](https://juejin.cn/post/7136048336389275684) |
 
 ## P10. Serialization and save/load fail silently (JsonUtility `{}`, dropped fields, PlayerPrefs defaults, missing file treated as new player)
 
@@ -266,7 +254,7 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 
 ## P12. Exceptions on IL2CPP and WebGL: throw cost, try/catch that does not catch, Enable Exceptions levels, crash on any exception
 
-21 cases, 19 distinct pages.
+19 cases, 19 distinct pages.
 
 | Case | Site | Lang | Posted | Severity | What hurts | Link |
 |---|---|---|---|---|---|---|
@@ -283,10 +271,8 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 | EN4-23 | Unity Discussions | en | 2018-06 (r | perf | An AA team found IL2CPP's automatic array bounds checks (the price of IndexOutOfRangeException) made array-heavy code 40% slower; there is no project-wide switch, so they put the attribute on all classes, which then crashed the C++ compiler ('compiler is out of heap space'). | [link](https://discussions.unity.com/t/il2cpp-global-compiler-options/703559) |
 | EN4-24 | Unity Discussions | en | 2015-11 (c | crash | After a Unity upgrade, every unhandled exception crashed a shipped iOS IL2CPP app because the old 'Fast but no Exceptions' setting changed behavior; the team first suspected the new null-check options. | [link](https://discussions.unity.com/t/il2cpp-code-generation-options/604854) |
 | GH-08 | GitHub Cysharp/UniTask | en | 2023-09 | crash | On WebGL with Enable Exceptions = None, cancelling a UniTask aborts the whole wasm runtime because cancellation is an exception. | [link](https://github.com/Cysharp/UniTask/issues/495) |
-| TALK-05 | JacksonDunstan.com | en | 2016-02 | perf | Throwing is catastrophically expensive in a Unity build (10M iterations: no-op 4 ms, try-catch 32 ms, throw 7881 ms), so exceptions cannot be used for expected failures. | [link](https://jacksondunstan.com/articles/3368) |
 | TALK-07 | JacksonDunstan.com | en | 2018-02 | perf | On IL2CPP, merely containing code that can throw adds a static-variable initialization check to the generated C++ method, costing every call even when nothing is thrown. | [link](https://www.jacksondunstan.com/articles/4545) |
 | TALK-08 | Unity Blog | en | 2015-05 | perf | IL2CPP inserts a NullCheck before member access and IL2CPP_ARRAY_BOUNDS_CHECK before indexing so that managed NullReferenceException/IndexOutOfRangeException still happen; these checks cost time in tight loops. | [link](https://unity.com/blog/engine-platform/il2cpp-internals-a-tour-of-generated-code) |
-| TALK-11 | Unity Issue Tracker | en | 2024 (affe | perf | Throwing ~10,000 exceptions in an IL2CPP player costs 730-2000 ms (vs 50-150 ms expected) on Android and desktop; not reproducible on Mono or in the Editor, so it is only found in builds. | [link](https://issuetracker.unity.com/issues/18683/throwing-a-large-number-10000-exceptions-in-an-il2cpp-build-is-excessively-resource-intensive) |
 | JP-36 | コガネブログ (Hatena Blog) | ja | 2021-08 | crash | In WebGL builds with Enable Exceptions = None, any exception (even one wrapped in try/catch) freezes the game; only visible in the browser console. | [link](https://baba-s.hatenablog.com/entry/2021/08/18/090000) |
 | JP-48 | Zenn | ja | 2026-08 | perf | Teams are unsure when to throw vs return; exceptions cannot aggregate multiple validation errors and are ~12x slower than TryParse in the Unity Editor (Mono, 20000 iterations: 5.6ms vs 65.7ms). | [link](https://zenn.dev/biwacoder/articles/fbbf12f755f5d8) |
 | CN-21 | WeChat Developer Community (微信开放社区) | zh | 2023-04 | crash | A Unity WebGL build converted to a WeChat mini-game crashes with WXUncaughtException -> abort and a stack of anonymous wasm-function indices only; no C# type, method or message is visible. | [link](https://developers.weixin.qq.com/community/develop/doc/0004acd5838c40e7a99f97a635b400) |
@@ -311,7 +297,7 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 
 ## P14. Where did it fail? Stack traces lost in IL2CPP/WebGL/async; MissingReferenceException does not name the object; logging is costly
 
-13 cases, 13 distinct pages.
+14 cases, 14 distinct pages.
 
 | Case | Site | Lang | Posted | Severity | What hurts | Link |
 |---|---|---|---|---|---|---|
@@ -325,13 +311,14 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 | GH-14 | GitHub Cysharp/UniTask | en | 2024-12 | bug | Exceptions passing through UniTask in IL2CPP builds lose line numbers in crash reporters (Sentry), so production errors cannot be located. | [link](https://github.com/Cysharp/UniTask/issues/645) |
 | GH-36 | GitHub hadashiA/VContainer | en | 2024-10 | bug | An exception thrown in a user constructor during container build shows only `LifetimeScope.Awake()` in the IL2CPP Android stack trace, so the real failing class is invisible on device. | [link](https://github.com/hadashiA/VContainer/issues/711) |
 | GH-49 | GitHub Unity-Technologies/com.unity.netcode.gameobjects | en | 2026-07 | bug | A diagnostic LogWarning added to NGO dereferenced `networkObject.name` on the failure path, turning a long-hidden soft spawn failure into a fatal NullReferenceException. | [link](https://github.com/Unity-Technologies/com.unity.netcode.gameobjects/issues/4071) |
+| JP-43 | Qiita | ja | 2019-04 | confusion | An exception thrown in Awake during AddComponent/Instantiate cannot be caught by the caller and the caller continues, so a half-initialised object keeps running. | [link](https://qiita.com/kraihd/items/5f7430a304710b67b860) |
 | JP-55 | KAYAC Engineers' Blog | ja | 2019-11 | perf | In a production project a single Debug.Log deep in nested coroutines (~40 frames) cost 5 ms+ and ~100 KB GC (about 20 ms on device) because StackTraceUtility.ExtractStackTrace runs on every log. | [link](https://techblog.kayac.com/unity-debug-log-in-deep-call-stack) |
 | CN-10 | Juejin (UWA / 侑虎科技 repost of UWA问答) | zh | 2024-11 | bug | On WeChat mini-game (WebGL) builds a large number of uncaught exceptions arrive without stack traces, so the team cannot locate them. | [link](https://juejin.cn/post/7435664279729635378) |
 | CN-22 | UWA blog (blog.uwa4d.com) | zh | 2018-06 | crash | Release IL2CPP Android crashes appear as 'Fatal signal 11 (SIGSEGV)' with raw pc addresses; no managed exception and no readable stack unless symbols from that exact build were kept. | [link](https://blog.uwa4d.com/archives/USparkle_Crash.html) |
 
-## P15. Optional values cannot be authored: `int?` is not serializable, `[Serializable]` classes cannot be null, sentinels and bool+value pairs
+## P15. Optional values cannot be authored in the Inspector (`int?`, a null `[Serializable]` class); every project writes its own optional type and drawer
 
-7 cases, 7 distinct pages.
+6 cases, 6 distinct pages.
 
 | Case | Site | Lang | Posted | Severity | What hurts | Link |
 |---|---|---|---|---|---|---|
@@ -339,11 +326,10 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 | EN1-14 | Unity Discussions | en | 2026-02 | boilerplate | int?/bool? cannot be serialized or shown in the Inspector in 2026, so optional numbers need a custom type. | [link](https://discussions.unity.com/t/please-serializing-nullable-valuetype-properly/1708491) |
 | TALK-16 | GitHub Gist | en | 2021-03 | boilerplate | Unity's serializer has no optional/nullable field, so 'this setting may be absent' is expressed with sentinel values or a separate bool; a generic wrapper was impossible before Unity 2020.1. | [link](https://gist.github.com/aarthificial/f2dbb58e4dbafd0a93713a380b9612af) |
 | TALK-17 | Unity package docs (com.unity.dt.app-ui) | en | unknown (A | boilerplate | Even Unity's own UI package needs an optional value that survives serialization and has to invent one, with the stale value still serialized behind an IsSet flag. | [link](https://docs.unity3d.com/Packages/com.unity.dt.app-ui@2.0/api/Unity.AppUI.Core.OptionalEnum-1.html) |
-| JP-34 | Zenn | ja | 2024-09 | confusion | Game code signals 'not found' with sentinel values (Vector2Int.zero), which is ambiguous; the bool-flag alternative is verbose. | [link](https://zenn.dev/qemel/articles/4beb0bcac6bbc5) |
 | JP-51 | (:3[kanのメモ帳] (Hatena Blog) | ja | 2025-05 | confusion | The language's own optional value (int?) cannot be used for designer-facing optional settings. | [link](https://kan-kikuchi.hatenablog.com/entry/Nullable) |
 | CN-32 | cnblogs | zh | 2019-07 | boilerplate | Unity's serializer cannot represent null for [Serializable] class fields, so a node type that references its own type (tree / optional child) is expanded to depth 7 and warns; 'no child' cannot be expressed directly. | [link](https://www.cnblogs.com/fzuljz/p/11168131.html) |
 
-## P16. Required Inspector references are unchecked until runtime; nullable reference types cannot see them
+## P16. Required Inspector references are unchecked until run time; nullable reference types cannot see them
 
 7 cases, 7 distinct pages.
 
@@ -393,7 +379,7 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 
 ## P19. No team convention for failures: throw, return a flag, log and continue, or swallow; checks are forgotten and only reviews catch them
 
-13 cases, 13 distinct pages.
+14 cases, 14 distinct pages.
 
 | Case | Site | Lang | Posted | Severity | What hurts | Link |
 |---|---|---|---|---|---|---|
@@ -407,6 +393,7 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 | TALK-23 | Sentry Blog | en | 2022-09 | boilerplate | try/catch scattered through game code duplicates logging and still misses exceptions; teams lack a single place where every failure is recorded and reported. | [link](https://blog.sentry.io/unity-exception-handling-a-beginners-guide) |
 | TALK-28 | SS3D dev guide (GitBook; open-source Unity game RE-SS3D/SS3D) | en | unknown (g | bug | An open-source Unity team codifies 'log and return null' as the house error convention, so every caller has to null-check results and failures surface only as console lines. | [link](https://ss3d.gitbook.io/dev-guide/guidelines/the-c-style-guide/declarations/common-patterns-and-structure) |
 | JP-18 | Qiita | ja | 2023-12 | boilerplate | Exceptions used for expected game outcomes (target not awake) interrupt the Editor and feel too heavy. | [link](https://qiita.com/mijinko88/items/c400dfd0da28afc13ff3) |
+| JP-34 | Zenn | ja | 2024-09 | confusion | Game code signals 'not found' with sentinel values (Vector2Int.zero), which is ambiguous; the bool-flag alternative is verbose. | [link](https://zenn.dev/qemel/articles/4beb0bcac6bbc5) |
 | JP-46 | エクスプラボ (blog) | ja | 2020-12 | bug | Developers silence errors with empty catch blocks ('エラーを見たくないから'), so failures become invisible. | [link](https://ekulabo.com/error-handling) |
 | KR-10 | GitHub lupinJ/DungeonExplorer | ko | 2026-02 | bug | `SomethingAsync().Forget()` without a token keeps running after the object is destroyed or the scene changes; the same omission reappears in new code after each review. | [link](https://github.com/lupinJ/DungeonExplorer/issues/3) |
 | CN-33 | Juejin | zh | 2026-10 | confusion | In ET, failures travel as integer codes in IResponse.Error; whether a Call throws RpcException or returns the error response depends on a per-call NeedException flag plus ErrorCore.IsRpcNeedThrowException; a missing error response degrades into a 40 s timeout. | [link](https://juejin.cn/post/7694949059409395775) |
@@ -428,9 +415,9 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 | CN-06 | GitHub tuyoogame/YooAsset | zh | 2026-02 | bug | In a WeChat mini-game build, an asset load that keeps failing is only logged by the library; the caller gets no failure value to decide between 'ignore (cosmetic particle)' and 'block with a retry dialog (required asset)'. | [link](https://github.com/tuyoogame/YooAsset/issues/731) |
 | CN-18 | Juejin | zh | 2026-06 | boilerplate | Server error codes (session expired, insufficient resources, item missing, too frequent, maintenance, version mismatch) get checked ad hoc in every feature; disconnect/reconnect/timeout logic scatters across business systems. | [link](https://juejin.cn/post/7649934594186215464) |
 
-## P21. Handled failures are invisible to QA and telemetry; crash reporters count Unity exceptions as non-fatal
+## P21. Handled failures are invisible: `catch` blocks in libraries and tools hide them from developers, QA and telemetry; crash reporters count Unity exceptions as non-fatal
 
-7 cases, 7 distinct pages.
+9 cases, 9 distinct pages.
 
 | Case | Site | Lang | Posted | Severity | What hurts | Link |
 |---|---|---|---|---|---|---|
@@ -438,6 +425,8 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 | EN2-19 | Stack Overflow | en | 2017-03 | confusion | A shipped mobile game reports handled failures by email from each try/catch, and the developer wants the same for every exception, including plugin code. | [link](https://stackoverflow.com/questions/42952371/catch-all-exception-in-unity) |
 | EN2-26 | Stack Overflow | en | 2019-03 | confusion | Crashlytics records Unity's unhandled managed exceptions as non-fatal custom exceptions, so a release's crash-free-users metric hides games that crash to the home screen. | [link](https://stackoverflow.com/questions/55267251/how-to-treat-unmanaged-unity-exceptions-as-crashes-instead-of-non-fatals-i) |
 | EN4-10 | Stack Overflow | en | 2020-05 | bug | In a shipped WebGL app, exceptions often never reach crash reporting (Sentry), and catching them in managed code to forward them also fails. | [link](https://stackoverflow.com/questions/61630115) |
+| GH-46 | GitHub Unity-Technologies/Addressables-Sample | en | 2022-07 | bug | An exception in Unity's official Play Asset Delivery build processor is caught outside the loop and hidden because the console is cleared after build, so the AAB ships with missing bundles while the build reports success. | [link](https://github.com/Unity-Technologies/Addressables-Sample/issues/78) |
+| GH-47 | GitHub MirrorNetworking/Mirror | en | 2019-04 | bug | A framework-level try/catch around message handling silently ate NullReferenceExceptions thrown in user NetworkManager overrides, so bugs in game code produced no console output. | [link](https://github.com/MirrorNetworking/Mirror/issues/763) |
 | TALK-13 | Firebase docs (Google) | en | unknown (d | confusion | In Unity an uncaught managed exception does not crash the game, so by default crash reporters count it as non-fatal and it stays out of crash-free statistics and alerts; caught exceptions are only uploaded with the next fatal report or restart. | [link](https://firebase.google.com/docs/crashlytics/unity/customize-crash-reports) |
 | JP-29 | KAYAC Engineers' Blog | ja | 2023-12 | confusion | QA/bug reports from devices lack the failure context; many client failures never reach a log. | [link](https://techblog.kayac.com/unity-app-log) |
 | CN-31 | cnblogs | zh | 2019-07 | confusion | Because Unity logs exceptions and keeps running, failures are invisible to QA on devices and to the team after launch ('游戏正式上线以后，我们很难拿到用户的错误日志'). | [link](https://www.cnblogs.com/wang-jin-fu/p/11263310.html) |
@@ -456,7 +445,7 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 | GH-22 | GitHub vkhorikov/CSharpFunctionalExtensions | en | 2021-04 | boilerplate | Async extension methods exist per awaitable type; supporting ValueTask means duplicating the whole async surface. | [link](https://github.com/vkhorikov/CSharpFunctionalExtensions/issues/281) |
 | GH-23 | GitHub vkhorikov/CSharpFunctionalExtensions | en | 2022-08 | bug | Large overload sets of sync/async extension methods (Tap, Ensure) become ambiguous for async lambdas after a minor update, breaking builds. | [link](https://github.com/vkhorikov/CSharpFunctionalExtensions/issues/439) |
 | GH-24 | GitHub vkhorikov/CSharpFunctionalExtensions | en | 2019-08 | confusion | Maybe<T> competes with nullable reference types; NRT are warnings only and extension methods must be duplicated for class/struct. | [link](https://github.com/vkhorikov/CSharpFunctionalExtensions/issues/139) |
-| GH-25 | GitHub louthy/language-ext | en | 2025-12 | bug | language-ext v5 relies on static abstract members and targets .NET 10, so it cannot be used in Unity at all. | [link](https://github.com/louthy/language-ext/issues/1524) |
+| GH-25 | GitHub louthy/language-ext | en | 2025-12 | bug | language-ext v5 relies on static abstract members and targets .NET 10 only, so it cannot be used in Unity 6 (.NET Standard 2.1). Research B (#125, research-b-design-space.md:26) compiled and ran v5 on Unity 7000.0.0a23. | [link](https://github.com/louthy/language-ext/issues/1524) |
 | GH-28 | GitHub louthy/language-ext | en | 2022-02 | boilerplate | NuGet-only distribution: Unity users unpack DLLs by hand and hit missing System.Memory/System.Buffers/System.Threading.Tasks.Extensions references. | [link](https://github.com/louthy/language-ext/issues/992) |
 | GH-29 | GitHub louthy/language-ext | en | 2019-12 | perf | Wanting only Option/Either drags in a 7.5 MB assembly. | [link](https://github.com/louthy/language-ext/issues/673) |
 | GH-30 | GitHub mcintyre321/OneOf | en | 2022-08 | bug | default(OneOf<...>) is a valid but empty struct whose Value is null, invisible to nullable analysis. | [link](https://github.com/mcintyre321/OneOf/issues/128) |
@@ -468,3 +457,10 @@ Generated from [`evidence.jsonl`](evidence.jsonl). Every case is a page that a r
 | TALK-21 | GitHub Gist | en | 2024-07 | boilerplate | A Unity dev wanting errors-as-values ends up writing Result<TException>/Result<TValue,TException> plus Try.Invoke wrappers (including TryInvoke for UnityEvent) from scratch, and is unhappy with the ergonomics of the result. | [link](https://gist.github.com/Lachee/df07eede31e62bd129b93e2f9ec408ca) |
 | JP-35 | GitHub mochi-neko/Relent | en | 2023-03 | boilerplate | Japanese Unity developer built a Result + 'UncertainResult' + resilience (retry/timeout/bulkhead) library for HTTP-heavy LLM API clients because null/exception handling was not explicit. | [link](https://github.com/mochi-neko/Relent) |
 | CN-33 | Juejin | zh | 2026-10 | confusion | In ET, failures travel as integer codes in IResponse.Error; whether a Call throws RpcException or returns the error response depends on a per-call NeedException flag plus ErrorCore.IsRpcNeedThrowException; a missing error response degrades into a 40 s timeout. | [link](https://juejin.cn/post/7694949059409395775) |
+
+## No cluster
+
+| Case | Site | Lang | Posted | Severity | What hurts | Link |
+|---|---|---|---|---|---|---|
+| EN1-30 | Unity Discussions | en | 2023-05 | bug | A DontDestroyOnLoad singleton re-binds UI references in Awake on returning to the menu scene, and those references turn 'Missing' (destroyed) right afterwards. | [link](https://discussions.unity.com/t/missing-references-on-scene-load/919269) |
+| GH-48 | GitHub Unity-Technologies/com.unity.netcode.gameobjects | en | 2023-09 | bug | During application quit, despawn callbacks that update other objects' NetworkVariables hit a torn-down NetworkManager and throw NullReferenceException; ordinary gameplay code (unit dies, resource released) is not teardown-aware. | [link](https://github.com/Unity-Technologies/com.unity.netcode.gameobjects/issues/2705) |

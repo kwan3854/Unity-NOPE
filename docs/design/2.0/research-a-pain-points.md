@@ -13,32 +13,40 @@ Every statement carries one of three labels: **measured** (an experiment in
 [`experiments/`](experiments/) with its command, environment and raw output), **cited** (a URL with its access date, or a
 repository path and line), or **inference** (reasoning from the other two). Web cases are cited by id (`EN1-01`, `JP-07`, …).
 Each id resolves to a row of [`research-a/evidence.jsonl`](research-a/evidence.jsonl) with the URL, the verbatim excerpt
-and the access date, and [`research-a/evidence.md`](research-a/evidence.md) lists all 284 cases by cluster.
+and the access date, and [`research-a/evidence.md`](research-a/evidence.md) lists all 282 cases by cluster.
 
 ## Summary
 
-1. **The biggest pains are async and lifetime failures, not synchronous error values.** Of 284 cases (178 English, 55
-   Japanese, 33 Chinese, 18 Korean), the top clusters are exceptions that vanish in async code (P04, 29 pages), destroyed
-   objects passing C# null checks (P01, 26), async work outliving its owner (P02, 24), build-only stripping and AOT
-   crashes (P11, 23, 17 of them crashes) and asset/scene loading without a failure value (P06, 22). P02–P04 together are
-   67 cases in all four languages.
-2. **The moat exists but is narrow** (A3.2). A UPM bridge on CFE can ship analyzers, Unity API adapters, lifetime
-   helpers and a Console-friendly logger. It cannot change four things in CFE's core types that the evidence ranks high:
-   `Maybe<T>` as an Inspector field (CFE's `readonly` fields are never serialized, measured on all versions), a
-   `Maybe` that treats destroyed objects as None on the default path (CFE tests reference null), cancellation as an
-   outcome of its own, and a structured error with a creation site as the default instead of `string`.
+1. **The biggest pains are async and lifetime failures, not synchronous error values.** Of 282 cases (176 English, 55
+   Japanese, 33 Chinese, 18 Korean), the top clusters are exceptions that vanish in async code (P04, 27 pages), destroyed
+   objects passing C# null checks (P01, 26), build-only stripping and AOT crashes (P11, 23, 17 of them crashes), async
+   work outliving its owner (P02, 22), and, tied at 19, asset/scene loading without a failure value (P06) and exceptions
+   on IL2CPP and WebGL (P12). P02–P04 together are 62 pages in all four languages. P11 and P02 differ by one page.
+   Optional values in the Inspector (P15) has 6 pages, among the smallest clusters.
+2. **The moat is narrower than the first version of this report said** (A3.2, corrected after the cross-verification).
+   A UPM bridge on CFE can ship analyzers, Unity API adapters, lifetime helpers, a Console-friendly logger, and also an
+   Inspector-serializable optional: CFE 3.7.0's own `Maybe<T>` is never serialized (`private readonly` fields), but a
+   thin wrapper with implicit conversions to and from it round-trips (cited: measured by the cross-verification in the
+   6000.0.85f2 Editor). One core-type difference remains, for `Maybe` only: a `Maybe` that treats destroyed objects as
+   None on the default path (CFE tests reference null), at the price of a value that turns from Some to None a frame
+   later. Cancellation as an outcome is a core-type difference only if `Result` gets a third state; a structured
+   default error is an ergonomic default, not something a bridge cannot offer. Splitting ownership (CFE's `Result`
+   plus a Unity-native `Maybe` and Unity packages) is an option the synthesis has to weigh.
 3. **Fake null is uniform across runtimes and detectable without `UnityEngine`** (A2.2, 14 targets). A dead object is a
    non-null reference; only `==`, `if (x)` and `x.Equals(null)` see it. `x is null || x.Equals(null)` detects every dead
-   and fake object on every target, so an engine-free core can own Unity null, but must check at use time. The Editor
+   and fake object on every target, so an engine-free core can own Unity null, but must check at use time and, for an
+   interface or `object` `T`, check the runtime type before calling `Equals(null)`. The Editor
    alone creates fake nulls for unassigned built-in fields and `GetComponent<built-in>` misses; development players throw
    `NullReferenceException` like release players.
-4. **An Inspector-authorable optional must be a non-`readonly` struct with private `[SerializeField]` fields** (A2.3). That
+4. **An Inspector-authorable optional must be a non-`readonly` struct with non-`readonly` serialized fields** (private
+   `[SerializeField]` fields keep the C# API immutable; public fields and `[field: SerializeField]` also serialize) (A2.3). That
    layout round-trips on 6000.0, 6000.3 and 7000.0 and in IL2CPP players (High stripping on 6000.0) without `link.xml`; one
    open-generic drawer draws every `Maybe<T>`; `readonly`, `init` and positional records are dropped silently. An
    engine-free assembly can only do this as source with `#if UNITY_5_3_OR_NEWER [SerializeField]` or with public fields.
 5. **Lifetime tokens have traps a library can absorb** (A2.4): without a token every `Awaitable`/UniTask/`Task` await
    resumes on a destroyed object; `destroyCancellationToken` read first in `OnDestroy`, or on a never-active object, is
-   never cancelled; `Awaitable.FromAsyncOperation` ignores its token; a throwing fire-and-forget `async Awaitable`
+   never cancelled; `Awaitable.FromAsyncOperation` ignores a token cancelled after the call (a token cancelled
+   before it makes the call throw); a throwing fire-and-forget `async Awaitable`
    reports nothing; new Unity 7 projects disable domain reload, so `Task` loops run into the next play session.
 6. **Throwing is three orders of magnitude slower than returning a failure on every player** (A2.1, timed on a quiet
    machine). A throw caught one frame up costs 1.3 µs (Mono) to 9.6 µs (IL2CPP 6000.0) and 300–2,400 B; a returned
@@ -52,8 +60,8 @@ and the access date, and [`research-a/evidence.md`](research-a/evidence.md) list
    a link in the message. In players, IL2CPP traces have no lines and CoreCLR release players print no trace for
    `Debug.LogError`, so a `[CallerFilePath]`/`[CallerLineNumber]` site stored in the error value is the only location that
    survives.
-9. **Unity 6 sets the floor** (A2.5): users' code is C# 9; analyzers must target Roslyn 4.3.1 (a newer build is dropped
-   with only `CS9057`); an analyzer next to the runtime asmdef reaches `Assembly-CSharp`; generic attributes crash the
+9. **Unity 6 sets the floor** (A2.5): users' code is C# 9; analyzers must target Roslyn 4.3.1 or older (3.8.0 and 4.3.1
+   load; 4.4.0 and newer are dropped with only `CS9057`); an analyzer next to the runtime asmdef reaches `Assembly-CSharp`; generic attributes crash the
    6000.0 IL2CPP build; interceptors and `[OverloadResolutionPriority]` are ignored on 6000.0. On 7000.0.0a23 the
    OpenUPM route for CFE works, but project-level NuGet DLLs are not loaded by the Editor.
 10. **Not measured:** WebGL and mobile players, the time cost of fake-null checks and of logging in players, analyzer
@@ -85,16 +93,30 @@ and the access date, and [`research-a/evidence.md`](research-a/evidence.md) list
   (`verified: api`: Discourse JSON, Stack Exchange API, GitHub API, Qiita API, the Reddit archive), with a concrete
   problem, a verbatim excerpt, the workaround people used and what that workaround costs. Search-result snippets were not
   admitted. Non-English excerpts are kept in the original language with an English translation (`excerpt_en`).
-- **Result.** 284 cases: 178 English, 55 Japanese, 33 Chinese, 18 Korean, posted between 2012 and 2026-12. A spot check
+- **Result.** 282 cases: 176 English, 55 Japanese, 33 Chinese, 18 Korean, posted between 2012 and 2026-12. A spot check
   re-opened 7 random cases and found the excerpts verbatim.
-- **Clustering.** Every case was assigned to one or two of 20 clusters (`P01` … `P22`; P09 and P16 were merged into
-  neighbours while clustering) by the lead from the case's `pain` field; the map is the `clusters` field of
-  `evidence.jsonl`.
+- **Cross-verification.** An independent review of this report ([review 6247437163 on PR #132](https://github.com/kwan3854/Unity-NOPE/pull/132#pullrequestreview-6247437163),
+  2026-12-09) opened 44 cited pages: all exist and every excerpt matched; 12 more (Unity Discussions, Reddit) refused
+  automated access. It found two exact URL duplicates (TALK-05 = EN4-12, TALK-11 = EN4-11; removed, so 284 became
+  282; TALK-01 and TALK-02 are two sections of one README and stay two cases, 281 pages), five misclassified cases and
+  a cluster merge that doubled P15. All are corrected in this version.
+- **Clustering.** Every case was assigned to one or two of 21 clusters (`P01` … `P22`; P09, scene loading, was merged
+  into P06 while clustering) by the lead from the case's `pain` field; the map is the `clusters` field of
+  `evidence.jsonl`. Corrections after the cross-verification: P16 (required references) is separate from P15 (optional
+  values) again; JP-34 (a sentinel return value, no Inspector involved) moved from P15 to P19; GH-47 and GH-46 (library
+  and build-tool `catch` blocks that hide failures, synchronous code) moved from P04 and P06 to P21; JP-43 (an exception
+  in `Awake` does not reach the caller of `AddComponent`, synchronous) moved from P04 to P14; GH-48 and EN1-30
+  (synchronous teardown and scene-change problems, neither async work nor a load failure) left P02 and P06 and are in
+  no cluster. The review named GH-48 for P02 and both for P06; removing EN1-30 from P02 is this report's own
+  application of the same rule. CN-10 stays in P04 and P14 but is no longer quoted for P04, because its main subject
+  is missing stack traces.
 - **Frequency signal.** For each cluster: the number of **distinct pages** (independent sources) and the number of
   **languages** in which it appears. Engagement on the page (views, likes, votes, comments) is recorded per case in
   `signal` but not summed, because sites count differently. **Inference:** distinct pages measure how often a problem is
   written about, not how many developers hit it; the agents searched for failure-handling topics, so the counts compare
-  clusters with each other but say nothing about failure handling against other Unity problems.
+  clusters with each other but say nothing about failure handling against other Unity problems. Distinct pages are
+  not distinct authors: P03 repeats two authors (toRisouP, neuecc), P05, P12, P19 and P22 one or two each, and P06
+  holds five YooAsset issues, P04 five UniTask issues, P22 five CFE issues (cited, `evidence.jsonl` `author` and `url`).
 - **Severity** is one label per case: `crash` (the process or the build stops), `bug` (wrong behaviour that ships),
   `boilerplate` (correct code costs repeated manual work), `perf`, or `confusion` (time lost understanding the platform).
   **Who suffers** is `solo`, `mid` (a team), `large` (a studio with many teams or a big live game), `any` (the case states
@@ -132,46 +154,50 @@ Behaviour (which value, which exception, which frame) does not depend on load, a
 
 ### Ranked table
 
-Ranked by distinct pages. "Severity" and "Who" count the cases of the cluster. P22 is not a Unity pain but a reason why
-existing libraries are not adopted; it is listed last and ranked separately.
+Ranked by distinct pages; clusters with the same count share a rank. "Severity" and "Who" count every case of the
+cluster (`unknown` included). P22 is not a Unity pain but a reason why existing libraries are not adopted; it is listed
+last and ranked separately. Counts are after the corrections of the cross-verification (see Method); before them P04
+had 29 pages, P02 24, P06 22 and P15 14 (with P16 merged in). P11 (23) and P02 (22) differ by one page, so their order
+is not robust.
 
 | # | Pain (cluster) | Pages | Languages | Years | Severity | Who | Workarounds seen, and their cost |
 |---|---|---|---|---|---|---|---|
-| 1 | **P04** Exceptions in async code vanish: `async void`, `Forget()`, unawaited tasks, `ContinueWith`, entry points with no caller | 29 | en ja ko zh | 2017–2026 | bug 15, confusion 9, boilerplate 4, crash 1 | solo 10, any 10, mid 5, large 1 | Global `UniTaskScheduler.UnobservedTaskException` / `TaskScheduler.UnobservedTaskException` / `AppDomain` hooks that only log; `Forget()` on every call; try/catch around every Unity entry point (CN-10); `-warnaserror` in every asmdef so unawaited calls fail (CN-16); `ContinueWithOnMainThread` and re-log extensions on every SDK call (EN2-25). Cost: discipline on every call; the report arrives at GC time or never (GH-04), and the compiler warning does not fire through interfaces (GH-03) |
-| 2 | **P01** Destroyed Unity objects pass C# null checks (`?.`, `??`, `is null`, interfaces, generics); Editor and players disagree | 26 | en ja ko zh | 2012–2026 | bug 16, confusion 5, perf 3, boilerplate 2 | any 10, mid 7, solo 6, large 1 | Team rules that ban `?.`/`??`/`is null` on `UnityEngine.Object` (CN-01, CN-23) backed by Rider/UNT0008 warnings (JP-12, TALK-15); a `ToNullable()` call after every lookup, enforced in review (EN1-01); `IsNullOrDestroyed` helpers for interfaces (EN1-05, JP-13); `TryGetComponent`. Cost: two null idioms per type family, review rules, and general .NET Option types that report a destroyed object as present (EN2-29) |
-| 3 | **P02** Async work outlives its owner (destroy, scene change, pool return, play-mode exit); tokens threaded by hand | 24 | en ja ko zh | 2019–2026 | bug 14, boilerplate 6, confusion 4 | solo 8, mid 7, any 7, large 1 | Pass `destroyCancellationToken` / `GetCancellationTokenOnDestroy()` into every call (GH-01, KR-10); linked token sources per view (GH-40); `CancellableBehaviour` base classes (GH-07); per-lease token sources in pools (KR-18); static token registries (CN-25). Cost: a signature change per method, and a reviewer who catches each omission (KR-10) |
-| 4 | **P11** Build-only failures from stripping and AOT (reflection serializers, DI, generic value types) with misleading or no diagnostics | 23 | en ja ko zh | 2017–2026 | crash 17, bug 6 | mid 10, solo 5, any 3, large 2 | Hand-written or generated `link.xml`, dummy references, `AotHelper.Ensure…` calls, `[Preserve]`, stripping back to Minimal, scripting backend back to Mono (JP-23). Cost: failures found on device, per-type maintenance, and `link.xml` entries that silently do nothing (CN-11, CN-13) |
-| 5 | **P06** Asset and scene loading (Addressables, AssetBundles, YooAsset, `LoadSceneAsync`) report failure through logs, status fields, generic exceptions or hangs, not a value | 22 | en ja ko zh | 2019–2026 | bug 14, crash 3, confusion 3, boilerplate 2 | mid 14, solo 5 | Wrap the handle in a `TaskCompletionSource` that calls `SetException` (EN1-16); pre-check with `LoadResourceLocationsAsync` (EN1-17); a global `ResourceManager.ExceptionHandler` (EN1-28); walk `InnerException` chains for `RemoteProviderException` (JP-52); timeouts through OCE (CN-06); a second, home-made loader for start-up (EN1-29). Cost: two calls per load, string matching, a duplicate subsystem |
-| 6 | **P12** Exceptions on IL2CPP and WebGL: throw cost, try/catch that does not catch, "Enable Exceptions" levels, crash on any exception | 19 | en ja zh | 2015–2026 | perf 10, crash 7, bug 2, confusion 2 | any 12, mid 4 | Error codes or `Either` for expected failures (EN4-12, TALK-05, JP-48); ship "Explicitly Thrown Exceptions Only" and accept the cost (CN-26) or ship "None"/"Fast but no Exceptions" and crash on any exception (EN4-13); `[Il2CppSetOption]` on hot types (EN4-23). Cost: a project-wide trade-off between catchability and size/speed, taken once and hard to reverse |
-| 7 | **P07** Network requests (`UnityWebRequest`, `WWW`, sockets) have coarse or shifting error channels; offline and timeouts are not failures | 15 | en ja ko zh | 2013–2025 | bug 8, confusion 4, boilerplate 3 | solo 8, mid 3 | `switch` on `UnityWebRequest.result` (EN2-01); home-made `(bool, string)` tuples per helper (CN-17); wrapper clients with retry and one error method (JP-28, JP-45); `try`/`catch UnityWebRequestException` under UniTask (GH-13); reflection into an internal error enum (JP-15). Cost: every project builds its own HTTP result type |
-| 8 | **P03** Cancellation is an exception: every catch must filter it, styles mix, timeouts look like cancellation, cleanup runs late | 14 | en ja | 2019–2026 | bug 5, boilerplate 3, confusion 3, crash 2, perf 1 | any 6, solo 4, large 2 | `catch (Exception e) when (!(e is OperationCanceledException))` in every method (JP-01, JP-02, TALK-25); `SuppressCancellationThrow()`, which works only on the source call (TALK-01); `FinallyWithoutCancel` extensions (GH-06); polling `IsCancellationRequested` (GH-08). Cost: easy-to-forget boilerplate; with exceptions disabled on WebGL, cancellation cannot propagate at all (GH-08) |
-| 9 | **P15** The Inspector has no nullability: optional values cannot be authored (`int?`, null `[Serializable]` classes), required references are unchecked until run time | 14 | en ja zh | 2019–2026 | boilerplate 8, confusion 5, bug 1 | mid 6, solo 4, any 3, large 1 | Home-made `Optional<T>` / `UnityNullable<T>` structs with a `PropertyDrawer` (TALK-16, EN1-14), Unity's own package-private versions (TALK-17), Odin Inspector, sentinels such as `default()` or an index meaning "null" (EN1-13), `[RequireComponent]` and `OnValidate` (EN2-41). Cost: every project writes its own type and drawer |
-| 10 | **P17** Three async models with different failure semantics: coroutines (no result, no try/catch around `yield`), `Task`/UniTask, `Awaitable` gaps | 14 | en ja ko zh | 2015–2025 | bug 7, boilerplate 4, confusion 3 | any 5, unknown 4, solo 3, mid 2 | Callbacks or public fields to get a coroutine's result (EN2-14, KR-07); `Coroutine<T>` wrappers that store the exception (CN-28); forking a plugin to surface errors (CN-05); `Awaitable` wrapped in `Task` for `WhenAll`, "at the cost of an allocation" (TALK-09). Cost: conversions and a different failure rule per model |
-| 11 | **P14** Where did it fail? Stack traces lost in IL2CPP/WebGL/async; `MissingReferenceException` does not name the object; logging is costly | 13 | en ja zh | 2015–2026 | bug 6, confusion 3, perf 2, boilerplate 1, crash 1 | mid 7, large 2, any 2, solo 2 | Keep symbol files per build and match build GUIDs (EN4-22, CN-22); development builds to reproduce; a debug-only proxy that remembers the object's name (EN1-07); stack trace logging set to None for speed (JP-55); external loggers (EN4-16, EN4-21). Cost: per-build symbol management, and release builds without lines |
-| 12 | **P19** No team convention for failures: throw, return a flag, log and continue, or swallow | 13 | en ja ko zh | 2016–2026 | bug 5, boilerplate 4, confusion 4 | solo 6, mid 4, any 3 | Style guides ("log an error, then return null", TALK-28), home-made `Either`/result types (TALK-06, TALK-21, JP-18), `bool` + `out ErrorInfo` (EN2-10), review checklists (KR-10). Cost: each team invents a convention that the compiler does not check |
-| 13 | **P08** Platform services (Firebase, IAP, auth, social, backend SDKs) report failures as opaque strings, bools, exception hierarchies or not at all | 12 | en ja | 2014–2024 | confusion 7, bug 2, crash 2, boilerplate 1 | solo 8, mid 3 | `ContinueWithOnMainThread`, unwrapping `AggregateException` before `Result` (EN2-18); connectivity events instead of errors (EN2-21); a third "reported success but failed" state (EN2-22). Cost: one error model per SDK |
-| 14 | **P10** Serialization and save/load fail silently (`JsonUtility` `{}`, dropped fields, `PlayerPrefs` defaults, a missing file treated as a new player) | 11 | en ja ko | 2015–2026 | bug 8, confusion 2, crash 1 | solo 6, any 4 | Wrapper objects for top-level arrays (EN2-03), Newtonsoft instead of `JsonUtility`, explicit `PlayerPrefs.Save()` (EN2-34), hashes to detect damaged saves (EN2-06), validation after load. Cost: data loss that nobody is told about |
-| 15 | **P13** Log wrappers break Console navigation: double-click opens the wrapper | 10 | en ja ko zh | 2017–2025 | boilerplate 5, confusion 5 | any 6, mid 2 | Compile the logger into a DLL (EN4-01, JP-37); `[OnOpenAsset]` hooks that reflect into `ConsoleWindow` internals (CN-03, CN-04, KR-02); an undocumented class-name convention (JP-38); the paid Editor Console Pro. Cost: a build step or reliance on internals |
-| 15 | **P20** Turning failures into player-facing outcomes: error codes, messages, retry / popup / return-to-title in one place | 10 | en ja ko zh | 2013–2026 | bug 4, boilerplate 3, confusion 3 | mid 4, solo 3, large 2 | A central network-state manager with common handling and per-module forwarding (CN-18); an error scene instead of `Application.Quit()` (JP-49); exception hierarchies built from `UnityWebRequest.Result` (EN2-24); string code catalogs (EN2-13). Cost: designed from scratch per project |
-| 17 | **P21** Handled failures are invisible to QA and telemetry; crash reporters count Unity exceptions as non-fatal | 7 | en ja zh | 2013–2023 | confusion 6, bug 1 | mid 5 | `Application.logMessageReceived` hooks that forward errors (EN2-16, EN2-19, JP-29), an in-game error popup for QA (CN-31), `Crashlytics.ReportUncaughtExceptionsAsFatal` (TALK-13) |
-| 18 | **P05** One exception ends a reactive stream or stops other subscribers | 6 | en ja | 2018–2024 | bug 4, confusion 2 | any 3 | Catch before the stream (GH-18). R3 changed the model: errors go to `OnErrorResume`, completion is `OnCompleted(Result)` (TALK-03, JP-44); MessagePipe stops later subscribers unless a filter catches (TALK-22) |
-| 19 | **P18** Continuations resume off the main thread (SDK callbacks, `ContinueWith`, `ConfigureAwait(false)`) | 6 | en ja | 2017–2024 | bug 4, crash 2 | mid 2, any 2, solo 2 | `ContinueWithOnMainThread` (GH-43, GH-44), `ConfigureAwait(true)` (GH-11), posting to the captured `SynchronizationContext` (JP-50). Cost: a week of debugging in GH-43 |
-| – | **P22** Existing Result/Option libraries do not fit Unity: NuGet-only or .NET 10-only, size, allocation, string errors, empty `default`, overload ambiguity, foreign style, Unity null | 20 | en zh | 2019–2026 | bug 7, boilerplate 6, confusion 4, perf 3 | unknown 8, solo 5, any 4 | Stay on old versions (GH-23, GH-25), copy DLLs out of NuGet packages by hand (GH-28), fork (GH-35), write a home-made type "that I find myself adding to all my projects" (EN2-29) |
+| 1 | **P04** Exceptions in async code vanish: `async void`, `Forget()`, unawaited tasks, `ContinueWith`, entry points with no caller | 27 | en ja ko zh | 2017–2026 | bug 14, confusion 8, boilerplate 4, crash 1 | solo 10, any 8, mid 5, unknown 3, large 1 | Global `UniTaskScheduler.UnobservedTaskException` / `TaskScheduler.UnobservedTaskException` / `AppDomain` hooks that only log; `Forget()` on every call; try/catch around every Unity entry point (CN-10); `-warnaserror` in every asmdef so unawaited calls fail (CN-16); `ContinueWithOnMainThread` and re-log extensions on every SDK call (EN2-25). Cost: discipline on every call; the report arrives at GC time or never (GH-04), and the compiler warning does not fire through interfaces (GH-03) |
+| 2 | **P01** Destroyed Unity objects pass C# null checks (`?.`, `??`, `is null`, interfaces, generics); Editor and players disagree | 26 | en ja ko zh | 2012–2026 | bug 16, confusion 5, perf 3, boilerplate 2 | any 10, mid 7, solo 6, unknown 2, large 1 | Team rules that ban `?.`/`??`/`is null` on `UnityEngine.Object` (CN-01, CN-23) backed by Rider/UNT0008 warnings (JP-12, TALK-15); a `ToNullable()` call after every lookup, enforced in review (EN1-01); `IsNullOrDestroyed` helpers for interfaces (EN1-05, JP-13); `TryGetComponent`. Cost: two null idioms per type family, review rules, and general .NET Option types that report a destroyed object as present (EN2-29) |
+| 3 | **P11** Build-only failures from stripping and AOT (reflection serializers, DI, generic value types) with misleading or no diagnostics | 23 | en ja ko zh | 2017–2026 | crash 17, bug 6 | mid 10, solo 5, any 3, unknown 3, large 2 | Hand-written or generated `link.xml`, dummy references, `AotHelper.Ensure…` calls, `[Preserve]`, stripping back to Minimal, scripting backend back to Mono (JP-23). Cost: failures found on device, per-type maintenance, and `link.xml` entries that silently do nothing (CN-11, CN-13) |
+| 4 | **P02** Async work outlives its owner (destroy, scene change, pool return, play-mode exit); tokens threaded by hand | 22 | en ja ko zh | 2019–2026 | bug 12, boilerplate 6, confusion 4 | any 7, solo 7, mid 6, large 1, unknown 1 | Pass `destroyCancellationToken` / `GetCancellationTokenOnDestroy()` into every call (GH-01, KR-10); linked token sources per view (GH-40); `CancellableBehaviour` base classes (GH-07); per-lease token sources in pools (KR-18); static token registries (CN-25). Cost: a signature change per method, and a reviewer who catches each omission (KR-10) |
+| 5 | **P06** Asset and scene loading (Addressables, AssetBundles, YooAsset, `LoadSceneAsync`) report failure through logs, status fields, generic exceptions or hangs, not a value | 19 | en ja ko zh | 2019–2026 | bug 11, confusion 3, crash 3, boilerplate 2 | mid 12, solo 4, unknown 2, any 1 | Wrap the handle in a `TaskCompletionSource` that calls `SetException` (EN1-16); pre-check with `LoadResourceLocationsAsync` (EN1-17); a global `ResourceManager.ExceptionHandler` (EN1-28); walk `InnerException` chains for `RemoteProviderException` (JP-52); timeouts through OCE (CN-06); a second, home-made loader for start-up (EN1-29). Cost: two calls per load, string matching, a duplicate subsystem |
+| 5 | **P12** Exceptions on IL2CPP and WebGL: throw cost, try/catch that does not catch, "Enable Exceptions" levels, crash on any exception | 19 | en ja zh | 2015–2026 | perf 8, crash 7, bug 2, confusion 2 | any 10, mid 4, solo 2, unknown 2, large 1 | Error codes or `Either` for expected failures (EN4-12, JP-48); ship "Explicitly Thrown Exceptions Only" and accept the cost (CN-26) or ship "None"/"Fast but no Exceptions" and crash on any exception (EN4-13); `[Il2CppSetOption]` on hot types (EN4-23). Cost: a project-wide trade-off between catchability and size/speed, taken once and hard to reverse |
+| 7 | **P07** Network requests (`UnityWebRequest`, `WWW`, sockets) have coarse or shifting error channels; offline and timeouts are not failures | 15 | en ja ko zh | 2013–2025 | bug 8, confusion 4, boilerplate 3 | solo 8, mid 3, any 2, large 1, unknown 1 | `switch` on `UnityWebRequest.result` (EN2-01); home-made `(bool, string)` tuples per helper (CN-17); wrapper clients with retry and one error method (JP-28, JP-45); `try`/`catch UnityWebRequestException` under UniTask (GH-13); reflection into an internal error enum (JP-15). Cost: every project builds its own HTTP result type |
+| 8 | **P03** Cancellation is an exception: every catch must filter it, styles mix, timeouts look like cancellation, cleanup runs late | 14 | en ja | 2019–2026 | bug 5, boilerplate 3, confusion 3, crash 2, perf 1 | any 6, solo 4, large 2, mid 1, unknown 1 | `catch (Exception e) when (!(e is OperationCanceledException))` in every method (JP-01, JP-02, TALK-25); `SuppressCancellationThrow()`, which works only on the source call (TALK-01); `FinallyWithoutCancel` extensions (GH-06); polling `IsCancellationRequested` (GH-08). Cost: easy-to-forget boilerplate; with exceptions disabled on WebGL, cancellation cannot propagate at all (GH-08) |
+| 8 | **P14** Where did it fail? Stack traces lost in IL2CPP/WebGL/async; `MissingReferenceException` does not name the object; logging is costly | 14 | en ja zh | 2015–2026 | bug 6, confusion 4, perf 2, boilerplate 1, crash 1 | mid 7, any 3, large 2, solo 2 | Keep symbol files per build and match build GUIDs (EN4-22, CN-22); development builds to reproduce; a debug-only proxy that remembers the object's name (EN1-07); stack trace logging set to None for speed (JP-55); external loggers (EN4-16, EN4-21); diagnosis from what keeps running when an exception in `Awake` never reaches the caller of `AddComponent` (JP-43). Cost: per-build symbol management, and release builds without lines |
+| 8 | **P17** Three async models with different failure semantics: coroutines (no result, no try/catch around `yield`), `Task`/UniTask, `Awaitable` gaps | 14 | en ja ko zh | 2015–2025 | bug 7, boilerplate 4, confusion 3 | any 5, unknown 4, solo 3, mid 2 | Callbacks or public fields to get a coroutine's result (EN2-14, KR-07); `Coroutine<T>` wrappers that store the exception (CN-28); forking a plugin to surface errors (CN-05); `Awaitable` wrapped in `Task` for `WhenAll`, "at the cost of an allocation" (TALK-09). Cost: conversions and a different failure rule per model |
+| 8 | **P19** No team convention for failures: throw, return a flag, log and continue, or swallow | 14 | en ja ko zh | 2016–2026 | bug 5, confusion 5, boilerplate 4 | solo 7, mid 4, any 3 | Style guides ("log an error, then return null", TALK-28), home-made `Either`/result types (TALK-06, TALK-21, JP-18, JP-34 instead of a `Vector2Int.zero` sentinel), `bool` + `out ErrorInfo` (EN2-10), review checklists (KR-10). Cost: each team invents a convention that the compiler does not check |
+| 12 | **P08** Platform services (Firebase, IAP, auth, social, backend SDKs) report failures as opaque strings, bools, exception hierarchies or not at all | 12 | en ja | 2014–2024 | confusion 7, bug 2, crash 2, boilerplate 1 | solo 8, mid 3, any 1 | `ContinueWithOnMainThread`, unwrapping `AggregateException` before `Result` (EN2-18); connectivity events instead of errors (EN2-21); a third "reported success but failed" state (EN2-22). Cost: one error model per SDK |
+| 13 | **P10** Serialization and save/load fail silently (`JsonUtility` `{}`, dropped fields, `PlayerPrefs` defaults, a missing file treated as a new player) | 11 | en ja ko | 2015–2026 | bug 8, confusion 2, crash 1 | solo 6, any 4, mid 1 | Wrapper objects for top-level arrays (EN2-03), Newtonsoft instead of `JsonUtility`, explicit `PlayerPrefs.Save()` (EN2-34), hashes to detect damaged saves (EN2-06), validation after load. Cost: data loss that nobody is told about |
+| 14 | **P13** Log wrappers break Console navigation: double-click opens the wrapper | 10 | en ja ko zh | 2017–2025 | boilerplate 5, confusion 5 | any 6, mid 2, solo 1, unknown 1 | Compile the logger into a DLL (EN4-01, JP-37); `[OnOpenAsset]` hooks that reflect into `ConsoleWindow` internals (CN-03, CN-04, KR-02); an undocumented class-name convention (JP-38); the paid Editor Console Pro. Cost: a build step or reliance on internals |
+| 14 | **P20** Turning failures into player-facing outcomes: error codes, messages, retry / popup / return-to-title in one place | 10 | en ja ko zh | 2013–2026 | bug 4, boilerplate 3, confusion 3 | mid 4, solo 3, large 2, unknown 1 | A central network-state manager with common handling and per-module forwarding (CN-18); an error scene instead of `Application.Quit()` (JP-49); exception hierarchies built from `UnityWebRequest.Result` (EN2-24); string code catalogs (EN2-13). Cost: designed from scratch per project |
+| 16 | **P21** Handled failures are invisible: `catch` blocks in libraries and tools hide them from developers, QA and telemetry; crash reporters count Unity exceptions as non-fatal | 9 | en ja zh | 2013–2023 | confusion 6, bug 3 | mid 6, any 1, large 1, solo 1 | `Application.logMessageReceived` hooks that forward errors (EN2-16, EN2-19, JP-29), an in-game error popup for QA (CN-31), `Crashlytics.ReportUncaughtExceptionsAsFatal` (TALK-13); a library `catch` fixed upstream after users lost console output (GH-47), or patched by hand in Unity's own build processor (GH-46). Cost: nobody learns that the failure happened |
+| 17 | **P16** Required Inspector references are unchecked until run time; nullable reference types cannot see them | 7 | en ja | 2020–2025 | boilerplate 3, confusion 3, bug 1 | mid 4, solo 2, any 1 | A helper in `Awake`/`Start` that throws when a required field is null (EN1-08); generated `Awake` assertions (JP-16); a start-up warning for null required fields (JP-17); Odin Validator (TALK-18); `[RequireComponent]` and `OnValidate` (EN2-41); `= null!` or nullable fields to silence `CS8618`, which Microsoft's analyzers suppress anyway (JP-16, TALK-14). Cost: the check runs at run time, per project |
+| 18 | **P05** One exception ends a reactive stream or stops other subscribers | 6 | en ja | 2018–2024 | bug 4, confusion 2 | any 3, unknown 3 | Catch before the stream (GH-18). R3 changed the model: errors go to `OnErrorResume`, completion is `OnCompleted(Result)` (TALK-03, JP-44); MessagePipe stops later subscribers unless a filter catches (TALK-22) |
+| 18 | **P15** Optional values cannot be authored in the Inspector (`int?`, a null `[Serializable]` class); every project writes its own optional type and drawer | 6 | en ja zh | 2019–2026 | boilerplate 5, confusion 1 | any 2, mid 2, large 1, solo 1 | Home-made `Optional<T>` / `UnityNullable<T>` structs with a `PropertyDrawer` (TALK-16, EN1-14), Unity's own package-private versions (TALK-17), Odin Inspector, sentinels such as `default()` or an index meaning "null" (EN1-13). Cost: every project writes its own type and drawer |
+| 18 | **P18** Continuations resume off the main thread (SDK callbacks, `ContinueWith`, `ConfigureAwait(false)`) | 6 | en ja | 2017–2024 | bug 4, crash 2 | any 2, mid 2, solo 2 | `ContinueWithOnMainThread` (GH-43, GH-44), `ConfigureAwait(true)` (GH-11), posting to the captured `SynchronizationContext` (JP-50). Cost: a week of debugging in GH-43 |
+| – | **P22** Existing Result/Option libraries do not fit Unity: NuGet-only or .NET 10-only, size, allocation, string errors, empty `default`, overload ambiguity, foreign style, Unity null | 20 | en zh | 2019–2026 | bug 7, boilerplate 6, confusion 4, perf 3 | unknown 8, solo 5, any 4, mid 2, large 1 | Stay on old versions (GH-23, GH-25), copy DLLs out of NuGet packages by hand (GH-28), fork (GH-35), write a home-made type "that I find myself adding to all my projects" (EN2-29) |
 
 ### Top 15 with representative excerpts
 
-P13 and P20 tie at rank 15 with 10 pages each; both are kept. Excerpts are verbatim and short; non-English excerpts are
+P13 and P20 tie at rank 14, so the top 15 are ranks 1–14. P15 left the top 15 after the cross-verification; its
+excerpts follow the list because A3 discusses it. Excerpts are verbatim and short; non-English excerpts are
 followed by the translation from `evidence.jsonl`. All pages were opened on 2026-12-08.
 
-**1. P04: exceptions in async code vanish (29 pages).**
+**1. P04: exceptions in async code vanish (27 pages).**
 - GH-04, Cysharp/UniTask issue, 2023-04, <https://github.com/Cysharp/UniTask/issues/456>: "“Forget” is a very ironic
   name, because if you forget to call it you will blow your entire leg off. In fact, it happened to us many times and led
   to some of the hardest bugs I've had to track down in my entire career!"
 - GH-05, Cysharp/UniTask issue, 2023-05, <https://github.com/Cysharp/UniTask/issues/467>: "on Editor, I got exception
   report on console, but on Android, no exception report on logcat."
-- CN-10, Juejin (UWA Q&A), 2024-11, <https://juejin.cn/post/7435664279729635378>: "微信小程序未捕获的异常，无堆栈信息，应该如何处理呢？"
-  (WeChat mini-game uncaught exceptions with no stack trace: how should we handle them?) Answer: wrap every Unity event
-  entry point in try/catch.
+- GH-03, Cysharp/UniTask issue, 2021-09, <https://github.com/Cysharp/UniTask/issues/315>: "when using async methods
+  through interfaces, the warning is not reported, so you can forget to use either `await` or `Forget()`"
 
 **2. P01: destroyed objects pass C# null checks (26 pages).**
 - EN1-01, Unity Discussions, 2021-07 (11,476 views), <https://discussions.unity.com/t/deprecation-of-operator-overload-and-fake-null-for-unityengine-object/840277>:
@@ -184,18 +210,7 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
   结果： currentEnemy 依然是那个失效的旧对象，并没有赋新值！" (Result: currentEnemy is still the stale old object; no new value
   is assigned!)
 
-**3. P02: async work outlives its owner (24 pages).**
-- GH-01, Cysharp/UniTask issue, 2021-07, <https://github.com/Cysharp/UniTask/issues/296>: "One big gotcha when migrating
-  from Coroutines to UniTask is the need to use `CancellationTokens` [...] With Coroutines, all currently running routines
-  are automatically cancelled when the "host" object is destroyed."
-- JP-07, Qiita, 2022-09 (261 likes), <https://qiita.com/KyoheiOkawa/items/223368639b9a67c289d9>:
-  "シーン遷移時などでオブジェクトが破棄された場合、非同期処理が回り続けているとNullReferenceExceptionが発生してしまいます。" (When objects are
-  destroyed on a scene transition and async work keeps running, a NullReferenceException occurs.)
-- KR-10, review issue in a Korean game repository, 2026-02, <https://github.com/lupinJ/DungeonExplorer/issues/3>:
-  "죽은 고블린이 씬 전환 중에도 2초를 기다리며 계속 실행될 수 있습니다." (A dead goblin can keep running, waiting 2 seconds, even during a
-  scene change.) The reviewer asks for `destroyCancellationToken` in every `UniTaskVoid` method.
-
-**4. P11: build-only stripping and AOT failures (23 pages).**
+**3. P11: build-only stripping and AOT failures (23 pages).**
 - EN4-07, Unity Discussions, 2022-03, <https://discussions.unity.com/t/newtonsoft-json-package-and-ilstripping/876638>:
   "ILStripping causes Json deserialization to fail on certain constructs. First off we get no hints to what part of the
   json fails to serialize. [...] The runtime exception is straight up garbage."
@@ -206,7 +221,18 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
   但仍然出现这种类型缺失的错误，这是Unity自身引起的。" (If the class is preserved in link.xml and the type is still missing, Unity
   itself causes it.)
 
-**5. P06: asset and scene loading report failure without a value (22 pages).**
+**4. P02: async work outlives its owner (22 pages).**
+- GH-01, Cysharp/UniTask issue, 2021-07, <https://github.com/Cysharp/UniTask/issues/296>: "One big gotcha when migrating
+  from Coroutines to UniTask is the need to use `CancellationTokens` [...] With Coroutines, all currently running routines
+  are automatically cancelled when the "host" object is destroyed."
+- JP-07, Qiita, 2022-09 (261 likes), <https://qiita.com/KyoheiOkawa/items/223368639b9a67c289d9>:
+  "シーン遷移時などでオブジェクトが破棄された場合、非同期処理が回り続けているとNullReferenceExceptionが発生してしまいます。" (When objects are
+  destroyed on a scene transition and async work keeps running, a NullReferenceException occurs.)
+- KR-10, review issue in a Korean game repository, 2026-02, <https://github.com/lupinJ/DungeonExplorer/issues/3>:
+  "죽은 고블린이 씬 전환 중에도 2초를 기다리며 계속 실행될 수 있습니다." (A dead goblin can keep running, waiting 2 seconds, even during a
+  scene change.) The reviewer asks for `destroyCancellationToken` in every `UniTaskVoid` method.
+
+**5. P06: asset and scene loading report failure without a value (19 pages, tied with P12).**
 - EN1-16, Unity Discussions, Unity staff answer 2020-07, <https://discussions.unity.com/t/await-addressables-loadassetasync-exceptions-not-bubbling-1-1-7/753483>:
   "The exception isn’t bubbled up because we never bubble up exceptions. Whether you are using the callback, yield return,
   or await, we do two things with exceptions. One is we feed them into the ResourceManager.ExceptionHandler. By default
@@ -217,7 +243,7 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
   repeated failures it only prints the exception to the log); the developer needs a value to decide between ignoring a
   cosmetic asset and a retry dialog.
 
-**6. P12: exceptions on IL2CPP and WebGL (19 pages).**
+**6. P12: exceptions on IL2CPP and WebGL (19 pages, tied with P06).**
 - EN4-13, Unity Discussions, 2017-01, <https://discussions.unity.com/t/script-call-optimization-on-ios/653555>: "I use
   Fast but no Exceptions because I want my game to crash immediately rather than continue in an undefined state."
 - EN4-05, Unity Discussions, 2025-08, <https://discussions.unity.com/t/webgl-game-crashes-in-some-browsers-on-some-machines-but-not-others/1681283>:
@@ -235,7 +261,7 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
 - CN-17, cnblogs, 2024-09, <https://www.cnblogs.com/terrynoya/p/18435277>: `UniTask<(bool, string)>
   RequestGetUrlAsync(...)` returns `(false, error)` or `(true, text)`: success and error share one untyped string.
 
-**8. P03: cancellation is an exception (14 pages).**
+**8. P03: cancellation is an exception (14 pages, tied with P14, P17 and P19).**
 - JP-02, Qiita, 2021-05, <https://qiita.com/mhama/items/0f2cba4a4a762589fc53>:
   "UniTaskメソッド内での try~catch は OperationCanceledException をスルーする必要があり、[...] このようにする必要があります。" (A try/catch inside
   a UniTask method must let OperationCanceledException through; you have to write it this way.)
@@ -246,14 +272,15 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
   "「キャンセルしたときにキャンセル例外が飛んだり飛ばなかったりする」という状況になってハンドリングがややこしくなる" (mixing styles gives "a cancellation
   exception that is sometimes thrown and sometimes not", which complicates handling).
 
-**9. P15: no nullability in the Inspector (14 pages).**
-- EN1-13, Unity Discussions, 2019-04 (18,930 views), <https://discussions.unity.com/t/something-like-serializable-that-allows-null/474612>:
-  "it is causing us to have to do unreliable strategies such as converting Serialized collections [...] to structs and
-  checking for default() or keeping it as a class and creating a new property that denotes an index as “null”."
-- EN1-14, Unity Discussions, 2026-02, <https://discussions.unity.com/t/please-serializing-nullable-valuetype-properly/1708491>:
-  "At least for bool? int? float? and similar valuetype should just be supported in unity inspector and serializer."
-- TALK-17, Unity App UI package API, <https://docs.unity3d.com/Packages/com.unity.dt.app-ui@2.0/api/Unity.AppUI.Core.OptionalEnum-1.html>:
-  "This field is serialized even if isSet is false." Unity's own packages carry private optional types.
+**9. P14: where did it fail (14 pages).**
+- GH-14, Cysharp/UniTask issue, 2024-12, <https://github.com/Cysharp/UniTask/issues/645>: "the IL2CPP event processor
+  reports their instruction address as 0x0 when using UniTask. This means that Sentry and other loggers cannot accurately
+  report the real line number/issue in the code."
+- EN4-22, Unity Discussions, 2025-07, <https://discussions.unity.com/t/unity-dashboard-not-pointing-to-correct-line-numbers-and-exception-grouping-issues/1667731>:
+  "Despite uploading the debug symbols [...] the stack traces shown in the Unity Dashboard do not point to the correct
+  source code line numbers."
+- EN4-04, Unity Discussions, 2026-12, <https://discussions.unity.com/t/webgl-development-build-refuses-to-show-line-numbers-on-error-messages/1743010>:
+  "Even though I have the build profile set to a development build, the error messages won’t show line numbers."
 
 **10. P17: three async models (14 pages).**
 - EN1-23, Unity Discussions, 2023-05, <https://discussions.unity.com/t/awaitable-feature-requests-bugs/917421>: "WhenAny
@@ -266,17 +293,7 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
   "the 'return success_fail;' line in the POST method runs before the coroutine finishes, which causes it to return a
   false value."
 
-**11. P14: where did it fail (13 pages).**
-- GH-14, Cysharp/UniTask issue, 2024-12, <https://github.com/Cysharp/UniTask/issues/645>: "the IL2CPP event processor
-  reports their instruction address as 0x0 when using UniTask. This means that Sentry and other loggers cannot accurately
-  report the real line number/issue in the code."
-- EN4-22, Unity Discussions, 2025-07, <https://discussions.unity.com/t/unity-dashboard-not-pointing-to-correct-line-numbers-and-exception-grouping-issues/1667731>:
-  "Despite uploading the debug symbols [...] the stack traces shown in the Unity Dashboard do not point to the correct
-  source code line numbers."
-- EN4-04, Unity Discussions, 2026-12, <https://discussions.unity.com/t/webgl-development-build-refuses-to-show-line-numbers-on-error-messages/1743010>:
-  "Even though I have the build profile set to a development build, the error messages won’t show line numbers."
-
-**12. P19: no team convention (13 pages).**
+**11. P19: no team convention (14 pages).**
 - EN2-10, Reddit r/Unity3D, 2019-11, <https://www.reddit.com/r/Unity3D/comments/dvv376/is_using_try_catch_with_exceptions_for_game_logic/>:
   "On top of bool-check spaghetti, this method also gave no feedback for me to analyze the check, and feedback to the UI
   what the player is doing wrong"
@@ -286,7 +303,7 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
 - JP-46, エクスプラボ blog, 2020-12, <https://ekulabo.com/error-handling>: "catch句で何もしていないことで例外が発生しているはずなのに
   人間側が検知できない状態になります。" (Because the catch does nothing, nobody can detect the exception.)
 
-**13. P08: platform services (12 pages).**
+**12. P08: platform services (12 pages).**
 - EN2-21, Stack Overflow, 2020-07, answered by a Firebase team member, <https://stackoverflow.com/questions/62723721/firebase-unity-how-to-handle-no-internet-connection-situations>:
   "firebase doesn't throw any exception that there is no connection, and it just keeps trying to connect to internet
   until there is connection."
@@ -297,7 +314,7 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
   "you should avoid calling task.Result if task.Exception is non-null as it will just raise the exception [...]
   task.Exception is an AggregateException."
 
-**14. P10: serialization and saves fail silently (11 pages).**
+**13. P10: serialization and saves fail silently (11 pages).**
 - EN2-04, Stack Overflow, 2017-01 (81,304 views), <https://stackoverflow.com/questions/41787091/unity-c-jsonutility-is-not-serializing-a-list>:
   "attempt to serialize it with JsonUtility, I just get an empty object {}."
 - EN2-34, Stack Overflow, 2015-06, <https://stackoverflow.com/questions/30869949/playerprefs-not-saving-on-android-ios-phone-but-saving-on-unity-editor>:
@@ -305,7 +322,7 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
 - JP-53, Qiita, 2017-05 (89 likes), <https://qiita.com/keidroid/items/24e03f82d74560dc557a>:
   "変換対象でないフィールドがある場合、例外は吐かず無視されました。" (Fields that are not conversion targets were ignored without an exception.)
 
-**15a. P13: log wrappers break Console navigation (10 pages).**
+**14. P13: log wrappers break Console navigation (10 pages, tied with P20).**
 - EN4-01, Unity Discussions, 2021-02 (85 likes), <https://discussions.unity.com/t/need-to-exclude-a-method-from-the-console-stack-trace/829644>:
   "we currently have to use it in a .dll form so that the wrapper itself does not appear in the console stack trace.
   [...] Which is kind of a hack."
@@ -317,7 +334,7 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
   "Unityのコンソールをダブルクリックするとラップしたログ出力を呼んだ地点ではなくてラップ先のDebug.Logなどのところに飛んでしまう" (double-click jumps to the
   wrapper's Debug.Log, not to the caller).
 
-**15b. P20: failures to player-facing outcomes (10 pages).**
+**15. P20: failures to player-facing outcomes (10 pages, tied with P13).**
 - CN-18, Juejin, 2026-06, <https://juejin.cn/post/7649934594186215464>: "这些错误需要有统一入口，否则项目越大，错误处理代码越混乱。"
   (These errors need a single entry point, otherwise the bigger the project, the messier the error-handling code.)
 - EN2-09, Reddit r/Unity3D, 2024-02, <https://www.reddit.com/r/Unity3D/comments/1akbid9/error_handling_for_a_lazy_solodev_good_or_bad/>:
@@ -327,11 +344,22 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
   "Usually games don't throw raw exception message, but codename error names, such as F204 [...] constant in separate
   class, enums?"
 
+**Below the top 15: P15, optional values in the Inspector (6 pages).** Before the cross-verification this cluster
+included the seven P16 pages on required references (14 in all) and JP-34, which is about a sentinel value.
+- EN1-13, Unity Discussions, 2019-04 (18,930 views), <https://discussions.unity.com/t/something-like-serializable-that-allows-null/474612>:
+  "it is causing us to have to do unreliable strategies such as converting Serialized collections [...] to structs and
+  checking for default() or keeping it as a class and creating a new property that denotes an index as “null”."
+- EN1-14, Unity Discussions, 2026-02, <https://discussions.unity.com/t/please-serializing-nullable-valuetype-properly/1708491>:
+  "At least for bool? int? float? and similar valuetype should just be supported in unity inspector and serializer."
+- TALK-17, Unity App UI package API, <https://docs.unity3d.com/Packages/com.unity.dt.app-ui@2.0/api/Unity.AppUI.Core.OptionalEnum-1.html>:
+  "This field is serialized even if isSet is false." Unity's own packages carry private optional types.
+
 ### What the evidence says about who suffers and why
 
-- **The top three are async and lifetime problems, not "error values" problems** (P04, P02, P03 together: 67 pages, all
-  four languages). The failures that hurt most are the ones that disappear (P04) or arrive on a dead object (P02).
-  **Inference:** a library that only offers `Result<T, E>` for synchronous code misses most of the evidence.
+- **Three of the top four are async and lifetime problems, not "error values" problems** (P04, P01, P02; P04, P02 and
+  P03 together: 62 pages, all four languages). The failures that hurt most are the ones that disappear (P04) or arrive
+  on a dead object (P01, P02). **Inference:** a library that only offers `Result<T, E>` for synchronous code misses much
+  of the evidence.
 - **Fake null (P01) is old and still current**: from 2012 (EN1-05) to 2026-11 (TALK-30, the 6000.7 manual's best-practices page), in all four
   languages, and it reaches Unity's own packages (EN1-10 Visual Scripting, EN1-12 Behavior). Every workaround is a team
   rule or an analyzer warning.
@@ -339,7 +367,7 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
   reflection, `link.xml` and value-type generics, which a library controls in its own code only.
 - **Unity's own APIs are the main source of untyped failures** (P06, P07, P10): Addressables logs instead of
   returning a failure (EN1-16, staff), `UnityWebRequest` changed its error fields between versions (EN2-01),
-  `JsonUtility` returns `{}` or silently drops fields (EN2-04, JP-53). Mid-size teams report P06 most (14 of 22).
+  `JsonUtility` returns `{}` or silently drops fields (EN2-04, JP-53). Mid-size teams report P06 most (12 of 19).
 - **Team scale.** Solo developers dominate P07, P08 and P10 (they meet each API for the first time); mid-size teams
   dominate P06, P11 and P14 (asset pipelines, device builds, production debugging); large studios appear at most twice per
   cluster (P03, P11, P14, P20), with conventions, reviews and central error handlers.
@@ -347,7 +375,8 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
   **Chinese sources on mini-game/WebGL and hot-update builds** (CN-07, CN-08, CN-10, CN-11, CN-30); **Korean sources on
   review practice** (KR-10, KR-08, KR-18).
 - **Weak signals.** Reactive stream termination (P05) has 6 pages and is already solved by R3's redesign (TALK-03). Thread
-  affinity (P18) has 6 pages, all from SDK callbacks.
+  affinity (P18) has 6 pages, all from SDK callbacks. Optional values in the Inspector (P15) also has 6 pages, and
+  required Inspector references (P16) 7; together they are 13, but a `Maybe` field addresses only P15.
 
 ## A2. Platform facts
 
@@ -431,6 +460,10 @@ stayed above 8. An idle Unity Editor of an unrelated project was open throughout
   d = 16: 18.1 against 20.3 ns on 6000.0, 21.1 against 18.6 ns on 7000.0) and 1.7–1.9 times as much on Mono and
   CoreCLR.
 - **measured:** `Task` and `Awaitable` chains are slower than UniTask chains in every row.
+- **Caveat** (raised by the cross-verification): the failure value in S4 is a 12-byte struct (`bool` and two `int`s).
+  An `Error` with a code and creation-site strings is larger to copy, though still 0 B on the heap, so the value rows
+  are a lower bound; the throw rows are dominated by unwinding and stack capture (**inference**). The cross-verification
+  reran the headline rows on the same players and matched within about 1–11 % ([review 6247437163](https://github.com/kwan3854/Unity-NOPE/pull/132#pullrequestreview-6247437163)).
 - **inference:** at 60 fps, 100 failures per frame thrown through 16 frames cost 3.8 ms on IL2CPP 6000.0 and 1.0 ms on
   IL2CPP 7000.0; returned as values, about 2 µs. Exceptions are affordable for rare failures and not for failures that
   are part of normal play (a miss, a timeout, a cancelled tween).
@@ -485,10 +518,14 @@ players return a genuine `null`. A library without a `UnityEngine` reference can
 - **measured, engine-free detection:** `x is null || x.Equals(null)` is true for every destroyed, unloaded, Editor
   fake-null and genuine null object, and false for live ones, through concrete types, `UnityEngine.Object`, `Component`,
   `MonoBehaviour`, interfaces, `object` and generic `T` (unconstrained, `class`, interface or `UnityEngine.Object`
-  constrained). Calling `Equals(null)` only when `T` can hold a Unity object (a per-`T` flag: a base type whose
-  `FullName` is `"UnityEngine.Object"`, or `T` is an interface or `object`) protects against user types whose
-  `Equals(null)` throws or returns true, and changes no Unity result; the flag works under IL2CPP Minimal stripping and
-  on CoreCLR. **cited:** `x.Equals(null)` dispatches to `UnityEngine.Object.Equals(object)` → `CompareBaseObjects` →
+  constrained). Calling `Equals(null)` only when `T` can hold a Unity object (a per-`T` flag, "L2": a base type whose
+  `FullName` is `"UnityEngine.Object"`, or `T` is an interface or `object`) changes no Unity result and works under
+  IL2CPP Minimal stripping and on CoreCLR. It protects against user types whose `Equals(null)` throws or returns true
+  **only when `T` is the concrete type**: held as `object`, such a type makes L2 throw or report None, and only an
+  added runtime-type check ("L3") gives Some (**measured** on plain .NET 9 with the probe's own code,
+  `fake-null/results/l2-check.txt`; the Unity runs had probed these types only as their own `T`, a gap the
+  cross-verification found). The probe's L3 cache is a static `Dictionary` without locking, so a library needs a
+  thread-safe one, or `x is UnityEngine.Object` in source that Unity compiles (**inference**). **cited:** `x.Equals(null)` dispatches to `UnityEngine.Object.Equals(object)` → `CompareBaseObjects` →
   `!IsNativeObjectAlive`, the same test as `==` (README "Implementation", 6000.0 and 7000.0 sources).
 - **measured:** liveness changes over time: an object passes every check in the frame of `Destroy(go)` and is dead in
   the next frame. `GetHashCode()` never throws on a destroyed object, so a dead object can stay a dictionary key.
@@ -503,7 +540,12 @@ non-`readonly` fields round-trips on every version and in every player tried, fo
 `[CustomPropertyDrawer(typeof(Opt<>))]` draws all of them. A `readonly struct`, `readonly` fields, `init` and get-only
 auto-properties and positional records are **silently** not serialized. CFE's `Maybe<T>` is a `readonly partial struct`
 with `private readonly bool _isValueSet; private readonly T? _value;` (**cited**: CFE v3.7.0,
-`CSharpFunctionalExtensions/Maybe/Maybe.cs` lines 14–20), so by the measured rule it cannot be a serialized field.
+`CSharpFunctionalExtensions/Maybe/Maybe.cs` lines 14–20), so by the measured rule it cannot be a serialized field. This
+experiment measured the rule on look-alike types (`ROpt<T>` and others), not on CFE; the cross-verification ran CFE 3.7.0
+itself in the 6000.0.85f2 Editor (absent from the asset, `JsonUtility` gives `{}`) and also showed that a thin wrapper
+does serialize: a struct with its own `hasValue`/`value` fields and implicit conversions to and from CFE's `Maybe<T>`,
+and an `ISerializationCallbackReceiver` wrapper, both round-tripped through a cold reload and `JsonUtility` (**cited**,
+[review 6247437163](https://github.com/kwan3854/Unity-NOPE/pull/132#pullrequestreview-6247437163)). The rule constrains the field type, not who owns `Maybe`.
 
 - **measured, all versions, asset serializer and `JsonUtility`:** `readonly` fields, fields of a `readonly struct`, and
   the backing fields of `{ get; init; }`, `{ get; }` and positional records are never written or read. There is no
@@ -568,8 +610,9 @@ Traps (all **measured** on every target unless one is named):
   `UniTask.Delay(cancelImmediately: true)` throw OCE inside `Destroy`, before `OnDestroy`, with the object alive;
   `UniTask.Yield`/`NextFrame`/`Delay`/`ToUniTask` throw one frame later, after `OnDestroy`; `Task.Delay` throws at `+0`
   on Unity 6 and `+1` on Unity 7 CoreCLR.
-- **`Awaitable.FromAsyncOperation(op, token)` ignores the token:** it completes when the operation ends, 4 to 236 frames
-  after `Cancel()`, sometimes normally.
+- **`Awaitable.FromAsyncOperation(op, token)` ignores a token cancelled after the call:** it completes when the
+  operation ends, 4 to 236 frames after `Cancel()`, sometimes normally. A token cancelled before the call makes the
+  factory throw OCE at once (`lifetimes/README.md`, Awaitable API probes).
 - **An `Awaitable` cancelled from another thread continues on that thread** (`ctx=null`).
 - **`Awaitable` is single-use and pooled:** a second await throws `InvalidOperationException: Awaitable is in detached
   state`; a kept reference may silently wait for somebody else's operation.
@@ -706,8 +749,11 @@ object on every mechanism.
   code and `file:` packages, `./Library/PackageCache/…` for registry packages. IL2CPP players carry these strings in
   `global-metadata.dat`. Unity passes `/deterministic` but no `-pathmap`. **Inference:** a library should print only the
   file name in players and cannot remove its users' paths from their binaries.
-- **measured, Editor, order of magnitude only (machine load):** capturing the creation site with `[Caller*]` costs
-  26–64 ns and 56 B; `new StackTrace(1, true)` 0.06–0.61 ms; `StackTraceUtility.ExtractStackTrace()` 0.05–0.81 ms.
+- **measured, Editor, order of magnitude only (machine load):** creating an error with its site from `[Caller*]` costs
+  26–64 ns; `new StackTrace(1, true)` 0.06–0.61 ms; `StackTraceUtility.ExtractStackTrace()` 0.05–0.81 ms. The 56 B
+  (Editor) and 56–64 B (players) measured for the `[Caller*]` variant are the probe's error object, a `sealed class`
+  (`console-integration/src/lib/ProbeLib.cs` line 17), not the capture: the three values are constants written into the
+  call site. **Inference:** a struct error would allocate nothing for them; not measured.
   Player time costs were **not measured**: the only player timings were taken under load average > 200 and were
   removed; `console-integration/time-players.sh` reruns them on rebuilt players.
 
@@ -723,16 +769,17 @@ deliver the same fix; "no" means the fix needs core types designed for Unity. Ev
 | Pain | Own it? | At the source | Bridge on CFE? | Basis |
 |---|---|---|---|---|
 | **P04** async exceptions vanish | **Partly**: for operations that return NOPE types | Failures of NOPE-returning async operations are values, so nothing is thrown into a fire-and-forget method. An analyzer reports an unobserved `Result` or `UniTask<Result<…>>` also through interface calls, where the compiler's `CS4014` is silent (GH-03). One documented `Forget(owner)` for result-returning work sends failures to one hook with the owner as Console context | Yes: analyzers and extensions can target CFE's types | Lifetimes trap "fire-and-forget loses exceptions" (`async Awaitable` reports nothing); analyzers reach `Assembly-CSharp` from a package (A2.5) |
-| **P01** fake null | **Yes**, for `Maybe` | `Maybe<T>` built from a `UnityEngine.Object` is None when the object is destroyed or a fake null, on every construction path including the implicit conversion; how `HasValue` must check at use time, because an object is alive in the frame of `Destroy` and dead in the next (A2.2). An analyzer flags `?.`/`??`/`is null` on Unity objects only where NOPE offers the replacement | **No** for the default path: CFE's constructor tests `value == null` on an unconstrained `T` (**cited** CFE v3.7.0 `Maybe.cs` line 98), a reference check, so `Maybe<GameObject> m = destroyed` has a value; a bridge can add a factory but not change the conversion users write by default | A2.2; CFE source; positioning report section 2.3 (`UnityMaybe.FromUnity` vs CFE's conversion) |
+| **P01** fake null | **Yes**, for `Maybe` | `Maybe<T>` built from a `UnityEngine.Object` is None when the object is destroyed or a fake null, on every construction path including the implicit conversion; `HasValue` must check at use time, because an object is alive in the frame of `Destroy` and dead in the next (A2.2), so the same value turns from Some to None and equality and hashing must be defined for that (A3.2 item 2). An analyzer flags `?.`/`??`/`is null` on Unity objects only where NOPE offers the replacement | **No** for the default path, and only for `Maybe`: CFE's constructor tests `value == null` on an unconstrained `T` (**cited** CFE v3.7.0 `Maybe.cs` line 98), a reference check, so `Maybe<GameObject> m = destroyed` has a value; a bridge can add a factory but not change the conversion users write by default | A2.2; CFE source; positioning report section 2.3 (`UnityMaybe.FromUnity` vs CFE's conversion) |
 | **P02** async outlives owner | **Partly** | Lifetime helpers that avoid the measured traps: read `destroyCancellationToken` early (the first read inside `OnDestroy` is never cancelled), use the `GameObject` overload for objects that may never be active, and map "owner destroyed" to cancellation, not failure | Yes: helpers need no core type | A2.4 traps and guarantees |
 | **P11** stripping and AOT | **Only for NOPE's own code** | No reflection, no `Activator`, no value-type generic virtual methods that need AOT instantiation; test every release on IL2CPP High stripping without `link.xml` | Partly: CFE's own static initialisation failed in stripped Unity 6 Mono players (positioning report), which a bridge cannot fix; Mono is gone in Unity 7 | A2.3 (`Opt<T>` in High-stripping IL2CPP players without `link.xml`); positioning report |
 | **P06** asset and scene loading | **As optional adapters** | `ToResult()` for `AsyncOperationHandle`, `AsyncOperation`, scene loads, with typed errors (invalid key, remote failure, cancelled) instead of logs | Yes | EN1-16 (staff: exceptions never bubble up); lifetimes trap "`FromAsyncOperation` ignores the token" |
 | **P12** exceptions on IL2CPP/WebGL | **Yes** (the core premise) | Expected failures never throw. `Result.Try`-style wrappers must not be presented as a way to catch bugs: on WebGL's default level null dereferences and out-of-bounds accesses are not catchable | Yes: CFE also returns values | A2.1; WebGL docs |
 | **P07** network | **As optional adapters** | `UnityWebRequest` → `Result<Response, NetError>` with `ConnectionError`, `ProtocolError(code)`, `DataProcessingError`, `Cancelled`, `Timeout` as distinct cases | Yes | EN2-01, GH-13, CN-17 |
-| **P03** cancellation as exception | **Yes** | Cancellation is an outcome of its own: an async NOPE operation ends as success, failure or cancelled, and OCE is converted once at the boundary, so no `catch … when (!(e is OperationCanceledException))` in user code | **No**: CFE's `Result` has two states; a bridge must encode cancellation as a failure value (which the agreed philosophy rejects) or rethrow it | A2.1 (OCE cost through awaits); lifetimes (where OCE lands); JP-02, GH-06 |
-| **P15** Inspector nullability | **Yes** | `Maybe<T>` itself is the Inspector field: `[Serializable]`, private non-`readonly` `[SerializeField]` fields, one open-generic drawer, equality that ignores the hidden value, Some(null) normalised to None | **No**: CFE's `Maybe<T>` is a `readonly struct` with `private readonly` fields (**cited**), which Unity never serializes (**measured**); a bridge needs a second type and conversions | A2.3 |
+| **P03** cancellation as exception | **Yes** | Cancellation is an outcome of its own: an async NOPE operation ends as success, failure or cancelled, and OCE is converted once at the boundary, so no `catch … when (!(e is OperationCanceledException))` in user code | **Only if `Result` itself has three states**: CFE's `Result` has two, so a bridge cannot put cancellation inside it without making it a failure; it can carry it on an async outcome type or `(bool IsCanceled, Result<T, E>)`, as `SuppressCancellationThrow` does (A3.2 item 3) | A2.1 (OCE cost through awaits); lifetimes (where OCE lands); JP-02, GH-06 |
+| **P15** optional values in the Inspector (6 pages) | **Yes**, as a Unity package | A serializable optional: `[Serializable]`, private non-`readonly` `[SerializeField]` fields, one open-generic drawer, equality that ignores the hidden value, Some(null) normalised to None. If it is NOPE's own `Maybe<T>`, no conversion is needed | **Yes, with a second type**: CFE's `Maybe<T>` is never serialized (`private readonly` fields, **cited**; confirmed on CFE 3.7.0 by the cross-verification), but a thin wrapper with implicit conversions to and from it round-trips (cross-verification, 6000.0.85f2 Editor); the cost is a conversion at each boundary (A3.2 item 1) | A2.3; [review 6247437163](https://github.com/kwan3854/Unity-NOPE/pull/132#pullrequestreview-6247437163) |
+| **P16** required Inspector references | **No** (a validation concern, not an optional value) | An analyzer or an `OnValidate`/start-up check that reports unassigned required fields; NOPE's analyzers could include it | Yes | EN1-08, JP-16, TALK-14 |
 | **P17** three async models | **No** (do not add a fourth) | Work with UniTask, `Awaitable` and `Task` without hiding their rules; document the `Awaitable` single-use trap | Yes | A2.4 |
-| **P14** where did it fail | **Yes**, through `Error` | The `Error` value records its creation site with `[CallerFilePath]`/`[CallerLineNumber]` (nanoseconds; the only location that survives IL2CPP and CoreCLR release players) and prints only the file name in players | Yes with a custom error type in `Result<T, E>`; but CFE's `Result<T>` defaults to `string` errors (**cited**: `ResultT.cs` line 13) | A2.6 |
+| **P14** where did it fail | **Yes**, through `Error` | The `Error` value records its creation site with `[CallerFilePath]`/`[CallerLineNumber]` (nanoseconds; the only location that survives IL2CPP and CoreCLR release players) and prints only the file name in players | Yes with a custom error type in `Result<T, E>`; but CFE's `Result<T>` defaults to `string` errors (**cited**: `ResultT.cs` line 13), so the structured error is not the default path (A3.2 item 4) | A2.6 |
 | **P19** no team convention | **Yes** (the product's philosophy) | One documented rule set (errors are values, bugs are exceptions, cancellation is not a failure) enforced by analyzers that ship with the package | Yes: analyzers can target any type | A2.5 (analyzers are feasible on 6000.0 and 7000.0) |
 | **P08** platform services | **No** (adapters at most) | Out of scope for the core; per-SDK adapters only where an SDK is ubiquitous | Yes | – |
 | **P10** serialization and saves | **As a small adapter** | `JsonUtility`-based parse that returns a failure for `""`, non-objects and parse errors; `JsonUtility` itself cannot report missing members (measured), so validation stays the user's | Yes | A2.3 (`JsonUtility` rows) |
@@ -742,27 +789,63 @@ deliver the same fix; "no" means the fix needs core types designed for Unity. Ev
 
 ### A3.2 The moat question: bridge on CFE, or core types designed for Unity?
 
-**Answer: a bridge covers most of the work, but not the four things the evidence ranks highest among those a Result/Maybe
-library can own.** Measured and cited facts, not preference, decide each one:
+**Answer (corrected after the cross-verification): a bridge covers most of the work, an Inspector-serializable optional
+included. One core-type difference remains, for `Maybe` only (destroyed objects); one depends on a design choice for
+`Result` (a cancelled state); one is an ergonomic default (a structured error).** The first version of this answer
+listed four things a bridge "cannot change" and ranked the first one on a merged cluster. The cross-verification
+([review 6247437163](https://github.com/kwan3854/Unity-NOPE/pull/132#pullrequestreview-6247437163)) showed that a
+bridge can do the first and the fourth, and that the first cluster has 6 pages, not 14.
 
-1. **Inspector serialization (P15, 14 pages).** Unity never serializes `readonly` fields (**measured**, all versions,
-   asset serializer and `JsonUtility`), and CFE's `Maybe<T>` and `Result<T>` are `readonly` structs with
-   `private readonly` fields (**cited**). A bridge must introduce a second, serializable type and convert at every
-   boundary, which is the "every project rolls its own `Optional<T>`" status quo (EN1-14, TALK-16, TALK-17).
-2. **Destroyed objects in `Maybe` (P01, 26 pages).** CFE's construction and implicit conversion test reference null
-   (**cited**), so a destroyed object becomes a value on the default path; a bridge can only add a factory that users must
-   remember, which is exactly the review-enforced `ToNullable()` of EN1-01.
-3. **Cancellation as an outcome (P03, 14 pages; agreed philosophy "cancellation is not a failure").** A two-state
-   `Result` cannot express it without either making it a failure or throwing.
-4. **The default error (P14, P19, P20).** CFE's everyday types default to `string` errors (**cited**). A bridge can use
-   `Result<T, E>` with its own `Error`, but every CFE example, method and user habit leads to the string form; a core whose
-   only error is a struct with code and creation site makes the measured cheap location (A2.6) the default.
+1. **Inspector serialization (P15, 6 pages): needs a Unity package, not ownership of the core types.** Unity never
+   serializes `readonly` fields (**measured**, all versions, asset serializer and `JsonUtility`), and CFE's `Maybe<T>`
+   and `Result<T>` are `readonly` structs with `private readonly` fields (**cited**), so CFE's own `Maybe<T>` is never a
+   serialized field (confirmed on CFE 3.7.0 by the cross-verification). A thin wrapper is: `SerializableMaybe<T>`
+   (`hasValue` and `value` fields, implicit conversions to and from CFE's `Maybe<T>`, an open-generic drawer) and an
+   `ISerializationCallbackReceiver` wrapper both round-tripped through a cold reload and `JsonUtility` in the
+   6000.0.85f2 Editor (**cited**: measured by the cross-verification, not rerun here). Both follow A2.3's measured rule,
+   which also held in IL2CPP High-stripping players; no player run of the wrappers is reported (**inference** that they
+   hold there). What owning the type adds is convenience: the field type and the API type are the same, with no
+   conversion at each boundary. The cluster has 6 pages; the earlier "14 pages" included the 7 pages of P16 (required
+   references, which a `Maybe` field does not address) and JP-34 (not about the Inspector).
+2. **Destroyed objects in `Maybe` (P01, 26 pages): the core-type difference that remains, for `Maybe` only.** CFE's
+   construction and implicit conversion test reference null (**cited**), so `Maybe<GameObject> m = destroyed` has a value
+   on the default path. A bridge can add a factory, an analyzer or a Unity-native `Maybe` next to CFE's, but cannot change
+   what CFE's own type does (**inference**). This argues for owning `Maybe`, not `Result`. It has a price the synthesis
+   has to accept or reject: liveness changes over time (**measured**: alive in the frame of `Destroy`, dead in the next,
+   A2.2). A `Maybe` that checks at use time is not a stable value: the same `Maybe<GameObject>` is Some in one frame and
+   None in the next, so `Equals` and `GetHashCode` either ignore liveness (and disagree with `HasValue`) or follow it (and
+   a dictionary key or a cached comparison changes under the caller). A `Maybe` that checks only at construction keeps
+   value semantics but reports a dead object as present a frame later. The cost of the use-time check (one virtual call
+   for a reference `T`) is **not measured**.
+3. **Cancellation as an outcome (P03, 14 pages; agreed philosophy "cancellation is not a failure"): a core-type
+   difference only if `Result` gets a third state.** If NOPE's `Result` is "success, failure or cancelled", a bridge over
+   CFE's two-state `Result` cannot express it without making cancellation a failure or throwing. If cancellation lives at
+   the async boundary instead (an async outcome type, or `(bool IsCanceled, Result<T, E>)` as UniTask's
+   `SuppressCancellationThrow` returns), a bridge can ship it as well as a core can (**inference**). Research B (#125)
+   discusses the cost of a third state for synchronous code (a cancelled case that cannot occur there). Either way the
+   measured constraint is where the outcome is produced: UniTask throws a new OCE at every await level (A2.1), so it has
+   to be produced where the token is observed (A3.3).
+4. **The default error (P14, P19, P20): an ergonomic default-path advantage, not an impossibility.** CFE's everyday
+   `Result<T>` uses `string` errors (**cited**). A bridge can ship a struct `Error` with `[CallerFilePath]` and
+   `[CallerLineNumber]`, factories that return `Result<T, Error>`, and an analyzer that discourages the string form
+   (**inference**). What a core adds is that the string form does not exist: no string-error overloads in IntelliSense,
+   examples or habits, and a ready-made default error that is a struct (`Result<T, Error>`, next to the agreed generic
+   `Result<T, E>`), so the measured cheap creation site (A2.6) is what users get without choosing it.
 
 What a bridge can do as well as a core: the analyzers (P01, P04, P19), the adapters for Unity APIs (P06, P07, P10), the
-lifetime helpers (P02), the Console recipe (P13) and the 0 B async pipelines on UniTask (positioning report).
-**Inference:** these are table stakes; they make NOPE pleasant but do not make it necessary. The moat is the four
-core-type decisions above, and it is narrow: it holds only if NOPE's `Maybe` really is the Inspector type and the Unity-null-aware
-type at once, and if its `Result` really carries cancellation and a structured error by default.
+lifetime helpers (P02), the Console recipe (P13), the 0 B async pipelines on UniTask (positioning report) and, after
+item 1, a serializable optional. **Inference:** these are table stakes; they make NOPE pleasant but do not make it
+necessary. The core-type case rests on item 2 for `Maybe`, on item 3 only if the synthesis chooses a three-state
+`Result`, and on item 4 as an argument about defaults.
+
+**Option the synthesis has to weigh: split ownership.** Items 1 and 2 concern `Maybe` only; items 3 and 4 concern
+`Result` but are a design choice and a default. That leaves an option that neither research A nor research B compared
+(both compared an all-new core with a bridge over all of CFE): CFE's `Result` as it is, plus a Unity-native `Maybe`
+(Unity-null-aware, serializable), a struct `Error`, analyzers, lifetime helpers and Unity API adapters, shipped as Unity
+packages next to CFE. This report does not argue for or against it. Questions it raises for the synthesis: whether NOPE
+has to own `Result` at all; how a Unity-native `Maybe` and CFE's `Maybe` would coexist in one code base; whether a
+three-state `Result` is wanted (item 3); and how it meets the positioning goal of #45 (measurable reasons to choose
+NOPE over CFE).
 
 ### A3.3 Constraints the measurements put on the agreed 2.0 decisions
 
@@ -770,16 +853,20 @@ type at once, and if its `Result` really carries cancellation and a structured e
   optional with **public** fields, or with private fields behind `#if UNITY_5_3_OR_NEWER [UnityEngine.SerializeField]`
   in **source** that Unity compiles (**measured**). A precompiled engine-free DLL with private fields is expected not to
   serialize (**inference** from the look-alike-attribute row; not measured). **Implication:** ship the core to Unity as
-  source inside the UPM package (NuGet gets the same source compiled without the symbol), or accept public fields.
+  source inside the UPM package (NuGet gets the same source compiled without the symbol), accept public fields, or keep
+  the serializable optional out of the core in a Unity package (A3.2 item 1).
 - **Engine-free core versus fake-null detection (P01): no conflict.** `x is null || x.Equals(null)`, called only when
   `T` can hold a Unity object, detects every dead and fake object on all 14 targets without a `UnityEngine` reference
-  (**measured**, A2.2). Two design consequences: the check must run at use time, because an object is alive in the frame
-  of `Destroy` and dead in the next (**measured**), so a `Maybe` that stores `HasValue` at construction reports a dead
-  object as present one frame later; and its cost (one virtual call per check on a reference `T`) is **not measured**.
+  (**measured**, A2.2). Three design consequences: for an interface or `object` `T` the guard needs a runtime-type check
+  (a per-`T` flag lets a user type's bad `Equals(null)` through, **measured**, A2.2), with a thread-safe cache or, in
+  Unity-compiled source, `x is UnityEngine.Object`; the check must run at use time, because an object is alive in the
+  frame of `Destroy` and dead in the next (**measured**), so a `Maybe` that stores `HasValue` at construction reports a
+  dead object as present one frame later, and one that checks at use time is not a stable value (A3.2 item 2); and its
+  cost (one virtual call per check on a reference `T`) is **not measured**.
 - **Minimum Unity 6000.0 (agreed).** Users' code is compiled as C# 9 unless they change it (**measured**), so the public
   API cannot require C# 10+ at the call site (no collection expressions, no extension members, no
   `[OverloadResolutionPriority]`, which is ignored on 6000.0); the package may use C# 10–11 syntax internally through its
-  own `csc.rsp`. Analyzers must be built against Roslyn 4.3.1 to load on 6000.x (**measured**; a newer build is dropped
+  own `csc.rsp`. Analyzers must be built against Roslyn 4.3.1 or older to load on 6000.x (**measured**; a newer build is dropped
   with only `CS9057`).
 - **Analyzers ship with the package (agreed).** Feasible on all three Editors when the analyzer DLL sits next to the
   runtime asmdef (**measured**: it then reaches every referencing assembly, including `Assembly-CSharp`). Default
@@ -821,7 +908,7 @@ measurements contradict or qualify:
   experiment had left this open as an inference.
 - **"An engine-free library cannot handle Unity null."** It can: `x is null || x.Equals(null)` detects every dead and
   fake object on every target without a `UnityEngine` reference (A2.2). What a library cannot do is snapshot liveness
-  once.
+  once, and for an interface or `object` `T` it has to check the runtime type before calling `Equals(null)`.
 - **"Fake null differs between Mono, IL2CPP and CoreCLR, or with domain reload."** No: 0 differing cells across
   runtimes, configurations, Unity versions and reload settings, apart from the instance-id API (A2.2).
 - **"`[HideInCallstack]` does not fix the double-click"** (P13: EN4-02, TALK-27, JP-38). Measured on 6000.0.85f2 and
@@ -834,7 +921,8 @@ measurements contradict or qualify:
   on both versions, which agrees with the positioning report.
 - **"`destroyCancellationToken` makes lifetime-bound async safe."** It does only when read early on the main thread
   and for objects that were active once; read first in `OnDestroy` it is never cancelled, and a never-activated
-  component's token is never cancelled (A2.4). `Awaitable.FromAsyncOperation(op, token)` ignores the token.
+  component's token is never cancelled (A2.4). `Awaitable.FromAsyncOperation(op, token)` ignores a token cancelled after
+  the call.
 - **"Unity's manual describes analyzer scope and `.editorconfig`."** Measured: an analyzer DLL in `Assets/` outside an
   asmdef reaches every assembly, Unity's packages included (the manual says predefined assemblies), and `.editorconfig`
   is ignored on 6000.0 (the manual's example uses it) (A2.5).
@@ -853,6 +941,10 @@ measurements contradict or qualify:
 - **"Cancellation is not a failure" needs one conversion point**, not a convention: the same `Destroy` gives OCE before
   `OnDestroy` (`Awaitable`, `UniTask.Delay(cancelImmediately)`), after it (UniTask's default), or never
   (`FromAsyncOperation`) (A2.4).
+- **"A bridge on CFE cannot give an Inspector-serializable `Maybe`"** (this report's first version, and the moat claim
+  built on it). CFE's own `Maybe<T>` is never serialized, but a thin wrapper with implicit conversions to and from it is
+  (cross-verification, [review 6247437163](https://github.com/kwan3854/Unity-NOPE/pull/132#pullrequestreview-6247437163)). The claim also rested on a cluster count that merged required references into optional
+  values (14 pages instead of 6). Corrected in Summary item 2 and A3.2.
 
 ## Not verified, open items
 
@@ -862,9 +954,26 @@ measurements contradict or qualify:
   (drawer calls were).
 - **Precompiled engine-free DLL with private fields**: expected not to serialize (inference), not measured.
 - **Registry and git installs of an analyzer package**, NuGetForUnity DLLs: not reproduced.
+- **A serializable wrapper over CFE's `Maybe<T>`** (A3.2 item 1): measured by the cross-verification in the 6000.0.85f2
+  Editor only, one run; not rerun here and not run in a player.
 - **Web evidence bias**: distinct pages count how often a problem is written about. Search was topic-directed, so
   clusters compare with each other, not with Unity problems outside failure handling. Korean sources are the smallest
-  sample (18 cases).
+  sample (18 cases). 12 of the pages the cross-verification checked (Unity Discussions, Reddit) refused automated
+  access, so those were verified only by the original agents.
+
+**Open questions raised by the cross-verification** ([review 6247437163](https://github.com/kwan3854/Unity-NOPE/pull/132#pullrequestreview-6247437163), section 4; neither research A nor B covers them; listed for
+the synthesis, not answered here):
+- Split ownership: CFE's `Result` plus a Unity-native `Maybe` and Unity packages (A3.2).
+- The costs of NOPE's own features: the use-time liveness check (`x.Equals(null)` and a thread-safe runtime-type cache)
+  in hot loops on IL2CPP and CoreCLR; the size of `[CallerFilePath]`/`[CallerMemberName]` strings in
+  `global-metadata.dat` and the copy cost of an `Error` struct that carries them; defensive copies of a non-`readonly`
+  struct `Maybe` in `readonly` fields and `in` parameters.
+- Serializers other than Unity's (Newtonsoft.Json, `System.Text.Json` on Unity 7, MemoryPack, Netcode for GameObjects
+  and Mirror): how a struct with private serialized fields behaves there. Not measured.
+- Burst: an `Error` with `string` fields cannot enter a Burst job; `Result<T, E>` can only if it has no managed fields
+  when `T` and `E` are unmanaged (**inference**, not measured).
+- Adoption against no Result library at all: the top pains are handled in the wild with UniTask, analyzers and small
+  helpers; the synthesis needs a reason for teams to accept changed signatures.
 
 **Unmeasured** (no data, or the only data was taken under load average > 200 and removed):
 - the time cost of fake-null checks, including `x.Equals(null)` (fake-null `bench.sh`, players must be rebuilt);
@@ -883,6 +992,7 @@ measurements contradict or qualify:
 - Tooling and packages: one run per scenario, except the duplicate-DLL case (three runs) and project NuGet (two).
 - Console integration: Editor rows one batch run per version (two for the Editor capture-cost orders of magnitude);
   players three runs each, identical.
+- Fake null, `l2-check.txt`: one run on plain .NET 9 (deterministic code, no timing).
 - Exception cost: correctness and allocation one run per player; timings three interleaved processes per player, two
   for Mono 6000.0 (A2.1).
 - Lifetimes: two runs per target (`run2`, `run3`); differing cells are listed in its README.
@@ -890,7 +1000,7 @@ measurements contradict or qualify:
 ## Files
 
 - This report: `docs/design/2.0/research-a-pain-points.md`.
-- Web evidence: [`research-a/evidence.jsonl`](research-a/evidence.jsonl) (284 cases, one JSON object per line: id,
+- Web evidence: [`research-a/evidence.jsonl`](research-a/evidence.jsonl) (282 cases, one JSON object per line: id,
   clusters, url, title, site, lang, posted, author, signal, topic, excerpt, excerpt_en, pain, workaround, who, severity,
   verified, notes), [`research-a/evidence.md`](research-a/evidence.md) (tables by cluster),
   [`research-a/search-notes/`](research-a/search-notes/) (queries and coverage per search agent),
