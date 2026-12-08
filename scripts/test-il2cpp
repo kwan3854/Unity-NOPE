@@ -85,7 +85,7 @@ RUN_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-player${SUFFIX}.log"
 STDOUT_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-player${SUFFIX}.stdout.log"
 RESULTS_XML="$RESULTS_DIR/${BACKEND_LC}-standalone${SUFFIX}.xml"
 
-rm -rf "$PLAYER_DIR" "$RESULTS_XML"
+rm -rf "$PLAYER_DIR" "$RESULTS_XML" "$BUILD_LOG" "$RUN_LOG" "$STDOUT_LOG"
 mkdir -p "$PLAYER_DIR"
 
 echo "[NOPE] Using Unity Editor: $UNITY_EXE"

@@ -158,10 +158,10 @@ jobs:
           artifactsPath: TestResults/ci-il2cpp-6000.0.85f2
           customParameters: -nopeScriptingBackend IL2CPP
 
-      - name: Warn on known IL2CPP test failures (#54)
+      - name: Classify IL2CPP failure (warn only on known #54 test failures, fail otherwise)
         if: steps.il2cpp.outcome == 'failure'
         run: |
-          echo "::warning title=IL2CPP standalone tests failed (tracked in #54)::IL2CPP standalone player tests reported failures (non-blocking until #54 is resolved). Inspect the uploaded NUnit XML artifact for details."
+          ./scripts/ci/classify-il2cpp-failure "${{ steps.il2cpp.outputs.artifactsPath }}/standalone-results.xml"
 
       - name: Upload IL2CPP test results
         if: always()

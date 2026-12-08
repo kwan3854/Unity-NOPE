@@ -59,7 +59,7 @@ In your GitHub repository go to **Settings → Secrets and variables → Actions
 Trigger **Actions → Unity Runtime Tests (Mono & IL2CPP) → Run workflow** on `develop`. Confirm that:
 
 1. `Check Unity license secrets` reports credentials detected.
-2. All three Mono matrix jobs (`2022.3.62f2`, `6000.0.85f2`, `6000.6.12f1`) and `IL2CPP (Linux Standalone Player)` execute and upload NUnit 3 XML artifacts. Note that until issue #54 (unobserved `UniTask` exceptions in existing async tests) is resolved, the IL2CPP test step (`id: il2cpp`) sets `continue-on-error: true` and converts failures into a `::warning::` annotation so the PR check stays green while still surfacing failures and uploading the XML artifact. Also note that the `2022.3.62f2` and Linux IL2CPP CI legs will be exercised for the first time once secrets are added.
+2. All three Mono matrix jobs (`2022.3.62f2`, `6000.0.85f2`, `6000.6.12f1`) and `IL2CPP (Linux Standalone Player)` execute and upload NUnit 3 XML artifacts. Note that until issue #54 (unobserved `UniTask` exceptions in existing async tests) is resolved, the IL2CPP test step (`id: il2cpp`) sets `continue-on-error: true` and runs `scripts/ci/classify-il2cpp-failure` on failure: it downgrades the failure to a `::warning::` annotation **only** when `standalone-results.xml` exists, parses cleanly with `total > 0` and `failed > 0`, and every failure matches a known #54 signature; build, activation, infrastructure, zero-test, or non-#54 regression failures still fail the job with `::error::`. Also note that the `2022.3.62f2` and Linux IL2CPP CI legs will be exercised for the first time once secrets are added.
 
 ---
 

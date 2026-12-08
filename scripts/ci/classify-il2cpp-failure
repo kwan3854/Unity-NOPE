@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Classify a failed IL2CPP standalone CI step.
+
+Downgrades a failed GameCI `id: il2cpp` step to a GitHub Actions ::warning::
+(exit 0) ONLY when:
+  1. The NUnit 3 XML file exists, is non-empty, and parses cleanly as <test-run>.
+  2. total > 0 and failed > 0.
+  3. Every recorded failure matches one of the known #54 unobserved UniTask
+     exception signatures.
+
+In every other case (missing/empty/malformed XML, total == 0, failed == 0,
+missing failure details, or any non-#54 test failure), emits ::error:: and
+exits 1 so build, activation, infrastructure, and real regression failures keep
+the CI job red.
+"""
+
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+KNOWN_ISSUE_54_SIGNATURES = (
+    "Unhandled log message: '[Exception] ArgumentException: 'async void' methods are not supported, please use 'async Task' instead'",
+    "Unhandled log message: '[Exception] InvalidOperationException: Boom!'",
+)
+
+
+def emit_error(title: str, message: str) -> int:
+    print(f"::error title={title}::{message}")
+    return 1
+
+
+def emit_warning(title: str, message: str) -> int:
+    print(f"::warning title={title}::{message}")
+    return 0
+
+
+def parse_nonneg_int(attrs: dict, key: str):
+    raw = attrs.get(key)
+    if raw is None:
+        return None
+    try:
+        val = int(raw)
+    except ValueError:
+        return None
+    return val if val >= 0 else None
+
+
+def is_known_issue_54(message: str) -> bool:
+    if not message:
+        return False
+    return any(sig in message for sig in KNOWN_ISSUE_54_SIGNATURES)
+
+
+def collect_failures(root: ET.Element):
+    """Return list of (name, failure_message) for all failed test cases and
+    any failed test suites that carry a direct <failure> (e.g. OneTimeSetUp)."""
+    failures = []
+
+    for tc in root.iter("test-case"):
+        if tc.attrib.get("result") == "Failed":
+            name = tc.attrib.get("fullname") or tc.attrib.get("name") or "<unnamed test-case>"
+            msg_el = tc.find("./failure/message")
+            msg = (msg_el.text or "").strip() if msg_el is not None else ""
+            failures.append((name, msg))
+
+    for ts in root.iter("test-suite"):
+        if ts.attrib.get("result") == "Failed":
+            direct_failure = ts.find("./failure")
+            if direct_failure is not None:
+                name = ts.attrib.get("fullname") or ts.attrib.get("name") or "<unnamed test-suite>"
+                msg_el = direct_failure.find("message")
+                msg = (msg_el.text or "").strip() if msg_el is not None else ""
+                failures.append((name, msg))
+
+    return failures
+
+
+def classify(xml_path: str) -> int:
+    if not xml_path:
+        return emit_error(
+            "IL2CPP build or infrastructure failure",
+            "No NUnit XML path was provided. Failing job because this is a build, activation, or infrastructure error rather than a #54 test failure.",
+        )
+
+    if not os.path.isfile(xml_path):
+        return emit_error(
+            "IL2CPP build or infrastructure failure",
+            f"NUnit XML not found at '{xml_path}'. Failing job because this is a build, activation, or player-crash error rather than a #54 test failure.",
+        )
+
+    if os.path.getsize(xml_path) == 0:
+        return emit_error(
+            "IL2CPP build or infrastructure failure",
+            f"NUnit XML at '{xml_path}' is empty (0 bytes). Failing job because the test player did not finish writing results.",
+        )
+
+    try:
+        tree = ET.parse(xml_path)
+    except ET.ParseError as exc:
+        return emit_error(
+            "IL2CPP build or infrastructure failure",
+            f"Malformed NUnit XML at '{xml_path}': {exc}. Failing job.",
+        )
+
+    root = tree.getroot()
+    if root.tag != "test-run":
+        return emit_error(
+            "IL2CPP build or infrastructure failure",
+            f"Unexpected XML root element '<{root.tag}>' in '{xml_path}' (expected '<test-run>'). Failing job.",
+        )
+
+    total = parse_nonneg_int(root.attrib, "total")
+    failed = parse_nonneg_int(root.attrib, "failed")
+    if total is None or failed is None:
+        return emit_error(
+            "IL2CPP build or infrastructure failure",
+            f"Missing or non-numeric total/failed attributes in '{xml_path}'. Failing job.",
+        )
+
+    if total == 0:
+        return emit_error(
+            "IL2CPP test discovery failure",
+            f"NUnit XML at '{xml_path}' reported 0 executed tests (total=0). Failing job.",
+        )
+
+    if failed == 0:
+        return emit_error(
+            "IL2CPP non-test step failure",
+            f"Step failed even though NUnit XML at '{xml_path}' reported 0 test failures (total={total}, failed=0). Failing job because this is a non-test failure.",
+        )
+
+    failures = collect_failures(root)
+    if not failures:
+        return emit_error(
+            "IL2CPP unclassified test failure",
+            f"NUnit XML at '{xml_path}' reported failed={failed} but contained no <failure> details to verify against #54. Failing job.",
+        )
+
+    unexpected = [(name, msg) for name, msg in failures if not is_known_issue_54(msg)]
+    if unexpected:
+        preview = "; ".join(f"{name} ({msg.splitlines()[0] if msg else 'no message'})" for name, msg in unexpected[:5])
+        return emit_error(
+            "IL2CPP test failure (not #54)",
+            f"Found {len(unexpected)} test failure(s) outside known #54 signatures in '{xml_path}': {preview}",
+        )
+
+    return emit_warning(
+        "IL2CPP standalone tests failed (known #54)",
+        f"IL2CPP player built and executed {total} tests with {failed} known #54 failure(s) (non-blocking until #54 is resolved). Inspect the uploaded NUnit XML artifact for details.",
+    )
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("Usage: scripts/ci/classify-il2cpp-failure <standalone-results.xml>", file=sys.stderr)
+        return 2
+    return classify(sys.argv[1])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

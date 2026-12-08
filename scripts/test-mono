@@ -91,7 +91,7 @@ run_mode() {
     _mode_lc=$(printf '%s' "$_mode" | tr '[:upper:]' '[:lower:]')
     _xml="$RESULTS_DIR/mono-${_mode_lc}${SUFFIX}.xml"
     _log="$RESULTS_DIR/logs/mono-${_mode_lc}${SUFFIX}.log"
-    rm -f "$_xml"
+    rm -f "$_xml" "$_log"
 
     set -- "$UNITY_EXE" \
         -batchmode \

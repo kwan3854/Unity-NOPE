@@ -1,0 +1,133 @@
+#!/bin/sh
+# Unit tests for scripts/ci/classify-il2cpp-failure across all fixture cases.
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+CLASSIFIER="$SCRIPT_DIR/classify-il2cpp-failure"
+
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/nope-ci-classify-test.XXXXXX")
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+PASS=0
+FAIL=0
+
+assert_case() {
+    _name="$1"
+    _expected_rc="$2"
+    _expected_prefix="$3"
+    _xml_path="$4"
+
+    _rc=0
+    _out=$("$CLASSIFIER" "$_xml_path" 2>&1) || _rc=$?
+
+    if [ "$_rc" -ne "$_expected_rc" ]; then
+        echo "FAIL [$_name]: expected exit $_expected_rc, got $_rc (output: $_out)" >&2
+        FAIL=$((FAIL + 1))
+        return 0
+    fi
+
+    case "$_out" in
+        "$_expected_prefix"*)
+            echo "PASS [$_name]: exit=$_rc | $_out"
+            PASS=$((PASS + 1))
+            ;;
+        *)
+            echo "FAIL [$_name]: expected output starting with '$_expected_prefix', got '$_out'" >&2
+            FAIL=$((FAIL + 1))
+            ;;
+    esac
+}
+
+# Case 1: Valid XML with ONLY known #54 failures (both signatures) -> exit 0, ::warning::
+cat > "$TMP_DIR/valid-issue54-failures.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="429" result="Failed(Child)" total="429" passed="427" failed="2" inconclusive="0" skipped="0">
+  <test-suite type="TestSuite" name="UnityNope" result="Failed(Child)" total="429" passed="427" failed="2">
+    <test-case fullname="NOPE.Tests.MaybeTests.Maybe_Enumerable_TryLast_Tests.Case1" result="Failed">
+      <failure>
+        <message><![CDATA[Unhandled log message: '[Exception] ArgumentException: 'async void' methods are not supported, please use 'async Task' instead'. Use UnityEngine.TestTools.LogAssert.Expect]]></message>
+      </failure>
+    </test-case>
+    <test-case fullname="NOPE.Tests.ResultTests.Result_MapError_Tests.Case2" result="Failed">
+      <failure>
+        <message><![CDATA[Unhandled log message: '[Exception] InvalidOperationException: Boom!'. Use UnityEngine.TestTools.LogAssert.Expect]]></message>
+      </failure>
+    </test-case>
+  </test-suite>
+</test-run>
+XML
+assert_case "valid-known-54-failures" 0 "::warning " "$TMP_DIR/valid-issue54-failures.xml"
+
+# Case 2: Valid XML with a non-#54 regression failure (mixed with #54) -> exit 1, ::error::
+cat > "$TMP_DIR/valid-non54-failure.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="429" result="Failed(Child)" total="429" passed="427" failed="2" inconclusive="0" skipped="0">
+  <test-suite type="TestSuite" name="UnityNope" result="Failed(Child)" total="429" passed="427" failed="2">
+    <test-case fullname="NOPE.Tests.ResultTests.Result_MapError_Tests.Known54" result="Failed">
+      <failure>
+        <message><![CDATA[Unhandled log message: '[Exception] InvalidOperationException: Boom!'. Use UnityEngine.TestTools.LogAssert.Expect]]></message>
+      </failure>
+    </test-case>
+    <test-case fullname="NOPE.Tests.ResultTests.Result_Success_Tests.RealRegression" result="Failed">
+      <failure>
+        <message><![CDATA[  Expected: 42
+  But was:  43]]></message>
+      </failure>
+    </test-case>
+  </test-suite>
+</test-run>
+XML
+assert_case "valid-non54-regression" 1 "::error " "$TMP_DIR/valid-non54-failure.xml"
+
+# Case 3: Valid XML with all tests passing (non-test failure of step) -> exit 1, ::error::
+cat > "$TMP_DIR/valid-all-pass.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="429" result="Passed" total="429" passed="429" failed="0" inconclusive="0" skipped="0"/>
+XML
+assert_case "valid-all-pass-nontest-fail" 1 "::error " "$TMP_DIR/valid-all-pass.xml"
+
+# Case 4: Missing XML -> exit 1, ::error::
+assert_case "missing-xml" 1 "::error " "$TMP_DIR/does-not-exist.xml"
+
+# Case 5: Empty XML (0 bytes) -> exit 1, ::error::
+: > "$TMP_DIR/empty.xml"
+assert_case "empty-xml" 1 "::error " "$TMP_DIR/empty.xml"
+
+# Case 6: Malformed XML -> exit 1, ::error::
+printf '<test-run total="429" failed="1"><unclosed' > "$TMP_DIR/malformed.xml"
+assert_case "malformed-xml" 1 "::error " "$TMP_DIR/malformed.xml"
+
+# Case 7: Zero tests -> exit 1, ::error::
+cat > "$TMP_DIR/zero-tests.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="0" result="Passed" total="0" passed="0" failed="0" inconclusive="0" skipped="0"/>
+XML
+assert_case "zero-tests-xml" 1 "::error " "$TMP_DIR/zero-tests.xml"
+
+# Case 8: Valid XML with fixture-level OneTimeSetUp #54 failure -> exit 0, ::warning::
+cat > "$TMP_DIR/valid-onetimesetup-54.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="429" result="Failed(Child)" total="429" passed="412" failed="17" inconclusive="0" skipped="0">
+  <test-suite type="TestFixture" fullname="NOPE.Tests.ResultTests.Result_Or_Tests" result="Failed" site="SetUp" total="17" passed="0" failed="17">
+    <failure>
+      <message><![CDATA[OneTimeSetUp: Unhandled log message: '[Exception] InvalidOperationException: Boom!'. Use UnityEngine.TestTools.LogAssert.Expect]]></message>
+    </failure>
+    <test-case fullname="NOPE.Tests.ResultTests.Result_Or_Tests.Case1" result="Failed" site="Parent">
+      <failure>
+        <message><![CDATA[OneTimeSetUp: Unhandled log message: '[Exception] InvalidOperationException: Boom!'. Use UnityEngine.TestTools.LogAssert.Expect]]></message>
+      </failure>
+    </test-case>
+  </test-suite>
+</test-run>
+XML
+assert_case "valid-onetimesetup-54" 0 "::warning " "$TMP_DIR/valid-onetimesetup-54.xml"
+
+# Case 9: failed > 0 but no <failure> details to verify against #54 -> exit 1, ::error::
+cat > "$TMP_DIR/failed-without-details.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="429" result="Failed" total="429" passed="428" failed="1" inconclusive="0" skipped="0"/>
+XML
+assert_case "failed-without-details" 1 "::error " "$TMP_DIR/failed-without-details.xml"
+
+echo "Summary: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

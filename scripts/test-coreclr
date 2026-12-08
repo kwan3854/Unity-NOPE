@@ -136,7 +136,7 @@ OVERALL_RC=0
 if [ "$MODE" = "editor" ] || [ "$MODE" = "all" ]; then
     EDITOR_XML="$RESULTS_DIR/coreclr-playmode${SUFFIX}.xml"
     EDITOR_LOG="$RESULTS_DIR/logs/coreclr-playmode${SUFFIX}.log"
-    rm -f "$EDITOR_XML"
+    rm -f "$EDITOR_XML" "$EDITOR_LOG"
 
     set -- "$UNITY_EXE" \
         -batchmode \
@@ -183,7 +183,7 @@ if [ "$MODE" = "player" ] || [ "$MODE" = "all" ]; then
     STDOUT_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-run${SUFFIX}.stdout.log"
     PLAYER_XML="$RESULTS_DIR/coreclr-standalone-${BACKEND_LC}${SUFFIX}.xml"
 
-    rm -rf "$PLAYER_DIR" "$PLAYER_XML"
+    rm -rf "$PLAYER_DIR" "$PLAYER_XML" "$BUILD_LOG" "$RUN_LOG" "$STDOUT_LOG"
     mkdir -p "$PLAYER_DIR"
 
     echo "[NOPE] Building Unity 7 $PLAYER_BACKEND standalone test player ($BUILD_TARGET) -> $PLAYER_PATH"
