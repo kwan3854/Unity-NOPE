@@ -15,3 +15,6 @@ bin/
 *.so
 *.nupkg
 *.tgz
+
+# Project files of the dummy libraries that tooling-and-packages/build-dummy.sh builds (the root .gitignore ignores *.csproj).
+!tooling-and-packages/dummy/*/*.csproj
