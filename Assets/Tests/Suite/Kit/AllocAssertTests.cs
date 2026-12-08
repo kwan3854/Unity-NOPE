@@ -55,28 +55,28 @@ namespace NOPE.Tests.Suite.Kit
 
         /// <summary>
         /// Without compiler optimizations every async method allocates, so a zero-allocation test of
-        /// asynchronous code is inconclusive there and names the issue that tracks the missing runner option.
+        /// asynchronous code is skipped there and names the issue that tracks the missing runner option.
         /// </summary>
         [Test]
-        public void RequireOptimizedCode_IsInconclusiveExactlyWhenTheCodeIsNotOptimized()
+        public void RequireOptimizedCode_SkipsExactlyWhenTheCodeIsNotOptimized()
         {
-            InconclusiveException inconclusive = null;
+            IgnoreException skipped = null;
             try
             {
                 AllocAssert.RequireOptimizedCode(75);
             }
-            catch (InconclusiveException e)
+            catch (IgnoreException e)
             {
-                inconclusive = e;
+                skipped = e;
             }
 
-            Assert.AreEqual(AllocAssert.OptimizedCode, inconclusive == null);
-            if (inconclusive != null)
+            Assert.AreEqual(AllocAssert.OptimizedCode, skipped == null);
+            if (skipped != null)
             {
                 Assert.AreEqual(
                     "C# was compiled without optimizations, so every async method allocates its state machine "
                     + "and this assertion cannot be checked here (#75).",
-                    inconclusive.Message);
+                    skipped.Message);
             }
         }
 

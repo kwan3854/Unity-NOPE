@@ -64,13 +64,14 @@ namespace NOPE.TestKit
         }
 
         /// <summary>
-        /// For assertions on asynchronous code: reports the test as inconclusive, naming the issue,
-        /// when the code was compiled without optimizations (see <see cref="OptimizedCode"/>).
+        /// For assertions on asynchronous code: skips the test (Assert.Ignore), naming the issue, when
+        /// the code was compiled without optimizations (see <see cref="OptimizedCode"/>). Not
+        /// Inconclusive: the Unity Test Framework counts an inconclusive test as failed in its exit code.
         /// </summary>
         public static void RequireOptimizedCode(int issue)
         {
             if (OptimizedCode) return;
-            Assert.Inconclusive(
+            Assert.Ignore(
                 "C# was compiled without optimizations, so every async method allocates its state machine " +
                 "and this assertion cannot be checked here (#" + issue + ").");
         }
