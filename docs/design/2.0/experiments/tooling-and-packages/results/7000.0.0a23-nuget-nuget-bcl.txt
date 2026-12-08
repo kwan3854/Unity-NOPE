@@ -20,6 +20,6 @@ CALL	NuDep.Api, NuDep	type or method not found
     <packageSources>
         <add key="Unity Source" value="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/MSBuild/sdk-nugets" />
             <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-        <add key="probe-feed" value="/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/tooling-and-packages/work/feed" />
+        <add key="probe-feed" value="<topic>/work/feed" />
     </packageSources>
 </configuration>

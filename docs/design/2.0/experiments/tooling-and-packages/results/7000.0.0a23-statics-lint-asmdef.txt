@@ -4,9 +4,9 @@ exit=1 seconds=103
 Assets/U7Lint/StaticsLint.cs(17,25): error CS0260: Missing partial modifier on declaration of type 'NotPartial'; another partial declaration of this type exists
 # MultipleGlobalAnalyzerKeys lines in the log: 3
 # U7Lint.sarif results (Debug): Library/MSBuild/obj/0fbccd42/Debug/U7Lint.sarif
-CS9057 warning | Analyzer assembly '/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/tooling-and-packages/work-u7/7000.0.0a23-analyzers/Assets/Analyzers/Versions/Probe.Analyzers.V59.dll' cannot be used because it references version '5.
-MultipleGlobalAnalyzerKeys warning | Multiple global analyzer config files set the same key 'build_property.unityenableautostaticscleanupanalysis' in section 'Global Section'. It has been unset. Key was set by the following files: '/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/do
-MultipleGlobalAnalyzerKeys warning | Multiple global analyzer config files set the same key 'build_property.unityenablelongautostaticscleanupusageanalysis' in section 'Global Section'. It has been unset. Key was set by the following files: '/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-rese
+CS9057 warning | Analyzer assembly '<topic>/work-u7/7000.0.0a23-analyzers/Assets/Analyzers/Versions/Probe.Analyzers.V59.dll' cannot be used because it references version '5.
+MultipleGlobalAnalyzerKeys warning | Multiple global analyzer config files set the same key 'build_property.unityenableautostaticscleanupanalysis' in section 'Global Section'. It has been unset. Key was set by the following files: '<home>/orca/workspaces/Unity-NOPE/nope-research-a/do
+MultipleGlobalAnalyzerKeys warning | Multiple global analyzer config files set the same key 'build_property.unityenablelongautostaticscleanupusageanalysis' in section 'Global Section'. It has been unset. Key was set by the following files: '<home>/orca/workspaces/Unity-NOPE/nope-rese
 CS0260 error | Missing partial modifier on declaration of type 'NotPartial'; another partial declaration of this type exists
 # UAL rules registered: 
 # UnityEnable* keys in U7Lint's generated MSBuild.editorconfig: 

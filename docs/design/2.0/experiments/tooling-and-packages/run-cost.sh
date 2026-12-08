@@ -6,9 +6,23 @@
 # file so only CostAsm recompiles. Variants alternate (nogen, gen, nogen, gen, ...) to spread machine noise.
 # Unity 6: the csc duration of CostAsm.dll comes from Bee's trace events. Unity 7: the compiler's own analyzer+generator time
 # for CostAsm (analyzerExecutionTime in CostAsm.sarif). Both: "script compilation time" from the log.
+# Timing run: only on a quiet machine. The script refuses to start when the 1-minute load average is above 8, when less
+# than 25 GB are free, or when any other Unity Editor is running; it records `uptime` before and after into the TSV and the
+# 1-minute load average at each launch. Needs work/analyzers/Probe.Analyzers.G.dll (./build-analyzer.sh); it creates and
+# imports its own project (work*/<ver>-cost), no prebuilt project or player is needed. Compile cost is an Editor measurement,
+# so it cannot use a prebuilt player.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; source "$HERE/_common.sh"
 VER="$1"; ROUNDS="${2:-3}"
+load1() { sysctl -n vm.loadavg | awk '{print $2}'; }
+L1="$(load1)"
+if awk -v l="$L1" 'BEGIN { exit !(l > 8) }'; then echo "refusing to start: 1-minute load average is $L1 (> 8); $(uptime)" >&2; exit 3; fi
+FREE_GB="$(df -k "$HERE" | awk 'NR == 2 { printf "%d", $4 / 1048576 }')"
+if [ "$FREE_GB" -lt 25 ]; then echo "refusing to start: only ${FREE_GB} GB free (< 25 GB)" >&2; exit 3; fi
+if pgrep -f 'Unity.app/Contents/MacOS/Unity' > /dev/null; then
+  echo "refusing to start: another Unity process is running:" >&2; pgrep -fl 'Unity.app/Contents/MacOS/Unity' | cut -c1-160 >&2; exit 3
+fi
+[ -f "$HERE/work/analyzers/Probe.Analyzers.G.dll" ] || { echo "run ./build-analyzer.sh first" >&2; exit 2; }
 case "$VER" in 7*) W="$HERE/work-u7";; *) W="$HERE/work";; esac
 P="$W/$VER-cost"; PK="$P/LocalPackages/com.probe.cost"; OUT="$RESULTS/$VER-compile-cost.tsv"
 mkdir -p "$PK/Runtime" "$P/Packages" "$P/Assets"
@@ -26,7 +40,8 @@ variant() { # nogen|gen
     rm -rf "$PK/Runtime/Analyzers" "$PK/Runtime/Analyzers.meta"
   fi
 }
-echo -e "run\tvariant\tcscMs(Bee)\tanalyzerSeconds(sarif)\tscriptCompilationSeconds(log)\tunityExit" > "$OUT"
+{ echo "# uptime before: $(uptime)"
+  echo -e "run\tvariant\tcscMs(Bee)\tanalyzerSeconds(sarif)\tscriptCompilationSeconds(log)\tload1AtStart\tunityExit"; } > "$OUT"
 # warm-up launch: imports the project (not measured)
 variant nogen; printf 'namespace Cost { public static class Empty { public const int Stamp = 0; } }\n' > "$PK/Runtime/Empty.cs"
 unity_run "$VER" 1800 "$W/logs/$VER-cost-warmup.log" -batchmode -nographics -quit -projectPath "$P" > /dev/null
@@ -39,12 +54,14 @@ for r in $(seq 1 "$ROUNDS"); do
     printf 'namespace Cost { public static class Empty { public const int Stamp = %d; } }\n' "$n" > "$PK/Runtime/Empty.cs"
     LOG="$W/logs/$VER-cost-$n-$v.log"
     rm -f "$P/Library/Bee/"*.traceevents 2> /dev/null || true
+    l1="$(load1)"
     ex="$(unity_run "$VER" 1800 "$LOG" -batchmode -nographics -quit -projectPath "$P")"
     csc="$(cat "$P/Library/Bee/"*.traceevents 2> /dev/null | grep -o '"dur":[0-9]*, "ph":"X", "name": "Csc",  "args": { "detail":"[^"]*/CostAsm.dll' | sed -E 's/"dur":([0-9]*).*/\1/' | awk '{s+=$1} END {if (NR) printf "%.0f", s/1000; else print "n/a"}' || true)"
-    sarif="$(find "$P/Library/MSBuild/obj" -path '*/Debug/CostAsm.sarif' -newer "$PK/Runtime/Empty.cs" 2> /dev/null | head -1)"
-    ana="n/a"; [ -n "$sarif" ] && ana="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["runs"][0].get("properties",{}).get("analyzerExecutionTime","n/a"))' "$sarif")"
+    sarif="$(find "$P/Library/MSBuild/obj" -path '*/Debug/CostAsm.sarif' -newer "$PK/Runtime/Empty.cs" 2> /dev/null | head -1 || true)"
+    ana="n/a"; [ -n "$sarif" ] && ana="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["runs"][0].get("properties",{}).get("analyzerExecutionTime","n/a"))' "$sarif" || echo n/a)"
     sct="$(grep -a -o -E 'script compilation time: [0-9.]+s' "$LOG" | sed -E 's/.*: //' | tr '\n' '+' | sed 's/+$//' || true)"
-    echo -e "$n\t$v\t$csc\t$ana\t${sct:-n/a}\t$ex" >> "$OUT"
+    echo -e "$n\t$v\t$csc\t$ana\t${sct:-n/a}\t$l1\t$ex" >> "$OUT"
   done
 done
+echo "# uptime after: $(uptime)" >> "$OUT"
 cat "$OUT"

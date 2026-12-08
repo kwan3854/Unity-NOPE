@@ -59,13 +59,15 @@ Labels: **measured** (command + raw file in `results/`), **cited** (URL accessed
 ./fresh-defaults.sh 6000.0.85f2              # and 6000.3.30f1, 7000.0.0a23
 ./build-dummy.sh
 ./run-nuget.sh 6000.0.85f2 base              # scenarios: base dup-embed dup-embed-diff identity (+ Unity 7: nuget-*)
-./run-cost.sh 6000.0.85f2                    # compile cost, 3 interleaved rounds
+./run-cost.sh 6000.0.85f2 5                  # compile cost; refuses unless load < 8, >= 25 GB free, no other Unity
 python3 tools/summarize-report.py results/<ver>-report.txt
 ```
 Third-party code is restored at run time and not committed: Microsoft.CodeAnalysis.CSharp (MIT, NuGet),
 CSharpFunctionalExtensions 3.7.0 (MIT; NuGet and the OpenUPM repackage `org.nuget.csharpfunctionalextensions`),
 Microsoft.Bcl.AsyncInterfaces / System.Runtime.CompilerServices.Unsafe (MIT, NuGet). Large reports were reduced for commit with
 `tools/trim-report.py` and `tools/compact-diagnostics.py`; the full files are under `work*/full-results/` (git-ignored).
+Paths in `results/` are shortened to `<topic>/` (this directory) and `<home>/`. The Unity projects the scripts generate under
+`work/` and `work-u7/` were deleted after the runs; every script re-creates its project.
 
 ## Results
 
@@ -103,7 +105,7 @@ Microsoft.Bcl.AsyncInterfaces / System.Runtime.CompilerServices.Unsafe (MIT, NuG
 | `UnityProject.Build.props` | not applicable | Assets projects only (Assembly-CSharp, AppRef, AppNoRef saw it; ProbePkgA/Plain/T and Unity packages did not) | measured |
 | `Directory.Build.props`, analyzer as `PackageReference` | not applicable | off by default (`ProjectSettings/enableDirectoryBuild.config`), "never applied to package projects"; `PackageReference` analyzers only in a hand-written `.csproj` | cited, MSBuild page; not measured |
 | Unity's own analyzers / generators | Unity.SourceGenerators, Properties, UIToolkit | + `Unity.Analyzers.Common` (UAC…) and `Unity.Analyzers.LongLiving` (UAL…), BCL generators | measured, `<ver>-compiler-inputs.txt` |
-| Compile cost of one 3-line assembly, without / with the probe DLL (2 generators + 4 analyzers) | csc (Bee): 3093, 636, 7459 ms without; 7241, 340, 2994 ms with: below the noise | see `7000.0.0a23-compile-cost.tsv` (pending at the time of writing) | measured, `<ver>-compile-cost.tsv` |
+| Compile cost of one 3-line assembly, without / with the probe DLL (2 generators + 4 analyzers) | **invalid: taken under load average > 200** (`6000.0.85f2-compile-cost.tsv`, 3 rounds, kept as a record only) | **invalid: taken under load average > 200**; the run was stopped after the warm-up launch, no rows (`7000.0.0a23-compile-cost.tsv`) | not measured; re-run `run-cost.sh` on a quiet machine (see Not done / open) |
 
 ### Table 2: what a UPM package can do with a NuGet dependency
 
@@ -113,15 +115,15 @@ Microsoft.Bcl.AsyncInterfaces / System.Runtime.CompilerServices.Unsafe (MIT, NuG
 | asmdef `overrideReferences` + `precompiledReferences: ["CSharpFunctionalExtensions.dll"]` | compiles; call returns 42 | same (Unity 7 adds `System.Runtime.CompilerServices.Unsafe.dll`) | measured |
 | `versionDefines` on the `org.nuget.*` package name | define set | define set | measured |
 | `versionDefines` on a plain DLL in `Assets/Plugins` or on an assembly name | **not** set (only package names and `Unity` resolve) | not set | measured |
-| Embed a DLL that another package also embeds (same name; identical or different builds) | **no error, no warning**; one copy is loaded, the pick changed between runs (embed1, embed2, embed1) | no error, no warning (embed1) | measured, `dup-embed*.txt` (3 runs on 6000, one from a deleted `Library/`) |
+| Embed a DLL that another package also embeds (same name; identical or different builds) | **no error, no warning**; one copy is loaded, the pick changed between runs (embed1, embed2, embed1) | no error, no warning (embed1) | measured, `<ver>-nuget-dup-embed*.txt` (3 runs on 6000, one from a deleted `Library/`; run 1 of dup-embed-diff in `work/full-results/`) |
 | Source asmdef named `Dummy.Core` (UPM) + `Assets/Plugins/Dummy.Core.dll` | `error CS1704: An assembly with the same simple name 'Dummy.Core' has already been imported. Try removing one of the references (e.g. '…/Assets/Plugins/Dummy.Core.dll') or sign them to enable side-by-side.` plus CS0436 warnings | the same CS1704 (the DLL path is Unity's copy in `~/Library/Caches/com.unity3d.UnityEditor/msbuild/UnityPackageAssemblyCache/`) | measured, `<ver>-nuget-identity.txt` |
 | Depend on a NuGetForUnity-installed DLL | not measured | not measured | inference: it is a plain DLL under `Assets/`; a package cannot name it as a dependency and `versionDefines` cannot see it (row above), only `precompiledReferences` by file name |
-| Project `PackageReference` (`UnityProject.Build.props` + nuget.org in `NuGet.config`) | not applicable | Unity keeps added `NuGet.config` sources; restore and compile work; **but in the Editor the NuGet DLL is not loadable**: `Unable to resolve reference 'CSharpFunctionalExtensions'. Is the assembly missing or incompatible with the current platform?` and `FileNotFoundException` on the call (it is only in `Library/MSBuild/artifacts/Publish/Debug/`); Burst's resolver fails the same way. A second launch of the unchanged project gives the same result | measured, `nuget-nuget-only.txt`, `nuget-nuget-only-rerun.txt` |
-| Same NuGet package also present from OpenUPM | not applicable | the OpenUPM copy is the one loaded, calls work | measured, `nuget-project.txt` |
-| NuGet package whose DLL references `UnityEngine.CoreModule` | not applicable | blocked: `error MSBU0006: NuGet package 'Dummy.UsesUnity' 1.0.0 references Unity APIs (UnityEngine.CoreModule) from 'Dummy.UsesUnity.dll', but this is not allowed. Distribute code that uses Unity APIs as an Asset Store or UPM package instead of a NuGet package.` | measured, `nuget-unity.txt` |
-| NuGet `Dummy.Core` + UPM source asmdef `Dummy.Core` | not applicable | `error CS1704 … ('/Users/…/.nuget/packages/dummy.core/1.2.3/lib/netstandard2.0/Dummy.Core.dll')` | measured, `nuget-identity.txt` |
-| Package `NuDep.Build.props` adds `<PackageReference Include="Dummy.Core">` | not applicable | **not blocked** (the policy says it is); the reference reaches referencing projects (Assembly-CSharp) but not the package's own project, and the DLL is not loadable in the Editor | measured, `nuget-in-package.txt` |
-| `PackageReference` Unsafe 6.0.0 + Bcl.AsyncInterfaces 8.0.0, and a UPM package embedding Bcl.AsyncInterfaces 9.0.0 | not applicable | no error or warning; the Editor loaded Unsafe 10.0.0.0 from `CoreCLR/lib` and Bcl.AsyncInterfaces **9.0.0.0 from the UPM package** although Unity ships 10.0.0.8 | measured, `nuget-bcl.txt` |
+| Project `PackageReference` (`UnityProject.Build.props` + nuget.org in `NuGet.config`) | not applicable | Unity keeps added `NuGet.config` sources; restore and compile work; **but in the Editor the NuGet DLL is not loadable**: `Unable to resolve reference 'CSharpFunctionalExtensions'. Is the assembly missing or incompatible with the current platform?` and `FileNotFoundException` on the call (it is only in `Library/MSBuild/artifacts/Publish/Debug/`); Burst's resolver fails the same way. A second launch of the unchanged project gives the same result | measured, `7000.0.0a23-nuget-nuget-only.txt`, `…-nuget-only-rerun.txt` |
+| Same NuGet package also present from OpenUPM | not applicable | the OpenUPM copy is the one loaded, calls work | measured, `7000.0.0a23-nuget-nuget-project.txt` |
+| NuGet package whose DLL references `UnityEngine.CoreModule` | not applicable | blocked: `error MSBU0006: NuGet package 'Dummy.UsesUnity' 1.0.0 references Unity APIs (UnityEngine.CoreModule) from 'Dummy.UsesUnity.dll', but this is not allowed. Distribute code that uses Unity APIs as an Asset Store or UPM package instead of a NuGet package.` | measured, `7000.0.0a23-nuget-nuget-unity.txt` |
+| NuGet `Dummy.Core` + UPM source asmdef `Dummy.Core` | not applicable | `error CS1704 … ('<home>/.nuget/packages/dummy.core/1.2.3/lib/netstandard2.0/Dummy.Core.dll')` | measured, `7000.0.0a23-nuget-nuget-identity.txt` |
+| Package `NuDep.Build.props` adds `<PackageReference Include="Dummy.Core">` | not applicable | **not blocked** (the policy says it is); the reference reaches referencing projects (Assembly-CSharp) but not the package's own project, and the DLL is not loadable in the Editor | measured, `7000.0.0a23-nuget-nuget-in-package.txt` |
+| `PackageReference` Unsafe 6.0.0 + Bcl.AsyncInterfaces 8.0.0, and a UPM package embedding Bcl.AsyncInterfaces 9.0.0 | not applicable | no error or warning; the Editor loaded Unsafe 10.0.0.0 from `CoreCLR/lib` and Bcl.AsyncInterfaces **9.0.0.0 from the UPM package** although Unity ships 10.0.0.8 | measured, `7000.0.0a23-nuget-nuget-bcl.txt` |
 
 ### Table 3: Enter Play Mode defaults and static state
 
@@ -204,9 +206,18 @@ Part 3 (reload)
 - Results: `results/` (raw, reduced where noted), `results/manual-quotes.md` (all cited text with URLs).
 
 ## Not done / open
+- **Timing (quiet machine needed):** compile cost (Table 1, last row) is invalid for both Editors: the 2026-12-08 runs were taken
+  under load average > 200 and the Unity 7 run was stopped for lack of disk. Command, one Editor at a time, nothing else running:
+  `./build-analyzer.sh && ./run-cost.sh 6000.0.85f2 5 && ./run-cost.sh 7000.0.0a23 5`. `run-cost.sh` refuses to start when the
+  1-minute load average is above 8, less than 25 GB are free, or another Unity Editor runs, and writes `uptime` before and after
+  plus the load at each launch into the TSV. It needs only `work/analyzers/Probe.Analyzers.G.dll` (kept, 276 kB); it creates and
+  imports its own project (about 250 MB per Editor; delete `work*/<ver>-cost/` afterwards). No prebuilt player is involved.
 - Registry and git installs of an analyzer package, and a NuGetForUnity-installed DLL: not reproduced.
 - 6000.3.30f1: only Roslyn version, fresh defaults, templates and the NuGet base scenario; no analyzer or play-mode runs.
-- The "unrecognized publishers" check was seen only in batch mode; the interactive Security Conflict dialog was not exercised.
+- The "unrecognized publishers" check was seen only in batch mode (in the two Unity 7 launches that resolved packages); the
+  interactive Security Conflict dialog and the effect of the threshold setting were not exercised.
+- Unity 7 project-level NuGet: whether a restored DLL becomes loadable in an interactive Editor session or a later alpha is open;
+  in 0a23 batch mode it never loaded (two launches).
 - Console window (GUI) not inspected; "Console" above means the Editor log in batch mode.
 - The 6000.0 IL2CPP player build failed once with a full disk (`clang … failed to write the following output files`); the
   retry succeeded. Its script compile was cached, so `6000.0.85f2-player-IL2CPP-diagnostics.txt` is nearly empty.
