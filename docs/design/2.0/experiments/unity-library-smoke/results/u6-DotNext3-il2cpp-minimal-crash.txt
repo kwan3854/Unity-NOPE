@@ -1,0 +1,23 @@
+Error: IL2CPP error for method 'System.Void Smoke.Describe/<Outcome>d__2`1::SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine)' in /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/unity-library-smoke/work/proj-u6-DotNext3/Assets/SmokeCore/SmokeCore.cs:16707566
+System.InvalidOperationException: Failed to compare two elements in the array.
+ ---> System.ArgumentException: Unhandled compare for
+method System.Boolean *(T)
+and
+method System.Boolean *(T)
+
+Assembly Qualified Names were
+
+and
+
+
+   at Unity.IL2CPP.DataModel.Awesome.Ordering.OrderingCompareExtensions.ThrowFailureException(String xToString, String yToString, String xAssemblyQualifiedName, String yAssemblyQualifiedName) in /Users/bokken/build/output/unity/il2cpp/Unity.IL2CPP.DataModel/Awesome/Ordering/OrderingCompareExtensions.cs:line 710
+   at Unity.IL2CPP.DataModel.Awesome.Ordering.OrderingCompareExtensions.CompareAsMethodSignature(IMethodSignature x, IMethodSignature y) in /Users/bokken/build/output/unity/il2cpp/Unity.IL2CPP.DataModel/Awesome/Ordering/OrderingCompareExtensions.cs:line 968
+   at Unity.IL2CPP.DataModel.Awesome.Ordering.OrderingCompareExtensions.TryCompareAsFunctionPointerType(TypeReference x, TypeReference y, Int32& value) in /Users/bokken/build/output/unity/il2cpp/Unity.IL2CPP.DataModel/Awesome/Ordering/OrderingCompareExtensions.cs:line 915
+   at Unity.IL2CPP.DataModel.Awesome.Ordering.OrderingCompareExtensions.Compare(TypeSpecification x, TypeSpecification y) in /Users/bokken/build/output/unity/il2cpp/Unity.IL2CPP.DataModel/Awesome/Ordering/OrderingCompareExtensions.cs:line 157
+   at Unity.IL2CPP.DataModel.Awesome.Ordering.OrderingCompareExtensions.TryCompareAsTypeSpecification(TypeReference x, TypeReference y, Int32& value) in /Users/bokken/build/output/unity/il2cpp/Unity.IL2CPP.DataModel/Awesome/Ordering/OrderingCompareExtensions.cs:line 822
+   at Unity.IL2CPP.DataModel.Awesome.Ordering.OrderingCompareExtensions.Compare(TypeReference x, TypeReference y) in /Users/bokken/build/output/unity/il2cpp/Unity.IL2CPP.DataModel/Awesome/Ordering/OrderingCompareExtensions.cs:line 192
+   at Unity.IL2CPP.DataModel.Awesome.Ordering.OrderingCompareExtensions.Compare(GenericInstanceMethod x, GenericInstanceMethod y) in /Users/bokken/build/output/unity/il2cpp/Unity.IL2CPP.DataModel/Awesome/Ordering/OrderingCompareExtensions.cs:line 468
+   at System.Collections.Generic.ArraySortHelper`1.InsertionSort(Span`1 keys, Comparison`1 comparer)
+   at System.Collections.Generic.ArraySortHelper`1.IntroSort(Span`1 keys, Int32 depthLimit, Comparison`1 comparer)
+   at System.Collections.Generic.ArraySortHelper`1.IntroSort(Span`1 keys, Int32 depthLimit, Comparison`1 comparer)
+   at System.Collections.Generic.ArraySortHelper`1.IntroSort(Span`1 keys, Int32 depthLimit, Comparison`1 comparer)

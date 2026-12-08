@@ -1,0 +1,12 @@
+META	unity	7000.0.0a23
+META	backend	CoreCLR
+META	runtime	.NET 10.0.10-dev
+META	development	False
+META	libraries	LangExt5
+SMOKE	LangExt5	sync_result	OK	ok=42,err=404
+SMOKE	LangExt5	validation	OK	validation=[a, b]
+SMOKE	LangExt5	optional	OK	some=21,none=99
+SMOKE	LangExt5	async_chain	OK	eff=30
+SMOKE	LangExt5	async_cancel	OK	completed: fail:Expected:cancelled
+SMOKE	LangExt5	aot_hkt_traits	OK	hkt=42
+DONE

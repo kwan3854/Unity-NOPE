@@ -1,0 +1,5 @@
+{
+  "name": "Smoke.Editor",
+  "references": [ "SmokeCore", "SmokeRunner" ],
+  "includePlatforms": [ "Editor" ]
+}

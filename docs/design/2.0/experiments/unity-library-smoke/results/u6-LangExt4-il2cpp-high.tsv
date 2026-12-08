@@ -1,0 +1,12 @@
+META	unity	6000.0.85f2
+META	backend	IL2CPP
+META	runtime	Mono Unity IL2CPP (Dec  8 2026 22:38:49)
+META	development	False
+META	libraries	LangExt4
+SMOKE	LangExt4	sync_result	OK	ok=42,err=404
+SMOKE	LangExt4	validation	OK	validation=a,b
+SMOKE	LangExt4	optional	OK	some=21,none=99
+SMOKE	LangExt4	async_chain	OK	aff=30
+SMOKE	LangExt4	async_cancel	OK	completed: fail:Exceptional:A task was canceled.
+SMOKE	LangExt4	aot_newtype_eq	FAIL	System.TypeInitializationException: The type initializer for 'LanguageExt.NewType<Smoke.Libs.SmokeNewId,System.Int32,LanguageExt.ClassInstances.Pred.True<System.Int32>,LanguageExt.ClassInstances.OrdDefault<System.Int32>>' threw an exception. --> System.ArgumentException: Constructor not found for type Smoke.Libs.SmokeNewId
+DONE
