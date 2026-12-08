@@ -10,8 +10,10 @@ namespace UnityEngine.TestTools
 {
     /// <summary>
     /// CoreCLR stand-in for Unity Test Framework's <c>[UnityTest]</c>: the test method returns an
-    /// <see cref="IEnumerator"/>, which is run to completion on the test thread.
-    /// Test code only yields through <c>UniTask.ToCoroutine</c> (see UniTaskCompat), so no frame loop is needed.
+    /// <see cref="IEnumerator"/>, which is run to completion on the test thread. As in a Unity coroutine,
+    /// a yielded <see cref="IEnumerator"/> (for example <c>yield return UniTask.ToCoroutine(...)</c>) is run
+    /// to completion before the outer enumerator continues; any other yielded value is a no-op frame.
+    /// Waiting happens inside the UniTaskCompat enumerators, so no frame loop is needed.
     /// </summary>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
     public sealed class UnityTestAttribute : NUnitAttribute, ISimpleTestBuilder, IImplyFixture, IWrapTestMethod
@@ -42,13 +44,29 @@ namespace UnityEngine.TestTools
                 var returned = _testMethod.Method.Invoke(context.TestObject, _testMethod.Arguments);
                 if (returned is IEnumerator enumerator)
                 {
-                    while (enumerator.MoveNext())
-                    {
-                    }
+                    Drain(enumerator);
                 }
 
+                // Same completion logic as NUnit's TestMethodCommand: failures recorded without an
+                // exception (Assert.Multiple, Warn) still decide the result.
                 context.CurrentResult.SetResult(ResultState.Success);
+                if (context.CurrentResult.AssertionResults.Count > 0)
+                {
+                    context.CurrentResult.RecordTestCompletion();
+                }
+
                 return context.CurrentResult;
+            }
+
+            private static void Drain(IEnumerator enumerator)
+            {
+                while (enumerator.MoveNext())
+                {
+                    if (enumerator.Current is IEnumerator nested)
+                    {
+                        Drain(nested);
+                    }
+                }
             }
         }
     }
