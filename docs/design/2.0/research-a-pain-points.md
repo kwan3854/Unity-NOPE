@@ -15,7 +15,49 @@ repository path and line), or **inference** (reasoning from the other two). Web 
 Each id resolves to a row of [`research-a/evidence.jsonl`](research-a/evidence.jsonl) with the URL, the verbatim excerpt
 and the access date, and [`research-a/evidence.md`](research-a/evidence.md) lists all 284 cases by cluster.
 
-<!-- SUMMARY -->
+## Summary
+
+1. **The biggest pains are async and lifetime failures, not synchronous error values.** Of 284 cases (178 English, 55
+   Japanese, 33 Chinese, 18 Korean), the top clusters are exceptions that vanish in async code (P04, 29 pages), destroyed
+   objects passing C# null checks (P01, 26), async work outliving its owner (P02, 24), build-only stripping and AOT
+   crashes (P11, 23, 17 of them crashes) and asset/scene loading without a failure value (P06, 22). P02–P04 together are
+   67 cases in all four languages.
+2. **The moat exists but is narrow** (A3.2). A UPM bridge on CFE can ship analyzers, Unity API adapters, lifetime
+   helpers and a Console-friendly logger. It cannot change four things in CFE's core types that the evidence ranks high:
+   `Maybe<T>` as an Inspector field (CFE's `readonly` fields are never serialized, measured on all versions), a
+   `Maybe` that treats destroyed objects as None on the default path (CFE tests reference null), cancellation as an
+   outcome of its own, and a structured error with a creation site as the default instead of `string`.
+3. **Fake null is uniform across runtimes and detectable without `UnityEngine`** (A2.2, 14 targets). A dead object is a
+   non-null reference; only `==`, `if (x)` and `x.Equals(null)` see it. `x is null || x.Equals(null)` detects every dead
+   and fake object on every target, so an engine-free core can own Unity null, but must check at use time. The Editor
+   alone creates fake nulls for unassigned built-in fields and `GetComponent<built-in>` misses; development players throw
+   `NullReferenceException` like release players.
+4. **An Inspector-authorable optional must be a non-`readonly` struct with private `[SerializeField]` fields** (A2.3). That
+   layout round-trips on 6000.0, 6000.3 and 7000.0 and in IL2CPP players (High stripping on 6000.0) without `link.xml`; one
+   open-generic drawer draws every `Maybe<T>`; `readonly`, `init` and positional records are dropped silently. An
+   engine-free assembly can only do this as source with `#if UNITY_5_3_OR_NEWER [SerializeField]` or with public fields.
+5. **Lifetime tokens have traps a library can absorb** (A2.4): without a token every `Awaitable`/UniTask/`Task` await
+   resumes on a destroyed object; `destroyCancellationToken` read first in `OnDestroy`, or on a never-active object, is
+   never cancelled; `Awaitable.FromAsyncOperation` ignores its token; a throwing fire-and-forget `async Awaitable`
+   reports nothing; new Unity 7 projects disable domain reload, so `Task` loops run into the next play session.
+6. **Throwing is three orders of magnitude slower than returning a failure on every player** (A2.1, timed on a quiet
+   machine). A throw caught one frame up costs 1.3 µs (Mono) to 9.6 µs (IL2CPP 6000.0) and 300–2,400 B; a returned
+   failure costs 1–4 ns and 0 B. UniTask throws a new OCE at every await level (1.3–9.6 µs each) against 8–28 ns per
+   level as a value. Unity 7's IL2CPP throws 2.7–3.8 times faster than Unity 6's and is still about 2,800x slower than a
+   value; IL2CPP also walks the whole native stack, including frames below the catch.
+7. **WebGL's default exception level does not catch null dereferences** on any version, and 7000.0 deprecates `None`
+   (cited, A2.1). A `Result.Try` that promises to turn bugs into values does not hold on the Web.
+8. **A library can make the Console double-click land on the user's call site** with `[HideInCallstack]` on every
+   library frame, on 6000.0 and 7000.0, contradicting the community belief (A2.6); the creation site is reachable only as
+   a link in the message. In players, IL2CPP traces have no lines and CoreCLR release players print no trace for
+   `Debug.LogError`, so a `[CallerFilePath]`/`[CallerLineNumber]` site stored in the error value is the only location that
+   survives.
+9. **Unity 6 sets the floor** (A2.5): users' code is C# 9; analyzers must target Roslyn 4.3.1 (a newer build is dropped
+   with only `CS9057`); an analyzer next to the runtime asmdef reaches `Assembly-CSharp`; generic attributes crash the
+   6000.0 IL2CPP build; interceptors and `[OverloadResolutionPriority]` are ignored on 6000.0. On 7000.0.0a23 the
+   OpenUPM route for CFE works, but project-level NuGet DLLs are not loaded by the Editor.
+10. **Not measured:** WebGL and mobile players, the time cost of fake-null checks and of logging in players, analyzer
+    compile cost, and a few players whose builds failed (see "Not verified, open items").
 
 ## Contents
 
@@ -60,7 +102,7 @@ and the access date, and [`research-a/evidence.md`](research-a/evidence.md) list
 
 ### A2: experiments
 
-Six experiments, each in its own directory with a README (question, method, environment, how to reproduce, results,
+Seven experiments, each in its own directory with a README (question, method, environment, how to reproduce, results,
 failures) and raw outputs in `results/`:
 
 | Experiment | Question (A2 item) | Directory |
@@ -81,10 +123,10 @@ build). No WebGL module was installed, so WebGL is covered from the manual and t
 ([`research-a/webgl-exceptions-docs.md`](research-a/webgl-exceptions-docs.md)).
 
 **Timing validity.** On 2026-12-08 about 15 agents ran Unity at the same time, the 1-minute load average went above 200
-and the disk filled up. Every timing taken in that period is marked invalid in its README or deleted, and was rerun
-afterwards with one Unity process on an otherwise quiet machine; each timing table below gives the `uptime` load
-averages recorded before and after the run. Behaviour (which value, which exception, which frame) does not depend on
-load, and those results stand.
+and the disk filled up. Every timing taken in that period is deleted or marked invalid in its README. Only the
+exception-cost timings were rerun (2026-12-09, one player process at a time on an otherwise quiet machine, `uptime`
+recorded around every process and repeated next to the table in A2.1); the other costs are reported as not measured.
+Behaviour (which value, which exception, which frame) does not depend on load, and those results stand.
 
 ## A1. Pain points
 
@@ -312,9 +354,144 @@ followed by the translation from `evidence.jsonl`. All pages were opened on 2026
 Each subsection gives the answer first, then the facts behind it with their label and the experiment file that holds the
 raw data. Details, commands and failures are in the experiment READMEs.
 
-<!-- A2.1 -->
+### A2.1 Exception cost: throwing against returning a failure, and cancellation through awaits
 
-<!-- A2.2 -->
+Experiment: [`experiments/exception-cost/`](experiments/exception-cost/README.md). Non-development macOS arm64
+players, managed stripping Minimal, `-releaseCodeOptimization`: 6000.0.85f2 IL2CPP (`OptimizeSpeed`, Release C++),
+6000.0.85f2 Mono, 7000.0.0a23 IL2CPP (`OptimizeSpeed`), 7000.0.0a23 CoreCLR; UniTask 2.5.10 / 2.5.11. Synchronous
+rows throw or return through d = 1, 4, 16 frames of non-inlined recursion; async rows go through n = 2, 3, 5 UniTask
+levels. Checksums prove every row did its work (all 67 rows agree on all six players), and the IL2CPP machine code was
+checked to keep the recursion.
+
+**Answer.** Returning a failure costs 1–4 ns and 0 B; throwing it costs 1.3 µs (Mono) to 9.6 µs (IL2CPP 6000.0)
+even when caught one frame up, 300x to 8,700x more, and allocates 300–2,400 B. Cancellation through UniTask costs 1.3
+to 9.6 µs **per await level** as an OCE against 8–28 ns as a value. Unity 7's IL2CPP throws 2.7–3.8 times faster
+than Unity 6's but is still about 2,800x slower than a returned failure; iOS, Android, consoles and WebGL stay on
+IL2CPP. On WebGL the default exception level does not catch null dereferences.
+
+Allocation (**measured**, `results/allocation.md`; CoreCLR exact, Mono and IL2CPP as heap growth with the GC off):
+
+| Bytes per operation | Mono 6 | IL2CPP 6 | IL2CPP 7 | CoreCLR 7 |
+|---|---:|---:|---:|---:|
+| Failure returned as a struct, any depth (S4) | 0 | 0 | 0 | 0 |
+| `throw new InvalidOperationException` caught at the top, d = 1 / 4 / 16 (S5) | 341 / 416 / 704 | 376 / 408 / 608 | 320 / 344 / 552 | 296 / 760 / 2376 |
+| Same, one pre-allocated exception reused (S7), d = 16 | 452 | 384 | 388 | 2256 |
+| S5 at d = 1 with 64 more frames below the catch (S5b) | 339 | 1856 | 1524 | 296 |
+| UniTask chain cancelled with OCE, n = 2 / 3 / 5 (A3) | 1108 / 1476 / 2192 | 1312 / 1828 / 2964 | 1060 / 1452 / 2300 | 960 / 1288 / 1944 |
+| UniTask chain, cancellation as a value via `SuppressCancellationThrow` (A5s), any n | 64 | 64 | 64 | 48 |
+| `Task` chain cancelled with OCE, n = 2 / 5 | 3232 / 8004 | 3544 / 11012 | 3992 / 14452 | 1680 / 5464 |
+| `Awaitable` chain cancelled with OCE, n = 2 / 5 | 3024 / 8184 | 2920 / 9472 | 2840 / 9972 | 1280 / 4464 |
+
+- **measured:** a throw allocates on every runtime even when the exception object is reused, because the trace is
+  captured again at each throw (**cited**: IL2CPP's `il2cpp_codegen_raise_exception` clears the old trace,
+  `codegen/il2cpp-codegen.cpp:438-444`).
+- **measured + cited:** IL2CPP captures the **whole native stack**, including frames below the catch (S5b: 69 trace
+  lines, 1.2–1.5 kB more), through `backtrace(callstack, 128)` and a symbol lookup per frame
+  (`os/Posix/StackTrace.cpp:14-37`, `vm/StackTrace.cpp:207-266`); the throw itself is a C++ exception
+  (`vm/Exception.cpp:109-113`). Mono and CoreCLR record only the frames between throw and catch.
+- **measured + cited:** UniTask turns a cancellation into a **new OCE at every await level**
+  (`AsyncUniTaskMethodBuilder.cs:182` → `UniTask.Factory.cs:40-47` → `:449`), so a cancelled chain of n levels throws
+  n times; allocation grows about 330 B per level on CoreCLR. `SuppressCancellationThrow` costs a constant 48–64 B.
+- **measured + cited:** `.Forget()` on a cancelled chain is silent by default, with or without an
+  `UnobservedTaskException` handler; it reports only if `UniTaskScheduler.PropagateOperationCanceledException` is true
+  (`UniTaskScheduler.cs:18`, early return at `:45`). A non-OCE failure is always reported. Same on all six players.
+- **measured:** `Application.SetStackTraceLogType(None)` changes nothing a throw allocates; it affects log messages
+  only (**cited**, Scripting API).
+- **measured:** Mono release players ship 52 `.pdb` files; with them `ExceptionDispatchInfo.Capture` (what UniTask,
+  `Task` and `Awaitable` builders do once per faulted level) allocates 3.7–4.5 times more (7456 B against 1652 B at
+  d = 16).
+
+Time (**measured** 2026-12-09, `results/summary.md`; ns per operation, median (minimum) over the pooled samples of
+three interleaved processes per player, two for Mono; one player process at a time). Load (`uptime`) at the start of
+every process: 1-minute average 4.65 to 7.63 (first: `4.86 4.80 5.67` at 02:55, last: `6.19 7.41 6.98` at 03:09); one
+process ended at 20.25 (file-system indexing burst), and the run stopped before the third Mono pass because the load
+stayed above 8. An idle Unity Editor of an unrelated project was open throughout.
+
+| ns per operation | IL2CPP 6000.0 | Mono 6000.0 | IL2CPP 7000.0 | CoreCLR 7000.0 |
+|---|---:|---:|---:|---:|
+| Failure returned as a struct, d = 1 (S4) | 1.1 (1.1) | 4.4 (4.2) | 1.3 (1.2) | 2.0 (1.8) |
+| Throw, caught one frame up, d = 1 (S5) | 9,648 (8,530) | 1,306 (1,206) | 3,612 (3,416) | 2,470 (2,196) |
+| Failure as a struct, d = 16 (S4) | 21.1 (19.7) | 56.6 (53.9) | 21.6 (20.6) | 29.7 (26.6) |
+| Throw, d = 16 (S5) | 37,994 (32,017) | 7,443 (7,132) | 9,943 (9,425) | 4,988 (4,566) |
+| Throw through a `try`/`finally` at every level, d = 16 (S8) | 155,005 (140,496) | 7,482 (6,914) | 57,147 (52,760) | 5,765 (5,299) |
+| UniTask, 5 levels, cancellation as a value (A5s) | 90.3 (84.5) | 250.4 (235.7) | 80.4 (75.8) | 49.7 (47.2) |
+| UniTask, 5 levels, OCE (A3) | 60,103 (53,910) | 8,458 (7,898) | 22,937 (22,089) | 15,194 (13,797) |
+| UniTask, 5 levels, failure as a value (A6v) | 55.9 (53.8) | 151.4 (143.2) | 61.3 (58.8) | 43.5 (40.1) |
+| UniTask, 5 levels, failure thrown (A6t) | 71,010 (61,758) | 22,916 (21,404) | 25,644 (24,396) | 15,904 (13,806) |
+| `Awaitable`, 5 levels, OCE | 163,579 (150,227) | 37,533 (34,202) | 63,195 (60,071) | 18,741 (16,983) |
+| First throw in the process (sample 1, range over processes) | 0.85–1.35 ms | 86–114 µs | 0.29–0.60 ms | 0.65–0.66 ms |
+
+- **measured:** throw/value ratio at d = 1: 8,692x (IL2CPP 6000.0), 297x (Mono), 2,779x (IL2CPP 7000.0), 1,254x
+  (CoreCLR). Each extra frame between throw and catch adds 160 ns (CoreCLR) to 1.9 µs (IL2CPP 6000.0); with a `finally`
+  or `catch { throw; }` at every level a frame costs 3.3–10 µs on IL2CPP, because each is a C++ rethrow.
+- **measured:** reusing the exception object (S7) takes the same time as allocating it (ratio 0.8–1.0), and
+  `SetStackTraceLogType(None)` changes nothing (ratio 0.9–1.0): the cost is the throw and its stack capture, not the
+  object or the log setting. Frames below the catch add 31–35 ns each on IL2CPP and nothing on Mono and CoreCLR.
+- **measured:** a `try`/`catch` that does not throw costs about as much as a plain call on IL2CPP (S3 against S1 at
+  d = 16: 18.1 against 20.3 ns on 6000.0, 21.1 against 18.6 ns on 7000.0) and 1.7–1.9 times as much on Mono and
+  CoreCLR.
+- **measured:** `Task` and `Awaitable` chains are slower than UniTask chains in every row.
+- **inference:** at 60 fps, 100 failures per frame thrown through 16 frames cost 3.8 ms on IL2CPP 6000.0 and 1.0 ms on
+  IL2CPP 7000.0; returned as values, about 2 µs. Exceptions are affordable for rare failures and not for failures that
+  are part of normal play (a miss, a timeout, a cancelled tween).
+
+**WebGL** (**cited**, [`research-a/webgl-exceptions-docs.md`](research-a/webgl-exceptions-docs.md), pages accessed
+2026-12-08; not measured):
+- 2022.3 to 6000.6 offer four "Enable Exceptions" levels; the default is "Explicitly Thrown Exceptions Only", and
+  Unity's 6000.3 "Optimize your Web build" page recommends `None` for release ("any exception thrown causes your content
+  to stop with an error").
+- 7000.0 deprecates `None` and calls "Explicitly Thrown Exceptions Only" the recommended option with "no noticeable
+  performance or code size overhead", because Web builds always target WebAssembly 2023 native exceptions.
+- At the default level, **null dereferences and out-of-bounds accesses are not catchable** on any version ("Null
+  reference exceptions can still cause your content to fail", 7000.0); only the two "Full" levels insert checks, at a
+  documented performance and size cost.
+- 7000.0 offers no CoreCLR scripting backend for Web. The manual gives no exception cost numbers; the one Unity number
+  found is Issue Tracker UUM-61899 (about 10,000 throws on IL2CPP Android: 730–2000 ms against 50–150 ms expected,
+  fixed in 6000.0.1f1).
+
+### A2.2 Fake null: what C# null checks see on dead Unity objects
+
+Experiment: [`experiments/fake-null/`](experiments/fake-null/README.md). 14 targets, 2743 cells each: 6000.0.85f2 and
+7000.0.0a23 Editors in edit mode, play mode, and play mode without domain reload; Mono (6000.0), CoreCLR (7000.0) and
+IL2CPP (both) players, development and release, macOS arm64. Three release players were built twice and matched cell for
+cell (2741 cells, 0 differences). Costs were not measured (the only timings were taken under load average > 200 and are
+deleted).
+
+**Answer.** A destroyed object is a **non-null reference to a dead object** on every target: only Unity's `==`/`!=`,
+`if (x)` and the virtual `x.Equals(null)` see it as null. The Editor additionally hands out fake-null objects where
+players return a genuine `null`. A library without a `UnityEngine` reference can detect every dead or fake object with
+`x is null || x.Equals(null)`, through any static type, on all 14 targets.
+
+- **measured, all 14 targets:** for destroyed objects (`DestroyImmediate`, `Destroy` from the next frame on, scene
+  unloaded), `==`, `!=`, `if (x)` and `x.Equals(null)` say null; `is null`, `(object)x == null`, `ReferenceEquals`, the
+  `switch` null arm, `?.`, `??`, `??=`, `object.Equals(x, null)` and `EqualityComparer<T>.Default` all say non-null.
+  `x?.name` calls through and throws.
+- **measured, all targets:** through an interface, `object`, an unconstrained `T`, `T : class` or `T : IFoo`, `==` is a
+  reference comparison, so a destroyed `MonoBehaviour` counts as present; interface members that do not touch native
+  state still run on it (`x?.Ping()` returns 42), the others throw.
+- **measured, Editor against players (751 differing cells):** unassigned serialized fields of built-in types
+  (`GameObject`, `Transform`, also in lists and arrays) and `GetComponent<Rigidbody>()` / `GetComponent(typeof(Rigidbody))`
+  misses are fake-null objects in every Editor mode (`== null` true, `is null` false) and a genuine `null` in every
+  player. For **user** `MonoBehaviour`/`ScriptableObject` types, interfaces and abstract bases, unassigned fields and
+  `GetComponent` misses are a genuine `null` everywhere, Editor included. `TryGetComponent` returns false with a null
+  `out` everywhere; `GetComponentInChildren`, `GameObject.Find`, `Resources.Load` and `FindFirstObjectByType` misses are
+  a genuine `null` everywhere.
+- **measured:** the Editor throws `MissingReferenceException`, `UnassignedReferenceException` or
+  `MissingComponentException`; players throw a plain `NullReferenceException`, **development players included**. The one
+  exception is `destroyCancellationToken` on a destroyed object, which throws `MissingReferenceException` everywhere.
+- **measured:** domain reload on or off, Unity 6 or 7, Mono, IL2CPP or CoreCLR, development or release make **no**
+  difference (0 cells), except the id API: a dead object's `GetInstanceID()` is 0 in Unity 6 players while Unity 7 keeps
+  a non-zero `GetEntityId()`.
+- **measured, engine-free detection:** `x is null || x.Equals(null)` is true for every destroyed, unloaded, Editor
+  fake-null and genuine null object, and false for live ones, through concrete types, `UnityEngine.Object`, `Component`,
+  `MonoBehaviour`, interfaces, `object` and generic `T` (unconstrained, `class`, interface or `UnityEngine.Object`
+  constrained). Calling `Equals(null)` only when `T` can hold a Unity object (a per-`T` flag: a base type whose
+  `FullName` is `"UnityEngine.Object"`, or `T` is an interface or `object`) protects against user types whose
+  `Equals(null)` throws or returns true, and changes no Unity result; the flag works under IL2CPP Minimal stripping and
+  on CoreCLR. **cited:** `x.Equals(null)` dispatches to `UnityEngine.Object.Equals(object)` → `CompareBaseObjects` →
+  `!IsNativeObjectAlive`, the same test as `==` (README "Implementation", 6000.0 and 7000.0 sources).
+- **measured:** liveness changes over time: an object passes every check in the frame of `Destroy(go)` and is dead in
+  the next frame. `GetHashCode()` never throws on a destroyed object, so a dead object can stay a dictionary key.
 
 ### A2.3 Serialization: what an Inspector-authorable optional must look like
 
@@ -364,7 +541,8 @@ with `private readonly bool _isValueSet; private readonly T? _value;` (**cited**
 ### A2.4 Lifetimes: what happens to pending awaits
 
 Experiment: [`experiments/lifetimes/`](experiments/lifetimes/README.md). Editors 6000.0.85f2 and 7000.0.0a23 with domain
-reload on and off; non-development macOS players 6000.0.85f2 IL2CPP and Mono, 7000.0.0a23 CoreCLR<!-- U7IL2CPP -->;
+reload on and off; non-development macOS players 6000.0.85f2 IL2CPP and Mono, 7000.0.0a23 CoreCLR (the 7000.0.0a23 IL2CPP player was not
+measured);
 UniTask 2.5.10 (Unity 6) and 2.5.11 (Unity 7). Every probe ran twice (`run2`, `run3`); differing cells are only awaits
 that race their own clock (web request, scene load, timed delay).
 
@@ -423,7 +601,8 @@ Experiments: [`experiments/csharp-language/`](experiments/csharp-language/README
 analyzer, and no project-level NuGet. On 7000.0.0a23 everything up to C# 14 compiles and runs, analyzers up to Roslyn
 5.6 load, but project-level NuGet DLLs do not load in the Editor. New Unity 7 projects disable domain reload.
 
-Language (**measured**, `csharp-language/results/summary.md`; players: <!-- CSL-PLAYERS -->):
+Language (**measured**, `csharp-language/results/summary.md`; players run: 6000.0.85f2 IL2CPP and 7000.0.0a23 CoreCLR;
+not measured: the 6000.0 Mono, 6000.3 and 7000.0 IL2CPP players, whose builds failed, see below):
 - Default language version: C# 9 on 6000.0 and 6000.3 (`-langversion:9.0` in Unity's response file), `latest` = C# 14
   on 7000.0.0a23 (Roslyn 5.6.0, .NET SDK 10.0.303, `net10.0`).
 - With `-langversion:preview` in a package's own `csc.rsp`, the Unity 6 compiler (Roslyn 4.3) also accepts C# 10–11
@@ -440,6 +619,20 @@ Language (**measured**, `csharp-language/results/summary.md`; players: <!-- CSL-
   `preview` but have no effect in the Editor ("call was not intercepted", "attribute ignored, picked int";
   `features-6000.0.85f2.tsv`). **Inference:** overload-priority tricks that would avoid CFE-style ambiguous calls
   (GH-23) are available on Unity 7 only.
+- **IL2CPP build crashes (measured):** generic attributes (`[Foo<T>]`), which compile at `preview` on 6000.0, crash
+  IL2CPP conversion with an `InvalidCastException` on 6000.0 (6000.3 fails with the same error); on 7000.0.0a23 the
+  IL2CPP build crashed on an anonymous delegate (`Cannot create a constant value for types of T1`), most likely a lambda
+  with a default parameter value (inference, not isolated). Everything else that compiled ran correctly in the 6000.0
+  IL2CPP player except interceptors and `[OverloadResolutionPriority]` (32 of 34), and all 85 probes ran correctly in
+  the 7000.0 CoreCLR player.
+- **Unity 7's C# 14 default is conditional (cited + measured):** Unity's SDK files derive the target framework and
+  language version from the project's API compatibility level and fall back to `netstandard2.1` and C# 9.0; a fresh
+  project uses `NET`, which gives `net10.0` and C# 14 (measured). A project switched to .NET Standard would probably
+  compile packages as C# 9 again (inference, not run). All three manuals still say C# 9.0 (cited).
+- **Polyfills (measured):** on 6000.0, two packages that each declare a **public**
+  `System.Runtime.CompilerServices.IsExternalInit` break a consumer without its own copy (`CS0518`); internal copies in
+  every assembly compile. Nullable annotations are off by default, and UnityEngine is not annotated (0 of 1197
+  CoreModule types on 6000.0, 1 of 1217 on 7000.0).
 - Runtime APIs that NOPE might use and that only Unity 7 has: `ConfigureAwaitOptions`, `CancellationTokenSource.TryReset`,
   `CancellationToken.UnsafeRegister`, `ExceptionDispatchInfo.SetCurrentStackTrace`, `[StackTraceHidden]`,
   `ArgumentNullException.ThrowIfNull`, `TimeProvider`, pooling `ValueTask` builders.
@@ -515,7 +708,8 @@ object on every mechanism.
   file name in players and cannot remove its users' paths from their binaries.
 - **measured, Editor, order of magnitude only (machine load):** capturing the creation site with `[Caller*]` costs
   26–64 ns and 56 B; `new StackTrace(1, true)` 0.06–0.61 ms; `StackTraceUtility.ExtractStackTrace()` 0.05–0.81 ms.
-  <!-- CONSOLE-PLAYER-COST -->
+  Player time costs were **not measured**: the only player timings were taken under load average > 200 and were
+  removed; `console-integration/time-players.sh` reruns them on rebuilt players.
 
 ## A3. Implications for NOPE 2.0
 
@@ -529,7 +723,7 @@ deliver the same fix; "no" means the fix needs core types designed for Unity. Ev
 | Pain | Own it? | At the source | Bridge on CFE? | Basis |
 |---|---|---|---|---|
 | **P04** async exceptions vanish | **Partly**: for operations that return NOPE types | Failures of NOPE-returning async operations are values, so nothing is thrown into a fire-and-forget method. An analyzer reports an unobserved `Result` or `UniTask<Result<…>>` also through interface calls, where the compiler's `CS4014` is silent (GH-03). One documented `Forget(owner)` for result-returning work sends failures to one hook with the owner as Console context | Yes: analyzers and extensions can target CFE's types | Lifetimes trap "fire-and-forget loses exceptions" (`async Awaitable` reports nothing); analyzers reach `Assembly-CSharp` from a package (A2.5) |
-| **P01** fake null | **Yes**, for `Maybe` | `Maybe<T>` built from a `UnityEngine.Object` is None when the object is destroyed or a fake null, on every construction path including the implicit conversion; how `HasValue` behaves when the object dies later is a design decision (snapshot or live check). An analyzer flags `?.`/`??`/`is null` on Unity objects only where NOPE offers the replacement | **No** for the default path: CFE's constructor tests `value == null` on an unconstrained `T` (**cited** CFE v3.7.0 `Maybe.cs` line 98), a reference check, so `Maybe<GameObject> m = destroyed` has a value; a bridge can add a factory but not change the conversion users write by default | A2.2; CFE source; positioning report section 2.3 (`UnityMaybe.FromUnity` vs CFE's conversion) |
+| **P01** fake null | **Yes**, for `Maybe` | `Maybe<T>` built from a `UnityEngine.Object` is None when the object is destroyed or a fake null, on every construction path including the implicit conversion; how `HasValue` must check at use time, because an object is alive in the frame of `Destroy` and dead in the next (A2.2). An analyzer flags `?.`/`??`/`is null` on Unity objects only where NOPE offers the replacement | **No** for the default path: CFE's constructor tests `value == null` on an unconstrained `T` (**cited** CFE v3.7.0 `Maybe.cs` line 98), a reference check, so `Maybe<GameObject> m = destroyed` has a value; a bridge can add a factory but not change the conversion users write by default | A2.2; CFE source; positioning report section 2.3 (`UnityMaybe.FromUnity` vs CFE's conversion) |
 | **P02** async outlives owner | **Partly** | Lifetime helpers that avoid the measured traps: read `destroyCancellationToken` early (the first read inside `OnDestroy` is never cancelled), use the `GameObject` overload for objects that may never be active, and map "owner destroyed" to cancellation, not failure | Yes: helpers need no core type | A2.4 traps and guarantees |
 | **P11** stripping and AOT | **Only for NOPE's own code** | No reflection, no `Activator`, no value-type generic virtual methods that need AOT instantiation; test every release on IL2CPP High stripping without `link.xml` | Partly: CFE's own static initialisation failed in stripped Unity 6 Mono players (positioning report), which a bridge cannot fix; Mono is gone in Unity 7 | A2.3 (`Opt<T>` in High-stripping IL2CPP players without `link.xml`); positioning report |
 | **P06** asset and scene loading | **As optional adapters** | `ToResult()` for `AsyncOperationHandle`, `AsyncOperation`, scene loads, with typed errors (invalid key, remote failure, cancelled) instead of logs | Yes | EN1-16 (staff: exceptions never bubble up); lifetimes trap "`FromAsyncOperation` ignores the token" |
@@ -577,7 +771,11 @@ type at once, and if its `Result` really carries cancellation and a structured e
   in **source** that Unity compiles (**measured**). A precompiled engine-free DLL with private fields is expected not to
   serialize (**inference** from the look-alike-attribute row; not measured). **Implication:** ship the core to Unity as
   source inside the UPM package (NuGet gets the same source compiled without the symbol), or accept public fields.
-- **Engine-free core versus fake-null detection (P01).** <!-- A3-FAKENULL -->
+- **Engine-free core versus fake-null detection (P01): no conflict.** `x is null || x.Equals(null)`, called only when
+  `T` can hold a Unity object, detects every dead and fake object on all 14 targets without a `UnityEngine` reference
+  (**measured**, A2.2). Two design consequences: the check must run at use time, because an object is alive in the frame
+  of `Destroy` and dead in the next (**measured**), so a `Maybe` that stores `HasValue` at construction reports a dead
+  object as present one frame later; and its cost (one virtual call per check on a reference `T`) is **not measured**.
 - **Minimum Unity 6000.0 (agreed).** Users' code is compiled as C# 9 unless they change it (**measured**), so the public
   API cannot require C# 10+ at the call site (no collection expressions, no extension members, no
   `[OverloadResolutionPriority]`, which is ignored on 6000.0); the package may use C# 10–11 syntax internally through its
@@ -587,21 +785,45 @@ type at once, and if its `Result` really carries cancellation and a structured e
   runtime asmdef (**measured**: it then reaches every referencing assembly, including `Assembly-CSharp`). Default
   severities for users' code cannot be shipped by the package; only `Default.globalconfig` or a ruleset in the user's
   project change them (**measured**).
-- **Zero allocation measured on players (agreed).** <!-- A3-EXC -->
+- **Zero allocation measured on players (agreed).** Values are the only zero-allocation failure path: a returned
+  failure allocates 0 B on all four players, a throw 300–2,400 B, a UniTask cancellation about 2–3 kB per 5-level chain
+  (**measured**). Performance alone does not decide adoption (maintainer, #121), but the timings make the agreed rule
+  "errors are values, bugs are exceptions" cheap to defend: a value costs nanoseconds, a throw microseconds, on every
+  runtime including Unity 7.
 - **No mutable statics.** New Unity 7 projects (and the 6000.3 2D template) disable domain reload, and package statics
   leak across play sessions (**measured**). Any cache or global hook (for example an unobserved-failure handler) must be
   reset in `SubsystemRegistration` or carry `[AutoStaticsCleanup]` on Unity 7.
 - **Cancellation is not a failure (agreed)** is supported by the evidence (P03) and by where OCE lands (A2.4): the same
   `Destroy` gives OCE before `OnDestroy` with `Awaitable`, after it with UniTask's default, and not at all with
-  `FromAsyncOperation`, so one conversion point in NOPE is simpler than teaching each rule.
+  `FromAsyncOperation`, so one conversion point in NOPE is simpler than teaching each rule. Converting at the top removes
+  the boilerplate but not the cost: UniTask throws a new OCE at every await level (1.3–9.6 µs each, **measured**), so a
+  cheap cancellation outcome has to be produced where the token is observed and carried through NOPE's own operators
+  without throwing, as `SuppressCancellationThrow` does at the source (TALK-01).
 
 ## What contradicts earlier beliefs
 
 Beliefs held in #121, in the positioning report (#94), in the community evidence, or in Unity's manual, that the
 measurements contradict or qualify:
 
-<!-- CONTRA-EXC -->
-<!-- CONTRA-FAKENULL -->
+- **"Unity 7 makes exceptions cheap enough"** (the narrowing gap of the positioning report). Unity 7's IL2CPP throws
+  2.7–3.8 times faster than Unity 6's, but a throw caught one frame up is still about 2,800x a returned failure, and
+  CoreCLR, which exists only for desktop players, is 1,250x (A2.1). The gap narrows; it does not close.
+- **Stack-trace log settings do not make exceptions cheaper.** Teams set stack-trace logging to None to make
+  `Debug.Log` cheaper (JP-55); `SetStackTraceLogType(None)` changes neither the time nor the allocation of a throw
+  (A2.1).
+- **"Cancellation through UniTask is cheap because UniTask is allocation-free."** Success paths are 0 B, but a
+  cancelled chain throws a new OCE at every await level: 2–3 kB and 8–60 µs for 5 levels (A2.1).
+- **"`GetComponent` returns a fake null in the Editor"** (EN1-03, EN1-11, JP-40) holds only for built-in component
+  types (`Rigidbody`, `Camera`): for a user `MonoBehaviour` type a miss is a genuine `null` in the Editor too, and every
+  player returns a genuine `null` (A2.2).
+- **"Development builds behave like the Editor."** Development players throw a plain `NullReferenceException` on dead
+  objects, as release players do; only the Editor throws `MissingReferenceException` (A2.2, 14 targets). The lifetimes
+  experiment had left this open as an inference.
+- **"An engine-free library cannot handle Unity null."** It can: `x is null || x.Equals(null)` detects every dead and
+  fake object on every target without a `UnityEngine` reference (A2.2). What a library cannot do is snapshot liveness
+  once.
+- **"Fake null differs between Mono, IL2CPP and CoreCLR, or with domain reload."** No: 0 differing cells across
+  runtimes, configurations, Unity versions and reload settings, apart from the instance-id API (A2.2).
 - **"`[HideInCallstack]` does not fix the double-click"** (P13: EN4-02, TALK-27, JP-38). Measured on 6000.0.85f2 and
   7000.0.0a23: with **every** library frame hidden, the double-click opens the call site, with or without "Strip logging
   callstack". The community reports match the case of one unhidden helper frame, which sends the double-click back into
@@ -621,6 +843,11 @@ measurements contradict or qualify:
   citation of the upgrade guide and is now measured (A2.5, A2.4).
 - **"CoreCLR players give better stack traces."** 7000.0.0a23 CoreCLR **release** players print no stack trace for
   `Debug.LogError` at all; development players print every frame without file or line (A2.6).
+- **"Unity 7's manual describes its C# setup."** The 6000.0, 6000.3 and 7000.0 manuals all say C# 9.0, and the 7000.0
+  manual says .NET Standard 2.1 is the default; a fresh 7000.0.0a23 project compiles packages as C# 14 against
+  `net10.0` (A2.5).
+- **"A C# feature that compiles in the Unity 6 Editor is safe."** Generic attributes compile at `preview` and crash the
+  6000.0 IL2CPP build; interceptors and `[OverloadResolutionPriority]` compile and are silently ignored (A2.5).
 - **Unity 7 assets are not backward compatible** for `[SerializeReference]` generic types (type strings name
   `System.Private.CoreLib`); a project that opens assets in both 6000.x and 7000.0 loses those values in 6000.x (A2.3).
 - **"Cancellation is not a failure" needs one conversion point**, not a convention: the same `Destroy` gives OCE before
@@ -638,7 +865,27 @@ measurements contradict or qualify:
 - **Web evidence bias**: distinct pages count how often a problem is written about. Search was topic-directed, so
   clusters compare with each other, not with Unity problems outside failure handling. Korean sources are the smallest
   sample (18 cases).
-<!-- OPEN-MORE -->
+
+**Unmeasured** (no data, or the only data was taken under load average > 200 and removed):
+- the time cost of fake-null checks, including `x.Equals(null)` (fake-null `bench.sh`, players must be rebuilt);
+- the time cost of logging and of capturing a creation site in players (console-integration `time-players.sh`);
+- the compile-time cost of shipping analyzers and generators (tooling-and-packages `run-cost.sh`);
+- the 7000.0.0a23 IL2CPP player for lifetimes; the 6000.0 Mono, 6000.3 and 7000.0 IL2CPP players for the C# feature
+  matrix (builds failed or were dropped after the disk filled up);
+- the 6000.3.30f1 IL2CPP exception-cost player (dropped).
+
+**Single-run data** (one run per target; a second run was not made):
+- C# language matrix: one run per Editor and player.
+- Fake null: one probe run per target, except three release players built and probed twice (identical); the 7000.0.0a23
+  IL2CPP release table is from one run.
+- Serialization: one run per version, except the two surprises (Unity 7 assets in Unity 6; `[SerializeReference]`
+  without `[Serializable]`), which were repeated with identical results.
+- Tooling and packages: one run per scenario, except the duplicate-DLL case (three runs) and project NuGet (two).
+- Console integration: Editor rows one batch run per version (two for the Editor capture-cost orders of magnitude);
+  players three runs each, identical.
+- Exception cost: correctness and allocation one run per player; timings three interleaved processes per player, two
+  for Mono 6000.0 (A2.1).
+- Lifetimes: two runs per target (`run2`, `run3`); differing cells are listed in its README.
 
 ## Files
 
