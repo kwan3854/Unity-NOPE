@@ -65,6 +65,7 @@ namespace NOPE.Tests.Suite.UnitySmoke
             Assert.That(selectorThread, Is.EqualTo(completingThread), "the selector ran on the thread that completed the source");
         }
 
+        [UnityTest]
         [Timeout(30000)]
         public IEnumerator Callback_UniTask_RoundTripToABackgroundThreadAndBack() => UniTask.ToCoroutine(async () =>
         {
