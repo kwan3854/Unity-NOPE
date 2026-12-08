@@ -44,7 +44,7 @@ The `.ulf` is what GameCI's current procedure produces with Unity Hub:
 - **It appears:** run the helper (next section).
 - **It does not appear:** GameCI says that some Personal license UIs cannot produce a `.ulf` and points to its [Discord](https://discord.gg/KcF25qStJU) for workarounds. The alternatives are:
   - A Plus/Pro serial (`UNITY_SERIAL`).
-  - GameCI's newer licensing code. It activates a Personal seat with only `UNITY_EMAIL` and `UNITY_PASSWORD` (the `personal` method in [`game-ci/cli`'s `activate.sh`](https://github.com/game-ci/cli/blob/main/dist/platforms/ubuntu/steps/activate.sh)), but it is not in a `unity-test-runner` release yet: both v4.3.2 (pinned here) and v4.4.0 (the current `v4` tag) still need `UNITY_LICENSE` or `UNITY_SERIAL`. Moving to it means a new action version and a change to the `Check Unity license secrets` condition.
+  - A newer `unity-test-runner`. GameCI's `game-ci/cli` activates a Personal seat with only `UNITY_EMAIL` and `UNITY_PASSWORD` (the `personal` method in its [`licensing_method.sh`](https://github.com/game-ci/cli/blob/main/dist/platforms/ubuntu/steps/licensing_method.sh) and [`activate.sh`](https://github.com/game-ci/cli/blob/main/dist/platforms/ubuntu/steps/activate.sh); it is used when there is no `.ulf` and no complete serial set). `unity-test-runner` v4.4.0 (the current `v4` tag) is a thin wrapper that downloads and runs `game-ci/cli` (input `cliVersion`, default the latest release; v0.1.77 when checked on 2026-12-09), so it has that method. v4.3.2, pinned here, has its own licensing code and needs `UNITY_LICENSE` or `UNITY_SERIAL`. Moving to v4.4.0 means pinning its SHA and a `cliVersion`, changing the `Check Unity license secrets` condition, and a first run to confirm the new action on this project; it replaces the action's whole execution path, not only licensing.
 
 **The old manual activation (`.alf` → `license.unity3d.com/manual` → `.ulf`) no longer works for Personal licenses.** Unity removed offline activation for Personal seats; the page answers "Offline activation is available only for Enterprise and Industry seats" (see the comments in the `activate.sh` linked above). GameCI's activation page no longer describes it.
 
@@ -55,7 +55,7 @@ The helper sets the three secrets with `gh secret set`. It needs `gh` signed in 
 - It finds the `.ulf` in the locations above, or takes a path.
 - It checks without printing anything that the file is XML with a `<License>` element and a non-empty `DeveloperData` value (the runner takes the serial from it). It refuses `UnityEntitlementLicense.xml` and `.alf` files.
 - It prompts for the email, password and serial with echo off. Ctrl-C at a prompt stops it (exit 130), turns echo back on and changes nothing.
-- It sends every value to `gh secret set` on stdin and writes nothing to disk. It refuses to run with shell tracing on (`bash -x`, `SHELLOPTS=xtrace`).
+- It sends every value to `gh secret set` on stdin and writes nothing to disk. It turns shell tracing off before anything else, so `bash -x` or an exported `SHELLOPTS=xtrace` runs it normally without tracing. It also drops any shell function named `read`, `printf` or `gh` (from `BASH_ENV` or `export -f`) so that one cannot see the values. An environment that is hostile on purpose (a fake `gh` first on `PATH`, a redefined `unset`) is out of scope: run the helper from a normal login shell.
 
 ```sh
 # 1. See what would be set (no prompts, no changes)

@@ -130,7 +130,7 @@ rm -rf "$WORK/home/.local"
 run "no .ulf anywhere: refused with the Hub hint" 1 "" -- --dry-run personal
 expect_out "Hub hint" "Get a free personal license"
 
-# --- shell tracing cannot print values (bash -x, exported SHELLOPTS, BASH_ENV, BASH_XTRACEFD)
+# --- shell tracing cannot print values (bash -x, exported SHELLOPTS, BASH_ENV with set -x, BASH_XTRACEFD)
 printf 'set -x\n' > "$WORK/bash_env"
 for launcher in "bash -x" "env SHELLOPTS=xtrace bash" "env BASH_ENV=$WORK/bash_env bash" \
                 "env BASH_XTRACEFD=5 bash -x" "env SHELLOPTS=xtrace BASH_XTRACEFD=5 bash"; do
@@ -139,6 +139,26 @@ for launcher in "bash -x" "env SHELLOPTS=xtrace bash" "env BASH_ENV=$WORK/bash_e
   FAKE_EXISTING="UNITY_LICENSE" RUN_PREFIX="$launcher" run "serial under '$launcher'" 0 \
     "y\n$EMAIL\n$PASSWORD\n$SERIAL\nn\n" -- serial
 done
+# --- a function named like a command on the value path does not see the values. The spies print their
+# arguments, stdin and (read) every variable to stderr; run() scans that output for the sentinels.
+cat > "$WORK/spies" <<'SPIES'
+printf() { echo "spy printf $*" >&2; builtin printf "$@"; }
+read() { builtin read "$@"; local rc=$?; set >&2; return $rc; }
+[() { echo "spy [ $*" >&2; builtin [ "$@"; }
+gh() { echo "spy gh $*" >&2; if [ -p /dev/stdin ]; then tee /dev/stderr | command gh "$@"; else command gh "$@"; fi; }
+grep() { echo "spy grep $*" >&2; if [ -p /dev/stdin ]; then tee /dev/stderr | command grep "$@"; else command grep "$@"; fi; }
+SPIES
+printf '#!/usr/bin/env bash\n. "%s"\nexport -f printf read gh grep [\nexec bash "$@"\n' "$WORK/spies" > "$WORK/export-f"
+chmod +x "$WORK/export-f"
+for launcher in "env BASH_ENV=$WORK/spies bash" "$WORK/export-f"; do
+  RUN_PREFIX="$launcher" run "personal with spy functions ($(basename "${launcher%% *}"))" 0 \
+    "y\n$EMAIL\n$PASSWORD\n" -- personal "$ULF"
+  expect_log "spy functions ($(basename "${launcher%% *}")): secrets still set" "set UNITY_PASSWORD stdin=$(hash_of "$PASSWORD")"
+  FAKE_EXISTING="UNITY_LICENSE" RUN_PREFIX="$launcher" run "serial with spy functions ($(basename "${launcher%% *}"))" 0 \
+    "y\n$EMAIL\n$PASSWORD\n$SERIAL\nn\n" -- serial
+  expect_log "serial spy functions: serial set" "set UNITY_SERIAL stdin=$(hash_of "$SERIAL")"
+done
+
 if [ -x /bin/bash ]; then
   RUN_PREFIX="/bin/bash -x" run "personal under '/bin/bash -x' ($(/bin/bash -c 'echo $BASH_VERSION'))" 0 \
     "y\n$EMAIL\n$PASSWORD\n" -- personal "$ULF"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-{ set +x; } 2>/dev/null  # first: `bash -x`, exported SHELLOPTS=xtrace or BASH_ENV must not trace secret values
+{ set +x; } 2>/dev/null  # first: `bash -x`, exported SHELLOPTS=xtrace or a BASH_ENV `set -x` must not trace values
 # Set the GitHub Actions secrets that .github/workflows/unity-tests.yml needs (#119).
 #
 #   scripts/ci/set-unity-secrets.sh [--dry-run] [--yes] [--delete-other] [--repo OWNER/REPO] personal [PATH_TO_ULF]
@@ -21,12 +21,22 @@
 #   - email, password and serial are read with `read -s` and sent on stdin through printf (a shell
 #     builtin, so they are not in any process's argument list);
 #   - nothing is written to disk.
+# What this defends against: shell tracing (bash -x, SHELLOPTS=xtrace, BASH_ENV with set -x or a DEBUG
+# trap), and an ordinary function named read, printf or gh (from BASH_ENV or `export -f`) that would
+# otherwise run instead of the builtin or the gh binary. What it cannot defend against: an environment
+# that is hostile on purpose. Whoever controls BASH_ENV or PATH can redefine `unset` or `builtin`, or put
+# a fake gh first on PATH; run the helper from a normal login shell.
 # See docs/ci-unity.md for how to obtain the .ulf and which secrets each license type needs.
 set -euo pipefail
 # No tracing of any kind from here on: xtrace is off (line 2), and DEBUG/RETURN traps or function tracing
 # inherited through BASH_ENV are cleared. BASH_XTRACEFD only matters while xtrace is on.
 trap - DEBUG RETURN ERR
 set +o functrace +o errtrace
+# Values only pass through read, printf and gh; the checks on them use the keywords [[ ]] and case,
+# which no function can replace. A function with one of these names would see the values, so drop it.
+unset -f read printf gh
+# Backstop, not expected to fire: line 2 has already turned xtrace off. It stays so that a later edit
+# that moves or drops line 2 makes the helper refuse to run instead of tracing values.
 case $- in *x*) echo "set-unity-secrets: shell tracing is on; refusing to handle secrets" >&2; exit 1 ;; esac
 
 die() { echo "set-unity-secrets: $*" >&2; exit 1; }
@@ -67,7 +77,7 @@ ulf_candidates() {
 
 check_ulf() {
   # Prints nothing from the file. A Personal .ulf is XML with a <License> element and the
-  # <DeveloperData Value="..."/> that game-ci/unity-test-runner v4 reads the serial from.
+  # <DeveloperData Value="..."/> that game-ci/unity-test-runner v4.3.2 (pinned) reads the serial from.
   local f="$1"
   case "$(basename "$f")" in
     UnityEntitlementLicense.xml|*.alf)
@@ -122,7 +132,7 @@ for n in $NAMES; do
   esac
 done
 if has_secret "$OTHER"; then
-  echo "  $OTHER exists and belongs to the other license type (unity-test-runner v4 uses a serial whenever"
+  echo "  $OTHER exists and belongs to the other license type (unity-test-runner v4.3.2 uses a serial whenever"
   echo "  UNITY_SERIAL is set). It is deleted only after you confirm, or with --delete-other."
 elif [ "$LIST_OK" = 0 ]; then
   echo "  $OTHER: [unknown] whether it exists."
@@ -166,7 +176,7 @@ confirm "Set these secrets on $REPO?" || die "nothing was changed"
 prompt_secret() {
   # $1 = label; the value is stored in REPLY_SECRET, never printed.
   read_line "$1: " -s || die "no input for $1"
-  [ -n "$REPLY_LINE" ] || die "$1 is empty"
+  [[ -n $REPLY_LINE ]] || die "$1 is empty"
   REPLY_SECRET="$REPLY_LINE" REPLY_LINE=""
 }
 
@@ -178,7 +188,8 @@ PASSWORD="$REPLY_SECRET"
 if [ "$MODE" = "serial" ]; then
   prompt_secret "Unity serial (XX-XXXX-XXXX-XXXX-XXXX-XXXX)"
   SERIAL="$REPLY_SECRET"
-  printf '%s' "$SERIAL" | grep -Eq '^[A-Z0-9]{2}(-[A-Z0-9]{4}){5}$' \
+  serial_form='^[A-Z0-9]{2}(-[A-Z0-9]{4}){5}$'
+  [[ $SERIAL =~ $serial_form ]] \
     || die "the serial does not have the form XX-XXXX-XXXX-XXXX-XXXX-XXXX (value not shown)"
 fi
 REPLY_SECRET=""
@@ -205,7 +216,7 @@ if has_secret "$OTHER"; then
   if [ "$DELETE_OTHER" = 1 ] || confirm "Delete $OTHER (the other license type's secret)?" always-ask; then
     gh secret delete "$OTHER" --repo "$REPO" >/dev/null && echo "Deleted $OTHER"
   else
-    echo "Kept $OTHER. unity-test-runner v4 uses a serial whenever UNITY_SERIAL is set."
+    echo "Kept $OTHER. unity-test-runner v4.3.2 uses a serial whenever UNITY_SERIAL is set."
   fi
 fi
 
