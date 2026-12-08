@@ -180,7 +180,7 @@ run "help" 0 "" -- --help
 case "$OUT" in *"set -euo"*|*"set +x"*) fail "help prints script lines" "$OUT" ;; *) ok "help is only the comment block" ;; esac
 
 # --- Ctrl-C at a prompt: the script ends at once (exit 130), nothing is set, and terminal echo is on
-# again for the caller. The caller is a non-interactive sh in a real pty that prints `stty -a` afterwards.
+# again for the caller. The caller is a non-interactive bash in a real pty that prints `stty -a` afterwards.
 if command -v python3 >/dev/null 2>&1; then
   for sh_path in bash /bin/bash; do
     command -v "$sh_path" >/dev/null 2>&1 || continue
@@ -196,7 +196,9 @@ def setup():
     fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
 caller = '"$0" "$1" personal "$2"; echo "exit=$?"; stty -a'
 env = {k: v for k, v in os.environ.items() if k != "SET_UNITY_SECRETS_INPUT"}
-proc = subprocess.Popen(["/bin/sh", "-c", caller, shell, script, ulf], stdin=slave, stdout=slave,
+# bash as the caller: it waits for the script and carries on when the script exits 130 by itself (Ubuntu's
+# /bin/sh, dash, would die of the same SIGINT before printing anything).
+proc = subprocess.Popen(["/bin/bash", "-c", caller, shell, script, ulf], stdin=slave, stdout=slave,
                         stderr=slave, preexec_fn=setup, env=env)
 buf = b""
 def pump(until=None, t=10):
