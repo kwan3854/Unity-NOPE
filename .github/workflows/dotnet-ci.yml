@@ -1,0 +1,122 @@
+# .NET quality gates for the NOPE package sources (see dotnet/README.md and CONTRIBUTING.md).
+# Unity editor / player runs live in the unity-*.yml workflows.
+name: .NET CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dotnet-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
+defaults:
+  run:
+    shell: bash
+    working-directory: dotnet
+
+jobs:
+  build-test:
+    # Build = compile all define variants with analyzers as errors + public API gate (RS0016/RS0017).
+    name: Build, analyzers, API gate, tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - name: Restore (locked)
+        run: dotnet restore NOPE.sln --locked-mode
+      - name: Build (warnings as errors, public API gate)
+        run: dotnet build NOPE.sln -c Release --no-restore
+      - name: Test (net8.0 + net9.0)
+        run: >
+          dotnet test tests/NOPE.Tests/NOPE.Tests.csproj -c Release --no-build
+          --logger "trx" --logger "console;verbosity=normal" --results-directory TestResults
+          --blame-hang-timeout 5m
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.os }}
+          path: dotnet/TestResults/
+          if-no-files-found: warn
+
+  format:
+    name: Format (dotnet format --verify-no-changes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - run: dotnet restore NOPE.sln --locked-mode
+      - name: dotnet format --verify-no-changes
+        run: dotnet format NOPE.sln --verify-no-changes --no-restore
+
+  benchmark-smoke:
+    name: Benchmark smoke (BenchmarkDotNet --job dry)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - run: dotnet restore benchmarks/NOPE.Benchmarks/NOPE.Benchmarks.csproj --locked-mode
+      - name: Dry run (net8.0)
+        run: dotnet run -c Release --no-restore --project benchmarks/NOPE.Benchmarks -f net8.0 -- --filter '*' --job dry --exporters json
+      - name: Dry run (net9.0)
+        run: dotnet run -c Release --no-restore --project benchmarks/NOPE.Benchmarks -f net9.0 -- --filter '*' --job dry --exporters json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: benchmark-dry-run
+          path: dotnet/BenchmarkDotNet.Artifacts/
+          if-no-files-found: warn
+
+  both-defines:
+    # Known failure, tracked in #46: with NOPE_UNITASK and NOPE_AWAITABLE both defined, async lambdas
+    # passed to Result.Of in MapSafe/BindSafe are ambiguous (CS0121). Non-blocking until #46 is fixed;
+    # then remove continue-on-error so the combination stays compilable.
+    name: Compile with NOPE_UNITASK + NOPE_AWAITABLE (known issue #46, non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+      - name: Build NOPE.Runtime.Awaitable with both defines
+        run: >
+          dotnet build src/NOPE.Runtime.Awaitable/NOPE.Runtime.Awaitable.csproj -c Release
+          "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE" -p:RestoreLockedMode=false

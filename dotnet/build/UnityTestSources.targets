@@ -28,7 +28,7 @@
         {
             var full = src.GetMetadata("FullPath");
             var root = Path.GetFullPath(SourceRoot);
-            if (!full.StartsWith(root, StringComparison.Ordinal))
+            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(full + " is not under " + root);
             var rel = full.Substring(root.Length).TrimStart('/', '\\');
             var dest = Path.Combine(OutputDir, rel);
