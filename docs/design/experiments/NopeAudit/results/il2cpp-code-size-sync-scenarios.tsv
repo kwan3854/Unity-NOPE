@@ -1,0 +1,10 @@
+group	functions added	bytes added
+class library generics, per new value type (Task<T>, ValueTask<T>, builders, comparers, tuples, collections)	265	59876
+NOPE and prototype: methods of Result, Maybe and their extension classes	132	19196
+scenario and harness code, lambda holder classes	71	16012
+delegates (Func/Action instantiations)	22	2236
+everything else	14	424
+total added	504	97744
+removed	0	0
+size change of functions present in both		380
+net		98124

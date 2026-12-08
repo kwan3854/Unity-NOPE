@@ -1,0 +1,89 @@
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	S1 small-struct pipeline, 100% ok	current	3.99	3.91	4.02	0.0	655250
+RESULT	coreclr-isolated	S1 small-struct pipeline, 100% ok	next	2.14	2.13	2.16	0.0	655250
+RESULT	coreclr-isolated	S1 small-struct pipeline, 100% ok	next+inline	2.14	2.13	2.32	0.0	655250
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.52	1.51	1.54	0.0	-244219513
+# clean_run: calibration loop 1.520 ns (fastest seen 1.500, x1.013), spread 1.020, attempts 1
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	S1 small-struct pipeline, 90% ok	current	2.46	2.43	2.54	0.0	580900
+RESULT	coreclr-isolated	S1 small-struct pipeline, 90% ok	next	2.41	2.31	2.45	0.0	580900
+RESULT	coreclr-isolated	S1 small-struct pipeline, 90% ok	next+inline	2.36	2.31	2.39	0.0	580900
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.50	1.43	1.52	0.0	1035941657
+# clean_run: calibration loop 1.500 ns (fastest seen 1.400, x1.071), spread 1.043, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	S1 small-struct pipeline, 50% ok	current	2.42	2.34	2.50	0.0	280500
+RESULT	coreclr-isolated	S1 small-struct pipeline, 50% ok	next	2.84	2.76	3.16	0.0	280500
+RESULT	coreclr-isolated	S1 small-struct pipeline, 50% ok	next+inline	2.53	2.39	2.78	0.0	280500
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.53	1.50	1.54	0.0	-885748351
+# clean_run: calibration loop 1.530 ns (fastest seen 1.330, x1.150), spread 1.059, attempts 2
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	S2 reference payload + string error	current	3.50	3.50	3.52	0.0	84810
+RESULT	coreclr-isolated	S2 reference payload + string error	next	3.50	3.50	3.51	0.0	84810
+RESULT	coreclr-isolated	S2 reference payload + string error	next+inline	3.50	3.50	3.51	0.0	84810
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.50	1.50	1.51	0.0	1198796015
+# clean_run: calibration loop 1.500 ns (fastest seen 1.380, x1.087), spread 1.000, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	S3 48-byte struct payload	current	13.95	13.85	14.12	0.0	294213
+RESULT	coreclr-isolated	S3 48-byte struct payload	next	15.33	15.08	15.48	0.0	294213
+RESULT	coreclr-isolated	S3 48-byte struct payload	next+inline	15.37	15.05	15.49	0.0	294213
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.53	1.44	1.54	0.0	958155780
+# clean_run: calibration loop 1.530 ns (fastest seen 1.380, x1.109), spread 1.021, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	S4 captured state (closures)	current	15.01	14.93	15.29	160.1	80174
+RESULT	coreclr-isolated	S4 captured state (closures)	next	15.01	14.97	15.08	160.1	80174
+RESULT	coreclr-isolated	S4 captured state (closures)	next+inline	15.00	14.94	15.15	160.1	80174
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.50	1.50	1.51	0.0	-206531276
+# clean_run: calibration loop 1.500 ns (fastest seen 1.380, x1.087), spread 1.005, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	S4 captured state (TState)	next	4.02	3.90	4.06	0.0	80174
+RESULT	coreclr-isolated	S4 captured state (TState)	next+inline	3.95	3.90	4.01	0.0	80174
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.50	1.49	1.53	0.0	977960448
+# clean_run: calibration loop 1.500 ns (fastest seen 1.380, x1.087), spread 1.031, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	S5 MapSafe, no exception thrown	current	10.23	10.05	10.58	97.6	5509
+RESULT	coreclr-isolated	S5 MapSafe, no exception thrown	next	2.67	2.55	2.76	0.0	5509
+RESULT	coreclr-isolated	S5 MapSafe, no exception thrown	next+inline	2.77	2.66	2.82	0.0	5509
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.51	1.51	1.53	0.0	2057635274
+# clean_run: calibration loop 1.510 ns (fastest seen 1.380, x1.094), spread 1.047, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	S6 CombineValues (3-tuple)	current	2.12	2.08	2.28	0.0	1354088
+RESULT	coreclr-isolated	S6 CombineValues (3-tuple)	next	2.07	1.96	2.16	0.0	1354088
+RESULT	coreclr-isolated	S6 CombineValues (3-tuple)	next+inline	2.05	1.96	2.21	0.0	1354088
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.53	1.50	1.64	0.0	-1876473161
+# clean_run: calibration loop 1.530 ns (fastest seen 1.380, x1.109), spread 1.056, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	S6 CombineValues (params)	current	21.61	21.33	22.83	182.7	904346
+RESULT	coreclr-isolated	S6 CombineValues (params)	next	13.57	13.34	15.35	139.3	904346
+RESULT	coreclr-isolated	S6 CombineValues (params)	next+inline	13.51	13.20	18.75	139.3	904346
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.53	1.51	1.57	0.0	-1740980895
+# clean_run: calibration loop 1.530 ns (fastest seen 1.380, x1.109), spread 1.023, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	S7 Maybe: dictionary lookup pipeline	current	3.90	3.78	4.05	0.0	89800
+RESULT	coreclr-isolated	S7 Maybe: dictionary lookup pipeline	next	3.06	2.97	3.24	0.0	89800
+RESULT	coreclr-isolated	S7 Maybe: dictionary lookup pipeline	next+inline	3.04	2.99	3.21	0.0	89800
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.52	1.48	1.56	0.0	-933038180
+# clean_run: calibration loop 1.520 ns (fastest seen 1.380, x1.101), spread 1.032, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	A1 async pipeline, source already completed	current	28.53	28.20	29.33	0.0	1351700
+RESULT	coreclr-isolated	A1 async pipeline, source already completed	next	19.66	19.34	20.51	0.0	1351700
+RESULT	coreclr-isolated	A1 async pipeline, source already completed	next+inline	19.69	19.39	20.33	0.0	1351700
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.50	1.36	1.59	0.0	-1351299634
+# clean_run: calibration loop 1.500 ns (fastest seen 1.330, x1.128), spread 1.017, attempts 1
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	A2 async pipeline, source pending	current	128.31	124.90	134.12	0.0	1351700
+RESULT	coreclr-isolated	A2 async pipeline, source pending	next	139.89	137.87	141.70	0.0	1351700
+RESULT	coreclr-isolated	A2 async pipeline, source pending	next+inline	141.33	136.70	144.07	0.0	1351700
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.53	1.48	1.56	0.0	741060397
+# clean_run: calibration loop 1.530 ns (fastest seen 1.330, x1.150), spread 1.034, attempts 1
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	A3 async pipeline, one real await mid-chain	current	102.47	100.34	106.99	0.0	449900
+RESULT	coreclr-isolated	A3 async pipeline, one real await mid-chain	next	78.71	76.56	81.05	0.0	449900
+RESULT	coreclr-isolated	A3 async pipeline, one real await mid-chain	next+inline	79.86	78.35	81.56	0.0	449900
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.54	1.50	1.58	0.0	544959411
+# clean_run: calibration loop 1.540 ns (fastest seen 1.380, x1.116), spread 1.028, attempts 3
+# runtime: .NET 9.0.3 / Arm64
+RESULT	coreclr-isolated	A4 async MapSafe, completed	current	26.30	25.64	31.77	97.6	5509
+RESULT	coreclr-isolated	A4 async MapSafe, completed	next	5.00	4.86	5.06	0.0	5509
+RESULT	coreclr-isolated	A4 async MapSafe, completed	next+inline	5.00	4.90	5.03	0.0	5509
+RESULT	coreclr-isolated	calibration: xorshift loop	-	1.54	1.52	1.55	0.0	-1072456508
+# clean_run: calibration loop 1.540 ns (fastest seen 1.380, x1.116), spread 1.029, attempts 3

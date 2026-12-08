@@ -1,0 +1,15 @@
+# unity 6000.3.30f1 / Apple M4 Max / editor-debug
+PROBE	editor-debug	fake-null destroyed object	(go == null)=True	ReferenceEquals(go, null)=False	go.Equals(null)=True	Maybe.From(go).HasValue=True	implicit conversion HasValue=True
+PROBE	editor-debug	fake-null missing component	(c == null)=True	ReferenceEquals(c, null)=False	Maybe.From(GetComponent).HasValue=True	Maybe.From(TryGetComponent out).HasValue=False
+PROBE	editor-debug	default(Result<int,string>)	IsSuccess=False	IsFailure=True	Error is null=True
+PROBE	editor-debug	null payloads	Success(null).IsSuccess=True	Failure(null).IsFailure=True	Maybe<int?>.From(null).HasValue=False
+PROBE	editor-debug	ToString	Result<int,string>.Success(1)=NOPE.Runtime.Core.Result.Result`2[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089],[System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]	Maybe<int>.From(1)=NOPE.Runtime.Core.Maybe.Maybe`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]	default(Unit)=NOPE.Runtime.Core.Unit
+PROBE	editor-debug	EqualityComparer<T>.Default	int=GenericEqualityComparer`1	ErrorCode(enum)=EnumEqualityComparer`1	string=GenericEqualityComparer`1	HitInfo(struct, no IEquatable)=ObjectEqualityComparer`1	Unit(NOPE)=ObjectEqualityComparer`1
+PROBE	editor-debug	Result<int,ErrorCode> == (success, int compare)	ns/op=29.6	collections=0	heap growth bytes=0	sink=250000
+PROBE	editor-debug	Maybe<int>.From (null check on a value type)	ns/op=30.3	collections=8	heap growth bytes=1835008	sink=1000000
+PROBE	editor-debug	Result<int,ErrorCode> == (failure, enum compare)	ns/op=35.2	collections=0	heap growth bytes=0	sink=250000
+PROBE	editor-debug	Maybe<ErrorCode> == (enum compare)	ns/op=83.0	collections=16	heap growth bytes=2859008	sink=250000
+PROBE	editor-debug	Result<HitInfo,ErrorCode> == (struct without IEquatable)	ns/op=200.0	collections=42	heap growth bytes=249856	sink=250000
+PROBE	editor-debug	Result<Unit,ErrorCode> == (success, Unit compare)	ns/op=65.1	collections=8	heap growth bytes=1835008	sink=500000
+PROBE	editor-debug	Result<int,ErrorCode>.GetHashCode (failure, enum)	ns/op=11.0	collections=0	heap growth bytes=0	sink=1500000
+PROBE	editor-debug	Result<int,ErrorCode>.GetHashCode (success, int)	ns/op=11.3	collections=0	heap growth bytes=0	sink=1500000

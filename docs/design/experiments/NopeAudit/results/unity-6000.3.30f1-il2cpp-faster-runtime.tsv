@@ -1,0 +1,63 @@
+# unity 6000.3.30f1 / Apple M4 Max / il2cpp-speed
+SIZE	il2cpp-speed	current	Result<int, ErrorCode>	12
+SIZE	il2cpp-speed	current	Result<int, string>	24
+SIZE	il2cpp-speed	current	Result<bool, string>	24
+SIZE	il2cpp-speed	current	Result<Unit, string>	24
+SIZE	il2cpp-speed	current	Result<Entity, ErrorCode>	16
+SIZE	il2cpp-speed	current	Result<Entity, string>	24
+SIZE	il2cpp-speed	current	Result<HitInfo, ErrorCode>	56
+SIZE	il2cpp-speed	current	Maybe<int>	8
+SIZE	il2cpp-speed	current	Maybe<Entity>	16
+SIZE	il2cpp-speed	next	Result<int, ErrorCode>	12
+SIZE	il2cpp-speed	next	Result<int, string>	16
+SIZE	il2cpp-speed	next	Result<bool, string>	16
+SIZE	il2cpp-speed	next	Result<Unit, string>	16
+SIZE	il2cpp-speed	next	Result<Entity, ErrorCode>	16
+SIZE	il2cpp-speed	next	Result<Entity, string>	24
+SIZE	il2cpp-speed	next	Result<HitInfo, ErrorCode>	56
+SIZE	il2cpp-speed	next	Maybe<int>	8
+SIZE	il2cpp-speed	next	Maybe<Entity>	16
+RESULT	il2cpp-speed	S1 small-struct pipeline, 100% ok	current	15.26	14.81	15.59	0.0	655250
+RESULT	il2cpp-speed	S1 small-struct pipeline, 100% ok	next	9.34	9.07	9.56	0.0	655250
+RESULT	il2cpp-speed	S1 small-struct pipeline, 100% ok	next+inline	7.12	6.50	7.21	0.0	655250
+RESULT	il2cpp-speed	S1 small-struct pipeline, 90% ok	current	15.49	15.08	16.02	0.0	580900
+RESULT	il2cpp-speed	S1 small-struct pipeline, 90% ok	next	9.59	9.27	9.98	0.0	580900
+RESULT	il2cpp-speed	S1 small-struct pipeline, 90% ok	next+inline	6.88	6.56	7.21	0.0	580900
+RESULT	il2cpp-speed	S1 small-struct pipeline, 50% ok	current	13.74	13.00	14.13	0.0	280500
+RESULT	il2cpp-speed	S1 small-struct pipeline, 50% ok	next	8.26	7.77	9.17	0.0	280500
+RESULT	il2cpp-speed	S1 small-struct pipeline, 50% ok	next+inline	4.82	4.44	5.31	0.0	280500
+RESULT	il2cpp-speed	S2 reference payload + string error	current	24.91	24.37	25.31	0.0	84810
+RESULT	il2cpp-speed	S2 reference payload + string error	next	18.20	17.85	18.87	0.0	84810
+RESULT	il2cpp-speed	S2 reference payload + string error	next+inline	15.68	15.38	16.11	0.0	84810
+RESULT	il2cpp-speed	S3 48-byte struct payload	current	41.02	39.28	41.72	0.0	294213
+RESULT	il2cpp-speed	S3 48-byte struct payload	next	22.45	22.04	22.95	0.0	294213
+RESULT	il2cpp-speed	S3 48-byte struct payload	next+inline	14.92	14.67	16.49	0.0	294213
+RESULT	il2cpp-speed	S4 captured state (closures)	current	96.92	68.79	416.52	0.0	80174
+RESULT	il2cpp-speed	S4 captured state (closures)	next	89.39	62.53	607.19	0.0	80174
+RESULT	il2cpp-speed	S4 captured state (closures)	next+inline	84.28	61.01	652.36	0.0	80174
+RESULT	il2cpp-speed	S5 MapSafe, no exception thrown	current	49.20	36.00	410.27	0.0	5509
+RESULT	il2cpp-speed	S5 MapSafe, no exception thrown	next	3.49	3.43	3.69	0.0	5509
+RESULT	il2cpp-speed	S5 MapSafe, no exception thrown	next+inline	3.22	3.10	4.09	0.0	5509
+RESULT	il2cpp-speed	S6 CombineValues (3-tuple)	current	13.74	13.24	16.98	0.0	1354088
+RESULT	il2cpp-speed	S6 CombineValues (3-tuple)	next	6.36	6.08	6.48	0.0	1354088
+RESULT	il2cpp-speed	S6 CombineValues (3-tuple)	next+inline	5.62	5.24	5.78	0.0	1354088
+RESULT	il2cpp-speed	S6 CombineValues (params)	current	219.93	185.65	293.89	0.0	904346
+RESULT	il2cpp-speed	S6 CombineValues (params)	next	50.66	36.58	66.53	0.0	904346
+RESULT	il2cpp-speed	S6 CombineValues (params)	next+inline	48.62	36.66	138.63	0.0	904346
+RESULT	il2cpp-speed	S7 Maybe: dictionary lookup pipeline	current	16.42	15.62	17.10	0.0	89800
+RESULT	il2cpp-speed	S7 Maybe: dictionary lookup pipeline	next	13.78	12.50	14.32	0.0	89800
+RESULT	il2cpp-speed	S7 Maybe: dictionary lookup pipeline	next+inline	11.37	10.83	11.64	0.0	89800
+RESULT	il2cpp-speed	A1 async pipeline, source already completed	current	71.24	68.86	74.24	0.0	1351700
+RESULT	il2cpp-speed	A1 async pipeline, source already completed	next	41.81	41.21	42.11	0.0	1351700
+RESULT	il2cpp-speed	A1 async pipeline, source already completed	next+inline	41.88	41.37	42.73	0.0	1351700
+RESULT	il2cpp-speed	A2 async pipeline, source pending	current	703.82	558.36	1468.96	0.0	1351700
+RESULT	il2cpp-speed	A2 async pipeline, source pending	next	729.19	563.05	2250.62	0.0	1351700
+RESULT	il2cpp-speed	A2 async pipeline, source pending	next+inline	740.83	564.20	3078.38	0.0	1351700
+RESULT	il2cpp-speed	A3 async pipeline, one real await mid-chain	current	498.31	395.26	1655.11	0.0	449900
+RESULT	il2cpp-speed	A3 async pipeline, one real await mid-chain	next	347.99	278.29	693.02	0.0	449900
+RESULT	il2cpp-speed	A3 async pipeline, one real await mid-chain	next+inline	338.15	270.70	889.47	0.0	449900
+RESULT	il2cpp-speed	A4 async MapSafe, completed	current	94.48	80.18	254.78	0.0	5509
+RESULT	il2cpp-speed	A4 async MapSafe, completed	next	15.05	14.38	15.38	0.0	5509
+RESULT	il2cpp-speed	A4 async MapSafe, completed	next+inline	14.58	13.88	14.91	0.0	5509
+RESULT	il2cpp-speed	S4 captured state (TState)	next	17.24	16.47	17.64	0.0	80174
+RESULT	il2cpp-speed	S4 captured state (TState)	next+inline	15.40	14.93	15.86	0.0	80174
