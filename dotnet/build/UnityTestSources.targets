@@ -64,6 +64,20 @@
     </ItemGroup>
     <Error Condition="'@(_EmptyUnityTestFolder)' != ''"
            Text="UnityTestFolder '%(_EmptyUnityTestFolder.Identity)' has no *.cs files under $(NopeTestsDir). Fix the folder list in NOPE.Tests.csproj; the test gate must not silently run fewer tests." />
+
+    <!-- Every top-level folder of $(NopeTestsDir) that contains *.cs files must be listed as UnityTestFolder
+         or UnityTestFolderExcluded. -->
+    <ItemGroup>
+      <_UnityTestDirOnDisk Include="$([System.IO.Directory]::GetDirectories('$(NopeTestsDir)'))" />
+      <_UnityTestDirName Include="@(_UnityTestDirOnDisk->'%(Filename)%(Extension)')" />
+      <_UnityTestDirSource Include="$(NopeTestsDir)%(_UnityTestDirName.Identity)/**/*.cs">
+        <UnityTestDir>%(_UnityTestDirName.Identity)</UnityTestDir>
+      </_UnityTestDirSource>
+      <_UnityTestDirWithSources Include="@(_UnityTestDirSource->'%(UnityTestDir)'->Distinct())" />
+      <_UnlistedUnityTestDir Include="@(_UnityTestDirWithSources)" Exclude="@(UnityTestFolder);@(UnityTestFolderExcluded)" />
+    </ItemGroup>
+    <Error Condition="'@(_UnlistedUnityTestDir)' != ''"
+           Text="Test folder '%(_UnlistedUnityTestDir.Identity)' under $(NopeTestsDir) has *.cs files but is neither a UnityTestFolder nor a UnityTestFolderExcluded in $(MSBuildProjectFile). List it in one of them." />
   </Target>
 
   <Target Name="IncludeUnityTestSources" BeforeTargets="CoreCompile">

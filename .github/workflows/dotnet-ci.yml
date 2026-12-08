@@ -58,6 +58,11 @@ jobs:
           dotnet test tests/NOPE.Tests/NOPE.Tests.csproj -c Release --no-build
           --logger "trx" --logger "console;verbosity=normal" --results-directory TestResults
           --blame-hang-timeout 5m
+      - name: Executed-test gate (per project and framework, floors in tests/test-floors.json)
+        # dotnet test passes even if almost nothing ran (#76 item 9). Count passed tests per TRX instead.
+        run: |
+          python3 -B ../.github/scripts/test_check_test_counts.py
+          python3 -B ../.github/scripts/check_test_counts.py --floors tests/test-floors.json TestResults/*.trx
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -110,7 +115,8 @@ jobs:
     # Known failure, tracked in #46: with NOPE_UNITASK and NOPE_AWAITABLE both defined, async lambdas
     # passed to Result.Of in MapSafe/BindSafe are ambiguous (CS0121). Reported as a warning until #46
     # is fixed; then make the build step blocking so the combination stays compilable.
-    name: Compile with NOPE_UNITASK + NOPE_AWAITABLE (known issue #46, non-blocking)
+    # Quoted: unquoted, YAML treats " #46, ..." as a comment and the check name is cut short.
+    name: "Compile with NOPE_UNITASK + NOPE_AWAITABLE (known issue #46, non-blocking)"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

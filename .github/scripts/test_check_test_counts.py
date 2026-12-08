@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Unit tests for check_test_counts.py. Run: python3 .github/scripts/test_check_test_counts.py"""
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_test_counts as c  # noqa: E402
+
+FLOORS = {"projects": {"NOPE.Tests": {"frameworks": ["net8.0", "net9.0"], "minPassed": 430}}}
+
+TRX = """<?xml version="1.0" encoding="utf-8"?>
+<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <TestDefinitions>{defs}</TestDefinitions>
+  <ResultSummary outcome="Completed">
+    <Counters total="{total}" executed="{total}" passed="{passed}" failed="{failed}" error="0" timeout="0" aborted="0" />
+  </ResultSummary>
+</TestRun>
+"""
+DEF = '<UnitTest name="T{i}" storage="{storage}" id="{i}"><TestMethod name="T{i}" /></UnitTest>'
+
+
+class TrxTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def trx(self, name, project="NOPE.Tests", tfm="net9.0", passed=430, failed=0, windows=False):
+        storage = ("d:\\a\\nope\\dotnet\\tests\\{p}\\bin\\release\\{t}\\{p}.dll" if windows
+                   else "/home/runner/dotnet/tests/{p}/bin/Release/{t}/{p}.dll").format(p=project.lower() if windows else project, t=tfm)
+        defs = "".join(DEF.format(i=i, storage=storage) for i in range(min(passed + failed, 3)))
+        path = self.dir / name
+        path.write_text(TRX.format(defs=defs, total=passed + failed, passed=passed, failed=failed), encoding="utf-8")
+        return str(path)
+
+    def run_check(self, files, floors=FLOORS):
+        with contextlib.redirect_stdout(io.StringIO()):
+            problems, _ = c.check(floors, files)
+        return problems
+
+    def test_full_run_passes(self):
+        files = [self.trx("a.trx", tfm="net8.0"), self.trx("b.trx", tfm="net9.0", windows=True)]
+        self.assertEqual(self.run_check(files), [])
+
+    def test_below_floor_fails(self):
+        # e.g. every Unity test compiled out by #if UNITY_5_3_OR_NEWER: only the shim self-test runs
+        problems = self.run_check([self.trx("a.trx", tfm="net8.0", passed=1), self.trx("b.trx", tfm="net9.0")])
+        self.assertTrue(any("only 1 tests passed, below the floor of 430" in p for p in problems), problems)
+
+    def test_missing_framework_fails(self):
+        problems = self.run_check([self.trx("b.trx", tfm="net9.0")])
+        self.assertTrue(any("net8.0: no TRX result" in p for p in problems), problems)
+
+    def test_no_tests_discovered_fails(self):
+        problems = self.run_check([self.trx("a.trx", passed=0)])
+        self.assertTrue(any("no test definitions" in p for p in problems), problems)
+
+    def test_unknown_project_needs_a_floor(self):
+        files = [self.trx("a.trx", tfm="net8.0"), self.trx("b.trx"), self.trx("c.trx", project="NOPE.Tests.Plain")]
+        problems = self.run_check(files)
+        self.assertTrue(any("NOPE.Tests.Plain" in p and "no entry" in p for p in problems), problems)
+
+    def test_failures_and_duplicates_fail(self):
+        problems = self.run_check([self.trx("a.trx", tfm="net8.0", failed=2), self.trx("b.trx"), self.trx("c.trx")])
+        self.assertTrue(any("2 failed" in p for p in problems), problems)
+        self.assertTrue(any("second result" in p for p in problems), problems)
+
+    def test_no_files_fails(self):
+        self.assertTrue(self.run_check([]))
+
+    def test_per_project_floors(self):
+        floors = {"projects": {"NOPE.Tests": {"frameworks": ["net9.0"], "minPassed": 430},
+                               "NOPE.Tests.Plain": {"frameworks": ["net9.0"], "minPassed": 100}}}
+        files = [self.trx("a.trx"), self.trx("b.trx", project="NOPE.Tests.Plain", passed=99)]
+        problems = self.run_check(files, floors)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("NOPE.Tests.Plain net9.0: only 99", problems[0])
+
+    def test_repository_floors_file_is_valid(self):
+        root = Path(__file__).resolve().parents[2]
+        import json
+        floors = json.loads((root / "dotnet/tests/test-floors.json").read_text(encoding="utf-8"))
+        self.assertIn("NOPE.Tests", floors["projects"])
+        self.assertGreaterEqual(floors["projects"]["NOPE.Tests"]["minPassed"], 430)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
