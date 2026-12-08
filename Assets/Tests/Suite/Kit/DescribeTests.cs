@@ -45,6 +45,8 @@ namespace NOPE.Tests.Suite.Kit
             Assert.AreEqual("Success(True)", Describe.Value(Result<bool, string>.Success(true)));
             Assert.AreEqual("Failure(7)", Describe.Value(Result<int, int>.Failure(7)));
             Assert.AreEqual("Success(Unit)", Describe.Value(Result<Unit, string>.Success(Unit.Value)));
+            Assert.AreEqual("Success(null)", Describe.Value(Result<string, int>.Success(null)));
+            Assert.AreEqual("Failure(7)", Describe.Value(Result<string, int>.Failure(7)));
             Assert.AreEqual("Some(3)", Describe.Value(Maybe<int>.From(3)));
             Assert.AreEqual("None", Describe.Value(Maybe<int>.None));
             Assert.AreEqual("Some(\"a\")", Describe.Value(Maybe<string>.From("a")));
