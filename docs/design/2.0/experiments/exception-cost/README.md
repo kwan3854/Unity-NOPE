@@ -1,10 +1,10 @@
 # Exception cost in shipped Unity players (research A, issue #121)
 
-Status (2026-12-09): **players built and verified, timing not yet measured.** All six players are built from the
-final sources and pass a correctness run (every checksum agrees). Everything that does not need a clock is
-answered below: allocation per operation, what `Exception.StackTrace` contains, the generated C++, the IL2CPP
-throw path, and UniTask's cancellation and `.Forget()` behaviour. **Every time (ns), ratio and slope still needs
-one run on a quiet machine** (command under [What still needs a timing run](#what-still-needs-a-timing-run)).
+Status (2026-12-09): **measured.** All six players are built from the final sources and pass a correctness run
+(every checksum agrees). Allocation, stack-trace contents, generated code, the IL2CPP throw path and UniTask's
+cancellation and `.Forget()` behaviour are answered below without a clock. Timings of the four required players were
+taken on 2026-12-09 on a quiet machine (section [Timing](#timing-measured-2026-12-09)); the two optional players
+(`il2cpp-size`, `mono-nopdb`) were not timed.
 
 Timing runs were made on 2026-12-08 while the 1-minute load average was between 200 and 400, with up to 15 agents
 running Unity. Those runs are **invalid: taken under load average > 200**. They are not reported here; the raw files
@@ -230,8 +230,9 @@ Yes, on every runtime: `Exception.StackTrace` is non-empty in every non-developm
     d = 16).
   - `SetStackTraceLogType(None)` does not change what a throw allocates on any runtime.
 - **Is the stack trace the dominant cost?** Not answered yet: it needs the S5 vs S7 vs S5b vs S5n times, which
-  are pending. Inference to test: on IL2CPP the native `backtrace` plus a symbol lookup per native frame scales
-  with the depth of the whole thread stack, not with d, so S5b should cost clearly more than S5 at d = 1.
+  measured in [Timing](#timing-measured-2026-12-09): reusing the exception (S7) costs the same as allocating it (S5)
+  on every runtime (ratio 0.8 to 1.0), so the exception object is not the cost; frames *below* the catch add 31 to
+  35 ns each on IL2CPP (S5b) and nothing on Mono and CoreCLR, which matches the whole-stack `backtrace`.
 
 ### UniTask: cancellation through an await chain, and `.Forget()` (cited and measured)
 
@@ -284,8 +285,8 @@ byte-identical in both versions (measured with `cmp`), so the line numbers hold 
   accessed 2026-12-08). It controls the stack trace attached to **log messages**.
   - Measured: S5n (all log types set to `None`) allocates the same as S5 at d = 16 on every runtime (table
     above). So it does not stop the capture on throw.
-  - Inference: for an exception that is thrown and caught but never logged, it changes nothing. The S5n vs S5
-    time is pending.
+  - Measured (timing run): S5n takes the same time as S5 at d = 16 on every runtime (ratio 0.9 to 1.0,
+    `results/<target>.md`). For an exception that is thrown and caught but never logged, it changes nothing.
 - **Script debugging** was not built (no measurement). On IL2CPP, a player built with script debugging compiles
   `IL2CPP_MONO_DEBUGGER`, and then every throw first calls `Debugger::HandleException` (cited:
   `vm/Exception.cpp:33-35`; 7000.0.0a23 `:39-41`). The IL2CPP stack-trace setting "Method Name, File Name, and Line
@@ -300,23 +301,49 @@ byte-identical in both versions (measured with `cmp`), so the line numbers hold 
     lines 45-57, accessed 2026-12-08; branch head, not necessarily the shipped revision).
   - The same pdb effect shows wherever an async builder captures: UniTask A6t 2324 vs 1456 B, `Awaitable` A3
     3024 vs 1784 B, `Task` A3 3232 vs 2552 B, all at n = 2 (measured).
-  - The time cost is pending.
+  - The time cost is not measured: the no-pdb player was not part of the timing run.
 
-### What still needs a timing run
+### Timing (measured 2026-12-09)
 
-Every ns column, the throw/value ratios and the per-frame and per-await slopes (S1 to S8, S5b, S5n, X1, A1 to A7),
-the first-throw row S9, and the answer to "is the stack trace the dominant cost". All players are built. On a
-quiet machine run:
+Command: `./run.sh 3 6000.0.85f2-il2cpp-speed 6000.0.85f2-mono 7000.0.0a23-il2cpp-speed 7000.0.0a23-coreclr`, one
+player process at a time, interleaved passes, 2 in-process passes each. Every number is in `results/summary.md` and
+`results/<target>.md` (median and minimum over the pooled samples); the raw reports are `results/raw/<target>/pass-<k>.md`,
+each ending with the `uptime` before and after its process.
 
-```sh
-cd docs/design/2.0/experiments/exception-cost && ./run.sh 3
-```
+Load (`uptime`, 1-minute / 5-minute / 15-minute averages): 4.65 to 7.63 at the start of every process (before:
+4.86 4.80 5.67 at 02:55; last: 6.19 7.41 6.98 at 03:09). One process ended at 20.25 (6000.0.85f2 IL2CPP pass 2: a burst
+of file-system indexing); its samples are pooled with the two others and the minimum is reported next to the median.
+`run.sh` then waited 15 minutes for the load to fall below 8 before the third Mono pass, and stopped (exit 4): **the
+Mono player has two passes, the other three players three.** `summarize.py` was run by hand afterwards. An idle Unity
+6000.3.30f1 Editor of an unrelated project was open during the whole run (listed in every report).
 
-It runs the six players in `work/u6000.0.85f2/Build/*/Bench.app` and `work-u7/u7000.0.0a23/Build/*/Bench.app`
-(3 interleaved passes, 2 in-process passes each). It stops by itself if the 1-minute load stays at 8 or above
-for 15 minutes, and writes `results/<target>.md` and `results/summary.md` with the `uptime` before and after each
-process. A full player process took about 4 minutes on 2026-12-08 (under load), so expect roughly 1 to 1.5 hours
-for 3 passes over 6 players (inference).
+| ns per operation, median (minimum) | IL2CPP 6000.0 | Mono 6000.0 | IL2CPP 7000.0 | CoreCLR 7000.0 |
+|---|---:|---:|---:|---:|
+| S4 failure returned as a struct, d = 1 | 1.1 (1.1) | 4.4 (4.2) | 1.3 (1.2) | 2.0 (1.8) |
+| S5 throw, caught one frame up, d = 1 | 9,648 (8,530) | 1,306 (1,206) | 3,612 (3,416) | 2,470 (2,196) |
+| S4 failure as a struct, d = 16 | 21.1 (19.7) | 56.6 (53.9) | 21.6 (20.6) | 29.7 (26.6) |
+| S5 throw, d = 16 | 37,994 (32,017) | 7,443 (7,132) | 9,943 (9,425) | 4,988 (4,566) |
+| S8 throw through `try`/`finally` at every level, d = 16 | 155,005 (140,496) | 7,482 (6,914) | 57,147 (52,760) | 5,765 (5,299) |
+| UniTask, cancellation as value (`SuppressCancellationThrow`), n = 5 | 90.3 (84.5) | 250.4 (235.7) | 80.4 (75.8) | 49.7 (47.2) |
+| UniTask, OCE through 5 awaits (A3) | 60,103 (53,910) | 8,458 (7,898) | 22,937 (22,089) | 15,194 (13,797) |
+| UniTask, failure as value, n = 5 (A6v) | 55.9 (53.8) | 151.4 (143.2) | 61.3 (58.8) | 43.5 (40.1) |
+| UniTask, failure thrown, n = 5 (A6t) | 71,010 (61,758) | 22,916 (21,404) | 25,644 (24,396) | 15,904 (13,806) |
+| First throw in the process (S9, sample 1, range over processes) | 851,400 to 1,349,900 | 85,900 to 114,300 | 292,125 to 603,750 | 651,333 to 662,125 |
+
+Reading (measured unless marked):
+- A throw caught one frame up costs 1.3 µs (Mono) to 9.6 µs (IL2CPP 6000.0); returning the failure costs 1 to 4 ns:
+  a ratio of about 300x (Mono), 1,250x (CoreCLR), 2,800x (IL2CPP 7000.0) and 8,700x (IL2CPP 6000.0).
+- Each extra frame between throw and catch costs 160 ns (CoreCLR) to 1.9 µs (IL2CPP 6000.0). With a `finally` or a
+  `catch { throw; }` at every level, a frame costs 3.3 µs (IL2CPP 7000.0) to 10 µs (IL2CPP 6000.0) on IL2CPP, because
+  each one is a C++ rethrow (cited above), and 0.2 to 2.6 µs on Mono and CoreCLR (S6 and S8 slopes).
+- Cancellation through UniTask costs 1.3 µs (Mono) to 9.6 µs (IL2CPP 6000.0) **per await level** (A3 slope), against
+  8 to 28 ns per level as a value: 34x (Mono) to 665x (IL2CPP 6000.0) for a 5-level chain.
+- `Task` and `Awaitable` chains are slower than UniTask in every row; a cancelled 5-level `Awaitable` chain costs
+  164 µs on IL2CPP 6000.0.
+- Unity 7's IL2CPP throws 2.7 to 3.8 times faster than Unity 6's (S5 at d = 1 and d = 16) and 1.5 to 2 times slower
+  than Unity 7's CoreCLR.
+- Inference: at 60 fps a frame is 16.7 ms; 100 failures per frame thrown through 16 frames cost 3.8 ms on IL2CPP
+  6000.0 and 1.0 ms on IL2CPP 7000.0, as values about 2 µs.
 
 ## Files
 
@@ -326,4 +353,4 @@ for 3 passes over 6 players (inference).
 - `results/il2cpp-codegen-<target>.txt`: generated C++ and S1 machine code.
 - `results/correctness-<target>.md`: checksum verdicts, allocation, stack-trace and `.Forget()` probes per target.
 - `results/allocation.md`: bytes per operation of every row on every target.
-- Pending: `results/<target>.md`, `results/summary.md`, `results/raw/` (written by `run.sh`).
+- `results/<target>.md`, `results/summary.md`, `results/raw/<target>/pass-<k>.md`: the timing run (written by `run.sh` and `summarize.py`).
