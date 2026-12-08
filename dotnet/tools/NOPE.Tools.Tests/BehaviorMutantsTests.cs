@@ -108,7 +108,7 @@ namespace NOPE.Tools.Tests
             Assert.That(added, Is.EquivalentTo(new[]
             {
                 "D15",
-                "B11", "B12", "B13", "D16", "D17", "D18", "D19", "F11", "F12", "G09", "G10",
+                "B13", "B14", "B15", "D17", "D18", "D19", "D20", "F12", "F13", "G11", "G12",
             }));
         }
 
