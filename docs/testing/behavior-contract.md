@@ -74,7 +74,7 @@ A mutable (non-`readonly`) empty struct with one member, `Unit.Value` (`default`
 - **A2. Receiver first.** When the receiver is a task it is awaited before anything else. No callback runs before it completes. If it is faulted or canceled, that outcome propagates unchanged and no callback or handler runs (this includes the `Safe` family).
 - **A3. Same decisions as the synchronous overload.** After the receiver is known, S2 and S3 apply: same callback, same argument, same count, same result.
 - **A4. Callback tasks are awaited.** When a callback returns a task, the method completes only after that task completes; its fault or cancellation propagates (the `Safe` family converts it instead).
-- **A5. Each input task is awaited at most once**, and only when its value is needed (see X3 for the inputs that are never awaited).
+- **A5. Each input task is awaited at most once**, and only when its value is needed. An input that is not needed is neither awaited nor observed (X3).
 - **A6. No scheduling.** The library never yields, delays, switches thread or captures a context. With inputs that are already completed the returned task completes synchronously; otherwise the continuation runs wherever the awaited task completes it.
 
 A1–A4 together are the `sync ≡ async` law: for every combination of {completed, pending, faulted, canceled} receiver and callback, an asynchronous overload produces the outcome and the callback trace of the synchronous overload, with "throws" read as "faulted" (or "canceled" for an `OperationCanceledException`).
@@ -183,7 +183,7 @@ Notes:
 
 | Method | Behavior |
 |---|---|
-| `Choose()` / `Choose(selector)` on `IEnumerable<Maybe<T>>` | The values (or `selector(value)`) of the items that have one, in order. ⚠ **Lazy iterator**: nothing runs until enumeration, including the argument checks (`ArgumentNullException` for `source` / `selector` is thrown by the first `MoveNext`), and the selector runs again on every enumeration (#61). |
+| `Choose()` / `Choose(selector)` on `IEnumerable<Maybe<T>>` | The values (or `selector(value)`) of the items that have one, in order. **Changed in 1.4.2 by #61:** the arguments are validated at the call: `ArgumentNullException` for `source`, then `selector`, is thrown by `Choose` itself, before anything is enumerated (before: by the first `MoveNext`). ⚠ Enumeration stays **lazy**: nothing is read and no selector runs until the result is enumerated, and the source is read and the selector runs again on every enumeration (unchanged). |
 | `Choose` asynchronous (4 overloads) | `async`, **eager**: the whole sequence is processed before the task completes and the result is a `List<T>`. Asynchronous selectors are awaited one item at a time, in order. Argument checks surface as a faulted task. |
 | `TryFirst()` / `TryLast()` | `Maybe.From(first)` / `Maybe.From(last)`; `None` for an empty sequence. ⚠ A `null` item gives `None`, so "empty" and "the item is `null`" are indistinguishable (#62). `TryFirst()` reads only the first item; `TryLast()` enumerates everything. |
 | `TryFirst(predicate)` | `Maybe.From` of the first item the predicate accepts; the search stops there (⚠ also when that item is `null`, which gives `None`). |
@@ -191,7 +191,7 @@ Notes:
 | `TryFirst` / `TryLast` asynchronous (4 overloads each) | `async`; asynchronous predicates are awaited one item at a time, in order, with the same stop rule. |
 | `TryFind(key)` on `IDictionary<TKey,TValue>` | `Maybe.From(value)` when the key exists, else `None`. A key that maps to `null` gives `None`. A `null` key throws whatever the dictionary throws. One asynchronous overload (task of dictionary). |
 
-Argument validation (collections only): the synchronous `TryFirst`, `TryLast`, `TryFind` throw `ArgumentNullException` immediately, with the parameter name (`source`, `predicate`, `dict`). The asynchronous overloads deliver it as a faulted task. ⚠ When the awaited collection is `null`, `ParamName` is `source` / `dict` although the parameter is named `asyncSource` / `asyncDict` (#51).
+Argument validation (collections only): the synchronous `TryFirst`, `TryLast`, `TryFind` and (since 1.4.2, #61) `Choose` throw `ArgumentNullException` immediately, with the parameter name (`source`, `predicate`, `selector`, `dict`). The asynchronous overloads deliver it as a faulted task. **Changed in 1.4.2 by #51:** when the awaited collection is `null`, `ParamName` is the parameter's name, `asyncSource` / `asyncDict`, and the message is "The awaited sequence was null." / "The awaited dictionary was null." (before: `ParamName` `source` / `dict`, the local variable, with the default message).
 
 ## 8. Explicit exceptions to the shared rules
 
@@ -199,10 +199,10 @@ Argument validation (collections only): the synchronous `TryFirst`, `TryLast`, `
 |---|---|---|
 | X1 | UniTask flavor only: `Result.OrElse(Result, Func<UniTask<Result>>)`, `Maybe.OrElse(Maybe, Func<UniTask<Maybe>>)` and `Maybe.OrElse(Maybe, Func<UniTask<Result>>)` are **not** `async` methods. A fallback that throws (or is `null`) throws **synchronously**; when the receiver is a success (or has a value) the fallback is not invoked and an already completed task is returned. The `Awaitable` twins are `async` and return a faulted task. | ⚠ #58 |
 | X2 | The `Safe` family and `Result.Of` convert cancellation into a failure (§5). | ⚠ #59 |
-| X3 | Input tasks that are never awaited: the fallback task of `Or(…, task)` when the receiver is a success; every task after the first failure in asynchronous `Combine` / `CombineValues`. A fault in such a task is never observed, and a pooled UniTask source is never returned to its pool. | ⚠ #60 |
+| X3 | Input tasks that are never awaited: the fallback task of `Or(…, task)` when the receiver is a success (and, for `Or(task, task)`, when the receiver is faulted or canceled); every task after the first failure, fault or cancellation in asynchronous `Combine` / `CombineValues`. Such a task is neither awaited nor observed: a fault in it is never observed, and a pooled UniTask source is never returned to its pool. 1.x keeps this. Observing it is not result-neutral, because observing a `UniTask.Defer` task starts its factory, which 1.4.1 never runs; see #60. For a lazy fallback, use `OrElse(func)`, which invokes the function only when it is needed. | ⚠ #60 (2.0 design) |
 | X4 | `Maybe.Map` / `Select` / `SelectMany` / `Or(T)` / `TryFirst` / `TryLast` / `TryFind` turn `null` into `None`. | ⚠ #62 |
-| X5 | Synchronous `Choose` is lazy (deferred argument checks, selector re-run per enumeration); asynchronous `Choose` is eager. | ⚠ #61 |
-| X6 | `ArgumentNullException.ParamName` of the asynchronous collection overloads names a local variable. | ⚠ #51 |
+| X5 | Synchronous `Choose` is lazy (selector re-run per enumeration); asynchronous `Choose` is eager. The deferred argument checks are gone: **resolved in 1.4.2 by #61** (validated at the call). The lazy / eager difference itself stays; it is a separate design question (#62). | ⚠ #61 (argument checks resolved) |
+| X6 | ~~`ArgumentNullException.ParamName` of the asynchronous collection overloads names a local variable.~~ **Resolved in 1.4.2 by #51**: it names the parameter (`asyncSource`, `asyncDict`). | #51 (resolved) |
 | X7 | UniTask flavor only: the **instance** of an `OperationCanceledException` is replaced when the `async` method ends before its first suspension. Details below. | ⚠ #78 |
 
 ### X7 in detail
@@ -234,7 +234,7 @@ Verified by the probes `UniTask_Cancellation_TheInstanceIsReplaced_UnlessTheMeth
 
 - Behavior: X1 and X7.
 - Parameter names: 32 of the 121 asynchronous signatures use different parameter names, so named arguments are not portable between flavors: `selectorAsync` / `selectorAwaitable`, `binderAsync` / `binderAwaitable`, `resultSelectorAsync` / `resultSelectorAwaitable`, `predicateAsync` / `predicateAwaitable`, `actionAsync` / `actionAwaitable`, `onSuccessAsync` / `onSuccessAwaitable`, `onFailureAsync` / `onFailureAwaitable`, `conditionAsync` / `conditionAwaitable`, `errorSelectorAsync` / `errorSelectorAwaitable`, `asyncFunc` / `awaitedFunc` (#62).
-- **Changed in 1.4.2 by #46.** Before: both defines together do not compile (8 × CS0121 inside `MapSafe` / `BindSafe`). After: the package compiles with both defines; the behavior of every overload is unchanged (the single-define assemblies have identical IL). With both defines, an `async` lambda passed to any overload that exists for both task types is ambiguous in user code (CS0121) and needs an explicit return type (§10). With `NOPE_AWAITABLE` alone the runtime compiles, the legacy tests and the sample do not (#55).
+- **Changed in 1.4.2 by #46.** Before: both defines together do not compile (8 × CS0121 inside `MapSafe` / `BindSafe`). After: the package compiles with both defines; the behavior of every overload is unchanged (the single-define assemblies have identical IL). With both defines, an `async` lambda in user code is ambiguous (CS0121) when no other argument picks the backend, and then needs an explicit return type (§10). With `NOPE_AWAITABLE` alone the runtime compiles, the legacy tests and the sample do not (#55).
 - An `Awaitable` may be awaited once and is pooled afterwards. The library awaits each input at most once (A5), so this never shows; a test must not touch an `Awaitable` after handing it over.
 
 ## 10. Overload resolution notes
@@ -244,18 +244,18 @@ These are compile-time properties of the 1.4.1 signatures, recorded because test
 - A lambda whose body only throws (`x => throw …`) and a `null` literal are ambiguous between the synchronous and the task-returning overload of the same method (CS0121, or CS0411 when type arguments are inferred). Pass a typed delegate.
 - `Result<T, T>` cannot use the implicit conversions (CS0457).
 - `Combine` / `CombineValues` with two to five arguments of one type bind to the fixed-arity overloads (§5).
-- With both `NOPE_UNITASK` and `NOPE_AWAITABLE` defined (supported since 1.4.2, #46), an `async` lambda converts equally well to `Func<…, UniTask<T>>` and `Func<…, Awaitable<T>>`, so every overload pair is ambiguous for it (CS0121). A non-`async` lambda that returns a task, a method group or a typed delegate resolves.
+- With both `NOPE_UNITASK` and `NOPE_AWAITABLE` defined (supported since 1.4.2, #46), an `async` lambda converts equally well to `Func<…, UniTask<T>>` and `Func<…, Awaitable<T>>`. It is ambiguous (CS0121) exactly when no other argument picks the backend: an overload whose receiver is a plain `Result<T,E>` / `Maybe<T>` (for example `Map`, `Bind`, `Match`), a plain `IEnumerable<T>` / `IEnumerable<Maybe<T>>` source (`TryFirst` / `TryLast` with an async predicate, `Choose` with an async selector), and the static factories `Result.Of`, `Result.SuccessIf`, `Result.FailureIf`. With a task receiver (`UniTask<…>` or `Awaitable<…>`) only that backend's overloads apply, so an `async` lambda compiles (`UniTask<Result<int,string>>.Map(async x => …)` binds to the UniTask overload). A non-`async` lambda that returns a task, a method group or a typed delegate always resolves.
 
 ## 11. Issues that decide the marked behaviors
 
 | Issue | Behavior | Labels |
 |---|---|---|
 | #46 | Both defines together do not compile (changed in 1.4.2: compiles) | `bug` |
-| #51 | `ParamName` of asynchronous collection overloads | `bug` |
+| #51 | `ParamName` of asynchronous collection overloads (resolved in 1.4.2) | `bug` |
 | #55 | `NOPE_AWAITABLE` alone: tests and sample do not compile | `bug` |
 | #58 | UniTask `OrElse` with a synchronous receiver throws synchronously; the `Awaitable` twin returns a faulted task | `bug`, `breaking-change`, `needs-approval` |
 | #59 | Cancellation is converted into a failure by `Result.Of`, `MapSafe`, `BindSafe`, `TapSafe` | `breaking-change`, `needs-approval` |
 | #60 | `Or` / asynchronous `Combine` leave input tasks un-awaited | `bug` |
-| #61 | Synchronous `Choose` validates lazily and differs from the eager asynchronous `Choose` | `bug` |
+| #61 | Synchronous `Choose` validates lazily and differs from the eager asynchronous `Choose` (argument checks at the call since 1.4.2; lazy / eager difference unchanged) | `bug` |
 | #62 | Inventory of API and behavior quirks pinned by this contract (null → `None`, messages, parameter names, generic parameter order, `Unit`, `ToString`) | `design`, `breaking-change`, `needs-approval` |
 | #78 | UniTask flavor: a thrown `OperationCanceledException` is replaced by a new instance unless the method has suspended; `MapSafe` / `BindSafe` hand a copy to the handler | `bug`, `breaking-change`, `needs-approval` |
