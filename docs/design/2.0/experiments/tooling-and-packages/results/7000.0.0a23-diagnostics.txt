@@ -1,0 +1,635 @@
+Assets/Analyzers/Versions/Probe.Analyzers.V59.dll' cannot be used because it references version '5.9.0.0' of the compiler, which is newer than the currently running version '5.6.0.0'.
+Assets/AppIndirect/Sample.cs(12,13): warning PAW1: [A] the result of 'Make' is discarded
+Assets/AppIndirect/Sample.cs(12,13): warning PBW1: [B] the result of 'Make' is discarded
+Assets/AppIndirect/Sample.cs(12,13): warning PCW1: [C] the result of 'Make' is discarded
+Assets/AppIndirect/Sample.cs(12,13): warning PTW1: [T] the result of 'Make' is discarded
+Assets/AppIndirect/Sample.cs(12,13): warning PV38W1: [V38] the result of 'Make' is discarded
+Assets/AppIndirect/Sample.cs(12,13): warning PV412W1: [V412] the result of 'Make' is discarded
+Assets/AppIndirect/Sample.cs(12,13): warning PV414W1: [V414] the result of 'Make' is discarded
+Assets/AppIndirect/Sample.cs(12,13): warning PV43W1: [V43] the result of 'Make' is discarded
+Assets/AppIndirect/Sample.cs(12,13): warning PV44W1: [V44] the result of 'Make' is discarded
+Assets/AppIndirect/Sample.cs(12,13): warning PV48W1: [V48] the result of 'Make' is discarded
+Assets/AppIndirect/Sample.cs(12,13): warning PV50W1: [V50] the result of 'Make' is discarded
+Assets/AppIndirect/Sample.cs(12,13): warning PV56W1: [V56] the result of 'Make' is discarded
+Assets/AppIndirect/Sample.cs(13,20): warning PAW2: [A] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppIndirect/Sample.cs(13,20): warning PBW2: [B] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppIndirect/Sample.cs(13,20): warning PCW2: [C] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppIndirect/Sample.cs(13,20): warning PTW2: [T] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppIndirect/Sample.cs(13,20): warning PV38W2: [V38] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppIndirect/Sample.cs(13,20): warning PV412W2: [V412] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppIndirect/Sample.cs(13,20): warning PV414W2: [V414] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppIndirect/Sample.cs(13,20): warning PV43W2: [V43] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppIndirect/Sample.cs(13,20): warning PV44W2: [V44] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppIndirect/Sample.cs(13,20): warning PV48W2: [V48] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppIndirect/Sample.cs(13,20): warning PV50W2: [V50] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppIndirect/Sample.cs(13,20): warning PV56W2: [V56] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppIndirect/Sample.cs(17,20): warning PAM1: [A] severity marker 1 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(17,20): warning PBM1: [B] severity marker 1 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(17,20): warning PCM1: [C] severity marker 1 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(17,20): warning PTM1: [T] severity marker 1 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(17,20): warning PV38M1: [V38] severity marker 1 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(17,20): warning PV412M1: [V412] severity marker 1 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(17,20): warning PV414M1: [V414] severity marker 1 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(17,20): warning PV43M1: [V43] severity marker 1 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(17,20): warning PV44M1: [V44] severity marker 1 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(17,20): warning PV48M1: [V48] severity marker 1 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(17,20): warning PV50M1: [V50] severity marker 1 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(17,20): warning PV56M1: [V56] severity marker 1 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(18,20): warning PAM2: [A] severity marker 2 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(18,20): warning PBM2: [B] severity marker 2 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(18,20): warning PTM2: [T] severity marker 2 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(18,20): warning PV38M2: [V38] severity marker 2 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(18,20): warning PV412M2: [V412] severity marker 2 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(18,20): warning PV414M2: [V414] severity marker 2 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(18,20): warning PV43M2: [V43] severity marker 2 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(18,20): warning PV44M2: [V44] severity marker 2 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(18,20): warning PV48M2: [V48] severity marker 2 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(18,20): warning PV50M2: [V50] severity marker 2 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(18,20): warning PV56M2: [V56] severity marker 2 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(19,20): warning PAM3: [A] severity marker 3 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(19,20): warning PBM3: [B] severity marker 3 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(19,20): warning PTM3: [T] severity marker 3 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(19,20): warning PV38M3: [V38] severity marker 3 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(19,20): warning PV412M3: [V412] severity marker 3 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(19,20): warning PV414M3: [V414] severity marker 3 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(19,20): warning PV43M3: [V43] severity marker 3 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(19,20): warning PV44M3: [V44] severity marker 3 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(19,20): warning PV48M3: [V48] severity marker 3 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(19,20): warning PV50M3: [V50] severity marker 3 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(19,20): warning PV56M3: [V56] severity marker 3 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(20,20): warning PAM4: [A] severity marker 4 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(20,20): warning PBM4: [B] severity marker 4 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(20,20): warning PTM4: [T] severity marker 4 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(20,20): warning PV38M4: [V38] severity marker 4 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(20,20): warning PV412M4: [V412] severity marker 4 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(20,20): warning PV414M4: [V414] severity marker 4 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(20,20): warning PV43M4: [V43] severity marker 4 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(20,20): warning PV44M4: [V44] severity marker 4 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(20,20): warning PV48M4: [V48] severity marker 4 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(20,20): warning PV50M4: [V50] severity marker 4 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(20,20): warning PV56M4: [V56] severity marker 4 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(21,20): warning PAM5: [A] severity marker 5 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(21,20): warning PBM5: [B] severity marker 5 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(21,20): warning PCM5: [C] severity marker 5 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(21,20): warning PTM5: [T] severity marker 5 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(21,20): warning PV38M5: [V38] severity marker 5 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(21,20): warning PV412M5: [V412] severity marker 5 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(21,20): warning PV414M5: [V414] severity marker 5 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(21,20): warning PV43M5: [V43] severity marker 5 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(21,20): warning PV44M5: [V44] severity marker 5 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(21,20): warning PV48M5: [V48] severity marker 5 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(21,20): warning PV50M5: [V50] severity marker 5 in 'AppIndirect'
+Assets/AppIndirect/Sample.cs(21,20): warning PV56M5: [V56] severity marker 5 in 'AppIndirect'
+Assets/AppNoRef/Sample.cs(12,13): warning PBW1: [B] the result of 'Make' is discarded
+Assets/AppNoRef/Sample.cs(12,13): warning PCW1: [C] the result of 'Make' is discarded
+Assets/AppNoRef/Sample.cs(12,13): warning PV38W1: [V38] the result of 'Make' is discarded
+Assets/AppNoRef/Sample.cs(12,13): warning PV412W1: [V412] the result of 'Make' is discarded
+Assets/AppNoRef/Sample.cs(12,13): warning PV414W1: [V414] the result of 'Make' is discarded
+Assets/AppNoRef/Sample.cs(12,13): warning PV43W1: [V43] the result of 'Make' is discarded
+Assets/AppNoRef/Sample.cs(12,13): warning PV44W1: [V44] the result of 'Make' is discarded
+Assets/AppNoRef/Sample.cs(12,13): warning PV48W1: [V48] the result of 'Make' is discarded
+Assets/AppNoRef/Sample.cs(12,13): warning PV50W1: [V50] the result of 'Make' is discarded
+Assets/AppNoRef/Sample.cs(12,13): warning PV56W1: [V56] the result of 'Make' is discarded
+Assets/AppNoRef/Sample.cs(13,20): warning PBW2: [B] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppNoRef/Sample.cs(13,20): warning PCW2: [C] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppNoRef/Sample.cs(13,20): warning PV38W2: [V38] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppNoRef/Sample.cs(13,20): warning PV412W2: [V412] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppNoRef/Sample.cs(13,20): warning PV414W2: [V414] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppNoRef/Sample.cs(13,20): warning PV43W2: [V43] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppNoRef/Sample.cs(13,20): warning PV44W2: [V44] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppNoRef/Sample.cs(13,20): warning PV48W2: [V48] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppNoRef/Sample.cs(13,20): warning PV50W2: [V50] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppNoRef/Sample.cs(13,20): warning PV56W2: [V56] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppNoRef/Sample.cs(17,20): warning PBM1: [B] severity marker 1 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(17,20): warning PCM1: [C] severity marker 1 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(17,20): warning PV38M1: [V38] severity marker 1 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(17,20): warning PV412M1: [V412] severity marker 1 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(17,20): warning PV414M1: [V414] severity marker 1 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(17,20): warning PV43M1: [V43] severity marker 1 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(17,20): warning PV44M1: [V44] severity marker 1 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(17,20): warning PV48M1: [V48] severity marker 1 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(17,20): warning PV50M1: [V50] severity marker 1 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(17,20): warning PV56M1: [V56] severity marker 1 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(18,20): warning PBM2: [B] severity marker 2 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(18,20): warning PV38M2: [V38] severity marker 2 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(18,20): warning PV412M2: [V412] severity marker 2 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(18,20): warning PV414M2: [V414] severity marker 2 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(18,20): warning PV43M2: [V43] severity marker 2 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(18,20): warning PV44M2: [V44] severity marker 2 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(18,20): warning PV48M2: [V48] severity marker 2 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(18,20): warning PV50M2: [V50] severity marker 2 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(18,20): warning PV56M2: [V56] severity marker 2 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(19,20): warning PBM3: [B] severity marker 3 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(19,20): warning PV38M3: [V38] severity marker 3 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(19,20): warning PV412M3: [V412] severity marker 3 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(19,20): warning PV414M3: [V414] severity marker 3 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(19,20): warning PV43M3: [V43] severity marker 3 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(19,20): warning PV44M3: [V44] severity marker 3 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(19,20): warning PV48M3: [V48] severity marker 3 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(19,20): warning PV50M3: [V50] severity marker 3 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(19,20): warning PV56M3: [V56] severity marker 3 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(20,20): warning PBM4: [B] severity marker 4 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(20,20): warning PV38M4: [V38] severity marker 4 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(20,20): warning PV412M4: [V412] severity marker 4 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(20,20): warning PV414M4: [V414] severity marker 4 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(20,20): warning PV43M4: [V43] severity marker 4 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(20,20): warning PV44M4: [V44] severity marker 4 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(20,20): warning PV48M4: [V48] severity marker 4 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(20,20): warning PV50M4: [V50] severity marker 4 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(20,20): warning PV56M4: [V56] severity marker 4 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(21,20): warning PBM5: [B] severity marker 5 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(21,20): warning PCM5: [C] severity marker 5 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(21,20): warning PV38M5: [V38] severity marker 5 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(21,20): warning PV412M5: [V412] severity marker 5 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(21,20): warning PV414M5: [V414] severity marker 5 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(21,20): warning PV43M5: [V43] severity marker 5 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(21,20): warning PV44M5: [V44] severity marker 5 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(21,20): warning PV48M5: [V48] severity marker 5 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(21,20): warning PV50M5: [V50] severity marker 5 in 'AppNoRef'
+Assets/AppNoRef/Sample.cs(21,20): warning PV56M5: [V56] severity marker 5 in 'AppNoRef'
+Assets/AppRef/Sample.cs(12,13): warning PAW1: [A] the result of 'Make' is discarded
+Assets/AppRef/Sample.cs(12,13): warning PBW1: [B] the result of 'Make' is discarded
+Assets/AppRef/Sample.cs(12,13): warning PCW1: [C] the result of 'Make' is discarded
+Assets/AppRef/Sample.cs(12,13): warning PTW1: [T] the result of 'Make' is discarded
+Assets/AppRef/Sample.cs(12,13): warning PV38W1: [V38] the result of 'Make' is discarded
+Assets/AppRef/Sample.cs(12,13): warning PV412W1: [V412] the result of 'Make' is discarded
+Assets/AppRef/Sample.cs(12,13): warning PV414W1: [V414] the result of 'Make' is discarded
+Assets/AppRef/Sample.cs(12,13): warning PV43W1: [V43] the result of 'Make' is discarded
+Assets/AppRef/Sample.cs(12,13): warning PV44W1: [V44] the result of 'Make' is discarded
+Assets/AppRef/Sample.cs(12,13): warning PV48W1: [V48] the result of 'Make' is discarded
+Assets/AppRef/Sample.cs(12,13): warning PV50W1: [V50] the result of 'Make' is discarded
+Assets/AppRef/Sample.cs(12,13): warning PV56W1: [V56] the result of 'Make' is discarded
+Assets/AppRef/Sample.cs(13,20): warning PAW2: [A] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppRef/Sample.cs(13,20): warning PBW2: [B] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppRef/Sample.cs(13,20): warning PCW2: [C] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppRef/Sample.cs(13,20): warning PTW2: [T] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppRef/Sample.cs(13,20): warning PV38W2: [V38] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppRef/Sample.cs(13,20): warning PV412W2: [V412] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppRef/Sample.cs(13,20): warning PV414W2: [V414] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppRef/Sample.cs(13,20): warning PV43W2: [V43] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppRef/Sample.cs(13,20): warning PV44W2: [V44] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppRef/Sample.cs(13,20): warning PV48W2: [V48] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppRef/Sample.cs(13,20): warning PV50W2: [V50] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppRef/Sample.cs(13,20): warning PV56W2: [V56] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/AppRef/Sample.cs(17,20): warning PAM1: [A] severity marker 1 in 'AppRef'
+Assets/AppRef/Sample.cs(17,20): warning PBM1: [B] severity marker 1 in 'AppRef'
+Assets/AppRef/Sample.cs(17,20): warning PCM1: [C] severity marker 1 in 'AppRef'
+Assets/AppRef/Sample.cs(17,20): warning PTM1: [T] severity marker 1 in 'AppRef'
+Assets/AppRef/Sample.cs(17,20): warning PV38M1: [V38] severity marker 1 in 'AppRef'
+Assets/AppRef/Sample.cs(17,20): warning PV412M1: [V412] severity marker 1 in 'AppRef'
+Assets/AppRef/Sample.cs(17,20): warning PV414M1: [V414] severity marker 1 in 'AppRef'
+Assets/AppRef/Sample.cs(17,20): warning PV43M1: [V43] severity marker 1 in 'AppRef'
+Assets/AppRef/Sample.cs(17,20): warning PV44M1: [V44] severity marker 1 in 'AppRef'
+Assets/AppRef/Sample.cs(17,20): warning PV48M1: [V48] severity marker 1 in 'AppRef'
+Assets/AppRef/Sample.cs(17,20): warning PV50M1: [V50] severity marker 1 in 'AppRef'
+Assets/AppRef/Sample.cs(17,20): warning PV56M1: [V56] severity marker 1 in 'AppRef'
+Assets/AppRef/Sample.cs(18,20): warning PAM2: [A] severity marker 2 in 'AppRef'
+Assets/AppRef/Sample.cs(18,20): warning PBM2: [B] severity marker 2 in 'AppRef'
+Assets/AppRef/Sample.cs(18,20): warning PCM2: [C] severity marker 2 in 'AppRef'
+Assets/AppRef/Sample.cs(18,20): warning PTM2: [T] severity marker 2 in 'AppRef'
+Assets/AppRef/Sample.cs(18,20): warning PV38M2: [V38] severity marker 2 in 'AppRef'
+Assets/AppRef/Sample.cs(18,20): warning PV412M2: [V412] severity marker 2 in 'AppRef'
+Assets/AppRef/Sample.cs(18,20): warning PV414M2: [V414] severity marker 2 in 'AppRef'
+Assets/AppRef/Sample.cs(18,20): warning PV43M2: [V43] severity marker 2 in 'AppRef'
+Assets/AppRef/Sample.cs(18,20): warning PV44M2: [V44] severity marker 2 in 'AppRef'
+Assets/AppRef/Sample.cs(18,20): warning PV48M2: [V48] severity marker 2 in 'AppRef'
+Assets/AppRef/Sample.cs(18,20): warning PV50M2: [V50] severity marker 2 in 'AppRef'
+Assets/AppRef/Sample.cs(18,20): warning PV56M2: [V56] severity marker 2 in 'AppRef'
+Assets/AppRef/Sample.cs(19,20): warning PAM3: [A] severity marker 3 in 'AppRef'
+Assets/AppRef/Sample.cs(19,20): warning PBM3: [B] severity marker 3 in 'AppRef'
+Assets/AppRef/Sample.cs(19,20): warning PTM3: [T] severity marker 3 in 'AppRef'
+Assets/AppRef/Sample.cs(19,20): warning PV38M3: [V38] severity marker 3 in 'AppRef'
+Assets/AppRef/Sample.cs(19,20): warning PV412M3: [V412] severity marker 3 in 'AppRef'
+Assets/AppRef/Sample.cs(19,20): warning PV414M3: [V414] severity marker 3 in 'AppRef'
+Assets/AppRef/Sample.cs(19,20): warning PV43M3: [V43] severity marker 3 in 'AppRef'
+Assets/AppRef/Sample.cs(19,20): warning PV44M3: [V44] severity marker 3 in 'AppRef'
+Assets/AppRef/Sample.cs(19,20): warning PV48M3: [V48] severity marker 3 in 'AppRef'
+Assets/AppRef/Sample.cs(19,20): warning PV50M3: [V50] severity marker 3 in 'AppRef'
+Assets/AppRef/Sample.cs(19,20): warning PV56M3: [V56] severity marker 3 in 'AppRef'
+Assets/AppRef/Sample.cs(20,20): warning PAM4: [A] severity marker 4 in 'AppRef'
+Assets/AppRef/Sample.cs(20,20): warning PBM4: [B] severity marker 4 in 'AppRef'
+Assets/AppRef/Sample.cs(20,20): warning PTM4: [T] severity marker 4 in 'AppRef'
+Assets/AppRef/Sample.cs(20,20): warning PV38M4: [V38] severity marker 4 in 'AppRef'
+Assets/AppRef/Sample.cs(20,20): warning PV412M4: [V412] severity marker 4 in 'AppRef'
+Assets/AppRef/Sample.cs(20,20): warning PV414M4: [V414] severity marker 4 in 'AppRef'
+Assets/AppRef/Sample.cs(20,20): warning PV43M4: [V43] severity marker 4 in 'AppRef'
+Assets/AppRef/Sample.cs(20,20): warning PV44M4: [V44] severity marker 4 in 'AppRef'
+Assets/AppRef/Sample.cs(20,20): warning PV48M4: [V48] severity marker 4 in 'AppRef'
+Assets/AppRef/Sample.cs(20,20): warning PV50M4: [V50] severity marker 4 in 'AppRef'
+Assets/AppRef/Sample.cs(20,20): warning PV56M4: [V56] severity marker 4 in 'AppRef'
+Assets/AppRef/Sample.cs(21,20): warning PAM5: [A] severity marker 5 in 'AppRef'
+Assets/AppRef/Sample.cs(21,20): warning PBM5: [B] severity marker 5 in 'AppRef'
+Assets/AppRef/Sample.cs(21,20): warning PTM5: [T] severity marker 5 in 'AppRef'
+Assets/AppRef/Sample.cs(21,20): warning PV38M5: [V38] severity marker 5 in 'AppRef'
+Assets/AppRef/Sample.cs(21,20): warning PV412M5: [V412] severity marker 5 in 'AppRef'
+Assets/AppRef/Sample.cs(21,20): warning PV414M5: [V414] severity marker 5 in 'AppRef'
+Assets/AppRef/Sample.cs(21,20): warning PV43M5: [V43] severity marker 5 in 'AppRef'
+Assets/AppRef/Sample.cs(21,20): warning PV44M5: [V44] severity marker 5 in 'AppRef'
+Assets/AppRef/Sample.cs(21,20): warning PV48M5: [V48] severity marker 5 in 'AppRef'
+Assets/AppRef/Sample.cs(21,20): warning PV50M5: [V50] severity marker 5 in 'AppRef'
+Assets/AppRef/Sample.cs(21,20): warning PV56M5: [V56] severity marker 5 in 'AppRef'
+Assets/Editor/ProbeEditor.cs(68,27): warning CS0618: 'CompilationPipeline.GetAssemblies(AssembliesType)' is obsolete: 'GetAssemblies is deprecated and will be removed in a future release. Use CompilationPipeline.GetProjects instead.'
+Assets/Scripts/PragmaSample.cs(13,13): warning PAW1: [A] the result of 'Make' is discarded
+Assets/Scripts/PragmaSample.cs(13,13): warning PBW1: [B] the result of 'Make' is discarded
+Assets/Scripts/PragmaSample.cs(13,13): warning PTW1: [T] the result of 'Make' is discarded
+Assets/Scripts/PragmaSample.cs(13,13): warning PV38W1: [V38] the result of 'Make' is discarded
+Assets/Scripts/PragmaSample.cs(13,13): warning PV412W1: [V412] the result of 'Make' is discarded
+Assets/Scripts/PragmaSample.cs(13,13): warning PV414W1: [V414] the result of 'Make' is discarded
+Assets/Scripts/PragmaSample.cs(13,13): warning PV43W1: [V43] the result of 'Make' is discarded
+Assets/Scripts/PragmaSample.cs(13,13): warning PV44W1: [V44] the result of 'Make' is discarded
+Assets/Scripts/PragmaSample.cs(13,13): warning PV48W1: [V48] the result of 'Make' is discarded
+Assets/Scripts/PragmaSample.cs(13,13): warning PV50W1: [V50] the result of 'Make' is discarded
+Assets/Scripts/PragmaSample.cs(13,13): warning PV56W1: [V56] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(12,13): warning PAW1: [A] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(12,13): warning PBW1: [B] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(12,13): warning PCW1: [C] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(12,13): warning PTW1: [T] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(12,13): warning PV38W1: [V38] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(12,13): warning PV412W1: [V412] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(12,13): warning PV414W1: [V414] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(12,13): warning PV43W1: [V43] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(12,13): warning PV44W1: [V44] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(12,13): warning PV48W1: [V48] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(12,13): warning PV50W1: [V50] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(12,13): warning PV56W1: [V56] the result of 'Make' is discarded
+Assets/Scripts/Sample.cs(13,20): warning PAW2: [A] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/Scripts/Sample.cs(13,20): warning PBW2: [B] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/Scripts/Sample.cs(13,20): warning PCW2: [C] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/Scripts/Sample.cs(13,20): warning PTW2: [T] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/Scripts/Sample.cs(13,20): warning PV38W2: [V38] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/Scripts/Sample.cs(13,20): warning PV412W2: [V412] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/Scripts/Sample.cs(13,20): warning PV414W2: [V414] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/Scripts/Sample.cs(13,20): warning PV43W2: [V43] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/Scripts/Sample.cs(13,20): warning PV44W2: [V44] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/Scripts/Sample.cs(13,20): warning PV48W2: [V48] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/Scripts/Sample.cs(13,20): warning PV50W2: [V50] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/Scripts/Sample.cs(13,20): warning PV56W2: [V56] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Assets/Scripts/Sample.cs(17,20): warning PAM1: [A] severity marker 1 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(17,20): warning PBM1: [B] severity marker 1 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(17,20): warning PCM1: [C] severity marker 1 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(17,20): warning PTM1: [T] severity marker 1 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(17,20): warning PV38M1: [V38] severity marker 1 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(17,20): warning PV412M1: [V412] severity marker 1 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(17,20): warning PV414M1: [V414] severity marker 1 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(17,20): warning PV43M1: [V43] severity marker 1 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(17,20): warning PV44M1: [V44] severity marker 1 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(17,20): warning PV48M1: [V48] severity marker 1 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(17,20): warning PV50M1: [V50] severity marker 1 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(17,20): warning PV56M1: [V56] severity marker 1 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(18,20): warning PAM2: [A] severity marker 2 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(18,20): warning PBM2: [B] severity marker 2 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(18,20): warning PTM2: [T] severity marker 2 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(18,20): warning PV38M2: [V38] severity marker 2 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(18,20): warning PV412M2: [V412] severity marker 2 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(18,20): warning PV414M2: [V414] severity marker 2 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(18,20): warning PV43M2: [V43] severity marker 2 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(18,20): warning PV44M2: [V44] severity marker 2 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(18,20): warning PV48M2: [V48] severity marker 2 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(18,20): warning PV50M2: [V50] severity marker 2 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(18,20): warning PV56M2: [V56] severity marker 2 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(19,20): warning PAM3: [A] severity marker 3 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(19,20): warning PBM3: [B] severity marker 3 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(19,20): warning PTM3: [T] severity marker 3 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(19,20): warning PV38M3: [V38] severity marker 3 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(19,20): warning PV412M3: [V412] severity marker 3 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(19,20): warning PV414M3: [V414] severity marker 3 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(19,20): warning PV43M3: [V43] severity marker 3 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(19,20): warning PV44M3: [V44] severity marker 3 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(19,20): warning PV48M3: [V48] severity marker 3 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(19,20): warning PV50M3: [V50] severity marker 3 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(19,20): warning PV56M3: [V56] severity marker 3 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(20,20): warning PAM4: [A] severity marker 4 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(20,20): warning PBM4: [B] severity marker 4 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(20,20): warning PTM4: [T] severity marker 4 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(20,20): warning PV38M4: [V38] severity marker 4 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(20,20): warning PV412M4: [V412] severity marker 4 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(20,20): warning PV414M4: [V414] severity marker 4 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(20,20): warning PV43M4: [V43] severity marker 4 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(20,20): warning PV44M4: [V44] severity marker 4 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(20,20): warning PV48M4: [V48] severity marker 4 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(20,20): warning PV50M4: [V50] severity marker 4 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(20,20): warning PV56M4: [V56] severity marker 4 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(21,20): warning PAM5: [A] severity marker 5 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(21,20): warning PBM5: [B] severity marker 5 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(21,20): warning PCM5: [C] severity marker 5 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(21,20): warning PTM5: [T] severity marker 5 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(21,20): warning PV38M5: [V38] severity marker 5 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(21,20): warning PV412M5: [V412] severity marker 5 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(21,20): warning PV414M5: [V414] severity marker 5 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(21,20): warning PV43M5: [V43] severity marker 5 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(21,20): warning PV44M5: [V44] severity marker 5 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(21,20): warning PV48M5: [V48] severity marker 5 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(21,20): warning PV50M5: [V50] severity marker 5 in 'Assembly-CSharp'
+Assets/Scripts/Sample.cs(21,20): warning PV56M5: [V56] severity marker 5 in 'Assembly-CSharp'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(12,13): warning PBW1: [B] the result of 'Make' is discarded
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(12,13): warning PCW1: [C] the result of 'Make' is discarded
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(12,13): warning PTW1: [T] the result of 'Make' is discarded
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(12,13): warning PV38W1: [V38] the result of 'Make' is discarded
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(12,13): warning PV412W1: [V412] the result of 'Make' is discarded
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(12,13): warning PV414W1: [V414] the result of 'Make' is discarded
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(12,13): warning PV43W1: [V43] the result of 'Make' is discarded
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(12,13): warning PV44W1: [V44] the result of 'Make' is discarded
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(12,13): warning PV48W1: [V48] the result of 'Make' is discarded
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(12,13): warning PV50W1: [V50] the result of 'Make' is discarded
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(12,13): warning PV56W1: [V56] the result of 'Make' is discarded
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(13,20): warning PBW2: [B] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(13,20): warning PCW2: [C] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(13,20): warning PTW2: [T] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(13,20): warning PV38W2: [V38] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(13,20): warning PV412W2: [V412] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(13,20): warning PV414W2: [V414] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(13,20): warning PV43W2: [V43] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(13,20): warning PV44W2: [V44] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(13,20): warning PV48W2: [V48] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(13,20): warning PV50W2: [V50] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(13,20): warning PV56W2: [V56] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(17,20): warning PBM1: [B] severity marker 1 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(17,20): warning PCM1: [C] severity marker 1 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(17,20): warning PTM1: [T] severity marker 1 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(17,20): warning PV38M1: [V38] severity marker 1 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(17,20): warning PV412M1: [V412] severity marker 1 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(17,20): warning PV414M1: [V414] severity marker 1 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(17,20): warning PV43M1: [V43] severity marker 1 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(17,20): warning PV44M1: [V44] severity marker 1 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(17,20): warning PV48M1: [V48] severity marker 1 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(17,20): warning PV50M1: [V50] severity marker 1 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(17,20): warning PV56M1: [V56] severity marker 1 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(18,20): warning PBM2: [B] severity marker 2 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(18,20): warning PTM2: [T] severity marker 2 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(18,20): warning PV38M2: [V38] severity marker 2 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(18,20): warning PV412M2: [V412] severity marker 2 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(18,20): warning PV414M2: [V414] severity marker 2 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(18,20): warning PV43M2: [V43] severity marker 2 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(18,20): warning PV44M2: [V44] severity marker 2 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(18,20): warning PV48M2: [V48] severity marker 2 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(18,20): warning PV50M2: [V50] severity marker 2 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(18,20): warning PV56M2: [V56] severity marker 2 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(19,20): warning PBM3: [B] severity marker 3 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(19,20): warning PTM3: [T] severity marker 3 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(19,20): warning PV38M3: [V38] severity marker 3 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(19,20): warning PV412M3: [V412] severity marker 3 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(19,20): warning PV414M3: [V414] severity marker 3 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(19,20): warning PV43M3: [V43] severity marker 3 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(19,20): warning PV44M3: [V44] severity marker 3 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(19,20): warning PV48M3: [V48] severity marker 3 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(19,20): warning PV50M3: [V50] severity marker 3 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(19,20): warning PV56M3: [V56] severity marker 3 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(20,20): warning PBM4: [B] severity marker 4 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(20,20): warning PTM4: [T] severity marker 4 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(20,20): warning PV38M4: [V38] severity marker 4 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(20,20): warning PV412M4: [V412] severity marker 4 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(20,20): warning PV414M4: [V414] severity marker 4 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(20,20): warning PV43M4: [V43] severity marker 4 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(20,20): warning PV44M4: [V44] severity marker 4 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(20,20): warning PV48M4: [V48] severity marker 4 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(20,20): warning PV50M4: [V50] severity marker 4 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(20,20): warning PV56M4: [V56] severity marker 4 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(21,20): warning PBM5: [B] severity marker 5 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(21,20): warning PCM5: [C] severity marker 5 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(21,20): warning PTM5: [T] severity marker 5 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(21,20): warning PV38M5: [V38] severity marker 5 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(21,20): warning PV412M5: [V412] severity marker 5 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(21,20): warning PV414M5: [V414] severity marker 5 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(21,20): warning PV43M5: [V43] severity marker 5 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(21,20): warning PV44M5: [V44] severity marker 5 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(21,20): warning PV48M5: [V48] severity marker 5 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(21,20): warning PV50M5: [V50] severity marker 5 in 'ProbePkgT'
+Library/PackageCache/com.probe.pkgt@50c713505522/Runtime/Sample.cs(21,20): warning PV56M5: [V56] severity marker 5 in 'ProbePkgT'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(12,13): warning PAW1: [A] the result of 'Make' is discarded
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(12,13): warning PBW1: [B] the result of 'Make' is discarded
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(12,13): warning PCW1: [C] the result of 'Make' is discarded
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(12,13): warning PV38W1: [V38] the result of 'Make' is discarded
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(12,13): warning PV412W1: [V412] the result of 'Make' is discarded
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(12,13): warning PV414W1: [V414] the result of 'Make' is discarded
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(12,13): warning PV43W1: [V43] the result of 'Make' is discarded
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(12,13): warning PV44W1: [V44] the result of 'Make' is discarded
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(12,13): warning PV48W1: [V48] the result of 'Make' is discarded
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(12,13): warning PV50W1: [V50] the result of 'Make' is discarded
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(12,13): warning PV56W1: [V56] the result of 'Make' is discarded
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(13,20): warning PAW2: [A] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(13,20): warning PBW2: [B] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(13,20): warning PCW2: [C] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(13,20): warning PV38W2: [V38] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(13,20): warning PV412W2: [V412] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(13,20): warning PV414W2: [V414] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(13,20): warning PV43W2: [V43] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(13,20): warning PV44W2: [V44] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(13,20): warning PV48W2: [V48] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(13,20): warning PV50W2: [V50] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(13,20): warning PV56W2: [V56] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(17,20): warning PAM1: [A] severity marker 1 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(17,20): warning PBM1: [B] severity marker 1 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(17,20): warning PCM1: [C] severity marker 1 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(17,20): warning PV38M1: [V38] severity marker 1 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(17,20): warning PV412M1: [V412] severity marker 1 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(17,20): warning PV414M1: [V414] severity marker 1 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(17,20): warning PV43M1: [V43] severity marker 1 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(17,20): warning PV44M1: [V44] severity marker 1 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(17,20): warning PV48M1: [V48] severity marker 1 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(17,20): warning PV50M1: [V50] severity marker 1 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(17,20): warning PV56M1: [V56] severity marker 1 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(18,20): warning PAM2: [A] severity marker 2 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(18,20): warning PBM2: [B] severity marker 2 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(18,20): warning PV38M2: [V38] severity marker 2 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(18,20): warning PV412M2: [V412] severity marker 2 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(18,20): warning PV414M2: [V414] severity marker 2 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(18,20): warning PV43M2: [V43] severity marker 2 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(18,20): warning PV44M2: [V44] severity marker 2 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(18,20): warning PV48M2: [V48] severity marker 2 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(18,20): warning PV50M2: [V50] severity marker 2 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(18,20): warning PV56M2: [V56] severity marker 2 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(19,20): warning PBM3: [B] severity marker 3 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(19,20): warning PCM3: [C] severity marker 3 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(19,20): warning PV38M3: [V38] severity marker 3 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(19,20): warning PV412M3: [V412] severity marker 3 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(19,20): warning PV414M3: [V414] severity marker 3 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(19,20): warning PV43M3: [V43] severity marker 3 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(19,20): warning PV44M3: [V44] severity marker 3 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(19,20): warning PV48M3: [V48] severity marker 3 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(19,20): warning PV50M3: [V50] severity marker 3 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(19,20): warning PV56M3: [V56] severity marker 3 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(20,20): warning PAM4: [A] severity marker 4 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(20,20): warning PBM4: [B] severity marker 4 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(20,20): warning PV38M4: [V38] severity marker 4 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(20,20): warning PV412M4: [V412] severity marker 4 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(20,20): warning PV414M4: [V414] severity marker 4 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(20,20): warning PV43M4: [V43] severity marker 4 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(20,20): warning PV44M4: [V44] severity marker 4 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(20,20): warning PV48M4: [V48] severity marker 4 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(20,20): warning PV50M4: [V50] severity marker 4 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(20,20): warning PV56M4: [V56] severity marker 4 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(21,20): warning PAM5: [A] severity marker 5 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(21,20): warning PBM5: [B] severity marker 5 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(21,20): warning PCM5: [C] severity marker 5 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(21,20): warning PV38M5: [V38] severity marker 5 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(21,20): warning PV412M5: [V412] severity marker 5 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(21,20): warning PV414M5: [V414] severity marker 5 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(21,20): warning PV43M5: [V43] severity marker 5 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(21,20): warning PV44M5: [V44] severity marker 5 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(21,20): warning PV48M5: [V48] severity marker 5 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(21,20): warning PV50M5: [V50] severity marker 5 in 'ProbePkgA'
+LocalPackages/com.probe.pkga/Runtime/Sample.cs(21,20): warning PV56M5: [V56] severity marker 5 in 'ProbePkgA'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(12,13): warning PBW1: [B] the result of 'Make' is discarded
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(12,13): warning PCW1: [C] the result of 'Make' is discarded
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(12,13): warning PV38W1: [V38] the result of 'Make' is discarded
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(12,13): warning PV412W1: [V412] the result of 'Make' is discarded
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(12,13): warning PV414W1: [V414] the result of 'Make' is discarded
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(12,13): warning PV43W1: [V43] the result of 'Make' is discarded
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(12,13): warning PV44W1: [V44] the result of 'Make' is discarded
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(12,13): warning PV48W1: [V48] the result of 'Make' is discarded
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(12,13): warning PV50W1: [V50] the result of 'Make' is discarded
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(12,13): warning PV56W1: [V56] the result of 'Make' is discarded
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(13,20): warning PBW2: [B] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(13,20): warning PCW2: [C] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(13,20): warning PV38W2: [V38] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(13,20): warning PV412W2: [V412] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(13,20): warning PV414W2: [V414] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(13,20): warning PV43W2: [V43] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(13,20): warning PV44W2: [V44] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(13,20): warning PV48W2: [V48] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(13,20): warning PV50W2: [V50] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(13,20): warning PV56W2: [V56] '?.' on 'UnityEngine.Object' bypasses UnityEngine.Object's == null check
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(17,20): warning PBM1: [B] severity marker 1 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(17,20): warning PCM1: [C] severity marker 1 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(17,20): warning PV38M1: [V38] severity marker 1 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(17,20): warning PV412M1: [V412] severity marker 1 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(17,20): warning PV414M1: [V414] severity marker 1 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(17,20): warning PV43M1: [V43] severity marker 1 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(17,20): warning PV44M1: [V44] severity marker 1 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(17,20): warning PV48M1: [V48] severity marker 1 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(17,20): warning PV50M1: [V50] severity marker 1 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(17,20): warning PV56M1: [V56] severity marker 1 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(18,20): warning PBM2: [B] severity marker 2 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(18,20): warning PV38M2: [V38] severity marker 2 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(18,20): warning PV412M2: [V412] severity marker 2 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(18,20): warning PV414M2: [V414] severity marker 2 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(18,20): warning PV43M2: [V43] severity marker 2 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(18,20): warning PV44M2: [V44] severity marker 2 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(18,20): warning PV48M2: [V48] severity marker 2 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(18,20): warning PV50M2: [V50] severity marker 2 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(18,20): warning PV56M2: [V56] severity marker 2 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(19,20): warning PBM3: [B] severity marker 3 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(19,20): warning PV38M3: [V38] severity marker 3 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(19,20): warning PV412M3: [V412] severity marker 3 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(19,20): warning PV414M3: [V414] severity marker 3 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(19,20): warning PV43M3: [V43] severity marker 3 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(19,20): warning PV44M3: [V44] severity marker 3 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(19,20): warning PV48M3: [V48] severity marker 3 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(19,20): warning PV50M3: [V50] severity marker 3 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(19,20): warning PV56M3: [V56] severity marker 3 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(20,20): warning PBM4: [B] severity marker 4 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(20,20): warning PV38M4: [V38] severity marker 4 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(20,20): warning PV412M4: [V412] severity marker 4 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(20,20): warning PV414M4: [V414] severity marker 4 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(20,20): warning PV43M4: [V43] severity marker 4 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(20,20): warning PV44M4: [V44] severity marker 4 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(20,20): warning PV48M4: [V48] severity marker 4 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(20,20): warning PV50M4: [V50] severity marker 4 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(20,20): warning PV56M4: [V56] severity marker 4 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(21,20): warning PBM5: [B] severity marker 5 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(21,20): warning PCM5: [C] severity marker 5 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(21,20): warning PV38M5: [V38] severity marker 5 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(21,20): warning PV412M5: [V412] severity marker 5 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(21,20): warning PV414M5: [V414] severity marker 5 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(21,20): warning PV43M5: [V43] severity marker 5 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(21,20): warning PV44M5: [V44] severity marker 5 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(21,20): warning PV48M5: [V48] severity marker 5 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(21,20): warning PV50M5: [V50] severity marker 5 in 'ProbePkgPlain'
+LocalPackages/com.probe.pkgplain/Runtime/Sample.cs(21,20): warning PV56M5: [V56] severity marker 5 in 'ProbePkgPlain'
+# diagnostics inside Unity packages (Library/PackageCache/com.unity.*), count per package and ID:
+PKGDIAG	com.unity.2d.sprite	warning	PBW2	6
+PKGDIAG	com.unity.2d.sprite	warning	PCW2	6
+PKGDIAG	com.unity.2d.sprite	warning	PV38W2	6
+PKGDIAG	com.unity.2d.sprite	warning	PV412W2	6
+PKGDIAG	com.unity.2d.sprite	warning	PV414W2	6
+PKGDIAG	com.unity.2d.sprite	warning	PV43W2	6
+PKGDIAG	com.unity.2d.sprite	warning	PV44W2	6
+PKGDIAG	com.unity.2d.sprite	warning	PV48W2	6
+PKGDIAG	com.unity.2d.sprite	warning	PV50W2	6
+PKGDIAG	com.unity.2d.sprite	warning	PV56W2	6
+PKGDIAG	com.unity.2d.tilemap	warning	CS0618	5
+PKGDIAG	com.unity.2d.tilemap	warning	PBW2	2
+PKGDIAG	com.unity.2d.tilemap	warning	PCW2	2
+PKGDIAG	com.unity.2d.tilemap	warning	PV38W2	2
+PKGDIAG	com.unity.2d.tilemap	warning	PV412W2	2
+PKGDIAG	com.unity.2d.tilemap	warning	PV414W2	2
+PKGDIAG	com.unity.2d.tilemap	warning	PV43W2	2
+PKGDIAG	com.unity.2d.tilemap	warning	PV44W2	2
+PKGDIAG	com.unity.2d.tilemap	warning	PV48W2	2
+PKGDIAG	com.unity.2d.tilemap	warning	PV50W2	2
+PKGDIAG	com.unity.2d.tilemap	warning	PV56W2	2
+PKGDIAG	com.unity.ai.navigation	warning	PBW2	1
+PKGDIAG	com.unity.ai.navigation	warning	PCW2	1
+PKGDIAG	com.unity.ai.navigation	warning	PV38W2	1
+PKGDIAG	com.unity.ai.navigation	warning	PV412W2	1
+PKGDIAG	com.unity.ai.navigation	warning	PV414W2	1
+PKGDIAG	com.unity.ai.navigation	warning	PV43W2	1
+PKGDIAG	com.unity.ai.navigation	warning	PV44W2	1
+PKGDIAG	com.unity.ai.navigation	warning	PV48W2	1
+PKGDIAG	com.unity.ai.navigation	warning	PV50W2	1
+PKGDIAG	com.unity.ai.navigation	warning	PV56W2	1
+PKGDIAG	com.unity.collab-proxy	warning	CS0618	1
+PKGDIAG	com.unity.collab-proxy	warning	PBW2	28
+PKGDIAG	com.unity.collab-proxy	warning	PCW2	28
+PKGDIAG	com.unity.collab-proxy	warning	PV38W2	28
+PKGDIAG	com.unity.collab-proxy	warning	PV412W2	28
+PKGDIAG	com.unity.collab-proxy	warning	PV414W2	28
+PKGDIAG	com.unity.collab-proxy	warning	PV43W2	28
+PKGDIAG	com.unity.collab-proxy	warning	PV44W2	28
+PKGDIAG	com.unity.collab-proxy	warning	PV48W2	28
+PKGDIAG	com.unity.collab-proxy	warning	PV50W2	28
+PKGDIAG	com.unity.collab-proxy	warning	PV56W2	28
+PKGDIAG	com.unity.ide.rider	warning	CS0618	2
+PKGDIAG	com.unity.purchasing	warning	CS8602	1
+PKGDIAG	com.unity.purchasing	warning	CS8714	13
+PKGDIAG	com.unity.purchasing	warning	CS8765	2
+PKGDIAG	com.unity.purchasing	warning	PBW2	4
+PKGDIAG	com.unity.purchasing	warning	PCW2	4
+PKGDIAG	com.unity.purchasing	warning	PV38W2	4
+PKGDIAG	com.unity.purchasing	warning	PV412W2	4
+PKGDIAG	com.unity.purchasing	warning	PV414W2	4
+PKGDIAG	com.unity.purchasing	warning	PV43W2	4
+PKGDIAG	com.unity.purchasing	warning	PV44W2	4
+PKGDIAG	com.unity.purchasing	warning	PV48W2	4
+PKGDIAG	com.unity.purchasing	warning	PV50W2	4
+PKGDIAG	com.unity.purchasing	warning	PV56W2	4
+PKGDIAG	com.unity.services.core	warning	PBW2	2
+PKGDIAG	com.unity.services.core	warning	PCW2	2
+PKGDIAG	com.unity.services.core	warning	PV38W2	2
+PKGDIAG	com.unity.services.core	warning	PV412W2	2
+PKGDIAG	com.unity.services.core	warning	PV414W2	2
+PKGDIAG	com.unity.services.core	warning	PV43W2	2
+PKGDIAG	com.unity.services.core	warning	PV44W2	2
+PKGDIAG	com.unity.services.core	warning	PV48W2	2
+PKGDIAG	com.unity.services.core	warning	PV50W2	2
+PKGDIAG	com.unity.services.core	warning	PV56W2	2
+PKGDIAG	com.unity.services.deployment	warning	PBW2	2
+PKGDIAG	com.unity.services.deployment	warning	PCW2	2
+PKGDIAG	com.unity.services.deployment	warning	PV38W2	2
+PKGDIAG	com.unity.services.deployment	warning	PV412W2	2
+PKGDIAG	com.unity.services.deployment	warning	PV414W2	2
+PKGDIAG	com.unity.services.deployment	warning	PV43W2	2
+PKGDIAG	com.unity.services.deployment	warning	PV44W2	2
+PKGDIAG	com.unity.services.deployment	warning	PV48W2	2
+PKGDIAG	com.unity.services.deployment	warning	PV50W2	2
+PKGDIAG	com.unity.services.deployment	warning	PV56W2	2
+PKGDIAG	com.unity.timeline	warning	PBW2	2
+PKGDIAG	com.unity.timeline	warning	PCW2	2
+PKGDIAG	com.unity.timeline	warning	PV38W2	2
+PKGDIAG	com.unity.timeline	warning	PV412W2	2
+PKGDIAG	com.unity.timeline	warning	PV414W2	2
+PKGDIAG	com.unity.timeline	warning	PV43W2	2
+PKGDIAG	com.unity.timeline	warning	PV44W2	2
+PKGDIAG	com.unity.timeline	warning	PV48W2	2
+PKGDIAG	com.unity.timeline	warning	PV50W2	2
+PKGDIAG	com.unity.timeline	warning	PV56W2	2
+PKGDIAG	com.unity.ugui	warning	PBW2	3
+PKGDIAG	com.unity.ugui	warning	PCW2	3
+PKGDIAG	com.unity.ugui	warning	PV38W2	3
+PKGDIAG	com.unity.ugui	warning	PV412W2	3
+PKGDIAG	com.unity.ugui	warning	PV414W2	3
+PKGDIAG	com.unity.ugui	warning	PV43W2	3
+PKGDIAG	com.unity.ugui	warning	PV44W2	3
+PKGDIAG	com.unity.ugui	warning	PV48W2	3
+PKGDIAG	com.unity.ugui	warning	PV50W2	3
+PKGDIAG	com.unity.ugui	warning	PV56W2	3

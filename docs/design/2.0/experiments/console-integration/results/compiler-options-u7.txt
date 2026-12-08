@@ -1,0 +1,9 @@
+# 7000.0.0a23 compiler options for the probe assemblies (2026-12-08)
+## Library/MSBuild/UnityProps/Common/BuildConfiguration.props (last compile)
+    <Optimize>True</Optimize>
+    <Deterministic>True</Deterministic>
+    <UnityEditorConfiguration>Release</UnityEditorConfiguration>
+## PathMap anywhere under Library/MSBuild
+(none)
+## Library/MSBuild/ResponseFiles/ProbeLib.Mapped.rsp
+-pathmap:<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/=Assets/

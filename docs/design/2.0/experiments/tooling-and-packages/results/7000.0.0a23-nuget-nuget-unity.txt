@@ -1,0 +1,15 @@
+# scenario nuget-unity on 7000.0.0a23
+exit=1 seconds=20
+# NugetProbe.Report output:
+(no report: the Editor did not reach the method)
+# relevant log lines:
+   1 Scripts have compiler errors.
+   1 <topic>/work-u7/7000.0.0a23-nuget/Assets/Assembly-CSharp-Editor.gen.csproj(0,0): error MSBU0006: NuGet package 'Dummy.UsesUnity' 1.0.0 references Unity APIs (UnityEngine.CoreModule) from 'Dummy.UsesUnity.dll', but this is not allowed. Distribute code that uses Unity APIs as an Asset Store or UPM package instead of a NuGet package. Referenced by: Assembly-CSharp-Editor.gen.csproj, Assembly-CSharp.gen.csproj.
+# NuGet.config after the run:
+﻿<configuration>
+    <packageSources>
+        <add key="Unity Source" value="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/MSBuild/sdk-nugets" />
+            <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+        <add key="probe-feed" value="/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/tooling-and-packages/work/feed" />
+    </packageSources>
+</configuration>

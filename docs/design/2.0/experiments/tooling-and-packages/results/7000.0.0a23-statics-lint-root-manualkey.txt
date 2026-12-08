@@ -1,0 +1,18 @@
+# variant root-manualkey on 7000.0.0a23 (project Enter Play Mode setting as found; see results/7000.0.0a23-playmode.txt header)
+exit=1 seconds=89
+# U7Lint diagnostics in the Editor log:
+Assets/U7Lint/StaticsLint.cs(10,27): warning UAL0013: A type with static fields, automatic properties or events must have a Unity.Scripting.LifecycleManagement.AutoStaticsCleanup or NoAutoStaticsCleanup attribute. AutoStaticsCleanup additionally requires the type and all its containing types to be declared partial.
+Assets/U7Lint/StaticsLint.cs(11,30): warning UAL0013: A type with static fields, automatic properties or events must have a Unity.Scripting.LifecycleManagement.AutoStaticsCleanup or NoAutoStaticsCleanup attribute. AutoStaticsCleanup additionally requires the type and all its containing types to be declared partial.
+Assets/U7Lint/StaticsLint.cs(12,36): warning UAL0013: A type with static fields, automatic properties or events must have a Unity.Scripting.LifecycleManagement.AutoStaticsCleanup or NoAutoStaticsCleanup attribute. AutoStaticsCleanup additionally requires the type and all its containing types to be declared partial.
+Assets/U7Lint/StaticsLint.cs(17,25): error UAL0012: Auto static cleanup requires type NotPartial and all its containing types to be declared partial
+Assets/U7Lint/StaticsLint.cs(8,25): warning UAL0010: A type with static fields, automatic properties or events must have a Unity.Scripting.LifecycleManagement.AutoStaticsCleanup or NoAutoStaticsCleanup attribute. AutoStaticsCleanup additionally requires the type and all its containing types to be declared partial. Static members: Count, Name, Changed.
+# MultipleGlobalAnalyzerKeys lines in the log: 1
+# U7Lint.sarif results (Debug): Library/MSBuild/obj/0fbccd42/Debug/U7Lint.sarif
+CS9057 warning | Analyzer assembly '/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/tooling-and-packages/work-u7/7000.0.0a23-analyzers/Assets/Analyzers/Versions/Probe.Analyzers.V59.dll' cannot be used because it references version '5.
+UAL0010 warning | A type with static fields, automatic properties or events must have a Unity.Scripting.LifecycleManagement.AutoStaticsCleanup or NoAutoStaticsCleanup attribute. AutoStaticsCleanup additionally requires the type and all its containing types to be declared partia
+UAL0013 warning | A type with static fields, automatic properties or events must have a Unity.Scripting.LifecycleManagement.AutoStaticsCleanup or NoAutoStaticsCleanup attribute. AutoStaticsCleanup additionally requires the type and all its containing types to be declared partia
+UAL0013 warning | A type with static fields, automatic properties or events must have a Unity.Scripting.LifecycleManagement.AutoStaticsCleanup or NoAutoStaticsCleanup attribute. AutoStaticsCleanup additionally requires the type and all its containing types to be declared partia
+UAL0013 warning | A type with static fields, automatic properties or events must have a Unity.Scripting.LifecycleManagement.AutoStaticsCleanup or NoAutoStaticsCleanup attribute. AutoStaticsCleanup additionally requires the type and all its containing types to be declared partia
+UAL0012 error | Auto static cleanup requires type NotPartial and all its containing types to be declared partial
+# UAL rules registered: UAL0001 UAL0010 UAL0011 UAL0012 UAL0013 UAL0014 UAL0015 UAL0018 UAL0019 UAL0020 UAL0021
+# UnityEnable* keys in U7Lint's generated MSBuild.editorconfig: 

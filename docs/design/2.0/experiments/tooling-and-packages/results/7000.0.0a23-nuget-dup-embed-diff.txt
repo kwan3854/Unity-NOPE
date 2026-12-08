@@ -1,0 +1,27 @@
+# scenario dup-embed-diff on 7000.0.0a23
+exit=0 seconds=47
+# NugetProbe.Report output:
+# unity=7000.0.0a23	framework=.NET 10.0.10-dev
+ASM	Assembly-CSharp-Editor	defines=	refs=CSharpFunctionalExtensions.dll,Dummy.Core.dll,Dummy.Plugin.dll,Microsoft.Bcl.AsyncInterfaces.dll,System.Runtime.CompilerServices.Unsafe.dll
+ASM	UsesCfe	defines=HAS_CFE_PKG	refs=CSharpFunctionalExtensions.dll,System.Runtime.CompilerServices.Unsafe.dll
+LOADED	CSharpFunctionalExtensions, Version=3.7.0.0, Culture=neutral, PublicKeyToken=null	<project>/Library/PackageCache/org.nuget.csharpfunctionalextensions@275a8850a383/lib/netstandard2.0/CSharpFunctionalExtensions.dll
+LOADED	Dummy.Core, Version=1.2.3.0, Culture=neutral, PublicKeyToken=null	<project>/LocalPackages/com.probe.embed1/Plugins/Dummy.Core.dll
+LOADED	Dummy.Plugin, Version=1.2.3.0, Culture=neutral, PublicKeyToken=null	<project>/Assets/Plugins/Dummy.Plugin.dll
+LOADED	System.Runtime.CompilerServices.Unsafe, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a	/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/CoreCLR/lib/System.Runtime.CompilerServices.Unsafe.dll
+LOADED	UsesCfe, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null	<project>/Library/ScriptAssemblies/UsesCfe.dll
+CALL	UsesCfe.Api, UsesCfe	CFE call ok: value=42 from CSharpFunctionalExtensions, Version=3.7.0.0, Culture=neutral, PublicKeyToken=null
+CALL	ProbeApp.UseNuget, Assembly-CSharp	type or method not found
+CALL	Dummy.Core.Info, Dummy.Core	Dummy.Core origin=upm-embed asm=Dummy.Core
+CALL	NuDep.Api, NuDep	type or method not found
+# relevant log lines:
+   1 Package 'org.nuget.csharpfunctionalextensions': Your security settings don't allow packages from unrecognized publishers. For more details, check the Package Manager window (Window > Package Management -> Package Manager).
+   1 LOADED	CSharpFunctionalExtensions, Version=3.7.0.0, Culture=neutral, PublicKeyToken=null	<project>/Library/PackageCache/org.nuget.csharpfunctionalextensions@275a8850a383/lib/netstandard2.0/CSharpFunctionalExtensions.dll
+   1     org.nuget.csharpfunctionalextensions@3.7.0 (location: <topic>/work-u7/7000.0.0a23-nuget/Library/PackageCache/org.nuget.csharpfunctionalextensions@275a8850a383)
+# NuGet.config after the run:
+﻿<configuration>
+    <packageSources>
+        <add key="Unity Source" value="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/MSBuild/sdk-nugets" />
+            <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+        <add key="probe-feed" value="/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/tooling-and-packages/work/feed" />
+    </packageSources>
+</configuration>

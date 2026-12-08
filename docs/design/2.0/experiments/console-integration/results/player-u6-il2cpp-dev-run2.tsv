@@ -1,0 +1,74 @@
+# player probe
+unity	6000.0.85f2
+framework	Mono Unity IL2CPP (Dec  8 2026 22:38:49)
+backend	IL2CPP
+isDebugBuild	True
+stackTraceLogType.Error	ScriptOnly
+stackTraceLogType.Exception	ScriptOnly
+stackTraceLogType.Log	ScriptOnly
+allocProbe	GC.GetTotalMemory growth with GarbageCollector.GCMode=Disabled (IL2CPP has no per-thread counter)
+
+## [CallerFilePath] and PDB file names in this build
+caller.Assets/Game (user code)	/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs:29
+caller.lib.Assets	/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/console-integration/work/u6/Assets/ProbeLibAssets/ProbeLib.cs
+caller.lib.Embedded	./Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs
+caller.lib.File	/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/console-integration/work/pkgsrc-u6/com.probe.lib.file/Runtime/ProbeLib.cs
+caller.lib.Cache	./Library/PackageCache/com.probe.lib.cache@c70d781f8110/Runtime/ProbeLib.cs
+frame.lib.File	(null)
+g2.firstFrame	(null):0 MoveNext
+g4.throwTrace	  at ProbeLib.File.ProbeError.NewThrow (System.String code) [0x00000] in <00000000000000000000000000000000>:0 \n  at Probe.PlayerProbe+<Run>d__10.MoveNext () [0x00000] in <00000000000000000000000000000000>:0 \n  at UnityEngine.SetupCoroutine.InvokeMoveNext (System.Collections.IEnumerator enumerator, System.IntPtr returnValueAddress) [0x00000] in <00000000000000000000000000000000>:0 
+
+## entries, default
+entry	default	a.plain	call=SaveGame.cs:35	condition=[a] Save.Corrupt	stackTrace=UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)\nProbe.<>c__DisplayClass10_0:<Run>b__0()\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
+entry	default	b.hidden	call=SaveGame.cs:42	condition=[b] Save.Corrupt	stackTrace=UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)\nProbe.<>c__DisplayClass10_0:<Run>b__1()\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
+entry	default	b.nested	call=SaveGame.cs:44	condition=[b2] Save.Corrupt	stackTrace=UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)\nProbe.<>c__DisplayClass10_0:<Run>b__2()\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
+entry	default	c.stacktracehidden	call=SaveGame.cs:48	condition=[c1] Save.Corrupt	stackTrace=UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)\nProbe.<>c__DisplayClass10_0:<Run>b__3()\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
+entry	default	c.debuggerhidden	call=SaveGame.cs:49	condition=[c2] Save.Corrupt	stackTrace=UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)\nProbe.<>c__DisplayClass10_0:<Run>b__4()\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
+entry	default	c.stepthrough	call=SaveGame.cs:50	condition=[c3] Save.Corrupt	stackTrace=UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)\nProbe.<>c__DisplayClass10_0:<Run>b__5()\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
+entry	default	c.inlined	call=SaveGame.cs:51	condition=[c4] Save.Corrupt	stackTrace=UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)\nGame.SaveGame:C_Inlined(String, Object)\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
+entry	default	d.nostacktrace+synthetic	call=SaveGame.cs:55	condition=[d1] Save.Corrupt\nGame.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)	stackTrace=
+entry	default	e.hyperlink	call=SaveGame.cs:55	condition=[e1] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>	stackTrace=
+entry	default	f.exception.synthetic	call=SaveGame.cs:59	condition=SyntheticTraceException: [f1] Save.Corrupt	stackTrace=Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)\nGame.SaveGame:F_Exception(String, String, Object)\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
+entry	default	s.LogIfFailed	call=SaveGame.cs:63	condition=Save.Corrupt\n(created at /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs:29 in Load)	stackTrace=UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)\nGame.SaveGame:S_LogIfFailed(Object)\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
+entry	default	r.recipe	call=SaveGame.cs:71	condition=Save.Corrupt (created in LoadR at SaveGame.cs:70)	stackTrace=UnityEngine.DebugLogHandler:Internal_Log(LogType, LogOption, String, Object)\nGame.SaveGame:R_Recipe(Object)\nProbe.PlayerProbe:Entry(String, String, Func`1)\nProbe.<Run>d__10:MoveNext()\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)\n
+
+## entries, StackTraceLogType.None
+entry	StackTraceLogType.None	a.plain	call=SaveGame.cs:35	condition=[a] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	b.hidden	call=SaveGame.cs:42	condition=[b] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	b.nested	call=SaveGame.cs:44	condition=[b2] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	c.stacktracehidden	call=SaveGame.cs:48	condition=[c1] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	c.debuggerhidden	call=SaveGame.cs:49	condition=[c2] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	c.stepthrough	call=SaveGame.cs:50	condition=[c3] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	c.inlined	call=SaveGame.cs:51	condition=[c4] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	d.nostacktrace+synthetic	call=SaveGame.cs:55	condition=[d1] Save.Corrupt\nGame.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)	stackTrace=
+entry	StackTraceLogType.None	e.hyperlink	call=SaveGame.cs:55	condition=[e1] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>	stackTrace=
+entry	StackTraceLogType.None	f.exception.synthetic	call=SaveGame.cs:59	condition=SyntheticTraceException: [f1] Save.Corrupt	stackTrace=
+entry	StackTraceLogType.None	s.LogIfFailed	call=SaveGame.cs:63	condition=Save.Corrupt\n(created at /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-a/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs:29 in Load)	stackTrace=
+entry	StackTraceLogType.None	r.recipe	call=SaveGame.cs:71	condition=Save.Corrupt (created in LoadR at SaveGame.cs:70)	stackTrace=
+
+## capture cost
+label	group	case	ops_per_pass	passes	ns_min	ns_median	bytes_per_op
+player-IL2CPP-dev	capture	g1 New + [Caller*] attributes	20000	7	45.9	52.4	63.3
+player-IL2CPP-dev	capture	g2 new StackTrace(1, true), first frame	2000	7	2927.3	3113.2	788.5
+player-IL2CPP-dev	capture	g3 new StackTrace(1, true).ToString()	2000	7	66578.8	100181.1	8253.4
+player-IL2CPP-dev	capture	g4 throw + catch at creation	2000	7	30405.5	120942.2	9414.7
+player-IL2CPP-dev	capture	g5 StackTraceUtility.ExtractStackTrace()	2000	7	9577.0	48634.3	3579.9
+
+## log call cost (each call writes one entry to Player.log)
+label	group	case	ops_per_pass	passes	ns_min	ns_median	bytes_per_op
+player-IL2CPP-dev	log/default	a Debug.LogError(msg, ctx) via library	200	7	17680.5	28795.0	4935.7
+player-IL2CPP-dev	log/default	b [HideInCallstack] library method	200	7	18160.0	25161.0	4935.7
+player-IL2CPP-dev	log/default	d LogOption.NoStacktrace + synthetic frame	200	7	4069.0	5615.0	553.0
+player-IL2CPP-dev	log/default	f LogException(synthetic trace)	200	7	17452.0	29002.5	5345.3
+player-IL2CPP-dev	log/default	s LogIfFailed(error, ctx) [HideInCallstack]	200	7	25236.5	77100.0	6287.4
+player-IL2CPP-dev	log/StackTraceLogType.None	a Debug.LogError(msg, ctx) via library	200	7	3715.0	5006.5	184.3
+player-IL2CPP-dev	log/StackTraceLogType.None	b [HideInCallstack] library method	200	7	2772.5	3650.5	184.3
+player-IL2CPP-dev	log/StackTraceLogType.None	d LogOption.NoStacktrace + synthetic frame	200	7	4397.5	8389.0	553.0
+player-IL2CPP-dev	log/StackTraceLogType.None	f LogException(synthetic trace)	200	7	17259.5	25977.0	4751.4
+player-IL2CPP-dev	log/StackTraceLogType.None	s LogIfFailed(error, ctx) [HideInCallstack]	200	7	6123.0	11750.5	1495.0
+player-IL2CPP-dev	log/logEnabled=false	a Debug.LogError(msg, ctx) via library	200	7	4.5	5.0	0.0
+player-IL2CPP-dev	log/logEnabled=false	b [HideInCallstack] library method	200	7	4.0	4.0	0.0
+player-IL2CPP-dev	log/logEnabled=false	d LogOption.NoStacktrace + synthetic frame	200	7	66.5	558.0	184.3
+player-IL2CPP-dev	log/logEnabled=false	f LogException(synthetic trace)	200	7	65.5	77.0	163.8
+player-IL2CPP-dev	log/logEnabled=false	s LogIfFailed(error, ctx) [HideInCallstack]	200	7	530.0	604.0	553.0
+sink	62027500

@@ -1,0 +1,17 @@
+# Generated Unity projects, builds and binaries never go into git.
+work*/
+Library/
+Temp/
+Builds/
+Build/
+Logs/
+UserSettings/
+obj/
+bin/
+*.app/
+*.dll
+*.pdb
+*.dylib
+*.so
+*.nupkg
+*.tgz

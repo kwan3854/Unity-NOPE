@@ -1,0 +1,7 @@
+# 6000.0.85f2 Mono 6.13.0 (explicit/31fc4219) Editor, alloc probe: GC.GetTotalMemory growth after GC.Collect (Mono Editor; approximate)
+label	group	case	ops_per_pass	passes	ns_min	ns_median	bytes_per_op
+editor	capture	g1 New + [Caller*] attributes	20000	7	63.5	158.1	58.6
+editor	capture	g2 new StackTrace(1, true), first frame	2000	7	259553.1	618882.3	921.6
+editor	capture	g3 new StackTrace(1, true).ToString()	2000	7	681473.4	1268088.4	401.4
+editor	capture	g4 throw + catch at creation	2000	7	80071.4	187090.3	825.3
+editor	capture	g5 StackTraceUtility.ExtractStackTrace()	2000	7	518838.0	712456.2	389.1

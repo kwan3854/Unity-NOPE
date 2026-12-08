@@ -1,0 +1,11 @@
+# scenario identity on 6000.0.85f2
+exit=1 seconds=46
+# NugetProbe.Report output:
+(no report: the Editor did not reach the method)
+# relevant log lines:
+   5 LocalPackages/com.probe.dummycore-src/Runtime/Info.cs(5,99): warning CS0436: The type 'Info' in '<topic>/work/6000.0.85f2-nuget/LocalPackages/com.probe.dummycore-src/Runtime/Info.cs' conflicts with the imported type 'Info' in 'Dummy.Core, Version=1.2.3.0, Culture=neutral, PublicKeyToken=null'. Using the type defined in '<topic>/work/6000.0.85f2-nuget/LocalPackages/com.probe.dummycore-src/R
+   3 error CS1704: An assembly with the same simple name 'Dummy.Core' has already been imported. Try removing one of the references (e.g. '<topic>/work/6000.0.85f2-nuget/Assets/Plugins/Dummy.Core.dll') or sign them to enable side-by-side.
+   2 LocalPackages/com.probe.dummycore-src/Runtime/Info.cs(5,67): warning CS0436: The type 'Origin' in '<topic>/work/6000.0.85f2-nuget/LocalPackages/com.probe.dummycore-src/Runtime/Origin.cs' conflicts with the imported type 'Origin' in 'Dummy.Core, Version=1.2.3.0, Culture=neutral, PublicKeyToken=null'. Using the type defined in '<topic>/work/6000.0.85f2-nuget/LocalPackages/com.probe.dummycore
+   2     org.nuget.csharpfunctionalextensions@3.7.0 (location: <topic>/work/6000.0.85f2-nuget/Library/PackageCache/org.nuget.csharpfunctionalextensions@275a8850a383)
+   1 Scripts have compiler errors.
+   1 -r:"Library/PackageCache/org.nuget.csharpfunctionalextensions@275a8850a383/lib/netstandard2.0/CSharpFunctionalExtensions.dll"

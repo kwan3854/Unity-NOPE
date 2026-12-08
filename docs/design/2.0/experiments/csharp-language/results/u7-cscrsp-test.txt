@@ -1,0 +1,17 @@
+# Unity 7000.0.0a23: csc.rsp next to an asmdef (Assets/Boot) and next to an embedded package asmdef (Packages/com.langprobe.rsppkg/Runtime)
+# Each folder: csc.rsp with -langversion:preview and -define:X; a .cs file that uses C# 15 preview syntax ([with(capacity: 32), 1]) and #error if X is missing.
+## Generated csproj lines (Unity writes <asmdef>.gen.csproj next to the asmdef):
+    <CompilerResponseFile>$(SolutionDir)Library/MSBuild/ResponseFiles/LangProbe.RspPkg.rsp</CompilerResponseFile>
+    <CompilerResponseFile>$(SolutionDir)Library/MSBuild/ResponseFiles/Boot.rsp</CompilerResponseFile>
+## Library/MSBuild/ResponseFiles/Boot.rsp:
+-langversion:preview
+-define:BOOT_RSP_DEFINE
+-nowarn:CS0168
+## Library/MSBuild/ResponseFiles/LangProbe.RspPkg.rsp:
+-langversion:preview
+-define:PKG_RSP_DEFINE
+## compiler errors in the Editor log mentioning the probes (none = both compiled):
+(none)
+## errors CS anywhere outside PackageCache:
+(none)
+Exiting batchmode successfully now!

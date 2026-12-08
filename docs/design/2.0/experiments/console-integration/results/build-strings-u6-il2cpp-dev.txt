@@ -1,0 +1,25 @@
+# u6-il2cpp-dev: strings ending in .cs found in the player (2026-12-08)
+## global-metadata.dat (2600868 bytes)
+   1 ./Library/PackageCache/com.probe.lib.cache@c70d781f8110/Runtime/ProbeLib.cs
+   1 ./Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work/pkgsrc-u6/com.probe.lib.file/Runtime/ProbeLib.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/Probe/Bench.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/ProbeLibAssets/ProbeLib.cs
+   1 Assets/Game/SaveGame.cs
+   1 Assets/ProbeLibMapped/ProbeLib.cs
+## any file in the bundle containing the build machine path (<REPO>): file, occurrences, first strings
+Contents/Resources/Data/il2cpp_data/Metadata/global-metadata.dat	1
+    <REPO>/docs/design/2.0/experiments/console-integration/work/pkgsrc-u6/com.probe.lib.file/Runtime/ProbeLib.cs
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/Probe/Bench.cs
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/ProbeLibAssets/ProbeLib.cs
+Contents/Frameworks/GameAssembly.dylib	420
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/4t7v3/0azz7c0a94uj.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/4t7v3/0hvghve0b2pn.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/4t7v3/0imqo6xcjbva.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/4t7v3/0og0sklusstb.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/4t7v3/0oxr6fscabpp.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/4t7v3/0tzxrvjga9fx.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/4t7v3/17ycixi3jz15.o
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Library/Bee/artifacts/MacStandalonePlayerBuildProgram/4t7v3/19nzmqpmmmwe.o

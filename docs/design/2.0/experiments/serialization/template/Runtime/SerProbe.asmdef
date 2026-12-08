@@ -1,0 +1,5 @@
+{
+  "name": "SerProbe",
+  "references": [ "SerProbe.EngineFree", "SerProbe.Pkg" ],
+  "autoReferenced": true
+}

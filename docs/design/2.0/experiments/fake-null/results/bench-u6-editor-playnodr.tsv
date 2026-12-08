@@ -1,0 +1,35 @@
+# target: u6-editor-playnodr (mode bench)
+# Application.unityVersion: 6000.0.85f2
+# RuntimeInformation.FrameworkDescription: Mono 6.13.0 (explicit/31fc4219)
+# defines: ENABLE_MONO UNITY_EDITOR
+# Application.isEditor=True isPlaying=True Debug.isDebugBuild=True Assembly-CSharp optimized (DebuggableAttribute)=False
+# platform: OSXEditor, Apple M4 Max, Mac OS X 26.4.1, Arm64
+# columns: target	mode	group	subject	view	expression	result	message
+# bench: passes=2 samples/pass=7 ops/sample=262144
+# columns: target	case	detail	min_ns	median_ns	samples	ops_per_sample
+u6-editor-playnodr	ref null check	(object)x == null, generic T=GameObject, live	1.423	1.992	14	262144
+u6-editor-playnodr	unity == live	x == null, static type GameObject, live	11.703	16.285	14	262144
+u6-editor-playnodr	unity == destroyed	x == null, static type GameObject, destroyed	77.926	456.937	14	262144
+u6-editor-playnodr	unity bool live	if (x), GameObject, live	12.298	16.397	14	262144
+u6-editor-playnodr	unity bool destroyed	if (x), GameObject, destroyed	77.248	202.096	14	262144
+u6-editor-playnodr	L1 GameObject live	x is null || x.Equals(null), T=GameObject, live	20.478	23.559	14	262144
+u6-editor-playnodr	L1 GameObject destroyed	x is null || x.Equals(null), T=GameObject, destroyed	89.807	404.012	14	262144
+u6-editor-playnodr	L2 GameObject live	per-T flag then x.Equals(null), T=GameObject, live	36.724	95.554	14	262144
+u6-editor-playnodr	L3 GameObject live	per-T flag + runtime type then x.Equals(null), T=GameObject, live	34.525	48.441	14	262144
+u6-editor-playnodr	L1 object->GameObject live	x is null || x.Equals(null), T=object holding live GameObject	20.254	27.538	14	262144
+u6-editor-playnodr	L3 object->GameObject live	L3, T=object holding live GameObject	38.598	80.116	14	262144
+u6-editor-playnodr	ref null check PlainClass	(object)x == null, T=PlainClass	1.277	1.340	14	262144
+u6-editor-playnodr	L1 PlainClass	x is null || x.Equals(null), T=PlainClass	4.710	5.406	14	262144
+u6-editor-playnodr	L2 PlainClass	per-T flag, T=PlainClass (flag false: no Equals call)	12.016	26.962	14	262144
+u6-editor-playnodr	L1 string	x is null || x.Equals(null), T=string	5.616	8.720	14	262144
+u6-editor-playnodr	L2 string	per-T flag, T=string	11.237	12.018	14	262144
+u6-editor-playnodr	L1 int	x is null || x.Equals(null), T=int	4.345	5.774	14	262144
+u6-editor-playnodr	L2 int	per-T flag, T=int	3.042	5.393	14	262144
+u6-editor-playnodr	L1 PlainStruct	x is null || x.Equals(null), T=PlainStruct (ValueType.Equals, boxes)	39.810	143.887	14	262144
+u6-editor-playnodr	L2 PlainStruct	per-T flag, T=PlainStruct	2.879	3.094	14	262144
+u6-editor-playnodr	L1 IProbe->PlainProbe	x is null || x.Equals(null), T=IProbe holding a plain class	4.931	5.280	14	262144
+u6-editor-playnodr	L2 IProbe->PlainProbe	per-T flag (true for interfaces), T=IProbe holding a plain class	13.418	14.978	14	262144
+u6-editor-playnodr	L3 IProbe->PlainProbe	per-T flag + runtime type, T=IProbe holding a plain class	17.484	19.020	14	262144
+u6-editor-playnodr	L1 IProbe->live MonoBehaviour	x is null || x.Equals(null), T=IProbe holding a live MonoBehaviour	20.319	22.391	14	262144
+u6-editor-playnodr	L3 IProbe->live MonoBehaviour	per-T flag + runtime type, T=IProbe holding a live MonoBehaviour	37.706	91.246	14	262144
+# checksum 14942208

@@ -1,0 +1,10 @@
+result=Succeeded
+unity=7000.0.0a23
+backend=CoreCLR
+stripping=Minimal
+il2cppCompilerConfiguration=Release
+il2cppCodeGeneration=OptimizeSpeed
+development=false
+errors=0
+sizeBytes=82249707
+seconds=129

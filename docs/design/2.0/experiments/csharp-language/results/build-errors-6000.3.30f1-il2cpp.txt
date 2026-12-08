@@ -1,0 +1,12 @@
+[Licensing::Module] Error: Access token is unavailable; failed to update
+			LogAssemblyErrors (0ms)
+			LogAssemblyErrors (0ms)
+Error: IL2CPP error (no further information about what managed code was being converted is available)
+System.AggregateException: One or more errors occurred. (Unable to cast object of type 'Unity.IL2CPP.DataModel.MethodRefOnTypeInst' to type 'Unity.IL2CPP.DataModel.MethodDefinition'.)
+ ---> System.InvalidCastException: Unable to cast object of type 'Unity.IL2CPP.DataModel.MethodRefOnTypeInst' to type 'Unity.IL2CPP.DataModel.MethodDefinition'.
+Error: IL2CPP error (no further information about what managed code was being converted is available)
+System.AggregateException: One or more errors occurred. (Unable to cast object of type 'Unity.IL2CPP.DataModel.MethodRefOnTypeInst' to type 'Unity.IL2CPP.DataModel.MethodDefinition'.)
+ ---> System.InvalidCastException: Unable to cast object of type 'Unity.IL2CPP.DataModel.MethodRefOnTypeInst' to type 'Unity.IL2CPP.DataModel.MethodDefinition'.
+UnityEngine.Debug:LogError (object)
+UnityEditor.Modules.BeeBuildPostprocessor:PrintStdoutOnErrorProcessor (Bee.BinLog.NodeFinishedMessage) (at /Users/bokken/build/output/unity/unity/Editor/Mono/Modules/BeeBuildPostprocessor.cs:572)
+LANGPROBE BUILD il2cpp: Failed errors=1 stripping=Minimal il2cppConfig=Release

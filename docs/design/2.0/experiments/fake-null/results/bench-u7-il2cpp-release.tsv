@@ -1,0 +1,35 @@
+# target: u7-il2cpp-release (mode bench)
+# Application.unityVersion: 7000.0.0a23
+# RuntimeInformation.FrameworkDescription: .NET 10.0.10-dev
+# defines: ENABLE_IL2CPP
+# Application.isEditor=False isPlaying=True Debug.isDebugBuild=False Assembly-CSharp optimized (DebuggableAttribute)=True
+# platform: OSXPlayer, Apple M4 Max, Mac OS X 26.4.1, Arm64
+# columns: target	mode	group	subject	view	expression	result	message
+# bench: passes=3 samples/pass=11 ops/sample=1048576
+# columns: target	case	detail	min_ns	median_ns	samples	ops_per_sample
+u7-il2cpp-release	ref null check	(object)x == null, generic T=GameObject, live	0.305	0.484	33	1048576
+u7-il2cpp-release	unity == live	x == null, static type GameObject, live	4.528	5.914	33	1048576
+u7-il2cpp-release	unity == destroyed	x == null, static type GameObject, destroyed	8.803	17.420	33	1048576
+u7-il2cpp-release	unity bool live	if (x), GameObject, live	4.686	7.604	33	1048576
+u7-il2cpp-release	unity bool destroyed	if (x), GameObject, destroyed	8.508	19.594	33	1048576
+u7-il2cpp-release	L1 GameObject live	x is null || x.Equals(null), T=GameObject, live	5.767	8.268	33	1048576
+u7-il2cpp-release	L1 GameObject destroyed	x is null || x.Equals(null), T=GameObject, destroyed	10.036	14.606	33	1048576
+u7-il2cpp-release	L2 GameObject live	per-T flag then x.Equals(null), T=GameObject, live	6.385	10.392	33	1048576
+u7-il2cpp-release	L3 GameObject live	per-T flag + runtime type then x.Equals(null), T=GameObject, live	6.694	11.304	33	1048576
+u7-il2cpp-release	L1 object->GameObject live	x is null || x.Equals(null), T=object holding live GameObject	6.306	10.287	33	1048576
+u7-il2cpp-release	L3 object->GameObject live	L3, T=object holding live GameObject	8.208	15.442	33	1048576
+u7-il2cpp-release	ref null check PlainClass	(object)x == null, T=PlainClass	0.305	0.347	33	1048576
+u7-il2cpp-release	L1 PlainClass	x is null || x.Equals(null), T=PlainClass	0.866	0.991	33	1048576
+u7-il2cpp-release	L2 PlainClass	per-T flag, T=PlainClass (flag false: no Equals call)	0.986	1.385	33	1048576
+u7-il2cpp-release	L1 string	x is null || x.Equals(null), T=string	1.156	1.494	33	1048576
+u7-il2cpp-release	L2 string	per-T flag, T=string	1.080	1.491	33	1048576
+u7-il2cpp-release	L1 int	x is null || x.Equals(null), T=int	0.866	1.156	33	1048576
+u7-il2cpp-release	L2 int	per-T flag, T=int	0.880	1.021	33	1048576
+u7-il2cpp-release	L1 PlainStruct	x is null || x.Equals(null), T=PlainStruct (ValueType.Equals, boxes)	0.870	1.302	33	1048576
+u7-il2cpp-release	L2 PlainStruct	per-T flag, T=PlainStruct	0.877	1.669	33	1048576
+u7-il2cpp-release	L1 IProbe->PlainProbe	x is null || x.Equals(null), T=IProbe holding a plain class	0.911	1.475	33	1048576
+u7-il2cpp-release	L2 IProbe->PlainProbe	per-T flag (true for interfaces), T=IProbe holding a plain class	1.521	3.126	33	1048576
+u7-il2cpp-release	L3 IProbe->PlainProbe	per-T flag + runtime type, T=IProbe holding a plain class	2.756	4.387	33	1048576
+u7-il2cpp-release	L1 IProbe->live MonoBehaviour	x is null || x.Equals(null), T=IProbe holding a live MonoBehaviour	6.234	12.288	33	1048576
+u7-il2cpp-release	L3 IProbe->live MonoBehaviour	per-T flag + runtime type, T=IProbe holding a live MonoBehaviour	8.811	26.122	33	1048576
+# checksum 122683392

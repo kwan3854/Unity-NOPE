@@ -1,0 +1,13 @@
+{
+  "result": "Succeeded",
+  "unity": "6000.0.85f2",
+  "backend": "Mono2x",
+  "developmentBuild": false,
+  "il2cppCompilerConfiguration": "Release",
+  "il2cppCodeGeneration": "OptimizeSpeed",
+  "managedStrippingLevel": "Disabled",
+  "editorCodeOptimization": "Release",
+  "totalErrors": 1,
+  "totalWarnings": 1,
+  "buildSeconds": 52.9
+}

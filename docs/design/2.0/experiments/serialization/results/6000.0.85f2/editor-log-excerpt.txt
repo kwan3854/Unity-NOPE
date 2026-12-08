@@ -1,0 +1,18 @@
+# grep of phase1-write.log and phase2-read.log (Unity 6000.0.85f2)
+## phase1-write.log
+334:Assets/Probe/Runtime/ProbeMB.cs(46,21): warning CS0414: The field 'ProbeMB.c_privateNoAttr' is assigned but its value is never used
+335:Assets/Probe/Runtime/ProbeSO.cs(51,38): warning CS0414: The field 'ProbeSO.c_privateWithAttr' is assigned but its value is never used
+336:Assets/Probe/Runtime/ProbeSO.cs(53,47): warning CS0414: The field 'ProbeSO.c_readonlyWithAttr' is assigned but its value is never used
+337:Assets/Probe/Runtime/ProbeMB.cs(51,38): warning CS0414: The field 'ProbeMB.c_privateWithAttr' is assigned but its value is never used
+338:Assets/Probe/Runtime/ProbeMB.cs(53,47): warning CS0414: The field 'ProbeMB.c_readonlyWithAttr' is assigned but its value is never used
+339:Assets/Probe/Runtime/ProbeSO.cs(46,21): warning CS0414: The field 'ProbeSO.c_privateNoAttr' is assigned but its value is never used
+346:Assets/Probe/Runtime/ProbeMB.cs(46,21): warning CS0414: The field 'ProbeMB.c_privateNoAttr' is assigned but its value is never used
+347:Assets/Probe/Runtime/ProbeSO.cs(51,38): warning CS0414: The field 'ProbeSO.c_privateWithAttr' is assigned but its value is never used
+348:Assets/Probe/Runtime/ProbeSO.cs(53,47): warning CS0414: The field 'ProbeSO.c_readonlyWithAttr' is assigned but its value is never used
+349:Assets/Probe/Runtime/ProbeMB.cs(51,38): warning CS0414: The field 'ProbeMB.c_privateWithAttr' is assigned but its value is never used
+350:Assets/Probe/Runtime/ProbeMB.cs(53,47): warning CS0414: The field 'ProbeMB.c_readonlyWithAttr' is assigned but its value is never used
+351:Assets/Probe/Runtime/ProbeSO.cs(46,21): warning CS0414: The field 'ProbeSO.c_privateNoAttr' is assigned but its value is never used
+618:Missing types referenced from component ProbeSO on game object ProbeSO:
+647:Missing types referenced from component ProbeSO on game object ProbeSO:
+## phase2-read.log
+359:Missing types referenced from component ProbeSO on game object ProbeSO:

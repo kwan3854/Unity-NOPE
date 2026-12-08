@@ -1,0 +1,26 @@
+# unity=6000.0.85f2	framework=Mono 6.13.0 (explicit/31fc4219)	backendDefine=Mono	isEditor=True	debugBuild=True
+# initial enterPlayModeOptionsEnabled=False	enterPlayModeOptions=None	enumNames=None=0,DisableDomainReload=1,DisableSceneReload=2,DisableSceneBackupUnlessDirty=4
+# IsUsingMSBuild=not-present
+# mode ReloadDomainAndScene(optionsDisabled) -> enterPlayModeOptionsEnabled=False	enterPlayModeOptions=None	enumNames=None=0,DisableDomainReload=1,DisableSceneReload=2,DisableSceneBackupUnlessDirty=4
+ReloadDomainAndScene(optionsDisabled)	session1	Assembly-CSharp	counter=1	subscribers=1	resetCounter=1	fieldInitRuns=1	initMarker=1
+ReloadDomainAndScene(optionsDisabled)	session1	ProbePkgPlain	counter=1	subscribers=1
+ReloadDomainAndScene(optionsDisabled)	session2	Assembly-CSharp	counter=1	subscribers=1	resetCounter=1	fieldInitRuns=1	initMarker=1
+ReloadDomainAndScene(optionsDisabled)	session2	ProbePkgPlain	counter=1	subscribers=1
+# mode ReloadSceneOnly(DisableDomainReload) -> enterPlayModeOptionsEnabled=True	enterPlayModeOptions=DisableDomainReload	enumNames=None=0,DisableDomainReload=1,DisableSceneReload=2,DisableSceneBackupUnlessDirty=4
+ReloadSceneOnly(DisableDomainReload)	session1	Assembly-CSharp	counter=1	subscribers=1	resetCounter=1	fieldInitRuns=1	initMarker=1
+ReloadSceneOnly(DisableDomainReload)	session1	ProbePkgPlain	counter=1	subscribers=1
+ReloadSceneOnly(DisableDomainReload)	session2	Assembly-CSharp	counter=2	subscribers=2	resetCounter=1	fieldInitRuns=1	initMarker=1
+ReloadSceneOnly(DisableDomainReload)	session2	ProbePkgPlain	counter=2	subscribers=2
+# mode NoReload(DisableDomainReload|DisableSceneReload) -> enterPlayModeOptionsEnabled=True	enterPlayModeOptions=DisableDomainReload, DisableSceneReload	enumNames=None=0,DisableDomainReload=1,DisableSceneReload=2,DisableSceneBackupUnlessDirty=4
+NoReload(DisableDomainReload|DisableSceneReload)	session1	Assembly-CSharp	counter=1	subscribers=1	resetCounter=1	fieldInitRuns=1	initMarker=1
+NoReload(DisableDomainReload|DisableSceneReload)	session1	ProbePkgPlain	counter=1	subscribers=1
+NoReload(DisableDomainReload|DisableSceneReload)	session2	Assembly-CSharp	counter=2	subscribers=2	resetCounter=1	fieldInitRuns=1	initMarker=1
+NoReload(DisableDomainReload|DisableSceneReload)	session2	ProbePkgPlain	counter=2	subscribers=2
+# finished: done
+# domain loads:
+23:25:41.428 domain 883625fd loaded, playing=False
+23:25:53.691 domain a34788b6 loaded, playing=False
+23:26:00.609 domain 895aec29 loaded, playing=True
+23:26:09.460 domain ac94d0f9 loaded, playing=True
+23:26:16.295 domain 10d68e49 loaded, playing=False
+23:26:24.778 domain 95a311ab loaded, playing=False
