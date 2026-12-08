@@ -364,6 +364,7 @@ namespace NOPE.Tests.Suite.Kit
         {
             var rng = new Rng(1);
             var kinds = new HashSet<string>();
+            var factors = new HashSet<int>();
             for (var i = 0; i < 300; i++)
             {
                 var f = Gens.IntFunc2(rng);
@@ -380,6 +381,7 @@ namespace NOPE.Tests.Suite.Kit
                     StringAssert.EndsWith(" + y", body);
                     var factor = int.Parse(body.Substring(4, body.Length - 8), CultureInfo.InvariantCulture);
                     Assert.AreNotEqual(0, factor, f.Name);
+                    factors.Add(factor);
                     Assert.AreEqual(10 * factor + 7, f.Invoke(10, 7), f.Name);
                 }
                 else if (body.StartsWith("x - y + ", StringComparison.Ordinal))
@@ -397,6 +399,7 @@ namespace NOPE.Tests.Suite.Kit
             }
 
             Assert.AreEqual(3, kinds.Count);
+            CollectionAssert.AreEquivalent(new[] { -4, -3, -2, -1, 1, 2, 3, 4, 5 }, factors, "factors: k from -4 to 4, with 5 for k = 0");
             Assert.AreEqual(int.MinValue, new NamedFunc<int, int, int>("overflow", (x, y) => unchecked(x + y)).Invoke(int.MaxValue, 1));
         }
 
