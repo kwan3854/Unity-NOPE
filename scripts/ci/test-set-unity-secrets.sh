@@ -187,24 +187,28 @@ if command -v python3 >/dev/null 2>&1; then
     for at in confirm email password; do
       : > "$WORK/gh.log"
       result=$(PATH="$WORK/bin:$PATH" GH_LOG="$WORK/gh.log" SET_UNITY_SECRETS_ULF_CANDIDATES="$ULF" \
-        python3 - "$sh_path" "$SCRIPT" "$ULF" "$at" "$EMAIL" <<'PY' 2>&1 || true
+        python3 - "$sh_path" "$SCRIPT" "$ULF" "$at" "$EMAIL" "$WORK/caller" <<'PY' 2>&1 || true
 import os, re, sys, time, termios, fcntl, select, subprocess
-shell, script, ulf, at, email = sys.argv[1:6]
+shell, script, ulf, at, email, res = sys.argv[1:7]
 master, slave = os.openpty()
 def setup():
     os.setsid()
     fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-caller = '"$0" "$1" personal "$2"; echo "exit=$?"; stty -a'
+# The caller writes its findings to files: Linux discards pty output that is pending at a Ctrl-C.
+caller = '"$0" "$1" personal "$2"; echo "exit=$?" >"$3"; stty -a >"$3.stty" 2>&1'
 env = {k: v for k, v in os.environ.items() if k != "SET_UNITY_SECRETS_INPUT"}
 # bash as the caller: it waits for the script and carries on when the script exits 130 by itself (Ubuntu's
 # /bin/sh, dash, would die of the same SIGINT before printing anything).
-proc = subprocess.Popen(["/bin/bash", "-c", caller, shell, script, ulf], stdin=slave, stdout=slave,
+for f in (res, res + ".stty"):
+    if os.path.exists(f):
+        os.remove(f)
+proc = subprocess.Popen(["/bin/bash", "-c", caller, shell, script, ulf, res], stdin=slave, stdout=slave,
                         stderr=slave, preexec_fn=setup, env=env)
 buf, read_error = b"", None
-def pump(until=None, t=10):
+def pump(until=None, t=10, until_exit=False):
     global buf, read_error
     end = time.time() + t
-    while time.time() < end and not (until and until.encode() in buf):
+    while time.time() < end and not (until and until.encode() in buf) and not (until_exit and proc.poll() is not None):
         r, _, _ = select.select([master], [], [], 0.1)
         if r:
             try:
@@ -220,14 +224,18 @@ for prompt, answer in steps:
 os.write(master, b"partial")
 pump(t=0.5)
 os.write(master, b"\x03")
-pump("lflags" if sys.platform == "darwin" else "echoe", t=10)
-try:
-    proc.wait(timeout=5)
-except subprocess.TimeoutExpired:
+pump(t=10, until_exit=True)
+if proc.poll() is None:
     proc.kill()
 out = buf.decode(errors="replace")
-code = re.search(r"exit=([0-9]+)", out)
-flag = re.search(r"(?<![\w-])(-?echo)(?![\w])", out[out.find("exit="):] if code else "")
+def slurp(path):
+    try:
+        with open(path) as fh:
+            return fh.read()
+    except OSError:
+        return ""
+code = re.search(r"exit=([0-9]+)", slurp(res))
+flag = re.search(r"(?<![\w-])(-?echo)(?![\w])", slurp(res + ".stty"))
 print("exit={} echo={} partial_shown={}".format(code.group(1) if code else "none",
       flag.group(1) if flag else "none", "partial" in out))
 # Shown only on failure: the caller's status, the last read error and the end of the terminal output.
