@@ -4,8 +4,14 @@
 # names it with the case index and the inputs. A counterexample found here is added to the suite as a fixed
 # regression case (docs/testing/test-architecture.md, section 7).
 #
+# A scheduled run that fails opens the issue "Nightly laws: a law failed with a random seed", or reopens it and
+# comments, with the seed, the number of cases, the failing laws and the regression-case procedure. Only that job
+# can write issues; the law job runs read-only. A run started by hand or by a pull request opens no issue.
+# The run also fails when the filter selects fewer or more tests than Suite/Laws has laws
+# (.github/scripts/nightly_laws_report.py), since dotnet test passes when its filter matches nothing.
+#
 # GitHub runs scheduled workflows from the default branch only, so the schedule starts once this file is on main;
-# it then tests develop. A pull request that changes this file runs it once.
+# it then tests develop. A pull request that changes this file or its script runs it once.
 name: Nightly laws
 
 on:
@@ -15,6 +21,8 @@ on:
     branches: [develop, main]
     paths:
       - .github/workflows/nightly-laws.yml
+      - .github/scripts/nightly_laws_report.py
+      - .github/scripts/test_nightly_laws_report.py
   workflow_dispatch:
     inputs:
       seed:
@@ -45,6 +53,10 @@ jobs:
     name: Law tests, random seed (net9.0)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      seed: ${{ steps.seed.outputs.seed }}
+      cases: ${{ steps.seed.outputs.cases }}
+      report: ${{ steps.report.outputs.report }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,9 +66,12 @@ jobs:
           dotnet-version: 9.0.x
           cache: true
           cache-dependency-path: dotnet/**/packages.lock.json
+      - name: Report script tests
+        run: python3 -B ../.github/scripts/test_nightly_laws_report.py
       - name: Restore (locked)
         run: dotnet restore tests/NOPE.Tests.Plain/NOPE.Tests.Plain.csproj --locked-mode
       - name: Pick the seed
+        id: seed
         env:
           SEED_INPUT: ${{ inputs.seed }}
           CASES_INPUT: ${{ inputs.cases }}
@@ -72,6 +87,8 @@ jobs:
           fi
           echo "NOPE_TEST_SEED=$seed" >> "$GITHUB_ENV"
           echo "NOPE_TEST_CASES=$cases" >> "$GITHUB_ENV"
+          echo "seed=$seed" >> "$GITHUB_OUTPUT"
+          echo "cases=$cases" >> "$GITHUB_OUTPUT"
           echo "Law tests: NOPE_TEST_SEED=$seed NOPE_TEST_CASES=$cases"
           {
             echo "### Law tests: seed \`$seed\`, $cases cases per law"
@@ -82,9 +99,24 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Law tests (Suite/Laws, no defines)
         run: |
+          rm -rf TestResults
           dotnet test tests/NOPE.Tests.Plain -c Release -f net9.0 --no-restore \
             --filter "FullyQualifiedName~NOPE.Tests.Suite.Laws." \
             --logger "console;verbosity=normal" --logger "trx" --results-directory TestResults
+      - name: Count the laws that ran, and report
+        # dotnet test passes when its filter matches nothing: every law of Suite/Laws must have run and passed.
+        id: report
+        if: always() && steps.seed.outcome == 'success'
+        run: |
+          set +e
+          python3 -B ../.github/scripts/nightly_laws_report.py --trx-dir TestResults --laws-dir ../Assets/Tests/Suite/Laws \
+            --seed "$NOPE_TEST_SEED" --cases "$NOPE_TEST_CASES" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --out ../nightly-laws-report.md
+          status=$?
+          cat ../nightly-laws-report.md >> "$GITHUB_STEP_SUMMARY"
+          delimiter="REPORT_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+          { echo "report<<$delimiter"; cat ../nightly-laws-report.md; echo "$delimiter"; } >> "$GITHUB_OUTPUT"
+          exit $status
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -92,3 +124,60 @@ jobs:
           name: nightly-laws
           path: dotnet/TestResults/
           if-no-files-found: warn
+
+  issue:
+    # A scheduled run that failed must not stay silently red: it opens the issue with a fixed title, or reopens it
+    # and comments. This job has no checkout and only the permission to write issues.
+    name: Open or update the nightly failure issue
+    needs: laws
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, or reopen and comment on, the issue
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPORT: ${{ needs.laws.outputs.report }}
+          SEED: ${{ needs.laws.outputs.seed }}
+          CASES: ${{ needs.laws.outputs.cases }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          title="Nightly laws: a law failed with a random seed"
+          if [ -n "$REPORT" ]; then
+            printf '%s\n' "$REPORT" > report.md
+          else
+            {
+              echo "### Law tests with a random seed: FAILED before the laws reported"
+              echo ""
+              echo "- Seed: \`NOPE_TEST_SEED=${SEED:-not chosen}\`"
+              echo "- Cases per law: \`NOPE_TEST_CASES=${CASES:-not chosen}\`"
+              echo "- Run: $RUN_URL"
+              echo ""
+              echo "The run failed before the law tests reported (checkout, restore or build). See the run."
+            } > report.md
+          fi
+          # Every issue, open or closed: the title is fixed, so a failure is reported once and later ones comment on it.
+          existing=$(gh issue list --state all --limit 1000 --json number,title,state \
+            --jq "map(select(.title == \"$title\")) | sort_by(.number) | .[0] // empty | \"\(.number) \(.state)\"")
+          if [ -n "$existing" ]; then
+            number=${existing%% *}
+            state=${existing#* }
+            if [ "$state" != "OPEN" ]; then gh issue reopen "$number"; fi
+            { echo "Another failing run ($EVENT): $RUN_URL"; echo ""; cat report.md; } > comment.md
+            gh issue comment "$number" --body-file comment.md
+            echo "Commented on issue #$number" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "The nightly run of the law tests (\`.github/workflows/nightly-laws.yml\`, #71) failed with a random seed."
+              echo "Every later failing run comments here, and reopens this issue if it is closed."
+              echo ""
+              cat report.md
+            } > body.md
+            url=$(gh issue create --title "$title" --body-file body.md --label bug --label area:tests)
+            echo "Opened $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
