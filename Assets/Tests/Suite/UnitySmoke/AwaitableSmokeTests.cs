@@ -48,8 +48,9 @@ namespace NOPE.Tests.Suite.UnitySmoke
             while (!completer.IsCompleted) yield return null;
             completer.Wait();
 
-            Assert.That(chain.IsCompleted, Is.True, "Map completed when its source did");
-            Expect.Equal(chain.GetAwaiter().GetResult(), Result<int, string>.Success(2));
+            var awaiter = chain.GetAwaiter();
+            Assert.That(awaiter.IsCompleted, Is.True, "Map completed when its source did");
+            Expect.Equal(awaiter.GetResult(), Result<int, string>.Success(2));
             Assert.That(completingThread, Is.Not.EqualTo(main), "the source was completed from a background thread");
             Assert.That(selectorThread, Is.EqualTo(completingThread), "the selector ran on the thread that completed the source");
         }
@@ -65,7 +66,7 @@ namespace NOPE.Tests.Suite.UnitySmoke
         {
             var trace = new Trace();
             var source = OnALaterFrame(41);
-            Assert.That(source.IsCompleted, Is.False, "the source must be pending when the chain is built");
+            Assert.That(source.GetAwaiter().IsCompleted, Is.False, "the source must be pending when the chain is built");
 
             var result = await source
                 .Map(x => x + 1)

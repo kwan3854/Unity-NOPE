@@ -538,6 +538,40 @@ namespace NOPE.Tests.Suite.Kit
             });
         }
 
+        /// <summary>
+        /// An implementation that calls the asynchronous action outside an async method lets a throw
+        /// of the action escape synchronously, where the contract wants a faulted task.
+        /// </summary>
+        [Test]
+        public void UnaryAction_UniTask_ReportsAnActionThatThrowsBeforeItReturnsItsTask()
+        {
+            var e = Assert.Throws<AssertionException>(() => UniTaskEquivalence.UnaryAction<int, int, int>("Toy.Tap", new[] { 3 },
+                (x, f) =>
+                {
+                    if (x > 0) f(x);
+                    return x;
+                },
+                (x, f) => x > 0 ? Then(f(x), x) : Done(x),
+                (x, f) => TapCorrectly(x, Lift(f)),
+                TapCorrectly));
+
+            var report = (string[])e.Data[Failures.DataKey];
+            var family = new Family { Case = "receiver=3{0} callback={1}" };
+            CollectionAssert.Contains(report, family.Name(OneCallback[0], null, "SyncThrow")
+                + ": outcome Threw(InvalidOperationException: callback fault), sync overload gives Faulted(InvalidOperationException: callback fault)");
+            foreach (var line in report)
+            {
+                StringAssert.StartsWith(OneCallback[0].Text + ": ", line, "only the value receiver calls the action outside an async method");
+            }
+        }
+
+        private static async UniTask<int> TapCorrectly(UniTask<int> source, Func<int, UniTask> action)
+        {
+            var value = await source;
+            if (value > 0) await action(value);
+            return value;
+        }
+
         // ---- Nullary -----------------------------------------------------------------------------------
 
         [Test]
@@ -643,6 +677,54 @@ namespace NOPE.Tests.Suite.Kit
             CollectionAssert.DoesNotContain(report, family.Name(OneCallback[0], null, "CompletedValue@0") + message);
         }
 
+        /// <summary>
+        /// "@1" is the second invocation and only that one: an implementation that counts a faulted
+        /// callback task as 0 keeps the value of the other item, so the outcome names the item.
+        /// </summary>
+        [Test]
+        public void Sequence_UniTask_AScriptedInvocationIsTheOneItsNameGives()
+        {
+            Func<UniTask<int[]>, Func<int, UniTask<int>>, UniTask<int>> onTask = async (x, f) => await SumCountingFaultsAsZero(await x, f);
+            var e = Assert.Throws<AssertionException>(() => UniTaskEquivalence.Sequence<int[], int, int, int>("Toy.Sum", new[] { new[] { 1, 2 } }, v => v * 10,
+                (x, f) =>
+                {
+                    var sum = 0;
+                    foreach (var item in x)
+                    {
+                        sum += f(item);
+                    }
+
+                    return sum;
+                },
+                SumCountingFaultsAsZero,
+                (x, f) => onTask(x, Lift(f)),
+                onTask));
+
+            var report = (string[])e.Data[Failures.DataKey];
+            var family = new Family { Case = "receiver=[1, 2]{0} callback={1}" };
+            const string gives = ", sync overload gives Faulted(InvalidOperationException: callback fault)";
+            CollectionAssert.Contains(report, family.Name(OneCallback[0], null, "PendingFault@0") + ": outcome Value(20)" + gives);
+            CollectionAssert.Contains(report, family.Name(OneCallback[0], null, "PendingFault@1") + ": outcome Value(10)" + gives);
+        }
+
+        private static async UniTask<int> SumCountingFaultsAsZero(int[] items, Func<int, UniTask<int>> f)
+        {
+            var sum = 0;
+            foreach (var item in items)
+            {
+                try
+                {
+                    sum += await f(item);
+                }
+                catch (InvalidOperationException)
+                {
+                    // the defect: a fault of the callback is dropped
+                }
+            }
+
+            return sum;
+        }
+
         // ---- Factory -----------------------------------------------------------------------------------
 
         [Test]
@@ -696,6 +778,54 @@ namespace NOPE.Tests.Suite.Kit
                 Cases = 838,
                 Faults = 129,
             });
+        }
+
+        /// <summary>
+        /// Each of the seven asynchronous overloads is run in its own shape: an implementation that is
+        /// wrong in one overload only is reported in that shape only.
+        /// </summary>
+        [Test]
+        public void Binary_UniTask_RunsEachOverloadInItsOwnShape([Values(0, 1, 2, 3, 4, 5, 6)] int broken)
+        {
+            Func<int, Func<int, UniTask<int>>, Func<int, UniTask<int>>, UniTask<int>> valueAsyncAsync = MatchCorrectly;
+            Func<int, Func<int, UniTask<int>>, Func<int, int>, UniTask<int>> valueAsyncSync = (x, f, s) => MatchCorrectly(x, f, Lift(s));
+            Func<int, Func<int, int>, Func<int, UniTask<int>>, UniTask<int>> valueSyncAsync = (x, f, s) => MatchCorrectly(x, Lift(f), s);
+            Func<UniTask<int>, Func<int, int>, Func<int, int>, UniTask<int>> taskSyncSync = (x, f, s) => MatchCorrectly(x, Lift(f), Lift(s));
+            Func<UniTask<int>, Func<int, UniTask<int>>, Func<int, UniTask<int>>, UniTask<int>> taskAsyncAsync = MatchCorrectly;
+            Func<UniTask<int>, Func<int, UniTask<int>>, Func<int, int>, UniTask<int>> taskAsyncSync = (x, f, s) => MatchCorrectly(x, f, Lift(s));
+            Func<UniTask<int>, Func<int, int>, Func<int, UniTask<int>>, UniTask<int>> taskSyncAsync = (x, f, s) => MatchCorrectly(x, Lift(f), s);
+            switch (broken)
+            {
+                case 0: valueAsyncAsync = (x, f, s) => Done(-7); break;
+                case 1: valueAsyncSync = (x, f, s) => Done(-7); break;
+                case 2: valueSyncAsync = (x, f, s) => Done(-7); break;
+                case 3: taskSyncSync = (x, f, s) => Done(-7); break;
+                case 4: taskAsyncAsync = (x, f, s) => Done(-7); break;
+                case 5: taskAsyncSync = (x, f, s) => Done(-7); break;
+                default: taskSyncAsync = (x, f, s) => Done(-7); break;
+            }
+
+            var e = Assert.Throws<AssertionException>(() => UniTaskEquivalence.Binary<int, int, int, int>("Toy.Match", new[] { 3 }, v => v * 10, v => v + 100,
+                (x, first, second) => x > 0 ? first(x) : second(-x),
+                valueAsyncAsync, valueAsyncSync, valueSyncAsync, taskSyncSync, taskAsyncAsync, taskAsyncSync, taskSyncAsync));
+
+            var report = (string[])e.Data[Failures.DataKey];
+            var shape = TwoCallbacks("first", "second", 0)[broken].Text;
+            Assert.That(report, Is.Not.Empty);
+            foreach (var line in report)
+            {
+                StringAssert.StartsWith(shape + ": ", line);
+            }
+        }
+
+        private static async UniTask<int> MatchCorrectly(int value, Func<int, UniTask<int>> first, Func<int, UniTask<int>> second)
+        {
+            return value > 0 ? await first(value) : await second(-value);
+        }
+
+        private static async UniTask<int> MatchCorrectly(UniTask<int> source, Func<int, UniTask<int>> first, Func<int, UniTask<int>> second)
+        {
+            return await MatchCorrectly(await source, first, second);
         }
 
         [Test]

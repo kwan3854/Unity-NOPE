@@ -93,6 +93,30 @@ namespace NOPE.Tests.Suite.Kit
                 _sink = new object();
             }));
         }
+
+        [Test]
+        [Category("DotnetOnly")]
+        public void BytesPerCall_WarmsTheDelegateUp()
+        {
+            byte[] cache = null;
+
+            Assert.AreEqual(0, AllocAssert.BytesPerCall(() => cache = cache ?? new byte[4096]), "a value that is created once");
+        }
+
+        /// <summary>
+        /// OptimizedCode measures what the compiler did; the assembly says what it was told. On .NET
+        /// the two must agree (Release: optimized, Debug: not).
+        /// </summary>
+        [Test]
+        [Category("DotnetOnly")]
+        public void OptimizedCode_AgreesWithTheCompilerOptionsOfTheKit()
+        {
+            var debuggable = (System.Diagnostics.DebuggableAttribute)Attribute.GetCustomAttribute(
+                typeof(AllocAssert).Assembly, typeof(System.Diagnostics.DebuggableAttribute));
+            var optimized = debuggable == null || !debuggable.IsJITOptimizerDisabled;
+
+            Assert.AreEqual(optimized, AllocAssert.OptimizedCode);
+        }
 #endif
     }
 }

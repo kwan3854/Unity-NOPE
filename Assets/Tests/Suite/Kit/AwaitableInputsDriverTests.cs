@@ -348,6 +348,34 @@ namespace NOPE.Tests.Suite.Kit
 
             CollectionAssert.Contains(report,
                 "inputs: values=(3, 4) modes=[CompletedValue, CompletedFault]: outcome Faulted(InvalidOperationException: input 2 fault), sync overload gives Value(3)");
+
+            // (-1, 4) needs both inputs; the first has ended the call, and the implementation still waits
+            // for the second. That is a defect of its own, not the declared deviation.
+            CollectionAssert.Contains(report,
+                "inputs: values=(-1, 4) modes=[CompletedFault, PendingValue]: did not complete when the inputs it needs had completed");
+        }
+
+        /// <summary>A deviation of an Inputs driver sees each case as the shape "inputs": a task receiver, no callbacks.</summary>
+        [Test]
+        public void OutcomeDeviation_Awaitable_SeesTheInputCases()
+        {
+            var seen = new List<EquivalenceCase>();
+            var collector = Deviation.Outcome<int>(99, "collects the cases", info =>
+            {
+                seen.Add(info);
+                return false;
+            }, contract => contract);
+
+            Report(() => Or(new[] { (3, 4) }, OrAwaitingBoth, collector));
+
+            Assert.That(seen, Is.Not.Empty);
+            foreach (var info in seen)
+            {
+                Assert.AreEqual("inputs", info.Shape);
+                Assert.IsTrue(info.ReceiverIsTask);
+                Assert.AreEqual(AsyncMode.CompletedValue, info.ReceiverMode);
+                Assert.AreEqual(0, info.Callbacks.Count);
+            }
         }
     }
 }

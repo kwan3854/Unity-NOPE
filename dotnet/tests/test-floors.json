@@ -3,19 +3,19 @@
   "projects": {
     "NOPE.Tests": {
       "frameworks": ["net8.0", "net9.0"],
-      "minPassed": 656
+      "minPassed": 670
     },
     "NOPE.Tests.Awaitable": {
       "frameworks": ["net8.0", "net9.0"],
-      "minPassed": 205
+      "minPassed": 219
     },
     "NOPE.Tests.Plain": {
       "frameworks": ["net8.0", "net9.0"],
-      "minPassed": 109
+      "minPassed": 113
     },
     "NOPE.TestKit.Tests": {
       "frameworks": ["net9.0"],
-      "minPassed": 150
+      "minPassed": 163
     },
     "NOPE.Tools.Tests": {
       "frameworks": ["net9.0"],

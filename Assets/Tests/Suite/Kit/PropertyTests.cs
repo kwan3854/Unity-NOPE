@@ -134,6 +134,37 @@ namespace NOPE.Tests.Suite.Kit
             Assert.AreEqual(int.MinValue, new NamedFunc<int, int>("overflow", x => x).Invoke(int.MinValue));
         }
 
+        /// <summary>
+        /// A failing property prints its seed; the same seed must give the same functions on every
+        /// runtime, so their names are pinned for the default seed.
+        /// </summary>
+        [Test]
+        public void Gens_IntFunc_AndIntBinder_GiveTheGoldenFunctionsForTheDefaultSeed()
+        {
+            var rng = new Rng(Property.DefaultSeed);
+            var names = new List<string>();
+            for (var i = 0; i < 12; i++)
+            {
+                names.Add(Gens.IntFunc(rng).Name);
+            }
+
+            for (var i = 0; i < 3; i++)
+            {
+                names.Add(Gens.IntBinder(rng).Name);
+            }
+
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    "x => x ^ 4", "x => x * 4 + 1", "x => x * -4 + 1", "x => -3 - x", "x => x ^ 3", "x => x ^ 0",
+                    "x => x + -1", "x => x ^ 3", "x => x + -2", "x => x * 1 + 1", "x => x + -1", "x => x ^ -4",
+                    "x => x % 2 == 0 ? Failure(\"div2:\" + x) : Success((x => -3 - x)(x))",
+                    "x => x % 3 == 0 ? Failure(\"div3:\" + x) : Success((x => x + 4)(x))",
+                    "x => x % 3 == 0 ? Failure(\"div3:\" + x) : Success((x => x ^ -1)(x))",
+                },
+                names);
+        }
+
         [Test]
         public void Gens_IntBinder_FailsForMultiplesOfItsDivisor()
         {
