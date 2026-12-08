@@ -319,7 +319,9 @@ AllocMeasurement measured = AllocAssert.Measured(() => …);   // for recording:
 | Runtime | Measurement | Resolution |
 |---|---|---|
 | .NET (CoreCLR), and Unity 7 on CoreCLR | `GC.GetAllocatedBytesForCurrentThread()` delta over 64 calls after 16 warm-up calls | bytes of the calling thread, exact: zero and exact numbers (`MapSafe`, synchronous: 104 B per call today) |
-| Unity Mono, IL2CPP | The GC.Alloc recorder of the Unity Test Framework (`Is.AllocatingGCMemory()`), filtered to the calling thread; for the size the profiler counter "GC Allocated In Frame" | allocates / does not allocate, exact for the thread; bytes of every thread, so a number is the smallest of repeated measurements |
+| Unity Mono, IL2CPP | The GC.Alloc recorder of the profiler, filtered to the calling thread (what `Is.AllocatingGCMemory()` of the Unity Test Framework uses); for the size the profiler counter "GC Allocated In Frame" | allocates / does not allocate; bytes of every thread, so a number is the smallest of repeated measurements |
+
+Next to a thread that allocates, the recorder sometimes counts one sample of that thread although it is filtered (measured in the 6000.0 editor: in up to 11% of the measurements, and in most measurements of a millisecond now and then). `AllocAssert` therefore repeats a measurement that has fewer samples than calls until one has none or at least one per call. `Zero_IsNotDisturbedByAnotherThreadThatAllocates` in the kit's self-tests runs the assertions next to such a thread.
 
 The suite (#72) asserts exact bytes on .NET and "nothing" or "something" in Unity, and records the Unity bytes in [allocation-baseline.md](allocation-baseline.md). How a case is written: [README.md](README.md#the-allocation-suite).
 

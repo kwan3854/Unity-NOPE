@@ -140,6 +140,7 @@ The runner configuration that allocation tests need (agreed on #43, measured in 
 |---|---|---|
 | Editor (Mono, Unity 7 CoreCLR) | `-releaseCodeOptimization` | `scripts/test-mono`, `scripts/test-coreclr`; `customParameters` of the Mono jobs in `unity-tests.yml` |
 | Test player (Mono, IL2CPP, Unity 7 CoreCLR) | A development player (the profiler records allocations only there) whose C# is compiled with `-optimize+` | `StandaloneTestPlayerBuildModifier` adds `-optimize+` to the additional compiler arguments of the Standalone target for the test build and restores the setting afterwards |
+| Non-development test player, only as the evidence that the suite fails where nothing is recorded | `scripts/test-il2cpp --non-development` (with `--backend Mono2x` for Mono); never a CI job | `-nopeNonDevelopmentPlayer` makes `StandaloneTestPlayerBuildModifier` drop the development options; the script takes `com.unity.inputsystem` out of the manifest for the run, because its test hooks do not compile in such a player, and puts the manifest back |
 
 To regenerate the baseline, set `NOPE_ALLOCATION_BASELINE` to the path of the file and run the suite: on .NET it writes every row, the .NET columns and the notes; a Unity run fills the column of its runtime (the commands are in the file). Without the variable nothing is written.
 

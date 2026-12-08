@@ -58,10 +58,10 @@ namespace NOPE.Tests.Suite.Allocation
         protected const string Enumerator = "the enumerator of the sequence, behind IEnumerable<T>";
 
         /// <summary>What MapSafe and BindSafe allocate on success: they pass a lambda to Result.Of.</summary>
-        protected const string SafeClosure = "a closure over the callback and the result (40 B) and its delegate (64 B)";
+        protected const string SafeClosure = "a closure over the callback and the result (40 B) and its delegate (64 B) (#99)";
 
         /// <summary>What MapSafe and BindSafe allocate on failure, where the lambda is never created.</summary>
-        protected const string SafeClosureOnFailure = "the closure of the success path: the compiler creates it before the result is checked";
+        protected const string SafeClosureOnFailure = "the closure of the success path: the compiler creates it before the result is checked (#99)";
 
         /// <summary>The difference of the Awaitable flavor in Unity on a path that leaves an input task alone (#60).</summary>
         protected const string NotAwaited =
@@ -215,7 +215,19 @@ namespace NOPE.Tests.Suite.Allocation
 #if UNITY_5_3_OR_NEWER
             var expected = allocCase.AllocatesOn(Unity, awaitable);
             var measured = AllocAssert.Measured(allocCase.Action);
-            AllocationBaseline.Record(section, allocCase, measured);
+            if (AllocationBaseline.TargetPath != null)
+            {
+                // For the baseline: on Mono and IL2CPP the byte counter also counts the other threads, so the bytes
+                // of a case that allocates are the smallest of some more measurements.
+                for (var i = 0; i < 4 && measured.Allocated && measured.HasBytes; i++)
+                {
+                    var again = AllocAssert.Measured(allocCase.Action);
+                    if (again.Allocated && again.HasBytes && again.TotalBytes < measured.TotalBytes) measured = again;
+                }
+
+                AllocationBaseline.Record(section, allocCase, measured);
+            }
+
             if (measured.Allocated == expected) return;
             throw new AssertionException(allocCase.Name + (measured.Allocated
                 ? " allocated " + measured + ", expected no allocation"

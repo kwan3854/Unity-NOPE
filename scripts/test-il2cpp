@@ -33,6 +33,8 @@ Options:
   --debug-code            Pass -debugCodeOptimization and omit -optimize+ (use Debug C# compilation)
   --non-development       Build a non-development player. Not a test configuration: Mono and IL2CPP
                           record no allocations there, so the allocation tests fail (their canary).
+                          Takes com.unity.inputsystem out of the manifest for the run: its test hooks
+                          do not compile in such a player.
   --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
   --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
   --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
@@ -116,6 +118,10 @@ backup_project_settings "$REPO_ROOT"
 
 if [ -n "$DEFINES_OVERRIDE" ]; then
     apply_standalone_defines "$REPO_ROOT" "$DEFINES_OVERRIDE"
+fi
+
+if [ "$NON_DEVELOPMENT" = "1" ]; then
+    remove_package_for_this_run "$REPO_ROOT" "com.unity.inputsystem"
 fi
 
 EXT=$(default_player_extension "$BUILD_TARGET")

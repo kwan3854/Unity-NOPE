@@ -13,10 +13,11 @@ allocates more, or less, fails a test and has to change this file in the same co
 - **.NET 8**, **.NET 9**: `GC.GetAllocatedBytesForCurrentThread`, exact. The suite asserts the number to the byte,
   per target framework where they differ.
 - **Unity** columns: the suite asserts *nothing* or *something*, and the number is recorded with it. Mono and
-  IL2CPP: the GC.Alloc recorder of the Unity Test Framework, and for the bytes the profiler counter "GC Allocated
-  In Frame". CoreCLR: the counter of .NET. Object headers differ between runtimes, so the bytes differ where the
-  objects are the same. Where a Unity runtime allocates and .NET does not, or the other way round, the Notes
-  column says why.
+  IL2CPP: the GC.Alloc recorder of the profiler for the calling thread, and for the bytes the profiler counter
+  "GC Allocated In Frame", which counts every thread (the number is the smallest of repeated measurements).
+  CoreCLR: the counter of .NET. Object headers differ between runtimes, so the bytes differ where the objects
+  are the same. Where a Unity runtime allocates and .NET does not, or the other way round, the Notes column
+  says why.
 - Editor and player of one Unity version and scripting backend share a column: they run the same code, and the
   suite passes with the same expectations in both.
 - Unity runs with optimized C# (editor: `-releaseCodeOptimization`; test players: `-optimize+`, added by the test
@@ -137,7 +138,7 @@ cases generate.
 | `Result.Combine(Result<Unit, E>[])` | all success, an existing array | 0 | 0 | |
 | `Result.Combine(Result<Unit, E>[])` | a failure, an existing array | 0 | 0 | |
 | `Result.Combine(Result<Unit, E>[])` | all success, six arguments | 120 | 120 | six arguments: the compiler allocates the params array at the call |
-| `Result.CombineValues(Result<T, E>[])` | all success, an existing array | 88 | 88 | the array of the values, built with LINQ |
+| `Result.CombineValues(Result<T, E>[])` | all success, an existing array | 88 | 88 | the array of the values, built with LINQ (#100) |
 | `Result.CombineValues(Result<T, E>[])` | a failure, an existing array | 0 | 0 | |
 | `Result.CombineValues(Result<T1, E>, Result<T2, E>)` | all success | 0 | 0 | |
 | `Result.CombineValues(Result<T1, E>, Result<T2, E>)` | a failure | 0 | 0 | |
@@ -183,8 +184,8 @@ cases generate.
 | `Result<T, E>.op_Inequality(Result<T, E>, Result<T, E>)` | different | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>)` | success | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>)` | failure | 0 | 0 | |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | success, the predicate holds | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | success, the predicate fails | 0 | 0 | |
@@ -195,8 +196,8 @@ cases generate.
 | `ResultExtensions.Map(Result<TOriginal, E>, Func<TOriginal, TNew>)` | failure | 0 | 0 | |
 | `ResultExtensions.MapError(Result<T, E1>, Func<E1, E2>)` | success | 0 | 0 | |
 | `ResultExtensions.MapError(Result<T, E1>, Func<E1, E2>)` | failure | 0 | 0 | |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, TResult>)` | success | 0 | 0 | |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, TResult>)` | failure | 0 | 0 | |
@@ -386,14 +387,14 @@ cases generate.
 | `ResultExtensions.Bind(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)` | failure | 0 | 0 | |
 | `ResultExtensions.Bind(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>)` | success | 0 | 0 | |
 | `ResultExtensions.Bind(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>)` | failure | 0 | 0 | |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | success, the predicate holds | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | success, the predicate fails | 0 | 0 | |
@@ -422,14 +423,14 @@ cases generate.
 | `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, E2>)` | failure | 0 | 0 | |
 | `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, UniTask<E2>>)` | success | 0 | 0 | |
 | `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, UniTask<E2>>)` | failure | 0 | 0 | |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | the selector throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | success | 104 | 104 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | failure | 40 | 40 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | the selector throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, UniTask<TResult>>)` | success | 0 | 0 | |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, UniTask<TResult>>)` | failure | 0 | 0 | |
@@ -702,14 +703,14 @@ cases generate.
 | `ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)` | failure | 176 | 176 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>)` | success | 176 | 176 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>)` | failure | 88 | 88 | |
-| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 648 | 648 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 216 | 216 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 648 | 648 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 216 | 216 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 280 | 280 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 216 | 216 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 280 | 280 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 216 | 216 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 560 | 560 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 128 | 128 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 560 | 560 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 128 | 128 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | success, the predicate holds | 256 | 256 | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | success, the predicate fails | 256 | 256 | |
@@ -738,14 +739,14 @@ cases generate.
 | `ResultExtensions.MapError(Awaitable<Result<T, E1>>, Func<E1, E2>)` | failure | 176 | 176 | |
 | `ResultExtensions.MapError(Result<T, E1>, Func<E1, Awaitable<E2>>)` | success | 88 | 88 | |
 | `ResultExtensions.MapError(Result<T, E1>, Func<E1, Awaitable<E2>>)` | failure | 168 | 168 | |
-| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 528 | 528 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 216 | 216 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 528 | 528 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 216 | 216 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | the selector throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 280 | 280 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 216 | 216 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 280 | 280 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 216 | 216 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 440 | 440 | a closure over the callback and the result (40 B) and its delegate (64 B) |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 128 | 128 | the closure of the success path: the compiler creates it before the result is checked |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 440 | 440 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 128 | 128 | the closure of the success path: the compiler creates it before the result is checked (#99) |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | the selector throws | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, Awaitable<TResult>>)` | success | 248 | 248 | |
 | `ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, Awaitable<TResult>>)` | failure | 248 | 248 | |

@@ -17,10 +17,14 @@ namespace NOPE.Tests.Suite.Allocation
             AllocAssert.Allocates(() => Keep(new int[4]), "new int[4]");
         }
 
-        /// <summary>The numbers of the suite describe optimized code; see <see cref="AllocationRun.UnoptimizedCode"/>.</summary>
+        /// <summary>
+        /// The numbers of the suite describe optimized code; see <see cref="AllocationRun.UnoptimizedCode"/>.
+        /// The canary comes first: where nothing is recorded, unoptimized code would look optimized.
+        /// </summary>
         [Test]
         public void Measurement_RunsOnOptimizedCode()
         {
+            AllocAssert.EnsureMeasurementWorks();
             Assert.That(AllocAssert.OptimizedCode, Is.True, AllocationRun.UnoptimizedCode);
         }
     }

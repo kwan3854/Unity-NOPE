@@ -122,7 +122,7 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("all success", () => Keep(Result.CombineValues(Ok, Ok, Ok, Ok, Ok)))
                     .Zero("a failure", () => Keep(Result.CombineValues(Ok, Ok, Ok, Ok, Err))),
                 Member("Result.CombineValues(Result<T, E>[])")
-                    .Bytes(88, "all success, an existing array", () => Keep(Result.CombineValues(Oks))).Note("the array of the values, built with LINQ")
+                    .Bytes(88, "all success, an existing array", () => Keep(Result.CombineValues(Oks))).Note("the array of the values, built with LINQ (#100)")
                     .Zero("a failure, an existing array", () => Keep(Result.CombineValues(OksAndAnErr))));
         }
 

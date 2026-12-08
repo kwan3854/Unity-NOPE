@@ -279,9 +279,23 @@ restore_project_settings() {
     fi
 }
 
+restore_package_manifest() {
+    if [ -n "${NOPE_MANIFEST_BACKUP:-}" ] && [ -f "$NOPE_MANIFEST_BACKUP" ]; then
+        cp "$NOPE_MANIFEST_BACKUP" "$NOPE_MANIFEST_TARGET"
+        rm -f "$NOPE_MANIFEST_BACKUP"
+        NOPE_MANIFEST_BACKUP=""
+    fi
+    if [ -n "${NOPE_PACKAGES_LOCK_BACKUP:-}" ] && [ -f "$NOPE_PACKAGES_LOCK_BACKUP" ]; then
+        cp "$NOPE_PACKAGES_LOCK_BACKUP" "$NOPE_PACKAGES_LOCK_TARGET"
+        rm -f "$NOPE_PACKAGES_LOCK_BACKUP"
+        NOPE_PACKAGES_LOCK_BACKUP=""
+    fi
+}
+
 cleanup_all() {
     stop_active_player
     restore_project_settings
+    restore_package_manifest
 }
 
 register_cleanup_traps() {
@@ -315,6 +329,44 @@ backup_project_settings() {
         cp "$_ps_file" "$NOPE_PROJECT_SETTINGS_BACKUP"
         register_cleanup_traps
     fi
+}
+
+# Takes one package out of Packages/manifest.json for this run; the cleanup puts the manifest and the lock file
+# back. Used for the non-development player: with test assemblies it does not compile with
+# com.unity.inputsystem 1.20.0, whose test hooks need a development build (test-architecture.md, section 8).
+remove_package_for_this_run() {
+    _project_dir="$1"
+    _package="$2"
+    _manifest="$_project_dir/Packages/manifest.json"
+    _lock="$_project_dir/Packages/packages-lock.json"
+
+    if [ ! -f "$_manifest" ]; then
+        echo "Error: manifest not found at '$_manifest'." >&2
+        return 1
+    fi
+    if ! grep -q "\"$_package\"" "$_manifest"; then
+        return 0
+    fi
+
+    if [ -z "${NOPE_MANIFEST_BACKUP:-}" ]; then
+        NOPE_MANIFEST_TARGET="$_manifest"
+        NOPE_MANIFEST_BACKUP=$(mktemp "${TMPDIR:-/tmp}/nope-manifest.XXXXXX")
+        cp "$_manifest" "$NOPE_MANIFEST_BACKUP"
+        if [ -f "$_lock" ]; then
+            NOPE_PACKAGES_LOCK_TARGET="$_lock"
+            NOPE_PACKAGES_LOCK_BACKUP=$(mktemp "${TMPDIR:-/tmp}/nope-packages-lock.XXXXXX")
+            cp "$_lock" "$NOPE_PACKAGES_LOCK_BACKUP"
+        fi
+        register_cleanup_traps
+    fi
+
+    # One dependency per line, and not the last one of the object: removing the line keeps the JSON valid.
+    grep -v "^[[:space:]]*\"$_package\"[[:space:]]*:.*,[[:space:]]*$" "$NOPE_MANIFEST_BACKUP" > "$_manifest"
+    if grep -q "\"$_package\"" "$_manifest"; then
+        echo "Error: could not take '$_package' out of '$_manifest'." >&2
+        return 1
+    fi
+    echo "[NOPE] Temporarily removed $_package from Packages/manifest.json"
 }
 
 apply_standalone_defines() {

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using NOPE.TestKit;
 using NUnit.Framework;
 
@@ -51,6 +52,42 @@ namespace NOPE.Tests.Suite.Kit
             AllocAssert.Zero(() => cache = cache ?? new object(), "a value that is created once");
 
             Assert.IsNotNull(cache);
+        }
+
+        /// <summary>
+        /// An allocation assertion is about the calling thread. .NET counts per thread. Unity's recorder is
+        /// filtered to the thread, but next to a thread that allocates it sometimes counts one of that thread's
+        /// samples, so AllocAssert repeats a measurement that has fewer samples than calls. The other thread
+        /// here allocates until the assertions are done; nothing waits for it.
+        /// </summary>
+        [Test]
+        public void Zero_IsNotDisturbedByAnotherThreadThatAllocates()
+        {
+            var stop = 0;
+            var other = new Thread(() =>
+            {
+                object keep = null;
+                while (Volatile.Read(ref stop) == 0) keep = new byte[48];
+                GC.KeepAlive(keep);
+            });
+            other.IsBackground = true;
+            other.Start();
+            try
+            {
+                for (var i = 0; i < 100; i++)
+                {
+                    AllocAssert.Zero(() => _counter++, "the counter, next to a thread that allocates");
+                }
+
+                Assert.IsFalse(AllocAssert.Measured(() => _counter++).Allocated);
+                AllocAssert.Allocates(() => _sink = new object(), "new object()");
+                Assert.IsTrue(AllocAssert.Measured(() => _sink = new object()).Allocated);
+            }
+            finally
+            {
+                Volatile.Write(ref stop, 1);
+                other.Join();
+            }
         }
 
         [Test]
