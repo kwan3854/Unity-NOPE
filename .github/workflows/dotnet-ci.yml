@@ -225,8 +225,8 @@ jobs:
         run: python3 -B ../.github/scripts/suite_gates_scope.py --base HEAD^1 --event "$GITHUB_EVENT_NAME" --github-output "$GITHUB_OUTPUT"
       - name: Measure mutation score and coverage (Stryker.NET once, coverlet five times, both builds)
         id: measure
-        # Branch coverage of the asynchronous code varies between runs (the legacy tests still use real delays):
-        # one run fell a branch below the lowest of the baseline's five. The gate takes the highest of five.
+        # Branch coverage of the asynchronous code varies between runs (the legacy tests still use real delays, #139):
+        # the gate takes the highest of five runs, the baseline holds the lowest of its twenty.
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outputs.measure == 'true' }}
         run: |
           rm -rf artifacts/suite-gates

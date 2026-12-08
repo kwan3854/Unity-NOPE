@@ -20,8 +20,10 @@ namespace NOPE.Tools.Measure
     ///            survived and uncovered mutants and the score. --survivors also lists every mutant that
     ///            no test noticed. --report summarizes an existing mutation-report.json instead of running.
     /// baseline   Runs everything for the targets unitask and awaitable and writes docs/testing/baseline.json.
-    ///            Coverage and mutation run 5 times each by default (--runs, --mutation-runs); a number
-    ///            that differs between the runs is written as a range.
+    ///            Coverage runs 20 times and mutation 3 times by default (--runs, --mutation-runs); a number
+    ///            that differs between the runs is written as a range. The CI gate compares the highest of
+    ///            its 5 coverage runs with the lowest of these 20, so the branches of the legacy tests that
+    ///            only some runs reach (#139) do not fail it.
     ///            --reuse-mutation takes the Stryker reports of earlier runs from dotnet/artifacts/measure.
     ///            --output writes the file elsewhere (the CI gates write their measurement next to the
     ///            committed baseline and compare the two, .github/scripts/check_baseline.py).
@@ -84,7 +86,7 @@ namespace NOPE.Tools.Measure
                 if (tests != "suite" && tests != "legacy") return Usage("unknown test selection: " + tests);
                 var filter = FilterOf(target, tests);
                 var configuration = Option(options, "--configuration", "Debug");
-                var runs = int.Parse(Option(options, "--runs", args[0] == "baseline" ? "5" : "1"), CultureInfo.InvariantCulture);
+                var runs = int.Parse(Option(options, "--runs", args[0] == "baseline" ? "20" : "1"), CultureInfo.InvariantCulture);
 
                 switch (args[0])
                 {
@@ -93,7 +95,7 @@ namespace NOPE.Tools.Measure
                     case "mutation":
                         return MutationCommand(repository, target, tests, filter, options.ContainsKey("--survivors"), Option(options, "--report", null));
                     case "baseline":
-                        var mutationRuns = int.Parse(Option(options, "--mutation-runs", "5"), CultureInfo.InvariantCulture);
+                        var mutationRuns = int.Parse(Option(options, "--mutation-runs", "3"), CultureInfo.InvariantCulture);
                         return BaselineCommand(repository, configuration, runs, mutationRuns, options.ContainsKey("--reuse-mutation"), Option(options, "--output", null));
                     default:
                         return Usage("unknown command: " + args[0]);
