@@ -1,0 +1,20 @@
+library: Optional 4.0.0 (nlkl/Optional: Option<T, TException>, Option<T>, GetValueOrNone)
+runtime: .NET 10.0.11 Arm64
+a/ok       -> Welcome Ann (Lv 7)
+a/badjson  -> Data was corrupted.
+a/invalid  -> Invalid profile: name is empty; level must be 1-100
+a/invalid accumulates all validation errors: yes
+a/404      -> Server error (404).
+a/offline  -> Check your connection.
+b/ann      -> Reward 100
+b/banned   -> Login failed: banned
+b/hoarder  -> Inventory full
+b/cancel (token fires during step 2): the task threw TaskCanceledException
+c/present  -> 0.5
+c/missing  -> 0.8
+c/garbage  -> 0.8
+alloc a/ok      :    320 B
+alloc a/invalid :    528 B
+alloc c/present :     24 B
+alloc c/missing :     24 B
+RESULT: all checks passed

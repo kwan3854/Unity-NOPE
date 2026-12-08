@@ -1,0 +1,48 @@
+=== PROBE 1 (NEGATIVE): CFE_VALUETASK_AMBIGUITY_PROBE (both CSharpFunctionalExtensions and CSharpFunctionalExtensions.ValueTasks imported) ===
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Common -> /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/Common/bin/Release/net10.0/PriorArt.Common.dll
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CfeValueTaskAmbiguityProbe.cs(15,15): error CS0121: The call is ambiguous between the following methods or properties: 'CSharpFunctionalExtensions.AsyncResultExtensionsRightOperand.Map<T, K, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.Task<K>>)' and 'CSharpFunctionalExtensions.ValueTasks.AsyncResultExtensionsRightOperand.Map<T, K, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.ValueTask<K>>)' [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CFE.csproj]
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CfeValueTaskAmbiguityProbe.cs(16,15): error CS0121: The call is ambiguous between the following methods or properties: 'CSharpFunctionalExtensions.AsyncResultExtensionsRightOperand.Bind<T, K, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.Task<CSharpFunctionalExtensions.Result<K, E>>>)' and 'CSharpFunctionalExtensions.ValueTasks.AsyncResultExtensionsRightOperand.Bind<T, K, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.ValueTask<CSharpFunctionalExtensions.Result<K, E>>>)' [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CFE.csproj]
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CfeValueTaskAmbiguityProbe.cs(17,15): error CS0121: The call is ambiguous between the following methods or properties: 'CSharpFunctionalExtensions.AsyncResultExtensionsRightOperand.Tap<T, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.Task>)' and 'CSharpFunctionalExtensions.ValueTasks.AsyncResultExtensionsRightOperand.Tap<T, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.ValueTask>)' [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CFE.csproj]
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CfeValueTaskAmbiguityProbe.cs(18,15): error CS0121: The call is ambiguous between the following methods or properties: 'CSharpFunctionalExtensions.AsyncResultExtensionsRightOperand.Ensure<T, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.Task<bool>>, E)' and 'CSharpFunctionalExtensions.ValueTasks.AsyncResultExtensionsRightOperand.Ensure<T, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.ValueTask<bool>>, E)' [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CFE.csproj]
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CfeValueTaskAmbiguityProbe.cs(19,15): error CS0121: The call is ambiguous between the following methods or properties: 'CSharpFunctionalExtensions.MaybeExtensions.Map<T, K>(CSharpFunctionalExtensions.Maybe<T>, System.Func<T, System.Threading.Tasks.Task<K>>)' and 'CSharpFunctionalExtensions.ValueTasks.MaybeExtensions.Map<T, K>(CSharpFunctionalExtensions.Maybe<T>, System.Func<T, System.Threading.Tasks.ValueTask<K>>)' [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CFE.csproj]
+
+Build FAILED.
+
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CfeValueTaskAmbiguityProbe.cs(15,15): error CS0121: The call is ambiguous between the following methods or properties: 'CSharpFunctionalExtensions.AsyncResultExtensionsRightOperand.Map<T, K, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.Task<K>>)' and 'CSharpFunctionalExtensions.ValueTasks.AsyncResultExtensionsRightOperand.Map<T, K, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.ValueTask<K>>)' [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CFE.csproj]
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CfeValueTaskAmbiguityProbe.cs(16,15): error CS0121: The call is ambiguous between the following methods or properties: 'CSharpFunctionalExtensions.AsyncResultExtensionsRightOperand.Bind<T, K, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.Task<CSharpFunctionalExtensions.Result<K, E>>>)' and 'CSharpFunctionalExtensions.ValueTasks.AsyncResultExtensionsRightOperand.Bind<T, K, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.ValueTask<CSharpFunctionalExtensions.Result<K, E>>>)' [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CFE.csproj]
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CfeValueTaskAmbiguityProbe.cs(17,15): error CS0121: The call is ambiguous between the following methods or properties: 'CSharpFunctionalExtensions.AsyncResultExtensionsRightOperand.Tap<T, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.Task>)' and 'CSharpFunctionalExtensions.ValueTasks.AsyncResultExtensionsRightOperand.Tap<T, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.ValueTask>)' [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CFE.csproj]
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CfeValueTaskAmbiguityProbe.cs(18,15): error CS0121: The call is ambiguous between the following methods or properties: 'CSharpFunctionalExtensions.AsyncResultExtensionsRightOperand.Ensure<T, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.Task<bool>>, E)' and 'CSharpFunctionalExtensions.ValueTasks.AsyncResultExtensionsRightOperand.Ensure<T, E>(CSharpFunctionalExtensions.Result<T, E>, System.Func<T, System.Threading.Tasks.ValueTask<bool>>, E)' [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CFE.csproj]
+/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CfeValueTaskAmbiguityProbe.cs(19,15): error CS0121: The call is ambiguous between the following methods or properties: 'CSharpFunctionalExtensions.MaybeExtensions.Map<T, K>(CSharpFunctionalExtensions.Maybe<T>, System.Func<T, System.Threading.Tasks.Task<K>>)' and 'CSharpFunctionalExtensions.ValueTasks.MaybeExtensions.Map<T, K>(CSharpFunctionalExtensions.Maybe<T>, System.Func<T, System.Threading.Tasks.ValueTask<K>>)' [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/CFE.csproj]
+    0 Warning(s)
+    5 Error(s)
+
+Time Elapsed 00:00:00.46
+exit_code=1
+
+=== PROBE 2 (POSITIVE CONTROL): CFE_VALUETASK_CONTROL_PROBE (exact same 6 calls without CSharpFunctionalExtensions.ValueTasks) ===
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Common -> /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/Common/bin/Release/net10.0/PriorArt.Common.dll
+  CFE -> /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/bin/Release/net10.0/CFE.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:00.48
+exit_code=0
+
+=== PROBE 3 (NORMAL BUILD): CFE.csproj Release default ===
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Common -> /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/Common/bin/Release/net10.0/PriorArt.Common.dll
+  CFE -> /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/prior-art-tasks/CFE/bin/Release/net10.0/CFE.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:00.48
+exit_code=0

@@ -1,0 +1,37 @@
+META	unity	6000.0.85f2
+META	backend	IL2CPP
+META	runtime	Mono Unity IL2CPP (Dec  8 2026 22:38:49)
+META	development	False
+META	libraries	Ardalis,CFE,ErrorOr,FluentResults,OneOf,Optional
+SMOKE	Ardalis	sync_result	OK	ok=42,status=NotFound
+SMOKE	Ardalis	validation	OK	status=Invalid,count=2
+SMOKE	Ardalis	optional	NA	Ardalis.Result has no Optional/Maybe type
+SMOKE	Ardalis	async_chain	OK	async=30
+SMOKE	Ardalis	async_cancel	OK	canceled (TaskCanceledException propagated)
+SMOKE	CFE	sync_result	OK	ok=42,err=404
+SMOKE	CFE	validation	OK	combined=a, b
+SMOKE	CFE	optional	OK	some=21,none=99
+SMOKE	CFE	async_chain	OK	async=30
+SMOKE	CFE	async_cancel	OK	completed: fail:TaskCanceledException
+SMOKE	CFE	valuetask_u7	NA	CFE netstandard2.0 asset has no ValueTask API
+SMOKE	ErrorOr	sync_result	OK	ok=42,err=E404
+SMOKE	ErrorOr	validation	OK	errors=2
+SMOKE	ErrorOr	optional	NA	ErrorOr has no Optional/Maybe type
+SMOKE	ErrorOr	async_chain	OK	async=30
+SMOKE	ErrorOr	async_cancel	OK	canceled (TaskCanceledException propagated)
+SMOKE	FluentResults	sync_result	OK	ok=42,err=missing
+SMOKE	FluentResults	validation	OK	errors=2
+SMOKE	FluentResults	optional	NA	FluentResults has no Optional/Maybe type
+SMOKE	FluentResults	async_chain	OK	async=30
+SMOKE	FluentResults	async_cancel	OK	completed: fail:ExceptionalError:A task was canceled.
+SMOKE	OneOf	sync_result	OK	ok=42,picked=False,err=404
+SMOKE	OneOf	validation	NA	OneOf has no built-in error accumulation
+SMOKE	OneOf	optional	OK	some=21,none=99
+SMOKE	OneOf	async_chain	OK	async=30
+SMOKE	OneOf	async_cancel	OK	canceled (TaskCanceledException propagated)
+SMOKE	Optional	sync_result	OK	ok=42,err=404
+SMOKE	Optional	validation	NA	Optional (nlkl) has no built-in error accumulation
+SMOKE	Optional	optional	OK	some=21,none=99
+SMOKE	Optional	async_chain	OK	async=30
+SMOKE	Optional	async_cancel	OK	canceled (TaskCanceledException propagated)
+DONE
