@@ -49,4 +49,6 @@ The test sources stay in `Assets/Tests` and are shared with Unity. Two Unity-onl
 - `[UnityTest]` (`tests/NOPE.Tests/Shims/UnityTestAttribute.cs`): an NUnit attribute that runs the returned `IEnumerator` to completion.
 - `UniTask.ToCoroutine/Delay/DelayFrame/WaitForSeconds/Run`: these depend on Unity's PlayerLoop or have Unity-only overloads, so the NuGet UniTask does not provide them. At build time `build/UnityTestSources.targets` copies the test files into `obj/` and redirects only those calls to `UniTaskCompat`. A `#line` directive keeps errors and stack traces pointing at the original file.
 
+The folders that are compiled are listed as `UnityTestFolder` items in `tests/NOPE.Tests/NOPE.Tests.csproj` (today `ResultTests` and `MaybeTests`, every subfolder included). The build fails if the list is empty or any folder has no `*.cs` file, so a renamed test folder cannot leave the gate running only the shim self-tests.
+
 So async tests still await truly pending work here (thread-pool continuations), but this run does not cover PlayerLoop/main-thread behavior. The Unity runs (Mono / IL2CPP) cover that.

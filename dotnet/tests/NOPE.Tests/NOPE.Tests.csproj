@@ -24,7 +24,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <UnityTestSource Include="$(NopeTestsDir)ResultTests/**/*.cs;$(NopeTestsDir)MaybeTests/**/*.cs" />
+    <!-- Folders under Assets/Tests whose *.cs files are compiled into this project (all subfolders).
+         Each one must contain at least one file, or the build fails (see build/UnityTestSources.targets). -->
+    <UnityTestFolder Include="ResultTests;MaybeTests" />
   </ItemGroup>
 
   <ItemGroup>
