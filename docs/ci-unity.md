@@ -37,14 +37,14 @@ The `.ulf` is what GameCI's current procedure produces with Unity Hub:
    - Linux: `~/.local/share/unity3d/Unity/Unity_lic.ulf`
 
    A license is not bound to a platform for this purpose: a `.ulf` made on macOS works on the Linux runners.
-4. After the secrets are set, **sign out of Unity Hub**. Hub 3.7.0 and later have no *Return license* action for Personal licenses; signing out is how a Personal seat is returned, so this Mac does not keep one.
+4. After the secrets are set, **sign out of Unity Hub**. Hub 3.7.0 and later have no *Return license* action for Personal licenses; signing out is how a Personal seat is returned, so this machine does not keep one.
 
 **A Mac that uses the Unity Licensing Client (the maintainer's setup).** On such a Mac, `~/Library/Unity/licenses/UnityEntitlementLicense.xml` exists and `/Library/Application Support/Unity/Unity_lic.ulf` does not. The entitlement file is the Licensing Client's record, not a `.ulf`. It is **not** a valid `UNITY_LICENSE` (the runner looks for `DeveloperData` in the legacy `.ulf` format), and the helper refuses it by name. Do step 2 above and check whether `Unity_lic.ulf` appears in `/Library/Application Support/Unity/`:
 
 - **It appears:** run the helper (next section).
 - **It does not appear:** GameCI says that some Personal license UIs cannot produce a `.ulf` and points to its [Discord](https://discord.gg/KcF25qStJU) for workarounds. The alternatives are:
   - A Plus/Pro serial (`UNITY_SERIAL`).
-  - GameCI's newer licensing code. It activates a Personal seat with only `UNITY_EMAIL` and `UNITY_PASSWORD` (the `personal` method in [`game-ci/cli`'s `activate.sh`](https://github.com/game-ci/cli/blob/main/dist/platforms/ubuntu/steps/activate.sh)), but it is not in a `unity-test-runner` release yet: v4.3.2 still needs `UNITY_LICENSE` or `UNITY_SERIAL`. Moving to it means a new action version and a change to the `Check Unity license secrets` condition.
+  - GameCI's newer licensing code. It activates a Personal seat with only `UNITY_EMAIL` and `UNITY_PASSWORD` (the `personal` method in [`game-ci/cli`'s `activate.sh`](https://github.com/game-ci/cli/blob/main/dist/platforms/ubuntu/steps/activate.sh)), but it is not in a `unity-test-runner` release yet: both v4.3.2 (pinned here) and v4.4.0 (the current `v4` tag) still need `UNITY_LICENSE` or `UNITY_SERIAL`. Moving to it means a new action version and a change to the `Check Unity license secrets` condition.
 
 **The old manual activation (`.alf` → `license.unity3d.com/manual` → `.ulf`) no longer works for Personal licenses.** Unity removed offline activation for Personal seats; the page answers "Offline activation is available only for Enterprise and Industry seats" (see the comments in the `activate.sh` linked above). GameCI's activation page no longer describes it.
 
@@ -53,9 +53,9 @@ The `.ulf` is what GameCI's current procedure produces with Unity Hub:
 The helper sets the three secrets with `gh secret set`. It needs `gh` signed in with admin access to the repository. Values never appear on screen, on a command line or in the shell history:
 
 - It finds the `.ulf` in the locations above, or takes a path.
-- It checks without printing anything that the file is XML with a `<License>` element and `DeveloperData`. It refuses `UnityEntitlementLicense.xml` and `.alf` files.
-- It prompts for the email, password and serial with echo off.
-- It sends every value to `gh secret set` on stdin and writes nothing to disk.
+- It checks without printing anything that the file is XML with a `<License>` element and a non-empty `DeveloperData` value (the runner takes the serial from it). It refuses `UnityEntitlementLicense.xml` and `.alf` files.
+- It prompts for the email, password and serial with echo off. Ctrl-C at a prompt stops it (exit 130), turns echo back on and changes nothing.
+- It sends every value to `gh secret set` on stdin and writes nothing to disk. It refuses to run with shell tracing on (`bash -x`, `SHELLOPTS=xtrace`).
 
 ```sh
 # 1. See what would be set (no prompts, no changes)
@@ -67,7 +67,7 @@ scripts/ci/set-unity-secrets.sh personal
 scripts/ci/set-unity-secrets.sh serial
 ```
 
-`--repo OWNER/REPO` selects another repository (the default is the current directory's). If the other license type's secret exists (`UNITY_SERIAL` for Personal, `UNITY_LICENSE` for a serial), the helper asks whether to delete it. Its tests (`scripts/ci/test-set-unity-secrets.sh`) run in the *Package gate* with a fake `gh` and sentinel values. They fail if a value shows up in the output or in any `gh` argument list.
+`--repo OWNER/REPO` selects another repository (the default is the current directory's). `--yes` skips only the first confirmation; the values are still prompted for. If the other license type's secret exists (`UNITY_SERIAL` for Personal, `UNITY_LICENSE` for a serial), the helper asks whether to delete it, even with `--yes`; `--delete-other` deletes it without asking. A stale `UNITY_SERIAL` takes precedence over a Personal `.ulf`, so delete it when switching to Personal. In `--dry-run`, if `gh secret list` fails (no admin access, for example), existing secrets are shown as `[unknown]` rather than `[new]`; a real run stops instead. Its tests (`scripts/ci/test-set-unity-secrets.sh`) run in the *Package gate* with a fake `gh` and sentinel values. They fail if a value shows up in the output or in any `gh` argument list.
 
 ### First run
 
@@ -88,8 +88,8 @@ gh run watch --repo kwan3854/Unity-NOPE "$(gh run list --repo kwan3854/Unity-NOP
 
 If a job fails during activation:
 
-- "no available seats": a seat is still held, for example by an interrupted job or by Unity Hub on this Mac. Sign out of Unity Hub, or release the activation in [Unity ID](https://id.unity.com/), then re-run (GameCI: *Returning a license*).
-- "License File was corrupted" or a serial error: `UNITY_LICENSE` is not a Personal `.ulf`. Run the helper again with the right file.
+- "no available seats": a seat is still held, for example by an interrupted job or by Unity Hub on this machine. Sign out of Unity Hub, or release the activation in [Unity ID](https://id.unity.com/), then re-run (GameCI: *Returning a license*).
+- "There was an error while trying to activate the Unity license" after several retries (v4.3.2 retries 5 times with doubling delays from 15 s, about 8 minutes): the serial was rejected. With `UNITY_LICENSE`, v4.3.2 takes the serial from the file's `DeveloperData` without checking it, so a file that is not a Personal `.ulf`, or a stale `UNITY_SERIAL`, ends here. Run the helper again with the right file (it checks `DeveloperData`) and delete a stale `UNITY_SERIAL`.
 
 **After the first green run.** The coordinator makes this check required on `develop` and `main`, by its exact name:
 

@@ -22,8 +22,11 @@ cat > "$WORK/bin/gh" <<'EOF'
 # Fake gh: records each call's arguments and a hash of what arrived on stdin.
 case "$1 $2" in
   "repo view") echo "example/fake-repo" ;;
-  "secret list") printf '%s' "${FAKE_EXISTING:-}" | tr ' ' '\n' ;;
-  "secret set") printf 'set %s stdin=%s args=%s\n' "$3" "$(shasum -a 256 | cut -c1-16)" "$*" >> "$GH_LOG" ;;
+  "secret list") [ -z "${FAKE_LIST_FAIL:-}" ] || exit 1; printf '%s' "${FAKE_EXISTING:-}" | tr ' ' '\n' ;;
+  "secret set")
+    h=$(shasum -a 256 | cut -c1-16)
+    [ "$3" != "${FAKE_FAIL_SET:-}" ] || exit 1
+    printf 'set %s stdin=%s args=%s\n' "$3" "$h" "$*" >> "$GH_LOG" ;;
   "secret delete") printf 'delete %s args=%s\n' "$3" "$*" >> "$GH_LOG" ;;
   *) echo "fake gh: unexpected call: $*" >&2; exit 2 ;;
 esac
@@ -48,14 +51,16 @@ run() {
   : > "$WORK/gh.log"
   printf '%b' "$input" > "$WORK/input"
   set +e
-  OUT=$(PATH="$WORK/bin:$PATH" GH_LOG="$WORK/gh.log" SET_UNITY_SECRETS_INPUT="$WORK/input" HOME="$WORK/home" \
-        "$SCRIPT" "$@" 2>&1)
+  : > "$WORK/trace.fd5"
+  OUT=$(PATH="$WORK/bin:$PATH" GH_LOG="$WORK/gh.log" SET_UNITY_SECRETS_INPUT="${INPUT_OVERRIDE:-$WORK/input}" \
+        HOME="$WORK/home" SET_UNITY_SECRETS_ULF_CANDIDATES="${CANDIDATES:-$WORK/home/.local/share/unity3d/Unity/Unity_lic.ulf}" \
+        ${RUN_PREFIX:-} "$SCRIPT" "$@" 2>&1 5>>"$WORK/trace.fd5")
   CODE=$?
   set -e
   LOG=$(cat "$WORK/gh.log")
-  local leak=""
+  local leak="" trace; trace=$(cat "$WORK/trace.fd5")
   for s in "$EMAIL" "$PASSWORD" "$SERIAL" "$LICENSE_MARK"; do
-    case "$OUT$LOG" in *"$s"*) leak="$leak $s" ;; esac
+    case "$OUT$LOG$trace" in *"$s"*) leak="$leak $s" ;; esac
   done
   if [ -n "$leak" ]; then fail "$name: secret value leaked:$leak" "$OUT"; return 0; fi
   if [ "$CODE" != "$expected" ]; then fail "$name: exit $CODE, expected $expected" "$OUT"; return 0; fi
@@ -116,15 +121,123 @@ if command -v python3 >/dev/null 2>&1; then
 fi
 run "missing file refused" 1 "" -- --dry-run personal "$WORK/nope.ulf"
 
-# --- discovery in the documented Linux location (skipped where a real macOS one exists)
-if [ ! -e "/Library/Application Support/Unity/Unity_lic.ulf" ]; then
-  mkdir -p "$WORK/home/.local/share/unity3d/Unity"
-  cp "$ULF" "$WORK/home/.local/share/unity3d/Unity/Unity_lic.ulf"
-  run "finds ~/.local/share/unity3d/Unity/Unity_lic.ulf" 0 "" -- --dry-run personal
-  expect_out "discovered path reported" "$WORK/home/.local/share/unity3d/Unity/Unity_lic.ulf"
-  rm -rf "$WORK/home/.local"
-  run "no .ulf anywhere: refused with the Hub hint" 1 "" -- --dry-run personal
-  expect_out "Hub hint" "Get a free personal license"
+# --- discovery (the candidate list is replaced, so no real license file is ever looked at)
+mkdir -p "$WORK/home/.local/share/unity3d/Unity"
+cp "$ULF" "$WORK/home/.local/share/unity3d/Unity/Unity_lic.ulf"
+run "finds ~/.local/share/unity3d/Unity/Unity_lic.ulf" 0 "" -- --dry-run personal
+expect_out "discovered path reported" "$WORK/home/.local/share/unity3d/Unity/Unity_lic.ulf"
+rm -rf "$WORK/home/.local"
+run "no .ulf anywhere: refused with the Hub hint" 1 "" -- --dry-run personal
+expect_out "Hub hint" "Get a free personal license"
+
+# --- shell tracing cannot print values (bash -x, exported SHELLOPTS, BASH_ENV, BASH_XTRACEFD)
+printf 'set -x\n' > "$WORK/bash_env"
+for launcher in "bash -x" "env SHELLOPTS=xtrace bash" "env BASH_ENV=$WORK/bash_env bash" \
+                "env BASH_XTRACEFD=5 bash -x" "env SHELLOPTS=xtrace BASH_XTRACEFD=5 bash"; do
+  RUN_PREFIX="$launcher" run "personal under '$launcher'" 0 "y\n$EMAIL\n$PASSWORD\n" -- personal "$ULF"
+  expect_log "under '$launcher': secrets still set" "set UNITY_PASSWORD stdin=$(hash_of "$PASSWORD")"
+  FAKE_EXISTING="UNITY_LICENSE" RUN_PREFIX="$launcher" run "serial under '$launcher'" 0 \
+    "y\n$EMAIL\n$PASSWORD\n$SERIAL\nn\n" -- serial
+done
+if [ -x /bin/bash ]; then
+  RUN_PREFIX="/bin/bash -x" run "personal under '/bin/bash -x' ($(/bin/bash -c 'echo $BASH_VERSION'))" 0 \
+    "y\n$EMAIL\n$PASSWORD\n" -- personal "$ULF"
+fi
+
+# --- --yes never deletes; --delete-other does
+FAKE_EXISTING="UNITY_SERIAL" run "--yes keeps UNITY_SERIAL when the question gets no yes" 0 \
+  "$EMAIL\n$PASSWORD\n" -- --yes personal "$ULF"
+case "$LOG" in *delete*) fail "--yes deleted UNITY_SERIAL" "$LOG" ;; *) ok "--yes did not delete" ;; esac
+expect_out "kept message" "Kept UNITY_SERIAL"
+FAKE_EXISTING="UNITY_SERIAL" run "--yes still asks before deleting" 0 "$EMAIL\n$PASSWORD\ny\n" -- --yes personal "$ULF"
+expect_log "deleted after an explicit yes" "delete UNITY_SERIAL"
+FAKE_EXISTING="UNITY_SERIAL" run "--delete-other deletes without the question" 0 "$EMAIL\n$PASSWORD\n" -- --yes --delete-other personal "$ULF"
+expect_log "deleted with --delete-other" "delete UNITY_SERIAL args=secret delete UNITY_SERIAL --repo example/fake-repo"
+run "--delete-other with nothing to delete" 0 "y\n$EMAIL\n$PASSWORD\n" -- --delete-other personal "$ULF"
+case "$LOG" in *delete*) fail "deleted a secret that does not exist" "$LOG" ;; *) ok "nothing to delete" ;; esac
+
+# --- dry run when the secrets cannot be listed: [unknown], not [new]
+FAKE_LIST_FAIL=1 run "dry run with a failing gh secret list" 0 "" -- --dry-run personal "$ULF"
+expect_out "warning about the listing" "Warning: cannot list the secrets of example/fake-repo"
+expect_out "state is unknown" "UNITY_EMAIL <- prompted, not echoed [unknown]"
+case "$OUT" in *"[new]"*) fail "reported [new] without a listing" "$OUT" ;; *) ok "no [new] without a listing" ;; esac
+FAKE_LIST_FAIL=1 run "real run with a failing gh secret list stops before prompting" 1 "y\n$EMAIL\n$PASSWORD\n" -- personal "$ULF"
+expect_no_log "failing listing: no gh changes"
+
+# --- empty or short DeveloperData
+printf '<?xml version="1.0"?><root><License><DeveloperData Value=""/></License></root>\n' > "$WORK/empty.ulf"
+run "empty DeveloperData refused" 1 "" -- --dry-run personal "$WORK/empty.ulf"
+expect_out "empty DeveloperData message" "has no DeveloperData element with a value"
+
+# --- no terminal; a failure partway through
+INPUT_OVERRIDE="$WORK/no-such-tty" run "no terminal: a clear message" 1 "" -- personal "$ULF"
+expect_out "no terminal message" "no terminal to prompt on"
+FAKE_FAIL_SET=UNITY_PASSWORD run "a failing gh secret set names what was already set" 1 "y\n$EMAIL\n$PASSWORD\n" -- personal "$ULF"
+expect_out "partial failure message" "gh secret set UNITY_PASSWORD failed. Already set in this run: UNITY_LICENSE UNITY_EMAIL. Run the helper again"
+
+# --- help ends with the doc reference, not with script lines
+run "help" 0 "" -- --help
+case "$OUT" in *"set -euo"*|*"set +x"*) fail "help prints script lines" "$OUT" ;; *) ok "help is only the comment block" ;; esac
+
+# --- Ctrl-C at a prompt: the script ends at once (exit 130), nothing is set, and terminal echo is on
+# again for the caller. The caller is a non-interactive sh in a real pty that prints `stty -a` afterwards.
+if command -v python3 >/dev/null 2>&1; then
+  for sh_path in bash /bin/bash; do
+    command -v "$sh_path" >/dev/null 2>&1 || continue
+    for at in confirm email password; do
+      : > "$WORK/gh.log"
+      result=$(PATH="$WORK/bin:$PATH" GH_LOG="$WORK/gh.log" SET_UNITY_SECRETS_ULF_CANDIDATES="$ULF" \
+        python3 - "$sh_path" "$SCRIPT" "$ULF" "$at" "$EMAIL" <<'PY' 2>&1 || true
+import os, re, sys, time, termios, fcntl, select, subprocess
+shell, script, ulf, at, email = sys.argv[1:6]
+master, slave = os.openpty()
+def setup():
+    os.setsid()
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+caller = '"$0" "$1" personal "$2"; echo "exit=$?"; stty -a'
+env = {k: v for k, v in os.environ.items() if k != "SET_UNITY_SECRETS_INPUT"}
+proc = subprocess.Popen(["/bin/sh", "-c", caller, shell, script, ulf], stdin=slave, stdout=slave,
+                        stderr=slave, preexec_fn=setup, env=env)
+buf = b""
+def pump(until=None, t=10):
+    global buf
+    end = time.time() + t
+    while time.time() < end and not (until and until.encode() in buf):
+        r, _, _ = select.select([master], [], [], 0.1)
+        if r:
+            try:
+                buf += os.read(master, 4096)
+            except OSError:
+                return
+steps = {"confirm": [("[y/N]", b"")], "email": [("[y/N]", b"y\n"), ("email:", b"")],
+         "password": [("[y/N]", b"y\n"), ("email:", email.encode() + b"\n"), ("password:", b"")]}[at]
+for prompt, answer in steps:
+    pump(prompt)
+    os.write(master, answer)
+os.write(master, b"partial")
+pump(t=0.5)
+os.write(master, b"\x03")
+pump("lflags" if sys.platform == "darwin" else "echoe", t=10)
+try:
+    proc.wait(timeout=5)
+except subprocess.TimeoutExpired:
+    proc.kill()
+out = buf.decode(errors="replace")
+code = re.search(r"exit=([0-9]+)", out)
+flag = re.search(r"(?<![\w-])(-?echo)(?![\w])", out[out.find("exit="):] if code else "")
+print("exit={} echo={} partial_shown={}".format(code.group(1) if code else "none",
+      flag.group(1) if flag else "none", "partial" in out))
+PY
+)
+      # The confirmation is typed with echo on; the email and password never are.
+      expected="exit=130 echo=echo partial_shown=False"; [ "$at" = confirm ] && expected="exit=130 echo=echo"
+      case "$result" in
+        *"$expected"*) ok "Ctrl-C at the $at prompt under $sh_path: $result" ;;
+        *) fail "Ctrl-C at the $at prompt under $sh_path" "$result" ;;
+      esac
+      [ -z "$(cat "$WORK/gh.log")" ] && ok "Ctrl-C at the $at prompt: nothing set" || fail "Ctrl-C at $at: gh changed something"
+    done
+  done
 fi
 
 echo "test-set-unity-secrets: $PASSES passed, $FAILS failed"
