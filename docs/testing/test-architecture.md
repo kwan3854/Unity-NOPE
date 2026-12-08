@@ -172,6 +172,7 @@ For a family such as `Map`, the synchronous overload is the reference. An asynch
 | `CompletedFault`, `PendingFault` | yes | yes |
 | `CompletedCancel`, `PendingCancel` | yes | yes |
 | `SyncThrow` (throws before returning a task) | – | yes |
+| `SyncCancel` (throws `OperationCanceledException` before returning a task) | – | yes |
 
 For each case the driver:
 
@@ -183,7 +184,7 @@ For each case the driver:
 
 The failure messages name the defect: `completed before its source completed`, `invoked the callback before its source completed`, `completed before the callback's task completed (not awaited)`, `never completed`, `outcome X, sync overload gives Y`, `callback trace X, sync overload gives Y`.
 
-A family with the usual three asynchronous overloads has 67 cases per receiver value: 7 for (receiver, async callback), 6 × 3 for (task receiver, sync callback), 6 × 7 for (task receiver, async callback). `Result.Map` with three receiver values is 201 cases; they run in well under 0.2 s on every runtime.
+A family with the usual three asynchronous overloads has 74 cases per receiver value: 8 for (receiver, async callback), 6 × 3 for (task receiver, sync callback; the callback returns, throws or throws `OperationCanceledException`), 6 × 8 for (task receiver, async callback). `Result.Map` with four receiver values is 296 cases per flavor.
 
 ### 5.3 Driver shapes
 
@@ -250,6 +251,8 @@ Hand-written flavor-specific tests (pending-order tests, the explicit exceptions
 `UnityEngine.AwaitableDouble` is a small implementation of the surface NOPE and the kit use: `Awaitable`, `Awaitable<T>`, their awaiters and async method builders, `AwaitableCompletionSource`, `AwaitableCompletionSource<T>`. It runs continuations inline and **throws on a second await** of the same instance, so a library bug that awaits an input twice fails on .NET, where the real type would silently misbehave.
 
 Fidelity is not argued, it is tested: the identical test sources run against the double under `dotnet test` and against the real type in Unity. A difference between the two shows up as a test that passes on one side only, and the test-set equality gate (§10) makes sure both sides run the same tests. In the prototype all `Awaitable` tests agree between the double (.NET 9) and the real type (Mono, IL2CPP, Unity 7).
+
+The double reports one thing Unity does not: when an `async` `Awaitable` method faults and nobody reads the result, a finalizer raises `NOPE.AwaitableDouble.UnobservedAwaitable.UnobservedException` (not for a cancellation, and not for a fault set through a completion source, such as the kit's inputs). Gate 9 subscribes to it, so on .NET a dropped `Awaitable` fault fails the run; in Unity nothing reports it (§10).
 
 This has already caught one defect of the double. The first version turned an `OperationCanceledException` that ends an `async` method into a "canceled" state and threw a new exception on await. The real type rethrows the stored instance (measured in Unity 6000.0 Mono and Unity 7, see X7 of the contract). The probes for X7 failed against the double and passed in Unity until the double was corrected. #63 keeps this as a conformance list that runs on both sides: completed and pending results, exception, cancellation, exception identity (also for `OperationCanceledException`), inline continuation, single await.
 
@@ -339,13 +342,13 @@ Scope of the allocation suite (#72): the synchronous overloads with non-capturin
 
 ## 9. API → test coverage
 
-`dotnet/tools/ApiCoverage` (Mono.Cecil) lists every public method, property accessor and operator of the runtime assembly and searches the IL of the test assembly for a reference to it (`call`, `callvirt`, `newobj`, `ldftn`; generic instantiations are resolved to their definitions; compiler-generated lambda classes are scanned too).
+`dotnet/tools/ApiCoverage` (Mono.Cecil) lists every public method, property accessor and operator of the runtime assembly and searches the IL of the test assembly for a reference to it (`call`, `callvirt`, `newobj`, `ldftn`; generic instantiations are resolved to their definitions; compiler-generated lambda classes are scanned too; a `constrained.` call of an `Object` method on a struct, such as `maybe.GetHashCode()`, counts for the struct's override).
 
 - It runs once per flavor. `NOPE.TestKit`, `NOPE.Tests.Suite.Kit` and `NOPE.Tests.Suite.Allocation` do not count as test code.
 - Any unreferenced member fails the build and is printed with its full signature.
 - Exemptions live in a text file, one signature per line with an issue number.
 
-On the legacy suite the scan reports 166 of 202 members referenced (the 36 others are listed in the audit) and 0 of 121 for the `Awaitable` build.
+On the legacy suite the scan reports 168 of 202 members referenced (the 34 others are listed in the audit) and 0 of 121 for the `Awaitable` build. The audit's scan reported 166 and 36: it did not yet count constrained calls, and missed the legacy tests' calls of `GetHashCode()` on `Result` and `Maybe`.
 
 A reference is not an assertion. The scan guarantees that no overload is forgotten; the mutation-score gate guarantees that referenced code is actually checked. The scan reads the compiled assembly rather than `PublicAPI.Shipped.txt`, so it cannot drift from the code; the public API analyzer of #42 remains the gate for *changes* to the surface.
 
@@ -359,11 +362,11 @@ All gates run in the .NET job of #42 unless the last column says otherwise. "Bas
 | 2 | Mutants (Stryker.NET, level `Complete`), UniTask build | 72.4% killed | **no survivor outside the allowlist**; the allowlist holds at most 5% of the tested mutants of the build and 10% of those of one runtime file (score ≥ 95% / ≥ 90%) | .NET |
 | 3 | Mutants, `Awaitable` build | not measurable | as gate 2 | .NET |
 | 4 | Line / branch coverage (coverlet), each build | 77.6% / 60.8% | **≥ 99% / ≥ 95%** | .NET |
-| 5 | Public members without a test reference, each flavor | 36 / 121 | **0** | .NET |
+| 5 | Public members without a test reference, each flavor | 34 / 121 | **0** | .NET |
 | 6 | Flavor parity: every `X_UniTask_Y` test has an `X_Awaitable_Y` twin and vice versa, except names in a reviewed exceptions file | not applicable | 0 unmatched | .NET (`--list-tests` of both builds) |
 | 7 | Banned APIs in `Assets/Tests/Suite` (§3) | legacy tests: 142 calls (79 `UniTask.Yield`, 43 `UniTask.Delay`, 11 `DelayFrame`, 5 `Task.Delay`, 4 `UniTask.Run`), 132 `async Task` tests, 103 `[UnityTest]`s | 0 | .NET (`BannedApiAnalyzers`, plus a check for `async` test methods and `[UnityTest]` outside `UnitySmoke/`) |
 | 8 | `[Ignore]`, `[Explicit]`, `Assert.Ignore`, `Assert.Inconclusive` must carry `#<issue>` in their reason, and the issue must be open | 0 uses | 0 violations | .NET (script) |
-| 9 | Unobserved exceptions: a suite fixture subscribes to `UniTaskScheduler.UnobservedTaskException` and `TaskScheduler.UnobservedTaskException`, forces finalization at the end, and fails if any was reported (details below) | fails today (#54) | 0 | every runtime |
+| 9 | Unobserved exceptions: a suite fixture subscribes to `UniTaskScheduler.UnobservedTaskException`, `TaskScheduler.UnobservedTaskException` and, in the .NET `Awaitable` build, the double's `UnobservedAwaitable` (§5.5), forces finalization at the end, and fails if any was reported (details below) | fails today (#54) | 0 | every runtime; a faulted `Awaitable` only on .NET, because Unity reports nothing (README, gate 9, lists what the gate does not see) |
 | 10 | Test-set equality: the set of test names executed on each Unity target equals the .NET set, except tests in the categories `DotnetOnly` / `UnityOnly` | – | equal | Unity jobs (#43) compare their NUnit XML with the list from the .NET job |
 | 11 | Unity runs green: Mono, IL2CPP player, Unity 7 editor and player, each with UniTask and `Awaitable`. The run must contain the Unity smoke set (§3) | 424–429 of 429, UniTask only; no smoke set | all pass, both flavors; the smoke tests of the flavor are among the executed tests | Unity jobs (#43) |
 | 12 | Allocation suite | none | passes on .NET (bytes) and on Unity with optimized C# (editor: `-releaseCodeOptimization`; players: `-optimize+`, §8) | .NET + Unity jobs |
@@ -374,7 +377,7 @@ Notes on the thresholds:
 
 - **Gates 2 and 3 are a list, not a percentage.** A percentage alone can be met with all survivors in one overload (three survivors in one arity of `Result.Combine.Async.cs` would still be 91.7% for that file). So every mutant that survives or has no coverage must be on a committed allowlist with the file, the mutator, the original and the mutated text, and the reason why it is equivalent (for example: reordering two independent checks). A survivor that is not on the list fails the gate, and so does a list entry that no longer matches a survivor. The percentages limit how long the list may get. Until the last area lands, the gate is the ratchet: no runtime file and build region below its baseline.
 - **Gate 5 can be met by a trivial call**, because a reference is not an assertion (§9). It exists to make a forgotten overload visible on the day it is added. Gates 2, 3 and 13 are the backstop: a call that asserts nothing leaves the mutants of that overload alive.
-- **Gate 9 must see what the finalizer thread reports.** In Unity, UniTask posts an unobserved exception from the finalizer thread to the main thread (`UniTaskScheduler.DispatchUnityMainThread`, default `true`), so it would arrive frames after a synchronous check, and it drops unobserved cancellations (`PropagateOperationCanceledException`, default `false`). For the duration of the run the fixture sets `DispatchUnityMainThread = false` and `PropagateOperationCanceledException = true`, and restores both at the end. The handler then runs on the finalizer thread, inside `GC.WaitForPendingFinalizers()`, and writes to a thread-safe list. At the end the fixture runs `GC.Collect(); GC.WaitForPendingFinalizers();` twice and fails if the list is not empty. #63 must show a seeded leak failing the run on .NET, Unity Mono, the IL2CPP player and Unity 7. If a runtime does not finalize the leaked source at that point, the check for that runtime moves into a last `[UnityTest]` that yields frames before it looks. #73 requires the seeded-leak evidence from the IL2CPP player, not only from .NET.
+- **Gate 9 must see what the finalizer thread reports.** In Unity, UniTask posts an unobserved exception from the finalizer thread to the main thread (`UniTaskScheduler.DispatchUnityMainThread`, default `true`), so it would arrive frames after a synchronous check, and it drops unobserved cancellations (`PropagateOperationCanceledException`, default `false`). For the duration of the run the fixture sets `DispatchUnityMainThread = false` and `PropagateOperationCanceledException = true`, and restores both at the end. The handler then runs on the finalizer thread, inside `GC.WaitForPendingFinalizers()`, and writes to a thread-safe list. At the end the fixture runs `GC.Collect(); GC.WaitForPendingFinalizers();` twice and fails if the list is not empty. #63 must show a seeded leak failing the run on .NET, Unity Mono, the IL2CPP player and Unity 7. If a runtime does not finalize the leaked source at that point, the check for that runtime moves into a last `[UnityTest]` that yields frames before it looks. #73 requires the seeded-leak evidence from the IL2CPP player, not only from .NET. The gate is blind where no runtime reports: a faulted `Awaitable` in Unity, a dropped cancellation, a fault after the teardown, a faulted task still referenced at the teardown; the README section on gate 9 lists them. In Unity, an `Awaitable` overload that does not await a callback's task is caught only by the drivers ("completed before the callback's task completed (not awaited)"), which is one more reason to give every `Awaitable` family its matrix.
 - The whole Stryker run takes 13 s for the legacy suite (679 mutants, 429 tests). The new suite is faster per test, so mutation testing runs on every PR that touches `Packages/Unity-NOPE/Runtime` or `Assets/Tests`, not only nightly.
 - Gate 10 is what would have caught the legacy suite's largest defect: 215 tests that no runner ever compiled.
 

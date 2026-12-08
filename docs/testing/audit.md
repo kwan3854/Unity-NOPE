@@ -11,7 +11,7 @@ Part of #52. This is the measured state of `Assets/Tests/ResultTests` and `Asset
 | Line / branch coverage of the runtime (sync + UniTask build) | **77.6% / 60.8%** |
 | Mutation score (Stryker.NET, sync + UniTask build) | **72.4%** (343 of 474 mutants killed) |
 | Coverage and mutation score of the `Awaitable` build | 0% / not measurable: no test executes it |
-| Public members never referenced by an executed test | 36 of 202 (sync + UniTask), 121 of 121 (`Awaitable`) |
+| Public members never referenced by an executed test | 34 of 202 (sync + UniTask; the first scan said 36, §5), 121 of 121 (`Awaitable`) |
 | Hand-seeded behavior mutants killed | 38 of 72 (52.8%) |
 | Cancellation tests / allocation assertions / invocation-count assertions | 0 / 0 / 0 |
 | Runs green on every runtime? | No. Mono 429/429, IL2CPP 424–426/429, Unity 7 CoreCLR 425–427/429, with different tests failing from run to run (#54) |
@@ -173,14 +173,14 @@ The 34 survivors, by cause:
 - **No test checks that the other branch stays untouched** (2): `Match` may run both callbacks (E05, E06).
 - **Untested overloads and paths** (6): `Tap(task, Action<T>)` (C07), `Match(task, async, async)` (D13), fault paths of asynchronous `Bind` / `Tap` / `Map` / `Ensure` (F03, F05, F07, F08).
 - **No cancellation test** (2): F09, F10.
-- **`GetHashCode` is never referenced or asserted by a test** (2): G01, G02. (The code does run, indirectly: Stryker reports its mutants as survived, not as uncovered.)
+- **`GetHashCode` is called but never asserted by a test** (2): G01, G02. (Stryker reports its mutants as survived, not as uncovered.)
 - **Laziness is never observed** (1): `TryFirst()` may enumerate everything (G07).
 
 The mutant catalogue (id, file, patch) is the regression set for the rewrite: every area issue lists the ids it has to kill.
 
 ## 5. API → test references
 
-IL scan of the compiled test assembly against the sync + UniTask runtime assembly: **202 public members, 166 referenced, 36 never referenced**.
+IL scan of the compiled test assembly against the sync + UniTask runtime assembly: **202 public members, 168 referenced, 34 never referenced**. (The first scan reported 166 and 36. It did not count `result.GetHashCode()`, which compiles to a `constrained.` call of `Object.GetHashCode()`; the scanner counts it since #63.)
 
 | Never referenced | Count |
 |---|---:|
@@ -190,7 +190,7 @@ IL scan of the compiled test assembly against the sync + UniTask runtime assembl
 | `Maybe.Match(UniTask<Maybe>, …)` with at least one asynchronous callback | 3 |
 | `Result.Tap(UniTask<Result>, Action)` and `(…, Action<T>)` | 2 |
 | `Result.TapSafe(UniTask<Result>, Action / Action<T> / Func<T, UniTask>, handler)` | 3 |
-| `Equals(object)` and `GetHashCode()` of `Result<T,E>` and `Maybe<T>` | 4 |
+| `Equals(object)` of `Result<T,E>` and `Maybe<T>` | 2 |
 | `Unit.Value` | 1 |
 
 All 121 `Awaitable` members are unreferenced by any compiled test.
@@ -245,7 +245,7 @@ File verdict: a file is **keep** or **delete** when all of its tests are; otherw
 | `Maybe_Dictionary_TryFind_Tests` | 3 keep | 3 rewrite | 3 delete | rewrite | 3/3 completed-only |
 | `Maybe_Enumerable_TryFirst_Tests` | 7 keep | 7 rewrite | 7 delete | rewrite | 2 dead tests, 3 completed-only |
 | `Maybe_Enumerable_TryLast_Tests` | 7 keep | 7 rewrite | 6 delete | rewrite | 2 dead tests, 3 completed-only |
-| `Maybe_Equality_Tests` | 4 keep | – | – | keep | `Equals(object)` / `GetHashCode` never referenced by a test: extend |
+| `Maybe_Equality_Tests` | 4 keep | – | – | keep | `Equals(object)` never referenced, `GetHashCode` never asserted by a test: extend |
 | `Maybe_Execute_Tests` | 4 keep | 12 rewrite | 12 delete | rewrite | 7 vacuous |
 | `Maybe_Finally_Tests` | 2 keep | 4 rewrite | 3 delete | rewrite | no test that the action is awaited |
 | `Maybe_IEnumerable_Choose_Tests` | 5 keep | 4 rewrite | 3 delete | rewrite | laziness never asserted |
@@ -265,7 +265,7 @@ File verdict: a file is **keep** or **delete** when all of its tests are; otherw
 | `Result_BindSafe_Tests` | 5 keep | 14 rewrite | 14 delete | rewrite | 14/14 completed-only; 14 duplicated names |
 | `Result_Bind_Tests` | 2 keep | 12 rewrite | 6 delete | rewrite | 8 wall-clock; 6 duplicated names |
 | `Result_Ensure_Tests` | 3 keep | 9 rewrite | 9 delete | rewrite | fault of the predicate untested |
-| `Result_Equality_Tests` | 5 keep | – | – | keep | `Equals(object)` / `GetHashCode` never referenced by a test: extend |
+| `Result_Equality_Tests` | 5 keep | – | – | keep | `Equals(object)` never referenced, `GetHashCode` never asserted by a test: extend |
 | `Result_Error_Tests` | 2 delete | – | – | delete | duplicates `Result_Failure_Implicit_Tests` |
 | `Result_FailureIf_Tests` | 4 keep | 2 rewrite | 2 delete | rewrite | 2 duplicated names |
 | `Result_Failure_Implicit_Tests` | 4 keep | – | – | keep | merge the four type files into one |

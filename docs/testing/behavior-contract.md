@@ -8,7 +8,7 @@ It does not say what the behavior *should* be. Where current behavior looks wron
 
 An independent review of this document checked 91 of its claims with its own probes (UniTask flavor, .NET 9). Two were wrong, both about the identity of an `OperationCanceledException`; they are corrected here (A1, §5, X7).
 
-The `sync ≡ async` matrix described in [test-architecture.md](test-architecture.md) covers `Result.Map` so far (201 cases per flavor). The per-area issues extend it to every family; a mismatch found there is a finding against this document and is handled as one (fix the sentence, or file an issue).
+The `sync ≡ async` matrix described in [test-architecture.md](test-architecture.md) covers `Result.Map` so far (296 cases per flavor). The per-area issues extend it to every family; a mismatch found there is a finding against this document and is handled as one (fix the sentence, or file an issue).
 
 ## 1. Vocabulary
 
