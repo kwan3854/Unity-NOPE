@@ -1,4 +1,5 @@
 using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Unity;
 using NOPE.TestKit;
 using NUnit.Framework;
 #if UNITY_5_3_OR_NEWER
@@ -15,6 +16,7 @@ namespace NOPE.Tests.Suite.Allocation
     {
         private static readonly Maybe<int> SomeInt = Maybe<int>.From(42);
         private static readonly Maybe<int?> SomeNullableInt = Maybe<int?>.From(42);
+        private static readonly Maybe<PlainAllocStruct?> SomeNullablePlainStruct = Maybe<PlainAllocStruct?>.From(new PlainAllocStruct { Value = 7 });
         private static readonly Maybe<string> SomeString = Maybe<string>.From("alive");
         private static readonly Maybe<string> NoneString = Maybe<string>.None;
         private static readonly IPlainAllocTarget PlainTarget = new PlainAllocTarget();
@@ -23,12 +25,14 @@ namespace NOPE.Tests.Suite.Allocation
 
         private Maybe<int> _intMaybeSink;
         private Maybe<int?> _nullableIntMaybeSink;
+        private Maybe<PlainAllocStruct?> _nullablePlainStructMaybeSink;
         private Maybe<string> _stringMaybeSink;
         private Maybe<IPlainAllocTarget> _interfaceMaybeSink;
         private Maybe<object> _objectMaybeSink;
         private bool _boolSink;
         private int _intSink;
         private int? _nullableIntSink;
+        private PlainAllocStruct? _nullablePlainStructSink;
         private string _stringSink;
         private IPlainAllocTarget _interfaceSink;
         private object _objectSink;
@@ -39,6 +43,8 @@ namespace NOPE.Tests.Suite.Allocation
             AllocAssert.Zero(() => _intMaybeSink = Maybe<int>.FromAlive(42), "Maybe<int>.FromAlive");
             AllocAssert.Zero(() => _nullableIntMaybeSink = Maybe<int?>.FromAlive(42), "Maybe<int?>.FromAlive (value)");
             AllocAssert.Zero(() => _nullableIntMaybeSink = Maybe<int?>.FromAlive(null), "Maybe<int?>.FromAlive (null)");
+            AllocAssert.Zero(() => _nullablePlainStructMaybeSink = Maybe<PlainAllocStruct?>.FromAlive(new PlainAllocStruct { Value = 7 }), "Maybe<PlainAllocStruct?>.FromAlive (value)");
+            AllocAssert.Zero(() => _nullablePlainStructMaybeSink = Maybe<PlainAllocStruct?>.FromAlive(null), "Maybe<PlainAllocStruct?>.FromAlive (null)");
             AllocAssert.Zero(() => _stringMaybeSink = Maybe<string>.FromAlive("alive"), "Maybe<string>.FromAlive (value)");
             AllocAssert.Zero(() => _stringMaybeSink = Maybe<string>.FromAlive(null), "Maybe<string>.FromAlive (null)");
             AllocAssert.Zero(() => _interfaceMaybeSink = Maybe<IPlainAllocTarget>.FromAlive(PlainTarget), "Maybe<IPlainAllocTarget>.FromAlive");
@@ -50,6 +56,7 @@ namespace NOPE.Tests.Suite.Allocation
         {
             AllocAssert.Zero(() => _intMaybeSink = SomeInt.WhereAlive(), "Maybe<int>.WhereAlive");
             AllocAssert.Zero(() => _nullableIntMaybeSink = SomeNullableInt.WhereAlive(), "Maybe<int?>.WhereAlive");
+            AllocAssert.Zero(() => _nullablePlainStructMaybeSink = SomeNullablePlainStruct.WhereAlive(), "Maybe<PlainAllocStruct?>.WhereAlive");
             AllocAssert.Zero(() => _stringMaybeSink = SomeString.WhereAlive(), "Maybe<string>.WhereAlive (value)");
             AllocAssert.Zero(() => _stringMaybeSink = NoneString.WhereAlive(), "Maybe<string>.WhereAlive (None)");
             AllocAssert.Zero(() => _interfaceMaybeSink = SomeInterface.WhereAlive(), "Maybe<IPlainAllocTarget>.WhereAlive");
@@ -61,6 +68,7 @@ namespace NOPE.Tests.Suite.Allocation
         {
             AllocAssert.Zero(() => _boolSink = SomeInt.TryGetAlive(out _intSink), "Maybe<int>.TryGetAlive");
             AllocAssert.Zero(() => _boolSink = SomeNullableInt.TryGetAlive(out _nullableIntSink), "Maybe<int?>.TryGetAlive");
+            AllocAssert.Zero(() => _boolSink = SomeNullablePlainStruct.TryGetAlive(out _nullablePlainStructSink), "Maybe<PlainAllocStruct?>.TryGetAlive");
             AllocAssert.Zero(() => _boolSink = SomeString.TryGetAlive(out _stringSink), "Maybe<string>.TryGetAlive (value)");
             AllocAssert.Zero(() => _boolSink = NoneString.TryGetAlive(out _stringSink), "Maybe<string>.TryGetAlive (None)");
             AllocAssert.Zero(() => _boolSink = SomeInterface.TryGetAlive(out _interfaceSink), "Maybe<IPlainAllocTarget>.TryGetAlive");
@@ -147,6 +155,11 @@ namespace NOPE.Tests.Suite.Allocation
 
         private sealed class PlainAllocTarget : IPlainAllocTarget
         {
+        }
+
+        private struct PlainAllocStruct
+        {
+            public int Value;
         }
     }
 }

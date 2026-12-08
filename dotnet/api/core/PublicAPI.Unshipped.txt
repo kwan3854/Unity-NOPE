@@ -1,3 +1,4 @@
+NOPE.Runtime.Unity.MaybeAliveExtensions
 static NOPE.Runtime.Core.Maybe.Maybe<T>.FromAlive(T value) -> NOPE.Runtime.Core.Maybe.Maybe<T>
-static NOPE.Runtime.Core.Maybe.MaybeExtensions.TryGetAlive<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, out T value) -> bool
-static NOPE.Runtime.Core.Maybe.MaybeExtensions.WhereAlive<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Unity.MaybeAliveExtensions.TryGetAlive<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, out T value) -> bool
+static NOPE.Runtime.Unity.MaybeAliveExtensions.WhereAlive<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe) -> NOPE.Runtime.Core.Maybe.Maybe<T>

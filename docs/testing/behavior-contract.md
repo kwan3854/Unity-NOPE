@@ -109,7 +109,6 @@ Two outcomes are the same when:
 | `TapSafe(Action<T>, errorHandler)` | success | `Value` | the receiver, or `Failure(errorHandler(ex))` | the receiver | 3 |
 | `TapSafe(Action, errorHandler)` | success | nothing | the receiver, or `Failure(errorHandler(ex))` | the receiver | 3 |
 | `TryGetValue(out value)` | – | – | `true` + value | `false` + `default` | 0 |
-| `TryGetAlive(out value)` | – | – | `true` + value if alive (under `UNITY_5_3_OR_NEWER`, not a destroyed `UnityEngine.Object`), else `false` + `default` | `false` + `default` | 0 |
 | `TryGetError(out error)` | – | – | `true` + error | `false` + `default` | 0 |
 
 Notes:
@@ -182,7 +181,7 @@ Notes:
 - `Or` exists only with a task receiver in its asynchronous form (no task fallback). `ToResult`, `GetValueOrDefault` and `GetValueOrThrow` have one asynchronous overload each (task receiver). `GetValueOrThrow` on a task of `None` gives a faulted task.
 - The message of `GetValueOrThrow` ("No value present in Maybe.") differs from the message of `Value` ("No value in Maybe.") (#62).
 - `Select` and `SelectMany` exist for LINQ query syntax; `Select` is `Map`.
-- `FromAlive`, `WhereAlive`, and `TryGetAlive` (#148) check Unity object liveness at each call without caching, covering `T : UnityEngine.Object`, interface-typed values, and `object` via `is UnityEngine.Object o && o == null` without calling user `Equals(null)` overrides. Outside Unity (`!UNITY_5_3_OR_NEWER`), every non-null value is alive. `WhereAlive` has one asynchronous overload per flavor (task receiver; follows A1–A6, propagating faults and `OperationCanceledException` unchanged). Under `WhereAlive()` and `FromAlive()`, equality and hash follow liveness because a destroyed object yields `Maybe<T>.None`; existing `Maybe<T>` equality (`Equals`, `==`, `!=`, `GetHashCode`) is unchanged.
+- `FromAlive` (`NOPE.Runtime.Core.Maybe.Maybe<T>.FromAlive`) and the opt-in extensions `WhereAlive` and `TryGetAlive` (`NOPE.Runtime.Unity.MaybeAliveExtensions`, #148) check Unity object liveness at each call without caching, covering `T : UnityEngine.Object`, interface-typed values, and `object` via `is UnityEngine.Object o && o == null` without calling user `Equals(null)` overrides. Outside Unity (`!UNITY_5_3_OR_NEWER`), every non-null value is alive. In Unity, call them on the main thread when holding a `UnityEngine.Object` (on Unity 6000.0 Editor, Unity's `== null` throws `InvalidOperationException` off the main thread for destroyed non-script objects such as `GameObject` or `Transform`). `WhereAlive` has one asynchronous overload per flavor (task receiver; follows A1–A6, propagating faults and `OperationCanceledException` unchanged and running on the completing thread without switching threads). Under `WhereAlive()` and `FromAlive()`, equality and hash follow liveness because a destroyed object yields `Maybe<T>.None`; existing `Maybe<T>` equality (`Equals`, `==`, `!=`, `GetHashCode`) is unchanged.
 
 ## 7. Collections
 

@@ -1,5 +1,6 @@
 using System;
 using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Unity;
 using NOPE.TestKit;
 using NUnit.Framework;
 
@@ -39,6 +40,18 @@ namespace NOPE.Tests.Suite.Maybes
             var fromNullable = Maybe<int?>.FromAlive(7);
             Assert.That(fromNullable.HasValue, Is.True);
             Assert.That(fromNullable.Value, Is.EqualTo(7));
+
+            var plainStruct = new PlainStruct(19);
+            var fromNullablePlain = Maybe<PlainStruct?>.FromAlive(plainStruct);
+            Assert.That(fromNullablePlain.HasValue, Is.True);
+            Assert.That(fromNullablePlain.Value, Is.EqualTo(plainStruct));
+
+            var sneakyStruct = new SneakyStruct(23);
+            Assert.That(sneakyStruct.Equals(null), Is.True, "precondition: struct Equals(null) returns true");
+            var fromNullableSneaky = Maybe<SneakyStruct?>.FromAlive(sneakyStruct);
+            Assert.That(fromNullableSneaky.HasValue, Is.True);
+            Assert.That(fromNullableSneaky.Value.HasValue, Is.True);
+            Assert.That(fromNullableSneaky.Value.Value.Number, Is.EqualTo(23));
 
             var item = new ReferenceItem(11);
             var fromRef = Maybe<ReferenceItem>.FromAlive(item);
@@ -83,6 +96,14 @@ namespace NOPE.Tests.Suite.Maybes
             var fromNullNullable = Maybe<int?>.FromAlive(null);
             Assert.That(fromNullNullable.HasValue, Is.False);
             Expect.Equal(fromNullNullable, Maybe<int?>.None);
+
+            var fromNullPlainStruct = Maybe<PlainStruct?>.FromAlive(null);
+            Assert.That(fromNullPlainStruct.HasValue, Is.False);
+            Expect.Equal(fromNullPlainStruct, Maybe<PlainStruct?>.None);
+
+            var fromNullSneakyStruct = Maybe<SneakyStruct?>.FromAlive(null);
+            Assert.That(fromNullSneakyStruct.HasValue, Is.False);
+            Expect.Equal(fromNullSneakyStruct, Maybe<SneakyStruct?>.None);
         }
 
         [Test]
@@ -391,15 +412,20 @@ namespace NOPE.Tests.Suite.Maybes
                 var comp = host.AddComponent<MaybeAliveTestBehaviour>();
                 var viaInterface = Maybe<IMaybeAliveTestTarget>.From(comp);
                 var viaObject = Maybe<object>.From(comp);
+                var hostViaObject = Maybe<object>.From(host);
 
                 Assert.That(Maybe<IMaybeAliveTestTarget>.FromAlive(comp).HasValue, Is.True);
                 Assert.That(Maybe<object>.FromAlive(comp).HasValue, Is.True);
+                Assert.That(Maybe<object>.FromAlive(host).HasValue, Is.True);
                 Assert.That(viaInterface.WhereAlive().HasValue, Is.True);
                 Assert.That(viaObject.WhereAlive().HasValue, Is.True);
+                Assert.That(hostViaObject.WhereAlive().HasValue, Is.True);
                 Assert.That(viaInterface.TryGetAlive(out var liveIface), Is.True);
                 Assert.That(liveIface, Is.SameAs(comp));
                 Assert.That(viaObject.TryGetAlive(out var liveObj), Is.True);
                 Assert.That(liveObj, Is.SameAs(comp));
+                Assert.That(hostViaObject.TryGetAlive(out var liveHostObj), Is.True);
+                Assert.That(liveHostObj, Is.SameAs(host));
 
                 UnityEngine.Object.DestroyImmediate(host);
 
@@ -408,8 +434,10 @@ namespace NOPE.Tests.Suite.Maybes
 
                 Assert.That(Maybe<IMaybeAliveTestTarget>.FromAlive(comp) == Maybe<IMaybeAliveTestTarget>.None, Is.True);
                 Assert.That(Maybe<object>.FromAlive(comp) == Maybe<object>.None, Is.True);
+                Assert.That(Maybe<object>.FromAlive(host) == Maybe<object>.None, Is.True);
                 Assert.That(viaInterface.WhereAlive() == Maybe<IMaybeAliveTestTarget>.None, Is.True);
                 Assert.That(viaObject.WhereAlive() == Maybe<object>.None, Is.True);
+                Assert.That(hostViaObject.WhereAlive() == Maybe<object>.None, Is.True);
 
                 IMaybeAliveTestTarget outIface = comp;
                 Assert.That(viaInterface.TryGetAlive(out outIface), Is.False);
@@ -418,6 +446,10 @@ namespace NOPE.Tests.Suite.Maybes
                 object outObj = comp;
                 Assert.That(viaObject.TryGetAlive(out outObj), Is.False);
                 Assert.That(ReferenceEquals(outObj, null), Is.True);
+
+                object outHostObj = host;
+                Assert.That(hostViaObject.TryGetAlive(out outHostObj), Is.False);
+                Assert.That(ReferenceEquals(outHostObj, null), Is.True);
 
                 // Plain non-Unity object implementing the same interface and overriding Equals(null) => true is still alive.
                 var plainFakeNull = new FakeNullUnityInterfaceItem();
@@ -551,6 +583,30 @@ namespace NOPE.Tests.Suite.Maybes
             public static bool operator ==(FakeNullItem left, FakeNullItem right) => left is null || right is null || ReferenceEquals(left, right);
 
             public static bool operator !=(FakeNullItem left, FakeNullItem right) => !(left == right);
+        }
+
+        private readonly struct PlainStruct
+        {
+            public PlainStruct(int value)
+            {
+                Value = value;
+            }
+
+            public int Value { get; }
+        }
+
+        private readonly struct SneakyStruct
+        {
+            public SneakyStruct(int number)
+            {
+                Number = number;
+            }
+
+            public int Number { get; }
+
+            public override bool Equals(object obj) => obj is null || (obj is SneakyStruct other && Number == other.Number);
+
+            public override int GetHashCode() => Number;
         }
     }
 }

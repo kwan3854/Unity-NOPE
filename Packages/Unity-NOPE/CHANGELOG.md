@@ -9,7 +9,7 @@ Entries up to 1.4.1 were reconstructed from GitHub release notes and commit hist
 
 ## [Unreleased]
 ### Added
-- Non-breaking Unity liveness helpers for `Maybe<T>`: `Maybe<T>.FromAlive`, `MaybeExtensions.WhereAlive` (sync, `NOPE_UNITASK`, and `NOPE_AWAITABLE`), and `MaybeExtensions.TryGetAlive`. Each checks Unity object liveness at call time without caching, covering `UnityEngine.Object` subclasses, interfaces, and `object` without changing existing `Maybe<T>.From` or `Maybe<T>` equality (#148).
+- Non-breaking Unity liveness helpers for `Maybe<T>`: `Maybe<T>.FromAlive` (in `NOPE.Runtime.Core.Maybe`) and opt-in extension methods `MaybeAliveExtensions.WhereAlive` (sync, `NOPE_UNITASK`, and `NOPE_AWAITABLE`) and `MaybeAliveExtensions.TryGetAlive` in the new `NOPE.Runtime.Unity` namespace. Keeping the extensions in `NOPE.Runtime.Unity` avoids `CS0121` or silent rebinding for projects with their own `WhereAlive` / `TryGetAlive` helpers when importing `NOPE.Runtime.Core.Maybe`. Each helper checks Unity object liveness at call time on the Unity main thread without caching, covering `UnityEngine.Object` subclasses, interfaces, and `object` without changing existing `Maybe<T>.From` or `Maybe<T>` equality. Plain .NET builds remain engine-free; custom Unity copies embedded with `"noEngineReferences": true` can omit `Maybe.Alive.cs` and `MaybeAliveExtensions.cs` (#148).
 
 ## [1.5.0] - 2026-12-08
 ### Changed

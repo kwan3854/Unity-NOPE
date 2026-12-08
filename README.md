@@ -734,13 +734,18 @@ This detailed explanation should now be on par with the `Result<T,E>` section.
 
 In Unity, a destroyed `UnityEngine.Object` still holds a non-null C# wrapper reference ("fake null"). For backward compatibility in 1.x, `Maybe<T>.From(destroyedObject)` and `Maybe<T>` equality do not treat a destroyed Unity object as `None`.
 
-When holding a `UnityEngine.Object` (or an interface / `object` whose runtime value may be a `UnityEngine.Object`), use the opt-in liveness helpers in `NOPE.Runtime.Core.Maybe`:
+When holding a `UnityEngine.Object` (or an interface / `object` whose runtime value may be a `UnityEngine.Object`), use the opt-in liveness helpers:
 
-- **`Maybe<T>.FromAlive(value)`** — returns `Maybe<T>.None` when `value` is `null` or a destroyed `UnityEngine.Object`; otherwise `Maybe<T>.From(value)`.
-- **`maybe.WhereAlive()`** — checks liveness at call time and returns `Maybe<T>.None` if `maybe` is `None` or its value has been destroyed; otherwise returns `maybe`. Also has `UniTask<Maybe<T>>` (`NOPE_UNITASK`) and `Awaitable<Maybe<T>>` (`NOPE_AWAITABLE`) overloads for values that may be destroyed across an `await` boundary.
-- **`maybe.TryGetAlive(out T value)`** — checks liveness at call time; returns `true` and outputs `value` when alive, or `false` with `value = default` when `None` or destroyed.
+- **`Maybe<T>.FromAlive(value)`** (in `NOPE.Runtime.Core.Maybe`) — returns `Maybe<T>.None` when `value` is `null` or a destroyed `UnityEngine.Object`; otherwise `Maybe<T>.From(value)`.
+- **`maybe.WhereAlive()`** (in opt-in namespace **`NOPE.Runtime.Unity`**) — checks liveness at call time and returns `Maybe<T>.None` if `maybe` is `None` or its value has been destroyed; otherwise returns `maybe`. Also has `UniTask<Maybe<T>>` (`NOPE_UNITASK`) and `Awaitable<Maybe<T>>` (`NOPE_AWAITABLE`) overloads for values that may be destroyed across an `await` boundary.
+- **`maybe.TryGetAlive(out T value)`** (in opt-in namespace **`NOPE.Runtime.Unity`**) — checks liveness at call time; returns `true` and outputs `value` when alive, or `false` with `value = default` when `None` or destroyed.
+
+Import `using NOPE.Runtime.Unity;` to opt into `WhereAlive` and `TryGetAlive`. Keeping the extensions in `NOPE.Runtime.Unity` ensures existing code that imports only `NOPE.Runtime.Core.Maybe` alongside project-defined `WhereAlive` / `TryGetAlive` extensions never hits `CS0121` or silent rebinding.
 
 ```csharp
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Unity; // opt-in for WhereAlive and TryGetAlive
+
 // Guard style in Update / LateUpdate (zero allocation, checked at each call):
 private Maybe<Transform> _target;
 
@@ -762,10 +767,11 @@ Maybe<Transform> live = await FindTargetAsync().WhereAlive();
 ```
 
 Notes:
+- **Main thread:** Call `FromAlive`, `WhereAlive`, and `TryGetAlive` on the Unity main thread when holding a `UnityEngine.Object` (just like any `UnityEngine.Object` access). On Unity 6000.0 Editor, Unity's `== null` check throws `InvalidOperationException` off the main thread for destroyed non-script objects such as `GameObject` or `Transform`. Async `WhereAlive()` does **not** switch threads: it checks liveness on whichever thread completes the receiver, so switch back to the main thread before calling `WhereAlive()` if your upstream task completes on a background thread.
 - Liveness is checked on every call without caching, so `Object.Destroy(obj)` remains alive during the current frame and becomes `None` on the next frame (while `Object.DestroyImmediate(obj)` becomes `None` immediately).
 - Works for `T : UnityEngine.Object`, interfaces, and `object` without invoking user `Equals(null)` overrides.
 - `Maybe<T>.From` and `Maybe<T>` equality (`==`, `Equals`, `GetHashCode`) remain unchanged; equality and hash follow liveness on the `Maybe<T>` returned by `FromAlive` or `WhereAlive` (`maybe.WhereAlive() == Maybe<T>.None`).
-- Outside Unity (`!UNITY_5_3_OR_NEWER`), every non-null value is treated as alive.
+- Outside Unity (`!UNITY_5_3_OR_NEWER`), every non-null value is treated as alive and the core stays engine-free. If you embed NOPE's runtime sources inside a custom Unity `.asmdef` with `"noEngineReferences": true`, omit `Maybe.Alive.cs` and `MaybeAliveExtensions.cs`.
 
 ---
 
@@ -882,7 +888,7 @@ So you can seamlessly chain a synchronous step into an async step. Similarly, we
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
-- **Where**, **WhereAlive**, **TryGetValue**, **TryGetAlive**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow**, etc.
+- **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow**, etc. (plus opt-in Unity liveness extensions **WhereAlive** and **TryGetAlive** in `NOPE.Runtime.Unity`).
 - **TryFind**, **TryFirst**, **TryLast**, **Choose** from collections.
 - LINQ operators: **Select**, **SelectMany**, **Where**.
 

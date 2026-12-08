@@ -1,4 +1,5 @@
 using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Unity;
 using NOPE.Tests.Suite.Maybes;
 using NUnit.Framework;
 using UnityEngine;

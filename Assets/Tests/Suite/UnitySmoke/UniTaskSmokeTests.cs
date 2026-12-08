@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
+using NOPE.Runtime.Unity;
 using NOPE.TestKit;
 using NOPE.Tests.Suite.Maybes;
 using NUnit.Framework;
@@ -173,6 +174,130 @@ namespace NOPE.Tests.Suite.UnitySmoke
                     Object.DestroyImmediate(host);
                 if (hostCompOnly != null)
                     Object.DestroyImmediate(hostCompOnly);
+            }
+        }
+
+        [UnityTest]
+        [Timeout(30000)]
+        public IEnumerator MaybeAlive_UniTask_OffMainThreadMatchesUnityNullCheckWithoutSwitchingThreads()
+        {
+            var main = Thread.CurrentThread.ManagedThreadId;
+            var go = new GameObject("nope-smoke-off-main-thread");
+            try
+            {
+                var maybe = Maybe<GameObject>.From(go);
+                Object.DestroyImmediate(go);
+
+                var bgThread = 0;
+                System.Exception unityDirectEx = null;
+                var unityDirectNull = false;
+                System.Exception fromAliveEx = null;
+                Maybe<GameObject> fromAliveResult = default;
+                System.Exception whereAliveEx = null;
+                Maybe<GameObject> whereAliveResult = default;
+                System.Exception tryGetAliveEx = null;
+                var tryGetAliveResult = true;
+
+                var syncWorker = Task.Run(() =>
+                {
+                    bgThread = Thread.CurrentThread.ManagedThreadId;
+                    try { unityDirectNull = go == null; }
+                    catch (System.Exception ex) { unityDirectEx = ex; }
+
+                    try { fromAliveResult = Maybe<GameObject>.FromAlive(go); }
+                    catch (System.Exception ex) { fromAliveEx = ex; }
+
+                    try { whereAliveResult = maybe.WhereAlive(); }
+                    catch (System.Exception ex) { whereAliveEx = ex; }
+
+                    try { tryGetAliveResult = maybe.TryGetAlive(out _); }
+                    catch (System.Exception ex) { tryGetAliveEx = ex; }
+                });
+                while (!syncWorker.IsCompleted) yield return null;
+                syncWorker.Wait();
+
+                Assert.That(bgThread, Is.Not.EqualTo(main), "sync probe must run off the main thread");
+
+                // Async WhereAlive does not switch threads (A6): it checks liveness on the completing thread.
+                var source = new UniTaskCompletionSource<Maybe<GameObject>>();
+                var chain = source.Task.WhereAlive();
+                var completingThread = 0;
+                var asyncWorker = Task.Run(() =>
+                {
+                    completingThread = Thread.CurrentThread.ManagedThreadId;
+                    source.TrySetResult(maybe);
+                });
+                while (!asyncWorker.IsCompleted) yield return null;
+                asyncWorker.Wait();
+
+                Assert.That(completingThread, Is.Not.EqualTo(main), "async source must complete off the main thread");
+                var awaiter = chain.GetAwaiter();
+                Assert.That(awaiter.IsCompleted, Is.True, "WhereAlive completed when its source did");
+
+                System.Exception asyncWhereAliveEx = null;
+                Maybe<GameObject> asyncWhereAliveResult = default;
+                try { asyncWhereAliveResult = awaiter.GetResult(); }
+                catch (System.Exception ex) { asyncWhereAliveEx = ex; }
+
+#if UNITY_EDITOR && UNITY_6000_0 && !UNITY_6000_1_OR_NEWER
+                Assert.That(unityDirectEx, Is.InstanceOf<System.InvalidOperationException>(),
+                    "Unity 6000.0 Editor Object == null throws InvalidOperationException off the main thread");
+#endif
+
+                if (unityDirectEx != null)
+                {
+                    Assert.That(fromAliveEx, Is.InstanceOf(unityDirectEx.GetType()));
+                    Assert.That(whereAliveEx, Is.InstanceOf(unityDirectEx.GetType()));
+                    Assert.That(tryGetAliveEx, Is.InstanceOf(unityDirectEx.GetType()));
+                    Assert.That(asyncWhereAliveEx, Is.InstanceOf(unityDirectEx.GetType()),
+                        "async WhereAlive must not switch threads or swallow Unity's main-thread exception");
+                }
+                else
+                {
+                    Assert.That(unityDirectNull, Is.True);
+                    Assert.That(fromAliveEx, Is.Null);
+                    Assert.That(whereAliveEx, Is.Null);
+                    Assert.That(tryGetAliveEx, Is.Null);
+                    Assert.That(asyncWhereAliveEx, Is.Null);
+                    Expect.Equal(fromAliveResult, Maybe<GameObject>.None);
+                    Expect.Equal(whereAliveResult, Maybe<GameObject>.None);
+                    Assert.That(tryGetAliveResult, Is.False);
+                    Expect.Equal(asyncWhereAliveResult, Maybe<GameObject>.None);
+                }
+
+                // Prove async WhereAlive stays on the completing background thread on every runtime.
+                var liveGo = new GameObject("nope-smoke-off-main-thread-live");
+                try
+                {
+                    var liveSource = new UniTaskCompletionSource<Maybe<GameObject>>();
+                    var tapThread = 0;
+                    var liveChain = liveSource.Task.WhereAlive().Tap(_ => tapThread = Thread.CurrentThread.ManagedThreadId);
+                    var liveCompleterThread = 0;
+                    var liveWorker = Task.Run(() =>
+                    {
+                        liveCompleterThread = Thread.CurrentThread.ManagedThreadId;
+                        liveSource.TrySetResult(Maybe<GameObject>.From(liveGo));
+                    });
+                    while (!liveWorker.IsCompleted) yield return null;
+                    liveWorker.Wait();
+
+                    var liveAwaiter = liveChain.GetAwaiter();
+                    Assert.That(liveAwaiter.IsCompleted, Is.True);
+                    Expect.Equal(liveAwaiter.GetResult(), Maybe<GameObject>.From(liveGo));
+                    Assert.That(liveCompleterThread, Is.Not.EqualTo(main));
+                    Assert.That(tapThread, Is.EqualTo(liveCompleterThread),
+                        "async WhereAlive must not switch threads before continuing");
+                }
+                finally
+                {
+                    if (liveGo != null)
+                        Object.DestroyImmediate(liveGo);
+                }
+            }
+            finally
+            {
+                if (go != null)
+                    Object.DestroyImmediate(go);
             }
         }
 
