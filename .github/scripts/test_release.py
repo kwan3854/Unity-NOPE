@@ -707,7 +707,7 @@ class Round2Tests(unittest.TestCase):
             repo.commit("fix")
             code, out = quiet(r.main, ["prepare", "--version", "auto", "--write", "--no-remote"])
             self.assertEqual(code, 1, out)
-            self.assertIn("[1.5.0] added ['- API two.']", out)
+            self.assertIn("[1.5.0] added ['### Added: - API two.']", out)
             self.assertIn('"version": "1.5.0"', (repo.root / r.PACKAGE_JSON).read_text())  # untouched
             # The fix: move it back under [Unreleased] (a PR into develop); then 'auto' is a minor again.
             fixed = (repo.root / r.CHANGELOG).read_text().replace("- API one.\n- API two.\n", "- API one.\n", 1)
@@ -737,13 +737,13 @@ class Round2Tests(unittest.TestCase):
             args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote", "--skip-changelog"]
             code, out = quiet(r.main, args)
             self.assertEqual(code, 1, out)
-            self.assertIn("released CHANGELOG sections differ from develop: [1.4.1] added ['- Slid fix.']", out)
+            self.assertIn("released CHANGELOG sections differ from develop: [1.4.1] added ['### Fixed: - Slid fix.']", out)
             # Extending or rewording a released bullet changes released notes too (#117 review finding 1).
             repo.write(r.CHANGELOG, log.replace("- Combine fix.\n", "- Combine fix and a new API.\n", 1))
             repo.commit("extend")
             code, out = quiet(r.main, args)
             self.assertEqual(code, 1, out)
-            self.assertIn("added ['- Combine fix and a new API.'], removed ['- Combine fix.']", out)
+            self.assertIn("added ['### Fixed: - Combine fix and a new API.'], removed ['### Fixed: - Combine fix.']", out)
             # A deliberate edit passes with --allow-released-edits (label 'released-changelog-edit'), as a warning.
             code, out = quiet(r.main, args + ["--allow-released-edits"])
             self.assertEqual(code, 0, out)
@@ -852,7 +852,7 @@ class Round2ReviewTests(unittest.TestCase):
             self.extended_slide(repo)
             code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"])
             self.assertEqual(code, 1, out)
-            self.assertIn("[1.5.0] added ['- API one and API two.'], removed ['- API one.']", out)
+            self.assertIn("[1.5.0] added ['### Added: - API one and API two.'], removed ['### Added: - API one.']", out)
             code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote", "--allow-released-edits"])
             self.assertEqual(code, 0, out)
             self.assertIn("released sections differ from origin/main (allowed)", out)
@@ -929,6 +929,100 @@ class Round2ReviewTests(unittest.TestCase):
         with self.assertRaises(r.GateError):
             r.parse_semver("1.1\u0662.0")
 
+
+
+class Round3ReviewTests(unittest.TestCase):
+    """Fallback re-reviews of PR #117 at 890aeb9: wrapped bullets, moved bullets, repeated headings."""
+
+    WRAPPED = "- Combine fix for\n  empty inputs.\n"
+    SLID = "- Combine fix for\n  empty inputs, and new `OrElse` overloads.\n"
+
+    def wrapped_slide(self, repo):
+        """Claude's case: main's released bullet wraps, and text slides into its continuation line on develop."""
+        release_on_main(repo)
+        sh("git", "merge", "-q", "--no-edit", "main", cwd=repo.root)  # the back-merge
+        log = (repo.root / r.CHANGELOG).read_text()
+        self.assertIn(self.WRAPPED, r.section_body(log, "1.5.0"))
+        log = log.replace(self.WRAPPED, self.SLID, 1)
+        repo.write(r.CHANGELOG, log.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n- Fix.\n", 1))
+        repo.commit("slid into the continuation line, then a fix")
+
+    def test_entries_include_continuation_lines_and_the_heading(self):
+        body = "### Fixed\n- One\n  two.\n- Three.\nlazy line\n\n  second paragraph\n\nProse.\n### Added\n- Four.\n"
+        self.assertEqual(r.entries(body), ["### Fixed: - One two.", "### Fixed: - Three. lazy line second paragraph",
+                                           "### Fixed: Prose.", "### Added: - Four."])
+        # Re-wrapping the same words is not a change.
+        self.assertEqual(r.entries("### Fixed\n- One two.\n"), r.entries("### Fixed\n- One\n  two.\n"))
+
+    def test_prepare_refuses_text_slid_into_a_wrapped_bullet(self):
+        with TempRepo(unreleased="\n### Fixed\n" + self.WRAPPED) as repo:
+            self.wrapped_slide(repo)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("[1.5.0] added ['### Fixed: - Combine fix for empty inputs, and new `OrElse` overloads.'], "
+                          "removed ['### Fixed: - Combine fix for empty inputs.']", out)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote", "--allow-released-edits"])
+            self.assertEqual(code, 0, out)
+
+    def test_release_pr_gate_refuses_text_slid_into_a_wrapped_bullet(self):
+        with TempRepo(unreleased="\n### Fixed\n" + self.WRAPPED) as repo:
+            self.wrapped_slide(repo)
+            sh("git", "switch", "-q", "-c", "release/v1.5.1", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "1.5.1", "--write", "--no-remote", "--main-ref", "none"])
+            self.assertEqual(code, 0, out)
+            repo.commit("Release v1.5.1 by hand")
+            args = ["pr-check", "--base-ref", "main", "--target", "main", "--head-branch", "release/v1.5.1", "--no-remote"]
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("released CHANGELOG sections differ from main: [1.5.0] added", out)
+            self.assertEqual(quiet(r.main, args + ["--allow-released-edits"])[0], 0)
+
+    def test_feature_pr_that_extends_a_continuation_line_fails(self):
+        with TempRepo() as repo:
+            log = (repo.root / r.CHANGELOG).read_text().replace("- Combine fix.\n", self.WRAPPED, 1)
+            repo.write(r.CHANGELOG, log)
+            repo.commit("develop: the released bullet wraps")
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write(r.CHANGELOG, log.replace(self.WRAPPED, self.SLID, 1))
+            repo.commit("extend the continuation line")
+            args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote", "--skip-changelog"]
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("removed ['### Fixed: - Combine fix for empty inputs.']", out)
+            # Re-wrapping the same words only warns (the section text changed, its entries did not).
+            repo.write(r.CHANGELOG, log.replace(self.WRAPPED, "- Combine fix for empty inputs.\n", 1))
+            repo.commit("re-wrap")
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 0, out)
+            self.assertIn("released section [1.4.1] was edited", out)
+
+    def test_bullet_moved_to_another_heading_fails(self):
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            log = (repo.root / r.CHANGELOG).read_text()
+            self.assertEqual(log.count("### Fixed\n- Combine fix.\n"), 1)
+            repo.write(r.CHANGELOG, log.replace("### Fixed\n- Combine fix.\n", "### Added\n- Combine fix.\n", 1))
+            repo.commit("move the bullet to Added")
+            args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote", "--skip-changelog"]
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("added ['### Added: - Combine fix.'], removed ['### Fixed: - Combine fix.']", out)
+            code, out = quiet(r.main, args + ["--allow-released-edits"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("released sections differ from develop (allowed)", out)
+
+    def test_feature_pr_that_repeats_a_released_heading_fails(self):
+        # Antigravity's re-review nit: section_body only sees the first '## [1.4.1]'.
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            log = (repo.root / r.CHANGELOG).read_text()
+            i = log.index("\n[Unreleased]:")
+            repo.write(r.CHANGELOG, log[:i] + "\n## [1.4.1] - 2025-08-06\n### Fixed\n- Slid fix.\n" + log[i:])
+            repo.commit("second [1.4.1]")
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote",
+                                       "--skip-changelog"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("2 copies of the '## [1.4.1]' heading", out)
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

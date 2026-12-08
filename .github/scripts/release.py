@@ -303,24 +303,51 @@ def date_problem(text, name):
     return None
 
 
-def bullets(body):
-    """Bullet lines of a section, stripped, in order (the unit an entry slides by)."""
-    return [line.strip() for line in (body or "").splitlines() if re.match(r"^\s*[-*] \S", line)]
+def entries(body):
+    """The entries of a section, in order: each bullet with its continuation lines, or any other text line.
+
+    An entry is '### Heading: text' (the heading it sits under, so a bullet moved to another heading counts
+    as a change), its lines stripped and joined with one space (re-wrapping is not a change, extending a
+    wrapped line is). A continuation line is a non-blank line after a bullet that is not a bullet or a
+    heading itself; after a blank line it must be indented (a second paragraph of the same bullet).
+    """
+    out, heading, cur, blank = [], "", None, False
+    for line in (body or "").splitlines():
+        text = line.strip()
+        if not text:
+            blank = True
+            continue
+        if text.startswith("#"):
+            heading, cur = text, None
+        elif re.match(r"^\s*[-*] \S", line):
+            cur = [text]
+            out.append((heading, cur))
+        elif cur is not None and (not blank or line[:1] in " \t"):
+            cur.append(text)
+        else:
+            cur = None
+            out.append((heading, [text]))
+        blank = False
+    return ["{}: {}".format(h or "(no heading)", " ".join(lines)) for h, lines in out]
 
 
 def released_bullet_changes(log, reference_log, skip=("Unreleased",)):
-    """{section: (added, removed)} for each released section of `reference_log` whose bullets differ in `log`.
+    """{section: (added, removed)} for each released section of `reference_log` whose entries differ in `log`.
 
-    Bullets are compared as text (a multiset), so an extended or reworded bullet counts as one removed
-    and one added: a slide can also extend an existing line, and that changes released notes as much
-    as a new line does.
+    Entries (see entries()) are compared as text (a multiset), so an extended, reworded or moved bullet
+    counts as one removed and one added: a slide can also extend an existing bullet, including a
+    continuation line of a wrapped one, and that changes released notes as much as a new line does.
+    A released section that `log` has more than once also counts (section_body only sees the first).
     """
     out = {}
     for name, _date, body, _s, _e in changelog_sections(reference_log or ""):
         if name in skip:
             continue
-        now, before = collections.Counter(bullets(section_body(log, name))), collections.Counter(bullets(body))
+        now, before = collections.Counter(entries(section_body(log, name))), collections.Counter(entries(body))
         added, removed = sorted((now - before).elements()), sorted((before - now).elements())
+        copies = [n for n, *_ in changelog_sections(log or "")].count(name)
+        if copies > 1:
+            added.append("{} copies of the '## [{}]' heading".format(copies, name))
         if added or removed:
             out[name] = (added, removed)
     return out
