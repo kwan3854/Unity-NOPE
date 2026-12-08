@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the NOPE package sources, untouched, into their own assembly (as Unity does). -->
+  <PropertyGroup>
+    <TargetFrameworks>net9.0;net48</TargetFrameworks>
+    <AssemblyName>NOPE.Runtime</AssemblyName>
+    <RootNamespace>NOPE.Runtime</RootNamespace>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <NoWarn>$(NoWarn);CS1591;CS8632</NoWarn>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../../Packages/Unity-NOPE/Runtime/**/*.cs" LinkBase="NOPE" />
+    <Compile Include="UnityEngineStub.cs" />
+    <PackageReference Include="UniTask" Version="2.5.10" />
+  </ItemGroup>
+</Project>

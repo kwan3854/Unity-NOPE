@@ -87,7 +87,6 @@ namespace NOPE.Tests.ResultTests
             Assert.IsFalse(wasCalled, "Should not call error selector if original was success");
         }
 
-
 #if NOPE_UNITASK
         //--------------------------------------------------------------------------
         // 2) UniTask 버전 MapError 테스트
@@ -150,8 +149,9 @@ namespace NOPE.Tests.ResultTests
                     return 0;
 #pragma warning restore CS0162 // Unreachable code detected
                 });
+                Assert.Fail("expected InvalidOperationException from the awaited task");
             }
-            catch (Exception e)
+            catch (InvalidOperationException e)
             {
                 Assert.IsInstanceOf<InvalidOperationException>(e);
                 Assert.AreEqual("Boom1", e.Message);
@@ -206,8 +206,9 @@ namespace NOPE.Tests.ResultTests
                     return 0;
 #pragma warning restore CS0162 // 접근할 수 없는 코드가 있습니다.
                 });
+                Assert.Fail("expected FormatException from the awaited task");
             }
-            catch (Exception e)
+            catch (FormatException e)
             {
                 Assert.IsInstanceOf<FormatException>(e);
                 Assert.AreEqual("Boom2", e.Message);
@@ -271,8 +272,9 @@ namespace NOPE.Tests.ResultTests
                     return 0;
 #pragma warning restore CS0162 // Unreachable code detected
                 });
+                Assert.Fail("expected InvalidOperationException from the awaited task");
             }
-            catch (Exception e)
+            catch (InvalidOperationException e)
             {
                 Assert.IsInstanceOf<InvalidOperationException>(e);
                 Assert.AreEqual("Boom3", e.Message);
@@ -280,206 +282,5 @@ namespace NOPE.Tests.ResultTests
         }
 #endif // NOPE_UNITASK
 
-#if NOPE_AWAITABLE
-        //--------------------------------------------------------------------------
-        // 3) Awaitable 버전 MapError 테스트
-        //--------------------------------------------------------------------------
-        // 간단한 MyTestAwaitable로 'Task' 지연 시뮬레이션
-
-        [Test]
-        public async Task MapError_Awaitable_SyncResult_AsyncErrorSelector_SuccessRemainsSuccess()
-        {
-            // Arrange
-            var original = Result<int, string>.Success(100);
-
-            // Act
-            var mapped = await original.MapError(async err =>
-            {
-                await MyTestAwaitable.Delay(1);
-                return err.Length;
-            });
-
-            // Assert
-            Assert.IsTrue(mapped.IsSuccess);
-            Assert.AreEqual(100, mapped.Value);
-        }
-
-        [Test]
-        public async Task MapError_Awaitable_SyncResult_AsyncErrorSelector_FailureTransformsError()
-        {
-            // Arrange
-            var original = Result<int, string>.Failure("Failure text");
-
-            // Act
-            var mapped = await original.MapError(async err =>
-            {
-                await MyTestAwaitable.Delay(1);
-                return err.Length;
-            });
-
-            // Assert
-            Assert.IsTrue(mapped.IsFailure);
-            Assert.AreEqual("Failure text".Length, mapped.Error);
-        }
-
-        [Test]
-        public async Task MapError_Awaitable_SyncResult_AsyncErrorSelector_Throws()
-        {
-            // Arrange
-            var original = Result<int, string>.Failure("RRR");
-
-            // Act & Assert
-            try
-            {
-                await original.MapError(async err =>
-                {
-                    await MyTestAwaitable.Delay(1);
-                    throw new InvalidOperationException("Boom4");
-                    
-                    // fake return
-                    return 0;
-                });
-            }
-            catch (Exception e)
-            {
-                Assert.IsInstanceOf<InvalidOperationException>(e);
-                Assert.AreEqual("Boom4", e.Message);
-            }
-        }
-
-        [Test]
-        public async Task MapError_Awaitable_AsyncResult_SyncErrorSelector_SuccessRemainsSuccess()
-        {
-            // Arrange
-            var asyncResult = MyTestAwaitable.FromResult(Result<int, string>.Success(999));
-
-            // Act
-            var mapped = await asyncResult.MapError(err => err.Length);
-
-            // Assert
-            Assert.IsTrue(mapped.IsSuccess);
-            Assert.AreEqual(999, mapped.Value);
-        }
-
-        [Test]
-        public async Task MapError_Awaitable_AsyncResult_SyncErrorSelector_FailureTransformsError()
-        {
-            // Arrange
-            var asyncResult = MyTestAwaitable.FromResult(Result<int, string>.Failure("AsyncFail"));
-
-            // Act
-            var mapped = await asyncResult.MapError(err => err.Length);
-
-            // Assert
-            Assert.IsTrue(mapped.IsFailure);
-            Assert.AreEqual("AsyncFail".Length, mapped.Error);
-        }
-
-        [Test]
-        public async Task MapError_Awaitable_AsyncResult_SyncErrorSelector_Throws()
-        {
-            // Arrange
-            var asyncResult = MyTestAwaitable.FromResult(Result<int, string>.Failure("??"));
-
-            // Act & Assert
-            try
-            {
-                await asyncResult.MapError(err =>
-                {
-                    throw new InvalidOperationException("Boom5");
-                    
-                    // fake return
-#pragma warning disable CS0162 // Unreachable code detected
-                    return 0;
-#pragma warning restore CS0162 // Unreachable code detected
-                });
-            }
-            catch (Exception e)
-            {
-                Assert.IsInstanceOf<InvalidOperationException>(e);
-                Assert.AreEqual("Boom5", e.Message);
-            }
-        }
-
-        [Test]
-        public async Task MapError_Awaitable_AsyncResult_AsyncErrorSelector_SuccessRemainsSuccess()
-        {
-            // Arrange
-            var asyncResult = MyTestAwaitable.FromResult(Result<int, string>.Success(123));
-
-            // Act
-            var mapped = await asyncResult.MapError(async err =>
-            {
-                await MyTestAwaitable.Delay(1);
-                return err.Length;
-            });
-
-            // Assert
-            Assert.IsTrue(mapped.IsSuccess);
-            Assert.AreEqual(123, mapped.Value);
-        }
-
-        [Test]
-        public async Task MapError_Awaitable_AsyncResult_AsyncErrorSelector_FailureTransformsError()
-        {
-            // Arrange
-            var asyncResult = MyTestAwaitable.FromResult(Result<int, string>.Failure("Hello??"));
-
-            // Act
-            var mapped = await asyncResult.MapError(async err =>
-            {
-                await MyTestAwaitable.Delay(1);
-                return err.Length;
-            });
-
-            // Assert
-            Assert.IsTrue(mapped.IsFailure);
-            Assert.AreEqual("Hello??".Length, mapped.Error);
-        }
-
-        [Test]
-        public async Task MapError_Awaitable_AsyncResult_AsyncErrorSelector_Throws()
-        {
-            // Arrange
-            var asyncResult = MyTestAwaitable.FromResult(Result<int, string>.Failure("Throw error test"));
-
-            // Act & Assert
-            try
-            {
-                await asyncResult.MapError(async err =>
-                {
-                    await MyTestAwaitable.Delay(1);
-                    throw new InvalidOperationException("Boom6");
-                    
-                    // fake return
-#pragma warning disable CS0162 // Unreachable code detected
-                    return 0;
-#pragma warning restore CS0162 // Unreachable code detected
-                });
-            }
-            catch (Exception e)
-            {
-                Assert.IsInstanceOf<InvalidOperationException>(e);
-                Assert.AreEqual("Boom6", e.Message);
-            }
-        }
-
-        //--------------------------------------------------------------------------
-        // MyTestAwaitable (간단한 awaitable 시뮬레이션)
-        //--------------------------------------------------------------------------
-        private static class MyTestAwaitable
-        {
-            public static async Awaitable Delay(int frames)
-            {
-                await Task.Delay(frames * 10);
-            }
-
-            public static async Awaitable<Result<T,E>> FromResult<T,E>(Result<T,E> result)
-            {
-                await Task.Yield();
-                return result;
-            }
-        }
-#endif // NOPE_AWAITABLE
     }
 }

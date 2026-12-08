@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFrameworks>$(LibTfms)</TargetFrameworks><DefineConstants>$(DefineConstants);</DefineConstants></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Prototype/*.cs" />
+    <PackageReference Include="UniTask" Version="2.5.10" />
+  </ItemGroup>
+</Project>

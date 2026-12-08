@@ -9,12 +9,15 @@ Entries up to 1.4.1 were reconstructed from GitHub release notes and commit hist
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-08
 ### Changed
 - The runtime no longer imports `UnityEngine` unless `NOPE_AWAITABLE` is defined, so the core compiles as plain netstandard2.1 / C# 9 (#47).
 - `Unit.Value` no longer needs a static constructor; its value is unchanged (#50).
 
 ### Fixed
-- The package compiles with `NOPE_UNITASK` and `NOPE_AWAITABLE` defined together. Eight internal `Result.Of` calls in the asynchronous `MapSafe` / `BindSafe` overloads were ambiguous (CS0121) between the `UniTask` and `Awaitable` overloads; they now pass an explicitly typed delegate. No public signature and no behavior changed. With both defines, `async` lambdas in your own code still need an explicit return type (a typed delegate, a non-`async` lambda or a method group); see the README, "Using both defines". `NOPE_AWAITABLE` is still never defined automatically (#46).
+- The package compiles with `NOPE_UNITASK` and `NOPE_AWAITABLE` defined together. Eight internal `Result.Of` calls in the asynchronous `MapSafe` / `BindSafe` overloads were ambiguous (CS0121) between the `UniTask` and `Awaitable` overloads; they now pass an explicitly typed delegate. No public signature and no behavior changed. With both defines, an `async` lambda in your own code needs an explicit return type (a typed delegate, a non-`async` lambda or a method group) when nothing else in the call picks the backend: on a plain `Result` / `Maybe` receiver, on a plain sequence, and in `Result.Of` / `SuccessIf` / `FailureIf`. On a `UniTask` or `Awaitable` receiver it compiles as before; see the README, "Using both defines". `NOPE_AWAITABLE` is still never defined automatically (#46).
+- Asynchronous `TryFirst`, `TryLast`, `Choose` (task-of-sequence overloads) and `TryFind` (task-of-dictionary overload): when the awaited collection is `null`, the `ArgumentNullException` now names the method's parameter (`ParamName` `asyncSource` / `asyncDict` instead of the local variable `source` / `dict`) and says that the awaited sequence or dictionary was null (#51).
+- Synchronous `Choose()` / `Choose(selector)` validate their arguments when called, like LINQ and like the asynchronous `Choose`: a `null` source or selector now throws `ArgumentNullException` at the call instead of at the first `MoveNext`. Enumeration is still lazy and results are unchanged (#61).
 
 ## [1.4.1] - 2025-08-06
 ### Fixed
@@ -108,7 +111,8 @@ Entries up to 1.4.1 were reconstructed from GitHub release notes and commit hist
 ### Added
 - Initial release: `Result<T, E>`, `Maybe<T>`, core extension methods (`Map`, `Bind`, `Tap`, `Ensure`, `Match`, ...) and UniTask / Awaitable async support (#13, #14, #15).
 
-[Unreleased]: https://github.com/kwan3854/Unity-NOPE/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/kwan3854/Unity-NOPE/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/kwan3854/Unity-NOPE/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.3.5...v1.4.0
 [1.3.5]: https://github.com/kwan3854/Unity-NOPE/compare/v1.3.4...v1.3.5

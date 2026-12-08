@@ -1,0 +1,63 @@
+# unity 6000.3.30f1 / Apple M4 Max / mono-player
+SIZE	mono-player	current	Result<int, ErrorCode>	12
+SIZE	mono-player	current	Result<int, string>	24
+SIZE	mono-player	current	Result<bool, string>	24
+SIZE	mono-player	current	Result<Unit, string>	24
+SIZE	mono-player	current	Result<Entity, ErrorCode>	16
+SIZE	mono-player	current	Result<Entity, string>	24
+SIZE	mono-player	current	Result<HitInfo, ErrorCode>	56
+SIZE	mono-player	current	Maybe<int>	8
+SIZE	mono-player	current	Maybe<Entity>	16
+SIZE	mono-player	next	Result<int, ErrorCode>	12
+SIZE	mono-player	next	Result<int, string>	16
+SIZE	mono-player	next	Result<bool, string>	16
+SIZE	mono-player	next	Result<Unit, string>	16
+SIZE	mono-player	next	Result<Entity, ErrorCode>	16
+SIZE	mono-player	next	Result<Entity, string>	24
+SIZE	mono-player	next	Result<HitInfo, ErrorCode>	56
+SIZE	mono-player	next	Maybe<int>	8
+SIZE	mono-player	next	Maybe<Entity>	16
+RESULT	mono-player	S1 small-struct pipeline, 100% ok	current	48.62	47.18	49.90	0.0	655250
+RESULT	mono-player	S1 small-struct pipeline, 100% ok	next	33.05	32.20	47.84	0.0	655250
+RESULT	mono-player	S1 small-struct pipeline, 100% ok	next+inline	28.09	27.17	34.63	0.0	655250
+RESULT	mono-player	S1 small-struct pipeline, 90% ok	current	50.55	48.47	52.04	0.0	580900
+RESULT	mono-player	S1 small-struct pipeline, 90% ok	next	32.84	31.91	35.10	0.0	580900
+RESULT	mono-player	S1 small-struct pipeline, 90% ok	next+inline	28.02	27.41	28.48	0.0	580900
+RESULT	mono-player	S1 small-struct pipeline, 50% ok	current	47.03	45.55	49.75	0.0	280500
+RESULT	mono-player	S1 small-struct pipeline, 50% ok	next	29.49	28.99	29.74	0.0	280500
+RESULT	mono-player	S1 small-struct pipeline, 50% ok	next+inline	24.90	24.36	25.16	0.0	280500
+RESULT	mono-player	S2 reference payload + string error	current	144.68	139.65	147.41	0.0	84810
+RESULT	mono-player	S2 reference payload + string error	next	84.16	81.52	85.35	0.0	84810
+RESULT	mono-player	S2 reference payload + string error	next+inline	78.19	74.94	78.78	0.0	84810
+RESULT	mono-player	S3 48-byte struct payload	current	117.32	114.32	120.95	0.0	294213
+RESULT	mono-player	S3 48-byte struct payload	next	69.27	67.26	72.14	0.0	294213
+RESULT	mono-player	S3 48-byte struct payload	next+inline	62.53	61.11	63.65	0.0	294213
+RESULT	mono-player	S4 captured state (closures)	current	324.52	309.95	401.90	0.0	80174
+RESULT	mono-player	S4 captured state (closures)	next	278.47	260.37	331.80	0.0	80174
+RESULT	mono-player	S4 captured state (closures)	next+inline	272.98	257.22	286.48	0.0	80174
+RESULT	mono-player	S5 MapSafe, no exception thrown	current	137.39	130.36	143.04	0.0	5509
+RESULT	mono-player	S5 MapSafe, no exception thrown	next	15.91	15.59	20.00	0.0	5509
+RESULT	mono-player	S5 MapSafe, no exception thrown	next+inline	14.73	14.43	14.83	0.0	5509
+RESULT	mono-player	S6 CombineValues (3-tuple)	current	46.02	45.01	46.40	0.0	1354088
+RESULT	mono-player	S6 CombineValues (3-tuple)	next	24.45	23.93	24.64	0.0	1354088
+RESULT	mono-player	S6 CombineValues (3-tuple)	next+inline	24.49	24.01	25.11	0.0	1354088
+RESULT	mono-player	S6 CombineValues (params)	current	254.87	241.83	265.64	0.0	904346
+RESULT	mono-player	S6 CombineValues (params)	next	118.30	112.34	129.81	0.0	904346
+RESULT	mono-player	S6 CombineValues (params)	next+inline	117.07	111.70	122.95	0.0	904346
+RESULT	mono-player	S7 Maybe: dictionary lookup pipeline	current	44.64	41.73	45.55	0.0	89800
+RESULT	mono-player	S7 Maybe: dictionary lookup pipeline	next	42.54	38.40	43.64	0.0	89800
+RESULT	mono-player	S7 Maybe: dictionary lookup pipeline	next+inline	29.50	28.63	30.06	0.0	89800
+RESULT	mono-player	A1 async pipeline, source already completed	current	246.85	239.24	249.23	0.0	1351700
+RESULT	mono-player	A1 async pipeline, source already completed	next	116.66	113.57	124.85	0.0	1351700
+RESULT	mono-player	A1 async pipeline, source already completed	next+inline	118.23	115.60	122.27	0.0	1351700
+RESULT	mono-player	A2 async pipeline, source pending	current	800.29	782.81	812.14	0.0	1351700
+RESULT	mono-player	A2 async pipeline, source pending	next	799.98	781.51	813.22	0.0	1351700
+RESULT	mono-player	A2 async pipeline, source pending	next+inline	797.58	778.01	816.71	0.0	1351700
+RESULT	mono-player	A3 async pipeline, one real await mid-chain	current	657.82	638.68	678.68	0.0	449900
+RESULT	mono-player	A3 async pipeline, one real await mid-chain	next	451.83	439.38	458.20	0.0	449900
+RESULT	mono-player	A3 async pipeline, one real await mid-chain	next+inline	449.68	441.05	459.42	0.0	449900
+RESULT	mono-player	A4 async MapSafe, completed	current	286.29	271.31	319.07	0.0	5509
+RESULT	mono-player	A4 async MapSafe, completed	next	47.33	46.48	55.03	0.0	5509
+RESULT	mono-player	A4 async MapSafe, completed	next+inline	49.03	47.82	50.21	0.0	5509
+RESULT	mono-player	S4 captured state (TState)	next	85.10	83.40	86.57	0.0	80174
+RESULT	mono-player	S4 captured state (TState)	next+inline	83.18	81.59	85.58	0.0	80174

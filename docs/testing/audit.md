@@ -11,7 +11,7 @@ Part of #52. This is the measured state of `Assets/Tests/ResultTests` and `Asset
 | Line / branch coverage of the runtime (sync + UniTask build) | **77.6% / 60.8%** |
 | Mutation score (Stryker.NET, sync + UniTask build) | **72.4%** (343 of 474 mutants killed) |
 | Coverage and mutation score of the `Awaitable` build | 0% / not measurable: no test executes it |
-| Public members never referenced by an executed test | 36 of 202 (sync + UniTask), 121 of 121 (`Awaitable`) |
+| Public members never referenced by an executed test | 34 of 202 (sync + UniTask; the first scan said 36, §5), 121 of 121 (`Awaitable`) |
 | Hand-seeded behavior mutants killed | 38 of 72 (52.8%) |
 | Cancellation tests / allocation assertions / invocation-count assertions | 0 / 0 / 0 |
 | Runs green on every runtime? | No. Mono 429/429, IL2CPP 424–426/429, Unity 7 CoreCLR 425–427/429, with different tests failing from run to run (#54) |
@@ -32,8 +32,8 @@ On top of the harness:
 |---|---|---|
 | Line / branch coverage | coverlet.collector 6.0.4 (Cobertura), Debug build | `NOPE.Runtime` only. 943 of 1,215 lines, 569 of 936 branches. A Release build has fewer sequence points (905 lines) and gives 76.5% / 61.2% for the same tests. |
 | Mutation score | Stryker.NET 4.16.0, mutation level `Complete`, coverage analysis `perTest` | 679 mutants generated; 197 dropped by Stryker's own filters, 8 did not compile, **474 tested** |
-| Behavior mutants | 72 hand-written source patches, one at a time, full suite run each. Catalogue: [`behavior-mutants.json`](behavior-mutants.json). Runner: [`prototype/tools/behavior_mutants.py`](prototype/tools/behavior_mutants.py) | Defects that Stryker's operators do not produce (§4) |
-| API → test references | Mono.Cecil scan of the test assembly's IL: [`prototype/dotnet/ApiCoverage`](prototype/dotnet/ApiCoverage/Program.cs) | Every public method, property and operator of the runtime assembly |
+| Behavior mutants | 72 hand-written source patches, one at a time, full suite run each. Catalogue: [`behavior-mutants.json`](behavior-mutants.json). Runner: [`dotnet/tools/BehaviorMutants`](../../dotnet/tools/BehaviorMutants/Program.cs) | Defects that Stryker's operators do not produce (§4) |
+| API → test references | Mono.Cecil scan of the test assembly's IL: [`dotnet/tools/ApiCoverage`](../../dotnet/tools/ApiCoverage/Program.cs) | Every public method, property and operator of the runtime assembly |
 | Defect classification | Script over the test sources plus manual review of every flagged pattern | Counts in §6 |
 | Per-runtime results | #43 (PR #57) baseline, plus one IL2CPP player run of the same suite for this audit | §7 |
 
@@ -148,7 +148,7 @@ The catalogue is [`behavior-mutants.json`](behavior-mutants.json), one mutant pe
 
 How they were chosen: by hand. The twelve classes below are the ways an implementation of these methods can be wrong while still returning a plausible value. For each class, mutants were placed in overloads where that defect is possible, spread over the method families: 29 of the 36 runtime files have at least one. There is none in the two `Combine` files (no test references `Combine`, so every mutant there would survive), in `Select`, `TryGetValue` / `TryGetError`, `TryFind` and `Unit`. The sample is neither random nor exhaustive, so 52.8% describes these 72 defects and is not an estimate for all possible ones. The area issues add mutants for the families that have none.
 
-To repeat the run (about 8 minutes): `python3 docs/testing/prototype/tools/behavior_mutants.py --tests legacy`. It works on a snapshot of `HEAD`, prints one line per mutant, and exits with 1 when a result differs from the catalogue.
+To repeat the run (about 8 minutes), in `dotnet/`: `dotnet run -c Release --project tools/BehaviorMutants -- --tests legacy --rev 4f8a5c6`. It works on a snapshot of that commit (the last one before #63 changed the legacy tests), prints one line per mutant, and exits with 1 when a result differs from the catalogue.
 
 | Defect class | Example | Killed / total |
 |---|---|---:|
@@ -173,14 +173,14 @@ The 34 survivors, by cause:
 - **No test checks that the other branch stays untouched** (2): `Match` may run both callbacks (E05, E06).
 - **Untested overloads and paths** (6): `Tap(task, Action<T>)` (C07), `Match(task, async, async)` (D13), fault paths of asynchronous `Bind` / `Tap` / `Map` / `Ensure` (F03, F05, F07, F08).
 - **No cancellation test** (2): F09, F10.
-- **`GetHashCode` is never referenced or asserted by a test** (2): G01, G02. (The code does run, indirectly: Stryker reports its mutants as survived, not as uncovered.)
+- **`GetHashCode` is called but never asserted by a test** (2): G01, G02. (Stryker reports its mutants as survived, not as uncovered.)
 - **Laziness is never observed** (1): `TryFirst()` may enumerate everything (G07).
 
 The mutant catalogue (id, file, patch) is the regression set for the rewrite: every area issue lists the ids it has to kill.
 
 ## 5. API → test references
 
-IL scan of the compiled test assembly against the sync + UniTask runtime assembly: **202 public members, 166 referenced, 36 never referenced**.
+IL scan of the compiled test assembly against the sync + UniTask runtime assembly: **202 public members, 168 referenced, 34 never referenced**. (The first scan reported 166 and 36. It did not count `result.GetHashCode()`, which compiles to a `constrained.` call of `Object.GetHashCode()`; the scanner counts it since #63.)
 
 | Never referenced | Count |
 |---|---:|
@@ -190,7 +190,7 @@ IL scan of the compiled test assembly against the sync + UniTask runtime assembl
 | `Maybe.Match(UniTask<Maybe>, …)` with at least one asynchronous callback | 3 |
 | `Result.Tap(UniTask<Result>, Action)` and `(…, Action<T>)` | 2 |
 | `Result.TapSafe(UniTask<Result>, Action / Action<T> / Func<T, UniTask>, handler)` | 3 |
-| `Equals(object)` and `GetHashCode()` of `Result<T,E>` and `Maybe<T>` | 4 |
+| `Equals(object)` of `Result<T,E>` and `Maybe<T>` | 2 |
 | `Unit.Value` | 1 |
 
 All 121 `Awaitable` members are unreferenced by any compiled test.
@@ -245,7 +245,7 @@ File verdict: a file is **keep** or **delete** when all of its tests are; otherw
 | `Maybe_Dictionary_TryFind_Tests` | 3 keep | 3 rewrite | 3 delete | rewrite | 3/3 completed-only |
 | `Maybe_Enumerable_TryFirst_Tests` | 7 keep | 7 rewrite | 7 delete | rewrite | 2 dead tests, 3 completed-only |
 | `Maybe_Enumerable_TryLast_Tests` | 7 keep | 7 rewrite | 6 delete | rewrite | 2 dead tests, 3 completed-only |
-| `Maybe_Equality_Tests` | 4 keep | – | – | keep | `Equals(object)` / `GetHashCode` never referenced by a test: extend |
+| `Maybe_Equality_Tests` | 4 keep | – | – | keep | `Equals(object)` never referenced, `GetHashCode` never asserted by a test: extend |
 | `Maybe_Execute_Tests` | 4 keep | 12 rewrite | 12 delete | rewrite | 7 vacuous |
 | `Maybe_Finally_Tests` | 2 keep | 4 rewrite | 3 delete | rewrite | no test that the action is awaited |
 | `Maybe_IEnumerable_Choose_Tests` | 5 keep | 4 rewrite | 3 delete | rewrite | laziness never asserted |
@@ -265,7 +265,7 @@ File verdict: a file is **keep** or **delete** when all of its tests are; otherw
 | `Result_BindSafe_Tests` | 5 keep | 14 rewrite | 14 delete | rewrite | 14/14 completed-only; 14 duplicated names |
 | `Result_Bind_Tests` | 2 keep | 12 rewrite | 6 delete | rewrite | 8 wall-clock; 6 duplicated names |
 | `Result_Ensure_Tests` | 3 keep | 9 rewrite | 9 delete | rewrite | fault of the predicate untested |
-| `Result_Equality_Tests` | 5 keep | – | – | keep | `Equals(object)` / `GetHashCode` never referenced by a test: extend |
+| `Result_Equality_Tests` | 5 keep | – | – | keep | `Equals(object)` never referenced, `GetHashCode` never asserted by a test: extend |
 | `Result_Error_Tests` | 2 delete | – | – | delete | duplicates `Result_Failure_Implicit_Tests` |
 | `Result_FailureIf_Tests` | 4 keep | 2 rewrite | 2 delete | rewrite | 2 duplicated names |
 | `Result_Failure_Implicit_Tests` | 4 keep | – | – | keep | merge the four type files into one |
@@ -310,7 +310,7 @@ Measured against the same tools:
 | Mutation score, sync + UniTask build | 72.4% | ≥ 95% |
 | Mutation score, `Awaitable` build | not measurable | ≥ 95% |
 | Line / branch coverage, each build | 77.6% / 60.8% | ≥ 99% / ≥ 95% |
-| Public members without a test reference | 36 + 121 | 0 |
+| Public members without a test reference | 34 + 121 (§5) | 0 |
 | Behavior mutants killed | 38 / 72 | 72 / 72 |
 | Tests that depend on PlayerLoop, threads or the clock | 129 | 0 (outside a small Unity smoke set) |
 | Runtimes with identical, deterministic results | 2 of 5 | 5 of 5 |
@@ -319,7 +319,7 @@ The gates, their ratchet from today's baseline to these targets, and the split i
 
 ## Reproduction
 
-Use `develop` at `9f02fe1` or later (see "Which tree was measured" in §1). All commands run in `dotnet/`. The coverage step changes three tracked files (the test project, `Directory.Packages.props` and a lock file); undo that before committing anything.
+Use `develop` from `9f02fe1` (see "Which tree was measured" in §1) to `4f8a5c6`; later commits change the runtime (1.4.2, #116 and #118) and the legacy tests (#63). All commands run in `dotnet/`. The coverage and Stryker commands run in a checkout of that range (`git worktree add <dir> 4f8a5c6`); the coverage step changes three tracked files (the test project, `Directory.Packages.props` and a lock file), so undo that before committing anything. The behavior-mutant runner and the API scan are tools of #63: run them from a current checkout; the runner takes the commit with `--rev`, and the scan takes the two assemblies built in the old checkout.
 
 ```sh
 # coverage: 77.6% line, 60.8% branch (Debug build; the per-file table of §3 merges the classes of one file)
@@ -334,13 +334,13 @@ cd tests/NOPE.Tests
   --configuration Release --mutation-level Complete
 cd ../..
 
-# behavior mutants: 38 of 72 (works on a snapshot of HEAD, about 8 minutes)
-python3 ../docs/testing/prototype/tools/behavior_mutants.py --tests legacy
+# behavior mutants: 38 of 72 (works on a snapshot of the commit, about 8 minutes)
+dotnet run -c Release --project tools/BehaviorMutants -- --tests legacy --rev 4f8a5c6
 
 # API reference scan: 166 of 202
-dotnet build tests/NOPE.Tests -c Release -f net9.0
-dotnet run -c Release --project ../docs/testing/prototype/dotnet/ApiCoverage -- \
-  src/NOPE.Runtime/bin/Release/netstandard2.1/NOPE.Runtime.dll tests/NOPE.Tests/bin/Release/net9.0/NOPE.Tests.dll
+dotnet build tests/NOPE.Tests -c Release -f net9.0                     # in the old checkout
+dotnet run -c Release --project tools/ApiCoverage -- \
+  <old>/dotnet/src/NOPE.Runtime/bin/Release/netstandard2.1/NOPE.Runtime.dll <old>/dotnet/tests/NOPE.Tests/bin/Release/net9.0/NOPE.Tests.dll
 ```
 
 Notes on the Stryker command:
@@ -348,4 +348,4 @@ Notes on the Stryker command:
 - Coverage analysis `perTest` is the default of Stryker 4.16.0 (the log says "Capture mutant coverage using 'CoverageBasedTest' mode"). The command line has no option for it; to set it explicitly, pass a config file with `-f`: `{"stryker-config":{"coverage-analysis":"perTest"}}`.
 - Expected log: 679 mutants created, 8 compile errors, 197 ignored ("Removed by block already covered filter"), 115 without coverage, 359 tested, final score 72.36%. An independent rerun during the review of this document gave the same numbers for every row of the per-file table in §3.
 
-The infrastructure issue (#63) turns these commands into committed, CI-run tools under `dotnet/tools` and removes `docs/testing/prototype`.
+#63 turned these commands into the tools under `dotnet/tools` (see [README.md](README.md#measuring)). Their `--tests legacy` option runs the legacy tests alone, as above.

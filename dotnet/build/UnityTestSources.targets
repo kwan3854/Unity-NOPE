@@ -78,6 +78,13 @@
     </ItemGroup>
     <Error Condition="'@(_UnlistedUnityTestDir)' != ''"
            Text="Test folder '%(_UnlistedUnityTestDir.Identity)' under $(NopeTestsDir) has *.cs files but is neither a UnityTestFolder nor a UnityTestFolderExcluded in $(MSBuildProjectFile). List it in one of them." />
+
+    <!-- A *.cs file directly in $(NopeTestsDir) belongs to no folder, so it would be neither compiled nor reported. -->
+    <ItemGroup>
+      <_UnityTestRootSource Include="$(NopeTestsDir)*.cs" />
+    </ItemGroup>
+    <Error Condition="'@(_UnityTestRootSource)' != ''"
+           Text="Test file '%(_UnityTestRootSource.Filename)%(_UnityTestRootSource.Extension)' is directly in $(NopeTestsDir); move it into a test folder (e.g. ResultTests or MaybeTests) so that it is compiled and counted." />
   </Target>
 
   <Target Name="IncludeUnityTestSources" BeforeTargets="CoreCompile">

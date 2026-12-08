@@ -5,10 +5,12 @@
 
     Each project under src/ is one define combination of the same sources:
       NOPE.Runtime            NOPE_UNITASK   (UniTask 2.5.10 from NuGet). Tested and benchmarked.
-      NOPE.Runtime.Awaitable  NOPE_AWAITABLE (compile-only UnityEngine.Awaitable stub)
-      NOPE.Runtime.Plain      no defines
+      NOPE.Runtime.Awaitable        NOPE_AWAITABLE (compile-only UnityEngine.Awaitable stub). Public API gate.
+      NOPE.Runtime.AwaitableDouble  NOPE_AWAITABLE (behavioral Awaitable double). Tested.
+      NOPE.Runtime.Plain            no defines. Tested.
 
-    Inputs (set before importing): NopeDefines.
+    Inputs (set before importing): NopeDefines; optionally NopeAwaitableProject, the project that
+    provides UnityEngine.Awaitable (default: the compile-only stub).
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
@@ -21,6 +23,7 @@
     <IsPackable>false</IsPackable>
     <NopeHasUniTask Condition="$(NopeDefines.Contains('NOPE_UNITASK'))">true</NopeHasUniTask>
     <NopeHasAwaitable Condition="$(NopeDefines.Contains('NOPE_AWAITABLE'))">true</NopeHasAwaitable>
+    <NopeAwaitableProject Condition="'$(NopeAwaitableProject)' == ''">$(MSBuildThisFileDirectory)../src/UnityEngine.Stubs/UnityEngine.Stubs.csproj</NopeAwaitableProject>
   </PropertyGroup>
 
   <ItemGroup>
@@ -36,7 +39,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(NopeHasAwaitable)' == 'true'">
-    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/UnityEngine.Stubs/UnityEngine.Stubs.csproj" />
+    <ProjectReference Include="$(NopeAwaitableProject)" />
   </ItemGroup>
 
   <!--

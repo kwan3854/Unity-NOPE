@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>PriorArt.Common</RootNamespace>
+    <AssemblyName>PriorArt.Common</AssemblyName>
+  </PropertyGroup>
+</Project>

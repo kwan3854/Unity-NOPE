@@ -1,0 +1,14 @@
+META	unity	6000.0.85f2
+META	backend	IL2CPP
+META	runtime	Mono Unity IL2CPP (Dec  8 2026 22:38:49)
+META	development	False
+PROBE	a_implicit	OK	r=5 -> Ok(5); r="err" -> Fail(err); ternary Ok(5)/Fail(err); switch Ok(5)/Fail(err); default -> Failure; null -> Fail(null); (string)null -> Fail(null); Result<object,string> = "hello" -> Fail(hello) vs (object)"hello" -> Ok(hello); Result<long,int> = 5 -> Fail(5), = 5L -> Ok(5); Result<double,int> = 1 -> Fail(1); Result<IShape,string> = new Square() -> Ok(Square); Result<string,Code> = null -> Ok(null); async Ok(5)/Fail(err)/Fail(err); async default -> Failure; lambdas Ok(5)/Fail(err)/Fail(err); FromResult<Result>(5) -> Ok(5)
+PROBE	b_patterns_c9	OK	deconstruct=(True,42,null); prop=ok:42/err:oops; pos=ok:42/err:oops; swBool=ok:42/err:oops; swKind=ok:42/err:oops; rel=valid-level/out-of-range:200/err:oops
+PROBE	c_trygetvalue	OK	ok=Ok(10)(disposed=True); fail1=Fail(failed:2:s1)(disposed=True); fail2=Fail(failed:2:s2)(disposed=True); arity2=Ok(20)/Fail(Code404); allocB=-1
+PROBE	d_refstruct_c9	OK	ok=Ok(7); bad=Fail(2101); allocB=-1
+PROBE	h_callerinfo_c9	OK	member=Run; fileBase=h_callerinfo_c9.cs; line=58; expr="hp > 0"(populated=True); absPath=True; allocB=-1
+PROBE	i_il2cpp_generics	OK	vv=Fail(SmallErr(2,5))(code=517); vr=Ok(10)->mapped=Ok(15); rv=Fail(BigErr(1))(code=15); rr=Ok(hi); nested=Ok(Some(7)); mappedStruct=Fail(SmallErr(2,5)); staticOk=True
+BENCH	tryget_vv_500k	OK	min_ns=106.75; heap_delta=0; checksum=1426313611380
+DONE
+META	load	 0:27  up 239 days,  6:28, 2 users, load averages: 15.61 16.38 56.67
+SIZE	dylib_bytes	OK	6828518; 	Section __text: 974792;	Section il2cpp: 4021676;

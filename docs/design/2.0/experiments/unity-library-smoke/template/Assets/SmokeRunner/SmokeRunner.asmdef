@@ -1,0 +1,6 @@
+{
+  "name": "SmokeRunner",
+  "rootNamespace": "Smoke",
+  "references": [ "SmokeCore" ],
+  "autoReferenced": true
+}

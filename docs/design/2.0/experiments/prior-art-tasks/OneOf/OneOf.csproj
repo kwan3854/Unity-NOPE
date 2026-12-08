@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The project name equals the package id; a distinct id/assembly name avoids NU1108 and a DLL name clash. -->
+    <AssemblyName>Sample.OneOf</AssemblyName>
+    <PackageId>Sample.OneOf</PackageId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Common/Common.csproj" />
+    <PackageReference Include="OneOf" Version="3.0.271" />
+    <PackageReference Include="OneOf.SourceGenerator" Version="3.0.271" />
+  </ItemGroup>
+</Project>

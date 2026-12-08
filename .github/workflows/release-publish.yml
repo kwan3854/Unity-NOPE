@@ -103,8 +103,8 @@ jobs:
       && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run))
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Add required reviewers and a "main only" deployment branch rule to this environment
-    # (Settings > Environments > release) for a manual go/no-go; see CONTRIBUTING.md.
+    # The release environment (Settings > Environments) has the maintainer as required reviewer and
+    # allows deployments from main only: this job waits for approval before any tag is created.
     environment: release
     # One publish at a time (shared with Prepare release). Queued runs wait; they are never cancelled
     # mid-run. The OpenUPM wait below is outside this group, so it does not block the next release.
@@ -147,7 +147,8 @@ jobs:
             exit 0
           fi
           python3 .github/scripts/release.py notes --version "$VERSION" --output "$RUNNER_TEMP/notes.md"
-          # "Latest" only for the highest stable version; a 1.x maintenance release after 2.0.0 is not.
+          # "Latest" only for the highest stable version. From main every release is above every tag, so
+          # only previews get --latest=false; the else branch is for a future support/v<major> flow (#80).
           flags=()
           if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease --latest=false)
           elif [ "$LATEST" = "true" ]; then flags+=(--latest)
@@ -187,12 +188,22 @@ jobs:
           if git merge-base --is-ancestor "$GITHUB_SHA" origin/develop; then
             echo "develop already contains $TAG."; exit 0
           fi
-          # The branch points at the released commit; create it once (re-runs reuse it).
-          if ! git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+          # The branch points at the released commit; create it once (re-runs reuse it). An existing
+          # branch must contain the released commit, or the PR would back-merge something else.
+          if ! heads=$(git ls-remote --heads origin "refs/heads/$branch"); then
+            echo "::error::Cannot list branches on origin"; exit 1
+          fi
+          if [ -z "$heads" ]; then
             git push origin "$GITHUB_SHA:refs/heads/$branch"
+          else
+            git fetch --quiet origin "refs/heads/$branch:refs/remotes/origin/$branch"
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$branch"; then
+              echo "::error::$branch exists but does not contain $GITHUB_SHA ($TAG); delete or fix that branch, then re-run this job"
+              exit 1
+            fi
           fi
           gh pr create --base develop --head "$branch" --title "Back-merge $TAG into develop" \
-            --body "Brings the release commit of $TAG (version bump and dated CHANGELOG section) back into \`develop\`. Merge with a merge commit. If *Release rules* reports that a released CHANGELOG section differs from \`main\`, merge \`develop\` into \`$branch\` locally, move the listed entries back under \`## [Unreleased]\`, and push (CONTRIBUTING.md, back-merge). Checks on a PR opened by GitHub Actions wait for approval (*Approve and run*) unless RELEASE_TOKEN is set."
+            --body "Brings the release commit of $TAG (version bump and dated CHANGELOG section) back into \`develop\`. Merge with a merge commit, and right before merging, merge \`develop\` into \`$branch\` and wait for *Release rules* to pass again (\`develop\` does not require up-to-date branches, so an older green check can let new entries slide). If *Release rules* reports that a released CHANGELOG section differs from \`main\`, merge \`develop\` into \`$branch\` locally, move the listed entries back under \`## [Unreleased]\`, and push (CONTRIBUTING.md, back-merge). Checks on a PR opened by GitHub Actions wait for approval (*Approve and run*) unless RELEASE_TOKEN is set."
 
   verify-openupm:
     # Post-release check: poll the OpenUPM registry until the version appears (bounded wait).

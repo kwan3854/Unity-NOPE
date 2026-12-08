@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The suite (Assets/Tests/TestKit, Assets/Tests/Suite) without NOPE_UNITASK and NOPE_AWAITABLE:
+    the synchronous API and its tests need neither package.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+  </PropertyGroup>
+
+  <Import Project="../../build/NOPE.SuiteTests.props" />
+
+  <PropertyGroup>
+    <!-- Without the defines, a using directive that only the flavor blocks of a file need is unused here. -->
+    <NoWarn>$(NoWarn);IDE0005</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime.Plain/NOPE.Runtime.Plain.csproj" />
+  </ItemGroup>
+
+  <Import Project="../../build/NOPE.Suite.targets" />
+</Project>

@@ -5,9 +5,6 @@ using NOPE.Runtime.Core.Result;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
-#if NOPE_AWAITABLE
-
-#endif
 
 namespace NOPE.Tests.ResultTests
 {
@@ -246,54 +243,5 @@ namespace NOPE.Tests.ResultTests
         });
 #endif
 
-#if NOPE_AWAITABLE
-        // ----------------------------------------------------
-        // Awaitable 기반 비동기 메서드 테스트 (Awaitable 타입의 API에 맞게 수정)
-        // ----------------------------------------------------
-#pragma warning disable CS1998 // 이 비동기 메서드에는 'await' 연산자가 없으며 메서드가 동시에 실행됩니다.
-        private async Awaitable EmptyAwaitable()
-#pragma warning restore CS1998 // 이 비동기 메서드에는 'await' 연산자가 없으며 메서드가 동시에 실행됩니다.
-        {
-            return;
-        }
-
-        [Test]
-        public async System.Threading.Tasks.Task Tap_Awaitable_WithAsyncActionT_WhenResultIsSuccess_ExecutesAction()
-        {
-            // Arrange: 성공 결과 생성
-            var result = Result<int, string>.Success(500);
-            bool asyncActionExecuted = false;
-
-            // Act: Awaitable을 사용하는 비동기 액션 호출 (예: Awaitable.CompletedTask 사용)
-            var tappedResult = await result.Tap(async value =>
-            {
-                asyncActionExecuted = true;
-                await EmptyAwaitable();
-            });
-
-            // Assert
-            Assert.IsTrue(asyncActionExecuted, "Result가 성공일 때 Awaitable 기반 비동기 Action<T>가 실행되어야 합니다.");
-            Assert.AreEqual(result, tappedResult, "Tap 메서드는 원래의 Result를 그대로 반환해야 합니다.");
-        }
-
-        [Test]
-        public async System.Threading.Tasks.Task Tap_Awaitable_WithAsyncActionT_WhenResultIsFailure_DoesNotExecuteAction()
-        {
-            // Arrange: 실패 결과 생성
-            var result = Result<int, string>.Failure("error");
-            bool asyncActionExecuted = false;
-
-            // Act
-            var tappedResult = await result.Tap(async value =>
-            {
-                asyncActionExecuted = true;
-                await EmptyAwaitable();
-            });
-
-            // Assert
-            Assert.IsFalse(asyncActionExecuted, "Result가 실패일 때 Awaitable 기반 비동기 Action<T>는 실행되지 않아야 합니다.");
-            Assert.AreEqual(result, tappedResult, "Tap 메서드는 원래의 Result를 그대로 반환해야 합니다.");
-        }
-#endif
     }
 }

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The project must not share its name with the package it references (NU1108 cycle, and an assembly clash). -->
+    <AssemblyName>PriorArt.DunetSample</AssemblyName>
+    <PackageId>PriorArt.DunetSample</PackageId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Common/Common.csproj" />
+    <PackageReference Include="Dunet" Version="1.16.2" />
+  </ItemGroup>
+</Project>

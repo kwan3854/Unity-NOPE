@@ -1,0 +1,6 @@
+{
+  "name": "PositioningBurstDelegate",
+  "rootNamespace": "PositioningBench",
+  "references": [ "NOPE.Runtime", "Unity.Burst", "PositioningBurst" ],
+  "autoReferenced": true
+}

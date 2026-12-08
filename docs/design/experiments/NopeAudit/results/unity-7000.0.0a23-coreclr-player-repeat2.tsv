@@ -1,0 +1,64 @@
+# unity 7000.0.0a23 / Apple M4 Max / coreclr-player / .NET 10.0.10-dev
+SIZE	coreclr-player	current	Result<int, ErrorCode>	12
+SIZE	coreclr-player	current	Result<int, string>	16
+SIZE	coreclr-player	current	Result<bool, string>	16
+SIZE	coreclr-player	current	Result<Unit, string>	16
+SIZE	coreclr-player	current	Result<Entity, ErrorCode>	16
+SIZE	coreclr-player	current	Result<Entity, string>	24
+SIZE	coreclr-player	current	Result<HitInfo, ErrorCode>	56
+SIZE	coreclr-player	current	Maybe<int>	8
+SIZE	coreclr-player	current	Maybe<Entity>	16
+SIZE	coreclr-player	next	Result<int, ErrorCode>	12
+SIZE	coreclr-player	next	Result<int, string>	16
+SIZE	coreclr-player	next	Result<bool, string>	16
+SIZE	coreclr-player	next	Result<Unit, string>	16
+SIZE	coreclr-player	next	Result<Entity, ErrorCode>	16
+SIZE	coreclr-player	next	Result<Entity, string>	24
+SIZE	coreclr-player	next	Result<HitInfo, ErrorCode>	56
+SIZE	coreclr-player	next	Maybe<int>	8
+SIZE	coreclr-player	next	Maybe<Entity>	16
+RESULT	coreclr-player	S1 small-struct pipeline, 100% ok	current	4.16	4.05	4.45	0.0	655250
+RESULT	coreclr-player	S1 small-struct pipeline, 100% ok	next	2.25	2.19	2.62	0.0	655250
+RESULT	coreclr-player	S1 small-struct pipeline, 100% ok	next+inline	2.30	2.19	2.62	0.0	655250
+RESULT	coreclr-player	S1 small-struct pipeline, 90% ok	current	4.00	3.92	4.35	0.0	580900
+RESULT	coreclr-player	S1 small-struct pipeline, 90% ok	next	2.66	2.48	2.88	0.0	580900
+RESULT	coreclr-player	S1 small-struct pipeline, 90% ok	next+inline	2.60	2.41	2.76	0.0	580900
+RESULT	coreclr-player	S1 small-struct pipeline, 50% ok	current	4.53	4.10	4.92	0.0	280500
+RESULT	coreclr-player	S1 small-struct pipeline, 50% ok	next	2.88	2.51	5.01	0.0	280500
+RESULT	coreclr-player	S1 small-struct pipeline, 50% ok	next+inline	2.74	2.42	3.52	0.0	280500
+RESULT	coreclr-player	S2 reference payload + string error	current	6.28	6.16	6.78	0.0	84810
+RESULT	coreclr-player	S2 reference payload + string error	next	2.88	2.75	3.18	0.0	84810
+RESULT	coreclr-player	S2 reference payload + string error	next+inline	2.93	2.78	3.06	0.0	84810
+RESULT	coreclr-player	S3 48-byte struct payload	current	24.53	24.10	26.27	0.0	294213
+RESULT	coreclr-player	S3 48-byte struct payload	next	16.47	16.25	17.69	0.0	294213
+RESULT	coreclr-player	S3 48-byte struct payload	next+inline	16.43	16.21	17.73	0.0	294213
+RESULT	coreclr-player	S4 captured state (closures)	current	19.08	17.52	21.77	160.1	80174
+RESULT	coreclr-player	S4 captured state (closures)	next	20.56	20.16	22.97	160.1	80174
+RESULT	coreclr-player	S4 captured state (closures)	next+inline	20.52	19.44	23.14	160.1	80174
+RESULT	coreclr-player	S5 MapSafe, no exception thrown	current	13.34	12.67	14.64	97.6	5509
+RESULT	coreclr-player	S5 MapSafe, no exception thrown	next	3.28	3.17	3.57	0.0	5509
+RESULT	coreclr-player	S5 MapSafe, no exception thrown	next+inline	3.24	3.17	6.37	0.0	5509
+RESULT	coreclr-player	S6 CombineValues (3-tuple)	current	3.84	3.80	4.14	0.0	1354088
+RESULT	coreclr-player	S6 CombineValues (3-tuple)	next	2.45	2.39	2.68	0.0	1354088
+RESULT	coreclr-player	S6 CombineValues (3-tuple)	next+inline	2.46	2.40	2.67	0.0	1354088
+RESULT	coreclr-player	S6 CombineValues (params)	current	27.96	25.38	31.58	182.7	904346
+RESULT	coreclr-player	S6 CombineValues (params)	next	16.17	15.29	17.71	139.3	904346
+RESULT	coreclr-player	S6 CombineValues (params)	next+inline	16.18	15.67	30.46	139.3	904346
+RESULT	coreclr-player	S7 Maybe: dictionary lookup pipeline	current	2.40	2.29	2.55	0.0	89800
+RESULT	coreclr-player	S7 Maybe: dictionary lookup pipeline	next	2.11	1.91	2.21	0.0	89800
+RESULT	coreclr-player	S7 Maybe: dictionary lookup pipeline	next+inline	1.98	1.92	2.34	0.0	89800
+RESULT	coreclr-player	A1 async pipeline, source already completed	current	29.68	29.15	31.82	0.0	1351700
+RESULT	coreclr-player	A1 async pipeline, source already completed	next	18.87	18.50	20.21	0.0	1351700
+RESULT	coreclr-player	A1 async pipeline, source already completed	next+inline	18.98	18.62	20.48	0.0	1351700
+RESULT	coreclr-player	A2 async pipeline, source pending	current	136.99	130.71	149.52	0.0	1351700
+RESULT	coreclr-player	A2 async pipeline, source pending	next	135.27	131.46	153.93	0.0	1351700
+RESULT	coreclr-player	A2 async pipeline, source pending	next+inline	133.40	130.72	145.77	0.0	1351700
+RESULT	coreclr-player	A3 async pipeline, one real await mid-chain	current	108.17	105.53	117.27	0.0	449900
+RESULT	coreclr-player	A3 async pipeline, one real await mid-chain	next	80.11	78.56	85.61	0.0	449900
+RESULT	coreclr-player	A3 async pipeline, one real await mid-chain	next+inline	81.57	79.62	88.14	0.0	449900
+RESULT	coreclr-player	A4 async MapSafe, completed	current	29.18	27.78	32.26	97.6	5509
+RESULT	coreclr-player	A4 async MapSafe, completed	next	6.15	5.93	6.61	0.0	5509
+RESULT	coreclr-player	A4 async MapSafe, completed	next+inline	6.12	6.02	6.57	0.0	5509
+RESULT	coreclr-player	S4 captured state (TState)	next	3.66	3.58	3.99	0.0	80174
+RESULT	coreclr-player	S4 captured state (TState)	next+inline	3.67	3.58	3.96	0.0	80174
+RESULT	coreclr-player	calibration: xorshift loop	-	1.54	1.52	1.66	0.0	-714869556

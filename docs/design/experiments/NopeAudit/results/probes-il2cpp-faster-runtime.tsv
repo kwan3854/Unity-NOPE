@@ -1,0 +1,15 @@
+# unity 6000.3.30f1 / Apple M4 Max / il2cpp-faster-runtime
+PROBE	il2cpp-faster-runtime	fake-null destroyed object	(go == null)=True	ReferenceEquals(go, null)=False	go.Equals(null)=True	Maybe.From(go).HasValue=True	implicit conversion HasValue=True
+PROBE	il2cpp-faster-runtime	fake-null missing component	(c == null)=True	ReferenceEquals(c, null)=True	Maybe.From(GetComponent).HasValue=False	Maybe.From(TryGetComponent out).HasValue=False
+PROBE	il2cpp-faster-runtime	default(Result<int,string>)	IsSuccess=False	IsFailure=True	Error is null=True
+PROBE	il2cpp-faster-runtime	null payloads	Success(null).IsSuccess=True	Failure(null).IsFailure=True	Maybe<int?>.From(null).HasValue=False
+PROBE	il2cpp-faster-runtime	ToString	Result<int,string>.Success(1)=NOPE.Runtime.Core.Result.Result`2[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089],[System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]	Maybe<int>.From(1)=NOPE.Runtime.Core.Maybe.Maybe`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]	default(Unit)=NOPE.Runtime.Core.Unit
+PROBE	il2cpp-faster-runtime	EqualityComparer<T>.Default	int=GenericEqualityComparer`1	ErrorCode(enum)=EnumEqualityComparer`1	string=InternalStringComparer	HitInfo(struct, no IEquatable)=ObjectEqualityComparer`1	Unit(NOPE)=ObjectEqualityComparer`1
+PROBE	il2cpp-faster-runtime	Result<int,ErrorCode> == (success, int compare)	ns/op=7.1	collections=0	heap growth bytes=0	sink=250000
+PROBE	il2cpp-faster-runtime	Maybe<int>.From (null check on a value type)	ns/op=1.1	collections=0	heap growth bytes=0	sink=1000000
+PROBE	il2cpp-faster-runtime	Result<int,ErrorCode> == (failure, enum compare)	ns/op=8.6	collections=0	heap growth bytes=0	sink=250000
+PROBE	il2cpp-faster-runtime	Maybe<ErrorCode> == (enum compare)	ns/op=6.7	collections=0	heap growth bytes=0	sink=250000
+PROBE	il2cpp-faster-runtime	Result<HitInfo,ErrorCode> == (struct without IEquatable)	ns/op=99.8	collections=623	heap growth bytes=106496	sink=250000
+PROBE	il2cpp-faster-runtime	Result<Unit,ErrorCode> == (success, Unit compare)	ns/op=40.5	collections=122	heap growth bytes=12288	sink=500000
+PROBE	il2cpp-faster-runtime	Result<int,ErrorCode>.GetHashCode (failure, enum)	ns/op=2.5	collections=0	heap growth bytes=0	sink=1500000
+PROBE	il2cpp-faster-runtime	Result<int,ErrorCode>.GetHashCode (success, int)	ns/op=2.5	collections=0	heap growth bytes=0	sink=1500000

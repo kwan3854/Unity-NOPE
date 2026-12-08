@@ -112,59 +112,5 @@ namespace NOPE.Tests.ResultTests
         }
 #endif
 
-#if NOPE_AWAITABLE
-        [Test]
-        public async Task Result_Of_ShouldReturnSuccess_WhenFunctionDoesNotThrow_Awaitable()
-        {
-            // Act
-            var result = await Result.Of(async () =>
-            {
-                await Task.Delay(1);
-                return 42;
-            }, ex => "Error message");
-        
-            // Assert
-            Assert.IsTrue(result.IsSuccess);
-            Assert.AreEqual(42, result.Value);
-        }
-
-        [Test]
-        public async Task Result_Of_ShouldReturnFailure_WhenFunctionThrows_Awaitable()
-        {
-            var exception = new Exception("Error");
-            // Act
-            var result = await Result.Of(async () =>
-            {
-                throw exception;
-#pragma warning disable CS0162 // Unreachable code detected
-                await Task.Delay(1);
-                return 42;
-#pragma warning restore CS0162 // Unreachable code detected
-            }, ex => ex);
-        
-            // Assert
-            Assert.IsTrue(result.IsFailure);
-            Assert.AreEqual(exception, result.Error);
-        }
-        
-        [Test]
-        public async Task Result_Of_ShouldReturnExceptionMessage_WhenFunctionThrows_Async()
-        {
-            var exception = new Exception("Error");
-            // Act
-            var result = await Result.Of(async () =>
-            {
-                throw exception;
-#pragma warning disable CS0162 // Unreachable code detected
-                await Task.Delay(1);
-                return 42;
-#pragma warning restore CS0162 // Unreachable code detected
-            }, ex => ex);
-
-            // Assert
-            Assert.IsTrue(result.IsFailure);
-            Assert.AreEqual(exception, result.Error);
-        }
-#endif
     }
 }
