@@ -5,6 +5,9 @@ NOPE_PROJECT_SETTINGS_BACKUP=""
 NOPE_PROJECT_SETTINGS_TARGET=""
 NOPE_CLEANUP_PROJECT_DIR=""
 NOPE_HAD_RESOURCES_DIR="1"
+NOPE_ACTIVE_PLAYER_PID=""
+NOPE_ACTIVE_WATCHDOG_PID=""
+NOPE_TRAPS_INSTALLED="0"
 
 resolve_repo_root() {
     _script_dir=$(CDPATH= cd -- "$(dirname -- "$1")" && pwd)
@@ -18,6 +21,16 @@ require_option_value() {
         echo "Error: option '$_opt' requires a value." >&2
         exit 2
     fi
+}
+
+validate_timeout() {
+    _val="$1"
+    case "$_val" in
+        ''|*[!0-9]*)
+            echo "Error: --timeout must be a non-negative integer (seconds), got '$_val'." >&2
+            exit 2
+            ;;
+    esac
 }
 
 read_project_version() {
@@ -222,6 +235,30 @@ resolve_player_executable() {
     return 1
 }
 
+stop_active_player() {
+    if [ -n "${NOPE_ACTIVE_WATCHDOG_PID:-}" ]; then
+        kill -TERM "$NOPE_ACTIVE_WATCHDOG_PID" 2>/dev/null || true
+        wait "$NOPE_ACTIVE_WATCHDOG_PID" 2>/dev/null || true
+        NOPE_ACTIVE_WATCHDOG_PID=""
+    fi
+
+    if [ -n "${NOPE_ACTIVE_PLAYER_PID:-}" ]; then
+        if kill -0 "$NOPE_ACTIVE_PLAYER_PID" 2>/dev/null; then
+            kill -TERM "$NOPE_ACTIVE_PLAYER_PID" 2>/dev/null || true
+            _tries=0
+            while kill -0 "$NOPE_ACTIVE_PLAYER_PID" 2>/dev/null && [ "$_tries" -lt 10 ]; do
+                sleep 0.2 2>/dev/null || sleep 1
+                _tries=$((_tries + 1))
+            done
+            if kill -0 "$NOPE_ACTIVE_PLAYER_PID" 2>/dev/null; then
+                kill -KILL "$NOPE_ACTIVE_PLAYER_PID" 2>/dev/null || true
+            fi
+        fi
+        wait "$NOPE_ACTIVE_PLAYER_PID" 2>/dev/null || true
+        NOPE_ACTIVE_PLAYER_PID=""
+    fi
+}
+
 restore_project_settings() {
     if [ -n "${NOPE_PROJECT_SETTINGS_BACKUP:-}" ] && [ -f "$NOPE_PROJECT_SETTINGS_BACKUP" ]; then
         if [ -n "${NOPE_PROJECT_SETTINGS_TARGET:-}" ]; then
@@ -239,6 +276,20 @@ restore_project_settings() {
             rm -rf "$NOPE_CLEANUP_PROJECT_DIR/Assets/Resources" \
                    "$NOPE_CLEANUP_PROJECT_DIR/Assets/Resources.meta"
         fi
+    fi
+}
+
+cleanup_all() {
+    stop_active_player
+    restore_project_settings
+}
+
+register_cleanup_traps() {
+    if [ "${NOPE_TRAPS_INSTALLED:-0}" = "0" ]; then
+        NOPE_TRAPS_INSTALLED="1"
+        trap 'cleanup_all' EXIT
+        trap 'cleanup_all; exit 130' INT
+        trap 'cleanup_all; exit 143' TERM
     fi
 }
 
@@ -262,9 +313,7 @@ backup_project_settings() {
         NOPE_PROJECT_SETTINGS_TARGET="$_ps_file"
         NOPE_PROJECT_SETTINGS_BACKUP=$(mktemp "${TMPDIR:-/tmp}/nope-projectsettings.XXXXXX")
         cp "$_ps_file" "$NOPE_PROJECT_SETTINGS_BACKUP"
-        trap 'restore_project_settings' EXIT
-        trap 'restore_project_settings; exit 130' INT
-        trap 'restore_project_settings; exit 143' TERM
+        register_cleanup_traps
     fi
 }
 
@@ -337,34 +386,47 @@ run_player_with_timeout() {
     _stdout_log="$2"
     shift 2
 
+    validate_timeout "$_timeout_sec"
+    register_cleanup_traps
+
     _timeout_flag=$(mktemp "${TMPDIR:-/tmp}/nope-timeout.XXXXXX")
     rm -f "$_timeout_flag"
 
     "$@" >"$_stdout_log" 2>&1 &
-    _child_pid=$!
+    NOPE_ACTIVE_PLAYER_PID=$!
 
-    _watchdog_pid=""
-    if [ "$_timeout_sec" -gt 0 ] 2>/dev/null; then
+    NOPE_ACTIVE_WATCHDOG_PID=""
+    if [ "$_timeout_sec" -gt 0 ]; then
         (
-            sleep "$_timeout_sec"
-            if kill -0 "$_child_pid" 2>/dev/null; then
+            _sleep_pid=""
+            trap 'if [ -n "$_sleep_pid" ]; then kill "$_sleep_pid" 2>/dev/null || true; fi; exit 0' TERM INT
+            sleep "$_timeout_sec" &
+            _sleep_pid=$!
+            wait "$_sleep_pid" 2>/dev/null || true
+            _sleep_pid=""
+            if kill -0 "$NOPE_ACTIVE_PLAYER_PID" 2>/dev/null; then
                 : > "$_timeout_flag"
-                kill -TERM "$_child_pid" 2>/dev/null || true
-                sleep 3
-                if kill -0 "$_child_pid" 2>/dev/null; then
-                    kill -KILL "$_child_pid" 2>/dev/null || true
+                kill -TERM "$NOPE_ACTIVE_PLAYER_PID" 2>/dev/null || true
+                sleep 3 &
+                _sleep_pid=$!
+                wait "$_sleep_pid" 2>/dev/null || true
+                _sleep_pid=""
+                if kill -0 "$NOPE_ACTIVE_PLAYER_PID" 2>/dev/null; then
+                    kill -KILL "$NOPE_ACTIVE_PLAYER_PID" 2>/dev/null || true
                 fi
             fi
         ) >/dev/null 2>&1 &
-        _watchdog_pid=$!
+        NOPE_ACTIVE_WATCHDOG_PID=$!
     fi
 
     _rc=0
-    wait "$_child_pid" || _rc=$?
+    wait "$NOPE_ACTIVE_PLAYER_PID" || _rc=$?
+    NOPE_ACTIVE_PLAYER_PID=""
 
-    if [ -n "$_watchdog_pid" ]; then
-        kill "$_watchdog_pid" 2>/dev/null || true
-        wait "$_watchdog_pid" 2>/dev/null || true
+    if [ -n "$NOPE_ACTIVE_WATCHDOG_PID" ]; then
+        kill -TERM "$NOPE_ACTIVE_WATCHDOG_PID" 2>/dev/null || true
+        wait "$NOPE_ACTIVE_WATCHDOG_PID" 2>/dev/null || true
+        NOPE_ACTIVE_WATCHDOG_PID=""
     fi
 
     if [ -f "$_timeout_flag" ]; then
@@ -377,24 +439,66 @@ run_player_with_timeout() {
     return "$_rc"
 }
 
+_read_xml_clr_version() {
+    _xml="$1"
+    if [ -f "$_xml" ]; then
+        _hdr=$(awk '/<test-run[[:space:]]/ { print; exit }' "$_xml")
+        printf '%s\n' "$_hdr" | sed -n 's/.* clr-version="\([^"]*\)".*/\1/p'
+    fi
+}
+
+verify_mono_editor_run() {
+    _xml="$1"
+    _editor_log="$2"
+
+    if [ -f "$_xml" ]; then
+        _clr=$(_read_xml_clr_version "$_xml")
+        case "${_clr:-}" in
+            4.0.30319.*)
+                return 0
+                ;;
+            '')
+                echo "[NOPE] FAIL (Mono): Results XML '$_xml' is missing clr-version; cannot confirm Mono runtime." >&2
+                return 3
+                ;;
+            *)
+                echo "[NOPE] FAIL (Mono): Results XML reports clr-version='$_clr' (expected Mono 4.0.30319.*)." >&2
+                return 3
+                ;;
+        esac
+    fi
+
+    # If XML was not produced (e.g. compile error), still catch an accidental CoreCLR editor.
+    if [ -f "$_editor_log" ] && grep -q "Initialize CoreCLR" "$_editor_log"; then
+        echo "[NOPE] FAIL (Mono): Editor log '$_editor_log' indicates CoreCLR (Unity 7), not Mono." >&2
+        return 3
+    fi
+
+    return 0
+}
+
 verify_coreclr_editor_run() {
     _xml="$1"
     _editor_log="$2"
 
-    if [ ! -f "$_editor_log" ] || ! grep -q "Initialize CoreCLR" "$_editor_log"; then
-        echo "[NOPE] FAIL (Unity7/CoreCLR): Editor log '$_editor_log' does not confirm 'Initialize CoreCLR'." >&2
-        return 3
-    fi
-
+    # Primary check: NUnit XML clr-version (CoreCLR reports .NET 5+/8+/10+; Mono reports 4.0.30319.*).
     if [ -f "$_xml" ]; then
-        _header=$(awk '/<test-run[[:space:]]/ { print; exit }' "$_xml")
-        _clr=$(printf '%s\n' "$_header" | sed -n 's/.* clr-version="\([^"]*\)".*/\1/p')
+        _clr=$(_read_xml_clr_version "$_xml")
         case "${_clr:-}" in
             4.0.30319.*)
                 echo "[NOPE] FAIL (Unity7/CoreCLR): Results XML reports Mono CLR version '$_clr' instead of CoreCLR." >&2
                 return 3
                 ;;
+            [5-9].*|[1-9][0-9].*)
+                return 0
+                ;;
         esac
+    fi
+
+    # Fallback check when XML is absent or clr-version is missing/unrecognized.
+    if [ ! -f "$_editor_log" ] || ! grep -q "Initialize CoreCLR" "$_editor_log"; then
+        echo "[NOPE] FAIL (Unity7/CoreCLR): Could not confirm CoreCLR from XML clr-version or editor log '$_editor_log'." >&2
+        return 3
     fi
 
     return 0

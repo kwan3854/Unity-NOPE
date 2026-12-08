@@ -126,8 +126,6 @@ jobs:
     name: IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2
     needs: unity-credentials
     if: needs.unity-credentials.outputs.available == 'true'
-    # Temporarily non-blocking until unobserved UniTask test bugs (#54) are fixed.
-    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -141,6 +139,9 @@ jobs:
           key: unity-library-il2cpp-6000.0.85f2-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
           restore-keys: |
             unity-library-il2cpp-6000.0.85f2-
+
+      - name: Clean per-run IL2CPP result directory
+        run: rm -rf TestResults/ci-il2cpp-6000.0.85f2
 
       - name: Build and run IL2CPP standalone player tests
         id: il2cpp
