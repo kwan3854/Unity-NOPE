@@ -36,14 +36,14 @@ EOF
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --editor)             EDITOR_ARG="$2"; shift 2 ;;
+        --editor)             require_option_value "$1" $#; EDITOR_ARG="$2"; shift 2 ;;
         --editmode-only)      RUN_EDITMODE=1; RUN_PLAYMODE=0; shift ;;
         --playmode-only)      RUN_EDITMODE=0; RUN_PLAYMODE=1; shift ;;
         --include-benchmarks) INCLUDE_BENCHMARKS=1; shift ;;
         --awaitable)          DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
-        --defines)            DEFINES_OVERRIDE="$2"; shift 2 ;;
-        --filter)             TEST_FILTER="$2"; shift 2 ;;
-        --results-dir)        RESULTS_DIR="$2"; shift 2 ;;
+        --defines)            require_option_value "$1" $#; DEFINES_OVERRIDE="$2"; shift 2 ;;
+        --filter)             require_option_value "$1" $#; TEST_FILTER="$2"; shift 2 ;;
+        --results-dir)        require_option_value "$1" $#; RESULTS_DIR="$2"; shift 2 ;;
         -h|--help)            usage; exit 0 ;;
         *)                    echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac

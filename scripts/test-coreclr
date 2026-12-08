@@ -41,19 +41,24 @@ EOF
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --editor)      EDITOR_ARG="$2"; shift 2 ;;
-        --mode)        MODE="$2"; shift 2 ;;
-        --backend)     PLAYER_BACKEND="$2"; shift 2 ;;
-        --target)      BUILD_TARGET="$2"; shift 2 ;;
+        --editor)      require_option_value "$1" $#; EDITOR_ARG="$2"; shift 2 ;;
+        --mode)        require_option_value "$1" $#; MODE="$2"; shift 2 ;;
+        --backend)     require_option_value "$1" $#; PLAYER_BACKEND="$2"; shift 2 ;;
+        --target)      require_option_value "$1" $#; BUILD_TARGET="$2"; shift 2 ;;
         --awaitable)   DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
-        --defines)     DEFINES_OVERRIDE="$2"; shift 2 ;;
-        --filter)      TEST_FILTER="$2"; shift 2 ;;
-        --results-dir) RESULTS_DIR="$2"; shift 2 ;;
+        --defines)     require_option_value "$1" $#; DEFINES_OVERRIDE="$2"; shift 2 ;;
+        --filter)      require_option_value "$1" $#; TEST_FILTER="$2"; shift 2 ;;
+        --results-dir) require_option_value "$1" $#; RESULTS_DIR="$2"; shift 2 ;;
         --in-place)    IN_PLACE=1; shift ;;
         -h|--help)     usage; exit 0 ;;
         *)             echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
 done
+
+case "$MODE" in
+    editor|player|all) ;;
+    *) echo "Error: Invalid --mode '$MODE'. Expected one of: editor, player, all." >&2; exit 2 ;;
+esac
 
 UNITY_EXE=$(find_unity_binary "$EDITOR_ARG")
 mkdir -p "$RESULTS_DIR/logs"
@@ -68,15 +73,22 @@ if [ "$IN_PLACE" = "0" ]; then
     rsync -a --delete "$REPO_ROOT/ProjectSettings/" "$STAGING_DIR/ProjectSettings/"
     # Strip Unity 6-only / sample-only third-party packages that fail to compile on Unity 7 alpha
     # (Visual Scripting, VContainer sample dep) and let Unity 7 re-resolve packages-lock.json cleanly.
-    _tmp_manifest=$(mktemp "${TMPDIR:-/tmp}/nope-u7-manifest.XXXXXX")
-    awk '
-        /"com\.unity\.visualscripting"[[:space:]]*:/ { next }
-        /"jp\.hadashikick\.vcontainer"[[:space:]]*:/ { next }
-        { print }
-    ' "$STAGING_DIR/Packages/manifest.json" > "$_tmp_manifest"
-    mv "$_tmp_manifest" "$STAGING_DIR/Packages/manifest.json"
+    python3 - "$STAGING_DIR/Packages/manifest.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path, "r", encoding="utf-8") as f:
+    manifest = json.load(f)
+deps = manifest.get("dependencies", {})
+deps.pop("com.unity.visualscripting", None)
+deps.pop("jp.hadashikick.vcontainer", None)
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(manifest, f, indent=2)
+    f.write("\n")
+PY
     rm -f "$STAGING_DIR/Packages/packages-lock.json"
     PROJECT_DIR="$STAGING_DIR"
+else
+    backup_project_settings "$PROJECT_DIR"
 fi
 
 SUFFIX=""

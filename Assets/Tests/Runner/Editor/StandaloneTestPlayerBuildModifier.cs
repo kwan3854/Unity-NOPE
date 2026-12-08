@@ -38,80 +38,91 @@ namespace NOPE.Tests.Runner.Editor
                 return playerOptions;
             }
 
-            if (!string.IsNullOrEmpty(backendStr))
+            try
             {
-                if (!Enum.TryParse(backendStr, ignoreCase: true, out ScriptingImplementation targetBackend))
+                if (!string.IsNullOrEmpty(backendStr))
                 {
-                    string available = string.Join(", ", Enum.GetNames(typeof(ScriptingImplementation)));
-                    throw new ArgumentException(
-                        $"[NOPE-TEST] Unknown scripting backend '{backendStr}'. Available: {available}");
+                    if (!Enum.TryParse(backendStr, ignoreCase: true, out ScriptingImplementation targetBackend))
+                    {
+                        string available = string.Join(", ", Enum.GetNames(typeof(ScriptingImplementation)));
+                        throw new ArgumentException(
+                            $"[NOPE-TEST] Unknown scripting backend '{backendStr}'. Available: {available}");
+                    }
+
+                    s_OriginalBackend = PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone);
+                    if (s_OriginalBackend != targetBackend)
+                    {
+                        Debug.Log($"[NOPE-TEST] Switching Standalone scripting backend: {s_OriginalBackend} -> {targetBackend}");
+                        PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, targetBackend);
+                        s_ChangedBackend = true;
+                    }
                 }
 
-                s_OriginalBackend = PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone);
-                if (s_OriginalBackend != targetBackend)
+                if (!string.IsNullOrEmpty(definesStr))
                 {
-                    Debug.Log($"[NOPE-TEST] Switching Standalone scripting backend: {s_OriginalBackend} -> {targetBackend}");
-                    PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, targetBackend);
-                    s_ChangedBackend = true;
+                    string[] extraDefines = definesStr
+                        .Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(d => d.Trim())
+                        .Where(d => d.Length > 0)
+                        .ToArray();
+                    if (extraDefines.Length > 0)
+                    {
+                        playerOptions.extraScriptingDefines = extraDefines;
+                    }
                 }
-            }
 
-            if (!string.IsNullOrEmpty(definesStr))
-            {
-                string[] extraDefines = definesStr
-                    .Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(d => d.Trim())
-                    .Where(d => d.Length > 0)
-                    .ToArray();
-                if (extraDefines.Length > 0)
+                if (!string.IsNullOrEmpty(outputPath))
                 {
-                    playerOptions.extraScriptingDefines = extraDefines;
-                }
-            }
+                    s_DecoupledBuild = true;
+                    s_OutputPath = Path.GetFullPath(outputPath);
 
-            if (!string.IsNullOrEmpty(outputPath))
-            {
-                s_DecoupledBuild = true;
-                s_OutputPath = Path.GetFullPath(outputPath);
+                    // Decouple build from run: disable auto-launch and PlayerConnection wait.
+                    playerOptions.options &= ~(BuildOptions.AutoRunPlayer | BuildOptions.ConnectToHost | BuildOptions.WaitForPlayerConnection);
 
-                // Decouple build from run: disable auto-launch and PlayerConnection wait.
-                playerOptions.options &= ~(BuildOptions.AutoRunPlayer | BuildOptions.ConnectToHost | BuildOptions.WaitForPlayerConnection);
+                    string targetStr = GetArgValue(BuildTargetArg);
+                    if (!string.IsNullOrEmpty(targetStr) &&
+                        Enum.TryParse(targetStr, ignoreCase: true, out BuildTarget parsedTarget))
+                    {
+                        playerOptions.target = parsedTarget;
+                    }
+                    else
+                    {
+                        playerOptions.target = DefaultStandaloneTarget();
+                    }
 
-                string targetStr = GetArgValue(BuildTargetArg);
-                if (!string.IsNullOrEmpty(targetStr) &&
-                    Enum.TryParse(targetStr, ignoreCase: true, out BuildTarget parsedTarget))
-                {
-                    playerOptions.target = parsedTarget;
+                    playerOptions.locationPathName = s_OutputPath;
+
+                    if (playerOptions.scenes != null)
+                    {
+                        s_InitTestScene = playerOptions.scenes
+                            .FirstOrDefault(s => !string.IsNullOrEmpty(s) && s.StartsWith("Assets/InitTestScene", StringComparison.Ordinal));
+                        playerOptions.scenes = playerOptions.scenes
+                            .Where(s => !string.IsNullOrEmpty(s) && File.Exists(s))
+                            .ToArray();
+                    }
                 }
                 else
                 {
-                    playerOptions.target = DefaultStandaloneTarget();
+                    s_DecoupledBuild = false;
+                    s_OutputPath = null;
+                    s_InitTestScene = null;
                 }
 
-                playerOptions.locationPathName = s_OutputPath;
+                Debug.Log(
+                    $"[NOPE-TEST] Building standalone test player: target={playerOptions.target} " +
+                    $"backend={PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone)} " +
+                    $"decoupled={s_DecoupledBuild} output={playerOptions.locationPathName}");
 
-                if (playerOptions.scenes != null)
-                {
-                    s_InitTestScene = playerOptions.scenes
-                        .FirstOrDefault(s => !string.IsNullOrEmpty(s) && s.StartsWith("Assets/InitTestScene", StringComparison.Ordinal));
-                    playerOptions.scenes = playerOptions.scenes
-                        .Where(s => !string.IsNullOrEmpty(s) && File.Exists(s))
-                        .ToArray();
-                }
+                return playerOptions;
             }
-            else
+            catch
             {
+                RestoreBackendIfChanged();
                 s_DecoupledBuild = false;
                 s_OutputPath = null;
                 s_InitTestScene = null;
+                throw;
             }
-
-            Debug.Log(
-                $"[NOPE-TEST] Building standalone test player: target={playerOptions.target} " +
-                $"backend={PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone)} " +
-                $"decoupled={s_DecoupledBuild} output={playerOptions.locationPathName}");
-
-            return playerOptions;
         }
 
         public void Cleanup()
@@ -130,13 +141,7 @@ namespace NOPE.Tests.Runner.Editor
 
             try
             {
-                if (s_ChangedBackend)
-                {
-                    Debug.Log($"[NOPE-TEST] Restoring Standalone scripting backend: {s_OriginalBackend}");
-                    PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, s_OriginalBackend);
-                    AssetDatabase.SaveAssets();
-                    s_ChangedBackend = false;
-                }
+                RestoreBackendIfChanged();
 
                 if (wasDecoupled && !string.IsNullOrEmpty(initTestScene) && File.Exists(initTestScene))
                 {
@@ -147,18 +152,52 @@ namespace NOPE.Tests.Runner.Editor
             {
                 if (wasDecoupled && Application.isBatchMode && Environment.GetCommandLineArgs().Contains("-runTests"))
                 {
-                    bool outputExists = !string.IsNullOrEmpty(expectedOutput) &&
-                        (File.Exists(expectedOutput) || Directory.Exists(expectedOutput));
+                    bool outputExists = PlayerExecutableExists(expectedOutput);
                     int exitCode = outputExists ? 0 : 1;
 
                     if (!outputExists)
                     {
-                        Debug.LogError($"[NOPE-TEST] Expected test player output not found at: {expectedOutput}");
+                        Debug.LogError($"[NOPE-TEST] Expected test player executable not found for output: {expectedOutput}");
                     }
 
                     EditorApplication.update += () => EditorApplication.Exit(exitCode);
                 }
             }
+        }
+
+        private static void RestoreBackendIfChanged()
+        {
+            if (!s_ChangedBackend)
+            {
+                return;
+            }
+
+            Debug.Log($"[NOPE-TEST] Restoring Standalone scripting backend: {s_OriginalBackend}");
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, s_OriginalBackend);
+            AssetDatabase.SaveAssets();
+            s_ChangedBackend = false;
+        }
+
+        private static bool PlayerExecutableExists(string outputPath)
+        {
+            if (string.IsNullOrEmpty(outputPath))
+            {
+                return false;
+            }
+
+            if (outputPath.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+            {
+                string macOsDir = Path.Combine(outputPath, "Contents", "MacOS");
+                if (!Directory.Exists(macOsDir))
+                {
+                    return false;
+                }
+
+                return Directory.EnumerateFiles(macOsDir)
+                    .Any(f => new FileInfo(f).Length > 0);
+            }
+
+            return File.Exists(outputPath) || File.Exists(outputPath + ".x86_64");
         }
 
         public static void PrintRuntimeInfo()

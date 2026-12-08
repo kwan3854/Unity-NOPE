@@ -17,7 +17,6 @@ concurrency:
 
 permissions:
   contents: read
-  checks: write
 
 env:
   UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -35,7 +34,7 @@ jobs:
       - name: Verify Unity CI license configuration
         id: check
         run: |
-          if [ -n "${UNITY_LICENSE:-}" ] || { [ -n "${UNITY_EMAIL:-}" ] && [ -n "${UNITY_PASSWORD:-}" ] && [ -n "${UNITY_SERIAL:-}" ]; }; then
+          if [ -n "${UNITY_EMAIL:-}" ] && [ -n "${UNITY_PASSWORD:-}" ] && { [ -n "${UNITY_LICENSE:-}" ] || [ -n "${UNITY_SERIAL:-}" ]; }; then
             echo "Unity license credentials detected; running Unity Mono and IL2CPP test jobs."
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
@@ -107,10 +106,8 @@ jobs:
           unityVersion: ${{ matrix.unityVersion }}
           containerRegistryImageVersion: '4'
           testMode: all
-          coverageEnabled: false
           artifactsPath: TestResults/ci-mono-${{ matrix.unityVersion }}
-          checkName: Mono Tests (Unity ${{ matrix.unityVersion }})
-          customParameters: -testCategory "!Performance"
+          customParameters: '-testCategory !Performance'
 
       - name: Upload Mono test results
         if: always()
@@ -146,9 +143,7 @@ jobs:
           unityVersion: 6000.0.85f2
           customImage: unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4
           testMode: standalone
-          coverageEnabled: false
           artifactsPath: TestResults/ci-il2cpp-6000.0.85f2
-          checkName: IL2CPP Standalone Player Tests (Unity 6000.0.85f2)
           customParameters: -nopeScriptingBackend IL2CPP
 
       - name: Upload IL2CPP test results

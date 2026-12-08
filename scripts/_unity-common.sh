@@ -2,10 +2,20 @@
 # Shared POSIX helpers for Unity-NOPE runtime test scripts.
 
 NOPE_PROJECT_SETTINGS_BACKUP=""
+NOPE_PROJECT_SETTINGS_TARGET=""
 
 resolve_repo_root() {
     _script_dir=$(CDPATH= cd -- "$(dirname -- "$1")" && pwd)
     CDPATH= cd -- "${_script_dir}/.." && pwd
+}
+
+require_option_value() {
+    _opt="$1"
+    _argc="$2"
+    if [ "$_argc" -lt 2 ]; then
+        echo "Error: option '$_opt' requires a value." >&2
+        exit 2
+    fi
 }
 
 read_project_version() {
@@ -13,6 +23,41 @@ read_project_version() {
     if [ -f "$_ver_file" ]; then
         awk '/^m_EditorVersion:/ { print $2; exit }' "$_ver_file"
     fi
+}
+
+_sort_version_paths() {
+    # Sort Unity install paths by natural numeric version order (e.g. 7000.0.0a9 < 7000.0.0a23).
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -c '
+import re, sys
+lines = [l.rstrip("\n") for l in sys.stdin if l.strip()]
+def key(s):
+    return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", s)]
+for line in sorted(lines, key=key):
+    print(line)
+'
+    elif sort -V </dev/null >/dev/null 2>&1; then
+        sort -V
+    else
+        sort
+    fi
+}
+
+_unity_binary_in_dir() {
+    _dir="$1"
+    if [ -x "$_dir/Unity.app/Contents/MacOS/Unity" ]; then
+        printf '%s\n' "$_dir/Unity.app/Contents/MacOS/Unity"
+        return 0
+    fi
+    if [ -x "$_dir/Contents/MacOS/Unity" ]; then
+        printf '%s\n' "$_dir/Contents/MacOS/Unity"
+        return 0
+    fi
+    if [ -x "$_dir/Editor/Unity" ]; then
+        printf '%s\n' "$_dir/Editor/Unity"
+        return 0
+    fi
+    return 1
 }
 
 find_unity_binary() {
@@ -33,12 +78,8 @@ find_unity_binary() {
             printf '%s\n' "$_requested"
             return 0
         fi
-        if [ -x "$_requested/Contents/MacOS/Unity" ]; then
-            printf '%s\n' "$_requested/Contents/MacOS/Unity"
-            return 0
-        fi
-        if [ -x "$_requested/Editor/Unity" ]; then
-            printf '%s\n' "$_requested/Editor/Unity"
+        if _bin=$(_unity_binary_in_dir "$_requested"); then
+            printf '%s\n' "$_bin"
             return 0
         fi
     fi
@@ -47,42 +88,52 @@ find_unity_binary() {
     if [ -n "$_requested" ] && command -v unity >/dev/null 2>&1; then
         _cli_path=$(unity editors path "$_requested" 2>/dev/null || true)
         if [ -n "$_cli_path" ]; then
-            if [ -x "$_cli_path/Contents/MacOS/Unity" ]; then
-                printf '%s\n' "$_cli_path/Contents/MacOS/Unity"
-                return 0
-            elif [ -x "$_cli_path/Unity.app/Contents/MacOS/Unity" ]; then
-                printf '%s\n' "$_cli_path/Unity.app/Contents/MacOS/Unity"
-                return 0
-            elif [ -x "$_cli_path/Editor/Unity" ]; then
-                printf '%s\n' "$_cli_path/Editor/Unity"
-                return 0
-            elif [ -x "$_cli_path" ] && [ -f "$_cli_path" ]; then
+            if [ -x "$_cli_path" ] && [ -f "$_cli_path" ]; then
                 printf '%s\n' "$_cli_path"
+                return 0
+            fi
+            if _bin=$(_unity_binary_in_dir "$_cli_path"); then
+                printf '%s\n' "$_bin"
                 return 0
             fi
         fi
     fi
 
-    # Standard Unity Hub install paths (exact or prefix match, newest sorted last).
-    _best=""
+    # Prefer exact version directory match across standard Unity Hub install paths.
+    if [ -n "$_requested" ]; then
+        for _base in \
+            "/Applications/Unity/Hub/Editor" \
+            "${HOME}/Unity/Hub/Editor" \
+            "/opt/unity"; do
+            [ -d "$_base/$_requested" ] || continue
+            if _bin=$(_unity_binary_in_dir "$_base/$_requested"); then
+                printf '%s\n' "$_bin"
+                return 0
+            fi
+        done
+    fi
+
+    # Fallback to prefix match across standard Unity Hub install paths, choosing highest natural version.
+    _candidates=""
     for _base in \
         "/Applications/Unity/Hub/Editor" \
         "${HOME}/Unity/Hub/Editor" \
         "/opt/unity"; do
         [ -d "$_base" ] || continue
         if [ -x "$_base/Editor/Unity" ] && [ -z "$_requested" ]; then
-            _best="$_base/Editor/Unity"
+            _candidates="${_candidates}${_base}/Editor/Unity
+"
         fi
         for _entry in "$_base"/${_requested}*; do
             [ -d "$_entry" ] || continue
-            if [ -x "$_entry/Unity.app/Contents/MacOS/Unity" ]; then
-                _best="$_entry/Unity.app/Contents/MacOS/Unity"
-            elif [ -x "$_entry/Editor/Unity" ]; then
-                _best="$_entry/Editor/Unity"
+            if _bin=$(_unity_binary_in_dir "$_entry"); then
+                _candidates="${_candidates}${_bin}
+"
             fi
         done
     done
 
+    _best=$(printf '%s' "$_candidates" | _sort_version_paths | tail -n 1)
     if [ -n "$_best" ]; then
         printf '%s\n' "$_best"
         return 0
@@ -149,9 +200,8 @@ restore_project_settings() {
     fi
 }
 
-apply_standalone_defines() {
+backup_project_settings() {
     _project_dir="$1"
-    _new_defines="$2"
     _ps_file="$_project_dir/ProjectSettings/ProjectSettings.asset"
 
     if [ ! -f "$_ps_file" ]; then
@@ -159,10 +209,23 @@ apply_standalone_defines() {
         return 1
     fi
 
-    NOPE_PROJECT_SETTINGS_TARGET="$_ps_file"
-    NOPE_PROJECT_SETTINGS_BACKUP=$(mktemp "${TMPDIR:-/tmp}/nope-projectsettings.XXXXXX")
-    cp "$_ps_file" "$NOPE_PROJECT_SETTINGS_BACKUP"
-    trap 'restore_project_settings' EXIT INT TERM
+    # Only capture the original file once so nested calls never overwrite the clean backup.
+    if [ -z "${NOPE_PROJECT_SETTINGS_BACKUP:-}" ]; then
+        NOPE_PROJECT_SETTINGS_TARGET="$_ps_file"
+        NOPE_PROJECT_SETTINGS_BACKUP=$(mktemp "${TMPDIR:-/tmp}/nope-projectsettings.XXXXXX")
+        cp "$_ps_file" "$NOPE_PROJECT_SETTINGS_BACKUP"
+        trap 'restore_project_settings' EXIT
+        trap 'restore_project_settings; exit 130' INT
+        trap 'restore_project_settings; exit 143' TERM
+    fi
+}
+
+apply_standalone_defines() {
+    _project_dir="$1"
+    _new_defines="$2"
+    _ps_file="$_project_dir/ProjectSettings/ProjectSettings.asset"
+
+    backup_project_settings "$_project_dir"
 
     _tmp_out=$(mktemp "${TMPDIR:-/tmp}/nope-projectsettings-out.XXXXXX")
     awk -v new_def="$_new_defines" '
@@ -236,7 +299,16 @@ parse_and_check_nunit_xml() {
     echo "[NOPE] $_label: result=${_result:-Unknown} total=$_total passed=$_passed failed=$_failed skipped=$_skipped inconclusive=$_inconclusive duration=${_duration:-0}s"
     echo "[NOPE] Results XML: $_xml"
 
-    if [ "$_failed" -gt 0 ] 2>/dev/null || [ "$_result" = "Failed" ]; then
+    _is_failed=0
+    if [ "$_failed" -gt 0 ] 2>/dev/null; then
+        _is_failed=1
+    else
+        case "${_result:-}" in
+            Failed*) _is_failed=1 ;;
+        esac
+    fi
+
+    if [ "$_is_failed" = "1" ]; then
         echo "[NOPE] Failing test cases:" >&2
         awk '/<test-case[^>]*result="Failed"/ { print "  " $0 }' "$_xml" | head -n 30 >&2
         return 2

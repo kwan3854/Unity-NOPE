@@ -23,9 +23,12 @@ Run the GameCI request-activation workflow or generate the `.alf` locally inside
 ```sh
 docker run --rm -it \
   -v "$(pwd):/workspace" \
+  -w /workspace \
   unityci/editor:ubuntu-6000.0.85f2-base-4 \
   unity-editor -batchmode -nographics -createManualActivationFile -logfile /dev/stdout
 ```
+
+> **Note:** On Apple Silicon (arm64) Macs, add `--platform linux/amd64` to the `docker run` command because `unityci/editor` images are `linux/amd64`. Also note that Unity normally exits with code `1` even when `.alf` file generation succeeds—check your current working directory (`ls *.alf`) to verify the file was created.
 
 Alternatively, follow GameCI's [Personal License activation workflow](https://game.ci/docs/github/activation#personal-license) using `game-ci/unity-request-activation-file`.
 

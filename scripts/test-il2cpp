@@ -37,14 +37,14 @@ EOF
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --editor)      EDITOR_ARG="$2"; shift 2 ;;
-        --target)      BUILD_TARGET="$2"; shift 2 ;;
-        --backend)     SCRIPTING_BACKEND="$2"; shift 2 ;;
+        --editor)      require_option_value "$1" $#; EDITOR_ARG="$2"; shift 2 ;;
+        --target)      require_option_value "$1" $#; BUILD_TARGET="$2"; shift 2 ;;
+        --backend)     require_option_value "$1" $#; SCRIPTING_BACKEND="$2"; shift 2 ;;
         --awaitable)   DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
-        --defines)     DEFINES_OVERRIDE="$2"; shift 2 ;;
-        --filter)      TEST_FILTER="$2"; shift 2 ;;
-        --results-dir) RESULTS_DIR="$2"; shift 2 ;;
-        --build-dir)   BUILD_ROOT="$2"; shift 2 ;;
+        --defines)     require_option_value "$1" $#; DEFINES_OVERRIDE="$2"; shift 2 ;;
+        --filter)      require_option_value "$1" $#; TEST_FILTER="$2"; shift 2 ;;
+        --results-dir) require_option_value "$1" $#; RESULTS_DIR="$2"; shift 2 ;;
+        --build-dir)   require_option_value "$1" $#; BUILD_ROOT="$2"; shift 2 ;;
         -h|--help)     usage; exit 0 ;;
         *)             echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -56,6 +56,10 @@ fi
 
 UNITY_EXE=$(find_unity_binary "$EDITOR_ARG")
 mkdir -p "$RESULTS_DIR/logs" "$BUILD_ROOT"
+
+# Unconditionally back up ProjectSettings.asset because StandaloneTestPlayerBuildModifier
+# temporarily switches Standalone scripting backend to IL2CPP during the build.
+backup_project_settings "$REPO_ROOT"
 
 BACKEND_LC=$(printf '%s' "$SCRIPTING_BACKEND" | tr '[:upper:]' '[:lower:]')
 SUFFIX=""
