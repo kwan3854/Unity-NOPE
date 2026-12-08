@@ -1,16 +1,121 @@
+using System;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
+using static NOPE.Tests.Suite.Results.ResultAnchors;
 
 namespace NOPE.Tests.Suite.Results
 {
     /// <summary>
-    /// Result.Tap with an asynchronous action: the action must be awaited (contract A4). The legacy
-    /// tests set their flag before the first await and so also passed when Tap did not await at all
-    /// (audit class 2; behavior mutants A01 and A02).
+    /// Result.Tap. The synchronous anchors pin the rows Tap(Action&lt;T&gt;) and Tap(Action) of the
+    /// contract table (behavior-contract.md, section 4) and rules S1 to S4. With an asynchronous action
+    /// the action must be awaited (contract A4). The legacy tests set their flag before the first await
+    /// and so also passed when Tap did not await at all (audit class 2; behavior mutants A01 and A02).
     /// </summary>
     public sealed class TapTests
     {
+        // ---- synchronous anchors: Tap(Action<T>) -------------------------------------------------
+
+        [Test]
+        public void Tap_S2_OnSuccess_RunsTheActionOnceWithTheValue_AndReturnsTheReceiver()
+        {
+            var trace = new Trace();
+
+            var result = Ok.Tap(x => trace.Add("action", x));
+
+            Expect.Equal(result, Ok);
+            Assert.That(trace.ToString(), Is.EqualTo("[action(3)]"));
+        }
+
+        [Test]
+        public void Tap_S2_S3_OnFailure_DoesNotRunTheAction_AndReturnsTheReceiverWithItsError()
+        {
+            var trace = new Trace();
+
+            var result = Err.Tap(x => trace.Add("action", x));
+
+            Expect.Equal(result, Result<int, string>.Failure(Error));
+            Assert.That(trace.Count, Is.EqualTo(0), "the action ran off-path");
+        }
+
+        [Test]
+        public void Tap_S4_AnExceptionFromTheAction_PassesThroughAsTheSameInstance()
+        {
+            var boom = new InvalidOperationException("boom");
+            var trace = new Trace();
+            Action<int> action = x =>
+            {
+                trace.Add("action", x);
+                throw boom;
+            };
+
+            Expect.Equal(Run(() => Ok.Tap(action)), Outcome<Result<int, string>>.Threw(boom));
+            Assert.That(trace.ToString(), Is.EqualTo("[action(3)]"));
+        }
+
+        [Test]
+        public void Tap_S1_NullAction_ThrowsNullReferenceOnSuccess_AndNothingOnFailure()
+        {
+            Action<int> action = null;
+
+            var onPath = Run(() => Ok.Tap(action));
+
+            Assert.That(onPath.Kind, Is.EqualTo(OutcomeKind.Threw));
+            Assert.That(onPath.Exception, Is.TypeOf<NullReferenceException>());
+            Expect.Equal(Err.Tap(action), Err);
+        }
+
+        // ---- synchronous anchors: Tap(Action) ----------------------------------------------------
+
+        [Test]
+        public void Tap_ParameterlessAction_S2_OnSuccess_RunsTheActionOnce_AndReturnsTheReceiver()
+        {
+            var trace = new Trace();
+
+            var result = Ok.Tap(() => trace.Add("action"));
+
+            Expect.Equal(result, Ok);
+            Assert.That(trace.ToString(), Is.EqualTo("[action()]"));
+        }
+
+        [Test]
+        public void Tap_ParameterlessAction_S2_S3_OnFailure_DoesNotRunTheAction_AndReturnsTheReceiverWithItsError()
+        {
+            var trace = new Trace();
+
+            var result = Err.Tap(() => trace.Add("action"));
+
+            Expect.Equal(result, Result<int, string>.Failure(Error));
+            Assert.That(trace.Count, Is.EqualTo(0), "the action ran off-path");
+        }
+
+        [Test]
+        public void Tap_ParameterlessAction_S4_AnExceptionFromTheAction_PassesThroughAsTheSameInstance()
+        {
+            var boom = new InvalidOperationException("boom");
+            var trace = new Trace();
+            Action action = () =>
+            {
+                trace.Add("action");
+                throw boom;
+            };
+
+            Expect.Equal(Run(() => Ok.Tap(action)), Outcome<Result<int, string>>.Threw(boom));
+            Assert.That(trace.ToString(), Is.EqualTo("[action()]"));
+        }
+
+        [Test]
+        public void Tap_ParameterlessAction_S1_NullAction_ThrowsNullReferenceOnSuccess_AndNothingOnFailure()
+        {
+            Action action = null;
+
+            var onPath = Run(() => Ok.Tap(action));
+
+            Assert.That(onPath.Kind, Is.EqualTo(OutcomeKind.Threw));
+            Assert.That(onPath.Exception, Is.TypeOf<NullReferenceException>());
+            Expect.Equal(Err.Tap(action), Err);
+        }
+
 #if NOPE_UNITASK
         [Test]
         public void Tap_UniTask_AsyncAction_IsAwaited_TheResultCompletesOnlyAfterTheAction()

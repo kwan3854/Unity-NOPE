@@ -13,58 +13,6 @@ namespace NOPE.Tests.ResultTests
     [TestFixture]
     public class Result_Map_Tests
     {
-        //--------------------------------------------------------------------------
-        // 1) 동기 버전 Map 테스트
-        //--------------------------------------------------------------------------
-
-        [Test]
-        public void Map_Sync_ShouldReturnSuccess_IfOriginalIsSuccess()
-        {
-            // Arrange
-            var original = Result<int, string>.Success(10);
-
-            // Act
-            var mapped = original.Map(x => x * 2);
-
-            // Assert
-            Assert.IsTrue(mapped.IsSuccess);
-            Assert.AreEqual(20, mapped.Value);
-        }
-
-        [Test]
-        public void Map_Sync_ShouldReturnFailure_IfOriginalIsFailure()
-        {
-            // Arrange
-            var original = Result<int, string>.Failure("Original Failure");
-
-            // Act
-            var mapped = original.Map(x => x * 2);
-
-            // Assert
-            Assert.IsTrue(mapped.IsFailure);
-            Assert.AreEqual("Original Failure", mapped.Error);
-        }
-
-        [Test]
-        public void Map_Sync_SelectorThrowsException_ShouldPropagateException()
-        {
-            // Arrange
-            var original = Result<int, string>.Success(5);
-
-            // Act & Assert
-            Assert.Throws<InvalidOperationException>(() =>
-            {
-                var _ = original.Map(_ =>
-                {
-                    throw new InvalidOperationException("Boom!");
-                    
-#pragma warning disable CS0162 // Unreachable code detected
-                    return 0;
-#pragma warning restore CS0162 // Unreachable code detected
-                });
-            });
-        }
-
 #if NOPE_UNITASK
         //--------------------------------------------------------------------------
         // 2) UniTask 버전 Map 테스트
