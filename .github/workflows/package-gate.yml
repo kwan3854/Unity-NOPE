@@ -4,16 +4,40 @@ name: Package gate
 on:
   pull_request:
     branches: [develop, main]
+    # labeled / unlabeled: every label re-runs all three jobs (see below).
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [develop, main]
   workflow_dispatch:
 
+# When the jobs run (#136). Every job below has the same condition, written out in its `if:` and its `name:`:
+# - on every event of an open PR, labels included: all three;
+# - on push and workflow_dispatch: Package content and Release tooling. Release rules needs a PR, so a push never
+#   gets a check under the Release rules required name (only a skip under another name, see below);
+# - on a closed PR (a label added after the merge): nothing.
+# Every label re-runs all three, not only the four the jobs read (skip-changelog, released-changelog-edit,
+# breaking-change, needs-approval): for the merge box, the newest run of this workflow on the PR's head commit
+# replaces the older ones, so a run that skipped the jobs would hide their real results and leave the PR without
+# its required checks (a passing PR blocked, a failing one shown as clean where nothing is required; #138 review).
+# A label re-run judges the same merge commit as before, so it cannot charge the PR with a release it never saw.
+# A job that does not run is skipped under another name, never under its required name: GitHub counts a skipped
+# job as passed, so a skip under the required name would cover a failure. The skip that a push to main left on
+# 72a5c35 is how back-merge PR #135, whose head was that commit, merged without a Release rules run of its own.
+# GitHub does not evaluate the name of a skipped job: its check run is named after the text of the expression
+# ("github.event_name == ..."). If it ever did, the name would be "<job>: not run for this event". Neither is a
+# required name. A push or dispatch run on a PR's head commit has no Release rules check, so it can only leave
+# the PR waiting for one, never pass it.
+
 permissions:
   contents: read
 
 concurrency:
-  group: package-gate-${{ github.event.pull_request.number || github.ref }}
+  # A run that runs nothing (an event on a closed PR) gets a group of its own, so that it never cancels a run
+  # that checks something.
+  group: >-
+    package-gate-${{ github.event.pull_request.number || github.ref }}${{
+    github.event_name == 'pull_request' && github.event.pull_request.state != 'open'
+    && format('-idle-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -21,7 +45,11 @@ jobs:
     # Every file/folder in Packages/Unity-NOPE has a .meta, no orphan .meta, no build artifacts,
     # valid package.json (minimum Unity unchanged unless approved), and `npm pack` ships exactly
     # the tracked files.
-    name: Package content (.meta, artifacts, package.json, npm pack)
+    name: >-
+      ${{ (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+      && 'Package content (.meta, artifacts, package.json, npm pack)' || 'Package content: not run for this event' }}
+    if: >-
+      ${{ github.event_name != 'pull_request' || github.event.pull_request.state == 'open' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -46,8 +74,13 @@ jobs:
   release-rules:
     # Into develop: version unchanged, and Runtime changes come with an [Unreleased] CHANGELOG entry.
     # Into main (release PR): from release/v<version>, version bumped, tag free, CHANGELOG section filled.
-    name: Release rules (CHANGELOG / version)
-    if: github.event_name == 'pull_request'
+    # Judges the PR's own change: the checked-out merge commit against its merge base with the target branch,
+    # not against the target's tip, which may have moved on (a release) since GitHub computed the merge (#136).
+    name: >-
+      ${{ (github.event_name == 'pull_request' && github.event.pull_request.state == 'open')
+      && 'Release rules (CHANGELOG / version)' || 'Release rules: not run for this event' }}
+    if: >-
+      ${{ github.event_name == 'pull_request' && github.event.pull_request.state == 'open' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -73,7 +106,11 @@ jobs:
   release-tooling:
     # Unit tests of the release tooling, plus a read-only dry run of every release step against
     # the current tree. This job has no write permission, so it cannot create tags or releases.
-    name: Release tooling tests + dry run
+    name: >-
+      ${{ (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+      && 'Release tooling tests + dry run' || 'Release tooling: not run for this event' }}
+    if: >-
+      ${{ github.event_name != 'pull_request' || github.event.pull_request.state == 'open' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
