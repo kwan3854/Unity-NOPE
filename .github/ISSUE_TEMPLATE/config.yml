@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Contributing guide
+    url: https://github.com/kwan3854/Unity-NOPE/blob/develop/CONTRIBUTING.md
+    about: Branch model, review process, and how breaking changes get approved.

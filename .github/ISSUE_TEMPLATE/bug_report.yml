@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in NOPE behaves incorrectly, does not compile, or crashes.
+labels: [bug]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: The smallest code that shows the problem.
+      render: csharp
+    validations:
+      required: true
+  - type: input
+    id: nope-version
+    attributes:
+      label: NOPE version
+      placeholder: "1.4.1"
+    validations:
+      required: true
+  - type: input
+    id: unity-version
+    attributes:
+      label: Unity version
+      placeholder: "6000.0.34f1"
+  - type: checkboxes
+    id: runtime
+    attributes:
+      label: Runtime(s) where it reproduces
+      options:
+        - label: Mono (Editor / Mono player)
+        - label: IL2CPP player
+        - label: CoreCLR (Unity 7 or .NET)
+        - label: Not sure
+  - type: checkboxes
+    id: defines
+    attributes:
+      label: Scripting defines
+      options:
+        - label: NOPE_UNITASK
+        - label: NOPE_AWAITABLE
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Stack traces, platform, other packages involved (UniTask, R3, VContainer, MessagePipe, ...).
