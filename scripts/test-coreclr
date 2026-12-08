@@ -11,6 +11,7 @@ EDITOR_ARG="7000.0."
 MODE="all"
 PLAYER_BACKEND="CoreCLR"
 BUILD_TARGET=$(default_standalone_target)
+RELEASE_CODE_OPT=1
 DEFINES_OVERRIDE="${NOPE_DEFINES:-}"
 TEST_FILTER=""
 PLAYER_TIMEOUT="${NOPE_PLAYER_TIMEOUT:-300}"
@@ -22,15 +23,18 @@ usage() {
     cat <<EOF
 Usage: scripts/test-coreclr [options]
 
-Runs NOPE functional tests on Unity 7 alpha (CoreCLR). By default syncs Assets/,
-Packages/, and ProjectSettings/ into Builds/Unity7Project/ so Unity 7 alpha
-never mutates the Unity 6 ProjectSettings or wipes the Unity 6 Library cache.
+Runs NOPE functional tests on Unity 7 alpha (CoreCLR). Passes
+-releaseCodeOptimization and -optimize+ by default (opt out with --debug-code).
+By default syncs Assets/, Packages/, and ProjectSettings/ into
+Builds/Unity7Project/ so Unity 7 alpha never mutates the Unity 6
+ProjectSettings or wipes the Unity 6 Library cache.
 
 Options:
   --editor <ver|path>     Unity 7 version/prefix or binary path (default: 7000.0.)
   --mode <mode>           editor | player | all (default: all)
   --backend <backend>     Player scripting backend: CoreCLR | IL2CPP (default: CoreCLR)
   --target <BuildTarget>  StandaloneOSX | StandaloneLinux64 | StandaloneWindows64 (default: host OS)
+  --debug-code            Omit -releaseCodeOptimization and -optimize+ (use Debug C# compilation)
   --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
   --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
   --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
@@ -47,6 +51,7 @@ while [ $# -gt 0 ]; do
         --mode)        require_option_value "$1" $#; MODE="$2"; shift 2 ;;
         --backend)     require_option_value "$1" $#; PLAYER_BACKEND="$2"; shift 2 ;;
         --target)      require_option_value "$1" $#; BUILD_TARGET="$2"; shift 2 ;;
+        --debug-code)  RELEASE_CODE_OPT=0; shift ;;
         --awaitable)   DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
         --defines)     require_option_value "$1" $#; DEFINES_OVERRIDE="$2"; shift 2 ;;
         --filter)      require_option_value "$1" $#; TEST_FILTER="$2"; shift 2 ;;
@@ -62,6 +67,8 @@ case "$MODE" in
     editor|player|all) ;;
     *) echo "Error: Invalid --mode '$MODE'. Expected one of: editor, player, all." >&2; exit 2 ;;
 esac
+
+validate_timeout "$PLAYER_TIMEOUT"
 
 if [ "$IN_PLACE" = "0" ] && ! command -v python3 >/dev/null 2>&1; then
     echo "Error: python3 is required to prepare the isolated Unity 7 staging manifest (or pass --in-place)." >&2
@@ -119,13 +126,17 @@ if [ -n "$DEFINES_OVERRIDE" ]; then
     apply_standalone_defines "$PROJECT_DIR" "$DEFINES_OVERRIDE"
 fi
 
-echo "[NOPE] Using Unity 7 Editor (${DETECTED_VER:-unknown version}): $UNITY_EXE"
+if [ -n "$DETECTED_VER" ]; then
+    echo "[NOPE] Using Unity 7 Editor ($DETECTED_VER): $UNITY_EXE"
+else
+    echo "[NOPE] Using Unity 7 Editor (version not detectable from binary path; will verify CoreCLR from results XML): $UNITY_EXE"
+fi
 OVERALL_RC=0
 
 if [ "$MODE" = "editor" ] || [ "$MODE" = "all" ]; then
     EDITOR_XML="$RESULTS_DIR/coreclr-playmode${SUFFIX}.xml"
     EDITOR_LOG="$RESULTS_DIR/logs/coreclr-playmode${SUFFIX}.log"
-    rm -f "$EDITOR_XML"
+    rm -f "$EDITOR_XML" "$EDITOR_LOG"
 
     set -- "$UNITY_EXE" \
         -batchmode \
@@ -136,6 +147,9 @@ if [ "$MODE" = "editor" ] || [ "$MODE" = "all" ]; then
         -testResults "$EDITOR_XML" \
         -logFile "$EDITOR_LOG"
 
+    if [ "$RELEASE_CODE_OPT" = "1" ]; then
+        set -- "$@" -releaseCodeOptimization
+    fi
     if [ -n "$TEST_FILTER" ]; then
         set -- "$@" -testFilter "$TEST_FILTER"
     fi
@@ -145,15 +159,17 @@ if [ "$MODE" = "editor" ] || [ "$MODE" = "all" ]; then
     "$@" || _rc=$?
     _vrc=0
     verify_coreclr_editor_run "$EDITOR_XML" "$EDITOR_LOG" || _vrc=$?
-    _prc=0
-    parse_and_check_nunit_xml "$EDITOR_XML" "Unity7/PlayMode${SUFFIX}" "0" || _prc=$?
     if [ "$_vrc" -ne 0 ]; then
         OVERALL_RC="$_vrc"
-    elif [ "$_rc" -ne 0 ]; then
-        echo "[NOPE] Unity 7 Editor PlayMode exited with code $_rc (see $EDITOR_LOG)" >&2
-        OVERALL_RC="$_rc"
-    elif [ "$_prc" -ne 0 ]; then
-        OVERALL_RC="$_prc"
+    else
+        _prc=0
+        parse_and_check_nunit_xml "$EDITOR_XML" "Unity7/PlayMode${SUFFIX}" "0" || _prc=$?
+        if [ "$_rc" -ne 0 ]; then
+            echo "[NOPE] Unity 7 Editor PlayMode exited with code $_rc (see $EDITOR_LOG)" >&2
+            OVERALL_RC="$_rc"
+        elif [ "$_prc" -ne 0 ]; then
+            OVERALL_RC="$_prc"
+        fi
     fi
 fi
 
@@ -167,7 +183,7 @@ if [ "$MODE" = "player" ] || [ "$MODE" = "all" ]; then
     STDOUT_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-run${SUFFIX}.stdout.log"
     PLAYER_XML="$RESULTS_DIR/coreclr-standalone-${BACKEND_LC}${SUFFIX}.xml"
 
-    rm -rf "$PLAYER_DIR" "$PLAYER_XML"
+    rm -rf "$PLAYER_DIR" "$PLAYER_XML" "$BUILD_LOG" "$RUN_LOG" "$STDOUT_LOG"
     mkdir -p "$PLAYER_DIR"
 
     echo "[NOPE] Building Unity 7 $PLAYER_BACKEND standalone test player ($BUILD_TARGET) -> $PLAYER_PATH"
@@ -182,6 +198,11 @@ if [ "$MODE" = "player" ] || [ "$MODE" = "all" ]; then
         -nopeBuildTarget "$BUILD_TARGET" \
         -logFile "$BUILD_LOG"
 
+    if [ "$RELEASE_CODE_OPT" = "1" ]; then
+        set -- "$@" -releaseCodeOptimization
+    else
+        set -- "$@" -nopeDebugCode
+    fi
     if [ -n "$TEST_FILTER" ]; then
         set -- "$@" -testFilter "$TEST_FILTER"
     fi
