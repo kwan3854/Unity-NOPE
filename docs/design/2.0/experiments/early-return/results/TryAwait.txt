@@ -56,7 +56,7 @@ RESULT: all checks passed
 
 === MISUSE CRASH PROBE (await failed Result<T> inside regular async Task with try/catch) ===
 Unhandled exception. System.InvalidOperationException: A Result was awaited outside an `async Result<T>` / `async ResultTask<T>` method. Use Match, TryGetValue or `await task` that returns the Result instead.
-   at TryAwait.Result`1.Awaiter.UnsafeOnCompleted(Action continuation) in /Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/Core.cs:line 114
+   at TryAwait.Result`1.Awaiter.UnsafeOnCompleted(Action continuation) in <repo>/docs/design/2.0/experiments/early-return/TryAwait/Core.cs:line 114
    at System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1.AwaitUnsafeOnCompleted[TAwaiter](TAwaiter& awaiter, IAsyncStateMachineBox box)
 --- End of stack trace from previous location ---
    at System.Threading.Tasks.Task.<>c.<ThrowAsync>b__124_1(Object state)
@@ -68,11 +68,11 @@ Unhandled exception. System.InvalidOperationException: A Result was awaited outs
 === COMPILER PROBE 1: ARITY_PROBE (LangVersion=9.0) ===
   Determining projects to restore...
   All projects are up-to-date for restore.
-/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/ArityProbe.cs(25,42): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+<repo>/docs/design/2.0/experiments/early-return/TryAwait/ArityProbe.cs(25,42): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [<repo>/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
 
 Build FAILED.
 
-/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/ArityProbe.cs(25,42): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+<repo>/docs/design/2.0/experiments/early-return/TryAwait/ArityProbe.cs(25,42): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [<repo>/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
     0 Warning(s)
     1 Error(s)
 
@@ -81,11 +81,11 @@ Time Elapsed 00:00:06.73
 === COMPILER PROBE 2: ARITY_PROBE (LangVersion=14.0) ===
   Determining projects to restore...
   All projects are up-to-date for restore.
-/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/ArityProbe.cs(25,42): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+<repo>/docs/design/2.0/experiments/early-return/TryAwait/ArityProbe.cs(25,42): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [<repo>/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
 
 Build FAILED.
 
-/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/ArityProbe.cs(25,42): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+<repo>/docs/design/2.0/experiments/early-return/TryAwait/ArityProbe.cs(25,42): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [<repo>/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
     0 Warning(s)
     1 Error(s)
 
@@ -94,11 +94,11 @@ Time Elapsed 00:00:08.10
 === COMPILER PROBE 3: NESTED_PROBE (LangVersion=9.0) ===
   Determining projects to restore...
   All projects are up-to-date for restore.
-/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/NestedProbe.cs(26,51): error CS8940: A generic task-like return type was expected, but the type 'Outer<>.Builder<>' found in 'AsyncMethodBuilder' attribute was not suitable. It must be an unbound generic type of arity one, and its containing type (if any) must be non-generic. [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+<repo>/docs/design/2.0/experiments/early-return/TryAwait/NestedProbe.cs(26,51): error CS8940: A generic task-like return type was expected, but the type 'Outer<>.Builder<>' found in 'AsyncMethodBuilder' attribute was not suitable. It must be an unbound generic type of arity one, and its containing type (if any) must be non-generic. [<repo>/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
 
 Build FAILED.
 
-/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/NestedProbe.cs(26,51): error CS8940: A generic task-like return type was expected, but the type 'Outer<>.Builder<>' found in 'AsyncMethodBuilder' attribute was not suitable. It must be an unbound generic type of arity one, and its containing type (if any) must be non-generic. [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+<repo>/docs/design/2.0/experiments/early-return/TryAwait/NestedProbe.cs(26,51): error CS8940: A generic task-like return type was expected, but the type 'Outer<>.Builder<>' found in 'AsyncMethodBuilder' attribute was not suitable. It must be an unbound generic type of arity one, and its containing type (if any) must be non-generic. [<repo>/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
     0 Warning(s)
     1 Error(s)
 
@@ -107,11 +107,11 @@ Time Elapsed 00:00:06.44
 === COMPILER PROBE 4: METHOD_BUILDER_PROBE (LangVersion=14.0, method-level [AsyncMethodBuilder]) ===
   Determining projects to restore...
   All projects are up-to-date for restore.
-/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/MethodBuilderProbe.cs(24,43): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+<repo>/docs/design/2.0/experiments/early-return/TryAwait/MethodBuilderProbe.cs(24,43): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [<repo>/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
 
 Build FAILED.
 
-/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/MethodBuilderProbe.cs(24,43): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
+<repo>/docs/design/2.0/experiments/early-return/TryAwait/MethodBuilderProbe.cs(24,43): error CS1983: The return type of an async method must be void, Task, Task<T>, a task-like type, IAsyncEnumerable<T>, or IAsyncEnumerator<T> [<repo>/docs/design/2.0/experiments/early-return/TryAwait/TryAwait.csproj]
     0 Warning(s)
     1 Error(s)
 

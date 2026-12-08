@@ -319,7 +319,7 @@ The gates, their ratchet from today's baseline to these targets, and the split i
 
 ## Reproduction
 
-Use `develop` from `9f02fe1` (see "Which tree was measured" in §1) to `4f8a5c6`; later commits change the runtime (1.4.2, #116 and #118) and the legacy tests (#63). All commands run in `dotnet/`. The coverage and Stryker commands run in a checkout of that range (`git worktree add <dir> 4f8a5c6`); the coverage step changes three tracked files (the test project, `Directory.Packages.props` and a lock file), so undo that before committing anything. The behavior-mutant runner and the API scan are tools of #63: run them from a current checkout; the runner takes the commit with `--rev`, and the scan takes the two assemblies built in the old checkout.
+Use `develop` from `9f02fe1` (see "Which tree was measured" in §1) to `4f8a5c6`; later commits change the runtime (the 1.5.0 fixes, #116 and #118) and the legacy tests (#63). All commands run in `dotnet/`. The coverage and Stryker commands run in a checkout of that range (`git worktree add <dir> 4f8a5c6`); the coverage step changes three tracked files (the test project, `Directory.Packages.props` and a lock file), so undo that before committing anything. The behavior-mutant runner and the API scan are tools of #63: run them from a current checkout; the runner takes the commit with `--rev`, and the scan takes the two assemblies built in the old checkout.
 
 ```sh
 # coverage: 77.6% line, 60.8% branch (Debug build; the per-file table of §3 merges the classes of one file)

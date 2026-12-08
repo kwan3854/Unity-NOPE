@@ -154,7 +154,7 @@ The default test selection, `--tests suite`, is every test of the test project e
 | Hand-seeded behavior mutants killed | 38 of 72 | 47 of the audit's 72; with D15, added in the review of #63, 48 of 73 | all |
 | Cancellation tests, allocation assertions, invocation-count assertions | 0, 0, 0 | in the `Map` and `Tap` matrices and the allocation suite | part of every family |
 
-The column after #63 sums [baseline.json](baseline.json), which has the values per file and region; coverage is the lowest of the five runs. The runtime there includes the 1.4.2 fixes (#116, #118), which is why it has 484 mutants where the audit's had 474. The runtime's numbers leave out the kit's self-tests and the allocation suite (see [Measuring](#measuring)).
+The column after #63 sums [baseline.json](baseline.json), which has the values per file and region; coverage is the lowest of the five runs. The runtime there includes the 1.5.0 fixes (#116, #118), which is why it has 484 mutants where the audit's had 474. The runtime's numbers leave out the kit's self-tests and the allocation suite (see [Measuring](#measuring)).
 
 These numbers are measured, not enforced yet. CI fails on the build, the tests, the executed-test floors (`dotnet/tests/test-floors.json`: each .NET test project and, since #126, each Unity CI job), `NOPE.Tools.Tests` and gate 9 (the fixture fails `dotnet test` and the Unity runs). A change that lowers the mutation score, the coverage, the API references or the behavior-mutant count passes CI until #73 turns these numbers into gates.
 

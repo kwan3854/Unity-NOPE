@@ -34,7 +34,7 @@ runtime : .NET 10.0.11 Arm64
 
 === 3. INTERCEPTOR PROBE (C# 14.0 / .NET 10) ===
 generated interceptor targeting Program.cs:28:45
-/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/csharp-toolbox/harness/InterceptorProbe/obj/InterceptGen.cs(7,10): warning CS9270: 'InterceptsLocationAttribute(string, int, int)' is not supported. Move to 'InterceptableLocation'-based generation of these attributes instead. (https://github.com/dotnet/roslyn/issues/72133) [/Users/kwanjoonglee/orca/workspaces/Unity-NOPE/nope-research-b/docs/design/2.0/experiments/csharp-toolbox/harness/InterceptorProbe/InterceptorProbe.csproj]
+<repo>/docs/design/2.0/experiments/csharp-toolbox/harness/InterceptorProbe/obj/InterceptGen.cs(7,10): warning CS9270: 'InterceptsLocationAttribute(string, int, int)' is not supported. Move to 'InterceptableLocation'-based generation of these attributes instead. (https://github.com/dotnet/roslyn/issues/72133) [<repo>/docs/design/2.0/experiments/csharp-toolbox/harness/InterceptorProbe/InterceptorProbe.csproj]
 interceptor_result=intercepted(NOPE)
 
 === 3b. ROSLYN 5.6.0 MULTIPLE /features:InterceptorsNamespaces FLAG CHECK (Unity 7 Burst coexistence) ===

@@ -90,22 +90,24 @@
      }
    }
    ```
-   指定版本可以使用:
+   不加标签时，安装的是`main`的最新提交，而`main`始终是最新的发布版本。Unity会把安装的提交固定在`Packages/packages-lock.json`中，所以只有在你更新这个包时才会得到新的发布版本。
+
+   指定版本可以附加该版本的标签。标签带有`v`前缀（是`#v1.5.0`，不是`#1.5.0`）；所有版本都列在[Releases](https://github.com/kwan3854/Unity-NOPE/releases)中:
    ```json
     {
       "dependencies": {
-        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2"
+        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0"
       }
     }
    ```
 2. **Unity包管理器 (Git)**:
     1) 打开`Window → Package Manager`
     2) 点击"+" → "Add package from git URL…"
-    3) 粘贴 `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE`，若要指定版本，附加版本标签如 `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2`。
+    3) 粘贴 `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE`，若要指定版本，附加该版本的标签如 `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0`。
 
 3. **OpenUPM**:  
    在命令行中运行 `openupm add com.kwanjoong.nope`。
-3. **手动下载**:  
+4. **手动下载**:  
    克隆或下载仓库，然后放置在`Packages/`或`Assets/Plugins`文件夹中。
 
 > [!NOTE] 
@@ -113,7 +115,7 @@
 > - 使用`NOPE_UNITASK`启用**UniTask**集成
 > - 使用`NOPE_AWAITABLE`启用Unity6+内置的**Awaitable**集成
 > - 如果只需要同步功能，可以不添加任何定义符号
-> - *不要同时定义两者*
+> - 也支持同时定义两者，但此时`async` lambda可能需要显式的返回类型（参见[同时定义两个符号](#同时定义两个符号)）
 
 ---
 
@@ -732,6 +734,29 @@ var query =
 
 如果定义了**`NOPE_UNITASK`**，我们会为Map/Bind等方法添加`UniTask<Result<T,E>>` / `UniTask<Maybe<T>>`重载。  
 如果定义了**`NOPE_AWAITABLE`**(Unity6+)，我们会添加`Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>`重载。
+
+### 同时定义两个符号
+
+支持同时定义`NOPE_UNITASK`和`NOPE_AWAITABLE`。此时许多异步重载会各有两个，一个用于`UniTask`，一个用于`Awaitable`，而`async` lambda本身没有返回类型。如果调用中没有其他部分确定后端，C#就无法选择，并报告CS0121（"The call is ambiguous"）。把`async` lambda传给以下方法时会出现这种情况:
+
+- 普通（非任务）`Result<T, E>`或`Maybe<T>`上的方法（`Map`、`Bind`、`Tap`、`Match`等），
+- 普通（非任务）序列上的方法（使用异步谓词的`TryFirst` / `TryLast`，使用异步选择器的`Choose`），
+- 静态工厂方法：`Result.Of`、`Result.SuccessIf`、`Result.FailureIf`。
+
+在任务（`UniTask`或`Awaitable`）上调用时，后端已经确定，所以`async` lambda照常编译：`uniTaskResult.Map(async x => await LoadAsync(x))`绑定到`UniTask`重载。
+
+在有歧义的情况下，用以下任一方式告诉编译器返回类型:
+
+```csharp
+result.Map(async x => await LoadAsync(x));             // 同时定义两个符号时报CS0121
+
+result.Map(x => LoadAsync(x));                         // OK：lambda返回UniTask<T>（或Awaitable<T>）
+result.Map(LoadAsync);                                 // OK：方法组
+result.Map((Func<int, UniTask<string>>)(async x =>     // OK：显式委托类型
+    await LoadAsync(x)));
+```
+
+只定义其中一个符号时，`async` lambda照常工作。NOPE不会自动为你定义`NOPE_AWAITABLE`。
 
 ### 同步 ↔ 异步桥接
 

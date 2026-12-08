@@ -19,7 +19,7 @@ namespace NOPE.Tests.Suite.Contract
     /// <summary>
     /// The explicit exceptions X1 to X7 of docs/testing/behavior-contract.md, section 8: one test per
     /// exception and flavor, named after the exception and its issue. When an issue changes the
-    /// behavior, its test changes in the same pull request; X5 and X6 already pin the behavior of 1.4.2.
+    /// behavior, its test changes in the same pull request; X5 and X6 already pin the behavior of 1.5.0.
     /// </summary>
     public sealed class ExplicitExceptionTests
     {
@@ -64,7 +64,7 @@ namespace NOPE.Tests.Suite.Contract
         [Test]
         public void X5_Choose_Sync_ChecksItsArgumentsAtTheCall_ButEnumeratesLazily_Issue61()
         {
-            // Changed in 1.4.2 by #61: the checks run at the call (before: at the first MoveNext).
+            // Changed in 1.5.0 by #61: the checks run at the call (before: at the first MoveNext).
             IEnumerable<Maybe<int>> nullSource = null;
             Assert.That(Assert.Throws<ArgumentNullException>(() => nullSource.Choose()).ParamName, Is.EqualTo("source"));
             Func<int, int> nullSelector = null;
@@ -179,7 +179,7 @@ namespace NOPE.Tests.Suite.Contract
         [Test]
         public void X6_AsyncCollections_UniTask_NullAwaitedSource_ParamNameIsTheParameter_Issue51()
         {
-            // Resolved in 1.4.2 by #51 (before: "source" / "dict", the name of a local variable).
+            // Resolved in 1.5.0 by #51 (before: "source" / "dict", the name of a local variable).
             // A1: the error faults the task; it is not thrown to the caller.
             var choose = UniTaskProbe.Observe(() => ManualUniTask<IEnumerable<Maybe<int>>>.Completed(null).Choose()).Outcome;
             Assert.That(choose.Kind, Is.EqualTo(OutcomeKind.Faulted), "Choose");
@@ -350,7 +350,7 @@ namespace NOPE.Tests.Suite.Contract
         [Test]
         public void X6_AsyncCollections_Awaitable_NullAwaitedSource_ParamNameIsTheParameter_Issue51()
         {
-            // Resolved in 1.4.2 by #51 (before: "source" / "dict", the name of a local variable).
+            // Resolved in 1.5.0 by #51 (before: "source" / "dict", the name of a local variable).
             // A1: the error faults the task; it is not thrown to the caller.
             var choose = AwaitableProbe.Observe(() => ManualAwaitable<IEnumerable<Maybe<int>>>.Completed(null).Choose()).Outcome;
             Assert.That(choose.Kind, Is.EqualTo(OutcomeKind.Faulted), "Choose");
