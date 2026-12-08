@@ -1,0 +1,175 @@
+#!/bin/sh
+# Run NOPE tests on Unity 7 alpha (CoreCLR runtime).
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=scripts/_unity-common.sh
+. "$SCRIPT_DIR/_unity-common.sh"
+
+REPO_ROOT=$(resolve_repo_root "$0")
+EDITOR_ARG="7000.0."
+MODE="all"
+PLAYER_BACKEND="CoreCLR"
+BUILD_TARGET=$(default_standalone_target)
+DEFINES_OVERRIDE="${NOPE_DEFINES:-}"
+TEST_FILTER=""
+RESULTS_DIR="$REPO_ROOT/TestResults"
+STAGING_DIR="$REPO_ROOT/Builds/Unity7Project"
+IN_PLACE=0
+
+usage() {
+    cat <<EOF
+Usage: scripts/test-coreclr [options]
+
+Runs NOPE functional tests on Unity 7 alpha (CoreCLR). By default syncs Assets/,
+Packages/, and ProjectSettings/ into Builds/Unity7Project/ so Unity 7 alpha
+never mutates the Unity 6 ProjectSettings or wipes the Unity 6 Library cache.
+
+Options:
+  --editor <ver|path>     Unity 7 version/prefix or binary path (default: 7000.0.)
+  --mode <mode>           editor | player | all (default: all)
+  --backend <backend>     Player scripting backend: CoreCLR | IL2CPP (default: CoreCLR)
+  --target <BuildTarget>  StandaloneOSX | StandaloneLinux64 | StandaloneWindows64 (default: host OS)
+  --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
+  --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
+  --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
+  --results-dir <dir>     Output directory for XML results and logs (default: TestResults/)
+  --in-place              Run directly against the repository root instead of Builds/Unity7Project
+  -h, --help              Show this help
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --editor)      EDITOR_ARG="$2"; shift 2 ;;
+        --mode)        MODE="$2"; shift 2 ;;
+        --backend)     PLAYER_BACKEND="$2"; shift 2 ;;
+        --target)      BUILD_TARGET="$2"; shift 2 ;;
+        --awaitable)   DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
+        --defines)     DEFINES_OVERRIDE="$2"; shift 2 ;;
+        --filter)      TEST_FILTER="$2"; shift 2 ;;
+        --results-dir) RESULTS_DIR="$2"; shift 2 ;;
+        --in-place)    IN_PLACE=1; shift ;;
+        -h|--help)     usage; exit 0 ;;
+        *)             echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+
+UNITY_EXE=$(find_unity_binary "$EDITOR_ARG")
+mkdir -p "$RESULTS_DIR/logs"
+
+PROJECT_DIR="$REPO_ROOT"
+if [ "$IN_PLACE" = "0" ]; then
+    echo "[NOPE] Syncing project to isolated Unity 7 staging workspace: $STAGING_DIR"
+    mkdir -p "$STAGING_DIR"
+    rsync -a --delete --exclude 'NOPE_Examples' --exclude 'NOPE_Examples.meta' "$REPO_ROOT/Assets/" "$STAGING_DIR/Assets/"
+    rm -rf "$STAGING_DIR/Assets/NOPE_Examples" "$STAGING_DIR/Assets/NOPE_Examples.meta"
+    rsync -a --delete "$REPO_ROOT/Packages/" "$STAGING_DIR/Packages/"
+    rsync -a --delete "$REPO_ROOT/ProjectSettings/" "$STAGING_DIR/ProjectSettings/"
+    # Strip Unity 6-only / sample-only third-party packages that fail to compile on Unity 7 alpha
+    # (Visual Scripting, VContainer sample dep) and let Unity 7 re-resolve packages-lock.json cleanly.
+    _tmp_manifest=$(mktemp "${TMPDIR:-/tmp}/nope-u7-manifest.XXXXXX")
+    awk '
+        /"com\.unity\.visualscripting"[[:space:]]*:/ { next }
+        /"jp\.hadashikick\.vcontainer"[[:space:]]*:/ { next }
+        { print }
+    ' "$STAGING_DIR/Packages/manifest.json" > "$_tmp_manifest"
+    mv "$_tmp_manifest" "$STAGING_DIR/Packages/manifest.json"
+    rm -f "$STAGING_DIR/Packages/packages-lock.json"
+    PROJECT_DIR="$STAGING_DIR"
+fi
+
+SUFFIX=""
+if [ -n "$DEFINES_OVERRIDE" ]; then
+    SUFFIX="-$(printf '%s' "$DEFINES_OVERRIDE" | tr ';,' '-' | tr '[:upper:]' '[:lower:]')"
+    apply_standalone_defines "$PROJECT_DIR" "$DEFINES_OVERRIDE"
+fi
+
+echo "[NOPE] Using Unity 7 Editor: $UNITY_EXE"
+OVERALL_RC=0
+
+if [ "$MODE" = "editor" ] || [ "$MODE" = "all" ]; then
+    EDITOR_XML="$RESULTS_DIR/coreclr-playmode${SUFFIX}.xml"
+    EDITOR_LOG="$RESULTS_DIR/logs/coreclr-playmode${SUFFIX}.log"
+    rm -f "$EDITOR_XML"
+
+    set -- "$UNITY_EXE" \
+        -batchmode \
+        -nographics \
+        -projectPath "$PROJECT_DIR" \
+        -runTests \
+        -testPlatform PlayMode \
+        -testResults "$EDITOR_XML" \
+        -logFile "$EDITOR_LOG"
+
+    if [ -n "$TEST_FILTER" ]; then
+        set -- "$@" -testFilter "$TEST_FILTER"
+    fi
+
+    echo "[NOPE] Running Unity 7 Editor PlayMode tests..."
+    _rc=0
+    "$@" || _rc=$?
+    _prc=0
+    parse_and_check_nunit_xml "$EDITOR_XML" "Unity7/PlayMode${SUFFIX}" "0" || _prc=$?
+    if [ "$_rc" -ne 0 ]; then
+        echo "[NOPE] Unity 7 Editor PlayMode exited with code $_rc (see $EDITOR_LOG)" >&2
+        OVERALL_RC="$_rc"
+    elif [ "$_prc" -ne 0 ]; then
+        OVERALL_RC="$_prc"
+    fi
+fi
+
+if [ "$MODE" = "player" ] || [ "$MODE" = "all" ]; then
+    BACKEND_LC=$(printf '%s' "$PLAYER_BACKEND" | tr '[:upper:]' '[:lower:]')
+    EXT=$(default_player_extension "$BUILD_TARGET")
+    PLAYER_DIR="$REPO_ROOT/Builds/TestPlayers/Unity7_${BUILD_TARGET}_${PLAYER_BACKEND}${SUFFIX}"
+    PLAYER_PATH="$PLAYER_DIR/NOPETestPlayer${EXT}"
+    BUILD_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-build${SUFFIX}.log"
+    RUN_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-run${SUFFIX}.log"
+    PLAYER_XML="$RESULTS_DIR/coreclr-standalone-${BACKEND_LC}${SUFFIX}.xml"
+
+    rm -rf "$PLAYER_DIR" "$PLAYER_XML"
+    mkdir -p "$PLAYER_DIR"
+
+    echo "[NOPE] Building Unity 7 $PLAYER_BACKEND standalone test player ($BUILD_TARGET) -> $PLAYER_PATH"
+    set -- "$UNITY_EXE" \
+        -batchmode \
+        -nographics \
+        -projectPath "$PROJECT_DIR" \
+        -runTests \
+        -testPlatform "$BUILD_TARGET" \
+        -nopeBuildTestPlayer "$PLAYER_PATH" \
+        -nopeScriptingBackend "$PLAYER_BACKEND" \
+        -nopeBuildTarget "$BUILD_TARGET" \
+        -logFile "$BUILD_LOG"
+
+    if [ -n "$TEST_FILTER" ]; then
+        set -- "$@" -testFilter "$TEST_FILTER"
+    fi
+
+    _brc=0
+    "$@" || _brc=$?
+    if [ "$_brc" -ne 0 ]; then
+        echo "[NOPE] FAIL: Unity 7 $PLAYER_BACKEND player build failed with exit code $_brc (see $BUILD_LOG)" >&2
+        OVERALL_RC="$_brc"
+    else
+        PLAYER_BIN=$(resolve_player_executable "$PLAYER_PATH" "$BUILD_TARGET")
+        echo "[NOPE] Executing Unity 7 $PLAYER_BACKEND standalone test player: $PLAYER_BIN"
+        _rrc=0
+        "$PLAYER_BIN" \
+            -batchmode \
+            -nographics \
+            -nopeTestResults "$PLAYER_XML" \
+            -logFile "$RUN_LOG" || _rrc=$?
+        _prc=0
+        parse_and_check_nunit_xml "$PLAYER_XML" "Unity7/${PLAYER_BACKEND}/${BUILD_TARGET}${SUFFIX}" "0" || _prc=$?
+        if [ "$_rrc" -ne 0 ]; then
+            echo "[NOPE] Unity 7 player exited with code $_rrc (see $RUN_LOG)" >&2
+            OVERALL_RC="$_rrc"
+        elif [ "$_prc" -ne 0 ]; then
+            OVERALL_RC="$_prc"
+        fi
+    fi
+fi
+
+exit "$OVERALL_RC"
