@@ -2,6 +2,7 @@
 // Only the shape NOPE needs: task-like Awaitable / Awaitable<T> with async method builders.
 // Continuations are backed by System.Threading.Tasks so code that awaits it does not hang,
 // but none of Unity's semantics (pooling, single await, PlayerLoop scheduling) are modelled.
+// Constructors are internal, as in Unity, so code built against the stub cannot create or subclass them.
 using System;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ namespace UnityEngine
     [AsyncMethodBuilder(typeof(AwaitableAsyncMethodBuilder))]
     public class Awaitable
     {
+        internal Awaitable() { }
         internal Task Task;
         public Awaiter GetAwaiter() => new Awaiter(Task.GetAwaiter());
         public readonly struct Awaiter : INotifyCompletion
@@ -48,6 +50,7 @@ namespace UnityEngine
     [AsyncMethodBuilder(typeof(Awaitable.AwaitableAsyncMethodBuilder<>))]
     public class Awaitable<T>
     {
+        internal Awaitable() { }
         internal Task<T> Task;
         public Awaiter GetAwaiter() => new Awaiter(Task.GetAwaiter());
         public readonly struct Awaiter : INotifyCompletion
