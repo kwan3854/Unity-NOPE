@@ -101,10 +101,34 @@ namespace NOPE.Tools.Tests
         [Test]
         public void Catalogue_MutantsAddedAfterTheAudit()
         {
-            var added = LoadCatalogue().Mutants.Where(mutant => mutant.Added != null).Select(mutant => mutant.Id);
+            var added = LoadCatalogue().Mutants.Where(mutant => mutant.Added != null).ToList();
 
-            // D15 is mutant M11 of the review of PR #124: the UniTask X7 test did not notice it.
-            Assert.That(added, Is.EqualTo(new[] { "D15" }));
+            // D15: review of PR #124 (mutant M11). B11, B12, D16, E09-E12, F11, G09, G10: issue #67.
+            // F02A, CF01-CF28: issue #69.
+            Assert.That(
+                added.Select(mutant => mutant.Id),
+                Is.EqualTo(new[]
+                {
+                    "B11", "B12", "D15", "D16", "E09", "E10", "E11", "E12", "F02A", "F11", "G09", "G10",
+                    "CF01", "CF02", "CF03", "CF04", "CF05", "CF06", "CF07", "CF08", "CF09", "CF10",
+                    "CF11", "CF12", "CF13", "CF14", "CF15", "CF16", "CF17", "CF18", "CF19", "CF20",
+                    "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28",
+                }));
+            Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
+        }
+
+        [TestCase(BuildRegions.None, NOPE.Tools.BehaviorMutants.Program.UniTaskTestProject)]
+        [TestCase(BuildRegions.UniTask, NOPE.Tools.BehaviorMutants.Program.UniTaskTestProject)]
+        [TestCase(BuildRegions.Awaitable, NOPE.Tools.BehaviorMutants.Program.AwaitableTestProject)]
+        public void TestProjectFor_SelectsTheProjectThatCompilesTheRegion(string region, string expectedProject)
+        {
+            Assert.That(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(region), Is.EqualTo(expectedProject));
+        }
+
+        [Test]
+        public void TestProjectFor_RejectsAnUnknownRegion()
+        {
+            Assert.Throws<InvalidDataException>(() => NOPE.Tools.BehaviorMutants.Program.TestProjectFor("UNITY_EDITOR"));
         }
 
         [Test]
@@ -176,11 +200,11 @@ namespace NOPE.Tools.Tests
             var legacy = LoadCatalogue().Mutants.Where(mutant => mutant.Added == null)
                 .ToLookup(mutant => mutant.Recorded[TestSelection.Legacy.Field], mutant => mutant.Id);
 
-            // 38 of 72 killed (docs/testing/audit.md, section 4). Four of the 34 others are killed only when the
+            // 38 of 72 killed (docs/testing/audit.md, section 4). Five of the 34 others are killed only when the
             // thread pool is slow, because a legacy test then observes an action that was not awaited.
             Assert.That(legacy[Catalogue.Killed].Count(), Is.EqualTo(38));
-            Assert.That(legacy[Catalogue.Racy], Is.EquivalentTo(new[] { "A06", "A07", "A09", "A12" }));
-            Assert.That(legacy[Catalogue.Survived].Count(), Is.EqualTo(30));
+            Assert.That(legacy[Catalogue.Racy], Is.EquivalentTo(new[] { "A05", "A06", "A07", "A09", "A12" }));
+            Assert.That(legacy[Catalogue.Survived].Count(), Is.EqualTo(29));
         }
 
         [Test]

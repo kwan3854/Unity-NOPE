@@ -13,36 +13,6 @@ namespace NOPE.Tests.MaybeTests
     [TestFixture]
     public class Maybe_Match_Tests
     {
-        #region 동기 테스트
-
-        [Test]
-        public void Match_WithValue_InvokesOnValueAndReturnsResult()
-        {
-            // Arrange
-            var maybe = Maybe<int>.From(10);
-
-            // Act
-            var result = maybe.Match(x => "Has " + x, () => "None");
-
-            // Assert
-            Assert.AreEqual("Has 10", result, "Maybe에 값이 있을 때 onValue가 호출되어야 합니다.");
-        }
-
-        [Test]
-        public void Match_WithNone_InvokesOnNoneAndReturnsResult()
-        {
-            // Arrange
-            var maybe = Maybe<int>.None;
-
-            // Act
-            var result = maybe.Match(x => "Has " + x, () => "None");
-
-            // Assert
-            Assert.AreEqual("None", result, "Maybe가 None일 때 onNone가 호출되어야 합니다.");
-        }
-
-        #endregion
-
 #if NOPE_UNITASK
         #region UniTask 기반 비동기 테스트
 

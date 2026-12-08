@@ -24,6 +24,10 @@ version. Nothing here bumps a version; only release pull requests do.
 
 ### 1.4.2 (patch): fixes already filed
 
+#46, #51 and #61 were released in 1.5.0 (2026-12-08), a minor release because it also carries two `Changed`
+entries (#47, #50); there is no 1.4.2. #54 and #55 were fixed in the tests and the sample by #124, which are not part
+of the package, and #60 is still open. The milestones below keep the numbers they were planned with.
+
 | Item | Issue |
 |---|---|
 | Package compiles with `NOPE_UNITASK` and `NOPE_AWAITABLE` together (merged: #116) | #46 |

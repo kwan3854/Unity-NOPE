@@ -73,7 +73,7 @@ An explicit "off" wins over an explicit "on", and both win over detection. Per b
 | `NOPE_UNITASK` | `NOPE_AWAITABLE` | UniTask is a package | UniTask overloads in 1.4.x | With detection |
 |---|---|---|---|---|
 | defined | – | yes or no | on | on (unchanged) |
-| defined | defined | yes or no | on, next to `Awaitable` (compiles since #116, which fixes #46 for 1.4.2) | on (unchanged) |
+| defined | defined | yes or no | on, next to `Awaitable` (compiles since #116, which fixes #46 in 1.5.0) | on (unchanged) |
 | – | defined | **yes** | off | **off (unchanged)** |
 | – | defined | no | off | off (unchanged) |
 | – | – | **yes** | off | **on**, unless `NOPE_DISABLE_UNITASK` is defined |
@@ -83,7 +83,7 @@ The first version of this finding defined `NOPE_UNITASK` directly from `versionD
 document found what that does to the third row: a Unity 6 project that uses the `Awaitable` overloads and has
 UniTask in its package list, often only because another package depends on it, would get both backends on
 upgrade, and every `result.Map(async x => ...)` on a plain receiver in it would stop compiling with CS0121. #116
-(merged into `develop` for 1.4.2, fixing #46) makes the package compile with both symbols; it does not make those
+(released in 1.5.0, fixing #46) makes the package compile with both symbols; it does not make those
 user lambdas compile, and the README and sections 9 and 10 of the behavior contract say so. That row is why the
 condition has the `!NOPE_AWAITABLE` term.
 
@@ -149,8 +149,8 @@ same `NOPE.UniTasks` namespace eliminates that ~575 KB cost when unreferenced (m
 `NOPE_AWAITABLE` could be defined automatically. It must not be: with both backends compiled in, an `async`
 lambda passed to a method on a plain receiver, a plain collection or a static factory is ambiguous
 ([A-5](02-async-architecture.md#a-5-both-backends-at-once-compile-error-then-ambiguity)), so auto-enabling
-`Awaitable` would break those `async` lambdas for every UniTask user on Unity 2023.1 and later. With #116 (for
-1.4.2) the package compiles with both symbols, and the README documents the explicit return type that user code
+`Awaitable` would break those `async` lambdas for every UniTask user on Unity 2023.1 and later. With #116 (released
+in 1.5.0) the package compiles with both symbols, and the README documents the explicit return type that user code
 then needs; that makes the combination usable for a project that asks for it, not a default.
 
 For the same reason K-1 never detects UniTask in a project that defines `NOPE_AWAITABLE`.

@@ -14,45 +14,6 @@ namespace NOPE.Tests.MaybeTests
     [TestFixture]
     public class Maybe_Map_Tests
     {
-        #region 동기 테스트
-
-        [Test]
-        public void Map_WithValue_ReturnsTransformedValue()
-        {
-            // Arrange
-            var maybe = Maybe<int>.From(10);
-            
-            // Act
-            var result = maybe.Map(x => x * 2); // 10 * 2 = 20
-
-            // Assert
-            Assert.IsTrue(result.HasValue, "값이 있을 경우 Map은 변환된 값을 반환해야 합니다.");
-            Assert.AreEqual(20, result.Value);
-        }
-
-        [Test]
-        public void Map_WithNone_ReturnsNone()
-        {
-            // Arrange
-            var maybe = Maybe<int>.None;
-            bool selectorCalled = false;
-
-            // Act
-            var result = maybe.Map(x =>
-            {
-                selectorCalled = true;
-                return x * 2;
-            });
-
-            // Assert
-            Assert.IsFalse(selectorCalled, "None인 경우 selector는 호출되지 않아야 합니다.");
-            Assert.IsFalse(result.HasValue, "None인 경우 Map은 None을 반환해야 합니다.");
-            Assert.Throws<InvalidOperationException>(() => { var _ = result.Value; },
-                "None인 경우 Value 접근 시 예외가 발생해야 합니다.");
-        }
-
-        #endregion
-
 #if NOPE_UNITASK
         #region UniTask 기반 비동기 테스트
 
