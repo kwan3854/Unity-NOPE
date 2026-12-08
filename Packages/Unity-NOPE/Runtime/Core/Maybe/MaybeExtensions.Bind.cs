@@ -24,7 +24,7 @@ namespace NOPE.Runtime.Core.Maybe
                 ? binder(maybe.Value)
                 : Maybe<TNew>.None;
         }
-        
+
 #if NOPE_UNITASK
         // ------------------- UniTask-based Async Methods (BIND) -------------------
 

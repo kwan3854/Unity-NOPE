@@ -24,7 +24,7 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<T, bool> predicate)
         {
-            if (!maybe.HasValue) 
+            if (!maybe.HasValue)
                 return maybe;
             return predicate(maybe.Value) ? maybe : Maybe<T>.None;
         }

@@ -22,7 +22,7 @@ namespace NOPE.Runtime.Core.Maybe
                 ? Maybe<TNew>.From(selector(maybe.Value))
                 : Maybe<TNew>.None;
         }
-        
+
 #if NOPE_UNITASK
         // ------------------- UniTask-based Async Methods (MAP) -------------------
 

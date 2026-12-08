@@ -137,7 +137,7 @@ namespace NOPE.Runtime.Core.Maybe
                     return Maybe<T>.From(item);
             return Maybe<T>.None;
         }
-        
+
         /// <summary>
         /// Tries to get the first element of the sequence that satisfies a condition.
         /// </summary>

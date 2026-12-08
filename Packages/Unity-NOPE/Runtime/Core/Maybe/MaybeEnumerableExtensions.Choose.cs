@@ -23,7 +23,7 @@ namespace NOPE.Runtime.Core.Maybe
         public static IEnumerable<T> Choose<T>(
             this IEnumerable<Maybe<T>> source)
         {
-            if (source == null) 
+            if (source == null)
                 throw new ArgumentNullException(nameof(source));
 
             foreach (var maybe in source)
@@ -44,7 +44,7 @@ namespace NOPE.Runtime.Core.Maybe
             this IEnumerable<Maybe<T>> source,
             Func<T, TResult> selector)
         {
-            if (source == null) 
+            if (source == null)
                 throw new ArgumentNullException(nameof(source));
             if (selector == null)
                 throw new ArgumentNullException(nameof(selector));
@@ -68,7 +68,7 @@ namespace NOPE.Runtime.Core.Maybe
             this IEnumerable<Maybe<T>> source,
             Func<T, UniTask<TResult>> selectorAsync)
         {
-            if (source == null) 
+            if (source == null)
                 throw new ArgumentNullException(nameof(source));
             if (selectorAsync == null)
                 throw new ArgumentNullException(nameof(selectorAsync));
@@ -100,7 +100,7 @@ namespace NOPE.Runtime.Core.Maybe
             this IEnumerable<Maybe<T>> source,
             Func<T, Awaitable<TResult>> selectorAwaitable)
         {
-            if (source == null) 
+            if (source == null)
                 throw new ArgumentNullException(nameof(source));
             if (selectorAwaitable == null)
                 throw new ArgumentNullException(nameof(selectorAwaitable));
@@ -117,7 +117,7 @@ namespace NOPE.Runtime.Core.Maybe
             return results;
         }
 #endif
-        
+
 #if NOPE_UNITASK
         /// <summary>
         /// Filters a sequence of <see cref="Maybe{T}"/> values and returns only those that have a value.
