@@ -105,18 +105,30 @@ jobs:
 
   both-defines:
     # Known failure, tracked in #46: with NOPE_UNITASK and NOPE_AWAITABLE both defined, async lambdas
-    # passed to Result.Of in MapSafe/BindSafe are ambiguous (CS0121). Non-blocking until #46 is fixed;
-    # then remove continue-on-error so the combination stays compilable.
+    # passed to Result.Of in MapSafe/BindSafe are ambiguous (CS0121). Reported as a warning until #46
+    # is fixed; then make the build step blocking so the combination stays compilable.
     name: Compile with NOPE_UNITASK + NOPE_AWAITABLE (known issue #46, non-blocking)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 9.0.x
       - name: Build NOPE.Runtime.Awaitable with both defines
-        run: >
-          dotnet build src/NOPE.Runtime.Awaitable/NOPE.Runtime.Awaitable.csproj -c Release
-          "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE" -p:RestoreLockedMode=false
+        id: both
+        continue-on-error: true
+        run: |
+          # Keep the expected errors out of the PR annotations; they are summarized below.
+          echo "::remove-matcher owner=csc::"
+          dotnet build src/NOPE.Runtime.Awaitable/NOPE.Runtime.Awaitable.csproj -c Release \
+            "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE" -p:RestoreLockedMode=false 2>&1 | tee build.log
+          exit "${PIPESTATUS[0]}"
+      - name: Report
+        run: |
+          if [ "${{ steps.both.outcome }}" = "success" ]; then
+            echo "::notice title=#46 looks fixed::NOPE_UNITASK + NOPE_AWAITABLE now compiles. Remove continue-on-error from the build step to make it blocking."
+          else
+            count=$(grep -c "error CS" build.log || true)
+            echo "::warning title=Known issue #46::NOPE_UNITASK + NOPE_AWAITABLE does not compile (${count} compiler error lines, see the previous step)."
+          fi
