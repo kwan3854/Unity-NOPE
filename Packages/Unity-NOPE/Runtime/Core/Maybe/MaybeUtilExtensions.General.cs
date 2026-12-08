@@ -1,8 +1,11 @@
 using System;
-using UnityEngine;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_AWAITABLE
+using UnityEngine;
 #endif
 
 
