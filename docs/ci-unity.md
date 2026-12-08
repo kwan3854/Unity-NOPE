@@ -91,7 +91,7 @@ Local runner scripts exercise Mono (`6000.0.85f2`), macOS/Linux IL2CPP standalon
 ./scripts/test-coreclr --awaitable
 ```
 
-All scripts pass `-releaseCodeOptimization` (and add `-optimize+` to Standalone compiler arguments during standalone test player builds) by default so allocation and JIT/AOT tests run on Release-compiled IL (pass `--debug-code` to opt out). All scripts return a non-zero exit code on any build, runtime-verification, timeout, or test failure.
+All scripts pass `-releaseCodeOptimization` (and add `-optimize+` to Standalone compiler arguments during standalone test player builds) by default so allocation and JIT/AOT tests run on Release-compiled IL; passing `--debug-code` explicitly passes `-debugCodeOptimization` and omits `-optimize+`. Every script deletes stale target XML and logs before any check that can exit, and returns a non-zero exit code on any build, runtime-verification, timeout, or test failure.
 
 ### Stable NUnit XML Result Paths
 

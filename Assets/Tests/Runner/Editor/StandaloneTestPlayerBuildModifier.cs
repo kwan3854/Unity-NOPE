@@ -27,6 +27,7 @@ namespace NOPE.Tests.Runner.Editor
         private static bool s_ChangedBackend;
         private static ScriptingImplementation s_OriginalBackend;
         private static bool s_ChangedCompilerArgs;
+        private static bool s_HadStandaloneCompilerArgsEntry;
         private static string[] s_OriginalCompilerArgs;
 
         public BuildPlayerOptions ModifyOptions(BuildPlayerOptions playerOptions)
@@ -178,6 +179,7 @@ namespace NOPE.Tests.Runner.Editor
 
         private static void ApplyReleaseCompilerOptimization()
         {
+            s_HadStandaloneCompilerArgsEntry = HasStandaloneCompilerArgsEntry();
             s_OriginalCompilerArgs = PlayerSettings.GetAdditionalCompilerArguments(NamedBuildTarget.Standalone) ?? Array.Empty<string>();
 
             if (!ContainsCompilerArg(s_OriginalCompilerArgs, OptimizeCompilerArg))
@@ -204,6 +206,67 @@ namespace NOPE.Tests.Runner.Editor
             return args != null && args.Any(a => string.Equals(a, targetArg, StringComparison.OrdinalIgnoreCase));
         }
 
+        private static bool HasStandaloneCompilerArgsEntry()
+        {
+            UnityEngine.Object[] assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
+            if (assets == null || assets.Length == 0 || assets[0] == null)
+            {
+                return false;
+            }
+
+            using (var serialized = new SerializedObject(assets[0]))
+            {
+                SerializedProperty mapProp = serialized.FindProperty("additionalCompilerArguments");
+                if (mapProp == null || !mapProp.isArray)
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < mapProp.arraySize; i++)
+                {
+                    SerializedProperty entry = mapProp.GetArrayElementAtIndex(i);
+                    SerializedProperty keyProp = entry?.FindPropertyRelative("first");
+                    if (keyProp != null && string.Equals(keyProp.stringValue, "Standalone", StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static void RemoveStandaloneCompilerArgsEntry()
+        {
+            UnityEngine.Object[] assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
+            if (assets == null || assets.Length == 0 || assets[0] == null)
+            {
+                return;
+            }
+
+            using (var serialized = new SerializedObject(assets[0]))
+            {
+                serialized.Update();
+                SerializedProperty mapProp = serialized.FindProperty("additionalCompilerArguments");
+                if (mapProp == null || !mapProp.isArray)
+                {
+                    return;
+                }
+
+                for (int i = mapProp.arraySize - 1; i >= 0; i--)
+                {
+                    SerializedProperty entry = mapProp.GetArrayElementAtIndex(i);
+                    SerializedProperty keyProp = entry?.FindPropertyRelative("first");
+                    if (keyProp != null && string.Equals(keyProp.stringValue, "Standalone", StringComparison.Ordinal))
+                    {
+                        mapProp.DeleteArrayElementAtIndex(i);
+                    }
+                }
+
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
+        }
+
         private static void RestoreSettingsIfChanged()
         {
             bool modified = false;
@@ -211,9 +274,20 @@ namespace NOPE.Tests.Runner.Editor
             if (s_ChangedCompilerArgs)
             {
                 string[] restoreArgs = s_OriginalCompilerArgs ?? Array.Empty<string>();
-                Debug.Log($"[NOPE-TEST] Restoring Standalone additional compiler args: [{string.Join(" ", restoreArgs)}]");
-                PlayerSettings.SetAdditionalCompilerArguments(NamedBuildTarget.Standalone, restoreArgs);
+                if (!s_HadStandaloneCompilerArgsEntry && restoreArgs.Length == 0)
+                {
+                    Debug.Log("[NOPE-TEST] Removing Standalone additional compiler args entry (restoring absent key)");
+                    PlayerSettings.SetAdditionalCompilerArguments(NamedBuildTarget.Standalone, Array.Empty<string>());
+                    RemoveStandaloneCompilerArgsEntry();
+                }
+                else
+                {
+                    Debug.Log($"[NOPE-TEST] Restoring Standalone additional compiler args: [{string.Join(" ", restoreArgs)}]");
+                    PlayerSettings.SetAdditionalCompilerArguments(NamedBuildTarget.Standalone, restoreArgs);
+                }
+
                 s_ChangedCompilerArgs = false;
+                s_HadStandaloneCompilerArgsEntry = false;
                 s_OriginalCompilerArgs = null;
                 modified = true;
             }

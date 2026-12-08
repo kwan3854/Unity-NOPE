@@ -24,7 +24,8 @@ usage() {
 Usage: scripts/test-coreclr [options]
 
 Runs NOPE functional tests on Unity 7 alpha (CoreCLR). Passes
--releaseCodeOptimization and -optimize+ by default (opt out with --debug-code).
+-releaseCodeOptimization and -optimize+ by default (opt out with --debug-code,
+which passes -debugCodeOptimization explicitly and omits -optimize+).
 By default syncs Assets/, Packages/, and ProjectSettings/ into
 Builds/Unity7Project/ so Unity 7 alpha never mutates the Unity 6
 ProjectSettings or wipes the Unity 6 Library cache.
@@ -34,7 +35,7 @@ Options:
   --mode <mode>           editor | player | all (default: all)
   --backend <backend>     Player scripting backend: CoreCLR | IL2CPP (default: CoreCLR)
   --target <BuildTarget>  StandaloneOSX | StandaloneLinux64 | StandaloneWindows64 (default: host OS)
-  --debug-code            Omit -releaseCodeOptimization and -optimize+ (use Debug C# compilation)
+  --debug-code            Pass -debugCodeOptimization and omit -optimize+ (use Debug C# compilation)
   --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
   --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
   --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
@@ -45,23 +46,66 @@ Options:
 EOF
 }
 
+ARG_ERR=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --editor)      require_option_value "$1" $#; EDITOR_ARG="$2"; shift 2 ;;
-        --mode)        require_option_value "$1" $#; MODE="$2"; shift 2 ;;
-        --backend)     require_option_value "$1" $#; PLAYER_BACKEND="$2"; shift 2 ;;
-        --target)      require_option_value "$1" $#; BUILD_TARGET="$2"; shift 2 ;;
+        --editor)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            EDITOR_ARG="$2"; shift 2 ;;
+        --mode)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            MODE="$2"; shift 2 ;;
+        --backend)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            PLAYER_BACKEND="$2"; shift 2 ;;
+        --target)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            BUILD_TARGET="$2"; shift 2 ;;
         --debug-code)  RELEASE_CODE_OPT=0; shift ;;
         --awaitable)   DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
-        --defines)     require_option_value "$1" $#; DEFINES_OVERRIDE="$2"; shift 2 ;;
-        --filter)      require_option_value "$1" $#; TEST_FILTER="$2"; shift 2 ;;
-        --timeout)     require_option_value "$1" $#; PLAYER_TIMEOUT="$2"; shift 2 ;;
-        --results-dir) require_option_value "$1" $#; RESULTS_DIR="$2"; shift 2 ;;
+        --defines)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            DEFINES_OVERRIDE="$2"; shift 2 ;;
+        --filter)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            TEST_FILTER="$2"; shift 2 ;;
+        --timeout)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            PLAYER_TIMEOUT="$2"; shift 2 ;;
+        --results-dir)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            RESULTS_DIR="$2"; shift 2 ;;
         --in-place)    IN_PLACE=1; shift ;;
         -h|--help)     usage; exit 0 ;;
-        *)             echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+        *)             ARG_ERR="Unknown option: $1"; break ;;
     esac
 done
+
+SUFFIX=""
+if [ -n "$DEFINES_OVERRIDE" ]; then
+    SUFFIX="-$(printf '%s' "$DEFINES_OVERRIDE" | tr ';,' '-' | tr '[:upper:]' '[:lower:]')"
+fi
+BACKEND_LC=$(printf '%s' "$PLAYER_BACKEND" | tr '[:upper:]' '[:lower:]')
+
+EDITOR_XML="$RESULTS_DIR/coreclr-playmode${SUFFIX}.xml"
+EDITOR_LOG="$RESULTS_DIR/logs/coreclr-playmode${SUFFIX}.log"
+PLAYER_XML="$RESULTS_DIR/coreclr-standalone-${BACKEND_LC}${SUFFIX}.xml"
+BUILD_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-build${SUFFIX}.log"
+RUN_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-run${SUFFIX}.log"
+STDOUT_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-run${SUFFIX}.stdout.log"
+
+# Delete stale target XML and logs first, before any check that can exit.
+case "$MODE" in
+    editor) rm -f "$EDITOR_XML" "$EDITOR_LOG" ;;
+    player) rm -f "$PLAYER_XML" "$BUILD_LOG" "$RUN_LOG" "$STDOUT_LOG" ;;
+    *)      rm -f "$EDITOR_XML" "$EDITOR_LOG" "$PLAYER_XML" "$BUILD_LOG" "$RUN_LOG" "$STDOUT_LOG" ;;
+esac
+
+if [ -n "$ARG_ERR" ]; then
+    echo "$ARG_ERR" >&2
+    usage >&2
+    exit 2
+fi
 
 case "$MODE" in
     editor|player|all) ;;
@@ -120,9 +164,7 @@ else
     backup_project_settings "$PROJECT_DIR"
 fi
 
-SUFFIX=""
 if [ -n "$DEFINES_OVERRIDE" ]; then
-    SUFFIX="-$(printf '%s' "$DEFINES_OVERRIDE" | tr ';,' '-' | tr '[:upper:]' '[:lower:]')"
     apply_standalone_defines "$PROJECT_DIR" "$DEFINES_OVERRIDE"
 fi
 
@@ -134,8 +176,6 @@ fi
 OVERALL_RC=0
 
 if [ "$MODE" = "editor" ] || [ "$MODE" = "all" ]; then
-    EDITOR_XML="$RESULTS_DIR/coreclr-playmode${SUFFIX}.xml"
-    EDITOR_LOG="$RESULTS_DIR/logs/coreclr-playmode${SUFFIX}.log"
     rm -f "$EDITOR_XML" "$EDITOR_LOG"
 
     set -- "$UNITY_EXE" \
@@ -149,6 +189,8 @@ if [ "$MODE" = "editor" ] || [ "$MODE" = "all" ]; then
 
     if [ "$RELEASE_CODE_OPT" = "1" ]; then
         set -- "$@" -releaseCodeOptimization
+    else
+        set -- "$@" -debugCodeOptimization
     fi
     if [ -n "$TEST_FILTER" ]; then
         set -- "$@" -testFilter "$TEST_FILTER"
@@ -174,14 +216,9 @@ if [ "$MODE" = "editor" ] || [ "$MODE" = "all" ]; then
 fi
 
 if [ "$MODE" = "player" ] || [ "$MODE" = "all" ]; then
-    BACKEND_LC=$(printf '%s' "$PLAYER_BACKEND" | tr '[:upper:]' '[:lower:]')
     EXT=$(default_player_extension "$BUILD_TARGET")
     PLAYER_DIR="$REPO_ROOT/Builds/TestPlayers/Unity7_${BUILD_TARGET}_${PLAYER_BACKEND}${SUFFIX}"
     PLAYER_PATH="$PLAYER_DIR/NOPETestPlayer${EXT}"
-    BUILD_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-build${SUFFIX}.log"
-    RUN_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-run${SUFFIX}.log"
-    STDOUT_LOG="$RESULTS_DIR/logs/coreclr-player-${BACKEND_LC}-run${SUFFIX}.stdout.log"
-    PLAYER_XML="$RESULTS_DIR/coreclr-standalone-${BACKEND_LC}${SUFFIX}.xml"
 
     rm -rf "$PLAYER_DIR" "$PLAYER_XML" "$BUILD_LOG" "$RUN_LOG" "$STDOUT_LOG"
     mkdir -p "$PLAYER_DIR"
@@ -201,7 +238,7 @@ if [ "$MODE" = "player" ] || [ "$MODE" = "all" ]; then
     if [ "$RELEASE_CODE_OPT" = "1" ]; then
         set -- "$@" -releaseCodeOptimization
     else
-        set -- "$@" -nopeDebugCode
+        set -- "$@" -debugCodeOptimization -nopeDebugCode
     fi
     if [ -n "$TEST_FILTER" ]; then
         set -- "$@" -testFilter "$TEST_FILTER"
