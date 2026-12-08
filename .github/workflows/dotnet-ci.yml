@@ -14,7 +14,8 @@ permissions:
 
 concurrency:
   group: dotnet-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Superseded PR runs are cancelled; pushes to develop/main always finish (they are the only automatic macOS runs).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DOTNET_NOLOGO: true
@@ -117,6 +118,8 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
       - name: Build NOPE.Runtime.Awaitable with both defines
         id: both
         continue-on-error: true
