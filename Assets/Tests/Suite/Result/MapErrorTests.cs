@@ -1,4 +1,7 @@
 using System;
+#if NOPE_UNITASK
+using Cysharp.Threading.Tasks;
+#endif
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
@@ -71,5 +74,71 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(onPath.Exception, Is.TypeOf<NullReferenceException>());
             Expect.Equal(Ok.MapError(errorSelector), Result<int, int>.Success(Value));
         }
+
+#if NOPE_UNITASK
+        // ---- UniTask -----------------------------------------------------------------------------
+
+        private static string Mapped(string e) => "mapped " + e;
+
+        [Test]
+        public void MapError_UniTask_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            UniTaskEquivalence.Unary<Result<int, string>, string, string, Result<int, string>>(
+                "Result.MapError", AsyncReceivers, Mapped,
+                (r, f) => r.MapError(f),
+                (r, f) => r.MapError(f),
+                (r, f) => r.MapError(f),
+                (r, f) => r.MapError(f));
+        }
+
+        [Test]
+        public void MapError_UniTask_A5_EachInputTaskIsAwaitedOnce_TheSelectorsTaskOnlyOnFailure()
+        {
+            var mapped = Result<int, string>.Failure("mapped");
+
+            UniTaskRules.CallbackTaskAwaitedOnce("MapError(Result, async selector), failure", "mapped", true, selector => Err.MapError(e => selector()), mapped);
+            UniTaskRules.CallbackTaskAwaitedOnce("MapError(Result, async selector), success", "mapped", false, selector => Ok.MapError(e => selector()), Ok);
+            UniTaskRules.ReceiverAwaitedOnce("MapError(UniTask<Result>, selector), failure", Err, t => t.MapError(e => "mapped"), mapped);
+            UniTaskRules.ReceiverAwaitedOnce("MapError(UniTask<Result>, selector), success", Ok, t => t.MapError(e => "mapped"), Ok);
+            UniTaskRules.BothAwaitedOnce("MapError(UniTask<Result>, async selector), failure", Err, "mapped", true, (t, selector) => t.MapError(e => selector()), mapped);
+            UniTaskRules.BothAwaitedOnce("MapError(UniTask<Result>, async selector), success", Ok, "mapped", false, (t, selector) => t.MapError(e => selector()), Ok);
+        }
+
+        [Test]
+        public void MapError_UniTask_A6_WithCompletedInputs_EveryOverloadCompletesSynchronously()
+        {
+            foreach (var receiver in AsyncReceivers)
+            {
+                var expected = receiver.MapError(e => Mapped(e));
+                var text = ", receiver " + Describe.Value(receiver);
+
+                UniTaskRules.CompletesSynchronously("MapError(Result, async selector)" + text,
+                    () => receiver.MapError(e => ManualUniTask<string>.Completed(Mapped(e))), expected);
+                UniTaskRules.CompletesSynchronously("MapError(UniTask<Result>, selector)" + text,
+                    () => ManualUniTask<Result<int, string>>.Completed(receiver).MapError(e => Mapped(e)), expected);
+                UniTaskRules.CompletesSynchronously("MapError(UniTask<Result>, async selector)" + text,
+                    () => ManualUniTask<Result<int, string>>.Completed(receiver).MapError(e => ManualUniTask<string>.Completed(Mapped(e))), expected);
+            }
+        }
+
+        [Test]
+        public void MapError_UniTask_X7_AThrownCancellation_IsANewInstanceUntilTheMethodHasSuspended_Issue78()
+        {
+            var thrown = UniTaskRules.Cancellation("MapError X7 token");
+            Func<string, string> selector = e => throw thrown;
+            Func<string, UniTask<string>> asyncSelector = e => throw thrown;
+            var receiver = new ManualUniTask<Result<int, string>>();
+            var receiver2 = new ManualUniTask<Result<int, string>>();
+            var selectorTask = new ManualUniTask<string>();
+
+            UniTaskRules.ANewInstanceWithTheSameToken("MapError(Result, async selector)", () => Err.MapError(asyncSelector), thrown);
+            UniTaskRules.ANewInstanceWithTheSameToken("MapError(completed UniTask<Result>, selector)", () => ManualUniTask<Result<int, string>>.Completed(Err).MapError(selector), thrown);
+            UniTaskRules.ANewInstanceWithTheSameToken("MapError(completed UniTask<Result>, async selector)", () => ManualUniTask<Result<int, string>>.Completed(Err).MapError(asyncSelector), thrown);
+
+            UniTaskRules.TheSameInstanceAfterASuspension("MapError(pending UniTask<Result>, selector)", () => receiver.Task.MapError(selector), () => receiver.SetResult(Err), thrown);
+            UniTaskRules.TheSameInstanceAfterASuspension("MapError(pending UniTask<Result>, async selector)", () => receiver2.Task.MapError(asyncSelector), () => receiver2.SetResult(Err), thrown);
+            UniTaskRules.TheSameInstanceAfterASuspension("MapError(Result, async selector whose pending task is canceled)", () => Err.MapError(e => selectorTask.Task), () => selectorTask.SetException(thrown), thrown);
+        }
+#endif
     }
 }
