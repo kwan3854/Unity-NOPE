@@ -429,6 +429,11 @@ namespace NOPE.Tests.Suite.Adapters
         [Category("DotnetOnly")]
         public void GetText_UniTask_RequestsInFlightTogether_EachGetsItsOwnBody()
         {
+            // A first request leaves its wait object in the pool, so the requests below take pooled ones too.
+            var first = UniTaskProbe.Observe(() => NopeWebRequest.GetTextUniTask(Url));
+            WebRequestDouble.Succeed(WebRequestDouble.LastSent, "first");
+            Assert.That(first.Outcome.Value, Is.EqualTo(Result<string, NopeError>.Success("first")));
+
             var probes = new List<Probe<Result<string, NopeError>>>();
             var requests = new List<UnityWebRequest>();
             for (var i = 0; i < 3; i++)
@@ -441,7 +446,7 @@ namespace NOPE.Tests.Suite.Adapters
             WebRequestDouble.Succeed(requests[2], "c");
             WebRequestDouble.Succeed(requests[0], "a");
 
-            // And again, now that the bridges come from the pool.
+            // And again, now that every wait object comes from the pool.
             var again = UniTaskProbe.Observe(() => NopeWebRequest.GetTextUniTask(Url));
             WebRequestDouble.Succeed(WebRequestDouble.LastSent, "d");
 

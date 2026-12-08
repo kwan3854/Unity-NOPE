@@ -24,7 +24,7 @@ The `sync ≡ async` matrix described in [test-architecture.md](test-architectur
 | canceled | The call returns a task; awaiting the task throws `OperationCanceledException` |
 | completes synchronously | The returned task is already completed when the call returns |
 
-Public surface: 81 members without defines, plus 121 members per flavor (59 on `Result`, 62 on `Maybe`). The 121 signatures of the two flavors are identical after replacing the task type; only parameter names differ (see §9).
+Public surface: 81 members without defines, plus 121 members per flavor (59 on `Result`, 62 on `Maybe`). The 121 signatures of the two flavors are identical after replacing the task type; only parameter names differ (see §9). The Unity adapters (#147, §12) add 12 members without a flavor define (`NopeError` 9, `NopeJson` 2, `ToResult`) and 3 per flavor, plus the enum `NopeErrorKind`.
 
 ## 2. Types
 
@@ -260,3 +260,42 @@ These are compile-time properties of the 1.4.1 signatures, recorded because test
 | #61 | Synchronous `Choose` validates lazily and differs from the eager asynchronous `Choose` (argument checks at the call since 1.5.0; lazy / eager difference unchanged) | `bug` |
 | #62 | Inventory of API and behavior quirks pinned by this contract (null → `None`, messages, parameter names, generic parameter order, `Unit`, `ToString`) | `design`, `breaking-change`, `needs-approval` |
 | #78 | UniTask flavor: a thrown `OperationCanceledException` is replaced by a new instance unless the method has suspended; `MapSafe` / `BindSafe` hand a copy to the handler | `bug`, `breaking-change`, `needs-approval` |
+
+## 12. Unity adapters (added in #147)
+
+`NOPE.Runtime.Unity`, assembly `NOPE.Runtime.Unity` (in Unity; on .NET the files compile into `NOPE.Runtime`). Design: [docs/design/09-unity-adapters.md](../design/09-unity-adapters.md). `NopeError` compiles in every build; `NopeJson` needs `com.unity.modules.jsonserialize` (`NOPE_JSONSERIALIZE_SUPPORT`), `NopeWebRequest` needs `com.unity.modules.unitywebrequest` (`NOPE_WEBREQUEST_SUPPORT`); both defines come from the asmdef's `versionDefines`. Tests: [`Suite/Adapters/`](../../Assets/Tests/Suite/Adapters/), [`Suite/Allocation/AdapterAllocationTests.cs`](../../Assets/Tests/Suite/Allocation/AdapterAllocationTests.cs) and the request smoke tests in [`Suite/UnitySmoke/`](../../Assets/Tests/Suite/UnitySmoke/). On .NET the requests and `JsonUtility` are the doubles of `dotnet/src/UnityEngine.ModuleDoubles`; the smoke tests run real requests (a `file://` URL, a refused loopback port, a loopback server) in Unity, never over the internet.
+
+### `NopeError` and `NopeErrorKind`
+
+| Member | Behavior |
+|---|---|
+| `NopeErrorKind` | `None = 0`, `ConnectionError = 1`, `ProtocolError = 2`, `DataProcessingError = 3`, `EmptyJson = 4`, `InvalidJson = 5`. The numbers are stable. No adapter returns `None`; it is the kind of `default(NopeError)`. |
+| `new NopeError(kind, message, responseCode = 0)` | Stores the three values. |
+| `Kind`, `ResponseCode` | The stored values. |
+| `Message` | The stored message; a `null` message (also of `default(NopeError)`) reads as `""`, never `null`. |
+| `Equals(NopeError)`, `==`, `!=` | Equal when kind, response code and message (ordinal, case-sensitive) are equal; `null` and `""` messages are equal. |
+| `Equals(object)` | `Equals(NopeError)` for a boxed `NopeError`, otherwise `false`. |
+| `GetHashCode()` | Equal for equal errors; depends on all three values. |
+| `ToString()` | `"<Kind>: <Message>"`, or `"<Kind> (<ResponseCode>): <Message>"` when the code is not 0, with the code in invariant digits. |
+
+`NopeError` implements `IEquatable<NopeError>`, so `Result<T, NopeError>` compares errors without boxing (zero allocation, asserted).
+
+### `NopeJson`
+
+| Method | Behavior |
+|---|---|
+| `FromJson<T>(json)` | `null` or `""` → `Failure(EmptyJson, "The JSON text is null or empty.")`, also for a struct `T` (where `JsonUtility.FromJson<T>` throws `NullReferenceException`). Otherwise `JsonUtility.FromJson(json, typeof(T))`: an object → `Success`; an `ArgumentException` (a syntax error, a root that is not an object, a type `JsonUtility` cannot create, such as an abstract class) → `Failure(InvalidJson, <the exception's message>)`; `null` → `Failure(InvalidJson, "JsonUtility produced no object from the JSON text.")`. Other exceptions are not caught. The text and `typeof(T)` are passed on unchanged. |
+| `FromJsonOverwrite<T>(json, objectToOverwrite)` (`T : class`) | A `null` object throws `ArgumentNullException` (`objectToOverwrite`) whatever the text (`JsonUtility` itself ignores it when the text is empty). `null` or `""` → `Failure(EmptyJson, …)` and the object is not touched. Otherwise `JsonUtility.FromJsonOverwrite`: `Success(objectToOverwrite)`, the same instance, with the fields the text names overwritten and the others kept; an `ArgumentException` → `Failure(InvalidJson, <message>)`, the object not touched. |
+
+`JsonUtility` cannot report a missing or ill-typed member, so a success says only that the text was parsed. The adapter allocates nothing beyond what `JsonUtility` allocates (asserted to the byte on .NET; `FromJsonOverwrite` with `int` fields allocates nothing in Unity, asserted with a precondition on `JsonUtility` itself).
+
+### `NopeWebRequest`
+
+| Method | Behavior |
+|---|---|
+| `ToResult(this request)` | `null` → `ArgumentNullException` (`request`). A request that was not sent or has not finished (`result` is `InProgress`) → `InvalidOperationException`. `Success` → `Success(request)`, the same instance. `ProtocolError` → `Failure(ProtocolError, request.error, request.responseCode)`; `DataProcessingError` → `Failure(DataProcessingError, …)`; `ConnectionError` and any other value → `Failure(ConnectionError, …)`. Never disposes the request. Zero allocation on .NET; zero on success in Unity. |
+| `GetTextUniTask(url, ct)` / `GetTextAwaitable` | `async`: argument errors and cancellation surface through the task (A1). `null` url → faulted with `ArgumentNullException` (`url`), checked before the token. A token cancelled before the call → canceled task with that token, completed synchronously, no request created. Otherwise creates `UnityWebRequest.Get(url)`, sends it, and stays pending until Unity completes the operation (it completes synchronously only when the operation is already done after `SendWebRequest`). Then: the token cancelled meanwhile → canceled (cancellation wins over a response that has arrived); otherwise `ToResult`'s failure, or `Success(downloadHandler.text)`. The request is disposed on every path once the operation has completed. |
+| `GetBytesUniTask` / `GetBytesAwaitable` | As `GetText*`, with `Success(downloadHandler.data)`. |
+| `SendUniTask(request, ct)` / `SendAwaitable` | As `GetText*` for a request the caller created: `null` → faulted (`request`); a cancelled token → canceled, the request not sent; a request sent before → faulted with Unity's `InvalidOperationException`; success → `Success(request)`, the same instance. Never disposes the request. |
+| Cancellation in flight (all six) | The token's cancellation aborts the request (`UnityWebRequest.Abort`) and the task stays pending until Unity completes the aborted operation; then it is canceled with the token, never a failure value. On the thread of the caller's `SynchronizationContext` (or without one) the abort runs at once; from another thread it is posted to that context, and a posted abort that arrives after the request has completed does nothing (also when another request already waits in the pooled wait object). A cancellation after the task completed does nothing. |
+| Waiting | One handler on `AsyncOperation.completed` per request, from a per-thread pool; no `PlayerLoop`, no `Awaitable.FromAsyncOperation`, no UniTask `UnityWebRequest` integration. On .NET the UniTask flavor allocates exactly what the raw calls (create, send, read, dispose) allocate (asserted to the byte). |
