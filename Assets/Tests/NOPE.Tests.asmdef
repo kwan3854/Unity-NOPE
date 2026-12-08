@@ -3,7 +3,6 @@
     "rootNamespace": "NOPE",
     "references": [
         "NOPE.Runtime",
-        "NOPE.Runtime.Unity",
         "UnityEngine.TestRunner",
         "UniTask"
     ],

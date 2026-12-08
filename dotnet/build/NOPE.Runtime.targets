@@ -15,10 +15,9 @@
 
     The Unity adapters (Runtime/Core/Unity, #147) compile when the module defines are set:
     NOPE_WEBREQUEST_SUPPORT and NOPE_JSONSERIALIZE_SUPPORT, which Unity sets through the versionDefines
-    of NOPE.Runtime.Unity.asmdef when com.unity.modules.unitywebrequest / jsonserialize are present. Here
-    they are on by default, against the doubles of src/UnityEngine.ModuleDoubles. In Unity the adapters are
-    a separate assembly (NOPE.Runtime.Unity); here they are compiled into NOPE.Runtime, so that the
-    measurement tools see them below Runtime/Core/. Unity CI checks that they compile as an assembly of their own.
+    of NOPE.Runtime.asmdef when com.unity.modules.unitywebrequest / jsonserialize are present. Here
+    they are on by default, against the doubles of src/UnityEngine.ModuleDoubles. As in Unity, they are
+    part of NOPE.Runtime.
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>

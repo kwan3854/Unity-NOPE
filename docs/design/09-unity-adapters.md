@@ -10,7 +10,7 @@ Status: **proposal**, implemented in the same pull request.
 ## 9.1 The API
 
 ```csharp
-namespace NOPE.Runtime.Unity        // assembly NOPE.Runtime.Unity (new asmdef, see 9.5)
+namespace NOPE.Runtime.Unity        // in the NOPE.Runtime assembly (see 9.5)
 {
     // Every build.
     public enum NopeErrorKind { None = 0, ConnectionError = 1, ProtocolError = 2, DataProcessingError = 3, EmptyJson = 4, InvalidJson = 5 }
@@ -105,10 +105,15 @@ mistaken for a connection error. No adapter returns it.
   combination. Two methods with the same name and parameters cannot differ only in their return type, and every
   other 1.x async member is told apart by a task-typed parameter, which these have none of. The suffix names the
   task type, as UniTask's own `ToUniTask` / `AsUniTask` do. Switching flavor is a rename of the suffix.
-- **Namespace `NOPE.Runtime.Unity`**, next to `NOPE.Runtime.Core.Result` and `NOPE.Runtime.Core.Maybe`.
-- **The files live in `Packages/Unity-NOPE/Runtime/Core/Unity/`** with their own asmdef. The folder is under
-  `Core/` only because the .NET measurement tools (coverage, Stryker, behavior mutants, the API scan and the
-  baseline of #73) measure the runtime files below that root; in Unity the asmdef makes it a separate assembly.
+- **Namespace `NOPE.Runtime.Unity`**, next to `NOPE.Runtime.Core.Result` and `NOPE.Runtime.Core.Maybe`. It is the
+  one opt-in namespace for everything the Unity kit of #145 adds (#147, #148, #149): its types and all of its
+  extension methods, including `ToResult(this UnityWebRequest)`. The 1.x namespaces get no new extension method, so
+  a user's own helper with the same name keeps binding after an upgrade (no CS0121, no silent rebinding) until the
+  file imports `NOPE.Runtime.Unity`; a helper declared in the caller's own namespace wins even then. Compile tests:
+  `Suite/Adapters/UserToResultInScopeTests.cs`, `UserToResultImportedTests.cs`.
+- **The files live in `Packages/Unity-NOPE/Runtime/Core/Unity/`**, in the `NOPE.Runtime` assembly. The folder is
+  under `Core/` because the .NET measurement tools (coverage, Stryker, behavior mutants, the API scan and the
+  baseline of #73) measure the runtime files below that root.
 
 ## 9.4 Ownership, cancellation, failures
 
@@ -152,11 +157,12 @@ JSON:
 
 ## 9.5 Where it compiles
 
-- **A separate assembly, `NOPE.Runtime.Unity`** (`autoReferenced`, references `NOPE.Runtime` and `UniTask`).
-  At IL2CPP's default (*Minimal*) stripping a used assembly is kept whole, and new async surface is the expensive
-  kind ([README summary, point 10](README.md#summary), [K-3](03-packaging-and-assemblies.md#k-3-integration-assemblies)):
-  in its own assembly a project that never calls an adapter pays nothing. `NOPE.Runtime.asmdef` does not change.
-  A project with assembly definitions adds a reference to `NOPE.Runtime.Unity` to use the adapters.
+- **In the `NOPE.Runtime` assembly**, no new asmdef: a project with assembly definitions needs no new reference,
+  and the Unity kit's other items (#148) live in the same assembly. A separate assembly was the first proposal,
+  to keep the adapters' async methods out of builds that never call them ([README summary, point 10](README.md#summary));
+  that saving was not measured (at *Minimal* stripping Unity keeps user assemblies whole, so an assembly of its
+  own may not save anything), and it would cost every asmdef user a reference. The cost in `NOPE.Runtime` is
+  three async methods per flavor and one small pooled class, only in builds with that flavor's define.
 - **Module detection** with `versionDefines`, as UniTask does for `UNITASK_WEBREQUEST_SUPPORT`:
   `com.unity.modules.unitywebrequest` → `NOPE_WEBREQUEST_SUPPORT`, `com.unity.modules.jsonserialize` →
   `NOPE_JSONSERIALIZE_SUPPORT`. A project that disabled a module keeps compiling; it has no adapter for it.
