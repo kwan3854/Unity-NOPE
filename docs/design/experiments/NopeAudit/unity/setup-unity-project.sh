@@ -23,14 +23,16 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; SRC="$HERE/../src"; REPO="$(cd "$HERE/../
 rm -rf "$TARGET/Assets/Audit" "$TARGET/Assets/Audit.meta"
 mkdir -p "$TARGET/Assets/Audit" "$TARGET/Assets/Editor" "$TARGET/Packages" "$TARGET/ProjectSettings"
 
-# Written once: Unity adds its default packages to this file on first import, and they must stay the same for
-# every build that is compared. Copy the package into the throwaway project so Unity 7 does not write
-# NOPE.Runtime.gen.csproj into the repository's Packages/Unity-NOPE/Runtime folder.
-if [ ! -f "$TARGET/Packages/manifest.json" ]; then
-rm -rf "$TARGET/LocalPackages/Unity-NOPE"
-mkdir -p "$TARGET/LocalPackages"
-cp -R "$REPO/Packages/Unity-NOPE" "$TARGET/LocalPackages/Unity-NOPE"
+# Refresh the local package copy on every run so runtime edits are always built, while preventing Unity 7 from
+# writing NOPE.Runtime.gen.csproj into the repository's Packages/Unity-NOPE/Runtime folder.
+mkdir -p "$TARGET/LocalPackages/Unity-NOPE"
+rsync -a --delete --exclude='*.gen.csproj' --exclude='*.gen.csproj.meta' \
+  "$REPO/Packages/Unity-NOPE/" "$TARGET/LocalPackages/Unity-NOPE/"
 find "$TARGET/LocalPackages/Unity-NOPE" \( -name '*.gen.csproj' -o -name '*.gen.csproj.meta' \) -delete
+
+# Written once: Unity adds its default packages to this file on first import, and they must stay the same for
+# every build that is compared.
+if [ ! -f "$TARGET/Packages/manifest.json" ]; then
 cat > "$TARGET/Packages/manifest.json" <<JSON
 {
   "dependencies": {
