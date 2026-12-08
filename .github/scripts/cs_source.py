@@ -376,7 +376,7 @@ class Attribute:
 
 class Declaration:
     __slots__ = ("kind", "attributes", "header", "body", "modifiers", "return_type", "name", "name_token",
-                 "is_method", "children")
+                 "is_method", "children", "namespace")
 
     def __init__(self, kind, attributes, header, body):
         self.kind = kind              # "type" or "member"
@@ -389,6 +389,7 @@ class Declaration:
         self.name_token = None
         self.is_method = False
         self.children = []
+        self.namespace = ""            # the enclosing namespace, dotted
 
 
 class Parser:
@@ -420,7 +421,7 @@ class Parser:
             k += 1
         self.fail("a declaration does not end with ';'", k)
 
-    def scope(self, i, end, in_type, out):
+    def scope(self, i, end, in_type, out, namespace=""):
         while i < end:
             t = self.tokens[i]
             if t.is_(";"):
@@ -446,16 +447,18 @@ class Parser:
                     k += 1
                 if k >= end:
                     self.fail("a namespace without a body", i)
+                name = "".join(self.tokens[x].text for x in range(i + 1, k))
+                inner = namespace + "." + name if namespace else name
                 if self.tokens[k].is_("{"):
-                    self.scope(k + 1, self.match[k], False, out)
+                    self.scope(k + 1, self.match[k], False, out, inner)
                     i = self.match[k] + 1
                 else:
-                    self.scope(k + 1, end, False, out)
+                    self.scope(k + 1, end, False, out, inner)
                     i = end
                 continue
-            i = self.declaration(i, end, attributes, out)
+            i = self.declaration(i, end, attributes, out, namespace)
 
-    def declaration(self, i, end, attributes, out):
+    def declaration(self, i, end, attributes, out, namespace=""):
         k = i
         type_decl = False
         seen_paren_or_where = False
@@ -477,11 +480,14 @@ class Parser:
             self.fail("a declaration without '{', ';', '=' or '=>'", i)
         stop = self.tokens[k]
         decl = Declaration("type" if type_decl else "member", attributes, (i, k), None)
+        decl.namespace = namespace
+        if type_decl:
+            self.type_name(decl)
         if stop.is_("{"):
             close = self.match[k]
             decl.body = (k, close)
             if type_decl and not any(self.tokens[x].is_("enum") for x in range(i, k)):
-                self.scope(k + 1, close, True, decl.children)
+                self.scope(k + 1, close, True, decl.children, namespace)
             nxt = close + 1
             if not type_decl and nxt < end and self.tokens[nxt].is_("="):  # a property initializer
                 nxt = self.skip_to_semicolon(nxt, end) + 1
@@ -497,6 +503,18 @@ class Parser:
             self.member_signature(decl)
         out.append(decl)
         return nxt
+
+    def type_name(self, decl):
+        """The name of a type declaration: the identifier after its keyword (record class X: after both)."""
+        k, end = decl.header
+        while k < end and not (self.tokens[k].kind == "ident" and self.tokens[k].text in TYPE_KEYWORDS):
+            k += 1
+        k += 1
+        if k < end and self.tokens[k].text in ("class", "struct") and self.tokens[k - 1].is_("record"):
+            k += 1
+        if k >= end or self.tokens[k].kind != "ident":
+            self.fail("a type declaration without a name", decl.header[0])
+        decl.name, decl.name_token = self.tokens[k].text.lstrip("@"), self.tokens[k]
 
     def member_signature(self, decl):
         a, b = decl.header
@@ -626,6 +644,15 @@ def walk(declarations):
     for decl in declarations:
         yield decl
         yield from walk(decl.children)
+
+
+def qualified(declarations, types=()):
+    """(declaration, the full name of the type that holds it) for every member; NUnit's form: Namespace.Outer+Inner."""
+    for decl in declarations:
+        if decl.kind == "type":
+            yield from qualified(decl.children, types + (decl.name,))
+        elif types:
+            yield decl, (decl.namespace + "." if decl.namespace else "") + "+".join(types)
 
 
 def string_text(tokens):

@@ -34,12 +34,12 @@ Exit code 0 when the gate passes, 1 when it fails. Standard library only.
 import argparse
 import json
 import os
-import re
 import sys
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_suite_sources  # noqa: E402
+import cs_source  # noqa: E402
 import result_names  # noqa: E402
 
 FLAVORS = {"unitask": "UniTask", "awaitable": "Awaitable"}
@@ -74,14 +74,16 @@ def smoke_from_sources(root):
     for rel in check_suite_sources.git_files(root, [SMOKE_DIR]):
         if not rel.endswith(".cs"):
             continue
-        code = check_suite_sources.strip_code(check_suite_sources.read(root, rel))
-        namespace = re.search(r"\bnamespace\s+([\w.]+)", code)
-        for m in check_suite_sources.METHOD.finditer(code):
-            if "UnityTest" not in check_suite_sources.attribute_names(m.group("attrs")):
+        try:
+            declarations, _ = cs_source.parse(check_suite_sources.read(root, rel))
+        except cs_source.CsSyntaxError as e:
+            problems.append(check_suite_sources.unreadable(rel, e))
+            continue
+        for decl, holder in cs_source.qualified(declarations):
+            if not decl.is_method or "UnityTest" not in [a.name for a in decl.attributes if a.target in (None, "method")]:
                 continue
-            classes = re.findall(r"\bclass\s+(\w+)", code[:m.start()])
-            name = "{}.{}.{}".format(namespace.group(1) if namespace else "", classes[-1] if classes else "", m.group("name"))
-            flavors = [f for f, token in FLAVORS.items() if token in m.group("name").split("_")]
+            name = "{}.{}".format(holder, decl.name)
+            flavors = [f for f, token in FLAVORS.items() if token in decl.name.split("_")]
             if len(flavors) != 1:
                 problems.append("{}: smoke test {} must name exactly one flavor (_UniTask_ or _Awaitable_)".format(rel, name))
                 continue

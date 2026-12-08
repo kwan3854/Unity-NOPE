@@ -113,6 +113,25 @@ class C
         found = members("class C {\n[Test]\n#if A\n#pragma warning disable CS1998\npublic async Task M() { }\n#endif\n}")
         self.assertEqual([a.name for a in found["M"].attributes], ["Test"])
 
+    def test_full_names_of_members(self):
+        text = """
+namespace A.B
+{
+    public sealed class Outer
+    {
+        [UnityTest] public IEnumerator M() { yield break; }
+        private sealed class Inner { public void N() { } }
+    }
+    public record class R(int X) { public void P() { } }
+}
+namespace C { namespace D { struct S { void Q() { } } } }
+"""
+        declarations, _ = cs.parse(text)
+        names = sorted("{}.{}".format(holder, d.name) for d, holder in cs.qualified(declarations) if d.is_method)
+        self.assertEqual(names, ["A.B.Outer+Inner.N", "A.B.Outer.M", "A.B.R.P", "C.D.S.Q"])
+        declarations, _ = cs.parse("namespace E.F;\nclass G { void H() { } }")
+        self.assertEqual([(h, d.name) for d, h in cs.qualified(declarations)], [("E.F.G", "H")])
+
     def test_what_it_cannot_read_raises(self):
         for text in ("class C { void M() { } } }", "class C { [Test public void M() { } }",
                      "class C { void M() { }", "namespace N { class C { } "):
