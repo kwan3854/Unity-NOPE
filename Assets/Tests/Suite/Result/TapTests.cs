@@ -51,7 +51,7 @@ namespace NOPE.Tests.Suite.Results
         }
 
         [Test]
-        public void Tap_UniTask_Failure_DoesNotInvokeTheAction_AndCompletesSynchronously()
+        public void Tap_UniTask_Failure_DoesNotInvokeTheAction_AndCompletesSynchronously_Renamed()
         {
             var trace = new Trace();
             var input = Result<int, string>.Failure("e1");
