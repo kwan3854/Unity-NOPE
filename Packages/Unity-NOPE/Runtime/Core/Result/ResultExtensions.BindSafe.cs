@@ -26,7 +26,7 @@ namespace NOPE.Runtime.Core.Result
                 ? Result.Of(() => binder(result.Value), errorHandler).Bind(x => x)
                 : Result<TNew, E>.Failure(result.Error);
         }
-        
+
 #if NOPE_UNITASK
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result,
@@ -91,7 +91,7 @@ namespace NOPE.Runtime.Core.Result
                 ? await Result.Of(async () => await asyncBinder(result.Value), errorHandler).Bind(x => x)
                 : Result<TNew, E>.Failure(result.Error);
         }
-        
+
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result,
         /// safely handling exceptions that may occur during the binding process.
@@ -107,7 +107,7 @@ namespace NOPE.Runtime.Core.Result
                 ? Result.Of(() => binder(result.Value), errorHandler).Bind(x => x)
                 : Result<TNew, E>.Failure(result.Error);
         }
-        
+
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result,
         /// safely handling exceptions that may occur during the binding process.

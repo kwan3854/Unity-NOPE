@@ -12,7 +12,7 @@ namespace NOPE.Runtime.Core.Maybe
 {
     /// <summary>
     /// Provides all possible overloads for 'Where' method 
-    /// in sync/async combinations (Maybe<T>, UniTask<Maybe<T>>, Awaitable<Maybe<T>>).
+    /// in sync/async combinations (Maybe&lt;T&gt;, UniTask&lt;Maybe&lt;T&gt;&gt;, Awaitable&lt;Maybe&lt;T&gt;&gt;).
     /// </summary>
     public static partial class MaybeWhereExtensions
     {
@@ -24,7 +24,7 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<T, bool> predicate)
         {
-            if (!maybe.HasValue) 
+            if (!maybe.HasValue)
                 return maybe;
             return predicate(maybe.Value) ? maybe : Maybe<T>.None;
         }

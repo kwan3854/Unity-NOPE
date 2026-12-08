@@ -26,7 +26,7 @@ namespace NOPE.Runtime.Core.Result
                 ? Result.Of(() => selector(result.Value), errorHandler)
                 : Result<TNew, E>.Failure(result.Error);
         }
-        
+
 #if NOPE_UNITASK
         /// <summary>
         /// Maps the value of a successful Result into a new form.

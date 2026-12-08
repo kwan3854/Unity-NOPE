@@ -95,6 +95,6 @@ namespace NOPE.Runtime.Core.Result
             return await finalFunc(result);
         }
 #endif
-        
+
     }
 }

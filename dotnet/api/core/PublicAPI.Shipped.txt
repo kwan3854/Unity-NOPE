@@ -1,0 +1,97 @@
+NOPE.Runtime.Core.Maybe.Maybe<T>
+NOPE.Runtime.Core.Maybe.Maybe<T>.Equals(NOPE.Runtime.Core.Maybe.Maybe<T> other) -> bool
+NOPE.Runtime.Core.Maybe.Maybe<T>.HasNoValue.get -> bool
+NOPE.Runtime.Core.Maybe.Maybe<T>.HasValue.get -> bool
+NOPE.Runtime.Core.Maybe.Maybe<T>.Maybe() -> void
+NOPE.Runtime.Core.Maybe.Maybe<T>.Value.get -> T
+NOPE.Runtime.Core.Maybe.MaybeDictionaryExtensions
+NOPE.Runtime.Core.Maybe.MaybeEnumerableExtensions
+NOPE.Runtime.Core.Maybe.MaybeExtensions
+NOPE.Runtime.Core.Maybe.MaybeSelectExtensions
+NOPE.Runtime.Core.Maybe.MaybeSelectManyExtensions
+NOPE.Runtime.Core.Maybe.MaybeUtilExtensions
+NOPE.Runtime.Core.Maybe.MaybeWhereExtensions
+NOPE.Runtime.Core.Result.Result
+NOPE.Runtime.Core.Result.Result.Result() -> void
+NOPE.Runtime.Core.Result.Result<T, E>
+NOPE.Runtime.Core.Result.Result<T, E>.Equals(NOPE.Runtime.Core.Result.Result<T, E> other) -> bool
+NOPE.Runtime.Core.Result.Result<T, E>.Error.get -> E
+NOPE.Runtime.Core.Result.Result<T, E>.IsFailure.get -> bool
+NOPE.Runtime.Core.Result.Result<T, E>.IsSuccess.get -> bool
+NOPE.Runtime.Core.Result.Result<T, E>.Result() -> void
+NOPE.Runtime.Core.Result.Result<T, E>.Value.get -> T
+NOPE.Runtime.Core.Result.ResultExtensions
+NOPE.Runtime.Core.Unit
+NOPE.Runtime.Core.Unit.Unit() -> void
+override NOPE.Runtime.Core.Maybe.Maybe<T>.Equals(object obj) -> bool
+override NOPE.Runtime.Core.Maybe.Maybe<T>.GetHashCode() -> int
+override NOPE.Runtime.Core.Result.Result<T, E>.Equals(object obj) -> bool
+override NOPE.Runtime.Core.Result.Result<T, E>.GetHashCode() -> int
+static NOPE.Runtime.Core.Maybe.Maybe<T>.From(T value) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.Maybe<T>.None.get -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.Maybe<T>.implicit operator NOPE.Runtime.Core.Maybe.Maybe<T>(T value) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.Maybe<T>.operator !=(NOPE.Runtime.Core.Maybe.Maybe<T> left, NOPE.Runtime.Core.Maybe.Maybe<T> right) -> bool
+static NOPE.Runtime.Core.Maybe.Maybe<T>.operator ==(NOPE.Runtime.Core.Maybe.Maybe<T> left, NOPE.Runtime.Core.Maybe.Maybe<T> right) -> bool
+static NOPE.Runtime.Core.Maybe.MaybeDictionaryExtensions.TryFind<TKey, TValue>(this System.Collections.Generic.IDictionary<TKey, TValue> dict, TKey key) -> NOPE.Runtime.Core.Maybe.Maybe<TValue>
+static NOPE.Runtime.Core.Maybe.MaybeEnumerableExtensions.Choose<T, TResult>(this System.Collections.Generic.IEnumerable<NOPE.Runtime.Core.Maybe.Maybe<T>> source, System.Func<T, TResult> selector) -> System.Collections.Generic.IEnumerable<TResult>
+static NOPE.Runtime.Core.Maybe.MaybeEnumerableExtensions.Choose<T>(this System.Collections.Generic.IEnumerable<NOPE.Runtime.Core.Maybe.Maybe<T>> source) -> System.Collections.Generic.IEnumerable<T>
+static NOPE.Runtime.Core.Maybe.MaybeEnumerableExtensions.TryFirst<T>(this System.Collections.Generic.IEnumerable<T> source) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.MaybeEnumerableExtensions.TryFirst<T>(this System.Collections.Generic.IEnumerable<T> source, System.Func<T, bool> predicate) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.MaybeEnumerableExtensions.TryLast<T>(this System.Collections.Generic.IEnumerable<T> source) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.MaybeEnumerableExtensions.TryLast<T>(this System.Collections.Generic.IEnumerable<T> source, System.Func<T, bool> predicate) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.MaybeExtensions.Bind<TOriginal, TNew>(this NOPE.Runtime.Core.Maybe.Maybe<TOriginal> maybe, System.Func<TOriginal, NOPE.Runtime.Core.Maybe.Maybe<TNew>> binder) -> NOPE.Runtime.Core.Maybe.Maybe<TNew>
+static NOPE.Runtime.Core.Maybe.MaybeExtensions.Finally<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, System.Action<NOPE.Runtime.Core.Maybe.Maybe<T>> finalAction) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.MaybeExtensions.Map<TOriginal, TNew>(this NOPE.Runtime.Core.Maybe.Maybe<TOriginal> maybe, System.Func<TOriginal, TNew> selector) -> NOPE.Runtime.Core.Maybe.Maybe<TNew>
+static NOPE.Runtime.Core.Maybe.MaybeExtensions.Match<T, TResult>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, System.Func<T, TResult> onValue, System.Func<TResult> onNone) -> TResult
+static NOPE.Runtime.Core.Maybe.MaybeExtensions.OrElse<T, E>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, System.Func<NOPE.Runtime.Core.Result.Result<T, E>> fallbackFunc) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Maybe.MaybeExtensions.OrElse<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, System.Func<NOPE.Runtime.Core.Maybe.Maybe<T>> fallbackFunc) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.MaybeExtensions.Tap<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, System.Action<T> action) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.MaybeExtensions.ToResult<T, E>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, E error) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Maybe.MaybeExtensions.TryGetValue<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, out T value) -> bool
+static NOPE.Runtime.Core.Maybe.MaybeSelectExtensions.Select<T, TResult>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, System.Func<T, TResult> selector) -> NOPE.Runtime.Core.Maybe.Maybe<TResult>
+static NOPE.Runtime.Core.Maybe.MaybeSelectManyExtensions.SelectMany<T, TIntermediate, TResult>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, System.Func<T, NOPE.Runtime.Core.Maybe.Maybe<TIntermediate>> binder, System.Func<T, TIntermediate, TResult> resultSelector) -> NOPE.Runtime.Core.Maybe.Maybe<TResult>
+static NOPE.Runtime.Core.Maybe.MaybeUtilExtensions.Execute<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, System.Action<T> action) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.MaybeUtilExtensions.ExecuteNoValue<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, System.Action action) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.MaybeUtilExtensions.GetValueOrDefault<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, T defaultValue = default(T)) -> T
+static NOPE.Runtime.Core.Maybe.MaybeUtilExtensions.GetValueOrThrow<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, System.Exception customException = null) -> T
+static NOPE.Runtime.Core.Maybe.MaybeUtilExtensions.Or<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, NOPE.Runtime.Core.Maybe.Maybe<T> fallbackMaybe) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.MaybeUtilExtensions.Or<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, T fallbackValue) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.MaybeWhereExtensions.Where<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, System.Func<T, bool> predicate) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Result.Result.Combine<E, T1, T2, T3, T4, T5>(NOPE.Runtime.Core.Result.Result<T1, E> r1, NOPE.Runtime.Core.Result.Result<T2, E> r2, NOPE.Runtime.Core.Result.Result<T3, E> r3, NOPE.Runtime.Core.Result.Result<T4, E> r4, NOPE.Runtime.Core.Result.Result<T5, E> r5) -> NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>
+static NOPE.Runtime.Core.Result.Result.Combine<E, T1, T2, T3, T4>(NOPE.Runtime.Core.Result.Result<T1, E> r1, NOPE.Runtime.Core.Result.Result<T2, E> r2, NOPE.Runtime.Core.Result.Result<T3, E> r3, NOPE.Runtime.Core.Result.Result<T4, E> r4) -> NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>
+static NOPE.Runtime.Core.Result.Result.Combine<E, T1, T2, T3>(NOPE.Runtime.Core.Result.Result<T1, E> r1, NOPE.Runtime.Core.Result.Result<T2, E> r2, NOPE.Runtime.Core.Result.Result<T3, E> r3) -> NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>
+static NOPE.Runtime.Core.Result.Result.Combine<E, T1, T2>(NOPE.Runtime.Core.Result.Result<T1, E> r1, NOPE.Runtime.Core.Result.Result<T2, E> r2) -> NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>
+static NOPE.Runtime.Core.Result.Result.Combine<E>(params NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>[] results) -> NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>
+static NOPE.Runtime.Core.Result.Result.CombineValues<T, E>(params NOPE.Runtime.Core.Result.Result<T, E>[] results) -> NOPE.Runtime.Core.Result.Result<T[], E>
+static NOPE.Runtime.Core.Result.Result.CombineValues<T1, T2, E>(NOPE.Runtime.Core.Result.Result<T1, E> r1, NOPE.Runtime.Core.Result.Result<T2, E> r2) -> NOPE.Runtime.Core.Result.Result<(T1, T2), E>
+static NOPE.Runtime.Core.Result.Result.CombineValues<T1, T2, T3, E>(NOPE.Runtime.Core.Result.Result<T1, E> r1, NOPE.Runtime.Core.Result.Result<T2, E> r2, NOPE.Runtime.Core.Result.Result<T3, E> r3) -> NOPE.Runtime.Core.Result.Result<(T1, T2, T3), E>
+static NOPE.Runtime.Core.Result.Result.CombineValues<T1, T2, T3, T4, E>(NOPE.Runtime.Core.Result.Result<T1, E> r1, NOPE.Runtime.Core.Result.Result<T2, E> r2, NOPE.Runtime.Core.Result.Result<T3, E> r3, NOPE.Runtime.Core.Result.Result<T4, E> r4) -> NOPE.Runtime.Core.Result.Result<(T1, T2, T3, T4), E>
+static NOPE.Runtime.Core.Result.Result.CombineValues<T1, T2, T3, T4, T5, E>(NOPE.Runtime.Core.Result.Result<T1, E> r1, NOPE.Runtime.Core.Result.Result<T2, E> r2, NOPE.Runtime.Core.Result.Result<T3, E> r3, NOPE.Runtime.Core.Result.Result<T4, E> r4, NOPE.Runtime.Core.Result.Result<T5, E> r5) -> NOPE.Runtime.Core.Result.Result<(T1, T2, T3, T4, T5), E>
+static NOPE.Runtime.Core.Result.Result.FailureIf<T, E>(System.Func<bool> condition, T successValue, E error) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.Result.FailureIf<T, E>(bool condition, T successValue, E error) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.Result.Of<T, E>(System.Func<T> func, System.Func<System.Exception, E> errorConverter) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.Result.SuccessIf<T, E>(System.Func<bool> condition, T successValue, E error) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.Result.SuccessIf<T, E>(bool condition, T successValue, E error) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.Result<T, E>.Failure(E error) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.Result<T, E>.Success(T value) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.Result<T, E>.implicit operator NOPE.Runtime.Core.Result.Result<T, E>(E error) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.Result<T, E>.implicit operator NOPE.Runtime.Core.Result.Result<T, E>(T value) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.Result<T, E>.operator !=(NOPE.Runtime.Core.Result.Result<T, E> left, NOPE.Runtime.Core.Result.Result<T, E> right) -> bool
+static NOPE.Runtime.Core.Result.Result<T, E>.operator ==(NOPE.Runtime.Core.Result.Result<T, E> left, NOPE.Runtime.Core.Result.Result<T, E> right) -> bool
+static NOPE.Runtime.Core.Result.ResultExtensions.Bind<TOriginal, TNew, E>(this NOPE.Runtime.Core.Result.Result<TOriginal, E> result, System.Func<TOriginal, NOPE.Runtime.Core.Result.Result<TNew, E>> binder) -> NOPE.Runtime.Core.Result.Result<TNew, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.BindSafe<TOriginal, TNew, E>(this NOPE.Runtime.Core.Result.Result<TOriginal, E> result, System.Func<TOriginal, NOPE.Runtime.Core.Result.Result<TNew, E>> binder, System.Func<System.Exception, E> errorHandler) -> NOPE.Runtime.Core.Result.Result<TNew, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.Ensure<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Func<T, bool> predicate, E error) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.Finally<T, E, TOut>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Func<NOPE.Runtime.Core.Result.Result<T, E>, TOut> finalFunc) -> TOut
+static NOPE.Runtime.Core.Result.ResultExtensions.Map<TOriginal, TNew, E>(this NOPE.Runtime.Core.Result.Result<TOriginal, E> result, System.Func<TOriginal, TNew> selector) -> NOPE.Runtime.Core.Result.Result<TNew, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.MapError<T, E1, E2>(this NOPE.Runtime.Core.Result.Result<T, E1> result, System.Func<E1, E2> errorSelector) -> NOPE.Runtime.Core.Result.Result<T, E2>
+static NOPE.Runtime.Core.Result.ResultExtensions.MapSafe<TOriginal, TNew, E>(this NOPE.Runtime.Core.Result.Result<TOriginal, E> result, System.Func<TOriginal, TNew> selector, System.Func<System.Exception, E> errorHandler) -> NOPE.Runtime.Core.Result.Result<TNew, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.Match<T, E, TResult>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Func<T, TResult> onSuccess, System.Func<E, TResult> onFailure) -> TResult
+static NOPE.Runtime.Core.Result.ResultExtensions.Or<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, NOPE.Runtime.Core.Result.Result<T, E> fallbackResult) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.OrElse<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Func<NOPE.Runtime.Core.Result.Result<T, E>> fallbackFunc) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.Tap<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Action action) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.Tap<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Action<T> action) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.TapSafe<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Action action, System.Func<System.Exception, E> errorHandler) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.TapSafe<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Action<T> action, System.Func<System.Exception, E> errorHandler) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.TryGetError<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, out E error) -> bool
+static NOPE.Runtime.Core.Result.ResultExtensions.TryGetValue<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, out T value) -> bool
+static readonly NOPE.Runtime.Core.Unit.Value -> NOPE.Runtime.Core.Unit

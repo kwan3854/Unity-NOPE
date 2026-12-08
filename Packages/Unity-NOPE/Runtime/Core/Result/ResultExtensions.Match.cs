@@ -230,6 +230,6 @@ namespace NOPE.Runtime.Core.Result
             return await onFailureAwaitable(result.Error);
         }
 #endif
-    
+
     }
 }
