@@ -77,3 +77,7 @@ crashlytics-build.properties
 
 # Rider
 .idea/
+
+# Runtime test runner outputs
+/[Tt]est[Rr]esults/
+
