@@ -106,14 +106,14 @@ NOPE is published on [OpenUPM](https://openupm.com/packages/com.kwanjoong.nope/)
 | **minor** `x.Y.0` | Additive, non-breaking changes, including performance work | `Added`, `Changed`, `Deprecated`, `Performance` |
 | **major** `X.0.0` | Only approved `breaking-change` items | `Breaking`, `Removed` |
 
-Previews of a major use `X.0.0-preview.N`; OpenUPM treats them as pre-releases. Version numbers are never skipped, and a major always needs at least one `Breaking`/`Removed` entry.
+Previews are only for majors: `X.0.0-preview.1`, then `-preview.2`, ... and finally `X.0.0`. OpenUPM treats them as pre-releases. Version numbers are never skipped, and a major always needs at least one `Breaking`/`Removed` entry. Every `[Unreleased]` bullet must sit under one of the headings above.
 
 ### Release steps (maintainer)
 
 1. **Prepare.** Actions → *Prepare release* → *Run workflow* on `develop`, with `version` set to `auto` (the smallest bump the CHANGELOG allows), `major`/`minor`/`patch`, or an exact version. Keep **dry run** ticked first and check the diff and notes in the run summary. Run it again with dry run unticked. The workflow validates the version (valid SemVer, greater than the latest tag, matches the CHANGELOG headings), bumps `package.json`, renames `[Unreleased]` to `[<version>] - <date>`, pushes `release/v<version>`, and opens the release PR into `main`.
-2. **Release PR gate.** On the PR into `main`, CI checks that it comes from `release/v<version>`, the version is bumped compared with `main`, the tag doesn't exist yet, the CHANGELOG section exists and has entries, `[Unreleased]` is empty, and the package content is valid. All other CI gates run as well. The maintainer approves and merges with a **merge commit**.
-3. **Publish (automatic).** The push to `main` runs *Publish release*. It creates the tag `v<version>` and a GitHub Release whose notes are the CHANGELOG section (marked pre-release for `-preview.N`), and opens a back-merge PR `main` → `develop`. Merge that PR with a merge commit.
-4. **Post-release check (automatic).** The same workflow polls `https://package.openupm.com/com.kwanjoong.nope` until the version appears, for up to 60 minutes (repository variable `OPENUPM_TIMEOUT_MINUTES` changes this). On timeout it opens an issue that links the [OpenUPM build page](https://openupm.com/packages/com.kwanjoong.nope/).
+2. **Release PR gate.** On the PR into `main`, CI checks that it comes from this repository's `release/v<version>` branch (never a fork), the version follows the same rules as *Prepare release* (bumped compared with `main`, matches the section's headings, nothing skipped), the tag doesn't exist yet, the CHANGELOG section exists and has entries, `[Unreleased]` is empty, and the package content is valid. All other CI gates run as well. The maintainer approves and merges with a **merge commit**.
+3. **Publish (automatic).** The push to `main` runs *Publish release*. It creates the tag `v<version>` and a GitHub Release whose notes are the CHANGELOG section (marked pre-release for `-preview.N`), and opens a back-merge PR `main` → `develop`. Merge that PR with a merge commit. Tags are only ever created from `main`: a manual *Publish release* run with dry run unticked (to retry a failed publish) fails on any other branch, and re-running a publish that already created the release does nothing.
+4. **Post-release check (automatic).** The same workflow polls `https://package.openupm.com/com.kwanjoong.nope` until the version appears, for up to 60 minutes (the repository variable `OPENUPM_TIMEOUT_MINUTES` or the manual run's input changes this, up to 300). On timeout it warns and opens an issue that links the [OpenUPM build page](https://openupm.com/packages/com.kwanjoong.nope/); it does not fail the run, because the release itself is already done.
 
 A broken release is never "fixed" by moving or deleting a tag. Release a new patch version instead.
 
@@ -123,7 +123,7 @@ The *Package gate* workflow also checks the package folder on every PR. Everythi
 
 - Every file and folder has a `.meta` file (except hidden and `~`-suffixed paths, which Unity ignores), there are no orphan `.meta` files, and GUIDs are unique.
 - No build or tool artifacts (`bin/`, `obj/`, `*.csproj`, `*.sln`, lock files, ...). Files that Unity should not import go outside the package or into a `Folder~/`.
-- `package.json` keeps the name `com.kwanjoong.nope` and a valid version. Raising the minimum `unity` version requires an approved breaking-change issue.
+- `package.json` keeps the name `com.kwanjoong.nope` and a valid version. Raising the minimum `unity` version requires an approved breaking-change issue (the PR carries `breaking-change` without `needs-approval`); the release PR of the next major ships it.
 - `npm pack --dry-run` ships exactly the tracked files.
 
 Run the same checks locally: `python3 .github/scripts/release.py package-check` and `python3 .github/scripts/release.py pr-check --base-ref origin/develop --target develop`.
@@ -133,7 +133,7 @@ Run the same checks locally: `python3 .github/scripts/release.py package-check` 
 - Branch protection on `main` and `develop`: require PRs and the status checks from *.NET CI* and *Package gate*; on `main`, also require an approving review.
 - Settings → Actions → General: allow GitHub Actions to create pull requests (needed for the release and back-merge PRs).
 - Optional: a `RELEASE_TOKEN` secret (fine-grained PAT, contents + pull requests read/write). PRs opened with the default `GITHUB_TOKEN` don't start CI; without the secret, close and reopen the release PR to run the checks.
-- Optional: required reviewers on the `release` environment, for a final manual go/no-go before the tag is created.
+- The `release` environment (Settings → Environments): set *Deployment branches* to `main` only, so GitHub itself refuses a publish job from any other branch. Optionally add required reviewers for a final manual go/no-go before the tag is created.
 
 ## Reviews
 
