@@ -1,0 +1,223 @@
+# Behavior contract: NOPE 1.4.1
+
+Part of #52. This document records what the public API of `com.kwanjoong.nope` 1.4.1 **does today**. It is the compatibility baseline for the test rewrite: a new test asserts a sentence of this document, and a change to a sentence is a behavior change that needs its own issue.
+
+It does not say what the behavior *should* be. Where current behavior looks wrong, the sentence is marked ⚠ and links the issue that decides it. Until that issue is resolved, tests pin the current behavior.
+
+**How it was checked.** The tables were written from the source of every overload. The statements that are easy to get wrong (type edge cases, `null` handling, the `Safe` family, cancellation, collections, `Combine`, completion shape, and every explicit exception in §8) are also asserted by executable probes: 28 in the UniTask build and 22 in the `Awaitable` build. The probes pass on .NET 9 (CoreCLR), Unity 6000.3 Mono, a Unity 6000.0 IL2CPP player, and Unity 7000.0.0a23 (CoreCLR, .NET 10). In Unity the `Awaitable` probes run against the real `UnityEngine.Awaitable`.
+
+The `sync ≡ async` matrix described in [test-architecture.md](test-architecture.md) covers `Result.Map` so far (201 cases per flavor). The per-area issues extend it to every family; a mismatch found there is a finding against this document and is handled as one (fix the sentence, or file an issue).
+
+## 1. Vocabulary
+
+| Term | Meaning |
+|---|---|
+| receiver | The `Result<T,E>` / `Maybe<T>` (or a task of one) the extension method is called on |
+| callback | A delegate parameter: selector, binder, action, predicate, fallback function, handler |
+| on-path | The state in which the callback is meant to run (for `Map`: success) |
+| off-path | The other state (for `Map`: failure) |
+| flavor | `NOPE_UNITASK` (tasks are `UniTask` / `UniTask<T>`) or `NOPE_AWAITABLE` (`UnityEngine.Awaitable` / `Awaitable<T>`) |
+| sync throw | The call throws before it returns a task |
+| faulted | The call returns a task; awaiting the task throws the exception |
+| canceled | The call returns a task; awaiting the task throws `OperationCanceledException` |
+| completes synchronously | The returned task is already completed when the call returns |
+
+Public surface: 81 members without defines, plus 121 members per flavor (59 on `Result`, 62 on `Maybe`). The 121 signatures of the two flavors are identical after replacing the task type; only parameter names differ (see §9).
+
+## 2. Types
+
+### `Result<T, E>` (readonly struct)
+
+| Member | Behavior |
+|---|---|
+| `Success(value)` / `Failure(error)` | Any payload is accepted, including `null`. |
+| implicit `T → Result`, `E → Result` | Same as `Success` / `Failure`. When `T` and `E` are the same type the conversion does not compile (CS0457); use the factory methods. |
+| `default(Result<T,E>)` | A **failure** whose `Error` is `default(E)`. Equal to `Failure(default)`. |
+| `IsSuccess`, `IsFailure` | Complementary. |
+| `Value` | The value; on a failure throws `InvalidOperationException("Attempted to access Value of a failed Result.")`. |
+| `Error` | The error; on a success throws `InvalidOperationException("Attempted to access Error of a successful Result.")`. |
+| `Equals(Result)`, `==`, `!=` | Equal when both are in the same state and the payloads are equal by `EqualityComparer<T>.Default` (so arrays compare by reference). `Success(x)` never equals `Failure(x)`. |
+| `Equals(object)` | `true` only for a boxed `Result<T,E>` of the same closed type that is equal. |
+| `GetHashCode()` | The hash code of the payload of the current state; `0` for a `null` payload. `Success(x)` and `Failure(x)` have the same hash code and are not equal. |
+| `ToString()` | Not overridden (prints the type name). |
+
+### `Maybe<T>` (readonly struct)
+
+| Member | Behavior |
+|---|---|
+| `From(value)`, implicit `T → Maybe` | `None` when `value` is `null` (also for `Nullable<T>`); otherwise a value. The check is a reference check: a destroyed `UnityEngine.Object` is not `null` here, so `From(destroyedObject)` has a value (#41, #62). |
+| `None`, `default(Maybe<T>)` | No value. |
+| `HasValue`, `HasNoValue` | Complementary. |
+| `Value` | The value; on `None` throws `InvalidOperationException("No value in Maybe.")`. |
+| `Equals(Maybe)`, `==`, `!=` | Two `None` are equal; a value equals a value when `EqualityComparer<T>.Default` says so; a value never equals `None`. |
+| `GetHashCode()` | The hash code of the value; `0` for `None` (so `From(0)` and `None` collide and are not equal). |
+| `ToString()` | Not overridden. |
+
+### `Unit`
+
+A mutable (non-`readonly`) empty struct with one member, `Unit.Value` (`default`). It has no `IEquatable<Unit>`, no operators and no `ToString`; equality is `ValueType.Equals`.
+
+## 3. Rules shared by every extension method
+
+### Synchronous overloads
+
+- **S1. No argument validation.** A `null` callback throws `NullReferenceException` when it is invoked, and nothing when it is not (off-path). Exceptions: the collection methods (§7) validate arguments, and the `Safe` family (§5) converts the `NullReferenceException`.
+- **S2. At most once, on-path only.** A callback runs at most once per call, only on its path, and receives the payload of that path (`Value` on success / has-value, `Error` on failure).
+- **S3. Off-path keeps the payload.** Off-path, the result carries the original error (or value) unchanged.
+- **S4. Exceptions pass through.** An exception thrown by a callback leaves the method unchanged (same instance). Exception: the `Safe` family.
+
+### Asynchronous overloads
+
+- **A1. `async` methods.** Every asynchronous overload is an `async` method: it never throws synchronously. A `null` callback, a callback that throws before returning its task, and an argument check all surface as a **faulted** task carrying the same exception instance; an `OperationCanceledException` surfaces as a **canceled** task. Exception: X1.
+- **A2. Receiver first.** When the receiver is a task it is awaited before anything else. No callback runs before it completes. If it is faulted or canceled, that outcome propagates unchanged and no callback or handler runs (this includes the `Safe` family).
+- **A3. Same decisions as the synchronous overload.** After the receiver is known, S2 and S3 apply: same callback, same argument, same count, same result.
+- **A4. Callback tasks are awaited.** When a callback returns a task, the method completes only after that task completes; its fault or cancellation propagates (the `Safe` family converts it instead).
+- **A5. Each input task is awaited at most once**, and only when its value is needed (see X3 for the inputs that are never awaited).
+- **A6. No scheduling.** The library never yields, delays, switches thread or captures a context. With inputs that are already completed the returned task completes synchronously; otherwise the continuation runs wherever the awaited task completes it.
+
+A1–A4 together are the `sync ≡ async` law: for every combination of {completed, pending, faulted, canceled} receiver and callback, an asynchronous overload produces the outcome and the callback trace of the synchronous overload, with "throws" read as "faulted".
+
+## 4. `Result` families
+
+"Async" is the number of asynchronous overloads per flavor. The shape `3` means: (receiver, async callback), (task receiver, sync callback), (task receiver, async callback).
+
+| Method | Callback runs when | Callback receives | Returns on-path | Returns off-path | Async |
+|---|---|---|---|---|---:|
+| `Map(selector)` | success | `Value` | `Success(selector(value))` | `Failure(error)` | 3 |
+| `Bind(binder)` | success | `Value` | what `binder` returns | `Failure(error)` | 3 |
+| `MapError(errorSelector)` | failure | `Error` | `Failure(errorSelector(error))` | `Success(value)` | 3 |
+| `Tap(Action<T>)` | success | `Value` | the receiver | the receiver | 3 |
+| `Tap(Action)` | success | nothing | the receiver | the receiver | 3 |
+| `Ensure(predicate, error)` | success | `Value` | the receiver if `true`, else `Failure(error)` | the receiver (its own error, not `error`) | 3 |
+| `Match(onSuccess, onFailure)` | always, exactly one of the two | `Value` or `Error` | what the callback returns | – | 7 |
+| `Finally(finalFunc)` | always | the receiver | what `finalFunc` returns | – | 3 |
+| `Or(fallbackResult)` | – | – | the receiver if success, else the fallback | – | 3 |
+| `OrElse(fallbackFunc)` | failure | nothing | what `fallbackFunc` returns | the receiver | 3 |
+| `MapSafe(selector, errorHandler)` | success | `Value` | `Success(selector(value))`, or `Failure(errorHandler(ex))` | `Failure(error)` | 3 |
+| `BindSafe(binder, errorHandler)` | success | `Value` | what `binder` returns, or `Failure(errorHandler(ex))` | `Failure(error)` | 3 |
+| `TapSafe(Action<T>, errorHandler)` | success | `Value` | the receiver, or `Failure(errorHandler(ex))` | the receiver | 3 |
+| `TapSafe(Action, errorHandler)` | success | nothing | the receiver, or `Failure(errorHandler(ex))` | the receiver | 3 |
+| `TryGetValue(out value)` | – | – | `true` + value | `false` + `default` | 0 |
+| `TryGetError(out error)` | – | – | `true` + error | `false` + `default` | 0 |
+
+Notes:
+
+- `Match` has seven asynchronous overloads: every combination of {receiver, task receiver} × {sync, async `onSuccess`} × {sync, async `onFailure`} except the all-synchronous one. There are no `Action` overloads.
+- `Or` has no callback. Its asynchronous overloads are (task receiver, fallback), (receiver, task fallback), (task receiver, task fallback).
+- `Finally` is a terminal projection (`finalFunc(result)`), not a "run and pass through". `Maybe.Finally` is different (§6).
+
+## 5. The `Safe` family and the factories
+
+### `MapSafe`, `BindSafe`, `TapSafe`
+
+- **Only the callback is protected.** Everything the callback throws becomes `Failure(errorHandler(ex))`, and the handler receives the thrown instance. This includes:
+  - a `NullReferenceException` from a `null` callback,
+  - a fault of the task an asynchronous callback returns,
+  - ⚠ cancellation: a thrown `OperationCanceledException` and a canceled callback task also become a failure; the returned task is **not** canceled (#59).
+- **The receiver is not protected.** A faulted or canceled task receiver propagates (A2) and the handler does not run.
+- **The handler is not protected.** An exception thrown by `errorHandler` propagates (sync throw, or faulted in asynchronous overloads). A `null` handler throws `NullReferenceException` only when an exception has to be handled.
+- `BindSafe` returns the failure of the binder unchanged when the binder returns a failure.
+
+### `Result.SuccessIf`, `Result.FailureIf`, `Result.Of`
+
+| Method | Behavior |
+|---|---|
+| `SuccessIf(bool, value, error)` | `Success(value)` when `true`, else `Failure(error)`. |
+| `SuccessIf(Func<bool>, …)` | Invokes the condition once, then as above. |
+| `SuccessIf(Func<Task<bool>>, …)` | `async`; invokes the condition once and awaits it; fault and cancellation propagate. |
+| `FailureIf(…)` | The mirror image: `Failure(error)` when `true`. |
+| `Of(func, errorConverter)` | `Success(func())`; any exception (⚠ including `OperationCanceledException`, #59, and the `NullReferenceException` of a `null` `func`) becomes `Failure(errorConverter(ex))` with the same instance. An exception thrown by the converter propagates. |
+| `Of(Func<Task<T>>, errorConverter)` | `async`; as above, also for a faulted or canceled task. |
+
+### `Result.Combine`, `Result.CombineValues`
+
+| Overload | Behavior |
+|---|---|
+| `Combine(r1 … rN)`, N = 2–5 | `Success(Unit.Value)` when all succeed; otherwise the error of the **first failure in argument order**. |
+| `CombineValues(r1 … rN)`, N = 2–5 | `Success((v1, …, vN))` (a `ValueTuple`); otherwise the error of the first failure in argument order. |
+| `Combine(params Result<Unit,E>[])` | As above; an empty array is a success; a `null` array throws `NullReferenceException`. |
+| `CombineValues(params Result<T,E>[])` | `Success(T[])` in input order; an empty array gives an empty array; a `null` array throws `NullReferenceException`. |
+| asynchronous overloads (task arguments) | `async`. ⚠ The tasks are awaited **one after another in argument order**, and awaiting stops at the first failure; the remaining tasks are never awaited (#60). A faulted or canceled task propagates when it is reached. A `null` array gives a faulted task. |
+
+Overload resolution: two to five arguments of the same type bind to the fixed-arity overload, so `CombineValues(a, b, c)` returns a tuple, not an array. The generic parameter order differs between the two families: `Combine<E, T1, T2>` and `CombineValues<T1, T2, E>` (#62).
+
+## 6. `Maybe` families
+
+| Method | Callback runs when | Callback receives | Returns on-path | Returns off-path | Async |
+|---|---|---|---|---|---:|
+| `Map(selector)`, `Select(selector)` | has value | `Value` | `Maybe.From(selector(value))` | `None` | 3 each |
+| `Bind(binder)` | has value | `Value` | what `binder` returns | `None` | 3 |
+| `SelectMany(binder, resultSelector)` | has value; `resultSelector` only when the binder returned a value | `Value`; then `(Value, intermediate)` | `Maybe.From(resultSelector(value, intermediate))` | `None` | 7 |
+| `Where(predicate)` | has value | `Value` | the receiver if `true`, else `None` | `None` | 3 |
+| `Tap(action)`, `Execute(action)` | has value | `Value` | the receiver | the receiver | 3 each |
+| `ExecuteNoValue(action)` | no value | nothing | the receiver | the receiver | 3 |
+| `Match(onValue, onNone)` | always, exactly one of the two | `Value` or nothing | what the callback returns | – | 7 |
+| `Finally(finalAction)` | always | the receiver | the receiver | – | 3 |
+| `Or(fallbackMaybe)` | – | – | the receiver if it has a value, else the fallback | – | 1 |
+| `Or(fallbackValue)` | – | – | the receiver if it has a value, else `Maybe.From(fallbackValue)` | – | 1 |
+| `OrElse(Func<Maybe<T>>)` | no value | nothing | what the fallback returns | the receiver | 3 |
+| `OrElse(Func<Result<T,E>>)` | no value | nothing | what the fallback returns | `Success(value)` | 3 |
+| `ToResult(error)` | – | – | `Success(value)` | `Failure(error)` | 1 |
+| `GetValueOrDefault(defaultValue = default)` | – | – | the value | `defaultValue` | 1 |
+| `GetValueOrThrow(customException = null)` | – | – | the value | throws `customException` (the given instance) or `InvalidOperationException("No value present in Maybe.")` | 1 |
+| `TryGetValue(out value)` | – | – | `true` + value | `false` + `default` | 0 |
+
+Notes:
+
+- ⚠ **`null` becomes `None`.** `Map`, `Select`, `SelectMany` and `Or(fallbackValue)` wrap their result with `Maybe.From`, so a selector that returns `null` produces `None`. The functor composition law therefore does not hold when the first function returns `null` (#62).
+- `Or` exists only with a task receiver in its asynchronous form (no task fallback). `ToResult`, `GetValueOrDefault` and `GetValueOrThrow` have one asynchronous overload each (task receiver). `GetValueOrThrow` on a task of `None` gives a faulted task.
+- The message of `GetValueOrThrow` ("No value present in Maybe.") differs from the message of `Value` ("No value in Maybe.") (#62).
+- `Select` and `SelectMany` exist for LINQ query syntax; `Select` is `Map`.
+
+## 7. Collections
+
+| Method | Behavior |
+|---|---|
+| `Choose()` / `Choose(selector)` on `IEnumerable<Maybe<T>>` | The values (or `selector(value)`) of the items that have one, in order. ⚠ **Lazy iterator**: nothing runs until enumeration, including the argument checks (`ArgumentNullException` for `source` / `selector` is thrown by the first `MoveNext`), and the selector runs again on every enumeration (#61). |
+| `Choose` asynchronous (4 overloads) | `async`, **eager**: the whole sequence is processed before the task completes and the result is a `List<T>`. Asynchronous selectors are awaited one item at a time, in order. Argument checks surface as a faulted task. |
+| `TryFirst()` / `TryLast()` | `Maybe.From(first)` / `Maybe.From(last)`; `None` for an empty sequence. ⚠ A `null` item gives `None`, so "empty" and "the item is `null`" are indistinguishable (#62). `TryFirst()` reads only the first item; `TryLast()` enumerates everything. |
+| `TryFirst(predicate)` | `Maybe.From` of the first item the predicate accepts; the search stops there (⚠ also when that item is `null`, which gives `None`). |
+| `TryLast(predicate)` | `Maybe.From` of the last item the predicate accepts (⚠ `None` when that item is `null`). The whole sequence is enumerated and the predicate runs once per item. |
+| `TryFirst` / `TryLast` asynchronous (4 overloads each) | `async`; asynchronous predicates are awaited one item at a time, in order, with the same stop rule. |
+| `TryFind(key)` on `IDictionary<TKey,TValue>` | `Maybe.From(value)` when the key exists, else `None`. A key that maps to `null` gives `None`. A `null` key throws whatever the dictionary throws. One asynchronous overload (task of dictionary). |
+
+Argument validation (collections only): the synchronous `TryFirst`, `TryLast`, `TryFind` throw `ArgumentNullException` immediately, with the parameter name (`source`, `predicate`, `dict`). The asynchronous overloads deliver it as a faulted task. ⚠ When the awaited collection is `null`, `ParamName` is `source` / `dict` although the parameter is named `asyncSource` / `asyncDict` (#51).
+
+## 8. Explicit exceptions to the shared rules
+
+| # | Exception | Status |
+|---|---|---|
+| X1 | UniTask flavor only: `Result.OrElse(Result, Func<UniTask<Result>>)`, `Maybe.OrElse(Maybe, Func<UniTask<Maybe>>)` and `Maybe.OrElse(Maybe, Func<UniTask<Result>>)` are **not** `async` methods. A fallback that throws (or is `null`) throws **synchronously**; when the receiver is a success (or has a value) the fallback is not invoked and an already completed task is returned. The `Awaitable` twins are `async` and return a faulted task. This is the only behavioral difference between the flavors. | ⚠ #58 |
+| X2 | The `Safe` family and `Result.Of` convert cancellation into a failure (§5). | ⚠ #59 |
+| X3 | Input tasks that are never awaited: the fallback task of `Or(…, task)` when the receiver is a success; every task after the first failure in asynchronous `Combine` / `CombineValues`. A fault in such a task is never observed, and a pooled UniTask source is never returned to its pool. | ⚠ #60 |
+| X4 | `Maybe.Map` / `Select` / `SelectMany` / `Or(T)` / `TryFirst` / `TryLast` / `TryFind` turn `null` into `None`. | ⚠ #62 |
+| X5 | Synchronous `Choose` is lazy (deferred argument checks, selector re-run per enumeration); asynchronous `Choose` is eager. | ⚠ #61 |
+| X6 | `ArgumentNullException.ParamName` of the asynchronous collection overloads names a local variable. | ⚠ #51 |
+
+## 9. Differences between the flavors
+
+- Behavior: X1 only.
+- Parameter names: 32 of the 121 asynchronous signatures use different parameter names, so named arguments are not portable between flavors: `selectorAsync` / `selectorAwaitable`, `binderAsync` / `binderAwaitable`, `resultSelectorAsync` / `resultSelectorAwaitable`, `predicateAsync` / `predicateAwaitable`, `actionAsync` / `actionAwaitable`, `onSuccessAsync` / `onSuccessAwaitable`, `onFailureAsync` / `onFailureAwaitable`, `conditionAsync` / `conditionAwaitable`, `errorSelectorAsync` / `errorSelectorAwaitable`, `asyncFunc` / `awaitedFunc` (#62).
+- Both defines together do not compile (#46). With `NOPE_AWAITABLE` alone the runtime compiles, the legacy tests and the sample do not (#55).
+- An `Awaitable` may be awaited once and is pooled afterwards. The library awaits each input at most once (A5), so this never shows; a test must not touch an `Awaitable` after handing it over.
+
+## 10. Overload resolution notes
+
+These are compile-time properties of the 1.4.1 signatures, recorded because tests and samples run into them.
+
+- A lambda whose body only throws (`x => throw …`) and a `null` literal are ambiguous between the synchronous and the task-returning overload of the same method (CS0121, or CS0411 when type arguments are inferred). Pass a typed delegate.
+- `Result<T, T>` cannot use the implicit conversions (CS0457).
+- `Combine` / `CombineValues` with two to five arguments of one type bind to the fixed-arity overloads (§5).
+
+## 11. Issues that decide the marked behaviors
+
+| Issue | Behavior | Labels |
+|---|---|---|
+| #46 | Both defines together do not compile | `bug` |
+| #51 | `ParamName` of asynchronous collection overloads | `bug` |
+| #55 | `NOPE_AWAITABLE` alone: tests and sample do not compile | `bug` |
+| #58 | UniTask `OrElse` with a synchronous receiver throws synchronously; the `Awaitable` twin returns a faulted task | `bug`, `breaking-change`, `needs-approval` |
+| #59 | Cancellation is converted into a failure by `Result.Of`, `MapSafe`, `BindSafe`, `TapSafe` | `breaking-change`, `needs-approval` |
+| #60 | `Or` / asynchronous `Combine` leave input tasks un-awaited | `bug` |
+| #61 | Synchronous `Choose` validates lazily and differs from the eager asynchronous `Choose` | `bug` |
+| #62 | Inventory of API and behavior quirks pinned by this contract (null → `None`, messages, parameter names, generic parameter order, `Unit`, `ToString`) | `design`, `breaking-change`, `needs-approval` |
