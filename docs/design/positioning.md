@@ -18,7 +18,7 @@ Contents: [1 Summary](#1-summary) · [2 Situation](#2-the-situation-verified-at-
 ## 1. Summary
 
 The concern behind #45 is that Unity 7 makes CFE easy to use and leaves NOPE without a reason to exist.
-The sources and the measurements give a more nuanced picture — one that narrows NOPE's performance moat in
+The sources and the measurements give a more nuanced picture — one that narrows NOPE's performance advantage in
 Unity 7 and changes what 2.0 has to deliver:
 
 1. **CFE is already one command away** in Unity 2022.3 and Unity 6 (OpenUPM, through UnityNuGet). Under
@@ -62,7 +62,8 @@ Unity 7 and changes what 2.0 has to deliver:
      at `022f845`); that failure does **not** occur on IL2CPP, and Mono is removed in Unity 7.
 4. **NOPE does not win everywhere, and the README must stop implying it.** With capturing lambdas, the
    style of the README's own examples, NOPE allocates as much as CFE on every runtime. On CoreCLR and Unity 7
-   IL2CPP, speed gaps are small (1.2x to 2.4x), and on Unity 7 IL2CPP CFE's `ValueTask` API is loadable and
+   IL2CPP, pipeline speed gaps are small (1.2x to 2.4x); the exception is a plain `struct` error without
+   `IEquatable<T>` (about 8x on Unity 7 IL2CPP, 4.1x on .NET 9). On Unity 7 IL2CPP, CFE's `ValueTask` API is loadable and
    allocates 0 B on synchronous completion. NOPE does **not** marshal continuations back to the main thread —
    a pipeline continues where its source completes (20 of 20 runs stay off the main thread when a
    `UniTaskCompletionSource` completes on a worker thread, where CFE with `DefaultConfigureAwait = true`
@@ -76,9 +77,10 @@ Unity 7 and changes what 2.0 has to deliver:
    narrows (1.3x sync, 1.4x–2.4x async), while the **allocation** gap remains for async `Task` pipelines
    (610–1,184 B), suspending `ValueTask` pipelines (1,207 B), and plain `struct` errors without
    `IEquatable<T>` (376 B), with CFE's `ValueTask` path also reaching 0 B on sync completion; (ii) an
-   external UPM package over OpenUPM CFE compiles and runs on both Unity 6 and Unity 7, and reviewer probes
-   confirm that external layers over CFE can also provide 0 B state-passing overloads, analyzers and
-   destroyed-object helpers (while CFE already has a single primary namespace). How much Unity developers
+   external UPM package over OpenUPM CFE compiles and runs on both Unity 6 and Unity 7, and a reviewer
+   probe showed that 0 B state-passing overloads can be written outside CFE; an external CFE analyzer
+   already exists, this PR's own UPM bridge built a destroyed-object helper over CFE, and CFE already has a
+   single primary namespace. How much Unity developers
    value those allocation differences, which Unity-specific capabilities genuinely require owning the core
    types, and which ones an external layer over CFE could equally provide are **product questions handed to
    the 2.0 direction research (#121)** rather than conclusions settled by these measurements (sections 6 and
@@ -96,7 +98,7 @@ settings; zero package dependencies; and every performance number measured in Un
 | UniTask / `Awaitable`-native async beats `Task` / `ValueTask` | **Proven for 0 B allocation everywhere; timing gap narrows sharply in Unity 7; `Awaitable` is slow** | Unity 7 IL2CPP: NOPE UniTask 95.4 ns / 0 B vs CFE `Task` 227 ns / 610 B (2.4x) and CFE `ValueTask` 134 ns / 0 B (1.4x); with suspensions 380 / 0 B vs 692 / 1,184 B (`Task`) and 739 / 1,207 B (`ValueTask`). Unity 6 IL2CPP: 106 / 0 B vs 2,474 / 708 B (hand-written `Task`: 993 ns). `Awaitable` is 0 B at 745 ns (Unity 7 IL2CPP) and 1,721 ns (Unity 6 IL2CPP), and slower than CFE `Task` when suspending | 4.5 |
 | Synchronous fast paths for async operators | **Proven (contract-keeping)** when steps complete synchronously; modest cost when suspending, so it ships behind a gate | With `try`/`catch -> UniTask.FromException`: minus 32 % on Unity 6 IL2CPP (106 -> 71.8 ns), minus 32 % on Unity 7 IL2CPP (95.4 -> 64.9 ns), minus 33 % on Unity 6 Mono, minus 22 % on .NET 9; plus 3 to 6 % on Unity players and plus 14 % on .NET 9 with suspensions | 4.5 |
 | Delegate-free struct-functor overloads, "inline everywhere" | **Rejected** as a general API | Unity 6 IL2CPP 28.3 vs 28.6 ns, Unity 7 IL2CPP 23.3 vs 24.8 ns, Unity 6 Mono 79.4 vs 73.7 ns (cached delegate). Only a JIT with inlining gains (.NET 9: 4.6 vs 12.2 ns; Unity 7 CoreCLR: 6.4 vs 11.7 ns) | 4.3, 6.3 |
-| Burst compatibility | **Narrowed**: the types compile under Burst today, the operators cannot without struct functors | Burst 1.8.30: construct, branch, `TryGetValue` compile; `Map(Func)` is `BC1016` | 4.7 |
+| Burst compatibility | **Narrowed**: the types compile under Burst today, the operators cannot without struct functors | Burst 1.8.30 (round 1 `04779a1`): construct, branch, `TryGetValue` compile; `Map(Func)` is `BC1016` | 4.7 |
 | IL2CPP speed | **Proven on both versions, but much smaller on Unity 7** | Unity 6 IL2CPP: 2.0x mixed, 3.6x failure, 13.6x plain `struct` error (no `IEquatable<T>`). Unity 7 IL2CPP: 1.3x mixed, 1.4x failure, ~8x (7.9x–8.7x) plain `struct` error | 4.3, 4.4 |
 | IL2CPP code size | **Proven at default stripping (Minimal), rejected at High** | Unity 6 IL2CPP first-round (`04779a1`) byte-exact section sizes (`size -m`): Minimal +1,980,417 B vs +4,769,667 B (+2.01 vs +4.85 MB file); High +275,213 B vs +249,127 B (CFE 9.5 % smaller; re-measure on `develop` before gating) | 4.6 |
 | Fewer allocations per pipeline | **Split.** Equal with capturing lambdas on every runtime (including 486 B on Unity 7 IL2CPP); NOPE 0 B on non-capturing lambdas and plain `struct` errors. State-passing overloads settle it | Unity 6 & 7 IL2CPP: 486 B with closures in both libraries; 0 B with state overloads (26.8 / 23.5 ns ref state, 29.5 / 26.5 ns tuple state). CFE boxes a plain `struct` error at 376 B (Unity 7 IL2CPP) to 404 B (Unity 6 IL2CPP) | 4.4 |
@@ -618,7 +620,7 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   CFE can still ship external helpers such as `UnityMaybe.FromUnity(go)` (which returns `HasValue == false`).
   What an external bridge cannot change is `Maybe<T>.From` itself or the fields of `Maybe<T>` / `Result<T, E>`
   for Unity serialisation (section 2.3). **Verdict: an opening for core-type design, not for distribution.**
-- **Burst** (`results/burst-check-6000.0.85f2.md`, Burst 1.8.30): code that constructs, branches on and
+- **Burst** (`results/burst-check-6000.0.85f2.md`, Burst 1.8.30, round 1 `04779a1`): code that constructs, branches on and
   reads a `Result<int, MyEnum>` compiles, including `TryGetValue`. NOPE's operators do not
   (`BC1016: The managed function ... is not supported`, because they take delegates). The struct-functor
   prototype compiles. **Verdict: the types are Burst-compatible data; a Burst operator set is possible but
@@ -770,7 +772,7 @@ Before ranking candidate differentiators, separate what was measured or probed f
 | Thesis | Verdict | Why |
 |---|---|---|
 | Delegate-free struct-functor overloads as a general API ("inline everywhere") | **Rejected** | They help only where a JIT can devirtualise and inline: 4.6 ns against 12.2 ns on .NET 9, 6.4 ns against 11.7 ns on Unity 7 CoreCLR. Even there the JIT inlines a delegate by itself when its call site sees a single lambda. On the Unity 6 Mono player (79.4 against 73.7 ns), Unity 6 IL2CPP (28.3 against 28.6 ns) and Unity 7 IL2CPP (23.3 against 24.8 ns) they are not faster than a cached delegate. They need explicit type arguments at every call, cannot take a lambda, and add a generic parameter per call site on IL2CPP |
-| "Burst-compatible" as a headline | **Narrowed** | The types already are: Burst 1.8.30 compiles code that builds and reads a `Result<int, MyEnum>`. The operators are not (`BC1016`, delegates), and only struct functors would fix that. Demand for railway pipelines inside Burst jobs is unproven; document the type-level compatibility, test it (#93), and add operators only on request |
+| "Burst-compatible" as a headline | **Narrowed** | The types already are: Burst 1.8.30 (round 1 `04779a1`) compiles code that builds and reads a `Result<int, MyEnum>`. The operators are not (`BC1016`, delegates), and only struct functors would fix that. Demand for railway pipelines inside Burst jobs is unproven; document the type-level compatibility, test it (#93), and add operators only on request |
 | "Faster than CFE" as a headline on CoreCLR or as a 25x headline for Unity 7 | **Rejected as a headline** | On CoreCLR the sync gap is 2 to 4 ns and CFE `Task` matches or edges NOPE on sync-completed async time (at 484 B). On Unity 7 IL2CPP the 23x Unity 6 IL2CPP async gap shrinks to 2.4x (`Task`) and 1.4x (`ValueTask`, 0 B sync-completed). The honest cross-version headline is **0 B allocation** (async, struct errors, state-passing), not a Unity 6 `Task` multiplier |
 | "Continues on the main thread" as a property of NOPE | **Rejected** | Measured in `ThreadAffinity.cs`: `AsUniTask()` captures the context (0/20 off-main), whereas a `UniTaskCompletionSource` completed on a worker thread or `SwitchToThreadPool()` leaves NOPE off the main thread in 20 of 20 runs. CFE with `DefaultConfigureAwait = true` returns in 0 of 20 |
 | "No Unity package can depend on CFE" as a distribution moat | **Rejected** | `unity/upm-bridge-check.sh` resolved, compiled and ran a UPM package depending on OpenUPM's `org.nuget.csharpfunctionalextensions` in both Unity 6000.0.85f2 and Unity 7000.0.0a23 with no `MSBU0006`/`MSBU0007` |
@@ -1000,9 +1002,10 @@ a runtime dependency.
    gap from 23x to 2.4x against `Task` and 1.4x against `ValueTask` (and `ValueTask` is also 0 B when steps
    complete synchronously), while the **allocation** gap remains for `Task` (610–1,184 B), suspending
    `ValueTask` (1,207 B), and plain `struct` errors without `IEquatable<T>` (376 B); meanwhile, an external
-   UPM package over OpenUPM CFE resolves, compiles, and runs on Unity 6 and Unity 7, and reviewer probes
-   show that external layers over CFE can also provide 0 B state-passing overloads, analyzers, and
-   destroyed-object helpers (while CFE already has a single primary namespace). Only changes to CFE's core
+   UPM package over OpenUPM CFE resolves, compiles, and runs on Unity 6 and Unity 7, and a reviewer
+   probe showed that 0 B state-passing overloads can be written outside CFE; an external CFE analyzer
+   already exists, this PR's own UPM bridge built a destroyed-object helper over CFE, and CFE already has a
+   single primary namespace. Only changes to CFE's core
    types — its constructor guard, `Maybe<T>.From` semantics, Unity-serialisable field layout, global
    `Result.Configuration`, and `Task`-based async core — require owning the types themselves (section 6.0).
    Whether the measured allocation advantages are sufficient on their own, which Unity-specific capabilities
