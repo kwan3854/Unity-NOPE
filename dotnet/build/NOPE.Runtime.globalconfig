@@ -12,7 +12,3 @@ dotnet_diagnostic.CA1000.severity = none
 # for callers that use named type arguments in docs/tooling, and churns every signature.
 dotnet_diagnostic.CA1715.severity = none
 
-# CA2208: Instantiate argument exceptions correctly.
-# Several async overloads throw ArgumentNullException(nameof(<awaited local>)). Changing the
-# ParamName is an observable behavior change, tracked in #51 instead of being "fixed" here.
-dotnet_diagnostic.CA2208.severity = suggestion

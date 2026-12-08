@@ -177,10 +177,10 @@ The back-merge PR is opened by GitHub Actions, so its checks do not start on the
 
 ### One-time repository setup (maintainer)
 
-- Branch protection on `main` and `develop` (applied): PRs required on both, `enforce_admins` on, and these 7 status checks required (exact names), plus an approving review on `main`:
-  - *.NET CI*: `Build, analyzers, API gate, tests (ubuntu-latest)`, `Build, analyzers, API gate, tests (windows-latest)`, `Format (dotnet format --verify-no-changes)`, `Benchmark smoke (BenchmarkDotNet --job dry)`.
+- Branch protection on `main` and `develop` (applied): PRs required on both, `enforce_admins` on, and these 8 status checks required (exact names), plus an approving review on `main`:
+  - *.NET CI*: `Build, analyzers, API gate, tests (ubuntu-latest)`, `Build, analyzers, API gate, tests (windows-latest)`, `Format (dotnet format --verify-no-changes)`, `Benchmark smoke (BenchmarkDotNet --job dry)`, `Compile with NOPE_UNITASK + NOPE_AWAITABLE`.
   - *Package gate*: `Package content (.meta, artifacts, package.json, npm pack)`, `Release rules (CHANGELOG / version)`, `Release tooling tests + dry run`.
-  - Not required: the macOS leg (push only), `Compile with NOPE_UNITASK + NOPE_AWAITABLE (known issue #46, non-blocking)`, and the Unity workflows until their license secrets are set.
+  - Not required: the macOS leg (push only) and the Unity workflows until their license secrets are set.
 - Settings → Actions → General: allow GitHub Actions to create pull requests (needed for the release and back-merge PRs).
 - Optional: a `RELEASE_TOKEN` secret (fine-grained PAT, contents + pull requests read/write). PRs opened with the default `GITHUB_TOKEN` don't start CI; without the secret, approve the waiting runs or close and reopen the release and back-merge PRs to run the checks.
 - The `release` environment (Settings → Environments): set *Deployment branches* to `main` only, so GitHub itself refuses a publish job from any other branch. Optionally add required reviewers for a final manual go/no-go before the tag is created.
