@@ -37,6 +37,15 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
+        public void SameText_IgnoresTheLineEndingsOfTheCheckout()
+        {
+            Assert.That(FlavorTwins.Program.SameText("a\r\nb\n", "a\nb\n"), Is.True, "CRLF checkout of an LF twin");
+            Assert.That(FlavorTwins.Program.SameText("a\nb\n", "a\nb\n"), Is.True);
+            Assert.That(FlavorTwins.Program.SameText("a\r\nc\n", "a\nb\n"), Is.False, "different text");
+            Assert.That(FlavorTwins.Program.SameText(null, "a\n"), Is.False, "missing twin");
+        }
+
+        [Test]
         public void Check_EveryTwinInTheRepositoryIsUpToDate()
         {
             var previous = Directory.GetCurrentDirectory();

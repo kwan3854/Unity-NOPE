@@ -20,6 +20,8 @@ namespace NOPE.Tools.Measure
     ///            survived and uncovered mutants and the score. --survivors also lists every mutant that
     ///            no test noticed. --report summarizes an existing mutation-report.json instead of running.
     /// baseline   Runs everything for the targets unitask and awaitable and writes docs/testing/baseline.json.
+    ///            Coverage and mutation run 5 times each by default (--runs, --mutation-runs); a number
+    ///            that differs between the runs is written as a range.
     ///            --reuse-mutation takes the Stryker reports of earlier runs from dotnet/artifacts/measure.
     ///
     /// --tests legacy runs only the legacy tests (Assets/Tests/ResultTests, Assets/Tests/MaybeTests), as
@@ -74,7 +76,7 @@ namespace NOPE.Tools.Measure
                     case "mutation":
                         return MutationCommand(repository, target, tests, filter, options.ContainsKey("--survivors"), Option(options, "--report", null));
                     case "baseline":
-                        var mutationRuns = int.Parse(Option(options, "--mutation-runs", "1"), CultureInfo.InvariantCulture);
+                        var mutationRuns = int.Parse(Option(options, "--mutation-runs", "5"), CultureInfo.InvariantCulture);
                         return BaselineCommand(repository, configuration, runs, mutationRuns, options.ContainsKey("--reuse-mutation"));
                     default:
                         return Usage("unknown command: " + args[0]);

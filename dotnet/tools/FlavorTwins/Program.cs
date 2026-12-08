@@ -63,7 +63,7 @@ namespace NOPE.Tools.FlavorTwins
                 var expected = Generate(File.ReadAllText(pair.Key), Path.GetFileName(pair.Key));
                 var actual = File.Exists(pair.Value) ? File.ReadAllText(pair.Value) : null;
                 var name = Path.GetRelativePath(root, pair.Value);
-                if (actual == expected)
+                if (SameText(actual, expected))
                 {
                     Console.WriteLine("same      " + name);
                 }
@@ -82,6 +82,15 @@ namespace NOPE.Tools.FlavorTwins
             Console.WriteLine(pairs.Count + " twin(s), " + differing + " out of date");
             if (differing > 0) Console.Error.WriteLine("Run: dotnet run -c Release --project dotnet/tools/FlavorTwins -- write");
             return differing > 0 ? 1 : 0;
+        }
+
+        /// <summary>
+        /// True when a twin on disk has the generated text. Line endings do not count: git on Windows
+        /// checks the twins out with CRLF (core.autocrlf), and the tool writes LF.
+        /// </summary>
+        internal static bool SameText(string actual, string expected)
+        {
+            return actual != null && actual.Replace("\r\n", "\n", StringComparison.Ordinal) == expected;
         }
 
         /// <summary>The Awaitable text for a UniTask source text.</summary>
