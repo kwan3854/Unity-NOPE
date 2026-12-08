@@ -154,6 +154,22 @@ class UnityRunTests(Files):
         problems, _ = unity.check_run("awaitable", str(self.dir / "job"), awaitable, SMOKE)
         self.assertEqual(len(problems), 2, problems)
 
+    def test_a_fixture_that_failed_in_its_teardown_fails_the_run(self):
+        u, d = self.base()
+        xml = nunit(u).replace("<test-run total", '<test-run result="Failed(Child)" total').replace(
+            '<test-run result="Failed(Child)" total="{}">'.format(len(u)),
+            '<test-run result="Failed(Child)" total="{}"><test-suite type="SetUpFixture" fullname="UnobservedExceptionFixture" '
+            'result="Failed" label="Error" site="TearDown"><failure><message><![CDATA[TearDown : NUnit.Framework.'
+            'AssertionException : 3 unobserved exception(s) reported during the run (gate 9, #54):\n  [UniTask] x]]>'
+            '</message></failure>'.format(len(u))).replace("</test-run>", "</test-suite></test-run>")
+        self.write("job/playmode-results.xml", xml)
+        self.write("job/editmode-results.xml", nunit([]))
+        problems = unity.check_run("unitask", str(self.dir / "job"), self.write("dotnet.xml", nunit(d)), SMOKE)[0]
+        self.assertEqual(problems, ["gate 9: playmode-results.xml: SetUpFixture UnobservedExceptionFixture failed in its "
+                                    "TearDown: TearDown : NUnit.Framework.AssertionException : 3 unobserved exception(s) "
+                                    "reported during the run (gate 9, #54):. The Unity runner passes a run in which no "
+                                    "test case failed; this step fails it"])
+
     def test_missing_results_fail(self):
         dotnet = self.write("dotnet.xml", nunit([]))
         self.assertIn("no results folder", unity.check_run("unitask", str(self.dir / "nothing"), dotnet, SMOKE)[0][0])

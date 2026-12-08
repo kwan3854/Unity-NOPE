@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Gates 10 and 11 of docs/testing/test-architecture.md, section 10: what a Unity run contains.
+"""Gates 10 and 11 of docs/testing/test-architecture.md, section 10: what a Unity run contains; and the part of
+gate 9 that the Unity runner misses.
 
   check_unity_test_set.py run --flavor unitask|awaitable --results-dir TestResults/<job> \
       --dotnet <NUnit XML of the .NET build of that flavor> --smoke dotnet/tests/unity-smoke-tests.json \
@@ -18,6 +19,10 @@
       Gate 11, smoke set: the run contains every smoke test of its flavor (the list in
       unity-smoke-tests.json), each passed, and no smoke test of the other flavor (that run compiled
       the wrong define).
+      Fixture failures (gate 9): a suite that failed in its SetUp or TearDown fails the job. The Unity
+      editor exits 0 when no test case failed, so a run whose UnobservedExceptionFixture fails its
+      teardown (test-run result="Failed(Child)", failed="0") passed the test step of the Mono jobs: the
+      seeded-leak run of #73 showed it. The IL2CPP player runner already failed such a run.
 
   check_unity_test_set.py sources --smoke dotnet/tests/unity-smoke-tests.json [--root DIR]
       In the .NET CI: the list names exactly the [UnityTest] methods of Assets/Tests/Suite/UnitySmoke, each
@@ -31,6 +36,7 @@ import json
 import os
 import re
 import sys
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_suite_sources  # noqa: E402
@@ -99,20 +105,36 @@ def check_sources(root, smoke):
 
 
 def unity_results(results_dir):
-    """{name: TestCase} over every <platform>-results.xml of a job, and problems."""
+    """({name: TestCase} over every <platform>-results.xml of a job, problems, fixture failures)."""
     if not os.path.isdir(results_dir):
-        return {}, ["{}: no results folder (the tests did not run)".format(results_dir)]
-    cases, problems = {}, []
+        return {}, ["{}: no results folder (the tests did not run)".format(results_dir)], []
+    cases, problems, fixtures = {}, [], []
     files = sorted(f for f in os.listdir(results_dir) if f.endswith("-results.xml"))
     if not files:
         problems.append("{}: no <platform>-results.xml".format(results_dir))
     for f in files:
+        path = os.path.join(results_dir, f)
         try:
-            for name, case in result_names.read_nunit(os.path.join(results_dir, f)).items():
+            for name, case in result_names.read_nunit(path).items():
                 cases[result_names.normalize(name)] = case
+            fixtures += fixture_failures(path)
         except Exception as e:  # noqa: BLE001 - a truncated file (ET.ParseError) must give a message, not a traceback
-            problems.append("{}: {}".format(os.path.join(results_dir, f), e))
-    return cases, problems
+            problems.append("{}: {}".format(path, e))
+    return cases, problems, fixtures
+
+
+def fixture_failures(path):
+    """Suites that failed in their own SetUp or TearDown (site), not through a child test."""
+    failures = []
+    for suite in ET.parse(path).getroot().iter("test-suite"):
+        if suite.get("result") == "Failed" and suite.get("site") not in (None, "Child"):
+            lines = [line.strip() for line in (suite.findtext("failure/message") or "").splitlines() if line.strip()]
+            # NUnit puts "One or more child tests were ignored" first when a child was skipped; the line that
+            # names the failure starts with the site ("TearDown : ...").
+            first = next((line for line in lines if line.startswith(suite.get("site") + " :")), lines[0] if lines else "(no message)")
+            failures.append("{}: {} {} failed in its {}: {}".format(
+                os.path.basename(path), suite.get("type"), suite.get("fullname"), suite.get("site"), first))
+    return failures
 
 
 def read_list(path):
@@ -120,7 +142,7 @@ def read_list(path):
 
 
 def check_run(flavor, results_dir, dotnet_path, smoke, legacy_path=None):
-    unity, problems = unity_results(results_dir)
+    unity, problems, fixtures = unity_results(results_dir)
     try:
         dotnet = read_list(dotnet_path)
         legacy = read_list(legacy_path) if legacy_path else {}
@@ -128,6 +150,11 @@ def check_run(flavor, results_dir, dotnet_path, smoke, legacy_path=None):
         return problems + ["cannot read the .NET test lists: {}".format(e)], []
     if problems:
         return problems, []
+
+    # Gate 9: the editor exits 0 when only a fixture's teardown failed.
+    for failure in fixtures:
+        problems.append("gate 9: {}. The Unity runner passes a run in which no test case failed; this step "
+                        "fails it".format(failure))
 
     # Gate 10.
     unity_set = {n for n, c in unity.items() if UNITY_ONLY not in c.categories}
@@ -199,7 +226,7 @@ def main(argv=None):
         if problems:
             return finish(title, problems, [])
         return finish(title, *check_sources(os.path.abspath(args.root), smoke))
-    title = "Gates 10 and 11 ({} run)".format(FLAVORS[args.flavor])
+    title = "Gates 9, 10 and 11 ({} run)".format(FLAVORS[args.flavor])
     if problems:
         return finish(title, problems, [])
     return finish(title, *check_run(args.flavor, args.results_dir, args.dotnet, smoke, args.legacy))

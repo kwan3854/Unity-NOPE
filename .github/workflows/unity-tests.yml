@@ -52,6 +52,8 @@ jobs:
     # DotnetOnly (TRX does not). A failing test does not fail this job: the .NET CI gates the tests, and the
     # list holds failed tests too. A missing XML (the build failed) fails it, and then the Unity jobs fail their
     # gate step for want of the list; they do not skip, since a skipped required check counts as passed.
+    # The same step fails a run in which a fixture failed in its SetUp or TearDown (gate 9: the unobserved-exception
+    # fixture fails in its TearDown), which the Unity editor reports as a pass when no test case failed.
     name: .NET test lists for the Unity gates (10, 11)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -181,7 +183,7 @@ jobs:
           name: dotnet-test-lists
           path: dotnet-test-lists
 
-      - name: Test-set equality and smoke set (gates 10, 11)
+      - name: Fixture failures, test-set equality and smoke set (gates 9, 10, 11)
         # Gate 10: the tests of this run are those of the .NET UniTask build, except UnityOnly / DotnetOnly.
         # Gate 11: the run contains every UniTask smoke test of dotnet/tests/unity-smoke-tests.json, each passed.
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
@@ -259,7 +261,7 @@ jobs:
           name: dotnet-test-lists
           path: dotnet-test-lists
 
-      - name: Test-set equality and smoke set (gates 10, 11)
+      - name: Fixture failures, test-set equality and smoke set (gates 9, 10, 11)
         # Gate 10: the tests of this run are those of the .NET Awaitable build, except UnityOnly / DotnetOnly; the legacy
         # tests, which on .NET only the UniTask build compiles, are matched against that build (--legacy).
         # Gate 11: the run contains every Awaitable smoke test of dotnet/tests/unity-smoke-tests.json, each passed.
@@ -329,7 +331,7 @@ jobs:
           name: dotnet-test-lists
           path: dotnet-test-lists
 
-      - name: Test-set equality and smoke set (gates 10, 11)
+      - name: Fixture failures, test-set equality and smoke set (gates 9, 10, 11)
         # Gate 10: the tests of this run are those of the .NET UniTask build, except UnityOnly / DotnetOnly.
         # Gate 11: the run contains every UniTask smoke test of dotnet/tests/unity-smoke-tests.json, each passed.
         if: ${{ !cancelled() && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}
@@ -406,7 +408,7 @@ jobs:
           name: dotnet-test-lists
           path: dotnet-test-lists
 
-      - name: Test-set equality and smoke set (gates 10, 11)
+      - name: Fixture failures, test-set equality and smoke set (gates 9, 10, 11)
         # Gate 10: the tests of this run are those of the .NET Awaitable build, except UnityOnly / DotnetOnly; the legacy
         # tests, which on .NET only the UniTask build compiles, are matched against that build (--legacy).
         # Gate 11: the run contains every Awaitable smoke test of dotnet/tests/unity-smoke-tests.json, each passed.
