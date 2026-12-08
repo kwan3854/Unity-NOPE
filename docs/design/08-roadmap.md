@@ -140,7 +140,7 @@ of the 2.0.0 release, and 1.x receives fixes for at least one minor cycle after 
 ## Differentiation track
 
 #45 asked for the measurable reasons to choose NOPE over CSharpFunctionalExtensions once Unity 7 runs on
-CoreCLR. Its answer is [`positioning.md`](positioning.md), and its items are filed as #81 to #93. This track
+CoreCLR. Its answer is `positioning.md` (landing in PR #94), and its items are filed as #81 to #93. This track
 links the two reports: where they overlap, what this audit adds, and where they differ. **The priorities here
 are not final**; the coordinator reconciles both reports.
 

@@ -75,6 +75,8 @@ unity/code-size.sh /tmp/NopeAuditProject "$UNITASK" "$UNITY" /tmp/NopeAuditOut
 #    copy /tmp/NopeAuditOut/il2cpp-code-size*.tsv to results/ (the maps are about 45 MB each and are not kept)
 
 # 6. Unity 7 CoreCLR player. A project opened with Unity 7 cannot go back to Unity 6, so it gets its own folder.
+#    Do not run two Unity 7000.0.0a23 batch builds concurrently on the same machine: concurrent builds hang in
+#    CompileScriptsForPlayerSync with no log output until serialized.
 #    Builds two players: one with -releaseCodeOptimization (three timing runs and the probes) and one without
 #    it, which shows that a batch-mode build is a Debug build by default (finding P-13).
 UNITY7=/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/MacOS/Unity

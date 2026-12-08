@@ -75,8 +75,8 @@ from it. Written for #41, part of the epic #40.
 | 5 | [Unity semantics](05-unity-semantics.md) | Destroyed objects, `default(Result)`, `ToString`, domain reload; U-1 to U-5 |
 | 6 | [Feature candidates](06-feature-candidates.md) | What to add, defer and drop, ranked by value against cost; F-1 to F-21 |
 | 7 | [Benchmark methodology](07-benchmark-methodology.md) | Scenarios, runtimes, regression gates; B-1 to B-8 |
-| 8 | [Roadmap](08-roadmap.md) | Milestones 1.5.0, 1.6.0, 2.0.0 and the differentiation track |
-| | [Positioning](positioning.md) | Comparison with CSharpFunctionalExtensions (written under #45) |
+| 8 | [Roadmap](08-roadmap.md) | Milestones 1.4.2, 1.5.0, 1.6.0, 2.0.0 and the differentiation track |
+| | `positioning.md` (PR #94) | Comparison with CSharpFunctionalExtensions (written under #45; lands when #94 merges) |
 | | [experiments/NopeAudit](experiments/NopeAudit/README.md) | Reproducible benchmarks and probes |
 
 Each finding states the mechanism, the evidence, the fix, and whether the fix is breaking.

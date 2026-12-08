@@ -24,12 +24,17 @@ rm -rf "$TARGET/Assets/Audit" "$TARGET/Assets/Audit.meta"
 mkdir -p "$TARGET/Assets/Audit" "$TARGET/Assets/Editor" "$TARGET/Packages" "$TARGET/ProjectSettings"
 
 # Written once: Unity adds its default packages to this file on first import, and they must stay the same for
-# every build that is compared.
+# every build that is compared. Copy the package into the throwaway project so Unity 7 does not write
+# NOPE.Runtime.gen.csproj into the repository's Packages/Unity-NOPE/Runtime folder.
 if [ ! -f "$TARGET/Packages/manifest.json" ]; then
+rm -rf "$TARGET/LocalPackages/Unity-NOPE"
+mkdir -p "$TARGET/LocalPackages"
+cp -R "$REPO/Packages/Unity-NOPE" "$TARGET/LocalPackages/Unity-NOPE"
+find "$TARGET/LocalPackages/Unity-NOPE" \( -name '*.gen.csproj' -o -name '*.gen.csproj.meta' \) -delete
 cat > "$TARGET/Packages/manifest.json" <<JSON
 {
   "dependencies": {
-    "com.kwanjoong.nope": "file:$REPO/Packages/Unity-NOPE",
+    "com.kwanjoong.nope": "file:../LocalPackages/Unity-NOPE",
     "com.cysharp.unitask": "file:$UNITASK"
   }
 }

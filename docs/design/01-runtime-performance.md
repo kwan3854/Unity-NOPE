@@ -349,9 +349,11 @@ with them:
 
 - `GetHashCode()` becomes `0`. Today it is not 0: a struct without fields falls back to `ValueType.GetHashCode`,
   which returned a different non-zero value in each run of a .NET 9 process (`1926265140`, then `1470755128`),
-  and the review of this document measured other non-zero values on .NET 9 and Unity Mono. So
+  and the reviews of this document measured other non-zero values on .NET 9 and Unity Mono. So
   `Unit.Value.GetHashCode()`, and the hash codes of `Result<Unit, E>` and `Maybe<Unit>` that include it, change.
-  Nothing may rely on a hash code across processes, and today's value is not even stable between runs.
+  Nothing may rely on a hash code across processes, and today's value is not even stable between runs. Because
+  `CONTRIBUTING.md` counts changed return values as breaking, a maintainer sign-off comment on #102 accepting the
+  hash-code change closes that policy check.
 - `EqualityComparer<Unit>.Default` becomes `GenericEqualityComparer<Unit>` (the point of the change),
   `unit.Equals(other)` binds to `Equals(Unit)`, `Unit` is `IEquatable<Unit>` and carries `IsReadOnlyAttribute`.
 - `unit == null` compiles (warning CS0472, always `false`) through the lifted `operator ==`, where today it is

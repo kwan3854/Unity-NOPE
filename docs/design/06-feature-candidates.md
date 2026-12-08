@@ -5,7 +5,7 @@ This document decides what to add, what to defer and what to drop. The inputs ar
 ecosystem review in [4. Ecosystem coexistence](04-ecosystem-coexistence.md), and the cost model below.
 
 Priorities that depend on the comparison with CSharpFunctionalExtensions are marked *differentiation* and are
-**not final**: #45 owns that analysis ([`positioning.md`](positioning.md)), and the coordinator reconciles both
+**not final**: #45 owns that analysis (`positioning.md`, landing in PR #94), and the coordinator reconciles both
 reports. The positioning work filed its items as #81 to #93 while this audit was running. Where one of them
 covers a candidate below, the candidate links to that issue and the audit's evidence is a comment there; the
 [roadmap](08-roadmap.md#differentiation-track) lists the overlaps and the points where the two reports differ.
