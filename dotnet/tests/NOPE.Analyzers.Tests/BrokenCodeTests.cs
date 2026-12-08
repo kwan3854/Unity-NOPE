@@ -1,0 +1,84 @@
+using NOPE.Analyzers.Tests.Kit;
+using NUnit.Framework;
+
+namespace NOPE.Analyzers.Tests
+{
+    /// <summary>
+    /// Code that does not compile. An editor runs the analyzers while somebody types, and a build runs
+    /// them next to the compiler errors, so they meet names that do not resolve and statements that are
+    /// not finished. An analyzer that throws there is reported by the compiler as AD0001 and switched
+    /// off; <see cref="AnalyzerCase.Run"/> fails on that. What can still be seen is still reported.
+    /// </summary>
+    [TestFixture]
+    public class BrokenCodeTests
+    {
+        [Test]
+        public void BrokenCode_NamesThatDoNotResolve_AreNotReported()
+        {
+            // No using for System or System.Threading.Tasks: Task and Exception are error types here,
+            // with the same names as the types that the rules look for.
+            AnalyzerCase.Of(@"
+using NOPE.Runtime.Core.Result;
+
+public class Game
+{
+    Result<int, string> Save() => throw null;
+    Task<Result<int, string>> SaveAsync() => throw null;
+    UniTask<Result<int, string>> SaveUniTask() => throw null;
+
+    void M()
+    {
+        Missing();
+        this.Missing();
+        Missing<Result<int, string>>();
+        Save().Missing();
+        SaveAsync();
+        SaveUniTask();
+        Unknown.Save();
+    }
+
+    async void N()
+    {
+        try { await SaveAsync(); }
+        catch (Exception) { }
+
+        try { await SaveAsync(); }
+        catch (Missing) { }
+
+        try { await SaveAsync(); }
+        catch (Missing.Exception) { }
+    }
+}
+").NotCompiling().Verify();
+        }
+
+        [Test]
+        public void BrokenCode_StatementsAroundAnError_AreStillReported()
+        {
+            AnalyzerCase.Of(World.With(@"
+    void M()
+    {
+        Missing();
+        Save(); // expect NOPE001
+        Save() // expect NOPE001
+    }
+
+    async Task N()
+    {
+        try { await Missing(); }
+        catch (Exception) { } // expect NOPE002
+
+        try { await SaveAsync(); }
+        catch (Exception) { Missing(); } // expect NOPE002
+    }")).NotCompiling().Verify();
+        }
+
+        [Test]
+        public void BrokenCode_CaseThatCompiles_Fails()
+        {
+            var failure = Assert.Throws<AssertionException>(() => AnalyzerCase.Of("class C { }").NotCompiling().Run());
+
+            StringAssert.Contains("compiles, and the case says it does not", failure.Message);
+        }
+    }
+}

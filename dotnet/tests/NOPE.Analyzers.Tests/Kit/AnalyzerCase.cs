@@ -24,7 +24,8 @@ namespace NOPE.Analyzers.Tests.Kit
     ///
     /// <see cref="Run"/> never lets a broken case pass for a clean one: it fails when the analyzed code
     /// does not compile, when the compiler cannot load the analyzers, when an analyzer throws, and when a
-    /// diagnostic that is not a NOPE rule comes back.
+    /// diagnostic that is not a NOPE rule comes back. A case that is about code with errors says so with
+    /// <see cref="NotCompiling"/>, and then it fails when the code does compile.
     /// </summary>
     internal sealed class AnalyzerCase
     {
@@ -37,6 +38,7 @@ namespace NOPE.Analyzers.Tests.Kit
         private LanguageVersion _language = LanguageVersion.CSharp9;
         private ImmutableArray<string> _defines = ImmutableArray<string>.Empty;
         private ImmutableArray<DiagnosticAnalyzer> _analyzers;
+        private bool _notCompiling;
 
         private AnalyzerCase()
         {
@@ -90,6 +92,13 @@ namespace NOPE.Analyzers.Tests.Kit
         }
 
         /// <summary>Other analyzers than the shipped ones: only for the tests of this class.</summary>
+        /// <summary>The code has compiler errors, as code has while somebody types it. The analyzers run on it all the same.</summary>
+        public AnalyzerCase NotCompiling()
+        {
+            _notCompiling = true;
+            return this;
+        }
+
         public AnalyzerCase AnalyzedBy(params DiagnosticAnalyzer[] analyzers)
         {
             _analyzers = analyzers.ToImmutableArray();
@@ -109,7 +118,8 @@ namespace NOPE.Analyzers.Tests.Kit
             var compilation = Compile();
             var compilerDiagnostics = compilation.GetDiagnostics();
             var errors = compilerDiagnostics.Where(diagnostic => diagnostic.DefaultSeverity == DiagnosticSeverity.Error).ToList();
-            if (errors.Count != 0) Assert.Fail("The analyzed code does not compile:\n" + string.Join("\n", errors.Select(Invariant)) + "\n\n" + Numbered());
+            if (_notCompiling && errors.Count == 0) Assert.Fail("The analyzed code compiles, and the case says it does not:\n\n" + Numbered());
+            if (!_notCompiling && errors.Count != 0) Assert.Fail("The analyzed code does not compile:\n" + string.Join("\n", errors.Select(Invariant)) + "\n\n" + Numbered());
 
             var analyzers = _analyzers.IsDefault ? Shipped.Analyzers() : _analyzers;
             var exceptions = new ConcurrentQueue<string>();

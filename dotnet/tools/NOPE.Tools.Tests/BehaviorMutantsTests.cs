@@ -106,7 +106,7 @@ namespace NOPE.Tools.Tests
             // D15: review of PR #124 (mutant M11). B11, B12, D16, E09-E12, F11, G09, G10: issue #67.
             // B13-B15, D17-D20, F12, F13, G11, G12: issue #64. F02A, CF01-CF28: issue #69.
             // A30, A31, B30, B31, C30, C31, D30, D31, E30-E32, F30-F32: issue #65.
-            // A50-A55, B50, C50, E50, F50, F51: issue #68. KA01-KA15: issue #146 (the analyzers of the package).
+            // A50-A55, B50, C50, E50, F50, F51: issue #68. KA01-KA18: issue #146 (the analyzers of the package).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -119,7 +119,7 @@ namespace NOPE.Tools.Tests
                     "CF11", "CF12", "CF13", "CF14", "CF15", "CF16", "CF17", "CF18", "CF19", "CF20",
                     "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28",
                     "KA01", "KA02", "KA03", "KA04", "KA05", "KA06", "KA07", "KA08", "KA09", "KA10",
-                    "KA11", "KA12", "KA13", "KA14", "KA15",
+                    "KA11", "KA12", "KA13", "KA14", "KA15", "KA16", "KA17", "KA18",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }

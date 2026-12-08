@@ -51,9 +51,10 @@
 9. [异步支持](#异步支持)
     - [NOPE_UNITASK 与 NOPE_AWAITABLE](#nope_unitask-与-nope_awaitable)
     - [同步 ↔ 异步桥接](#同步--异步桥接)
-10. [使用示例](#使用示例)
-11. [API参考](#api参考)
-12. [许可证](#许可证)
+10. [分析器](#分析器)
+11. [使用示例](#使用示例)
+12. [API参考](#api参考)
+13. [许可证](#许可证)
 
 ---
 
@@ -772,6 +773,62 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 ```
 
 这样你可以无缝地将同步步骤链接到异步步骤。类似地，我们也提供了**异步结果 + 同步转换**的重载。
+
+---
+
+## 分析器
+
+包内附带两个 Roslyn 分析器（`Runtime/Analyzers/NOPE.Analyzers.dll`）。无需安装：Unity 会在引用 `NOPE.Runtime` 的程序集中运行它们，Unity 2022.3、6000.0、6000.6 和 Unity 7 alpha 都能加载。不引用 `NOPE.Runtime` 的程序集不会收到任何报告，DLL 也不会被复制到播放器构建中。
+
+| 规则 | 报告的内容 |
+|---|---|
+| `NOPE001` | 语句丢弃了 `Result<T, E>`，失败会因此消失。结果包在 `Task`、`ValueTask`、`UniTask` 或 `Awaitable` 中时同样报告，无论是否 `await`。 |
+| `NOPE002` | 含有 `await` 的 `try` 块后面跟着 `catch (Exception)` 或不带类型的 `catch`。取消被等待的操作会抛出 `OperationCanceledException`，而这个 catch 把它当作普通失败处理。 |
+
+```csharp
+Save(data);                         // NOPE001
+await SaveAsync(data);              // NOPE001
+store?.Save(data);                  // NOPE001
+
+_ = Save(data);                     // 没问题：显式丢弃
+return Save(data);                  // 没问题
+Log(Save(data));                    // 没问题：作为参数传递
+Save(data).Match(ok => 1, e => 0);  // 没问题：链的最后一个值不是 Result
+
+try { await LoadAsync(token); }
+catch (Exception e) { return e.Message; }   // NOPE002: 被取消的加载变成了失败
+
+try { await LoadAsync(token); }
+catch (OperationCanceledException) { throw; }
+catch (Exception e) { return e.Message; }   // 没问题
+
+try { await LoadAsync(token); }
+catch (Exception e) when (!(e is OperationCanceledException)) { return e.Message; }   // 没问题
+```
+
+**有意不报告的情况。**
+
+- `NOPE001`：`_ = 调用`、赋值、`return`、参数，以及最后一个调用返回其他值的链（`Match`、`TryGetValue` 等）。不查找包在其他值里的结果（元组、数组、`Maybe<Result<T, E>>`）。`Maybe<T>` 和其他库的结果类型不在范围内。
+- `NOPE002`：带任何 `when` 筛选器的 catch；前面已有 `catch (OperationCanceledException)` 的 catch；重新抛出或检查取消的 catch 块（`OperationCanceledException`、`IsCancellationRequested`、`ThrowIfCancellationRequested`、UniTask 的 `IsOperationCanceledException()`）；自身没有 `await` 的 `try` 块；更窄的 catch，例如 `catch (IOException)`。
+
+**严重级别。** 两条规则默认都是 `Info`。Unity 控制台不显示它们，即使项目把警告视为错误，它们也不会让编译失败：用 NOPE 1.5.0 能编译的项目照样能编译。会运行项目分析器的 IDE 把它们显示为建议。要在 Unity 控制台中看到它们，请用 ruleset 文件提高级别：
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<RuleSet Name="NOPE" ToolsVersion="15.0">
+  <Rules AnalyzerId="NOPE.Analyzers" RuleNamespace="NOPE.Analyzers">
+    <Rule Id="NOPE001" Action="Warning" />
+    <Rule Id="NOPE002" Action="Warning" />
+  </Rules>
+</RuleSet>
+```
+
+- `Assets/Default.ruleset` 作用于项目的所有程序集。放在 `.asmdef` 旁边的 `.ruleset` 文件只作用于该程序集，并在该程序集中取代 `Default.ruleset`。
+- `Action` 可以是 `Error`、`Warning`、`Info`、`Hidden` 或 `None`（关闭）。
+- 如果程序集使用 `-warnaserror+` 编译（`.asmdef` 旁边的 `csc.rsp`），提高到 `Warning` 的规则会在每个报告处让编译失败。`csc.rsp` 中的 `-warnaserror+:NOPE001,NOPE002` 只把这两条规则变成错误，即使它们处于默认级别。
+- 在 Unity 6 及更高版本中，`Assets/Default.globalconfig` 也能做同样的设置：第一行写 `is_global = true`，然后写 `dotnet_diagnostic.NOPE001.severity = warning`。
+
+**只抑制一处。** 用 `#pragma warning disable NOPE001` 包住相关行，或在成员上加 `[SuppressMessage("Reliability", "NOPE001")]`。`csc.rsp` 中的 `-nowarn:NOPE001,NOPE002` 会在该程序集中关闭这两条规则。
 
 ---
 

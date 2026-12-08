@@ -97,6 +97,39 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
+        public void Coverage_Read_TakesAFileNameRelativeToTheSourcesOfTheReport()
+        {
+            // coverlet names the files of an assembly relative to their common directory, which it lists as a source.
+            var report = Path.Combine(_directory, "coverage.cobertura.xml");
+            File.WriteAllText(
+                report,
+                "<coverage><sources><source>/nowhere/</source><source>" + Path.Combine(_directory, "src", "Sub") + Path.DirectorySeparatorChar + "</source></sources>"
+                + "<packages><package><classes><class name=\"A\" filename=\"A.cs\"><methods /><lines>"
+                + "<line number=\"3\" hits=\"1\" branch=\"False\" />"
+                + "</lines></class></classes></package></packages></coverage>");
+
+            var counts = Coverage.Read(report, _sources);
+
+            Assert.That(counts.Keys.Select(key => key.ToString()), Is.EqualTo(new[] { "Sub/A.cs [none]" }));
+        }
+
+        [Test]
+        public void Coverage_Read_FindsARelativeFileNameOfAnotherCheckoutByItsTail()
+        {
+            var report = Path.Combine(_directory, "coverage.cobertura.xml");
+            File.WriteAllText(
+                report,
+                "<coverage><sources><source>/another/checkout/src/Sub/</source></sources>"
+                + "<packages><package><classes><class name=\"A\" filename=\"A.cs\"><methods /><lines>"
+                + "<line number=\"3\" hits=\"0\" branch=\"False\" />"
+                + "</lines></class></classes></package></packages></coverage>");
+
+            var counts = Coverage.Read(report, _sources);
+
+            Assert.That(counts.Keys.Select(key => key.ToString()), Is.EqualTo(new[] { "Sub/A.cs [none]" }));
+        }
+
+        [Test]
         public void Coverage_Print_ShowsARangeWhenRunsDiffer()
         {
             var key = new SourceKey("A.cs", BuildRegions.UniTask);

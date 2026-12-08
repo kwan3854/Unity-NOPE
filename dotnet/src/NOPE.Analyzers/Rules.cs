@@ -10,8 +10,9 @@ namespace NOPE.Analyzers
         ///
         /// It is Info because the rules arrive in a minor release (#146): a project that compiled with
         /// NOPE 1.5.0 must still compile, also when it treats warnings as errors. The compiler never
-        /// raises an Info diagnostic to an error and does not print it, so nothing changes for a project
-        /// until it asks for the rules (a ruleset or .globalconfig line; README, "Analyzers").
+        /// raises an Info diagnostic to an error, and it prints one only in a build that writes an error
+        /// log (-errorlog). So nothing changes for a project until it asks for the rules (a ruleset or
+        /// .globalconfig line; README, "Analyzers").
         /// Changing this value is the maintainer's decision.
         /// </summary>
         public const DiagnosticSeverity DefaultSeverity = DiagnosticSeverity.Info;

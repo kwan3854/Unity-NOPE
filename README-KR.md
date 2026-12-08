@@ -51,9 +51,10 @@
 9. [비동기 지원](#비동기-지원)
     - [NOPE_UNITASK 또는 NOPE_AWAITABLE](#nope_unitask-또는-nope_awaitable)
     - [동기 ↔ 비동기 연결](#동기--비동기-연결)
-10. [사용 예제](#사용-예제)
-11. [API 참조](#api-참조)
-12. [라이선스](#라이선스)
+10. [분석기](#분석기)
+11. [사용 예제](#사용-예제)
+12. [API 참조](#api-참조)
+13. [라이선스](#라이선스)
 
 ---
 
@@ -774,6 +775,62 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 ```
 
 따라서 동기 단계를 비동기 단계로 원활하게 체이닝할 수 있습니다. 마찬가지로 **asyncResult + sync transform** 오버로드도 있습니다.
+
+---
+
+## 분석기
+
+패키지에는 Roslyn 분석기 두 개가 들어 있습니다(`Runtime/Analyzers/NOPE.Analyzers.dll`). 따로 설치할 것은 없습니다. Unity가 `NOPE.Runtime`을 참조하는 어셈블리에서 분석기를 실행하며, Unity 2022.3, 6000.0, 6000.6, Unity 7 알파에서 로드됩니다. `NOPE.Runtime`을 참조하지 않는 어셈블리에서는 아무것도 보고하지 않고, DLL은 플레이어 빌드에 포함되지 않습니다.
+
+| 규칙 | 보고하는 것 |
+|---|---|
+| `NOPE001` | 문장이 `Result<T, E>`를 버려서 실패가 사라지는 경우. 결과가 `Task`, `ValueTask`, `UniTask`, `Awaitable` 안에 있어도, `await` 여부와 관계없이 보고합니다. |
+| `NOPE002` | `await`가 있는 `try` 블록 뒤에 `catch (Exception)` 또는 타입 없는 `catch`가 오는 경우. 작업을 취소하면 `OperationCanceledException`이 발생하는데, 이 catch가 그것을 일반 실패처럼 처리합니다. |
+
+```csharp
+Save(data);                         // NOPE001
+await SaveAsync(data);              // NOPE001
+store?.Save(data);                  // NOPE001
+
+_ = Save(data);                     // 괜찮음: 버린다는 것을 명시
+return Save(data);                  // 괜찮음
+Log(Save(data));                    // 괜찮음: 인자로 전달
+Save(data).Match(ok => 1, e => 0);  // 괜찮음: 체인의 마지막 값이 Result가 아님
+
+try { await LoadAsync(token); }
+catch (Exception e) { return e.Message; }   // NOPE002: 취소된 로드가 실패로 바뀜
+
+try { await LoadAsync(token); }
+catch (OperationCanceledException) { throw; }
+catch (Exception e) { return e.Message; }   // 괜찮음
+
+try { await LoadAsync(token); }
+catch (Exception e) when (!(e is OperationCanceledException)) { return e.Message; }   // 괜찮음
+```
+
+**일부러 보고하지 않는 것.**
+
+- `NOPE001`: `_ = 호출`, 대입, `return`, 인자, 마지막 호출이 다른 값을 반환하는 체인(`Match`, `TryGetValue` 등). 다른 값 안에 들어 있는 결과(튜플, 배열, `Maybe<Result<T, E>>`)는 찾지 않습니다. `Maybe<T>`와 다른 라이브러리의 결과 타입은 대상이 아닙니다.
+- `NOPE002`: `when` 필터가 있는 catch, 앞에 `catch (OperationCanceledException)`이 있는 catch, 다시 던지거나 취소를 확인하는 catch 블록(`OperationCanceledException`, `IsCancellationRequested`, `ThrowIfCancellationRequested`, UniTask의 `IsOperationCanceledException()`), 자체 `await`가 없는 `try` 블록, `catch (IOException)`처럼 더 좁은 catch.
+
+**심각도.** 두 규칙의 기본값은 `Info`입니다. Unity 콘솔에 표시되지 않고, 경고를 오류로 처리하는 프로젝트에서도 컴파일을 실패시키지 않습니다. NOPE 1.5.0으로 컴파일되던 프로젝트는 그대로 컴파일됩니다. 프로젝트의 분석기를 실행하는 IDE에서는 제안으로 보입니다. Unity 콘솔에서 보려면 ruleset 파일로 심각도를 올리세요.
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<RuleSet Name="NOPE" ToolsVersion="15.0">
+  <Rules AnalyzerId="NOPE.Analyzers" RuleNamespace="NOPE.Analyzers">
+    <Rule Id="NOPE001" Action="Warning" />
+    <Rule Id="NOPE002" Action="Warning" />
+  </Rules>
+</RuleSet>
+```
+
+- `Assets/Default.ruleset`은 프로젝트의 모든 어셈블리에 적용됩니다. `.asmdef` 옆의 `.ruleset` 파일은 그 어셈블리에만 적용되며, 그 어셈블리에서는 `Default.ruleset`을 대신합니다.
+- `Action`은 `Error`, `Warning`, `Info`, `Hidden`, `None`(끔) 중 하나입니다.
+- 어셈블리를 `-warnaserror+`로 컴파일한다면(`.asmdef` 옆의 `csc.rsp`), `Warning`으로 올린 규칙은 보고하는 곳마다 컴파일을 실패시킵니다. `csc.rsp`의 `-warnaserror+:NOPE001,NOPE002`는 기본 심각도에서도 이 두 규칙만 오류로 만듭니다.
+- Unity 6 이상에서는 `Assets/Default.globalconfig`로도 같은 설정을 할 수 있습니다. 첫 줄에 `is_global = true`, 그다음 줄에 `dotnet_diagnostic.NOPE001.severity = warning`을 씁니다.
+
+**한 곳만 억제하기.** 해당 줄을 `#pragma warning disable NOPE001`로 감싸거나 멤버에 `[SuppressMessage("Reliability", "NOPE001")]`을 붙입니다. `csc.rsp`의 `-nowarn:NOPE001,NOPE002`는 그 어셈블리에서 규칙을 끕니다.
 
 ---
 

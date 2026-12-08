@@ -260,3 +260,30 @@ These are compile-time properties of the 1.4.1 signatures, recorded because test
 | #61 | Synchronous `Choose` validates lazily and differs from the eager asynchronous `Choose` (argument checks at the call since 1.5.0; lazy / eager difference unchanged) | `bug` |
 | #62 | Inventory of API and behavior quirks pinned by this contract (null → `None`, messages, parameter names, generic parameter order, `Unit`, `ToString`) | `design`, `breaking-change`, `needs-approval` |
 | #78 | UniTask flavor: a thrown `OperationCanceledException` is replaced by a new instance unless the method has suspended; `MapSafe` / `BindSafe` hand a copy to the handler | `bug`, `breaking-change`, `needs-approval` |
+
+## 12. Analyzers (added by #146)
+
+The package ships `Runtime/Analyzers/NOPE.Analyzers.dll` with two diagnostics. They are not members of the runtime API, so they have no row in §2 to §7; these sentences are their contract. Each one is asserted by a test in `dotnet/tests/NOPE.Analyzers.Tests`, which runs the shipped assembly on the three compilers Unity brings (Roslyn 3.8.0, 4.3.1, 5.6.0). The ones marked **U** are also asserted in Unity by the probe assemblies in `Assets/Tests/AnalyzerProbe` (compile log and EditMode tests).
+
+### Both rules
+
+- **AN1. Reach.** A rule reports only in a compilation that references an assembly named `NOPE.Runtime` (case-sensitive) that declares `NOPE.Runtime.Core.Result.Result<T, E>`. Everywhere else it registers no action and reports nothing: an assembly without that reference, `NOPE.Runtime` itself, an assembly that only references a referencer, and a compilation that declares a type of the same full name itself. **U**
+- **AN2. Default severity.** `Info`, enabled, category `Reliability`. At that severity the compiler prints nothing to its output and `-warnaserror+` does not turn a finding into an error; a build that writes an error log (`-errorlog`) prints the findings as `info` lines and still succeeds. **U** Raised to `Warning` by a ruleset or a global config, a finding is a warning, and an error under `-warnaserror+`; `-warnaserror+:NOPE001,NOPE002` makes the findings errors at any severity; `-nowarn` and the action `None` remove them.
+- **AN3. Suppression.** `#pragma warning disable` and `[SuppressMessage]` suppress a finding. Generated code is not analyzed.
+- **AN4. Load.** The assembly references Microsoft.CodeAnalysis 3.8.0, `System.Collections.Immutable` and `netstandard`, nothing else; its analyzers run concurrently.
+- **AN5. Code with errors.** The rules run on code that does not compile and do not throw there. A name that does not resolve is never taken for the type it is spelled like (`Task`, `Exception` without their `using`), and a statement next to an error, or one that lacks its semicolon, is reported as usual.
+
+### `NOPE001`: a result is ignored
+
+- **AN6. Reported** when an expression statement is a call, an `await` or a `?.` call whose value is a `Result<T, E>`, or a `Task<…>`, `ValueTask<…>`, `UniTask<…>` or `Awaitable<…>` of one, nested to any depth. The callee does not matter (method, interface member, delegate, local function, extension method in a chain), and neither does the place of the statement: an expression-bodied `void` member, a lambda converted to a delegate without a return value, a top-level statement, a constructor, an accessor. **U**
+- **AN7. Place and message.** The finding covers the dropped expression, without the semicolon. The message names the constructed result type and the member the value came from (`await SaveAsync().ConfigureAwait(false)` names `SaveAsync`).
+- **AN8. Not reported:** `_ = call`; an assignment; a `return`; an argument; a chain whose last call returns something that is not a result (`Match`, `TryGetValue`); a lambda that returns the result; `Forget()` on a `UniTask`. **U**
+- **AN9. Not looked for:** a result inside any other type (a tuple, an array, `Maybe<Result<T, E>>`, `ConfiguredTaskAwaitable<…>` that is not awaited); `new` expressions; `Maybe<T>`; a type named `Result`, `Task`, `ValueTask`, `UniTask` or `Awaitable` in another namespace or assembly.
+
+### `NOPE002`: a catch swallows cancellation
+
+- **AN10. Reported** on a catch clause without a `when` filter whose type is `System.Exception` (also through an alias) or absent, when its `try` block awaits (`await`, `await foreach`, `await using`, at any depth, but not inside a lambda or a local function), no earlier clause of the same `try` takes cancellation, and its block neither throws nor looks at cancellation. **U**
+- **AN11. Takes cancellation:** an earlier clause that catches exactly `System.OperationCanceledException`, or whose filter looks at cancellation. An earlier `catch (TaskCanceledException)` or `catch (InvalidOperationException)` does not, and neither does a later clause.
+- **AN12. Looks at cancellation:** the code names `OperationCanceledException` or a type derived from it, reads `IsCancellationRequested` or calls `ThrowIfCancellationRequested` on a `CancellationToken` or a `CancellationTokenSource`, or calls UniTask's `IsOperationCanceledException()`. Members of the same names on other types do not count; code inside a lambda of the catch block does not count, and neither does a `throw` there.
+- **AN13. Place.** The finding covers the `catch` keyword. Each `try` statement is judged on its own, also when it is nested in another `try`, `catch` or `finally`.
+- **AN14. Not reported:** a catch with any `when` filter; a narrower catch (`catch (IOException)`, `catch (SystemException)`); a type named `Exception` in another namespace; a `try` block whose only awaits are in its `catch` or `finally`, or inside a lambda or a local function; a `foreach` or `using` without `await`. **U**

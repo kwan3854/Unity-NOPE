@@ -226,6 +226,58 @@ public class Level
         }
 
         [Test]
+        public void SwallowedCancellation_MembersOfTheSameNameOnOtherTypes_AreNotALookAtCancellation()
+        {
+            Check.Source(World.Usings + @"
+namespace Mine
+{
+    public class Job
+    {
+        public bool IsCancellationRequested => false;
+        public void ThrowIfCancellationRequested() { }
+    }
+
+    public static class Extensions
+    {
+        public static bool IsOperationCanceledException(this Exception e) => false;
+    }
+
+    public class Service
+    {
+        Task Work() => Task.CompletedTask;
+
+        async Task A(Job job)
+        {
+            try { await Work(); }
+            catch (Exception) // expect NOPE002
+            {
+                if (job.IsCancellationRequested) return;
+            }
+        }
+
+        async Task B(Job job)
+        {
+            try { await Work(); }
+            catch (Exception) // expect NOPE002
+            {
+                job.ThrowIfCancellationRequested();
+            }
+        }
+
+        async Task C()
+        {
+            try { await Work(); }
+            catch (Exception e) // expect NOPE002
+            {
+                if (e.IsOperationCanceledException()) return;
+            }
+        }
+    }
+}
+");
+        }
+
+        [Test]
         public void SwallowedCancellation_CatchBlockThatOnlyLogs_IsReported()
         {
             Check.Members(@"
@@ -238,7 +290,8 @@ public class Level
             Log(token);
             Func<Exception> later = () => throw new InvalidOperationException();
             void Rethrow() { throw e; }
-            Log(later); Log((Action)Rethrow);
+            Func<bool> cancelled = () => token.IsCancellationRequested;
+            Log(later); Log((Action)Rethrow); Log(cancelled);
         }
     }");
         }
