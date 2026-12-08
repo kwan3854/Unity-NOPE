@@ -65,7 +65,10 @@ namespace NOPE.Tests.Suite.Laws
             Assert.That(equalPairs, Is.GreaterThan(0), "no equal pair was drawn");
         }
 
-        /// <summary>Equal exactly when in the same state with payloads equal by EqualityComparer.Default.</summary>
+        /// <summary>
+        /// Equal exactly when in the same state with payloads equal by EqualityComparer.Default; with one payload type,
+        /// a success is never equal to a failure with an equal payload.
+        /// </summary>
         [Test]
         public void Equality_Result_IsEqualExactlyWhenStateAndPayloadAreEqual()
         {
@@ -80,7 +83,17 @@ namespace NOPE.Tests.Suite.Laws
                 if (expected) equalPairs++;
             }).AssertInputs(0xCE36C5FA0D81030CUL);
 
+            var equalPayloadsInOtherStates = 0;
+            Property.Check(LawInputs.FewResultIntInt, LawInputs.FewResultIntInt, (a, b) =>
+            {
+                var aPayload = a.IsSuccess ? a.Value : a.Error;
+                var bPayload = b.IsSuccess ? b.Value : b.Error;
+                Expect.Equal(a.Equals(b), a.IsSuccess == b.IsSuccess && aPayload == bPayload, "a.Equals(b)");
+                if (a.IsSuccess != b.IsSuccess && aPayload == bPayload) equalPayloadsInOtherStates++;
+            }).AssertInputs(0xC96B5341746A4582UL);
+
             Assert.That(equalPairs, Is.GreaterThan(0), "no equal pair was drawn");
+            Assert.That(equalPayloadsInOtherStates, Is.GreaterThan(0), "no success and failure with equal payloads were drawn");
         }
 
         [Test]

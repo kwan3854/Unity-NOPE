@@ -32,6 +32,12 @@ namespace NOPE.Tests.Suite.Laws
         /// </summary>
         public static readonly Gen<Result<string, int>> FewResultStrInt = Gens.Result(Gens.OneOf<string>(null, "", "a"), Gens.OneOf(0, 1));
 
+        /// <summary>
+        /// The value and the error have one type, so a success and a failure can carry equal payloads (and have equal
+        /// hash codes, #62) without being equal.
+        /// </summary>
+        public static readonly Gen<Result<int, int>> FewResultIntInt = Gens.Result(Gens.OneOf(0, 1), Gens.OneOf(0, 1));
+
         /// <summary>Few distinct values; From(0) has the hash code of None and is not equal to it.</summary>
         public static readonly Gen<Maybe<int>> FewMaybeInt = Gens.Maybe(Gens.OneOf(0, 1, 2));
 
