@@ -100,17 +100,30 @@ A change is an improvement only if it is not worse in either. `BdnProgram.cs` im
 
 The mixed number is not a constant, and repeating one fixed execution order does not average it out. Dynamic
 PGO devirtualizes a shared generic instantiation for whichever call site profiles it first: in a fixed order
-that bias repeats within 3% from process to process (the #114 review reproduced S2 at 1.90–2.02× in the
-documented order, 0.46–0.51× with variants reversed, and 0.98–1.03× with scenarios reversed, on both .NET 9
-and the Unity 7 player). Even within one order, `next` measured 2.65, 2.64 and 2.08 ns in S6 across three
-processes. Two rules follow:
+that bias repeats within 3% from process to process (the #114 review reproduced S2 at 1.90–2.21× in the
+documented order — 1.90–1.98× on .NET 9 and 2.16–2.21× on the Unity 7 player — 0.46–0.51× with variants
+reversed, and 0.98–1.03× with scenarios reversed). Even within one order, `next` measured 2.65, 2.64 and
+2.08 ns in S6 across three processes. Two rules follow:
 
-1. **Vary execution order in mixed mode.** Run mixed mode in both scenario orders and both variant orders (or
-   with a shuffled order per process across at least three processes), and report and gate on the **range**
-   across orders. Until mixed mode gates on order ranges, only isolated-mode timing blocks on a quiet runner.
-2. **Include a many-call-site scenario.** Add a scenario with 12–24 distinct methods per combinator (distinct
-   lambdas, both `Result<int, enum>` and `Result<class, string>`), where no single delegate target dominates
-   the PGO profile.
+1. **Fixed, documented orders; geometric mean over variant orders; gate on the worse scenario order.**
+   - Run mixed mode in **fixed, documented orders only** — never unseeded random shuffles that a pull request
+     could re-roll:
+     - **Scenario orders:** catalogue order and reversed (or fixed seeds committed to the repository, identical
+       for baseline and candidate).
+     - **Variant orders:** baseline-first and candidate-first (applies to both harnesses, including
+       BenchmarkDotNet mixed mode whose setup warms cases in catalogue order).
+   - **Cancel warm-up bias:** for each scenario and each scenario order, compute the **geometric mean** of the
+     `candidate / baseline` time ratio over the two variant orders. In the #114 review's data this cancels the
+     first-warmer bias cleanly (S2 .NET 9: `2.02×` and `0.50×` → `1.00×`; S2 Unity 7: `2.17×` and `0.46×` →
+     `1.00×`; S4: `0.85×` and `1.19×` → `1.01×`).
+   - **Gate statistic:** compare the **worse of the two scenario orders** (using its geometric-mean ratio over
+     variant orders) against the existing 5% and 0.5 ns thresholds (real regressions like S3 on .NET 9 at
+     `0.89–0.92×` / ~1.4 ns still trip it, while S1 100% ok reversed at `0.95×` / 0.2 ns does not).
+   - Until mixed mode implements this fixed-order geometric-mean rule on a quiet runner, only isolated-mode
+     timing blocks.
+2. **Include a many-call-site scenario and gate it the same way.** Add a scenario with 12–24 distinct methods
+   per combinator (distinct lambdas, both `Result<int, enum>` and `Result<class, string>`), where no single
+   delegate target dominates the PGO profile, gated with the same fixed-order geometric-mean statistic.
 
 ### B-5. Three runtimes, five configurations
 
@@ -201,10 +214,11 @@ reaches the same conclusion for its own timing gate.
   the synchronous fast path, where every source is pending. Such a scenario may be slower if all of these hold:
   1. The pull request names the scenario as the change's worst case and says what the extra work is.
   2. It shows the scenario on **every** configuration of [B-5](#b-5-three-runtimes-five-configurations), not
-     only CoreCLR — and in CoreCLR mixed mode across both execution orders (or shuffled orders) so the bound
-     does not depend on warm-up order — and against the last release the slowdown is at most **15%** on each
-     CoreCLR configuration and within the 10% Mono and IL2CPP gate of the table above, which no way past this
-     gate relaxes.
+     only CoreCLR — and in CoreCLR mixed mode using the [B-4](#b-4-coreclr-results-are-reported-in-two-modes)
+     statistic (fixed documented orders, geometric mean over the two variant orders, taking the worse of the two
+     scenario orders) so the recorded bound does not depend on warm-up order and cannot be re-rolled — and
+     against the last release the slowdown is at most **15%** on each CoreCLR configuration and within the 10%
+     Mono and IL2CPP gate of the table above, which no way past this gate relaxes.
   3. The scenarios the change is for are faster on every configuration, by a larger percentage than the worst
      case loses on that configuration.
   4. The bound is recorded in the benchmark baseline next to the scenario, so a later pull request cannot add
@@ -219,8 +233,8 @@ A2 is 10% slower in an isolated .NET 9 process, 1.13–1.15× faster in document
 slower (0.95×) with scenarios reversed, 0.99–1.10× across five clean Unity 7 CoreCLR player processes in all
 orders (an earlier single Unity 7 run that showed 56% slower was machine load, with a disturbed calibration
 loop and S3 drop), 0.98–1.00× on Mono, 0.95–1.01× on IL2CPP *Faster runtime* (*Release*, 0.96–1.02× under
-*Master*), and 10% faster on *Faster (smaller) builds*. Meanwhile A1 and A3 win everywhere (A1: 1.28–2.09×
-across runtimes and orders, 1.47× under IL2CPP *Master*; A3: 1.23–1.42× in Unity 7 and 1.3–1.6× elsewhere). It
+*Master*), and 10% faster on *Faster (smaller) builds*. Meanwhile A1 and A3 win everywhere (A1: 1.28–2.11×
+across runtimes and orders, 1.47× under IL2CPP *Master*; A3: 1.23–1.42× in Unity 7 and 1.2–1.5× elsewhere). It
 fails the cross-runtime trade (IL2CPP is not faster in A2) and passes the declared worst case in every order.
 
 A pull request that claims a performance improvement shows the table for every configuration that CI can run. "Faster on

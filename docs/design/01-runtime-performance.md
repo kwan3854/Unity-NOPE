@@ -27,9 +27,9 @@ Three conclusions shape the rest of this document:
 
 1. **CoreCLR hides most of the library's overhead; Mono and IL2CPP do not.** One internal change is worth
    1.6–2.9× on Mono and IL2CPP (*Release*) in every `Result` scenario — and holds with 12–24 call sites per
-   method and under IL2CPP *Master* at 1.6–2.1× ([P-1](#p-1-accessors-and-factories-are-called-out-of-line)).
+   combinator and under IL2CPP *Master* at 1.6–2.1× ([P-1](#p-1-accessors-and-factories-are-called-out-of-line)).
    On CoreCLR the same change is neutral with PGO off, warm-up-order-dependent under dynamic PGO in a small
-   mixed suite (0.5–2.0× in S2 across execution orders), 1.0–1.4× with 12–24 call sites per method, +1.86× in
+   mixed suite (0.5–2.0× in S2 across execution orders), 1.0–1.4× with 12–24 call sites per combinator, 1.86× in
    isolated S1 (100% ok), and 9–11% slower in S3 on .NET 9 in every order. A CoreCLR-only micro-benchmark would
    have misjudged it.
 2. **The biggest wins are structural, and they hold on every runtime**: removing closures
@@ -124,7 +124,7 @@ On CoreCLR the answer depends on how the benchmark is built
 ([B-4](07-benchmark-methodology.md#b-4-coreclr-results-are-reported-in-two-modes)). Same three columns, four
 ways of running them:
 
-| Scenario, CoreCLR | .NET 9, isolated | .NET 9, mixed | .NET 9, mixed, PGO off | Unity 7 player (.NET 10), mixed |
+| Scenario, CoreCLR | .NET 9, isolated | .NET 9, mixed (documented order; see point 2) | .NET 9, mixed, PGO off | Unity 7 player (.NET 10), mixed (documented order; see point 2) |
 |---|---:|---:|---:|---:|
 | S1 100% ok | 3.99 → 2.14 → 2.14 | 4.06 → 2.17 → 2.22 | 6.34 → 6.36 → 6.34 | 4.14 → 2.38 → 2.41 |
 | S1 50% ok | 2.42 → 2.84 → 2.53 | 4.67 → 2.99 → 2.82 | 5.55 → 5.57 → 5.66 | 4.42 → 2.83 → 2.72 |
@@ -139,7 +139,7 @@ ways of running them:
    not a general CoreCLR win.** With PGO off the three variants cost the same in both modes, so every difference
    in this table comes from dynamic PGO. Reversing the scenario order collapses S1, S2 and S6 to within ~5% of
    1.0× on both .NET 9 and the Unity 7 player (S1 100% ok becomes 0.94–1.00×); reversing the variant order flips
-   S2 from ~2.0× to 0.46–0.51× (Claude Opus review of #114, §2.1). With 12–24 distinct call sites per method,
+   S2 from ~2.0× to 0.46–0.51× (Claude Opus review of #114, §2.1). With 12–24 distinct call sites per combinator,
    where no single delegate target dominates the profile, CoreCLR measures 1.0–1.4× (review §2.2), while Mono
    and IL2CPP keep their 1.6–2.7× gains. The real lesson on CoreCLR is that a single-call-site benchmark
    overstates PGO devirtualization (`current` S2: 3.50 ns isolated vs 7.14 ns mixed), and a fixed-order mixed
@@ -501,9 +501,10 @@ player. An interactive Editor set to Release mode was not tried. The behavior ma
 
 ## 1.4 What the fixes add up to
 
-Speed-up of **next+inline** over **current**, same scenario source:
+Speed-up of **next+inline** over **current**, same scenario source (the two CoreCLR mixed columns show the
+documented execution order and are warm-up-order-dependent for S1, S2 and S6 — see [P-1](#p-1-accessors-and-factories-are-called-out-of-line), point 2):
 
-| Scenario | CoreCLR (.NET 9) isolated | CoreCLR (.NET 9) mixed | Unity 7 CoreCLR player | Mono player | IL2CPP Faster runtime |
+| Scenario | CoreCLR (.NET 9) isolated | CoreCLR (.NET 9) mixed (documented order; order-dependent) | Unity 7 CoreCLR player (documented order; order-dependent) | Mono player | IL2CPP Faster runtime (*Release*) |
 |---|---:|---:|---:|---:|---:|
 | S1 small struct, 100% ok | 1.86× | 1.83× | 1.72× | 1.73× | 2.14× |
 | S2 reference payload | 1.00× | 1.99× | 2.18× | 1.85× | 1.59× |
@@ -514,8 +515,11 @@ Speed-up of **next+inline** over **current**, same scenario source:
 | S6 `CombineValues(params)` | 1.60× | 1.83× | 1.65× | 2.18× | 4.52× |
 | S7 `Maybe` lookup | 1.28× | 1.30× | 1.16× | 1.51× | 1.44× |
 
-None of these changes alters a public signature or an observable behavior. The S4 row uses the new
-state-passing overloads, which are an addition to the API ([P-4](#p-4-captured-state-allocates-on-every-call)).
+Across execution orders in the small mixed suite, S2 ranges `0.46–2.21×` and S1/S6 collapse to within ~5% of
+`1.0×` when scenarios are reversed; the structural wins (S4 `TState`, S5 `MapSafe`, S7 `Maybe`) and S3's sign
+(`.NET 9` vs `.NET 10`) hold in every order. None of these changes alters a public signature or an observable
+behavior. The S4 row uses the new state-passing overloads, which are an addition to the API
+([P-4](#p-4-captured-state-allocates-on-every-call)).
 
 ## 1.5 Rejected ideas
 

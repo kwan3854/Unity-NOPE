@@ -19,9 +19,9 @@ from it. Written for #41, part of the epic #40.
    runtimes' fault alone: the library calls its own checked accessors and factories out of line, and only
    CoreCLR optimizes that away, and only some of the time.
 2. **Internal changes with no API impact make synchronous `Result` pipelines 1.6–2.9× faster on Mono and
-   IL2CPP** (holding with 12–24 call sites per method and 1.6–2.1× under IL2CPP *Master*). On CoreCLR the same
+   IL2CPP** (holding with 12–24 call sites per combinator and 1.6–2.1× under IL2CPP *Master*). On CoreCLR the same
    changes are neutral with PGO off, order-dependent under dynamic PGO in a small mixed suite (0.5–2.0× in S2
-   depending on warm-up order), 1.0–1.4× with 12–24 call sites per method, +1.86× in isolated S1 (100% ok), and
+   depending on warm-up order), 1.0–1.4× with 12–24 call sites per combinator, 1.86× in isolated S1 (100% ok), and
    9–11% slower in S3 on .NET 9 in every order. A CoreCLR-only micro-benchmark would have misjudged them.
 3. **"Zero allocation" holds only for lambdas that capture nothing.** Real gameplay lambdas capture state and
    allocate 160 B per pipeline. State-passing overloads
