@@ -1,25 +1,39 @@
 {
-  "_doc": "Executed-test gate (.github/scripts/check_test_counts.py, run by .NET CI after dotnet test). For every test project: one TRX result per target framework, and at least minPassed passed tests in each. Raise minPassed when tests are added; lower it only in a PR that removes tests on purpose and says why. Add an entry for every new test project; a TRX for a project without an entry fails the gate.",
+  "_doc": "Executed-test gate (.github/scripts/check_test_counts.py, run by .NET CI after dotnet test NOPE.sln). For every test project: one TRX result per target framework (frameworks must equal the project's TargetFrameworks), and at least minPassed passed and minPassed executed tests in each, but not more than maxAboveFloor above it. minPassed is one number, or an object with one number per framework. Raise minPassed when tests are added; lower it only in a PR that removes tests on purpose and says why. Every test project in NOPE.sln needs an entry, every entry needs a project in NOPE.sln, and every project file (*.csproj, *.fsproj, *.vbproj) under dotnet/ must be in NOPE.sln.",
+  "maxAboveFloor": 10,
   "projects": {
     "NOPE.Tests": {
-      "frameworks": ["net8.0", "net9.0"],
+      "frameworks": [
+        "net8.0",
+        "net9.0"
+      ],
       "minPassed": 670
     },
     "NOPE.Tests.Awaitable": {
-      "frameworks": ["net8.0", "net9.0"],
+      "frameworks": [
+        "net8.0",
+        "net9.0"
+      ],
       "minPassed": 219
     },
     "NOPE.Tests.Plain": {
-      "frameworks": ["net8.0", "net9.0"],
+      "frameworks": [
+        "net8.0",
+        "net9.0"
+      ],
       "minPassed": 113
     },
     "NOPE.TestKit.Tests": {
-      "frameworks": ["net9.0"],
+      "frameworks": [
+        "net9.0"
+      ],
       "minPassed": 163
     },
     "NOPE.Tools.Tests": {
-      "frameworks": ["net9.0"],
-      "minPassed": 50
+      "frameworks": [
+        "net9.0"
+      ],
+      "minPassed": 51
     }
   }
 }

@@ -1,0 +1,8 @@
+# The repository root ignores *.csproj (Unity generates them). The experiment projects are real ones.
+!*.csproj
+bin/
+obj/
+BenchmarkDotNet.Artifacts/
+*.user
+__pycache__/
+calibration-reference.json

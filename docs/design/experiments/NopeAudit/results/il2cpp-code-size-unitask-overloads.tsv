@@ -1,0 +1,9 @@
+group	functions added	bytes added
+async state machines (MoveNext, SetStateMachine) and builder methods instantiated for them	244	483072
+NOPE and prototype: methods of Result, Maybe and their extension classes	121	84144
+scenario and harness code, lambda holder classes	30	6348
+delegates (Func/Action instantiations)	2	180
+total added	397	573744
+removed	9	-1820
+size change of functions present in both		2764
+net		574688

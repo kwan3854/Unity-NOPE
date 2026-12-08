@@ -1,0 +1,65 @@
+# runtime: Mono 6.13.0 (explicit/c4940ce5 Thu Nov 19 21:08:23 UTC 2026) / Arm64
+SIZE	mono-standalone	current	Result<int, ErrorCode>	12
+SIZE	mono-standalone	current	Result<int, string>	24
+SIZE	mono-standalone	current	Result<bool, string>	24
+SIZE	mono-standalone	current	Result<Unit, string>	24
+SIZE	mono-standalone	current	Result<Entity, ErrorCode>	16
+SIZE	mono-standalone	current	Result<Entity, string>	24
+SIZE	mono-standalone	current	Result<HitInfo, ErrorCode>	56
+SIZE	mono-standalone	current	Maybe<int>	8
+SIZE	mono-standalone	current	Maybe<Entity>	16
+SIZE	mono-standalone	next	Result<int, ErrorCode>	12
+SIZE	mono-standalone	next	Result<int, string>	16
+SIZE	mono-standalone	next	Result<bool, string>	16
+SIZE	mono-standalone	next	Result<Unit, string>	16
+SIZE	mono-standalone	next	Result<Entity, ErrorCode>	16
+SIZE	mono-standalone	next	Result<Entity, string>	24
+SIZE	mono-standalone	next	Result<HitInfo, ErrorCode>	56
+SIZE	mono-standalone	next	Maybe<int>	8
+SIZE	mono-standalone	next	Maybe<Entity>	16
+RESULT	mono-standalone	S1 small-struct pipeline, 100% ok	current	48.24	47.60	53.61	0.0	655250
+RESULT	mono-standalone	S1 small-struct pipeline, 100% ok	next	33.36	32.85	35.09	0.0	655250
+RESULT	mono-standalone	S1 small-struct pipeline, 100% ok	next+inline	28.14	27.85	29.10	0.0	655250
+RESULT	mono-standalone	S1 small-struct pipeline, 90% ok	current	50.18	49.32	50.85	0.0	580900
+RESULT	mono-standalone	S1 small-struct pipeline, 90% ok	next	33.38	32.89	33.90	0.0	580900
+RESULT	mono-standalone	S1 small-struct pipeline, 90% ok	next+inline	28.33	27.56	33.90	0.0	580900
+RESULT	mono-standalone	S1 small-struct pipeline, 50% ok	current	47.70	46.79	53.07	0.0	280500
+RESULT	mono-standalone	S1 small-struct pipeline, 50% ok	next	29.98	29.41	30.57	0.0	280500
+RESULT	mono-standalone	S1 small-struct pipeline, 50% ok	next+inline	25.17	24.74	25.78	0.0	280500
+RESULT	mono-standalone	S2 reference payload + string error	current	64.49	63.75	66.55	0.0	84810
+RESULT	mono-standalone	S2 reference payload + string error	next	43.76	42.69	46.41	0.0	84810
+RESULT	mono-standalone	S2 reference payload + string error	next+inline	41.01	40.17	42.95	0.0	84810
+RESULT	mono-standalone	S3 48-byte struct payload	current	114.95	113.39	117.32	0.0	294213
+RESULT	mono-standalone	S3 48-byte struct payload	next	69.24	68.15	70.57	0.0	294213
+RESULT	mono-standalone	S3 48-byte struct payload	next+inline	63.09	62.17	64.65	0.0	294213
+RESULT	mono-standalone	S4 captured state (closures)	current	78.85	76.63	82.58	288.2	80174
+RESULT	mono-standalone	S4 captured state (closures)	next	55.42	54.47	61.06	288.2	80174
+RESULT	mono-standalone	S4 captured state (closures)	next+inline	53.37	52.24	54.95	288.2	80174
+RESULT	mono-standalone	S5 MapSafe, no exception thrown	current	41.24	40.44	49.65	155.2	5509
+RESULT	mono-standalone	S5 MapSafe, no exception thrown	next	16.06	15.81	16.64	0.0	5509
+RESULT	mono-standalone	S5 MapSafe, no exception thrown	next+inline	14.81	14.64	16.95	0.0	5509
+RESULT	mono-standalone	S6 CombineValues (3-tuple)	current	46.20	45.82	47.89	0.0	1354088
+RESULT	mono-standalone	S6 CombineValues (3-tuple)	next	24.62	24.15	25.42	0.0	1354088
+RESULT	mono-standalone	S6 CombineValues (3-tuple)	next+inline	24.66	24.26	25.61	0.0	1354088
+RESULT	mono-standalone	S6 CombineValues (params)	current	124.00	120.41	125.98	197.9	904346
+RESULT	mono-standalone	S6 CombineValues (params)	next	45.51	44.96	47.29	154.6	904346
+RESULT	mono-standalone	S6 CombineValues (params)	next+inline	45.49	44.14	47.22	154.6	904346
+RESULT	mono-standalone	S7 Maybe: dictionary lookup pipeline	current	34.10	33.48	42.56	0.0	89800
+RESULT	mono-standalone	S7 Maybe: dictionary lookup pipeline	next	25.74	25.14	31.75	0.0	89800
+RESULT	mono-standalone	S7 Maybe: dictionary lookup pipeline	next+inline	19.90	19.39	20.71	0.0	89800
+RESULT	mono-standalone	A1 async pipeline, source already completed	current	206.74	201.60	213.40	0.0	1351700
+RESULT	mono-standalone	A1 async pipeline, source already completed	next	105.39	104.20	109.42	0.0	1351700
+RESULT	mono-standalone	A1 async pipeline, source already completed	next+inline	107.31	106.34	112.00	0.0	1351700
+RESULT	mono-standalone	A2 async pipeline, source pending	current	620.09	610.54	637.24	0.0	1351700
+RESULT	mono-standalone	A2 async pipeline, source pending	next	600.78	591.02	623.03	0.0	1351700
+RESULT	mono-standalone	A2 async pipeline, source pending	next+inline	599.04	590.60	627.71	0.0	1351700
+RESULT	mono-standalone	A3 async pipeline, one real await mid-chain	current	511.84	497.64	597.05	0.0	449900
+RESULT	mono-standalone	A3 async pipeline, one real await mid-chain	next	341.63	336.00	382.13	0.0	449900
+RESULT	mono-standalone	A3 async pipeline, one real await mid-chain	next+inline	341.98	336.61	366.37	0.0	449900
+RESULT	mono-standalone	A4 async MapSafe, completed	current	154.07	150.41	155.75	155.2	5509
+RESULT	mono-standalone	A4 async MapSafe, completed	next	41.21	40.54	42.23	0.0	5509
+RESULT	mono-standalone	A4 async MapSafe, completed	next+inline	42.28	41.54	43.44	0.0	5509
+RESULT	mono-standalone	S4 captured state (TState)	next	41.98	41.46	42.56	0.0	80174
+RESULT	mono-standalone	S4 captured state (TState)	next+inline	39.64	39.11	40.23	0.0	80174
+RESULT	mono-standalone	calibration: xorshift loop	-	1.54	1.53	1.55	0.0	2145150845
+# clean_run: calibration loop 1.540 ns (fastest seen 1.480, x1.041), spread 1.022, attempts 3

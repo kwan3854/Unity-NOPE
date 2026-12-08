@@ -61,10 +61,13 @@ jobs:
           # A fork's branch named main or release/v* is not this repository's main or release branch.
           FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
           SKIP_CHANGELOG: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
+          # A deliberate edit of released CHANGELOG text (otherwise any change to a released section fails).
+          ALLOW_RELEASED_EDITS: ${{ contains(github.event.pull_request.labels.*.name, 'released-changelog-edit') }}
         run: |
           args=(--base-ref "origin/$BASE_REF" --target "$BASE_REF" --head-branch "$HEAD_REF")
           if [ "$FROM_FORK" = "true" ]; then args+=(--from-fork); fi
           if [ "$SKIP_CHANGELOG" = "true" ]; then args+=(--skip-changelog); fi
+          if [ "$ALLOW_RELEASED_EDITS" = "true" ]; then args+=(--allow-released-edits); fi
           python3 .github/scripts/release.py pr-check "${args[@]}"
 
   release-tooling:
@@ -79,6 +82,8 @@ jobs:
           fetch-depth: 0
       - name: Unit tests
         run: python3 .github/scripts/test_release.py
+      - name: Unity secrets helper tests (fake gh, sentinel values; no secrets involved)
+        run: scripts/ci/test-set-unity-secrets.sh
       - name: Dry run (prepare auto + notes + publish plan)
         run: |
           {

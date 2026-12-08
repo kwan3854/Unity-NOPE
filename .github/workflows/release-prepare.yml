@@ -13,6 +13,10 @@ on:
         description: "Dry run: validate and show the diff, push nothing"
         type: boolean
         default: true
+      allow_released_edits:
+        description: "Allow released CHANGELOG sections on develop to differ from main (only for a deliberate edit of released text)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,6 +35,7 @@ jobs:
     env:
       DRY_RUN: ${{ inputs.dry_run }}
       VERSION_INPUT: ${{ inputs.version }}
+      ALLOW_RELEASED_EDITS: ${{ inputs.allow_released_edits }}
       # PRs opened with GITHUB_TOKEN do not trigger pull_request workflows. Set the RELEASE_TOKEN secret
       # (fine-grained PAT: contents + pull requests read/write) so CI runs on the release PR automatically.
       GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
@@ -44,7 +49,10 @@ jobs:
 
       - name: Validate and apply version bump
         id: prep
-        run: python3 .github/scripts/release.py prepare --version "$VERSION_INPUT" --write --github-output "$GITHUB_OUTPUT"
+        run: |
+          args=(--version "$VERSION_INPUT" --write --github-output "$GITHUB_OUTPUT")
+          if [ "$ALLOW_RELEASED_EDITS" = "true" ]; then args+=(--allow-released-edits); fi
+          python3 .github/scripts/release.py prepare "${args[@]}"
 
       - name: Package content check
         run: python3 .github/scripts/release.py package-check --base-ref origin/main

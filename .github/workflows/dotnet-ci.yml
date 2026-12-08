@@ -53,17 +53,20 @@ jobs:
         run: dotnet restore NOPE.sln --locked-mode
       - name: Build (warnings as errors, public API gate)
         run: dotnet build NOPE.sln -c Release --no-restore
-      - name: Test (every test project of the solution, net8.0 + net9.0)
-        # One TRX per project and framework; tests/test-floors.json lists each of them.
-        run: >
-          dotnet test NOPE.sln -c Release --no-build
-          --logger "trx" --logger "console;verbosity=normal" --results-directory TestResults
-          --blame-hang-timeout 5m
+      - name: Test (every test project in NOPE.sln; net8.0 + net9.0)
+        # The whole solution, so a new test project writes a TRX (and fails the gate without a floor).
+        # TestResults is emptied first: the gate must only see this run's results (#115 item 5).
+        run: |
+          rm -rf TestResults
+          dotnet test NOPE.sln -c Release --no-build \
+            --logger "trx" --logger "console;verbosity=normal" --results-directory TestResults \
+            --blame-hang-timeout 5m
       - name: Executed-test gate (per project and framework, floors in tests/test-floors.json)
-        # dotnet test passes even if almost nothing ran (#76 item 9). Count passed tests per TRX instead.
+        # dotnet test passes even if almost nothing ran (#76 item 9). Count passed tests per TRX instead,
+        # and check that NOPE.sln, the test projects on disk and the floors agree (#115 item 3).
         run: |
           python3 -B ../.github/scripts/test_check_test_counts.py
-          python3 -B ../.github/scripts/check_test_counts.py --floors tests/test-floors.json TestResults/*.trx
+          python3 -B ../.github/scripts/check_test_counts.py --floors tests/test-floors.json --solution NOPE.sln TestResults/*.trx
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

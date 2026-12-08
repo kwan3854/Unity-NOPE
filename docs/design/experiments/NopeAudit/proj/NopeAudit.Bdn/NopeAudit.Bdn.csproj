@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Hosts/AllCases.cs" />
+    <Compile Include="../../src/Hosts/BdnProgram.cs" />
+    <PackageReference Include="BenchmarkDotNet" Version="0.14.0" />
+    <ProjectReference Include="../Scenarios.Current/Scenarios.Current.csproj" /><ProjectReference Include="../Scenarios.Next/Scenarios.Next.csproj" /><ProjectReference Include="../Scenarios.NextInl/Scenarios.NextInl.csproj" /><ProjectReference Include="../NopeAudit.Common/NopeAudit.Common.csproj" />
+  </ItemGroup>
+</Project>
