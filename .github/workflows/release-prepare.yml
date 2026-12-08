@@ -92,7 +92,12 @@ jobs:
             echo
             cat "$RUNNER_TEMP/notes.md"
           } > "$RUNNER_TEMP/pr.md"
-          gh pr create --base main --head "$branch" --title "Release v$VERSION" --body-file "$RUNNER_TEMP/pr.md"
+          if ! gh pr create --base main --head "$branch" --title "Release v$VERSION" --body-file "$RUNNER_TEMP/pr.md"; then
+            # Do not leave an orphan release branch behind; it would block the next attempt.
+            git push origin --delete "$branch" || true
+            echo "::error::Could not open the release PR. Check Settings > Actions > 'Allow GitHub Actions to create and approve pull requests' (or set RELEASE_TOKEN), then run again."
+            exit 1
+          fi
           if [ "$HAS_RELEASE_TOKEN" != "true" ]; then
             echo "::warning::The PR was opened with GITHUB_TOKEN, so CI does not start on it automatically. Close and reopen the PR (or set the RELEASE_TOKEN secret) to run the checks."
           fi
