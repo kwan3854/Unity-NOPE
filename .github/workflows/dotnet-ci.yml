@@ -164,6 +164,7 @@ jobs:
       - name: Self-tests of the gate scripts
         run: |
           python3 -B ../.github/scripts/test_cs_source.py
+          python3 -B ../.github/scripts/test_check_ratchet.py
           python3 -B ../.github/scripts/test_check_suite_sources.py
           python3 -B ../.github/scripts/test_check_test_sets.py
           python3 -B ../.github/scripts/test_check_baseline.py
@@ -227,8 +228,8 @@ jobs:
           else
             input=(--not-measured "${{ steps.changes.outputs.why }}")
           fi
-          python3 -B ../.github/scripts/check_baseline.py --root .. --baseline ../docs/testing/baseline.json "${input[@]}" \
-            --base-ref HEAD^1 --summary "$GITHUB_STEP_SUMMARY" \
+          python3 -B ../.github/scripts/check_baseline.py --baseline ../docs/testing/baseline.json "${input[@]}" \
+            --summary "$GITHUB_STEP_SUMMARY" \
             --tests "UniTask build=TestResults/nunit/NOPE.Tests.xml" \
             --tests "Awaitable build (.NET double)=TestResults/nunit/NOPE.Tests.Awaitable.xml" \
             --tests "No-define build=TestResults/nunit/NOPE.Tests.Plain.xml"

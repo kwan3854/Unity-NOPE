@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for check_baseline.py (gates 2 to 4, and the flags of the job summary).
+"""Unit tests for check_baseline.py (gates 2 to 4 and the job summary) and suite_gates_scope.py.
 Run: python3 .github/scripts/test_check_baseline.py"""
 import contextlib
 import copy
@@ -89,71 +89,6 @@ class CompareTests(unittest.TestCase):
     def test_an_entry_twice_cannot_be_read(self):
         with self.assertRaises(ValueError):
             entries({"entries": [entry("A.cs"), entry("A.cs")]})
-
-
-def git(root, *args):
-    subprocess.run(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True, capture_output=True)
-
-
-class LoosenedTests(unittest.TestCase):
-    FILES = {
-        "docs/testing/baseline.json": json.dumps(BASE),
-        "docs/testing/not-yet-referenced.unitask.txt": "// header\nA::B()  #64 File.cs\n",
-        "docs/testing/not-yet-referenced.awaitable.txt": "",
-        "dotnet/tests/flavor-parity-exceptions.txt": "N.T.A_UniTask_B  #63 why\n",
-        "dotnet/tests/unity-smoke-tests.json": json.dumps({"unitask": ["S.One", "S.Two"], "awaitable": ["S.Three"]}),
-        "dotnet/tests/test-floors.json": json.dumps({"projects": {"P": {"frameworks": ["net8.0", "net9.0"], "minPassed": 10}},
-                                                     "unity": {"ci-mono": {"editmode": 0, "playmode": 9}}}),
-    }
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = self.tmp.name
-        git(self.root, "init", "-q")
-        for path, content in self.FILES.items():
-            self.write(path, content)
-        git(self.root, "add", ".")
-        git(self.root, "commit", "-q", "-m", "base")
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def write(self, path, content):
-        full = Path(self.root, path)
-        full.parent.mkdir(parents=True, exist_ok=True)
-        full.write_text(content, encoding="utf-8")
-
-    def test_nothing_changed_flags_nothing(self):
-        self.assertEqual(cb.loosened(self.root, "HEAD"), [])
-
-    def test_every_loosening_is_flagged_and_tightening_is_not(self):
-        lowered = copy.deepcopy(BASE)
-        lowered["entries"][0]["killed"] = 5                 # lowered
-        lowered["entries"][1]["killed"] = 6                 # raised: not flagged
-        lowered["entries"].pop(2)                           # removed
-        self.write("docs/testing/baseline.json", json.dumps(lowered))
-        self.write("docs/testing/not-yet-referenced.unitask.txt", "A::B()  #64 File.cs\nA::C()  #64 File.cs\n")
-        self.write("docs/testing/not-yet-referenced.awaitable.txt", "")
-        self.write("dotnet/tests/flavor-parity-exceptions.txt", "")      # shrinking: not flagged
-        self.write("dotnet/tests/unity-smoke-tests.json", json.dumps({"unitask": ["S.One"], "awaitable": ["S.Three", "S.Four"]}))
-        self.write("dotnet/tests/test-floors.json", json.dumps({"projects": {"P": {"frameworks": ["net8.0", "net9.0"],
-                                                                                    "minPassed": {"net8.0": 10, "net9.0": 8}}},
-                                                                "unity": {"ci-mono": {"editmode": 0, "playmode": 7}}}))
-        flags = cb.loosened(self.root, "HEAD")
-        self.assertEqual(flags, [
-            "baseline.json: the entry Maybe/Maybe.cs (none) was removed",
-            "baseline.json: the mutation score of Result/Map.cs (NOPE_UNITASK) was lowered from 8 of 10 (80.0%) to 5 of 10 (50.0%)",
-            "not-yet-referenced.unitask.txt: A::C() was added",
-            "unity-smoke-tests.json: the unitask smoke test S.Two was removed",
-            "test-floors.json: the floor of P (net9.0) was lowered from 10 to 8",
-            "test-floors.json: the floor of ci-mono playmode was lowered from 9 to 7",
-        ])
-
-    def test_a_list_that_is_new_is_flagged_once(self):
-        os.remove(os.path.join(self.root, "dotnet/tests/flavor-parity-exceptions.txt"))
-        git(self.root, "commit", "-q", "-am", "no list")
-        self.write("dotnet/tests/flavor-parity-exceptions.txt", "N.T.A_UniTask_B  #63 why\nN.T.C_UniTask_D  #63 why\n")
-        self.assertEqual(cb.loosened(self.root, "HEAD"), ["dotnet/tests/flavor-parity-exceptions.txt is new in this change (2 lines)"])
 
 
 class ScopeTests(unittest.TestCase):

@@ -1,0 +1,69 @@
+# The ratchet of the suite gates (#73; docs/testing/README.md, "Lowering a gate"): a change that loosens a gate file
+# (baseline.json, the not-yet-referenced, parity and exclusion lists, the smoke list, the test floors, the banned
+# symbols) fails, unless a maintainer added the label ratchet-loosening to the PR. .github/scripts/check_ratchet.py
+# says what counts as loosening.
+name: Ratchet
+
+on:
+  pull_request:
+    # Into develop only: a release PR into main carries every change since the last release, each of them already
+    # checked (and, when it loosened a gate, labelled) on its own PR into develop.
+    branches: [develop]
+    # labeled / unlabeled: adding or removing ratchet-loosening must decide again. Every label re-runs the job, as in
+    # the Package gate (#138): the newest run of a workflow on the PR's head commit is the one the merge box reads,
+    # so a label run that skipped the job would hide the result before it.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    # A push to develop has no label to read. The job compares the push with the commit before it and allows a
+    # loosening only when the pushed commit is the merge (or squash) commit of a merged PR that carries the label;
+    # a direct push that loosens a gate, or a failed lookup, fails the run on develop.
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A run that runs nothing (an event on a closed PR, such as a label added after the merge) gets a group of its
+  # own, so that it never cancels a run that checks something.
+  group: >-
+    ratchet-${{ github.event.pull_request.number || github.ref }}${{
+    github.event_name == 'pull_request' && github.event.pull_request.state != 'open'
+    && format('-idle-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ratchet:
+    # The same condition in `if:` and `name:` (#136, #138): a job that does not run is skipped under another name,
+    # never under its required name, since GitHub counts a skipped job as passed. GitHub does not evaluate the name
+    # of a skipped job; its check run is named after the text of the expression.
+    name: >-
+      ${{ (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+      && 'Ratchet' || 'Ratchet: not run for this event' }}
+    if: >-
+      ${{ github.event_name != 'pull_request' || github.event.pull_request.state == 'open' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # on a push: the labels of the merged PR the commit came from
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A PR: HEAD is the merge commit and HEAD^1 the commit of develop it was merged with, so the
+          # comparison is the PR's own change. A push: github.event.before, which may be several commits back.
+          fetch-depth: 0
+      - name: No gate loosened without the ratchet-loosening label
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'ratchet-loosening') }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            args=(--base-ref HEAD^1)
+            if [ "$LABELLED" = true ]; then args+=(--allow-loosening "the PR carries the label ratchet-loosening"); fi
+          else
+            # An empty or all-zero BEFORE (a new branch) does not resolve: the check fails closed.
+            args=(--base-ref "$BEFORE" --allow-if-merged-pr-labelled "$GITHUB_SHA")
+          fi
+          python3 -B .github/scripts/check_ratchet.py "${args[@]}" --summary "$GITHUB_STEP_SUMMARY"

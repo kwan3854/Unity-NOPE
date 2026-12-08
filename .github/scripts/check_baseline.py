@@ -4,7 +4,7 @@ suite gates (.github/workflows/dotnet-ci.yml, job suite-gates).
 
   check_baseline.py --baseline docs/testing/baseline.json
       (--measured <file written by Measure baseline --output> | --not-measured REASON)
-      [--base-ref REF] [--tests NAME=RESULTS ...] [--summary FILE]
+      [--tests NAME=RESULTS ...] [--summary FILE]
 
 Gate 2 (mutation score, UniTask build: regions none and NOPE_UNITASK), gate 3 (mutation score, region
 NOPE_AWAITABLE, measured on the Awaitable double) and gate 4 (line and branch coverage, each build): no runtime
@@ -20,23 +20,18 @@ A measured number above the baseline passes, with a notice: regenerate baseline.
 the ratchet (docs/testing/README.md, "Gates"). The measurement is uploaded as an artifact, so it can be
 compared with a local run.
 
---base-ref (HEAD^1 in CI: the base branch for a pull request, the previous commit for a push) flags in the job
-summary every change that loosens a gate: an entry of baseline.json with a lower ratio or removed, a line added
-to docs/testing/not-yet-referenced.*.txt (gate 5) or dotnet/tests/flavor-parity-exceptions.txt (gate 6), a name
-removed from dotnet/tests/unity-smoke-tests.json (gate 11), a floor lowered in dotnet/tests/test-floors.json.
-These do not fail the job; CONTRIBUTING.md requires an issue labelled needs-approval for each.
+What a change loosens (a lowered or removed entry of baseline.json, and the other gate files) is the job of
+check_ratchet.py, which fails it unless the pull request carries the label ratchet-loosening.
 
 --tests NAME=FILE (NUnit XML or TRX, repeatable) adds the test counts of a build to the summary.
 --not-measured: the CI measures only a change that touches the runtime, the tests or the tools; for any other
-change (documentation, say) the summary shows the baseline, the reason, and the flags.
+change (documentation, say) the summary shows the baseline and the reason.
 
 Exit code 0 when gates 2 to 4 pass, 1 when they fail, 2 when an input cannot be read. Standard library only.
 """
 import argparse
 import json
 import os
-import re
-import subprocess
 import sys
 from fractions import Fraction
 
@@ -48,14 +43,6 @@ METRICS = (("mutation score", "killed", "mutants"),
            ("line coverage", "linesCovered", "lines"),
            ("branch coverage", "branchesCovered", "branches"))
 BUILDS = (("UniTask build", ("none", "NOPE_UNITASK")), ("Awaitable build", ("NOPE_AWAITABLE",)))
-LIST_LINE = re.compile(r"^(?P<name>.+?)\s+#(?P<issue>\d+)\b")
-LOOSENING_FILES = {
-    "baseline": "docs/testing/baseline.json",
-    "unreferenced": ("docs/testing/not-yet-referenced.unitask.txt", "docs/testing/not-yet-referenced.awaitable.txt"),
-    "parity": "dotnet/tests/flavor-parity-exceptions.txt",
-    "smoke": "dotnet/tests/unity-smoke-tests.json",
-    "floors": "dotnet/tests/test-floors.json",
-}
 
 
 def low(value):
@@ -166,7 +153,7 @@ def test_counts(specs):
     return rows
 
 
-def summary(baseline, measured, problems, notices, flags, tests, not_measured=None):
+def summary(baseline, measured, problems, notices, tests, not_measured=None):
     out = ["## Suite gates", ""]
     if measured is None:
         out += ["Mutation score and coverage were not measured: {}. The table shows the baseline.".format(not_measured), ""]
@@ -192,7 +179,6 @@ def summary(baseline, measured, problems, notices, flags, tests, not_measured=No
                 "the baseline holds the lowest of its five runs. "
                 "The measurement and the Stryker reports are the artifact `suite-gates-measurement`."]
     sections = (("Gates 2 to 4: below the baseline", problems),
-                ("Lowered or loosened by this change (each needs an issue labelled `needs-approval`, CONTRIBUTING.md)", flags),
                 ("Above the baseline (regenerate `docs/testing/baseline.json` to raise the ratchet)", notices))
     for title, lines in sections:
         out += ["", "### {} ({})".format(title, len(lines))]
@@ -202,96 +188,12 @@ def summary(baseline, measured, problems, notices, flags, tests, not_measured=No
     return "\n".join(out) + "\n"
 
 
-# --- What a change loosens ---------------------------------------------------------------------------------------
-
-def git_show(root, ref, path):
-    """The file at ref, or None when it did not exist there."""
-    r = subprocess.run(["git", "-C", root, "show", "{}:{}".format(ref, path)], capture_output=True, text=True)
-    return r.stdout if r.returncode == 0 else None
-
-
-def list_names(text_):
-    return {m.group("name") for m in (LIST_LINE.match(line.strip()) for line in text_.splitlines()
-                                      if line.strip() and not line.strip().startswith("//")) if m}
-
-
-def read_text(root, path):
-    try:
-        with open(os.path.join(root, path), encoding="utf-8") as fh:
-            return fh.read()
-    except OSError:
-        return None
-
-
-def loosened(root, ref):
-    """Lines for the job summary: what the working tree loosens compared with ref."""
-    flags = []
-
-    def pair(path):
-        return git_show(root, ref, path), read_text(root, path)
-
-    old, new = pair(LOOSENING_FILES["baseline"])
-    if old is not None and new is not None:
-        before = read_entries(json.loads(old), ref + ":" + LOOSENING_FILES["baseline"])
-        after = read_entries(json.loads(new), LOOSENING_FILES["baseline"])
-        for key in sorted(set(before) - set(after)):
-            flags.append("baseline.json: the entry {} ({}) was removed".format(*key))
-        for key in sorted(set(before) & set(after)):
-            for label, num, den in METRICS:
-                if lowest_ratio(after[key], num, den) < lowest_ratio(before[key], num, den):
-                    flags.append("baseline.json: the {} of {} ({}) was lowered from {} to {}".format(
-                        label, key[0], key[1], text(before[key], num, den), text(after[key], num, den)))
-
-    for path in LOOSENING_FILES["unreferenced"] + (LOOSENING_FILES["parity"],):
-        old, new = pair(path)
-        if new is None:
-            continue
-        if old is None:
-            flags.append("{} is new in this change ({} lines)".format(path, len(list_names(new))))
-            continue
-        for name in sorted(list_names(new) - list_names(old)):
-            flags.append("{}: {} was added".format(os.path.basename(path), name))
-
-    old, new = pair(LOOSENING_FILES["smoke"])
-    if old is not None and new is not None:
-        before, after = json.loads(old), json.loads(new)
-        for flavor in ("unitask", "awaitable"):
-            for name in sorted(set(before.get(flavor) or []) - set(after.get(flavor) or [])):
-                flags.append("unity-smoke-tests.json: the {} smoke test {} was removed".format(flavor, name))
-
-    old, new = pair(LOOSENING_FILES["floors"])
-    if old is not None and new is not None:
-        before, after = json.loads(old), json.loads(new)
-        for name, spec in sorted((before.get("projects") or {}).items()):
-            now = (after.get("projects") or {}).get(name)
-            for framework, floor in floors_of(spec):
-                lowered = None if now is None else dict(floors_of(now)).get(framework)
-                if now is not None and lowered is not None and lowered < floor:
-                    flags.append("test-floors.json: the floor of {} ({}) was lowered from {} to {}".format(
-                        name, framework, floor, lowered))
-        for job, platforms in sorted((before.get("unity") or {}).items()):
-            for platform, floor in sorted(platforms.items()):
-                now = ((after.get("unity") or {}).get(job) or {}).get(platform)
-                if isinstance(now, int) and isinstance(floor, int) and now < floor:
-                    flags.append("test-floors.json: the floor of {} {} was lowered from {} to {}".format(job, platform, floor, now))
-    return flags
-
-
-def floors_of(spec):
-    value = spec.get("minPassed") if isinstance(spec, dict) else None
-    if isinstance(value, dict):
-        return sorted(value.items())
-    return [(f, value) for f in (spec.get("frameworks") or [])] if isinstance(value, int) else []
-
-
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--baseline", required=True)
     group = p.add_mutually_exclusive_group(required=True)
     group.add_argument("--measured")
     group.add_argument("--not-measured", metavar="REASON")
-    p.add_argument("--base-ref")
-    p.add_argument("--root", default=".")
     p.add_argument("--tests", action="append", default=[], metavar="NAME=FILE")
     p.add_argument("--summary")
     args = p.parse_args(argv)
@@ -299,18 +201,15 @@ def main(argv=None):
         baseline = read_entries(read_json(args.baseline), args.baseline)
         measured = read_entries(read_json(args.measured), args.measured) if args.measured else None
         tests = test_counts(args.tests)
-        flags = loosened(os.path.abspath(args.root), args.base_ref) if args.base_ref else []
     except (OSError, ValueError, KeyError) as e:
         print("::error title=Gates 2 to 4 (baseline)::cannot read the inputs: {}".format(e))
         return 2
     problems, notices = compare(baseline, measured) if measured is not None else ([], [])
     for line in problems:
         print("::error title=Gates 2 to 4 (baseline)::{}".format(line))
-    for line in flags:
-        print("::warning title=Loosened by this change (needs-approval)::{}".format(line))
     for line in notices:
         print("::notice title=Above the baseline::{}".format(line))
-    text_ = summary(baseline, measured, problems, notices, flags, tests, args.not_measured)
+    text_ = summary(baseline, measured, problems, notices, tests, args.not_measured)
     if args.summary:
         with open(args.summary, "a", encoding="utf-8") as fh:
             fh.write(text_)
