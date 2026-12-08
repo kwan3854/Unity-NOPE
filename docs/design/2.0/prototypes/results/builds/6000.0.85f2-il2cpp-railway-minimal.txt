@@ -1,0 +1,36 @@
+{
+  "result": "Succeeded",
+  "info": "variant railway; Unity 6000.0.85f2; backend IL2CPP; IL2CPP code generation OptimizeSpeed, C++ compiler configuration Release, stack trace information MethodOnly; managed stripping Minimal; development build False; script debugging False; editor flags '-batchmode -nographics -releaseCodeOptimization'; UniTask 2.5.10; PlayerSettings stack trace for Exception ScriptOnly, for Log ScriptOnly",
+  "totalSizeBytes": 1146097190,
+  "buildSeconds": 54.0
+}
+GameAssembly.dylib: 47715446 bytes, arm64
+--- size -m GameAssembly.dylib
+Segment __TEXT: 43139072
+	Section __text: 3688920
+	Section il2cpp: 34581920
+	Section __stubs: 3372
+	Section __stub_helper: 3348
+	Section __gcc_except_tab: 844920
+	Section __cstring: 113234
+	Section __const: 3411120
+	Section __unwind_info: 478496
+	Section __eh_frame: 72
+	total 43125402
+Segment __DATA_CONST: 2097152
+	Section __got: 232
+	Section __mod_init_func: 176
+	Section __const: 2080440
+	total 2080848
+Segment __DATA: 3997696
+	Section __la_symbol_ptr: 2216
+	Section __data: 1757680
+	Section __bss: 52792 (zerofill)
+	Section __common: 2178312 (zerofill)
+	total 3991000
+Segment __LINKEDIT: 712704
+total 49946624
+global-metadata.dat: 7618628 bytes
+app bundle: 88384 KiB
+packages: "com.cysharp.unitask":"2.5.10","com.cysharp.unitask"
+built: 2026-12-08T20:03Z; 5:03  up 239 days, 11:04, 2 users, load averages: 26.97 15.82 11.31

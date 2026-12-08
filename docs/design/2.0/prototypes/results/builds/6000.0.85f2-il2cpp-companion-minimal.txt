@@ -1,0 +1,36 @@
+{
+  "result": "Succeeded",
+  "info": "variant companion; Unity 6000.0.85f2; backend IL2CPP; IL2CPP code generation OptimizeSpeed, C++ compiler configuration Release, stack trace information MethodOnly; managed stripping Minimal; development build False; script debugging False; editor flags '-batchmode -nographics -releaseCodeOptimization'; UniTask 2.5.10; PlayerSettings stack trace for Exception ScriptOnly, for Log ScriptOnly",
+  "totalSizeBytes": 1233361175,
+  "buildSeconds": 55.4
+}
+GameAssembly.dylib: 51637126 bytes, arm64
+--- size -m GameAssembly.dylib
+Segment __TEXT: 45547520
+	Section __text: 3701276
+	Section il2cpp: 36550096
+	Section __stubs: 3372
+	Section __stub_helper: 3348
+	Section __gcc_except_tab: 963880
+	Section __const: 3712080
+	Section __cstring: 113063
+	Section __unwind_info: 492760
+	Section __eh_frame: 72
+	total 45539947
+Segment __DATA_CONST: 3063808
+	Section __got: 232
+	Section __mod_init_func: 176
+	Section __const: 3057432
+	total 3057840
+Segment __DATA: 4489216
+	Section __la_symbol_ptr: 2216
+	Section __data: 2244728
+	Section __bss: 53320 (zerofill)
+	Section __common: 2178312 (zerofill)
+	total 4478576
+Segment __LINKEDIT: 765952
+total 53866496
+global-metadata.dat: 8033240 bytes
+app bundle: 92616 KiB
+packages: "com.cysharp.unitask":"2.5.10","org.nuget.csharpfunctionalextensions":"3.7.0","com.cysharp.unitask",
+built: 2026-12-08T20:04Z; 5:04  up 239 days, 11:05, 2 users, load averages: 37.18 21.05 13.63

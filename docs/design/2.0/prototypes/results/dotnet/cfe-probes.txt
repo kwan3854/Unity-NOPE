@@ -1,0 +1,39 @@
+runtime: .NET 10.0.11
+CFE assembly: CSharpFunctionalExtensions 3.7.0.0, target framework asset: .NETCoreApp,Version=v8.0
+
+## 1. default values
+default(CFE Result<int, Error>): IsSuccess = True, IsFailure = False, Value = 0
+default(CFE Result<string, string>): IsSuccess = True, Value is null = True
+default(CFE Result): IsSuccess = True
+default(CFE UnitResult<Error>): IsSuccess = True
+default(NOPE prototype Result<int, Error>): IsSuccess = False, error = uninitialized
+
+## 2. Result.Try and cancellation
+Result.Try(() => throw new OperationCanceledException()): returned IsFailure = True, Error = "The operation was canceled."
+Result.Try(async, throws OperationCanceledException after an await): returned IsFailure = True, Error = "The operation was canceled."
+
+## 3. process-wide mutable configuration
+Result.Configuration (static class):
+  static String ErrorMessagesSeparator (writable)
+  static Boolean DefaultConfigureAwait (writable)
+  static Func`2 DefaultTryErrorHandler (writable)
+with a handler that rethrows cancellation installed in the static configuration: OperationCanceledException propagated (a project can fix Try, by mutating process-wide state that every assembly using CFE shares)
+
+## 4. allocation when creating results (.NET, bytes per call)
+Result.Success<int, Error>(5)                 : 0 B
+Result<int, Error> r = 5 (implicit from T)    : 0 B
+Result<int, string> r = 5 (implicit from T)   : 24 B
+Result<int, Error> r = Error.New(..) (failure): 0 B
+Result.Failure<int, PlainStruct>(new ..)      : 0 B  (struct error without IEquatable)
+NOPE prototype Result<int, Error> r = 5       : 0 B
+NOPE prototype failure with Error.New         : 0 B
+NOPE prototype failure with PlainStruct       : 0 B
+
+## 5. size of the value
+sizeof CFE Result<int, Error>            = 48 B
+sizeof NOPE prototype Result<int, Error> = 48 B
+sizeof CFE Maybe<int> = 8 B, NOPE prototype Maybe<int> = 8 B
+
+## 6. public surface (reflection)
+CSharpFunctionalExtensions 3.7.0: 42 public types, 1801 public methods (1751 static, of which 1664 extension methods); result and optional structs: Maybe, Maybe`1, Result, Result`1, Result`2, UnitResult`1
+NOPE prototype core (Nope.Core): 11 public types, 51 public methods (12 static, of which 0 extension methods); result and optional structs: Maybe`1, Result`2

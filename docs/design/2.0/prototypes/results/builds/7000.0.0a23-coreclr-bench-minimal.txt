@@ -1,0 +1,18 @@
+{
+  "result": "Succeeded",
+  "info": "variant bench; Unity 7000.0.0a23; backend CoreCLR; managed stripping Minimal; development build False; script debugging False; editor flags '-batchmode -nographics -releaseCodeOptimization'; UniTask 2.5.11; PlayerSettings stack trace for Exception ScriptOnly, for Log ScriptOnly",
+  "totalSizeBytes": 83745373,
+  "buildSeconds": 20.5
+}
+--- managed assemblies
+78336 Contents/Resources/Data/Managed/Bench.dll
+683008 Contents/Resources/Data/Managed/CSharpFunctionalExtensions.dll
+8192 Contents/Resources/Data/Managed/Nope.Cfe.dll
+15872 Contents/Resources/Data/Managed/Nope.Core.dll
+26624 Contents/Resources/Data/Managed/Nope.Railway.dll
+8192 Contents/Resources/Data/Managed/Nope.UniTask.dll
+10240 Contents/Resources/Data/Managed/Nope.Unity.dll
+551424 Contents/Resources/Data/Managed/UniTask.dll
+app bundle: 82084 KiB
+packages: "com.cysharp.unitask":"2.5.11","org.nuget.csharpfunctionalextensions":"3.7.0","com.cysharp.unitask",
+built: 2026-12-08T19:49Z; 4:49  up 239 days, 10:50, 2 users, load averages: 20.24 16.04 11.59

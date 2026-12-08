@@ -1,0 +1,18 @@
+=== -p:Probe=BOTH_USINGS
+    0 Warning(s)
+    2 Error(s)
+Probe.cs(14,23): error CS0104: 'Maybe<>' is an ambiguous reference between 'CSharpFunctionalExtensions.Maybe<T>' and 'NOPE.Maybe<T>'
+Probe.cs(15,23): error CS0104: 'Result<,>' is an ambiguous reference between 'CSharpFunctionalExtensions.Result<T, E>' and 'NOPE.Result<T, E>'
+exit code: 1
+=== -p:Probe=ALIAS
+    0 Error(s)
+    0 Warning(s)
+Build succeeded.
+exit code: 0
+=== -p:Probe=NESTED_NAMESPACE
+    0 Error(s)
+    2 Warning(s)
+Build succeeded.
+exit code: 0
+=== NESTED_NAMESPACE: which assembly do the simple names bind to (read from the built IL)
+assembly reference present in the output: Nope.Core

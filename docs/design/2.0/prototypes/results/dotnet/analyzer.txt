@@ -1,0 +1,19 @@
+Roslyn: Microsoft.CodeAnalysis 4.3.0.0; analyzer assembly targets .NETStandard,Version=v2.0
+
+== CfeTypes.cs: 7 diagnostics, 7 expected
+  CfeTypes.cs(19): warning NOPE001: The Result<int, string> returned by 'Save' is ignored: a failure would vanish here. Handle it, return it, or discard it explicitly with '_ ='.
+  CfeTypes.cs(20): warning NOPE001: The Result returned by 'SaveLegacy' is ignored: a failure would vanish here. Handle it, return it, or discard it explicitly with '_ ='.
+  CfeTypes.cs(21): warning NOPE001: The UnitResult<string> returned by 'Delete' is ignored: a failure would vanish here. Handle it, return it, or discard it explicitly with '_ ='.
+  CfeTypes.cs(22): warning NOPE001: The Result<int> returned by 'SaveAsync' is ignored: a failure would vanish here. Handle it, return it, or discard it explicitly with '_ ='.
+  CfeTypes.cs(23): warning NOPE001: The Maybe<string> returned by 'LastSlot' is ignored: a failure would vanish here. Handle it, return it, or discard it explicitly with '_ ='.
+  CfeTypes.cs(24): warning NOPE001: The Result<int, string> returned by 'Tap' is ignored: a failure would vanish here. Handle it, return it, or discard it explicitly with '_ ='.
+  CfeTypes.cs(36): warning NOPE002: This catch also catches OperationCanceledException from the awaits above, so a cancelled operation continues as if it had failed. Add 'when (e is not OperationCanceledException)' or catch OperationCanceledException first.
+
+== OwnTypes.cs: 5 diagnostics, 5 expected
+  OwnTypes.cs(17): warning NOPE001: The Result<int, Error> returned by 'Save' is ignored: a failure would vanish here. Handle it, return it, or discard it explicitly with '_ ='.
+  OwnTypes.cs(18): warning NOPE001: The Result<int, Error> returned by 'SaveAsync' is ignored: a failure would vanish here. Handle it, return it, or discard it explicitly with '_ ='.
+  OwnTypes.cs(19): warning NOPE001: The Result<int, Error> returned by 'SaveAsync' is ignored: a failure would vanish here. Handle it, return it, or discard it explicitly with '_ ='.
+  OwnTypes.cs(20): warning NOPE001: The Maybe<string> returned by 'LastSlot' is ignored: a failure would vanish here. Handle it, return it, or discard it explicitly with '_ ='.
+  OwnTypes.cs(35): warning NOPE002: This catch also catches OperationCanceledException from the awaits above, so a cancelled operation continues as if it had failed. Add 'when (e is not OperationCanceledException)' or catch OperationCanceledException first.
+
+RESULT: every expected diagnostic was reported, and nothing else

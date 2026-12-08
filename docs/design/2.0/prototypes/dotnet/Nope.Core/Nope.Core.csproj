@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The engine-free build of the prototype core: the same source files Unity compiles, as C# 9 against
+       netstandard2.1 (the API surface of a Unity 6 project). No UnityEngine reference, no package reference. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <AssemblyName>Nope.Core</AssemblyName>
+    <RootNamespace>NOPE</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Nope.Core/*.cs" />
+  </ItemGroup>
+</Project>

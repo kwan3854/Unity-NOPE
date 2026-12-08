@@ -1,0 +1,27 @@
+runtime: .NET 10.0.11
+PASS default(Result<int,Error>) is a failure
+PASS default(Result<int,Error>).Error is Uninitialized  [uninitialized]
+PASS default(Result<int,enum>) is a failure with default(E)
+PASS guard: success path
+PASS guard: failure path keeps code and kind
+PASS guard: early return runs finally  [finally ran 2 times]
+PASS error: creation site is recorded  [level.not_a_number: x (Program.cs:22) <- describing a level]
+PASS error: context is appended
+PASS error: equality is kind + code
+PASS Try: exception becomes a failure  [exception.InvalidOperationException: boom (Program.cs:65)]
+PASS Try: OperationCanceledException is not caught
+PASS fluent sync: Map/Ensure/Bind
+PASS fluent sync: state-passing Map (no closure)
+PASS Maybe: null is None
+PASS Maybe: value is Some
+PASS Maybe: default is None
+PASS Maybe<int>: 0 is Some
+PASS Maybe: ToResult
+sizeof Error                  = 40 B
+sizeof Result<int, Error>     = 48 B
+sizeof Result<string, Error>  = 56 B
+sizeof Result<int, SaveError> = 12 B
+sizeof Maybe<int>             = 8 B
+sizeof Maybe<string>          = 16 B
+PASS alloc: 100,000 successes + 100,000 failures with Error = 0 B  [0 B, checksum 4400000]
+RESULT: all checks passed

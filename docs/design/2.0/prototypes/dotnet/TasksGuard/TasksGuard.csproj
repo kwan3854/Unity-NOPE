@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The three tasks of research B (../../experiments/prior-art-tasks) written in the "Guard" style with the
+       prototype core, run by the same Runner on the same fakes, so the rows are comparable with results/*.txt there. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Tasks.cs" />
+    <Compile Include="../../../experiments/prior-art-tasks/Common/*.cs" LinkBase="Common" />
+    <ProjectReference Include="../Nope.Core/Nope.Core.csproj" />
+  </ItemGroup>
+</Project>

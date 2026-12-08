@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- NEGATIVE compile probe: this project is expected to FAIL with CS0104. See probe.sh. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <LangVersion>9.0</LangVersion>
+    <DefineConstants Condition="'$(Probe)' != ''">$(DefineConstants);$(Probe)</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Probe.cs" />
+    <ProjectReference Include="../Nope.Core/Nope.Core.csproj" />
+    <PackageReference Include="CSharpFunctionalExtensions" Version="3.7.0" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,8 @@
+Companion (CFE Result and Maybe + NOPE bridge)
+first boot (no save, defaults downloaded): Welcome Newcomer (Lv 1, 100 G, 30 fps, icon 29)
+second boot (save exists): Welcome Newcomer (Lv 1, 200 G, 60 fps, icon 29)
+damaged save: Your save data is damaged.
+no save, defaults unreachable: Check your connection.
+missing asset: The game files are incomplete.
+invalid profile: Your profile is not valid.
+wallet full: Your wallet is full.

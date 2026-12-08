@@ -1,0 +1,24 @@
+# Generated Unity projects, builds and binaries never go into git.
+work*/
+Library/
+Temp/
+Builds/
+Build/
+Logs/
+UserSettings/
+obj/
+bin/
+*.app/
+*.dll
+*.pdb
+*.dylib
+*.nupkg
+
+# The repository root ignores *.csproj (Unity generates them). These are real projects.
+!*.csproj
+
+# Build reports are results. On a case-insensitive file system "Builds/" above would hide them.
+!results/builds/
+
+# Python byte code
+__pycache__/

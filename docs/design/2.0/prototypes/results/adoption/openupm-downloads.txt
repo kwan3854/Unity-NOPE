@@ -1,0 +1,13 @@
+# fetched 2026-12-08T19:49Z from https://package.openupm.com/downloads/point/last-month/<package>
+com.cysharp.unitask                           {"downloads":133089,"start":"2026-11-08","end":"2026-12-07","package":"com.cysharp.unitask"}
+jp.hadashikick.vcontainer                     {"downloads":30817,"start":"2026-11-08","end":"2026-12-07","package":"jp.hadashikick.vcontainer"}
+com.cysharp.r3                                {"downloads":3632,"start":"2026-11-08","end":"2026-12-07","package":"com.cysharp.r3"}
+org.nuget.r3                                  {"downloads":1884,"start":"2026-11-08","end":"2026-12-07","package":"org.nuget.r3"}
+com.cysharp.messagepipe                       {"downloads":2119,"start":"2026-11-08","end":"2026-12-07","package":"com.cysharp.messagepipe"}
+org.nuget.fluentresults                       {"downloads":102,"start":"2026-11-13","end":"2026-11-18","package":"org.nuget.fluentresults"}
+org.nuget.csharpfunctionalextensions          {"downloads":70,"start":"2026-11-17","end":"2026-12-03","package":"org.nuget.csharpfunctionalextensions"}
+org.nuget.oneof                               {"downloads":27,"start":"2026-11-17","end":"2026-12-01","package":"org.nuget.oneof"}
+com.kwanjoong.nope                            {"downloads":14,"start":"2026-11-18","end":"2026-11-18","package":"com.kwanjoong.nope"}
+ext.csharpfunctionalextensions.unitask        {"downloads":5,"start":"2026-11-14","end":"2026-12-03","package":"ext.csharpfunctionalextensions.unitask"}
+org.nuget.erroror                             {"message":"no such package available","code":404}
+org.nuget.languageext.core                    {"message":"no such package available","code":404}

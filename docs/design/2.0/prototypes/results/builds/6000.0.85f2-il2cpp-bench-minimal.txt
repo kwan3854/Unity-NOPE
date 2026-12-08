@@ -1,0 +1,36 @@
+{
+  "result": "Succeeded",
+  "info": "variant bench; Unity 6000.0.85f2; backend IL2CPP; IL2CPP code generation OptimizeSpeed, C++ compiler configuration Release, stack trace information MethodOnly; managed stripping Minimal; development build False; script debugging False; editor flags '-batchmode -nographics -releaseCodeOptimization'; UniTask 2.5.10; PlayerSettings stack trace for Exception ScriptOnly, for Log ScriptOnly",
+  "totalSizeBytes": 1258280734,
+  "buildSeconds": 58.0
+}
+GameAssembly.dylib: 52717094 bytes, arm64
+--- size -m GameAssembly.dylib
+Segment __TEXT: 46497792
+	Section __text: 3786056
+	Section il2cpp: 37301472
+	Section __stubs: 3372
+	Section __stub_helper: 3348
+	Section __gcc_except_tab: 983944
+	Section __const: 3791728
+	Section __cstring: 113870
+	Section __unwind_info: 503376
+	Section __eh_frame: 72
+	total 46487238
+Segment __DATA_CONST: 3145728
+	Section __got: 232
+	Section __mod_init_func: 176
+	Section __const: 3142808
+	total 3143216
+Segment __DATA: 4521984
+	Section __la_symbol_ptr: 2216
+	Section __data: 2285752
+	Section __bss: 53992 (zerofill)
+	Section __common: 2178312 (zerofill)
+	total 4520272
+Segment __LINKEDIT: 782336
+total 54947840
+global-metadata.dat: 8113364 bytes
+app bundle: 93752 KiB
+packages: 
+built: 2026-12-08T19:45Z; 4:45  up 239 days, 10:46, 2 users, load averages: 28.90 11.93 9.31
