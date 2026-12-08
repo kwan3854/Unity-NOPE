@@ -431,8 +431,10 @@ namespace NOPE.Tests.Suite.Results
             Expect.Equal(UniTaskProbe.Observe(() => Completed(Ok).TapSafe(parameterless, typeName)).Outcome, converted, "TapSafe(UniTask<Result>, Action)");
             Expect.Equal(UniTaskProbe.Observe(() => Completed(Ok).TapSafe(asyncParameterless, typeName)).Outcome, converted, "TapSafe(UniTask<Result>, async Action)");
             Expect.Equal(UniTaskProbe.Observe(() => Err.TapSafe(asyncAction, typeName)).Outcome, offPath, "TapSafe(Result, async Action<T>), failure");
+            Expect.Equal(UniTaskProbe.Observe(() => Completed(Err).TapSafe(action, typeName)).Outcome, offPath, "TapSafe(UniTask<Result>, Action<T>), failure");
             Expect.Equal(UniTaskProbe.Observe(() => Completed(Err).TapSafe(asyncAction, typeName)).Outcome, offPath, "TapSafe(UniTask<Result>, async Action<T>), failure");
             Expect.Equal(UniTaskProbe.Observe(() => Err.TapSafe(asyncParameterless, typeName)).Outcome, offPath, "TapSafe(Result, async Action), failure");
+            Expect.Equal(UniTaskProbe.Observe(() => Completed(Err).TapSafe(parameterless, typeName)).Outcome, offPath, "TapSafe(UniTask<Result>, Action), failure");
             Expect.Equal(UniTaskProbe.Observe(() => Completed(Err).TapSafe(asyncParameterless, typeName)).Outcome, offPath, "TapSafe(UniTask<Result>, async Action), failure");
         }
 

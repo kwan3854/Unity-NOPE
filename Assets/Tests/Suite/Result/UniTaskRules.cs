@@ -159,7 +159,8 @@ namespace NOPE.Tests.Suite.Results
 
         /// <summary>
         /// X7: the call ends before its first suspension (a value receiver or a completed receiver task, a callback that
-        /// throws). The UniTask flavor hands out a new OperationCanceledException with the same token, of the base type.
+        /// throws). The UniTask flavor hands out a new OperationCanceledException with the same token, the default message
+        /// and the base type (behavior-contract.md, "X7 in detail").
         /// </summary>
         public static void ANewInstanceWithTheSameToken<T>(string overload, Func<UniTask<T>> call, OperationCanceledException thrown)
         {
@@ -168,6 +169,7 @@ namespace NOPE.Tests.Suite.Results
             Expect.Equal(probe.Outcome, Outcome<T>.Canceled(thrown.CancellationToken), overload);
             Assert.That(probe.Outcome.Exception, Is.Not.SameAs(thrown), overload + ": expected a new instance (X7, #78)");
             Assert.That(probe.Outcome.Exception.GetType(), Is.EqualTo(typeof(OperationCanceledException)), overload + ": the derived type is not kept (X7, #78)");
+            HasTheDefaultMessage(probe.Outcome.Exception, thrown, overload);
         }
 
         /// <summary>
@@ -212,13 +214,28 @@ namespace NOPE.Tests.Suite.Results
             return seen;
         }
 
-        /// <summary>X7, the Safe family: the handler received a new OperationCanceledException with the token of <paramref name="thrown"/>.</summary>
+        /// <summary>
+        /// X7, the Safe family: the handler received a new OperationCanceledException with the token of <paramref name="thrown"/>,
+        /// the default message and the base type.
+        /// </summary>
         public static void IsANewInstanceWithTheSameToken(Exception seen, OperationCanceledException thrown, string overload)
         {
             Assert.That(seen, Is.InstanceOf<OperationCanceledException>(), overload + ": the handler received " + Describe.Exception(seen));
             Assert.That(seen, Is.Not.SameAs(thrown), overload + ": expected a new instance (X7, #78)");
             Assert.That(seen.GetType(), Is.EqualTo(typeof(OperationCanceledException)), overload + ": the derived type is not kept (X7, #78)");
+            HasTheDefaultMessage(seen, thrown, overload);
             Assert.That(((OperationCanceledException)seen).CancellationToken, Is.EqualTo(thrown.CancellationToken), overload + ": the token");
+        }
+
+        /// <summary>
+        /// X7: the new instance has the message of an OperationCanceledException created from the token alone (the runtime's
+        /// default, which may be localized), not the message of <paramref name="thrown"/>.
+        /// </summary>
+        private static void HasTheDefaultMessage(Exception created, OperationCanceledException thrown, string overload)
+        {
+            Assert.That(created.Message, Is.Not.EqualTo(thrown.Message), overload + ": the thrown message is not kept (X7, #78)");
+            Assert.That(created.Message, Is.EqualTo(new OperationCanceledException(thrown.CancellationToken).Message),
+                overload + ": expected the default message (X7, #78)");
         }
 
         /// <summary>X2, the Safe family: the handler received an OperationCanceledException with this token (the returned task is not canceled).</summary>
