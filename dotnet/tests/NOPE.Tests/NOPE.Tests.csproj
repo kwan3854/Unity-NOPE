@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Runs the Unity test suite on CoreCLR, with NOPE_UNITASK:
+      * the suite of docs/testing (Assets/Tests/TestKit, Assets/Tests/Suite), compiled as it is
+        (build/NOPE.Suite.targets);
+      * the legacy tests (Assets/Tests/ResultTests, Assets/Tests/MaybeTests), until the area issues
+        of #52 have replaced them, and the regression tests of fixed issues (Assets/Tests/Regression).
+
+    The legacy sources are shared with the Unity test assembly, not copied into the repo. Unity-only
+    APIs are bridged in two ways (see Shims/ and build/UnityTestSources.targets):
+      * [UnityTest] (UnityEngine.TestTools): an NUnit attribute that runs the returned IEnumerator.
+      * UniTask.ToCoroutine / Delay / DelayFrame / WaitForSeconds: PlayerLoop-based APIs that the
+        NuGet build of UniTask does not have. At build time the linked sources are copied into obj/
+        with those calls redirected to UniTaskCompat. A #line directive keeps diagnostics and stack
+        traces pointing at the original file.
+    Assets/Tests/PerformanceBenchmarks is excluded (Unity.PerformanceTesting plus third-party DLLs).
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>NOPE.Tests</RootNamespace>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <!-- The shared test sources follow Unity conventions; report their warnings, do not fail on them. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <NoWarn>$(NoWarn);CS1998;CA1707;CA1515;CA2007;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Folders under Assets/Tests whose *.cs files are compiled into this project (all subfolders).
+         Each one must contain at least one file, or the build fails (see build/UnityTestSources.targets). -->
+    <UnityTestFolder Include="ResultTests;MaybeTests;Regression" />
+    <!-- Folders under Assets/Tests that are deliberately NOT compiled here. Every folder with *.cs files must
+         be listed in one of the two lists, so a new test folder cannot be skipped silently.
+         Runner: Unity test-runner infrastructure (UnityEngine, Editor APIs).
+         PerformanceBenchmarks: needs Unity.PerformanceTesting and the comparison libraries.
+         TestKit, Suite: compiled, but not through the rewriting step: build/NOPE.Suite.targets links them as they are. -->
+    <UnityTestFolderExcluded Include="Runner;PerformanceBenchmarks;TestKit;Suite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <PackageReference Include="UniTask" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <!-- Coverage data collector for tools/Measure (dotnet test with the XPlat Code Coverage collector). -->
+    <PackageReference Include="coverlet.collector" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Import Project="../../build/UnityTestSources.targets" />
+  <Import Project="../../build/NOPE.Suite.targets" />
+</Project>

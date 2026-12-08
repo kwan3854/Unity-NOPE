@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The self-tests of the kit (Assets/Tests/Suite/Kit) against the kit assembly: the test project of the kit's mutation run. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <NopeSuiteKit>false</NopeSuiteKit>
+    <NopeSuiteDir>Suite/Kit/</NopeSuiteDir>
+  </PropertyGroup>
+
+  <Import Project="../../build/NOPE.SuiteTests.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="../NOPE.TestKit/NOPE.TestKit.csproj" />
+    <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <PackageReference Include="UniTask" />
+  </ItemGroup>
+
+  <Import Project="../../build/NOPE.Suite.targets" />
+</Project>

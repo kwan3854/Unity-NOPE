@@ -1,0 +1,170 @@
+#!/bin/sh
+# Build and run NOPE functional tests in a headless standalone IL2CPP player.
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=scripts/_unity-common.sh
+. "$SCRIPT_DIR/_unity-common.sh"
+
+REPO_ROOT=$(resolve_repo_root "$0")
+EDITOR_ARG=""
+BUILD_TARGET=$(default_standalone_target)
+SCRIPTING_BACKEND="IL2CPP"
+RELEASE_CODE_OPT=1
+DEFINES_OVERRIDE="${NOPE_DEFINES:-}"
+TEST_FILTER=""
+PLAYER_TIMEOUT="${NOPE_PLAYER_TIMEOUT:-300}"
+RESULTS_DIR="$REPO_ROOT/TestResults"
+BUILD_ROOT="$REPO_ROOT/Builds/TestPlayers"
+
+usage() {
+    cat <<EOF
+Usage: scripts/test-il2cpp [options]
+
+Builds a standalone IL2CPP test player with Unity Test Framework (using
+-releaseCodeOptimization and -optimize+ by default) and executes it headlessly,
+collecting NUnit 3 XML results.
+
+Options:
+  --editor <ver|path>     Unity Editor version or executable path (default: ProjectVersion.txt)
+  --target <BuildTarget>  StandaloneOSX | StandaloneLinux64 | StandaloneWindows64 (default: host OS)
+  --backend <backend>     Scripting backend: IL2CPP | Mono2x | CoreCLR (CoreCLR requires a Unity 7 editor; default: IL2CPP)
+  --debug-code            Pass -debugCodeOptimization and omit -optimize+ (use Debug C# compilation)
+  --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
+  --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
+  --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
+  --timeout <seconds>     Standalone player execution timeout in seconds (default: 300)
+  --results-dir <dir>     Output directory for XML results and logs (default: TestResults/)
+  --build-dir <dir>       Output directory for built player (default: Builds/TestPlayers/)
+  -h, --help              Show this help
+EOF
+}
+
+ARG_ERR=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --editor)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            EDITOR_ARG="$2"; shift 2 ;;
+        --target)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            BUILD_TARGET="$2"; shift 2 ;;
+        --backend)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            SCRIPTING_BACKEND="$2"; shift 2 ;;
+        --debug-code)  RELEASE_CODE_OPT=0; shift ;;
+        --awaitable)   DEFINES_OVERRIDE="NOPE_AWAITABLE"; shift ;;
+        --defines)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            DEFINES_OVERRIDE="$2"; shift 2 ;;
+        --filter)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            TEST_FILTER="$2"; shift 2 ;;
+        --timeout)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            PLAYER_TIMEOUT="$2"; shift 2 ;;
+        --results-dir)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            RESULTS_DIR="$2"; shift 2 ;;
+        --build-dir)
+            if [ $# -lt 2 ]; then ARG_ERR="Error: option '$1' requires a value."; break; fi
+            BUILD_ROOT="$2"; shift 2 ;;
+        -h|--help)     usage; exit 0 ;;
+        *)             ARG_ERR="Unknown option: $1"; break ;;
+    esac
+done
+
+BACKEND_LC=$(printf '%s' "$SCRIPTING_BACKEND" | tr '[:upper:]' '[:lower:]')
+SUFFIX=""
+if [ -n "$DEFINES_OVERRIDE" ]; then
+    SUFFIX="-$(printf '%s' "$DEFINES_OVERRIDE" | tr ';,' '-' | tr '[:upper:]' '[:lower:]')"
+fi
+
+BUILD_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-build${SUFFIX}.log"
+RUN_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-player${SUFFIX}.log"
+STDOUT_LOG="$RESULTS_DIR/logs/${BACKEND_LC}-player${SUFFIX}.stdout.log"
+RESULTS_XML="$RESULTS_DIR/${BACKEND_LC}-standalone${SUFFIX}.xml"
+
+# Delete stale target XML and logs first, before any check that can exit.
+rm -f "$RESULTS_XML" "$BUILD_LOG" "$RUN_LOG" "$STDOUT_LOG"
+
+if [ -n "$ARG_ERR" ]; then
+    echo "$ARG_ERR" >&2
+    usage >&2
+    exit 2
+fi
+
+validate_timeout "$PLAYER_TIMEOUT"
+
+if [ -z "$EDITOR_ARG" ]; then
+    EDITOR_ARG=$(read_project_version "$REPO_ROOT")
+fi
+
+UNITY_EXE=$(find_unity_binary "$EDITOR_ARG")
+mkdir -p "$RESULTS_DIR/logs" "$BUILD_ROOT"
+
+# Unconditionally back up ProjectSettings.asset because StandaloneTestPlayerBuildModifier
+# temporarily switches Standalone scripting backend and additional compiler args during the build.
+backup_project_settings "$REPO_ROOT"
+
+if [ -n "$DEFINES_OVERRIDE" ]; then
+    apply_standalone_defines "$REPO_ROOT" "$DEFINES_OVERRIDE"
+fi
+
+EXT=$(default_player_extension "$BUILD_TARGET")
+PLAYER_DIR="$BUILD_ROOT/${BUILD_TARGET}_${SCRIPTING_BACKEND}${SUFFIX}"
+PLAYER_PATH="$PLAYER_DIR/NOPETestPlayer${EXT}"
+
+rm -rf "$PLAYER_DIR"
+mkdir -p "$PLAYER_DIR"
+
+echo "[NOPE] Using Unity Editor: $UNITY_EXE"
+echo "[NOPE] Building $SCRIPTING_BACKEND standalone test player ($BUILD_TARGET) -> $PLAYER_PATH"
+
+set -- "$UNITY_EXE" \
+    -batchmode \
+    -nographics \
+    -projectPath "$REPO_ROOT" \
+    -runTests \
+    -testPlatform "$BUILD_TARGET" \
+    -nopeBuildTestPlayer "$PLAYER_PATH" \
+    -nopeScriptingBackend "$SCRIPTING_BACKEND" \
+    -nopeBuildTarget "$BUILD_TARGET" \
+    -logFile "$BUILD_LOG"
+
+if [ "$RELEASE_CODE_OPT" = "1" ]; then
+    set -- "$@" -releaseCodeOptimization
+else
+    set -- "$@" -debugCodeOptimization -nopeDebugCode
+fi
+if [ -n "$TEST_FILTER" ]; then
+    set -- "$@" -testFilter "$TEST_FILTER"
+fi
+
+BUILD_RC=0
+"$@" || BUILD_RC=$?
+if [ "$BUILD_RC" -ne 0 ]; then
+    echo "[NOPE] FAIL: $SCRIPTING_BACKEND test player build failed with exit code $BUILD_RC (see $BUILD_LOG)" >&2
+    exit "$BUILD_RC"
+fi
+
+PLAYER_BIN=$(resolve_player_executable "$PLAYER_PATH" "$BUILD_TARGET")
+echo "[NOPE] Executing standalone $SCRIPTING_BACKEND test player (timeout=${PLAYER_TIMEOUT}s): $PLAYER_BIN"
+
+PLAYER_RC=0
+run_player_with_timeout "$PLAYER_TIMEOUT" "$STDOUT_LOG" \
+    "$PLAYER_BIN" \
+    -batchmode \
+    -nographics \
+    -nopeTestResults "$RESULTS_XML" \
+    -nopeExpectedBackend "$SCRIPTING_BACKEND" \
+    -logFile "$RUN_LOG" || PLAYER_RC=$?
+
+PARSE_RC=0
+parse_and_check_nunit_xml "$RESULTS_XML" "${SCRIPTING_BACKEND}/${BUILD_TARGET}${SUFFIX}" "0" "$SCRIPTING_BACKEND" || PARSE_RC=$?
+
+if [ "$PLAYER_RC" -ne 0 ]; then
+    echo "[NOPE] Standalone player exited with code $PLAYER_RC (see $RUN_LOG)" >&2
+    exit "$PLAYER_RC"
+fi
+exit "$PARSE_RC"

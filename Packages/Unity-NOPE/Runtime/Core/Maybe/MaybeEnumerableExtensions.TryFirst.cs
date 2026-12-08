@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_AWAITABLE
+using UnityEngine;
 #endif
 
 namespace NOPE.Runtime.Core.Maybe
@@ -108,7 +111,7 @@ namespace NOPE.Runtime.Core.Maybe
             this UniTask<IEnumerable<T>> asyncSource)
         {
             var source = await asyncSource;
-            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             using var e = source.GetEnumerator();
             return e.MoveNext() ? Maybe<T>.From(e.Current) : Maybe<T>.None;
         }
@@ -126,7 +129,7 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, bool> predicate)
         {
             var source = await asyncSource;
-            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             if (predicate == null) throw new ArgumentNullException(nameof(predicate));
 
             foreach (var item in source)
@@ -134,7 +137,7 @@ namespace NOPE.Runtime.Core.Maybe
                     return Maybe<T>.From(item);
             return Maybe<T>.None;
         }
-        
+
         /// <summary>
         /// Tries to get the first element of the sequence that satisfies a condition.
         /// </summary>
@@ -148,7 +151,7 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, UniTask<bool>> predicateAsync)
         {
             var source = await asyncSource;
-            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             if (predicateAsync == null) throw new ArgumentNullException(nameof(predicateAsync));
 
             foreach (var item in source)
@@ -170,7 +173,7 @@ namespace NOPE.Runtime.Core.Maybe
             this Awaitable<IEnumerable<T>> asyncSource)
         {
             var source = await asyncSource;
-            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             using var e = source.GetEnumerator();
             return e.MoveNext() ? Maybe<T>.From(e.Current) : Maybe<T>.None;
         }
@@ -188,7 +191,7 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, bool> predicate)
         {
             var source = await asyncSource;
-            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             if (predicate == null) throw new ArgumentNullException(nameof(predicate));
 
             foreach (var item in source)
@@ -210,7 +213,7 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Awaitable<bool>> predicateAwaitable)
         {
             var source = await asyncSource;
-            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             if (predicateAwaitable == null) throw new ArgumentNullException(nameof(predicateAwaitable));
 
             foreach (var item in source)

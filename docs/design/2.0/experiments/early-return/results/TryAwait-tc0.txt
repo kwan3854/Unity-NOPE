@@ -1,0 +1,49 @@
+experiment: TryAwait (C# 9 AsyncMethodBuilder early-return prototype)
+runtime   : .NET 10.0.11 Arm64
+
+=== 1. TASK (a) & TASK (b) FUNCTIONAL CHECKS ===
+a/ok       -> Welcome Ann (Lv 7)
+a/badjson  -> Data was corrupted.
+a/invalid  -> Invalid profile: name is empty; level must be 1-100
+a/404      -> Server error (404).
+a/offline  -> Check your connection.
+b/ann      -> Reward 100
+b/banned   -> Login failed: banned
+b/hoarder  -> Inventory full
+b/cancel  -> threw TaskCanceledException (expected)
+
+=== 2. EDGE CASES: using / try-finally / catch / misuse / bugs ===
+async Result<T>     happy -> Success(43), Disposed=True, FinallyRan=True
+async Result<T>     fail  -> Failure(E99: boom), Disposed=False, FinallyRan=False  <-- CRITICAL: SKIPPED!
+async ResultTask<T> sync-fail -> Failure(E99: boom), Disposed=False, FinallyRan=False  <-- CRITICAL: SKIPPED!
+async ResultTask<T> async-ok   -> Success(43), Disposed=True, FinallyRan=True
+async ResultTask<T> async-fail -> Failure(E99: boom), Disposed=False, FinallyRan=False  <-- CRITICAL: SKIPPED!
+SafeResult<T>       fail       -> IsSuccess=False, Disposed=True, FinallyRan=True  (finally runs)
+SafeResult<T>       catch(Ex)  -> IsSuccess=True, Value=-999  <-- TRAP: catch(Exception) swallowed failure!
+misuse Success in Task    -> returned 42  <-- TRAP: silent pass on happy path!
+misuse Result.UnsafeOnC   -> InvalidOperationException: A Result was awaited outside an `async Result<T>...
+misuse RTask.UnsafeOnC    -> InvalidOperationException: A Result was awaited outside an `async Result<T>...
+bug propagation -> sync="real bug sync", async-sync="real bug async", async-suspended="real bug async"
+
+=== 3. MICROBENCHMARKS (Release, .NET 10, after warmup) ===
+TryGetValue         3-step ok   :     15.6 ns/op |    0.0 B/op  (sink=0)
+TryGetValue         3-step fail :     10.1 ns/op |    0.0 B/op  (sink=0)
+async Result<T>     3-step ok   :     16.9 ns/op |    0.0 B/op  (sink=0)
+async Result<T>     3-step fail :     17.3 ns/op |    0.0 B/op  (sink=0)
+SafeResult<T>       3-step ok   :     17.1 ns/op |    0.0 B/op  (sink=0)
+SafeResult<T>       3-step fail :   1691.6 ns/op |   72.0 B/op  (sink=0)
+ResultTask sync     3-step ok   :     31.2 ns/op |    0.0 B/op  (sink=0)
+ResultTask sync     3-step fail :     26.8 ns/op |    0.0 B/op  (sink=0)
+ResultTask suspend  ok  (pooled) :     87.9 ns/op |    0.0 B/op  (sink=0)
+ResultTask suspend  fail(pooled) :     96.0 ns/op |    0.0 B/op  (sink=0)
+ResultTask suspend  cancel       :   4056.6 ns/op |  928.0 B/op  (sink=0)
+
+=== 4. TASK (a) END-TO-END ALLOCATIONS (matching PriorArt Runner) ===
+alloc a/ok (Match)      :    296 B  (+64 B C# 9 uncached method-group delegate)
+alloc a/invalid (Match) :    480 B
+alloc a/ok (TryGet)     :    232 B  (matches Baseline 232 B)
+alloc a/invalid (TryGet):    416 B  (matches Baseline 416 B)
+alloc a/ok (raw RTask)  :     96 B  (ResultTask<Profile> without Task<string> wrapper)
+alloc a/bad (raw RTask) :   3312 B  (ResultTask<Profile> short-circuit on JsonException)
+
+RESULT: all checks passed

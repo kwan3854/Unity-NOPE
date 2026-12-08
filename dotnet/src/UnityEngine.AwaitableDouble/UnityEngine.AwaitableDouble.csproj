@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Behavioral test double of UnityEngine.Awaitable, for running the NOPE_AWAITABLE half of the
+    package and its tests on plain .NET (coverage, mutation testing). See the header of Awaitable.cs
+    for what it models. Its fidelity is tested, not assumed: the conformance tests in
+    Assets/Tests/Suite/Kit run against this double here and against the real type in Unity.
+
+    UnityEngine.Stubs stays the compile-only stand-in for the public API gate; nothing may reference
+    both projects.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>UnityEngine.AwaitableDouble</AssemblyName>
+    <RootNamespace>UnityEngine</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <!-- Mirrors Unity's API shape; do not apply library design rules to it. -->
+    <AnalysisMode>None</AnalysisMode>
+  </PropertyGroup>
+</Project>

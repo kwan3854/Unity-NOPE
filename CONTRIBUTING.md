@@ -1,0 +1,207 @@
+# Contributing to NOPE
+
+NOPE (`com.kwanjoong.nope`) is a Unity package that provides `Result<T, E>` and `Maybe<T>`. This guide covers how changes get into it.
+
+- [Repository layout](#repository-layout)
+- [Branches and pull requests](#branches-and-pull-requests)
+- [Backward compatibility and breaking changes](#backward-compatibility-and-breaking-changes)
+- [Coding standards](#coding-standards)
+- [Running the checks locally](#running-the-checks-locally)
+- [CHANGELOG](#changelog)
+- [Versioning and releases](#versioning-and-releases)
+- [Reviews](#reviews)
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `Packages/Unity-NOPE/` | **The package** (what users install). Runtime sources: `Runtime/Core/{Result,Maybe}` |
+| `Assets/Tests/` | NUnit tests (Unity Test Framework), shared with the .NET test run |
+| `Assets/NOPE_Examples/` | Sample scene (VContainer + UniTask) |
+| `dotnet/` | Out-of-Unity build: analyzers, public API gate, CoreCLR tests, benchmarks ([dotnet/README.md](dotnet/README.md)) |
+| `docs/` | Design notes (`docs/design/`) and process docs (`docs/process/`) |
+| `.github/` | CI workflows, issue and PR templates |
+
+The repository root is a Unity project (editor version in `ProjectSettings/ProjectVersion.txt`). The package supports Unity **2022.3+**.
+
+## Branches and pull requests
+
+```
+feature/fix branch ──PR──▶ develop ──release PR (release/vX.Y.Z)──▶ main ──tag vX.Y.Z──▶ OpenUPM
+```
+
+- **`develop`** is the integration branch. Start every change from `origin/develop` and open the PR **into `develop`**.
+- **`main`** is the last release. It changes only through a release PR from `develop`, which the maintainer approves.
+- Nobody pushes directly to `develop` or `main`, and nobody creates tags or GitHub Releases by hand. OpenUPM publishes every `v*` tag permanently.
+- Work from an issue. The PR description says `Closes #<n>` (or `Part of #<n>`) and fills in the [PR template](.github/pull_request_template.md): compatibility, runtimes tested, and the review link.
+- Keep PRs small and focused. Put mechanical changes (formatting, renames) in their own commit, separate from logic changes.
+- Every CI check must be green before merge.
+
+## Backward compatibility and breaking changes
+
+NOPE is **backward compatible by default**. A change is *breaking* when it:
+
+- removes or changes any public type or member: signature, parameter name or default, return type, generic constraint, `struct`/`class`, `readonly`, ...,
+- changes observable behavior: return values, exception type or message contract, when callbacks run, async continuation/cancellation semantics, allocation guarantees that users rely on, or
+- raises the minimum Unity version or adds a required dependency.
+
+Breaking changes are **never implemented first**. The process:
+
+1. Open an issue with the **Breaking change proposal** template. It gets the `breaking-change` + `needs-approval` labels.
+2. The maintainer decides on the issue. On approval they remove `needs-approval` and comment.
+3. Only then open the PR, linking the approved issue in the PR template's breaking-change checkbox. Where possible, add the new API first and mark the old one `[Obsolete]` in a minor release; remove it in the next major.
+
+### Public API gate
+
+`dotnet build` compares the runtime's public API with `dotnet/api/{core,unitask,awaitable}/PublicAPI.*.txt` (one set per scripting define) and fails on any difference:
+
+- **New public API** → `RS0016`. Add the symbol to the matching `PublicAPI.Unshipped.txt`. The IDE quick fix, or `dotnet format analyzers NOPE.sln --diagnostics RS0016` run from `dotnet/` (so its `global.json` SDK pin applies), writes the line for you. The diff of that file is the API review.
+- **Removed or changed public API** → `RS0017`. This is a breaking change, so follow the process above. Do not edit `PublicAPI.Shipped.txt` to silence it.
+
+## Coding standards
+
+- **Language level: C# 9**, the level Unity 2022.3 / 6000.x compile with. The `dotnet/` build enforces it (`LangVersion 9.0`), so newer syntax fails CI.
+- The runtime must compile **without UnityEngine** unless `NOPE_AWAITABLE` is defined. Put `using UnityEngine;` and any Unity API inside `#if NOPE_AWAITABLE`. UniTask code goes inside `#if NOPE_UNITASK`.
+- Formatting and style come from [`.editorconfig`](.editorconfig) (Allman braces, 4 spaces, LF, no trailing whitespace, no unused usings). `dotnet format --verify-no-changes` enforces it in CI.
+- Analyzers: .NET analyzers (`AnalysisMode` *Recommended*) run with **warnings as errors** on the runtime. Fix the finding; if a rule really doesn't fit, turn it down in `dotnet/build/NOPE.Runtime.globalconfig` with a written reason, in the same PR.
+- Any new file or folder under `Packages/Unity-NOPE/` needs its Unity `.meta` file, with a fresh GUID, committed. Unity ignores assets without one in an immutable (registry) package.
+- Performance work: do not trade real-game performance for micro-benchmark wins. Include BenchmarkDotNet numbers (`dotnet/benchmarks`) with the environment header, before and after.
+
+## Running the checks locally
+
+You need the .NET SDK 9.x; the net8.0 tests also need the .NET 8 runtime. From `dotnet/`:
+
+```sh
+dotnet build NOPE.sln -c Release            # all define variants, analyzers as errors, public API gate
+dotnet test  NOPE.sln -c Release            # Assets/Tests on CoreCLR (net8.0 + net9.0)
+dotnet format NOPE.sln --verify-no-changes  # style gate; run without the flag to fix
+dotnet run -c Release --project benchmarks/NOPE.Benchmarks -f net8.0 -- --filter '*' --job dry
+# the executed-test gate, as CI runs it (TestResults is emptied first so old results never count):
+rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-directory TestResults \
+  && python3 ../.github/scripts/check_test_counts.py --floors tests/test-floors.json --solution NOPE.sln TestResults/*.trx
+```
+
+CI also checks that the tests actually ran (`dotnet/tests/test-floors.json`):
+
+- Every project file (`*.csproj`, `*.fsproj`, `*.vbproj`) under `dotnet/` must be in `NOPE.sln`. CI runs `dotnet test NOPE.sln`, so every test project writes results, and a result from a project without an entry fails. Every entry must name a project of `NOPE.sln`.
+- Each entry lists exactly the project's target frameworks. Every framework needs one result with at least `minPassed` passed tests and at least `minPassed` executed tests, so skipped or not-run tests cannot make up the count (one number, or `{"net8.0": n, "net9.0": m}` when the frameworks differ); a result for an unlisted framework fails.
+- The passed count may be at most `maxAboveFloor` (10) above `minPassed`. When it is more, raise `minPassed` in your PR, even if the new tests came from PRs merged before it.
+- Every folder under `Assets/Tests` with `*.cs` files must be listed in `NOPE.Tests.csproj`, either as compiled (`UnityTestFolder`) or as excluded (`UnityTestFolderExcluded`), and no `*.cs` file may sit directly in `Assets/Tests`.
+
+The CI workflow `.github/workflows/dotnet-ci.yml` runs these on Ubuntu and Windows for every PR, and also on macOS for pushes to `develop`/`main`. Unity runs (EditMode/PlayMode on Mono, IL2CPP players) are covered by the Unity workflows and local runner scripts. Each Unity job checks its executed test count per platform against the `unity` section of `dotnet/tests/test-floors.json`, with the same `maxAboveFloor` rule; when you add or remove Unity tests, change those floors in the same PR (`docs/ci-unity.md`). Tick what you ran in the PR template.
+
+## CHANGELOG
+
+User-visible changes go into [`Packages/Unity-NOPE/CHANGELOG.md`](Packages/Unity-NOPE/CHANGELOG.md) under `## [Unreleased]`, using [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) headings: `### Breaking`, `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Performance`, `Security`. End each entry with the PR or issue number.
+
+The *Package gate* workflow enforces this on every PR into `develop`:
+
+- If the PR changes anything under `Packages/Unity-NOPE/Runtime/`, it must add an entry under `## [Unreleased]`. For changes with no user-visible effect (pure refactor, comments), a maintainer can add the `skip-changelog` label instead.
+- **Feature PRs never change `version` in `package.json`**, and never add or remove released sections. Only release PRs do.
+
+The headings also decide the minimum version bump (next section).
+
+## Versioning and releases
+
+NOPE is published on [OpenUPM](https://openupm.com/packages/com.kwanjoong.nope/). OpenUPM watches this repository's tags and **automatically and permanently publishes every new `v*` tag**. A published version can never be changed or deleted. Therefore:
+
+- **Nobody creates tags or GitHub Releases by hand, and nobody pushes test tags to this repository**, not even pre-release ones. Workflows create them only from `main`. Test the workflows in dry-run mode or on a fork.
+- `Packages/Unity-NOPE/package.json` `version` is the single source of truth. The tag is always `v<version>`.
+
+### SemVer policy
+
+| Bump | When | `[Unreleased]` headings that require it |
+|---|---|---|
+| **patch** `x.y.Z` | Bug fixes only | `Fixed`, `Security` |
+| **minor** `x.Y.0` | Additive, non-breaking changes, including performance work | `Added`, `Changed`, `Deprecated`, `Performance` |
+| **major** `X.0.0` | Only approved `breaking-change` items | `Breaking`, `Removed` |
+
+Previews are only for majors: `X.0.0-preview.1`, then `-preview.2`, ... and finally `X.0.0`. OpenUPM treats them as pre-releases. Version numbers are never skipped, and a major always needs at least one `Breaking`/`Removed` entry. Every `[Unreleased]` bullet must sit under one of the headings above.
+
+**Only the newest line is released.** `main` always carries the newest version line, so a new version must be greater, by SemVer precedence, than **every** existing `v*` tag and than the branch's `package.json` version, and must not be tagged yet. After `2.0.0-preview.1`, the next release from `main` is `2.0.0-preview.2` or `2.0.0`; `1.4.2` or `1.5.0` are refused, because they would publish the 2.0 code as a 1.x version. A fix for an older line needs a `support/v<major>` branch flow, which is not set up yet (#80). Every tag must be `vX.Y.Z` or `vX.Y.Z-preview.N` (ASCII digits). Any other tag (for example `v3.0.0-rc.1`, `3.0.0` or `upm/3.0.0`, forms OpenUPM may read and publish) stops every release check until it is resolved, because "greater than every tag" cannot be decided without it. The newest stable version is marked "Latest" on GitHub; previews never are.
+
+**Graduating a preview.** `X.0.0` after `X.0.0-preview.N` is prepared like any release, but `[Unreleased]` may be empty. The new `[X.0.0]` section combines `[Unreleased]` and every `[X.0.0-preview.*]` section, grouped by heading, so its release notes list everything since the previous stable release (the compare link also starts there). The preview sections stay in the CHANGELOG as history.
+
+These rules are checked three times: by *Prepare release*, by the release-PR gate, and again by *Publish release* on `main` before it tags anything. Any check that cannot read the tags on `origin` fails instead of assuming a tag is free.
+
+### Release steps (maintainer)
+
+1. **Prepare.** Actions → *Prepare release* → *Run workflow* on `develop`, with `version` set to `auto` (the smallest bump the CHANGELOG allows), `major`/`minor`/`patch`, or an exact version. Keep **dry run** ticked first and check the diff and notes in the run summary. Run it again with dry run unticked. The workflow first checks that `develop` contains `main` (merge the last back-merge PR before releasing again, otherwise released entries would be listed twice), then validates the version (rules above), bumps `package.json`, renames `[Unreleased]` to `[<version>] - <date>`, pushes `release/v<version>`, and opens the release PR into `main`.
+2. **Release PR gate.** On the PR into `main`, CI checks that it comes from this repository's `release/v<version>` branch (never a fork), the version follows the same rules as *Prepare release* (bumped compared with `main`, matches the section's headings, nothing skipped), the tag doesn't exist yet, the CHANGELOG section exists and has entries with a plausible date in its heading (a real `YYYY-MM-DD` date, not after tomorrow and not before the previous release's date), the sections `main` already released are unchanged, `[Unreleased]` is empty, and the package content is valid. All other CI gates run as well. No approving review is required (see *One-time repository setup*); the maintainer merges with a **merge commit**.
+3. **Publish (after the maintainer's approval).** The push to `main` runs *Publish release*. Its publish job uses the `release` environment and waits until the maintainer approves the deployment (Actions → the run → *Review deployments*); nothing is tagged before that. It then creates the tag `v<version>` and a GitHub Release whose notes are the CHANGELOG section (marked pre-release for `-preview.N`), and opens a back-merge PR from `back-merge/v<version>` (a branch at the released commit) into `develop`. Merge that PR with a merge commit (see *Back-merge* below). Tags are only ever created from `main`: a manual *Publish release* run with dry run unticked (to retry a failed publish) fails on any other branch, and re-running a publish that already created the release does nothing.
+4. **Post-release check (automatic).** The same workflow polls `https://package.openupm.com/com.kwanjoong.nope` until the version appears, for up to 60 minutes (the repository variable `OPENUPM_TIMEOUT_MINUTES` or the manual run's input changes this, up to 300). On timeout it warns and opens an issue that links the [OpenUPM build page](https://openupm.com/packages/com.kwanjoong.nope/); it does not fail the run, because the release itself is already done.
+
+A broken release is never "fixed" by moving or deleting a tag. Release a new patch version instead.
+
+### Package content gate
+
+The *Package gate* workflow also checks the package folder on every PR. Everything under `Packages/Unity-NOPE/` ships to users, so it must contain exactly what Unity needs:
+
+- Every file and folder has a `.meta` file (except hidden and `~`-suffixed paths, which Unity ignores), there are no orphan `.meta` files, and GUIDs are unique.
+- No build or tool artifacts (`bin/`, `obj/`, `*.csproj`, `*.sln`, lock files, ..., matched case-insensitively, so `Bin/` counts too). Files that Unity should not import go outside the package or into a `Folder~/`.
+- `package.json` keeps the name `com.kwanjoong.nope` and a valid version, and has no `"private": true` (a private package cannot be published). Raising the minimum `unity` version requires an approved breaking-change issue (the PR carries `breaking-change` without `needs-approval`); the release PR of the next major ships it.
+- `npm pack --dry-run` ships exactly the tracked files.
+
+Run the same checks locally: `python3 .github/scripts/release.py package-check` and `python3 .github/scripts/release.py pr-check --base-ref origin/develop --target develop`.
+
+### First release (bootstrap)
+
+*Prepare release* and the manual *Publish release* run are `workflow_dispatch` workflows. GitHub only offers those once the workflow file is on the default branch (`main`), and `main` gets the workflows through the first release PR. So the first release is prepared by hand; everything after that runs as described above.
+
+```sh
+git fetch origin --tags
+git switch -c release/next origin/develop
+python3 .github/scripts/release.py prepare --version auto --write   # validates, bumps package.json, dates the CHANGELOG
+v=$(python3 .github/scripts/release.py version)
+git branch -m "release/v$v"
+git commit -am "Release v$v"
+git push origin "release/v$v"
+python3 .github/scripts/release.py notes --version "$v" > /tmp/notes.md
+gh pr create --base main --head "release/v$v" --title "Release v$v" --body-file /tmp/notes.md
+```
+
+What runs, and what does not, for that first release:
+
+| Step | Runs? |
+|---|---|
+| Release PR into `main`: *.NET CI*, *Package gate* (package content, release rules for `main`, tooling tests), Unity workflows | Yes. `pull_request` workflows run from the PR's own files, so they don't need to be on `main` yet. Because you open this PR with your own account, CI starts without `RELEASE_TOKEN`. |
+| Merge → push to `main` → *Publish release* (plan, tag + Release, back-merge PR, OpenUPM check) | Yes. Push workflows run from the pushed commit, which now contains them. |
+| *Prepare release* / manual *Publish release* dispatch | Not until the release PR is merged. From then on they are available. |
+
+### Back-merge
+
+The release commit only adds a `## [<version>] - <date>` line above the headings `[Unreleased]` had when the release branch was cut. If `develop` got new bullets under one of those headings afterwards, git merges the back-merge PR **without a conflict** and those bullets end up inside the released section, where they would never be released. *Release rules* on the back-merge PR therefore compares every released section of the merge result (its date and its lines) with `main` and fails if one differs, listing the extra or missing lines. To fix it:
+
+```sh
+git fetch origin
+git switch back-merge/v<version>
+git merge origin/develop                 # the same merge GitHub shows
+# move the listed bullets from '## [<version>]' back under '## [Unreleased]' in Packages/Unity-NOPE/CHANGELOG.md
+git commit -am "Back-merge: keep post-cut entries in [Unreleased]"
+git push
+```
+
+**Merge it right after a fresh check.** `develop` does not require branches to be up to date (`strict: false`), so the PR can be merged with a green check that is older than `develop`. A bullet merged into `develop` after that check still slides into the released section. Therefore, right before merging the back-merge PR, merge `develop` into `back-merge/v<version>` (the same commands as above) and wait for *Release rules* to pass on that push. Three later checks catch a slide that gets through anyway, whether it adds a bullet, extends an existing one (also on a wrapped continuation line), or moves one to another heading. They compare each released section's entries (a bullet with its continuation lines, under its `###` heading); re-wrapping the same words or changing blank lines only warns: *Release rules* fails on a PR into `develop` whose merge result changes the bullets of a released section, *Prepare release* refuses to run while a released section on `develop` differs from `main`, and the release-PR gate refuses a release branch whose released sections differ from `main`.
+
+A deliberate edit of released CHANGELOG text (a typo fix, say) is allowed explicitly: label the PR `released-changelog-edit`, and tick *allow_released_edits* when running *Prepare release*. The checks then only warn. The back-merge itself also refuses a released section that `main` does not have, a repeated section, and a changed date.
+
+The back-merge branch must be named `back-merge/v<package.json version>`. Any other `back-merge/...` branch fails *Release rules*; *Publish release* refuses to reuse an existing `back-merge/v<version>` branch that does not contain the released commit.
+
+The back-merge PR is opened by GitHub Actions, so its checks do not start on their own: the runs show *action_required* until a maintainer clicks *Approve and run* (or reopens the PR), unless `RELEASE_TOKEN` is set. `develop` requires those checks, so the PR cannot merge before that.
+
+### One-time repository setup (maintainer)
+
+Applied by the maintainer on 2026-12-08:
+
+- Branch protection on `develop` and `main`, the same on both: a PR is required with **0 required approvals**, `enforce_admins` is on, branches need not be up to date before merging (`strict: false`), and these 9 status checks are required (exact names):
+  - *.NET CI*: `Build, analyzers, API gate, tests (ubuntu-latest)`, `Build, analyzers, API gate, tests (windows-latest)`, `Format (dotnet format --verify-no-changes)`, `Benchmark smoke (BenchmarkDotNet --job dry)`, `Compile with NOPE_UNITASK + NOPE_AWAITABLE`.
+  - *Package gate*: `Package content (.meta, artifacts, package.json, npm pack)`, `Release rules (CHANGELOG / version)`, `Release tooling tests + dry run`.
+  - *Unity Runtime Tests*: `Mono (EditMode + PlayMode) — Unity 6000.0.85f2` (added after its first green run, #122). When the Unity license secrets are missing, this job is skipped, and a skipped job satisfies the requirement.
+  - Not required: the macOS leg (push only); `Check Unity license secrets`; and the other Unity jobs, which have known failures: `Mono (EditMode + PlayMode) — Unity 2022.3.62f2` and `Mono (EditMode + PlayMode) — Unity 6000.6.12f1` (#122), and `IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2` (#54).
+- Settings → Actions → General: the default `GITHUB_TOKEN` is **read-only**, and *Allow GitHub Actions to create and approve pull requests* is **on**, which the release and back-merge PRs need. Jobs that write ask for it with their own `permissions:` block.
+- Optional: a `RELEASE_TOKEN` secret (fine-grained PAT, contents + pull requests read/write). PRs opened with the default `GITHUB_TOKEN` don't start CI; without the secret, approve the waiting runs or close and reopen the release and back-merge PRs to run the checks.
+- The `release` environment (Settings → Environments): the maintainer is a **required reviewer**, and deployments are limited to `main`. GitHub refuses a publish job from any other branch, and the publish job waits for the maintainer's approval before any tag is created.
+
+## Reviews
+
+The review process is described in [docs/process/review-policy.md](docs/process/review-policy.md). Codex reviews every PR first. When it is unavailable, Claude and Antigravity fallback reviewers take over, and high-risk PRs get two independent reviews. Every PR needs at least one completed review of its head commit with all blocking findings resolved, plus green CI. Release PRs also need the maintainer's go-ahead: they merge the release PR and approve the `release` deployment before anything is tagged.

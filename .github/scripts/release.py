@@ -1,0 +1,1114 @@
+#!/usr/bin/env python3
+"""Release tooling for com.kwanjoong.nope (OpenUPM, git tracking mode).
+
+Single source of truth: Packages/Unity-NOPE/package.json "version". A release is the tag
+v<version> on main; OpenUPM builds and publishes every new semver tag permanently.
+
+Subcommands (all read-only unless --write is given):
+  package-check   Package-content gate: .meta files, no orphans, no build artifacts,
+                  package.json validity, `npm pack --dry-run` file list.
+  pr-check        CHANGELOG / version rules for a PR (feature PR into develop, or release PR into main).
+  prepare         Validate a new version, then (with --write) bump package.json and move
+                  [Unreleased] to [<version>] - <date> in the CHANGELOG.
+  notes           Print the CHANGELOG section of a version (GitHub Release notes).
+  publish-plan    Decide what a push to main must do (tag + release, or nothing).
+  version         Print the package.json version.
+
+Standard library only (Python 3.8+), so it runs on any GitHub runner and locally.
+"""
+import argparse
+import collections
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+PACKAGE_NAME = "com.kwanjoong.nope"
+PACKAGE_DIR = "Packages/Unity-NOPE"
+RUNTIME_DIR = PACKAGE_DIR + "/Runtime/"
+PACKAGE_JSON = PACKAGE_DIR + "/package.json"
+CHANGELOG = PACKAGE_DIR + "/CHANGELOG.md"
+REPO_URL = "https://github.com/kwan3854/Unity-NOPE"
+
+# SemVer 2.0.0 (https://semver.org), no build metadata (OpenUPM / UPM do not use it).
+# [0-9], not \d: \d also matches other Unicode digits, so v1.1\u0662.0 would read as 1.12.0.
+SEMVER_RE = re.compile(
+    r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    r"(?:-((?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?$"
+)
+# Pre-releases of this package must look like X.Y.Z-preview.N.
+PRERELEASE_RE = re.compile(r"^preview\.(0|[1-9][0-9]*)$")
+GUID_RE = re.compile(r"^guid: ([0-9a-f]{32})\s*$", re.M)
+
+# Paths inside the package that must never be committed / shipped.
+FORBIDDEN_PATTERNS = [
+    (r"(^|/)(bin|obj|Library|Temp|Logs|node_modules|TestResults|BenchmarkDotNet\.Artifacts)/", "build/tool output folder"),
+    (r"\.(csproj|sln|slnx|user|suo|pdb|mdb|nupkg|tgz|log)$", "build/IDE artifact"),
+    (r"(^|/)\.DS_Store$", "OS junk"),
+    (r"(^|/)(packages\.lock\.json|global\.json|Directory\.(Build|Packages)\.props)$", ".NET build file"),
+]
+# Case-insensitive: Windows and macOS file systems are, so Runtime/Bin/ is as much an artifact as bin/.
+FORBIDDEN_PATTERNS = [(re.compile(pattern, re.I), why) for pattern, why in FORBIDDEN_PATTERNS]
+
+# Keep a Changelog headings and the minimum bump each one implies (for versions >= 1.0.0).
+SECTION_BUMP = {
+    "breaking": "major",
+    "removed": "major",
+    "added": "minor",
+    "changed": "minor",
+    "deprecated": "minor",
+    "performance": "minor",
+    "fixed": "patch",
+    "security": "patch",
+}
+BUMP_ORDER = {"patch": 0, "minor": 1, "major": 2}
+
+
+class GateError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------------------- helpers
+
+def run(cmd, cwd=None, check=True):
+    res = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if check and res.returncode != 0:
+        raise GateError("command failed: {}\n{}{}".format(" ".join(cmd), res.stdout, res.stderr))
+    return res
+
+
+def git(*args, check=True):
+    return run(["git"] + list(args), check=check).stdout
+
+
+def gh_annotation(level, title, message):
+    """Emit a GitHub Actions annotation (also readable in a local terminal)."""
+    msg = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print("::{} title={}::{}".format(level, title, msg))
+
+
+def parse_semver(v):
+    m = SEMVER_RE.match(v or "")
+    if not m:
+        raise GateError("'{}' is not a valid semantic version (X.Y.Z or X.Y.Z-preview.N)".format(v))
+    major, minor, patch, pre = m.groups()
+    if pre is not None and not PRERELEASE_RE.match(pre):
+        raise GateError("pre-release versions must be X.Y.Z-preview.N, got '{}'".format(v))
+    return int(major), int(minor), int(patch), pre
+
+
+def semver_key(v):
+    """Sort key implementing SemVer precedence (pre-release < release)."""
+    major, minor, patch, pre = parse_semver(v)
+    if pre is None:
+        pre_key = (1,)
+    else:
+        parts = []
+        for ident in pre.split("."):
+            parts.append((0, int(ident), "") if ident.isdigit() else (1, 0, ident))
+        pre_key = (0, tuple(parts))
+    return (major, minor, patch, pre_key)
+
+
+def bump_kind(old, new):
+    """Return 'major' | 'minor' | 'patch' | 'prerelease' for old -> new (new > old)."""
+    o, n = parse_semver(old), parse_semver(new)
+    if n[:3] == o[:3]:
+        return "prerelease"  # e.g. 2.0.0-preview.1 -> 2.0.0-preview.2 or -> 2.0.0
+    if n[0] != o[0]:
+        return "major"
+    if n[1] != o[1]:
+        return "minor"
+    return "patch"
+
+
+def tag_names(remote=True):
+    """Names of all tags (not only v*), local plus (unless remote=False) those on origin.
+
+    Fails closed: if origin cannot be listed, raise instead of assuming a tag does not exist,
+    because a missing tag is what allows a (permanent) release.
+    """
+    names = set(git("tag", "--list").split())
+    if remote:
+        res = run(["git", "ls-remote", "--tags", "--refs", "origin"], check=False)
+        if res.returncode != 0:
+            raise GateError("cannot list the tags on origin (git ls-remote exit {}: {}); refusing to decide "
+                            "about a release without them".format(res.returncode, res.stderr.strip()))
+        for line in res.stdout.splitlines():
+            if "\trefs/tags/" in line:
+                names.add(line.split("\trefs/tags/", 1)[1])
+    return names
+
+
+def release_tags(remote=True):
+    """Released versions (tags v<semver>), oldest first.
+
+    Fails closed on any tag that is not vX.Y.Z or vX.Y.Z-preview.N (e.g. v3.0.0-rc.1, 3.0.0, V3.0.0,
+    upm/3.0.0): OpenUPM reads several tag forms and may have published it, and "greater than every tag"
+    cannot be decided while it is ignored.
+    """
+    tags, unknown = [], []
+    for t in tag_names(remote):
+        try:
+            if not t.startswith("v"):
+                raise GateError(t)
+            parse_semver(t[1:])
+            tags.append(t[1:])
+        except GateError:
+            unknown.append(t)
+    if unknown:
+        raise GateError("tag(s) {} are not vX.Y.Z or vX.Y.Z-preview.N; refusing to decide about a release "
+                        "while they exist (see CONTRIBUTING.md, versioning)".format(", ".join(sorted(unknown))))
+    return sorted(tags, key=semver_key)
+
+
+def tag_exists(version, remote=True):
+    return "v" + version in tag_names(remote)
+
+
+def line_base(version, tags, per_line=False):
+    """The tag `version` must follow, as (base, new_line).
+
+    Default (main, the only branch that is released today): the highest tag overall, so every new
+    version is greater than every existing tag. `main` always carries the newest line; a 1.x version
+    on a 2.0 tree would publish 2.0 code as 1.x.
+
+    per_line=True is reserved for a future support/v<major> branch flow (#80) and is not reachable
+    from the command line: the latest tag of the version's own major line, with a new line starting
+    above every tag.
+    """
+    if not per_line:
+        return (tags[-1] if tags else None), False
+    major = parse_semver(version)[0]
+    same = [t for t in tags if parse_semver(t)[0] == major]
+    if same:
+        return same[-1], False
+    older = [t for t in tags if parse_semver(t)[0] < major]
+    return (older[-1] if older else None), True
+
+
+def previous_release(version, tags):
+    """The release that `version`'s notes and compare link start from.
+
+    A stable version compares with the previous stable one (so 2.0.0 lists everything since 1.x,
+    including its previews); a preview compares with the tag right before it. Same major line first.
+    """
+    stable = parse_semver(version)[3] is None
+    older = [t for t in tags if semver_key(t) < semver_key(version) and (not stable or parse_semver(t)[3] is None)]
+    same = [t for t in older if parse_semver(t)[0] == parse_semver(version)[0]]
+    return (same or older or [None])[-1]
+
+
+def is_greatest(version, tags):
+    return all(semver_key(version) > semver_key(t) for t in tags)
+
+
+def read_json_at(ref, path):
+    where = path if ref is None else "{}:{}".format(ref, path)
+    try:
+        text = Path(path).read_text(encoding="utf-8") if ref is None else git("show", where)
+        data = json.loads(text)
+    except (OSError, ValueError) as e:  # missing file, unreadable, invalid JSON
+        raise GateError("cannot read {}: {}".format(where, e))
+    if not isinstance(data, dict):
+        raise GateError("{} must contain a JSON object".format(where))
+    return data
+
+
+def read_text_at(ref, path):
+    if ref is None:
+        p = Path(path)
+        return p.read_text(encoding="utf-8") if p.exists() else None
+    res = run(["git", "show", "{}:{}".format(ref, path)], check=False)
+    return res.stdout if res.returncode == 0 else None
+
+
+# ---------------------------------------------------------------------------- CHANGELOG model
+
+SECTION_HEADER_RE = re.compile(r"^## \[(?P<name>[^\]]+)\](?: - (?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2}))?\s*$", re.M)
+
+
+def changelog_sections(text):
+    """Return list of (name, date, body, start, end) for each '## [name]' section."""
+    heads = list(SECTION_HEADER_RE.finditer(text))
+    out = []
+    for i, m in enumerate(heads):
+        end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
+        body = text[m.end():end]
+        # Link reference definitions at the bottom ([1.0.0]: https://...) are not part of the last section.
+        link_defs = re.search(r"^\[[^\]]+\]: \S+", body, re.M)
+        if link_defs:
+            end = m.end() + link_defs.start()
+            body = text[m.end():end]
+        out.append((m.group("name"), m.group("date"), body, m.start(), end))
+    return out
+
+
+def section_body(text, name):
+    for n, _date, body, _s, _e in changelog_sections(text):
+        if n == name:
+            return body
+    return None
+
+
+def section_date(text, name):
+    for n, date, *_ in changelog_sections(text):
+        if n == name:
+            return date
+    return None
+
+
+def today():
+    """Today in UTC (the tests pin it)."""
+    return datetime.datetime.now(datetime.timezone.utc).date()
+
+
+def parse_date(text):
+    """datetime.date for a strict YYYY-MM-DD string, else None.
+
+    fromisoformat alone also accepts 20261224 and 2026-W52-4 on Python 3.11+.
+    """
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text or ""):
+        return None
+    try:
+        d = datetime.date.fromisoformat(text)
+    except ValueError:
+        return None
+    return d if d.isoformat() == text else None
+
+
+def date_problem(text, name):
+    """None if '## [name]' has a plausible release date, else why not.
+
+    The date must be a real date, not after tomorrow (UTC; time zones) and not before the date of the
+    release below it in the CHANGELOG.
+    """
+    date = section_date(text, name)
+    if not date:
+        return "CHANGELOG heading '## [{}]' has no date; it must be '## [{}] - YYYY-MM-DD'".format(name, name)
+    d = parse_date(date)
+    if d is None:
+        return "CHANGELOG heading '## [{}]' has the date {}, which is not a real date".format(name, date)
+    if d > today() + datetime.timedelta(days=1):
+        return "CHANGELOG heading '## [{}]' has the date {}, which is in the future".format(name, date)
+    sections = [(n, dt) for n, dt, *_ in changelog_sections(text) if n != "Unreleased"]
+    names = [n for n, _ in sections]
+    older = [(n, dt) for n, dt in sections[names.index(name) + 1:] if parse_date(dt)]
+    if older and d < parse_date(older[0][1]):
+        return "CHANGELOG heading '## [{}]' has the date {}, which is before [{}] ({})".format(
+            name, date, older[0][0], older[0][1])
+    return None
+
+
+def entries(body):
+    """The entries of a section, in order: each bullet with its continuation lines, or any other text line.
+
+    An entry is '### Heading: text' (the heading it sits under, so a bullet moved to another heading counts
+    as a change), its lines stripped and joined with one space (re-wrapping is not a change, extending a
+    wrapped line is). A continuation line is a non-blank line after a bullet that is not a bullet or a
+    heading itself; after a blank line it must be indented (a second paragraph of the same bullet).
+    """
+    out, heading, cur, blank = [], "", None, False
+    for line in (body or "").splitlines():
+        text = line.strip()
+        if not text:
+            blank = True
+            continue
+        if re.match(r"^ {0,3}#{1,6}(?:\s|$)", line):  # a Markdown heading, not a line like "#46 ..."
+            heading, cur = text, None
+        elif re.match(r"^\s*[-*] \S", line):
+            cur = [text]
+            out.append((heading, cur))
+        elif cur is not None and (not blank or line[:1] in " \t"):
+            cur.append(text)
+        else:
+            cur = None
+            out.append((heading, [text]))
+        blank = False
+    return ["{}: {}".format(h or "(no heading)", " ".join(lines)) for h, lines in out]
+
+
+def released_bullet_changes(log, reference_log, skip=("Unreleased",)):
+    """{section: (added, removed)} for each released section of `reference_log` whose entries differ in `log`.
+
+    Entries (see entries()) are compared as text (a multiset), so an extended, reworded or moved bullet
+    counts as one removed and one added: a slide can also extend an existing bullet, including a
+    continuation line of a wrapped one, and that changes released notes as much as a new line does.
+    A released section that `log` has more than once also counts (section_body only sees the first).
+    """
+    out = {}
+    for name, _date, body, _s, _e in changelog_sections(reference_log or ""):
+        if name in skip:
+            continue
+        now, before = collections.Counter(entries(section_body(log, name))), collections.Counter(entries(body))
+        added, removed = sorted((now - before).elements()), sorted((before - now).elements())
+        copies = [n for n, *_ in changelog_sections(log or "")].count(name)
+        if copies > 1:
+            added.append("{} copies of the '## [{}]' heading".format(copies, name))
+        if added or removed:
+            out[name] = (added, removed)
+    return out
+
+
+def describe_bullet_changes(changes):
+    parts = []
+    for name, (added, removed) in sorted(changes.items()):
+        what = []
+        if added:
+            what.append("added {}".format(added[:5]))
+        if removed:
+            what.append("removed {}".format(removed[:5]))
+        parts.append("[{}] {}".format(name, ", ".join(what)))
+    return "; ".join(parts)
+
+
+ALLOW_EDITS_HINT = ("If the edit of released text is deliberate, pass --allow-released-edits (label "
+                    "'released-changelog-edit' on the PR; input 'allow_released_edits' of Prepare release).")
+
+
+def has_entries(body):
+    return any(re.match(r"^\s*[-*] \S", line) for line in (body or "").splitlines())
+
+
+def entry_kinds(body):
+    """Set of lower-cased '### Heading' names that have at least one bullet under them."""
+    kinds, current = set(), None
+    for line in (body or "").splitlines():
+        h = re.match(r"^###\s+(.+?)\s*$", line)
+        if h:
+            current = h.group(1).strip().lower()
+            continue
+        if current and re.match(r"^\s*[-*] \S", line):
+            kinds.add(current)
+    return kinds
+
+
+def bullets_without_heading(body):
+    """Bullets that are not under a '### Heading' (they would be ignored when choosing the version)."""
+    out, current = [], None
+    for line in (body or "").splitlines():
+        if re.match(r"^###\s+\S", line):
+            current = line
+        elif current is None and re.match(r"^\s*[-*] \S", line):
+            out.append(line.strip())
+    return out
+
+
+def section_problems(body, name):
+    """Structural problems of a CHANGELOG section that has entries."""
+    problems = []
+    orphans = bullets_without_heading(body)
+    if orphans:
+        problems.append("CHANGELOG [{}] has bullets that are not under a '### <Heading>' ({}): {}".format(
+            name, ", ".join(s.capitalize() for s in SECTION_BUMP), orphans[:3]))
+    try:
+        required_bump(entry_kinds(body))
+    except GateError as e:
+        problems.append(str(e))
+    return problems
+
+
+def required_bump(kinds):
+    unknown = sorted(k for k in kinds if k not in SECTION_BUMP)
+    if unknown:
+        raise GateError("unknown CHANGELOG section(s) {} (use {})".format(
+            unknown, ", ".join(s.capitalize() for s in SECTION_BUMP)))
+    need = "patch"
+    for k in kinds:
+        if BUMP_ORDER[SECTION_BUMP[k]] > BUMP_ORDER[need]:
+            need = SECTION_BUMP[k]
+    return need
+
+
+# ---------------------------------------------------------------------------- package-check
+
+def tracked_package_paths():
+    files = [f for f in git("ls-files", "-z", "--", PACKAGE_DIR).split("\0") if f]
+    dirs = set()
+    for f in files:
+        parent = os.path.dirname(f)
+        while parent and parent != PACKAGE_DIR and parent.startswith(PACKAGE_DIR):
+            dirs.add(parent)
+            parent = os.path.dirname(parent)
+    return files, sorted(dirs)
+
+
+def unity_ignores(rel):
+    """Unity skips hidden (.x), ~-suffixed, cvs and *.tmp assets; they need no .meta."""
+    for part in rel.split("/"):
+        if part.startswith(".") or part.endswith("~") or part.lower() == "cvs" or part.endswith(".tmp"):
+            return True
+    return False
+
+
+def check_meta_files(files, dirs):
+    errors = []
+    tracked = set(files)
+    assets = [p for p in files + dirs if not p.endswith(".meta")]
+    for asset in assets:
+        rel = asset[len(PACKAGE_DIR) + 1:]
+        if unity_ignores(rel):
+            continue
+        if asset + ".meta" not in tracked:
+            errors.append("missing .meta for '{}' (Unity ignores it in an immutable package)".format(asset))
+    asset_set = set(assets)
+    guids = {}
+    for meta in (f for f in files if f.endswith(".meta")):
+        target = meta[:-5]
+        if target not in asset_set:
+            errors.append("orphan .meta '{}' (no file or folder '{}')".format(meta, target))
+        m = GUID_RE.search(Path(meta).read_text(encoding="utf-8", errors="replace"))
+        if not m:
+            errors.append("'{}' has no valid 32-hex guid".format(meta))
+            continue
+        if m.group(1) in guids:
+            errors.append("duplicate guid {} in '{}' and '{}'".format(m.group(1), guids[m.group(1)], meta))
+        guids[m.group(1)] = meta
+    return errors
+
+
+def check_forbidden(files):
+    errors = []
+    for f in files:
+        rel = f[len(PACKAGE_DIR) + 1:]
+        for pattern, why in FORBIDDEN_PATTERNS:
+            if pattern.search(rel):
+                errors.append("'{}' must not be in the package ({})".format(f, why))
+    return errors
+
+
+def is_major_release(base_version, version):
+    try:
+        return parse_semver(version)[0] > parse_semver(base_version)[0]
+    except GateError:
+        return False
+
+
+def check_package_json(base_ref, allow_unity_change):
+    errors = []
+    try:
+        data = read_json_at(None, PACKAGE_JSON)
+        base = read_json_at(base_ref, PACKAGE_JSON) if base_ref else None
+    except GateError as e:
+        return [str(e)]
+    if data.get("name") != PACKAGE_NAME:
+        errors.append("package.json name is '{}', expected '{}'".format(data.get("name"), PACKAGE_NAME))
+    try:
+        parse_semver(data.get("version"))
+    except GateError as e:
+        errors.append("package.json version: {}".format(e))
+    if data.get("private") not in (None, False):
+        errors.append("package.json has \"private\": {}; a private package cannot be published "
+                      "(remove the field)".format(json.dumps(data.get("private"))))
+    if not re.match(r"^\d{4}\.\d+$", str(data.get("unity", ""))):
+        errors.append("package.json 'unity' must look like '2022.3', got '{}'".format(data.get("unity")))
+    if base is not None:
+        if base.get("unity") != data.get("unity") or base.get("unityRelease") != data.get("unityRelease"):
+            msg = "minimum Unity version changed ({} -> {}); this is a breaking change".format(
+                base.get("unity"), data.get("unity"))
+            if allow_unity_change:
+                gh_annotation("warning", "package.json", msg + " (approved)")
+            elif is_major_release(base.get("version"), data.get("version")):
+                # Release PR / prepare: the change reached develop through an approved breaking-change PR,
+                # and a major release is the only kind allowed to ship it.
+                gh_annotation("warning", "package.json", msg + " (shipped in major release {})".format(
+                    data.get("version")))
+            else:
+                errors.append(msg + " and needs an approved breaking-change issue (see CONTRIBUTING.md)")
+        if base.get("dependencies", {}) != data.get("dependencies", {}):
+            gh_annotation("warning", "package.json", "dependencies changed: {} -> {}".format(
+                base.get("dependencies"), data.get("dependencies")))
+    return errors
+
+
+def npm_pack_files():
+    res = run(["npm", "pack", "--dry-run", "--json", "--ignore-scripts"], cwd=PACKAGE_DIR)
+    data = json.loads(res.stdout)
+    return sorted(f["path"] for f in data[0]["files"])
+
+
+def check_npm_pack(files):
+    expected = sorted(f[len(PACKAGE_DIR) + 1:] for f in files)
+    try:
+        packed = npm_pack_files()
+    except (GateError, FileNotFoundError) as e:
+        return ["npm pack --dry-run failed: {}".format(e)], []
+    errors = []
+    missing = sorted(set(expected) - set(packed))
+    extra = sorted(set(packed) - set(expected))
+    if missing:
+        errors.append("npm pack would NOT ship tracked files: {}".format(missing))
+    if extra:
+        errors.append("npm pack would ship untracked files: {}".format(extra))
+    return errors, packed
+
+
+def cmd_package_check(args):
+    files, dirs = tracked_package_paths()
+    errors = []
+    errors += check_meta_files(files, dirs)
+    errors += check_forbidden(files)
+    errors += check_package_json(args.base_ref, args.allow_unity_change)
+    if not args.skip_npm:
+        npm_errors, packed = check_npm_pack(files)
+        errors += npm_errors
+        print("npm pack --dry-run: {} files".format(len(packed)))
+        for f in packed:
+            print("  " + f)
+    for e in errors:
+        gh_annotation("error", "Package content", e)
+    if errors:
+        print("package-check: FAILED ({} problem(s))".format(len(errors)))
+        return 1
+    print("package-check: OK ({} tracked files, {} folders)".format(len(files), len(dirs)))
+    return 0
+
+
+# ---------------------------------------------------------------------------- pr-check
+
+def changed_files(base_ref):
+    return [f for f in git("diff", "--name-only", "{}...HEAD".format(base_ref)).splitlines() if f]
+
+
+def is_back_merge_branch(branch, version):
+    """main, or back-merge/v<version> where version is the branch's package.json version."""
+    return branch == "main" or branch == "back-merge/v" + version
+
+
+def released_sections_moved(merged_log, released_log, released_ref):
+    """Back-merge check: every released section must come out of the merge exactly as released.
+
+    The release commit only adds a '## [X.Y.Z] - date' line above the headings that [Unreleased] had at
+    the cut. If develop got new bullets under one of those headings afterwards, git merges without a
+    conflict and the new bullets end up in the released section, so they would never be released.
+    """
+    if released_log is None:
+        return ["cannot read {} at {}; refusing to judge the back-merge without it".format(CHANGELOG, released_ref)]
+    problems = []
+    released_names = {n for n, *_ in changelog_sections(released_log)}
+    merged_names = [n for n, *_ in changelog_sections(merged_log) if n != "Unreleased"]
+    for name in sorted({n for n in merged_names if merged_names.count(n) > 1}):
+        problems.append("after the back-merge, the CHANGELOG has more than one '## [{}]' section".format(name))
+    for name in sorted(set(merged_names) - released_names):
+        problems.append("after the back-merge, the CHANGELOG has a released section [{}] that {} does not "
+                        "have".format(name, released_ref))
+    for name, date, body, _s, _e in changelog_sections(released_log):
+        if name == "Unreleased":
+            continue
+        merged = section_body(merged_log, name)
+        if merged is None:
+            problems.append("released CHANGELOG section [{}] is missing after the back-merge".format(name))
+            continue
+        merged_date = section_date(merged_log, name)
+        if merged_date != date:
+            problems.append("after the back-merge, released section [{}] has the date {} instead of {} as on {}".format(
+                name, merged_date or "(none)", date or "(none)", released_ref))
+        if merged.strip() != body.strip():
+            extra = sorted(set(merged.splitlines()) - set(body.splitlines()) - {""})
+            missing = sorted(set(body.splitlines()) - set(merged.splitlines()) - {""})
+            if extra:
+                problems.append("after the back-merge, released section [{}] has lines that {} lacks: {}. "
+                                "Entries added to develop after the release cut slid into it; move them back under "
+                                "'## [Unreleased]' on this branch (see CONTRIBUTING.md, back-merge)".format(
+                                    name, released_ref, extra[:5]))
+            if missing:
+                problems.append("after the back-merge, released section [{}] lacks lines that {} has: {}. "
+                                "A released section must stay as it was released".format(name, released_ref, missing[:5]))
+            if not extra and not missing:
+                problems.append("after the back-merge, released section [{}] differs from {} (order or "
+                                "repeated lines)".format(name, released_ref))
+    return problems
+
+
+def version_is_higher(version, other):
+    try:
+        return semver_key(version) > semver_key(other)
+    except GateError:
+        return False
+
+
+def released_edit_problems(log, reference_log, reference_name, allow):
+    """Errors (or, with allow, warnings) for released sections whose bullets differ from reference_log."""
+    changes = released_bullet_changes(log, reference_log)
+    if not changes:
+        return []
+    text = describe_bullet_changes(changes)
+    if allow:
+        gh_annotation("warning", "CHANGELOG", "released sections differ from {} (allowed): {}".format(reference_name, text))
+        return []
+    return ["released CHANGELOG sections differ from {}: {}. New entries belong under '## [Unreleased]'; if a "
+            "back-merge slid them into a released section, move them back. {}".format(reference_name, text, ALLOW_EDITS_HINT)]
+
+
+def cmd_pr_check(args):
+    errors = []
+    base_ref, target = args.base_ref, args.target
+    changed = changed_files(base_ref)
+    head_version = read_json_at(None, PACKAGE_JSON)["version"]
+    base_version = read_json_at(base_ref, PACKAGE_JSON)["version"]
+    head_log = read_text_at(None, CHANGELOG) or ""
+    base_log = read_text_at(base_ref, CHANGELOG) or ""
+    head_unreleased = section_body(head_log, "Unreleased")
+
+    if target == "main":
+        # Release PR: release/vX.Y.Z (in this repository) -> main.
+        if args.from_fork:
+            errors.append("PRs into main must come from a release/v<version> branch of this repository, "
+                          "not from a fork")
+        if not re.match(r"^release/v\d", args.head_branch or ""):
+            errors.append("PRs into main must come from a release/v<version> branch (got '{}'); "
+                          "use the 'Prepare release' workflow".format(args.head_branch))
+        try:
+            if semver_key(head_version) <= semver_key(base_version):
+                errors.append("release PR must bump package.json version (main: {}, PR: {})".format(
+                    base_version, head_version))
+        except GateError as e:
+            errors.append(str(e))
+        if args.head_branch and args.head_branch != "release/v" + head_version:
+            errors.append("branch '{}' does not match package.json version {}".format(args.head_branch, head_version))
+        if tag_exists(head_version, remote=not args.no_remote):
+            errors.append("tag v{} already exists; versions are immutable on OpenUPM".format(head_version))
+        body = section_body(head_log, head_version)
+        if body is None:
+            errors.append("CHANGELOG has no '## [{}] - YYYY-MM-DD' section".format(head_version))
+        elif not has_entries(body):
+            errors.append("CHANGELOG section [{}] is empty".format(head_version))
+        elif date_problem(head_log, head_version):
+            errors.append(date_problem(head_log, head_version))
+        else:
+            # Same rules as 'prepare' (bump size matches the entries, no skipped versions, previews),
+            # so a hand-made release branch gets no more leeway than the workflow.
+            section_errors = section_problems(body, head_version)
+            errors += section_errors
+            if not section_errors:
+                try:
+                    problems, _ = validate_new_version(head_version, release_tags(remote=not args.no_remote),
+                                                       entry_kinds(body), current=base_version,
+                                                       section="[{}]".format(head_version))
+                    errors += problems
+                except GateError as e:
+                    errors.append(str(e))
+        if has_entries(head_unreleased):
+            errors.append("CHANGELOG [Unreleased] must be empty in a release PR (entries belong to [{}])".format(head_version))
+        # The sections main already released must reach it unchanged (#115 review): a slide on develop
+        # that prepare missed, or a hand-made release branch, would otherwise rewrite published notes.
+        errors += released_edit_problems(head_log, base_log, base_ref, args.allow_released_edits)
+    elif (args.head_branch or "").startswith("back-merge/") and not is_back_merge_branch(args.head_branch, head_version):
+        errors.append("a back-merge branch must be named back-merge/v<package.json version> (back-merge/v{}), "
+                      "got '{}'".format(head_version, args.head_branch))
+    elif (is_back_merge_branch(args.head_branch, head_version) and not args.from_fork
+          and version_is_higher(head_version, base_version)):
+        # Back-merge after a release (main or back-merge/v<version> -> develop): carries the released version
+        # and CHANGELOG section, so its version is higher than develop's. A fork's branch named 'main', or one
+        # of these branches after the real back-merge (same version), is a feature PR (next branch).
+        if not tag_exists(head_version, remote=not args.no_remote):
+            errors.append("back-merge of version {} but tag v{} does not exist yet".format(head_version, head_version))
+        errors += released_sections_moved(head_log, read_text_at(args.released_ref, CHANGELOG), args.released_ref)
+    else:
+        # Feature PR into develop.
+        if head_version != base_version:
+            errors.append("feature PRs must not change package.json version ({} -> {}); "
+                          "only release PRs bump it".format(base_version, head_version))
+        if head_unreleased is None:
+            errors.append("CHANGELOG has no '## [Unreleased]' section")
+        released_now = {n for n, *_ in changelog_sections(head_log) if n != "Unreleased"}
+        # Bootstrap: the PR that introduces the CHANGELOG brings the reconstructed history with it.
+        released_before = ({n for n, *_ in changelog_sections(base_log) if n != "Unreleased"}
+                           if base_log else released_now)
+        for n in sorted(released_now ^ released_before):
+            errors.append("feature PRs must not add or remove released CHANGELOG sections ([{}])".format(n))
+        # Changed bullets in a released section mean entries slid into it (a back-merge merged after this PR
+        # branched) or released notes were rewritten: either way they would not match what was released.
+        changed_bullets = released_bullet_changes(head_log, base_log) if base_log else {}
+        errors += released_edit_problems(head_log, base_log, base_ref, args.allow_released_edits) if base_log else []
+        for n in sorted(released_now & released_before) if base_log else []:
+            if n not in changed_bullets and section_body(head_log, n) != section_body(base_log, n):
+                gh_annotation("warning", "CHANGELOG", "released section [{}] was edited".format(n))
+        runtime_changed = [f for f in changed if f.startswith(RUNTIME_DIR)]
+        if runtime_changed and not args.skip_changelog:
+            if section_body(base_log, "Unreleased") == head_unreleased:
+                errors.append("this PR changes {} file(s) under {} but does not add an entry under "
+                              "'## [Unreleased]' in {} (label 'skip-changelog' for changes with no "
+                              "user-visible effect)".format(len(runtime_changed), RUNTIME_DIR, CHANGELOG))
+            elif not has_entries(head_unreleased):
+                errors.append("'## [Unreleased]' has no bullet entries")
+        if has_entries(head_unreleased):
+            errors += section_problems(head_unreleased, "Unreleased")
+
+    for e in errors:
+        gh_annotation("error", "Release rules", e)
+    if errors:
+        print("pr-check ({}): FAILED".format(target))
+        return 1
+    print("pr-check ({}): OK (version {}, {} changed files)".format(target, head_version, len(changed)))
+    return 0
+
+
+# ---------------------------------------------------------------------------- prepare
+
+def validate_new_version(version, tags, kinds, current=None, section="[Unreleased]", per_line=False):
+    """Problems with releasing `version` after `tags`, given the CHANGELOG headings `kinds`.
+
+    Rules (CONTRIBUTING.md "SemVer policy"):
+    - not already tagged; greater than every existing tag and than `current` (the branch's
+      package.json version), by SemVer precedence. (per_line=True: see line_base; not used yet);
+    - after X.Y.Z-preview.N only X.Y.Z-preview.(N+1) or X.Y.Z (graduation) may follow;
+    - otherwise the bump size matches the headings, nothing is skipped, and previews are
+      X.0.0-preview.1 of the next major.
+    """
+    parse_semver(version)
+    problems = []
+    if version in tags:
+        problems.append("v{} already exists; versions are immutable on OpenUPM".format(version))
+    base, new_line = line_base(version, tags, per_line)
+    major, minor, patch, pre = parse_semver(version)
+    if not per_line:
+        if tags and not is_greatest(version, tags):
+            problems.append("{} is not greater than every existing tag (highest: v{}); main only releases "
+                            "the newest line".format(version, tags[-1]))
+        if current and semver_key(version) <= semver_key(current):
+            problems.append("{} is not greater than this branch's package.json version {}".format(version, current))
+        if base is None and current is None:
+            problems.append("no v* tag and no current version to compare {} with; refusing".format(version))
+    else:
+        if new_line and tags and not is_greatest(version, tags):
+            problems.append("{} would start the {}.x line below the latest tag v{}".format(version, major, tags[-1]))
+        if base is not None and semver_key(version) <= semver_key(base):
+            problems.append("{} is not greater than v{}, the latest release of the {}.x line".format(
+                version, base, parse_semver(base)[0]))
+    if base is None:
+        base = current
+    if not kinds:
+        problems.append("CHANGELOG {} has no entries; nothing to release".format(section))
+        return problems, None
+    need = required_bump(kinds)
+    if not base or problems:
+        return problems, need
+    kind = bump_kind(base, version)
+    stable_base = parse_semver(base)
+    is_zero = stable_base[0] == 0
+    if stable_base[3] is not None:
+        # The latest release of the line is X.Y.Z-preview.N: continue the series or graduate it.
+        n = int(stable_base[3].split(".")[1])
+        allowed = ["{}.{}.{}-preview.{}".format(*stable_base[:3], n + 1), "{}.{}.{}".format(*stable_base[:3])]
+        if version not in allowed:
+            problems.append("the latest release of the line is {}; the next version must be {} or {}".format(
+                base, *allowed))
+    elif kind == "prerelease":
+        problems.append("{} is a pre-release of an already released version {}".format(version, base))
+    else:
+        if pre is not None and (kind != "major" or (minor, patch) != (0, 0)):
+            problems.append("previews are only for major releases: X.0.0-preview.N (got {})".format(version))
+        if pre is not None and pre != "preview.1":
+            problems.append("a preview series starts at -preview.1 (got {})".format(version))
+        if need == "major" and kind != "major" and not is_zero:
+            problems.append("{} contains breaking/removed entries; the next version must be a major "
+                            "({}.0.0), not a {} bump".format(section, stable_base[0] + 1, kind))
+        if need == "minor" and kind == "patch":
+            problems.append("{} contains Added/Changed/Deprecated/Performance entries; a patch "
+                            "release is for fixes only, use {}.{}.0".format(section, stable_base[0], stable_base[1] + 1))
+        if kind == "major" and need != "major" and not is_zero:
+            problems.append("a major release requires a 'Breaking' or 'Removed' entry (an approved "
+                            "breaking-change issue) in {}".format(section))
+        # No skipping numbers: X.Y.Z -> next major/minor/patch only.
+        expected = {
+            "major": (stable_base[0] + 1, 0, 0),
+            "minor": (stable_base[0], stable_base[1] + 1, 0),
+            "patch": (stable_base[0], stable_base[1], stable_base[2] + 1),
+        }[kind]
+        if (major, minor, patch) != expected:
+            problems.append("{} skips versions; the next {} after {} is {}.{}.{}".format(
+                version, kind, base, *expected))
+    return problems, need
+
+
+HEADING_ORDER = ["breaking", "added", "changed", "deprecated", "removed", "fixed", "performance", "security"]
+
+
+def combine_sections(bodies):
+    """Merge CHANGELOG section bodies into one, grouped by heading (first body's entries first)."""
+    groups = {}
+    for body in bodies:
+        current = None
+        for line in (body or "").splitlines():
+            h = re.match(r"^###\s+(.+?)\s*$", line)
+            if h:
+                current = h.group(1).strip().lower()
+                continue
+            if current and line.strip():
+                groups.setdefault(current, []).append(line.rstrip())
+    order = HEADING_ORDER + sorted(k for k in groups if k not in HEADING_ORDER)
+    parts = ["### {}\n{}".format(k.capitalize(), "\n".join(groups[k])) for k in order if k in groups]
+    return "\n" + "\n\n".join(parts) + "\n" if parts else ""
+
+
+def graduation_sources(log, version, tags):
+    """For a graduation X.Y.Z after X.Y.Z-preview.N: the preview section names, newest first; else []."""
+    base, _ = line_base(version, tags)
+    if not base or parse_semver(version)[3] is not None:
+        return []
+    b = parse_semver(base)
+    if b[3] is None or b[:3] != parse_semver(version)[:3]:
+        return []
+    prefix = version + "-preview."
+    names = [n for n, *_ in changelog_sections(log) if n.startswith(prefix)]
+    return sorted(names, key=semver_key, reverse=True)
+
+
+def update_changelog(text, version, date, previous, body=None, move_unreleased_link=True):
+    """Turn [Unreleased] into [version] - date (or use `body` as its content) and add compare links."""
+    sections = {n: (b, start, end) for n, _d, b, start, end in changelog_sections(text)}
+    if "Unreleased" not in sections:
+        raise GateError("CHANGELOG has no '## [Unreleased]' heading")
+    unreleased, start, end = sections["Unreleased"]
+    content = (unreleased if body is None else body).strip("\n")
+    text = (text[:start] + "## [Unreleased]\n\n## [{}] - {}\n".format(version, date) + content + "\n\n"
+            + text[end:].lstrip("\n"))
+    new_link = ("[{}]: {}/compare/v{}...v{}".format(version, REPO_URL, previous, version)
+                if previous else "[{}]: {}/releases/tag/v{}".format(version, REPO_URL, version))
+    unreleased_re = re.compile(r"^\[Unreleased\]: .*$", re.M)
+    if unreleased_re.search(text):
+        current = unreleased_re.search(text).group(0)
+        if move_unreleased_link:
+            current = "[Unreleased]: {}/compare/v{}...HEAD".format(REPO_URL, version)
+        text = unreleased_re.sub(lambda _m: current + "\n" + new_link, text, count=1)
+    else:
+        text = text.rstrip("\n") + "\n\n[Unreleased]: {}/compare/v{}...HEAD\n{}\n".format(REPO_URL, version, new_link)
+    return text
+
+
+def update_package_json(text, version):
+    """Replace the top-level "version" value, keeping the file's formatting."""
+    new, n = re.subn(r'("version"\s*:\s*")[^"]*(")', r"\g<1>{}\g<2>".format(version), text, count=1)
+    if n != 1:
+        raise GateError("could not find \"version\" in package.json")
+    before, after = json.loads(text), json.loads(new)
+    before["version"] = version
+    if after != before:
+        raise GateError("package.json: the first \"version\" key is not the top-level one; edit it by hand")
+    return new
+
+
+def next_version(base, kind):
+    major, minor, patch, pre = parse_semver(base)
+    if pre is not None:
+        raise GateError("latest version {} is a preview; give the exact next version "
+                        "({}.{}.{}-preview.{} or {}.{}.{})".format(base, major, minor, patch,
+                                                                   int(pre.split(".")[1]) + 1, major, minor, patch))
+    return {"major": "{}.0.0".format(major + 1),
+            "minor": "{}.{}.0".format(major, minor + 1),
+            "patch": "{}.{}.{}".format(major, minor, patch + 1)}[kind]
+
+
+def check_contains_main(main_ref):
+    """Releases are cut from develop; it must already contain main (the last back-merge)."""
+    if main_ref == "none":
+        return
+    if run(["git", "rev-parse", "--verify", "--quiet", main_ref + "^{commit}"], check=False).returncode != 0:
+        raise GateError("cannot find {} (fetch it, or pass --main-ref none if main does not exist yet)".format(main_ref))
+    if run(["git", "merge-base", "--is-ancestor", main_ref, "HEAD"], check=False).returncode != 0:
+        missing = git("log", "--oneline", "HEAD.." + main_ref).strip().splitlines()
+        raise GateError("this branch does not contain {} ({} commit(s) missing, e.g. '{}'). Merge the open "
+                        "back-merge PR (main -> develop) first; otherwise released CHANGELOG entries and the "
+                        "version bump are not on this branch.".format(main_ref, len(missing), missing[0] if missing else ""))
+
+
+def check_released_sections(log, main_ref, allow_edits=False):
+    """The released sections on this branch must have the same bullets as on main (#115 item 1).
+
+    The back-merge PR's check judges one merge result; develop moves afterwards (it has strict: false),
+    so an entry can still slide into a released section, as a new bullet or by extending one. Checked
+    again here, right before releasing, where it cannot go stale. Skipped while main has no CHANGELOG
+    (before the first release).
+    """
+    if main_ref == "none":
+        return
+    released = read_text_at(main_ref, CHANGELOG)
+    if released is None:
+        return
+    problems = released_edit_problems(log, released, main_ref, allow_edits)
+    if problems:
+        raise GateError(problems[0] + " Otherwise fix it with a PR into develop, then prepare again.")
+
+
+def cmd_prepare(args):
+    version = args.version.strip().lstrip("v")
+    current = read_json_at(None, PACKAGE_JSON)["version"]
+    log = read_text_at(None, CHANGELOG)
+    if log is None:
+        raise GateError("{} not found".format(CHANGELOG))
+    unreleased = section_body(log, "Unreleased")
+    if unreleased is None:
+        raise GateError("CHANGELOG has no '## [Unreleased]' heading")
+    structure = section_problems(unreleased, "Unreleased") if has_entries(unreleased) else []
+    if structure:
+        raise GateError("; ".join(structure))
+    check_contains_main(args.main_ref)
+    check_released_sections(log, args.main_ref, args.allow_released_edits)
+    tags = release_tags(remote=not args.no_remote)
+    if version in ("auto", "major", "minor", "patch"):
+        # Main only releases the newest line: count from the highest of all tags and package.json.
+        base = max([current] + tags[-1:], key=semver_key)
+        kinds = entry_kinds(unreleased)
+        if version == "auto" and not kinds:
+            raise GateError("CHANGELOG [Unreleased] has no entries; nothing to release")
+        version = next_version(base, required_bump(kinds) if version == "auto" else version)
+        print("Resolved '{}' to {}".format(args.version, version))
+    previews = graduation_sources(log, version, tags)
+    if previews:
+        # Graduation: [X.Y.Z] collects every X.Y.Z-preview.N section plus [Unreleased] (which may be empty),
+        # so its notes list everything since the previous stable release.
+        body = combine_sections([unreleased] + [section_body(log, n) for n in previews])
+        print("Graduating {} to {}: combining [Unreleased] and {}".format(
+            previews[0], version, ", ".join("[{}]".format(n) for n in previews)))
+    else:
+        body = unreleased
+    problems, need = validate_new_version(version, tags, entry_kinds(body), current=current,
+                                          section="[Unreleased]" if not previews else "[Unreleased] + previews")
+    for p in problems:
+        gh_annotation("error", "Prepare release", p)
+    if problems:
+        return 1
+    date = args.date or today().isoformat()
+    if parse_date(date) is None:
+        raise GateError("--date {} is not a real date in the form YYYY-MM-DD".format(date))
+    previous = previous_release(version, tags)
+    new_log = update_changelog(log, version, date, previous, body=body, move_unreleased_link=is_greatest(version, tags))
+    date_error = date_problem(new_log, version)  # same rule as the release-PR gate and publish-plan
+    if date_error:
+        raise GateError(date_error)
+    print("Release {} (previous v{}, changes require at least a {} bump)".format(version, previous, need))
+    if args.write:
+        Path(PACKAGE_JSON).write_text(update_package_json(Path(PACKAGE_JSON).read_text(encoding="utf-8"), version),
+                                      encoding="utf-8")
+        Path(CHANGELOG).write_text(new_log, encoding="utf-8")
+        print("Updated {} and {}".format(PACKAGE_JSON, CHANGELOG))
+    if args.github_output:
+        with open(args.github_output, "a", encoding="utf-8") as fh:
+            fh.write("version={}\nprevious={}\nprerelease={}\n".format(
+                version, previous or "", "true" if parse_semver(version)[3] else "false"))
+    return 0
+
+
+# ---------------------------------------------------------------------------- notes / publish-plan
+
+def cmd_notes(args):
+    version = (args.version or read_json_at(None, PACKAGE_JSON)["version"]).lstrip("v")
+    body = section_body(read_text_at(None, CHANGELOG) or "", version)
+    if body is None or not has_entries(body):
+        raise GateError("CHANGELOG has no non-empty section for {}".format(version))
+    notes = body.strip() + "\n"
+    previous = previous_release(version, release_tags(remote=False))
+    if previous:
+        notes += "\n**Full Changelog**: {}/compare/v{}...v{}\n".format(REPO_URL, previous, version)
+    if args.output:
+        Path(args.output).write_text(notes, encoding="utf-8")
+    else:
+        sys.stdout.write(notes)
+    return 0
+
+
+def cmd_publish_plan(args):
+    """What a push to main must do. Re-applies the release rules; any doubt means no release."""
+    version = read_json_at(None, PACKAGE_JSON)["version"]
+    parse_semver(version)
+    tags = release_tags(remote=not args.no_remote)  # fails closed if origin's tags cannot be read
+    exists = version in tags
+    problems = []
+    if not exists:
+        body = section_body(read_text_at(None, CHANGELOG) or "", version)
+        if body is None or not has_entries(body):
+            problems.append("package.json is {} but CHANGELOG has no non-empty [{}] section".format(version, version))
+        else:
+            date_error = date_problem(read_text_at(None, CHANGELOG) or "", version)
+            if date_error:
+                problems.append(date_error)
+            problems += section_problems(body, version)
+            if not problems:
+                found, _need = validate_new_version(version, tags, entry_kinds(body), section="[{}]".format(version))
+                problems += found
+    for p in problems:
+        gh_annotation("error", "Publish", p)
+    release = (not exists) and not problems
+    prerelease = parse_semver(version)[3] is not None
+    latest = release and not prerelease and is_greatest(version, tags)
+    print("version={} tag_exists={} release={} latest={}".format(version, exists, release, latest))
+    if args.github_output:
+        with open(args.github_output, "a", encoding="utf-8") as fh:
+            fh.write("version={}\ntag=v{}\nrelease={}\nprerelease={}\nlatest={}\n".format(
+                version, version, "true" if release else "false",
+                "true" if prerelease else "false", "true" if latest else "false"))
+    return 1 if problems else 0
+
+
+def cmd_version(_args):
+    print(read_json_at(None, PACKAGE_JSON)["version"])
+    return 0
+
+
+# ---------------------------------------------------------------------------- main
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("package-check")
+    s.add_argument("--base-ref", help="compare package.json 'unity' against this ref")
+    s.add_argument("--allow-unity-change", action="store_true",
+                   help="minimum Unity change is covered by an approved breaking-change issue "
+                        "(implied when package.json goes to a new major version)")
+    s.add_argument("--skip-npm", action="store_true")
+    s.set_defaults(func=cmd_package_check)
+
+    s = sub.add_parser("pr-check")
+    s.add_argument("--base-ref", required=True)
+    s.add_argument("--target", choices=["develop", "main"], required=True)
+    s.add_argument("--head-branch", default="")
+    s.add_argument("--released-ref", default="origin/main",
+                   help="back-merge PRs: the released state the merged CHANGELOG sections must match")
+    s.add_argument("--from-fork", action="store_true",
+                   help="the PR head is in another repository (its branch names mean nothing here)")
+    s.add_argument("--skip-changelog", action="store_true")
+    s.add_argument("--allow-released-edits", action="store_true",
+                   help="only warn when released CHANGELOG sections differ (deliberate edit of released text)")
+    s.add_argument("--no-remote", action="store_true", help="only look at local tags")
+    s.set_defaults(func=cmd_pr_check)
+
+    s = sub.add_parser("prepare")
+    s.add_argument("--version", required=True, help="X.Y.Z, X.Y.Z-preview.N, or major|minor|patch|auto")
+    s.add_argument("--allow-released-edits", action="store_true",
+                   help="only warn when released CHANGELOG sections differ from --main-ref")
+    s.add_argument("--main-ref", default="origin/main",
+                   help="the branch must contain this ref (the last release); 'none' to skip")
+    s.add_argument("--date")
+    s.add_argument("--write", action="store_true")
+    s.add_argument("--no-remote", action="store_true")
+    s.add_argument("--github-output")
+    s.set_defaults(func=cmd_prepare)
+
+    s = sub.add_parser("notes")
+    s.add_argument("--version")
+    s.add_argument("--output")
+    s.set_defaults(func=cmd_notes)
+
+    s = sub.add_parser("publish-plan")
+    s.add_argument("--no-remote", action="store_true")
+    s.add_argument("--github-output")
+    s.set_defaults(func=cmd_publish_plan)
+
+    s = sub.add_parser("version")
+    s.set_defaults(func=cmd_version)
+
+    args = p.parse_args(argv)
+    try:
+        return args.func(args)
+    except GateError as e:
+        gh_annotation("error", args.cmd, str(e))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

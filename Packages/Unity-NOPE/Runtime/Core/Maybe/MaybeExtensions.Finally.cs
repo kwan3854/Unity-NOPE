@@ -1,7 +1,10 @@
 using System;
-using UnityEngine;
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_AWAITABLE
+using UnityEngine;
 #endif
 
 namespace NOPE.Runtime.Core.Maybe
@@ -19,7 +22,7 @@ namespace NOPE.Runtime.Core.Maybe
             finalAction(maybe);
             return maybe;
         }
-        
+
 #if NOPE_UNITASK
         // ------------------- UniTask-based Async Methods (FINALLY) -------------------
 

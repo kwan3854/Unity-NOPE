@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compiles the same user code against the package sources with and without the UniTask overloads.
+      -p:Overloads=on|off   compile the package with or without NOPE_UNITASK
+      -p:Mode=compile|run   compile.cs holds patterns that may not compile; run.cs is a program
+    UniTask is referenced in both cases: the question is what changes for a project that has UniTask installed.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType Condition="'$(Mode)' == 'run'">Exe</OutputType>
+    <DefineConstants Condition="'$(Overloads)' == 'on'">NOPE_UNITASK</DefineConstants>
+    <DefineConstants Condition="'$(Overloads)' != 'on'"></DefineConstants>
+    <IntermediateOutputPath>obj/$(Overloads)-$(Mode)/</IntermediateOutputPath>
+    <OutputPath>bin/$(Overloads)-$(Mode)/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(NopePackageRuntime)/**/*.cs" />
+    <Compile Include="Compile.cs" Condition="'$(Mode)' != 'run'" />
+    <Compile Include="Run.cs" Condition="'$(Mode)' == 'run'" />
+    <PackageReference Include="UniTask" Version="2.5.10" />
+  </ItemGroup>
+</Project>

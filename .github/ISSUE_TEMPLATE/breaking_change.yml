@@ -1,0 +1,42 @@
+name: Breaking change proposal
+description: Propose a change that removes/changes public API or changes observable behavior. Needs maintainer approval before any implementation.
+labels: [breaking-change, needs-approval]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        NOPE is backward compatible by default. A breaking change is only implemented after the maintainer approves this issue
+        (comment "Approved" and remove `needs-approval`). Ship it in the next **major** version, or behind a new API with the old one marked `[Obsolete]` first.
+  - type: textarea
+    id: change
+    attributes:
+      label: What would change
+      description: Exact public API before/after (signatures), or the behavior before/after.
+      render: csharp
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is worth breaking users
+      description: Bug, performance (with numbers), safety, ecosystem conflict, ...
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Who is affected and how
+      description: Source break, binary break, behavior change? Which call sites, and which runtimes (Mono / IL2CPP / CoreCLR)?
+    validations:
+      required: true
+  - type: textarea
+    id: migration
+    attributes:
+      label: Migration path
+      description: Can it go through an [Obsolete] deprecation first? What do users have to change?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Non-breaking alternatives considered

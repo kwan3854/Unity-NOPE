@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+
+namespace NOPE.Tools.ApiCoverage
+{
+    /// <summary>
+    /// The build region of each line of a runtime source file: <see cref="None"/> (always compiled),
+    /// <see cref="UniTask"/> (inside <c>#if NOPE_UNITASK</c>) or <see cref="Awaitable"/> (inside
+    /// <c>#if NOPE_AWAITABLE</c>). The runtime uses only these two conditions, without <c>#else</c>
+    /// and without nesting; anything else is rejected, so that a new kind of region cannot be counted
+    /// under a wrong name.
+    /// </summary>
+    internal static class BuildRegions
+    {
+        public const string None = "none";
+        public const string UniTask = "NOPE_UNITASK";
+        public const string Awaitable = "NOPE_AWAITABLE";
+
+        public static readonly IReadOnlyList<string> All = new[] { None, UniTask, Awaitable };
+
+        /// <summary>The region of every line; index 0 is line 1. A directive line belongs to the region it opens or closes.</summary>
+        public static string[] OfLines(string source, string name)
+        {
+            var lines = source.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+            var regions = new string[lines.Length];
+            var current = None;
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i].Trim();
+                if (line.StartsWith("#if", StringComparison.Ordinal) && (line.Length == 3 || char.IsWhiteSpace(line[3])))
+                {
+                    if (current != None) throw Unsupported(name, i, "a nested #if");
+                    var condition = WithoutComment(line.Substring(3));
+                    current = condition switch
+                    {
+                        UniTask => UniTask,
+                        Awaitable => Awaitable,
+                        _ => throw Unsupported(name, i, "the condition '" + condition + "'"),
+                    };
+                    regions[i] = current;
+                }
+                else if (line.StartsWith("#endif", StringComparison.Ordinal))
+                {
+                    if (current == None) throw Unsupported(name, i, "an #endif without #if");
+                    regions[i] = current;
+                    current = None;
+                }
+                else if (line.StartsWith("#else", StringComparison.Ordinal) || line.StartsWith("#elif", StringComparison.Ordinal))
+                {
+                    throw Unsupported(name, i, "#else / #elif");
+                }
+                else
+                {
+                    regions[i] = current;
+                }
+            }
+
+            if (current != None) throw Unsupported(name, lines.Length - 1, "an #if without #endif");
+            return regions;
+        }
+
+        private static string WithoutComment(string text)
+        {
+            var comment = text.IndexOf("//", StringComparison.Ordinal);
+            return (comment < 0 ? text : text.Substring(0, comment)).Trim();
+        }
+
+        private static NotSupportedException Unsupported(string name, int index, string what)
+        {
+            return new NotSupportedException(
+                name + "(" + (index + 1) + "): " + what + " is not a build region this tool knows. "
+                + "Known: #if NOPE_UNITASK and #if NOPE_AWAITABLE, not nested, without #else. Extend BuildRegions first.");
+        }
+    }
+}

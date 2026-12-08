@@ -1,5 +1,4 @@
 using System.Linq;
-using UnityEngine; // for debug logs if needed
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
@@ -113,7 +112,7 @@ namespace NOPE.Runtime.Core.Result
         {
             if (r1.IsFailure) return r1.Error;
             if (r2.IsFailure) return r2.Error;
-            return Result<Unit,E>.Success(Unit.Value);
+            return Result<Unit, E>.Success(Unit.Value);
         }
 
         /// <summary>
@@ -127,7 +126,7 @@ namespace NOPE.Runtime.Core.Result
             if (r1.IsFailure) return r1.Error;
             if (r2.IsFailure) return r2.Error;
             if (r3.IsFailure) return r3.Error;
-            return Result<Unit,E>.Success(Unit.Value);
+            return Result<Unit, E>.Success(Unit.Value);
         }
 
         /// <summary>
@@ -143,7 +142,7 @@ namespace NOPE.Runtime.Core.Result
             if (r2.IsFailure) return r2.Error;
             if (r3.IsFailure) return r3.Error;
             if (r4.IsFailure) return r4.Error;
-            return Result<Unit,E>.Success(Unit.Value);
+            return Result<Unit, E>.Success(Unit.Value);
         }
 
         /// <summary>
@@ -161,7 +160,7 @@ namespace NOPE.Runtime.Core.Result
             if (r3.IsFailure) return r3.Error;
             if (r4.IsFailure) return r4.Error;
             if (r5.IsFailure) return r5.Error;
-            return Result<Unit,E>.Success(Unit.Value);
+            return Result<Unit, E>.Success(Unit.Value);
         }
     }
 }

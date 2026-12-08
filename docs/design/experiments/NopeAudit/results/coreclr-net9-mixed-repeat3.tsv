@@ -1,0 +1,65 @@
+# runtime: .NET 9.0.3 / Arm64
+SIZE	coreclr-mixed	current	Result<int, ErrorCode>	12
+SIZE	coreclr-mixed	current	Result<int, string>	16
+SIZE	coreclr-mixed	current	Result<bool, string>	16
+SIZE	coreclr-mixed	current	Result<Unit, string>	16
+SIZE	coreclr-mixed	current	Result<Entity, ErrorCode>	16
+SIZE	coreclr-mixed	current	Result<Entity, string>	24
+SIZE	coreclr-mixed	current	Result<HitInfo, ErrorCode>	56
+SIZE	coreclr-mixed	current	Maybe<int>	8
+SIZE	coreclr-mixed	current	Maybe<Entity>	16
+SIZE	coreclr-mixed	next	Result<int, ErrorCode>	12
+SIZE	coreclr-mixed	next	Result<int, string>	16
+SIZE	coreclr-mixed	next	Result<bool, string>	16
+SIZE	coreclr-mixed	next	Result<Unit, string>	16
+SIZE	coreclr-mixed	next	Result<Entity, ErrorCode>	16
+SIZE	coreclr-mixed	next	Result<Entity, string>	24
+SIZE	coreclr-mixed	next	Result<HitInfo, ErrorCode>	56
+SIZE	coreclr-mixed	next	Maybe<int>	8
+SIZE	coreclr-mixed	next	Maybe<Entity>	16
+RESULT	coreclr-mixed	S1 small-struct pipeline, 100% ok	current	4.01	3.84	4.06	0.0	655250
+RESULT	coreclr-mixed	S1 small-struct pipeline, 100% ok	next	2.23	2.20	2.43	0.0	655250
+RESULT	coreclr-mixed	S1 small-struct pipeline, 100% ok	next+inline	2.30	2.15	2.57	0.0	655250
+RESULT	coreclr-mixed	S1 small-struct pipeline, 90% ok	current	4.14	4.03	4.19	0.0	580900
+RESULT	coreclr-mixed	S1 small-struct pipeline, 90% ok	next	2.45	2.35	2.56	0.0	580900
+RESULT	coreclr-mixed	S1 small-struct pipeline, 90% ok	next+inline	2.70	2.62	2.80	0.0	580900
+RESULT	coreclr-mixed	S1 small-struct pipeline, 50% ok	current	4.66	4.37	4.77	0.0	280500
+RESULT	coreclr-mixed	S1 small-struct pipeline, 50% ok	next	2.74	2.62	2.86	0.0	280500
+RESULT	coreclr-mixed	S1 small-struct pipeline, 50% ok	next+inline	2.88	2.72	3.04	0.0	280500
+RESULT	coreclr-mixed	S2 reference payload + string error	current	7.15	6.99	7.24	0.0	84810
+RESULT	coreclr-mixed	S2 reference payload + string error	next	3.60	3.53	3.73	0.0	84810
+RESULT	coreclr-mixed	S2 reference payload + string error	next+inline	3.60	3.51	3.80	0.0	84810
+RESULT	coreclr-mixed	S3 48-byte struct payload	current	14.00	13.62	14.36	0.0	294213
+RESULT	coreclr-mixed	S3 48-byte struct payload	next	15.50	15.10	15.56	0.0	294213
+RESULT	coreclr-mixed	S3 48-byte struct payload	next+inline	15.42	14.97	15.50	0.0	294213
+RESULT	coreclr-mixed	S4 captured state (closures)	current	15.54	15.26	15.90	160.1	80174
+RESULT	coreclr-mixed	S4 captured state (closures)	next	18.24	17.94	18.57	160.1	80174
+RESULT	coreclr-mixed	S4 captured state (closures)	next+inline	18.58	18.30	19.03	160.1	80174
+RESULT	coreclr-mixed	S5 MapSafe, no exception thrown	current	13.41	12.89	13.81	97.6	5509
+RESULT	coreclr-mixed	S5 MapSafe, no exception thrown	next	3.39	3.30	3.50	0.0	5509
+RESULT	coreclr-mixed	S5 MapSafe, no exception thrown	next+inline	3.93	3.83	4.01	0.0	5509
+RESULT	coreclr-mixed	S6 CombineValues (3-tuple)	current	4.96	4.84	5.01	0.0	1354088
+RESULT	coreclr-mixed	S6 CombineValues (3-tuple)	next	2.08	1.97	2.19	0.0	1354088
+RESULT	coreclr-mixed	S6 CombineValues (3-tuple)	next+inline	2.67	2.60	2.71	0.0	1354088
+RESULT	coreclr-mixed	S6 CombineValues (params)	current	25.42	24.66	26.15	182.7	904346
+RESULT	coreclr-mixed	S6 CombineValues (params)	next	13.42	13.06	13.81	139.3	904346
+RESULT	coreclr-mixed	S6 CombineValues (params)	next+inline	13.67	13.38	14.65	139.3	904346
+RESULT	coreclr-mixed	S7 Maybe: dictionary lookup pipeline	current	4.10	3.87	4.46	0.0	89800
+RESULT	coreclr-mixed	S7 Maybe: dictionary lookup pipeline	next	3.17	2.81	3.76	0.0	89800
+RESULT	coreclr-mixed	S7 Maybe: dictionary lookup pipeline	next+inline	3.09	2.98	3.16	0.0	89800
+RESULT	coreclr-mixed	A1 async pipeline, source already completed	current	32.31	31.74	33.34	0.0	1351700
+RESULT	coreclr-mixed	A1 async pipeline, source already completed	next	20.83	20.64	21.29	0.0	1351700
+RESULT	coreclr-mixed	A1 async pipeline, source already completed	next+inline	21.10	20.80	21.38	0.0	1351700
+RESULT	coreclr-mixed	A2 async pipeline, source pending	current	145.98	140.87	150.95	0.0	1351700
+RESULT	coreclr-mixed	A2 async pipeline, source pending	next	143.74	139.91	147.41	0.0	1351700
+RESULT	coreclr-mixed	A2 async pipeline, source pending	next+inline	143.97	139.99	144.97	0.0	1351700
+RESULT	coreclr-mixed	A3 async pipeline, one real await mid-chain	current	115.86	110.88	118.02	0.0	449900
+RESULT	coreclr-mixed	A3 async pipeline, one real await mid-chain	next	87.48	82.66	89.63	0.0	449900
+RESULT	coreclr-mixed	A3 async pipeline, one real await mid-chain	next+inline	85.79	83.11	87.24	0.0	449900
+RESULT	coreclr-mixed	A4 async MapSafe, completed	current	27.93	27.25	28.03	97.6	5509
+RESULT	coreclr-mixed	A4 async MapSafe, completed	next	6.26	6.14	6.33	0.0	5509
+RESULT	coreclr-mixed	A4 async MapSafe, completed	next+inline	6.25	6.05	6.29	0.0	5509
+RESULT	coreclr-mixed	S4 captured state (TState)	next	4.73	4.66	4.78	0.0	80174
+RESULT	coreclr-mixed	S4 captured state (TState)	next+inline	4.74	4.67	4.77	0.0	80174
+RESULT	coreclr-mixed	calibration: xorshift loop	-	1.54	1.50	1.55	0.0	808836568
+# clean_run: calibration loop 1.540 ns (fastest seen 1.460, x1.055), spread 1.043, attempts 3

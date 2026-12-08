@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_AWAITABLE
+using UnityEngine;
 #endif
 
 namespace NOPE.Runtime.Core.Maybe
@@ -20,9 +23,15 @@ namespace NOPE.Runtime.Core.Maybe
         public static IEnumerable<T> Choose<T>(
             this IEnumerable<Maybe<T>> source)
         {
-            if (source == null) 
+            // Validate at the call, enumerate lazily (#61).
+            if (source == null)
                 throw new ArgumentNullException(nameof(source));
 
+            return ChooseIterator(source);
+        }
+
+        private static IEnumerable<T> ChooseIterator<T>(IEnumerable<Maybe<T>> source)
+        {
             foreach (var maybe in source)
                 if (maybe.HasValue)
                     yield return maybe.Value;
@@ -41,11 +50,19 @@ namespace NOPE.Runtime.Core.Maybe
             this IEnumerable<Maybe<T>> source,
             Func<T, TResult> selector)
         {
-            if (source == null) 
+            // Validate at the call, enumerate lazily (#61).
+            if (source == null)
                 throw new ArgumentNullException(nameof(source));
             if (selector == null)
                 throw new ArgumentNullException(nameof(selector));
 
+            return ChooseIterator(source, selector);
+        }
+
+        private static IEnumerable<TResult> ChooseIterator<T, TResult>(
+            IEnumerable<Maybe<T>> source,
+            Func<T, TResult> selector)
+        {
             foreach (var maybe in source)
                 if (maybe.HasValue)
                     yield return selector(maybe.Value);
@@ -65,7 +82,7 @@ namespace NOPE.Runtime.Core.Maybe
             this IEnumerable<Maybe<T>> source,
             Func<T, UniTask<TResult>> selectorAsync)
         {
-            if (source == null) 
+            if (source == null)
                 throw new ArgumentNullException(nameof(source));
             if (selectorAsync == null)
                 throw new ArgumentNullException(nameof(selectorAsync));
@@ -97,7 +114,7 @@ namespace NOPE.Runtime.Core.Maybe
             this IEnumerable<Maybe<T>> source,
             Func<T, Awaitable<TResult>> selectorAwaitable)
         {
-            if (source == null) 
+            if (source == null)
                 throw new ArgumentNullException(nameof(source));
             if (selectorAwaitable == null)
                 throw new ArgumentNullException(nameof(selectorAwaitable));
@@ -114,7 +131,7 @@ namespace NOPE.Runtime.Core.Maybe
             return results;
         }
 #endif
-        
+
 #if NOPE_UNITASK
         /// <summary>
         /// Filters a sequence of <see cref="Maybe{T}"/> values and returns only those that have a value.
@@ -128,7 +145,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             var source = await asyncSource;
             if (source == null)
-                throw new ArgumentNullException(nameof(source));
+                throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
 
             var results = new List<T>();
             foreach (var maybe in source)
@@ -153,7 +170,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             var source = await asyncSource;
             if (source == null)
-                throw new ArgumentNullException(nameof(source));
+                throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             if (selector == null)
                 throw new ArgumentNullException(nameof(selector));
 
@@ -179,7 +196,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             var source = await asyncSource;
             if (source == null)
-                throw new ArgumentNullException(nameof(source));
+                throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             if (selectorAsync == null)
                 throw new ArgumentNullException(nameof(selectorAsync));
 
@@ -209,7 +226,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             var source = await asyncSource;
             if (source == null)
-                throw new ArgumentNullException(nameof(source));
+                throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
 
             var results = new List<T>();
             foreach (var maybe in source)
@@ -234,7 +251,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             var source = await asyncSource;
             if (source == null)
-                throw new ArgumentNullException(nameof(source));
+                throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             if (selector == null)
                 throw new ArgumentNullException(nameof(selector));
 
@@ -260,7 +277,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             var source = await asyncSource;
             if (source == null)
-                throw new ArgumentNullException(nameof(source));
+                throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             if (selectorAwaitable == null)
                 throw new ArgumentNullException(nameof(selectorAwaitable));
 

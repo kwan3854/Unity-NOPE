@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFrameworks>$(LibTfms)</TargetFrameworks><DefineConstants>$(DefineConstants);VARIANT_NEXT</DefineConstants></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Scenarios/*.cs" />
+    <PackageReference Include="UniTask" Version="2.5.10" />
+    <ProjectReference Include="../Nope.Next/Nope.Next.csproj" />
+    <ProjectReference Include="../NopeAudit.Common/NopeAudit.Common.csproj" />
+  </ItemGroup>
+</Project>

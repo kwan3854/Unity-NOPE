@@ -1,8 +1,11 @@
 using System;
-using UnityEngine;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_AWAITABLE
+using UnityEngine;
 #endif
 
 namespace NOPE.Runtime.Core.Result
@@ -26,7 +29,7 @@ namespace NOPE.Runtime.Core.Result
                 return Result<T, E>.Failure(errorHandler(e));
             }
         }
-        
+
         public static Result<T, E> TapSafe<T, E>(
             this Result<T, E> result,
             Action action,
@@ -44,7 +47,7 @@ namespace NOPE.Runtime.Core.Result
                 return Result<T, E>.Failure(errorHandler(e));
             }
         }
-        
+
 #if NOPE_UNITASK
         public static async UniTask<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
@@ -98,7 +101,7 @@ namespace NOPE.Runtime.Core.Result
                 return Result<T, E>.Failure(errorHandler(e));
             }
         }
-        
+
         public static async UniTask<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
             Func<UniTask> asyncAction,
@@ -152,7 +155,7 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 #endif
-        
+
 #if NOPE_AWAITABLE
         public static async Awaitable<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,

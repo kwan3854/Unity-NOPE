@@ -1,0 +1,212 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NOPE.Tools.ApiCoverage;
+using NOPE.Tools.Measure;
+using NUnit.Framework;
+
+namespace NOPE.Tools.Tests
+{
+    public sealed class MeasureTests
+    {
+        private string _directory;
+        private SourceMap _sources;
+
+        [SetUp]
+        public void WriteSources()
+        {
+            _directory = Path.Combine(Path.GetTempPath(), "nope-measure-tests-" + Path.GetRandomFileName());
+            Directory.CreateDirectory(Path.Combine(_directory, "src", "Sub"));
+
+            // Lines 1-3 none, 4-8 NOPE_UNITASK, 9-11 NOPE_AWAITABLE, 12 none.
+            File.WriteAllText(
+                Path.Combine(_directory, "src", "Sub", "A.cs"),
+                "class A\n{\n    int F() => 1;\n#if NOPE_UNITASK\n    int G() => 2;\n    int H() => 3;\n    int I() => 4;\n#endif\n#if NOPE_AWAITABLE\n    int J() => 5;\n#endif\n}\n");
+            File.WriteAllText(Path.Combine(_directory, "src", "B.cs"), "class B\n{\n    int F() => 1;\n}\n");
+            _sources = new SourceMap(Path.Combine(_directory, "src"));
+        }
+
+        [TearDown]
+        public void DeleteSources()
+        {
+            Directory.Delete(_directory, true);
+        }
+
+        [Test]
+        public void SourceMap_NamesFileAndRegion_AlsoForAPathFromAnotherCheckout()
+        {
+            Assert.That(_sources.KeyOf(Path.Combine(_directory, "src", "Sub", "A.cs"), 3), Is.EqualTo(new SourceKey("Sub/A.cs", BuildRegions.None)));
+            Assert.That(_sources.KeyOf(Path.Combine(_directory, "src", "Sub", "A.cs"), 5), Is.EqualTo(new SourceKey("Sub/A.cs", BuildRegions.UniTask)));
+            Assert.That(_sources.KeyOf("/somewhere/else/checkout/src/Sub/A.cs", 10), Is.EqualTo(new SourceKey("Sub/A.cs", BuildRegions.Awaitable)));
+            Assert.That(_sources.KeyOf(@"C:\other\src\B.cs", 3), Is.EqualTo(new SourceKey("B.cs", BuildRegions.None)));
+
+            Assert.Throws<InvalidDataException>(() => _sources.KeyOf("/somewhere/else/C.cs", 1));
+            Assert.Throws<InvalidDataException>(() => _sources.KeyOf(Path.Combine(_directory, "src", "B.cs"), 99));
+        }
+
+        [Test]
+        public void SourceMap_WithoutRegions_PutsEveryLineInNone()
+        {
+            var kit = new SourceMap(Path.Combine(_directory, "src"), false);
+
+            Assert.That(kit.KeyOf(Path.Combine(_directory, "src", "Sub", "A.cs"), 5), Is.EqualTo(new SourceKey("Sub/A.cs", BuildRegions.None)));
+        }
+
+        [Test]
+        public void SourceKeys_AreOrderedByFile_ThenNoneUniTaskAwaitable()
+        {
+            var keys = new SortedSet<SourceKey>
+            {
+                new SourceKey("B.cs", BuildRegions.None),
+                new SourceKey("A.cs", BuildRegions.Awaitable),
+                new SourceKey("A.cs", BuildRegions.UniTask),
+                new SourceKey("A.cs", BuildRegions.None),
+            };
+
+            Assert.That(keys.Select(key => key.ToString()), Is.EqualTo(new[] { "A.cs [none]", "A.cs [NOPE_UNITASK]", "A.cs [NOPE_AWAITABLE]", "B.cs [none]" }));
+        }
+
+        [Test]
+        public void Coverage_Read_CountsEachLineOnce_PerFileAndRegion()
+        {
+            var a = Path.Combine(_directory, "src", "Sub", "A.cs");
+            var report = Path.Combine(_directory, "coverage.cobertura.xml");
+            File.WriteAllText(
+                report,
+                "<coverage><packages><package><classes>"
+                + "<class name=\"A\" filename=\"" + a + "\"><methods><method name=\"F\"><lines><line number=\"3\" hits=\"7\" branch=\"False\" /></lines></method></methods><lines>"
+                + "<line number=\"3\" hits=\"7\" branch=\"False\" />"
+                + "<line number=\"5\" hits=\"0\" branch=\"True\" condition-coverage=\"0% (0/2)\" />"
+                + "<line number=\"6\" hits=\"1\" branch=\"True\" condition-coverage=\"50% (1/2)\" />"
+                + "<line number=\"10\" hits=\"0\" branch=\"False\" />"
+                + "</lines></class>"
+                // The state machine of an async method: the same file, partly the same lines.
+                + "<class name=\"A/&lt;G&gt;d__1\" filename=\"" + a + "\"><methods /><lines>"
+                + "<line number=\"5\" hits=\"2\" branch=\"True\" condition-coverage=\"100% (2/2)\" />"
+                + "<line number=\"7\" hits=\"0\" branch=\"True\" condition-coverage=\"0% (0/4)\" />"
+                + "</lines></class>"
+                + "</classes></package></packages></coverage>");
+
+            var counts = Coverage.Read(report, _sources);
+
+            Assert.That(counts.Keys.Select(key => key.ToString()), Is.EqualTo(new[] { "Sub/A.cs [none]", "Sub/A.cs [NOPE_UNITASK]", "Sub/A.cs [NOPE_AWAITABLE]" }));
+            Assert.That(Describe(counts[new SourceKey("Sub/A.cs", BuildRegions.None)]), Is.EqualTo("lines 1/1, branches 0/0"));
+            Assert.That(Describe(counts[new SourceKey("Sub/A.cs", BuildRegions.UniTask)]), Is.EqualTo("lines 2/3, branches 3/8"));
+            Assert.That(Describe(counts[new SourceKey("Sub/A.cs", BuildRegions.Awaitable)]), Is.EqualTo("lines 0/1, branches 0/0"));
+            Assert.That(Describe(Coverage.Sum(counts.Values)), Is.EqualTo("lines 3/5, branches 3/8"));
+        }
+
+        [Test]
+        public void Coverage_Print_ShowsARangeWhenRunsDiffer()
+        {
+            var key = new SourceKey("A.cs", BuildRegions.UniTask);
+            var first = new SortedDictionary<SourceKey, CoverageCount> { [key] = new CoverageCount { Lines = 10, LinesCovered = 8, Branches = 4, BranchesCovered = 2 } };
+            var second = new SortedDictionary<SourceKey, CoverageCount> { [key] = new CoverageCount { Lines = 10, LinesCovered = 8, Branches = 4, BranchesCovered = 3 } };
+            var writer = new StringWriter();
+
+            Coverage.Print(new[] { first, second }, writer);
+
+            var lines = writer.ToString().Replace("\r\n", "\n", System.StringComparison.Ordinal).Split('\n');
+            Assert.That(lines[1], Is.EqualTo("A.cs  NOPE_UNITASK       10  8 (80.0%)           4  2-3 (50.0%)"));
+            Assert.That(lines[2], Is.EqualTo("total NOPE_UNITASK       10  8 (80.0%)           4  2-3 (50.0%)"));
+            Assert.That(lines[3], Is.EqualTo("total                    10  8 (80.0%)           4  2-3 (50.0%)"));
+        }
+
+        [Test]
+        public void Mutation_Read_CountsByStatus_AndListsWhatNoTestNoticed()
+        {
+            var report = Path.Combine(_directory, "mutation-report.json");
+            File.WriteAllText(
+                report,
+                "{\"files\": {\"" + Path.Combine(_directory, "src", "Sub", "A.cs").Replace("\\", "\\\\", System.StringComparison.Ordinal) + "\": {\"mutants\": ["
+                + Mutant(3, "Killed") + "," + Mutant(3, "Timeout") + "," + Mutant(3, "Ignored") + ","
+                + Mutant(5, "Killed") + "," + Mutant(6, "Survived") + "," + Mutant(7, "NoCoverage") + "," + Mutant(7, "CompileError") + ","
+                + Mutant(10, "NoCoverage") + "]}}}");
+
+            var result = Mutation.Read(report, _sources);
+
+            var none = result.Counts[new SourceKey("Sub/A.cs", BuildRegions.None)];
+            Assert.That((none.Detected, none.Tested, none.NotTested), Is.EqualTo((2, 2, 1)));
+            var uniTask = result.Counts[new SourceKey("Sub/A.cs", BuildRegions.UniTask)];
+            Assert.That((uniTask.Detected, uniTask.Tested, uniTask.NotTested), Is.EqualTo((1, 3, 1)));
+            var total = Mutation.Sum(result.Counts.Values);
+            Assert.That((total.Detected, total.Tested), Is.EqualTo((3, 6)));
+            Assert.That(Mutation.Score(total), Is.EqualTo("50.0%"));
+            Assert.That(Mutation.Score(new MutationCount()), Is.EqualTo("-"));
+            Assert.That(
+                result.Survivors.Select(survivor => survivor.Key.Region + ":" + survivor.Line + " " + survivor.Status + " " + survivor.Mutator + " " + survivor.Replacement),
+                Is.EqualTo(new[] { "NOPE_UNITASK:6 Survived Arithmetic x - 1", "NOPE_UNITASK:7 NoCoverage Arithmetic x - 1", "NOPE_AWAITABLE:10 NoCoverage Arithmetic x - 1" }));
+        }
+
+        [Test]
+        public void Mutation_Read_RejectsAnUnknownStatus()
+        {
+            var report = Path.Combine(_directory, "mutation-report.json");
+            File.WriteAllText(report, "{\"files\": {\"src/B.cs\": {\"mutants\": [" + Mutant(3, "Pending") + "]}}}");
+
+            Assert.Throws<InvalidDataException>(() => Mutation.Read(report, _sources));
+        }
+
+        [Test]
+        public void Mutation_Config_NamesProjectConfigurationLevelAndFilter()
+        {
+            var config = Mutation.Config(Target.UniTask, "FullyQualifiedName!~NOPE.Tests.Suite");
+
+            Assert.That(config, Does.Contain("\"project\": \"NOPE.Runtime.csproj\""));
+            Assert.That(config, Does.Contain("\"configuration\": \"Release\""));
+            Assert.That(config, Does.Contain("\"mutation-level\": \"Complete\""));
+            Assert.That(config, Does.Contain("\"target-framework\": \"net9.0\""));
+            Assert.That(config, Does.Contain("\"test-case-filter\": \"FullyQualifiedName!~NOPE.Tests.Suite\""));
+            Assert.That(Mutation.Config(Target.Kit, null), Does.Contain("\"project\": \"NOPE.TestKit.csproj\"").And.Not.Contain("test-case-filter"));
+        }
+
+        [Test]
+        public void Mutation_StrykerVersion_IsTheOnePinnedInTheToolManifest()
+        {
+            var manifest = File.ReadAllText(Path.Combine(Repository.Root, "dotnet", ".config", "dotnet-tools.json"));
+
+            Assert.That(manifest.Replace(" ", string.Empty, System.StringComparison.Ordinal).Replace("\n", string.Empty, System.StringComparison.Ordinal).Replace("\r", string.Empty, System.StringComparison.Ordinal),
+                Does.Contain("\"dotnet-stryker\":{\"version\":\"" + Mutation.StrykerVersion + "\""));
+        }
+
+        [Test]
+        public void Baseline_WritesOneEntryPerLine_AndRangesForNumbersThatDiffer()
+        {
+            var baseline = new Baseline { CoverageRuns = 2, MutationRuns = 1, CoverageConfiguration = "Debug" };
+            var key = new SourceKey("Sub/A.cs", BuildRegions.UniTask);
+            baseline.AddCoverage(Target.UniTask, new SortedDictionary<SourceKey, CoverageCount>
+            {
+                [key] = new CoverageCount { Lines = 10, LinesCovered = 8, Branches = 4, BranchesCovered = 2 },
+                [new SourceKey("Sub/A.cs", BuildRegions.Awaitable)] = new CoverageCount { Lines = 5 },
+            });
+            baseline.AddCoverage(Target.UniTask, new SortedDictionary<SourceKey, CoverageCount>
+            {
+                [key] = new CoverageCount { Lines = 10, LinesCovered = 8, Branches = 4, BranchesCovered = 3 },
+            });
+            var mutation = new MutationReport();
+            mutation.Counts[key] = new MutationCount { Killed = 5, Timeout = 1, Survived = 2, NoCoverage = 1, NotTested = 7 };
+            baseline.AddMutation(Target.UniTask, mutation);
+            baseline.Entry(new SourceKey("B.cs", BuildRegions.None)).Members = 3;
+
+            var lines = baseline.ToJson().Split('\n');
+
+            Assert.That(lines.Where(line => line.StartsWith("    {\"file\"", System.StringComparison.Ordinal)), Is.EqualTo(new[]
+            {
+                "    {\"file\": \"B.cs\", \"region\": \"none\", \"mutants\": 0, \"killed\": 0, \"lines\": 0, \"linesCovered\": 0, \"branches\": 0, \"branchesCovered\": 0, \"members\": 3, \"unreferenced\": 0},",
+                "    {\"file\": \"Sub/A.cs\", \"region\": \"NOPE_UNITASK\", \"mutants\": 9, \"killed\": 6, \"lines\": 10, \"linesCovered\": 8, \"branches\": 4, \"branchesCovered\": [2, 3], \"members\": 0, \"unreferenced\": 0}",
+            }), "the Awaitable region is not taken from the UniTask target");
+            Assert.That(() => System.Text.Json.JsonDocument.Parse(baseline.ToJson()).Dispose(), Throws.Nothing);
+        }
+
+        private static string Mutant(int line, string status)
+        {
+            return "{\"id\": \"1\", \"mutatorName\": \"Arithmetic\", \"replacement\": \"x - 1\", \"status\": \"" + status
+                + "\", \"location\": {\"start\": {\"line\": " + line + ", \"column\": 1}, \"end\": {\"line\": " + line + ", \"column\": 9}}}";
+        }
+
+        private static string Describe(CoverageCount count)
+        {
+            return "lines " + count.LinesCovered + "/" + count.Lines + ", branches " + count.BranchesCovered + "/" + count.Branches;
+        }
+    }
+}

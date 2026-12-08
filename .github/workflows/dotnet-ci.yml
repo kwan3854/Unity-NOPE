@@ -1,0 +1,137 @@
+# .NET quality gates for the NOPE package sources (see dotnet/README.md and CONTRIBUTING.md).
+# Unity editor / player runs live in the unity-*.yml workflows.
+name: .NET CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dotnet-ci-${{ github.event.pull_request.number || github.ref }}
+  # Superseded PR runs are cancelled; pushes to develop/main always finish (they are the only automatic macOS runs).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
+defaults:
+  run:
+    shell: bash
+    working-directory: dotnet
+
+jobs:
+  build-test:
+    # Build = compile all define variants with analyzers as errors + public API gate (RS0016/RS0017).
+    name: Build, analyzers, API gate, tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS runners are scarce (jobs can sit unassigned for 15+ minutes and get cancelled), so PRs
+        # gate on Linux + Windows; pushes to develop/main and manual runs add macOS.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - name: Restore (locked)
+        run: dotnet restore NOPE.sln --locked-mode
+      - name: Build (warnings as errors, public API gate)
+        run: dotnet build NOPE.sln -c Release --no-restore
+      - name: Test (every test project in NOPE.sln; net8.0 + net9.0)
+        # The whole solution, so a new test project writes a TRX (and fails the gate without a floor).
+        # TestResults is emptied first: the gate must only see this run's results (#115 item 5).
+        run: |
+          rm -rf TestResults
+          dotnet test NOPE.sln -c Release --no-build \
+            --logger "trx" --logger "console;verbosity=normal" --results-directory TestResults \
+            --blame-hang-timeout 5m
+      - name: Executed-test gate (per project and framework, floors in tests/test-floors.json)
+        # dotnet test passes even if almost nothing ran (#76 item 9). Count passed tests per TRX instead,
+        # and check that NOPE.sln, the test projects on disk and the floors agree (#115 item 3).
+        run: |
+          python3 -B ../.github/scripts/test_check_test_counts.py
+          python3 -B ../.github/scripts/check_test_counts.py --floors tests/test-floors.json --solution NOPE.sln TestResults/*.trx
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.os }}
+          path: dotnet/TestResults/
+          if-no-files-found: warn
+
+  format:
+    name: Format (dotnet format --verify-no-changes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - run: dotnet restore NOPE.sln --locked-mode
+      - name: dotnet format --verify-no-changes
+        run: dotnet format NOPE.sln --verify-no-changes --no-restore
+
+  benchmark-smoke:
+    name: Benchmark smoke (BenchmarkDotNet --job dry)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - run: dotnet restore benchmarks/NOPE.Benchmarks/NOPE.Benchmarks.csproj --locked-mode
+      - name: Dry run (net8.0)
+        run: dotnet run -c Release --no-restore --project benchmarks/NOPE.Benchmarks -f net8.0 -- --filter '*' --job dry --exporters json
+      - name: Dry run (net9.0)
+        run: dotnet run -c Release --no-restore --project benchmarks/NOPE.Benchmarks -f net9.0 -- --filter '*' --job dry --exporters json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: benchmark-dry-run
+          path: dotnet/BenchmarkDotNet.Artifacts/
+          if-no-files-found: warn
+
+  both-defines:
+    # NOPE_UNITASK and NOPE_AWAITABLE together must keep compiling (#46). The package source has no
+    # ambiguous call with both backends visible; user code may need an explicit return type on
+    # async lambdas in that configuration (README, "Using both defines").
+    name: Compile with NOPE_UNITASK + NOPE_AWAITABLE
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - name: Build NOPE.Runtime.Awaitable with both defines
+        # Analyzers as errors and the public API gate (unitask + awaitable files) apply as in the other builds.
+        # RestoreLockedMode=false: this project's lock file is for NOPE_AWAITABLE alone (no UniTask).
+        run: |
+          dotnet build src/NOPE.Runtime.Awaitable/NOPE.Runtime.Awaitable.csproj -c Release \
+            "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE" -p:RestoreLockedMode=false

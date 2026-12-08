@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_AWAITABLE
+using UnityEngine;
 #endif
 
 namespace NOPE.Runtime.Core.Maybe
@@ -24,8 +27,8 @@ namespace NOPE.Runtime.Core.Maybe
             TKey key)
         {
             if (dict == null) throw new ArgumentNullException(nameof(dict));
-            return dict.TryGetValue(key, out var value) 
-                ? Maybe<TValue>.From(value) 
+            return dict.TryGetValue(key, out var value)
+                ? Maybe<TValue>.From(value)
                 : Maybe<TValue>.None;
         }
 
@@ -44,10 +47,10 @@ namespace NOPE.Runtime.Core.Maybe
             TKey key)
         {
             var dict = await asyncDict;
-            if (dict == null) 
-                throw new ArgumentNullException(nameof(dict));
-            return dict.TryGetValue(key, out var value) 
-                ? Maybe<TValue>.From(value) 
+            if (dict == null)
+                throw new ArgumentNullException(nameof(asyncDict), "The awaited dictionary was null.");
+            return dict.TryGetValue(key, out var value)
+                ? Maybe<TValue>.From(value)
                 : Maybe<TValue>.None;
         }
 #endif
@@ -67,10 +70,10 @@ namespace NOPE.Runtime.Core.Maybe
             TKey key)
         {
             var dict = await asyncDict;
-            if (dict == null) 
-                throw new ArgumentNullException(nameof(dict));
-            return dict.TryGetValue(key, out var value) 
-                ? Maybe<TValue>.From(value) 
+            if (dict == null)
+                throw new ArgumentNullException(nameof(asyncDict), "The awaited dictionary was null.");
+            return dict.TryGetValue(key, out var value)
+                ? Maybe<TValue>.From(value)
                 : Maybe<TValue>.None;
         }
 #endif

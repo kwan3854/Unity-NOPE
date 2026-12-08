@@ -1,0 +1,57 @@
+# Round 1 (NOPE 1.4.1 at 04779a1, first-round harness; not rebuilt at 022f845).
+# Byte-exact sections and code sizes were read via size -m from those preserved round-1 builds.
+# Re-measure on develop before using these deltas as CI gate starting budgets (#81, #83, #90, #91).
+variant=base strip=minimal unity=6000.0.85f2 archs=arm64 sections=18038469 code=14212192 GameAssembly.dylib=18374918 global-metadata.dat=2924516
+  generated C++ total bytes: 143716990
+  CSharpFunctionalExtensions                                              0 bytes in 0 files
+  NOPE.Runtime                                                            0 bytes in 0 files
+  UniTask                                                           3529120 bytes in 2 files
+  PositioningBench (scenario code)                                   351795 bytes in 1 files
+  System.Transactions + System.Configuration + System.Xml             26890 bytes in 2 files
+  Generics (shared + instantiated generic code, all assemblies)    83543616 bytes in 54 files
+  smoke run: smoke-base-il2cpp-minimal.md: player exit code 0
+variant=nope strip=minimal unity=6000.0.85f2 archs=arm64 sections=20018886 code=15599660 GameAssembly.dylib=20385174 global-metadata.dat=3017392
+  generated C++ total bytes: 155520665
+  CSharpFunctionalExtensions                                              0 bytes in 0 files
+  NOPE.Runtime                                                         4528 bytes in 1 files
+  UniTask                                                           3529120 bytes in 2 files
+  PositioningBench (scenario code)                                   799965 bytes in 1 files
+  System.Transactions + System.Configuration + System.Xml             26890 bytes in 2 files
+  Generics (shared + instantiated generic code, all assemblies)    94343995 bytes in 60 files
+  smoke run: smoke-nope-il2cpp-minimal.md: player exit code 0
+variant=cfe strip=minimal unity=6000.0.85f2 archs=arm64 sections=22808136 code=16870856 GameAssembly.dylib=23227270 global-metadata.dat=3390056
+  generated C++ total bytes: 164784361
+  CSharpFunctionalExtensions                                        1471216 bytes in 1 files
+  NOPE.Runtime                                                            0 bytes in 0 files
+  UniTask                                                           3529120 bytes in 2 files
+  PositioningBench (scenario code)                                   774331 bytes in 1 files
+  System.Transactions + System.Configuration + System.Xml            191657 bytes in 3 files
+  Generics (shared + instantiated generic code, all assemblies)   101708886 bytes in 64 files
+  smoke run: smoke-cfe-il2cpp-minimal.md: player exit code 0
+variant=base strip=high unity=6000.0.85f2 archs=arm64 sections=10688328 code=8392772 GameAssembly.dylib=10903062 global-metadata.dat=2162452
+  generated C++ total bytes: 91008194
+  CSharpFunctionalExtensions                                              0 bytes in 0 files
+  NOPE.Runtime                                                            0 bytes in 0 files
+  UniTask                                                            795269 bytes in 1 files
+  PositioningBench (scenario code)                                   314816 bytes in 1 files
+  System.Transactions + System.Configuration + System.Xml                 0 bytes in 0 files
+  Generics (shared + instantiated generic code, all assemblies)    45079207 bytes in 32 files
+  smoke run: smoke-base-il2cpp-high.md: player exit code 0
+variant=nope strip=high unity=6000.0.85f2 archs=arm64 sections=10963541 code=8604732 GameAssembly.dylib=11202358 global-metadata.dat=2179428
+  generated C++ total bytes: 93460292
+  CSharpFunctionalExtensions                                              0 bytes in 0 files
+  NOPE.Runtime                                                         2137 bytes in 1 files
+  UniTask                                                            842616 bytes in 1 files
+  PositioningBench (scenario code)                                   770811 bytes in 1 files
+  System.Transactions + System.Configuration + System.Xml                 0 bytes in 0 files
+  Generics (shared + instantiated generic code, all assemblies)    46852481 bytes in 33 files
+  smoke run: smoke-nope-il2cpp-high.md: player exit code 0
+variant=cfe strip=high unity=6000.0.85f2 archs=arm64 sections=10937455 code=8575652 GameAssembly.dylib=11169174 global-metadata.dat=2186492
+  generated C++ total bytes: 93127418
+  CSharpFunctionalExtensions                                          49688 bytes in 1 files
+  NOPE.Runtime                                                            0 bytes in 0 files
+  UniTask                                                            795269 bytes in 1 files
+  PositioningBench (scenario code)                                   745177 bytes in 1 files
+  System.Transactions + System.Configuration + System.Xml             14756 bytes in 1 files
+  Generics (shared + instantiated generic code, all assemblies)    46509030 bytes in 33 files
+  smoke run: smoke-cfe-il2cpp-high.md: player exit code 0

@@ -1,0 +1,171 @@
+# Unity CI Setup (`unity-tests.yml`)
+
+This repository includes `.github/workflows/unity-tests.yml` to run the Unity-NOPE functional test suite on:
+
+- **Mono (EditMode + PlayMode)** across three Unity streams:
+  - `2022.3.62f2` (minimum supported version in `Packages/Unity-NOPE/package.json`)
+  - `6000.0.85f2` (Unity 6000.0 LTS, matching `ProjectSettings/ProjectVersion.txt`)
+  - `6000.6.12f1` (latest Unity 6000.x)
+- **IL2CPP (Standalone Linux Player)** on `6000.0.85f2` using the `unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4` container image, `game-ci/unity-test-runner`'s `testMode: standalone`, and NOPE's `-nopeScriptingBackend IL2CPP` build modifier.
+
+Every Unity job ends with an **executed-test gate**. A Unity run passes even when almost nothing ran: a category filter that leaves no tests, test assemblies left out of a build, a run that wrote no results. So each job first empties its results folder, and after the test step `.github/scripts/check_test_counts.py --unity-job <job> --results-dir TestResults/<job>` reads each `<platform>-results.xml` (NUnit 3). It fails if a file is missing, empty or truncated, if its counters disagree (passed + failed + inconclusive + skipped, the `<test-run>` `testcasecount` and the number of `<test-case>` elements must all equal `total`), if it has fewer *executed* tests (total minus skipped) than its floor, or more than 10 above it.
+
+The floors are in the `unity` section of `dotnet/tests/test-floors.json` (the numbers live only there), the same file and rules as the .NET gate:
+
+| Job (`artifactsPath` folder) | Platforms with a floor |
+|---|---|
+| `ci-mono-<version>`, one per Mono matrix version | `editmode`, `playmode` |
+| `ci-il2cpp-6000.0.85f2` | `standalone` |
+
+Floors are per job and per platform, and they need not be equal: only tests that ran count, so a test skipped on Mono but not in the IL2CPP player gives the two jobs different floors. `.github/scripts/test_check_test_counts.py` reads the jobs from this workflow (every `game-ci/unity-test-runner` step, with its `artifactsPath` and `testMode`, per matrix version) and fails when one has no floor, no emptied folder or no gate step.
+
+The gate counts tests that ran, not tests that passed: a failed test already fails the test step. It runs after such a failure too, so a missing results file is named; it does not run when the test step never ran. EditMode runs 0 tests today: the only EditMode assembly is `NOPE.Tests.PerformanceBenchmarks`, and `-testCategory !Performance` filters all of it out. The EditMode run is kept with floor 0, and a floor of 0 means no tests at all: as soon as EditMode tests run, the gate fails and asks for a real floor. When tests are added or removed, change the floors in the same PR. A job skipped for missing secrets runs no gate.
+
+When Unity license secrets are not configured in GitHub Actions (or on pull requests from forks where secrets are unavailable), the `unity-credentials` gate job succeeds with a visible notice and skips the Unity jobs cleanly.
+
+---
+
+## Enabling Unity CI
+
+Sources, read on 2026-12-08: GameCI [Activation](https://game.ci/docs/github/activation) (last changed 2026-11-15), [Returning a license](https://game.ci/docs/github/returning-a-license), [Test runner](https://game.ci/docs/github/test-runner), and the source of the action this repository pins, [`game-ci/unity-test-runner` v4.3.2](https://github.com/game-ci/unity-test-runner/tree/v4.3.2).
+
+### Which secrets
+
+| Unity license | Secrets | How `unity-test-runner` v4.3.2 activates |
+|---|---|---|
+| **Personal** (free) | `UNITY_LICENSE` = the full contents of a `Unity_lic.ulf` file, `UNITY_EMAIL`, `UNITY_PASSWORD` | It reads the serial from the `.ulf`'s `<DeveloperData Value="…"/>` element and activates with that serial, the email and the password. It fails with "Missing Unity License File and no Serial was found" if neither `UNITY_LICENSE` nor `UNITY_SERIAL` is set. |
+| **Plus / Pro** | `UNITY_SERIAL` (`XX-XXXX-XXXX-XXXX-XXXX-XXXX`, from the [Unity subscriptions page](https://id.unity.com/en/subscriptions)), `UNITY_EMAIL`, `UNITY_PASSWORD` | Serial activation. When `UNITY_SERIAL`, `UNITY_EMAIL` and `UNITY_PASSWORD` are all set, the serial is used, so don't leave a stale `UNITY_SERIAL` next to a Personal setup (the helper below offers to delete it). Return the license in Unity Hub on your own machine before the first CI run, so you don't use two seats. |
+
+The `Check Unity license secrets` job runs the Unity jobs only when `UNITY_EMAIL`, `UNITY_PASSWORD` and one of `UNITY_LICENSE` / `UNITY_SERIAL` are set. Pull requests from forks never get the secrets, so the Unity jobs are skipped there.
+
+### Personal: getting the `.ulf`
+
+The `.ulf` is what GameCI's current procedure produces with Unity Hub:
+
+1. Sign in to Unity Hub with the Unity account that CI should use.
+2. **Unity Hub → Preferences (Settings) → Licenses → Add → Get a free personal license.** Do this even if a license is already listed: GameCI warns that a listed license does not mean that a `.ulf` file was written.
+3. The file is then here:
+   - macOS: `/Library/Application Support/Unity/Unity_lic.ulf`
+   - Windows: `C:\ProgramData\Unity\Unity_lic.ulf`
+   - Linux: `~/.local/share/unity3d/Unity/Unity_lic.ulf`
+
+   A license is not bound to a platform for this purpose: a `.ulf` made on macOS works on the Linux runners.
+4. After the secrets are set, **sign out of Unity Hub**. Hub 3.7.0 and later have no *Return license* action for Personal licenses; signing out is how a Personal seat is returned, so this machine does not keep one.
+
+**A Mac that uses the Unity Licensing Client (the maintainer's setup).** On such a Mac, `~/Library/Unity/licenses/UnityEntitlementLicense.xml` exists and `/Library/Application Support/Unity/Unity_lic.ulf` does not. The entitlement file is the Licensing Client's record, not a `.ulf`. It is **not** a valid `UNITY_LICENSE` (the runner looks for `DeveloperData` in the legacy `.ulf` format), and the helper refuses it by name. Do step 2 above and check whether `Unity_lic.ulf` appears in `/Library/Application Support/Unity/`:
+
+- **It appears:** run the helper (next section).
+- **It does not appear:** GameCI says that some Personal license UIs cannot produce a `.ulf` and points to its [Discord](https://discord.gg/KcF25qStJU) for workarounds. The alternatives are:
+  - A Plus/Pro serial (`UNITY_SERIAL`).
+  - A newer `unity-test-runner`. GameCI's `game-ci/cli` activates a Personal seat with only `UNITY_EMAIL` and `UNITY_PASSWORD` (the `personal` method in its [`licensing_method.sh`](https://github.com/game-ci/cli/blob/main/dist/platforms/ubuntu/steps/licensing_method.sh) and [`activate.sh`](https://github.com/game-ci/cli/blob/main/dist/platforms/ubuntu/steps/activate.sh); it is used when there is no `.ulf` and no complete serial set). `unity-test-runner` v4.4.0 (the current `v4` tag) is a thin wrapper that downloads and runs `game-ci/cli` (input `cliVersion`, default the latest release; v0.1.77 when checked on 2026-12-09), so it has that method. v4.3.2, pinned here, has its own licensing code and needs `UNITY_LICENSE` or `UNITY_SERIAL`. Moving to v4.4.0 means pinning its SHA and a `cliVersion`, changing the `Check Unity license secrets` condition, and a first run to confirm the new action on this project; it replaces the action's whole execution path, not only licensing.
+
+**The old manual activation (`.alf` → `license.unity3d.com/manual` → `.ulf`) no longer works for Personal licenses.** Unity removed offline activation for Personal seats; the page answers "Offline activation is available only for Enterprise and Industry seats" (see the comments in the `activate.sh` linked above). GameCI's activation page no longer describes it.
+
+### Setting the secrets: `scripts/ci/set-unity-secrets.sh`
+
+The helper sets the three secrets with `gh secret set`. It needs `gh` signed in with admin access to the repository. Values never appear on screen, on a command line or in the shell history:
+
+- It finds the `.ulf` in the locations above, or takes a path.
+- It checks without printing anything that the file is XML with a `<License>` element and a non-empty `DeveloperData` value (the runner takes the serial from it). It refuses `UnityEntitlementLicense.xml` and `.alf` files.
+- It prompts for the email, password and serial with echo off. Ctrl-C at a prompt stops it (exit 130), turns echo back on and changes nothing.
+- It sends every value to `gh secret set` on stdin and writes nothing to disk. It turns shell tracing off before anything else, so `bash -x` or an exported `SHELLOPTS=xtrace` runs it normally without tracing. It also drops any shell function named `read`, `printf` or `gh` (from `BASH_ENV` or `export -f`) so that one cannot see the values. An environment that is hostile on purpose (a fake `gh` first on `PATH`, a redefined `unset`) is out of scope: run the helper from a normal login shell.
+
+```sh
+# 1. See what would be set (no prompts, no changes)
+scripts/ci/set-unity-secrets.sh --dry-run personal
+scripts/ci/set-unity-secrets.sh --dry-run personal "/path/to/Unity_lic.ulf"
+# 2. Set them (asks for confirmation, then for the email and password)
+scripts/ci/set-unity-secrets.sh personal
+# Plus/Pro instead: UNITY_SERIAL, UNITY_EMAIL, UNITY_PASSWORD
+scripts/ci/set-unity-secrets.sh serial
+```
+
+`--repo OWNER/REPO` selects another repository (the default is the current directory's). `--yes` skips only the first confirmation; the values are still prompted for. If the other license type's secret exists (`UNITY_SERIAL` for Personal, `UNITY_LICENSE` for a serial), the helper asks whether to delete it, even with `--yes`; `--delete-other` deletes it without asking. A stale `UNITY_SERIAL` takes precedence over a Personal `.ulf`, so delete it when switching to Personal. In `--dry-run`, if `gh secret list` fails (no admin access, for example), existing secrets are shown as `[unknown]` rather than `[new]`; a real run stops instead. Its tests (`scripts/ci/test-set-unity-secrets.sh`) run in the *Package gate* with a fake `gh` and sentinel values. They fail if a value shows up in the output or in any `gh` argument list.
+
+### First run
+
+Run the workflow once by hand on `develop` after the secrets are set:
+
+```sh
+gh workflow run unity-tests.yml --repo kwan3854/Unity-NOPE --ref develop
+gh run watch --repo kwan3854/Unity-NOPE "$(gh run list --repo kwan3854/Unity-NOPE --workflow unity-tests.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+```
+
+| Job (check name) | Expected |
+|---|---|
+| `Check Unity license secrets` | green; the log says "Unity license credentials detected" |
+| `Mono (EditMode + PlayMode) — Unity 6000.0.85f2` | **green**: the project's own editor version (`ProjectSettings/ProjectVersion.txt`), the one `./scripts/test-mono` uses locally |
+| `Mono (EditMode + PlayMode) — Unity 6000.6.12f1` | **green** expected |
+| `Mono (EditMode + PlayMode) — Unity 2022.3.62f2` | **first run ever** of the manifest adaptation step, so unproven. The step was dry-run locally (#119): it now also removes `com.unity.collab-proxy`, whose 2.13.6 requires Unity 6000.0 and would have stopped package resolution. Afterwards every registry package, direct and transitive, resolves for 2022.3. What only a real run shows: Unity 2022.3 opening a project last saved by 6000.0 (a version downgrade), and the URP pipeline asset in `GraphicsSettings` without the URP package (expected: warnings only). If it fails, open an issue with the log; it is not a required check. |
+| `IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2` | **red** on the known #54 tests (unobserved `UniTask` exceptions in legacy async tests) until #63; not a required check |
+
+If a job fails during activation:
+
+- "no available seats": a seat is still held, for example by an interrupted job or by Unity Hub on this machine. Sign out of Unity Hub, or release the activation in [Unity ID](https://id.unity.com/), then re-run (GameCI: *Returning a license*).
+- "There was an error while trying to activate the Unity license" after several retries (v4.3.2 retries 5 times with doubling delays from 15 s, about 8 minutes): the serial was rejected. With `UNITY_LICENSE`, v4.3.2 takes the serial from the file's `DeveloperData` without checking it, so a file that is not a Personal `.ulf`, or a stale `UNITY_SERIAL`, ends here. Run the helper again with the right file (it checks `DeveloperData`) and delete a stale `UNITY_SERIAL`.
+
+**After the first green run.** The coordinator makes this check required on `develop` and `main`, by its exact name:
+
+```
+Mono (EditMode + PlayMode) — Unity 6000.0.85f2
+```
+
+(The dash is an em dash, U+2014, as in the job's `name:`.) Not required for now: the 2022.3 and 6000.6 Mono legs, and IL2CPP until #63.
+
+---
+
+## Local Testing Commands
+
+Local runner scripts exercise Mono (`6000.0.85f2`), macOS/Linux IL2CPP standalone players (`6000.0.85f2`), and Unity 7 CoreCLR (`7000.0.0a23`) directly without Docker (whereas CI covers Linux Mono across `2022.3`/`6000.0`/`6000.6` and Linux IL2CPP):
+
+```sh
+# Mono (EditMode + PlayMode in Unity 6000.0 LTS Editor)
+./scripts/test-mono
+
+# Include comparison benchmarks in EditMode
+./scripts/test-mono --include-benchmarks
+
+# IL2CPP (headless standalone player build + execution)
+./scripts/test-il2cpp
+
+# CoreCLR (Unity 7 alpha Editor PlayMode + Standalone Player, isolated in Builds/Unity7Project/)
+./scripts/test-coreclr
+
+# Opt out of release C# optimization (-releaseCodeOptimization / -optimize+) when debugging
+./scripts/test-mono --debug-code
+./scripts/test-il2cpp --debug-code
+./scripts/test-coreclr --debug-code
+
+# Compile & run with NOPE_AWAITABLE instead of NOPE_UNITASK
+./scripts/test-mono --awaitable
+./scripts/test-il2cpp --awaitable
+./scripts/test-coreclr --awaitable
+```
+
+All scripts pass `-releaseCodeOptimization` (and add `-optimize+` to Standalone compiler arguments during standalone test player builds) by default so allocation and JIT/AOT tests run on Release-compiled IL; passing `--debug-code` explicitly passes `-debugCodeOptimization` and omits `-optimize+`. Every script deletes stale target XML and logs before any check that can exit, and returns a non-zero exit code on any build, runtime-verification, timeout, or test failure.
+
+### Stable NUnit XML Result Paths
+
+Every script writes its NUnit 3 XML report to a stable path under `TestResults/` (gitignored, overridable via `--results-dir`) so downstream gates such as the test-set equality gate (#73) can compare executed test names per target and flavor against `dotnet test`:
+
+| Target / Script | Flavor (default `NOPE_UNITASK`) | `--awaitable` (`NOPE_AWAITABLE`) |
+|---|---|---|
+| Mono EditMode (`scripts/test-mono`) | `TestResults/mono-editmode.xml` | `TestResults/mono-editmode-nope_awaitable.xml` |
+| Mono PlayMode (`scripts/test-mono`) | `TestResults/mono-playmode.xml` | `TestResults/mono-playmode-nope_awaitable.xml` |
+| IL2CPP Standalone Player (`scripts/test-il2cpp`) | `TestResults/il2cpp-standalone.xml` | `TestResults/il2cpp-standalone-nope_awaitable.xml` |
+| Mono Standalone Player (`scripts/test-il2cpp --backend Mono2x`) | `TestResults/mono2x-standalone.xml` | `TestResults/mono2x-standalone-nope_awaitable.xml` |
+| Unity 7 CoreCLR Editor PlayMode (`scripts/test-coreclr`) | `TestResults/coreclr-playmode.xml` | `TestResults/coreclr-playmode-nope_awaitable.xml` |
+| Unity 7 CoreCLR Standalone Player (`scripts/test-coreclr`) | `TestResults/coreclr-standalone-coreclr.xml` | `TestResults/coreclr-standalone-coreclr-nope_awaitable.xml` |
+| Unity 7 IL2CPP Standalone Player (`scripts/test-coreclr --backend IL2CPP`) | `TestResults/coreclr-standalone-il2cpp.xml` | `TestResults/coreclr-standalone-il2cpp-nope_awaitable.xml` |
+
+When `--defines <SYMBOLS>` is used, the filename suffix is `-<lowercase-symbols>` (with `;`/`,` normalized to `-`). `--debug-code` does not alter the XML path. Logs are written under `TestResults/logs/`.
+
+---
+
+## Notes on Unity 2022.3 Compatibility in CI
+
+The development project at the repository root targets Unity 6 (`6000.0.85f2`), whose `Packages/manifest.json` references Unity 6-specific packages (such as URP `17.x`, `com.unity.multiplayer.center`, and `com.unity.ugui` `2.0.0`). Because `Packages/Unity-NOPE/package.json` declares `"unity": "2022.3"`, the `2022.3.62f2` CI job adjusts `Packages/manifest.json` in the ephemeral runner workspace before invoking Unity so the package and functional test suite are continuously verified against the minimum supported Unity version. It removes the Unity 6-only packages (`com.unity.collab-proxy`, `com.unity.multiplayer.center`, URP, AI Navigation, Input System, Visual Scripting, `com.unity.modules.accessibility`), sets `com.unity.ugui` 1.0.0, `com.unity.textmeshpro` 3.0.7, `com.unity.test-framework` 1.4.5 and `com.unity.timeline` 1.7.6, and deletes `packages-lock.json`. When `Packages/manifest.json` changes, check that every package version it keeps still declares `"unity"` 2022.3 or lower in its registry; the step has to drop or pin any that don't.
+
+## Notes on Unity 7 CoreCLR in CI
+
+GameCI does not yet publish official Docker images for Unity 7 alpha (`7000.0.0a*`). CoreCLR testing is therefore executed locally via `./scripts/test-coreclr` until official `unityci/editor` Unity 7 images become available, at which point a `coreclr` job can be added to `.github/workflows/unity-tests.yml`.

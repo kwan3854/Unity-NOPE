@@ -1,8 +1,11 @@
 using System;
-using UnityEngine;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_AWAITABLE
+using UnityEngine;
 #endif
 
 
@@ -64,7 +67,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, Awaitable<TNew>> asyncSelector)
         {
-            if (result.IsFailure) 
+            if (result.IsFailure)
                 return Result<TNew, E>.Failure(result.Error);
 
             var newVal = await asyncSelector(result.Value);

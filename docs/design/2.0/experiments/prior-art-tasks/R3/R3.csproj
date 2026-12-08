@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The project must not share its name with the package it references (NU1108 cycle, and an assembly clash). -->
+    <AssemblyName>PriorArt.R3Sample</AssemblyName>
+    <PackageId>PriorArt.R3Sample</PackageId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Common/Common.csproj" />
+    <PackageReference Include="R3" Version="1.3.1" />
+  </ItemGroup>
+</Project>

@@ -1,8 +1,11 @@
 using System;
-using UnityEngine;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_AWAITABLE
+using UnityEngine;
 #endif
 
 namespace NOPE.Runtime.Core.Result
@@ -23,7 +26,7 @@ namespace NOPE.Runtime.Core.Result
                 ? Result.Of(() => selector(result.Value), errorHandler)
                 : Result<TNew, E>.Failure(result.Error);
         }
-        
+
 #if NOPE_UNITASK
         /// <summary>
         /// Maps the value of a successful Result into a new form.
@@ -36,7 +39,7 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             return result.IsSuccess
-                ? await Result.Of(async () => await asyncSelector(result.Value), errorHandler)
+                ? await Result.Of((Func<UniTask<TNew>>)(async () => await asyncSelector(result.Value)), errorHandler)
                 : Result<TNew, E>.Failure(result.Error);
         }
 
@@ -68,7 +71,7 @@ namespace NOPE.Runtime.Core.Result
         {
             var result = await asyncResult;
             return result.IsSuccess
-                ? await Result.Of(async () => await asyncSelector(result.Value), errorHandler)
+                ? await Result.Of((Func<UniTask<TNew>>)(async () => await asyncSelector(result.Value)), errorHandler)
                 : Result<TNew, E>.Failure(result.Error);
         }
 #endif
@@ -85,7 +88,7 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             return result.IsSuccess
-                ? await Result.Of(async () => await asyncSelector(result.Value), errorHandler)
+                ? await Result.Of((Func<Awaitable<TNew>>)(async () => await asyncSelector(result.Value)), errorHandler)
                 : Result<TNew, E>.Failure(result.Error);
         }
 
@@ -117,7 +120,7 @@ namespace NOPE.Runtime.Core.Result
         {
             var result = await asyncResult;
             return result.IsSuccess
-                ? await Result.Of(async () => await asyncSelector(result.Value), errorHandler)
+                ? await Result.Of((Func<Awaitable<TNew>>)(async () => await asyncSelector(result.Value)), errorHandler)
                 : Result<TNew, E>.Failure(result.Error);
         }
 #endif

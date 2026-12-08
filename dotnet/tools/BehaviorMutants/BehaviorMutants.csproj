@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Runs the hand-written behavior mutants of docs/testing/behavior-mutants.json against the tests.
+    See Program.cs for the command line.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>NOPE.Tools.BehaviorMutants</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/Shell.cs" Link="Shared/Shell.cs" />
+    <InternalsVisibleTo Include="NOPE.Tools.Tests" />
+  </ItemGroup>
+</Project>

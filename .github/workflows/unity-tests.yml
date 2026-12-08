@@ -1,0 +1,191 @@
+name: Unity Runtime Tests (Mono & IL2CPP)
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unity-credentials:
+    name: Check Unity license secrets
+    runs-on: ubuntu-latest
+    outputs:
+      available: ${{ steps.check.outputs.available }}
+    steps:
+      - name: Verify Unity CI license configuration
+        id: check
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        run: |
+          if [ -n "${UNITY_EMAIL:-}" ] && [ -n "${UNITY_PASSWORD:-}" ] && { [ -n "${UNITY_LICENSE:-}" ] || [ -n "${UNITY_SERIAL:-}" ]; }; then
+            echo "Unity license credentials detected; running Unity Mono and IL2CPP test jobs."
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            msg="Unity license secrets (UNITY_LICENSE, UNITY_EMAIL, UNITY_PASSWORD) are not configured; skipping Unity Mono and IL2CPP test jobs. See docs/ci-unity.md to enable them."
+            echo "::notice title=Unity CI skipped (missing license secrets)::${msg}"
+            echo "### Unity Runtime Tests Skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  mono-tests:
+    name: Mono (EditMode + PlayMode) — Unity ${{ matrix.unityVersion }}
+    needs: unity-credentials
+    if: needs.unity-credentials.outputs.available == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        unityVersion:
+          - 2022.3.62f2 # Minimum supported Unity version (package.json)
+          - 6000.0.85f2 # Unity 6000.0 LTS (ProjectVersion.txt)
+          - 6000.6.12f1 # Latest Unity 6000.x
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Adapt Packages/manifest.json for Unity 2022.3 LTS
+        if: startsWith(matrix.unityVersion, '2022.3.')
+        run: |
+          python3 - <<'PY'
+          import json
+          with open("Packages/manifest.json", "r", encoding="utf-8") as f:
+              manifest = json.load(f)
+          deps = manifest.get("dependencies", {})
+          # Remove Unity 6-only packages and adjust built-in versions for 2022.3 LTS.
+          # com.unity.collab-proxy 2.13.6 declares "unity": "6000.0", so 2022.3 cannot resolve it (#119);
+          # the editor integration it provides is not needed in CI.
+          for remove_pkg in [
+              "com.unity.collab-proxy",
+              "com.unity.multiplayer.center",
+              "com.unity.render-pipelines.universal",
+              "com.unity.ai.navigation",
+              "com.unity.inputsystem",
+              "com.unity.visualscripting",
+              "com.unity.modules.accessibility",
+          ]:
+              deps.pop(remove_pkg, None)
+          deps["com.unity.ugui"] = "1.0.0"
+          deps["com.unity.textmeshpro"] = "3.0.7"
+          deps["com.unity.test-framework"] = "1.4.5"
+          deps["com.unity.timeline"] = "1.7.6"
+          with open("Packages/manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PY
+          rm -f Packages/packages-lock.json
+
+      - name: Cache Unity Library
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Library
+          key: unity-library-mono-${{ matrix.unityVersion }}-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: |
+            unity-library-mono-${{ matrix.unityVersion }}-
+
+      - name: Clean per-run Mono result directory
+        run: rm -rf TestResults/ci-mono-${{ matrix.unityVersion }}
+
+      - name: Run Mono EditMode and PlayMode tests
+        id: tests
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ matrix.unityVersion }}
+          containerRegistryImageVersion: '4'
+          testMode: all
+          artifactsPath: TestResults/ci-mono-${{ matrix.unityVersion }}
+          customParameters: '-testCategory !Performance'
+
+      - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
+        # A Unity run passes even when almost nothing ran (#122). A failed test already fails the step above,
+        # so this checks how many tests executed; it runs after such a failure too, so that a results file
+        # that is missing, empty or short is named, but not when the test step never ran (an earlier step failed).
+        # EditMode has floor 0 (see the file's _doc).
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-mono-${{ matrix.unityVersion }} --results-dir TestResults/ci-mono-${{ matrix.unityVersion }}
+
+      - name: Upload Mono test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unity-mono-results-${{ matrix.unityVersion }}
+          path: ${{ steps.tests.outputs.artifactsPath }}
+          if-no-files-found: warn
+          retention-days: 14
+
+  il2cpp-player-tests:
+    name: IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2
+    needs: unity-credentials
+    if: needs.unity-credentials.outputs.available == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cache Unity Library
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Library
+          key: unity-library-il2cpp-6000.0.85f2-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: |
+            unity-library-il2cpp-6000.0.85f2-
+
+      - name: Clean per-run IL2CPP result directory
+        run: rm -rf TestResults/ci-il2cpp-6000.0.85f2
+
+      - name: Build and run IL2CPP standalone player tests
+        id: il2cpp
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          customImage: unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4
+          testMode: standalone
+          artifactsPath: TestResults/ci-il2cpp-6000.0.85f2
+          customParameters: -nopeScriptingBackend IL2CPP
+
+      - name: Executed-test gate (floors in dotnet/tests/test-floors.json)
+        # Same gate as the Mono jobs (#122): the player must have executed at least its floor of tests.
+        if: ${{ !cancelled() && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-il2cpp-6000.0.85f2 --results-dir TestResults/ci-il2cpp-6000.0.85f2
+
+      - name: Upload IL2CPP test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unity-il2cpp-results-6000.0.85f2
+          path: ${{ steps.il2cpp.outputs.artifactsPath }}
+          if-no-files-found: warn
+          retention-days: 14

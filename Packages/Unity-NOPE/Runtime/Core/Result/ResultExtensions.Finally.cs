@@ -1,8 +1,11 @@
 using System;
-using UnityEngine;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_AWAITABLE
+using UnityEngine;
 #endif
 
 namespace NOPE.Runtime.Core.Result
@@ -92,6 +95,6 @@ namespace NOPE.Runtime.Core.Result
             return await finalFunc(result);
         }
 #endif
-        
+
     }
 }

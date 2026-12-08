@@ -1,9 +1,12 @@
 using System;
 using NOPE.Runtime.Core.Result;
-using UnityEngine;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_AWAITABLE
+using UnityEngine;
 #endif
 
 namespace NOPE.Runtime.Core.Maybe
@@ -56,7 +59,7 @@ namespace NOPE.Runtime.Core.Maybe
             var maybe = await asyncMaybe;
             return maybe.HasValue ? maybe : await asyncFallbackFunc();
         }
-        
+
         /// <summary>
         /// Returns the maybe if it has a value, otherwise executes the asynchronous fallback function.
         /// </summary>
@@ -88,7 +91,7 @@ namespace NOPE.Runtime.Core.Maybe
             var maybe = await asyncMaybe;
             return maybe.HasValue ? Result<T, E>.Success(maybe.Value) : await asyncFallbackFunc();
         }
-        
+
         /// <summary>
         /// Converts the maybe to a Result, or executes the asynchronous fallback function if it has no value.
         /// </summary>
@@ -124,7 +127,7 @@ namespace NOPE.Runtime.Core.Maybe
             var maybe = await asyncMaybe;
             return maybe.HasValue ? maybe : await asyncFallbackFunc();
         }
-        
+
         /// <summary>
         /// Returns the maybe if it has a value, otherwise executes the asynchronous fallback function.
         /// </summary>
@@ -157,7 +160,7 @@ namespace NOPE.Runtime.Core.Maybe
             var maybe = await asyncMaybe;
             return maybe.HasValue ? Result<T, E>.Success(maybe.Value) : await asyncFallbackFunc();
         }
-        
+
         /// <summary>
         /// Converts the maybe to a Result, or executes the asynchronous fallback function if it has no value.
         /// </summary>

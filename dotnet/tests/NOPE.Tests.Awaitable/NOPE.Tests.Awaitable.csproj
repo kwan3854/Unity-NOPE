@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The suite (Assets/Tests/TestKit, Assets/Tests/Suite) with NOPE_AWAITABLE, against the behavioral
+    Awaitable double. The same sources run against UnityEngine.Awaitable in Unity (scripts/test-* with
+    the option for the Awaitable flavor); a test that passes on one side only is a defect of the double or of the library.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <DefineConstants>$(DefineConstants);NOPE_AWAITABLE</DefineConstants>
+  </PropertyGroup>
+
+  <Import Project="../../build/NOPE.SuiteTests.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime.AwaitableDouble/NOPE.Runtime.AwaitableDouble.csproj" />
+  </ItemGroup>
+
+  <Import Project="../../build/NOPE.Suite.targets" />
+</Project>

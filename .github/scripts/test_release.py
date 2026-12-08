@@ -1,0 +1,1035 @@
+#!/usr/bin/env python3
+"""Unit tests for release.py. Run: python3 .github/scripts/test_release.py"""
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import release as r  # noqa: E402
+import datetime  # noqa: E402
+
+# Pin "today" so dated fixtures (2026-12-24 and so on) are never "in the future".
+r.today = lambda: datetime.date(2026, 12, 24)
+
+CHANGELOG_TMPL = """# Changelog
+
+## [Unreleased]
+{unreleased}
+## [1.4.1] - 2025-08-06
+### Fixed
+- Combine fix.
+
+## [1.4.0] - 2025-06-24
+### Added
+- Or / OrElse.
+
+[Unreleased]: https://github.com/kwan3854/Unity-NOPE/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/kwan3854/Unity-NOPE/compare/v1.4.0...v1.4.1
+[1.4.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.3.5...v1.4.0
+"""
+META = "fileFormatVersion: 2\nguid: {}\nDefaultImporter:\n"
+
+
+def sh(*args, cwd):
+    subprocess.run(args, cwd=cwd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+class TempRepo:
+    """A throwaway git repo shaped like this one (Packages/Unity-NOPE/...)."""
+
+    def __init__(self, unreleased=""):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        sh("git", "init", "-q", "-b", "develop", cwd=self.root)
+        sh("git", "config", "user.email", "ci@example.invalid", cwd=self.root)
+        sh("git", "config", "user.name", "ci", cwd=self.root)
+        self.write("Packages/Unity-NOPE/package.json",
+                   json.dumps({"name": "com.kwanjoong.nope", "version": "1.4.1", "unity": "2022.3"}, indent=2) + "\n")
+        self.write("Packages/Unity-NOPE/package.json.meta", META.format("a" * 32))
+        self.write("Packages/Unity-NOPE/CHANGELOG.md", CHANGELOG_TMPL.format(unreleased=unreleased))
+        self.write("Packages/Unity-NOPE/CHANGELOG.md.meta", META.format("b" * 32))
+        self.write("Packages/Unity-NOPE/Runtime.meta", META.format("c" * 32))
+        self.write("Packages/Unity-NOPE/Runtime/A.cs", "class A {}\n")
+        self.write("Packages/Unity-NOPE/Runtime/A.cs.meta", META.format("d" * 32))
+        self.commit("base")
+        for t in ("v1.4.0", "v1.4.1"):
+            sh("git", "tag", t, cwd=self.root)
+        # As in a CI checkout: origin/main is the last release, and develop contains it.
+        sh("git", "update-ref", "refs/remotes/origin/main", "HEAD", cwd=self.root)
+
+    def write(self, rel, text):
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+    def commit(self, msg):
+        sh("git", "add", "-A", cwd=self.root)
+        sh("git", "commit", "-q", "-m", msg, cwd=self.root)
+
+    def __enter__(self):
+        self.old = os.getcwd()
+        os.chdir(self.root)
+        return self
+
+    def __exit__(self, *exc):
+        os.chdir(self.old)
+        self.tmp.cleanup()
+
+
+def quiet(fn, *a):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = fn(*a)
+    return code, buf.getvalue()
+
+
+class SemverTests(unittest.TestCase):
+    def test_parse_and_order(self):
+        versions = ["1.0.0", "2.0.0-preview.2", "1.10.0", "2.0.0-preview.10", "2.0.0", "1.2.3"]
+        self.assertEqual(sorted(versions, key=r.semver_key),
+                         ["1.0.0", "1.2.3", "1.10.0", "2.0.0-preview.2", "2.0.0-preview.10", "2.0.0"])
+
+    def test_rejects_invalid(self):
+        for bad in ["1.0", "v1.0.0", "01.0.0", "1.0.0-beta", "1.0.0-preview", "1.0.0+build"]:
+            with self.assertRaises(r.GateError, msg=bad):
+                r.parse_semver(bad)
+
+    def test_bump_kind(self):
+        self.assertEqual(r.bump_kind("1.4.1", "1.4.2"), "patch")
+        self.assertEqual(r.bump_kind("1.4.1", "1.5.0"), "minor")
+        self.assertEqual(r.bump_kind("1.4.1", "2.0.0-preview.1"), "major")
+        self.assertEqual(r.bump_kind("2.0.0-preview.1", "2.0.0"), "prerelease")
+
+
+class VersionPolicyTests(unittest.TestCase):
+    tags = ["1.4.0", "1.4.1"]
+
+    def check(self, version, kinds):
+        problems, _ = r.validate_new_version(version, self.tags, set(kinds), current="1.4.1")
+        return problems
+
+    def test_patch_for_fixes(self):
+        self.assertEqual(self.check("1.4.2", {"fixed"}), [])
+
+    def test_patch_rejected_for_additions(self):
+        self.assertTrue(self.check("1.4.2", {"added", "fixed"}))
+        self.assertEqual(self.check("1.5.0", {"added", "fixed"}), [])
+
+    def test_major_requires_breaking(self):
+        self.assertTrue(self.check("2.0.0", {"added"}))
+        self.assertEqual(self.check("2.0.0", {"breaking"}), [])
+        self.assertTrue(self.check("1.5.0", {"breaking"}))
+        self.assertTrue(self.check("1.5.0", {"removed"}))
+
+    def test_major_preview(self):
+        self.assertEqual(self.check("2.0.0-preview.1", {"breaking"}), [])
+        self.assertTrue(self.check("2.1.0-preview.1", {"breaking"}))
+
+    def test_no_skipping_and_monotonic(self):
+        self.assertTrue(self.check("1.6.0", {"added"}))
+        self.assertTrue(self.check("1.4.1", {"fixed"}))
+        self.assertTrue(self.check("1.4.0", {"fixed"}))
+
+    def test_nothing_to_release(self):
+        self.assertTrue(self.check("1.4.2", set()))
+
+    def test_unknown_section(self):
+        with self.assertRaises(r.GateError):
+            self.check("1.4.2", {"misc"})
+
+    def test_previews_only_for_majors_and_start_at_1(self):
+        self.assertTrue(self.check("1.5.0-preview.1", {"added"}))
+        self.assertTrue(self.check("2.0.0-preview.0", {"breaking"}))
+        self.assertTrue(self.check("2.0.0-preview.2", {"breaking"}))
+
+    def test_preview_series_continues_or_graduates(self):
+        tags = self.tags + ["2.0.0-preview.1"]
+        ok = lambda v: r.validate_new_version(v, tags, {"fixed"})[0]
+        self.assertEqual(ok("2.0.0-preview.2"), [])
+        self.assertEqual(ok("2.0.0"), [])
+        for bad in ["2.0.0-preview.99", "2.5.0", "2.0.1", "99.0.0", "3.0.0-preview.1"]:
+            self.assertTrue(ok(bad), bad)
+
+
+class ChangelogTests(unittest.TestCase):
+    def test_sections_ignore_link_definitions(self):
+        text = CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- x\n")
+        self.assertEqual([s[0] for s in r.changelog_sections(text)], ["Unreleased", "1.4.1", "1.4.0"])
+        self.assertNotIn("[Unreleased]:", r.section_body(text, "1.4.0"))
+        self.assertEqual(r.entry_kinds(r.section_body(text, "Unreleased")), {"fixed"})
+
+    def test_update_changelog(self):
+        text = CHANGELOG_TMPL.format(unreleased="\n### Added\n- New API.\n")
+        out = r.update_changelog(text, "1.5.0", "2026-12-24", "1.4.1")
+        self.assertIn("## [Unreleased]\n\n## [1.5.0] - 2026-12-24\n### Added\n- New API.", out)
+        self.assertFalse(r.has_entries(r.section_body(out, "Unreleased")))
+        self.assertIn("[Unreleased]: https://github.com/kwan3854/Unity-NOPE/compare/v1.5.0...HEAD\n"
+                      "[1.5.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.4.1...v1.5.0\n", out)
+        self.assertIn("- Combine fix.", r.section_body(out, "1.4.1"))
+
+    def test_update_package_json_keeps_formatting(self):
+        src = '{\n  "name": "com.kwanjoong.nope",\n  "version": "1.4.1",\n  "unity": "2022.3"\n}'
+        self.assertEqual(r.update_package_json(src, "1.5.0"), src.replace("1.4.1", "1.5.0"))
+
+    def test_update_package_json_refuses_nested_version_first(self):
+        src = '{\n  "name": "x",\n  "samples": {"version": "0.1.0"},\n  "version": "1.4.1"\n}'
+        with self.assertRaises(r.GateError):
+            r.update_package_json(src, "1.5.0")
+
+    def test_bullets_without_heading(self):
+        body = "\n- Orphan.\n### Fixed\n- Fine.\n"
+        self.assertEqual(r.bullets_without_heading(body), ["- Orphan."])
+        self.assertTrue(r.section_problems(body, "Unreleased"))
+        self.assertEqual(r.section_problems("\n### Fixed\n- Fine.\n", "Unreleased"), [])
+
+
+class RepoTests(unittest.TestCase):
+    def test_feature_pr_runtime_change_needs_changelog(self):
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+            repo.commit("change runtime")
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("does not add an entry", out)
+            code, _ = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop",
+                                     "--no-remote", "--skip-changelog"])
+            self.assertEqual(code, 0)
+            repo.write("Packages/Unity-NOPE/CHANGELOG.md",
+                       CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- A no longer breaks.\n"))
+            repo.commit("changelog")
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote"])
+            self.assertEqual(code, 0, out)
+
+    def test_feature_pr_must_not_bump_version(self):
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write("Packages/Unity-NOPE/package.json",
+                       json.dumps({"name": "com.kwanjoong.nope", "version": "1.4.2", "unity": "2022.3"}))
+            repo.commit("bump")
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote"])
+            self.assertEqual(code, 1)
+            self.assertIn("must not change package.json version", out)
+
+    def test_prepare_then_release_pr_gate(self):
+        with TempRepo(unreleased="\n### Added\n- New API.\n") as repo:
+            sh("git", "branch", "main", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "1.4.2", "--no-remote"])
+            self.assertEqual(code, 1, out)  # additions need a minor
+            code, out = quiet(r.main, ["prepare", "--version", "1.5.0", "--date", "2026-12-24",
+                                       "--write", "--no-remote"])
+            self.assertEqual(code, 0, out)
+            sh("git", "switch", "-q", "-c", "release/v1.5.0", cwd=repo.root)
+            repo.commit("Release 1.5.0")
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "main", "--target", "main",
+                                       "--head-branch", "release/v1.5.0", "--no-remote"])
+            self.assertEqual(code, 0, out)
+            code, out = quiet(r.main, ["notes", "--version", "1.5.0"])
+            self.assertIn("- New API.", out)
+            self.assertIn("compare/v1.4.1...v1.5.0", out)
+            code, out = quiet(r.main, ["publish-plan", "--no-remote"])
+            self.assertIn("release=True", out)
+            sh("git", "tag", "v1.5.0", cwd=repo.root)
+            code, out = quiet(r.main, ["publish-plan", "--no-remote"])
+            self.assertIn("release=False", out)
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "main", "--target", "main",
+                                       "--head-branch", "release/v1.5.0", "--no-remote"])
+            self.assertEqual(code, 1)
+            self.assertIn("already exists", out)
+
+    def test_prepare_auto_resolves_from_changelog(self):
+        with TempRepo(unreleased="\n### Fixed\n- Bug.\n") as repo:
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("Resolved 'auto' to 1.4.2", out)
+            code, out = quiet(r.main, ["prepare", "--version", "major", "--no-remote"])
+            self.assertEqual(code, 1, out)  # no Breaking entry
+
+    def test_backmerge_from_main_may_carry_released_version(self):
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "main", cwd=repo.root)
+            repo.write("Packages/Unity-NOPE/package.json",
+                       json.dumps({"name": "com.kwanjoong.nope", "version": "1.4.2", "unity": "2022.3"}))
+            repo.commit("Release 1.4.2")
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop",
+                                       "--head-branch", "main", "--no-remote"])
+            self.assertEqual(code, 1)  # not tagged yet
+            sh("git", "tag", "v1.4.2", cwd=repo.root)
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop",
+                                       "--head-branch", "main", "--no-remote"])
+            self.assertEqual(code, 0, out)
+
+    def test_release_pr_from_wrong_branch(self):
+        with TempRepo() as repo:
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "main",
+                                       "--head-branch", "develop", "--no-remote"])
+            self.assertEqual(code, 1)
+            self.assertIn("release/v<version>", out)
+
+    def test_feature_pr_rejects_bullets_without_heading(self):
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+            repo.write("Packages/Unity-NOPE/CHANGELOG.md", CHANGELOG_TMPL.format(unreleased="\n- No heading.\n"))
+            repo.commit("change")
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("not under a '### <Heading>'", out)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"])
+            self.assertEqual(code, 1, out)
+
+    def test_fork_branch_named_main_is_a_feature_pr(self):
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "main", cwd=repo.root)  # the fork's own main branch
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+            repo.commit("change runtime")
+            args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--head-branch", "main", "--no-remote"]
+            # Same version as develop: nothing to back-merge, so feature rules apply even in this repository
+            # (#117 review nit 1); a real back-merge carries a higher version (test_backmerge_from_main_...).
+            for extra in ([], ["--from-fork"]):
+                code, out = quiet(r.main, args + extra)
+                self.assertEqual(code, 1, out)
+                self.assertIn("does not add an entry", out)
+
+    def test_release_pr_from_fork_rejected(self):
+        with TempRepo(unreleased="\n### Fixed\n- Bug.\n") as repo:
+            sh("git", "branch", "main", cwd=repo.root)
+            quiet(r.main, ["prepare", "--version", "1.4.2", "--date", "2026-12-24", "--write", "--no-remote"])
+            sh("git", "switch", "-q", "-c", "release/v1.4.2", cwd=repo.root)
+            repo.commit("Release 1.4.2")
+            args = ["pr-check", "--base-ref", "main", "--target", "main", "--head-branch", "release/v1.4.2",
+                    "--no-remote"]
+            self.assertEqual(quiet(r.main, args)[0], 0)
+            code, out = quiet(r.main, args + ["--from-fork"])
+            self.assertEqual(code, 1)
+            self.assertIn("not from a fork", out)
+
+    def test_hand_made_release_pr_gets_the_same_version_rules(self):
+        with TempRepo() as repo:
+            sh("git", "branch", "main", cwd=repo.root)
+            sh("git", "switch", "-q", "-c", "release/v9.0.0", cwd=repo.root)
+            repo.write("Packages/Unity-NOPE/package.json",
+                       json.dumps({"name": "com.kwanjoong.nope", "version": "9.0.0", "unity": "2022.3"}))
+            log = CHANGELOG_TMPL.format(unreleased="").replace(
+                "## [1.4.1]", "## [9.0.0] - 2026-12-24\n### Fixed\n- Bug.\n\n## [1.4.1]")
+            repo.write("Packages/Unity-NOPE/CHANGELOG.md", log)
+            repo.commit("Release 9.0.0")
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "main", "--target", "main",
+                                       "--head-branch", "release/v9.0.0", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("skips versions", out)
+            self.assertIn("requires a 'Breaking' or 'Removed' entry", out)
+
+    def test_package_check_meta_rules(self):
+        with TempRepo() as repo:
+            code, out = quiet(r.main, ["package-check", "--skip-npm", "--base-ref", "HEAD"])
+            self.assertEqual(code, 0, out)
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs", "class B {}\n")          # missing .meta
+            repo.write("Packages/Unity-NOPE/Runtime/Gone.cs.meta", META.format("e" * 32))  # orphan
+            repo.write("Packages/Unity-NOPE/Docs~/notes.md", "ignored by Unity\n")  # needs no .meta
+            repo.write("Packages/Unity-NOPE/Runtime/bin/x.dll", "")                 # artifact (and no .meta)
+            repo.commit("bad")
+            code, out = quiet(r.main, ["package-check", "--skip-npm"])
+            self.assertEqual(code, 1)
+            self.assertIn("missing .meta for 'Packages/Unity-NOPE/Runtime/B.cs'", out)
+            self.assertIn("orphan .meta 'Packages/Unity-NOPE/Runtime/Gone.cs.meta'", out)
+            self.assertIn("build/tool output folder", out)
+            self.assertNotIn("Docs~", out)
+
+    def test_package_check_unity_version_change(self):
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/package.json",
+                       json.dumps({"name": "com.kwanjoong.nope", "version": "1.4.1", "unity": "2023.1"}))
+            repo.commit("raise min unity")
+            code, out = quiet(r.main, ["package-check", "--skip-npm", "--base-ref", "HEAD~1"])
+            self.assertEqual(code, 1)
+            self.assertIn("minimum Unity version changed", out)
+            code, _ = quiet(r.main, ["package-check", "--skip-npm", "--base-ref", "HEAD~1", "--allow-unity-change"])
+            self.assertEqual(code, 0)
+            # A major release ships the (already approved) change without the label: release PR / prepare.
+            repo.write("Packages/Unity-NOPE/package.json",
+                       json.dumps({"name": "com.kwanjoong.nope", "version": "2.0.0", "unity": "2023.1"}))
+            repo.commit("Release 2.0.0")
+            code, out = quiet(r.main, ["package-check", "--skip-npm", "--base-ref", "HEAD~2"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("shipped in major release 2.0.0", out)
+
+    def test_package_check_reports_broken_package_json(self):
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/package.json", "{ not json")
+            code, out = quiet(r.main, ["package-check", "--skip-npm"])
+            self.assertEqual(code, 1)
+            self.assertIn("::error title=Package content::cannot read Packages/Unity-NOPE/package.json", out)
+
+
+
+class MainReleaseRuleTests(unittest.TestCase):
+    """On main (the default and only released branch): greater than every tag, by SemVer precedence."""
+
+    def check(self, version, tags, kinds, current=None):
+        return r.validate_new_version(version, tags, set(kinds), current=current)[0]
+
+    REAL_TAGS = ["0.1.0", "0.2.0", "0.2.1", "0.3.0", "1.0.0", "1.4.0", "1.4.1"]
+
+    def test_older_line_refused_today(self):
+        problems = self.check("0.4.0", self.REAL_TAGS, {"added"}, current="1.4.1")
+        self.assertTrue(any("not greater than every existing tag" in p for p in problems), problems)
+        self.assertTrue(self.check("0.3.1", self.REAL_TAGS, {"fixed"}))
+
+    def test_1x_refused_after_2_0_preview(self):
+        tags = ["1.4.0", "1.4.1", "2.0.0-preview.1"]
+        self.assertTrue(self.check("1.4.2", tags, {"fixed"}))
+        self.assertTrue(self.check("1.5.0", tags, {"added"}))
+        self.assertEqual(self.check("2.0.0-preview.2", tags, {"fixed"}), [])
+        self.assertEqual(self.check("2.0.0", tags, {"breaking"}), [])  # graduation still works
+
+    def test_1x_refused_after_2_0_0(self):
+        self.assertTrue(self.check("1.4.2", ["1.4.1", "2.0.0"], {"fixed"}))
+        self.assertEqual(self.check("2.0.1", ["1.4.1", "2.0.0"], {"fixed"}), [])
+
+    def test_not_greater_than_branch_version(self):
+        problems = self.check("1.4.2", ["1.4.1"], {"fixed"}, current="1.5.0")
+        self.assertTrue(any("package.json version 1.5.0" in p for p in problems), problems)
+
+    def test_no_tags_and_no_current_refused(self):
+        self.assertTrue(self.check("7.3.9", [], {"fixed"}))
+
+
+class ReleaseLineTests(unittest.TestCase):
+    """Per-line rule (per_line=True), kept for a future support/v<major> branch (#80); not used on main."""
+
+    def check(self, version, tags, kinds):
+        return r.validate_new_version(version, tags, set(kinds), per_line=True)[0]
+
+    def test_fix_on_1x_while_2_0_preview_is_latest(self):
+        tags = ["1.4.0", "1.4.1", "2.0.0-preview.1"]
+        self.assertEqual(self.check("1.4.2", tags, {"fixed"}), [])
+        self.assertEqual(self.check("1.5.0", tags, {"added"}), [])
+        self.assertTrue(self.check("1.4.1", tags, {"fixed"}))        # already tagged
+        self.assertTrue(self.check("1.4.3", tags, {"fixed"}))        # skips 1.4.2
+        self.assertTrue(self.check("1.4.2", tags, {"added"}))        # additions need a minor
+
+    def test_graduation_after_preview_3(self):
+        tags = ["1.4.1", "2.0.0-preview.1", "2.0.0-preview.2", "2.0.0-preview.3"]
+        self.assertEqual(self.check("2.0.0", tags, {"breaking"}), [])
+        self.assertEqual(self.check("2.0.0-preview.4", tags, {"fixed"}), [])
+        for bad in ["2.0.0-preview.2", "2.0.0-preview.5", "2.0.1", "2.1.0"]:
+            self.assertTrue(self.check(bad, tags, {"breaking"}), bad)
+
+    def test_new_major_line_starts_above_every_tag(self):
+        tags = ["1.4.1", "2.0.0-preview.1"]
+        self.assertTrue(self.check("3.0.0-preview.1", tags, {"breaking"}))  # 2.0.0 is not out yet
+        self.assertEqual(self.check("2.1.0", ["1.4.1", "2.0.0"], {"added"}), [])
+        self.assertEqual(self.check("1.4.2", ["1.4.1", "2.0.0"], {"fixed"}), [])
+
+    def test_previous_release_for_notes(self):
+        tags = ["1.4.1", "2.0.0-preview.1", "2.0.0-preview.2"]
+        self.assertEqual(r.previous_release("2.0.0", tags), "1.4.1")
+        self.assertEqual(r.previous_release("2.0.0-preview.3", tags), "2.0.0-preview.2")
+        self.assertEqual(r.previous_release("1.4.2", tags), "1.4.1")
+        self.assertFalse(r.is_greatest("1.4.2", tags))
+
+
+def write_version(repo, version, changelog=None):
+    repo.write("Packages/Unity-NOPE/package.json",
+               json.dumps({"name": "com.kwanjoong.nope", "version": version, "unity": "2022.3"}, indent=2) + "\n")
+    if changelog is not None:
+        repo.write("Packages/Unity-NOPE/CHANGELOG.md", changelog)
+
+
+PREVIEW_LOG = """# Changelog
+
+## [Unreleased]
+{unreleased}
+## [2.0.0-preview.2] - 2026-11-02
+### Fixed
+- Preview 2 fix.
+
+## [2.0.0-preview.1] - 2026-11-01
+### Breaking
+- Preview 1 break.
+
+### Added
+- Preview 1 API.
+
+## [1.4.1] - 2025-08-06
+### Fixed
+- Combine fix.
+
+[Unreleased]: https://github.com/kwan3854/Unity-NOPE/compare/v2.0.0-preview.2...HEAD
+[2.0.0-preview.2]: https://github.com/kwan3854/Unity-NOPE/compare/v2.0.0-preview.1...v2.0.0-preview.2
+[2.0.0-preview.1]: https://github.com/kwan3854/Unity-NOPE/compare/v1.4.1...v2.0.0-preview.1
+[1.4.1]: https://github.com/kwan3854/Unity-NOPE/compare/v1.4.0...v1.4.1
+"""
+
+
+class HardeningRepoTests(unittest.TestCase):
+    """#76 items 1, 2, 4, 5 and 7, against throwaway repositories."""
+
+    def test_publish_plan_applies_the_version_rules(self):
+        with TempRepo() as repo:
+            log = CHANGELOG_TMPL.format(unreleased="").replace(
+                "## [1.4.1]", "## [9.9.9] - 2026-12-24\n### Fixed\n- Bug.\n\n## [1.4.1]")
+            write_version(repo, "9.9.9", log)
+            repo.commit("jump to 9.9.9")
+            code, out = quiet(r.main, ["publish-plan", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("release=False", out)
+            self.assertIn("skips versions", out)
+            write_version(repo, "1.4.2", log.replace("9.9.9", "1.4.2"))
+            repo.commit("1.4.2")
+            code, out = quiet(r.main, ["publish-plan", "--no-remote"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("release=True latest=True", out)
+
+    def plan(self, repo, version, kinds="### Fixed\n- Bug.", date=" - 2026-12-24"):
+        log = CHANGELOG_TMPL.format(unreleased="").replace(
+            "## [1.4.1]", "## [{}]{}\n{}\n\n## [1.4.1]".format(version, date, kinds))
+        write_version(repo, version, log)
+        repo.commit("release " + version)
+        return quiet(r.main, ["publish-plan", "--no-remote"])
+
+    def test_publish_plan_refuses_older_lines_on_main(self):
+        cases = [  # (extra tags, version, CHANGELOG headings)
+            ([], "0.4.0", "### Added\n- Old line."),                       # today: a 0.x line exists
+            (["v2.0.0-preview.1"], "1.4.2", "### Fixed\n- Bug."),
+            (["v2.0.0-preview.1"], "1.5.0", "### Added\n- API."),
+            (["v2.0.0"], "1.4.2", "### Fixed\n- Bug."),
+        ]
+        for extra, version, kinds in cases:
+            with self.subTest(version=version, tags=extra), TempRepo() as repo:
+                sh("git", "tag", "v0.3.0", cwd=repo.root)
+                for t in extra:
+                    sh("git", "tag", t, cwd=repo.root)
+                code, out = self.plan(repo, version, kinds)
+                self.assertEqual(code, 1, out)
+                self.assertIn("release=False", out)
+                self.assertIn("not greater than every existing tag", out)
+
+    def test_latest_only_for_the_highest_stable_version(self):
+        with TempRepo() as repo:
+            code, out = self.plan(repo, "2.0.0-preview.1", "### Breaking\n- Break.")
+            self.assertEqual(code, 0, out)
+            self.assertIn("release=True latest=False", out)   # preview: --prerelease --latest=false
+        with TempRepo() as repo:
+            code, out = self.plan(repo, "1.4.2")
+            self.assertIn("release=True latest=True", out)    # newest stable: --latest
+        with TempRepo() as repo:
+            code, out = self.plan(repo, "1.4.1")
+            self.assertIn("release=False latest=False", out)  # already tagged: nothing
+
+    def test_prepare_refuses_older_lines_and_non_increasing_versions(self):
+        with TempRepo(unreleased="\n### Added\n- Old line.\n") as repo:
+            sh("git", "tag", "v0.3.0", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "0.4.0", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("not greater than this branch's package.json version 1.4.1", out)
+        with TempRepo() as repo:
+            sh("git", "tag", "v2.0.0-preview.1", cwd=repo.root)
+            write_version(repo, "2.0.0-preview.1", CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- Bug.\n"))
+            repo.commit("develop on the 2.0 preview")
+            sh("git", "update-ref", "refs/remotes/origin/main", "HEAD", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "1.4.2", "--write", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("not greater than every existing tag", out)
+            self.assertIn('"version": "2.0.0-preview.1"', (repo.root / r.PACKAGE_JSON).read_text())  # untouched
+            code, out = quiet(r.main, ["prepare", "--version", "2.0.0-preview.2", "--no-remote"])
+            self.assertEqual(code, 0, out)
+
+    def test_back_merge_detects_entries_that_slid_into_the_released_section(self):
+        with TempRepo(unreleased="\n### Fixed\n- Bug one.\n") as repo:
+            # Cut and release 1.4.2 on main.
+            sh("git", "switch", "-q", "-c", "main", cwd=repo.root)
+            quiet(r.main, ["prepare", "--version", "1.4.2", "--date", "2026-12-24", "--write", "--no-remote"])
+            repo.commit("Release v1.4.2")
+            sh("git", "tag", "v1.4.2", cwd=repo.root)
+            # Meanwhile develop gets a new bullet under the same heading.
+            sh("git", "switch", "-q", "develop", cwd=repo.root)
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("- Bug one.\n", "- Bug one.\n- Bug two.\n", 1))
+            repo.commit("feature: bug two")
+            # The back-merge PR's merge result (what CI checks out): no conflict, but Bug two moved into [1.4.2].
+            sh("git", "switch", "-q", "-c", "pr-merge", cwd=repo.root)
+            sh("git", "merge", "-q", "--no-edit", "main", cwd=repo.root)
+            merged = (repo.root / r.CHANGELOG).read_text()
+            self.assertIn("- Bug two.", r.section_body(merged, "1.4.2"))
+            args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--head-branch", "back-merge/v1.4.2",
+                    "--released-ref", "main", "--no-remote"]
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("released section [1.4.2] has lines that main lacks", out)
+            self.assertIn("Bug two", out)
+            # The documented fix: move the entry back under [Unreleased] on the back-merge branch.
+            fixed = merged.replace("- Bug one.\n- Bug two.\n", "- Bug one.\n", 1).replace(
+                "## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n- Bug two.\n", 1)
+            repo.write(r.CHANGELOG, fixed)
+            repo.commit("move Bug two back to [Unreleased]")
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 0, out)
+
+    def test_publish_plan_requires_a_dated_heading(self):
+        with TempRepo() as repo:
+            code, out = self.plan(repo, "1.4.2", date="")
+            self.assertEqual(code, 1, out)
+            self.assertIn("has no date", out)
+
+    def test_tag_lookups_fail_closed(self):
+        with TempRepo() as repo:
+            sh("git", "remote", "add", "origin", str(repo.root / "does-not-exist.git"), cwd=repo.root)
+            log = CHANGELOG_TMPL.format(unreleased="").replace(
+                "## [1.4.1]", "## [1.4.2] - 2026-12-24\n### Fixed\n- Bug.\n\n## [1.4.1]")
+            write_version(repo, "1.4.2", log)
+            repo.commit("1.4.2")
+            out_file = repo.root / "gh_output"
+            code, out = quiet(r.main, ["publish-plan", "--github-output", str(out_file)])
+            self.assertEqual(code, 1, out)
+            self.assertIn("cannot list the tags on origin", out)
+            self.assertFalse(out_file.exists())  # no release=true for the workflow to act on
+            with self.assertRaises(r.GateError):
+                r.tag_exists("1.4.2")
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "HEAD~1", "--target", "main",
+                                       "--head-branch", "release/v1.4.2"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("cannot list the tags on origin", out)
+            code, out = quiet(r.main, ["prepare", "--version", "1.4.3"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("cannot list the tags on origin", out)
+
+    def test_graduation_combines_previews(self):
+        with TempRepo() as repo:
+            for t in ("v2.0.0-preview.1", "v2.0.0-preview.2"):
+                sh("git", "tag", t, cwd=repo.root)
+            write_version(repo, "2.0.0-preview.2", PREVIEW_LOG.format(unreleased=""))
+            repo.commit("on preview 2")
+            sh("git", "update-ref", "refs/remotes/origin/main", "HEAD", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "2.0.0", "--date", "2026-12-24", "--write",
+                                       "--no-remote"])
+            self.assertEqual(code, 0, out)  # an empty [Unreleased] is fine for a graduation
+            log = (repo.root / "Packages/Unity-NOPE/CHANGELOG.md").read_text(encoding="utf-8")
+            body = r.section_body(log, "2.0.0")
+            self.assertEqual(r.entry_kinds(body), {"breaking", "added", "fixed"})
+            for entry in ("- Preview 1 break.", "- Preview 1 API.", "- Preview 2 fix."):
+                self.assertIn(entry, body)
+            self.assertLess(body.index("### Breaking"), body.index("### Added"))
+            self.assertIsNotNone(r.section_body(log, "2.0.0-preview.1"))  # history is kept
+            self.assertIn("[2.0.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.4.1...v2.0.0", log)
+            self.assertIn("[Unreleased]: https://github.com/kwan3854/Unity-NOPE/compare/v2.0.0...HEAD", log)
+            code, out = quiet(r.main, ["notes", "--version", "2.0.0"])
+            self.assertIn("- Preview 1 API.", out)
+            self.assertIn("compare/v1.4.1...v2.0.0", out)
+            repo.commit("Release 2.0.0")
+            code, out = quiet(r.main, ["publish-plan", "--no-remote"])
+            self.assertIn("release=True latest=True", out)
+
+    def test_graduation_includes_unreleased(self):
+        with TempRepo() as repo:
+            for t in ("v2.0.0-preview.1", "v2.0.0-preview.2"):
+                sh("git", "tag", t, cwd=repo.root)
+            write_version(repo, "2.0.0-preview.2", PREVIEW_LOG.format(unreleased="\n### Fixed\n- Last fix.\n"))
+            repo.commit("on preview 2")
+            sh("git", "update-ref", "refs/remotes/origin/main", "HEAD", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "2.0.0", "--date", "2026-12-24", "--write",
+                                       "--no-remote"])
+            self.assertEqual(code, 0, out)
+            body = r.section_body((repo.root / "Packages/Unity-NOPE/CHANGELOG.md").read_text(), "2.0.0")
+            self.assertIn("### Fixed\n- Last fix.\n- Preview 2 fix.", body)
+
+    def test_prepare_requires_develop_to_contain_main(self):
+        with TempRepo(unreleased="\n### Fixed\n- Bug.\n") as repo:
+            sh("git", "switch", "-q", "-c", "main", cwd=repo.root)
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { /* hotfix on main */ }\n")
+            repo.commit("release commit only on main")
+            sh("git", "update-ref", "refs/remotes/origin/main", "HEAD", cwd=repo.root)
+            sh("git", "switch", "-q", "develop", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("does not contain origin/main", out)
+            self.assertIn("back-merge", out)
+            sh("git", "merge", "-q", "--no-edit", "main", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"])
+            self.assertEqual(code, 0, out)
+
+    def test_package_check_case_insensitive_artifacts_and_private(self):
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Runtime/Bin/x.dll", "")
+            repo.write("Packages/Unity-NOPE/Runtime/OBJ/y.cache", "")
+            repo.write("Packages/Unity-NOPE/Runtime/A.PDB", "")
+            repo.commit("artifacts with odd case")
+            code, out = quiet(r.main, ["package-check", "--skip-npm"])
+            self.assertEqual(code, 1)
+            self.assertIn("Runtime/Bin/x.dll' must not be in the package", out)
+            self.assertIn("Runtime/OBJ/y.cache' must not be in the package", out)
+            self.assertIn("Runtime/A.PDB' must not be in the package", out)
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/package.json", json.dumps(
+                {"name": "com.kwanjoong.nope", "version": "1.4.1", "unity": "2022.3", "private": True}))
+            repo.commit("private")
+            code, out = quiet(r.main, ["package-check", "--skip-npm"])
+            self.assertEqual(code, 1)
+            self.assertIn('package.json has \"private\": true', out.replace("%22", '"'))
+
+
+def release_on_main(repo, unreleased_bullet="- API one.", version="1.5.0", heading="### Added"):
+    """develop -> main: prepare and release `version`; tag it; origin/main = main. Returns to develop."""
+    sh("git", "switch", "-q", "-c", "main", cwd=repo.root)
+    code, out = quiet(r.main, ["prepare", "--version", version, "--date", "2026-12-24", "--write", "--no-remote",
+                               "--main-ref", "none"])
+    assert code == 0, out
+    repo.commit("Release v" + version)
+    sh("git", "tag", "v" + version, cwd=repo.root)
+    sh("git", "update-ref", "refs/remotes/origin/main", "HEAD", cwd=repo.root)
+    sh("git", "switch", "-q", "develop", cwd=repo.root)
+
+
+class Round2Tests(unittest.TestCase):
+    """#115: follow-up findings of the PR #77 reviews."""
+
+    def test_prepare_refuses_entries_that_slid_into_a_released_section(self):
+        # Item 1, Fable's timing path: the back-merge check passed, then a feature PR merged, then the back-merge
+        # merged cleanly; 'API two' now sits in [1.5.0] on develop and [Unreleased] is empty.
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            release_on_main(repo)
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("- API one.\n", "- API one.\n- API two.\n", 1))
+            repo.commit("feature: API two")
+            sh("git", "merge", "-q", "--no-edit", "main", cwd=repo.root)  # the back-merge, no conflict
+            merged = (repo.root / r.CHANGELOG).read_text()
+            self.assertIn("- API two.", r.section_body(merged, "1.5.0"))
+            self.assertFalse(r.has_entries(r.section_body(merged, "Unreleased")))
+            # One more fix: before #115, 'auto' resolved 1.5.1 and released the new API as a patch.
+            repo.write(r.CHANGELOG, merged.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n- Fix.\n", 1))
+            repo.commit("fix")
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--write", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("[1.5.0] added ['### Added: - API two.']", out)
+            self.assertIn('"version": "1.5.0"', (repo.root / r.PACKAGE_JSON).read_text())  # untouched
+            # The fix: move it back under [Unreleased] (a PR into develop); then 'auto' is a minor again.
+            fixed = (repo.root / r.CHANGELOG).read_text().replace("- API one.\n- API two.\n", "- API one.\n", 1)
+            fixed = fixed.replace("### Fixed\n- Fix.\n", "### Added\n- API two.\n\n### Fixed\n- Fix.\n", 1)
+            repo.write(r.CHANGELOG, fixed)
+            repo.commit("move API two back")
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("Resolved 'auto' to 1.6.0", out)
+
+    def test_prepare_skips_the_comparison_while_main_has_no_changelog(self):
+        with TempRepo(unreleased="\n### Fixed\n- Bug.\n") as repo:
+            self.assertIsNone(r.check_released_sections("anything", "none"))
+            empty_tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's well-known empty tree
+            main = subprocess.run(["git", "commit-tree", empty_tree, "-m", "main without a CHANGELOG"], cwd=repo.root,
+                                  check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
+            sh("git", "update-ref", "refs/remotes/origin/main", main, cwd=repo.root)
+            self.assertIsNone(r.check_released_sections((repo.root / r.CHANGELOG).read_text(), "origin/main"))
+
+    def test_feature_pr_that_adds_bullets_to_a_released_section_fails(self):
+        # Item 1, second path: a PR that was open across the release is checked after the back-merge.
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("- Combine fix.\n", "- Combine fix.\n- Slid fix.\n", 1))
+            repo.commit("bullet in [1.4.1]")
+            args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote", "--skip-changelog"]
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("released CHANGELOG sections differ from develop: [1.4.1] added ['### Fixed: - Slid fix.']", out)
+            # Extending or rewording a released bullet changes released notes too (#117 review finding 1).
+            repo.write(r.CHANGELOG, log.replace("- Combine fix.\n", "- Combine fix and a new API.\n", 1))
+            repo.commit("extend")
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("added ['### Fixed: - Combine fix and a new API.'], removed ['### Fixed: - Combine fix.']", out)
+            # A deliberate edit passes with --allow-released-edits (label 'released-changelog-edit'), as a warning.
+            code, out = quiet(r.main, args + ["--allow-released-edits"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("::warning title=CHANGELOG::released sections differ from develop (allowed)", out)
+            # Non-bullet edits (spacing) only warn.
+            repo.write(r.CHANGELOG, log.replace("### Fixed\n- Combine fix.\n", "### Fixed\n\n- Combine fix.\n", 1))
+            repo.commit("spacing")
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 0, out)
+            self.assertIn("::warning title=CHANGELOG::released section [1.4.1] was edited", out)
+
+    def back_merge(self, repo, edit):
+        """Release 1.4.2 on main, then check a back-merge whose merge result has `edit` applied."""
+        sh("git", "switch", "-q", "-c", "main", cwd=repo.root)
+        quiet(r.main, ["prepare", "--version", "1.4.2", "--date", "2026-12-24", "--write", "--no-remote"])
+        repo.commit("Release v1.4.2")
+        sh("git", "tag", "v1.4.2", cwd=repo.root)
+        sh("git", "switch", "-q", "-c", "back-merge/v1.4.2", cwd=repo.root)
+        repo.write(r.CHANGELOG, edit((repo.root / r.CHANGELOG).read_text()))
+        sh("git", "commit", "-q", "--allow-empty", "-am", "edit", cwd=repo.root)
+        return quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop",
+                              "--head-branch", "back-merge/v1.4.2", "--released-ref", "main", "--no-remote"])
+
+    def test_back_merge_compares_dates_and_reports_removed_lines(self):
+        # Item 6 and Fable nit 6 (a removed bullet printed "extra lines: []").
+        with TempRepo(unreleased="\n### Fixed\n- Bug one.\n- Bug two.\n") as repo:
+            code, out = self.back_merge(repo, lambda t: t.replace("## [1.4.2] - 2026-12-24", "## [1.4.2] - 2026-12-25"))
+            self.assertEqual(code, 1, out)
+            self.assertIn("released section [1.4.2] has the date 2026-12-25 instead of 2026-12-24", out)
+        with TempRepo(unreleased="\n### Fixed\n- Bug one.\n- Bug two.\n") as repo:
+            code, out = self.back_merge(repo, lambda t: t.replace("- Bug two.\n", "", 1))
+            self.assertEqual(code, 1, out)
+            self.assertIn("lacks lines that main has: ['- Bug two.']", out)
+            self.assertNotIn("slid into it", out)
+        with TempRepo(unreleased="\n### Fixed\n- Bug one.\n") as repo:
+            code, out = self.back_merge(repo, lambda t: t)
+            self.assertEqual(code, 0, out)
+
+    def test_back_merge_path_needs_the_exact_branch_name(self):
+        # Fable nit 6: back-merge/v9-anything took the back-merge path and skipped the CHANGELOG rule.
+        for branch in ("back-merge/v9-anything", "back-merge/v1.4.0", "back-merge/x"):
+            with self.subTest(branch=branch), TempRepo() as repo:
+                sh("git", "switch", "-q", "-c", branch, cwd=repo.root)
+                repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+                repo.commit("runtime change, no CHANGELOG entry")
+                code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop",
+                                           "--head-branch", branch, "--no-remote"])
+                self.assertEqual(code, 1, out)
+                self.assertIn("must be named back-merge/v<package.json version> (back-merge/v1.4.1)", out)
+        self.assertTrue(r.is_back_merge_branch("back-merge/v1.4.2", "1.4.2"))
+        self.assertTrue(r.is_back_merge_branch("main", "1.4.2"))
+        self.assertFalse(r.is_back_merge_branch("back-merge/v1.4.2", "1.4.3"))
+
+    def test_heading_dates_must_be_real_dates(self):
+        # Item 7: the shape alone let 2026-13-45 and 0000-00-00 through.
+        for bad in ("2026-13-45", "0000-00-00", "2026-02-30"):
+            with self.subTest(date=bad), TempRepo() as repo:
+                code, out = HardeningRepoTests.plan(self, repo, "1.4.2", date=" - " + bad)
+                self.assertEqual(code, 1, out)
+                self.assertIn("release=False", out)
+                self.assertIn("{}, which is not a real date".format(bad), out)
+                sh("git", "branch", "-f", "main", "HEAD~1", cwd=repo.root)
+                sh("git", "switch", "-q", "-c", "release/v1.4.2", cwd=repo.root)
+                code, out = quiet(r.main, ["pr-check", "--base-ref", "main", "--target", "main",
+                                           "--head-branch", "release/v1.4.2", "--no-remote"])
+                self.assertEqual(code, 1, out)
+                self.assertIn("not a real date", out)
+        with TempRepo(unreleased="\n### Fixed\n- Bug.\n") as repo:
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", "2026-02-30", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("not a real date", out)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", "2026-12-25", "--no-remote"])
+            self.assertEqual(code, 0, out)  # tomorrow is allowed (time zones)
+
+    def test_unrecognized_v_tags_fail_closed(self):
+        # Fable nit 9: with v3.0.0-rc.1 present, 2.0.0 was "greater than every tag".
+        with TempRepo() as repo:
+            sh("git", "tag", "v3.0.0-rc.1", cwd=repo.root)
+            code, out = HardeningRepoTests.plan(self, repo, "1.4.2")
+            self.assertEqual(code, 1, out)
+            self.assertIn("v3.0.0-rc.1 are not vX.Y.Z or vX.Y.Z-preview.N", out)
+            self.assertNotIn("release=True", out)
+
+
+class Round2ReviewTests(unittest.TestCase):
+    """Fallback reviews of PR #117 at 3a49772 (finding 1 and nits 1-4)."""
+
+    def extended_slide(self, repo):
+        """Fable's run: the back-merge merges after a feature PR extended an unreleased bullet."""
+        release_on_main(repo)
+        log = (repo.root / r.CHANGELOG).read_text()
+        # The feature branch was cut before the release: its CHANGELOG still has the bullet under [Unreleased].
+        sh("git", "switch", "-q", "-c", "feature", "HEAD", cwd=repo.root)
+        repo.write(r.CHANGELOG, log.replace("- API one.\n", "- API one and API two.\n", 1))
+        repo.commit("feature: extend the bullet")
+        sh("git", "switch", "-q", "develop", cwd=repo.root)
+        sh("git", "merge", "-q", "--no-edit", "feature", cwd=repo.root)
+        sh("git", "merge", "-q", "--no-edit", "main", cwd=repo.root)   # the back-merge, clean
+        merged = (repo.root / r.CHANGELOG).read_text()
+        self.assertIn("- API one and API two.", r.section_body(merged, "1.5.0"))
+        repo.write(r.CHANGELOG, merged.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n- Fix.\n", 1))
+        repo.commit("fix")
+
+    def test_prepare_refuses_an_extended_bullet_in_a_released_section(self):
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            self.extended_slide(repo)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("[1.5.0] added ['### Added: - API one and API two.'], removed ['### Added: - API one.']", out)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote", "--allow-released-edits"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("released sections differ from origin/main (allowed)", out)
+
+    def test_release_pr_gate_compares_released_sections_with_main(self):
+        # A hand-made release branch bypasses prepare; the gate checks the same thing.
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            self.extended_slide(repo)
+            sh("git", "switch", "-q", "-c", "release/v1.5.1", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "1.5.1", "--write", "--no-remote", "--main-ref", "none"])
+            self.assertEqual(code, 0, out)
+            repo.commit("Release v1.5.1 by hand")
+            args = ["pr-check", "--base-ref", "main", "--target", "main", "--head-branch", "release/v1.5.1", "--no-remote"]
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("released CHANGELOG sections differ from main: [1.5.0] added", out)
+            code, out = quiet(r.main, args + ["--allow-released-edits"])
+            self.assertEqual(code, 0, out)
+
+    def test_back_merge_branch_with_develops_version_is_a_feature_pr(self):
+        # Nit 1: back-merge/v<current develop version> after the real back-merge must not skip feature rules.
+        for branch in ("back-merge/v1.4.1", "main"):
+            with self.subTest(branch=branch), TempRepo() as repo:
+                sh("git", "switch", "-q", "-c", branch, cwd=repo.root)
+                repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+                repo.commit("runtime change, no CHANGELOG entry")
+                code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop",
+                                           "--head-branch", branch, "--no-remote"])
+                self.assertEqual(code, 1, out)
+                self.assertIn("does not add an entry", out)
+
+    def test_back_merge_refuses_new_and_repeated_released_headings(self):
+        # Nit 2.
+        edits = {
+            "a second [1.4.2] heading": lambda t: t.replace("## [1.4.1]", "## [1.4.2] - 2026-12-24\n### Fixed\n- Extra.\n\n## [1.4.1]", 1),
+            "a released heading main lacks": lambda t: t.replace("## [1.4.2]", "## [1.4.3] - 2026-12-24\n### Fixed\n- Extra.\n\n## [1.4.2]", 1),
+        }
+        expected = {"a second [1.4.2] heading": "more than one '## [1.4.2]' section",
+                    "a released heading main lacks": "a released section [1.4.3] that main does not have"}
+        for name, edit in edits.items():
+            with self.subTest(name), TempRepo(unreleased="\n### Fixed\n- Bug one.\n") as repo:
+                code, out = Round2Tests.back_merge(self, repo, edit)
+                self.assertEqual(code, 1, out)
+                self.assertIn(expected[name], out)
+
+    def test_dates_must_be_plausible(self):
+        # Nit 3: real but wrong dates, and fromisoformat's extra formats.
+        cases = {"2025-08-05": "before [1.4.1] (2025-08-06)", "1970-01-01": "before [1.4.1]",
+                 "2099-12-31": "in the future", "2026-12-26": "in the future"}
+        for date, message in cases.items():
+            with self.subTest(date=date), TempRepo() as repo:
+                code, out = HardeningRepoTests.plan(self, repo, "1.4.2", date=" - " + date)
+                self.assertEqual(code, 1, out)
+                self.assertIn(message, out)
+        for ok in ("2025-08-06", "2026-12-25"):
+            with self.subTest(date=ok), TempRepo() as repo:
+                code, out = HardeningRepoTests.plan(self, repo, "1.4.2", date=" - " + ok)
+                self.assertEqual(code, 0, out)
+        for bad in ("20261224", "2026-W52-4", "2026-12-24T00:00", "2025-08-05"):
+            with self.subTest(prepare_date=bad), TempRepo(unreleased="\n### Fixed\n- Bug.\n") as repo:
+                code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", bad, "--write", "--no-remote"])
+                self.assertEqual(code, 1, out)
+                self.assertIn('"version": "1.4.1"', (repo.root / r.PACKAGE_JSON).read_text())  # untouched
+
+    def test_every_tag_form_openupm_might_read_fails_closed(self):
+        # Nit 4: non-v tags and non-ASCII digits.
+        for tag in ("3.0.0", "V3.0.0", "upm/3.0.0", "v1.1\u0662.0"):
+            with self.subTest(tag=tag), TempRepo() as repo:
+                sh("git", "tag", tag, cwd=repo.root)
+                code, out = HardeningRepoTests.plan(self, repo, "1.4.2")
+                self.assertEqual(code, 1, out)
+                self.assertIn("are not vX.Y.Z or vX.Y.Z-preview.N", out)
+                self.assertNotIn("release=True", out)
+        with self.assertRaises(r.GateError):
+            r.parse_semver("1.1\u0662.0")
+
+
+
+class Round3ReviewTests(unittest.TestCase):
+    """Fallback re-reviews of PR #117 at 890aeb9: wrapped bullets, moved bullets, repeated headings."""
+
+    WRAPPED = "- Combine fix for\n  empty inputs.\n"
+    SLID = "- Combine fix for\n  empty inputs, and new `OrElse` overloads.\n"
+
+    def wrapped_slide(self, repo):
+        """Claude's case: main's released bullet wraps, and text slides into its continuation line on develop."""
+        release_on_main(repo)
+        sh("git", "merge", "-q", "--no-edit", "main", cwd=repo.root)  # the back-merge
+        log = (repo.root / r.CHANGELOG).read_text()
+        self.assertIn(self.WRAPPED, r.section_body(log, "1.5.0"))
+        log = log.replace(self.WRAPPED, self.SLID, 1)
+        repo.write(r.CHANGELOG, log.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n- Fix.\n", 1))
+        repo.commit("slid into the continuation line, then a fix")
+
+    def test_entries_include_continuation_lines_and_the_heading(self):
+        body = "### Fixed\n- One\n  two.\n- Three.\nlazy line\n\n  second paragraph\n\nProse.\n### Added\n- Four.\n"
+        self.assertEqual(r.entries(body), ["### Fixed: - One two.", "### Fixed: - Three. lazy line second paragraph",
+                                           "### Fixed: Prose.", "### Added: - Four."])
+        # Re-wrapping the same words is not a change.
+        self.assertEqual(r.entries("### Fixed\n- One two.\n"), r.entries("### Fixed\n- One\n  two.\n"))
+
+    def test_entries_treat_issue_references_as_continuation_lines(self):
+        # A continuation line that starts with "#46" is text, not a heading: editing it must be a change.
+        body = "### Fixed\n- Fix the overload\n  #46 for both backends.\n"
+        self.assertEqual(r.entries(body), ["### Fixed: - Fix the overload #46 for both backends."])
+        self.assertNotEqual(r.entries(body), r.entries(body.replace("#46 for both", "#46 for all")))
+        self.assertEqual(r.entries("## Notes\n#46 stays text\n"), ["## Notes: #46 stays text"])
+
+    def test_prepare_refuses_text_slid_into_a_wrapped_bullet(self):
+        with TempRepo(unreleased="\n### Fixed\n" + self.WRAPPED) as repo:
+            self.wrapped_slide(repo)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("[1.5.0] added ['### Fixed: - Combine fix for empty inputs, and new `OrElse` overloads.'], "
+                          "removed ['### Fixed: - Combine fix for empty inputs.']", out)
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote", "--allow-released-edits"])
+            self.assertEqual(code, 0, out)
+
+    def test_release_pr_gate_refuses_text_slid_into_a_wrapped_bullet(self):
+        with TempRepo(unreleased="\n### Fixed\n" + self.WRAPPED) as repo:
+            self.wrapped_slide(repo)
+            sh("git", "switch", "-q", "-c", "release/v1.5.1", cwd=repo.root)
+            code, out = quiet(r.main, ["prepare", "--version", "1.5.1", "--write", "--no-remote", "--main-ref", "none"])
+            self.assertEqual(code, 0, out)
+            repo.commit("Release v1.5.1 by hand")
+            args = ["pr-check", "--base-ref", "main", "--target", "main", "--head-branch", "release/v1.5.1", "--no-remote"]
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("released CHANGELOG sections differ from main: [1.5.0] added", out)
+            self.assertEqual(quiet(r.main, args + ["--allow-released-edits"])[0], 0)
+
+    def test_feature_pr_that_extends_a_continuation_line_fails(self):
+        with TempRepo() as repo:
+            log = (repo.root / r.CHANGELOG).read_text().replace("- Combine fix.\n", self.WRAPPED, 1)
+            repo.write(r.CHANGELOG, log)
+            repo.commit("develop: the released bullet wraps")
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write(r.CHANGELOG, log.replace(self.WRAPPED, self.SLID, 1))
+            repo.commit("extend the continuation line")
+            args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote", "--skip-changelog"]
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("removed ['### Fixed: - Combine fix for empty inputs.']", out)
+            # Re-wrapping the same words only warns (the section text changed, its entries did not).
+            repo.write(r.CHANGELOG, log.replace(self.WRAPPED, "- Combine fix for empty inputs.\n", 1))
+            repo.commit("re-wrap")
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 0, out)
+            self.assertIn("released section [1.4.1] was edited", out)
+
+    def test_bullet_moved_to_another_heading_fails(self):
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            log = (repo.root / r.CHANGELOG).read_text()
+            self.assertEqual(log.count("### Fixed\n- Combine fix.\n"), 1)
+            repo.write(r.CHANGELOG, log.replace("### Fixed\n- Combine fix.\n", "### Added\n- Combine fix.\n", 1))
+            repo.commit("move the bullet to Added")
+            args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote", "--skip-changelog"]
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("added ['### Added: - Combine fix.'], removed ['### Fixed: - Combine fix.']", out)
+            code, out = quiet(r.main, args + ["--allow-released-edits"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("released sections differ from develop (allowed)", out)
+
+    def test_feature_pr_that_repeats_a_released_heading_fails(self):
+        # Antigravity's re-review nit: section_body only sees the first '## [1.4.1]'.
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            log = (repo.root / r.CHANGELOG).read_text()
+            i = log.index("\n[Unreleased]:")
+            repo.write(r.CHANGELOG, log[:i] + "\n## [1.4.1] - 2025-08-06\n### Fixed\n- Slid fix.\n" + log[i:])
+            repo.commit("second [1.4.1]")
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "develop", "--target", "develop", "--no-remote",
+                                       "--skip-changelog"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("2 copies of the '## [1.4.1]' heading", out)
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

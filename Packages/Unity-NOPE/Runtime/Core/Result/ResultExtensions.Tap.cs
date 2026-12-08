@@ -1,8 +1,11 @@
 using System;
-using UnityEngine;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_AWAITABLE
+using UnityEngine;
 #endif
 
 namespace NOPE.Runtime.Core.Result
@@ -21,7 +24,7 @@ namespace NOPE.Runtime.Core.Result
                 action(result.Value);
             return result;
         }
-        
+
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
@@ -34,7 +37,7 @@ namespace NOPE.Runtime.Core.Result
                 action();
             return result;
         }
-        
+
 #if NOPE_UNITASK
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
@@ -76,7 +79,7 @@ namespace NOPE.Runtime.Core.Result
                 await asyncAction(result.Value);
             return result;
         }
-        
+
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
@@ -110,7 +113,7 @@ namespace NOPE.Runtime.Core.Result
         /// </summary>
         public static async UniTask<Result<T, E>> Tap<T, E>(
             this UniTask<Result<T, E>> asyncResult,
-            Func< UniTask> asyncAction)
+            Func<UniTask> asyncAction)
         {
             var result = await asyncResult;
             if (result.IsSuccess)
@@ -118,7 +121,7 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 #endif
-        
+
 #if NOPE_AWAITABLE
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
@@ -160,8 +163,8 @@ namespace NOPE.Runtime.Core.Result
                 await asyncAction(result.Value);
             return result;
         }
-        
-                /// <summary>
+
+        /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>

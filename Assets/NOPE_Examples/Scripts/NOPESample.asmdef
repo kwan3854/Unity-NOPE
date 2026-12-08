@@ -15,7 +15,10 @@
     "overrideReferences": false,
     "precompiledReferences": [],
     "autoReferenced": true,
-    "defineConstraints": [],
+    "defineConstraints": [
+        "NOPE_UNITASK",
+        "!NOPE_AWAITABLE"
+    ],
     "versionDefines": [],
     "noEngineReferences": false
 }

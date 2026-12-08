@@ -1,8 +1,11 @@
 using System;
-using UnityEngine;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_AWAITABLE
+using UnityEngine;
 #endif
 
 namespace NOPE.Runtime.Core.Maybe
@@ -20,7 +23,7 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Action<T> action)
         {
-            if (maybe.HasValue) 
+            if (maybe.HasValue)
                 action(maybe.Value);
             return maybe;
         }
@@ -36,7 +39,7 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Action action)
         {
-            if (maybe.HasNoValue) 
+            if (maybe.HasNoValue)
                 action();
             return maybe;
         }
@@ -192,7 +195,7 @@ namespace NOPE.Runtime.Core.Maybe
                 action(m.Value);
             return m;
         }
-        
+
         /// <summary>
         /// Executes an action if the <see cref="Maybe{T}"/> has no value.
         /// </summary>

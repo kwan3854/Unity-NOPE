@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Tests of the measurement tools. The assembly is also a fixture: ApiFixtures.cs holds one small
+    class per way of referencing a runtime member, and the scanner of tools/ApiCoverage is run on this
+    assembly itself.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+  </PropertyGroup>
+
+  <Import Project="../../build/NOPE.SuiteTests.props" />
+
+  <PropertyGroup>
+    <RootNamespace>NOPE.Tools.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../ApiCoverage/ApiCoverage.csproj" />
+    <ProjectReference Include="../BehaviorMutants/BehaviorMutants.csproj" />
+    <ProjectReference Include="../FlavorTwins/FlavorTwins.csproj" />
+    <ProjectReference Include="../Measure/Measure.csproj" />
+    <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <PackageReference Include="UniTask" />
+  </ItemGroup>
+</Project>
