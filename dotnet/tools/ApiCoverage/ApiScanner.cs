@@ -42,12 +42,17 @@ namespace NOPE.Tools.ApiCoverage
     /// generic instantiation, a property read, an operator, a field access. All of them are a method
     /// or field token in the IL of some method of a test assembly.
     /// What does not count: a reference from the runtime itself (Select calling Map does not make Map
-    /// tested), and a reference from a type in an ignored namespace. The kit (NOPE.TestKit) is such a
-    /// namespace: a helper that calls a member is not a test of that member.
+    /// tested), and a reference from a type in an ignored namespace. <see cref="NotTests"/> are always
+    /// ignored: the kit (a helper that calls a member is not a test of that member), the kit's
+    /// self-tests (they test the kit), and the allocation tests (they measure, they do not check
+    /// behavior).
     /// </summary>
     internal static class ApiScanner
     {
         public const string KitNamespace = "NOPE.TestKit";
+
+        /// <summary>The namespaces whose references never count (test-architecture.md, sections 4 and 9).</summary>
+        public static readonly IReadOnlyList<string> NotTests = new[] { KitNamespace, "NOPE.Tests.Suite.Kit", "NOPE.Tests.Suite.Allocation" };
 
         public static IReadOnlyList<ApiMember> Scan(
             string runtimePath,

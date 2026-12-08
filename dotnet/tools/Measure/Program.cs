@@ -136,7 +136,7 @@ namespace NOPE.Tools.Measure
                 var bin = Path.Combine(repository, target.TestProject, "bin", "Release", "net9.0");
                 var members = ApiScanner.Scan(
                     Path.Combine(bin, target.Assembly + ".dll"), new[] { Path.Combine(bin, target.TestAssembly) },
-                    new[] { ApiScanner.KitNamespace }, null, true);
+                    ApiScanner.NotTests.ToList(), null, true);
                 baseline.AddMembers(target, members, sources);
 
                 Console.WriteLine("== " + target.Name + ": coverage, " + runs.ToString(CultureInfo.InvariantCulture) + " run(s) ==");

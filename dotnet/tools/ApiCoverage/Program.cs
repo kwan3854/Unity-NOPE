@@ -15,7 +15,8 @@ namespace NOPE.Tools.ApiCoverage
     /// some are not, 2 for a wrong command line.
     ///
     ///   --ignore-namespace  References from types in this namespace (and below) do not count.
-    ///                       NOPE.TestKit is always ignored.
+    ///                       NOPE.TestKit, NOPE.Tests.Suite.Kit and NOPE.Tests.Suite.Allocation are
+    ///                       always ignored.
     ///   --only-namespace    Only references from types in this namespace (and below) count.
     ///   --by-file           Also prints members and unreferenced members per source file and build
     ///                       region (needs the .pdb of the runtime assembly and the sources).
@@ -25,7 +26,7 @@ namespace NOPE.Tools.ApiCoverage
         private static int Main(string[] args)
         {
             var assemblies = new List<string>();
-            var ignored = new List<string> { ApiScanner.KitNamespace };
+            var ignored = new List<string>(ApiScanner.NotTests);
             var only = new List<string>();
             var byFile = false;
             for (var i = 0; i < args.Length; i++)
