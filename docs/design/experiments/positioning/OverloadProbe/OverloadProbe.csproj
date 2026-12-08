@@ -11,6 +11,7 @@
     <DefineConstants Condition="'$(Variant)' == 'caller-namespace'">$(DefineConstants);FACTORY_IN_CALLER_NAMESPACE</DefineConstants>
     <IntermediateOutputPath>obj/$(Variant)/</IntermediateOutputPath>
     <OutputPath>bin/$(Variant)/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../NopeRuntime/NOPE.Runtime.csproj" />

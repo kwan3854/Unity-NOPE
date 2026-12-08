@@ -8,7 +8,7 @@ calls=(
   'C|`Result<int, Code>` (enum): `.Ensure(x => x > 0, default)`'
   'D|`Result<int, Problem>` (struct): `.Ensure(x => x > 0, default)`'
   'E|`Result<int, string>`: `.Ensure(x => x > 0, "negative")`'
-  'F|`Result<int, string>`: `.EnsureOrElse(x => x > 0, x => x + " is negative")`'
+  'F|`Result<int, string>`: `.EnsureWith(x => x > 0, x => x + " is negative")`'
 )
 outcome() { # <variant> <row id>
   local log="obj/$1.build.txt"
@@ -27,7 +27,7 @@ outcome() { # <variant> <row id>
     if [ -n "$code" ]; then echo "**does not compile (\`$code\`, ambiguous call)**"; else echo "compiles (not run: the project has errors)"; fi
   fi
 }
-rm -rf obj/*.build.txt obj/*.run.txt bin
+rm -rf obj bin
 echo "## \`Ensure\` with an error factory: what happens to existing calls (issue #91)"
 echo
 echo "NOPE at this commit, C# 9, .NET 9. The value is -1 in every call, so the predicate fails. Built and run by"

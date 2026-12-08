@@ -4,7 +4,18 @@ Throwaway code behind the numbers in [`docs/design/positioning.md`](../../positi
 (the package sources of this repository, untouched) with CSharpFunctionalExtensions 3.7.0 from NuGet and with
 hand-written baselines, on every runtime a Unity project can run on.
 
-The committed reports were measured at commit `04779a1` (NOPE 1.4.1).
+The committed reports were measured on this branch with the package sources of `develop` at `022f845`
+(version 1.4.1 in `package.json`, including the dual-backend fix of #46), except
+`results/unity-6000.0.85f2-mono-jit.md`, `results/coreclr-net9-isolated-rows.md`,
+`results/coreclr-net9-benchmarkdotnet.md` and `results/burst-check-6000.0.85f2.md`, which are from the first
+round at commit `04779a1` (not repeated cleanly while another worker held the machine above load average 300;
+`results/il2cpp-code-size-6000.0.85f2.txt` reports byte-exact section sizes from `unity/sizes.sh` on the
+six Unity 6 IL2CPP players).
+
+**Third-party code.** Nothing is vendored and no binary is committed. The scripts restore
+CSharpFunctionalExtensions 3.7.0 (MIT), UniTask 2.5.10 / 2.5.11 (MIT) and BenchmarkDotNet 0.14.0 (MIT) from
+NuGet and OpenUPM into the local caches; the generated Unity projects copy the CFE DLL from the NuGet
+cache and are git-ignored.
 
 Nothing here is part of the package and nothing here is built by Unity when the repository is opened:
 the directory is outside `Assets/` and `Packages/`.
@@ -13,13 +24,15 @@ the directory is outside `Assets/` and `Packages/`.
 
 | Path | What it is |
 |---|---|
-| `Scenarios/` | The benchmark scenarios, shared by every harness. `BenchList.cs` is the list of rows; `NopePrototypes.cs` holds the experimental overloads (state-passing, struct functors, sync fast path) that are **not** part of NOPE |
+| `Scenarios/` | The benchmark scenarios, shared by every harness. `BenchList.cs` is the list of rows; `NopePrototypes.cs` holds the experimental overloads (state-passing, struct functors, sync fast path with and without the exception guard) that are **not** part of NOPE; `AsyncNopeAwaitable.cs` is the async flow on NOPE's `Awaitable` backend (Unity players only) |
 | `NopeRuntime/` | A project that compiles `Packages/Unity-NOPE/Runtime/**/*.cs` as they are, for `net9.0` and `net48` |
 | `Console/` | Console harness. `net9.0` runs on CoreCLR, the `net48` build runs on the Mono that ships inside the Unity editor |
 | `Bdn/` | BenchmarkDotNet versions of the key rows, to cross-check the console harness on CoreCLR |
-| `unity/` | Scripts and templates that generate throwaway Unity projects and build players: IL2CPP and Mono on Unity 6, CoreCLR on Unity 7 |
+| `unity/` | Scripts and templates that generate throwaway Unity projects and build players: IL2CPP and Mono on Unity 6, CoreCLR and IL2CPP on Unity 7 |
 | `unity/burst/` | A small project that asks Burst to compile four methods |
-| `unity/stripping-check.sh` | Builds Mono players with managed stripping and runs every scenario once |
+| `unity/stripping-check.sh` | Builds players with managed stripping (Mono on Unity 6, CoreCLR on Unity 7) and runs every scenario once |
+| `unity/upm-bridge-check.sh`, `unity/upm-bridge/` | A throwaway UPM package that depends on `org.nuget.csharpfunctionalextensions` from OpenUPM and uses `UnityEngine`: can Unity resolve, compile and run it? |
+| `OverloadProbe/` | What existing `Ensure(predicate, null / default)` calls do once an `Ensure(predicate, errorFactory)` overload exists (issue #91). `OverloadProbe/run.sh > results/ensure-error-factory-overload.md` |
 | `results/` | Reports written by the runs below. `summary.md` is generated from them by `summarize.py` |
 
 ## Reproduce
@@ -28,8 +41,8 @@ Requirements: macOS on Apple silicon, .NET 9 SDK, Unity 6000.0.85f2 with *Mac Bu
 optionally Unity 7000.0.0a23 (its steps are skipped when it is not installed).
 
 ```sh
-./run-all.sh                      # everything; about an hour, most of it Unity builds and BenchmarkDotNet
-STEPS="console" ./run-all.sh      # one step: builds | players | console | isolated | sizes | stripping | burst | bdn
+./run-all.sh                      # everything; about two hours, most of it Unity builds and BenchmarkDotNet
+STEPS="console" ./run-all.sh      # one step: builds | players | console | isolated | sizes | stripping | upm | burst | bdn
 python3 summarize.py results > results/summary.md   # also done at the end of run-all.sh
 ```
 
@@ -51,9 +64,16 @@ column: `ok`).
    Lambdas that capture their context versus lambdas that capture nothing (`static`).
 2. Sync pipeline with other error payloads: `string`, a plain `struct`, a `struct` with `IEquatable<T>`.
 3. `Maybe`: dictionary lookup, filter, map, default.
-4. Async pipeline in which every step completes synchronously (a cache hit).
+4. Async pipeline in which every step completes synchronously (a cache hit). On UniTask, `Task`,
+   `ValueTask` (where the runtime loads CFE's `net8.0` asset) and, in Unity players, `Awaitable`.
 5. Async pipeline with two real suspensions per operation.
-6. Thread affinity: which thread runs the continuation after background work (console harness only).
+6. Thread affinity: which thread runs the continuation after background work, for three kinds of source
+   (`Task.Run`, a completion source set on a pool thread, a step that switches to the thread pool); console
+   harness only.
+
+Every report also records whether a callback that throws on an already-completed source faults the
+returned task (the contract of NOPE's async operators) or escapes from the operator call, for NOPE and for
+the two fast-path prototypes.
 
 ## Measurement traps found on the way
 

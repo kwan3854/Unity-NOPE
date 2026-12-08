@@ -1,6 +1,6 @@
 ## FAILED: Unity 6000.0.85f2 player, Mono player
 
-- Variant: NOPE + CFE
+- Variant: NOPE + CFE + NOPE Awaitable backend
 - While running: 1. Sync purchase pipeline, enum error / mixed 70/30 / CFE 3.7.0, capturing lambdas
 
 ```
@@ -19,6 +19,6 @@ Rethrow as TypeInitializationException: The type initializer for 'CSharpFunction
 PositioningBench.CfeScenarios.Purchase_Closure (PositioningBench.World w, System.Int32 id) (at unity/work/both/Assets/Bench/CfeScenarios.cs:30)
 PositioningBench.BenchList+<>c.<Create>b__2_3 (PositioningBench.World w, System.Int32 id) (at unity/work/both/Assets/Bench/BenchList.cs:57)
 PositioningBench.BenchList+<>c__DisplayClass0_0.<Mixed>b__0 (System.Int32 n) (at unity/work/both/Assets/Bench/BenchList.cs:18)
-PositioningBench.PlayerRunner+<RunAll>d__14.MoveNext () (at unity/work/both/Assets/Bench/PlayerRunner.cs:113)
+PositioningBench.PlayerRunner+<RunAll>d__14.MoveNext () (at unity/work/both/Assets/Bench/PlayerRunner.cs:116)
 UnityEngine.SetupCoroutine.InvokeMoveNext (System.Collections.IEnumerator enumerator, System.IntPtr returnValueAddress) (at ~/build/output/unity/unity/Runtime/Export/Scripting/Coroutines.cs:17)
 ```

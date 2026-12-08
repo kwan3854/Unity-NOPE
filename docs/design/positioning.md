@@ -4,7 +4,7 @@
 |---|---|
 | Issue | #45 (part of the roadmap epic #40) |
 | Date | 2026-12-08 |
-| Measured | NOPE 1.4.1 (commit `04779a1`) against CSharpFunctionalExtensions 3.7.0 (CFE below). `develop` at `46440d1` differs from `04779a1` in `using` lines, whitespace, XML comments and one redundant initialiser only |
+| Measured | NOPE 1.4.1 (package sources of `develop` at `022f845`, which includes the dual-backend fix of #46) against CSharpFunctionalExtensions 3.7.0 (CFE below). `coreclr-net9-benchmarkdotnet.md` and `burst-check-6000.0.85f2.md` are from the first round at `04779a1` |
 | Evidence | [`experiments/positioning/`](experiments/positioning/README.md): code, scripts and raw reports for every number in this document |
 
 Contents: [1 Summary](#1-summary) · [2 Situation](#2-the-situation-verified-at-the-source) ·
@@ -18,51 +18,83 @@ Contents: [1 Summary](#1-summary) · [2 Situation](#2-the-situation-verified-at-
 ## 1. Summary
 
 The concern behind #45 is that Unity 7 makes CFE easy to use and leaves NOPE without a reason to exist.
-The sources and the measurements give a different picture:
+The sources and the measurements give a more nuanced picture — one that narrows NOPE's performance moat in
+Unity 7 and changes what 2.0 has to deliver:
 
-1. **CFE is already one command away** in Unity 2022.3 and Unity 6 (OpenUPM, through UnityNuGet). Unity 7
-   does not change that. What Unity 7 does change is written into its NuGet policy: a NuGet package may not
-   use Unity APIs, and a UPM package may not import a NuGet package. CFE can never become Unity-aware, and
-   no Unity package can depend on it. NOPE can do both (section 2.3).
-2. **Unity 7's CoreCLR player is desktop only.** iOS, Android, consoles and WebGL stay on IL2CPP with the
-   Boehm collector "for the foreseeable future". Those are the runtimes where the measured gap between the
-   two libraries is largest (section 4).
-3. **On those runtimes NOPE wins today, by numbers a README can quote.** In an IL2CPP player an async flow
-   whose steps complete synchronously costs 95 ns and 0 B with NOPE on UniTask and 2,370 ns and 708 B with
-   CFE on `Task`. With real suspensions it is 478 ns and 0 B against 1,487 ns and 2,658 B. A pipeline with
-   a plain `struct` error costs 32 ns and 0 B against 395 ns and 404 B. CFE's `Result` extensions throw on
-   first use in a Mono player with managed stripping. At IL2CPP's default stripping level NOPE adds
-   2.0 MB to the binary and CFE 4.9 MB.
+1. **CFE is already one command away** in Unity 2022.3 and Unity 6 (OpenUPM, through UnityNuGet). Under
+   Unity 7's NuGet policy (`MSBU0006`), the CFE NuGet package itself cannot reference Unity APIs and a UPM
+   package cannot pull CFE through Unity 7's NuGet restore. However, a UPM package **can** depend on
+   OpenUPM's `org.nuget.csharpfunctionalextensions` and use `UnityEngine` — verified in Unity 6000.0.85f2
+   and Unity 7000.0.0a23 (section 2.3). Distribution is therefore **not** a moat for NOPE; what a third-party
+   UPM bridge cannot change is CFE's core types, constructors, async surface and serialisation layout.
+2. **Unity 7's CoreCLR player is desktop only**, while iOS, Android, consoles and WebGL stay on IL2CPP with
+   the Boehm collector "for the foreseeable future". **Crucially, Unity 7 IL2CPP uses CoreCLR's class
+   library**, not Unity 6's Mono class library. Most of the 23x async speed gap measured on Unity 6 IL2CPP
+   comes from Unity 6's `Task` implementation, not from CFE: on Unity 7000.0.0a23 IL2CPP the same async flow
+   is 2.4x faster against CFE on `Task` and 1.4x against CFE on `ValueTask` (which Unity 7 can load and
+   which allocates 0 B when steps complete synchronously). Unity 6 IL2CPP and Unity 7 IL2CPP are different
+   runtimes for this comparison, and every IL2CPP claim below names its version (section 4).
+3. **What holds on both Unity 6 and Unity 7 IL2CPP** (and on Unity 6 Mono):
+   - **0 B async on UniTask**, both when steps complete synchronously and with real suspensions: on Unity 7
+     IL2CPP, **95.4 ns / 0 B** against CFE on `Task` **227 ns / 610 B** (hand-written `async Task`:
+     104 ns / 282 B) and CFE on `ValueTask` **134 ns / 0 B**; with two suspensions, **380 ns / 0 B** against
+     **692 ns / 1,184 B** (`Task`) and **739 ns / 1,207 B** (`ValueTask`). On Unity 6 IL2CPP, **106 ns / 0 B**
+     against CFE on `Task` **2,474 ns / 708 B** (hand-written `async Task`: 993 ns / 331 B), and
+     **507 ns / 0 B** against **1,618 ns / 2,658 B** with two suspensions. NOPE on `Awaitable` also
+     allocates 0 B, but costs **745 ns** (Unity 7 IL2CPP) to **1,721 ns** (Unity 6 IL2CPP) when steps
+     complete synchronously and is slower than CFE on `Task` when suspending.
+   - **Plain `struct` error (without `IEquatable<T>`)**: **27.2 ns / 0 B** against CFE **236 ns / 376 B**
+     on Unity 7 IL2CPP (**8.7x**), and **32.4 ns / 0 B** against **441 ns / 404 B** on Unity 6 IL2CPP
+     (**13.6x**). With `IEquatable<T>`, CFE drops to 0 B on CoreCLR and Unity 7 IL2CPP (34.1 ns against
+     26.7 ns) and 27 B on Unity 6 IL2CPP (57.1 ns against 32.5 ns).
+   - **Capturing lambdas allocate 486 B per pipeline in both libraries on both Unity 6 and Unity 7 IL2CPP**,
+     because IL2CPP does not perform .NET 10 CoreCLR's escape analysis. State-passing overloads (#81) remove
+     that allocation completely on every runtime (Unity 7 IL2CPP: 89.2 ns / 486 B becomes 23.5 ns / 0 B;
+     Unity 6 IL2CPP: 97.6 ns / 486 B becomes 26.8 ns / 0 B). CFE 3.7.0 has `TContext` overloads for six
+     method families only and none for `Bind`, `Ensure`, `Tap` or `Match`.
+   - **Code size and stripping** (scoped accurately): at Unity 6 IL2CPP's default stripping level (Minimal)
+     NOPE adds 1,980,417 B of sections (+2.01 MB file size) against CFE's 4,769,667 B (+4.85 MB), while at
+     High stripping CFE is 9.5 % smaller by exact section size (+249,127 B against +275,213 B; section 4.6).
+     In a Unity 6 Mono player with non-default managed stripping (Minimal or High, no `link.xml`), CFE's
+     `Result` extensions throw `TypeInitializationException` on first use; that failure does **not** occur on
+     IL2CPP, and Mono is removed in Unity 7.
 4. **NOPE does not win everywhere, and the README must stop implying it.** With capturing lambdas, the
-   style of the README's own examples, NOPE allocates as much as CFE (486 against 514 B per pipeline on
-   IL2CPP). On CoreCLR the speed gap is a few nanoseconds. CFE prints `Success(42)` where NOPE prints a
-   type name. CFE has five times the API (section 4.8).
-5. **Two additive changes turn the weakest point into the strongest claim.** State-passing overloads make
-   pipelines with context allocation-free on every runtime (IL2CPP: 106 ns and 486 B become 28 ns and 0 B);
-   CFE 3.7.0 has such overloads for six method families and none for `Bind`, `Ensure`, `Tap` or `Match`.
-   A synchronous fast path cuts the async overhead by a third on IL2CPP. Neither is a breaking change.
+   style of the README's own examples, NOPE allocates as much as CFE on every runtime. On CoreCLR and Unity 7
+   IL2CPP, speed gaps are small enough that CFE is "fast enough" for many projects; on Unity 7 IL2CPP CFE's
+   `ValueTask` API is loadable and allocates 0 B on synchronous completion. NOPE does **not** marshal
+   continuations back to the main thread — a pipeline continues where its source completes (20 of 20 runs
+   stay off the main thread when a `UniTaskCompletionSource` completes on a worker thread, where CFE with
+   `DefaultConfigureAwait = true` returns 0 of 20). NOPE on `Awaitable` is 7x to 16x slower than UniTask.
+   CFE prints `Success(42)` where NOPE prints a type name, and CFE has five times the API (section 4.8).
+5. **What this implies for 1.x and for 2.0 (#121).** State-passing overloads (#81) remain the highest-value
+   win on every IL2CPP version, and the contract-keeping sync fast path (#82) cuts ~32 % off sync-completed
+   UniTask pipelines on Unity 6 and Unity 7 IL2CPP. Beyond those, the corrected Unity 7 numbers and the
+   working UPM bridge test show that **performance and UPM packaging alone are not a durable moat**. For the
+   from-zero 2.0 redesign (#121, with no backward-compatibility constraint), allocation-free execution is
+   table stakes; NOPE's reason to exist next to CFE must come from core-level Unity design and ergonomics
+   that an external wrapper around CFE cannot build (sections 6 and 10).
 
-**Positioning in one sentence:** NOPE is the `Result` / `Maybe` library for the runtimes Unity games ship
-on: no garbage, async that stays on the main thread, no configuration in stripped builds, and numbers
-measured in players instead of on a server JIT.
+**Positioning in one sentence:** NOPE is the `Result<T, E>` and `Maybe<T>` library built for Unity's
+AOT/Boehm runtimes: zero-allocation sync and UniTask pipelines (for any error type), no hidden thread hops
+or global static settings, zero package dependencies, and every claim measured in Unity players.
 
 ### Verdict on each thesis
 
 | Thesis | Verdict | Deciding measurement | Section |
 |---|---|---|---|
-| UniTask / `Awaitable`-native async beats `Task` / `ValueTask` | **Proven on Mono and IL2CPP** for time and allocation; on CoreCLR for allocation only. The `Awaitable` half is unmeasured: it does not compile (#46, #55) | IL2CPP 95 ns / 0 B against 2,370 ns / 708 B; .NET 9 67.8 ns / 0 B against 65.7 ns / 484 B | 4.5 |
-| Synchronous fast paths for async operators | **Proven** when steps complete synchronously; a small cost when they suspend, so it ships behind a gate | Minus 34 % on IL2CPP, minus 32 % on the Mono player; plus 1 % and plus 5 % with suspensions | 4.5 |
-| Delegate-free struct-functor overloads, "inline everywhere" | **Rejected** as a general API | IL2CPP 28.8 ns against 27.9 ns with a cached delegate; Mono player 75.5 against 71.0 ns. Only a JIT with inlining gains (.NET 9: 4.5 ns against 6.5 to 11.7 ns for delegates) | 4.3, 6.3 |
+| UniTask / `Awaitable`-native async beats `Task` / `ValueTask` | **Proven for 0 B allocation everywhere; timing gap narrows sharply in Unity 7; `Awaitable` is slow** | Unity 7 IL2CPP: NOPE UniTask 95.4 ns / 0 B vs CFE `Task` 227 ns / 610 B (2.4x) and CFE `ValueTask` 134 ns / 0 B (1.4x); with suspensions 380 / 0 B vs 692 / 1,184 B (`Task`) and 739 / 1,207 B (`ValueTask`). Unity 6 IL2CPP: 106 / 0 B vs 2,474 / 708 B (hand-written `Task`: 993 ns). `Awaitable` is 0 B at 745 ns (Unity 7 IL2CPP) and 1,721 ns (Unity 6 IL2CPP), and slower than CFE `Task` when suspending | 4.5 |
+| Synchronous fast paths for async operators | **Proven (contract-keeping)** when steps complete synchronously; modest cost when suspending, so it ships behind a gate | With `try`/`catch -> UniTask.FromException`: minus 32 % on Unity 6 IL2CPP (106 -> 71.8 ns), minus 32 % on Unity 7 IL2CPP (95.4 -> 64.9 ns), minus 33 % on Unity 6 Mono, minus 22 % on .NET 9; plus 3 to 6 % on Unity players and plus 14 % on .NET 9 with suspensions | 4.5 |
+| Delegate-free struct-functor overloads, "inline everywhere" | **Rejected** as a general API | Unity 6 IL2CPP 28.3 vs 28.6 ns, Unity 7 IL2CPP 23.3 vs 24.8 ns, Unity 6 Mono 79.4 vs 73.7 ns (cached delegate). Only a JIT with inlining gains (.NET 9: 4.6 vs 12.2 ns; Unity 7 CoreCLR: 6.4 vs 11.7 ns) | 4.3, 6.3 |
 | Burst compatibility | **Narrowed**: the types compile under Burst today, the operators cannot without struct functors | Burst 1.8.30: construct, branch, `TryGetValue` compile; `Map(Func)` is `BC1016` | 4.7 |
-| IL2CPP speed | **Proven** | 2.0 times faster in the mixed case, 3.6 times on the failure path, 12 times with a plain `struct` error | 4.3, 4.4 |
-| IL2CPP code size | **Proven at the default stripping level, rejected at High** | Minimal: plus 2.0 MB against plus 4.9 MB. High: plus 299 kB against plus 266 kB | 4.6 |
-| Fewer allocations per pipeline | **Split.** Equal with capturing lambdas; NOPE 0 B and CFE 27 to 478 B with non-capturing lambdas and value-type errors on Mono and IL2CPP. State-passing overloads would settle it | IL2CPP: 486 against 514 B with closures; 0 B with the prototype | 4.4 |
-| Unity semantics: destroyed-object-aware `Maybe`, serialisable optional | **An opening, not yet an advantage.** Both libraries are wrong today; only a UPM package is allowed to fix it | `Maybe<GameObject>.From(destroyed).HasValue` is `true` for both on three player runtimes | 4.7 |
+| IL2CPP speed | **Proven on both versions, but much smaller on Unity 7** | Unity 6 IL2CPP: 2.0x mixed, 3.6x failure, 13.6x plain `struct` error (no `IEquatable<T>`). Unity 7 IL2CPP: 1.3x mixed, 1.4x failure, 8.7x plain `struct` error | 4.3, 4.4 |
+| IL2CPP code size | **Proven at default stripping (Minimal), rejected at High** | Unity 6 IL2CPP byte-exact section sizes (`size -m`): Minimal +1,980,417 B vs +4,769,667 B (+2.01 vs +4.85 MB file); High +275,213 B vs +249,127 B (CFE 9.5 % smaller) | 4.6 |
+| Fewer allocations per pipeline | **Split.** Equal with capturing lambdas on every runtime (including 486 B on Unity 7 IL2CPP); NOPE 0 B on non-capturing lambdas and plain `struct` errors. State-passing overloads settle it | Unity 6 & 7 IL2CPP: 486 B with closures in both libraries; 0 B with state overloads (26.8 / 23.5 ns ref state, 29.5 / 26.5 ns tuple state). CFE boxes a plain `struct` error at 376 B (Unity 7 IL2CPP) to 404 B (Unity 6 IL2CPP) | 4.4 |
+| Unity semantics: destroyed-object-aware `Maybe`, serialisable optional | **An opening for core-type design only, not distribution.** Both libraries are wrong today; an external UPM bridge can add helpers over OpenUPM CFE, but cannot change CFE's core types or serialised fields | `Maybe<GameObject>.From(destroyed).HasValue` is `true` for both on all four players; a local UPM bridge over OpenUPM CFE compiled and ran on Unity 6 and Unity 7 (`UnityMaybe.FromUnity` returns `false`) | 2.3, 4.7 |
 | Ecosystem adapters (R3, VContainer, MessagePipe, MemoryPack) | **Unproven.** Nothing to measure yet and no recorded demand; R3 first because its `Result` and `Unit` collide with NOPE's names | n/a | 6.1 |
 | Analyzers | **Plausible, not measured.** CFE has no official analyzer; the unofficial one has one rule family and no commit since 2024-07 | n/a | 2.1, 6.1 |
 | Debugging experience | **Rejected: NOPE is behind** | `Debug.Log(result)` prints the type name | 6.2 |
-| Not in the task: stripping robustness | **New finding for NOPE** | CFE: `TypeInitializationException` on the first `Result` extension call in a Mono player with stripping level Minimal or High; NOPE runs in all of them | 4.6 |
-| Not in the task: thread affinity | **New finding for NOPE** | CFE's default resumed off the main thread in 20 of 20 runs; NOPE in 0 of 20 | 4.5 |
+| Not in the task: stripping robustness | **Narrow finding for Unity 6 Mono only** | CFE throws `TypeInitializationException` on first `Result` extension call in Unity 6 Mono with non-default stripping (Minimal or High, no `link.xml`); does **not** occur on IL2CPP, and Mono is gone in Unity 7 | 4.6 |
+| Not in the task: thread affinity | **Reclassified (not a win for NOPE; source-dependent)** | NOPE continues where its source completes: 0/20 off-main for `Task.Run().AsUniTask()` (context captured by `AsUniTask`), but **20/20 off-main** for a worker-completed `UniTaskCompletionSource` or `SwitchToThreadPool()`. CFE default is 20/20 off-main; CFE with `DefaultConfigureAwait = true` is **0/20 off-main** for both `Task.Run` and `TaskCompletionSource` | 4.5 |
 
 ## 2. The situation, verified at the source
 
@@ -86,7 +118,8 @@ Checked on 2026-12-08. Links and versions are listed in [section 11](#11-sources
   changes a global static.
 - **`ValueTask` API** exists only under `#if NET5_0_OR_GREATER`. The `netstandard2.0` asset, the only one
   Unity 6 can load, has no `ValueTask` extensions.
-- **Context overloads** (`TContext`, to avoid closures) arrived in 3.7.0 for six method families only:
+- **Context overloads** (`TContext`, to avoid closures) exist in 3.7.0 (they were already in 3.6.0) for six
+  method families only:
   `Result.Map`, `MapError`, `MapIf` and `Maybe.Bind`, `Map`, `Match`. `Bind`, `Ensure`, `Tap` and `Match`
   on `Result` have none.
 - **Global mutable state**: `Result.Configuration` (`ErrorMessagesSeparator`, `DefaultConfigureAwait`,
@@ -131,17 +164,34 @@ NOPE's favour (2.3).
 - A block list covers packages "that are known to break in Unity, that have incompatible licenses, or that
   a UPM package supersedes" (`MSBU0007`).
 
+The quotes describe what Unity's MSBuild pipeline does with packages it restores from NuGet. They do not
+cover a UPM package that depends on the UnityNuGet repackaging of CFE on OpenUPM (section 2.2), and that
+case was tested (`unity/upm-bridge-check.sh`, `results/upm-package-depending-on-cfe.md`): a local UPM
+package whose `package.json` lists `"org.nuget.csharpfunctionalextensions": "3.7.0"` and whose code uses
+both CFE and `UnityEngine` resolved, compiled and ran in Unity 7000.0.0a23 and in Unity 6000.0.85f2, with no
+`MSBU0006` or `MSBU0007`. Its `UnityMaybe.FromUnity(destroyedGameObject)` returns no value, which CFE's own
+`Maybe.From` does not (section 4.7). The consumer needs the OpenUPM scoped registry, and the DLL it gets is
+the `netstandard2.0` build, without CFE's `ValueTask` API.
+
 What this means for the comparison:
 
-1. **CFE can never become Unity-aware as a NuGet package.** UniTask or `Awaitable` overloads, awareness of
-   destroyed `UnityEngine.Object`s, serialisable types and inspector drawers all need Unity APIs. They can
-   only ship as a UPM package, and a UPM package may not import the CFE NuGet package, so it would have to
-   vendor CFE's source. That is what the frozen UniTask fork did.
-2. **A UPM or Asset Store library cannot depend on CFE from NuGet. It can depend on NOPE.** For package
-   authors NOPE is the only one of the two that can appear in a `package.json` dependency list.
-3. On the platforms where most Unity games ship (mobile, consoles, web) the runtime stays IL2CPP with the
-   Boehm collector. Allocation and AOT behaviour remain the constraints that matter, and that is where the
-   measured gap between the two libraries is largest.
+1. **The CFE NuGet package itself cannot become Unity-aware**: a NuGet package that references
+   `UnityEngine` is blocked (`MSBU0006`), and a UPM package cannot pull CFE through Unity 7's NuGet restore.
+2. **A third party can still ship a "CFE for Unity" UPM package on top of the OpenUPM build**, and other
+   UPM packages can depend on it. Distribution is therefore not a moat for NOPE. Either library can be a
+   dependency of a Unity package; NOPE needs no scoped registry and no third-party repackaging to be one.
+3. **What such a bridge cannot change is CFE's core.** It can add helpers next to CFE's types (a
+   destroyed-object-aware `Maybe` factory, as tested), but not change those types or their operators:
+   UniTask or `Awaitable` shapes for every async operator mean re-implementing the async half of the
+   library (the UniTask fork did that for CFE 2.38.0 and has been frozen since 2023-04-07); a
+   Unity-serialisable `Maybe` or `Result` needs fields that Unity's serialiser can see, which only the owner
+   of the type can add; and the boxing guard in the constructor, the `System.Transactions` initialiser, the
+   four result types and the global configuration stay. Where NOPE can differ durably is in those design
+   decisions, not in being installable.
+4. Mobile, consoles and web stay on IL2CPP with the Boehm collector. On Unity 7, however, IL2CPP uses
+   CoreCLR's class library (manual, "Introduction to scripting back ends"), and most of the async gap measured
+   on Unity 6 IL2CPP comes from Unity 6's class library (section 4.5). Unity 6 and Unity 7 IL2CPP are
+   therefore two different runtimes for this comparison, and every IL2CPP number below names its version.
 
 ### 2.4 C# unions
 
@@ -152,8 +202,11 @@ What this means for the comparison:
   **value-type cases are boxed**. `Result<int, MyErrorEnum>` as a language union would allocate on every
   construction.
 - A hand-written type can opt in to the pattern-matching support with `[Union]`, one-parameter constructors
-  and a `Value` property, and can avoid boxing with the `HasValue` / `TryGetValue(out T)` access pattern.
-  A struct-based library can therefore offer exhaustive `switch` without giving up its layout.
+  and a `Value` property typed `object?`, and can avoid boxing with the `HasValue` / `TryGetValue(out T)`
+  access pattern. Because NOPE's `Value` property is already typed `T`, opting in on `Result<T, E>` requires
+  a separate member provider (`IUnionMembers`, or a redesign in 2.0), and `Result<T, T>` has two identical
+  case types that a type pattern cannot distinguish. A struct-based library can still offer exhaustive
+  `switch` without giving up its layout where `T` and `E` differ.
 
 Conclusion: unions do not make `Result<T,E>` libraries obsolete for allocation-sensitive code; they give
 them a better `switch`. NOPE should adopt the opt-in pattern when Unity ships C# 15 (#89).
@@ -193,103 +246,118 @@ that start with `results/`, `Scenarios/` or `unity/` are relative to that direct
 
 - **Scenario.** A shop purchase: find the item, check the level, check the gold, reserve an inventory slot,
   compute the receipt, fold to an `int`. Written three times: by hand (baseline), with NOPE 1.4.1 (package
-  sources at commit `04779a1`, compiled unchanged) and with CFE 3.7.0 from NuGet. A checksum over 4,096
+  sources of `develop` at `022f845`, compiled unchanged) and with CFE 3.7.0 from NuGet. A checksum over 4,096
   operations must agree between the three, otherwise the row is rejected. The async variants load the item
   and reserve the slot asynchronously, once with every step completing synchronously (a cache hit) and once
-  with two real suspensions per operation.
+  with two real suspensions per operation, on UniTask, `UnityEngine.Awaitable` (Unity players, enabled
+  together with UniTask since #46), `Task`, and `ValueTask` (where the runtime loads CFE's `net8.0` asset).
 - **Variants.** Capturing lambdas (how most code is written), non-capturing `static` lambdas, four error
-  payloads (an enum, a string, a plain struct, a struct with `IEquatable<T>`), and three prototypes that
-  are not part of NOPE: state-passing overloads, struct-functor overloads and a synchronous fast path for
-  the async overloads (`Scenarios/NopePrototypes.cs`).
-- **Runtimes.** .NET 9.0.3 CoreCLR (console); Unity 7000.0.0a23 CoreCLR player (.NET 10.0.10-dev);
-  Unity 6000.0.85f2 Mono player (Mono 6.13.0, Boehm GC) and IL2CPP player (Release, arm64); and the Mono
-  binary of the editor running the console harness (SGen GC), as a quick check. Apple M4 Max, macOS.
-  CFE is used in the asset each runtime would really load: `net8.0` on CoreCLR, `netstandard2.0` on Unity 6.
-- **Harness.** Custom, because BenchmarkDotNet cannot run inside a player. Console: three passes over all
-  rows, 15 iterations of about 100 ms per row and pass. Players: 1,024 operations per frame, five passes,
-  15 iterations of 16 frames per row and pass. Allocation is measured in separate passes. All rows of a
-  report share one process. BenchmarkDotNet cross-checks the CoreCLR numbers (end of section 4.2).
+  payloads (an enum, a string, a plain struct, a struct with `IEquatable<T>`), and prototypes that are not
+  part of NOPE (`Scenarios/NopePrototypes.cs`): state-passing overloads (with both reference-type state and
+  `ValueTuple` state), struct-functor overloads, and a synchronous fast path for the async overloads both
+  with the exception-preserving `try`/`catch -> UniTask.FromException` guard required by #82 and without it
+  (kept only as an upper bound).
+- **Runtimes.** .NET 9.0.3 CoreCLR (console); Unity 7000.0.0a23 CoreCLR player (`.NET 10.0.10-dev`);
+  Unity 7000.0.0a23 IL2CPP player (Release, arm64, CoreCLR class library, Boehm GC); Unity 6000.0.85f2 Mono
+  player (Mono 6.13.0, Boehm GC) and IL2CPP player (Release, arm64, Mono class library, Boehm GC); and the
+  Mono binary of the Unity 6 editor running the console harness (SGen GC), as a quick check. Apple M4 Max,
+  macOS. CFE is used in the asset each runtime would really load: `net8.0` on CoreCLR and Unity 7 IL2CPP,
+  `netstandard2.0` on Unity 6.
+- **Harness.** Custom, because BenchmarkDotNet cannot run inside a player. Console: three interleaved passes
+  over all rows, 15 iterations of about 100 ms per row and pass. Players: 1,024 operations per frame, five
+  interleaved passes, 15 iterations of 16 frames per row and pass. Allocation is measured in separate passes.
+  All rows of a report share one process. BenchmarkDotNet cross-checks the CoreCLR numbers (end of section
+  4.2).
 - **Statistic.** The tables show the **minimum** over all iterations of a row. The machine was shared with
-  other jobs; early runs were visibly disturbed and were repeated until the median stayed within 25 % of
-  the minimum for every row but three: two CFE rows, where the minimum is the reading that favours CFE,
-  and one `Maybe` row on Unity 7 that no conclusion uses. Medians are in the report files.
+  other Unity jobs, so interleaved passes and the minimum are used to reject transient interference; medians
+  are in the report files and any timing that could not be repeated cleanly is marked.
 - Six measurement traps had to be fixed before the numbers made sense; they are part of the benchmark plan
   (section 8.2).
 
 ### 4.2 Results
 
-Minimum ns per operation / bytes allocated per operation, from the five report files in
-[`experiments/positioning/results/`](experiments/positioning/results/) (the same table is generated there as
-`summary.md`; the report files also contain the medians). "Prototype" rows are not part of NOPE.
+Minimum ns per operation / bytes allocated per operation, from the six report files in
+[`experiments/positioning/results/`](experiments/positioning/results/) (generated as `summary.md`; the
+report files also contain the medians). "Prototype" rows are not part of NOPE. The `Unity 6 Mono JIT (console)`
+column is from the first round at `04779a1` (not repeated cleanly while another worker held the machine above
+load average 300; its fast-path row is therefore listed on the unguarded row, and the player columns carry
+the full second-round set).
 
 **1. Sync purchase pipeline, enum error**
 
-| Scenario | Library | .NET 9 CoreCLR (console) | Unity 7 CoreCLR player | Unity 6 Mono JIT (console) | Unity 6 Mono player | Unity 6 IL2CPP player |
-|---|---|---:|---:|---:|---:|---:|
-| mixed 70/30 | baseline (hand-written) | 3.8 / 0 B | 2.0 / 0 B | 12.0 / 0 B | 16.1 / 0 B | 13.1 / 0 B |
-| mixed 70/30 | NOPE 1.4.1, capturing lambdas | 24.1 / 224 B | 11.6 / 32 B | 89.6 / 416 B | 420 / 485 B | 106 / 486 B |
-| mixed 70/30 | CFE 3.7.0, capturing lambdas | 25.5 / 224 B | 13.4 / 32 B | 100 / 437 B | 406 / 513 B | 134 / 514 B |
-| mixed 70/30 | NOPE prototype, state overloads | 10.0 / 0 B | 9.9 / 0 B | 64.6 / 0 B | 71.6 / 0 B | 27.6 / 0 B |
-| mixed 70/30 | NOPE prototype, struct functors | 4.5 / 0 B | 6.2 / 0 B | 57.7 / 0 B | 75.5 / 0 B | 28.8 / 0 B |
-| mixed 70/30 | NOPE 1.4.1, static lambdas | 11.7 / 0 B | 11.5 / 0 B | 63.4 / 0 B | 71.0 / 0 B | 27.9 / 0 B |
-| mixed 70/30 | CFE 3.7.0, static lambdas | 15.2 / 0 B | 13.7 / 0 B | 80.9 / 21 B | 102 / 27 B | 55.0 / 28 B |
-| all succeed | baseline (hand-written) | 3.6 / 0 B | 2.4 / 0 B | 10.5 / 0 B | 14.1 / 0 B | 7.7 / 0 B |
-| all succeed | NOPE 1.4.1, static lambdas | 9.0 / 0 B | 9.5 / 0 B | 58.1 / 0 B | 65.0 / 0 B | 25.2 / 0 B |
-| all succeed | CFE 3.7.0, static lambdas | 13.5 / 0 B | 11.4 / 0 B | 71.6 / 0 B | 80.8 / 0 B | 42.6 / 0 B |
-| all fail at step 1 | baseline (hand-written) | 4.0 / 0 B | 3.2 / 0 B | 6.5 / 0 B | 7.1 / 0 B | 4.9 / 0 B |
-| all fail at step 1 | NOPE 1.4.1, static lambdas | 7.8 / 0 B | 7.1 / 0 B | 37.9 / 0 B | 45.4 / 0 B | 17.0 / 0 B |
-| all fail at step 1 | CFE 3.7.0, static lambdas | 11.3 / 0 B | 8.9 / 0 B | 59.5 / 72 B | 122 / 95 B | 60.4 / 95 B |
+| Scenario | Library | .NET 9 CoreCLR (console) | Unity 7 CoreCLR player | Unity 6 Mono JIT (console) | Unity 6 Mono player | Unity 6 IL2CPP player | Unity 7 IL2CPP player |
+|---|---|---:|---:|---:|---:|---:|---:|
+| mixed 70/30 | baseline (hand-written) | 3.9 / 0 B | 2.1 / 0 B | 12.0 / 0 B | 15.8 / 0 B | 11.8 / 0 B | 10.2 / 0 B |
+| mixed 70/30 | NOPE 1.4.1, capturing lambdas | 24.6 / 224 B | 11.3 / 32 B | 89.6 / 416 B | 400 / 484 B | 97.6 / 486 B | 89.2 / 486 B |
+| mixed 70/30 | CFE 3.7.0, capturing lambdas | 26.7 / 224 B | 13.2 / 32 B | 100 / 437 B | 408 / 511 B | 127 / 514 B | 97.2 / 486 B |
+| mixed 70/30 | NOPE prototype, state overloads | 10.3 / 0 B | 9.9 / 0 B | 64.6 / 0 B | 75.8 / 0 B | 26.8 / 0 B | 23.5 / 0 B |
+| mixed 70/30 | NOPE prototype, state overloads, value-tuple state | 10.7 / 0 B | 10.2 / 0 B | n/a | 88.3 / 0 B | 29.5 / 0 B | 26.5 / 0 B |
+| mixed 70/30 | NOPE prototype, struct functors | 4.6 / 0 B | 6.4 / 0 B | 57.7 / 0 B | 79.4 / 0 B | 28.3 / 0 B | 23.3 / 0 B |
+| mixed 70/30 | NOPE 1.4.1, static lambdas | 12.2 / 0 B | 11.7 / 0 B | 63.4 / 0 B | 73.7 / 0 B | 28.6 / 0 B | 24.8 / 0 B |
+| mixed 70/30 | CFE 3.7.0, static lambdas | 15.6 / 0 B | 13.9 / 0 B | 80.9 / 21 B | 99.1 / 27 B | 57.1 / 27 B | 32.9 / 0 B |
+| all succeed | baseline (hand-written) | 3.8 / 0 B | 2.4 / 0 B | 10.5 / 0 B | 14.3 / 0 B | 8.3 / 0 B | 7.3 / 0 B |
+| all succeed | NOPE 1.4.1, static lambdas | 9.4 / 0 B | 9.7 / 0 B | 58.1 / 0 B | 68.8 / 0 B | 25.6 / 0 B | 21.7 / 0 B |
+| all succeed | CFE 3.7.0, static lambdas | 13.8 / 0 B | 11.6 / 0 B | 71.6 / 0 B | 80.7 / 0 B | 44.1 / 0 B | 30.4 / 0 B |
+| all fail at step 1 | baseline (hand-written) | 4.1 / 0 B | 3.2 / 0 B | 6.5 / 0 B | 7.1 / 0 B | 5.2 / 0 B | 5.4 / 0 B |
+| all fail at step 1 | NOPE 1.4.1, static lambdas | 8.0 / 0 B | 7.1 / 0 B | 37.9 / 0 B | 45.9 / 0 B | 17.5 / 0 B | 15.4 / 0 B |
+| all fail at step 1 | CFE 3.7.0, static lambdas | 11.9 / 0 B | 9.1 / 0 B | 59.5 / 72 B | 119 / 95 B | 63.3 / 95 B | 21.1 / 0 B |
 
 **2. Sync purchase pipeline, other error payloads (static lambdas, mixed 70/30)**
 
-| Scenario | Library | .NET 9 CoreCLR (console) | Unity 7 CoreCLR player | Unity 6 Mono JIT (console) | Unity 6 Mono player | Unity 6 IL2CPP player |
-|---|---|---:|---:|---:|---:|---:|
-| string error | NOPE 1.4.1 Result<T,string> | 7.2 / 0 B | 6.7 / 0 B | 84.7 / 0 B | 180 / 0 B | 37.6 / 0 B |
-| string error | CFE 3.7.0 Result<T> | 12.2 / 0 B | 10.1 / 0 B | 128 / 0 B | 229 / 0 B | 46.6 / 0 B |
-| struct error (no IEquatable) | NOPE 1.4.1 | 7.4 / 0 B | 6.6 / 0 B | 77.3 / 0 B | 106 / 0 B | 32.4 / 0 B |
-| struct error (no IEquatable) | CFE 3.7.0 | 29.9 / 113 B | 24.7 / 113 B | 383 / 360 B | 682 / 478 B | 395 / 404 B |
-| struct error (IEquatable) | NOPE 1.4.1 | 7.5 / 0 B | 7.2 / 0 B | 77.7 / 0 B | 106 / 0 B | 32.1 / 0 B |
-| struct error (IEquatable) | CFE 3.7.0 | 11.1 / 0 B | 9.2 / 0 B | 102 / 21 B | 135 / 27 B | 55.2 / 28 B |
+| Scenario | Library | .NET 9 CoreCLR (console) | Unity 7 CoreCLR player | Unity 6 Mono JIT (console) | Unity 6 Mono player | Unity 6 IL2CPP player | Unity 7 IL2CPP player |
+|---|---|---:|---:|---:|---:|---:|---:|
+| string error | NOPE 1.4.1 Result<T,string> | 7.5 / 0 B | 7.0 / 0 B | 84.7 / 0 B | 179 / 0 B | 37.6 / 0 B | 31.0 / 0 B |
+| string error | CFE 3.7.0 Result<T> | 12.5 / 0 B | 10.1 / 0 B | 128 / 0 B | 224 / 0 B | 48.4 / 0 B | 37.5 / 0 B |
+| struct error (no IEquatable) | NOPE 1.4.1 | 7.4 / 0 B | 7.0 / 0 B | 77.3 / 0 B | 106 / 0 B | 32.4 / 0 B | 27.2 / 0 B |
+| struct error (no IEquatable) | CFE 3.7.0 | 30.4 / 113 B | 23.6 / 113 B | 383 / 360 B | 730 / 478 B | 441 / 404 B | 236 / 376 B |
+| struct error (IEquatable) | NOPE 1.4.1 | 7.7 / 0 B | 7.0 / 0 B | 77.7 / 0 B | 106 / 0 B | 32.5 / 0 B | 26.7 / 0 B |
+| struct error (IEquatable) | CFE 3.7.0 | 11.6 / 0 B | 9.4 / 0 B | 102 / 21 B | 130 / 27 B | 57.1 / 27 B | 34.1 / 0 B |
 
 **3. Maybe: dictionary lookup, filter, map, default**
 
-| Scenario | Library | .NET 9 CoreCLR (console) | Unity 7 CoreCLR player | Unity 6 Mono JIT (console) | Unity 6 Mono player | Unity 6 IL2CPP player |
-|---|---|---:|---:|---:|---:|---:|
-| mixed ids | baseline (hand-written) | 3.7 / 0 B | 4.0 / 0 B | 10.4 / 0 B | 15.1 / 0 B | 8.1 / 0 B |
-| mixed ids | NOPE 1.4.1 | 8.1 / 0 B | 4.0 / 0 B | 48.5 / 0 B | 65.5 / 0 B | 21.5 / 0 B |
-| mixed ids | CFE 3.7.0 | 9.8 / 0 B | 5.6 / 0 B | 63.7 / 12 B | 76.4 / 15 B | 37.7 / 15 B |
+| Scenario | Library | .NET 9 CoreCLR (console) | Unity 7 CoreCLR player | Unity 6 Mono JIT (console) | Unity 6 Mono player | Unity 6 IL2CPP player | Unity 7 IL2CPP player |
+|---|---|---:|---:|---:|---:|---:|---:|
+| mixed ids | baseline (hand-written) | 3.8 / 0 B | 3.5 / 0 B | 10.4 / 0 B | 15.1 / 0 B | 8.6 / 0 B | 7.0 / 0 B |
+| mixed ids | NOPE 1.4.1 | 8.9 / 0 B | 4.0 / 0 B | 48.5 / 0 B | 62.3 / 0 B | 21.9 / 0 B | 20.1 / 0 B |
+| mixed ids | CFE 3.7.0 | 10.6 / 0 B | 5.8 / 0 B | 63.7 / 12 B | 80.0 / 15 B | 40.1 / 15 B | 26.5 / 0 B |
 
 **4. Async pipeline, every step completes synchronously (cache hit)**
 
-| Scenario | Library | .NET 9 CoreCLR (console) | Unity 7 CoreCLR player | Unity 6 Mono JIT (console) | Unity 6 Mono player | Unity 6 IL2CPP player |
-|---|---|---:|---:|---:|---:|---:|
-| mixed 70/30 | baseline: hand-written async UniTask | 33.4 / 0 B | 37.9 / 0 B | 112 / 0 B | 134 / 0 B | 43.4 / 0 B |
-| mixed 70/30 | NOPE 1.4.1 on UniTask | 67.8 / 0 B | 60.8 / 0 B | 265 / 0 B | 309 / 0 B | 95.0 / 0 B |
-| mixed 70/30 | NOPE prototype, sync fast path on UniTask | 34.7 / 0 B | 36.5 / 0 B | 171 / 0 B | 209 / 0 B | 62.9 / 0 B |
-| mixed 70/30 | baseline: hand-written async Task | 29.6 / 220 B | 29.6 / 220 B | 180 / 244 B | 493 / 283 B | 939 / 332 B |
-| mixed 70/30 | CFE 3.7.0 on Task | 65.7 / 484 B | 61.7 / 484 B | 477 / 544 B | 1113 / 627 B | 2370 / 708 B |
-| mixed 70/30 | baseline: hand-written async ValueTask | 45.7 / 0 B | 41.0 / 0 B | n/a | n/a | n/a |
-| mixed 70/30 | CFE 3.7.0 on ValueTask (net8.0 asset only) | 90.0 / 0 B | 83.0 / 0 B | n/a | n/a | n/a |
+| Scenario | Library | .NET 9 CoreCLR (console) | Unity 7 CoreCLR player | Unity 6 Mono JIT (console) | Unity 6 Mono player | Unity 6 IL2CPP player | Unity 7 IL2CPP player |
+|---|---|---:|---:|---:|---:|---:|---:|
+| mixed 70/30 | baseline: hand-written async UniTask | 33.7 / 0 B | 39.1 / 0 B | 112 / 0 B | 136 / 0 B | 48.5 / 0 B | 41.3 / 0 B |
+| mixed 70/30 | NOPE 1.4.1 on UniTask | 73.0 / 0 B | 76.4 / 0 B | 265 / 0 B | 322 / 0 B | 106 / 0 B | 95.4 / 0 B |
+| mixed 70/30 | NOPE prototype, sync fast path on UniTask (contract-keeping) | 56.9 / 0 B | 54.7 / 0 B | n/a | 216 / 0 B | 71.8 / 0 B | 64.9 / 0 B |
+| mixed 70/30 | NOPE prototype, fast path without exception guard (upper bound) | 38.4 / 0 B | 37.5 / 0 B | 171 / 0 B | 211 / 0 B | 67.3 / 0 B | 59.6 / 0 B |
+| mixed 70/30 | baseline: hand-written async Awaitable | n/a | 633 / 0 B | n/a | 1254 / 0 B | 798 / 0 B | 352 / 0 B |
+| mixed 70/30 | NOPE 1.4.1 on Awaitable | n/a | 1359 / 0 B | n/a | 2738 / 0 B | 1721 / 0 B | 745 / 0 B |
+| mixed 70/30 | baseline: hand-written async Task | 30.8 / 220 B | 28.6 / 220 B | 180 / 244 B | 485 / 283 B | 993 / 331 B | 104 / 282 B |
+| mixed 70/30 | CFE 3.7.0 on Task | 68.4 / 484 B | 58.5 / 484 B | 477 / 544 B | 1086 / 626 B | 2474 / 708 B | 227 / 610 B |
+| mixed 70/30 | baseline: hand-written async ValueTask | 46.2 / 0 B | 42.9 / 0 B | n/a | n/a | n/a | 65.2 / 0 B |
+| mixed 70/30 | CFE 3.7.0 on ValueTask (net8.0 asset only) | 106 / 0 B | 90.9 / 0 B | n/a | n/a | n/a | 134 / 0 B |
 
 **5. Async pipeline, two real suspensions per operation**
 
-| Scenario | Library | .NET 9 CoreCLR (console) | Unity 7 CoreCLR player | Unity 6 Mono JIT (console) | Unity 6 Mono player | Unity 6 IL2CPP player |
-|---|---|---:|---:|---:|---:|---:|
-| all succeed | baseline: hand-written async UniTask | 127 / 0 B | 124 / 0 B | 486 / 0 B | 702 / 0 B | 269 / 0 B |
-| all succeed | NOPE 1.4.1 on UniTask | 238 / 0 B | 243 / 0 B | 915 / 0 B | 1286 / 0 B | 478 / 0 B |
-| all succeed | NOPE prototype, sync fast path on UniTask | 264 / 0 B | 254 / 0 B | 933 / 0 B | 1345 / 0 B | 484 / 0 B |
-| all succeed | baseline: hand-written async Task | 156 / 544 B | 230 / 544 B | 903 / 1176 B | 2315 / 1407 B | 840 / 1425 B |
-| all succeed | CFE 3.7.0 on Task | 294 / 968 B | 380 / 968 B | 1667 / 2200 B | 4154 / 2607 B | 1487 / 2658 B |
-| all succeed | baseline: hand-written async ValueTask | 171 / 464 B | 228 / 464 B | n/a | n/a | n/a |
-| all succeed | CFE 3.7.0 on ValueTask (net8.0 asset only) | 346 / 1056 B | 423 / 1056 B | n/a | n/a | n/a |
+| Scenario | Library | .NET 9 CoreCLR (console) | Unity 7 CoreCLR player | Unity 6 Mono JIT (console) | Unity 6 Mono player | Unity 6 IL2CPP player | Unity 7 IL2CPP player |
+|---|---|---:|---:|---:|---:|---:|---:|
+| all succeed | baseline: hand-written async UniTask | 133 / 0 B | 119 / 0 B | 486 / 0 B | 698 / 0 B | 286 / 0 B | 214 / 0 B |
+| all succeed | NOPE 1.4.1 on UniTask | 250 / 0 B | 243 / 0 B | 915 / 0 B | 1300 / 0 B | 507 / 0 B | 380 / 0 B |
+| all succeed | NOPE prototype, sync fast path on UniTask (contract-keeping) | 286 / 0 B | 261 / 0 B | n/a | 1338 / 0 B | 529 / 0 B | 402 / 0 B |
+| all succeed | NOPE prototype, fast path without exception guard (upper bound) | 273 / 0 B | 263 / 0 B | 933 / 0 B | 1342 / 0 B | 523 / 0 B | 398 / 0 B |
+| all succeed | baseline: hand-written async Awaitable | n/a | 1286 / 0 B | n/a | 2162 / 0 B | 1492 / 0 B | 624 / 0 B |
+| all succeed | NOPE 1.4.1 on Awaitable | n/a | 2231 / 0 B | n/a | 4000 / 0 B | 2653 / 0 B | 1150 / 0 B |
+| all succeed | baseline: hand-written async Task | 164 / 544 B | 172 / 544 B | 903 / 1176 B | 2332 / 1405 B | 920 / 1425 B | 400 / 696 B |
+| all succeed | CFE 3.7.0 on Task | 310 / 968 B | 305 / 968 B | 1667 / 2200 B | 4236 / 2607 B | 1618 / 2658 B | 692 / 1184 B |
+| all succeed | baseline: hand-written async ValueTask | 186 / 464 B | 177 / 464 B | n/a | n/a | n/a | 362 / 536 B |
+| all succeed | CFE 3.7.0 on ValueTask (net8.0 asset only) | 363 / 1056 B | 368 / 1056 B | n/a | n/a | n/a | 739 / 1207 B |
 
-**Cross-check with BenchmarkDotNet** (`results/coreclr-net9-benchmarkdotnet.md`, .NET 9; rows that other
-jobs on the machine disturbed are left out):
+**Cross-check with BenchmarkDotNet** (`results/coreclr-net9-benchmarkdotnet.md`, .NET 9, from the first round
+at `04779a1`; rows that other jobs on the machine disturbed are left out):
 
-| Row | Console harness (minimum) | BenchmarkDotNet (mean) |
+| Row | Console harness (minimum, round 1) | BenchmarkDotNet (mean) |
 |---|---:|---:|
 | NOPE on UniTask, steps complete synchronously | 67.8 ns / 0 B | 72.6 ns / 0 B |
-| Prototype fast path, same scenario | 34.7 ns / 0 B | 33.4 ns / 0 B |
+| Prototype fast path (unguarded, round 1), same scenario | 34.7 ns / 0 B | 33.4 ns / 0 B |
 | NOPE on UniTask, two suspensions | 237.9 ns / 0 B | 231.5 ns / 0 B |
 | CFE on `Task`, two suspensions | 294.4 ns / 968 B | 283.3 ns / 968 B |
 | CFE on `ValueTask`, two suspensions | 346.2 ns / 1,056 B | 323.5 ns / 1,056 B |
@@ -306,9 +374,10 @@ number in this document.
 operator then sees a single lambda, and the JIT's profile-guided devirtualisation inlines it. In the console
 and player harnesses all rows share a process, so the same call sites see many lambdas, as they do in a
 game. Repeating the console rows with one process each reproduces the BenchmarkDotNet level
-(`results/coreclr-net9-isolated-rows.md`):
+(`results/coreclr-net9-isolated-rows.md`, round 1, two passes; exact single-process numbers vary by a few
+nanoseconds between runs, e.g. 10.5 to 13.5 ns for CFE static lambdas):
 
-| .NET 9, mixed 70/30, minimum ns per operation | Shared process | One process per row |
+| .NET 9, mixed 70/30, minimum ns per operation | Shared process (round 1) | One process per row |
 |---|---:|---:|
 | Hand-written baseline | 3.8 | 5.7 |
 | NOPE 1.4.1, non-capturing lambdas | 11.7 | 6.5 |
@@ -323,123 +392,207 @@ hand-written baseline itself moves between 3.8 and 5.7 ns), so none of them is u
 Struct functors are the only form whose cost does not depend on it. Mono and IL2CPP have no such
 mechanism, so the player numbers are not affected.
 
-IL2CPP code size (`results/il2cpp-code-size-6000.0.85f2.txt`), macOS arm64 player, the same scenario set per
-library, each compared with a project that contains UniTask and the hand-written baseline only:
+**IL2CPP code size** (`results/il2cpp-code-size-6000.0.85f2.txt`, Unity 6000.0.85f2 macOS arm64 player,
+the same scenario set per library, each compared with a project that contains UniTask and the hand-written
+baseline only). Because `GameAssembly.dylib` and its segments move in 16 kB pages on arm64 macOS (so a
+small unrelated edit can shift a file-size delta by 16,384 B when one build crosses a page boundary),
+`unity/sizes.sh` reports **byte-exact section sizes** (`size -m`: `sections` = all non-zerofill sections,
+`code` = `__text` + `il2cpp`) alongside the page-rounded file size:
 
-| Managed stripping level | Baseline `GameAssembly.dylib` | NOPE adds | CFE adds |
+| Managed stripping level (Unity 6000.0.85f2 IL2CPP) | Baseline (`sections` / `code` / file) | NOPE adds (`sections` / `code` / file) | CFE adds (`sections` / `code` / file) |
 |---|---:|---:|---:|
-| Minimal (the IL2CPP default) | 18,374,918 B | **+2,010,256 B** (and +92,876 B metadata) | +4,852,352 B (and +465,540 B metadata) |
-| High | 10,903,062 B | +299,296 B (and +16,976 B metadata) | **+266,112 B** (and +24,040 B metadata) |
+| Minimal (the IL2CPP default) | 18,038,469 / 14,212,192 / 18,374,918 B | **+1,980,417 / +1,387,468 / +2,010,256 B** (+92,876 B metadata) | +4,769,667 / +2,658,664 / +4,852,352 B (+465,540 B metadata) |
+| High | 10,688,328 / 8,392,772 / 10,903,062 B | +275,213 / +211,960 / +299,296 B (+16,976 B metadata) | **+249,127 / +182,880 / +266,112 B** (+24,040 B metadata) |
 
-All six stripped IL2CPP players run every scenario of their variant.
+All six stripped Unity 6 IL2CPP players run every scenario of their variant.
 
 ### 4.3 Synchronous pipelines
 
-- **NOPE is faster than CFE on every runtime, by a factor that grows as the runtime gets weaker.**
-  Non-capturing lambdas, 70 % success: 11.7 against 15.2 ns on .NET 9 (1.3 times; 6.5 against 13.5 ns
-  when each pipeline has a process to itself), 11.5 against 13.7 ns on Unity 7 CoreCLR (1.2 times),
-  71 against 102 ns on the Mono player (1.4 times), 27.9 against 55.0 ns on IL2CPP (2.0 times). On the
-  failure path the gap is 1.3 to 1.5 times on CoreCLR, 2.7 times on Mono and 3.6 times on IL2CPP, because
-  CFE's failure guard allocates there (4.4).
-- **Both cost a multiple of hand-written code**: NOPE's pipeline is 2.1 times the baseline on IL2CPP,
-  3.1 times on .NET 9, 4.4 times on Mono. In absolute terms that is 8 to 55 ns for a four-step flow.
-- **Struct functors pay off only under a JIT that inlines them.** They reach the hand-written baseline on
-  .NET 9 (4.5 against 3.8 ns) and halve the cost on Unity 7 CoreCLR (6.2 against 11.5 ns). Even there the
-  JIT often does the same for delegates by itself: 6.5 ns when the call sites see a single lambda. On the
-  Mono player (75.5 against 71.0 ns) and on IL2CPP (28.8 against 27.9 ns) they are no faster than a cached
-  delegate. They also need explicit type arguments at each call
+- **NOPE is faster than CFE on every runtime, by a factor that shrinks in Unity 7.**
+  Non-capturing lambdas, 70 % success: 12.2 against 15.6 ns on .NET 9 (1.3 times), 11.7 against 13.9 ns on
+  Unity 7 CoreCLR (1.2 times), 73.7 against 99.1 ns on the Unity 6 Mono player (1.3 times), 28.6 against
+  57.1 ns on **Unity 6 IL2CPP** (2.0 times), and 24.8 against 32.9 ns on **Unity 7 IL2CPP** (1.3 times).
+  On the failure path the gap is 1.3 to 1.5 times on CoreCLR and **Unity 7 IL2CPP** (15.4 against 21.1 ns;
+  0 B for both), 2.6 times on Unity 6 Mono (45.9 against 119 ns) and 3.6 times on **Unity 6 IL2CPP** (17.5
+  against 63.3 ns), because CFE's failure guard allocates on Unity 6's Mono class library (4.4) and stops
+  allocating for enum and `IEquatable<T>` errors on Unity 7's CoreCLR class library.
+- **Both cost a multiple of hand-written code**: NOPE's pipeline is 2.4 times the baseline on Unity 6 and
+  Unity 7 IL2CPP, 3.1 times on .NET 9, 4.7 times on Unity 6 Mono. In absolute terms that is 8 to 58 ns for
+  a four-step flow.
+- **Struct functors pay off only under a JIT that inlines them.** They come close to the hand-written
+  baseline on .NET 9 (4.6 against 3.9 ns) and nearly halve the cost on Unity 7 CoreCLR (6.4 against
+  11.7 ns). Even there the JIT often does the same for delegates by itself when the call sites see a single
+  lambda. On the Unity 6 Mono player (79.4 against 73.7 ns), on **Unity 6 IL2CPP** (28.3 against 28.6 ns),
+  and on **Unity 7 IL2CPP** (23.3 against 24.8 ns) they are no faster than a cached delegate. They also need
+  explicit type arguments at each call
   (`.EnsureF<Item, GameError, LevelOk>(new LevelOk { Player = player }, error)`) and cannot be written as
   lambdas. **Verdict: rejected as a general API** (section 6.3).
 
 ### 4.4 Allocations
 
-- **With capturing lambdas the two libraries are the same.** 224 B per operation each on .NET 9; 485 and
-  513 B on the Mono player; 486 and 514 B on IL2CPP. The closures and delegates dominate, and time follows:
-  on the Mono player CFE is even 3 % faster (406 against 420 ns). The README's "zero-allocation" is not
-  true for this style, which is the style of the README's own examples.
-- **The price of a closure depends heavily on the runtime.** The same NOPE pipeline with and without
-  captures: 24.1 against 11.7 ns on .NET 9, 105.5 against 27.9 ns on IL2CPP, 420 against 71 ns on the Mono
-  player. On Unity 7 CoreCLR the difference is gone (11.6 against 11.5 ns, 32 B): .NET 10 keeps most of
-  these objects off the heap. Closures are therefore a problem of exactly the runtimes that mobile and
-  console builds keep.
-- **State-passing overloads remove it**: 0 B on every runtime and the speed of non-capturing lambdas
-  (27.6 ns on IL2CPP, 3.8 times faster than the closure version; 71.6 ns on the Mono player, 5.9 times
-  faster), while the code still reads `.Ensure((item, p) => item.Price <= p.Gold, player, error)`.
-  CFE 3.7.0 has such overloads for `Result.Map`, `MapError`, `MapIf` and three `Maybe` methods; its `Bind`,
+- **With capturing lambdas the two libraries are the same on every runtime.** 224 B per operation each on
+  .NET 9; 32 B each on Unity 7 CoreCLR; 484 and 511 B on the Unity 6 Mono player; 486 and 514 B on
+  **Unity 6 IL2CPP**; and **486 B each on Unity 7 IL2CPP**. The closures and delegates dominate, and the
+  time differences between the two libraries are within run-to-run noise (e.g. 400 against 408 ns on Unity 6
+  Mono; earlier runs ordered them the other way). The README's "zero-allocation" is not true for this style,
+  which is the style of the README's own examples.
+- **The price of a closure depends heavily on the runtime — and stays high on Unity 7 IL2CPP.** The same
+  NOPE pipeline with and without captures: 24.6 against 12.2 ns on .NET 9, 97.6 against 28.6 ns on
+  **Unity 6 IL2CPP**, **89.2 against 24.8 ns on Unity 7 IL2CPP**, and 400 against 73.7 ns on the Unity 6
+  Mono player. On Unity 7 CoreCLR (desktop) the difference is gone (11.3 against 11.7 ns, 32 B): .NET 10
+  keeps most of these objects off the heap. Because IL2CPP does not do that escape analysis, capturing
+  lambdas remain a 486 B allocation on every mobile, console and web build in Unity 7 as well as Unity 6.
+- **State-passing overloads remove it on every runtime**: 0 B everywhere. With reference-type state they
+  match non-capturing lambdas (26.8 ns on Unity 6 IL2CPP, 3.6 times faster than closures; 23.5 ns on Unity 7
+  IL2CPP, 3.8 times faster; 75.8 ns on Unity 6 Mono, 5.3 times faster), while the code still reads
+  `.Ensure((item, p) => item.Price <= p.Gold, player, error)`. Passing a `ValueTuple` as state — what a
+  caller writes as soon as a step needs two values — is also **0 B** on every runtime, with a small value-copy
+  overhead on IL2CPP and Mono: 29.5 against 28.6 ns on Unity 6 IL2CPP, 26.5 against 24.8 ns on Unity 7
+  IL2CPP, 88.3 against 73.7 ns on Unity 6 Mono, and parity on CoreCLR (10.7 against 12.2 ns on .NET 9; 10.2
+  against 11.7 ns on Unity 7 CoreCLR). Note that unlike reference-type state (which IL2CPP shares across
+  instantiations), each value-type `TState` produces its own IL2CPP generic instantiation. CFE 3.7.0 has
+  `TContext` overloads for `Result.Map`, `MapError`, `MapIf` and three `Maybe` methods only; its `Bind`,
   `Ensure`, `Tap` and `Match` have none, so the purchase flow cannot be written without closures in CFE.
-  **Verdict: proven, and the cheapest large win available.**
-- **CFE boxes value-type errors in its guards; NOPE never does.** A plain `struct` error costs CFE 113 B per
-  operation on CoreCLR, 478 B on the Mono player and 404 B on IL2CPP, and makes it 4 times (.NET 9) to
-  12 times (IL2CPP) slower than NOPE. With `IEquatable<T>` the cost disappears on CoreCLR but 27 B remain
-  on Mono and IL2CPP. Even an `enum` error allocates there: 27 B per operation in the mixed case and 95 B
-  per failed pipeline. `Maybe` shows the same pattern (15 B). NOPE is at 0 B in every one of these rows.
-- **A console run on Mono understates allocation cost.** The closure pipeline takes 90 ns under the
-  editor's Mono with SGen and 420 ns in a real Mono player with Boehm. Allocation claims must be measured
-  in players.
+  **Verdict: proven on both Unity 6 and Unity 7 IL2CPP, and the cheapest large win available.**
+- **CFE boxes a plain `struct` error (without `IEquatable<T>`) on every runtime; NOPE never does.** A plain
+  `struct` error without `IEquatable<T>` costs CFE 113 B per operation on CoreCLR (30.4 against 7.4 ns on
+  .NET 9, 23.6 against 7.0 ns on Unity 7 CoreCLR), 478 B on the Unity 6 Mono player (730 against 106 ns,
+  6.9 times), 404 B on **Unity 6 IL2CPP** (441 against 32.4 ns, **13.6 times**), and **376 B on Unity 7
+  IL2CPP** (236 against 27.2 ns, **8.7 times**). Once the error struct implements `IEquatable<T>`, CFE's
+  allocation disappears on CoreCLR and on **Unity 7 IL2CPP** (34.1 against 26.7 ns, 0 B each), while 27 B
+  remain on Unity 6 Mono and Unity 6 IL2CPP (57.1 against 32.5 ns). The same split holds for `enum` errors
+  and `Maybe`: CFE allocates 15 to 95 B on Unity 6 Mono and Unity 6 IL2CPP, and **0 B** on CoreCLR and
+  Unity 7 IL2CPP. NOPE is at 0 B in every one of these rows on every runtime.
+- **A console run on Mono understates allocation cost.** The closure pipeline takes about 90 ns under the
+  editor's Mono with SGen and 400 ns in a real Unity 6 Mono player with Boehm. Allocation claims must be
+  measured in players.
 
 ### 4.5 Async
 
 The async rows use non-capturing lambdas for both libraries, so the allocations shown are those of the
 async machinery alone; a capturing lambda adds the same closure cost to either library.
 
-- **Steps that complete synchronously** (cache hits, already-loaded assets): NOPE on UniTask allocates 0 B
-  on every runtime. CFE on `Task` allocates 484 B on CoreCLR, 627 B on the Mono player and 708 B on IL2CPP.
-  Time: 95 against 2,370 ns on IL2CPP (25 times), 309 against 1,113 ns on the Mono player (3.6 times),
-  and parity on CoreCLR (67.8 against 65.7 ns on .NET 9; 60.8 against 61.7 ns on Unity 7).
-  The IL2CPP gap is not CFE's doing: a hand-written `async Task<T>` method with a struct result costs
-  939 ns there, against 43 ns for hand-written UniTask. A sample profile of the player taken during these
-  rows is dominated by runtime type-metadata lookups under a lock (`Type.GetTypeFromHandle`,
-  `il2cpp::metadata::Il2CppTypeHash::Hash`); which call in the `Task<T>` path triggers them was not
-  investigated.
-- **Two real suspensions**: 478 ns and 0 B against 1,487 ns and 2,658 B on IL2CPP (3.1 times); 1,286 ns and
-  0 B against 4,154 ns and 2,607 B on the Mono player (3.2 times); 238 ns and 0 B against 294 ns and 968 B
-  on .NET 9 (1.2 times); 243 ns and 0 B against 380 ns and 968 B on Unity 7 CoreCLR (1.6 times).
-- **`ValueTask`**, which CFE offers only in the assets that Unity 6 cannot load: 0 B when everything
-  completes synchronously, at 83 to 90 ns (NOPE: 61 to 68 ns); 1,056 B and 346 to 423 ns with suspensions.
-- **NOPE's own overhead**: each operator is an `async` method, so a pipeline of four costs 1.6 to 2.3 times
-  the hand-written `async UniTask` method when nothing suspends (2.2 times on IL2CPP: 95 against 43 ns). The
-  **fast-path prototype** (check `UniTask.Status`, run the synchronous operator, fall back to the `async`
-  method) removes most of it: minus 49 % on .NET 9, minus 40 % on Unity 7, minus 32 % on the Mono player,
-  minus 34 % on IL2CPP. It costs when the source is really pending: plus 1 % on IL2CPP, plus 5 % on the
-  Mono player and on Unity 7, plus 11 % on .NET 9. **Verdict: worth shipping behind a measurable gate**
-  (#82).
-- **Thread affinity.** `Task.Run(parse).Map(...).Tap(updateUi)` on a simulated main thread: with CFE's
-  defaults the `Tap` lambda ran off the main thread in 20 of 20 runs; with
-  `Result.Configuration.DefaultConfigureAwait = true`, 0 of 20; with NOPE on UniTask, 0 of 20. In Unity the
-  first case is an exception from the first Unity API call, and the fix is a global static that every CFE
-  user in Unity must know about.
-- **Not measured**: the `Awaitable` backend. It does not compile together with UniTask (#46) and the test
-  project does not compile with it alone (#55), so "Awaitable-native" is a claim without a number today.
+- **Steps that complete synchronously** (cache hits, already-loaded assets): NOPE on UniTask allocates
+  **0 B** on every runtime. CFE on `Task` allocates 484 B on CoreCLR, 626 B on the Unity 6 Mono player,
+  708 B on Unity 6 IL2CPP and **610 B on Unity 7 IL2CPP**. Time depends heavily on the class library:
+  - **Unity 6 IL2CPP** (Mono class library): NOPE on UniTask **106 ns / 0 B** against CFE on `Task`
+    **2,474 ns / 708 B** (23 times). That gap is mostly Unity 6's `Task` implementation, not CFE: a
+    hand-written `async Task<T>` method with a struct result costs **993 ns / 331 B** there, against
+    48.5 ns for hand-written UniTask. A sample profile of the Unity 6 IL2CPP player during these rows is
+    dominated by runtime type-metadata lookups under a lock (`Type.GetTypeFromHandle`,
+    `il2cpp::metadata::Il2CppTypeHash::Hash`).
+  - **Unity 7 IL2CPP** (CoreCLR class library): hand-written `async Task<T>` drops from 993 ns to
+    **104 ns / 282 B**, so the 23x gap disappears. NOPE on UniTask is **95.4 ns / 0 B** against CFE on
+    `Task` **227 ns / 610 B** (**2.4 times**) and against CFE on **`ValueTask` 134 ns / 0 B** (**1.4 times**,
+    with 0 B allocated — Unity 7 IL2CPP loads CFE's `net8.0` asset).
+  - **Unity 6 Mono player**: 322 ns / 0 B against 1,086 ns / 626 B (3.4 times).
+  - **CoreCLR** (.NET 9 and Unity 7 desktop): time parity or CFE slightly ahead on `Task` (73.0 against
+    68.4 ns on .NET 9; 76.4 against 58.5 ns on Unity 7 CoreCLR), at the cost of 484 B; CFE on `ValueTask`
+    allocates **0 B** at 106 ns (.NET 9) and 90.9 ns (Unity 7 CoreCLR).
+- **Two real suspensions**: NOPE on UniTask stays at **0 B** on every runtime, whereas both `Task` and
+  `ValueTask` allocate when suspending:
+  - **Unity 6 IL2CPP**: 507 ns / 0 B against CFE on `Task` 1,618 ns / 2,658 B (3.2 times).
+  - **Unity 7 IL2CPP**: **380 ns / 0 B** against CFE on `Task` **692 ns / 1,184 B** (**1.8 times**) and CFE
+    on `ValueTask` **739 ns / 1,207 B** (**1.9 times**).
+  - **Unity 6 Mono player**: 1,300 ns / 0 B against 4,236 ns / 2,607 B (3.3 times).
+  - **CoreCLR**: 250 ns / 0 B against 310 ns / 968 B (`Task`) and 363 ns / 1,056 B (`ValueTask`) on .NET 9;
+    243 ns / 0 B against 305 ns / 968 B and 368 ns / 1,056 B on Unity 7 CoreCLR.
+- **`Awaitable` backend (now measured on all four Unity players).** `NOPE_AWAITABLE` compiles alone and,
+  since #46 landed on `develop`, together with `NOPE_UNITASK`. It allocates **0 B** in every row, but
+  `UnityEngine.Awaitable` itself is much slower than UniTask:
+  - Steps complete synchronously: **1,721 ns / 0 B** on Unity 6 IL2CPP (hand-written `async Awaitable`:
+    798 ns; NOPE on UniTask: 106 ns — **16 times** faster), **745 ns / 0 B** on Unity 7 IL2CPP (hand-written:
+    352 ns; NOPE on UniTask: 95.4 ns — **7.8 times** faster), 2,738 ns / 0 B on Unity 6 Mono, and 1,359 ns /
+    0 B on Unity 7 CoreCLR.
+  - Two real suspensions: **2,653 ns / 0 B** on Unity 6 IL2CPP, **1,150 ns / 0 B** on Unity 7 IL2CPP,
+    4,000 ns / 0 B on Unity 6 Mono, and 2,231 ns / 0 B on Unity 7 CoreCLR. On every Unity player with real
+    suspensions, **NOPE on `Awaitable` is slower than CFE on `Task`** (and slower than CFE on `ValueTask`
+    where available), while still avoiding the 968 to 2,658 B heap allocation. Any README timing claim must
+    therefore specify **on UniTask**, and `Awaitable` must be described as 0 B at higher CPU cost.
+- **NOPE's own overhead and the contract-keeping fast path (#82)**: each operator is an `async` method, so a
+  pipeline of four costs 1.9 to 2.3 times a hand-written `async UniTask` method when nothing suspends (2.2
+  times on Unity 6 IL2CPP: 106 against 48.5 ns; 2.3 times on Unity 7 IL2CPP: 95.4 against 41.3 ns). The
+  **fast-path prototype** checks `UniTask.Status == UniTaskStatus.Succeeded`, runs the synchronous operator
+  inside `try`/`catch` and returns `UniTask.FromException` on throw — keeping the #82 contract that a
+  callback exception is observed when the returned task is awaited, not thrown out of the operator call
+  (verified in every report header; an unguarded variant is also measured to show the cost of the `try`/`catch`
+  guard). With the contract kept:
+  - Steps complete synchronously: **minus 32 %** on Unity 6 IL2CPP (106 -> 71.8 ns, 1.48x baseline; unguarded
+    67.3 ns), **minus 32 %** on Unity 7 IL2CPP (95.4 -> 64.9 ns, 1.57x baseline; unguarded 59.6 ns),
+    **minus 33 %** on Unity 6 Mono (322 -> 216 ns), **minus 28 %** on Unity 7 CoreCLR (76.4 -> 54.7 ns;
+    unguarded 37.5 ns), and **minus 22 %** on .NET 9 (73.0 -> 56.9 ns; unguarded 38.4 ns). Notice that on
+    CoreCLR the exception guard costs half the gain, whereas on IL2CPP and Mono it costs only ~5 ns.
+  - Two real suspensions: plus 4 % on Unity 6 IL2CPP (507 -> 529 ns), plus 6 % on Unity 7 IL2CPP
+    (380 -> 402 ns), plus 3 % on Unity 6 Mono, plus 7 % on Unity 7 CoreCLR, plus 14 % on .NET 9.
+  - Because `UnityEngine.Awaitable` has no cheap synchronous-completion check equivalent to `UniTask.Status`,
+    the fast path applies to UniTask only and requires a per-backend hook in the backend generator (section
+    7.3 rule 3). **Verdict: worth shipping for UniTask behind a gate set from the contract-keeping numbers**
+    (#82).
+- **Thread affinity (corrected).** An earlier draft of this document claimed that NOPE "continues on the
+  main thread" based on `Task.Run(...).AsUniTask()`. That was a property of `AsUniTask()`'s default
+  `SynchronizationContext` capture, not of NOPE. NOPE's operators only `await` their source and continue on
+  whichever thread that source completes on, with no hidden thread hop and no global setting. Measured on a
+  simulated Unity main thread (`Console/ThreadAffinity.cs`, `results/coreclr-net9.md`, 20 runs each,
+  `source.Map(...).Tap(recordThread)`):
+
+  | Source completes on a worker thread through | Library and setting | `Tap` ran off the main thread |
+  |---|---|---:|
+  | `Task.Run(...)` | CFE 3.7.0 on `Task`, default (`DefaultConfigureAwait = false`) | 20 / 20 |
+  | `Task.Run(...)` | CFE 3.7.0 on `Task`, `DefaultConfigureAwait = true` | 0 / 20 |
+  | `Task.Run(...).AsUniTask()` | NOPE 1.4.1 on UniTask | 0 / 20 |
+  | `TaskCompletionSource.TrySetResult` on a pool thread | CFE 3.7.0 on `Task`, default (`DefaultConfigureAwait = false`) | 20 / 20 |
+  | `TaskCompletionSource.TrySetResult` on a pool thread | CFE 3.7.0 on `Task`, `DefaultConfigureAwait = true` | 0 / 20 |
+  | `UniTaskCompletionSource.TrySetResult` on a pool thread | NOPE 1.4.1 on UniTask | **20 / 20** |
+  | a step that does `await UniTask.SwitchToThreadPool()` | NOPE 1.4.1 on UniTask | **20 / 20** |
+
+  For Unity's own player-loop UniTask sources and `task.AsUniTask()`, a NOPE pipeline stays on the main
+  thread without configuring a global static. When a socket, SDK or background helper completes a
+  `UniTaskCompletionSource` on a worker thread (or switches to the thread pool), NOPE stays on that worker
+  thread in 20 of 20 runs — so `.Tap(updateUi)` will throw Unity's main-thread exception unless the caller
+  explicitly switches back (`UniTask.SwitchToMainThread()`). In that scenario CFE with
+  `DefaultConfigureAwait = true` returns to the main thread and NOPE does not (section 4.8).
 
 ### 4.6 Code size and stripping
 
-- At the **default** stripping level of IL2CPP the same scenarios cost 2.0 MB with NOPE and 4.9 MB with
-  CFE: user assemblies are kept whole at that level, so each library pays for its whole API, and CFE's
-  is five times larger and pulls in `System.Transactions` and `System.Configuration`. At **High** only used
-  code remains and the two are close, CFE being 11 % smaller (266 kB against 299 kB).
-  **Verdict: a real advantage at the default setting, none for projects that strip aggressively.**
+- At the **default** stripping level (Minimal) of **Unity 6000.0.85f2 IL2CPP**, the same scenarios add
+  **1,980,417 B of sections** (1,387,468 B of code; 2,010,256 B file size) with NOPE and **4,769,667 B of
+  sections** (2,658,664 B of code; 4,852,352 B file size) with CFE: user assemblies are kept whole at that
+  level, so each library pays for its whole API, and CFE's is five times larger and pulls in
+  `System.Transactions` and `System.Configuration`. At **High** only used code remains and the two are
+  close, CFE being 9.5 % smaller by exact section size (**+249,127 B** against **+275,213 B**; +182,880 B
+  against +211,960 B of code). **Verdict: a real advantage at the default setting, none for projects that
+  strip aggressively.**
+- **Measurement resolution.** On arm64 macOS, `GameAssembly.dylib` file and segment sizes move in 16 kB
+  pages, so a trivial harness edit can shift a file-size delta by 16,384 B (5.5 % of NOPE's High-stripping
+  footprint, and five times larger than #90's 1 % budget) with no change to either library. Size budgets
+  therefore measure byte-exact section sizes (`size -m`, reported by `unity/sizes.sh`), not file size
+  (section 7.3 rule 5).
 - Either number is large for a handful of pipelines. Every operator instantiated with value types is
   separate native code, and every async operator adds a state machine. This is the cost that the growth
   rules of section 7.3 are meant to contain.
-- **CFE fails in a Mono player with managed stripping** (`results/mono-stripping-6000.0.85f2.txt`,
+- **CFE fails in a Unity 6 Mono player with non-default managed stripping** (`results/mono-stripping-6000.0.85f2.txt`,
   `results/unity-6000.0.85f2-mono-player-stripping-minimal.md`). The static field in `ResultExtensions`
   (section 2.1) runs `TransactionManager`'s static constructor, which reads a configuration section whose
   type the linker has removed:
   `TypeInitializationException: The type initializer for 'CSharpFunctionalExtensions.ResultExtensions' threw an exception`
-  on the first `Map`, `Bind`, `Ensure`, `Tap` or `Match`. Scope, stated carefully: Unity 6000.0.85f2, Mono
-  back end, Managed Stripping Level *Minimal* and *High*. With stripping *Disabled* (the Mono default) CFE
-  works, and on IL2CPP it works at Minimal and High. The workaround is a `link.xml`.
-- **NOPE ran every scenario in every configuration tried**: Mono at Disabled, Minimal and High, IL2CPP at
-  Minimal and High, Unity 7 CoreCLR. It references nothing outside the core library, and no project
-  contained a `link.xml`.
+  on the first `Map`, `Bind`, `Ensure`, `Tap` or `Match`. Scope, stated carefully: **Unity 6000.0.85f2,
+  Mono back end, Managed Stripping Level *Minimal* and *High* (both non-default for Mono)**. With stripping
+  *Disabled* (the Mono default) CFE works; on **IL2CPP** CFE works at Minimal and High (all six stripped
+  IL2CPP players ran); and **Mono is removed in Unity 7**. The workaround on Unity 6 Mono is a `link.xml`.
+- **NOPE ran every scenario in every configuration tried**: Unity 6 Mono at Disabled, Minimal and High,
+  Unity 6 IL2CPP at Minimal and High, Unity 7 CoreCLR and Unity 7 IL2CPP. It references nothing outside the
+  core library, and no project contained a `link.xml`.
 
 ### 4.7 Unity semantics and Burst
 
 - **Destroyed objects.** After `DestroyImmediate(go)`, `go == null` is `true` and `(object)go == null` is
-  `false`. `Maybe<GameObject>.From(go).HasValue` is `true` for **both** libraries on the IL2CPP, Mono and
-  CoreCLR players (first lines of the three player reports). Neither library protects against the most
-  common Unity null today. NOPE can fix it in a Unity-specific assembly; a NuGet package may not reference
-  Unity (section 2.3). **Verdict: an opening, not yet an advantage.**
+  `false`. `Maybe<GameObject>.From(go).HasValue` is `true` for **both** libraries on all four players
+  (Unity 6 IL2CPP, Unity 6 Mono, Unity 7 CoreCLR and Unity 7 IL2CPP; first lines of the player reports).
+  Neither library protects against the most common Unity null today. While CFE as a NuGet package cannot
+  reference Unity, `unity/upm-bridge-check.sh` showed that a third-party UPM package depending on OpenUPM's
+  CFE can still ship external helpers such as `UnityMaybe.FromUnity(go)` (which returns `HasValue == false`).
+  What an external bridge cannot change is `Maybe<T>.From` itself or the fields of `Maybe<T>` / `Result<T, E>`
+  for Unity serialisation (section 2.3). **Verdict: an opening for core-type design, not for distribution.**
 - **Burst** (`results/burst-check-6000.0.85f2.md`, Burst 1.8.30): code that constructs, branches on and
   reads a `Result<int, MyEnum>` compiles, including `TryGetValue`. NOPE's operators do not
   (`BC1016: The managed function ... is not supported`, because they take delegates). The struct-functor
@@ -450,113 +603,157 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
 
 1. **Breadth and maturity**: five times the API, 41.6 M downloads, years of answers and articles.
 2. **Debugging**: `ToString()` and `Deconstruct`; NOPE prints a type name.
-3. **CoreCLR, async steps that complete synchronously**: CFE on `Task` takes the same time as NOPE
-   (65.7 against 67.8 ns on .NET 9), though it allocates 484 B.
-4. **CoreCLR with `ValueTask`**: 0 B in that same case.
-5. **Capturing lambdas**: no difference in allocation on any runtime, and none in time on Mono.
-6. **IL2CPP code size at High stripping**: CFE is 11 % smaller for the same scenarios.
-7. **Synchronous code on CoreCLR**: the gap is 2 to 7 ns per pipeline, and the hand-written baseline
-   itself varies by 2 ns between the two process setups of section 4.2.
-8. **Unity 7 desktop**: .NET 10 removes most closure allocations, so NOPE's allocation advantage with
-   closures does not exist there, with or without state overloads.
-9. **Interop**: `Task`-based .NET libraries compose with CFE without conversion.
+3. **CoreCLR, async steps that complete synchronously**: CFE on `Task` matches or edges NOPE on time (68.4
+   against 73.0 ns on .NET 9; 58.5 against 76.4 ns on Unity 7 CoreCLR), though it allocates 484 B.
+4. **CoreCLR and Unity 7 IL2CPP with `ValueTask`**: 0 B when every step completes synchronously (106 ns on
+   .NET 9, 90.9 ns on Unity 7 CoreCLR, and 134 ns on Unity 7 IL2CPP against NOPE's 95.4 ns).
+5. **Unity 7 IL2CPP speed gap is modest**: 1.3x on sync enum pipelines, 1.4x on sync-completed `ValueTask`
+   and 2.4x on `Task` (not the 23x seen on Unity 6 IL2CPP), and 0 B for CFE on `enum` and `IEquatable<T>`
+   struct errors.
+6. **NOPE's `Awaitable` backend is slower than CFE on `Task` when suspending**: on every Unity player with
+   two suspensions, CFE on `Task` beats NOPE on `Awaitable` on wall-clock time (e.g. 692 against 1,150 ns on
+   Unity 7 IL2CPP; 1,618 against 2,653 ns on Unity 6 IL2CPP), though `Task` allocates 968 to 2,658 B while
+   `Awaitable` allocates 0 B.
+7. **Worker-completed async sources**: with `DefaultConfigureAwait = true`, CFE returns to the main thread
+   in 0 of 20 off-main runs even when a `TaskCompletionSource` is completed on a pool thread; NOPE stays on
+   the worker thread in 20 of 20 runs when a `UniTaskCompletionSource` completes there or after
+   `SwitchToThreadPool()` (section 4.5).
+8. **Capturing lambdas**: equal allocation on every runtime (including 486 B on both Unity 6 and Unity 7
+   IL2CPP), and time within run-to-run spread on Mono.
+9. **IL2CPP code size at High stripping**: CFE is smaller for the same scenarios (section 4.6).
+10. **Synchronous code on CoreCLR**: the gap is 2 to 4 ns per pipeline, inside the process-setup spread of
+    section 4.2.
+11. **Unity 7 desktop (CoreCLR)**: .NET 10 removes most closure allocations (32 B), so NOPE's allocation
+    advantage with closures disappears on desktop CoreCLR.
+12. **Interop**: `Task`-based .NET libraries compose with CFE without conversion.
 
 ## 5. Value proposition for the README
 
-Proposed paragraph. Every number in it is a row of section 4.2.
+Proposed paragraph. Every number in it is a row of section 4.2, and it leads with the claims that hold on
+both Unity 6 and Unity 7.
 
-> **NOPE is a `Result<T, E>` and `Maybe<T>` library made for the runtimes Unity games actually ship on.**
+> **NOPE is a `Result<T, E>` and `Maybe<T>` library built for the runtimes Unity games ship on.**
 > Its types are plain structs and its operators plain static calls, so a pipeline of non-capturing lambdas
-> allocates nothing on Mono, IL2CPP or CoreCLR, whatever the error type. Async pipelines run on UniTask or
-> `Awaitable`: they allocate nothing and continue on the main thread. NOPE depends on nothing outside the
-> core library, so it works in stripped Mono and IL2CPP players without a `link.xml`, and as a UPM package
-> without dependencies it can be a dependency of your own packages. In an IL2CPP player a four-step async
-> flow whose steps complete synchronously costs 95 ns and 0 B with NOPE and 2,370 ns and 708 B with
-> CSharpFunctionalExtensions on `Task`; the synchronous flow with a `struct` error costs 32 ns and 0 B
-> against 395 ns and 404 B. If you write `Task`-first server code, need domain-driven-design base classes,
-> or want the widest operator set, CSharpFunctionalExtensions is the better choice; the
-> [benchmark page](#) shows every scenario on every runtime, including the ones it wins.
+> allocates nothing on Mono, IL2CPP or CoreCLR, whatever the error type — including a plain `struct` error
+> without `IEquatable<T>`, which costs 27 ns and 0 B with NOPE against 236 ns and 376 B with
+> CSharpFunctionalExtensions on Unity 7 IL2CPP (32 ns / 0 B against 441 ns / 404 B on Unity 6 IL2CPP).
+> Async pipelines on UniTask allocate 0 B even across real suspensions: on Unity 7 IL2CPP, a four-step
+> async flow costs 95 ns and 0 B on UniTask against 227 ns and 610 B with CFE on `Task` (hand-written
+> `async Task`: 104 ns / 282 B) and 134 ns / 0 B on `ValueTask`, and 380 ns / 0 B against 692 ns / 1,184 B
+> (`Task`) and 739 ns / 1,207 B (`ValueTask`) with two suspensions; on Unity 6 IL2CPP the same
+> sync-completed flow is 106 ns / 0 B against 2,474 ns / 708 B (hand-written `async Task`: 993 ns).
+> `UnityEngine.Awaitable` is also supported at 0 B, at higher CPU cost than UniTask. NOPE adds no thread
+> hops and has no global static configuration: pipelines continue where their source completes. It has zero
+> package dependencies, needs no scoped registry or third-party repackaging to be a UPM dependency, and runs
+> without a `link.xml` in stripped IL2CPP players and in Unity 6 Mono players with managed stripping (where
+> CFE's static initialiser fails at Minimal/High without one; Mono is removed in Unity 7). Capturing
+> lambdas allocate equally in both libraries (486 B per pipeline on Unity 6 and Unity 7 IL2CPP). If you
+> write `Task`-first server code, need domain-driven-design base classes, or want the widest operator set,
+> CSharpFunctionalExtensions is the better choice; the [benchmark page](#) shows every scenario on every
+> runtime, including the ones it wins.
 
 Which sentences are true when:
 
 | Claim | True today (1.4.1) | Becomes true or stronger with |
 |---|---|---|
-| "allocates nothing with non-capturing lambdas, whatever the error type" | Yes for the operators of the measured pipelines: `Ensure`, `Bind`, `Map`, `Match`, and `Where` / `Map` on `Maybe` (section 4.4). **No for `MapSafe`, `BindSafe`, `TapSafe`**, which allocate a closure internally (104 B per call on .NET 9, measured by #52) | A runtime fix from #41; the per-member table of #72 |
-| "allocates nothing" without the qualifier, as the README says now | **No**: 486 B per pipeline on IL2CPP with capturing lambdas | State-passing overloads (#81), and then only for code that uses them |
-| "async allocates nothing and continues on the main thread" | Yes on UniTask (0 B on four runtimes, 0 of 20 runs off the main thread). **Not verified on `Awaitable`** | #46, #55, and the `Awaitable` rows of the benchmark suite (#86) |
-| "works in stripped players without a `link.xml`" | Yes: IL2CPP at Minimal and High, Mono player at Minimal and High (sections 4.2 and 4.6) | The gate of #83 keeps it true |
-| "can be a dependency of your own packages" | Yes: `dependencies` is empty | The gate of #83 keeps it empty |
-| The two number pairs | Yes on the measured machine (macOS arm64). Not yet measured on Android, iOS or WebGL | The benchmark suite (#86) on a mobile target |
+| "allocates nothing with non-capturing lambdas, whatever the error type" | Yes for the operators of the measured pipelines: `Ensure`, `Bind`, `Map`, `Match`, and `Where` / `Map` on `Maybe` (section 4.4). **No for `MapSafe`, `BindSafe`, `TapSafe`**, which allocate a closure internally (104 B per call on .NET 9, measured by #52) | #99 (runtime fix); the per-member table of #72 |
+| "allocates nothing" without the qualifier, as the README says now | **No**: 486 B per pipeline on Unity 6 and Unity 7 IL2CPP with capturing lambdas | State-passing overloads (#81), and then only for code that uses them |
+| "async on UniTask allocates 0 B; `Awaitable` allocates 0 B at higher CPU cost" | Yes on all four Unity players (section 4.5). Timing claims apply to **UniTask only** (`Awaitable` is 745 to 1,721 ns sync-completed and slower than CFE `Task` when suspending) | Sync fast path on UniTask (#82); ongoing suite (#86) |
+| "no thread hops, no global static configuration; continues where its source completes" | Yes (section 4.5). Must **not** say "continues on the main thread": a worker-completed `UniTaskCompletionSource` stays off the main thread in 20 of 20 runs | Keep wording exact; document in migration guide (#87) |
+| "works without a `link.xml` in stripped players" | Yes: IL2CPP Minimal and High (Unity 6 and Unity 7), Unity 6 Mono Disabled/Minimal/High, Unity 7 CoreCLR (section 4.6). Scope the CFE failure explicitly to Unity 6 Mono with non-default stripping | The gate of #83 keeps it true |
+| "zero dependencies, no scoped registry or repackaging needed" | Yes: `dependencies` is empty. Do **not** claim no UPM package can depend on CFE (section 2.3) | The gate of #83 keeps `dependencies` empty |
+| The number pairs | Yes on the measured machine (macOS arm64) for the named Unity version. Not yet measured on Android, iOS or WebGL | The benchmark suite (#86) on a mobile target |
 | "the benchmark page shows every scenario" | **No**: the README has two charts from January 2025 without runtime, version or method | The benchmark suite (#86) and the README issue (#92) |
 
 Sentences the README must **not** use, because the measurements contradict them: "faster than
-CSharpFunctionalExtensions" without naming a runtime, "smaller builds" without naming the stripping level,
-"zero-allocation" without the lambda style, "Burst-compatible" without "types only", and any comparison of
-debugging experience.
+CSharpFunctionalExtensions" without naming a runtime and Unity version, "smaller builds" without naming the
+stripping level, "zero-allocation" without the lambda style, "continues on the main thread" as a property of
+NOPE, "no Unity package can depend on CFE", "UniTask or `Awaitable`" next to UniTask timing numbers,
+"Burst-compatible" without "types only", and any comparison of debugging experience.
 
 ## 6. Differentiators, ranked by user value against cost
 
-"Have" means it is true of 1.4.1 and needs protecting. Target versions are proposals; the roadmap of #41
-decides the sequence. The issues are listed in section 6.4.
+"Have" means it is true of 1.4.1 and needs protecting. Note on versions: this section keeps the 1.5.0 / 1.6.0
+targets recorded in issues #81–#93 for additive improvements, **and** records what the corrected Unity 7
+numbers imply for the maintainer's decision on 2026-12-08 that **NOPE 2.0 is a from-zero redesign with no
+backward-compatibility constraint** (#121).
+
+The strategic shift after the Unity 7 IL2CPP, UPM bridge, thread-affinity and `Awaitable` checks:
+- **Performance alone is no longer a 25x moat.** On Unity 7 IL2CPP NOPE is still ahead in every row and
+  uniquely 0 B across async suspensions and plain `struct` errors, but 1.3x to 2.4x speed gaps mean CFE is
+  "fast enough" for many teams.
+- **Distribution is not a moat.** A third-party UPM package over OpenUPM's CFE compiles and runs in Unity 6
+  and Unity 7.
+- **Therefore, allocation-free IL2CPP performance is table stakes, not the whole reason to exist.** The
+  differentiators that survive into Unity 7 and justify a 2.0 redesign are those that require **owning the
+  core types and operators**: Unity-first core design (destroyed-object safety, Unity serialisation, a
+  lightweight built-in error model, clean cancellation), state-passing overloads across the whole core API,
+  and first-party analyzers.
 
 ### 6.1 Reasons to choose NOPE
 
 | Rank | Differentiator | User value | Cost | Status | Evidence (section 4) |
 |---:|---|---|---|---|---|
-| 1 | **Allocation-free pipelines on every Unity runtime (#81)**, including pipelines that need context (state-passing overloads), enforced by an allocation gate | Very high: garbage is the first performance concern on the Boehm collector, which every non-desktop platform keeps | Medium: about 40 generated overloads for tier A, plus tests | Half: 0 B with non-capturing lambdas today; with capturing lambdas NOPE allocates as much as CFE | IL2CPP: 106 ns and 486 B with closures, 28 ns and 0 B with state overloads. CFE boxes a struct error at 404 B per operation and has context overloads for six families only |
-| 2 | **Unity-native async (#82)**: UniTask or `Awaitable`, 0 B, continues on the main thread | Very high: every network, asset and save flow is async | Medium: sync-completed fast path, a working `Awaitable` backend (#46, #55), cancellation semantics (#59) | Have (UniTask); `Awaitable` unproven | IL2CPP: 95 ns / 0 B against 2,370 ns / 708 B when steps complete synchronously, 478 ns / 0 B against 1,487 ns / 2,658 B with real suspensions. CFE's default leaves the main thread in 20 of 20 runs |
-| 3 | **Runs in stripped and AOT builds without configuration; small at default stripping (#83)** | High on mobile and consoles | Small: CI jobs on the player infrastructure of #43 / #75 | Have; unprotected | CFE's `Result` extensions throw in a Mono player with managed stripping (levels Minimal and High); NOPE runs. IL2CPP at the default level: NOPE adds 2.0 MB, CFE 4.9 MB |
-| 4 | **UPM-native (#83, #92)**: no dependencies, can be a dependency of other packages, may use Unity APIs | High for package authors, medium for games | Small: keep `dependencies` empty, document it | Have | Unity 7 NuGet policy (section 2.3) |
-| 5 | **Analyzers shipped in the package (#84)**: ignored `Result`, unchecked `Value`, capturing lambda where a state overload exists | High: catches the bug class the library exists to prevent, and makes rank 1 discoverable | Medium to large | Missing | CFE has only an unofficial analyzer with one rule family |
-| 6 | **Unity semantics (#85)** in a `NOPE.Unity` assembly: `Maybe` that treats a destroyed `UnityEngine.Object` as `None`, a serialisable optional with an inspector drawer | Medium to high for gameplay code | Medium | Missing | Both libraries report a value for a destroyed object on all three player runtimes; a NuGet package may not reference Unity |
-| 7 | **Published cross-runtime benchmarks (#86)**, including the rows CFE wins | Medium: credibility of every claim above | Medium: the experiment is the prototype | Prototype | Section 8 |
+| 1 | **Allocation-free pipelines on every Unity runtime (#81)**, including pipelines that need context (state-passing overloads), enforced by an allocation gate | Very high: garbage is the first performance concern on the Boehm collector, which every non-desktop platform keeps in Unity 7 | Medium: about 40 generated overloads for tier A, plus tests | Half: 0 B with non-capturing lambdas today; with capturing lambdas NOPE allocates 486 B on both Unity 6 and Unity 7 IL2CPP, same as CFE | Unity 7 IL2CPP: 89.2 ns / 486 B with closures becomes 23.5 ns / 0 B (ref state) or 26.5 ns / 0 B (tuple state); Unity 6 IL2CPP: 97.6 ns / 486 B -> 26.8 / 29.5 ns / 0 B. CFE boxes a plain `struct` error (no `IEquatable<T>`) at 376–404 B and has `TContext` for six families only |
+| 2 | **0 B UniTask-native async (#82)**, with no hidden thread hops or global static settings (`Awaitable` also 0 B, at higher CPU cost) | High on Unity 6 and Unity 7 IL2CPP: avoids 610–2,658 B per async flow on `Task` and 1,207 B on suspending `ValueTask` | Medium: contract-keeping sync fast path for UniTask (per-backend hook in generator), cancellation semantics (#59, #105) | Have (UniTask and `Awaitable` both compile and measured); fast path prototyped | Unity 7 IL2CPP: 95.4 ns / 0 B vs CFE `Task` 227 ns / 610 B and `ValueTask` 134 ns / 0 B (sync-completed); 380 ns / 0 B vs 692 / 1,184 B and 739 / 1,207 B (suspending). Unity 6 IL2CPP: 106 vs 2,474 ns (`Task` baseline 993 ns). Note: NOPE does not marshal worker-completed sources to the main thread (section 4.5) |
+| 3 | **Core-level Unity semantics (#85, #110 for 2.0)**: destroyed-object-aware `Maybe`, Unity-serialisable `Result`/`Maybe` with property drawers | High — and **a durable moat in 2.0** when built into the core types rather than only as external helpers | Medium (1.x `NOPE.Unity` assembly); core redesign in 2.0 (#110, #121) | Missing | Both libraries return `HasValue == true` for a destroyed `GameObject` on all four players. An external UPM bridge can add wrapper helpers over OpenUPM CFE, but cannot change CFE's `Maybe<T>` / `Result<T, E>` fields or constructors (section 2.3) |
+| 4 | **Analyzers shipped in the package (#84)**: ignored `Result`, unchecked `Value`, capturing lambda where a state overload exists, destroyed `UnityEngine.Object` misuse | High: prevents the bug class the library exists for, and makes allocation-free and Unity-safe usage discoverable | Medium to large | Missing | CFE has only an unofficial analyzer with one rule family (last pushed 2024-07) and no Unity rules |
+| 5 | **Zero-config AOT/stripping and small default IL2CPP footprint (#83)** | Medium to high on Unity 6 (Mono + IL2CPP); narrower in Unity 7 (Mono removed, High stripping ties) | Small: CI jobs on the player infrastructure of #43 / #75, gated on exact section sizes | Have; unprotected | CFE throws in Unity 6 Mono with non-default stripping (Minimal/High); does not occur on IL2CPP. Default IL2CPP stripping: NOPE smaller; High stripping: CFE slightly smaller (section 4.6) |
+| 6 | **Clean UPM packaging with zero dependencies (#83, #92)** | Medium (convenience, **not** a moat): no scoped registry, no third-party UnityNuGet repackaging | Small: keep `dependencies` empty | Have | Section 2.3: a UPM package *can* depend on OpenUPM's CFE, so distribution alone does not separate the two |
+| 7 | **Published cross-runtime benchmarks (#86)**, including Unity 6 and Unity 7 IL2CPP and the rows CFE wins | Medium: credibility of every claim above | Medium: the experiment is the prototype | Prototype | Section 8 |
 | 8 | **A paved migration path from CFE (#87)**: guide, interop sample, later a code fix | Medium: lowers the cost of switching | Small (guide, sample) | Missing | Section 9 |
 | 9 | **Ecosystem adapters (#88)**: R3 first, MemoryPack second; VContainer and MessagePipe as samples only | Medium, unproven | Medium each | Missing | Not measured. `R3.Result` and `R3.Unit` collide with NOPE's names today |
-| 10 | **C# 15 union pattern (#89)** on `Result` and `Maybe` | Future | Small | Blocked until Unity ships C# 15 | Section 2.4 |
+| 10 | **C# 15 union pattern (#89)** on `Result` and `Maybe` | Future | Small (needs `IUnionMembers` or 2.0 `Value` redesign) | Blocked until Unity ships C# 15 | Section 2.4 |
 
 ### 6.2 Reasons to choose CFE today that NOPE should remove
 
 | Rank | Deficit | Cost | Note |
 |---:|---|---|---|
-| 1 | No `ToString()`, `[DebuggerDisplay]` or `Deconstruct` (#90): `Debug.Log(result)` prints a type name | Small | The best value for cost in this document; listed in #62 as an open decision |
-| 2 | Missing everyday operators (#91): `TapError`, `Check`, `Ensure` with an error factory, `GetValueOrDefault` on `Result`, a few `Maybe` helpers | Small to medium | Section 7.1; everything else in CFE's surface is skipped on purpose |
+| 1 | No `ToString()`, `[DebuggerDisplay]` or `Deconstruct` (#90): `Debug.Log(result)` prints a type name | Small | The best value for cost in this document; updates the pinned `ToString()` output of #52 (#62 item 7) |
+| 2 | Missing everyday operators (#91): `TapError`, `Check`, `EnsureWith` (`Ensure` with an error factory under its own name so `Ensure(pred, null/default)` does not break), `GetValueOrDefault` on `Result`, a few `Maybe` helpers | Small to medium | Section 7.1; everything else in CFE's surface is skipped on purpose |
 | 3 | The README claims "zero-allocation" without qualification and shows charts without method (#92) | Small | True only for non-capturing lambdas until rank 1 above lands |
-| 4 | The `Awaitable` backend has never been compiled in the configurations users are told to use (#46, #55) | Bugs #46 and #55 | Half of differentiator 2 is a claim, not a fact, until they are fixed |
+| 4 | `Awaitable` backend build/test gaps (#55) and lack of published `Awaitable` measurements | Small (#46 already merged on `develop`) | `Awaitable` now compiles with UniTask and is measured in this document (0 B, 7–16x slower than UniTask); #55 remains for the test project |
 
 ### 6.3 Rejected, with the measurement that rejected it
 
 | Thesis | Verdict | Why |
 |---|---|---|
-| Delegate-free struct-functor overloads as a general API ("inline everywhere") | **Rejected** | They help only where a JIT can devirtualise and inline: 4.5 ns against 11.7 ns on .NET 9, 6.2 ns against 11.5 ns on Unity 7 CoreCLR. Even there the JIT inlines a delegate by itself when its call site sees a single lambda (6.5 ns). On the Mono player (75.5 ns against 71.0 ns) and on IL2CPP (28.8 ns against 27.9 ns) they are not faster than a cached delegate. They need explicit type arguments at every call and cannot take a lambda. One generic parameter more per call site also means more instantiations on IL2CPP |
+| Delegate-free struct-functor overloads as a general API ("inline everywhere") | **Rejected** | They help only where a JIT can devirtualise and inline: 4.6 ns against 12.2 ns on .NET 9, 6.4 ns against 11.7 ns on Unity 7 CoreCLR. Even there the JIT inlines a delegate by itself when its call site sees a single lambda. On the Unity 6 Mono player (79.4 against 73.7 ns), Unity 6 IL2CPP (28.3 against 28.6 ns) and Unity 7 IL2CPP (23.3 against 24.8 ns) they are not faster than a cached delegate. They need explicit type arguments at every call, cannot take a lambda, and add a generic parameter per call site on IL2CPP |
 | "Burst-compatible" as a headline | **Narrowed** | The types already are: Burst 1.8.30 compiles code that builds and reads a `Result<int, MyEnum>`. The operators are not (`BC1016`, delegates), and only struct functors would fix that. Demand for railway pipelines inside Burst jobs is unproven; document the type-level compatibility, test it (#93), and add operators only on request |
-| "Faster than CFE" as a headline on CoreCLR | **Rejected as a headline** | True but small: 1.2 times on Unity 7 CoreCLR for synchronous code, and CFE on `Task` matches NOPE's time when async steps complete synchronously (62 ns against 61 ns), at the price of 484 B. The honest CoreCLR claim is "no allocation", not "faster" |
-| "Smaller IL2CPP code" in general | **Rejected at high stripping** | At the default level NOPE's footprint is 2.4 times smaller. At the High level only the code a game uses remains, and CFE is 11 % smaller (266 kB against 299 kB) |
+| "Faster than CFE" as a headline on CoreCLR or as a 25x headline for Unity 7 | **Rejected as a headline** | On CoreCLR the sync gap is 2 to 4 ns and CFE `Task` matches or edges NOPE on sync-completed async time (at 484 B). On Unity 7 IL2CPP the 23x Unity 6 IL2CPP async gap shrinks to 2.4x (`Task`) and 1.4x (`ValueTask`, 0 B sync-completed). The honest cross-version headline is **0 B allocation** (async, struct errors, state-passing), not a Unity 6 `Task` multiplier |
+| "Continues on the main thread" as a property of NOPE | **Rejected** | Measured in `ThreadAffinity.cs`: `AsUniTask()` captures the context (0/20 off-main), whereas a `UniTaskCompletionSource` completed on a worker thread or `SwitchToThreadPool()` leaves NOPE off the main thread in 20 of 20 runs. CFE with `DefaultConfigureAwait = true` returns in 0 of 20 |
+| "No Unity package can depend on CFE" as a distribution moat | **Rejected** | `unity/upm-bridge-check.sh` resolved, compiled and ran a UPM package depending on OpenUPM's `org.nuget.csharpfunctionalextensions` in both Unity 6000.0.85f2 and Unity 7000.0.0a23 with no `MSBU0006`/`MSBU0007` |
+| "Smaller IL2CPP code" in general | **Rejected at high stripping** | At Minimal (default) stripping NOPE's footprint is smaller; at High stripping only used code remains and CFE is slightly smaller (section 4.6) |
 | Debugging experience as a differentiator | **Rejected**: NOPE is behind | Deficit 1 |
 
 ### 6.4 Issues
 
 One issue per item, each part of #40 and referring to #45, with a target version and acceptance criteria
-that contain a measurable claim. None of them is a breaking change.
+that contain a measurable claim. Almost all items are purely additive: **#91** uses a distinct name
+(`EnsureWith`) specifically so existing `Ensure(pred, null/default)` calls do not break (`results/ensure-error-factory-overload.md`),
+while **#90** changes `ToString()` output that #52 currently pins (#62 item 7, requiring test updates and
+maintainer approval if `ToString()` text is treated as contract).
 
 | Issue | Item | Target | Table |
 |---|---|---|---|
 | #81 | State-passing overloads for the tier A operators, allocation gate | 1.5.0 | 6.1 rank 1 |
-| #82 | Synchronous fast path for the async operators | 1.5.0 | 6.1 rank 2 |
-| #83 | Stripping, AOT and code-size gate | CI only; before 1.5.0 | 6.1 ranks 3 and 4 |
-| #84 | Analyzers shipped in the package | 1.6.0 | 6.1 rank 5 |
-| #85 | `NOPE.Unity`: destroyed-object-aware `Maybe`, serialisable optional | 1.6.0 | 6.1 rank 6 |
+| #82 | Contract-keeping synchronous fast path for UniTask async operators | 1.5.0 | 6.1 rank 2 |
+| #83 | Stripping, AOT and section-size code-size gate | CI only; before 1.5.0 | 6.1 ranks 5 and 6 |
+| #84 | Analyzers shipped in the package | 1.6.0 | 6.1 rank 4 |
+| #85 | `NOPE.Unity`: destroyed-object-aware `Maybe`, serialisable optional | 1.6.0 (core redesign in 2.0 via #110) | 6.1 rank 3 |
 | #86 | Head-to-head benchmark suite and published results | repository only; first publication with 1.5.0 | 6.1 rank 7 |
 | #87 | Migration guide and interop sample for CFE users | 1.5.0 | 6.1 rank 8 |
 | #88 | Ecosystem adapters: R3, MemoryPack; samples for VContainer and MessagePipe | 1.6.0 and later | 6.1 rank 9 |
 | #89 | C# 15 union pattern on `Result` and `Maybe` | blocked until Unity ships C# 15 | 6.1 rank 10 |
-| #90 | `ToString()`, `[DebuggerDisplay]`, `Deconstruct` | 1.5.0 | 6.2 rank 1 |
-| #91 | Parity operators: `TapError`, `Check`, `Ensure` with an error factory, `GetValueOrDefault`, `Maybe` helpers | 1.5.0 | 6.2 rank 2 |
+| #90 | `ToString()`, `[DebuggerDisplay]`, `Deconstruct` (updates pinned `ToString()` output) | 1.5.0 | 6.2 rank 1 |
+| #91 | Parity operators: `TapError`, `Check`, `EnsureWith`, `GetValueOrDefault`, `Maybe` helpers | 1.5.0 | 6.2 rank 2 |
 | #92 | README: value proposition, qualified claims, "where CFE is as good or better" | with the next release | 6.2 rank 3 |
 | #93 | Burst: document and test type-level compatibility | 1.5.0 (documentation and a test) | 6.3 |
 
 Existing issues that carry part of a differentiator, with the evidence of this document added as comments:
-#41 (roadmap; UniTask detection through `versionDefines`), #46 and #55 (`Awaitable` backend), #62 (items 6,
-7, 8 and 12), #72 (allocation suite).
+#41 (roadmap), #46 (merged on `develop`) and #55 (`Awaitable` test project), #62 (items 6, 7, 8 and 12),
+#72 (allocation suite), #104 (`versionDefines` UniTask detection), #105 (cancellation token state-passing),
+and #121 (NOPE 2.0 product direction research).
 
 ## 7. Feature-parity policy
 
@@ -573,7 +770,7 @@ instantiates with value types becomes separate native code on IL2CPP.
 | `Deconstruct` | `var (ok, value, error) = result;` | members |
 | `TapError` | The most common missing operator: log the failure and keep going | all shapes (tier A) |
 | `Check` | Run a `Result`-returning step for its failure only, keep the original value | all shapes (tier A) |
-| `Ensure` with an error factory (`Func<T, E>`) | Error messages that mention the value, without building them on the success path | sync + async source |
+| `EnsureWith` (`Ensure` with an error factory `Func<T, E>`, under its own name) | Error messages that mention the value, without building them on the success path. Not an `Ensure` overload: next to `Ensure(predicate, E error)`, existing calls with `null` or `default` as the error stop compiling (`CS0121`) or, if the overload is declared in a nearer namespace, silently bind to it and throw `NullReferenceException` on the failure path (`results/ensure-error-factory-overload.md`) | sync + async source |
 | `GetValueOrDefault` on `Result` | Exists on `Maybe` only | sync |
 | `Maybe`: `TapNoValue`, `AsNullable`, `Flatten`, `ToList` | Small, sync only | sync |
 | State-passing overloads (CFE: `TContext`) on tier A | Section 4.4; CFE has them for six families, NOPE can have them for all of tier A | sync + async source |
@@ -601,17 +798,27 @@ instantiates with value types becomes separate native code on IL2CPP.
    plausible, the async-source shape with a synchronous delegate. A user can always `await` and continue
    synchronously; nobody can work around an operator that is missing entirely.
 3. **Backends are generated, not hand-copied.** The UniTask and `Awaitable` files must come from one
-   template (a dev-time generator with its output checked in). Bugs #46 and #51 are both drift between
-   hand-maintained copies.
+   template (a dev-time generator with its output checked in). Bugs #46 and #51 were both drift between
+   hand-maintained copies. The template needs a per-backend hook for fast paths: UniTask exposes synchronous
+   completion via `UniTask.Status`, whereas `Awaitable` has no cheap equivalent (#82).
 4. **Admission test for a new operator.** It (a) exists in CFE or was requested in an issue, (b) cannot be
    written as a composition of at most two existing operators, (c) comes with an allocation test and
    (d) reports its IL2CPP size delta from the size job (section 8.1). An operator that fails (b) goes into
    the documentation as a recipe.
 5. **Size budget.** The reference scenario of section 4 must not grow by more than 10 % of NOPE's own
-   footprint per minor release without an explicit decision. Section 4.6 gives the starting numbers.
+   footprint per minor release without an explicit decision. Section 4.6 gives the starting numbers. The
+   budget is measured on the byte-exact section sizes of `GameAssembly.dylib` (`unity/sizes.sh`: the sum of
+   the sections with content, and the two code sections), not on the file size: the file and its segments
+   grow in 16 kB pages on arm64 macOS, so a file-size delta can jump by 16,384 B without any change to the
+   library. A budget smaller than about 20 kB is meaningless on the file size.
 6. **No new generic parameter without need.** Struct-functor overloads (`TFunc : struct, IFunc<...>`)
    multiply instantiations per call site and bought nothing on Mono or IL2CPP (section 4.3). They stay out
    of the general API.
+7. **No overload that a `null` or `default` argument can select.** Two overloads of one name may not differ
+   only in a parameter of type `E` against a delegate (or any reference type) in the same position: a call
+   with `null` or `default` there is ambiguous, or binds to whichever overload is in the nearer namespace.
+   Such an operator gets its own name (`EnsureWith`, rule found in #91). A compile test with `null` and
+   `default` for every such position is part of the admission test.
 
 ## 8. Head-to-head benchmark plan
 
@@ -625,11 +832,11 @@ catalogue); the player part builds on the runners of #43 and #75.
 
 | Dimension | Values |
 |---|---|
-| Libraries | NOPE at the commit under test; CFE pinned by version (3.7.0 today), in the asset each runtime would really load (`netstandard2.0` on Unity 6, `net8.0` on CoreCLR); a hand-written baseline for every scenario |
-| Runtimes | .NET CoreCLR (console, BenchmarkDotNet); Unity 6 LTS Mono player; Unity 6 LTS IL2CPP player; Unity 7 CoreCLR player; Unity 7 IL2CPP player once the suite is stable there |
+| Libraries | NOPE at the commit under test; CFE pinned by version (3.7.0 today), in the asset each runtime would really load (`netstandard2.0` on Unity 6, `net8.0` on CoreCLR and Unity 7 IL2CPP); a hand-written baseline for every scenario |
+| Runtimes | .NET CoreCLR (console, BenchmarkDotNet); Unity 6 LTS Mono player; Unity 6 LTS IL2CPP player; Unity 7 CoreCLR player; Unity 7 IL2CPP player (already running in `run-all.sh`) |
 | Platforms | Desktop arm64 and x64 for every runtime. One mobile IL2CPP target (Android arm64) and WebGL before any claim is made about them; neither has been measured yet |
-| Scenarios | The six of the experiment (sync with four error payloads and three success mixes, `Maybe`, async completed synchronously, async with real suspensions, thread affinity), plus the `Awaitable` backend once it compiles (#46, #55) |
-| Metrics | Time per operation (median and minimum), managed bytes per operation, IL2CPP code size per stripping level, and a pass/fail smoke run per stripping level |
+| Scenarios | The six of the experiment (sync with four error payloads and three success mixes, `Maybe`, async completed synchronously, async with real suspensions, thread affinity across `Task.Run`, completion sources and `SwitchToThreadPool`), including the `Awaitable` backend in all Unity players |
+| Metrics | Time per operation (median and minimum), managed bytes per operation, IL2CPP section and code sizes (`size -m`) per stripping level, and a pass/fail smoke run per stripping level |
 
 Scenario rules, to prevent overfitting:
 
@@ -674,7 +881,8 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 3. Versions, hardware, date and the commit of the suite in the header; raw CSV committed next to the table.
 4. Ratios are quoted only when they are larger than the spread between median and minimum.
 5. A regression gate in CI on allocations (exact: 0 B must stay 0 B; the per-member suite is #72) and on
-   IL2CPP size (10 %); timing regressions are reported, not gated, until a quiet runner exists.
+   IL2CPP section sizes (10 %, measured byte-exact via `size -m` rather than 16 kB page-rounded file size);
+   timing regressions are reported, not gated, until a quiet runner exists.
 
 ## 9. Migrating from CSharpFunctionalExtensions
 
@@ -700,7 +908,7 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 | `Maybe`: `Bind`, `Map`, `Match`, `Where`, `Select`, `SelectMany`, `Tap`, `Or`, `GetValueOrDefault`, `GetValueOrThrow`, `Execute`, `ExecuteNoValue`, `ToResult`, `TryFind`, `TryFirst`, `TryLast`, `Choose` | same names | NOPE adds `OrElse`, `Finally` |
 | `Maybe`: `TapNoValue`, `AsNullable`, `Flatten`, `ToList`, `ToInvertedResult`, `ToUnitResult`, `AsMaybe`, `Deconstruct` | not yet | Parity list, section 7.1 |
 | `Task<Result<T, E>>` chains, `ValueTask` chains | `UniTask<Result<T, E>>` or `Awaitable<Result<T, E>>` chains | Bridge existing tasks with `task.AsUniTask()` |
-| `Result.Configuration.DefaultConfigureAwait` | nothing to configure | UniTask and `Awaitable` continue on the player loop |
+| `Result.Configuration.DefaultConfigureAwait` | nothing to configure, and nothing that changes threads | A NOPE pipeline continues where its source completes: on the main thread for player-loop sources and for `task.AsUniTask()`, which captures the context; on a worker thread when the source completes there (section 4.5) |
 | `ValueObject`, `Entity`, `WithTransactionScope`, JSON converters | none | Out of scope by policy |
 
 ### 9.2 Behaviour differences that a search-and-replace will not catch
@@ -710,7 +918,7 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 | `default(Result<T, E>)` | success with `default(T)` | failure with `default(E)` |
 | Failure with a `null` or empty-string error | throws | allowed |
 | Reading `Value` of a failure | throws `ResultFailureException<E>` | throws `InvalidOperationException` |
-| Continuation after real async work | thread pool by default (`ConfigureAwait(false)`) | Unity main thread |
+| Continuation after real async work | thread pool by default (`ConfigureAwait(false)`); the main thread with `DefaultConfigureAwait = true`, whatever thread completed the source | where the source completed: the main thread for player-loop sources and `AsUniTask()`; a worker thread for a `UniTaskCompletionSource` completed there or after `SwitchToThreadPool()` |
 | `result.ToString()` | `Success(42)` / `Failure(error)` | type name, until #90 lands |
 | `Maybe<T>.From(destroyedUnityObject)` | has a value | has a value (both wrong for Unity; section 4.7) |
 
@@ -721,8 +929,9 @@ one-line methods (`ToNope()`, `ToCfe()` for `Result<T, E>`, `Result<T>`, `UnitRe
 `Task<Result<T, E>>` to `UniTask<Result<T, E>>`). They must not make `com.kwanjoong.nope` depend on CFE:
 
 1. **Ship them as a UPM sample** (`Samples~/CSharpFunctionalExtensionsInterop`). The code only enters a
-   project that imports the sample, and that project already has CFE. This works on every Unity version,
-   including Unity 7, where a UPM package may not import a NuGet package at all.
+   project that imports the sample, and that project already has CFE, however it got there (OpenUPM,
+   a copied DLL, or Unity 7's NuGet restore of the project itself). `com.kwanjoong.nope` itself keeps an
+   empty `dependencies` list.
 2. Do **not** use an optional assembly that is switched on by `versionDefines`: `versionDefines` detects
    UPM packages, and CFE normally arrives as a DLL (UnityNuGet or a manual copy), so the switch would be
    unreliable. An assembly definition with a *define constraint* that the user sets by hand is acceptable
@@ -733,46 +942,66 @@ one-line methods (`ToNope()`, `ToCfe()` for `Result<T, E>`, `Result<T>`, `UnitRe
 A code fix that rewrites CFE call sites to NOPE belongs to the analyzer package (#84), again without
 a runtime dependency.
 
-## 10. What this changes for the roadmap (#41)
+## 10. What this changes for the roadmap (#41) and NOPE 2.0 (#121)
 
-1. **Optimise and gate on IL2CPP and Mono players, not on CoreCLR.** Unity 7 does not move mobile, console
-   or web builds off IL2CPP and Boehm. CoreCLR is the runtime where NOPE's advantage is smallest and where
-   the runtime itself removes the costs NOPE avoids: on Unity 7 (.NET 10) the closure pipeline allocates
-   32 B and runs as fast as the closure-free one. A budget set on the BenchmarkDotNet project in `dotnet/`
-   would optimise for the wrong machine; it is a regression tripwire, the player numbers are the product.
-2. **State-passing overloads before anything exotic.** They are worth 3.8 times on IL2CPP and 5.9 times on
-   the Mono player for code that needs context, and CFE has started to add them (3.7.0, six families).
-   The window in which "allocation-free pipelines" is NOPE's claim alone closes if CFE finishes first.
-3. **Do not build struct-functor operators into the general API.** They are no faster than a cached
-   delegate on IL2CPP and Mono (section 4.3), CoreCLR inlines delegates by itself in the favourable case,
-   and they add a generic parameter per call site. Keep them as the known answer if Burst operators are
-   ever requested.
-4. **The async operators cost 2.2 times a hand-written `async UniTask` method** when nothing suspends
-   (95 against 43 ns on IL2CPP). The fast path brings that to 1.45 times. It adds 1 to 5 % when the source
-   is pending on Unity's runtimes, so it needs the gate described in its issue, not a blanket rewrite.
-5. **The `Awaitable` backend is half of the async claim and has never compiled** in the configurations the
-   README describes (#46, #55). No `Awaitable` number exists. Fix and measure before 1.5.0 repeats the claim.
-6. **Code size is the price of every new operator.** The reference scenario costs 2.0 MB of native code at
-   IL2CPP's default stripping level. The parity policy (section 7) is built around that: one result type,
-   tiers, generated backends, a size budget per release.
-7. **Every differentiator in this document is additive.** 1.5.0 and 1.6.0 can deliver the positioning
-   without waiting for the breaking decisions of #58, #59 and #62. Proposed order: 1.5.0 for debugging
-   output, state-passing overloads, parity operators, the fast path, README and benchmark page, migration
-   guide; 1.6.0 for analyzers, `NOPE.Unity` and the first adapter.
-8. **Two opinions on open breaking decisions**, from the migration point of view:
-   `default(Result<T, E>)` as a failure (#62 item 6) is the opposite of CFE and the safer of the two; keep
-   it and document it. `Maybe<T>.From(destroyedObject)` (#62 item 8) can be solved without a breaking
-   change by an explicit API in a Unity-specific assembly plus an analyzer; changing `From` itself would
-   put a type test into every call and a `UnityEngine` reference into the core.
-9. **UniTask detection through `versionDefines`** (#41, question 2) is also a positioning item: CFE in
-   Unity needs a scoped registry, a `link.xml` under stripping and a global `ConfigureAwait` switch; NOPE
-   should need one command and no define.
+1. **Performance and UPM packaging alone do not give NOPE a durable reason to exist next to CFE in Unity 7.**
+   That is the main conclusion of the corrected measurements. On Unity 7 IL2CPP, CoreCLR's class library
+   collapses the 23x Unity 6 `Task` gap to 2.4x against `Task` and 1.4x against `ValueTask` (0 B when
+   sync-completed), and a third-party UPM bridge over OpenUPM's CFE compiles and runs in Unity 7 with no
+   `MSBU0006` error. Allocation-free execution on IL2CPP (0 B async across suspensions, 0 B struct errors,
+   0 B with state-passing overloads) remains real and worthwhile, **but it is table stakes, not the whole
+   product**. For the maintainer's from-zero 2.0 redesign (#121, with no backward-compatibility constraint),
+   NOPE must differentiate on things an external wrapper around CFE cannot build: core types engineered for
+   Unity (destroyed-object safety, Unity serialisation, a ready-made lightweight `Error` struct, clean
+   cancellation, single-namespace ergonomics, and shipped Roslyn analyzers).
+2. **Optimise and gate on IL2CPP players (both Unity 6 and Unity 7), not on CoreCLR.** Unity 7 does not
+   move mobile, console or web builds off IL2CPP and Boehm. CoreCLR is the runtime where NOPE's advantage is
+   smallest and where .NET 10 removes closure allocations (32 B). On both Unity 6 and Unity 7 IL2CPP,
+   capturing lambdas still allocate 486 B per pipeline. A budget set on BenchmarkDotNet in `dotnet/` is a
+   regression tripwire; the player numbers are the product.
+3. **State-passing overloads remain the best additive win across both Unity 6 and Unity 7 IL2CPP.** They
+   eliminate 486 B per pipeline on both versions and cut 3.6x to 3.8x off the time with reference-type state
+   (and stay 0 B with a `ValueTuple` state at ~26–30 ns). CFE has had `TContext` overloads since 3.6.0 (six
+   families in 3.7.0); covering the whole core API closes the gap before CFE finishes.
+4. **Do not build struct-functor operators into the general API.** They are no faster than a cached
+   delegate on Unity 6 IL2CPP, Unity 7 IL2CPP or Unity 6 Mono (section 4.3), CoreCLR inlines delegates by
+   itself in the favourable case, and they add a generic parameter per call site. Keep them as the known
+   answer only if Burst operators are ever requested.
+5. **The contract-keeping sync fast path (#82) is worth shipping on UniTask behind a gate.** NOPE's async
+   operators cost 2.2x to 2.3x a hand-written `async UniTask` method when nothing suspends (106 vs 48.5 ns on
+   Unity 6 IL2CPP; 95.4 vs 41.3 ns on Unity 7 IL2CPP). Keeping the `try`/`catch -> UniTask.FromException`
+   contract, the fast path cuts ~32 % on both IL2CPP versions (to 1.48x–1.57x baseline) and ~22–28 % on
+   CoreCLR, while adding 3–6 % on Unity players when suspending. `Awaitable` has no cheap equivalent, so the
+   backend generator needs a per-backend hook (section 7.3 rule 3).
+6. **`Awaitable` is now measured — and its CPU cost changes how it is positioned.** `NOPE_AWAITABLE` compiles
+   alongside `NOPE_UNITASK` (#46 merged on `develop`) and allocates 0 B on all four Unity players, but it is
+   7.8x to 16x slower than UniTask when sync-completed (745 ns on Unity 7 IL2CPP, 1,721 ns on Unity 6 IL2CPP)
+   and slower than CFE on `Task` when suspending. Keep UniTask as the performance-first async backend and
+   document `Awaitable` honestly as zero-allocation with Unity's built-in async primitive at higher CPU cost.
+7. **Code size must be gated on byte-exact section sizes, not page-rounded file sizes.** On arm64 macOS,
+   `GameAssembly.dylib` grows in 16 kB pages, which is larger than #90's 1 % budget and half of a 10 %
+   budget at High stripping. Gate on `size -m` section/code bytes (`unity/sizes.sh`), and keep the parity
+   rules of section 7 (one result type, tiers, generated backends, `EnsureWith` instead of ambiguous
+   error-factory overloads).
+8. **1.x additivity vs 2.0 redesign.** In the 1.x line, #81–#89 and #91–#93 are purely additive once #91
+   uses `EnsureWith` (preventing silent `NullReferenceException` / `CS0121` on `Ensure(pred, null/default)`),
+   with the single caveat that #90 updates the `ToString()` text pinned by #52 (#62 item 7). For **2.0**
+   (#121), the no-compatibility-constraint decision removes the 1.x workarounds: `Maybe<T>.From` can be
+   designed for Unity objects directly (#110), `Result` can become a single namespace / static helper (#111),
+   `Awaitable` can move to its own assembly (#112), and the C# 15 union member layout (#89) does not have to
+   work around a pre-existing `T Value` property.
+9. **Two opinions that carry from 1.x into 2.0**: keep `default(Result<T, E>)` as a failure (#62 item 6 —
+   safer than CFE's default-as-success), and keep UniTask auto-detection through `versionDefines` (#104) so
+   NOPE requires zero manual defines or configuration.
 10. **Measurement facts for #72 and #75**: a heap-growth probe (`GC.GetTotalMemory` with the collector
     disabled, over tens of thousands of operations) measures allocation in non-development IL2CPP and Mono
     players, where the profiler recorders do not work; Unity 7.0.0a23 needs `-releaseCodeOptimization` for
     command-line player builds; on CoreCLR, BenchmarkDotNet's process per benchmark measures the JIT's best
     case (section 4.2); the six traps of section 8.2.
-11. **The README's "zero-allocation" needs a qualifier now**, independent of any release.
+11. **The README's claims need correction now (#92)**, independent of 2.0: qualify "zero-allocation", name
+    the Unity version on every IL2CPP claim, lead with claims that hold on both Unity 6 and Unity 7, drop
+    "continues on the main thread" and "no Unity package can depend on CFE", and separate UniTask timing
+    from `Awaitable`.
 
 ## 11. Sources
 
@@ -824,7 +1053,7 @@ All checked on 2026-12-08. Source code was read at the tagged version, not from 
 **C# unions**
 
 - ".NET Blog: Explore union types in C# 15" (2026-04-02): <https://devblogs.microsoft.com/dotnet/csharp-15-union-types/>
-- Proposal and champion issue: <https://github.com/dotnet/csharplang/blob/main/proposals/unions.md>,
+- Proposal and champion issue: <https://github.com/dotnet/csharplang/blob/main/proposals/csharp-15.0/unions.md>,
   <https://github.com/dotnet/csharplang/issues/9662>
 - Roslyn language feature status: <https://github.com/dotnet/roslyn/blob/main/docs/Language%20Feature%20Status.md>
 - .NET release index (.NET 11.0.0, 2026-11-10): <https://github.com/dotnet/core/blob/main/release-notes/releases-index.json>

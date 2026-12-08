@@ -20,7 +20,7 @@ namespace NOPE.Runtime.Core.Result
 #endif
 
         // The same operator under its own name: no existing call can bind to it.
-        public static Result<T, E> EnsureOrElse<T, E>(this Result<T, E> result, Func<T, bool> predicate, Func<T, E> errorFactory)
+        public static Result<T, E> EnsureWith<T, E>(this Result<T, E> result, Func<T, bool> predicate, Func<T, E> errorFactory)
         {
             if (result.IsSuccess && !predicate(result.Value))
                 return Result<T, E>.Failure(errorFactory(result.Value));
@@ -60,7 +60,7 @@ namespace OverloadProbe
             Row("C", () => Describe(Result<int, Code>.Success(-1).Ensure(x => x > 0, default)));
             Row("D", () => Describe(Result<int, Problem>.Success(-1).Ensure(x => x > 0, default)));
             Row("E", () => Describe(Result<int, string>.Success(-1).Ensure(x => x > 0, "negative")));
-            Row("F", () => Describe(Result<int, string>.Success(-1).EnsureOrElse(x => x > 0, x => x + " is negative")));
+            Row("F", () => Describe(Result<int, string>.Success(-1).EnsureWith(x => x > 0, x => x + " is negative")));
         }
 
         private static void Row(string id, Func<string> run)
