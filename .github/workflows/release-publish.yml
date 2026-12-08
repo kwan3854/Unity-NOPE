@@ -159,10 +159,11 @@ jobs:
   back-merge:
     # Separate from publish so a failure here (e.g. Actions may not create PRs) never hides the
     # release or skips the OpenUPM check. Safe to re-run.
-    # The PR comes from back-merge/<tag> (a copy of main), not from main itself, so a fix can be pushed
-    # to it: if develop got CHANGELOG entries after the release cut, the merge can slide them into the
-    # released section without a conflict, and the Package gate's release rules fail until they are
-    # moved back under [Unreleased] (see CONTRIBUTING.md).
+    # The PR comes from back-merge/<tag>, not from main itself, so a fix can be pushed to it: if develop got
+    # CHANGELOG entries after the release cut, the merge can slide them into the released section without a
+    # conflict, and the Package gate's release rules fail until they are moved back under [Unreleased] (see
+    # CONTRIBUTING.md). Its head is a back-merge commit on top of the released commit, never the released
+    # commit itself, so the PR's required checks come only from its own runs (#136; back-merge-branch.sh).
     needs: [plan, publish]
     if: needs.publish.result == 'success'
     runs-on: ubuntu-latest
@@ -188,22 +189,11 @@ jobs:
           if git merge-base --is-ancestor "$GITHUB_SHA" origin/develop; then
             echo "develop already contains $TAG."; exit 0
           fi
-          # The branch points at the released commit; create it once (re-runs reuse it). An existing
-          # branch must contain the released commit, or the PR would back-merge something else.
-          if ! heads=$(git ls-remote --heads origin "refs/heads/$branch"); then
-            echo "::error::Cannot list branches on origin"; exit 1
-          fi
-          if [ -z "$heads" ]; then
-            git push origin "$GITHUB_SHA:refs/heads/$branch"
-          else
-            git fetch --quiet origin "refs/heads/$branch:refs/remotes/origin/$branch"
-            if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$branch"; then
-              echo "::error::$branch exists but does not contain $GITHUB_SHA ($TAG); delete or fix that branch, then re-run this job"
-              exit 1
-            fi
-          fi
+          # Creates the branch once, with a back-merge commit on top of the released commit (re-runs reuse it).
+          # An existing branch must contain the released commit, or the PR would back-merge something else.
+          .github/scripts/back-merge-branch.sh "$TAG" "$GITHUB_SHA"
           gh pr create --base develop --head "$branch" --title "Back-merge $TAG into develop" \
-            --body "Brings the release commit of $TAG (version bump and dated CHANGELOG section) back into \`develop\`. Merge with a merge commit, and right before merging, merge \`develop\` into \`$branch\` and wait for *Release rules* to pass again (\`develop\` does not require up-to-date branches, so an older green check can let new entries slide). If *Release rules* reports that a released CHANGELOG section differs from \`main\`, merge \`develop\` into \`$branch\` locally, move the listed entries back under \`## [Unreleased]\`, and push (CONTRIBUTING.md, back-merge). Checks on a PR opened by GitHub Actions wait for approval (*Approve and run*) unless RELEASE_TOKEN is set."
+            --body "Brings the release commit of $TAG (version bump and dated CHANGELOG section) back into \`develop\`. Merge with a merge commit, and right before merging, merge \`develop\` into \`$branch\` and wait for *Release rules* to pass again (\`develop\` does not require up-to-date branches, so an older green check can let new entries slide). If *Release rules* reports that a released CHANGELOG section differs from \`main\`, merge \`develop\` into \`$branch\` locally, move the listed entries back under \`## [Unreleased]\`, and push (CONTRIBUTING.md, back-merge). Checks on a PR opened by GitHub Actions wait for approval (*Approve and run*) unless RELEASE_TOKEN is set. The head of \`$branch\` is a back-merge commit on top of the released commit, so the required checks of this PR come only from its own runs: it cannot merge before they have run and passed."
 
   verify-openupm:
     # Post-release check: poll the OpenUPM registry until the version appears (bounded wait).
