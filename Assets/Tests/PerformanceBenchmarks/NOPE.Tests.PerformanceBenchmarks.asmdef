@@ -1,0 +1,39 @@
+{
+    "name": "NOPE.Tests.PerformanceBenchmarks",
+    "rootNamespace": "NOPE.Tests.PerformanceBenchmarks",
+    "references": [
+        "NOPE.Runtime",
+        "UniTask",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Unity.PerformanceTesting",
+        "Unity.PerformanceTesting.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll",
+        "CSharpFunctionalExtensions.dll",
+        "Optional.dll",
+        "LanguageExt.Core.dll",
+        "OneOf.dll",
+        "Microsoft.Bcl.AsyncInterfaces.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "UNITY_PERFORMANCE_TESTING"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.test-framework.performance",
+            "expression": "",
+            "define": "UNITY_PERFORMANCE_TESTING"
+        }
+    ],
+    "noEngineReferences": false
+}

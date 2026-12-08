@@ -81,6 +81,9 @@ crashlytics-build.properties
 # Unity Test Runner result files written to the project root
 /TestResults*.xml
 
+# Runtime test runner outputs
+/[Tt]est[Rr]esults/
+
 # Python bytecode (release tooling)
 __pycache__/
 *.py[cod]
