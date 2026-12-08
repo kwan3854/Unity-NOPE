@@ -17,11 +17,14 @@ namespace NOPE.Tools.BehaviorMutants
     /// none and NOPE_UNITASK) or dotnet/tests/NOPE.Tests.Awaitable (for region NOPE_AWAITABLE) on net9.0
     /// Release against it, and reports whether a test failed (killed) or not (survived).
     ///
-    ///   BehaviorMutants [--tests suite|legacy] [--only A01,B07] [--rev COMMIT] [--keep]
+    ///   BehaviorMutants [--tests suite|legacy | --filter EXPRESSION] [--only A01,B07] [--rev COMMIT] [--keep]
     ///   BehaviorMutants --check
     ///
     ///   --tests suite    every test of NOPE.Tests (default); recorded in the field "suite"
     ///   --tests legacy   only the legacy tests, as the audit ran them; recorded in the field "legacy"
+    ///   --filter         only the tests that match this dotnet test filter, for example one folder of the suite on
+    ///                    its own (FullyQualifiedName~NOPE.Tests.Suite.Laws.); the results are printed, not compared
+    ///                    with the catalogue
     ///   --only           run only these mutants
     ///   --rev            the commit whose sources and tests are used (default HEAD). The snapshot is
     ///                    made with git archive, so uncommitted changes are never part of a run.
@@ -30,7 +33,8 @@ namespace NOPE.Tools.BehaviorMutants
     ///
     /// Exit code: 0 when every result is the one recorded in the catalogue (a mutant recorded as
     /// "racy" may be killed or survive), 1 when a result differs or is not recorded, 2 when a mutant
-    /// no longer applies or the unmutated sources do not pass.
+    /// no longer applies or the unmutated sources do not pass. With --filter nothing is compared: 0 unless
+    /// a mutant no longer applies or the unmutated sources do not pass.
     /// </summary>
     internal static class Program
     {
@@ -65,6 +69,9 @@ namespace NOPE.Tools.BehaviorMutants
                         var name = args[++i];
                         selection = TestSelection.All.FirstOrDefault(candidate => candidate.Field == name);
                         if (selection == null) return Usage("unknown test selection: " + name);
+                        break;
+                    case "--filter" when i + 1 < args.Length:
+                        selection = TestSelection.Matching(args[++i]);
                         break;
                     case "--only" when i + 1 < args.Length:
                         only = new HashSet<string>(args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
@@ -216,7 +223,11 @@ namespace NOPE.Tools.BehaviorMutants
 
                 if (run.Status == Catalogue.Killed) killed.Add(mutant.Id);
                 var note = string.Empty;
-                if (!mutant.Recorded.TryGetValue(selection.Field, out var recorded))
+                if (!selection.IsRecorded)
+                {
+                    // --filter: nothing to compare with.
+                }
+                else if (!mutant.Recorded.TryGetValue(selection.Field, out var recorded))
                 {
                     unrecorded.Add(mutant.Id);
                     note = "   <-- not recorded in the catalogue";
@@ -238,7 +249,7 @@ namespace NOPE.Tools.BehaviorMutants
             }
 
             Console.WriteLine();
-            Console.WriteLine(selection.Field + " tests at " + revision + ": " + killed.Count + " of " + mutants.Count + " mutants killed");
+            Console.WriteLine(selection.Name + (selection.IsRecorded ? " tests" : string.Empty) + " at " + revision + ": " + killed.Count + " of " + mutants.Count + " mutants killed");
             if (racy.Count > 0) Console.WriteLine("racy mutants (either result is accepted): " + string.Join(", ", racy));
             if (broken.Count > 0)
             {
@@ -320,7 +331,7 @@ namespace NOPE.Tools.BehaviorMutants
         private static int Usage(string problem)
         {
             Console.Error.WriteLine(problem);
-            Console.Error.WriteLine("usage: BehaviorMutants [--tests suite|legacy] [--only ID,ID] [--rev COMMIT] [--keep] | --check");
+            Console.Error.WriteLine("usage: BehaviorMutants [--tests suite|legacy | --filter EXPRESSION] [--only ID,ID] [--rev COMMIT] [--keep] | --check");
             return 2;
         }
 

@@ -156,6 +156,22 @@ namespace NOPE.Tools.Tests
             Assert.That(TestSelection.Legacy.Filter, Is.EqualTo("FullyQualifiedName!~NOPE.Tests.Suite"));
         }
 
+        [Test]
+        public void FilterSelection_RunsTheMatchingTests_AndHasNoRecordedResults()
+        {
+            // --filter runs one folder of the suite on its own, e.g. the law tests (#71); the catalogue records only suite and legacy.
+            var laws = TestSelection.Matching("FullyQualifiedName~NOPE.Tests.Suite.Laws.");
+
+            Assert.That(laws.Filter, Is.EqualTo("FullyQualifiedName~NOPE.Tests.Suite.Laws."));
+            Assert.That(laws.IsRecorded, Is.False);
+            Assert.That(laws.Field, Is.Null);
+            Assert.That(laws.Name, Is.EqualTo("tests matching FullyQualifiedName~NOPE.Tests.Suite.Laws."));
+            Assert.That(TestSelection.All, Does.Not.Contain(laws));
+            Assert.That(TestSelection.All.Select(selection => selection.IsRecorded), Is.All.True);
+            Assert.That(TestSelection.Suite.Name, Is.EqualTo("suite"));
+            Assert.Throws<ArgumentException>(() => TestSelection.Matching(" "));
+        }
+
         [TestCase("Passed!  - Failed:     0, Passed:   670, Skipped:     0, Total:   670", 0, "survived", "0 failed, 670 passed")]
         [TestCase("Failed!  - Failed:     2, Passed:   668, Skipped:     0, Total:   670", 1, "killed", "2 failed, 668 passed")]
         [TestCase(

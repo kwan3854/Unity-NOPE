@@ -124,6 +124,7 @@ namespace NOPE.Tools.BehaviorMutants
         /// <summary>Only the legacy tests (Assets/Tests/ResultTests, Assets/Tests/MaybeTests), as the audit ran them.</summary>
         public static readonly TestSelection Legacy = new TestSelection("legacy", "FullyQualifiedName!~NOPE.Tests.Suite");
 
+        /// <summary>The selections whose results the catalogue records.</summary>
         public static readonly IReadOnlyList<TestSelection> All = new[] { Suite, Legacy };
 
         private TestSelection(string field, string filter)
@@ -132,10 +133,28 @@ namespace NOPE.Tools.BehaviorMutants
             Filter = filter;
         }
 
+        /// <summary>The catalogue field that records the results of this selection; null when nothing is recorded (<see cref="Matching"/>).</summary>
         public string Field { get; }
+
+        /// <summary>Whether the catalogue records the results of this selection, so that a run is compared with them.</summary>
+        public bool IsRecorded => Field != null;
+
+        /// <summary>How a run of this selection is named in the output.</summary>
+        public string Name => Field ?? "tests matching " + Filter;
 
         /// <summary>The dotnet test filter, or null for every test.</summary>
         public string Filter { get; }
+
+        /// <summary>
+        /// The tests that match a dotnet test filter, for example one folder of the suite on its own
+        /// (FullyQualifiedName~NOPE.Tests.Suite.Laws.). The catalogue records no result for it: a run prints the
+        /// results and compares nothing.
+        /// </summary>
+        public static TestSelection Matching(string filter)
+        {
+            if (string.IsNullOrWhiteSpace(filter)) throw new ArgumentException("a test filter is needed", nameof(filter));
+            return new TestSelection(null, filter);
+        }
 
         /// <summary>A dotnet test filter that leaves out the tests in these namespaces and below them.</summary>
         public static string ExcludingNamespaces(IEnumerable<string> namespaces)
