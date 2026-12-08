@@ -19,7 +19,7 @@ The floors are in the `unity` section of `dotnet/tests/test-floors.json` (the nu
 
 Floors are per job and per platform, and they need not be equal: only tests that ran count, so a test skipped on Mono but not in the IL2CPP player gives the two jobs different floors. `.github/scripts/test_check_test_counts.py` reads the jobs from this workflow (every `game-ci/unity-test-runner` step, with its `artifactsPath` and `testMode`, per matrix version) and fails when one has no floor, no emptied folder or no gate step.
 
-The gate counts tests that ran, not tests that passed: a failed test already fails the test step. It runs after such a failure too, so a missing results file is named; it does not run when the test step never ran. EditMode runs 0 tests today: the only EditMode assembly is `NOPE.Tests.PerformanceBenchmarks`, and `-testCategory !Performance` filters all of it out. The EditMode run is kept with floor 0, and a floor of 0 means no tests at all: as soon as EditMode tests run, the gate fails and asks for a real floor. When tests are added or removed, change the floors in the same PR. A job skipped for missing secrets runs no gate.
+The gate counts tests that ran, not tests that passed: a failed test already fails the test step. It runs after such a failure too, so a missing results file is named; it does not run when the test step never ran. EditMode runs the tests of `NOPE.AnalyzerProbe.Tests` (how Unity imported the analyzer DLL, see [Analyzer probe](#analyzer-probe)); the other EditMode assembly, `NOPE.Tests.PerformanceBenchmarks`, is filtered out by `-testCategory !Performance`. A floor of 0 would mean no tests at all: the gate fails when a platform with floor 0 runs a test, and asks for a real floor. When tests are added or removed, change the floors in the same PR. A job skipped for missing secrets runs no gate.
 
 When Unity license secrets are not configured in GitHub Actions (or on pull requests from forks where secrets are unavailable), the `unity-credentials` gate job succeeds with a visible notice and skips the Unity jobs cleanly.
 
@@ -159,6 +159,42 @@ Every script writes its NUnit 3 XML report to a stable path under `TestResults/`
 | Unity 7 IL2CPP Standalone Player (`scripts/test-coreclr --backend IL2CPP`) | `TestResults/coreclr-standalone-il2cpp.xml` | `TestResults/coreclr-standalone-il2cpp-nope_awaitable.xml` |
 
 When `--defines <SYMBOLS>` is used, the filename suffix is `-<lowercase-symbols>` (with `;`/`,` normalized to `-`). `--debug-code` does not alter the XML path. Logs are written under `TestResults/logs/`.
+
+---
+
+## Analyzer probe
+
+The package ships Roslyn analyzers (`Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll`, #146). Whether a Unity version loads that DLL, hands it to the right assemblies and prints its diagnostics can only be seen in the compiler output of that Unity version, so every Unity job checks it.
+
+`Assets/Tests/AnalyzerProbe` holds assemblies that exist to be compiled, not run:
+
+| Assembly | What it is | What its compile must show |
+|---|---|---|
+| `NOPE.AnalyzerProbe.Raised` | References `NOPE.Runtime`; a ruleset next to its `.asmdef` raises both rules to `Warning` | One warning for every line marked `// expect NOPE00x`, and none for any other line |
+| `NOPE.AnalyzerProbe.RaisedAwaitable` | The same with `UnityEngine.Awaitable` (Unity 2023.1 and newer; empty on 2022.3) | As above |
+| `NOPE.AnalyzerProbe.WarningsAsErrors` | References `NOPE.Runtime`, compiled with `-warnaserror+`, rules at their default severity | It compiles: its lines are marked `// silent NOPE00x`, and the log has no line for them |
+| `NOPE.AnalyzerProbe.Unrelated` | Does not reference `NOPE.Runtime`; the same code against its own `Result` type, with a ruleset that raises both rules | No NOPE diagnostic |
+| `NOPE.AnalyzerProbe.Indirect` | References `NOPE.AnalyzerProbe.Raised`, but not `NOPE.Runtime`; a ruleset raises both rules | No NOPE diagnostic |
+| `NOPE.AnalyzerProbe.Tests` | EditMode tests | The DLL has the label `RoslynAnalyzer` and no platform; Unity hands it to the assemblies above that reference `NOPE.Runtime` and not to `Unrelated`; the `-warnaserror+` probe really is compiled with that option |
+
+All probe assemblies are Editor-only and not referenced by anything, so no player build contains them.
+
+Two workflow steps in every Unity job:
+
+1. **Stamp the analyzer probe sources**, before Unity starts: `check_analyzer_probe.py stamp --id <run id>` writes a comment with the run id as the last line of every probe source, so no marker moves. `Library/` comes from a cache, and Unity does not compile an unchanged assembly again; without a change the log of this run would hold no compiler output for the probe.
+2. **Analyzer probe**, after the tests: `check_analyzer_probe.py check --unity-version <version> --logs <results folder>` reads every log of the job and compares the diagnostics with the markers. It fails when a line marked `expect` has no warning (the analyzer did not load, did not reach the assembly, or the assembly was not compiled), when a NOPE warning or error is printed for any other line (a `silent` line, an unmarked line, an assembly the analyzer must not reach), when a probe source has a compile error, when a log says that the compiler could not load the analyzer (`CS8032`, `CS9057` and their relatives) or that the analyzer threw (`AD0001`), and when there is no log. The result is a table in the step summary of the job.
+
+The same markers are checked without Unity by `dotnet test` (`ProbeSourceTests` in `dotnet/tests/NOPE.Analyzers.Tests`), on the compilers of Unity 2022.3, 6000.x and 7. A probe line and its marker therefore change together, in one place.
+
+In the IL2CPP job the probe is checked in the Editor log of the player build: the Editor compiles the Editor-only probe assemblies when it opens the project. That the player builds at all is the evidence that the analyzer DLL is not part of it.
+
+### Unity 7 alpha
+
+There is no CI image for Unity 7 (see below), so this version is checked locally: open the project with the Unity 7 Editor in batch mode with `-runTests -testPlatform EditMode -testCategory "!Performance" -logFile <log>`, then run `check_analyzer_probe.py check --unity-version <version> --logs <folder of the log>`. Unity 7 compiles through MSBuild and differs in three places, all covered by the probe:
+
+- It writes `<Assembly>.gen.csproj` and `<Assembly>.Analyzers.gen.props` next to each `.asmdef` (both ignored by git). The props file lists the analyzers of that assembly: `NOPE.Analyzers.dll` is in it for the assemblies that reference `NOPE.Runtime` and missing for `Unrelated`.
+- `csc.rsp` becomes a `<CompilerResponseFile>` of the generated project; `CompilationPipeline.GetAssemblies()` no longer reports response files. The EditMode test reads the generated project on Unity 7.
+- The diagnostics reach the Editor log through MSBuild. The check script reads them there as it does on the other versions.
 
 ---
 

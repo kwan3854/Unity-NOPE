@@ -20,6 +20,8 @@ Part of #52: the audit of the 1.4.1 test suite, the design of its replacement, a
 | `dotnet/tests/` | `NOPE.Tests` (UniTask, plus legacy), `NOPE.Tests.Awaitable` (against the `Awaitable` double), `NOPE.Tests.Plain` (no defines), `NOPE.TestKit` + `NOPE.TestKit.Tests` (the kit as an assembly of its own, for mutation testing). |
 | `dotnet/src/UnityEngine.AwaitableDouble/` | The behavioral double of `UnityEngine.Awaitable` (test-architecture.md §5.5). The compile-only stub `UnityEngine.Stubs` stays for the public API gate. |
 | `dotnet/tools/` | `ApiCoverage`, `Measure` (coverage, mutation, baseline), `BehaviorMutants`, `FlavorTwins`, and their tests (`NOPE.Tools.Tests`). |
+| `dotnet/tests/NOPE.Analyzers.Tests*` | The tests of the package's analyzers (#146), three projects with the same sources: the shipped DLL on the compilers of Unity 2022.3 (Roslyn 3.8.0), 6000.x (4.3.1) and 7 (5.6.0). They are not part of `Assets/Tests/Suite` and do not run in Unity: they drive the compiler API. ([dotnet/README.md](../../dotnet/README.md#the-analyzers-of-the-package)) |
+| `Assets/Tests/AnalyzerProbe/` | Assemblies that Unity compiles so that CI can read the analyzers' diagnostics in each Unity version's log ([ci-unity.md](../ci-unity.md#analyzer-probe)). |
 
 ## Writing a test with the kit
 
@@ -128,17 +130,20 @@ What the gate does not see. A run with one of these leaks is green and prints `0
 
 ## Measuring
 
-All commands run in `dotnet/`. Raw reports go to `dotnet/artifacts/measure` (not committed). Every summary is per runtime file and build region (`none` = always compiled, `NOPE_UNITASK`, `NOPE_AWAITABLE`).
+All commands run in `dotnet/`. Raw reports go to `dotnet/artifacts/measure` (not committed). Every summary is per runtime file and build region (`none` = always compiled, `NOPE_UNITASK`, `NOPE_AWAITABLE`). The sources of the analyzers (`dotnet/src/NOPE.Analyzers`) are a target of their own, `analyzers`: no regions, every test of `NOPE.Analyzers.Tests`, files named `NOPE.Analyzers/<file>`.
 
 | What | Command | Time |
 |---|---|---|
 | Public members without a test reference | `dotnet run -c Release --project tools/ApiCoverage -- tests/NOPE.Tests/bin/Release/net9.0/NOPE.Runtime.dll tests/NOPE.Tests/bin/Release/net9.0/NOPE.Tests.dll --by-file` (after a Release build; `NOPE.Tests.Awaitable` for the other flavor) | seconds |
 | Line and branch coverage | `dotnet run -c Release --project tools/Measure -- coverage --target unitask\|awaitable [--runs 5] [--tests legacy]` | 1 min per run |
 | Mutation score, runtime | `dotnet run -c Release --project tools/Measure -- mutation --target unitask\|awaitable [--survivors] [--tests legacy]` | minutes |
+| Coverage and mutation score, analyzers | `dotnet run -c Release --project tools/Measure -- coverage --target analyzers` and `-- mutation --target analyzers [--survivors]` (mutates `NOPE.Analyzers`, runs `NOPE.Analyzers.Tests` on the Roslyn 3.8.0 host) | 1 min each |
 | Mutation score, kit | `dotnet run -c Release --project tools/Measure -- mutation --target kit --survivors` (mutates `NOPE.TestKit`, runs only `Suite/Kit`). `NOPE.TestKit` is built with `NOPE_UNITASK` only, so this is the score of the UniTask kit: `AwaitableKit.cs`, `AwaitableEquivalence.cs` and the `Awaitable` double are not mutation-measured. | minutes |
 | Behavior mutants | `dotnet run -c Release --project tools/BehaviorMutants -- [--tests suite\|legacy] [--rev COMMIT] [--only A01,B07]` | 3 to 11 min |
+| Behavior mutants of the analyzers | The same tool: a mutant with `"target": "analyzers"` in `behavior-mutants.json` (ids `KA…`) is patched into `dotnet/src/NOPE.Analyzers` and run against `NOPE.Analyzers.Tests`. There are no legacy tests of the analyzers, so under `--tests legacy` they are reported as survived without a run. | 20 s per mutant |
 | Behavior mutants still apply | `dotnet run -c Release --project tools/BehaviorMutants -- --check` | seconds |
 | Baseline file | `dotnet run -c Release --project tools/Measure -- baseline`; 5 coverage and 5 mutation runs per build (`--runs`, `--mutation-runs`); writes `docs/testing/baseline.json` | 5 min |
+| Baseline file, one build only | `dotnet run -c Release --project tools/Measure -- baseline --only unitask\|awaitable\|analyzers`: measures that build again with the runs and configuration the file states, and leaves every other entry as it is | minutes |
 
 The default test selection, `--tests suite`, is every test of the test project except the kit's self-tests and the allocation suite (`NOPE.TestKit`, `NOPE.Tests.Suite.Kit`, `NOPE.Tests.Suite.Allocation`, the list of `ApiScanner.NotTests`): they do not count toward the runtime's numbers. `--tests legacy` runs only the legacy tests (`Assets/Tests/MaybeTests`, and `ResultTests` at revisions before #65), as the audit did. To reproduce the audit's numbers, measure the base commit: `BehaviorMutants --tests legacy --rev <commit>` works on a snapshot of that commit; for Stryker and the API scan, check the commit out in a worktree.
 
