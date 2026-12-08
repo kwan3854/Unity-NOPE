@@ -132,6 +132,7 @@ def fixture_failures(path):
             # NUnit puts "One or more child tests were ignored" first when a child was skipped; the line that
             # names the failure starts with the site ("TearDown : ...").
             first = next((line for line in lines if line.startswith(suite.get("site") + " :")), lines[0] if lines else "(no message)")
+            first = first.rstrip(":")
             failures.append("{}: {} {} failed in its {}: {}".format(
                 os.path.basename(path), suite.get("type"), suite.get("fullname"), suite.get("site"), first))
     return failures
@@ -226,7 +227,8 @@ def main(argv=None):
         if problems:
             return finish(title, problems, [])
         return finish(title, *check_sources(os.path.abspath(args.root), smoke))
-    title = "Gates 9, 10 and 11 ({} run)".format(FLAVORS[args.flavor])
+    # No comma: a workflow command ends the title at the first comma.
+    title = "Gates 9 to 11 ({} run)".format(FLAVORS[args.flavor])
     if problems:
         return finish(title, problems, [])
     return finish(title, *check_run(args.flavor, args.results_dir, args.dotnet, smoke, args.legacy))
