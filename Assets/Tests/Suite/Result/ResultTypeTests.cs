@@ -276,8 +276,13 @@ namespace NOPE.Tests.Suite.Results
             var declaredBy = typeof(Result<int, string>).GetMethod("ToString", Type.EmptyTypes).DeclaringType;
 
             Assert.That(declaredBy, Is.EqualTo(typeof(ValueType)));
-            Assert.That(Result<int, string>.Success(3).ToString(), Is.EqualTo(typeof(Result<int, string>).ToString()));
-            Assert.That(Result<int, string>.Failure("e1").ToString(), Is.EqualTo(typeof(Result<int, string>).ToString()));
+
+            // ValueType.ToString prints the type name in the runtime's own format:
+            // Type.ToString() on CoreCLR, Type.FullName (assembly-qualified type arguments) on Mono and IL2CPP.
+            var type = typeof(Result<int, string>);
+            var success = Result<int, string>.Success(3).ToString();
+            Assert.That(success, Is.EqualTo(type.ToString()).Or.EqualTo(type.FullName));
+            Assert.That(Result<int, string>.Failure("e1").ToString(), Is.EqualTo(success));
         }
 
         // ---- Unit --------------------------------------------------------------------------------
