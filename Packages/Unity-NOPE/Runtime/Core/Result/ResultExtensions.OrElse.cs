@@ -19,11 +19,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Func<Result<T, E>> fallbackFunc)
         {
-            // SEEDED CHECKSUM REGRESSION (#97): when the fallback fails too, the first error is kept instead of the
-            // fallback's. Reverted by the next commit.
-            if (result.IsSuccess) return result;
-            var fallback = fallbackFunc();
-            return fallback.IsSuccess ? fallback : result;
+            return result.IsSuccess ? result : fallbackFunc();
         }
 
 #if NOPE_UNITASK
