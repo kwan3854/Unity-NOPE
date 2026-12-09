@@ -32,6 +32,8 @@ jobs:
     permissions:
       contents: write        # push the release/v<version> branch
       pull-requests: write   # open the release PR
+      actions: read          # the player benchmarks' latest runs (players.py release-check)
+      issues: read           # the player benchmarks' tracking issue
     env:
       DRY_RUN: ${{ inputs.dry_run }}
       VERSION_INPUT: ${{ inputs.version }}
@@ -46,6 +48,14 @@ jobs:
           ref: develop
           fetch-depth: 0
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - name: Player benchmarks allow a release (#97)
+        # benchmark-players.yml: the latest nightly and pre-release runs on develop passed and started after the last
+        # change to the runtime or the benchmark suite, and the nightly's tracking issue is closed (CONTRIBUTING.md,
+        # release steps). Read-only; GITHUB_TOKEN, whatever RELEASE_TOKEN can do.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B dotnet/benchmarks/Regression/tools/players.py release-check --branch develop
 
       - name: Validate and apply version bump
         id: prep

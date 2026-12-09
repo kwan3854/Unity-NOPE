@@ -295,8 +295,10 @@ class PlayerGateTests(unittest.TestCase):
 
     def test_one_heap_block_is_not_an_allocation(self):
         row = {"alloc_collections": 0, "alloc_collections_again": 0, "alloc_heap_growth_bytes": 4096,
-               "alloc_heap_growth_bytes_again": 0, "alloc_calls": 256, "ops": 1000}
+               "alloc_heap_growth_bytes_again": 8192, "alloc_calls": 256, "ops": 1000}
         self.assertEqual(P.allocation(row)["verdict"], "0 B")
+        row["alloc_heap_growth_bytes"] = 12288
+        self.assertEqual(P.alloc_text(P.allocation(row)), "~0.048 B/op")
         row["alloc_collections_again"] = 1
         self.assertEqual(P.alloc_text(P.allocation(row)), "1 collection(s)")
 
@@ -397,6 +399,21 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("release waits", body)
         self.assertIn("no table names a failed gate".lower(), P.tracking_body("failed", None, "u", "b" * 40).lower())
 
+    def test_a_dry_run_writes_nothing(self):
+        calls = []
+
+        def fake(*args, stdin=None):
+            calls.append(args)
+            return "[]"
+        with mock.patch.object(P, "gh", side_effect=fake):
+            T.quiet(P.main, ["tracking-issue", "--status", "failed", "--run-url", "u", "--repo", "o/r", "--sha", "b" * 40,
+                             "--dry-run"])
+        self.assertEqual([c[:2] for c in calls], [("issue", "list")])
+        calls.clear()
+        with mock.patch.object(P, "gh", side_effect=fake):
+            T.quiet(P.main, ["tracking-issue", "--status", "failed", "--run-url", "u", "--repo", "o/r", "--sha", "b" * 40])
+        self.assertEqual([c[:2] for c in calls], [("issue", "list"), ("issue", "create")])
+
     def test_the_issue_is_found_by_its_exact_title(self):
         listed = json.dumps([{"number": 9, "title": P.TRACKING_TITLE + " (old)"}, {"number": 12, "title": P.TRACKING_TITLE}])
         with mock.patch.object(P, "gh", return_value=listed):
@@ -418,6 +435,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("pull_request", on)
         self.assertIn("schedule:", on)
         self.assertIn("workflow_dispatch:", on)
+
+    def test_every_job_measures_the_commit_the_plan_resolved(self):
+        refs = re.findall(r"ref: (.+)", self.text)
+        self.assertEqual(refs[0], "${{ env.MEASURED_REF }}")  # the plan job resolves it
+        self.assertTrue(all(r == "${{ needs.plan.outputs.sha }}" for r in refs[1:]), refs)
+
+    def test_only_the_nightly_writes_to_the_issue(self):
+        step = self.text.split("- name: Open or update the issue", 1)[1]
+        self.assertIn('if [ "$GITHUB_EVENT_NAME" != schedule ]; then dry=(--dry-run); fi', step)
 
     def test_permissions_are_read_only_but_for_the_tracking_job(self):
         top = self.text.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]

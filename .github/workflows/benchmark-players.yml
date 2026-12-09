@@ -57,8 +57,9 @@ env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
   DOTNET_CLI_UI_LANGUAGE: en
   NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
-  # What is measured: develop for the nightly, the dispatched branch otherwise.
-  MEASURED_REF: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
+  # What is measured: develop for the nightly, the dispatched commit otherwise. The plan job resolves it once and
+  # every other job checks out that commit, so a push during the run does not change what is measured.
+  MEASURED_REF: ${{ github.event_name == 'schedule' && 'develop' || github.sha }}
   SUITE: ${{ github.event_name == 'schedule' && 'nightly' || inputs.suite }}
   CONFIGS: ${{ inputs.configs || '' }}
   REGRESSION_AA: ${{ github.event_name == 'workflow_dispatch' && inputs.aa && 'true' || 'false' }}
@@ -77,10 +78,14 @@ jobs:
     timeout-minutes: 5
     outputs:
       configs: ${{ steps.plan.outputs.configs }}
+      sha: ${{ steps.sha.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.MEASURED_REF }}
+      - name: The measured commit
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Self-tests of the players' script
         run: python3 -B "$SUITE_DIR/tools/test_players.py"
       - name: Configurations
@@ -90,12 +95,13 @@ jobs:
   coreclr:
     # The players' checksums must equal CoreCLR's for every scenario: verify mode of both variants on .NET 9.
     name: CoreCLR checksums (net9.0)
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.MEASURED_REF }}
+          ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 9.0.x
@@ -132,7 +138,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.MEASURED_REF }}
+          ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           # MSBuild's evaluation of the variant projects is the list of files each player compiles.
@@ -202,10 +208,11 @@ jobs:
           retention-days: 90
 
   tracking-issue:
-    # The nightly only: one issue, opened on the first failure and commented on afterwards (never one per night).
+    # The nightly: one issue, opened on the first failure and commented on afterwards (never one per night). A
+    # dispatched run only says what the nightly would do (--dry-run), and writes nothing.
     name: Tracking issue
     needs: [plan, coreclr, players]
-    if: ${{ always() && github.event_name == 'schedule' }}
+    if: ${{ always() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -214,7 +221,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.MEASURED_REF }}
+          ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: benchmark-players-*-attempt${{ github.run_attempt }}
@@ -222,10 +229,12 @@ jobs:
       - name: Open or update the issue
         env:
           GH_TOKEN: ${{ github.token }}
-          STATUS: ${{ (needs.plan.result == 'success' && needs.coreclr.result == 'success' && needs.players.result == 'success') && 'passed' || 'failed' }}
+          STATUS: ${{ (needs.coreclr.result == 'success' && needs.players.result == 'success') && 'passed' || 'failed' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           mkdir -p artifacts/players/tables
           find artifacts/players/all -path '*/tables/players-*.json' -exec cp {} artifacts/players/tables/ \;
+          dry=()
+          if [ "$GITHUB_EVENT_NAME" != schedule ]; then dry=(--dry-run); fi
           python3 -B "$SUITE_DIR/tools/players.py" tracking-issue --status "$STATUS" --tables artifacts/players/tables \
-            --run-url "$RUN_URL" --sha "$(git rev-parse HEAD)"
+            --run-url "$RUN_URL" --sha "$(git rev-parse HEAD)" "${dry[@]}"

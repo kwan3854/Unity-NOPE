@@ -10,7 +10,7 @@
   players.py build --unity EDITOR --config CONFIG [--project DIR] [--builds DIR] [--variants ...] [--target macos]
       Builds one release player per variant on this machine (CI builds them with game-ci/unity-builder and the same
       Editor method). Logs go next to the players.
-  players.py run --config CONFIG --builds DIR --out DIR [--passes 3] [--aa] [--quick] [--launcher 'docker run ...']
+  players.py run --config CONFIG --builds DIR --out DIR [--passes 3] [--aa] [--quick] [--variants Baseline,Candidate]
       Starts the players in the documented orders: verify for each role, then B-4's mixed plan (the processes and
       file names of regression.py run). A player that refuses to report (P-13) stops the run.
   players.py noise TABLE.json... [--identical] [--write results/players/noise-floor.json]
@@ -81,8 +81,9 @@ SUITES = {"nightly": ["mono", "il2cpp-release"], "pre-release": ["il2cpp-master"
 # The Mono / IL2CPP time gate (7.3): slower by more than 10% in any scenario. A worst case declared in baseline.json may
 # set a tighter player_bound for its scenario (regression.PLAYER_CEILING is the ceiling of any bound).
 PLAYER_TIME_RATIO = 1.0 + rg.PLAYER_CEILING
-# Heap growth comes in blocks of the Boehm heap: up to one block over 256,000 operations is the runtime, not the scenario.
-HEAP_BLOCK = 4096
+# Heap growth comes in blocks: 4 KB of the Boehm heap (Mono, IL2CPP), an 8 KB allocation context on CoreCLR (Unity 7).
+# Up to one of them over 256,000 operations (0.03 B/op) is the runtime, not the scenario.
+HEAP_BLOCK = 8192
 PLAYER_MODES = ("verify", "mixed")
 PLAYER_MODE_STATES = ("pending", "done", "failed", "refused", "skipped")
 PROCESS_TIMEOUT_S = 900
@@ -247,12 +248,14 @@ def setup(args):
         if os.path.exists(stale):
             os.remove(stale)
     os.makedirs(os.path.join(project, "Packages"), exist_ok=True)
+    # Unity's defaults every time: the build script sets what a configuration needs and records the rest, so a
+    # setting left by an earlier build (a seed's -optimize-, say) must not survive into the next one.
     settings = os.path.join(project, "ProjectSettings")
-    os.makedirs(settings, exist_ok=True)
-    version = os.path.join(settings, "ProjectVersion.txt")
-    if not os.path.exists(version):  # an Editor of another version (Unity 7) upgrades the project and rewrites it
-        with open(version, "w", encoding="utf-8") as fh:
-            fh.write("m_EditorVersion: {}\n".format(args.unity_version))
+    if os.path.exists(settings):
+        shutil.rmtree(settings)
+    os.makedirs(settings)
+    with open(os.path.join(settings, "ProjectVersion.txt"), "w", encoding="utf-8") as fh:
+        fh.write("m_EditorVersion: {}\n".format(args.unity_version))
     write_assembly(os.path.join(root, "Harness"), harness, no_engine=True)
     for v, unit in zip(variants, units):
         write_assembly(os.path.join(root, "Variants", v), unit, define_constraints=[VARIANT_DEFINE_PREFIX + v.upper()])
@@ -346,7 +349,10 @@ def run(args):
         raise GateError("--passes must be at least 1")
     cfg = rg.load_baseline()
     builds = os.path.abspath(args.builds)
-    variants = {"baseline": "Baseline", "candidate": "Baseline" if args.aa else "Candidate"}
+    names = [v for v in args.variants.split(",") if v]
+    if len(names) != 2:
+        raise GateError("--variants names two variants: the baseline role's and the candidate role's")
+    variants = {"baseline": names[0], "candidate": names[0] if args.aa else names[1]}
     facts, exes = {}, {}
     for role, variant in variants.items():
         d = os.path.join(builds, variant)
@@ -1028,17 +1034,21 @@ def tracking_issue(args):
     number = open_tracking_issue(repo)
     body = tracking_body(args.status, args.tables, args.run_url, sha)
     if args.status == "failed":
-        if number:
-            gh("issue", "comment", str(number), "--repo", repo, "--body-file", "-", stdin=body)
-            print("commented on #{}".format(number))
-        else:
-            print(gh("issue", "create", "--repo", repo, "--title", TRACKING_TITLE, "--label", "performance",
-                     "--label", "area:ci", "--body-file", "-", stdin=body).strip())
-    elif number:
-        gh("issue", "comment", str(number), "--repo", repo, "--body-file", "-", stdin=body)
-        print("commented on #{} (passed again)".format(number))
+        action = "comment on #{}".format(number) if number else "open the issue '{}'".format(TRACKING_TITLE)
     else:
+        action = "comment on #{} (passed again)".format(number) if number else None
+    if action is None:
         print("the nightly passed; no tracking issue is open")
+        return 0
+    if args.dry_run:
+        print("dry run (not the nightly): the nightly would {}, with this text:\n\n{}".format(action, body))
+        return 0
+    if number:
+        gh("issue", "comment", str(number), "--repo", repo, "--body-file", "-", stdin=body)
+    else:
+        print(gh("issue", "create", "--repo", repo, "--title", TRACKING_TITLE, "--label", "performance",
+                 "--label", "area:ci", "--body-file", "-", stdin=body).strip())
+    print("did: " + action)
     return 0
 
 
@@ -1155,6 +1165,8 @@ def main(argv=None):
     r.add_argument("--passes", type=int, default=3)
     r.add_argument("--aa", action="store_true", help="the baseline player in both roles (A/A, the noise floor)")
     r.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
+    r.add_argument("--variants", default="Baseline,Candidate",
+                   help="the variants of the baseline and candidate roles (a third variant, #86, takes one of them)")
     r.add_argument("--launcher", help="a command prefix that runs each player, e.g. 'docker run --rm -v ... IMAGE'")
     n = sub.add_parser("noise")
     n.add_argument("tables", nargs="+", help="players-<config>[-aa].json of report --player --tables")
@@ -1166,6 +1178,7 @@ def main(argv=None):
     t.add_argument("--run-url", required=True)
     t.add_argument("--repo")
     t.add_argument("--sha")
+    t.add_argument("--dry-run", action="store_true", help="say what the nightly would do, write nothing")
     pl = sub.add_parser("plan")
     pl.add_argument("--suite", required=True, choices=sorted(SUITES))
     pl.add_argument("--configs", help="comma-separated configurations instead of the suite's")
