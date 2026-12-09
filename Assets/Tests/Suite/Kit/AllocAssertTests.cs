@@ -442,6 +442,53 @@ namespace NOPE.Tests.Suite.Kit
             }
         }
 
+        /// <summary>OptimizedCode answers only what both of its probes say.</summary>
+        [Test]
+        public void OptimizedCode_IsWhatBothProbesSay()
+        {
+            Assert.IsTrue(AllocAssert.OptimizedWhenTheProbesAgree(true, true));
+            Assert.IsFalse(AllocAssert.OptimizedWhenTheProbesAgree(false, false));
+        }
+
+        /// <summary>
+        /// A probe that is wrong must not decide: when the measurement and the metadata disagree, the answer is
+        /// an exception that fails the test, never "optimized" and never a skip.
+        /// </summary>
+        [Test]
+        public void OptimizedCode_Throws_WhenItsProbesDisagree()
+        {
+            var nothingRecorded = Assert.Throws<AssertionException>(() => AllocAssert.OptimizedWhenTheProbesAgree(true, false));
+            var optimizedButAllocates = Assert.Throws<AssertionException>(() => AllocAssert.OptimizedWhenTheProbesAgree(false, true));
+
+            Assert.AreEqual(
+                "AllocAssert.OptimizedCode: the two probes disagree. The async probe allocates nothing, and its state "
+                + "machine is a class (C# without optimizations). Whether the code is optimized is not known, so nothing "
+                + "that depends on it may pass.",
+                nothingRecorded.Message);
+            Assert.AreEqual(
+                "AllocAssert.OptimizedCode: the two probes disagree. The async probe allocates, and its state machine "
+                + "is a struct (optimized C#). Whether the code is optimized is not known, so nothing that depends on it "
+                + "may pass.",
+                optimizedButAllocates.Message);
+        }
+
+        [Test]
+        public void StateMachineIsAStruct_Throws_ForAMethodWithoutAStateMachine()
+        {
+            Action notAsync = NotAsync;
+
+            var e = Assert.Throws<AssertionException>(() => AllocAssert.StateMachineIsAStruct(notAsync));
+
+            Assert.AreEqual(
+                "AllocAssert.OptimizedCode: NotAsync has no AsyncStateMachineAttribute, so how it was compiled is not known.",
+                e.Message);
+        }
+
+        private static void NotAsync()
+        {
+            _counter++;
+        }
+
 #if !UNITY_5_3_OR_NEWER
         [Test]
         [Category("DotnetOnly")]

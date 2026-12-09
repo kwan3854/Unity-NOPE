@@ -384,6 +384,8 @@ namespace NOPE.Tests.Suite.Allocation
             "- `" + NotMeasured + "` means not measured there: a path that throws, a pending input in Unity, or a runtime the suite has",
             "  not been recorded on yet. `alloc` means the runtime saw an allocation but cannot count its bytes.",
             "- **Unity 7000.0 is an alpha.** Its columns say what the build named below does and may change with any later build.",
+            "  Its IL2CPP player does not finish the whole test suite (#157), so the allocation suite runs there with the",
+            "  filter of the commands below, as it does in every run that records a column.",
             "",
             "## Regenerating",
             "",

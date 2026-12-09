@@ -75,7 +75,7 @@ namespace NOPE.TestKit
     /// Not used: Recorder.Get("GC.Alloc") with FilterToCurrentThread, the measurement behind
     /// Is.AllocatingGCMemory() of the Unity Test Framework. While another thread allocates, it sometimes counts
     /// samples of that thread: measured in 6000.0.85f2 next to a thread that allocates without a pause, in up
-    /// to 20% of the measurements of 64 calls, one or two samples on Mono and up to five in an IL2CPP player;
+    /// to 20% of the measurements of 64 calls, up to three samples on Mono and up to five in an IL2CPP player;
     /// none while no other thread allocates. An assertion built on it has to tolerate or repeat, and then
     /// lets allocations pass that do not happen in every call. The recorder used here counted no foreign
     /// sample in the same runs (docs/testing/test-architecture.md, section 8), and AllocAssertTests compares
@@ -131,20 +131,46 @@ namespace NOPE.TestKit
                 if (_optimizedCode != null) return _optimizedCode.Value;
 
                 EnsureMeasurementWorks();
-                var allocatesNothing = !Measure(() => _intSink = CompletesSynchronously().Result);
-                var stateMachineIsAStruct = StateMachineOfTheProbeIsAStruct();
-                if (allocatesNothing != stateMachineIsAStruct)
-                {
-                    throw new AssertionException(
-                        "AllocAssert.OptimizedCode: the two probes disagree. The async probe "
-                        + (allocatesNothing ? "allocates nothing" : "allocates") + ", and its state machine is a "
-                        + (stateMachineIsAStruct ? "struct (optimized C#)" : "class (C# without optimizations)")
-                        + ". Whether the code is optimized is not known, so nothing that depends on it may pass.");
-                }
-
-                _optimizedCode = allocatesNothing;
-                return allocatesNothing;
+                Func<ValueTask<int>> probe = CompletesSynchronously;
+                _optimizedCode = OptimizedWhenTheProbesAgree(
+                    !Measure(() => _intSink = CompletesSynchronously().Result),
+                    StateMachineIsAStruct(probe));
+                return _optimizedCode.Value;
             }
+        }
+
+        /// <summary>
+        /// The answer of <see cref="OptimizedCode"/> from its two probes: what both say, or an exception when
+        /// they disagree, because then it is not known whether the code is optimized. Public for the kit's
+        /// self-tests: a healthy runtime never produces the disagreement.
+        /// </summary>
+        public static bool OptimizedWhenTheProbesAgree(bool allocatesNothing, bool stateMachineIsAStruct)
+        {
+            if (allocatesNothing == stateMachineIsAStruct) return allocatesNothing;
+
+            throw new AssertionException(
+                "AllocAssert.OptimizedCode: the two probes disagree. The async probe "
+                + (allocatesNothing ? "allocates nothing" : "allocates") + ", and its state machine is a "
+                + (stateMachineIsAStruct ? "struct (optimized C#)" : "class (C# without optimizations)")
+                + ". Whether the code is optimized is not known, so nothing that depends on it may pass.");
+        }
+
+        /// <summary>
+        /// What the compiler did with an <c>async</c> method: with optimizations its state machine is a struct,
+        /// without them a class. Throws for a method whose metadata names no state machine, where it is not
+        /// known. Public for the kit's self-tests.
+        /// </summary>
+        public static bool StateMachineIsAStruct(Delegate asyncMethod)
+        {
+            var attribute = asyncMethod.Method.GetCustomAttribute<AsyncStateMachineAttribute>();
+            if (attribute == null || attribute.StateMachineType == null)
+            {
+                throw new AssertionException(
+                    "AllocAssert.OptimizedCode: " + asyncMethod.Method.Name
+                    + " has no AsyncStateMachineAttribute, so how it was compiled is not known.");
+            }
+
+            return attribute.StateMachineType.IsValueType;
         }
 
         /// <summary>
@@ -385,23 +411,6 @@ namespace NOPE.TestKit
         {
             await default(ValueTask);
             return 1;
-        }
-
-        /// <summary>
-        /// What the compiler did with <see cref="CompletesSynchronously"/>: with optimizations its state machine
-        /// is a struct, without them a class. Throws when the metadata does not say.
-        /// </summary>
-        private static bool StateMachineOfTheProbeIsAStruct()
-        {
-            Func<ValueTask<int>> probe = CompletesSynchronously;
-            var attribute = probe.Method.GetCustomAttribute<AsyncStateMachineAttribute>();
-            if (attribute == null || attribute.StateMachineType == null)
-            {
-                throw new AssertionException(
-                    "AllocAssert.OptimizedCode: the async probe has no AsyncStateMachineAttribute, so how it was compiled is not known.");
-            }
-
-            return attribute.StateMachineType.IsValueType;
         }
     }
 }
