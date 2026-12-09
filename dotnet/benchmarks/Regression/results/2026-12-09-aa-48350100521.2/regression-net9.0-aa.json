@@ -98,6 +98,7 @@
     "delta_ns": -0.007499999999999396,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      4.4661,
      4.4719,
@@ -156,6 +157,7 @@
     "delta_ns": 0.00849999999999973,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      3.7579,
      3.7896,
@@ -214,6 +216,7 @@
     "delta_ns": -0.006700000000000372,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      4.0193,
      4.0293,
@@ -272,6 +275,7 @@
     "delta_ns": -0.0045000000000001705,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      7.008,
      7.0175,
@@ -330,6 +334,7 @@
     "delta_ns": -2.665399999999991,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      62.3422,
      67.0984,
@@ -388,6 +393,7 @@
     "delta_ns": 1.6046000000000014,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      29.9708,
      30.5307,
@@ -446,6 +452,7 @@
     "delta_ns": 0.5054000000000016,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      23.4719,
      23.7672,
@@ -504,6 +511,7 @@
     "delta_ns": -0.006600000000000605,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      4.9984,
      5.0136,
@@ -562,6 +570,7 @@
     "delta_ns": 2.719299999999997,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      46.0557,
      46.1238,
@@ -620,6 +629,7 @@
     "delta_ns": -0.035800000000000054,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      8.1423,
      8.1712,
@@ -678,6 +688,7 @@
     "delta_ns": 0.03719999999999857,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "mixed",
     "baseline_launches_ns": [
      22.9796,
      23.003,
@@ -736,6 +747,7 @@
     "delta_ns": -1.9780999999999977,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "mixed",
     "baseline_launches_ns": [
      33.8315,
      35.1338,
@@ -794,6 +806,7 @@
     "delta_ns": 0.0036999999999993705,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      5.7097,
      5.7159,
@@ -852,6 +865,7 @@
     "delta_ns": 0.285499999999999,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      17.3011,
      18.0716,
@@ -910,6 +924,7 @@
     "delta_ns": -0.09950000000000081,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      10.7375,
      10.8293,
@@ -968,6 +983,7 @@
     "delta_ns": 0.002600000000001046,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      70.5953,
      71.07,
@@ -1026,6 +1042,7 @@
     "delta_ns": 3.234100000000012,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      301.5948,
      309.5879,
@@ -1084,6 +1101,7 @@
     "delta_ns": 1.837600000000009,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      228.665,
      243.7515,
@@ -1125,7 +1143,7 @@
      "reversed": {
       "ratio": 0.9988463246463685,
       "baseline_ns": 55.62021348988154,
-      "candidate_ns": 55.556045820414546
+      "candidate_ns": 55.55604582041455
      }
     },
     "statistic": 1.0352270912621362,
@@ -1142,6 +1160,7 @@
     "delta_ns": -0.20179999999999865,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      53.5188,
      54.6517,
@@ -1180,6 +1199,7 @@
     "delta_ns": 11.390300000000025,
     "ci_disjoint": false,
     "slower": false,
+    "gated_by": "isolated",
     "baseline_launches_ns": [
      3952.0067,
      3971.6907,

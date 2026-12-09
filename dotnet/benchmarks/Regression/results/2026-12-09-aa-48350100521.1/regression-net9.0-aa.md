@@ -33,7 +33,7 @@ Checksums agree in every scenario and every process; no zero-allocation scenario
 
 ### Time (advisory)
 
-Candidate/baseline time per pipeline; above 1.00 the candidate is slower. A row is marked when it is slower by more than 5% and more than 0.5 ns (isolated: also outside both 99.9% confidence intervals). Timing does not block: shared runners are noisier than the threshold.
+Candidate/baseline time per pipeline; above 1.00 the candidate is slower. A row is marked when it is slower by more than 5% and more than 0.5 ns (isolated: also outside both 99.9% confidence intervals). Timing does not block: shared runners are noisier than the threshold. The noise floor (results/noise-floor.json, 3 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1, GitHub-hosted ubuntu26 20261207.23.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V74 80-Core Processor)): mixed statistic 0.979 to 1.084 (largest L1), 90% of rows within ±3.5%; isolated ratio 0.887 to 1.132 (largest A1), 90% of rows within ±5.3%.
 
 Mixed call sites (B-4): each ratio is the geometric mean over the two variant orders; the statistic is the worse of the two scenario orders.
 
@@ -66,5 +66,5 @@ Reported separately (the exception's cost swamps the library's; isolated mode on
 |---|---|---:|---:|---:|
 | X1 | MapSafe, every call throws (reported separately) | 3578 | 3631 | 1.015 |
 
-Marked slower: L1, A1.
+Marked slower: L1, A1. The many-call-site scenarios (M1.int, M2.class) are judged by the mixed statistic only (B-4 rule 2); their isolated ratio is shown, never marked.
 

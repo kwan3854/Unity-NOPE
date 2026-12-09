@@ -444,6 +444,14 @@ def b4(cells):
     }
 
 
+def many_call_sites(sid):
+    """M1.int, M2.class: the many-call-site scenarios of B-4 rule 2, which the mixed statistic gates. In isolated mode
+    one process runs their 16 pipelines with no documented warm-up order, so the JIT profile they share is whichever
+    pipeline BenchmarkDotNet's pilot reached first: on the hosted runners single M2.class processes of the same code
+    took 20 to 89 ns. Their isolated ratio is reported, never marked."""
+    return sid.startswith("M")
+
+
 def slower(ratio, delta_ns):
     return ratio is not None and ratio > TIME_RATIO and delta_ns > TIME_DELTA_NS
 
@@ -564,7 +572,8 @@ def analyse(run_dir, cfg):
                 disjoint = c["ci_lower_ns"] > b["ci_upper_ns"]
                 s["isolated"] = {"baseline_ns": b["median_ns"], "candidate_ns": c["median_ns"], "ratio": ratio,
                                  "delta_ns": delta, "ci_disjoint": disjoint,
-                                 "slower": slower(ratio, delta) and disjoint,
+                                 "slower": slower(ratio, delta) and disjoint and not many_call_sites(sid),
+                                 "gated_by": "mixed" if many_call_sites(sid) else "isolated",
                                  "baseline_launches_ns": b.get("launch_medians_ns"),
                                  "candidate_launches_ns": c.get("launch_medians_ns"),
                                  "baseline_alloc_b_op": b.get("alloc_b_op"), "candidate_alloc_b_op": c.get("alloc_b_op")}
@@ -737,7 +746,8 @@ def markdown(a, noise=None):
                                                  fmt(i and i["candidate_ns"], "{:.0f}"), fmt(i and i["ratio"], "{:.3f}")))
         w("")
     marked = [s["id"] for s in a["scenarios"] if s.get("mixed", {}).get("slower") or s.get("isolated", {}).get("slower")]
-    w("Marked slower: " + (", ".join(marked) if marked else "none") + ".")
+    w("Marked slower: " + (", ".join(marked) if marked else "none") + ". The many-call-site scenarios (M1.int, "
+      "M2.class) are judged by the mixed statistic only (B-4 rule 2); their isolated ratio is shown, never marked.")
     w("")
     if a["declared"]:
         w("### Declared trades and worst cases (baseline.json)")
@@ -789,7 +799,7 @@ def noise_floor(tables):
     out = {}
     for t in tables:
         fw = t["environment"]["framework"]
-        f = out.setdefault(fw, {"runs": [], "mixed": [], "isolated": [], "marked": set()})
+        f = out.setdefault(fw, {"runs": [], "mixed": [], "isolated": [], "isolated_m": [], "marked": set()})
         f["runs"].append({"commit": t["environment"]["candidate_commit"][:12], "aa": t["aa"],
                           "runner": t["environment"]["machine"]["host"], "cpu": t["environment"]["machine"]["cpu"],
                           "github_run": (t["environment"].get("github") or {}).get("run_id"),
@@ -802,12 +812,16 @@ def noise_floor(tables):
                 if s["mixed"]["slower"]:
                     f["marked"].add(s["id"])
             if s.get("isolated"):
-                f["isolated"].append((s["isolated"]["ratio"], s["id"]))
+                # The many-call-site scenarios' isolated ratio is not judged (many_call_sites); kept apart here.
+                f["isolated_m" if many_call_sites(s["id"]) else "isolated"].append((s["isolated"]["ratio"], s["id"]))
                 if s["isolated"]["slower"]:
                     f["marked"].add(s["id"])
     result = {}
     for fw, f in sorted(out.items()):
         entry = {"runs": f["runs"], "marked_slower": sorted(f["marked"])}
+        if f["isolated_m"]:
+            values = sorted(v for v, _ in f["isolated_m"])
+            entry["isolated_many_call_sites_range"] = [round(values[0], 4), round(values[-1], 4)]
         for mode in ("mixed", "isolated"):
             values = sorted(f[mode])
             if not values:

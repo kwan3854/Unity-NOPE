@@ -298,6 +298,30 @@ class GateTests(unittest.TestCase):
                 self.assertAlmostEqual(s4["isolated"]["ratio"], 1.1)
                 self.assertEqual(s4["isolated"]["slower"], marked)
 
+    def test_many_call_site_scenarios_are_not_marked_in_isolated_mode(self):
+        def row(role, sid, median):
+            return {"role": role, "variant": role.title(), "id": sid, "median_ns": median, "min_ns": median,
+                    "mean_ns": median, "ci_lower_ns": median - 0.1, "ci_upper_ns": median + 0.1, "iterations": 30,
+                    "launch_medians_ns": [median] * 3}
+        global CATALOGUE
+        saved = CATALOGUE
+        CATALOGUE = saved + [("M2.class", "sync", True, 81770, 0)]
+        OPS["M2.class"] = 1000
+        try:
+            run = Run(self)
+            run.isolated = [row("baseline", "M2.class", 20.0), row("candidate", "M2.class", 47.0),
+                            row("baseline", "S4", 10.0), row("candidate", "S4", 12.0)]
+            a = analyse(self, run)
+        finally:
+            CATALOGUE = saved
+        by = {s["id"]: s for s in a["scenarios"]}
+        self.assertFalse(by["M2.class"]["isolated"]["slower"])
+        self.assertEqual(by["M2.class"]["isolated"]["gated_by"], "mixed")
+        self.assertTrue(by["S4"]["isolated"]["slower"])
+        floor = R.noise_floor([json.loads(json.dumps(a))])["net9.0"]
+        self.assertEqual(floor["isolated_many_call_sites_range"], [2.35, 2.35])
+        self.assertEqual(floor["isolated_range"], [1.2, 1.2])
+
     def test_exceptional_scenarios_are_reported_apart(self):
         a = analyse(self, Run(self))
         x1 = next(s for s in a["scenarios"] if s["id"] == "X1")

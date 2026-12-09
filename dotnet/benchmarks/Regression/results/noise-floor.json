@@ -16,24 +16,37 @@
     "cpu": "AMD EPYC 7763 64-Core Processor",
     "github_run": "48350100521",
     "github_attempt": "2"
+   },
+   {
+    "commit": "aa0d8d62ee48",
+    "aa": false,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "github_run": "48354760824",
+    "github_attempt": "1"
    }
   ],
   "marked_slower": [
-   "A4"
+   "A4",
+   "C1"
+  ],
+  "isolated_many_call_sites_range": [
+   0.9646,
+   2.3525
   ],
   "mixed_range": [
-   0.9883,
+   0.9739,
    1.1088
   ],
-  "mixed_p90_deviation": 0.0453,
-  "mixed": "0.988 to 1.109 (largest A4), 90% of rows within \u00b14.5%",
+  "mixed_p90_deviation": 0.0343,
+  "mixed": "0.974 to 1.109 (largest A4), 90% of rows within \u00b13.4%",
   "isolated_range": [
    0.8993,
-   1.0905
+   1.1031
   ],
-  "isolated_p90_deviation": 0.0712,
-  "isolated": "0.899 to 1.090 (largest A1), 90% of rows within \u00b17.1%",
-  "measured": "2 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V45 96-Core Processor)"
+  "isolated_p90_deviation": 0.0607,
+  "isolated": "0.899 to 1.103 (largest A1), 90% of rows within \u00b16.1%",
+  "measured": "3 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V45 96-Core Processor, AMD EPYC 9V74 80-Core Processor)"
  },
  "net9.0": {
   "runs": [
@@ -52,25 +65,38 @@
     "cpu": "AMD EPYC 7763 64-Core Processor",
     "github_run": "48350100521",
     "github_attempt": "2"
+   },
+   {
+    "commit": "aa0d8d62ee48",
+    "aa": false,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "github_run": "48354760824",
+    "github_attempt": "1"
    }
   ],
   "marked_slower": [
    "A1",
    "L1",
+   "M2.class",
    "S2"
+  ],
+  "isolated_many_call_sites_range": [
+   0.9426,
+   1.1182
   ],
   "mixed_range": [
    0.9789,
    1.0836
   ],
-  "mixed_p90_deviation": 0.0352,
+  "mixed_p90_deviation": 0.0345,
   "mixed": "0.979 to 1.084 (largest L1), 90% of rows within \u00b13.5%",
   "isolated_range": [
    0.8871,
-   1.059
+   1.1317
   ],
-  "isolated_p90_deviation": 0.0563,
-  "isolated": "0.887 to 1.059 (largest S6.params), 90% of rows within \u00b15.6%",
-  "measured": "2 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1, GitHub-hosted ubuntu26 20261207.23.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V74 80-Core Processor)"
+  "isolated_p90_deviation": 0.0526,
+  "isolated": "0.887 to 1.132 (largest A1), 90% of rows within \u00b15.3%",
+  "measured": "3 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1, GitHub-hosted ubuntu26 20261207.23.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V74 80-Core Processor)"
  }
 }
