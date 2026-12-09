@@ -12,7 +12,7 @@ namespace NOPE.Tools.Measure
     ///
     ///   Measure coverage [--target unitask|awaitable|analyzers] [--tests suite|legacy] [--configuration Debug|Release] [--runs N]
     ///   Measure mutation [--target unitask|awaitable|kit|analyzers] [--tests suite|legacy] [--survivors] [--report FILE]
-    ///   Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only TARGET]
+    ///   Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only TARGET] [--output FILE]
     ///
     /// coverage   Runs the tests of the target with coverlet and prints lines and branches, covered and
     ///            total. With --runs, the covered counts are printed as a range over the runs.
@@ -20,11 +20,15 @@ namespace NOPE.Tools.Measure
     ///            survived and uncovered mutants and the score. --survivors also lists every mutant that
     ///            no test noticed. --report summarizes an existing mutation-report.json instead of running.
     /// baseline   Runs everything for the targets unitask, awaitable and analyzers and writes
-    ///            docs/testing/baseline.json. Coverage and mutation run 5 times each by default (--runs,
-    ///            --mutation-runs); a number that differs between the runs is written as a range.
+    ///            docs/testing/baseline.json. Coverage runs 20 times and mutation 3 times by default (--runs,
+    ///            --mutation-runs); a number that differs between the runs is written as a range. The CI gate
+    ///            compares the highest of its 5 coverage runs with the lowest of these 20, so the branches of
+    ///            the legacy tests that only some runs reach (#139) do not fail it.
     ///            --reuse-mutation takes the Stryker reports of earlier runs from dotnet/artifacts/measure.
     ///            --only measures one of the three targets again and keeps the entries of the others as
     ///            they are in the file, with the runs and the configuration the file was written with.
+    ///            --output writes the file elsewhere (the CI gates write their measurement next to the
+    ///            committed baseline and compare the two, .github/scripts/check_baseline.py).
     ///
     /// --tests legacy runs only the legacy tests (Assets/Tests/MaybeTests; ResultTests before #65), as
     /// the audit did; the default is every test of the test project except the kit's self-tests and the
@@ -67,6 +71,7 @@ namespace NOPE.Tools.Measure
                     case "--mutation-runs":
                     case "--report":
                     case "--only":
+                    case "--output":
                         if (i + 1 >= args.Length) return Usage("missing value for " + args[i]);
                         options[args[i]] = args[i + 1];
                         i++;
@@ -85,7 +90,7 @@ namespace NOPE.Tools.Measure
                 if (tests == "legacy" && !target.IsRuntime) return Usage("only the runtime has legacy tests");
                 var filter = FilterOf(target, tests);
                 var configuration = Option(options, "--configuration", "Debug");
-                var runs = int.Parse(Option(options, "--runs", args[0] == "baseline" ? "5" : "1"), CultureInfo.InvariantCulture);
+                var runs = int.Parse(Option(options, "--runs", args[0] == "baseline" ? "20" : "1"), CultureInfo.InvariantCulture);
 
                 switch (args[0])
                 {
@@ -99,8 +104,10 @@ namespace NOPE.Tools.Measure
                             return Usage("--only measures with the runs and the configuration of the existing file");
                         }
 
-                        var mutationRuns = int.Parse(Option(options, "--mutation-runs", "5"), CultureInfo.InvariantCulture);
-                        return BaselineCommand(repository, configuration, runs, mutationRuns, options.ContainsKey("--reuse-mutation"), Option(options, "--only", null));
+                        var mutationRuns = int.Parse(Option(options, "--mutation-runs", "3"), CultureInfo.InvariantCulture);
+                        return BaselineCommand(
+                            repository, configuration, runs, mutationRuns, options.ContainsKey("--reuse-mutation"), Option(options, "--only", null),
+                            Option(options, "--output", null));
                     default:
                         return Usage("unknown command: " + args[0]);
                 }
@@ -149,7 +156,7 @@ namespace NOPE.Tools.Measure
             return 0;
         }
 
-        private static int BaselineCommand(string repository, string configuration, int runs, int mutationRuns, bool reuseMutation, string only)
+        private static int BaselineCommand(string repository, string configuration, int runs, int mutationRuns, bool reuseMutation, string only, string output)
         {
             var path = Path.Combine(repository, Baseline.RelativePath);
             Baseline baseline;
@@ -207,6 +214,8 @@ namespace NOPE.Tools.Measure
                 RestoreUnmutatedBuild(repository, target);
             }
 
+            if (output != null) path = Path.GetFullPath(output);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllText(path, baseline.ToJson());
             Console.WriteLine("written: " + path + " (" + baseline.Entries.Count.ToString(CultureInfo.InvariantCulture) + " entries)");
             return 0;
@@ -256,7 +265,7 @@ namespace NOPE.Tools.Measure
             Console.Error.WriteLine(problem);
             Console.Error.WriteLine("usage: Measure coverage [--target unitask|awaitable|analyzers] [--tests suite|legacy] [--configuration Debug|Release] [--runs N]");
             Console.Error.WriteLine("       Measure mutation [--target unitask|awaitable|kit|analyzers] [--tests suite|legacy] [--survivors] [--report FILE]");
-            Console.Error.WriteLine("       Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only unitask|awaitable|analyzers]");
+            Console.Error.WriteLine("       Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only unitask|awaitable|analyzers] [--output FILE]");
             return 2;
         }
     }
