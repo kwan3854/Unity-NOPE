@@ -20,7 +20,9 @@ namespace NOPE.Analyzers.Tests
         {
             var folders = Directory.GetDirectories(Probe.Folder()).Select(Path.GetFileName).OrderBy(name => name, System.StringComparer.Ordinal).ToList();
 
-            CollectionAssert.AreEqual(new[] { "Editor", "Indirect", "Raised", "RaisedAwaitable", "Unrelated", "WarningsAsErrors" }, folders);
+            CollectionAssert.AreEqual(
+                new[] { "BulkAll", "BulkCategory", "Default", "Editor", "GlobalConfig", "Indirect", "Raised", "RaisedAwaitable", "Unrelated", "WarningsAsErrors" },
+                folders);
         }
 
         [Test]
@@ -49,32 +51,101 @@ namespace NOPE.Analyzers.Tests
             CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Warning).ToList());
         }
 
+        /// <summary>No ruleset, no .globalconfig, no csc.rsp: the ignored result is a warning, the catch is not reported, the two silenced places are silent.</summary>
         [Test]
-        public void Probe_WarningsAsErrors_DefaultSeverity_CompilesAndStaysInfo()
+        public void Probe_Default_IgnoredResultIsAWarning_SwallowedCancellationIsOff()
         {
-            var options = Probe.Options("@" + Path.Combine("WarningsAsErrors", "csc.rsp"));
-            Assert.AreEqual(ReportDiagnostic.Error, options.GeneralDiagnosticOption, "csc.rsp must turn warnings into errors");
+            var outcome = Probe.Assembly("Default").Verify();
+
+            var finding = outcome.Single();
+            Assert.AreEqual("NOPE001", finding.Id);
+            Assert.AreEqual(DiagnosticSeverity.Warning, finding.Severity);
+            Assert.IsFalse(File.Exists(Probe.Folder("Default", "Default.ruleset")), "the probe of the defaults must not have a ruleset");
+            Assert.IsFalse(File.Exists(Probe.Folder("Default", "csc.rsp")), "the probe of the defaults must not have a csc.rsp");
+        }
+
+        /// <summary>What Unity compiles: -warnaserror+ and the ruleset line that lowers NOPE001 to Info. Nothing is an error, and NOPE002 is not reported.</summary>
+        [Test]
+        public void Probe_WarningsAsErrors_WithTheLoweringLine_Compiles()
+        {
+            var options = WarningsAsErrors(Probe.Ruleset("WarningsAsErrors", "@" + Path.Combine("WarningsAsErrors", "csc.rsp")));
 
             var outcome = Probe.Assembly("WarningsAsErrors").Options(_ => options).Verify();
 
-            Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE001"));
-            Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE002"));
-            CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Info || finding.IsWarningAsError).ToList());
+            var finding = outcome.Single();
+            Assert.AreEqual("NOPE001", finding.Id);
+            Assert.AreEqual(DiagnosticSeverity.Info, finding.Severity);
+            Assert.IsFalse(finding.IsWarningAsError);
             CollectionAssert.IsEmpty(
                 outcome.CompilerDiagnostics.Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning).Select(AnalyzerCase.Invariant).ToList(),
                 "The probe must be free of compiler warnings: with -warnaserror+ each of them fails the Unity job");
         }
 
-        /// <summary>The measurement behind the default severity: the same project with the rules at Warning does not compile.</summary>
+        /// <summary>
+        /// What Unity cannot show without failing its job: the same assembly without the lowering line does
+        /// not compile. The ignored result is an error, and it is the only one: NOPE002 does not fail the build.
+        /// </summary>
         [Test]
-        public void Probe_WarningsAsErrors_RulesAtWarning_AreErrors()
+        public void Probe_WarningsAsErrors_WithoutTheLoweringLine_FailsOnTheIgnoredResultOnly()
         {
-            var options = Probe.Ruleset("Raised", "@" + Path.Combine("WarningsAsErrors", "csc.rsp"));
+            var options = WarningsAsErrors(Probe.Options("@" + Path.Combine("WarningsAsErrors", "csc.rsp")));
 
             var outcome = Probe.Assembly("WarningsAsErrors").Options(_ => options).Verify();
 
+            var finding = outcome.Single();
+            Assert.AreEqual("NOPE001", finding.Id);
+            Assert.AreEqual(DiagnosticSeverity.Error, finding.Severity);
+            Assert.IsTrue(finding.IsWarningAsError);
+        }
+
+        /// <summary>A .globalconfig that names both rules: NOPE001 lowered to Info, NOPE002 turned on as a warning.</summary>
+        [Test]
+        public void Probe_GlobalConfig_LowersTheIgnoredResult_TurnsSwallowedCancellationOn()
+        {
+            var outcome = Probe.Assembly("GlobalConfig").WithGlobalConfig("GlobalConfig").Verify();
+
+            Assert.AreEqual(DiagnosticSeverity.Info, outcome.Findings.Single(finding => finding.Id == "NOPE001").Severity);
+            Assert.AreEqual(DiagnosticSeverity.Warning, outcome.Findings.Single(finding => finding.Id == "NOPE002").Severity);
             Assert.AreEqual(2, outcome.Findings.Count);
-            CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Error).ToList());
+        }
+
+        /// <summary>Every analyzer diagnostic of the category Reliability is an error: the rules are not in it, so the assembly compiles.</summary>
+        [Test]
+        public void Probe_BulkCategory_ReachesNeitherRule()
+        {
+            var outcome = Probe.Assembly("BulkCategory").WithGlobalConfig("BulkCategory").Verify();
+
+            var finding = outcome.Single();
+            Assert.AreEqual("NOPE001", finding.Id);
+            Assert.AreEqual(DiagnosticSeverity.Warning, finding.Severity);
+        }
+
+        /// <summary>Every analyzer diagnostic is an error: NOPE002 stays off, and the ignored result is silenced in place, so the assembly compiles.</summary>
+        [Test]
+        public void Probe_BulkAll_LeavesSwallowedCancellationOff()
+        {
+            var outcome = Probe.Assembly("BulkAll").WithGlobalConfig("BulkAll").Verify();
+
+            CollectionAssert.IsEmpty(outcome.Findings);
+        }
+
+        /// <summary>The control of the test above, and what Unity cannot show without failing its job: without the pragma the ignored result is an error, alone.</summary>
+        [Test]
+        public void Probe_BulkAll_WithoutThePragma_FailsOnTheIgnoredResultOnly()
+        {
+            var name = Probe.UnityFolder + "BulkAll/EveryAnalyzer.cs";
+            var source = File.ReadAllText(Probe.Folder("BulkAll", "EveryAnalyzer.cs"));
+            StringAssert.Contains("#pragma warning disable NOPE001", source);
+
+            var outcome = AnalyzerCase.Empty()
+                .File(name, source.Replace("#pragma warning disable NOPE001", "").Replace("#pragma warning restore NOPE001", ""))
+                .Options(_ => Probe.Options())
+                .WithGlobalConfig("BulkAll")
+                .Run();
+
+            var finding = outcome.Single();
+            Assert.AreEqual("NOPE001", finding.Id);
+            Assert.AreEqual(DiagnosticSeverity.Error, finding.Severity);
         }
 
         [Test]
@@ -104,6 +175,12 @@ namespace NOPE.Analyzers.Tests
             var outcome = Probe.Assembly("Indirect").Referencing(new[] { References.NetStandard, raised, References.Nope }).Options(_ => Probe.Ruleset("Indirect")).Run();
 
             Assert.AreEqual("NOPE002", outcome.Single().Id);
+        }
+
+        private static CSharpCompilationOptions WarningsAsErrors(CSharpCompilationOptions options)
+        {
+            Assert.AreEqual(ReportDiagnostic.Error, options.GeneralDiagnosticOption, "csc.rsp must turn warnings into errors");
+            return options;
         }
     }
 }

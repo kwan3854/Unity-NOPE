@@ -52,6 +52,7 @@ namespace NOPE.Analyzers.Tests
     }");
         }
 
+        /// <summary>An earlier clause that takes every OperationCanceledException: none reaches the catch of everything.</summary>
         [Test]
         public void SwallowedCancellation_EarlierClauseForCancellation_IsNotReported()
         {
@@ -76,11 +77,19 @@ namespace NOPE.Analyzers.Tests
         catch (InvalidOperationException) { }
         catch (System.OperationCanceledException e) { Log(e); }
         catch (Exception) { }
+    }
+
+    async Task D()
+    {
+        try { await WorkTask(); }
+        catch (SystemException) { throw; }
+        catch (Exception) { }
     }");
         }
 
+        /// <summary>The one filter that takes every OperationCanceledException: a test of the caught exception for exactly that type.</summary>
         [Test]
-        public void SwallowedCancellation_EarlierFilterThatLooksAtCancellation_IsNotReported()
+        public void SwallowedCancellation_EarlierFilterForEveryCancellation_IsNotReported()
         {
             Check.Members(@"
     async Task A()
@@ -93,20 +102,41 @@ namespace NOPE.Analyzers.Tests
     async Task B()
     {
         try { await WorkTask(); }
-        catch when (token.IsCancellationRequested) { }
+        catch (Exception e) when ((e is System.OperationCanceledException)) { }
         catch { }
     }
 
     async Task C()
     {
         try { await WorkTask(); }
-        catch (Exception e) when (e is LevelCanceledException) { }
+        catch (Exception e) when (e is OperationCanceledException canceled) { Log(canceled); }
         catch { }
+    }
+
+    async Task D()
+    {
+        try { await WorkTask(); }
+        catch (SystemException e) when (e is OperationCanceledException) { }
+        catch (Exception) { }
+    }
+
+    async Task E()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException || e is TimeoutException) { }
+        catch (Exception) { }
+    }
+
+    async Task F()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is TimeoutException || (e is OperationCanceledException)) { }
+        catch (Exception) { }
     }");
         }
 
         [Test]
-        public void SwallowedCancellation_CatchThatThrows_IsNotReported()
+        public void SwallowedCancellation_CatchThatRethrows_IsNotReported()
         {
             Check.Members(@"
     async Task A()
@@ -118,7 +148,7 @@ namespace NOPE.Analyzers.Tests
     async Task B()
     {
         try { await WorkTask(); }
-        catch (Exception e) { throw new WrappedException(e); }
+        catch (Exception e) { Log(e); throw e; }
     }
 
     async Task C(bool condition)
@@ -136,7 +166,7 @@ namespace NOPE.Analyzers.Tests
         try { return await CountTask(); }
         catch (Exception e)
         {
-            return e is InvalidOperationException ? 0 : throw new WrappedException(e);
+            return e is InvalidOperationException ? 0 : throw (e);
         }
     }
 
@@ -144,6 +174,67 @@ namespace NOPE.Analyzers.Tests
     {
         try { await WorkTask(); }
         catch { throw; }
+    }");
+        }
+
+        [Test]
+        public void SwallowedCancellation_CatchThatThrowsACancellation_IsNotReported()
+        {
+            Check.Members(@"
+    async Task A()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) { throw new OperationCanceledException(""stopped"", e); }
+    }
+
+    async Task B()
+    {
+        try { await WorkTask(); }
+        catch (Exception) { throw new LevelCanceledException(); }
+    }
+
+    async Task<int> C()
+    {
+        try { return await CountTask(); }
+        catch (Exception e)
+        {
+            return e is InvalidOperationException ? 0 : throw new TaskCanceledException();
+        }
+    }");
+        }
+
+        /// <summary>ExceptionDispatchInfo rethrows the caught exception with its stack trace: cancellation passes.</summary>
+        [Test]
+        public void SwallowedCancellation_CatchThatRethrowsThroughDispatchInfo_IsNotReported()
+        {
+            Check.Members(@"
+    async Task A()
+    {
+        try { await WorkTask(); }
+        catch (Exception e)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e).Throw();
+        }
+    }
+
+    async Task B()
+    {
+        try { await WorkTask(); }
+        catch (Exception e)
+        {
+            var info = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+            Log(e);
+            info.Throw();
+        }
+    }
+
+    async Task C()
+    {
+        try { await WorkTask(); }
+        catch (Exception e)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e);
+        }
     }");
         }
 
@@ -206,7 +297,7 @@ namespace NOPE.Analyzers.Tests
         {
             switch (e)
             {
-                case TaskCanceledException _: return;
+                case OperationCanceledException _: return;
                 default: Log(e); break;
             }
         }
@@ -217,7 +308,7 @@ namespace NOPE.Analyzers.Tests
         try { await WorkTask(); }
         catch (Exception e)
         {
-            Log(e is LevelCanceledException);
+            Log(e as System.OperationCanceledException);
         }
     }");
         }
@@ -241,13 +332,41 @@ namespace NOPE.Analyzers.Tests
     async Task C()
     {
         try { await WorkTask(); }
-        catch (SystemException) { }
-    }
+        catch (WrappedException e) { Log(e); }
+    }");
+        }
 
-    async Task D()
+        /// <summary>
+        /// A known gap: SystemException is a base type of OperationCanceledException, so this catch swallows
+        /// cancellation too. The rule looks at the catch of everything only.
+        /// </summary>
+        [Test]
+        public void SwallowedCancellation_CatchOfSystemException_IsNotLookedFor()
+        {
+            Check.Members(@"
+    async Task M()
     {
         try { await WorkTask(); }
-        catch (WrappedException e) { Log(e); }
+        catch (SystemException) { }
+    }");
+        }
+
+        /// <summary>
+        /// A known gap: a rethrow under a condition counts as a rethrow. The rule cannot tell which
+        /// exceptions the condition lets through.
+        /// </summary>
+        [Test]
+        public void SwallowedCancellation_RethrowUnderACondition_IsNotLookedInto()
+        {
+            Check.Members(@"
+    async Task M()
+    {
+        try { await WorkTask(); }
+        catch (Exception e)
+        {
+            if (e is InvalidOperationException) throw;
+            Log(e);
+        }
     }");
         }
 
@@ -376,7 +495,7 @@ namespace Mine
 #pragma warning restore NOPE002
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(""Reliability"", ""NOPE002"")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(""NOPE"", ""NOPE002"")]
     async Task B()
     {
         try { await WorkTask(); }

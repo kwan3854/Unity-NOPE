@@ -7,7 +7,7 @@
     RoslynHostVersion and imports this file; the three projects share the sources of
     tests/NOPE.Analyzers.Tests:
 
-      NOPE.Analyzers.Tests            3.8.0   what the Unity 2022.3 manual asks for
+      NOPE.Analyzers.Tests            3.8.0   what the analyzer is built against; Unity 2022.3 loads it (CI probe)
       NOPE.Analyzers.Tests.Roslyn43   4.3.1   bundled with Unity 6000.x
       NOPE.Analyzers.Tests.Roslyn56   5.6.0   bundled with the Unity 7 alpha
 
@@ -58,6 +58,6 @@
   <ItemGroup>
     <None Include="$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))netstandard.library.ref/$(NetStandardRefVersion)/ref/netstandard2.1/netstandard.dll" Link="References/netstandard.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$(PkgUniTask)/lib/netstandard2.1/UniTask.dll" Link="References/UniTask.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
-    <None Include="$(NopeTestsDir)AnalyzerProbe/**/*.cs;$(NopeTestsDir)AnalyzerProbe/**/*.ruleset;$(NopeTestsDir)AnalyzerProbe/**/csc.rsp" Link="Probe/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(NopeTestsDir)AnalyzerProbe/**/*.cs;$(NopeTestsDir)AnalyzerProbe/**/*.ruleset;$(NopeTestsDir)AnalyzerProbe/**/*.globalconfig;$(NopeTestsDir)AnalyzerProbe/**/csc.rsp" Link="Probe/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 </Project>

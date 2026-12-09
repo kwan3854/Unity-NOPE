@@ -23,6 +23,9 @@ namespace NOPE.Analyzers.Tests.Kit
         /// <summary>The stub that declares UnityEngine.Awaitable.</summary>
         public static readonly MetadataReference Unity = InOutput("UnityEngine.Stubs.dll");
 
+        /// <summary>NUnit, the netstandard2.0 build these tests run on: for code under analysis that is a test itself.</summary>
+        public static readonly MetadataReference NUnit = InOutput("nunit.framework.dll");
+
         /// <summary>Everything: an assembly that uses NOPE with UniTask on Unity 6.</summary>
         public static readonly ImmutableArray<MetadataReference> All = ImmutableArray.Create(NetStandard, Nope, UniTask, Unity);
 

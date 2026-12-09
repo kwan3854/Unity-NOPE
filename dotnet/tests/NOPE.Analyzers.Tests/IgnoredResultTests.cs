@@ -145,6 +145,32 @@ namespace NOPE.Analyzers.Tests
     }");
         }
 
+        /// <summary>What counts is the value the await produces, whatever is awaited: here a type of the project with its own awaiter.</summary>
+        [Test]
+        public void IgnoredResult_AwaitOfACustomAwaitable_IsReported()
+        {
+            Check.Source(World.With(@"
+    Loading Load() => default;
+    async Task M()
+    {
+        await Load(); // expect NOPE001
+        await new Loading(); // expect NOPE001
+        Load();
+    }") + @"
+public struct Loading
+{
+    public LoadingAwaiter GetAwaiter() => default;
+}
+
+public struct LoadingAwaiter : System.Runtime.CompilerServices.INotifyCompletion
+{
+    public bool IsCompleted => true;
+    public Result<int, string> GetResult() => throw null;
+    public void OnCompleted(Action continuation) { }
+}
+");
+        }
+
         [Test]
         public void IgnoredResult_AwaitOfAVariable_IsReported()
         {
@@ -170,6 +196,36 @@ namespace NOPE.Analyzers.Tests
         SaveAwaitable(); // expect NOPE001
         store.SaveTask(); // expect NOPE001
         saveTaskDelegate(); // expect NOPE001
+        SaveTask().ConfigureAwait(false); // expect NOPE001
+        SaveValueTask().ConfigureAwait(true); // expect NOPE001
+    }");
+        }
+
+        [Test]
+        public void IgnoredResult_NullableResult_IsReported()
+        {
+            Check.Members(@"
+    Result<int, string>? Perhaps() => throw null;
+    Task<Result<int, string>?> PerhapsTask() => throw null;
+    async Task M()
+    {
+        Perhaps(); // expect NOPE001
+        await PerhapsTask(); // expect NOPE001
+    }");
+        }
+
+        /// <summary>
+        /// The first task that finishes is a task of a Result, and the statement drops it unread. A caller
+        /// that reads the tasks afterwards says so with '_ ='.
+        /// </summary>
+        [Test]
+        public void IgnoredResult_WhenAnyOfResultTasks_IsReported()
+        {
+            Check.Members(@"
+    async Task M()
+    {
+        await Task.WhenAny(SaveTask(), SaveTask()); // expect NOPE001
+        _ = await Task.WhenAny(SaveTask(), SaveTask());
     }");
         }
 
@@ -210,6 +266,83 @@ namespace NOPE.Analyzers.Tests
         Func<Task> c = async () => await SaveTask(); // expect NOPE001
         Func<UniTask> d = async () => { await SaveUniTask(); }; // expect NOPE001
         Action e = delegate { Save(); }; // expect NOPE001
+    }");
+        }
+
+        /// <summary>The bug the rule exists for: a handler that starts a save and never looks at how it ended.</summary>
+        [Test]
+        public void IgnoredResult_LambdaForAnOrdinaryDelegate_IsReported()
+        {
+            Check.Members(@"
+    public delegate void Listener();
+    void AddListener(Listener listener) { }
+    void Later(Action action) { }
+    void M()
+    {
+        AddListener(() => Save()); // expect NOPE001
+        AddListener(delegate { Save(); }); // expect NOPE001
+        Later(() => Save()); // expect NOPE001
+        Later(async () => await SaveTask()); // expect NOPE001
+        var cast = (Action)(() => Save()); // expect NOPE001
+        Log(cast);
+    }");
+        }
+
+        /// <summary>NUnit's delegates are found by name and namespace: a project's own delegate of the same name is an ordinary one.</summary>
+        [Test]
+        public void IgnoredResult_DelegateNamedLikeNUnitsElsewhere_IsReported()
+        {
+            Check.Source(World.With(@"
+    void Run(Mine.TestDelegate code) { }
+    void RunAsync(Mine.AsyncTestDelegate code) { }
+    void Value(Mine.ActualValueDelegate<int> code) { }
+    void M()
+    {
+        Run(() => Save()); // expect NOPE001
+        RunAsync(async () => await SaveTask()); // expect NOPE001
+        Value(() => { Save(); return 1; }); // expect NOPE001
+    }") + @"
+namespace Mine
+{
+    public delegate void TestDelegate();
+    public delegate System.Threading.Tasks.Task AsyncTestDelegate();
+    public delegate T ActualValueDelegate<T>();
+}
+");
+        }
+
+        /// <summary>Only the test delegate itself is exempt: a handler written inside one is a handler like any other.</summary>
+        [Test]
+        public void IgnoredResult_OrdinaryLambdaInsideATestDelegate_IsReported()
+        {
+            AnalyzerCase.Of(World.With(@"
+    void M()
+    {
+        NUnit.Framework.Assert.DoesNotThrow(() =>
+        {
+            Action handler = () => Save(); // expect NOPE001
+            void Local() { Save(); } // expect NOPE001
+            handler();
+            Local();
+            Save();
+        });
+    }")).Referencing(References.All.Add(References.NUnit)).Verify();
+        }
+
+        /// <summary>A delegate inside an expression tree is part of the tree; a tree inside a delegate does not exempt the delegate.</summary>
+        [Test]
+        public void IgnoredResult_StatementNextToAnExpressionTree_IsReported()
+        {
+            Check.Members(@"
+    void M()
+    {
+        Action a = () =>
+        {
+            System.Linq.Expressions.Expression<Action> tree = () => Save();
+            Log(tree);
+            Save(); // expect NOPE001
+        };
+        Log(a);
     }");
         }
 

@@ -70,6 +70,7 @@ namespace NOPE.AnalyzerProbe
             var reached = assemblies.Where(GetsTheAnalyzer).Select(assembly => assembly.name).ToList();
 
             CollectionAssert.Contains(reached, Runtime);
+            CollectionAssert.Contains(reached, "NOPE.AnalyzerProbe.Default");
             CollectionAssert.Contains(reached, "NOPE.AnalyzerProbe.Raised");
             CollectionAssert.Contains(reached, "NOPE.AnalyzerProbe.WarningsAsErrors");
             CollectionAssert.DoesNotContain(reached, "NOPE.AnalyzerProbe.Unrelated");
@@ -81,17 +82,32 @@ namespace NOPE.AnalyzerProbe
             CollectionAssert.IsEmpty(missed, "These assemblies reference " + Runtime + " but do not get the analyzer");
         }
 
+        // The probe of the default severities proves something only if nothing next to it sets a severity.
+        [Test]
+        public void DefaultProbe_HasNoRulesetAndNoWarningOptions()
+        {
+            var probe = Assemblies().Single(assembly => assembly.name == "NOPE.AnalyzerProbe.Default");
+
+            Assert.IsEmpty(probe.compilerOptions.RoslynAnalyzerRulesetPath ?? "", "The probe must keep the default severities");
+            var options = Arguments(probe).Where(argument => Regex.IsMatch(argument, "^[-/](warnaserror|nowarn|ruleset|analyzerconfig)", RegexOptions.IgnoreCase)).ToList();
+            CollectionAssert.IsEmpty(options, "The probe must be compiled without options that change a severity");
+        }
+
         [Test]
         public void WarningsAsErrorsProbe_IsCompiledWithWarningsAsErrors()
         {
             var probe = Assemblies().Single(assembly => assembly.name == "NOPE.AnalyzerProbe.WarningsAsErrors");
-            var files = ResponseFiles(probe);
-            var arguments = files.SelectMany(file => File.ReadAllLines(file))
+            var arguments = Arguments(probe);
+
+            Assert.IsTrue(arguments.Any(argument => Regex.IsMatch(argument, "^[-/]warnaserror\\+?$")), "No -warnaserror+ in the response files of the probe: " + string.Join(" ", arguments));
+        }
+
+        private static List<string> Arguments(Assembly assembly)
+        {
+            return ResponseFiles(assembly)
+                .SelectMany(file => File.ReadAllLines(file))
                 .SelectMany(line => line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
                 .ToList();
-
-            Assert.IsTrue(arguments.Any(argument => Regex.IsMatch(argument, "^[-/]warnaserror\\+?$")), "No -warnaserror+ in the response files [" + string.Join(", ", files) + "]: " + string.Join(" ", arguments));
-            Assert.IsEmpty(probe.compilerOptions.RoslynAnalyzerRulesetPath ?? "", "The probe must keep the default severities");
         }
 
         // Obsolete in Unity 7, which points at GetProjects. That API lists no analyzers; this one still does.

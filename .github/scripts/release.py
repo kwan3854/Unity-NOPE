@@ -26,6 +26,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_analyzer_binary  # noqa: E402
+
 PACKAGE_NAME = "com.kwanjoong.nope"
 PACKAGE_DIR = "Packages/Unity-NOPE"
 RUNTIME_DIR = PACKAGE_DIR + "/Runtime/"
@@ -533,6 +536,12 @@ def check_forbidden(files):
     return errors
 
 
+def check_binaries(files):
+    """The package may hold one binary, the analyzer that CI rebuilds and compares (check_analyzer_binary.py)."""
+    rels = [f[len(PACKAGE_DIR) + 1:] for f in files]
+    return check_analyzer_binary.stray_problems(PACKAGE_DIR, rels)
+
+
 def is_major_release(base_version, version):
     try:
         return parse_semver(version)[0] > parse_semver(base_version)[0]
@@ -604,6 +613,7 @@ def cmd_package_check(args):
     errors = []
     errors += check_meta_files(files, dirs)
     errors += check_forbidden(files)
+    errors += check_binaries(files)
     errors += check_package_json(merge_base(args.base_ref) if args.base_ref else None, args.allow_unity_change)
     if not args.skip_npm:
         npm_errors, packed = check_npm_pack(files)

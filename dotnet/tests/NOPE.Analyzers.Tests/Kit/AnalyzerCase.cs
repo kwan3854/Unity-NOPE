@@ -26,15 +26,27 @@ namespace NOPE.Analyzers.Tests.Kit
     /// does not compile, when the compiler cannot load the analyzers, when an analyzer throws, and when a
     /// diagnostic that is not a NOPE rule comes back. A case that is about code with errors says so with
     /// <see cref="NotCompiling"/>, and then it fails when the code does compile.
+    ///
+    /// A case starts with both rules on. NOPE002 is off until a project asks for it, so the case asks for
+    /// it as a project does, by name (<see cref="RulesOn"/>). A case about what a project gets without
+    /// asking replaces the options (<see cref="Options"/>) with the ones of a build.
     /// </summary>
     internal sealed class AnalyzerCase
     {
         private static readonly Regex Marker = new Regex(@"^//\s*(?:expect|silent)((?:\s+NOPE\d{3})+)\s*$", RegexOptions.CultureInvariant);
 
+        /// <summary>
+        /// The options of a library in which a project turned NOPE002 on at its own severity, as
+        /// <c>&lt;Rule Id="NOPE002" Action="Info" /&gt;</c> in a ruleset does.
+        /// </summary>
+        public static readonly CSharpCompilationOptions RulesOn = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            .WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic> { ["NOPE002"] = ReportDiagnostic.Info });
+
         private readonly List<KeyValuePair<string, string>> _sources = new List<KeyValuePair<string, string>>();
+        private readonly List<KeyValuePair<string, string>> _configs = new List<KeyValuePair<string, string>>();
         private string _assemblyName = "Game";
         private ImmutableArray<MetadataReference> _references = References.All;
-        private CSharpCompilationOptions _options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+        private CSharpCompilationOptions _options = RulesOn;
         private LanguageVersion _language = LanguageVersion.CSharp9;
         private ImmutableArray<string> _defines = ImmutableArray<string>.Empty;
         private ImmutableArray<DiagnosticAnalyzer> _analyzers;
@@ -58,6 +70,13 @@ namespace NOPE.Analyzers.Tests.Kit
         public AnalyzerCase File(string path, string source)
         {
             _sources.Add(new KeyValuePair<string, string>(path, source));
+            return this;
+        }
+
+        /// <summary>An analyzer config file, as the compiler gets it with <c>/analyzerconfig</c> (Kit/ConfigFiles.cs).</summary>
+        public AnalyzerCase Config(string path, string text)
+        {
+            _configs.Add(new KeyValuePair<string, string>(path, text));
             return this;
         }
 
@@ -91,7 +110,6 @@ namespace NOPE.Analyzers.Tests.Kit
             return this;
         }
 
-        /// <summary>Other analyzers than the shipped ones: only for the tests of this class.</summary>
         /// <summary>The code has compiler errors, as code has while somebody types it. The analyzers run on it all the same.</summary>
         public AnalyzerCase NotCompiling()
         {
@@ -99,6 +117,7 @@ namespace NOPE.Analyzers.Tests.Kit
             return this;
         }
 
+        /// <summary>Other analyzers than the shipped ones: only for the tests of this class.</summary>
         public AnalyzerCase AnalyzedBy(params DiagnosticAnalyzer[] analyzers)
         {
             _analyzers = analyzers.ToImmutableArray();
@@ -107,15 +126,28 @@ namespace NOPE.Analyzers.Tests.Kit
 
         public CSharpCompilation Compile()
         {
+            return Compile(out _);
+        }
+
+        private CSharpCompilation Compile(out AnalyzerOptions analyzerOptions)
+        {
             var parse = new CSharpParseOptions(_language, DocumentationMode.Parse, SourceCodeKind.Regular, _defines);
-            var trees = _sources.Select(source => CSharpSyntaxTree.ParseText(source.Value, parse, source.Key, Encoding.UTF8));
-            return CSharpCompilation.Create(_assemblyName, trees, _references, _options);
+            var trees = _sources.Select(source => CSharpSyntaxTree.ParseText(source.Value, parse, source.Key, Encoding.UTF8)).ToList();
+            if (_configs.Count == 0)
+            {
+                analyzerOptions = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty);
+                return CSharpCompilation.Create(_assemblyName, trees, _references, _options);
+            }
+
+            var configs = ConfigFiles.Read(_configs, trees);
+            analyzerOptions = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, configs.Keys);
+            return CSharpCompilation.Create(_assemblyName, trees, _references, _options.WithSyntaxTreeOptionsProvider(configs.PerRule));
         }
 
         /// <summary>Compiles, runs the analyzers as the compiler would, and returns what they report after the compilation's own severity options.</summary>
         public Outcome Run()
         {
-            var compilation = Compile();
+            var compilation = Compile(out var analyzerOptions);
             var compilerDiagnostics = compilation.GetDiagnostics();
             var errors = compilerDiagnostics.Where(diagnostic => diagnostic.DefaultSeverity == DiagnosticSeverity.Error).ToList();
             if (_notCompiling && errors.Count == 0) Assert.Fail("The analyzed code compiles, and the case says it does not:\n\n" + Numbered());
@@ -124,7 +156,7 @@ namespace NOPE.Analyzers.Tests.Kit
             var analyzers = _analyzers.IsDefault ? Shipped.Analyzers() : _analyzers;
             var exceptions = new ConcurrentQueue<string>();
             var options = new CompilationWithAnalyzersOptions(
-                new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty),
+                analyzerOptions,
                 (exception, analyzer, diagnostic) => exceptions.Enqueue(analyzer.GetType().Name + " threw " + exception),
                 concurrentAnalysis: true,
                 logAnalyzerExecutionTime: false);

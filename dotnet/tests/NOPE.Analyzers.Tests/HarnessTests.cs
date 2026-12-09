@@ -139,7 +139,7 @@ public class C
     }
 }").Single();
 
-            Assert.AreEqual("Game.cs(8,9): info NOPE001: " + finding.Message, finding.ToString());
+            Assert.AreEqual("Game.cs(8,9): warning NOPE001: " + finding.Message, finding.ToString());
         }
 
         [DiagnosticAnalyzer(LanguageNames.CSharp)]

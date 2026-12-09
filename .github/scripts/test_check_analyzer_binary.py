@@ -81,6 +81,104 @@ class MetaTests(unittest.TestCase):
         self.assertTrue(any("not a PluginImporter" in p for p in problems), problems)
 
 
+    def test_preloaded_or_validated_references_fail(self):
+        for setting in ("isPreloaded", "validateReferences"):
+            text = self.meta.replace("  {}: 0\n".format(setting), "  {}: 1\n".format(setting))
+            self.assertNotEqual(text, self.meta, setting)
+            problems = c.meta_problems(text)
+            self.assertEqual(1, len(problems), problems)
+            self.assertIn("'{}: 0' is missing".format(setting), problems[0])
+            self.assertEqual(1, len(c.meta_problems(self.meta.replace("  {}: 0\n".format(setting), ""))), setting)
+
+
+class BinaryKindTests(unittest.TestCase):
+    def test_extensions_of_code_are_binaries_whatever_their_case(self):
+        for name in ("Runtime/Extra.dll", "Runtime/EXTRA.DLL", "Plugins/libx.so", "Plugins/x.dylib", "Plugins/x.a",
+                     "Plugins/x.aar", "Plugins/x.jar", "Tools/x.exe", "Plugins/x.wasm"):
+            self.assertIsNotNone(c.binary_kind(name, b""), name)
+
+    def test_first_bytes_of_code_are_binaries_whatever_their_name(self):
+        for head in (b"MZ\x90\x00", b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xca\xfe\xba\xbe", b"\x00asm"):
+            self.assertIsNotNone(c.binary_kind("Runtime/data.bytes", head), head)
+            self.assertIsNotNone(c.binary_kind("Runtime/Notes.cs", head), head)
+
+    def test_text_is_not_a_binary(self):
+        for name, head in (("Runtime/Result.cs", b"usin"), ("README.md", b"# NO"), ("package.json", b"{\n  "),
+                           ("Runtime/Result.cs.meta", b"file"), ("Runtime/Empty.cs", b""), ("Runtime/M.cs", b"M")):
+            self.assertIsNone(c.binary_kind(name, head), name)
+
+
+class StrayTests(unittest.TestCase):
+    """A second binary, plugin or analyzer in the package. The byte comparison of the one DLL cannot see it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.package = Path(self.tmp.name) / c.PACKAGE
+        self.write(c.ALLOWED, b"MZ\x00built")
+        self.write(c.ALLOWED + ".meta", META.read_bytes())
+        self.write("Runtime/Result.cs", b"class Result {}\n")
+        self.write("Runtime/Result.cs.meta", b"fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n")
+        self.write("package.json", b"{}\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, rel, data):
+        path = self.package / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def problems(self):
+        return c.stray_problems(str(self.package), c.package_files(str(self.package)))
+
+    def test_the_package_with_its_one_analyzer_has_no_problem(self):
+        self.assertEqual([], self.problems())
+
+    def test_a_second_analyzer_dll_fails_twice(self):
+        # The seeded case of the review: a DLL nobody builds from source, labelled so that Unity runs it in the compiler.
+        self.write("Runtime/Analyzers/Extra.dll", b"MZ\x00anything")
+        self.write("Runtime/Analyzers/Extra.dll.meta", META.read_bytes())
+        problems = self.problems()
+        self.assertEqual(3, len(problems), problems)
+        self.assertIn("Packages/Unity-NOPE/Runtime/Analyzers/Extra.dll is a binary (the extension .dll)", problems[0])
+        self.assertIn("Extra.dll.meta is a PluginImporter .meta", problems[1])
+        self.assertIn("Extra.dll.meta carries the label RoslynAnalyzer", problems[2])
+
+    def test_a_dll_without_a_meta_fails(self):
+        self.write("Editor/Tool.dll", b"MZ\x00")
+        self.assertEqual(1, len(self.problems()))
+
+    def test_a_dll_under_another_name_fails_by_its_first_bytes(self):
+        self.write("Runtime/Data.bytes", b"MZ\x90\x00rest")
+        problems = self.problems()
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("Runtime/Data.bytes is a binary (its first bytes are those of a Windows or .NET executable (MZ))", problems[0])
+
+    def test_the_analyzer_at_another_path_fails(self):
+        self.write("Runtime/NOPE.Analyzers.dll", b"MZ\x00built")
+        self.write("runtime/analyzers/nope.analyzers.dll", b"MZ\x00built")
+        self.assertTrue(all("is a binary" in p for p in self.problems()))
+        self.assertGreaterEqual(len(self.problems()), 1)
+
+    def test_a_label_on_another_meta_fails_whatever_its_case(self):
+        for label in ("RoslynAnalyzer", "roslynanalyzer"):
+            self.write("Runtime/Result.cs.meta", "fileFormatVersion: 2\nguid: {}\nlabels:\n- {}\n".format("a" * 32, label).encode())
+            problems = self.problems()
+            self.assertEqual(1, len(problems), problems)
+            self.assertIn("carries the label RoslynAnalyzer", problems[0])
+
+    def test_a_native_source_plugin_fails_by_its_meta(self):
+        self.write("Runtime/Native.cpp", b"int f() { return 1; }\n")
+        self.write("Runtime/Native.cpp.meta", b"fileFormatVersion: 2\nguid: " + b"b" * 32 + b"\nPluginImporter:\n  externalObjects: {}\n")
+        problems = self.problems()
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("Native.cpp.meta is a PluginImporter .meta", problems[0])
+
+    def test_the_package_of_this_repository_has_no_problem(self):
+        package = REPO / c.PACKAGE
+        self.assertEqual([], c.stray_problems(str(package), c.package_files(str(package))))
+
+
 class MainTests(unittest.TestCase):
     """main() against a copy of the layout: no dotnet build here (--no-build), the bytes are stand-ins."""
 
@@ -137,6 +235,16 @@ class MainTests(unittest.TestCase):
         code, _out, err = self.run_main("--no-build")
         self.assertEqual(1, code)
         self.assertIn("label RoslynAnalyzer is missing", err)
+
+    def test_a_second_dll_in_the_package_fails(self):
+        extra = self.committed.with_name("Extra.dll")
+        extra.write_bytes(b"MZ\x00anything")
+        Path(str(extra) + ".meta").write_text(META.read_text(encoding="utf-8"), encoding="utf-8")
+        code, _out, err = self.run_main("--no-build")
+        self.assertEqual(1, code)
+        self.assertIn("Extra.dll is a binary", err)
+        self.assertIn("Extra.dll.meta carries the label RoslynAnalyzer", err)
+        self.assertNotIn("is not the build output", err)
 
     def test_write_copies_the_build_output(self):
         self.committed.write_bytes(b"MZ\x00stale")

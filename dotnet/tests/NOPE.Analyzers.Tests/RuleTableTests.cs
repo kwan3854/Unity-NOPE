@@ -37,14 +37,16 @@ namespace NOPE.Analyzers.Tests
         {
             foreach (var rule in Table().Values)
             {
-                Assert.AreEqual("Reliability", rule.Category, rule.Id);
-                Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity, rule.Id);
-                Assert.IsTrue(rule.IsEnabledByDefault, rule.Id);
+                Assert.AreEqual("NOPE", rule.Category, rule.Id);
                 Assert.AreEqual("https://github.com/kwan3854/Unity-NOPE#analyzers", rule.HelpLinkUri, rule.Id);
                 Assert.IsNotEmpty(rule.Description.ToString(CultureInfo.InvariantCulture), rule.Id);
                 CollectionAssert.IsEmpty(rule.CustomTags.ToList(), rule.Id);
             }
 
+            Assert.AreEqual(DiagnosticSeverity.Warning, Table()["NOPE001"].DefaultSeverity);
+            Assert.IsTrue(Table()["NOPE001"].IsEnabledByDefault, "NOPE001 is on without configuration");
+            Assert.AreEqual(DiagnosticSeverity.Info, Table()["NOPE002"].DefaultSeverity);
+            Assert.IsFalse(Table()["NOPE002"].IsEnabledByDefault, "NOPE002 is off until a project names it");
             Assert.AreEqual("A result is ignored", Table()["NOPE001"].Title.ToString(CultureInfo.InvariantCulture));
             Assert.AreEqual("A catch swallows cancellation", Table()["NOPE002"].Title.ToString(CultureInfo.InvariantCulture));
         }
@@ -78,6 +80,8 @@ namespace NOPE.Analyzers.Tests
         await (SaveUniTask()); // expect NOPE001
         var task = SaveTask();
         await task; // expect NOPE001
+        await task.ConfigureAwait(false); // expect NOPE001
+        SaveTask().ConfigureAwait(false); // expect NOPE001
         Save().Map(x => x + 1); // expect NOPE001
         many[0](); // expect NOPE001
         SaveUnit(); // expect NOPE001
@@ -95,6 +99,8 @@ namespace NOPE.Analyzers.Tests
                     "The Result<int, string> from 'SaveTask'",
                     "The Result<int, string> from 'SaveUniTask'",
                     "The Result<int, string> from 'task'",
+                    "The Result<int, string> from 'task'",
+                    "The Result<int, string> from 'SaveTask'",
                     "The Result<int, string> from 'Map'",
                     "The Result<int, string> from 'many[0]'",
                     "The Result<Unit, Exception> from 'SaveUnit'",

@@ -10,9 +10,12 @@ with the diagnostics in the logs of one Unity job.
 Markers (at the end of a line of a probe source, the whole comment):
     // expect NOPE001     the compiler must print a warning NOPE001 for this line
     // silent NOPE001     the analyzer reports this line at a severity the compiler does not print as a
-                          warning (the default severity); a warning or an error for it fails
-A line without a marker must get no NOPE warning or error at all. The .NET analyzer tests read the same
-markers (dotnet/tests/NOPE.Analyzers.Tests/ProbeSourceTests.cs), so both sides mean the same lines.
+                          warning (Info: a ruleset or a .globalconfig next to the asmdef lowered the
+                          rule, or turned NOPE002 on at its own severity); a warning or an error for it fails
+A line without a marker must get no NOPE warning or error at all: nothing is ignored there, the place is
+silenced with a pragma or an attribute, or the rule is off (NOPE002 is off until a project names it).
+The .NET analyzer tests read the same markers (dotnet/tests/NOPE.Analyzers.Tests/ProbeSourceTests.cs), so
+both sides mean the same lines.
 
 A probe assembly is a folder with an .asmdef. Its defineConstraints decide whether the Unity version
 compiles it: UNITY_<major>_<minor>_OR_NEWER is evaluated against --unity-version, UNITY_INCLUDE_TESTS is
@@ -189,7 +192,7 @@ def judge(assemblies, printed, failures):
 def why_not(assemblies, path, line, rule):
     for assembly in assemblies:
         if (path, line, rule) in assembly.silent:
-            return " (the line is marked silent: the default severity must not be printed as a warning)"
+            return " (the line is marked silent: the rule is lowered to Info there and must not be printed as a warning)"
         if (path, line, rule) in assembly.expect and not assembly.active:
             return " ({} must not be compiled by this Unity version)".format(assembly.name)
         if path.startswith(UNITY_ROOT + assembly.folder + "/") and not assembly.expect and not assembly.silent:

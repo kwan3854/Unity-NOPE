@@ -73,6 +73,26 @@ public class Game
     }")).NotCompiling().Verify();
         }
 
+        /// <summary>A lambda that the code around it gives no type: there is no delegate to judge, and the statement in it is reported like any other.</summary>
+        [Test]
+        public void BrokenCode_LambdaWithoutATargetType_IsStillReported()
+        {
+            AnalyzerCase.Of(World.With(@"
+    void M()
+    {
+        Missing(() => { Save(); }); // expect NOPE001
+        Missing.Call(x => { Save(); }); // expect NOPE001
+        Unknown later = () => { Save(); }; // expect NOPE001
+        var untyped = () => { Save(); }; // expect NOPE001
+        () => { Save(); }; // expect NOPE001
+    }
+
+    void N()
+    {
+        return () => { Save(); }; // expect NOPE001
+    }")).NotCompiling().Verify();
+        }
+
         [Test]
         public void BrokenCode_CaseThatCompiles_Fails()
         {

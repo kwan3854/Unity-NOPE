@@ -11,7 +11,8 @@ namespace NOPE.Analyzers.Tests.Kit
     /// <summary>
     /// The Unity probe (Assets/Tests/AnalyzerProbe), which the build copies next to the test assembly: its
     /// sources, and the compiler options Unity derives from the files next to an asmdef (a ruleset, a
-    /// csc.rsp). The options are parsed by the compiler's own command-line parser, as in Unity.
+    /// csc.rsp, a .globalconfig). The options are parsed by the compiler's own command-line parser, as in
+    /// Unity. Nothing here turns a rule on: a probe gets what a project with the same files gets.
     /// </summary>
     internal static class Probe
     {
@@ -22,10 +23,14 @@ namespace NOPE.Analyzers.Tests.Kit
             return References.OutputPath(new[] { "Probe" }.Concat(parts).ToArray());
         }
 
-        /// <summary>The sources of one probe assembly, under the paths Unity compiles them from.</summary>
+        /// <summary>
+        /// The sources of one probe assembly, under the paths Unity compiles them from, with the options of
+        /// a library and nothing else. A test adds the files next to the asmdef: <see cref="Ruleset"/>,
+        /// <see cref="Options"/> for a csc.rsp, <see cref="WithGlobalConfig"/>.
+        /// </summary>
         public static AnalyzerCase Assembly(string folder)
         {
-            var probe = AnalyzerCase.Empty().Named("NOPE.AnalyzerProbe." + folder);
+            var probe = AnalyzerCase.Empty().Named("NOPE.AnalyzerProbe." + folder).Options(_ => Options());
             var files = Directory.GetFiles(Folder(folder), "*.cs").OrderBy(file => file, StringComparer.Ordinal).ToList();
             if (files.Count == 0) Assert.Fail("No probe sources in " + Folder(folder));
             foreach (var file in files)
@@ -50,6 +55,13 @@ namespace NOPE.Analyzers.Tests.Kit
         public static CSharpCompilationOptions Ruleset(string folder, params string[] more)
         {
             return Options(new[] { "/ruleset:" + Path.Combine(folder, folder + ".ruleset") }.Concat(more).ToArray());
+        }
+
+        /// <summary>The .globalconfig next to the asmdef of <paramref name="folder"/>: Unity passes it as /analyzerconfig.</summary>
+        public static AnalyzerCase WithGlobalConfig(this AnalyzerCase probe, string folder)
+        {
+            var name = folder + ".globalconfig";
+            return probe.Config(UnityFolder + folder + "/" + name, File.ReadAllText(Folder(folder, name)));
         }
 
         /// <summary>The compiled assembly of a case, as a reference for another one.</summary>

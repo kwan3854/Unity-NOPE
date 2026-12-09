@@ -138,28 +138,148 @@ namespace NOPE.Analyzers.Tests
     Result<int, string>[] Many() => throw null;
     Task<Result<int, string>[]> ManyTask() => throw null;
     Maybe<Result<int, string>> Perhaps() => throw null;
-    Result<int, string>? Nullable() => throw null;
     async Task M()
     {
         Pair();
         Many();
         await ManyTask();
         Perhaps();
-        Nullable();
         await Task.WhenAll(SaveTask(), SaveTask());
         await UniTask.WhenAll(SaveUniTask(), SaveUniTask());
+        await SaveUniTask().SuppressCancellationThrow();
+    }");
+        }
+
+        /// <summary>
+        /// Known gaps: once a task of a Result is seen as a task without a value, nothing in the statement
+        /// that drops it says that a Result was there. README "Analyzers" lists them.
+        /// </summary>
+        [Test]
+        public void IgnoredResult_TaskSeenAsATaskWithoutAValue_IsNotLookedFor()
+        {
+            Check.Members(@"
+    Task Upcast() => SaveTask();
+    async Task M()
+    {
+        Task task = SaveTask();
+        await task;
+        await Upcast();
+        Func<Task> later = () => SaveTask();
+        await later();
+        await (Task)SaveTask();
+        await SaveUniTask().AsUniTask();
+        UniTask plain = SaveUniTask();
+        await plain;
     }");
         }
 
         [Test]
-        public void IgnoredResult_ConfiguredTaskThatIsNotAwaited_IsNotLookedFor()
+        public void IgnoredResult_AwaiterOfATask_IsNotLookedFor()
         {
             Check.Members(@"
     void M()
     {
-        SaveTask().ConfigureAwait(false);
         SaveTask().GetAwaiter();
+        SaveTask().ConfigureAwait(false).GetAwaiter();
     }");
+        }
+
+        /// <summary>
+        /// An expression tree is data: nothing runs where it is written, and the fix the message suggests
+        /// ('_ =') does not compile in one (CS0832). Mocking libraries take such lambdas.
+        /// </summary>
+        [Test]
+        public void IgnoredResult_InsideAnExpressionTree_IsNotReported()
+        {
+            Check.Members(@"
+    void Verify(System.Linq.Expressions.Expression<Action<IStore>> call) { }
+    void M()
+    {
+        System.Linq.Expressions.Expression<Action> a = () => Save();
+        System.Linq.Expressions.Expression<Action<IStore>> b = s => s.Save();
+        System.Linq.Expressions.Expression<Action<IStore>> c = s => s.SaveTask();
+        Verify(s => s.Save());
+        Verify(s => s.Save().Map(x => x + 1));
+        var d = (System.Linq.Expressions.Expression<Action>)(() => Save());
+        System.Linq.Expressions.Expression<Func<Action>> e = () => () => Save();
+        Log(a); Log(b); Log(c); Log(d); Log(e);
+    }");
+        }
+
+        /// <summary>
+        /// Since C# 10 a lambda also converts to the base types of <c>Expression&lt;TDelegate&gt;</c>. The
+        /// compiler under test decides whether there is such a conversion: C# 9 (Roslyn 3.8) has none.
+        /// </summary>
+        [Test]
+        public void IgnoredResult_InsideAnExpressionTreeOfABaseType_IsNotReported()
+        {
+            const string members = @"
+    void M()
+    {
+        System.Linq.Expressions.LambdaExpression a = () => Save();
+        System.Linq.Expressions.Expression b = () => Save();
+        Log(a); Log(b);
+    }";
+            var newest = Microsoft.CodeAnalysis.CSharp.LanguageVersionFacts.MapSpecifiedToEffectiveVersion(Microsoft.CodeAnalysis.CSharp.LanguageVersion.Latest);
+            var hasTheConversion = (int)newest >= 1000;
+
+            var probe = AnalyzerCase.Of(World.With(members)).Language(newest);
+
+            if (hasTheConversion) probe.Verify();
+            else probe.NotCompiling().Run();
+        }
+
+        /// <summary>
+        /// A lambda handed to NUnit as a test delegate is run for what it throws, not for what it returns:
+        /// <c>Assert.Throws(() => result.Value)</c>, <c>Assert.DoesNotThrow(() => Save())</c>.
+        /// </summary>
+        [Test]
+        public void IgnoredResult_LambdaForAnNUnitTestDelegate_IsNotReported()
+        {
+            AnalyzerCase.Of(World.With(@"
+    void M()
+    {
+        NUnit.Framework.Assert.Throws<InvalidOperationException>(() => Save());
+        NUnit.Framework.Assert.Throws(typeof(InvalidOperationException), () => { Save(); });
+        NUnit.Framework.Assert.DoesNotThrow(() => Save());
+        NUnit.Framework.Assert.That(() => Save(), NUnit.Framework.Throws.Nothing);
+        NUnit.Framework.Assert.That(() => { Save(); }, NUnit.Framework.Throws.Nothing);
+        NUnit.Framework.Assert.ThrowsAsync<InvalidOperationException>(async () => await SaveTask());
+        NUnit.Framework.Assert.DoesNotThrowAsync(async () => { await SaveTask(); });
+        NUnit.Framework.TestDelegate named = () => Save();
+        NUnit.Framework.AsyncTestDelegate namedAsync = async () => await SaveUniTask();
+        NUnit.Framework.Constraints.ActualValueDelegate<int> value = () => { Save(); return 1; };
+        var cast = (NUnit.Framework.TestDelegate)(() => Save());
+        NUnit.Framework.TestDelegate old = delegate { Save(); };
+        Log(named); Log(namedAsync); Log(value); Log(cast); Log(old);
+    }")).Referencing(References.All.Add(References.NUnit)).Verify();
+        }
+
+        /// <summary>NUnit is found by the names of its delegate types, so the Unity Test Framework's own build of NUnit counts too.</summary>
+        [Test]
+        public void IgnoredResult_TestDelegateOfAnotherNUnitBuild_IsNotReported()
+        {
+            Check.Source(World.With(@"
+    void Run(NUnit.Framework.TestDelegate code) { }
+    void RunAsync(NUnit.Framework.AsyncTestDelegate code) { }
+    void Value<T>(NUnit.Framework.Constraints.ActualValueDelegate<T> code) { }
+    void M()
+    {
+        Run(() => Save());
+        RunAsync(async () => await SaveTask());
+        Value(() => { Save(); return 1; });
+    }") + @"
+namespace NUnit.Framework
+{
+    public delegate void TestDelegate();
+    public delegate System.Threading.Tasks.Task AsyncTestDelegate();
+}
+
+namespace NUnit.Framework.Constraints
+{
+    public delegate TActual ActualValueDelegate<TActual>();
+}
+");
         }
 
         [Test]
@@ -293,7 +413,7 @@ namespace Mine
         Save(); // expect NOPE001
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(""Reliability"", ""NOPE001"")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(""NOPE"", ""NOPE001"")]
     void N()
     {
         Save();

@@ -32,10 +32,13 @@ namespace NOPE.Analyzers
             return null;
         }
 
-        /// <summary>True when <paramref name="symbol"/> is directly in the namespace made of <paramref name="parts"/>, outermost first.</summary>
+        /// <summary>
+        /// True when <paramref name="symbol"/> is directly in the namespace made of <paramref name="parts"/>,
+        /// outermost first. False for null: code that does not compile has expressions without a type.
+        /// </summary>
         public static bool IsInNamespace(ISymbol symbol, params string[] parts)
         {
-            if (symbol.ContainingType != null) return false;
+            if (symbol == null || symbol.ContainingType != null) return false;
             var current = symbol.ContainingNamespace;
             for (var i = parts.Length - 1; i >= 0; i--)
             {

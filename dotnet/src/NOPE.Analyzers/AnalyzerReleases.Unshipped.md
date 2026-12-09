@@ -5,5 +5,5 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
-NOPE001 | Reliability | Info | IgnoredResultAnalyzer
-NOPE002 | Reliability | Info | SwallowedCancellationAnalyzer
+NOPE001 | NOPE | Warning | IgnoredResultAnalyzer
+NOPE002 | NOPE | Disabled | SwallowedCancellationAnalyzer
