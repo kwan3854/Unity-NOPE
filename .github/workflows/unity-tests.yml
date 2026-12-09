@@ -164,6 +164,11 @@ jobs:
       - name: Clean per-run Mono result directory
         run: rm -rf TestResults/ci-mono-${{ matrix.unityVersion }}
 
+      - name: Stamp the analyzer probe sources
+        # Library/ comes from a cache, and Unity does not compile an unchanged assembly again: without a
+        # change the probe assemblies would print nothing in this run (#146).
+        run: python3 -B .github/scripts/check_analyzer_probe.py stamp --id "${{ github.run_id }}-${{ github.run_attempt }}"
+
       - name: Run Mono EditMode and PlayMode tests
         id: tests
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
@@ -197,6 +202,17 @@ jobs:
         run: >-
           python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
           --unity-job ci-mono-${{ matrix.unityVersion }} --results-dir TestResults/ci-mono-${{ matrix.unityVersion }}
+
+      - name: Analyzer probe (the package's analyzers in this Unity version's compiler output)
+        # The compiler of this Unity version must load Runtime/Analyzers/NOPE.Analyzers.dll and print a
+        # warning for every marked line of Assets/Tests/AnalyzerProbe, and for no other line (#146).
+        # The summary also names that compiler (its Roslyn version) and what it prints for an ignored
+        # result under each severity setup: the EditMode tests ran it and recorded the outcome.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_analyzer_probe.py check --unity-version ${{ matrix.unityVersion }}
+          --logs TestResults/ci-mono-${{ matrix.unityVersion }} --summary "$GITHUB_STEP_SUMMARY"
+          --compiler-probe required
 
       - name: Download the .NET test lists
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
@@ -431,6 +447,10 @@ jobs:
       - name: Clean per-run IL2CPP result directory
         run: rm -rf TestResults/ci-il2cpp-6000.0.85f2
 
+      - name: Stamp the analyzer probe sources
+        # As in the Mono jobs: a cached Library/ would keep Unity from compiling the probe assemblies.
+        run: python3 -B .github/scripts/check_analyzer_probe.py stamp --id "${{ github.run_id }}-${{ github.run_attempt }}"
+
       - name: Build and run IL2CPP standalone player tests
         id: il2cpp
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
@@ -461,6 +481,15 @@ jobs:
         run: >-
           python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
           --unity-job ci-il2cpp-6000.0.85f2 --results-dir TestResults/ci-il2cpp-6000.0.85f2
+
+      - name: Analyzer probe (the Editor compile of the player job)
+        # The probe assemblies are Editor-only, so they are compiled when the Editor opens the project to
+        # build the player. The player build itself succeeding is the evidence that the analyzer DLL is
+        # not part of it (an assembly that references Microsoft.CodeAnalysis cannot be converted).
+        if: ${{ !cancelled() && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_analyzer_probe.py check --unity-version 6000.0.85f2
+          --logs TestResults/ci-il2cpp-6000.0.85f2 --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Download the .NET test lists
         if: ${{ !cancelled() && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}

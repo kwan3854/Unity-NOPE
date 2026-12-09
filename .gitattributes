@@ -1,0 +1,3 @@
+# The analyzer DLL in the package is compared with a rebuild byte for byte (.github/scripts/check_analyzer_binary.py):
+# git must never touch its bytes.
+*.dll binary

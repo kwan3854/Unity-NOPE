@@ -33,6 +33,8 @@
 ExportedObj/
 .consulo/
 *.csproj
+# Unity 7 writes these next to an asmdef that has analyzers or a ruleset in its scope (#146)
+*.Analyzers.gen.props
 *.unityproj
 *.sln
 *.suo

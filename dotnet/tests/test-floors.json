@@ -1,5 +1,5 @@
 {
-  "_doc": "Executed-test gate (.github/scripts/check_test_counts.py, run by .NET CI after dotnet test NOPE.sln). For every test project: one TRX result per target framework (frameworks must equal the project's TargetFrameworks), and at least minPassed passed and minPassed executed tests in each, but not more than maxAboveFloor above it. minPassed is one number, or an object with one number per framework. Raise minPassed when tests are added; lower it (or raise maxAboveFloor) only in a PR that removes tests on purpose and says why: the check Ratchet fails such a change without the label ratchet-loosening. Every test project in NOPE.sln needs an entry (e.g. NOPE.Tests.Awaitable, NOPE.Tests.Plain from #63), every entry needs a project in NOPE.sln, and every project file (*.csproj, *.fsproj, *.vbproj) under dotnet/ must be in NOPE.sln. The 'unity' section is the same gate for the Unity jobs (#122): unity.<job>.<platform> is the floor of executed tests (total minus skipped) in TestResults/<job>/<platform>-results.xml, with the same maxAboveFloor; <job> is the job's artifactsPath folder in .github/workflows/unity-tests.yml. Floors are per job: Mono and IL2CPP may differ, since a skipped test does not count. editmode covers NOPE.Tests.EditMode (#148) while NOPE.Tests.PerformanceBenchmarks stays filtered out by -testCategory !Performance. No key may appear twice in this file.",
+  "_doc": "Executed-test gate (.github/scripts/check_test_counts.py, run by .NET CI after dotnet test NOPE.sln). For every test project: one TRX result per target framework (frameworks must equal the project's TargetFrameworks), and at least minPassed passed and minPassed executed tests in each, but not more than maxAboveFloor above it. minPassed is one number, or an object with one number per framework. Raise minPassed when tests are added; lower it (or raise maxAboveFloor) only in a PR that removes tests on purpose and says why: the check Ratchet fails such a change without the label ratchet-loosening. Every test project in NOPE.sln needs an entry (e.g. NOPE.Tests.Awaitable, NOPE.Tests.Plain from #63), every entry needs a project in NOPE.sln, and every project file (*.csproj, *.fsproj, *.vbproj) under dotnet/ must be in NOPE.sln. The 'unity' section is the same gate for the Unity jobs (#122): unity.<job>.<platform> is the floor of executed tests (total minus skipped) in TestResults/<job>/<platform>-results.xml, with the same maxAboveFloor; <job> is the job's artifactsPath folder in .github/workflows/unity-tests.yml. Floors are per job: Mono and IL2CPP may differ, since a skipped test does not count. editmode counts the Editor tests of Assets/Tests/AnalyzerProbe/Editor (how Unity imports the analyzer DLL of the package and what its compiler does with the severity lines, #146) and NOPE.Tests.EditMode (#148); NOPE.Tests.PerformanceBenchmarks stays filtered out by -testCategory !Performance. The three NOPE.Analyzers.Tests projects run the same sources on three compiler versions (dotnet/build/NOPE.AnalyzerTests.targets); each also starts the command-line compilers its runtime can run, so their floors differ by those tests. No key may appear twice in this file.",
   "maxAboveFloor": 10,
   "projects": {
     "NOPE.Tests": {
@@ -33,28 +33,46 @@
       "frameworks": [
         "net9.0"
       ],
-      "minPassed": 95
+      "minPassed": 106
+    },
+    "NOPE.Analyzers.Tests": {
+      "frameworks": [
+        "net9.0"
+      ],
+      "minPassed": 238
+    },
+    "NOPE.Analyzers.Tests.Roslyn43": {
+      "frameworks": [
+        "net9.0"
+      ],
+      "minPassed": 226
+    },
+    "NOPE.Analyzers.Tests.Roslyn56": {
+      "frameworks": [
+        "net9.0"
+      ],
+      "minPassed": 208
     }
   },
   "unity": {
     "ci-mono-2022.3.62f2": {
-      "editmode": 5,
+      "editmode": 23,
       "playmode": 841
     },
     "ci-mono-6000.0.85f2": {
-      "editmode": 5,
+      "editmode": 23,
       "playmode": 841
     },
     "ci-mono-6000.6.12f1": {
-      "editmode": 5,
+      "editmode": 23,
       "playmode": 841
     },
     "ci-mono-debug-6000.0.85f2": {
-      "editmode": 5,
+      "editmode": 23,
       "playmode": 769
     },
     "ci-mono-awaitable-6000.0.85f2": {
-      "editmode": 5,
+      "editmode": 23,
       "playmode": 818
     },
     "ci-il2cpp-6000.0.85f2": {

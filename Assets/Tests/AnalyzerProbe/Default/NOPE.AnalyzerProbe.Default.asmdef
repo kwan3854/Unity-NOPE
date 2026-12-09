@@ -1,0 +1,19 @@
+{
+    "name": "NOPE.AnalyzerProbe.Default",
+    "rootNamespace": "NOPE.AnalyzerProbe.Default",
+    "references": [
+        "NOPE.Runtime",
+        "UniTask"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

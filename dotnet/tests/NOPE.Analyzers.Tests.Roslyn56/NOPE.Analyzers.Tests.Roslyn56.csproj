@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The analyzer tests on the compiler of the Unity 7 alpha. Sources: tests/NOPE.Analyzers.Tests (build/NOPE.AnalyzerTests.targets). -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <RoslynHostVersion>5.6.0</RoslynHostVersion>
+  </PropertyGroup>
+
+  <Import Project="../../build/NOPE.AnalyzerTests.targets" />
+</Project>

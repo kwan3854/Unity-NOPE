@@ -18,7 +18,7 @@ NOPE (`com.kwanjoong.nope`) is a Unity package that provides `Result<T, E>` and 
 | `Packages/Unity-NOPE/` | **The package** (what users install). Runtime sources: `Runtime/Core/{Result,Maybe}` |
 | `Assets/Tests/` | NUnit tests (Unity Test Framework), shared with the .NET test run |
 | `Assets/NOPE_Examples/` | Sample scene (VContainer + UniTask) |
-| `dotnet/` | Out-of-Unity build: analyzers, public API gate, CoreCLR tests, benchmarks ([dotnet/README.md](dotnet/README.md)) |
+| `dotnet/` | Out-of-Unity build: analyzers, public API gate, CoreCLR tests, benchmarks, and the source of the analyzers the package ships ([dotnet/README.md](dotnet/README.md)) |
 | `docs/` | Design notes (`docs/design/`) and process docs (`docs/process/`) |
 | `.github/` | CI workflows, issue and PR templates |
 
@@ -65,6 +65,7 @@ Breaking changes are **never implemented first**. The process:
 - Formatting and style come from [`.editorconfig`](.editorconfig) (Allman braces, 4 spaces, LF, no trailing whitespace, no unused usings). `dotnet format --verify-no-changes` enforces it in CI.
 - Analyzers: .NET analyzers (`AnalysisMode` *Recommended*) run with **warnings as errors** on the runtime. Fix the finding; if a rule really doesn't fit, turn it down in `dotnet/build/NOPE.Runtime.globalconfig` with a written reason, in the same PR.
 - Any new file or folder under `Packages/Unity-NOPE/` needs its Unity `.meta` file, with a fresh GUID, committed. Unity ignores assets without one in an immutable (registry) package.
+- The analyzers the package ships (`Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll`) are built from `dotnet/src/NOPE.Analyzers`, and the DLL is committed. After any change to those sources, run `python3 .github/scripts/check_analyzer_binary.py --write` and commit the DLL in the same PR: CI rebuilds it on Linux and Windows and fails when the bytes differ. The same check fails on any other binary in the package, and on any other `.meta` that imports a plugin or carries the `RoslynAnalyzer` label. `NOPE001` is a `Warning` by default and `NOPE002` is off (the maintainer's decision in #146). A rule that is a warning by default fails the build of a project that treats warnings as errors wherever it reports, so a new rule at `Warning`, a rule turned on by default, a raised severity, and a rule that reports more than before all need the maintainer's approval and a CHANGELOG entry that says so ([dotnet/README.md](dotnet/README.md#the-analyzers-of-the-package)).
 - Performance work: do not trade real-game performance for micro-benchmark wins. Include BenchmarkDotNet numbers (`dotnet/benchmarks`) with the environment header, before and after.
 
 ## Running the checks locally

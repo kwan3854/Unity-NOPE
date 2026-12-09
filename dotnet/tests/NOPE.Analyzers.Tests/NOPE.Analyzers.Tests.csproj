@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The analyzer tests on the oldest compiler that has to load the analyzer. The sources of all three projects are here: see build/NOPE.AnalyzerTests.targets. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <RoslynHostVersion>3.8.0</RoslynHostVersion>
+  </PropertyGroup>
+
+  <Import Project="../../build/NOPE.AnalyzerTests.targets" />
+</Project>

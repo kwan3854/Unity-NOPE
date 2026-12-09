@@ -1,0 +1,20 @@
+{
+    "name": "NOPE.AnalyzerProbe.RaisedAwaitable",
+    "rootNamespace": "NOPE.AnalyzerProbe.RaisedAwaitable",
+    "references": [
+        "NOPE.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_2023_1_OR_NEWER"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

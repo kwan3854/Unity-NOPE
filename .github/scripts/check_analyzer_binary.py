@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""The analyzer DLL in the package is the build output of dotnet/src/NOPE.Analyzers, and nothing else (#146).
+
+Unity does not build the analyzer: it hands Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll to the
+C# compiler as it is. A committed binary can go stale when its sources change, and nobody can review its
+bytes. So the build of dotnet/src/NOPE.Analyzers is deterministic (pinned compiler, no PDB, no generated
+attributes; see the project file), and this script
+
+  - builds the project in Release (or, with --no-build, takes the output of a build the caller ran) and
+    compares the output with the committed DLL, byte for byte;
+  - checks the DLL's .meta, because the import settings are what makes Unity treat the file as an analyzer
+    and keep it out of every player: label RoslynAnalyzer, "Any Platform" off, Editor off, no platform on.
+    Unity's own view of the same settings is tested in Assets/Tests/AnalyzerProbe/Editor;
+  - walks the whole package and fails on every other binary, and on every other .meta that makes Unity
+    treat a file as a plugin or as an analyzer. The byte comparison says nothing about a second DLL: Unity
+    hands every DLL with the label RoslynAnalyzer to the compiler of the user's project, and loads every
+    other managed DLL. So the DLL above is the only binary the package may hold
+    (`release.py package-check` runs the same walk over the tracked files).
+
+Usage: check_analyzer_binary.py              build, compare, check the .meta
+       check_analyzer_binary.py --no-build   compare with the output of an earlier `dotnet build -c Release`
+       check_analyzer_binary.py --write      build, then copy the output over the committed DLL
+                                             (after a change to the analyzer; commit the DLL with the change)
+Standard library only.
+"""
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PROJECT = os.path.join("dotnet", "src", "NOPE.Analyzers", "NOPE.Analyzers.csproj")
+BUILT = os.path.join("dotnet", "src", "NOPE.Analyzers", "bin", "Release", "netstandard2.0", "NOPE.Analyzers.dll")
+PACKAGE = os.path.join("Packages", "Unity-NOPE")
+# The one binary of the package, relative to it. Everything below treats this path, and its .meta, as the allowlist.
+ALLOWED = "Runtime/Analyzers/NOPE.Analyzers.dll"
+COMMITTED = os.path.join(PACKAGE, *ALLOWED.split("/"))
+LABEL = "RoslynAnalyzer"
+
+# What Unity, a compiler or an operating system loads as code. A file is a binary by its name or by its first bytes.
+BINARY_EXTENSIONS = (".dll", ".exe", ".winmd", ".netmodule", ".so", ".dylib", ".bundle", ".a", ".lib", ".o", ".obj",
+                     ".aar", ".jar", ".wasm")
+BINARY_SIGNATURES = (
+    (b"MZ", "a Windows or .NET executable (MZ)"),
+    (b"\x7fELF", "an ELF binary"),
+    (b"\xfe\xed\xfa\xce", "a Mach-O binary"),
+    (b"\xfe\xed\xfa\xcf", "a Mach-O binary"),
+    (b"\xce\xfa\xed\xfe", "a Mach-O binary"),
+    (b"\xcf\xfa\xed\xfe", "a Mach-O binary"),
+    (b"\xca\xfe\xba\xbe", "a universal Mach-O binary or a Java class"),
+    (b"\xbe\xba\xfe\xca", "a universal Mach-O binary"),
+    (b"\xca\xfe\xba\xbf", "a universal Mach-O binary (64-bit header, FAT_MAGIC_64)"),
+    (b"\xbf\xba\xfe\xca", "a universal Mach-O binary (64-bit header, FAT_MAGIC_64)"),
+    (b"\x00asm", "a WebAssembly module"),
+)
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def compare(built, committed):
+    """Problems (messages) when the two byte strings differ; [] when they are equal."""
+    if built == committed:
+        return []
+    first = next((i for i, (a, b) in enumerate(zip(built, committed)) if a != b), min(len(built), len(committed)))
+    return ["the committed analyzer DLL is not the build output of its sources:\n"
+            "  committed: {} bytes, sha256 {}\n"
+            "  built:     {} bytes, sha256 {}\n"
+            "  first difference at byte {}\n"
+            "Run `python3 .github/scripts/check_analyzer_binary.py --write` and commit the DLL together with "
+            "the change to dotnet/src/NOPE.Analyzers. If the sources did not change, the build is no longer "
+            "deterministic: find out what changed (SDK, pinned packages) before committing anything.".format(
+                len(committed), sha256(committed), len(built), sha256(built), first)]
+
+
+def platform_blocks(meta):
+    """[(platform line, enabled value or None)] for every entry of platformData in a PluginImporter .meta."""
+    blocks = []
+    lines = meta.splitlines()
+    for i, line in enumerate(lines):
+        if not re.match(r"^\s*-\s*first:\s*$", line):
+            continue
+        name = lines[i + 1].strip() if i + 1 < len(lines) else ""
+        enabled = None
+        for follow in lines[i + 2:]:
+            if re.match(r"^\s*-\s*first:\s*$", follow):
+                break
+            m = re.match(r"^\s*enabled:\s*(\S+)\s*$", follow)
+            if m:
+                enabled = m.group(1)
+                break
+        blocks.append((name, enabled))
+    return blocks
+
+
+def meta_problems(meta):
+    """Problems of the DLL's .meta text: what Unity needs to treat the file as an analyzer and nothing else."""
+    problems = []
+    if not re.search(r"^guid:\s*[0-9a-f]{32}\s*$", meta, re.M):
+        problems.append("no guid")
+    if not re.search(r"^PluginImporter:\s*$", meta, re.M):
+        problems.append("not a PluginImporter .meta")
+    labels = re.search(r"^labels:\s*\n((?:-\s*.*\n)+)", meta, re.M)
+    names = [l[1:].strip() for l in labels.group(1).splitlines()] if labels else []
+    if LABEL not in names:
+        problems.append("the asset label {} is missing (labels: {}); without it Unity does not pass the DLL to the "
+                        "compiler".format(LABEL, names or "none"))
+    blocks = platform_blocks(meta)
+    by_name = {}
+    for name, enabled in blocks:
+        by_name.setdefault(name, []).append(enabled)
+    for setting, why in (("isPreloaded", "Unity would load the DLL when the Editor starts"),
+                         ("validateReferences", "Unity would try to resolve Microsoft.CodeAnalysis, which no project has")):
+        if not re.search(r"^\s*{}:\s*0\s*$".format(setting), meta, re.M):
+            problems.append("'{}: 0' is missing; with it on, {}".format(setting, why))
+    for required in ("Any:", "Editor: Editor"):
+        if by_name.get(required) != ["0"]:
+            problems.append("platformData must hold exactly one '{}' entry with 'enabled: 0' (found: {}); a DLL without "
+                            "it is imported as a plugin for that platform".format(required, by_name.get(required, "none")))
+    for name, enabled in blocks:
+        if enabled != "0":
+            problems.append("platform entry '{}' has enabled: {}; the analyzer must not be part of any platform".format(
+                name, enabled))
+    return problems
+
+
+# The label as a word of its own, in any case and in any YAML spelling that keeps the word in the file:
+# "- RoslynAnalyzer", "  - RoslynAnalyzer", "- 'RoslynAnalyzer'", "labels: [Other, RoslynAnalyzer]".
+LABEL_WORD = re.compile(r"(?<![A-Za-z0-9_]){}(?![A-Za-z0-9_])".format(LABEL), re.I)
+
+
+def declared_labels(meta):
+    """The labels a .meta declares, each as it is written, in block style (indented or not) and in flow style."""
+    labels = []
+    lines = meta.splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(r"^\s*labels\s*:\s*(.*)$", line)
+        if not m:
+            continue
+        rest = m.group(1).strip()
+        if rest.startswith("["):
+            j = i
+            while "]" not in rest and j + 1 < len(lines):
+                j += 1
+                rest += " " + lines[j].strip()
+            labels += [item.strip() for item in rest.strip("[] ").split(",") if item.strip()]
+        elif rest:
+            labels.append(rest)
+        else:
+            for follow in lines[i + 1:]:
+                item = re.match(r"^\s*-\s*(.*)$", follow)
+                if item:
+                    labels.append(item.group(1).strip())
+                elif follow.strip() and not follow.lstrip().startswith("#"):
+                    break
+    return labels
+
+
+def stray_label_problem(meta):
+    """Why a .meta other than the analyzer's is refused for a label; None when its labels are harmless."""
+    if LABEL_WORD.search(meta):
+        return "carries the label {}".format(LABEL)
+    for label in declared_labels(meta):
+        # A double-quoted YAML string can spell the word without holding it ("Roslyn\x41nalyzer").
+        if "\\" in label:
+            return "carries the label {}, written with an escape, which may spell {}".format(label, LABEL)
+    return None
+
+
+def binary_kind(rel, head):
+    """Why a file of the package is a binary (its name, or its first bytes `head`); None when it is not one."""
+    extension = os.path.splitext(rel)[1].lower()
+    if extension in BINARY_EXTENSIONS:
+        return "the extension {}".format(extension)
+    for signature, what in BINARY_SIGNATURES:
+        if head.startswith(signature):
+            return "its first bytes are those of {}".format(what)
+    return None
+
+
+def package_files(package_dir):
+    """Every file under the package, relative to it, with forward slashes."""
+    found = []
+    for root, _dirs, names in os.walk(package_dir):
+        for name in names:
+            found.append(os.path.relpath(os.path.join(root, name), package_dir).replace(os.sep, "/"))
+    return sorted(found)
+
+
+def stray_problems(package_dir, rels):
+    """Problems for every file of the package that Unity would load as code, other than the allowlisted DLL.
+
+    `rels` are paths relative to the package, with forward slashes. A problem is: a binary; a .meta with the
+    label RoslynAnalyzer (Unity hands the file next to it to the compiler); a PluginImporter .meta (Unity
+    imports the file next to it as a plugin, and a source file as a native plugin).
+    """
+    problems = []
+    for rel in sorted(rels):
+        if rel in (ALLOWED, ALLOWED + ".meta"):
+            continue
+        path = os.path.join(package_dir, *rel.split("/"))
+        shown = "{}/{}".format(PACKAGE.replace(os.sep, "/"), rel)
+        if rel.lower().endswith(".meta"):
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                meta = fh.read()
+            if re.search(r"^PluginImporter:\s*$", meta, re.M):
+                problems.append("{} is a PluginImporter .meta: Unity imports the file next to it as a plugin. The only "
+                                "plugin of the package is {}".format(shown, ALLOWED))
+            label = stray_label_problem(meta)
+            if label:
+                problems.append("{} {}: Unity hands the file next to it to the C# compiler of every "
+                                "project that installs the package. The only analyzer of the package is {}".format(
+                                    shown, label, ALLOWED))
+            continue
+        with open(path, "rb") as fh:
+            head = fh.read(4)
+        kind = binary_kind(rel, head)
+        if kind:
+            problems.append("{} is a binary ({}). The only binary the package may hold is {}: CI rebuilds it from "
+                            "dotnet/src/NOPE.Analyzers and compares the bytes, and nobody can review another "
+                            "one".format(shown, kind, ALLOWED))
+    return problems
+
+
+def build(repo):
+    cmd = ["dotnet", "build", os.path.join(repo, PROJECT), "-c", "Release", "--nologo"]
+    print("+ " + " ".join(cmd), flush=True)
+    return subprocess.call(cmd)
+
+
+def main(argv=None, repo=REPO):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--no-build", action="store_true", help="compare with an existing Release build output")
+    parser.add_argument("--write", action="store_true", help="copy the build output over the committed DLL")
+    args = parser.parse_args(argv)
+
+    built_path = os.path.join(repo, BUILT)
+    committed_path = os.path.join(repo, COMMITTED)
+    if not args.no_build:
+        code = build(repo)
+        if code != 0:
+            print("error: the analyzer project does not build (exit code {})".format(code), file=sys.stderr)
+            return 1
+    if not os.path.isfile(built_path):
+        print("error: no build output at {}; run without --no-build, or build dotnet/NOPE.sln in Release first".format(
+            BUILT), file=sys.stderr)
+        return 1
+    with open(built_path, "rb") as fh:
+        built = fh.read()
+
+    if args.write:
+        os.makedirs(os.path.dirname(committed_path), exist_ok=True)
+        shutil.copyfile(built_path, committed_path)
+        print("wrote {} ({} bytes, sha256 {})".format(COMMITTED, len(built), sha256(built)))
+
+    problems = []
+    if not os.path.isfile(committed_path):
+        problems.append("{} does not exist; run with --write".format(COMMITTED))
+    else:
+        with open(committed_path, "rb") as fh:
+            problems += compare(built, fh.read())
+    meta_path = committed_path + ".meta"
+    if not os.path.isfile(meta_path):
+        problems.append("{}.meta does not exist".format(COMMITTED))
+    else:
+        with open(meta_path, encoding="utf-8") as fh:
+            problems += ["{}.meta: {}".format(COMMITTED, p) for p in meta_problems(fh.read())]
+    package_dir = os.path.join(repo, PACKAGE)
+    problems += stray_problems(package_dir, package_files(package_dir))
+
+    for problem in problems:
+        print("error: " + problem, file=sys.stderr)
+    if problems:
+        return 1
+    print("ok: {} is the build output of dotnet/src/NOPE.Analyzers ({} bytes, sha256 {}); the .meta labels it {} and "
+          "enables no platform; the package holds no other binary, plugin or analyzer".format(
+              COMMITTED, len(built), sha256(built), LABEL))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RuleSet Name="NOPE analyzer probe" Description="The one line that lowers NOPE001 to Info, for an assembly that treats warnings as errors." ToolsVersion="10.0">
+  <Rules AnalyzerId="NOPE.Analyzers" RuleNamespace="NOPE.Analyzers">
+    <Rule Id="NOPE001" Action="Info" />
+  </Rules>
+</RuleSet>
