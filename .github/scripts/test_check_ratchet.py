@@ -31,6 +31,24 @@ SMOKE = {"_doc": "x", "unitask": ["S.One", "S.Two"], "awaitable": ["S.Three"]}
 EDITORCONFIG = ("root = true\n[*.cs]\nindent_size = 4\n[Assets/Tests/Suite/**.cs]\n"
                 "dotnet_diagnostic.RS0030.severity = error\n[Assets/Tests/Suite/UnitySmoke/**.cs]\n"
                 "dotnet_diagnostic.RS0030.severity = none\n")
+# The regression benchmark suite's baseline.json (#97), with an entry of every kind the ratchet judges.
+REGRESSION = {
+    "release": "v1.6.0",
+    "commit": "5" * 40,
+    "catalogue": {"S1.100": {"kind": "sync", "ops": 1000, "zero_allocation": True},
+                  "S4": {"kind": "sync", "ops": 1000, "zero_allocation": False},
+                  "S5": {"kind": "sync", "ops": 1000, "zero_allocation": False},
+                  "A4": {"kind": "async", "ops": 1000, "zero_allocation": False, "defines": ["NOPE_UNITASK"]}},
+    "allocation_ceilings": [{"scenario": "S5", "against": "v1.6.0", "bytes_per_op": 0, "issue": 200}],
+    "allocation_increases": [{"scenario": "A4", "against": "v1.6.0", "bytes_per_op": 120, "reason": "x", "issue": 97,
+                              "framework": "net8.0"}],
+    "declared": [{"kind": "worst-case", "scenario": "S4", "against": "v1.6.0", "issue": 82, "bound": 0.08,
+                  "player_bound": 0.05, "work": "w", "targets": ["S1.100", "A4"],
+                  "players": {"mono": {"ratio": 1.01, "table": "t"}}},
+                 {"kind": "cross-runtime-trade", "scenario": "A4", "against": "v1.6.0", "issue": 83, "statement": "s",
+                  "players": {"mono": {"ratio": 0.8, "table": "t"}, "il2cpp-release": {"ratio": 0.9, "table": "t"}}}],
+}
+REGRESSION_PATH = "dotnet/benchmarks/Regression/baseline.json"
 FILES = {
     "docs/testing/baseline.json": json.dumps(BASE),
     "docs/testing/not-yet-referenced.unitask.txt": "// header\nA::B()  #64 File.cs\n",
@@ -41,6 +59,7 @@ FILES = {
     "dotnet/tests/test-floors.json": json.dumps(FLOORS),
     "dotnet/build/BannedSymbols.txt": "T:System.Diagnostics.Stopwatch;no clocks\nT:System.Random;use Rng\n",
     ".editorconfig": EDITORCONFIG,
+    REGRESSION_PATH: json.dumps(REGRESSION),
 }
 
 
@@ -104,6 +123,15 @@ class LooseningTests(Repo):
         self.write("dotnet/tests/test-floors.json", floors)
         self.write("dotnet/build/BannedSymbols.txt", FILES["dotnet/build/BannedSymbols.txt"] + "T:System.Threading.Timer;x\n")
         self.write(".editorconfig", EDITORCONFIG.replace("indent_size = 4", "indent_size = 2"))
+        tighter = copy.deepcopy(REGRESSION)
+        tighter["catalogue"]["S4"]["zero_allocation"] = True                      # a zero-allocation mark set
+        tighter["catalogue"]["S6"] = {"kind": "sync", "ops": 1000, "zero_allocation": True}  # a scenario added
+        tighter["allocation_ceilings"].append({"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 90, "issue": 201})
+        tighter["allocation_increases"][0]["bytes_per_op"] = 110                  # an increase lowered
+        tighter["declared"][0].update(bound=0.05, player_bound=0.04, targets=["S1.100", "A4", "S5"])
+        tighter["declared"][1]["players"]["mono"]["ratio"] = 0.7
+        tighter["declared"].pop()                                                 # a trade removed
+        self.write(REGRESSION_PATH, tighter)
         self.assertFlags([])
 
     def test_a_lowered_baseline(self):
@@ -240,6 +268,153 @@ class LooseningTests(Repo):
         self.assertFlags(["test-floors.json: the floor of P (net8.0) is not a number any more: '10'",
                           "test-floors.json: the floor of P (net9.0) is not a number any more: '10'",
                           "test-floors.json: the floor of ci-mono playmode is not a number any more: True"])
+
+
+class RegressionBaselineTests(Repo):
+    """dotnet/benchmarks/Regression/baseline.json (#97): each way to loosen the benchmark gates, and what is not one."""
+
+    def flags_after(self, change):
+        cfg = copy.deepcopy(REGRESSION)
+        change(cfg)
+        self.write(REGRESSION_PATH, cfg)
+        return self.flags()
+
+    def test_an_added_or_raised_allocation_record(self):
+        def add(cfg):
+            cfg["allocation_increases"].append({"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 184,
+                                                "reason": "y", "issue": 98})
+        self.assertEqual(self.flags_after(add), [
+            "Regression/baseline.json: an allocation increase of S4 (net8.0, 184 B/op) was added",
+            "Regression/baseline.json: an allocation increase of S4 (net9.0, 184 B/op) was added"])
+
+        def raise_(cfg):
+            cfg["allocation_increases"][0]["bytes_per_op"] = 150
+        self.assertEqual(self.flags_after(raise_), [
+            "Regression/baseline.json: the allocation increase of A4 (net8.0) was raised from 120 to 150 B/op"])
+
+        def widen(cfg):
+            del cfg["allocation_increases"][0]["framework"]
+        self.assertEqual(self.flags_after(widen), [
+            "Regression/baseline.json: an allocation increase of A4 (net9.0, 120 B/op) was added"])
+
+    def test_a_raised_or_removed_allocation_ceiling(self):
+        def raise_(cfg):
+            cfg["allocation_ceilings"][0]["bytes_per_op"] = 97.6
+        self.assertEqual(self.flags_after(raise_), [
+            "Regression/baseline.json: the allocation ceiling of S5 (net8.0) was raised from 0 to 97.6 B/op",
+            "Regression/baseline.json: the allocation ceiling of S5 (net9.0) was raised from 0 to 97.6 B/op"])
+
+        def remove(cfg):
+            cfg["allocation_ceilings"] = []
+        self.assertEqual(self.flags_after(remove), [
+            "Regression/baseline.json: the allocation ceiling of S5 (net8.0, 0 B/op) was removed",
+            "Regression/baseline.json: the allocation ceiling of S5 (net9.0, 0 B/op) was removed"])
+
+        def narrow(cfg):
+            cfg["allocation_ceilings"][0]["framework"] = "net9.0"
+        self.assertEqual(self.flags_after(narrow), [
+            "Regression/baseline.json: the allocation ceiling of S5 (net8.0, 0 B/op) was removed"])
+
+    def test_an_added_or_widened_declaration(self):
+        def add(cfg):
+            cfg["declared"].append(dict(cfg["declared"][0], scenario="S5"))
+        self.assertEqual(self.flags_after(add), ["Regression/baseline.json: a worst-case declaration for S5 was added"])
+
+        def kind(cfg):
+            cfg["declared"][1]["kind"] = "worst-case"
+            cfg["declared"][1].update(bound=0.1, work="w", targets=["S4"])
+        self.assertIn("Regression/baseline.json: a worst-case declaration for A4 was added", self.flags_after(kind))
+
+        def widen(cfg):
+            cfg["declared"][0]["bound"] = 0.15
+            del cfg["declared"][0]["player_bound"]
+            cfg["declared"][0]["targets"] = ["S1.100"]
+            cfg["declared"][0]["players"]["mono"]["ratio"] = 1.04
+            del cfg["declared"][1]["players"]["il2cpp-release"]
+            cfg["declared"][1]["players"]["mono"]["ratio"] = 0.95
+        self.assertEqual(self.flags_after(widen), [
+            "Regression/baseline.json: players.il2cpp-release of the cross-runtime-trade A4 was removed",
+            "Regression/baseline.json: players.mono.ratio of the cross-runtime-trade A4 was raised from 0.8 to 0.95",
+            "Regression/baseline.json: the bound of the worst case S4 was raised from 0.08 to 0.15",
+            "Regression/baseline.json: the player_bound of the worst case S4 was raised from 0.05 to 0.1",
+            "Regression/baseline.json: the target A4 of the worst case S4 was removed",
+            "Regression/baseline.json: players.mono.ratio of the worst-case S4 was raised from 1.01 to 1.04"])
+
+        def repeat(cfg):
+            cfg["declared"].append(copy.deepcopy(cfg["declared"][0]))
+        self.assertEqual(self.flags_after(repeat), [
+            "Regression/baseline.json: there are two worst-case declarations for S4"])
+
+    def test_a_release_moved_down(self):
+        def down(cfg):
+            cfg["release"] = "v1.5.0"
+        self.assertEqual(self.flags_after(down), ["Regression/baseline.json: release was moved down from v1.6.0 to v1.5.0"])
+
+    def test_a_release_moved_up_lets_the_entries_of_the_last_release_go(self):
+        def up(cfg):
+            cfg.update(release="v1.7.0", commit="7" * 40, allocation_ceilings=[], allocation_increases=[], declared=[])
+        self.assertEqual(self.flags_after(up), [])
+
+        def up_and_raise(cfg):
+            cfg.update(release="v1.7.0", commit="7" * 40)
+            cfg["allocation_ceilings"][0].update(against="v1.7.0", bytes_per_op=10)
+        self.assertEqual(len(self.flags_after(up_and_raise)), 2)
+
+    def test_a_removed_scenario_or_a_cleared_mark(self):
+        def remove(cfg):
+            del cfg["catalogue"]["A4"]
+        self.assertEqual(self.flags_after(remove), ["Regression/baseline.json: the scenario A4 was removed from the catalogue"])
+
+        def clear(cfg):
+            cfg["catalogue"]["S1.100"]["zero_allocation"] = False
+            cfg["catalogue"]["S4"]["kind"] = "exceptional"
+            cfg["catalogue"]["S5"]["ops"] = 2000
+        self.assertEqual(self.flags_after(clear), [
+            "Regression/baseline.json: the zero-allocation mark of S1.100 was cleared",
+            "Regression/baseline.json: the kind of S4 changed from sync to exceptional",
+            "Regression/baseline.json: the ops of S5 were raised from 1000 to 2000 (every B/op figure divides by them)"])
+
+        def empty(cfg):
+            cfg["catalogue"] = {}
+        self.assertEqual(len(self.flags_after(empty)), 4)
+
+    def test_a_deleted_or_new_file(self):
+        self.remove(REGRESSION_PATH)
+        self.assertEqual(self.flags(), ["dotnet/benchmarks/Regression/baseline.json was deleted"])
+        git(self.root, "commit", "-q", "-am", "no benchmark baseline")
+        self.write(REGRESSION_PATH, REGRESSION)  # new, and it arrives with a record and declarations
+        self.assertEqual(self.flags(), [
+            "Regression/baseline.json: an allocation increase of A4 (net8.0, 120 B/op) was added",
+            "Regression/baseline.json: a cross-runtime-trade declaration for A4 was added",
+            "Regression/baseline.json: a worst-case declaration for S4 was added"])
+        empty = dict(REGRESSION, allocation_increases=[], declared=[])
+        self.write(REGRESSION_PATH, empty)
+        self.assertEqual(self.flags(), [])  # this PR's own file: a catalogue, no record
+
+    def test_a_loosening_fails_without_the_label(self):
+        def add(cfg):
+            cfg["allocation_increases"][0]["bytes_per_op"] = 121
+        self.flags_after(add)
+        code, out = self.run_main("--base-ref", "HEAD")
+        self.assertEqual(code, 1, out)
+        self.assertIn("::error title=Ratchet (loosened)::Regression/baseline.json: the allocation increase of A4", out)
+        code, out = self.run_main("--base-ref", "HEAD", "--allow-loosening", "label ratchet-loosening")
+        self.assertEqual(code, 0, out)
+
+    def test_a_file_it_cannot_read_fails_closed(self):
+        for content in ("{ not json", [], dict(REGRESSION, release="latest"), dict(REGRESSION, catalogue=["S4"]),
+                        dict(REGRESSION, allocation_increases={"A4": 1}),
+                        dict(REGRESSION, allocation_increases=[{"scenario": "A4", "bytes_per_op": "120"}]),
+                        dict(REGRESSION, declared=[{"kind": "worst-case"}])):
+            with self.subTest(content=content):
+                self.write(REGRESSION_PATH, content)
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 2, out)
+        text = json.dumps(REGRESSION).replace('"bytes_per_op": 120', '"bytes_per_op": NaN')
+        self.write(REGRESSION_PATH, text)
+        code, out = self.run_main("--base-ref", "HEAD")
+        self.assertEqual(code, 2, out)
+        self.assertIn("finite bytes_per_op", out)
 
 
 class FailClosedTests(Repo):
