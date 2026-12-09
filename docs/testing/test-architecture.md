@@ -358,7 +358,7 @@ A reference is not an assertion. The scan guarantees that no overload is forgott
 
 ## 10. CI gates
 
-All gates run in the .NET job of #42 unless the last column says otherwise. "Baseline" is the value on `develop` today; a gate starts at its baseline when #63 lands and is raised by each area PR. Lowering a threshold needs a `needs-approval` issue.
+All gates run in the .NET job of #42 unless the last column says otherwise. "Baseline" is the value on `develop` today; a gate starts at its baseline when #63 lands and is raised by each area PR. Lowering a threshold needs the label `ratchet-loosening` on the PR, which only the maintainer adds (the check *Ratchet* fails without it; CONTRIBUTING.md, "Test suite gates").
 
 | # | Gate | Baseline | Final threshold | Where |
 |---:|---|---|---|---|
@@ -385,7 +385,7 @@ Notes on the thresholds:
 - The whole Stryker run takes 13 s for the legacy suite (679 mutants, 429 tests). The new suite is faster per test, so mutation testing runs on every PR that touches `Packages/Unity-NOPE/Runtime` or `Assets/Tests`, not only nightly.
 - Gate 10 is what would have caught the legacy suite's largest defect: 215 tests that no runner ever compiled.
 
-Wiring: gates 1–8, 13 and 14 are additions to `.github/workflows/dotnet-ci.yml` and `dotnet/` (owned by #42); gates 9–12 need the Unity jobs of #43 to run both flavors, compile optimized C# (§8), and publish their NUnit XML. Both proposals are posted on #42 and #43; #73 implements the wiring together with those owners.
+Wiring: gates 1–8, 13 and 14 are additions to `.github/workflows/dotnet-ci.yml` and `dotnet/` (owned by #42); gates 9–12 need the Unity jobs of #43 to run both flavors, compile optimized C# (§8), and publish their NUnit XML. Both proposals are posted on #42 and #43; #73 implements the wiring together with those owners. Step 1 of #73 wired gates 1 to 11 and 14 at the baseline of the day, as a ratchet; [README.md, "Gates"](README.md#gates) lists the jobs, the files and what is not covered yet (Unity 7). Gates 12 and 13 are step 2.
 
 ## 11. Prototype evidence
 

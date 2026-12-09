@@ -1,0 +1,17 @@
+<Project>
+  <!--
+    Gate 7 of docs/testing/test-architecture.md, section 10: the APIs that make a test wait, depend on
+    a scheduler or a clock, or assert asynchronously (BannedSymbols.txt) are banned in
+    Assets/Tests/Suite and Assets/Tests/TestKit. Imported by every project that compiles those
+    folders (build/NOPE.Suite.targets, tests/NOPE.TestKit).
+
+    The analyzer runs in every file of the project; the scope comes from the repository's .editorconfig:
+    RS0030 is an error in Assets/Tests/{Suite,TestKit} (except Suite/UnitySmoke, which may use frames
+    and threads, section 3) and off everywhere else, so the legacy tests that NOPE.Tests also compiles
+    are exempt until they are deleted (section 12). Unity does not run this analyzer.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />
+  </ItemGroup>
+</Project>

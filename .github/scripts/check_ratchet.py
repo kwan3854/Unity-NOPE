@@ -1,0 +1,528 @@
+#!/usr/bin/env python3
+"""The ratchet of the suite gates (#73; docs/testing/README.md, "Lowering a gate"): a change that loosens a gate
+fails, unless a maintainer allowed it with the label ratchet-loosening on the pull request.
+
+  check_ratchet.py --base-ref REF [--root DIR] [--allow-loosening WHY]
+                   [--allow-if-merged-pr-labelled SHA --repo OWNER/REPO] [--summary FILE]
+      Compares the gate files of the working tree with REF (a push: github.event.before; by hand: origin/develop).
+
+  check_ratchet.py --list-prs HEAD_SHA --pulls FILE [--github-output FILE]
+      The open pull requests into develop whose head is HEAD_SHA, with their labels as they are now: FILE holds the
+      pull requests as the REST API lists them (`gh api --paginate .../pulls?state=open`; several JSON values are
+      read one after the other, a later copy of a PR replacing an earlier one). Writes prs=<JSON> and count=<n>.
+
+  check_ratchet.py --judge-head HEAD_SHA --prs JSON [--root DIR] [--summary FILE]
+      A pull_request run. Merges HEAD_SHA afresh into the current tip of develop (git fetch origin develop; the
+      working tree of --root is changed) and compares the merge with that tip. A loosening is allowed when every PR
+      of JSON (the prs that --list-prs wrote) carries the label ratchet-loosening now. So the event, its PR, its
+      labels and its merge commit do not matter: a re-run judges with today's labels and today's develop, and an
+      event on a closed PR judges the open ones that share its head (.github/workflows/ratchet.yml).
+
+A loosening is:
+  - docs/testing/baseline.json (gates 2 to 4): an entry removed, a metric whose lowest allowed ratio is lower
+    (a lower count, a range that reaches lower, a larger denominator), a denominator that fell to 0, the file
+    deleted;
+  - docs/testing/not-yet-referenced.*.txt (gate 5), dotnet/tests/flavor-parity-exceptions.txt (gate 6),
+    docs/testing/measurement-exclusions.txt (gates 2 to 4): a line added, or the file new with lines;
+  - dotnet/tests/unity-smoke-tests.json (gate 11): a name or a flavor removed, the file deleted;
+  - dotnet/tests/test-floors.json (gate 1): a floor lowered or removed (project, framework, Unity job,
+    platform), maxAboveFloor raised or removed, the file deleted;
+  - dotnet/build/BannedSymbols.txt (gate 7): a banned symbol removed;
+  - the switches of the banned-API analyzer (gate 7), in any tracked .editorconfig or *.globalconfig (the root one
+    and any other, which check_suite_sources.py shape fails anyway): any change to the lines that name RS0030 or
+    dotnet_analyzer_diagnostic, or set root, is_global or generated_code, or to the sections that hold them; in any
+    *.props, *.targets or *.csproj (XML comments left out): a line removed that names BannedApi, BannedSymbols or
+    TreatWarningsAsErrors (the analyzer, its list, warnings as errors), or a line added that names RS0030,
+    RunAnalyzers, TreatWarningsAsErrors, WarningsNotAsErrors or the analyzer config files (a <NoWarn>RS0030</NoWarn>,
+    say).
+
+What it cannot read fails closed (exit 2): a REF that does not resolve to a commit (a missing or empty
+--base-ref, a shallow checkout without the base), a gate file that is not valid JSON or has the wrong shape, a git
+error, a head that does not merge cleanly into develop, a --prs that is not the list --list-prs writes.
+
+Each loosening is an error (exit 1), unless:
+  --judge-head: every open PR on the head carries the label ratchet-loosening (as the API has it when the run starts).
+  --allow-loosening WHY: by hand; the loosenings are listed as warnings and in the job summary, for the review.
+  --allow-if-merged-pr-labelled SHA: a push. The pushed commit must be the merge (or squash) commit of a merged
+      pull request that carries the label (GitHub REST API through `gh api`, GH_TOKEN in CI). A push that no such
+      pull request explains fails, and so does an API error.
+
+Exit code 0 when nothing is loosened or the loosening is allowed, 1 when a loosening is not allowed, 2 when an
+input cannot be read. Standard library only.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from check_baseline import METRICS, high, lowest_ratio, read_entries, text  # noqa: E402
+
+LABEL = "ratchet-loosening"
+BASELINE = "docs/testing/baseline.json"
+LISTS = ("docs/testing/not-yet-referenced.unitask.txt", "docs/testing/not-yet-referenced.awaitable.txt",
+         "dotnet/tests/flavor-parity-exceptions.txt", "docs/testing/measurement-exclusions.txt")
+SMOKE = "dotnet/tests/unity-smoke-tests.json"
+FLOORS = "dotnet/tests/test-floors.json"
+BANNED = "dotnet/build/BannedSymbols.txt"
+EDITORCONFIG = ".editorconfig"
+ISSUE_SUFFIX = re.compile(r"\s+#\d+\b.*$")
+BASE_BRANCH = "develop"
+# The switches of the banned-API analyzer (RS0030), by kind of file.
+CONFIG_SWITCH = re.compile(r"RS0030|dotnet_analyzer_diagnostic|^\s*(?:root|is_global|generated_code)\s*=", re.IGNORECASE)
+MSBUILD_REMOVED = re.compile(r"BannedApi|BannedSymbols|TreatWarningsAsErrors", re.IGNORECASE)
+MSBUILD_ADDED = re.compile(r"RS0030|RunAnalyzers|TreatWarningsAsErrors|WarningsNotAsErrors|AnalyzerConfigFiles|"
+                           r"EditorConfigFiles", re.IGNORECASE)
+XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+IDENTITY = ["-c", "user.name=ratchet", "-c", "user.email=ratchet@invalid"]
+
+
+class CannotRead(Exception):
+    pass
+
+
+# --- Reading both sides ------------------------------------------------------------------------------------------
+
+def git(root, *args):
+    return subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True)
+
+
+def resolve(root, ref):
+    if not ref:
+        raise CannotRead("no base to compare with (an empty --base-ref; on a push, github.event.before is missing)")
+    r = git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}")
+    if r.returncode != 0 or not r.stdout.strip():
+        raise CannotRead("the base {} is not a commit of this checkout (a shallow clone, or a ref that does not "
+                         "exist); the ratchet cannot tell what the change loosens".format(ref))
+    return r.stdout.strip()
+
+
+def at_base(root, sha, path):
+    """The file at the base commit, or None when it did not exist there."""
+    listed = git(root, "ls-tree", "--name-only", sha, "--", path)
+    if listed.returncode != 0:
+        raise CannotRead("git ls-tree {} {}: {}".format(sha, path, listed.stderr.strip()))
+    if listed.stdout.strip() != path:
+        return None
+    shown = git(root, "show", "{}:{}".format(sha, path))
+    if shown.returncode != 0:
+        raise CannotRead("git show {}:{}: {}".format(sha, path, shown.stderr.strip()))
+    return shown.stdout
+
+
+def in_tree(root, path):
+    full = os.path.join(root, path)
+    if not os.path.exists(full):
+        return None
+    try:
+        with open(full, encoding="utf-8") as fh:
+            return fh.read()
+    except (OSError, UnicodeDecodeError) as e:
+        raise CannotRead("{}: {}".format(path, e))
+
+
+def parse_json(text_, where):
+    try:
+        return json.loads(text_)
+    except ValueError as e:
+        raise CannotRead("{} is not valid JSON: {}".format(where, e))
+
+
+# --- What loosens ------------------------------------------------------------------------------------------------
+
+def list_keys(text_):
+    """The entries of a list file: each line that is not blank or a // comment, without its #issue and reason."""
+    keys = []
+    for line in text_.splitlines():
+        s = line.strip()
+        if s and not s.startswith("//"):
+            keys.append(ISSUE_SUFFIX.sub("", s))
+    return keys
+
+
+def banned_keys(text_):
+    keys = set()
+    for line in text_.splitlines():
+        s = line.strip()
+        if s and not s.startswith("#") and not s.startswith("//"):
+            keys.add(s.split(";", 1)[0].strip())
+    return keys
+
+
+def is_config(path):
+    name = os.path.basename(path)
+    return name == ".editorconfig" or name.endswith(".globalconfig")
+
+
+def is_msbuild(path):
+    return path.endswith((".props", ".targets", ".csproj"))
+
+
+def config_switches(text_):
+    """(section, line) of the lines of an analyzer config that switch the banned-API analyzer."""
+    section, found = "", []
+    for line in text_.splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            section = s
+        elif CONFIG_SWITCH.search(s) and not s.startswith("#") and not s.startswith(";"):
+            found.append((section, re.sub(r"\s+", " ", s)))
+    return sorted(found)
+
+
+def msbuild_lines(text_):
+    code = XML_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text_)
+    return {re.sub(r"\s+", " ", line.strip()) for line in code.splitlines() if line.strip()}
+
+
+def analyzer_loosened(path, old, new):
+    if is_config(path):
+        then, now = config_switches(old or ""), config_switches(new or "")
+        if then == now:
+            return []
+        return ["{}: the switches of the banned-API analyzer (RS0030) changed: {} before, {} now".format(
+            path, [line for _, line in then] or "none", [line for _, line in now] or "none")]
+    then, now = msbuild_lines(old or ""), msbuild_lines(new or "")
+    flags = ["{}: `{}` was removed (the banned-API analyzer, its list or warnings as errors)".format(path, line)
+             for line in sorted(then - now) if MSBUILD_REMOVED.search(line)]
+    flags += ["{}: `{}` was added (it can switch the banned-API analyzer off)".format(path, line)
+              for line in sorted(now - then) if MSBUILD_ADDED.search(line)]
+    return flags
+
+
+def tracked(root, sha=None):
+    """The paths of a commit, or of the working tree (tracked and untracked files git does not ignore)."""
+    if sha:
+        r = git(root, "ls-tree", "-r", "--name-only", "-z", sha)
+    else:
+        r = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    if r.returncode != 0:
+        raise CannotRead("git ls-files / ls-tree: {}".format(r.stderr.strip()))
+    return {p for p in r.stdout.split("\0") if p}
+
+
+def floors_of(spec):
+    """[(framework, floor)] of a project entry of test-floors.json."""
+    if not isinstance(spec, dict):
+        return []
+    value = spec.get("minPassed")
+    if isinstance(value, dict):
+        return sorted(value.items())
+    return [(f, value) for f in (spec.get("frameworks") or [])]
+
+
+def baseline_loosened(before, after, where):
+    flags = []
+    old = read_entries(before, where)
+    new = read_entries(after, BASELINE)
+    for key in sorted(set(old) - set(new)):
+        flags.append("baseline.json: the entry {} ({}) was removed".format(*key))
+    for key in sorted(set(old) & set(new)):
+        for label, num, den in METRICS:
+            try:
+                then, now = lowest_ratio(old[key], num, den), lowest_ratio(new[key], num, den)
+                emptied = high(old[key][den]) > 0 and high(new[key][den]) == 0
+            except (KeyError, TypeError, IndexError) as e:
+                raise CannotRead("baseline.json: the entry {} ({}) has no valid {}: {!r}".format(key[0], key[1], label, e))
+            if now < then:
+                flags.append("baseline.json: the {} of {} ({}) was lowered from {} to {}".format(
+                    label, key[0], key[1], text(old[key], num, den), text(new[key], num, den)))
+            elif emptied:
+                flags.append("baseline.json: the {} of {} ({}) has nothing to measure any more: {} before, {} now".format(
+                    label, key[0], key[1], text(old[key], num, den), text(new[key], num, den)))
+    return flags
+
+
+def smoke_loosened(before, after):
+    flags = []
+    for flavor, names in sorted(before.items()):
+        if not isinstance(names, list):
+            continue
+        now = after.get(flavor)
+        if not isinstance(now, list):
+            flags.append("unity-smoke-tests.json: the {} smoke set was removed".format(flavor))
+            continue
+        for name in sorted(set(names) - set(now)):
+            flags.append("unity-smoke-tests.json: the {} smoke test {} was removed".format(flavor, name))
+    return flags
+
+
+def floors_loosened(before, after):
+    flags = []
+    old_max, new_max = before.get("maxAboveFloor"), after.get("maxAboveFloor")
+    if old_max is not None and new_max is None:
+        flags.append("test-floors.json: maxAboveFloor was removed")
+    elif isinstance(old_max, int) and (not isinstance(new_max, int) or new_max > old_max):
+        flags.append("test-floors.json: maxAboveFloor was raised from {} to {!r}".format(old_max, new_max))
+    old_projects, new_projects = before.get("projects") or {}, after.get("projects") or {}
+    for name, spec in sorted(old_projects.items()):
+        if name not in new_projects:
+            flags.append("test-floors.json: the project {} was removed".format(name))
+            continue
+        now = dict(floors_of(new_projects[name]))
+        for framework, floor in floors_of(spec):
+            if framework not in now:
+                flags.append("test-floors.json: the floor of {} ({}) was removed".format(name, framework))
+            elif not isinstance(now[framework], int) or isinstance(now[framework], bool):
+                flags.append("test-floors.json: the floor of {} ({}) is not a number any more: {!r}".format(
+                    name, framework, now[framework]))
+            elif isinstance(floor, int) and now[framework] < floor:
+                flags.append("test-floors.json: the floor of {} ({}) was lowered from {} to {}".format(
+                    name, framework, floor, now[framework]))
+    old_unity, new_unity = before.get("unity") or {}, after.get("unity") or {}
+    for job, platforms in sorted(old_unity.items()):
+        if not isinstance(platforms, dict):
+            continue
+        if job not in new_unity:
+            flags.append("test-floors.json: the Unity job {} was removed".format(job))
+            continue
+        for platform, floor in sorted(platforms.items()):
+            now = (new_unity.get(job) or {}).get(platform)
+            if now is None:
+                flags.append("test-floors.json: the floor of {} {} was removed".format(job, platform))
+            elif not isinstance(now, int) or isinstance(now, bool):
+                flags.append("test-floors.json: the floor of {} {} is not a number any more: {!r}".format(job, platform, now))
+            elif isinstance(floor, int) and now < floor:
+                flags.append("test-floors.json: the floor of {} {} was lowered from {} to {}".format(job, platform, floor, now))
+    return flags
+
+
+def loosened(root, sha):
+    """What the working tree loosens compared with the commit sha, one line each."""
+    flags = []
+
+    def pair(path):
+        return at_base(root, sha, path), in_tree(root, path)
+
+    old, new = pair(BASELINE)
+    if old is not None and new is None:
+        flags.append("{} was deleted".format(BASELINE))
+    elif old is not None:
+        try:
+            flags += baseline_loosened(parse_json(old, "the base's " + BASELINE), parse_json(new, BASELINE),
+                                       "the base's " + BASELINE)
+        except (ValueError, KeyError, TypeError) as e:
+            raise CannotRead("{}: {!r}".format(BASELINE, e))
+
+    for path in LISTS:
+        old, new = pair(path)
+        if new is None:
+            continue
+        added = sorted(set(list_keys(new)) - set(list_keys(old or "")))
+        if old is None and added:
+            flags.append("{} is new, with {} line(s)".format(path, len(added)))
+            continue
+        for key in added:
+            flags.append("{}: {} was added".format(os.path.basename(path), key))
+
+    old, new = pair(SMOKE)
+    if old is not None and new is None:
+        flags.append("{} was deleted".format(SMOKE))
+    elif old is not None:
+        try:
+            flags += smoke_loosened(parse_json(old, "the base's " + SMOKE), parse_json(new, SMOKE))
+        except (AttributeError, TypeError) as e:
+            raise CannotRead("{} does not have the shape of the smoke list: {!r}".format(SMOKE, e))
+
+    old, new = pair(FLOORS)
+    if old is not None and new is None:
+        flags.append("{} was deleted".format(FLOORS))
+    elif old is not None:
+        try:
+            flags += floors_loosened(parse_json(old, "the base's " + FLOORS), parse_json(new, FLOORS))
+        except (AttributeError, TypeError) as e:
+            raise CannotRead("{} does not have the shape of the floors: {!r}".format(FLOORS, e))
+
+    old, new = pair(BANNED)
+    if old is not None:
+        for key in sorted(banned_keys(old) - banned_keys(new or "")):
+            flags.append("BannedSymbols.txt: {} is no longer banned".format(key))
+
+    for path in sorted(p for p in tracked(root, sha) | tracked(root) if is_config(p) or is_msbuild(p)):
+        flags += analyzer_loosened(path, *pair(path))
+    return flags
+
+
+# --- The open PRs on a commit, and a fresh merge -----------------------------------------------------------------
+
+def json_values(text_):
+    """Every JSON value of text_, one after the other (gh api --paginate writes one array per page)."""
+    decoder, k, values = json.JSONDecoder(), 0, []
+    while True:
+        while k < len(text_) and text_[k].isspace():
+            k += 1
+        if k >= len(text_):
+            return values
+        try:
+            value, k = decoder.raw_decode(text_, k)
+        except ValueError as e:
+            raise CannotRead("the pull request list is not JSON: {}".format(e))
+        values.append(value)
+
+
+def open_prs(pulls_text, head_sha):
+    """[{number, labels}] of the open PRs into develop whose head is head_sha, a later copy of a PR winning."""
+    latest = {}
+    for value in json_values(pulls_text):
+        for pr in value if isinstance(value, list) else [value]:
+            if not isinstance(pr, dict) or not isinstance(pr.get("number"), int):
+                raise CannotRead("the pull request list has an entry without a number: {!r}".format(pr)[:300])
+            latest[pr["number"]] = pr
+    out = []
+    for number, pr in sorted(latest.items()):
+        if (pr.get("state") == "open" and (pr.get("head") or {}).get("sha") == head_sha
+                and (pr.get("base") or {}).get("ref") == BASE_BRANCH):
+            out.append({"number": number, "labels": sorted(lab.get("name", "") for lab in pr.get("labels") or [])})
+    return out
+
+
+def read_prs(text_):
+    prs = parse_json(text_ or "", "--prs")
+    if not isinstance(prs, list) or not prs or not all(
+            isinstance(pr, dict) and isinstance(pr.get("number"), int) and isinstance(pr.get("labels"), list) for pr in prs):
+        raise CannotRead("--prs is not a non-empty list that --list-prs writes: {!r}".format(text_)[:300])
+    return prs
+
+
+def merge_into_base(root, head_sha):
+    """Merges head_sha into the tip of develop as origin has it now; returns that tip. Changes the working tree."""
+    fetched = git(root, "fetch", "-q", "--no-tags", "origin",
+                  "+refs/heads/{0}:refs/remotes/origin/{0}".format(BASE_BRANCH))
+    if fetched.returncode != 0:
+        raise CannotRead("git fetch origin {}: {}".format(BASE_BRANCH, fetched.stderr.strip()))
+    tip = resolve(root, "refs/remotes/origin/" + BASE_BRANCH)
+    if git(root, "cat-file", "-e", head_sha + "^{commit}").returncode != 0:
+        git(root, "fetch", "-q", "--no-tags", "origin", head_sha)  # a re-run whose merge commit is gone, say
+    head = resolve(root, head_sha)
+    for args in (["checkout", "-q", "--detach", tip], IDENTITY + ["merge", "-q", "--no-ff", "--no-edit", head]):
+        done = git(root, *args)
+        if done.returncode != 0:
+            git(root, "merge", "--abort")
+            raise CannotRead("{} does not merge cleanly into {} {} ({}); merge {} into the branch".format(
+                head_sha[:12], BASE_BRANCH, tip[:12], (done.stdout + done.stderr).strip().splitlines()[-1:],
+                BASE_BRANCH))
+    return tip
+
+
+# --- Who allowed it ----------------------------------------------------------------------------------------------
+
+def labelled_pr(repo, sha, label=LABEL):
+    """(number, labelled) of the merged pull request whose merge commit is sha, or None. Raises RuntimeError."""
+    r = subprocess.run(["gh", "api", "repos/{}/commits/{}/pulls".format(repo, sha)], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError("gh api repos/{}/commits/{}/pulls failed: {}".format(repo, sha, (r.stderr or r.stdout).strip()))
+    for pr in json.loads(r.stdout):
+        if pr.get("merged_at") and pr.get("merge_commit_sha") == sha:
+            return pr["number"], label in [lab.get("name") for lab in pr.get("labels") or []]
+    return None
+
+
+def list_prs(args):
+    try:
+        with open(args.pulls, encoding="utf-8") as fh:
+            prs = open_prs(fh.read(), args.list_prs)
+    except (OSError, CannotRead) as e:
+        print("::error title=Ratchet::cannot list the open pull requests: {}".format(e))
+        return 2
+    for pr in prs:
+        print("PR #{} into {}, labels {}".format(pr["number"], BASE_BRANCH, pr["labels"]))
+    print("{} open PR(s) into {} with head {}".format(len(prs), BASE_BRANCH, args.list_prs[:12]))
+    if args.github_output:
+        with open(args.github_output, "a", encoding="utf-8") as fh:
+            fh.write("prs={}\ncount={}\n".format(json.dumps(prs, separators=(",", ":")), len(prs)))
+    return 0
+
+
+def main(argv=None, lookup=labelled_pr):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--base-ref")
+    mode.add_argument("--judge-head", metavar="HEAD_SHA")
+    mode.add_argument("--list-prs", metavar="HEAD_SHA")
+    p.add_argument("--prs", metavar="JSON")
+    p.add_argument("--pulls", metavar="FILE")
+    p.add_argument("--github-output", metavar="FILE")
+    p.add_argument("--root", default=".")
+    p.add_argument("--allow-loosening", metavar="WHY")
+    p.add_argument("--allow-if-merged-pr-labelled", metavar="SHA")
+    p.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "kwan3854/Unity-NOPE"))
+    p.add_argument("--summary")
+    args = p.parse_args(argv)
+    if args.list_prs is not None:
+        if not args.pulls:
+            p.error("--list-prs needs --pulls")
+        return list_prs(args)
+    root = os.path.abspath(args.root)
+    out = ["## Ratchet", ""]
+    unlabelled = []
+    try:
+        if args.judge_head is not None:
+            prs = read_prs(args.prs)
+            sha = merge_into_base(root, args.judge_head)
+            compared = "{} merged into {}".format(args.judge_head[:12], BASE_BRANCH)
+            unlabelled = [pr["number"] for pr in prs if LABEL not in pr["labels"]]
+            names = ", ".join("#{}".format(pr["number"]) for pr in prs)
+        else:
+            sha = resolve(root, args.base_ref)
+            compared = args.base_ref
+        flags = loosened(root, sha)
+    except CannotRead as e:
+        print("::error title=Ratchet::cannot compare the gate files with the base: {}".format(e))
+        write(args.summary, out + ["The ratchet failed closed: {}".format(e)])
+        return 2
+    if args.judge_head is not None:
+        out.append("Merged {} into {} ({}) and compared the merge with that tip; open PRs on the head: {}.".format(
+            args.judge_head[:12], BASE_BRANCH, sha[:12], names))
+    else:
+        out.append("Compared the working tree with {} ({}).".format(args.base_ref, sha[:12]))
+    if not flags:
+        print("ratchet: nothing loosened (compared with {} {})".format(compared, sha[:12]))
+        write(args.summary, out + ["", "No gate is loosened."])
+        return 0
+    allowed = args.allow_loosening
+    if args.judge_head is not None:
+        if unlabelled:
+            for number in unlabelled:
+                print("::error title=Ratchet::the pull request #{} does not carry the label {}".format(number, LABEL))
+        else:
+            allowed = "{} carr{} the label {}".format(names, "ies" if len(prs) == 1 else "y", LABEL)
+    elif not allowed and args.allow_if_merged_pr_labelled:
+        try:
+            found = lookup(args.repo, args.allow_if_merged_pr_labelled)
+        except (RuntimeError, ValueError) as e:
+            print("::error title=Ratchet::cannot find the pull request of {}: {}".format(args.allow_if_merged_pr_labelled, e))
+            found = None
+        if found and found[1]:
+            allowed = "the merged pull request #{} carries the label {}".format(found[0], LABEL)
+        elif found:
+            print("::error title=Ratchet::the merged pull request #{} does not carry the label {}".format(found[0], LABEL))
+        else:
+            print("::error title=Ratchet::no merged pull request has {} as its merge commit, so nothing allowed the "
+                  "loosening".format(args.allow_if_merged_pr_labelled))
+    kind = "warning" if allowed else "error"
+    for line in flags:
+        print("::{} title=Ratchet ({})::{}".format(kind, "allowed" if allowed else "loosened", line))
+    if allowed:
+        verdict = "{} change(s) loosen a gate, allowed: {}.".format(len(flags), allowed)
+    elif args.allow_if_merged_pr_labelled:
+        verdict = ("{} change(s) loosen a gate, and no merged pull request with the label {} brought them (CONTRIBUTING.md). "
+                   "A label added to a merged pull request does not run this check again: add it, then re-run this "
+                   "job, or revert the change.".format(len(flags), LABEL))
+    else:
+        verdict = ("{} change(s) loosen a gate. Each needs a maintainer's approval: the label {} on the pull request "
+                   "(CONTRIBUTING.md); adding it runs this check again.".format(len(flags), LABEL))
+    print("ratchet: " + verdict)
+    write(args.summary, out + ["", verdict, ""] + ["- " + line for line in flags])
+    return 0 if allowed else 1
+
+
+def write(path, lines):
+    if path:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

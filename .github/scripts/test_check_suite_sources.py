@@ -1,0 +1,564 @@
+#!/usr/bin/env python3
+"""Unit tests for check_suite_sources.py (gates 7, 8, 14). Run: python3 .github/scripts/test_check_suite_sources.py"""
+import contextlib
+import io
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_suite_sources as c  # noqa: E402
+
+
+class Repo(unittest.TestCase):
+    """A throwaway git repository; files are added to the index (git ls-files is what the gates read)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def add(self, rel, text="", meta=True):
+        path = Path(self.root, rel)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        files = [rel]
+        if meta:
+            Path(self.root, rel + ".meta").write_text("guid: x\n", encoding="utf-8")
+            files.append(rel + ".meta")
+        subprocess.run(["git", "-C", self.root, "add", "--"] + files, check=True)
+
+
+SOURCE = """using NUnit.Framework;
+namespace NOPE.Tests.Suite
+{{
+    public sealed class T
+    {{
+{body}
+    }}
+}}
+"""
+
+
+class StripTests(unittest.TestCase):
+    def test_comments_and_strings_are_blanked_with_offsets_kept(self):
+        text = 'a // UniTask.Delay\nb /* Stopwatch */ "Thread.Sleep" @"x""y" \'"\' c'
+        code = c.strip_code(text)
+        self.assertEqual(len(code), len(text))
+        self.assertNotIn("Delay", code)
+        self.assertNotIn("Stopwatch", code)
+        self.assertNotIn("Sleep", code)
+        self.assertTrue(code.rstrip().endswith("c"))
+        self.assertIn('"Thread.Sleep"', c.strip_code(text, keep_strings=True))
+
+
+    def test_an_interpolated_string_keeps_its_holes_as_code_and_ends_where_it_ends(self):
+        # Neon, PR #133: a string literal with an escaped quote inside a hole blanked the rest of the file.
+        text = 'var s = $"x={F("\\"")}"; UniTask.Delay(1); var t = $"{UniTask.Yield()}";'
+        code = c.strip_code(text)
+        self.assertEqual(len(code), len(text))
+        self.assertIn("UniTask.Delay(1)", code)
+        self.assertIn("UniTask.Yield()", code)
+        self.assertNotIn("x=", code)
+
+    def test_verbatim_raw_and_char_literals(self):
+        text = 'a @"x"" Stopwatch" b $@"{c}"" Stopwatch" d """ Stopwatch " """ e $$"""{{x}} {Stopwatch}""" f \'"\' g'
+        code = c.strip_code(text)
+        self.assertEqual(code.count("Stopwatch"), 0)
+        for name in ("a", "b", "c", "d", "e", "f", "g"):
+            self.assertIn(" " + name + " ", " " + code + " ")
+
+    def test_an_unreadable_source_raises(self):
+        for text in ('var s = "no end;\nnext();', "void F() { ", "void F() ) {", 'var s = $"{F(}";', "a ` b"):
+            with self.subTest(text=text), self.assertRaises(c.cs_source.CsSyntaxError):
+                c.strip_code(text)
+
+
+class ShapeTests(Repo):
+    def shape(self, body, rel="Assets/Tests/Suite/A.cs"):
+        self.add(rel, SOURCE.format(body=body))
+        return c.check_shape(self.root)
+
+    def test_a_synchronous_test_passes(self):
+        self.assertEqual(self.shape("[Test]\npublic void Map_UniTask_X() { }\n[TestCase(1, \"a]\")]\npublic void Y(int a, string b) { }"), [])
+
+    def test_async_tests_fail(self):
+        for body in ("[Test]\npublic async Task Map_UniTask_X() { }",
+                     "[Test]\npublic async void X() { }",
+                     "[TestCase(1)]\npublic UniTask X(int a) => default;",
+                     "[Test, Category(\"A\")]\npublic System.Threading.Tasks.Task<int> X() => null;",
+                     "[NUnit.Framework.TestAttribute]\npublic Awaitable X() => null;"):
+            with self.subTest(body=body):
+                problems = self.shape(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("asynchronous test", problems[0])
+                self.assertIn("Assets/Tests/Suite/A.cs:", problems[0])
+
+    def test_an_async_helper_is_not_a_test(self):
+        self.assertEqual(self.shape("private static async Task Helper() { }\n[Test]\npublic void X() { }"), [])
+
+    def test_unity_test_only_in_the_smoke_set(self):
+        problems = self.shape("[UnityTest]\npublic IEnumerator X() { yield return null; }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("[UnityTest] outside Suite/UnitySmoke", problems[0])
+        problems = self.shape("[UnityTest]\npublic IEnumerator X() { yield return null; }", rel="Assets/Tests/Suite/UnitySmoke/S.cs")
+        self.assertEqual([p for p in problems if "UnitySmoke/S.cs" in p], [])
+
+    def test_waits_fail_outside_the_smoke_set_even_in_unity_only_code(self):
+        problems = self.shape("#if UNITY_5_3_OR_NEWER\n[Test]\npublic void X() { UniTask.Delay(10).Forget(); "
+                              "var a = Awaitable.NextFrameAsync(); }\n#endif")
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("UniTask.Delay", problems[0])
+        self.assertIn("Awaitable.NextFrameAsync", problems[1])
+
+    def test_banned_names_in_comments_or_strings_and_in_the_smoke_set_pass(self):
+        self.assertEqual(self.shape("// UniTask.Delay(1)\n[Test]\npublic void X() { var s = \"Thread.Sleep\"; }"), [])
+        self.assertEqual(self.shape("[UnityTest]\npublic IEnumerator X() { yield return UniTask.NextFrame().ToCoroutine(); }",
+                                    rel="Assets/Tests/Suite/UnitySmoke/S.cs"), [])
+
+    def test_the_kit_is_checked_and_legacy_folders_are_not(self):
+        self.add("Assets/Tests/TestKit/K.cs", "class K { void F() { var w = System.Diagnostics.Stopwatch.StartNew(); } }")
+        self.add("Assets/Tests/ResultTests/L.cs", SOURCE.format(body="[Test]\npublic async Task X() { await UniTask.Delay(1); }"))
+        problems = c.check_shape(self.root)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Assets/Tests/TestKit/K.cs", problems[0])
+
+
+    # Neon, PR #133: each of these passed the regular-expression scanner with 0 problems.
+    def test_code_after_an_interpolated_string_is_still_checked(self):
+        problems = self.shape('[Test]\npublic void A() { var s = $"x={F("\\"")}"; }\n'
+                              '[Test]\npublic async Task B() { await UniTask.Delay(1); }')
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("B is an asynchronous test", problems[0])
+        self.assertIn("UniTask.Delay", problems[1])
+
+    def test_code_inside_an_interpolation_hole_is_checked(self):
+        problems = self.shape('#if UNITY_5_3_OR_NEWER\n[Test]\npublic void A() { var s = $"{UniTask.Delay(1)}"; }\n#endif')
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("UniTask.Delay", problems[0])
+
+    def test_a_directive_between_the_attributes_and_the_method(self):
+        for body in ("[Test]\n#pragma warning disable CS1998\npublic async Task Bad() { }",
+                     "[Test]\n#if NOPE_UNITASK\npublic async Task Bad() { }\n#endif",
+                     "[Test] // why\n/* more */\npublic async Task Bad() { }"):
+            with self.subTest(body=body):
+                problems = self.shape(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("Bad is an asynchronous test", problems[0])
+
+    def test_brackets_inside_attribute_arguments(self):
+        problems = self.shape("[TestCase(new[] { 1, 2 })]\npublic async Task Bad(int[] a) { }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Bad is an asynchronous test", problems[0])
+
+    def test_a_global_qualified_return_type(self):
+        for body in ("[Test]\npublic global::System.Threading.Tasks.Task Bad() => null;",
+                     "[Test]\npublic global::Cysharp.Threading.Tasks.UniTask<int> Bad() => default;",
+                     "[Test]\npublic System.Threading.Tasks.ValueTask? Bad() => null;"):
+            with self.subTest(body=body):
+                problems = self.shape(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("Bad is an asynchronous test", problems[0])
+
+    def test_attribute_targets(self):
+        problems = self.shape("[method: UnityTest]\npublic IEnumerator X() { yield return null; }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("[UnityTest] outside Suite/UnitySmoke", problems[0])
+        problems = self.shape("[method: Test]\npublic async Task Bad() { }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Bad is an asynchronous test", problems[0])
+
+    def test_a_source_the_gate_cannot_read_fails_closed(self):
+        for body in ('[Test]\npublic void A() { var s = "no end; }', "[Test]\npublic void A() { ",
+                     "[Test]\npublic void A() { } }"):
+            with self.subTest(body=body):
+                problems = self.shape(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("the gate cannot read this file", problems[0])
+
+    def test_no_source_fails(self):
+        problems = c.check_shape(self.root)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate checked nothing", problems[0])
+
+    # Fable, PR #133 (delta review on c98c8d3, finding 2): a pragma, a SuppressMessage or a nested .editorconfig turned
+    # RS0030 off and the build, gate 7 and the Ratchet all passed.
+    def test_a_pragma_that_turns_rs0030_off_fails(self):
+        for pragma in ("#pragma warning disable RS0030", "#pragma warning disable", "#  pragma warning disable CS0618, rs0030 // why",
+                       "#pragma warning disable // everything"):
+            with self.subTest(pragma=pragma):
+                problems = self.shape(pragma + "\n[Test]\npublic void X() { var r = Random.Shared.Next(); }")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("A.cs:6: `{}` turns off RS0030".format(pragma), problems[0])
+        for pragma in ("#pragma warning disable CS0618", "#pragma warning restore RS0030"):
+            with self.subTest(pragma=pragma):
+                self.assertEqual(self.shape(pragma + "\n[Test]\npublic void X() { }"), [])
+
+    def test_a_suppress_message_that_may_turn_rs0030_off_fails(self):
+        cases = (("Assets/Tests/Suite/A.cs", '[Test, SuppressMessage("ApiDesign", "RS0030")]\npublic void X() { }'),
+                 ("Assets/Tests/TestKit/K.cs", '[System.Diagnostics.CodeAnalysis.SuppressMessageAttribute("x", "RS0030:Do not use '
+                                               'banned APIs")]\npublic void X() { }'),
+                 ("Assets/Tests/Suite/A.cs", '[SuppressMessage("x", checkId: "rs0030")]\npublic void X() { }'),
+                 ("Assets/Tests/Suite/A.cs", '[UnconditionalSuppressMessage("x", Id)]\npublic void X() { }'),
+                 ("Assets/Tests/Suite/A.cs", '[Test]\npublic void X() { [SuppressMessage("x", "RS0030")] void L() { } L(); }'))
+        for rel, body in cases:
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body, rel=rel)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("may turn off RS0030", problems[0])
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void X() { }"))
+        self.add("dotnet/tests/NOPE.Tests/Shims/S.cs", '[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", '
+                 '"RS0030", Scope = "module")]\nusing S = System.Diagnostics.CodeAnalysis.SuppressMessageAttribute;\n', meta=False)
+        problems = c.check_shape(self.root)
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("S.cs:1: SuppressMessage", problems[0])
+        self.assertIn("S.cs:2: SuppressMessageAttribute without its arguments (an alias, say) may turn off RS0030", problems[1])
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape('[Test, SuppressMessage("Style", "IDE0060")]\npublic void Y(int unused) { }'), [])
+
+    def test_an_analyzer_config_besides_the_root_editorconfig_fails(self):
+        self.add(".editorconfig", "root = true\n", meta=False)
+        self.add("dotnet/build/NOPE.Runtime.globalconfig", "is_global = true\n", meta=False)
+        self.assertEqual(self.shape("[Test]\npublic void X() { }"), [])
+        self.add("Assets/Tests/Suite/Maybe/.editorconfig", "[*.cs]\ndotnet_diagnostic.RS0030.severity = none\n", meta=False)
+        self.add("dotnet/.globalconfig", "is_global = true\n", meta=False)
+        problems = c.check_shape(self.root)
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("Assets/Tests/Suite/Maybe/.editorconfig: a .editorconfig besides the root", problems[0])
+        self.assertIn("dotnet/.globalconfig: a .globalconfig besides the root", problems[1])
+
+    # Fable and Neon, PR #133 (delta reviews on c98c8d3): three misreadings that passed gate 7.
+    def test_a_verbatim_identifier_is_never_a_keyword(self):
+        for body in ("[TestCase(1)]\npublic async Task Bad(int @event) { }", "[TestCase(1)]\npublic async Task Bad(int @delegate) { }",
+                     "[TestCase(1)]\npublic async Task Bad(int @operator) { }", "[Test]\npublic async Task @Bad() { }"):
+            with self.subTest(body=body):
+                problems = self.shape(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("Bad is an asynchronous test", problems[0])
+        self.assertEqual(self.shape("private int @class;\n[Test]\npublic void X() { }"), [])
+
+    def test_a_header_that_an_if_switches_fails_closed(self):
+        for first, second in (("public void A()", "public async Task A()"), ("public async Task A()", "public void A()")):
+            with self.subTest(first=first):
+                problems = self.shape("[Test]\n#if NOPE_UNITASK\n" + first + "\n#else\n" + second + "\n#endif\n{ }")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("the gate cannot read this file", problems[0])
+                self.assertIn("goes on after its parameter list", problems[0])
+
+
+class SkipTests(Repo):
+    def skips(self, body, rel="Assets/Tests/Suite/A.cs", states=None):
+        self.add(rel, SOURCE.format(body=body))
+        states = states or {}
+        return c.check_skips(self.root, "o/r", False, state=lambda repo, n: states.get(n, "open"))[0]
+
+    def test_reasons_with_an_open_issue_pass(self):
+        body = ("[Test, Ignore(\"waits for #73\")]\npublic void A() { }\n"
+                "[TestCase(1, Ignore = \"#64 later\")]\npublic void B(int a) { }\n"
+                "[TestCase(2, Explicit = true, Reason = \"slow, #65\")]\npublic void C(int a) { }\n"
+                "[Test]\npublic void D() { Assert.Ignore(\"not on this runtime (#66)\"); }\n"
+                "[Test]\npublic void E() { Assert.Inconclusive($\"see #67\"); }\n"
+                "static object F = new TestCaseData(1).Explicit(\"#68\");")
+        self.assertEqual(self.skips(body), [])
+
+    def test_reasons_without_an_issue_fail(self):
+        for body, construct in (("[Test]\n[Ignore(\"flaky\")]\npublic void A() { }", "[Ignore]"),
+                                ("[Explicit]\n[Test]\npublic void A() { }", "[Explicit]"),
+                                ("[TestCase(1, Ignore = \"later\")]\npublic void B(int a) { }", "Ignore = in an attribute"),
+                                ("[TestCase(1, Explicit = true)]\npublic void B(int a) { }", "Explicit = in an attribute"),
+                                ("[Test]\npublic void D() { Assert.Ignore(\"no\"); }", "Assert.Ignore"),
+                                ("[Test]\npublic void D() { Assert.Inconclusive(); }", "Assert.Inconclusive"),
+                                ("static object F = new TestCaseData(1).Ignore(\"no\");", ".Ignore(...)"),
+                                ("[Test]\npublic void D() { var n = 5; Assert.Ignore(\"see #\" + n); }", "Assert.Ignore")):
+            with self.subTest(body=body):
+                problems = self.skips(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(construct + " without an issue", problems[0])
+
+    def test_a_closed_issue_or_a_pull_request_fails(self):
+        problems = self.skips("[Test, Ignore(\"#10\")]\npublic void A() { }\n[Test, Ignore(\"#11\")]\npublic void B() { }",
+                              states={10: "closed", 11: "pull request"})
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("names #10, which is closed", problems[0])
+        self.assertIn("names #11, which is pull request", problems[1])
+
+    def test_offline_checks_the_reasons_only(self):
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test, Ignore(\"#10\")]\npublic void A() { }"))
+        problems, report = c.check_skips(self.root, "o/r", True, state=lambda repo, n: self.fail("asked GitHub"))
+        self.assertEqual(problems, [])
+        self.assertEqual(len(report), 1)
+
+    def test_kit_helpers_are_checked_at_their_call_sites(self):
+        self.add("Assets/Tests/TestKit/AllocAssert.cs",
+                 "public static class AllocAssert {\n public static void RequireOptimizedCode(int issue)\n {\n"
+                 "  if (OptimizedCode) return;\n  Assert.Ignore(\"not optimized (#\" + issue + \").\");\n }\n}")
+        self.add("Assets/Tests/Suite/Kit/AllocAssertTests.cs", "class K { void F() { AllocAssert.RequireOptimizedCode(1); } }")
+        problems = self.skips("[Test]\npublic void A() { AllocAssert.RequireOptimizedCode(72); }\n"
+                              "[Test]\npublic void B() { AllocAssert.RequireOptimizedCode(Issue); }",
+                              states={1: "closed", 72: "open"})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("RequireOptimizedCode(Issue): pass the issue as a number", problems[0])
+
+    # Neon, PR #133: each of these passed (or, for Explicit = false, failed) the regular-expression scanner.
+    def test_a_comment_is_not_a_reason(self):
+        problems = self.skips('[Test]\npublic void D() { Assert.Ignore(/* "#72" */ "flaky"); }')
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Assert.Ignore without an issue", problems[0])
+
+    def test_the_reason_is_the_value_of_ignore_not_another_argument(self):
+        for body, construct in (('[TestCase("bug #72", Ignore = "flaky")]\npublic void B(string a) { }',
+                                 "Ignore = in an attribute"),
+                                ('[TestCase("bug #72", IgnoreReason = "flaky")]\npublic void B(string a) { }',
+                                 "IgnoreReason = in an attribute"),
+                                ('[TestCase("#72", Explicit = true)]\npublic void B(string a) { }',
+                                 "Explicit = in an attribute"),
+                                ('[TestCase("#72", Explicit = true, Reason = "slow")]\npublic void B(string a) { }',
+                                 "Explicit = in an attribute")):
+            with self.subTest(body=body):
+                problems = self.skips(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(construct + " without an issue", problems[0])
+
+    # Fable and Neon, PR #133 (delta reviews on c98c8d3): an assembly-level [Ignore] was dropped.
+    def test_an_assembly_level_skip_is_checked(self):
+        for text in ('[assembly: Ignore("flaky")]\nusing NUnit.Framework;\nnamespace N { }',
+                     'using NUnit.Framework;\n[assembly: NUnit.Framework.Ignore("flaky")]\nnamespace N { }',
+                     'using NUnit.Framework;\n[assembly: Explicit]',
+                     'namespace N;\n[module: Ignore("flaky")]'):
+            with self.subTest(text=text):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", text)
+                problems = c.check_skips(self.root, "o/r", True)[0]
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("without an issue", problems[0])
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/A.cs", '[Ignore("flaky")]\nusing NUnit.Framework;')
+        problems = c.check_skips(self.root, "o/r", True)[0]
+        self.assertIn("the gate cannot read this file", problems[0])
+
+    def test_a_named_reason_and_a_language_version(self):
+        self.assertEqual(self.skips('[Test, Ignore(reason: "#72")]\npublic void A() { }'), [])
+        problems = self.skips('[Test, Ignore("needs C#9")]\npublic void A() { }')
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("[Ignore] without an issue", problems[0])
+
+    def test_explicit_false_is_not_a_skip(self):
+        self.assertEqual(self.skips("[TestCase(1, Explicit = false)]\npublic void B(int a) { }"), [])
+
+    def test_an_attribute_target(self):
+        problems = self.skips('[method: Ignore("flaky")]\n[Test]\npublic void A() { }')
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("[Ignore] without an issue", problems[0])
+
+    def test_a_skip_after_an_interpolated_string_is_checked(self):
+        problems = self.skips('[Test]\npublic void A() { var s = $"x={F("\\"")}"; }\n[Test, Ignore("flaky")]\npublic void B() { }')
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("[Ignore] without an issue", problems[0])
+
+    def test_a_skip_inside_an_interpolation_hole_is_checked(self):
+        problems = self.skips('[Test]\npublic void A() { var s = $"{Skip(() => Assert.Ignore("flaky"))}"; }')
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Assert.Ignore without an issue", problems[0])
+
+    def test_a_source_the_gate_cannot_read_fails_closed(self):
+        problems = self.skips('[Test, Ignore("#72")]\npublic void A() { var s = "no end; }')
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate cannot read this file", problems[0])
+
+    def test_no_source_fails(self):
+        problems = c.check_skips(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate checked nothing", problems[0])
+
+    def test_a_forwarded_issue_outside_a_helper_fails(self):
+        self.add("Assets/Tests/TestKit/Other.cs",
+                 "public static class Other {\n public static void Skip(int issue)\n {\n  Assert.Ignore(\"x #\" + issue);\n }\n}")
+        problems = c.check_skips(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+
+
+class ExclusionTests(Repo):
+    RUNTIME = "Packages/Unity-NOPE/Runtime/Core/Result/Map.cs"
+
+    def exclusions(self, body, listed=None, states=None):
+        self.add(self.RUNTIME, "namespace NOPE.Runtime.Core.Result\n{\n" + body + "\n}\n", meta=False)
+        if listed is not None:
+            self.add(c.EXCLUSIONS, "// header\n" + listed, meta=False)
+        states = states or {}
+        return c.check_exclusions(self.root, "o/r", False, state=lambda repo, n: states.get(n, "open"))[0]
+
+    def test_a_runtime_without_exclusions_passes(self):
+        self.assertEqual(self.exclusions('public static class M\n{\n    // a comment about Stryker\n'
+                                         '    static string S = "ExcludeFromCodeCoverage // Stryker disable all";\n}'), [])
+
+    # Fable, PR #133: a Stryker disable comment and [ExcludeFromCodeCoverage] on a runtime file passed as above the baseline.
+    def test_a_stryker_disable_comment_fails(self):
+        for comment in ("// Stryker disable all", "// Stryker disable once all : a survivor", "/* stryker  DISABLE Equality */",
+                        "/// <summary>x</summary> // Stryker disable String"):
+            with self.subTest(comment=comment):
+                problems = self.exclusions("public static class M\n{\n    " + comment + "\n    public static int F() => 1;\n}")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("Map.cs:5: a Stryker comment (`{}`) hides code from the mutation score".format(comment), problems[0])
+
+    # Fable, PR #133 (delta review on c98c8d3): `//Strykerdisable all` hid 7 of 19 mutants of Maybe.cs and passed, as did
+    # `#line hidden`. Stryker 4.16.0 reads a comment with STRYKER_COMMENT, then its command with the pattern below
+    # (Stryker.Core/Mutants/CsharpNodeOrchestrators/CommentParser.cs); every spelling it obeys must fail here.
+    STRYKER_PARSER = re.compile(r"^\s*(disable|restore)\s*(once|)\s*([^:]*)\s*:?(.*)$", re.IGNORECASE)
+
+    def stryker_obeys(self, comment):
+        m = c.STRYKER_COMMENT.search(comment)
+        return bool(m) and bool(self.STRYKER_PARSER.match(m.group(2) if m.group(1) else m.group(4)))
+
+    def test_every_spelling_stryker_reads_fails(self):
+        for comment in ("//Strykerdisable all", "//Strykerrestore all", "//strykerdisableall", "//\tSTRYKER disable once all",
+                        "// Stryker disable Arithmetic,String: why", "/*Stryker disable all*/", "/* Stryker disable all\n*/",
+                        "/*   stryker restore all */"):
+            with self.subTest(comment=comment):
+                self.assertTrue(self.stryker_obeys(comment), comment)
+                problems = self.exclusions("public static class M\n{\n    " + comment + "\n    public static int F() => 1;\n}")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("Map.cs:5: a Stryker comment", problems[0])
+        # What Stryker reads as its comment but cannot parse fails too; so does the words anywhere in a comment.
+        for comment in ("// Stryker, see the docs", "/// <summary>x</summary> //Strykerdisable all", "/* Stryker disable all\n   */",
+                        "#if NOPE_UNITASK // Stryker disable all"):
+            with self.subTest(comment=comment):
+                problems = self.exclusions("public static class M\n{\n" + comment + "\n    public static int F() => 1;\n"
+                                           + ("#endif\n" if comment.startswith("#if") else "") + "}")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("Map.cs:5: a Stryker comment", problems[0])
+
+    def test_a_line_directive_fails(self):
+        for directive in ("#line hidden", "#line default", "#  line 7 \"Other.cs\"", "#line (1,1)-(1,9) 1 \"x.cs\""):
+            with self.subTest(directive=directive):
+                problems = self.exclusions("public static class M\n{\n    public static int F()\n    {\n" + directive
+                                           + "\n        return 1;\n#line default\n    }\n}")
+                lines = [p for p in problems if "Map.cs:7:" in p]
+                self.assertEqual(len(lines), 1, problems)
+                self.assertIn("a `{}` directive hides code".format(directive), lines[0])
+
+    def test_a_mark_of_generated_code_fails(self):
+        for comment in ("// <auto-generated/>", "/* <autogenerated> */", "// <Auto-Generated>\n// changes are lost"):
+            with self.subTest(comment=comment):
+                problems = self.exclusions(comment + "\npublic static class M { }")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("Map.cs:3: an `<auto-generated>` mark", problems[0])
+        self.add("Packages/Unity-NOPE/Runtime/Core/Result/Map.Designer.cs", "public static class D { }", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertTrue(any("Map.Designer.cs:1: a file name that ends in .designer.cs" in p for p in problems), problems)
+
+    def test_the_same_text_in_a_string_is_no_exclusion(self):
+        self.assertEqual(self.exclusions('public static class M\n{\n    static string S = "//Strykerdisable all #line hidden '
+                                         '// <auto-generated/>";\n    static string T = @"\n#line hidden\n";\n}'), [])
+
+    def test_a_coverage_exclusion_fails_however_it_is_written(self):
+        for code in ("[ExcludeFromCodeCoverage]\npublic static class M { }",
+                     "[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute(Justification = \"x\")]\npublic static class M { }",
+                     "public static class M\n{\n    [method: ExcludeFromCoverage] public static int F() => 1;\n}",
+                     "using Skip = System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute;",
+                     "[System.CodeDom.Compiler.GeneratedCode(\"t\", \"1\")]\npublic static class M { }",
+                     "public static class M\n{\n    public static int F()\n    {\n        [ExcludeFromCodeCoverage] int L() => 1;\n"
+                     "        return L();\n    }\n}"):
+            with self.subTest(code=code):
+                problems = self.exclusions(code)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("hides code from the mutation score or the coverage", problems[0])
+
+    def test_a_listed_file_with_an_open_issue_passes(self):
+        body = "[ExcludeFromCodeCoverage]\npublic static class M { }"
+        self.assertEqual(self.exclusions(body, listed=self.RUNTIME + "  #70 generated by hand\n"), [])
+        problems = self.exclusions(body, listed=self.RUNTIME + "  #70 generated by hand\n", states={70: "closed"})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("names #70, which is closed", problems[0])
+
+    def test_the_list_only_shrinks_and_has_a_format(self):
+        problems = self.exclusions("public static class M { }", listed=self.RUNTIME + "  #70 gone\nno-issue.cs because\n")
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("expected `<path>  #<issue> <reason>`", problems[0])
+        self.assertIn("Map.cs hides nothing from the measurement (any more)", problems[1])
+
+    def test_an_unreadable_runtime_file_or_no_runtime_fails(self):
+        self.assertIn("the gate checked nothing", c.check_exclusions(self.root, "o/r", True)[0][0])
+        problems = self.exclusions('public static class M { static string S = "open; }')
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate cannot read this file", problems[0])
+
+
+class MetaTests(Repo):
+    def meta(self):
+        return c.check_meta(self.root)[0]
+
+    def base(self):
+        Path(self.root, "Assets/Tests.meta").parent.mkdir(parents=True, exist_ok=True)
+        self.add("Assets/Tests/Suite/A.cs")
+        for folder in ("Assets/Tests", "Assets/Tests/Suite"):
+            Path(self.root, folder + ".meta").write_text("guid: f\n", encoding="utf-8")
+            subprocess.run(["git", "-C", self.root, "add", folder + ".meta"], check=True)
+
+    def test_complete_tree_passes_and_hidden_names_need_no_meta(self):
+        self.base()
+        self.add("Assets/Tests/.editorconfig", meta=False)
+        self.add("Assets/Tests/Docs~/x.md", meta=False)
+        self.assertEqual(self.meta(), [])
+
+    def test_missing_meta_of_a_file_or_a_folder_fails(self):
+        self.base()
+        self.add("Assets/Tests/Suite/New/B.cs", meta=False)
+        problems = self.meta()
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("Assets/Tests/Suite/New: no New.meta", problems[0])
+        self.assertIn("Assets/Tests/Suite/New/B.cs: no B.cs.meta", problems[1])
+
+    def test_orphan_meta_fails(self):
+        self.base()
+        Path(self.root, "Assets/Tests/Suite/Gone.cs.meta").write_text("guid: g\n", encoding="utf-8")
+        subprocess.run(["git", "-C", self.root, "add", "Assets/Tests/Suite/Gone.cs.meta"], check=True)
+        problems = self.meta()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("orphan .meta", problems[0])
+
+
+    def test_no_file_fails(self):
+        problems = self.meta()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate checked nothing", problems[0])
+
+
+class CommandLineTests(Repo):
+    # The gate steps of .NET CI check the repository itself; these tests use a throwaway one, so that a
+    # violation in the repository fails its gate step and not the self-tests as well.
+    def test_exit_codes(self):
+        for folder in ("Assets/Tests", "Assets/Tests/Suite"):
+            Path(self.root, folder).mkdir(parents=True, exist_ok=True)
+            Path(self.root, folder + ".meta").write_text("guid: f\n", encoding="utf-8")
+            subprocess.run(["git", "-C", self.root, "add", folder + ".meta"], check=True)
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void X() { }"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(c.main(["shape", "--root", self.root]), 0)
+            self.assertEqual(c.main(["meta", "--root", self.root]), 0)
+            self.assertEqual(c.main(["skips", "--root", self.root, "--offline"]), 0)
+            self.add("Assets/Tests/Suite/B.cs", SOURCE.format(body="[Test, Ignore(\"later\")]\npublic async Task Y() { }"),
+                     meta=False)
+            self.assertEqual(c.main(["shape", "--root", self.root]), 1)
+            self.assertEqual(c.main(["meta", "--root", self.root]), 1)
+            self.assertEqual(c.main(["skips", "--root", self.root, "--offline"]), 1)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+            c.main(["nonsense"])
+        self.assertEqual(e.exception.code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

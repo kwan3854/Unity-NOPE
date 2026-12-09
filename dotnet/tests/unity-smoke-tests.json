@@ -1,0 +1,27 @@
+{
+  "_doc": "Gate 11 (docs/testing/test-architecture.md, section 10): the Unity smoke set of each flavor (Assets/Tests/Suite/UnitySmoke, section 3). Every Unity job checks by name that its run contains the smoke tests of its flavor, passed, and none of the other flavor (.github/scripts/check_unity_test_set.py run). The .NET CI checks that this list names exactly the [UnityTest] methods in Suite/UnitySmoke (check_unity_test_set.py sources), so a removed smoke test fails until it is removed here too. Removing a name is lowering the gate: the check Ratchet fails without the label ratchet-loosening.",
+  "unitask": [
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.Callback_UniTask_RoundTripToABackgroundThreadAndBack",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.Chain_UniTask_SourceCompletesOnALaterFrame",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.Continuation_UniTask_RunsOnTheThreadThatCompletesTheSource",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.MaybeAlive_UniTask_DestroyIsDeferredUntilNextFrame",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.MaybeAlive_UniTask_OffMainThreadMatchesUnityNullCheckWithoutSwitchingThreads",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskWebRequestSmokeTests.Failures_UniTask_ARefusedPortA404AndAnUndecodableBundle_AreConnectionProtocolAndDataProcessingErrors",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskWebRequestSmokeTests.GetBytes_UniTask_AnEmptyFileOrA204_IsAnEmptyArray",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskWebRequestSmokeTests.GetText_UniTask_AFileUrl_IsTheFilesText_AndJsonAfterAByteOrderMarkChainsWithFromJson",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskWebRequestSmokeTests.GetText_UniTask_CanceledInFlightFromABackgroundThread_AbortsOnTheMainThread_AndIsCanceled",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskWebRequestSmokeTests.Send_UniTask_AFileUrl_IsTheSameRequest_AndToResultDoesNotAllocate"
+  ],
+  "awaitable": [
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.Callback_Awaitable_RoundTripToABackgroundThreadAndBack",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.Chain_Awaitable_SourceCompletesOnALaterFrame",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.Continuation_Awaitable_RunsOnTheThreadThatCompletesTheSource",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.MaybeAlive_Awaitable_DestroyIsDeferredUntilNextFrame",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.MaybeAlive_Awaitable_OffMainThreadMatchesUnityNullCheckWithoutSwitchingThreads",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.Failures_Awaitable_ARefusedPortA404AndAnUndecodableBundle_AreConnectionProtocolAndDataProcessingErrors",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.GetBytes_Awaitable_AnEmptyFileOrA204_IsAnEmptyArray",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.GetText_Awaitable_AFileUrl_IsTheFilesText_AndJsonAfterAByteOrderMarkChainsWithFromJson",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.GetText_Awaitable_CanceledInFlightFromABackgroundThread_AbortsOnTheMainThread_AndIsCanceled",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.Send_Awaitable_AFileUrl_IsTheSameRequest_AndToResultDoesNotAllocate"
+  ]
+}

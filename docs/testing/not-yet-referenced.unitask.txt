@@ -1,0 +1,5 @@
+// Gate 5 (docs/testing/test-architecture.md, section 10): the public members of the UniTask flavor
+// (build regions none and NOPE_UNITASK) that no test references yet. dotnet/tools/ApiCoverage --not-yet-referenced fails
+// for an unreferenced member that is not listed, and for a line whose member is referenced now or no longer
+// exists: the list only shrinks. Each line: the member as the scan prints it, #<issue> whose tests will
+// reference it, and its source file. Adding a line lowers the gate: the check Ratchet fails without the label ratchet-loosening.
