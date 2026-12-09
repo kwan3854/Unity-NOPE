@@ -29,11 +29,16 @@ namespace NOPE.Runtime.UserHelpers
         [Category("UnityOnly")]
         public void UnityCollections_ResolvesFromInsideNopeRuntime()
         {
-            using (var array = new Unity.Collections.NativeArray<int>(1, Unity.Collections.Allocator.Temp))
+            var array = new Unity.Collections.NativeArray<int>(1, Unity.Collections.Allocator.Temp);
+            try
             {
                 array[0] = 145;
 
                 Assert.That(array[0], Is.EqualTo(145));
+            }
+            finally
+            {
+                array.Dispose();
             }
         }
 #endif
