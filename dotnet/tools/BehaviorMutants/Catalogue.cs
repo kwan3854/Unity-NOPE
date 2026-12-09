@@ -32,7 +32,10 @@ namespace NOPE.Tools.BehaviorMutants
         /// <summary>Where a mutant that is not one of the 72 of the audit comes from; null for those 72.</summary>
         public string Added { get; set; }
 
-        /// <summary>The recorded result per test selection ("suite", "legacy"): killed, survived or racy.</summary>
+        /// <summary>
+        /// The recorded result per test selection that runs the mutant ("suite" and "legacy", or "alloc" for a
+        /// mutant of the class <see cref="Catalogue.AllocClass"/>): killed, survived or racy.
+        /// </summary>
         public Dictionary<string, string> Recorded { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
@@ -45,6 +48,12 @@ namespace NOPE.Tools.BehaviorMutants
 
         /// <summary>The result depends on thread-pool timing; either one is accepted.</summary>
         public const string Racy = "racy";
+
+        /// <summary>
+        /// The class of a seeded allocation regression (#72): the mutant behaves like the original and allocates
+        /// more. Only the allocation suite can notice it, so only <see cref="TestSelection.Alloc"/> runs it.
+        /// </summary>
+        public const string AllocClass = "alloc";
 
         private static readonly string[] Results = { Killed, Survived, Racy };
 
@@ -124,8 +133,14 @@ namespace NOPE.Tools.BehaviorMutants
         /// <summary>Only the legacy tests (Assets/Tests/MaybeTests, and Assets/Tests/ResultTests in revisions before #65), as the audit ran them.</summary>
         public static readonly TestSelection Legacy = new TestSelection("legacy", "legacy", "FullyQualifiedName!~NOPE.Tests.Suite");
 
+        /// <summary>
+        /// Only the allocation suite, against the mutants of the class <see cref="Catalogue.AllocClass"/>: the
+        /// seeded allocation regressions of #72, which no test of behavior can notice.
+        /// </summary>
+        public static readonly TestSelection Alloc = new TestSelection("alloc", "alloc", "FullyQualifiedName~NOPE.Tests.Suite.Allocation.");
+
         /// <summary>The selections whose results the catalogue records.</summary>
-        public static readonly IReadOnlyList<TestSelection> All = new[] { Suite, Legacy };
+        public static readonly IReadOnlyList<TestSelection> All = new[] { Suite, Legacy, Alloc };
 
         private TestSelection(string field, string name, string filter)
         {
@@ -145,6 +160,15 @@ namespace NOPE.Tools.BehaviorMutants
 
         /// <summary>The dotnet test filter, or null for every test.</summary>
         public string Filter { get; }
+
+        /// <summary>
+        /// Whether this selection runs the mutant: the allocation suite runs the allocation regressions, the
+        /// tests of behavior run every other mutant.
+        /// </summary>
+        public bool Runs(Mutant mutant)
+        {
+            return (mutant.Class == Catalogue.AllocClass) == (this == Alloc);
+        }
 
         /// <summary>
         /// The tests that match a dotnet test filter, for example one folder of the suite on its own
