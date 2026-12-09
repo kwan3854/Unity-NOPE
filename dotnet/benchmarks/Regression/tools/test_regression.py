@@ -59,7 +59,7 @@ def verify_file(role, variant, source, overrides=None):
 class Run:
     """A run directory as regression.py run writes it, with times chosen by the test."""
 
-    def __init__(self, test, aa=False, passes=2):
+    def __init__(self, test, aa=False, passes=3):
         self.dir = tempfile.mkdtemp(prefix="regression-test-")
         test.addCleanup(shutil.rmtree, self.dir)
         self.aa = aa
@@ -171,12 +171,17 @@ class GateTests(unittest.TestCase):
         self.assertIn("Blocking gates: passed", text)
         self.assertIn("Marked slower: none.", text)
 
-    def test_mixed_takes_the_minimum_over_passes(self):
-        run = Run(self)
-        run.time("S1.100", "candidate", 20.0, passno=1)
-        run.time("S1.100", "candidate", 10.0, passno=2)
+    def test_mixed_takes_the_median_over_passes(self):
+        # One process per cell in a rare JIT state (here: twice as fast) must not move the statistic.
+        run = Run(self, passes=3)
+        run.time("S1.100", "baseline", 5.0, order="reversed", vorder="candidate-first", passno=2)
+        run.time("S1.100", "candidate", 20.0, order="catalogue", vorder="baseline-first", passno=1)
         a = analyse(self, run)
         self.assertAlmostEqual(a["scenarios"][0]["mixed"]["statistic"], 1.0)
+        run = Run(self, passes=3)
+        run.time("S1.100", "candidate", 11.0, passno=1)
+        run.time("S1.100", "candidate", 11.0, passno=3)
+        self.assertAlmostEqual(analyse(self, run)["scenarios"][0]["mixed"]["statistic"], 1.1)
 
     def test_slower_scenario_is_marked_but_does_not_block(self):
         run = Run(self)

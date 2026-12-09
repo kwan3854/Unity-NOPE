@@ -131,8 +131,9 @@ for the tiered JIT, a second sweep of 150 ms per case, another pause, then 15 ro
 run order; median, minimum and p90 per case. The warm-up is the 300 ms of B-5's portable harness, and it matters:
 with 150 ms, about one .NET 9 process in six took another dynamic-PGO profile for S1.x, A1 and A4 (up to 2×
 apart from the other processes of the same order and variant: the call-counting delay and the background tier-1
-compiles did not always finish within a case's slot), and the minimum over passes then compared one variant's
-lucky process with the other's usual one. The orders are fixed and documented; per pass:
+compiles did not always finish within a case's slot). With 300 ms it still happens, rarely: in the A/A runs on
+the hosted runners, one S2 process in 16 ran at 4.0 ns against 8.2 ns in the other 15. The orders are fixed and
+documented; per pass:
 
 ```
 for scenario order in (catalogue, reversed):
@@ -140,7 +141,9 @@ for scenario order in (catalogue, reversed):
         the first variant's process, then the second's
 ```
 
-Two passes (16 processes). A cell's time is the **minimum over the passes** of the process's median. For each
+Three passes (24 processes). A cell's time is the **median over the passes** of the process's median: not the
+minimum, which picked that one rare process for one role and not the other (S2's statistic was 1.43 in an A/A
+run with the minimum of two passes); the median of three drops one rare or disturbed process per cell. For each
 scenario and scenario order, the **candidate/baseline time ratio** is the geometric mean over the two variant
 orders; the statistic is the **worse (larger)** of the two scenario orders. Above 1.00 the candidate is slower
 (07 writes the same rule with the speedup, baseline/candidate).
@@ -232,8 +235,9 @@ directory (`verify-*.json`, `mixed-*.json`, `isolated.json`, BenchmarkDotNet's o
 - **Manual runs** (`workflow_dispatch`, from the default branch): `aa` for an A/A run, `passes`.
 - Steps: the script's tests, `check-baseline`, `fetch-baseline`, locked restore, `run`, `report` into the job
   summary, and the run directory with the tables as the artifact `benchmark-regression-<framework>[-aa]-attempt<n>`.
-- About 10 minutes per framework when it measures (verify 15 s; mixed, 16 processes of about 15 s; isolated,
-  40 BenchmarkDotNet processes of 2 to 4 s; the rest is setup, restore and build). The timeout is 25 minutes.
+- About 8 minutes per framework when it measures (verify 8 s; mixed, 24 processes of about 13 s; isolated,
+  40 BenchmarkDotNet processes, about 90 s together; the rest is setup, restore and build). The timeout is 25
+  minutes.
 
 ### Noise floor
 

@@ -22,7 +22,7 @@ The documented orders (docs/design/07-benchmark-methodology.md, B-4). Mixed mode
     for scenario order in (catalogue, reversed):
         for variant order in (baseline-first, candidate-first):
             the first variant's process, then the second's
-Every process runs one variant only. A cell's time is the minimum over the passes of the process's median. For each
+Every process runs one variant only. A cell's time is the median over the passes of the process's median. For each
 scenario and scenario order, the candidate/baseline ratio is the geometric mean over the two variant orders; the gate
 statistic is the worse (larger) of the two scenario orders. Isolated mode is BenchmarkDotNet, one process per scenario
 and variant, the variants alternating which goes first from one scenario to the next.
@@ -37,6 +37,7 @@ import os
 import platform
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tarfile
@@ -412,7 +413,7 @@ def gmean(values):
 def b4(cells):
     """The B-4 statistic of one scenario.
 
-    cells: {(scenario_order, variant_order, role): time_ns}, each the minimum over the passes of a process's median.
+    cells: {(scenario_order, variant_order, role): time_ns}, each the median over the passes of a process's median.
     Returns per scenario order: the geometric means over the variant orders of the candidate/baseline ratio and of each
     role's time; and the gate statistic, the worse (larger) of the two scenario orders' ratios.
     """
@@ -478,15 +479,19 @@ def analyse(run_dir, cfg):
     framework = env["framework"]
     records = [r for r in cfg.get("allocation_increases", []) if r.get("framework", framework) == framework]
 
-    # Mixed: min over passes of each process's median, per (scenario order, variant order, role, scenario).
-    cells = {}
+    # Mixed: per (scenario order, variant order, role, scenario), the median over the passes of each process's median.
+    # Not the minimum: a process now and then lands in a rarer JIT state (dynamic PGO profiled another call site
+    # first) that runs up to 2x faster, and the minimum would compare one role's rare process with the other's usual
+    # one (README, "Modes"). Load on the machine only adds time; the median of an odd number of passes drops one
+    # disturbed or rare process per cell.
+    samples = {}
     mixed_checksums = {}
     for m in mixed:
         for r in m["rows"]:
             key = (m["order"], m["variant_order"], m["role"])
-            cell = cells.setdefault(r["id"], {})
-            cell[key] = min(cell.get(key, float("inf")), r["median_ns"])
+            samples.setdefault(r["id"], {}).setdefault(key, []).append(r["median_ns"])
             mixed_checksums.setdefault(r["id"], set()).add(r["checksum"])
+    cells = {sid: {key: statistics.median(v) for key, v in per.items()} for sid, per in samples.items()}
 
     iso = {}
     if isolated:
@@ -844,7 +849,7 @@ def main(argv=None):
     r = sub.add_parser("run")
     r.add_argument("--framework", required=True, choices=("net8.0", "net9.0"))
     r.add_argument("--out", required=True)
-    r.add_argument("--passes", type=int, default=2)
+    r.add_argument("--passes", type=int, default=3)
     r.add_argument("--aa", action="store_true", help="the baseline in both roles (A/A, the noise floor)")
     r.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
     r.add_argument("--no-build", action="store_true")

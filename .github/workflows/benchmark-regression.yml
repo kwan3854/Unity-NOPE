@@ -14,9 +14,9 @@ on:
         type: boolean
         default: false
       passes:
-        description: Mixed-mode passes (each cell takes the minimum over the passes)
+        description: Mixed-mode passes (each cell takes the median over the passes; odd numbers)
         type: number
-        default: 2
+        default: 3
 
 permissions:
   contents: read
@@ -33,7 +33,7 @@ env:
   NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
   # TEMPORARY (#97): A/A runs on the pull request for the noise floor; reverted by the next commit.
   REGRESSION_AA: 'true'
-  REGRESSION_PASSES: ${{ inputs.passes || 2 }}
+  REGRESSION_PASSES: ${{ inputs.passes || 3 }}
   # A pull request's checkout is the merge commit; the environment line also names the head the PR shows.
   REGRESSION_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
