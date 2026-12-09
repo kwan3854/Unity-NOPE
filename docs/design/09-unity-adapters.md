@@ -111,6 +111,12 @@ mistaken for a connection error. No adapter returns it.
   a user's own helper with the same name keeps binding after an upgrade (no CS0121, no silent rebinding) until the
   file imports `NOPE.Runtime.UnityKit`; a helper declared in the caller's own namespace wins even then. Compile tests:
   `Suite/Adapters/UserToResultInScopeTests.cs`, `UserToResultImportedTests.cs`.
+- **The last segment is `UnityKit`, not `Unity`** (decision on #145, review of PR #151). A namespace
+  `NOPE.Runtime.Unity` would hide the root namespace `Unity` in every file whose namespace is under `NOPE.Runtime`
+  (NOPE's own files, and users who put helpers in a NOPE namespace): there `Unity.Collections.NativeArray<int>`, or a
+  `using Unity.Mathematics;` inside the namespace block, finds `NOPE.Runtime.Unity` first and fails with CS0234 where
+  it compiled before. Compile test: `Suite/Adapters/RootUnityNamespaceTests.cs` (a stand-in root `Unity.NopeStandIn`
+  everywhere, and the real `Unity.Collections` in Unity). The folder stays `Runtime/Core/Unity/`.
 - **The files live in `Packages/Unity-NOPE/Runtime/Core/Unity/`**, in the `NOPE.Runtime` assembly. The folder is
   under `Core/` because the .NET measurement tools (coverage, Stryker, behavior mutants, the API scan and the
   baseline of #73) measure the runtime files below that root.
@@ -121,7 +127,7 @@ mistaken for a connection error. No adapter returns it.
 |---|---|---|---|
 | Who creates the request | the adapter (`UnityWebRequest.Get`) | the caller | the caller |
 | Who disposes it | the adapter, on every path (success, failure, exception, cancellation) | **the caller** (`using`); never the adapter | the caller |
-| Success value | `downloadHandler.text` / `downloadHandler.data` | the same request, to read a custom handler | the same request |
+| Success value | `downloadHandler.text` / `downloadHandler.data`, or an empty array where Unity's `data` is `null` (no byte arrived: a 204, a 304, a 200 with no body, an empty file) | the same request, to read a custom handler | the same request |
 
 - **Cancellation is not a failure** (#145 rule 3). A token that is already cancelled throws
   `OperationCanceledException` before a request is created or sent. A token cancelled while the request is in
@@ -134,22 +140,42 @@ mistaken for a connection error. No adapter returns it.
   `SynchronizationContext` of the call (Unity's main thread) and posts the abort to it when the cancellation
   arrives on another thread; on the calling thread it aborts at once.
 - **Failure values.** `UnityWebRequest.Result.ConnectionError` (offline, DNS, refused, TLS, timeout, an abort by
-  someone else) → `ConnectionError`; `ProtocolError` → `ProtocolError` with `responseCode`;
-  `DataProcessingError` → `DataProcessingError`. `Message` is `UnityWebRequest.error`.
+  someone else, too many redirects with the last 3xx code) → `ConnectionError`; `ProtocolError` → `ProtocolError`
+  with `responseCode`; `DataProcessingError` → `DataProcessingError`. `Message` is `UnityWebRequest.error`.
+- **`Success` is what Unity reports.** `DataProcessingError` comes from handlers that decode (AssetBundle, texture,
+  audio); `GetText*` / `GetBytes*` use a buffer and never return it. A `DownloadHandlerScript` whose `ReceiveData`
+  returns `false` ends in `Success` on 2022.3 and 6000.0 (measured; `DataProcessingError` on 6000.6), and Unity
+  then reports nothing an adapter could read.
 - **Bugs stay exceptions** (prototype rule): a `null` url or request is `ArgumentNullException`, sending a request
   twice is Unity's `InvalidOperationException`, `ToResult` on a request that has not finished is
   `InvalidOperationException`. In the async methods these arrive as a faulted task, like every 1.x async member
   (behavior contract A1).
+- **Unity's own exceptions pass through**, as Unity throws them: `UriFormatException` from `UnityWebRequest.Get`
+  for a URL it cannot parse (`"http://"`, `"http://[bad"`), and `InvalidOperationException` ("Insecure connection
+  not allowed") from `SendWebRequest` for plain HTTP to a host that is not a loopback address when the player
+  settings do not allow HTTP. Other malformed URLs (`""`, `"not a url"`) are a `ConnectionError`. `GetText*` /
+  `GetBytes*` dispose their request on that path too.
 - **Do not dispose a request while `Send*` is pending**: Unity then never completes its operation. Cancel the
   token instead.
 
 JSON:
 
-- `null` or `""` → `EmptyJson`. `JsonUtility` itself returns `null` (a class) or throws
-  `NullReferenceException` (a struct) for these, without saying why.
+- `null`, `""` or white space (`string.IsNullOrWhiteSpace`) → `EmptyJson`. `JsonUtility` itself returns `null` (a
+  class) or throws `NullReferenceException` (a struct) for `null` and `""`, and rejects white space with an
+  `ArgumentException` ("The document is empty."); a save file holding only a newline is "nothing there" for the
+  caller.
+- One leading byte order mark (U+FEFF) is ignored (RFC 8259 allows a parser to), then the rule above applies.
+  `JsonUtility` rejects it, and `downloadHandler.text` keeps it when a body starts with a UTF-8 BOM, so without this
+  `GetText*` then `Bind(FromJson)` fails for a file written with `Encoding.UTF8`. Only the BOM case allocates (the
+  text without its first character).
 - An `ArgumentException` from `JsonUtility` → `InvalidJson` with its message: a syntax error, a root that is not an
-  object, or a type `JsonUtility` cannot create (abstract, a `UnityEngine.Object`). A text that produces no object
-  (`null`) is `InvalidJson` too.
+  object, or a type `JsonUtility` cannot create (abstract, an interface, a `UnityEngine.Object` such as a
+  `MonoBehaviour` or `ScriptableObject`). A text that produces no object (`null`) is `InvalidJson` too. A wrong type
+  is a bug, but it stays `InvalidJson` rather than an exception: which types `JsonUtility` creates is Unity's rule
+  (a check of our own would drift from it), the failure is the same for every text, so the first test of the call
+  shows it, and the README says not to read every `InvalidJson` as a corrupt file. Other exceptions pass through.
+- A type `JsonUtility` does not fill (`int`, `List<T>`, `Dictionary<,>`) is a success with an empty or default
+  value: `JsonUtility` reports nothing there.
 - `JsonUtility` cannot report a missing or ill-typed member (research A, A2.3), so the adapter promises only what it
   checks. Validating the content stays the caller's (`Ensure`, `Bind`).
 - `FromJsonOverwrite` returns the overwritten object on success. A `null` target is a bug
@@ -157,12 +183,29 @@ JSON:
 
 ## 9.5 Where it compiles
 
-- **In the `NOPE.Runtime` assembly**, no new asmdef: a project with assembly definitions needs no new reference,
-  and the Unity kit's other items (#148) live in the same assembly. A separate assembly was the first proposal,
-  to keep the adapters' async methods out of builds that never call them ([README summary, point 10](README.md#summary));
-  that saving was not measured (at *Minimal* stripping Unity keeps user assemblies whole, so an assembly of its
-  own may not save anything), and it would cost every asmdef user a reference. The cost in `NOPE.Runtime` is
-  three async methods per flavor and one small pooled class, only in builds with that flavor's define.
+- **In the `NOPE.Runtime` assembly**, no new asmdef and no opt-in define (the maintainer's decision on #145): a
+  project with assembly definitions needs no new reference, and the Unity kit's other items (#148) live in the
+  same assembly. A separate assembly was the first proposal, to keep the adapters out of builds that never call
+  them ([README summary, point 10](README.md#summary)). The trade, by [K-3](03-packaging-and-assemblies.md#k-3-integration-assemblies):
+  at *Minimal* stripping Unity drops an assembly that no code uses and keeps a used one whole. `NOPE.Runtime` is
+  used by every NOPE project, so the adapters stay in every IL2CPP build at *Minimal*, called or not; an assembly of
+  their own would have cost nothing until a file calls it, and a reference for every asmdef user that does.
+  Measured cost in a build that never calls them (macOS arm64 IL2CPP, 6000.0.85f2, an empty scene that uses
+  `Result` only, no UniTask, PR against develop) in two projects: the reviewer's (review of PR #151) and the
+  author's (all built-in modules, Release C++ configuration, *Strip Engine Code* on):
+
+  | Stripping, define | `GameAssembly.dylib` | `global-metadata.dat` |
+  |---|---|---|
+  | *Minimal*, none | +50,128 B (reviewer), +50,032 B (author) | +12,856 B (author) |
+  | *Minimal*, `NOPE_AWAITABLE` | +149,680 B (reviewer), +83,248 B (author) | +14,284 B (author) |
+  | *High*, none | +0 B (author) | +8 B (author) |
+  | *High*, `NOPE_AWAITABLE` | +0 B (author) | +4 B (author) |
+
+  `globalgamemanagers.assets` grows by 512 B in every row. At *High* the linker removes the adapters' code
+  entirely; at *Minimal* (Unity's IL2CPP default) it keeps all of `NOPE.Runtime`. Not measured: the UniTask flavor,
+  and the native engine modules. While `com.unity.modules.unitywebrequest` and `.jsonserialize` are
+  enabled, `NOPE.Runtime` refers to `UnityWebRequestModule` and `JSONSerializeModule`, which can keep *Strip Engine
+  Code* from removing them on iOS, Android and WebGL; no build support for those platforms was installed.
 - **Module detection** with `versionDefines`, as UniTask does for `UNITASK_WEBREQUEST_SUPPORT`:
   `com.unity.modules.unitywebrequest` → `NOPE_WEBREQUEST_SUPPORT`, `com.unity.modules.jsonserialize` →
   `NOPE_JSONSERIALIZE_SUPPORT`. A project that disabled a module keeps compiling; it has no adapter for it.
@@ -197,12 +240,15 @@ No allocation on the success path that the adapter can avoid (#145 rule 4):
 - **Unity** (`UnityOnly`, CI on Mono 2022.3 / 6000.0 / 6000.6 and the IL2CPP Linux player): the JSON tests run
   as they are against the real `JsonUtility`; real requests in the smoke set against a `file://` URL in
   `Application.temporaryCachePath`, a closed loopback port (connection error), a loopback listener started by
-  the test that answers 404 (protocol error) or never answers (cancellation in flight), and an AssetBundle
-  request for a file that is not a bundle (data processing error). No test uses the internet.
+  the test that answers 404 (protocol error), 204 (an empty body) or never answers (cancellation in flight), an
+  empty file (`GetBytes*` returns an empty array, not `null`), a JSON file with a byte order mark chained with
+  `FromJson`, and an AssetBundle request for a file that is not a bundle (data processing error). Unity 7 logs that
+  bundle's decoding failure as an error, which the test framework counts as a failure; that one test sets
+  `LogAssert.ignoreFailingMessages`. No test uses the internet.
 
 ## 9.8 Out of scope
 
 Addressables, `Resources`, scene loading, file I/O and other SDKs (#147: they need a new decision). POST and other
 verbs have no helper of their own: create the request (`UnityWebRequest.Post`, `UnityWebRequest.Put`, ...) and pass
-it to `Send*`. A timeout is `request.timeout` (a `ConnectionError`) or `CancelAfter` on the token (an
+it to `Send*`, which also keeps the response body and headers of a failure readable (the README shows it). A timeout is `request.timeout` (a `ConnectionError`) or `CancelAfter` on the token (an
 `OperationCanceledException`).

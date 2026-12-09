@@ -45,6 +45,7 @@ Package versions are pinned centrally in `Directory.Packages.props`. Lock files 
 `Microsoft.CodeAnalysis.PublicApiAnalyzers` checks every public symbol of the runtime against the API files:
 
 - `api/core/`: API that exists with no defines
+- `api/modules/`: API added by the built-in modules `com.unity.modules.unitywebrequest` and `.jsonserialize` (`NOPE_WEBREQUEST_SUPPORT`, `NOPE_JSONSERIALIZE_SUPPORT`) without a flavor define
 - `api/unitask/`: API added by `NOPE_UNITASK`
 - `api/awaitable/`: API added by `NOPE_AWAITABLE`
 
