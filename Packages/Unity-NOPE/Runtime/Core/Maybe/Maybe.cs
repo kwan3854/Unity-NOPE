@@ -6,7 +6,7 @@ namespace NOPE.Runtime.Core.Maybe
     /// <summary>
     /// Represents an optional value: either it has a value (of type T) or it does not (None).
     /// </summary>
-    public readonly struct Maybe<T> : IEquatable<Maybe<T>>
+    public readonly partial struct Maybe<T> : IEquatable<Maybe<T>>
     {
         private readonly bool _hasValue;
         private readonly T _value;
