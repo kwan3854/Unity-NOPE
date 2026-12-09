@@ -38,6 +38,7 @@ namespace NOPE.Tests.Suite
 #if UNITY_5_3_OR_NEWER
         /// <summary>The smoke set has at most ten [UnityTest] per flavor (test-architecture.md, section 3).</summary>
         [Test]
+        [Category("UnityOnly")]
         public void UnityTests_AtMostTenPerFlavor()
         {
             var unityTests = TestTypes()

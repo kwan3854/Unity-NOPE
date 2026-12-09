@@ -9,6 +9,7 @@ namespace NOPE.Tools.ApiCoverage
     /// API -> test reference scan.
     ///
     ///   ApiCoverage RUNTIME.dll TESTS.dll... [--ignore-namespace PREFIX]... [--only-namespace PREFIX]... [--by-file]
+    ///               [--regions REGION,...] [--not-yet-referenced FILE]
     ///
     /// Prints every public member of the runtime assembly that no method of the test assemblies
     /// references, grouped by declaring type. Exit code: 0 when every member is referenced, 1 when
@@ -20,6 +21,11 @@ namespace NOPE.Tools.ApiCoverage
     ///   --only-namespace    Only references from types in this namespace (and below) count.
     ///   --by-file           Also prints members and unreferenced members per source file and build
     ///                       region (needs the .pdb of the runtime assembly and the sources).
+    ///   --regions           Only members in these build regions (none, NOPE_UNITASK, NOPE_AWAITABLE) count:
+    ///                       a flavor's scan (none,NOPE_UNITASK for UniTask; NOPE_AWAITABLE for Awaitable).
+    ///   --not-yet-referenced  Gate 5 (test-architecture.md, section 10): the exit code is 0 when every
+    ///                       unreferenced member is listed in FILE and every line of FILE names an unreferenced
+    ///                       member (<see cref="NotYetReferenced"/>), 1 otherwise.
     /// </summary>
     internal static class Program
     {
@@ -29,6 +35,8 @@ namespace NOPE.Tools.ApiCoverage
             var ignored = new List<string>(ApiScanner.NotTests);
             var only = new List<string>();
             var byFile = false;
+            string[] regions = null;
+            string listPath = null;
             for (var i = 0; i < args.Length; i++)
             {
                 switch (args[i])
@@ -41,6 +49,17 @@ namespace NOPE.Tools.ApiCoverage
                         break;
                     case "--by-file":
                         byFile = true;
+                        break;
+                    case "--regions" when i + 1 < args.Length:
+                        regions = args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                        if (regions.Length == 0 || regions.Any(region => !BuildRegions.All.Contains(region)))
+                        {
+                            return Usage("--regions takes " + string.Join(", ", BuildRegions.All));
+                        }
+
+                        break;
+                    case "--not-yet-referenced" when i + 1 < args.Length:
+                        listPath = args[++i];
                         break;
                     default:
                         if (args[i].StartsWith("--", StringComparison.Ordinal)) return Usage("unknown or incomplete option: " + args[i]);
@@ -55,7 +74,16 @@ namespace NOPE.Tools.ApiCoverage
                 if (!File.Exists(assembly)) return Usage("no such file: " + assembly + " (build the test project first)");
             }
 
-            var members = ApiScanner.Scan(assemblies[0], assemblies.Skip(1).ToList(), ignored, only, byFile);
+            if (listPath != null && !File.Exists(listPath)) return Usage("no such file: " + listPath);
+            IReadOnlyList<ApiMember> members = ApiScanner.Scan(assemblies[0], assemblies.Skip(1).ToList(), ignored, only, byFile || regions != null || listPath != null);
+            if (regions != null)
+            {
+                var unlocated = members.Where(member => member.Region == null).Select(member => member.Name).ToList();
+                if (unlocated.Count > 0) return Usage("no source location (and so no build region) for: " + string.Join(", ", unlocated));
+                members = members.Where(member => regions.Contains(member.Region)).ToList();
+                Console.WriteLine("build regions: " + string.Join(", ", regions));
+            }
+
             var missing = members.Where(member => !member.Referenced).ToList();
             Console.WriteLine(
                 "public members: " + members.Count + ", referenced by tests: " + (members.Count - missing.Count)
@@ -67,7 +95,17 @@ namespace NOPE.Tools.ApiCoverage
             }
 
             if (byFile) PrintByFile(members);
-            return missing.Count == 0 ? 0 : 1;
+            if (listPath == null) return missing.Count == 0 ? 0 : 1;
+
+            var list = NotYetReferenced.Read(listPath);
+            var problems = list.Check(members);
+            Console.WriteLine();
+            Console.WriteLine(
+                "gate 5: " + missing.Count + " member(s) not referenced, " + list.Entries.Count + " listed in " + listPath
+                + (problems.Count == 0 ? ": OK" : ": FAILED (" + problems.Count + " problem(s))"));
+            var annotate = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+            foreach (var problem in problems) Console.WriteLine((annotate ? "::error title=Gate 5 (API scan)::" : "error: ") + problem);
+            return problems.Count == 0 ? 0 : 1;
         }
 
         private static void PrintByFile(IReadOnlyList<ApiMember> members)
@@ -97,7 +135,8 @@ namespace NOPE.Tools.ApiCoverage
         {
             Console.Error.WriteLine(problem);
             Console.Error.WriteLine(
-                "usage: ApiCoverage RUNTIME.dll TESTS.dll... [--ignore-namespace PREFIX]... [--only-namespace PREFIX]... [--by-file]");
+                "usage: ApiCoverage RUNTIME.dll TESTS.dll... [--ignore-namespace PREFIX]... [--only-namespace PREFIX]... [--by-file]"
+                + " [--regions REGION,...] [--not-yet-referenced FILE]");
             return 2;
         }
     }
