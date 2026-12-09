@@ -9,9 +9,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_suite_sources as c  # noqa: E402
+
+REPOSITORY_HOPS = c.THREAD_HOPS  # Repo replaces it with an empty allowlist
 
 
 class Repo(unittest.TestCase):
@@ -21,6 +24,11 @@ class Repo(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = self.tmp.name
         subprocess.run(["git", "init", "-q", self.root], check=True)
+        # The gate's allowlist names files of the repository; a throwaway one has none of them, so every entry would
+        # allow nothing and fail. ThreadHopTests passes allowlists of its own.
+        hops = mock.patch.object(c, "THREAD_HOPS", ())
+        hops.start()
+        self.addCleanup(hops.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -256,6 +264,149 @@ class ShapeTests(Repo):
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn("the gate cannot read this file", problems[0])
                 self.assertIn("goes on after its parameter list", problems[0])
+
+
+class ThreadHopTests(Repo):
+    """#179: the BCL APIs that hand work to another thread, and the allowlist of the tests whose purpose is a thread hop."""
+
+    HOP = ("Assets/Tests/Suite/A.cs", "OnAnotherThread", "new Thread(", "the test is about a cancellation on another thread")
+    HELPER = "private static void OnAnotherThread(Action a) {{ {} }}"
+    SUPPRESS = '[SuppressMessage("ApiDesign", "RS0030:Do not use banned APIs", Justification = "THREAD_HOPS")]\n'
+
+    def shape(self, body, rel="Assets/Tests/Suite/A.cs", hops=()):
+        self.add(rel, SOURCE.format(body=body))
+        return c.check_shape(self.root, hops=hops)
+
+    def test_each_thread_hop_of_the_bcl_fails_also_in_unity_only_code_and_in_the_kit(self):
+        cases = (("Task.Run(() => { });", "Task.Run"),
+                 ("System.Threading.Tasks.Task.Run(() => 1);", "Task.Run"),
+                 ("Task<int>.Run(() => 1);", "Task<int>.Run"),
+                 ("Task.Factory.StartNew(() => { });", "Task.Factory"),
+                 ("Task<int>.Factory.StartNew(() => 1);", "Task<int>.Factory"),
+                 ("var f = Task . Factory;", "Task.Factory"),
+                 ("new TaskFactory(TaskScheduler.Current).StartNew(() => { });", "TaskFactory"),
+                 ("factory.Factory.StartNew(() => { });", "Factory.StartNew"),
+                 ("ThreadPool.QueueUserWorkItem(_ => { });", "ThreadPool.QueueUserWorkItem"),
+                 ("ThreadPool.UnsafeQueueUserWorkItem(_ => { }, null);", "ThreadPool.UnsafeQueueUserWorkItem"),
+                 ("ThreadPool.UnsafeQueueNativeOverlapped(overlapped);", "ThreadPool.UnsafeQueueNativeOverlapped"),
+                 ("ThreadPool.RegisterWaitForSingleObject(h, (s, t) => { }, null, 1, true);",
+                  "ThreadPool.RegisterWaitForSingleObject"),
+                 ("new Thread(() => { }).Start();", "new Thread("),
+                 ("new  global::System.Threading.Thread (Run).Start();", "new global::System.Threading.Thread("),
+                 ("Thread other = new(Run);", "Thread other=new("),
+                 ("Parallel.For(0, 2, i => { });", "Parallel.For"),
+                 ("Parallel.ForEach(items, i => { });", "Parallel.ForEach"),
+                 ("Parallel.Invoke(() => { }, () => { });", "Parallel.Invoke"),
+                 ("Parallel.ForEachAsync(items, (i, t) => default);", "Parallel.ForEachAsync"),
+                 ("var t = new System.Threading.Timer(_ => { });", "Timer"),
+                 ("var t = new System.Timers.Timer(10);", "Timer"),
+                 ("Timer t = null;", "Timer"),
+                 ("source.Task.ContinueWith(_ => { }, TaskScheduler.Default);", "TaskScheduler.Default"))
+        for code, printed in cases:
+            for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+                              ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n")):
+                with self.subTest(code=code, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape("[Test]\npublic void X() { " + wrap.format(code) + " }", rel=rel)
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertRegex(problems[0], r"^{}:\d+: {}: ".format(re.escape(rel), re.escape(printed)))
+                    self.assertIn("(#179)", problems[0])
+
+    def test_names_that_hand_no_work_to_another_thread_pass(self):
+        body = ("[Test]\npublic void X() {\n"
+                "  using (var r = ProfilerRecorder.StartNew(ProfilerCategory.Memory, \"GC\")) { }\n"
+                "  TaskScheduler.UnobservedTaskException += OnTask; UniTaskScheduler.UnobservedTaskException += OnUniTask;\n"
+                "  var id = Thread.CurrentThread.ManagedThreadId; Volatile.Read(ref _stop); var t = Task.FromResult(1);\n"
+                "  TimerCallback callback = null; var Delay_Timer_X = 1; MyTaskFactory.Create(); var p = Parallelism;\n"
+                "  // Task.Run(() => { }); new Thread(Run); Parallel.For(0, 1, i => { });\n"
+                "  var s = \"Task.Run ThreadPool.QueueUserWorkItem new Thread( Timer TaskScheduler.Default\";\n}")
+        self.assertEqual(self.shape(body), [])
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape("[UnityTest]\npublic IEnumerator X() { var w = Task.Run(() => { }); "
+                                    "new Thread(Run).Start(); yield return null; }",
+                                    rel="Assets/Tests/Suite/UnitySmoke/S.cs"), [])
+
+    def test_the_allowlist_allows_its_construct_inside_its_member_only(self):
+        helper = self.HELPER.format("var t = new Thread(() => a()); t.Start(); t.Join();")
+        self.assertEqual(self.shape(helper, hops=[self.HOP]), [])
+        for extra, printed in (("[Test]\npublic void Y() { new Thread(Run).Start(); }", "A.cs:8: new Thread("),
+                               ("[Test]\npublic void Y() { OnAnotherThread(() => Task.Run(Run)); }", "A.cs:8: Task.Run")):
+            with self.subTest(extra=extra):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(helper + "\n" + extra, hops=[self.HOP])
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(printed, problems[0])
+        for inside, printed in (("Task.Run(a);", "Task.Run"), ("Thread.Sleep(1);", "Thread.Sleep"),
+                                ("new System.Threading.Thread(Run);", "new System.Threading.Thread(")):
+            with self.subTest(inside=inside):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(self.HELPER.format("new Thread(() => a()).Start(); " + inside), hops=[self.HOP])
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("A.cs:6: " + printed, problems[0])
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/B.cs", SOURCE.format(body=helper))
+        problems = self.shape(helper, hops=[self.HOP])
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Assets/Tests/Suite/B.cs:6: new Thread(", problems[0])
+
+    def test_an_entry_that_allows_nothing_fails(self):
+        for hop in (("Assets/Tests/Suite/A.cs", "Gone", "new Thread(", "why"),
+                    ("Assets/Tests/Suite/A.cs", "OnAnotherThread", "Task.Run", "why"),
+                    ("Assets/Tests/Suite/Gone.cs", "OnAnotherThread", "new Thread(", "why"),
+                    ("Assets/Tests/Suite/UnitySmoke/S.cs", "OnAnotherThread", "new Thread(", "exempt anyway")):
+            with self.subTest(hop=hop):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/UnitySmoke/S.cs", SOURCE.format(body=self.HELPER.format("new Thread(Run);")))
+                problems = self.shape(self.HELPER.format("new Thread(() => a()).Start();"), hops=[self.HOP, hop])
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("THREAD_HOPS of check_suite_sources.py: {} allows `{}` in {}, which uses none".format(
+                    hop[0], hop[2], hop[1]), problems[0])
+
+    def test_a_suppress_message_of_rs0030_only_on_a_member_of_the_allowlist(self):
+        helper = self.SUPPRESS + self.HELPER.format("new Thread(() => a()).Start();")
+        self.assertEqual(self.shape(helper, hops=[self.HOP]), [])
+        for extra in (self.SUPPRESS + "[Test]\npublic void Y() { }",
+                      "[Test]\npublic void Y() { [SuppressMessage(\"x\", \"RS0030\")] void L() { } L(); }"):
+            with self.subTest(extra=extra):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(helper + "\n" + extra, hops=[self.HOP])
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("may turn off RS0030", problems[0])
+        for attribute in ('[SuppressMessage("ApiDesign", Id)]\n', '[UnconditionalSuppressMessage("x")]\n'):
+            with self.subTest(attribute=attribute):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(attribute + self.HELPER.format("new Thread(() => a()).Start();"), hops=[self.HOP])
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("may turn off RS0030", problems[0])
+        self.tearDown()
+        self.setUp()
+        problems = self.shape(helper, hops=[])
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("A.cs:7: new Thread(", problems[0])
+        self.assertIn("A.cs:6: SuppressMessage(... \"RS0030\" ...) may turn off RS0030", problems[1])
+
+    def test_the_constructs_as_the_gate_prints_them(self):
+        for text, printed in (("new  Thread (", "new Thread("), ("Task . Run", "Task.Run"), ("Thread t = new(", "Thread t=new("),
+                              ("new\n global :: System . Threading . Thread(", "new global::System.Threading.Thread(")):
+            with self.subTest(text=text):
+                self.assertEqual(c.construct(text), printed)
+
+    def test_the_allowlist_of_the_repository_allows_thread_hops_only_with_a_reason(self):
+        self.assertTrue(REPOSITORY_HOPS)
+        for rel, member, what, why in REPOSITORY_HOPS:
+            with self.subTest(rel=rel, member=member):
+                self.assertTrue(rel.startswith(c.SUITE_DIRS) and not rel.startswith(c.SMOKE_DIR), rel)
+                self.assertTrue(any(p.search(what) for p, _ in c.HOPS), what)
+                self.assertFalse(any(p.search(what) for p, _ in c.BANNED), what)
+                self.assertGreater(len(why), 40)
 
 
 class SkipTests(Repo):

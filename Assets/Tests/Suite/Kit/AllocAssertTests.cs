@@ -63,9 +63,11 @@ namespace NOPE.Tests.Suite.Kit
         /// An allocation assertion is about the calling thread: .NET counts per thread, and Unity's recorder
         /// is created for the calling thread only. Nothing is repeated, so one sample of the other thread in
         /// any of these measurements fails the test. The other thread allocates until the assertions are
-        /// done; nothing waits for it.
+        /// done; nothing waits for it. Gate 7 bans threads in the suite (#179); this test is on its allowlist, THREAD_HOPS of
+        /// .github/scripts/check_suite_sources.py, with the Unity-only one below.
         /// </summary>
         [Test]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", "RS0030:Do not use banned APIs", Justification = "Gate 7 allowlist (THREAD_HOPS, #179): a thread that allocates next to the measurement")]
         public void Zero_IsNotDisturbedByAnotherThreadThatAllocates()
         {
             var stop = 0;

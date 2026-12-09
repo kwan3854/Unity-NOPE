@@ -521,6 +521,12 @@ namespace NOPE.Tests.Suite.Adapters
             WebRequestDouble.Succeed(request, "x");
         }
 
+        /// <summary>
+        /// Runs the action on a thread of its own and joins it before the test goes on: the token is cancelled on another
+        /// thread, as the contract says it may be. Gate 7 bans threads in the suite (#179); this member is on its allowlist,
+        /// THREAD_HOPS of .github/scripts/check_suite_sources.py.
+        /// </summary>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", "RS0030:Do not use banned APIs", Justification = "Gate 7 allowlist (THREAD_HOPS, #179): a cancellation on another thread")]
         private static void OnAnotherThread(Action action)
         {
             Exception error = null;

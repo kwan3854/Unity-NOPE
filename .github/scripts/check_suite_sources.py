@@ -11,11 +11,20 @@
         - none of the waits that only exist in Unity (UniTask.Delay, DelayFrame, NextFrame, ...;
           Awaitable.NextFrameAsync, WaitForSecondsAsync, ...) and none of the banned names of
           BannedSymbols.txt, outside Suite/UnitySmoke;
+        - nothing that hands work to another thread (#179), outside Suite/UnitySmoke: Task.Run, Task.Factory,
+          Factory.StartNew, TaskFactory, ThreadPool.QueueUserWorkItem, UnsafeQueueUserWorkItem,
+          UnsafeQueueNativeOverlapped, (Unsafe)RegisterWaitForSingleObject, Parallel.For, ForEach, Invoke,
+          ForAsync, ForEachAsync, TaskScheduler.Default, new Thread(...) and Timer. Work on another thread races
+          the test, and a branch that only some runs take makes the coverage of gate 4 differ between runs.
+          THREAD_HOPS allows one such construct inside one member of one file, for a test whose purpose is the
+          thread hop, with its reason; that member may also carry a SuppressMessage of RS0030 (the compiled
+          half). An entry that allows nothing fails;
         - nothing switches the banned-API analyzer (RS0030) off for the suite: no `#pragma warning disable`
           that names RS0030 or names nothing, in Suite and TestKit; no SuppressMessage or
-          UnconditionalSuppressMessage that names RS0030, or whose diagnostic is not a string literal, in Suite,
-          TestKit and dotnet/tests (an assembly-level one reaches the whole test project); no .editorconfig but
-          the one at the root, and no .globalconfig (the SDK reads one in any folder above a project).
+          UnconditionalSuppressMessage that names RS0030 (except on a member of THREAD_HOPS), or whose diagnostic
+          is not a string literal, in Suite, TestKit and dotnet/tests (an assembly-level one reaches the whole test
+          project); no .editorconfig but the one at the root, and no .globalconfig (the SDK reads one in any
+          folder above a project).
       The legacy folders are exempt until they are deleted (section 12).
 
   check_suite_sources.py skips [--root DIR] [--repo OWNER/REPO] [--offline]
@@ -115,6 +124,52 @@ BANNED = [
      "no asynchronous assertions; read the outcome through a probe"),
 ]
 
+# The thread hops of the BCL (#179), the same APIs as BannedSymbols.txt. Work that another thread runs races the test,
+# and a branch that only some runs take (an `await` that finds its task completed in one run and pending in the next)
+# makes the coverage of gate 4 differ between runs. THREAD_HOPS may allow one of these, never a rule of BANNED.
+HOPS = [
+    (re.compile(r"\bTask\s*(?:<[^<>()]*(?:<[^<>()]*>[^<>()]*)*>\s*)?\.\s*(?:Run|Factory)\b|\bFactory\s*\.\s*StartNew\b|"
+                r"\bTaskFactory\b|\bThreadPool\s*\.\s*(?:QueueUserWorkItem|UnsafeQueueUserWorkItem|"
+                r"UnsafeQueueNativeOverlapped|RegisterWaitForSingleObject|UnsafeRegisterWaitForSingleObject)\b|"
+                r"\bParallel\s*\.\s*(?:For|ForEach|Invoke|ForAsync|ForEachAsync)\b"),
+     "work on the thread pool races the test and the coverage (#179); complete a kit source on the test's thread instead"),
+    (re.compile(r"\bTaskScheduler\s*\.\s*Default\b"),
+     "TaskScheduler.Default is the thread pool (#179); complete a kit source on the test's thread instead"),
+    (re.compile(r"\bnew\s+(?:global\s*::\s*)?(?:System\s*\.\s*Threading\s*\.\s*)?Thread\s*\(|\bThread\s+@?\w+\s*=\s*new\s*\("),
+     "a thread of the test's own races the test and the coverage (#179); complete a kit source on the test's thread, "
+     "or list a test whose purpose is the thread hop in THREAD_HOPS"),
+    (re.compile(r"\bTimer\b"), "a timer is a wait that fires on the thread pool (#179); complete a kit source instead"),
+]
+
+# Gate 7's allowlist (#179): the tests outside Suite/UnitySmoke (which is exempt as a folder) whose purpose is a thread
+# hop. An entry is (file, member, construct, reason): it allows that construct of HOPS, as the gate prints it, inside
+# that member (a method, by name) of that file, and nothing else; the member may carry a SuppressMessage of RS0030 for
+# the compiled half (BannedApiAnalyzers sees types, so .NET needs it where it compiles the member), no other member may.
+# An entry that allows nothing fails (the file, the member or the construct is gone): the list only shrinks.
+# The kit drivers need no entry: none of them starts a thread or uses the thread pool.
+WEB_REQUEST_CANCEL = ("cancels the token on a thread of its own and joins that thread before it reads anything: the "
+                      "contract's abort that a cancellation on another thread posts to the caller's context "
+                      "(behavior-contract.md, NopeWebRequest, cancellation in flight); the library decides by "
+                      "SynchronizationContext.Current, which belongs to the thread")
+ALLOCATING_THREAD = ("an allocation assertion counts the calling thread only (test-architecture.md section 8): a second "
+                     "thread allocates next to the measurements. It runs test code only, never the library, and the "
+                     "test joins it before it ends")
+THREAD_HOPS = (
+    ("Assets/Tests/Suite/Adapters/UniTaskWebRequestTests.cs", "OnAnotherThread", "new Thread(", WEB_REQUEST_CANCEL),
+    ("Assets/Tests/Suite/Adapters/AwaitableWebRequestTests.cs", "OnAnotherThread", "new Thread(", WEB_REQUEST_CANCEL),
+    ("Assets/Tests/Suite/Kit/AllocAssertTests.cs", "Zero_IsNotDisturbedByAnotherThreadThatAllocates", "new Thread(",
+     ALLOCATING_THREAD),
+    ("Assets/Tests/Suite/Kit/AllocAssertTests.cs",
+     "NextToAThreadThatAllocates_TheRecorderOfAllocAssertCountsOnlyTheCallingThread", "new Thread(",
+     ALLOCATING_THREAD + "; Unity only, for the recorder of AllocAssert against the filtered one of the Unity Test Framework"),
+)
+
+
+def construct(text):
+    """A banned construct as the gate prints it and THREAD_HOPS names it: no whitespace, except one space between two
+    words (`new Thread(`, `Task.Run`)."""
+    return re.sub(r"(?<!\w)\s+|\s+(?!\w)", "", re.sub(r"(?<=\w)\s+(?=\w)", " ", text))
+
 
 def strip_code(text, keep_strings=False):
     """The text with comments, directive lines and (unless keep_strings) the contents of string and char
@@ -165,11 +220,31 @@ def nothing_to_check(scope):
             "rather than pass on an empty scope".format(", ".join(scope)))
 
 
-def check_shape(root):
+def member_spans(declarations, parser):
+    """[(start, end, declaration)] of the members that have a body, as character offsets of the text."""
+    spans = []
+    for decl in cs_source.walk(declarations):
+        if decl.kind == "member" and decl.body:
+            spans.append((parser.tokens[decl.header[0]].start, parser.tokens[decl.body[1]].end, decl))
+    return spans
+
+
+def enclosing_member(spans, pos):
+    """The name of the innermost member whose declaration contains the offset pos, or None."""
+    inside = [s for s in spans if s[0] <= pos < s[1]]
+    return min(inside, key=lambda s: s[1] - s[0])[2].name if inside else None
+
+
+def check_shape(root, hops=None):
+    """Gate 7 on the sources of Suite and TestKit. hops: the allowlist (default THREAD_HOPS)."""
+    hops = THREAD_HOPS if hops is None else hops
     problems = []
     sources = [rel for rel in git_files(root, SUITE_DIRS) if rel.endswith(".cs")]
     if not sources:
         return [nothing_to_check(SUITE_DIRS)]
+    allowed = {(rel, member, construct(what)): k for k, (rel, member, what, _) in enumerate(hops)}
+    used = set()
+    suppressions = {}  # rel -> offsets of the SuppressMessage attributes on a member of THREAD_HOPS
     for rel in sources:
         text = read(root, rel)
         try:
@@ -198,8 +273,28 @@ def check_shape(root):
             for pattern, why in BANNED:
                 for m in pattern.finditer(code):
                     problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(
-                        rel, line_of(code, m.start()), re.sub(r"\s+", "", m.group(0)), why))
-    return problems + check_analyzer_switches(root, sources)
+                        rel, line_of(code, m.start()), construct(m.group(0)), why))
+            spans = member_spans(declarations, parser)
+            for pattern, why in HOPS:
+                for m in pattern.finditer(code):
+                    member = enclosing_member(spans, m.start())
+                    entry = allowed.get((rel, member, construct(m.group(0))))
+                    if entry is not None:
+                        used.add(entry)
+                        continue
+                    problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(
+                        rel, line_of(code, m.start()), construct(m.group(0)), why))
+            for start, end, decl in spans:
+                if any(rel == r and decl.name == member for r, member, _, _ in hops):
+                    suppressions.setdefault(rel, set()).update(
+                        a.name_token.start for a in decl.attributes
+                        if a.target in (None, "method") and a.name in ("SuppressMessage", "UnconditionalSuppressMessage"))
+    for k, (rel, member, what, _) in enumerate(hops):
+        if k not in used:
+            problems.append("THREAD_HOPS of check_suite_sources.py: {} allows `{}` in {}, which uses none (the file, the "
+                            "member or the construct is gone): remove the entry, the list only shrinks".format(
+                                rel, construct(what), member))
+    return problems + check_analyzer_switches(root, sources, suppressions)
 
 
 # The banned-API analyzer (dotnet/build/NOPE.BannedApis.targets) is the half of gate 7 that sees types; the root
@@ -226,8 +321,9 @@ def pragma_sites(text):
     return sites
 
 
-def suppress_message_sites(text):
-    """[(line, what)] of the SuppressMessage attributes (or other uses of the name) that may turn RS0030 off."""
+def suppress_message_sites(text, allowed=frozenset()):
+    """[(line, what)] of the SuppressMessage attributes (or other uses of the name) that may turn RS0030 off.
+    allowed: the offsets of the attribute names that may name RS0030, as a string literal (on a member of THREAD_HOPS)."""
     tokens, lexer = cs_source.lex(text)
     sites = []
     for tok_list in [tokens] + [hole for t in cs_source.all_tokens(tokens) for hole in t.holes]:
@@ -239,7 +335,8 @@ def suppress_message_sites(text):
                 continue
             arguments = tok_list[k + 2:closing(tok_list, k + 1)]
             if RS0030 in cs_source.string_text(arguments).upper():
-                sites.append((lexer.line(tok.start), "{}(... \"{}\" ...)".format(tok.text, RS0030)))
+                if tok.start not in allowed:
+                    sites.append((lexer.line(tok.start), "{}(... \"{}\" ...)".format(tok.text, RS0030)))
                 continue
             parts, depth, part = [], 0, []
             for t in arguments:
@@ -261,7 +358,9 @@ def suppress_message_sites(text):
     return sites
 
 
-def check_analyzer_switches(root, suite_sources):
+def check_analyzer_switches(root, suite_sources, suppressions=None):
+    """suppressions: {file: offsets of the SuppressMessage attributes that may name RS0030} (members of THREAD_HOPS)."""
+    suppressions = suppressions or {}
     problems = []
     for rel in suite_sources:
         try:
@@ -274,15 +373,16 @@ def check_analyzer_switches(root, suite_sources):
                                 rel, line, what, RS0030))
     for rel in [f for f in git_files(root, SUPPRESSION_SCOPE) if f.endswith(".cs")]:
         try:
-            sites = suppress_message_sites(read(root, rel))
+            sites = suppress_message_sites(read(root, rel), suppressions.get(rel, frozenset()))
         except cs_source.CsSyntaxError as e:
             if not rel.startswith(SUITE_DIRS):
                 problems.append(unreadable(rel, e))
             continue
         for line, what in sites:
             problems.append("{}:{}: {} may turn off {}, the banned-API analyzer of gate 7 (the gate reads the diagnostic "
-                            "of a SuppressMessage only as a string literal); call what the kit offers instead "
-                            "(test-architecture.md section 3)".format(rel, line, what, RS0030))
+                            "of a SuppressMessage only as a string literal); call what the kit offers instead, or, for a "
+                            "test whose purpose is a thread hop, list the member in THREAD_HOPS (test-architecture.md "
+                            "section 3)".format(rel, line, what, RS0030))
     for rel in git_files(root, ["."]):
         name = os.path.basename(rel)
         if (name == ".editorconfig" and rel != ".editorconfig") or name == ".globalconfig":
