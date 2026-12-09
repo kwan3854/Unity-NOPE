@@ -63,18 +63,23 @@ namespace NOPE.Tests.Suite.Kit
         /// An allocation assertion is about the calling thread: .NET counts per thread, and Unity's recorder
         /// is created for the calling thread only. Nothing is repeated, so one sample of the other thread in
         /// any of these measurements fails the test. The other thread allocates until the assertions are
-        /// done; nothing waits for it.
+        /// done; nothing waits for it. Gate 7 bans threads in the suite (#179): the statement that creates this
+        /// thread is on its allowlist, docs/testing/thread-hops.txt, with the one of the Unity-only test below.
         /// </summary>
         [Test]
         public void Zero_IsNotDisturbedByAnotherThreadThatAllocates()
         {
             var stop = 0;
-            var other = new Thread(() =>
+            ThreadStart allocate = () =>
             {
                 object keep = null;
                 while (Volatile.Read(ref stop) == 0) keep = new byte[48];
                 GC.KeepAlive(keep);
-            });
+            };
+            // The banned-API analyzer is off for this one statement only (docs/testing/thread-hops.txt, #179).
+#pragma warning disable RS0030
+            var other = new Thread(allocate);
+#pragma warning restore RS0030
             other.IsBackground = true;
             other.Start();
             try
@@ -229,12 +234,13 @@ namespace NOPE.Tests.Suite.Kit
             var quiet = Census(windows);
 
             var stop = 0;
-            var other = new Thread(() =>
+            ThreadStart allocate = () =>
             {
                 object keep = null;
                 while (Volatile.Read(ref stop) == 0) keep = new byte[48];
                 GC.KeepAlive(keep);
-            });
+            };
+            var other = new Thread(allocate); // on gate 7's allowlist, docs/testing/thread-hops.txt (#179); .NET does not compile this test
             other.IsBackground = true;
             other.Start();
             string disturbed;

@@ -1,0 +1,19 @@
+// Gate 7 (docs/testing/test-architecture.md, section 3): the statements of Suite and TestKit (outside Suite/UnitySmoke,
+// which is exempt as a folder) that may hand work to another thread (#179). `check_suite_sources.py shape` bans every
+// thread hop of HOPS in the text half and BannedSymbols.txt bans them in the compiled half; a line here allows one
+// statement, and only that statement, for a test whose purpose is the thread hop.
+//
+// Each line: the file, the full name of the method (Namespace.Type.Method, Outer+Inner for a nested type), how the
+// compiled half sees the statement, the statement in backquotes, then #<issue> and the reason.
+//   pragma      .NET compiles the statement: it stands alone between `#pragma warning disable RS0030` and
+//               `#pragma warning restore RS0030`, the only lines of the suite where the banned-API analyzer is off;
+//   unity-only  only Unity compiles it: no pragma, the text half alone checks it.
+// The gate fails unless the method is the only declaration of its name in the file (no overload, no other or nested
+// type with it, no constructor, not a partial type, not in both branches of an #if); the statement occurs once in it,
+// whole, compared token by token (whitespace and comments do not count); it holds a construct of HOPS and no `{`, `=>`
+// or `delegate` (a body would widen what the pragma turns off); a pragma pair names RS0030 alone and holds the
+// statement with nothing else between, no directive either. A rule of BANNED is never allowed, here or anywhere.
+// A line that matches nothing fails: the list only shrinks. Adding a line loosens the gate: the check Ratchet fails
+// without the label ratchet-loosening (check_ratchet.py).
+Assets/Tests/Suite/Kit/AllocAssertTests.cs  NOPE.Tests.Suite.Kit.AllocAssertTests.Zero_IsNotDisturbedByAnotherThreadThatAllocates  pragma  `var other = new Thread(allocate);`  #179 an allocation assertion counts the calling thread only (test-architecture.md section 8): a second thread allocates next to the measurements. It runs test code only, never the library, and the test joins it before it ends
+Assets/Tests/Suite/Kit/AllocAssertTests.cs  NOPE.Tests.Suite.Kit.AllocAssertTests.NextToAThreadThatAllocates_TheRecorderOfAllocAssertCountsOnlyTheCallingThread  unity-only  `var other = new Thread(allocate);`  #179 the same, for the recorder of AllocAssert against the filtered one of the Unity Test Framework; Unity only (#if UNITY_5_3_OR_NEWER && !ENABLE_CORECLR)

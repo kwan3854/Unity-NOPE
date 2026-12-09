@@ -51,6 +51,20 @@ class LexerTests(unittest.TestCase):
                 cs.lex(text)
             self.assertEqual(e.exception.line, line, text)
 
+    def test_a_line_terminator_other_than_a_line_feed_raises(self):
+        # Neon on PR #180 (finding 4): Roslyn ends a // comment at U+2028, so the pragma after it is a pragma; here it was a
+        # comment. A lone "\r" reaches the reader only from a caller that did not read the file in text mode.
+        for terminator in (" ", " ", "\x85", "\r"):
+            for text in ("a();\n// note" + terminator + "#pragma warning disable RS0030\nb();",
+                         'a();\nvar s = @"x' + terminator + 'y";', "a();\n/* x" + terminator + " */ b();"):
+                with self.subTest(terminator=hex(ord(terminator)), text=text):
+                    for read in (cs.lex, cs.code_view, cs.parse):
+                        with self.assertRaises(cs.CsSyntaxError) as e:
+                            read(text)
+                        self.assertEqual(e.exception.line, 2)
+                        self.assertIn("a line terminator U+{:04X}".format(ord(terminator)), e.exception.reason)
+        self.assertEqual([t.text for t in cs.lex("a();\r\nb();\n")[0]], ["a", "(", ")", ";", "b", "(", ")", ";"])
+
 
 class ParserTests(unittest.TestCase):
     def test_declarations_and_their_shapes(self):
