@@ -8,6 +8,8 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+
+## [1.6.0] - 2026-12-09
 ### Added
 - Roslyn analyzers ship in the package (`Runtime/Analyzers/NOPE.Analyzers.dll`) and run in every assembly that references `NOPE.Runtime`, on Unity 2022.3 and newer. `NOPE.Runtime` is auto-referenced, so that includes `Assembly-CSharp`. `NOPE001` (Warning) reports a statement that drops a `Result<T, E>`, also one inside a `UniTask`, `Awaitable`, `Task` or `ValueTask`; `_ =` says that dropping it is intended. `NOPE002` (off by default) reports a `catch (Exception)` or a `catch` without a type that follows a `try` block with an `await` and lets nothing of cancellation pass. No runtime code changed (#146).
 - **A project that treats warnings as errors and ignores a result now fails to build.** `NOPE001` is a warning, so `-warnaserror+` in a `csc.rsp`, or a `.globalconfig` that raises every analyzer diagnostic to an error (`dotnet_analyzer_diagnostic.severity = error`), turns each ignored result into a compile error. Handle the result, discard it with `_ =`, or lower the rule to Info with one line: `<Rule Id="NOPE001" Action="Info" />` in `Assets/Default.ruleset`, or `dotnet_diagnostic.NOPE001.severity = suggestion` in `Assets/Default.globalconfig` (first line `is_global = true`). The `.globalconfig` line needs a compiler from Roslyn 3.11 on, and every Unity version CI tests brings one (Unity 2022.3.62f2 and 6000.0.85f2: Roslyn 4.3.1; 6000.6.12f1: 4.10.0; the Unity 7 alpha: 5.6.0). With Roslyn 3.8 or 3.9, `dotnet_analyzer_diagnostic.severity = error` wins over it and the ignored result stays an error; there, the ruleset line or `-nowarn:NOPE001` in a `csc.rsp` lowers the rule, as they do on every compiler. To silence one place, put `#pragma warning disable NOPE001` around it or `[SuppressMessage("NOPE", "NOPE001")]` on the member. A project that does not treat warnings as errors compiles as before and sees the warnings in the Unity Console (README, "Analyzers") (#146).
@@ -117,7 +119,8 @@ Entries up to 1.4.1 were reconstructed from GitHub release notes and commit hist
 ### Added
 - Initial release: `Result<T, E>`, `Maybe<T>`, core extension methods (`Map`, `Bind`, `Tap`, `Ensure`, `Match`, ...) and UniTask / Awaitable async support (#13, #14, #15).
 
-[Unreleased]: https://github.com/kwan3854/Unity-NOPE/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/kwan3854/Unity-NOPE/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/kwan3854/Unity-NOPE/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.3.5...v1.4.0
