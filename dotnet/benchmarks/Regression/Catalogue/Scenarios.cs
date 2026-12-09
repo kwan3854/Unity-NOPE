@@ -63,7 +63,9 @@ namespace NOPE.Regression.Catalogue
             Add("S2", "Result<class, string>: lookup, Ensure, Map, Bind, Match", Sync, true, ReferencePayload);
             Add("S3", "Result<48-byte struct, enum>: Ensure, Map, Bind, Match", Sync, true, LargeStruct);
             Add("S4", "Lambdas that capture per-call state (closures)", Sync, false, CapturedClosures);
+#if NOPE_SINCE_1_7_0
             Add("S5", "MapSafe, nothing thrown", Sync, false, MapSafeNoThrow);
+#endif
             Add("S6.tuple", "CombineValues of 3 results (tuple)", Sync, true, CombineTuple);
             Add("S6.params", "CombineValues of 6 results (params array)", Sync, false, CombineParams);
             Add("S7", "Maybe: TryFind, Where, Map, GetValueOrDefault; 5% misses", Sync, true, MaybeLookup);
