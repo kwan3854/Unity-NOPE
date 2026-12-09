@@ -20,9 +20,6 @@ run-name: >-
   && format(', {0} passes', inputs.passes) || '' }}) on ${{ github.event_name == 'schedule' && 'develop' || github.ref_name }}
 
 on:
-  push:
-    # TEMPORARY (removed in the next commit): registers the workflow so that it can be dispatched on this branch.
-    branches: [kwan3854/nope-bench-97p2]
   schedule:
     # Scheduled runs start on the default branch (main) and measure develop.
     - cron: "17 18 * * *"
@@ -76,7 +73,6 @@ defaults:
 jobs:
   plan:
     name: Plan
-    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -94,7 +90,6 @@ jobs:
   coreclr:
     # The players' checksums must equal CoreCLR's for every scenario: verify mode of both variants on .NET 9.
     name: CoreCLR checksums (net9.0)
-    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
