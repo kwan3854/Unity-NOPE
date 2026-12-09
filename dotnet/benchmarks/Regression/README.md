@@ -77,7 +77,11 @@ returns a checksum (B-3). It compiles against the last release, so it uses only 
 | X1 | MapSafe, every call throws | no | **reported separately**: an exception's cost swamps the library's; isolated mode only |
 
 *Zero-alloc* marks a scenario that must allocate exactly 0 B on CoreCLR. The mark is the catalogue's claim: a
-zero-allocation scenario that the **baseline** breaks fails the run as a catalogue error.
+zero-allocation scenario that the **baseline** breaks fails the run as a catalogue error, and so does the converse,
+an unmarked scenario that the baseline runs at 0 B (the release's bytes never change, so either the mark is missing
+or the measurement, built from the pull request's tree, reads 0 and every allocation gate would pass). A scenario
+gets the mark in `baseline.json` and in its `Catalogue/*.cs` flag in the same commit: the catalogue gate compares
+the two.
 
 The C# sources add the scenarios; [`baseline.json`](baseline.json)'s `catalogue` lists what they must add, in
 catalogue order: each id with its kind, its pipeline executions per call (`ops`), its zero-allocation mark and the
@@ -191,6 +195,7 @@ annotation.
 | Catalogue | both variants ran `baseline.json`'s catalogue (ids in order, kind, ops, zero-allocation mark) | blocking |
 | Checksum | every value in every verify and mixed process equals the baseline's; each variant returns the same value twice | blocking |
 | Allocation stability | each variant's two measurements of a scenario agree | blocking |
+| Allocation measurement | a scenario not marked zero-allocation whose baseline allocates 0 B: the measurement or the catalogue is wrong | blocking |
 | Zero allocation | candidate 0 B in 64 calls; a baseline that allocates is a catalogue error | blocking |
 | Allocation ceiling | candidate B/op at most the scenario's ceiling, when it has one | blocking |
 | Allocation increase | candidate B/op > baseline B/op needs a record in `baseline.json` that allows at least the measured B/op | blocking |
@@ -237,6 +242,13 @@ than the release (without a ceiling, a later pull request could go back to the r
 pull request that improves the scenario further lowers the number. A ceiling of 0 holds a scenario at zero before
 a release can carry the zero-allocation mark. `"framework": "net8.0"` limits a ceiling to one runtime.
 
+A ceiling is a number of bytes, not a ratio, and the workflow takes the newest 8.0.x and 9.0.x patch
+(`setup-dotnet`). Most scenarios allocate the same bytes on every patch, but an exception path does not: X1
+allocates 640 B/op on .NET 8.0.34 and 568 on 9.0.23, and a servicing update may change that. A servicing update
+that changed the bytes under a ceiling would fail both jobs on every pull request at once, until the ceiling (or
+the SDK pin) is updated. So **no ceiling on X1**, or on any other exception path; a record (`allocation_increases`)
+compares the candidate with the release on the same runtime and is safe.
+
 An **allocation increase** (non-zero-allocation scenarios only; nothing lets a zero-allocation scenario
 allocate):
 
@@ -278,26 +290,71 @@ as worst case or as target. Player entries stay "pending" until phase 2 measures
 
 **Under the ratchet.** `check_ratchet.py` judges every change to this file (CONTRIBUTING.md, "Test suite
 gates"); loosening it fails the check *Ratchet* unless the maintainer adds the label `ratchet-loosening`:
-`release` moved to a lower version; a scenario removed from `catalogue`, its zero-allocation mark cleared, its
-kind changed or its `ops` raised; a ceiling raised, or removed while `release` stays; an increase record added,
-raised, or widened from one framework to both; a declaration added, its `bound` or effective `player_bound`
-raised, a target or a player removed, a player's ratio raised; the file deleted. Adding a scenario, setting a
-mark, lowering or adding a ceiling and removing a record are tightenings and need no label.
 
-**When a release ships.** The release pull request cannot move the baseline: the tag is created only after it
-merges and the maintainer approves the publish deployment, and `fetch-baseline` refuses a tag it cannot find. So
-the release PR into `main`, like every PR before it, is measured against the previous release, which is right:
-its changes are the cycle's changes. Once `vX.Y.Z` exists, one commit moves the baseline, pushed to
-`back-merge/vX.Y.Z` before the back-merge PR merges (or in a PR into `develop` right after it; CONTRIBUTING.md,
-release step 5):
+- `release` moved to a lower version, or `commit` changed while `release` stays (another baseline);
+- a scenario removed from `catalogue`, its zero-allocation mark cleared, its kind or its `ops` changed (a lower
+  `ops` shrinks AllocAssert's window and changes the scenario), or the order of the scenarios changed (mixed mode
+  runs them in catalogue order; a new scenario may go anywhere);
+- a ceiling raised, or removed while `release` stays;
+- an increase record added, raised, or widened from one framework to both;
+- a declaration added, its `bound` or effective `player_bound` raised, a target or a player removed, a player's
+  ratio raised;
+- when `release` changes, every increase record and declaration the file keeps: each was approved against the
+  previous release, and is approved again against the new one;
+- the file deleted.
 
-1. `release` becomes `vX.Y.Z` and `commit` the tag's commit (`git rev-parse vX.Y.Z^{commit}`);
-2. `allocation_ceilings`, `allocation_increases` and `declared` are emptied: the release carries those gains and
-   costs, and every entry was against the previous release;
-3. a scenario that the new release holds at 0 B (a ceiling of 0) may get its zero-allocation mark.
+The ratchet reads the file as strictly as `regression.py` does: a repeated key, NaN or Infinity, a `release` that
+is not `vX.Y.Z`, a `commit` that is not 40 lowercase hex digits, or an `ops` that is not a whole number above 0
+fails it as unreadable, in a new file too. Adding a scenario, setting a mark, lowering or adding a ceiling and
+removing a record are tightenings and need no label.
 
-The ratchet lets the ceilings go because `release` moved up. Until the move, `fetch-baseline` warns on every run
-that a newer release exists.
+**When a release ships.** The baseline moves on stable releases (`vX.Y.Z`) only. A preview
+(`vX.0.0-preview.N`) leaves it on the last stable release: `release` must be `vX.Y.Z`, and the "newer release"
+warning ignores previews. The release pull request cannot move it either: the tag is created only after it merges
+and the maintainer approves the publish deployment, and `fetch-baseline` refuses a tag it cannot find. So the
+release PR into `main`, like every PR before it, is measured against the previous release, which is right: its
+changes are the cycle's changes, and its job summary shows `vX.Y.Z`'s bytes per operation in the candidate column.
+Once `vX.Y.Z` exists, one commit moves the baseline, pushed to `back-merge/vX.Y.Z` before the back-merge PR merges
+(or in a PR into `develop` right after it; CONTRIBUTING.md, release step 5).
+
+The entries fall in two groups. Those made before *Prepare release* cut `release/vX.Y.Z` from `develop` are in the
+release, which carries their gains and costs. Those made by pull requests merged into `develop` after the cut are
+not in the release, and `develop` still carries their changes. This lists the second group, with what each
+commit changed:
+
+```sh
+git log --oneline -p vX.Y.Z..origin/develop -- dotnet/benchmarks/Regression/baseline.json
+```
+
+The commit:
+
+1. sets `release` to `vX.Y.Z` and `commit` to the tag's commit (`git rev-parse vX.Y.Z^{commit}`);
+2. removes the entries made before the cut;
+3. keeps every entry made after the cut, with `against` re-pointed to `vX.Y.Z`;
+4. gives the zero-allocation mark to each scenario that `vX.Y.Z` runs at 0 B on both frameworks, in `baseline.json`
+   and in its `Catalogue/*.cs` flag (without the mark, the report blocks the release's 0 B as a measurement or
+   catalogue error).
+
+Why step 3, in the two cases it covers:
+
+- **(a) A cost after the cut.** A post-cut pull request recorded S5 at 97.6 + N B/op against the last release. Had
+  the move dropped the record, the back-merge PR's own run (`develop` with the release, against `vX.Y.Z`) would find
+  S5 N B/op above `vX.Y.Z` with no record, and both required checks would fail on it. Kept and re-pointed, the
+  record lets it pass. The ratchet judges every increase record and declaration kept across a move as new, so the
+  back-merge PR needs `ratchet-loosening`: the maintainer approves each cost again, against the new release. If the
+  maintainer does not, the post-cut change that costs the bytes is reverted on `develop` first.
+- **(b) A gain after the cut.** A post-cut pull request brought S6.params to 0 B/op and added a ceiling of 0.
+  `vX.Y.Z` does not hold that gain. The ratchet lets ceilings go when `release` moves up, so it would not stop the
+  move from dropping this one, and a later pull request could lose the gain unnoticed. Kept and re-pointed, the
+  ceiling needs no label.
+
+The back-merge PR's job summary checks the result. A ceiling noted "locks nothing in" is one the release already
+holds; a scenario whose verdict is *less* without a ceiling is a gain the release does not hold (a post-cut pull
+request lowered or removed an older entry) and gets a ceiling at the measured figure; a kept record whose scenario's
+verdict is not *recorded* is no longer needed. Fix those with another commit on `back-merge/vX.Y.Z` before the
+merge: there the release still moves, so dropping a ceiling needs no label (adding one never does).
+
+Until the move, `fetch-baseline` warns on every run that a newer stable release exists.
 
 ### Tables
 
@@ -368,6 +425,13 @@ How the settings came from the A/A runs (same runner type):
 
 Absolute times differ between runs of the same job, because the hosted machines differ: compare ratios within
 one run, never times across runs.
+
+The committed tables, and so the floor's M1.int rows, predate commit 231d801, which made M1.int's `Bind` and
+`Ensure` fail on some inputs (per 1,000 entities, 106 failures at `Validate`, 87 at `Bind`, 66 at `Ensure`; before,
+`Ensure` never failed and `Bind` took the same path on every call of a pipeline). Those rows describe the old
+pipeline. Measuring the floor again takes three A/A runs per framework (about half an hour of CI and a temporary
+workflow change), so it waits for the next change to the settings or to the timed scenarios. The checksums in
+those tables are the old catalogue's too (the `Tap` fold changed them); the floor does not use checksums.
 
 ## Phase 2: the players
 

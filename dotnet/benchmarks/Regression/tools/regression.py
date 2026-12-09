@@ -713,6 +713,19 @@ def read_environment(run_dir):
         if key not in env or not test(env[key]):
             raise GateError("environment.json: '{}' must be {}, not {!r}: the run was not written by this script's run "
                             "command".format(key, what, env.get(key)))
+    optional = (
+        ("event", lambda v: isinstance(v, str), "text"),
+        ("candidate_head", is_text, "a commit"),
+        ("isolated_error", lambda v: isinstance(v, str), "text"),
+        ("isolated_scenarios", lambda v: isinstance(v, list) and all(is_text(s) for s in v), "a list of scenario ids"),
+        ("candidate_changes", lambda v: isinstance(v, bool), "true or false"),
+        ("durations_s", lambda v: isinstance(v, dict), "an object"),
+        ("github", lambda v: isinstance(v, dict), "an object"),
+    )
+    for key, test, what in optional:
+        if env.get(key) is not None and not test(env[key]):
+            raise GateError("environment.json: '{}' must be null or {}, not {!r}: the run was not written by this "
+                            "script's run command".format(key, what, env[key]))
     if env["modes"]["verify"] != "done":
         raise GateError("verify mode did not finish ({}): the run failed before its exact gates could be measured (see "
                         "run.log)".format(env["modes"]["verify"]))
@@ -995,6 +1008,13 @@ def analyse(run_dir, cfg, event=None):
                                 "wrong on {}".format(sid, b_op, framework))
             else:
                 alloc["verdict"] = "ok"
+        elif base["alloc_bytes"] == 0:
+            # The release's bytes never change, so this cannot flake: either the catalogue lacks a mark the release
+            # earned, or the measurement (built from the PR's tree) reads 0 and every allocation gate would pass.
+            alloc["verdict"] = "fail"
+            blocking.append("{}: not marked zero-allocation, but {} allocates 0 B in {} calls on {}: the measurement or "
+                            "the catalogue is wrong (a scenario the release holds at 0 B gets the mark, in baseline.json "
+                            "and Catalogue/*.cs)".format(sid, release, base["alloc_calls"], framework))
         elif ceiling and c_op > ceiling["bytes_per_op"] + 1e-9:
             alloc["verdict"] = "fail"
             blocking.append("{}: allocates {:.3f} B/op, above the {:g} B/op that #{} reached (allocation_ceilings): a gain "
@@ -1240,17 +1260,29 @@ def markdown(a, noise=None):
     return "\n".join(lines) + "\n"
 
 
+def read_noise(framework):
+    """The committed noise floor of framework (results/noise-floor.json), or None when there is none."""
+    if not os.path.exists(NOISE_JSON):
+        return None
+    what = os.path.relpath(NOISE_JSON, SUITE)
+    floor = load(NOISE_JSON, what)
+    if not (isinstance(floor, dict) and all(isinstance(v, dict) for v in floor.values())):
+        raise GateError("{}: must be an object with an object per framework, as `regression.py noise --write` writes "
+                        "it".format(what))
+    return floor.get(framework)
+
+
 def report(args):
     try:
         cfg = load_baseline()
         a = analyse(args.run, cfg, event=os.environ.get("GITHUB_EVENT_NAME") or None)
+        noise = read_noise(a["environment"]["framework"])
     except GateError as e:
         if args.summary:
             with open(args.summary, "a", encoding="utf-8") as fh:
                 fh.write("## Benchmark regression\n\n### Blocking gates: **failed**\n\nThe run cannot be judged: {}\n\n"
                          .format(e))
         raise
-    noise = load(NOISE_JSON).get(a["environment"]["framework"]) if os.path.exists(NOISE_JSON) else None
     text = markdown(a, noise)
     print(text)
     if args.summary:

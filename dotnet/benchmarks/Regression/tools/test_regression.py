@@ -623,6 +623,60 @@ class FailClosedTests(unittest.TestCase):
         self.assertIn("Blocking gates: **failed**", text)
         self.assertIn("The run cannot be judged: mixed-catalogue-baseline-first-p1-baseline.json is missing", text)
 
+    # Review of 2a4e557 (Neon 2): the optional fields of environment.json and the noise floor.
+
+    def report(self, run_dir, noise_json=None):
+        """report through main(): (exit code, stdout, job summary)."""
+        summary = os.path.join(run_dir, "summary.md")
+        out = io.StringIO()
+        with mock.patch.object(R, "load_baseline", return_value=cfg()), \
+                mock.patch.object(R, "NOISE_JSON", noise_json or R.NOISE_JSON), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = R.main(["report", run_dir, "--summary", summary])
+        with open(summary, encoding="utf-8") as fh:
+            return code, out.getvalue(), fh.read()
+
+    def test_optional_fields_of_the_environment(self):
+        for key, value in (("isolated_scenarios", 123), ("isolated_scenarios", "S4"), ("isolated_scenarios", ["S4", 5]),
+                           ("candidate_head", 12345), ("candidate_head", ""), ("event", 5), ("isolated_error", ["x"]),
+                           ("candidate_changes", "yes"), ("durations_s", []), ("github", "x")):
+            with self.subTest(key=key, value=value):
+                run = Run(self)
+                run.env[key] = value
+                run.write()
+                self.assertCannotJudge(run, "environment.json: '{}' must be null or".format(key))
+                code, out, summary = self.report(run.dir)
+                self.assertEqual(code, 1)
+                self.assertIn("::error title=Benchmark regression::environment.json: '{}' must be null".format(key), out)
+                self.assertIn("The run cannot be judged: environment.json: '{}'".format(key), summary)
+        for key in ("isolated_scenarios", "candidate_head", "event", "isolated_error", "candidate_changes",
+                    "durations_s", "github"):
+            with self.subTest(key=key, value=None):
+                run = Run(self)
+                run.env[key] = None
+                self.assertEqual(analyse(self, run)["blocking"], [])
+
+    def test_a_noise_floor_that_cannot_be_read(self):
+        tmp = tempfile.mkdtemp(prefix="regression-test-")
+        self.addCleanup(shutil.rmtree, tmp)
+        path = os.path.join(tmp, "noise-floor.json")
+        run = self.written()
+        for text, message in (("{ not json", "not valid JSON"), ("[]", "an object per framework"),
+                              ('{"net9.0": 5}', "an object per framework"), ('{"net9.0": {"mixed": NaN}}', "NaN")):
+            with self.subTest(text=text):
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                code, out, summary = self.report(run.dir, noise_json=path)
+                self.assertEqual(code, 1)
+                self.assertIn("::error title=Benchmark regression::", out)
+                self.assertIn("noise-floor.json", out)
+                self.assertIn("The run cannot be judged: ", summary)
+                self.assertIn(message, summary)
+                os.remove(os.path.join(run.dir, "summary.md"))  # report appends to the summary
+        code, out, summary = self.report(run.dir)  # the committed floor
+        self.assertEqual(code, 0, out)
+        self.assertIn("The noise floor (results/noise-floor.json", summary)
+
 
 class AllocationCeilingTests(unittest.TestCase):
     """Item 4 (Opus N1): a gain made during the cycle is kept; item 5 (Neon 4): the two measurements must agree."""
@@ -686,6 +740,29 @@ class AllocationCeilingTests(unittest.TestCase):
         a = analyse(self, run)
         self.assertTrue(any("S1.100: the candidate's two allocation measurements differ" in b for b in a["blocking"]))
         self.assertEqual(by_id(a)["S1.100"]["allocation"]["verdict"], "fail")
+
+    def test_a_baseline_at_0_bytes_in_an_allocating_scenario_blocks(self):
+        # Opus H: a PR that breaks the measurement so that it reads 0 B would make every allocation gate vacuous
+        # (0 <= 0 in S4, A4, X1). The release's bytes never change, so 0 B there means the measurement or the
+        # catalogue is wrong.
+        zero = {sid: {"alloc_bytes": 0, "alloc_bytes_again": 0} for sid in OPS}
+        run = Run(self)
+        run.verify = {"baseline": verify_file("baseline", "Baseline", BASELINE_SOURCE, zero),
+                      "candidate": verify_file("candidate", "Candidate", "working tree", zero)}
+        a = analyse(self, run)
+        for sid in ("S4", "A4", "X1"):
+            self.assertIn("{}: not marked zero-allocation, but v1.6.0 allocates 0 B in 64 calls on net9.0: the "
+                          "measurement or the catalogue is wrong (a scenario the release holds at 0 B gets the mark, in "
+                          "baseline.json and Catalogue/*.cs)".format(sid), a["blocking"])
+            self.assertEqual(by_id(a)[sid]["allocation"]["verdict"], "fail")
+        self.assertEqual(len(a["blocking"]), 3, a["blocking"])  # S1.100 is marked: 0 B is what it should read
+        # Only the baseline at 0 B: the candidate allocating more than it is not what blocks here.
+        run = Run(self)
+        run.verify["baseline"] = verify_file("baseline", "Baseline", BASELINE_SOURCE, {"S4": zero["S4"]})
+        self.assertEqual([b for b in analyse(self, run)["blocking"] if b.startswith("S4")], [
+            "S4: not marked zero-allocation, but v1.6.0 allocates 0 B in 64 calls on net9.0: the measurement or the "
+            "catalogue is wrong (a scenario the release holds at 0 B gets the mark, in baseline.json and "
+            "Catalogue/*.cs)"])
 
 
 class PullRequestTests(unittest.TestCase):
