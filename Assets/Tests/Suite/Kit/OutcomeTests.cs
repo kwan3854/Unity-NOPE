@@ -36,13 +36,6 @@ namespace NOPE.Tests.Suite.Kit
             Assert.AreEqual(OutcomeKind.Canceled, Outcome<int>.Canceled(Token).Kind);
             Assert.AreEqual(Token, Outcome<int>.Canceled(Token).Token);
             Assert.IsNull(Outcome<int>.Canceled(Token).Exception);
-
-            // SEED (#179, reverted in the next commit): the compiled half (RS0030) and the text half of gate 7 must fail here.
-            var seeded = System.Threading.Tasks.Task.Run(() => 1);
-#if UNITY_5_3_OR_NEWER
-            // SEED (#179): only Unity compiles this; the text half of gate 7 must fail here as well.
-            var seededInUnity = System.Threading.Tasks.Task.Run(() => 2);
-#endif
         }
 
         [Test]
