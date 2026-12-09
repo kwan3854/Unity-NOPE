@@ -135,6 +135,215 @@ namespace NOPE.Analyzers.Tests
     }");
         }
 
+        /// <summary>
+        /// The usual way to tell the caller's own cancellation from a timeout or from another source's: a
+        /// clause for OperationCanceledException itself whose filter consults a token (review of PR #154).
+        /// It takes only some cancellations, and the author decided what the catch of everything gets.
+        /// </summary>
+        [Test]
+        public void SwallowedCancellation_EarlierCancellationClauseWithATokenFilter_IsNotReported()
+        {
+            Check.Members(@"
+    async Task A(CancellationToken ct)
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception e) { Log(e); }
+    }
+
+    async Task B(CancellationToken ct)
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken == ct) { throw; }
+        catch (Exception e) { Log(e); }
+    }
+
+    async Task C()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { Log(""timeout""); }
+        catch { }
+    }
+
+    async Task D()
+    {
+        try { await WorkTask(); }
+        catch (System.OperationCanceledException) when (tokenSource.IsCancellationRequested) { }
+        catch (Exception) { }
+    }
+
+    async Task E()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (Count() > 0 && tokenSource.Token.IsCancellationRequested) { throw; }
+        catch (Exception e) { Log(e); }
+    }
+
+    async Task F()
+    {
+        try { await WorkTask(); }
+        catch (InvalidOperationException) { }
+        catch (OperationCanceledException e) when (e.CancellationToken.Equals(token)) { throw; }
+        catch (Exception) { }
+    }");
+        }
+
+        /// <summary>UniTask's own test of the caught exception takes every OperationCanceledException, as <c>e is OperationCanceledException</c> does.</summary>
+        [Test]
+        public void SwallowedCancellation_EarlierFilterWithUniTasksTest_IsNotReported()
+        {
+            Check.Members(@"
+    async UniTask A()
+    {
+        try { await WorkUniTask(); }
+        catch (Exception e) when (e.IsOperationCanceledException()) { throw; }
+        catch (Exception e) { Log(e); }
+    }
+
+    async UniTask B()
+    {
+        try { await WorkUniTask(); }
+        catch (Exception e) when (Cysharp.Threading.Tasks.ExceptionExtensions.IsOperationCanceledException(e)) { }
+        catch { }
+    }
+
+    async UniTask C()
+    {
+        try { await WorkUniTask(); }
+        catch (Exception e) when (e is TimeoutException || (e).IsOperationCanceledException()) { }
+        catch (Exception) { }
+    }
+
+    async UniTask D()
+    {
+        try { await WorkUniTask(); }
+        catch (SystemException e) when (e.IsOperationCanceledException()) { throw; }
+        catch (Exception) { }
+    }");
+        }
+
+        /// <summary>The same test written as a pattern: with braces, in parentheses, as one side of an <c>or</c>.</summary>
+        [Test]
+        public void SwallowedCancellation_EarlierFilterWithAPatternForEveryCancellation_IsNotReported()
+        {
+            Check.Members(@"
+    async Task A()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException { }) { throw; }
+        catch (Exception) { }
+    }
+
+    async Task B()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException or TimeoutException) { }
+        catch (Exception) { }
+    }
+
+    async Task C()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is TimeoutException or (System.OperationCanceledException)) { }
+        catch { }
+    }
+
+    async Task D()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException { } canceled) { Log(canceled); }
+        catch { }
+    }
+
+    async Task E()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is InvalidOperationException or TimeoutException or OperationCanceledException) { }
+        catch (Exception) { }
+    }");
+        }
+
+        /// <summary>A try statement without a catch clause catches nothing: a rethrow inside it leaves the catch block (review of PR #154).</summary>
+        [Test]
+        public void SwallowedCancellation_RethrowInsideATryFinallyOfTheCatchBlock_IsNotReported()
+        {
+            Check.Members(@"
+    async Task A()
+    {
+        try { await WorkTask(); }
+        catch (Exception e)
+        {
+            try { Log(e); throw; }
+            finally { Work(); }
+        }
+    }
+
+    async Task B(bool condition)
+    {
+        try { await WorkTask(); }
+        catch (Exception e)
+        {
+            try
+            {
+                try { if (condition) throw e; }
+                finally { Work(); }
+            }
+            finally { Log(e); }
+        }
+    }
+
+    async Task C()
+    {
+        try { await WorkTask(); }
+        catch (Exception e)
+        {
+            try { Log(e); }
+            finally { throw e; }
+        }
+    }");
+        }
+
+        /// <summary>
+        /// UniTask's <c>SuppressCancellationThrow()</c> hands a cancellation back as a value, so awaiting it
+        /// throws none: a try block whose only awaits are of that kind has nothing to swallow (review of PR #154).
+        /// </summary>
+        [Test]
+        public void SwallowedCancellation_AwaitOfSuppressCancellationThrow_IsNotAnAwaitThatCanBeCancelled()
+        {
+            Check.Members(@"
+    async UniTask A()
+    {
+        try
+        {
+            var (canceled, result) = await SaveUniTask().SuppressCancellationThrow();
+            if (canceled) return;
+            Use(result);
+        }
+        catch (Exception e) { Log(e); }
+    }
+
+    async UniTask B()
+    {
+        try
+        {
+            var canceled = await WorkUniTask().SuppressCancellationThrow();
+            Log(canceled);
+        }
+        catch { }
+    }
+
+    async UniTask C()
+    {
+        try
+        {
+            await (WorkUniTask().SuppressCancellationThrow());
+            var again = await CountUniTask().SuppressCancellationThrow();
+            Log(again.IsCanceled);
+        }
+        catch (Exception) { }
+    }");
+        }
+
         [Test]
         public void SwallowedCancellation_CatchThatRethrows_IsNotReported()
         {
@@ -174,6 +383,18 @@ namespace NOPE.Analyzers.Tests
     {
         try { await WorkTask(); }
         catch { throw; }
+    }
+
+    async Task F()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) { Log(e); throw (Exception)e; }
+    }
+
+    async Task G()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) { throw ((SystemException)(e)); }
     }");
         }
 

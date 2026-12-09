@@ -93,6 +93,22 @@ public class Game
     }")).NotCompiling().Verify();
         }
 
+        /// <summary>
+        /// A filter that is not finished tests nothing. The name it lacks is empty, and so is the name of a
+        /// clause that declares none: the two are not the same name (review of PR #154).
+        /// </summary>
+        [Test]
+        public void BrokenCode_FilterThatTestsNothing_IsNotATestOfTheCaughtException()
+        {
+            AnalyzerCase.Of(World.With(@"
+    async Task M()
+    {
+        try { await WorkTask(); }
+        catch (Exception) when ( is OperationCanceledException) { throw; }
+        catch (Exception) { } // expect NOPE002
+    }")).NotCompiling().Verify();
+        }
+
         [Test]
         public void BrokenCode_CaseThatCompiles_Fails()
         {

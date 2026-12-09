@@ -214,17 +214,224 @@ public class Level
 
         /// <summary>
         /// An earlier clause for OperationCanceledException with a filter takes only the cancellations its
-        /// filter lets in. The others reach the catch of everything.
+        /// filter lets in. The others reach the catch of everything. Only a filter that consults a token
+        /// says that the author decided about them (SwallowedCancellationNotReportedTests).
         /// </summary>
         [Test]
-        public void SwallowedCancellation_EarlierCancellationClauseWithAFilter_DoesNotHelp()
+        public void SwallowedCancellation_EarlierCancellationClauseWithAFilterThatConsultsNoToken_DoesNotHelp()
         {
             Check.Members(@"
-    async Task M(CancellationToken ct)
+    async Task A()
     {
         try { await WorkTask(); }
-        catch (OperationCanceledException e) when (e.CancellationToken == ct) { throw; }
+        catch (OperationCanceledException e) when (e.Message.Length > 0) { throw; }
         catch (Exception e) { Log(e); } // expect NOPE002
+    }
+
+    async Task B(int retries)
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (retries < 3) { }
+        catch { } // expect NOPE002
+    }
+
+    async Task C(Func<bool> mine)
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (mine()) { throw; }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task D(Func<CancellationToken, bool> ask)
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (ask(default)) { throw; }
+        catch (Exception) { } // expect NOPE002
+    }");
+        }
+
+        /// <summary>
+        /// A filter on a token counts only on a clause for OperationCanceledException itself. A clause for a
+        /// derived type takes one kind of cancellation whatever its filter asks, and what the token says
+        /// about the others was never asked.
+        /// </summary>
+        [Test]
+        public void SwallowedCancellation_EarlierDerivedCancellationClauseWithATokenFilter_DoesNotHelp()
+        {
+            Check.Members(@"
+    async Task A(CancellationToken ct)
+    {
+        try { await WorkTask(); }
+        catch (TaskCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception e) { Log(e); } // expect NOPE002
+    }
+
+    async Task B()
+    {
+        try { await WorkTask(); }
+        catch (LevelCanceledException e) when (e.CancellationToken == token) { throw; }
+        catch { } // expect NOPE002
+    }");
+        }
+
+        /// <summary>A token inside a lambda of the filter is not consulted by the filter.</summary>
+        [Test]
+        public void SwallowedCancellation_EarlierCancellationClauseWithATokenOnlyInALambda_DoesNotHelp()
+        {
+            Check.Members(@"
+    bool Ask(Func<bool> question) => question();
+
+    async Task M()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (Ask(() => token.IsCancellationRequested)) { throw; }
+        catch (Exception e) { Log(e); } // expect NOPE002
+    }");
+        }
+
+        /// <summary>UniTask's test counts when it is asked of the caught exception, alone or as one side of an <c>||</c>.</summary>
+        [Test]
+        public void SwallowedCancellation_EarlierFilterWithUniTasksTestOfSomethingElse_DoesNotHelp()
+        {
+            Check.Members(@"
+    static class Checks
+    {
+        public static bool IsOperationCanceledException(Exception e) => true;
+    }
+
+    async UniTask A(Exception last)
+    {
+        try { await WorkUniTask(); }
+        catch (Exception e) when (last.IsOperationCanceledException()) { Log(e); }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async UniTask B()
+    {
+        try { await WorkUniTask(); }
+        catch (Exception e) when (!e.IsOperationCanceledException()) { Log(e); }
+        catch { } // expect NOPE002
+    }
+
+    async UniTask C()
+    {
+        try { await WorkUniTask(); }
+        catch (Exception e) when (e.IsOperationCanceledException() && e.Message.Length > 0) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async UniTask D()
+    {
+        try { await WorkUniTask(); }
+        catch (Exception e) when (Checks.IsOperationCanceledException(e)) { throw; }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async UniTask E(Exception last)
+    {
+        try { await WorkUniTask(); }
+        catch (Exception e) when (Cysharp.Threading.Tasks.ExceptionExtensions.IsOperationCanceledException(last)) { Log(e); }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async UniTask F()
+    {
+        try { await WorkUniTask(); }
+        catch (InvalidOperationException e) when (e.IsOperationCanceledException()) { throw; }
+        catch (Exception) { } // expect NOPE002
+    }");
+        }
+
+        /// <summary>A pattern that only some cancellations match leaves the others to the catch of everything.</summary>
+        [Test]
+        public void SwallowedCancellation_EarlierFilterWithAPatternForSomeCancellations_DoesNotHelp()
+        {
+            Check.Members(@"
+    async Task A()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException { Message: ""stop"" }) { throw; }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task B()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException and not TaskCanceledException) { throw; }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task C()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is TaskCanceledException or TimeoutException) { }
+        catch { } // expect NOPE002
+    }
+
+    async Task D(Exception last)
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (last is OperationCanceledException or TimeoutException) { Log(e); }
+        catch { } // expect NOPE002
+    }
+
+    async Task E()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is not (OperationCanceledException or TimeoutException)) { Log(e); }
+        catch { } // expect NOPE002
+    }");
+        }
+
+        /// <summary>
+        /// An await of <c>SuppressCancellationThrow()</c> throws no cancellation; any other await in the same
+        /// try block still can, and so can an await inside the expression it is called on. A method of
+        /// that name on another type is an ordinary await.
+        /// </summary>
+        [Test]
+        public void SwallowedCancellation_AwaitNextToASuppressedOne_IsReported()
+        {
+            Check.Members(@"
+    sealed class Job
+    {
+        public Task SuppressCancellationThrow() => throw null;
+    }
+
+    Job job;
+
+    Task<UniTask> Fetch() => throw null;
+
+    async UniTask A()
+    {
+        try
+        {
+            await WorkUniTask().SuppressCancellationThrow();
+            await WorkUniTask();
+        }
+        catch (Exception e) { Log(e); } // expect NOPE002
+    }
+
+    async UniTask B()
+    {
+        try { await (await Fetch()).SuppressCancellationThrow(); }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async UniTask C()
+    {
+        try { await job.SuppressCancellationThrow(); }
+        catch { } // expect NOPE002
+    }
+
+    async UniTask D()
+    {
+        try
+        {
+            var pending = WorkUniTask().SuppressCancellationThrow();
+            await WorkTask();
+            await pending;
+        }
+        catch (Exception) { } // expect NOPE002
     }");
         }
 
@@ -380,6 +587,16 @@ public class Level
     {
         try { await WorkTask(); }
         catch (Exception) { throw other; } // expect NOPE002
+    }
+
+    async Task E(Exception other)
+    {
+        try { await WorkTask(); }
+        catch (Exception e) // expect NOPE002
+        {
+            Log(e);
+            throw (Exception)other;
+        }
     }");
         }
 
@@ -405,6 +622,31 @@ public class Level
         {
             try { Log(e); }
             catch (InvalidOperationException) { throw; }
+        }
+    }
+
+    async Task C()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) // expect NOPE002
+        {
+            try { throw; }
+            catch (InvalidOperationException) { Log(e); }
+            finally { Work(); }
+        }
+    }
+
+    async Task D()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) // expect NOPE002
+        {
+            try
+            {
+                try { throw e; }
+                finally { Work(); }
+            }
+            catch (Exception) { }
         }
     }");
         }
