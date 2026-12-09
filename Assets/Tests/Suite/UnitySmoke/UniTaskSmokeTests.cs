@@ -77,9 +77,7 @@ namespace NOPE.Tests.Suite.UnitySmoke
             var background = 0;
             var resumed = 0;
 
-            // The selector's type names the backend: with NOPE_UNITASK and NOPE_AWAITABLE both defined, an untyped
-            // async lambda on a plain Result is ambiguous (CS0121, #159; README, "Using both defines").
-            System.Func<int, UniTask<int>> roundTrip = async x =>
+            var result = await Result<int, string>.Success(20).Map(async x =>
             {
                 await UniTask.SwitchToThreadPool();
                 background = Thread.CurrentThread.ManagedThreadId;
@@ -87,8 +85,7 @@ namespace NOPE.Tests.Suite.UnitySmoke
                 await UniTask.SwitchToMainThread();
                 resumed = Thread.CurrentThread.ManagedThreadId;
                 return doubled + 2;
-            };
-            var result = await Result<int, string>.Success(20).Map(roundTrip);
+            });
 
             Expect.Equal(result, Result<int, string>.Success(42));
             Assert.That(background, Is.Not.EqualTo(main), "the callback ran on a background thread");
