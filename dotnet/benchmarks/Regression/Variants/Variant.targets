@@ -23,7 +23,7 @@
     <RootNamespace>NOPE.Regression</RootNamespace>
     <IsPackable>false</IsPackable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <DefineConstants>$(DefineConstants)</DefineConstants>
     <NopeVariantPresent Condition="Exists('$(NopeVariantRuntimeDir)')">true</NopeVariantPresent>
   </PropertyGroup>
 
