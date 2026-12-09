@@ -8,8 +8,11 @@
 //   * an exception that ends an async method is rethrown by the await as the same instance, also an
 //     OperationCanceledException; only Cancel() / SetCanceled() create a new one.
 // It does not model the PlayerLoop (NextFrameAsync etc.), threads, or pooling itself.
-// It adds one thing Unity does not have: NOPE.AwaitableDouble.UnobservedAwaitable reports the fault of an
-// async method that nobody read, so that gate 9 sees it in the Awaitable flavor on .NET.
+// It adds two things Unity does not have, both under NOPE.AwaitableDouble:
+//   * UnobservedAwaitable reports the fault of an async method that nobody read, so that gate 9 sees it
+//     in the Awaitable flavor on .NET,
+//   * AwaitableObservation reports whether anything has subscribed to (OnCompleted) or read (GetResult)
+//     an Awaitable, so tests can assert that an unawaited input was neither awaited nor observed (X3).
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -30,9 +33,12 @@ namespace UnityEngine
         private ExceptionDispatchInfo _error;
         private Action _continuation;
         private bool _resultTaken;
+        private bool _observed;
         private UnobservedFault _unobserved;
 
         public bool IsCompleted => _state != AwaitableState.Pending;
+
+        public bool Observed => _observed;
 
         /// <summary>
         /// Completes with the exception that ended an async method (the builders' SetException). Unlike a
@@ -60,6 +66,7 @@ namespace UnityEngine
         {
             if (_resultTaken || _continuation != null)
                 throw new InvalidOperationException("Awaitable double: awaited more than once. A Unity Awaitable is pooled and can be awaited only once.");
+            _observed = true;
             if (IsCompleted) continuation();
             else _continuation = continuation;
         }
@@ -70,6 +77,7 @@ namespace UnityEngine
                 throw new InvalidOperationException("Awaitable double: awaited more than once. A Unity Awaitable is pooled and can be awaited only once.");
             if (_state == AwaitableState.Pending)
                 throw new InvalidOperationException("Awaitable double: GetResult called before completion.");
+            _observed = true;
             _resultTaken = true;
             if (_unobserved != null)
             {
@@ -349,5 +357,18 @@ namespace NOPE.AwaitableDouble
         {
             UnobservedException?.Invoke(error);
         }
+    }
+
+    /// <summary>
+    /// Not part of Unity, where <c>UnityEngine.Awaitable</c> is opaque. Reports whether anything has
+    /// called <c>OnCompleted</c> or <c>GetResult</c> on the double's <c>Awaitable</c>, so the suite's
+    /// <c>ManualAwaitable.Observed</c> can verify that an ignored input (such as <c>Result.Or</c>'s
+    /// fallback on success, X3 / #60) was neither awaited nor observed without touching the instance again.
+    /// </summary>
+    public static class AwaitableObservation
+    {
+        public static bool IsObserved(UnityEngine.Awaitable awaitable) => awaitable != null && awaitable.Core.Observed;
+
+        public static bool IsObserved<T>(UnityEngine.Awaitable<T> awaitable) => awaitable != null && awaitable.Core.Observed;
     }
 }

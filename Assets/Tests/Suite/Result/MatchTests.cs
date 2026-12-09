@@ -5,6 +5,9 @@ using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
+#if NOPE_AWAITABLE
+using UnityEngine;
+#endif
 using static NOPE.Tests.Suite.Results.ResultAnchors;
 
 namespace NOPE.Tests.Suite.Results
@@ -237,6 +240,148 @@ namespace NOPE.Tests.Suite.Results
             UniTaskRules.TheSameInstanceAfterASuspension("Match(pending UniTask<Result>, onSuccess, async onFailure)",
                 () => receivers[2].Task.Match(unused, onFailureAsync), () => receivers[2].SetResult(Err), thrown);
             UniTaskRules.TheSameInstanceAfterASuspension("Match(Result, async onSuccess whose pending task is canceled, onFailure)",
+                () => Ok.Match(x => branchTask.Task, unusedFailure), () => branchTask.SetException(thrown), thrown);
+        }
+#endif
+
+#if NOPE_AWAITABLE
+        // ---- Awaitable ---------------------------------------------------------------------------
+
+        [Test]
+        public void Match_Awaitable_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            AwaitableEquivalence.Binary<Result<int, string>, int, string, string>(
+                "Result.Match", AsyncReceivers, x => "ok:" + x, e => "failed:" + e,
+                (r, s, f) => r.Match(s, f),
+                (r, s, f) => r.Match(s, f),
+                (r, s, f) => r.Match(s, f),
+                (r, s, f) => r.Match(s, f),
+                (r, s, f) => r.Match(s, f),
+                (r, s, f) => r.Match(s, f),
+                (r, s, f) => r.Match(s, f),
+                (r, s, f) => r.Match(s, f));
+        }
+
+        [Test]
+        public void Match_Awaitable_TheTaskOfTheBranchThatDoesNotRun_IsNeverCreated()
+        {
+            foreach (var receiver in new[] { Ok, Err })
+            {
+                var successCalls = 0;
+                var failureCalls = 0;
+                Func<int, string> onSuccess = x =>
+                {
+                    successCalls++;
+                    return "ok:" + x;
+                };
+                Func<string, string> onFailure = e =>
+                {
+                    failureCalls++;
+                    return "failed:" + e;
+                };
+                Func<int, Awaitable<string>> onSuccessAsync = x => AwaitableRules.Completed(onSuccess(x));
+                Func<string, Awaitable<string>> onFailureAsync = e => AwaitableRules.Completed(onFailure(e));
+                var expected = receiver.IsSuccess ? "ok:" + Value : "failed:" + Error;
+
+                void OnlyItsBranchRan(string overload, Func<Awaitable<string>> call)
+                {
+                    successCalls = 0;
+                    failureCalls = 0;
+                    var text = overload + ", receiver " + Describe.Value(receiver);
+
+                    Expect.Equal(AwaitableProbe.Observe(call).Outcome, Outcome<string>.OfValue(expected), text);
+                    Assert.That(successCalls, Is.EqualTo(receiver.IsSuccess ? 1 : 0), text + ": invocations of onSuccess");
+                    Assert.That(failureCalls, Is.EqualTo(receiver.IsSuccess ? 0 : 1), text + ": invocations of onFailure");
+                }
+
+                OnlyItsBranchRan("Match(Result, async onSuccess, async onFailure)", () => receiver.Match(onSuccessAsync, onFailureAsync));
+                OnlyItsBranchRan("Match(Result, async onSuccess, onFailure)", () => receiver.Match(onSuccessAsync, onFailure));
+                OnlyItsBranchRan("Match(Result, onSuccess, async onFailure)", () => receiver.Match(onSuccess, onFailureAsync));
+                OnlyItsBranchRan("Match(Awaitable<Result>, onSuccess, onFailure)", () => AwaitableRules.Completed(receiver).Match(onSuccess, onFailure));
+                OnlyItsBranchRan("Match(Awaitable<Result>, async onSuccess, async onFailure)", () => AwaitableRules.Completed(receiver).Match(onSuccessAsync, onFailureAsync));
+                OnlyItsBranchRan("Match(Awaitable<Result>, async onSuccess, onFailure)", () => AwaitableRules.Completed(receiver).Match(onSuccessAsync, onFailure));
+                OnlyItsBranchRan("Match(Awaitable<Result>, onSuccess, async onFailure)", () => AwaitableRules.Completed(receiver).Match(onSuccess, onFailureAsync));
+            }
+        }
+
+        [Test]
+        public void Match_Awaitable_A5_EachInputTaskIsAwaitedOnce_OnlyTheTaskOfTheBranchThatRuns()
+        {
+            foreach (var receiver in new[] { Ok, Err })
+            {
+                var success = receiver.IsSuccess;
+                var text = ", receiver " + Describe.Value(receiver);
+                var sync = receiver.Match(x => "sync " + x, e => "sync " + e);
+
+                AwaitableRules.CallbackTaskAwaitedOnce("Match(Result, async onSuccess, async onFailure)" + text, "async", true,
+                    branch => receiver.Match(x => branch(), e => branch()), "async");
+                AwaitableRules.CallbackTaskAwaitedOnce("Match(Result, async onSuccess, onFailure)" + text, "async", success,
+                    branch => receiver.Match(x => branch(), e => "sync " + e), success ? "async" : sync);
+                AwaitableRules.CallbackTaskAwaitedOnce("Match(Result, onSuccess, async onFailure)" + text, "async", !success,
+                    branch => receiver.Match(x => "sync " + x, e => branch()), success ? sync : "async");
+                AwaitableRules.ReceiverAwaitedOnce("Match(Awaitable<Result>, onSuccess, onFailure)" + text, receiver,
+                    t => t.Match(x => "sync " + x, e => "sync " + e), sync);
+                AwaitableRules.BothAwaitedOnce("Match(Awaitable<Result>, async onSuccess, async onFailure)" + text, receiver, "async", true,
+                    (t, branch) => t.Match(x => branch(), e => branch()), "async");
+                AwaitableRules.BothAwaitedOnce("Match(Awaitable<Result>, async onSuccess, onFailure)" + text, receiver, "async", success,
+                    (t, branch) => t.Match(x => branch(), e => "sync " + e), success ? "async" : sync);
+                AwaitableRules.BothAwaitedOnce("Match(Awaitable<Result>, onSuccess, async onFailure)" + text, receiver, "async", !success,
+                    (t, branch) => t.Match(x => "sync " + x, e => branch()), success ? sync : "async");
+            }
+        }
+
+        [Test]
+        public void Match_Awaitable_A6_WithCompletedInputs_EveryOverloadCompletesSynchronously()
+        {
+            Func<int, string> onSuccess = x => "ok:" + x;
+            Func<string, string> onFailure = e => "failed:" + e;
+            Func<int, Awaitable<string>> onSuccessAsync = x => AwaitableRules.Completed(onSuccess(x));
+            Func<string, Awaitable<string>> onFailureAsync = e => AwaitableRules.Completed(onFailure(e));
+
+            foreach (var receiver in AsyncReceivers)
+            {
+                var expected = receiver.Match(onSuccess, onFailure);
+                var text = ", receiver " + Describe.Value(receiver);
+
+                AwaitableRules.CompletesSynchronously("Match(Result, async onSuccess, async onFailure)" + text, () => receiver.Match(onSuccessAsync, onFailureAsync), expected);
+                AwaitableRules.CompletesSynchronously("Match(Result, async onSuccess, onFailure)" + text, () => receiver.Match(onSuccessAsync, onFailure), expected);
+                AwaitableRules.CompletesSynchronously("Match(Result, onSuccess, async onFailure)" + text, () => receiver.Match(onSuccess, onFailureAsync), expected);
+                AwaitableRules.CompletesSynchronously("Match(Awaitable<Result>, onSuccess, onFailure)" + text, () => AwaitableRules.Completed(receiver).Match(onSuccess, onFailure), expected);
+                AwaitableRules.CompletesSynchronously("Match(Awaitable<Result>, async onSuccess, async onFailure)" + text, () => AwaitableRules.Completed(receiver).Match(onSuccessAsync, onFailureAsync), expected);
+                AwaitableRules.CompletesSynchronously("Match(Awaitable<Result>, async onSuccess, onFailure)" + text, () => AwaitableRules.Completed(receiver).Match(onSuccessAsync, onFailure), expected);
+                AwaitableRules.CompletesSynchronously("Match(Awaitable<Result>, onSuccess, async onFailure)" + text, () => AwaitableRules.Completed(receiver).Match(onSuccess, onFailureAsync), expected);
+            }
+        }
+
+        [Test]
+        public void Match_Awaitable_X7_AThrownCancellation_IsTheThrownInstanceWhetherOrNotTheMethodHasSuspended_Issue78()
+        {
+            var thrown = AwaitableRules.Cancellation("Match X7 token");
+            Func<int, string> onSuccess = x => throw thrown;
+            Func<string, string> onFailure = e => throw thrown;
+            Func<int, Awaitable<string>> onSuccessAsync = x => throw thrown;
+            Func<string, Awaitable<string>> onFailureAsync = e => throw thrown;
+            Func<int, string> unused = x => "unused";
+            Func<string, string> unusedFailure = e => "unused";
+            var receivers = new[] { new ManualAwaitable<Result<int, string>>(), new ManualAwaitable<Result<int, string>>(), new ManualAwaitable<Result<int, string>>() };
+            var branchTask = new ManualAwaitable<string>();
+
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Match(Result, async onSuccess, async onFailure)", () => Ok.Match(onSuccessAsync, onFailureAsync), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Match(Result, async onSuccess, onFailure)", () => Ok.Match(onSuccessAsync, unusedFailure), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Match(Result, onSuccess, async onFailure), onSuccess throws", () => Ok.Match(onSuccess, onFailureAsync), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Match(Result, onSuccess, async onFailure)", () => Err.Match(unused, onFailureAsync), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Match(completed Awaitable<Result>, onSuccess, onFailure)", () => AwaitableRules.Completed(Err).Match(unused, onFailure), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Match(completed Awaitable<Result>, async onSuccess, async onFailure)", () => AwaitableRules.Completed(Ok).Match(onSuccessAsync, onFailureAsync), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Match(completed Awaitable<Result>, async onSuccess, onFailure)", () => AwaitableRules.Completed(Ok).Match(onSuccessAsync, unusedFailure), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Match(completed Awaitable<Result>, onSuccess, async onFailure)", () => AwaitableRules.Completed(Err).Match(unused, onFailureAsync), thrown);
+
+            AwaitableRules.TheThrownInstanceAfterASuspension("Match(pending Awaitable<Result>, onSuccess, onFailure)",
+                () => receivers[0].Task.Match(onSuccess, unusedFailure), () => receivers[0].SetResult(Ok), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("Match(pending Awaitable<Result>, async onSuccess, onFailure)",
+                () => receivers[1].Task.Match(onSuccessAsync, unusedFailure), () => receivers[1].SetResult(Ok), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("Match(pending Awaitable<Result>, onSuccess, async onFailure)",
+                () => receivers[2].Task.Match(unused, onFailureAsync), () => receivers[2].SetResult(Err), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("Match(Result, async onSuccess whose pending task is canceled, onFailure)",
                 () => Ok.Match(x => branchTask.Task, unusedFailure), () => branchTask.SetException(thrown), thrown);
         }
 #endif
