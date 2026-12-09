@@ -94,7 +94,25 @@ namespace NOPE.Tools.Measure
             return report;
         }
 
+        /// <summary>
+        /// Reads Stryker's mutation-report.json. A report that is missing or not in that format fails with
+        /// <see cref="InvalidDataException"/> naming the file.
+        /// </summary>
         public static MutationReport Read(string reportPath, SourceMap sources)
+        {
+            try
+            {
+                return ReadReport(reportPath, sources);
+            }
+            catch (Exception error) when (
+                error is JsonException || error is KeyNotFoundException || error is FormatException || error is OverflowException || error is InvalidOperationException
+                || error is IOException)
+            {
+                throw new InvalidDataException("Stryker's report " + reportPath + " cannot be read: " + error.Message, error);
+            }
+        }
+
+        private static MutationReport ReadReport(string reportPath, SourceMap sources)
         {
             var report = new MutationReport();
             using var document = JsonDocument.Parse(File.ReadAllText(reportPath));
