@@ -906,6 +906,89 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Tap(Awaitable<Result<T, E>>, Action<T>)` | a pending receiver, then success | 360 | 360 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>)` | a pending receiver, then success | 368 | 368 | |
 
+## Unity adapters: NopeError
+
+10 members, 16 rows. The error of the Unity adapters (#147), in every build. `NopeErrorKind` is an enum: its members are constants, which no call reads at run time, so it has no row. The row in parentheses compares two results whose error is a `NopeError`.
+
+| Member | Path | .NET 8 | .NET 9 | Notes |
+| --- | --- | ---: | ---: | --- |
+| `(NopeError as the error of a Result: Result<int, NopeError> == Result<int, NopeError>)` | two equal failures | 0 | 0 | NopeError implements IEquatable<NopeError>, so Result compares the errors without boxing them |
+| `NopeError..ctor(NopeErrorKind, String, Int64)` | a kind, a message and a response code | 0 | 0 | |
+| `NopeError..ctor(NopeErrorKind, String, Int64)` | the default response code | 0 | 0 | |
+| `NopeError.Equals(NopeError)` | equal | 0 | 0 | |
+| `NopeError.Equals(NopeError)` | another kind | 0 | 0 | |
+| `NopeError.Equals(object)` | an equal error, boxed before the call | 0 | 0 | |
+| `NopeError.Equals(object)` | another type | 0 | 0 | |
+| `NopeError.GetHashCode()` | an error | 0 | 0 | |
+| `NopeError.Kind` | an error | 0 | 0 | |
+| `NopeError.Message` | a message | 0 | 0 | |
+| `NopeError.Message` | default(NopeError): the empty string | 0 | 0 | |
+| `NopeError.ResponseCode` | an error | 0 | 0 | |
+| `NopeError.ToString()` | a response code | 232 | 232 | the text it returns, and the name of the kind |
+| `NopeError.ToString()` | no response code | 96 | 96 | the text it returns, and the name of the kind |
+| `NopeError.op_Equality(NopeError, NopeError)` | equal | 0 | 0 | |
+| `NopeError.op_Inequality(NopeError, NopeError)` | another kind | 0 | 0 | |
+
+## Unity adapters: NopeJson and ToResult
+
+3 members, 13 rows. The synchronous members of the module adapters (#147), in a build with the module defines. On .NET, `JsonUtility` and `UnityWebRequest` are doubles of the test suite, and the rows in parentheses call the double directly: a member with their number adds nothing of its own. In Unity the numbers are the engine's and NOPE's together. `ToResult` reads a request that has finished; a request finishes in a later frame, which the suite does not wait for, so its Unity cells are not measured (#164).
+
+| Member | Path | .NET 8 | .NET 9 | Notes |
+| --- | --- | ---: | ---: | --- |
+| `(JsonUtility.FromJson(String, Type), called directly)` | an object with two int fields | 736 | 736 | on .NET the double; in Unity the engine: the object it creates |
+| `(JsonUtility.FromJsonOverwrite(String, Object), called directly)` | two int fields | 712 | 712 | Unity's JsonUtility writes the int fields in native code without a managed allocation; the .NET double parses the text in managed code |
+| `NopeJson.FromJson(String)` | an object with two int fields | 736 | 736 | what JsonUtility allocates (the row in parentheses) |
+| `NopeJson.FromJson(String)` | a text after a byte order mark | 808 | 808 | the text without the mark, then what JsonUtility allocates |
+| `NopeJson.FromJson(String)` | white space | 0 | 0 | |
+| `NopeJson.FromJson(String)` | invalid JSON | – | – | JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson |
+| `NopeJson.FromJsonOverwrite(String, T)` | two int fields | 712 | 712 | what JsonUtility allocates (the row in parentheses); Unity's JsonUtility writes the int fields in native code without a managed allocation; the .NET double parses the text in managed code |
+| `NopeJson.FromJsonOverwrite(String, T)` | white space | 0 | 0 | |
+| `NopeJson.FromJsonOverwrite(String, T)` | invalid JSON | – | – | JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson |
+| `NopeJson.FromJsonOverwrite(String, T)` | a null object | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that succeeded | 0 | 0 | |
+| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that failed | 0 | 0 | the .NET double returns the error text it stores; in Unity the text comes from the engine, which this row does not measure (#164) |
+| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that has not finished | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+
+## Unity adapters: UniTask requests
+
+3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so the test is skipped there with that reason (#164).
+
+| Member | Path | .NET 8 | .NET 9 | Notes |
+| --- | --- | ---: | ---: | --- |
+| `(UnityWebRequest.Get(String), sent, completed, disposed)` | by hand | 216 | 216 | |
+| `(UnityWebRequest.Get(String), sent, completed, its bytes read, disposed)` | by hand | 248 | 248 | |
+| `(UnityWebRequest.Get(String), sent, completed, its text read, disposed)` | by hand | 248 | 248 | |
+| `NopeWebRequest.GetBytesUniTask(String, CancellationToken)` | a response | 248 | 248 | the request by hand (the row in parentheses) and nothing of the adapter's own: its wait object is pooled |
+| `NopeWebRequest.GetBytesUniTask(String, CancellationToken)` | a cancellation in flight | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `NopeWebRequest.GetBytesUniTask(String, CancellationToken)` | a null url | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `NopeWebRequest.GetTextUniTask(String, CancellationToken)` | a response | 248 | 248 | the request by hand (the row in parentheses) and nothing of the adapter's own: its wait object is pooled |
+| `NopeWebRequest.GetTextUniTask(String, CancellationToken)` | an HTTP error | 152 | 152 | |
+| `NopeWebRequest.GetTextUniTask(String, CancellationToken)` | a cancellation in flight | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `NopeWebRequest.GetTextUniTask(String, CancellationToken)` | a null url | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `NopeWebRequest.SendUniTask(UnityWebRequest, CancellationToken)` | a response, the request created by the caller and disposed after the call | 216 | 216 | the request by hand (the row in parentheses) and nothing of the adapter's own: its wait object is pooled |
+| `NopeWebRequest.SendUniTask(UnityWebRequest, CancellationToken)` | a cancellation in flight | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `NopeWebRequest.SendUniTask(UnityWebRequest, CancellationToken)` | a null request | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+
+## Unity adapters: Awaitable requests
+
+3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so the test is skipped there with that reason (#164).
+
+| Member | Path | .NET 8 | .NET 9 | Notes |
+| --- | --- | ---: | ---: | --- |
+| `(UnityWebRequest.Get(String), sent, completed, disposed)` | by hand | 216 | 216 | |
+| `(UnityWebRequest.Get(String), sent, completed, its bytes read, disposed)` | by hand | 248 | 248 | |
+| `(UnityWebRequest.Get(String), sent, completed, its text read, disposed)` | by hand | 248 | 248 | |
+| `NopeWebRequest.GetBytesAwaitable(String, CancellationToken)` | a response | 512 | 512 | the request by hand (the row in parentheses) and nothing of the adapter's own: its wait object is pooled; on .NET also what the Awaitable double allocates for the call (the Awaitable and the state machine of the async method); Unity takes Awaitables from a pool |
+| `NopeWebRequest.GetBytesAwaitable(String, CancellationToken)` | a cancellation in flight | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `NopeWebRequest.GetBytesAwaitable(String, CancellationToken)` | a null url | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `NopeWebRequest.GetTextAwaitable(String, CancellationToken)` | a response | 512 | 512 | the request by hand (the row in parentheses) and nothing of the adapter's own: its wait object is pooled; on .NET also what the Awaitable double allocates for the call (the Awaitable and the state machine of the async method); Unity takes Awaitables from a pool |
+| `NopeWebRequest.GetTextAwaitable(String, CancellationToken)` | an HTTP error | 416 | 416 | on .NET also what the Awaitable double allocates for the call (the Awaitable and the state machine of the async method); Unity takes Awaitables from a pool |
+| `NopeWebRequest.GetTextAwaitable(String, CancellationToken)` | a cancellation in flight | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `NopeWebRequest.GetTextAwaitable(String, CancellationToken)` | a null url | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `NopeWebRequest.SendAwaitable(UnityWebRequest, CancellationToken)` | a response, the request created by the caller and disposed after the call | 472 | 472 | the request by hand (the row in parentheses) and nothing of the adapter's own: its wait object is pooled; on .NET also what the Awaitable double allocates for the call (the Awaitable and the state machine of the async method); Unity takes Awaitables from a pool |
+| `NopeWebRequest.SendAwaitable(UnityWebRequest, CancellationToken)` | a cancellation in flight | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `NopeWebRequest.SendAwaitable(UnityWebRequest, CancellationToken)` | a null request | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+
 ## Members without a measurement
 
 None: every public member has at least one measured path.

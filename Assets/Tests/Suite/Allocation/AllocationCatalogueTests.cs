@@ -26,7 +26,10 @@ namespace NOPE.Tests.Suite.Allocation
         /// <summary>The name the allocation cases use: <c>ResultExtensions.Map(Result&lt;TOriginal, E&gt;, Func&lt;TOriginal, TNew&gt;)</c>.</summary>
         public string Name { get; }
 
-        /// <summary>The table of the member: <see cref="Sections.Sync"/>, or the table of the task type in its signature.</summary>
+        /// <summary>
+        /// The table of the member: <see cref="Sections.Sync"/>, or the table of the task type in its signature; for
+        /// a member of a Unity adapter (#147), the adapter table of the same kind.
+        /// </summary>
         public string Section { get; }
 
         /// <summary>The definition: a method, a constructor or a field of the runtime assembly.</summary>
@@ -108,8 +111,26 @@ namespace NOPE.Tests.Suite.Allocation
             return name;
         }
 
-        /// <summary>The table of a member: by the task type in its signature, whatever the build defines.</summary>
+        /// <summary>The types of the Unity adapters (#147), whose members have tables of their own.</summary>
+        private static readonly string[] AdapterTypes = { "NopeError", "NopeJson", "NopeWebRequest" };
+
+        private const string AdapterNamespace = "NOPE.Runtime.UnityKit";
+
+        /// <summary>
+        /// The table of a member: by the task type in its signature, whatever the build defines. A member of a Unity
+        /// adapter goes to the adapter table of that kind; NopeError, which every build compiles, has its own.
+        /// </summary>
         private static string SectionOf(MemberInfo member)
+        {
+            var section = TaskSectionOf(member);
+            var type = member.DeclaringType;
+            if (type == null || type.Namespace != AdapterNamespace || Array.IndexOf(AdapterTypes, type.Name) < 0) return section;
+            if (section == Sections.UniTask) return Sections.AdapterUniTask;
+            if (section == Sections.Awaitable) return Sections.AdapterAwaitable;
+            return type.Name == "NopeError" ? Sections.AdapterError : Sections.AdapterModules;
+        }
+
+        private static string TaskSectionOf(MemberInfo member)
         {
             var method = member as MethodBase;
             if (method == null) return Sections.Sync;
@@ -262,6 +283,24 @@ namespace NOPE.Tests.Suite.Allocation
 #endif
         };
 
+        /// <summary>The tables of the Unity adapters (#147) this build compiles.</summary>
+        private static readonly string[] AdapterSections =
+        {
+            Sections.AdapterError,
+#if NOPE_WEBREQUEST_SUPPORT || NOPE_JSONSERIALIZE_SUPPORT
+            Sections.AdapterModules,
+#endif
+#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK
+            Sections.AdapterUniTask,
+#endif
+#if NOPE_WEBREQUEST_SUPPORT && NOPE_AWAITABLE
+            Sections.AdapterAwaitable,
+#endif
+        };
+
+        /// <summary>The tables of this build in which every public member needs a measured case or an exemption.</summary>
+        private static readonly string[] MemberSections = new[] { Sections.Sync }.Concat(AsyncSections).Concat(AdapterSections).ToArray();
+
         private static readonly Lazy<List<KeyValuePair<string, AllocCase>>> Cases = new Lazy<List<KeyValuePair<string, AllocCase>>>(Collect);
 
         /// <summary>
@@ -275,12 +314,12 @@ namespace NOPE.Tests.Suite.Allocation
         {
             var problems = new List<string>();
             var api = PublicApi.Members();
-            foreach (var section in new[] { Sections.Sync }.Concat(AsyncSections))
+            foreach (var section in MemberSections)
             {
                 CheckSection(section, api.Values.Where(m => m.Section == section).Select(m => m.Name), problems);
             }
 
-            foreach (var member in api.Values.Where(m => m.Section != Sections.Sync && !AsyncSections.Contains(m.Section)))
+            foreach (var member in api.Values.Where(m => !MemberSections.Contains(m.Section)))
             {
                 problems.Add("a member of \"" + member.Section + "\", for which this build has no cases: " + member.Name);
             }
@@ -297,7 +336,7 @@ namespace NOPE.Tests.Suite.Allocation
             {
                 var allocCase = entry.Value;
                 if (!seen.Add(entry.Key + " | " + allocCase.Name)) problems.Add("declared twice: " + entry.Key + ": " + allocCase.Name);
-                if (entry.Key != Sections.Sync && !AsyncSections.Contains(entry.Key) && !AsyncSections.Select(Sections.PendingOf).Contains(entry.Key))
+                if (!MemberSections.Contains(entry.Key) && !AsyncSections.Select(Sections.PendingOf).Contains(entry.Key))
                 {
                     problems.Add("a case of another build: " + entry.Key + ": " + allocCase.Name);
                 }
@@ -541,7 +580,7 @@ namespace NOPE.Tests.Suite.Allocation
             }
 
             // The exemptions of this build's sections; those of the other builds are kept.
-            var mine = new HashSet<string>(new[] { Sections.Sync }.Concat(AsyncSections), StringComparer.Ordinal);
+            var mine = new HashSet<string>(MemberSections, StringComparer.Ordinal);
             var lines = existing.Exemptions.Where(l => l.StartsWith("- ", StringComparison.Ordinal) && !mine.Any(s => l.StartsWith("- " + s + ": ", StringComparison.Ordinal))).ToList();
             lines.AddRange(Exemptions.Select(e => "- " + e[0] + ": `" + e[1] + "`: " + e[2]));
             lines.Sort(StringComparer.Ordinal);
