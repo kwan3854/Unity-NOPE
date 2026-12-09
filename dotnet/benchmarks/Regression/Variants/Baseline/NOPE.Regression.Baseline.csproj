@@ -11,12 +11,10 @@
     <NopeVariantSource Condition="Exists('$(NopeBaselineSource)SOURCE')">$([System.IO.File]::ReadAllText('$(NopeBaselineSource)SOURCE').Trim())</NopeVariantSource>
     <NopeVariantSource Condition="'$(NopeVariantSource)' == ''">missing</NopeVariantSource>
     <!--
-      Released sources compile as they were released: an analyzer or a warning added after the release must not stop
-      the baseline from building. Analyzers do not change the code the compiler emits, and the catalogue is analyzed
-      in the candidate, which compiles the same files.
+      The analyzers and warnings-as-errors stay on, as everywhere in dotnet/ (the Ratchet check guards them).
+      fetch-baseline marks the released sources as generated code (obj/source/.editorconfig), so an analyzer rule
+      added after the release does not judge them; a compiler warning would, and would show here first.
     -->
-    <RunAnalyzers>false</RunAnalyzers>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
   </PropertyGroup>
   <Import Project="../Variant.targets" />
 </Project>
