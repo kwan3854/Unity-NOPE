@@ -107,7 +107,10 @@ namespace NOPE.Tools.Tests
             // B13-B15, D17-D20, F12, F13, G11, G12: issue #64. F02A, CF01-CF28: issue #69.
             // A30, A31, B30, B31, C30, C31, D30, D31, E30-E32, F30-F32: issue #65.
             // A50-A55, B50, C50, E50, F50, F51: issue #68. B70, C70, E70, E71, G70-G80: issue #70.
-            // CF90, CF91: issue #71 (review of PR #143). RA01-RA38: issue #66 (RA38: review of PR #155, H19).
+            // CF90, CF91: issue #71 (review of PR #143).
+            // KA01-KA43: issue #146 (the analyzers of the package; KA19-KA26: the two reviews of PR #154;
+            // KA27-KA43: their delta reviews).
+            // RA01-RA38: issue #66 (RA38: review of PR #155, H19).
             // KM01-KM10: issue #148.
             // AL01-AL09: issue #72 (the class alloc).
             // KW01-KW28: issue #147 (Unity adapters). KW29-KW34: review of PR #151.
@@ -123,6 +126,11 @@ namespace NOPE.Tools.Tests
                     "CF01", "CF02", "CF03", "CF04", "CF05", "CF06", "CF07", "CF08", "CF09", "CF10",
                     "CF11", "CF12", "CF13", "CF14", "CF15", "CF16", "CF17", "CF18", "CF19", "CF20",
                     "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28", "CF90", "CF91",
+                    "KA01", "KA02", "KA03", "KA04", "KA05", "KA06", "KA07", "KA08", "KA09", "KA10",
+                    "KA11", "KA12", "KA13", "KA14", "KA15", "KA16", "KA17", "KA18", "KA19", "KA20",
+                    "KA21", "KA22", "KA23", "KA24", "KA25", "KA26", "KA27", "KA28", "KA29", "KA30",
+                    "KA31", "KA32", "KA33", "KA34", "KA35", "KA36", "KA37", "KA38", "KA39", "KA40",
+                    "KA41", "KA42", "KA43",
                     "RA01", "RA02", "RA03", "RA04", "RA05", "RA06", "RA07", "RA08", "RA09", "RA10",
                     "RA11", "RA12", "RA13", "RA14", "RA15", "RA16", "RA17", "RA18", "RA19", "RA20",
                     "RA21", "RA22", "RA23", "RA24", "RA25", "RA26", "RA27", "RA28", "RA29", "RA30",
@@ -143,6 +151,36 @@ namespace NOPE.Tools.Tests
         public void TestProjectFor_SelectsTheProjectThatCompilesTheRegion(string region, string expectedProject)
         {
             Assert.That(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(region), Is.EqualTo(expectedProject));
+        }
+
+        [Test]
+        public void AnalyzerMutants_ArePatchedInTheAnalyzerSources_AndRunAgainstTheAnalyzerTests()
+        {
+            var catalogue = LoadCatalogue();
+            var analyzers = catalogue.Mutants.Where(mutant => mutant.Target == Catalogue.Analyzers).ToList();
+            var runtime = catalogue.Mutants.First(mutant => mutant.Target == Catalogue.Runtime);
+
+            Assert.That(analyzers.Select(mutant => mutant.Id), Is.All.StartsWith("KA"), "the prefix #145 gives to #146");
+            Assert.That(analyzers, Is.Not.Empty);
+            foreach (var mutant in analyzers)
+            {
+                Assert.That(catalogue.RootOf(mutant), Is.EqualTo("dotnet/src/NOPE.Analyzers/"), mutant.Id);
+                Assert.That(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(mutant), Is.EqualTo(NOPE.Tools.BehaviorMutants.Program.AnalyzerTestProject), mutant.Id);
+                Assert.That(NOPE.Tools.BehaviorMutants.Program.NoLegacyTests(mutant), Is.EqualTo("there are no legacy tests of the analyzers"), mutant.Id);
+                Assert.That(mutant.Recorded[TestSelection.Legacy.Field], Is.EqualTo(Catalogue.Survived), mutant.Id + ": recorded without a run");
+            }
+
+            Assert.That(catalogue.RootOf(runtime), Is.EqualTo(catalogue.Root));
+            Assert.That(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(runtime), Is.EqualTo(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(runtime.Region)));
+            Assert.That(File.Exists(Path.Combine(Repository.Root, NOPE.Tools.BehaviorMutants.Program.AnalyzerTestProject)), Is.True);
+        }
+
+        [Test]
+        public void NoLegacyTests_OnlyForAwaitableAndAnalyzerMutants()
+        {
+            Assert.That(NOPE.Tools.BehaviorMutants.Program.NoLegacyTests(new Mutant { Region = BuildRegions.None }), Is.Null);
+            Assert.That(NOPE.Tools.BehaviorMutants.Program.NoLegacyTests(new Mutant { Region = BuildRegions.UniTask }), Is.Null);
+            Assert.That(NOPE.Tools.BehaviorMutants.Program.NoLegacyTests(new Mutant { Region = BuildRegions.Awaitable }), Is.EqualTo("legacy tests do not compile NOPE_AWAITABLE"));
         }
 
         [Test]
@@ -401,7 +439,7 @@ namespace NOPE.Tools.Tests
 
         private static string Problem(Catalogue catalogue, Mutant mutant)
         {
-            var path = Path.Combine(Repository.Root, catalogue.Root, mutant.File);
+            var path = Path.Combine(Repository.Root, catalogue.RootOf(mutant), mutant.File);
             if (!File.Exists(path)) return mutant.Id + ": no such file: " + mutant.File;
 
             var source = File.ReadAllText(path);

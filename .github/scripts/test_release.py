@@ -343,6 +343,30 @@ class RepoTests(unittest.TestCase):
             self.assertIn("build/tool output folder", out)
             self.assertNotIn("Docs~", out)
 
+    def test_package_check_binaries(self):
+        analyzer_meta = (Path(__file__).resolve().parents[2] / "Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll.meta").read_text(encoding="utf-8")
+        with TempRepo() as repo:
+            # The one binary the package may hold, at its path, passes.
+            repo.write("Packages/Unity-NOPE/Runtime/Analyzers.meta", "fileFormatVersion: 2\nguid: {}\nfolderAsset: yes\n".format("1" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll", "MZ stand-in")
+            repo.write("Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll.meta", analyzer_meta)
+            repo.commit("the analyzer")
+            code, out = quiet(r.main, ["package-check", "--skip-npm"])
+            self.assertEqual(code, 0, out)
+            # A second DLL with the analyzer label: the seeded case of the review.
+            repo.write("Packages/Unity-NOPE/Runtime/Analyzers/Extra.dll", "MZ anything")
+            repo.write("Packages/Unity-NOPE/Runtime/Analyzers/Extra.dll.meta", analyzer_meta.replace("41877ffb3aa24571912840f0133f1ded", "2" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Data.bytes", "MZ under another name")
+            repo.write("Packages/Unity-NOPE/Runtime/Data.bytes.meta", META.format("3" * 32))
+            repo.commit("a second binary")
+            code, out = quiet(r.main, ["package-check", "--skip-npm"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("Runtime/Analyzers/Extra.dll is a binary (the extension .dll)", out)
+            self.assertIn("Extra.dll.meta carries the label RoslynAnalyzer", out)
+            self.assertIn("Extra.dll.meta is a PluginImporter .meta", out)
+            self.assertIn("Runtime/Data.bytes is a binary (its first bytes", out)
+            self.assertNotIn("NOPE.Analyzers.dll is a binary", out)
+
     def test_package_check_unity_version_change(self):
         with TempRepo() as repo:
             repo.write("Packages/Unity-NOPE/package.json",
@@ -1703,6 +1727,7 @@ class GatePrsTests(unittest.TestCase):
 
 
 RELEASE_PY = Path(__file__).resolve().parent / "release.py"
+BINARY_CHECK_PY = RELEASE_PY.parent / "check_analyzer_binary.py"
 
 
 def gate_pr(number, base="develop", head_ref="feature", labels=(), fork=False):
@@ -1721,6 +1746,8 @@ class GateTests(unittest.TestCase):
         repo = self.repo
         repo.write(".gitignore", "__pycache__/\n")
         repo.write(".github/scripts/release.py", RELEASE_PY.read_text(encoding="utf-8"))
+        # release.py imports the package-wide binary check (#146), so the two files travel together.
+        repo.write(".github/scripts/check_analyzer_binary.py", BINARY_CHECK_PY.read_text(encoding="utf-8"))
         repo.write(".github/scripts/test_release.py", "print('stub tests: OK')\n")
         repo.write("scripts/ci/test-set-unity-secrets.sh", "echo 'stub secrets tests: OK'\n")
         repo.commit("tooling")

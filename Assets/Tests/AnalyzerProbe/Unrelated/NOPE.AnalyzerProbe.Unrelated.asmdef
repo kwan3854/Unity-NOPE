@@ -1,0 +1,16 @@
+{
+    "name": "NOPE.AnalyzerProbe.Unrelated",
+    "rootNamespace": "NOPE.AnalyzerProbe.Unrelated",
+    "references": [],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

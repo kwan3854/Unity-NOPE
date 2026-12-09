@@ -1,0 +1,3 @@
+# Analyzer probe (#146): a project that turns every analyzer diagnostic of the category "Reliability" into an error.
+is_global = true
+dotnet_analyzer_diagnostic.category-Reliability.severity = error

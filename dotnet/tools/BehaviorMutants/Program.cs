@@ -15,7 +15,9 @@ namespace NOPE.Tools.BehaviorMutants
     /// awaited, a callback that runs twice, a lost error instance, and so on. The runner applies one
     /// mutant at a time to a snapshot of the runtime sources, runs dotnet/tests/NOPE.Tests (for regions
     /// none and NOPE_UNITASK) or dotnet/tests/NOPE.Tests.Awaitable (for region NOPE_AWAITABLE) on net9.0
-    /// Release against it, and reports whether a test failed (killed) or not (survived).
+    /// Release against it, and reports whether a test failed (killed) or not (survived). A mutant with
+    /// "target": "analyzers" is a defect of the analyzers of the package instead (dotnet/src/NOPE.Analyzers);
+    /// it is run against dotnet/tests/NOPE.Analyzers.Tests.
     ///
     ///   BehaviorMutants [--tests suite|legacy|alloc | --filter EXPRESSION] [--only A01,B07] [--rev COMMIT] [--keep]
     ///   BehaviorMutants --check
@@ -45,6 +47,7 @@ namespace NOPE.Tools.BehaviorMutants
     {
         internal const string UniTaskTestProject = "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj";
         internal const string AwaitableTestProject = "dotnet/tests/NOPE.Tests.Awaitable/NOPE.Tests.Awaitable.csproj";
+        internal const string AnalyzerTestProject = "dotnet/tests/NOPE.Analyzers.Tests/NOPE.Analyzers.Tests.csproj";
         private static readonly TimeSpan TestTimeout = TimeSpan.FromMinutes(15);
 
         /// <summary>The test project that compiles and tests a mutant in <paramref name="region"/>.</summary>
@@ -57,6 +60,22 @@ namespace NOPE.Tools.BehaviorMutants
                 "NOPE_AWAITABLE" => AwaitableTestProject,
                 _ => throw new InvalidDataException("unknown build region: " + region),
             };
+        }
+
+        /// <summary>The test project that compiles and tests <paramref name="mutant"/>.</summary>
+        internal static string TestProjectFor(Mutant mutant)
+        {
+            return mutant.Target == Catalogue.Analyzers ? AnalyzerTestProject : TestProjectFor(mutant.Region);
+        }
+
+        /// <summary>
+        /// Null when the legacy tests can run against <paramref name="mutant"/>; otherwise why they cannot.
+        /// Such a mutant is recorded as survived for the legacy selection, without a run.
+        /// </summary>
+        internal static string NoLegacyTests(Mutant mutant)
+        {
+            if (mutant.Target == Catalogue.Analyzers) return "there are no legacy tests of the analyzers";
+            return mutant.Region == "NOPE_AWAITABLE" ? "legacy tests do not compile NOPE_AWAITABLE" : null;
         }
 
         private static int Main(string[] args)
@@ -77,7 +96,7 @@ namespace NOPE.Tools.BehaviorMutants
                 return Usage("no such mutant: " + string.Join(", ", only.Except(mutants.Select(mutant => mutant.Id))));
             }
 
-            if (check) return Check(Path.Combine(repository, catalogue.Root), mutants);
+            if (check) return Check(repository, catalogue, mutants);
 
             var notRun = mutants.Where(mutant => !selection.Runs(mutant)).Select(mutant => mutant.Id).ToList();
             if (only != null && notRun.Count > 0)
@@ -91,7 +110,7 @@ namespace NOPE.Tools.BehaviorMutants
             try
             {
                 Snapshot(repository, revision, snapshot);
-                return Run(snapshot, catalogue.Root, mutants, selection, revision);
+                return Run(snapshot, catalogue, mutants, selection, revision);
             }
             finally
             {
@@ -100,14 +119,14 @@ namespace NOPE.Tools.BehaviorMutants
             }
         }
 
-        private static int Check(string runtime, IReadOnlyList<Mutant> mutants)
+        private static int Check(string repository, Catalogue catalogue, IReadOnlyList<Mutant> mutants)
         {
             var broken = 0;
             foreach (var mutant in mutants)
             {
                 try
                 {
-                    Patch.Apply(File.ReadAllText(Path.Combine(runtime, mutant.File)), mutant.Anchor, mutant.Old, mutant.New);
+                    Patch.Apply(File.ReadAllText(Path.Combine(repository, catalogue.RootOf(mutant), mutant.File)), mutant.Anchor, mutant.Old, mutant.New);
                 }
                 catch (Exception error) when (error is PatchException || error is IOException)
                 {
@@ -120,13 +139,13 @@ namespace NOPE.Tools.BehaviorMutants
             return broken == 0 ? 0 : 2;
         }
 
-        private static int Run(string snapshot, string root, IReadOnlyList<Mutant> mutants, TestSelection selection, string revision)
+        private static int Run(string snapshot, Catalogue catalogue, IReadOnlyList<Mutant> mutants, TestSelection selection, string revision)
         {
             var projectsNeeded = new HashSet<string>(StringComparer.Ordinal);
             foreach (var mutant in mutants)
             {
-                if (selection == TestSelection.Legacy && mutant.Region == "NOPE_AWAITABLE") continue;
-                projectsNeeded.Add(TestProjectFor(mutant.Region));
+                if (selection == TestSelection.Legacy && NoLegacyTests(mutant) != null) continue;
+                projectsNeeded.Add(TestProjectFor(mutant));
             }
 
             foreach (var testProject in projectsNeeded.OrderBy(project => project, StringComparer.Ordinal))
@@ -166,7 +185,7 @@ namespace NOPE.Tools.BehaviorMutants
             var broken = new List<string>();
             foreach (var mutant in mutants)
             {
-                var path = Path.Combine(snapshot, root, mutant.File);
+                var path = Path.Combine(snapshot, catalogue.RootOf(mutant), mutant.File);
                 string original;
                 string mutated;
                 try
@@ -183,13 +202,13 @@ namespace NOPE.Tools.BehaviorMutants
 
                 var watch = Stopwatch.StartNew();
                 TestRun run;
-                if (selection == TestSelection.Legacy && mutant.Region == "NOPE_AWAITABLE")
+                if (selection == TestSelection.Legacy && NoLegacyTests(mutant) != null)
                 {
-                    run = new TestRun(Catalogue.Survived, "legacy tests do not compile NOPE_AWAITABLE");
+                    run = new TestRun(Catalogue.Survived, NoLegacyTests(mutant));
                 }
                 else
                 {
-                    var testProject = TestProjectFor(mutant.Region);
+                    var testProject = TestProjectFor(mutant);
                     try
                     {
                         File.WriteAllText(path, mutated);

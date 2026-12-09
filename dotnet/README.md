@@ -26,6 +26,7 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `src/UnityEngine.Stubs` | Compile-only `UnityEngine.Awaitable` / `Awaitable<T>` shape. It does **not** model Unity's behavior; never test against it. |
 | `src/UnityEngine.AwaitableDouble` | A behavioral double of `UnityEngine.Awaitable`: completion sources, inline continuations, one await per instance, `async Awaitable` methods. `Assets/Tests/Suite/Kit/AwaitableConformanceTests.cs` runs the same list against the double here and against the real type in Unity. |
 | `src/UnityEngine.ModuleDoubles` | Behavioral doubles of the built-in modules the Unity adapters use (#147): `AsyncOperation`, `UnityWebRequest` with its operation and download handlers, `JsonUtility`; plus `NOPE.ModuleDoubles.WebRequestDouble` / `JsonDouble`, through which a test ends each request (no network) or replaces `JsonUtility`'s result. Every variant except Plain compiles against it with `NOPE_WEBREQUEST_SUPPORT` and `NOPE_JSONSERIALIZE_SUPPORT` (the defines Unity sets through the `versionDefines` of `NOPE.Runtime.asmdef`). The adapters (`Runtime/Core/Unity`) are part of `NOPE.Runtime`, in Unity and here. |
+| `src/NOPE.Analyzers` | The Roslyn analyzers that ship in the package (`NOPE001`, `NOPE002`). netstandard2.0, built against Microsoft.CodeAnalysis 3.8.0. Its build output is committed as `Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll` (see below) |
 | `build/NOPE.Runtime.targets` | Shared settings for the variants: netstandard2.1, C# 9 (Unity's language level), linked sources, analyzers, API files |
 | `build/NOPE.Runtime.globalconfig` | Analyzer rule exceptions for the runtime, each with a reason |
 | `api/{core,modules,unitask,awaitable}/PublicAPI.*.txt` | Public API baseline (see below); `modules` holds the members that need a built-in module and no flavor define (`NopeJson`, `ToResult`) |
@@ -34,11 +35,34 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `tests/NOPE.Tests.Awaitable` | The suite with `NOPE_AWAITABLE`, against the Awaitable double; net8.0 / net9.0 |
 | `tests/NOPE.Tests.Plain` | The suite with no defines; net8.0 / net9.0 |
 | `tests/NOPE.TestKit`, `tests/NOPE.TestKit.Tests` | The kit as an assembly of its own and its self-tests (`Assets/Tests/Suite/Kit`), so that mutation testing can mutate the kit; net9.0 |
+| `build/NOPE.AnalyzerTests.targets` | Shared settings of the analyzer test projects: the test sources, the reference assemblies the analyzed code compiles against, the Unity probe sources |
+| `tests/NOPE.Analyzers.Tests`, `.Roslyn43`, `.Roslyn56` | The analyzer tests. The same sources and the same analyzer DLL on Roslyn 3.8.0 (the API the analyzer is built against), 4.3.1 (the compiler of Unity 2022.3 and 6000.0) and 5.6.0 (Unity 7); net9.0 |
 | `tests/test-floors.json` | Minimum number of passed tests per test project and target framework (see below) |
 | `tools/FlavorTwins` | Writes the Awaitable twin of a UniTask test source and checks that the two have not drifted apart (`dotnet run -c Release --project tools/FlavorTwins -- check`) |
 | `benchmarks/NOPE.Benchmarks` | BenchmarkDotNet seed scenarios (see its README) |
 
 Package versions are pinned centrally in `Directory.Packages.props`. Lock files (`packages.lock.json`) are committed, and CI restores in locked mode. After changing a package version, run `dotnet restore NOPE.sln --force-evaluate` and commit the updated lock files.
+
+## The analyzers of the package
+
+`src/NOPE.Analyzers` is the only project here whose output ships: Unity cannot build an analyzer, so the DLL is committed. CI builds it again on Linux and on Windows and fails when a byte differs (`.github/scripts/check_analyzer_binary.py`, a step of the build job), so the committed file is always the build of the committed sources.
+
+```sh
+python3 .github/scripts/check_analyzer_binary.py           # build, then compare with the DLL in the package
+python3 .github/scripts/check_analyzer_binary.py --write   # build, then copy the DLL into the package
+```
+
+After any change to `src/NOPE.Analyzers`, run it with `--write` and commit the DLL with the sources. The same check reads the DLL's `.meta`: the label `RoslynAnalyzer`, no platform enabled, not preloaded, references not validated. It also walks the whole package and fails on every other binary (by extension and by the first bytes of the file) and on every other `.meta` that imports a plugin or carries the `RoslynAnalyzer` label: the DLL above is the only compiled code the package may ship, because it is the only one CI rebuilds and compares. `release.py package-check` runs the same walk, so the release workflows refuse such a package too.
+
+What keeps the bytes the same on every machine (all in `NOPE.Analyzers.csproj` and `Directory.Packages.props`):
+
+- **The compiler is pinned** (`Microsoft.Net.Compilers.Toolset`), because `global.json` admits every 9.0.x SDK and two compilers need not emit the same IL. The pin may not be older than the compiler of the newest SDK band: that SDK's code-style analyzers would not load (CS9057).
+- **No generated assembly attributes** (the SDK would write the commit id into the informational version), **no PDB**, and a path map for the source directory. The version is `1.0.0.0` in `AssemblyInfo.cs`; the package version is not in the DLL.
+- **Microsoft.CodeAnalysis 3.8.0** is the API the analyzers are built against. A compiler loads an analyzer built for an older Microsoft.CodeAnalysis and refuses one built for a newer (CS9057, and the analyzer is skipped). The Unity manual asks for 3.8 (for source generators); the editors bring newer compilers: Roslyn 4.3.1 in Unity 2022.3.62f2 and 6000.0, 4.10.0 in 6000.6, 5.6.0 in Unity 7 (the compiler probe of the CI jobs prints them, [ci-unity.md](../docs/ci-unity.md#compiler-probe)). Do not raise it while Unity 2022.3 is supported.
+
+The tests do not use `Microsoft.CodeAnalysis.Testing`: that package fixes the compiler version, and the point of these tests is to run one DLL on three. `tests/NOPE.Analyzers.Tests/Kit` is the equivalent: it compiles a source text against the real `NOPE.Runtime`, UniTask and the Awaitable stub, loads the analyzers the way the compiler does (an analyzer reference on the file), and compares what they report with `// expect NOPE001` comments in the source. The Unity probe sources in `Assets/Tests/AnalyzerProbe` carry the same comments and are compiled by these tests too, so the .NET tests and the Unity compile log are held to one expectation ([docs/ci-unity.md](../docs/ci-unity.md), "Analyzer probe").
+
+The analyzer tests are not part of `Assets/Tests/Suite` and do not run in Unity: they drive the compiler API (`Microsoft.CodeAnalysis.CSharp`), which a Unity test assembly cannot reference. What only Unity can say (the import settings of the DLL, the assemblies it is handed to, the compile log) is checked by the probe.
 
 ## Public API gate (backward compatibility)
 

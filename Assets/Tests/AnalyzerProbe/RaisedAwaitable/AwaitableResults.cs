@@ -1,0 +1,51 @@
+// Analyzer probe (#146): a Result inside UnityEngine.Awaitable. The assembly exists from Unity 2023.1 on
+// (define constraint UNITY_2023_1_OR_NEWER), where Awaitable exists. The markers are explained in
+// ../Raised/IgnoredResults.cs.
+using System;
+using System.Threading.Tasks;
+using NOPE.Runtime.Core.Result;
+using UnityEngine;
+
+namespace NOPE.AnalyzerProbe.RaisedAwaitable
+{
+    public sealed class AwaitableResults
+    {
+        private static async Awaitable<Result<int, string>> SaveAsync()
+        {
+            await Task.Yield();
+            return 1;
+        }
+
+        public void Reported()
+        {
+            // The compiler warns here too, because SaveAsync is an async method of this file (CS4014). It does
+            // not when the call goes through an interface or a delegate, so the analyzer reports either way.
+#pragma warning disable CS4014
+            SaveAsync(); // expect NOPE001
+#pragma warning restore CS4014
+        }
+
+        public async Awaitable ReportedAwait()
+        {
+            await SaveAsync(); // expect NOPE001
+        }
+
+        public async Awaitable<Result<int, string>> ReportedCatch()
+        {
+            try
+            {
+                return await SaveAsync();
+            }
+            catch (Exception e) // expect NOPE002
+            {
+                return e.Message;
+            }
+        }
+
+        public async Awaitable<Result<int, string>> NotReported()
+        {
+            _ = await SaveAsync();
+            return await SaveAsync();
+        }
+    }
+}

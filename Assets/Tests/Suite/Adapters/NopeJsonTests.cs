@@ -13,7 +13,7 @@ using NOPE.ModuleDoubles;
 namespace NOPE.Tests.Suite.Adapters
 {
     /// <summary>
-    /// NopeJson (#147): docs/testing/behavior-contract.md, section 12. The same texts run against the real
+    /// NopeJson (#147): docs/testing/behavior-contract.md, section 13. The same texts run against the real
     /// JsonUtility in Unity and against the double of dotnet/src/UnityEngine.ModuleDoubles on .NET; where the
     /// adapter passes on JsonUtility's message, the expected message is read from JsonUtility itself.
     /// </summary>

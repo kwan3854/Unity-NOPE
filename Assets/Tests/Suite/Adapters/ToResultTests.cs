@@ -12,7 +12,7 @@ using NOPE.TestKit;
 namespace NOPE.Tests.Suite.Adapters
 {
     /// <summary>
-    /// NopeWebRequest.ToResult (#147): docs/testing/behavior-contract.md, section 12. A request that ends needs a
+    /// NopeWebRequest.ToResult (#147): docs/testing/behavior-contract.md, section 13. A request that ends needs a
     /// server, so the outcomes run on .NET against the double; Unity's own outcomes are in Suite/UnitySmoke.
     /// </summary>
     public sealed class ToResultTests

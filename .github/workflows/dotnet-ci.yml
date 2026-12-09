@@ -53,6 +53,21 @@ jobs:
         run: dotnet restore NOPE.sln --locked-mode
       - name: Build (warnings as errors, public API gate)
         run: dotnet build NOPE.sln -c Release --no-restore
+      - name: Analyzer DLL in the package equals this build, byte for byte
+        # Unity cannot build the analyzer, so Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll is
+        # committed (#146). The build above compiled the same project; a single differing byte fails, on
+        # every OS of the matrix. The second script is the one the Unity jobs use on their logs.
+        run: |
+          python3 -B ../.github/scripts/test_check_analyzer_binary.py
+          python3 -B ../.github/scripts/test_check_analyzer_probe.py
+          python3 -B ../.github/scripts/check_analyzer_binary.py --no-build
+      - name: Upload the rebuilt analyzer DLL (when the job fails)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analyzer-rebuilt-${{ matrix.os }}
+          path: dotnet/src/NOPE.Analyzers/bin/Release/netstandard2.0/NOPE.Analyzers.dll
+          if-no-files-found: ignore
       - name: Test (every test project in NOPE.sln; net8.0 + net9.0)
         # The whole solution, so a new test project writes a TRX (and fails the gate without a floor).
         # TestResults is emptied first: the gate must only see this run's results (#115 item 5).

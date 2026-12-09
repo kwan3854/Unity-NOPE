@@ -112,7 +112,7 @@ Assets/Tests/
     Combine/  Collections/
     Laws/                      algebraic laws and properties (§6, §7)
     Contract/                  the explicit exceptions X1–X6 of the contract; every test names its issue
-    Adapters/                  the Unity adapters of #147 (contract §12); requests on .NET against src/UnityEngine.ModuleDoubles
+    Adapters/                  the Unity adapters of #147 (contract §13); requests on .NET against src/UnityEngine.ModuleDoubles
     Allocation/                (§8)
     UnitySmoke/                Unity only (§3)
   Runner/  PerformanceBenchmarks/        owned by #43

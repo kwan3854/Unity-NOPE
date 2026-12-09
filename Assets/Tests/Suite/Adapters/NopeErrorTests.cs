@@ -7,7 +7,7 @@ using NUnit.Framework;
 namespace NOPE.Tests.Suite.Adapters
 {
     /// <summary>
-    /// The error type of the Unity adapters (#147): docs/testing/behavior-contract.md, section 12. It compiles in
+    /// The error type of the Unity adapters (#147): docs/testing/behavior-contract.md, section 13. It compiles in
     /// every build, also without Unity's built-in modules, so these tests run in every build.
     /// </summary>
     public sealed class NopeErrorTests

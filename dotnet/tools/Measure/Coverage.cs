@@ -41,6 +41,13 @@ namespace NOPE.Tools.Measure
             return arguments;
         }
 
+        private static string Rooted(string fileName, IReadOnlyList<string> bases)
+        {
+            if (bases.Count == 0 || Path.IsPathRooted(fileName)) return fileName;
+            var candidates = bases.Select(root => Path.Combine(root, fileName)).ToList();
+            return candidates.FirstOrDefault(File.Exists) ?? candidates[0];
+        }
+
         /// <summary>Runs the tests once and returns the path of the Cobertura report.</summary>
         public static string Run(string repository, Target target, string configuration, string filter, string resultsDirectory)
         {
@@ -63,15 +70,18 @@ namespace NOPE.Tools.Measure
 
         /// <summary>
         /// Reads a Cobertura report. A line that occurs in several classes (a method and the state machine
-        /// the compiler made of it) counts once, with the best count of each.
+        /// the compiler made of it) counts once, with the best count of each. A file name that is not
+        /// rooted is relative to one of the report's sources (coverlet writes the common directory of the
+        /// assembly's files there), which need not be the source root of the target.
         /// </summary>
         public static SortedDictionary<SourceKey, CoverageCount> Read(string reportPath, SourceMap sources)
         {
             var lines = new Dictionary<(string File, int Line), (int Hits, int Covered, int Valid)>();
             var report = XDocument.Load(reportPath);
+            var bases = report.Descendants("sources").Elements("source").Select(source => source.Value).ToList();
             foreach (var type in report.Descendants("class"))
             {
-                var file = sources.RelativeFile(type.Attribute("filename").Value);
+                var file = sources.RelativeFile(Rooted(type.Attribute("filename").Value, bases));
                 foreach (var line in type.Elements("lines").Elements("line"))
                 {
                     var number = int.Parse(line.Attribute("number").Value, CultureInfo.InvariantCulture);

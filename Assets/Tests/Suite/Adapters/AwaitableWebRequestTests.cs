@@ -16,7 +16,7 @@ using NOPE.ModuleDoubles;
 namespace NOPE.Tests.Suite.Adapters
 {
     /// <summary>
-    /// GetTextAwaitable, GetBytesAwaitable and SendAwaitable (#147): docs/testing/behavior-contract.md, section 12.
+    /// GetTextAwaitable, GetBytesAwaitable and SendAwaitable (#147): docs/testing/behavior-contract.md, section 13.
     /// What needs no ended request runs everywhere; the rest runs on .NET, where the double of UnityWebRequest lets
     /// the test end each request (dotnet/src/UnityEngine.ModuleDoubles). Real requests are in Suite/UnitySmoke.
     /// </summary>

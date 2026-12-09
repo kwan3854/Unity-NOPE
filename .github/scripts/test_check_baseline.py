@@ -127,6 +127,28 @@ class CompareTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             entries({"entries": [entry("A.cs"), entry("A.cs")]})
 
+    def test_an_analyzer_file_below_its_baseline_names_the_analyzers_target(self):
+        base = copy.deepcopy(BASE)
+        base["entries"].append(entry("NOPE.Analyzers/Rules.cs", "none", members=0, unref=0))
+        weaker = copy.deepcopy(base)
+        weaker["entries"][3]["killed"] = 7
+        weaker["entries"][3]["branchesCovered"] = 5
+        problems, _ = cb.compare(entries(base), entries(weaker))
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("gate 2: the mutation score of NOPE.Analyzers/Rules.cs (none) fell below its baseline", problems[0])
+        self.assertIn("-- mutation --target analyzers --survivors", problems[0])
+        self.assertIn("gate 4: the branch coverage of NOPE.Analyzers/Rules.cs (none) fell below its baseline", problems[1])
+        self.assertIn("-- coverage --target analyzers --configuration Debug", problems[1])
+
+    def test_analyzer_entries_that_add_up_to_nothing_fail_and_none_at_all_pass(self):
+        base = copy.deepcopy(BASE)
+        base["entries"].append(entry("NOPE.Analyzers/Rules.cs", "none", branches=0, bcovered=0, members=0, unref=0))
+        problems, _ = cb.compare(entries(base), entries(base))
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("the Analyzers (NOPE.Analyzers/) has 0 branches in all: the measurement is empty (a report without "
+                      "the analyzers", problems[0])
+        self.assertEqual(cb.compare(entries(BASE), entries(BASE)), ([], []))
+
 
 class ScopeTests(unittest.TestCase):
     def test_only_a_change_to_what_is_measured_measures(self):
@@ -216,6 +238,26 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("::error title=Gates 2 to 4 (baseline)::gate 2: the mutation score of Result/Map.cs", out)
         self.assertIn("70.0% (14 of 20; baseline 80.0%, -10.0)", (self.dir / "summary.md").read_text(encoding="utf-8"))
+
+    def test_the_analyzers_are_a_build_of_their_own_in_the_summary(self):
+        with_analyzers = copy.deepcopy(BASE)
+        with_analyzers["entries"].append(entry("NOPE.Analyzers/Rules.cs", "none", mutants=50, killed=50, members=0, unref=0))
+        code, out = self.run_main(with_analyzers)
+        self.assertEqual(code, 1, out)  # the measured entry has no baseline entry
+        self.assertIn("NOPE.Analyzers/Rules.cs (none) has no entry in docs/testing/baseline.json", out)
+        (self.dir / "base.json").write_text(json.dumps(with_analyzers), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            code = cb.main(["--baseline", str(self.dir / "base.json"), "--measured", str(self.dir / "base.json"),
+                            "--summary", str(self.dir / "summary.md")])
+        self.assertEqual(code, 0, printed.getvalue())
+        summary = (self.dir / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("| UniTask build (none, NOPE_UNITASK) | 80.0% (16 of 20; baseline 80.0%, ±0.0)", summary)
+        self.assertIn("| Analyzers (NOPE.Analyzers/) | 100.0% (50 of 50; baseline 100.0%, ±0.0)", summary)
+        code, _ = self.run_main(BASE)
+        self.assertEqual(code, 0)
+        last = (self.dir / "summary.md").read_text(encoding="utf-8").split("## Suite gates")[-1]
+        self.assertIn("| UniTask build", last)
+        self.assertNotIn("| Analyzers", last)
 
     def test_not_measured_shows_the_baseline_and_passes(self):
         (self.dir / "base.json").write_text(json.dumps(BASE), encoding="utf-8")
