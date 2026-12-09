@@ -10,8 +10,14 @@ What blocks a pull request, from the first day, because it does not depend on th
 
 - a **checksum mismatch** in any scenario, any mode, any process (B-3);
 - **any byte** in a zero-allocation scenario (B-6, 7.3);
-- an **allocation increase** in any other scenario without a reason recorded in [`baseline.json`](baseline.json);
-- a malformed `baseline.json`.
+- an **allocation increase** in any other scenario without a reason recorded in [`baseline.json`](baseline.json),
+  or any allocation above a **ceiling** that an earlier pull request of the cycle earned;
+- a measured **catalogue** that differs from the one `baseline.json` lists;
+- a malformed `baseline.json`, or a run that **cannot be judged** (a result file missing or malformed, a mode that
+  did not finish, a pull request's run that is not a full measurement of the change).
+
+`baseline.json` is under the ratchet: loosening it needs the label `ratchet-loosening`
+([below](#baselinejson)).
 
 Timing is **advisory**: it goes to the job summary, next to the hosted runner's measured noise floor, and does
 not block (7.3: not until a runner's noise floor is below the 5% threshold).
@@ -31,8 +37,8 @@ python3 -B dotnet/benchmarks/Regression/tools/test_regression.py              # 
 isolated mode). `run --aa` gives the candidate's role to the baseline as well: an A/A run, for the noise floor.
 `--skip-mixed`, `--skip-isolated` and `--scenarios S2,A2` (isolated mode only) narrow a run.
 
-Timing measured on a workstation while other work runs is noise. Use interleaved passes and the minimum (the
-script does both), and never quote a local time without saying where it came from. Allocation counts and
+Timing measured on a workstation while other work runs is noise. Use interleaved passes and the median of
+three (the script does both), and never quote a local time without saying where it came from. Allocation counts and
 checksums are exact everywhere.
 
 ## Architecture
@@ -72,6 +78,18 @@ returns a checksum (B-3). It compiles against the last release, so it uses only 
 
 *Zero-alloc* marks a scenario that must allocate exactly 0 B on CoreCLR. The mark is the catalogue's claim: a
 zero-allocation scenario that the **baseline** breaks fails the run as a catalogue error.
+
+The C# sources add the scenarios; [`baseline.json`](baseline.json)'s `catalogue` lists what they must add, in
+catalogue order: each id with its kind, its pipeline executions per call (`ops`), its zero-allocation mark and the
+compile symbols it needs (A1 to A4: `NOPE_UNITASK`). The report fails when either variant measured anything else:
+a scenario removed, renamed, repeated or added without its entry, an empty catalogue, a changed mark, kind, ops or
+order. A lost `NOPE_UNITASK` in `Variants/Variant.targets` drops A1 to A4 from both variants, and that fails too.
+Since the list is in `baseline.json`, the ratchet sees a scenario leave or lose its mark.
+
+Every scenario that runs a side-effect-only operator (`Tap`: S1, S4, M1, M2, L1, A1 to A3) folds what the action
+wrote into its checksum: the action writes a static (S4: `World.Applied`) that the scenario resets when it starts.
+A `Tap` that skipped its action, or ran it twice, changes the checksum. M1.int's pipelines fail in every stage on
+some inputs, as S1.90's do: per 1,000 entities, 106 at `Validate`, 87 at `Bind`, 66 at `Ensure`.
 
 Rules: a scenario changes in its own reviewed pull request, never with the optimization it measures (B-1); a
 lambda that captures nothing is `static`; C# 9 and netstandard2.1, so a Unity player compiles the same files.
@@ -123,7 +141,9 @@ the variant's, the harness's and the host's.
 **verify** (exact): per scenario, warm-up sweeps (100 ms each, a pause for tier-1, 50 ms each, a pause), then
 the checksum, twice, and the allocation of 64 calls after 16 warm-up calls, twice, with `AllocAssert.Measured`
 of the allocation suite (#72; `GC.GetAllocatedBytesForCurrentThread`, a canary first; the host refuses to run
-when the canary says the code is not optimized). The larger of the two measurements counts.
+when the canary says the code is not optimized). The two measurements must agree, in both variants: a scenario
+whose bytes differ between them fails the run, since neither number can be trusted (taking the larger of a
+baseline's two would raise what the candidate may allocate).
 
 **mixed** (B-4, call sites shared): one process runs the whole catalogue (without X1) plus a calibration loop
 that touches no library code (B-5), interleaved: a warm-up sweep of 300 ms per case in run order, a 250 ms pause
@@ -166,26 +186,56 @@ annotation.
 
 | Gate | Rule | |
 |---|---|---|
+| Inputs | every result file the run's `environment.json` promises exists and holds what it should: verify done, every process of the mixed plan (`8 × passes` files, each with every timed scenario and the calibration loop), `isolated.json` when isolated mode finished; byte counts are integers ≥ 0 (never the `-1` of "not counted"), calls and ops > 0, times finite and > 0; no NaN, Infinity or repeated key | blocking (cannot be judged) |
+| Run | the baseline is the release and commit that `baseline.json` pins; the candidate role runs the working tree; a pull request's run is never A/A, runs mixed mode and the full settings | blocking |
+| Catalogue | both variants ran `baseline.json`'s catalogue (ids in order, kind, ops, zero-allocation mark) | blocking |
 | Checksum | every value in every verify and mixed process equals the baseline's; each variant returns the same value twice | blocking |
+| Allocation stability | each variant's two measurements of a scenario agree | blocking |
 | Zero allocation | candidate 0 B in 64 calls; a baseline that allocates is a catalogue error | blocking |
-| Allocation increase | candidate bytes > baseline bytes needs a record in `baseline.json` that allows at least the measured B/op | blocking |
+| Allocation ceiling | candidate B/op at most the scenario's ceiling, when it has one | blocking |
+| Allocation increase | candidate B/op > baseline B/op needs a record in `baseline.json` that allows at least the measured B/op | blocking |
 | `baseline.json` | the rules below | blocking |
+| Isolated mode | a failure of isolated mode (BenchmarkDotNet) is a warning in the summary: it feeds no blocking gate | warning |
 | Time | B-4 statistic (mixed) and isolated ratio against 5% and 0.5 ns | advisory |
 | Calibration | the calibration loop's ratio within 5% in both orders; otherwise a note that the machine was disturbed | advisory |
+
+A run that cannot be judged stops the report with one `::error` and a job summary that says why; it never shows
+"passed" over partial data.
 
 ### `baseline.json`
 
 ```json
 {
   "release": "v1.6.0",
+  "commit": "55ad50b07d69b83824b474239301ae9e544ac1bc",
+  "catalogue": {
+    "S1.100": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "A1": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]}
+  },
+  "allocation_ceilings": [],
   "allocation_increases": [],
   "declared": []
 }
 ```
 
-`release` is the last release: the Baseline variant's tag, and what every record is against. When a release
-ships, the release pull request moves it and empties both lists (a record "goes when the release changes": the
-increase is then part of the release).
+(The catalogue is shortened here; the file lists all twenty scenarios.)
+
+`release` is the last release: the Baseline variant's tag, and what every entry is against. `commit` pins it:
+`fetch-baseline` refuses a tag that resolves to any other commit (a release tag never moves, CONTRIBUTING.md), and
+the report refuses a baseline built from another one. `catalogue` is the expected catalogue
+([above](#the-catalogue)).
+
+An **allocation ceiling** locks in a gain made during the release cycle. When a pull request makes a scenario
+allocate less than the release does, it adds the new figure:
+
+```json
+{"scenario": "S5", "against": "v1.6.0", "bytes_per_op": 0, "issue": 123}
+```
+
+From then on the report fails when the scenario allocates more than `bytes_per_op`, although that is still no more
+than the release (without a ceiling, a later pull request could go back to the release's 97.6 B/op unnoticed). A
+pull request that improves the scenario further lowers the number. A ceiling of 0 holds a scenario at zero before
+a release can carry the zero-allocation mark. `"framework": "net8.0"` limits a ceiling to one runtime.
 
 An **allocation increase** (non-zero-allocation scenarios only; nothing lets a zero-allocation scenario
 allocate):
@@ -194,7 +244,14 @@ allocate):
 {"scenario": "S6.params", "against": "v1.6.0", "bytes_per_op": 190, "reason": "the array is now copied", "issue": 123}
 ```
 
-`bytes_per_op` is the most the candidate may allocate; `"framework": "net8.0"` limits a record to one runtime.
+`bytes_per_op` is the most the candidate may allocate; `"framework": "net8.0"` limits a record to one runtime:
+
+```json
+{"scenario": "X1", "against": "v1.6.0", "bytes_per_op": 700, "reason": "a larger exception", "issue": 124, "framework": "net8.0"}
+```
+
+One entry per scenario and framework: two records, or a record and a ceiling, for the same scenario on the same
+runtime are refused (no precedence to guess).
 
 **Declared trades and worst cases** (7.3, "Ways past the CoreCLR time gate"). Timing is advisory today, so they
 change no verdict yet; the format and its check exist so that a pull request can record one the day it needs
@@ -215,30 +272,66 @@ set tighter ones, as #82 does with 0.08); it says what the extra work is and nam
 trade states itself and shows Mono and IL2CPP *Release* faster (ratio below 1.00). Players are `mono`,
 `il2cpp-release`, `il2cpp-master`, `unity7-coreclr`; `ratio` is candidate/baseline time. The report evaluates
 each declaration against the run: the CoreCLR ratios (mixed statistic and isolated) within `1 + bound`, each
-target faster by more than the worst case loses, each player's ratio within its bound. Player entries stay
-"pending" until phase 2 measures them.
+target faster by more than the worst case loses (a target that is slower fails, even when the worst case is
+faster too), each player's ratio within its bound. M1.int and M2.class are judged by the mixed statistic only,
+as worst case or as target. Player entries stay "pending" until phase 2 measures them.
+
+**Under the ratchet.** `check_ratchet.py` judges every change to this file (CONTRIBUTING.md, "Test suite
+gates"); loosening it fails the check *Ratchet* unless the maintainer adds the label `ratchet-loosening`:
+`release` moved to a lower version; a scenario removed from `catalogue`, its zero-allocation mark cleared, its
+kind changed or its `ops` raised; a ceiling raised, or removed while `release` stays; an increase record added,
+raised, or widened from one framework to both; a declaration added, its `bound` or effective `player_bound`
+raised, a target or a player removed, a player's ratio raised; the file deleted. Adding a scenario, setting a
+mark, lowering or adding a ceiling and removing a record are tightenings and need no label.
+
+**When a release ships.** The release pull request cannot move the baseline: the tag is created only after it
+merges and the maintainer approves the publish deployment, and `fetch-baseline` refuses a tag it cannot find. So
+the release PR into `main`, like every PR before it, is measured against the previous release, which is right:
+its changes are the cycle's changes. Once `vX.Y.Z` exists, one commit moves the baseline, pushed to
+`back-merge/vX.Y.Z` before the back-merge PR merges (or in a PR into `develop` right after it; CONTRIBUTING.md,
+release step 5):
+
+1. `release` becomes `vX.Y.Z` and `commit` the tag's commit (`git rev-parse vX.Y.Z^{commit}`);
+2. `allocation_ceilings`, `allocation_increases` and `declared` are emptied: the release carries those gains and
+   costs, and every entry was against the previous release;
+3. a scenario that the new release holds at 0 B (a ceiling of 0) may get its zero-allocation mark.
+
+The ratchet lets the ceilings go because `release` moved up. Until the move, `fetch-baseline` warns on every run
+that a newer release exists.
 
 ### Tables
 
-`report --tables DIR` writes `regression-<framework>[-aa].json` and `.md`. The JSON (schema 1) is what #86 and
-the README (#92) read: `environment` (the environment line: runtime, OS, CPU, runner, candidate commit and PR
-head, baseline release and commit, passes), `scenarios` (per scenario: checksums, B/op of both variants and the
-verdict, the mixed statistic with both orders' ratios and times, the isolated medians with intervals),
-`calibration`, `declared`, `blocking`, `notes`. The raw files of every process are next to it in the run
-directory (`verify-*.json`, `mixed-*.json`, `isolated.json`, BenchmarkDotNet's own reports under `bdn/`).
+`report --tables DIR` writes `regression-<framework>[-aa].json` and `.md`. The JSON (schema 2; the committed
+tables of #178 are schema 1, without `warnings` and ceilings) is what #86 and the README (#92) read:
+`environment` (the environment line: runtime, OS, CPU, runner, candidate commit and PR head, baseline release and
+commit, passes, the state of each mode), `scenarios` (per scenario: checksums, B/op of both variants, the ceiling
+and the verdict, the mixed statistic with both orders' ratios and times, the isolated medians with intervals),
+`calibration`, `declared`, `blocking`, `warnings`, `notes`. The raw files of every process are next to it in the
+run directory (`environment.json`, `verify-*.json`, `mixed-*.json`, `isolated.json`, BenchmarkDotNet's own
+reports under `bdn/`).
+
+The raw files live in the CI artifact, for 90 days; [`results/`](results) keeps only the tables, which is what the
+noise floor is computed from (`noise --identical`). The per-pass process medians are in the raw files only: a
+later change to the statistic is re-evaluated on new runs, not on these.
 
 ## CI
 
 [`.github/workflows/benchmark-regression.yml`](../../../.github/workflows/benchmark-regression.yml), job
 *Benchmark regression, CoreCLR (net8.0)* and *(net9.0)*, on `ubuntu-latest`:
 
-- **Pull requests into develop and main.** The job always runs and never skips under its name (it can become a
-  required check as it is). Its scope step measures when the change touches `Packages/Unity-NOPE/Runtime/`,
-  this folder, `AllocAssert.cs`, the central .NET build files or the workflow; otherwise it reports "not
-  measured" in under a minute.
+- **Pull requests into develop and main.** The job always runs and never skips under its name: *Benchmark
+  regression, CoreCLR (net8.0)* and *(net9.0)* are required checks on both branches. Its scope step measures
+  when the change touches `Packages/Unity-NOPE/Runtime/`, this folder (with its lock files and
+  `Variant.targets`), `AllocAssert.cs`, the workflow, or a file that MSBuild, NuGet or the SDK read on the way to
+  the suite (`Directory.Build.props`/`.targets`/`.rsp` and `Directory.Packages.props`, `global.json`,
+  `NuGet.config`, `.editorconfig` and `*.globalconfig`, at the root, in `dotnet/` and in `dotnet/benchmarks/`);
+  otherwise it reports "not measured" in under a minute. Only an explicit `run=false` skips: a scope step that
+  wrote no output measures.
 - **Manual runs** (`workflow_dispatch`, from the default branch): `aa` for an A/A run, `passes`.
 - Steps: the script's tests, `check-baseline`, `fetch-baseline`, locked restore, `run`, `report` into the job
   summary, and the run directory with the tables as the artifact `benchmark-regression-<framework>[-aa]-attempt<n>`.
+- What fails the job: a blocking gate, a run that cannot be judged, a failed build, verify or mixed process.
+  A failed isolated mode does not: it is a warning in the summary and the log, and its times are missing.
 - About 10 minutes per framework when it measures (verify 8 s; mixed, 24 processes of about 13 s, 5 minutes;
   isolated, 120 BenchmarkDotNet processes, about 3.5 minutes; the rest is setup, restore and build). The timeout
   is 25 minutes.
