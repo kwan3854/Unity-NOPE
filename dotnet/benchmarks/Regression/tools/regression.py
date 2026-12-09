@@ -792,7 +792,8 @@ def noise_floor(tables):
         f = out.setdefault(fw, {"runs": [], "mixed": [], "isolated": [], "marked": set()})
         f["runs"].append({"commit": t["environment"]["candidate_commit"][:12], "aa": t["aa"],
                           "runner": t["environment"]["machine"]["host"], "cpu": t["environment"]["machine"]["cpu"],
-                          "github_run": (t["environment"].get("github") or {}).get("run_id")})
+                          "github_run": (t["environment"].get("github") or {}).get("run_id"),
+                          "github_attempt": (t["environment"].get("github") or {}).get("run_attempt")})
         for s in t["scenarios"]:
             if s["kind"] == "exceptional":
                 continue
@@ -817,8 +818,9 @@ def noise_floor(tables):
             entry[mode + "_p90_deviation"] = round(p90, 4)
             entry[mode] = "{:.3f} to {:.3f} (largest {}), 90% of rows within ±{:.1%}".format(
                 values[0][0], values[-1][0], values[-1][1], p90)
-        entry["measured"] = "{} run(s) of the same code in both roles on {}".format(
-            len(f["runs"]), ", ".join(sorted({r["runner"] for r in f["runs"]})))
+        entry["measured"] = "{} run(s) of the same code in both roles on {} ({})".format(
+            len(f["runs"]), ", ".join(sorted({r["runner"] for r in f["runs"]})),
+            ", ".join(sorted({r["cpu"] for r in f["runs"]})))
         result[fw] = entry
     return result
 

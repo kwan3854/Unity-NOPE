@@ -244,9 +244,30 @@ directory (`verify-*.json`, `mixed-*.json`, `isolated.json`, BenchmarkDotNet's o
 
 ### Noise floor
 
-The hosted runner's A/A noise floor, per framework, is in [`results/noise-floor.json`](results/noise-floor.json)
-and in the job summary next to every time table; [`results/`](results) holds the raw tables it comes from.
-Until it is below the 5% threshold, timing stays advisory (7.3).
+Measured with A/A runs on the pull request that added the suite (#178, run 48350100521, two attempts): the last
+release in both roles, so every ratio would be 1.00 on a perfect machine. `ubuntu-latest` (4 cores; the runs got
+AMD EPYC 7763, 9V45 and 9V74 machines):
+
+| Framework | Mixed, B-4 statistic | Isolated, ratio | Rows marked slower per run |
+|---|---|---|---|
+| net8.0 | 0.988 to 1.109; 90% of rows within ±4.5% | 0.899 to 1.090; 90% within ±7.1% | 0, 1 (of 19) |
+| net9.0 | 0.979 to 1.084; 90% of rows within ±3.5% | 0.887 to 1.059; 90% within ±5.6% | 2, 1 (of 19) |
+
+[`results/noise-floor.json`](results/noise-floor.json) holds these figures (`regression.py noise` writes it from the
+tables in [`results/`](results)); the job summary prints them under every time table. The floor is above the 5%
+threshold, and 7.3 wants a threshold of about three times the floor, so **timing stays advisory on hosted
+runners**: a blocking time gate needs a quiet runner whose A/A floor is measured the same way.
+
+How the settings came from the A/A runs (same runner type):
+
+| Settings | Mixed statistic | Isolated ratio |
+|---|---|---|
+| warm-up 300 ms, minimum of 2 passes; 1 launch per isolated case | 0.971 to **1.431** (S2: one process in 16 at 4.0 ns, the rest 8.2) | 0.887 to **1.514** |
+| median of 3 passes; 1 launch | 0.950 to 1.060 | 0.884 to **1.760** (two processes 1.5× apart, tight intervals) |
+| median of 3 passes; median of 3 launches (CI today) | 0.979 to 1.109 | 0.887 to 1.090 |
+
+Absolute times differ between runs of the same job, because the hosted machines differ: compare ratios within
+one run, never times across runs.
 
 ## Phase 2: the players
 

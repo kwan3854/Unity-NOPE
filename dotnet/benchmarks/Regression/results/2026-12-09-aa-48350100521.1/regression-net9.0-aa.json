@@ -1,0 +1,1220 @@
+{
+ "schema": 1,
+ "suite": "NOPE regression benchmarks (#97), CoreCLR",
+ "environment": {
+  "line": ".NET 9.0.23 (net9.0), Ubuntu 26.04.1 LTS X64, AMD EPYC 9V74 80-Core Processor (4 cores), GitHub-hosted ubuntu26 20261129.15.1; candidate v1.6.0 (55ad50b07d69), 1cfba604eb5a (merge of head e764337e07f9); baseline v1.6.0 (55ad50b07d69); 3 passes, A/A (the baseline in both roles)",
+  "framework": "net9.0",
+  "runtime": {
+   "name": "CoreCLR",
+   "description": ".NET 9.0.23",
+   "framework": ".NETCoreApp,Version=v9.0",
+   "os": "Ubuntu 26.04.1 LTS",
+   "arch": "X64",
+   "processors": 4,
+   "gc": "workstation, Batch",
+   "tiered_compilation": "default",
+   "tiered_pgo": "default",
+   "ready_to_run": "default",
+   "configuration": "Release"
+  },
+  "machine": {
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "cores": 4,
+   "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+   "host": "GitHub-hosted ubuntu26 20261129.15.1",
+   "ci": true
+  },
+  "candidate_commit": "1cfba604eb5adb1622b708f2309bd0388ee3069b",
+  "candidate_head": "e764337e07f9875f3e17a86e5d832f4443c00aeb",
+  "candidate_changes": false,
+  "candidate_source": "v1.6.0 (55ad50b07d69)",
+  "baseline_source": "v1.6.0 (55ad50b07d69)",
+  "passes": 3,
+  "quick": false,
+  "bdn_job": "ci",
+  "durations_s": {
+   "build": 11.8,
+   "verify": 7.9,
+   "mixed": 302.4,
+   "isolated": 217.9
+  },
+  "github": {
+   "repository": "kwan3854/Unity-NOPE",
+   "run_id": "48350100521",
+   "run_attempt": "1",
+   "sha": "1cfba604eb5adb1622b708f2309bd0388ee3069b",
+   "ref": "refs/pull/178/merge"
+  }
+ },
+ "aa": true,
+ "release": "v1.6.0",
+ "thresholds": {
+  "ratio": 1.05,
+  "delta_ns": 0.5,
+  "timing": "advisory"
+ },
+ "scenarios": [
+  {
+   "id": "S1.100",
+   "name": "Result<int, enum>: Map, Bind, Ensure, Tap, Match; 100% success",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 655250,
+    "candidate": 655250,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.999464388532268,
+      "baseline_ns": 4.852849220818631,
+      "candidate_ns": 4.850249979124787
+     },
+     "reversed": {
+      "ratio": 1.0000904887321123,
+      "baseline_ns": 17.028349823749803,
+      "candidate_ns": 17.029890697535322
+     }
+    },
+    "statistic": 1.0000904887321123,
+    "worse_order": "reversed",
+    "baseline_ns": 17.028349823749803,
+    "candidate_ns": 17.029890697535322,
+    "delta_ns": 0.0015408737855189258,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 4.8652,
+    "candidate_ns": 4.8623,
+    "ratio": 0.9994039299514923,
+    "delta_ns": -0.0028999999999994586,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     4.8621,
+     4.8652,
+     4.8657
+    ],
+    "candidate_launches_ns": [
+     4.8554,
+     4.8623,
+     4.8744
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "S1.90",
+   "name": "Result<int, enum>: Map, Bind, Ensure, Tap, Match; 90% success",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 580900,
+    "candidate": 580900,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9999234219671993,
+      "baseline_ns": 6.482595063707125,
+      "candidate_ns": 6.4820986393297035
+     },
+     "reversed": {
+      "ratio": 1.0004312859242899,
+      "baseline_ns": 15.880447247480157,
+      "candidate_ns": 15.887296260849416
+     }
+    },
+    "statistic": 1.0004312859242899,
+    "worse_order": "reversed",
+    "baseline_ns": 15.880447247480157,
+    "candidate_ns": 15.887296260849416,
+    "delta_ns": 0.006849013369258472,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 4.1671,
+    "candidate_ns": 4.1664,
+    "ratio": 0.9998320174701832,
+    "delta_ns": -0.0006999999999992568,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     4.1637,
+     4.1671,
+     4.1809
+    ],
+    "candidate_launches_ns": [
+     4.1618,
+     4.1664,
+     4.1775
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "S1.50",
+   "name": "Result<int, enum>: Map, Bind, Ensure, Tap, Match; 50% success",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 280500,
+    "candidate": 280500,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9996185697846849,
+      "baseline_ns": 15.599499998717912,
+      "candidate_ns": 15.593549878074592
+     },
+     "reversed": {
+      "ratio": 0.9994091332211102,
+      "baseline_ns": 9.974089019554619,
+      "candidate_ns": 9.968195661703275
+     }
+    },
+    "statistic": 0.9996185697846849,
+    "worse_order": "catalogue",
+    "baseline_ns": 15.599499998717912,
+    "candidate_ns": 15.593549878074592,
+    "delta_ns": -0.0059501206433196785,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 4.4331,
+    "candidate_ns": 4.4459,
+    "ratio": 1.0028873700119556,
+    "delta_ns": 0.012800000000000367,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     4.4284,
+     4.4331,
+     4.4334
+    ],
+    "candidate_launches_ns": [
+     4.4387,
+     4.4459,
+     4.4516
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "S2",
+   "name": "Result<class, string>: lookup, Ensure, Map, Bind, Match",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 84810,
+    "candidate": 84810,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0001383218084885,
+      "baseline_ns": 11.087639081427568,
+      "candidate_ns": 11.089172743717182
+     },
+     "reversed": {
+      "ratio": 0.9992588750970108,
+      "baseline_ns": 11.068085041686299,
+      "candidate_ns": 11.0598822082335
+     }
+    },
+    "statistic": 1.0001383218084885,
+    "worse_order": "catalogue",
+    "baseline_ns": 11.087639081427568,
+    "candidate_ns": 11.089172743717182,
+    "delta_ns": 0.001533662289613602,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 7.4645,
+    "candidate_ns": 7.4548,
+    "ratio": 0.9987005157746667,
+    "delta_ns": -0.009700000000000486,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     7.4565,
+     7.4645,
+     7.4696
+    ],
+    "candidate_launches_ns": [
+     7.4405,
+     7.4548,
+     7.469
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "S3",
+   "name": "Result<48-byte struct, enum>: Ensure, Map, Bind, Match",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 294213,
+    "candidate": 294213,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0102246092404974,
+      "baseline_ns": 75.73518725863163,
+      "candidate_ns": 76.50954995410704
+     },
+     "reversed": {
+      "ratio": 1.0279010661568526,
+      "baseline_ns": 76.56603643182791,
+      "candidate_ns": 78.70231047968034
+     }
+    },
+    "statistic": 1.0279010661568526,
+    "worse_order": "reversed",
+    "baseline_ns": 76.56603643182791,
+    "candidate_ns": 78.70231047968034,
+    "delta_ns": 2.1362740478524245,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 84.9026,
+    "candidate_ns": 75.3178,
+    "ratio": 0.8871082864364578,
+    "delta_ns": -9.584800000000001,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     75.253,
+     84.9026,
+     85.1302
+    ],
+    "candidate_launches_ns": [
+     74.8479,
+     75.3178,
+     76.5501
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "S4",
+   "name": "Lambdas that capture per-call state (closures)",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": false,
+   "checksum": {
+    "baseline": 80174,
+    "candidate": 80174,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 160.096,
+    "candidate_b_op": 160.096,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0054576290516855,
+      "baseline_ns": 37.68312037504326,
+      "candidate_ns": 37.88878086756025
+     },
+     "reversed": {
+      "ratio": 0.9868362948053211,
+      "baseline_ns": 42.89347018766377,
+      "candidate_ns": 42.328833191336614
+     }
+    },
+    "statistic": 1.0054576290516855,
+    "worse_order": "catalogue",
+    "baseline_ns": 37.68312037504326,
+    "candidate_ns": 37.88878086756025,
+    "delta_ns": 0.2056604925169907,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 37.8014,
+    "candidate_ns": 38.2118,
+    "ratio": 1.0108567407556333,
+    "delta_ns": 0.41039999999999566,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     37.4784,
+     37.8014,
+     38.4715
+    ],
+    "candidate_launches_ns": [
+     37.1776,
+     38.2118,
+     40.7968
+    ],
+    "baseline_alloc_b_op": 160.096,
+    "candidate_alloc_b_op": 160.096
+   }
+  },
+  {
+   "id": "S5",
+   "name": "MapSafe, nothing thrown",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": false,
+   "checksum": {
+    "baseline": 5509,
+    "candidate": 5509,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 97.6,
+    "candidate_b_op": 97.6,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0076616274714012,
+      "baseline_ns": 30.530684765330765,
+      "candidate_ns": 30.76459949844951
+     },
+     "reversed": {
+      "ratio": 0.9988742755235778,
+      "baseline_ns": 24.27802777574818,
+      "candidate_ns": 24.25069740564176
+     }
+    },
+    "statistic": 1.0076616274714012,
+    "worse_order": "catalogue",
+    "baseline_ns": 30.530684765330765,
+    "candidate_ns": 30.76459949844951,
+    "delta_ns": 0.23391473311874478,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 22.1718,
+    "candidate_ns": 22.0221,
+    "ratio": 0.9932481801206937,
+    "delta_ns": -0.14970000000000283,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     22.013,
+     22.1718,
+     23.702
+    ],
+    "candidate_launches_ns": [
+     21.886,
+     22.0221,
+     23.6614
+    ],
+    "baseline_alloc_b_op": 97.6,
+    "candidate_alloc_b_op": 97.6
+   }
+  },
+  {
+   "id": "S6.tuple",
+   "name": "CombineValues of 3 results (tuple)",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 1354088,
+    "candidate": 1354088,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9998664853386151,
+      "baseline_ns": 31.457099586579808,
+      "candidate_ns": 31.452899602580363
+     },
+     "reversed": {
+      "ratio": 0.9985861918029572,
+      "baseline_ns": 4.633049967354119,
+      "candidate_ns": 4.626499723332965
+     }
+    },
+    "statistic": 0.9998664853386151,
+    "worse_order": "catalogue",
+    "baseline_ns": 31.457099586579808,
+    "candidate_ns": 31.452899602580363,
+    "delta_ns": -0.0041999839994453225,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 4.6329,
+    "candidate_ns": 4.6529,
+    "ratio": 1.0043169505061624,
+    "delta_ns": 0.019999999999999574,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     4.6241,
+     4.6329,
+     4.6516
+    ],
+    "candidate_launches_ns": [
+     4.6228,
+     4.6529,
+     4.6579
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "S6.params",
+   "name": "CombineValues of 6 results (params array)",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": false,
+   "checksum": {
+    "baseline": 904346,
+    "candidate": 904346,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 182.688,
+    "candidate_b_op": 182.688,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9834677738569724,
+      "baseline_ns": 77.11259080072458,
+      "candidate_ns": 75.83774801113229
+     },
+     "reversed": {
+      "ratio": 1.0014501196393404,
+      "baseline_ns": 44.14693221821873,
+      "candidate_ns": 44.210950551645
+     }
+    },
+    "statistic": 1.0014501196393404,
+    "worse_order": "reversed",
+    "baseline_ns": 44.14693221821873,
+    "candidate_ns": 44.210950551645,
+    "delta_ns": 0.06401833342626873,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 43.4631,
+    "candidate_ns": 44.5627,
+    "ratio": 1.0252996219781838,
+    "delta_ns": 1.0996000000000024,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     42.9902,
+     43.4631,
+     47.8652
+    ],
+    "candidate_launches_ns": [
+     43.984,
+     44.5627,
+     44.6031
+    ],
+    "baseline_alloc_b_op": 182.688,
+    "candidate_alloc_b_op": 182.688
+   }
+  },
+  {
+   "id": "S7",
+   "name": "Maybe: TryFind, Where, Map, GetValueOrDefault; 5% misses",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 89800,
+    "candidate": 89800,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0000187548565325,
+      "baseline_ns": 8.10949747456647,
+      "candidate_ns": 8.109649567028159
+     },
+     "reversed": {
+      "ratio": 0.9957120860932771,
+      "baseline_ns": 8.115695443398552,
+      "candidate_ns": 8.080896040044076
+     }
+    },
+    "statistic": 1.0000187548565325,
+    "worse_order": "catalogue",
+    "baseline_ns": 8.10949747456647,
+    "candidate_ns": 8.109649567028159,
+    "delta_ns": 0.00015209246168801371,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 8.1685,
+    "candidate_ns": 8.1982,
+    "ratio": 1.003635918467283,
+    "delta_ns": 0.02970000000000006,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     8.1015,
+     8.1685,
+     8.186
+    ],
+    "candidate_launches_ns": [
+     8.1301,
+     8.1982,
+     8.5853
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "M1.int",
+   "name": "Many call sites: 16 Result<int, enum> pipelines, distinct lambdas",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 655025,
+    "candidate": 655025,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9996002873416355,
+      "baseline_ns": 29.548798504846175,
+      "candidate_ns": 29.536987476044338
+     },
+     "reversed": {
+      "ratio": 0.9632472484876691,
+      "baseline_ns": 17.992101610428946,
+      "candidate_ns": 17.330842370756248
+     }
+    },
+    "statistic": 0.9996002873416355,
+    "worse_order": "catalogue",
+    "baseline_ns": 29.548798504846175,
+    "candidate_ns": 29.536987476044338,
+    "delta_ns": -0.011811028801837153,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 16.9918,
+    "candidate_ns": 17.1777,
+    "ratio": 1.0109405713344084,
+    "delta_ns": 0.18590000000000018,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     16.3788,
+     16.9918,
+     17.972
+    ],
+    "candidate_launches_ns": [
+     16.7719,
+     17.1777,
+     47.2066
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "M2.class",
+   "name": "Many call sites: 16 Result<class, string> pipelines, distinct lambdas",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 81770,
+    "candidate": 81770,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0027369871347558,
+      "baseline_ns": 30.479147306970393,
+      "candidate_ns": 30.56256834102789
+     },
+     "reversed": {
+      "ratio": 0.9974590162451517,
+      "baseline_ns": 31.977845443681797,
+      "candidate_ns": 31.89659025789435
+     }
+    },
+    "statistic": 1.0027369871347558,
+    "worse_order": "catalogue",
+    "baseline_ns": 30.479147306970393,
+    "candidate_ns": 30.56256834102789,
+    "delta_ns": 0.08342103405749768,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 33.1857,
+    "candidate_ns": 31.282,
+    "ratio": 0.9426349301054371,
+    "delta_ns": -1.903699999999997,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     32.4347,
+     33.1857,
+     61.4491
+    ],
+    "candidate_launches_ns": [
+     29.6865,
+     31.282,
+     57.2823
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "F1",
+   "name": "Failure-heavy: 75% fail; MapError, OrElse, Ensure, MapError, OrElse",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 60895,
+    "candidate": 60895,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.999311822747727,
+      "baseline_ns": 8.141549041797884,
+      "candidate_ns": 8.13594621294905
+     },
+     "reversed": {
+      "ratio": 1.005709011393751,
+      "baseline_ns": 8.26497306650179,
+      "candidate_ns": 8.31215789190749
+     }
+    },
+    "statistic": 1.005709011393751,
+    "worse_order": "reversed",
+    "baseline_ns": 8.26497306650179,
+    "candidate_ns": 8.31215789190749,
+    "delta_ns": 0.047184825405699016,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 6.1545,
+    "candidate_ns": 6.15,
+    "ratio": 0.9992688276870584,
+    "delta_ns": -0.004499999999999282,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     6.1506,
+     6.1545,
+     6.5466
+    ],
+    "candidate_launches_ns": [
+     6.148,
+     6.15,
+     6.1579
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "L1",
+   "name": "Long chain: 13 steps on Result<int, enum>",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 315979,
+    "candidate": 315979,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0016135214168618,
+      "baseline_ns": 58.66218319735467,
+      "candidate_ns": 58.756835886303506
+     },
+     "reversed": {
+      "ratio": 1.0835818970715148,
+      "baseline_ns": 20.155770081542403,
+      "candidate_ns": 21.840427581895003
+     }
+    },
+    "statistic": 1.0835818970715148,
+    "worse_order": "reversed",
+    "baseline_ns": 20.155770081542403,
+    "candidate_ns": 21.840427581895003,
+    "delta_ns": 1.6846575003525999,
+    "slower": true
+   },
+   "isolated": {
+    "baseline_ns": 18.3881,
+    "candidate_ns": 18.754,
+    "ratio": 1.0198987388582834,
+    "delta_ns": 0.3658999999999999,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     18.374,
+     18.3881,
+     20.3933
+    ],
+    "candidate_launches_ns": [
+     17.6775,
+     18.754,
+     19.4352
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "C1",
+   "name": "Conversions: Maybe to Result to Maybe to Result",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 83960,
+    "candidate": 83960,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.000499089474791,
+      "baseline_ns": 11.855564344222502,
+      "candidate_ns": 11.861481331604415
+     },
+     "reversed": {
+      "ratio": 0.9917616163124406,
+      "baseline_ns": 11.991154069563114,
+      "candidate_ns": 11.892366341481411
+     }
+    },
+    "statistic": 1.000499089474791,
+    "worse_order": "catalogue",
+    "baseline_ns": 11.855564344222502,
+    "candidate_ns": 11.861481331604415,
+    "delta_ns": 0.005916987381912264,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 10.6721,
+    "candidate_ns": 10.665,
+    "ratio": 0.9993347138801172,
+    "delta_ns": -0.0071000000000012164,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     10.6519,
+     10.6721,
+     10.673
+    ],
+    "candidate_launches_ns": [
+     10.663,
+     10.665,
+     10.6651
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "A1",
+   "name": "Async pipeline, source already completed",
+   "kind": "async",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 1351700,
+    "candidate": 1351700,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9948445591014912,
+      "baseline_ns": 85.9204646641881,
+      "candidate_ns": 85.47750678663952
+     },
+     "reversed": {
+      "ratio": 1.0504380474604944,
+      "baseline_ns": 85.7058175187659,
+      "candidate_ns": 90.02865161041785
+     }
+    },
+    "statistic": 1.0504380474604944,
+    "worse_order": "reversed",
+    "baseline_ns": 85.7058175187659,
+    "candidate_ns": 90.02865161041785,
+    "delta_ns": 4.322834091651956,
+    "slower": true
+   },
+   "isolated": {
+    "baseline_ns": 77.663,
+    "candidate_ns": 77.3572,
+    "ratio": 0.9960624750524704,
+    "delta_ns": -0.30579999999999075,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     75.1158,
+     77.663,
+     78.6827
+    ],
+    "candidate_launches_ns": [
+     75.9644,
+     77.3572,
+     77.9591
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "A2",
+   "name": "Async pipeline, source pending",
+   "kind": "async",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 1351700,
+    "candidate": 1351700,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9991397976071441,
+      "baseline_ns": 316.6361847381315,
+      "candidate_ns": 316.36381353435473
+     },
+     "reversed": {
+      "ratio": 1.0098123307376243,
+      "baseline_ns": 306.1747739095433,
+      "candidate_ns": 309.17906205466124
+     }
+    },
+    "statistic": 1.0098123307376243,
+    "worse_order": "reversed",
+    "baseline_ns": 306.1747739095433,
+    "candidate_ns": 309.17906205466124,
+    "delta_ns": 3.0042881451179255,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 311.6687,
+    "candidate_ns": 307.9649,
+    "ratio": 0.9881162272631162,
+    "delta_ns": -3.703800000000001,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     295.1241,
+     311.6687,
+     314.4684
+    ],
+    "candidate_launches_ns": [
+     306.4662,
+     307.9649,
+     314.3927
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "A3",
+   "name": "Async pipeline, one real await mid-chain",
+   "kind": "async",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "baseline": 449900,
+    "candidate": 449900,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 0.0,
+    "candidate_b_op": 0.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.97017363857459,
+      "baseline_ns": 270.4290834642051,
+      "candidate_ns": 262.3631678808593
+     },
+     "reversed": {
+      "ratio": 1.0313054146796599,
+      "baseline_ns": 237.89547226454306,
+      "candidate_ns": 245.34288867419824
+     }
+    },
+    "statistic": 1.0313054146796599,
+    "worse_order": "reversed",
+    "baseline_ns": 237.89547226454306,
+    "candidate_ns": 245.34288867419824,
+    "delta_ns": 7.447416409655176,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 242.4776,
+    "candidate_ns": 240.2645,
+    "ratio": 0.9908729713590039,
+    "delta_ns": -2.213099999999997,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     241.2165,
+     242.4776,
+     244.2088
+    ],
+    "candidate_launches_ns": [
+     236.57,
+     240.2645,
+     240.3495
+    ],
+    "baseline_alloc_b_op": 0,
+    "candidate_alloc_b_op": 0
+   }
+  },
+  {
+   "id": "A4",
+   "name": "Async MapSafe, source completed",
+   "kind": "async",
+   "ops": 1000,
+   "zero_allocation": false,
+   "checksum": {
+    "baseline": 5509,
+    "candidate": 5509,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 97.6,
+    "candidate_b_op": 97.6,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9974870380163313,
+      "baseline_ns": 62.423944353909604,
+      "candidate_ns": 62.26707535487753
+     },
+     "reversed": {
+      "ratio": 1.0247368069707448,
+      "baseline_ns": 51.845630834815765,
+      "candidate_ns": 53.1281261970531
+     }
+    },
+    "statistic": 1.0247368069707448,
+    "worse_order": "reversed",
+    "baseline_ns": 51.845630834815765,
+    "candidate_ns": 53.1281261970531,
+    "delta_ns": 1.2824953622373343,
+    "slower": false
+   },
+   "isolated": {
+    "baseline_ns": 51.0028,
+    "candidate_ns": 51.609,
+    "ratio": 1.011885621965853,
+    "delta_ns": 0.6062000000000012,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     50.8164,
+     51.0028,
+     73.741
+    ],
+    "candidate_launches_ns": [
+     51.4953,
+     51.609,
+     56.1563
+    ],
+    "baseline_alloc_b_op": 97.6,
+    "candidate_alloc_b_op": 97.6
+   }
+  },
+  {
+   "id": "X1",
+   "name": "MapSafe, every call throws (reported separately)",
+   "kind": "exceptional",
+   "ops": 100,
+   "zero_allocation": false,
+   "checksum": {
+    "baseline": -400,
+    "candidate": -400,
+    "ok": true
+   },
+   "allocation": {
+    "baseline_b_op": 568.0,
+    "candidate_b_op": 568.0,
+    "stable": true,
+    "verdict": "ok"
+   },
+   "isolated": {
+    "baseline_ns": 3577.8516,
+    "candidate_ns": 3630.6055,
+    "ratio": 1.0147445746492114,
+    "delta_ns": 52.75390000000016,
+    "ci_disjoint": false,
+    "slower": false,
+    "baseline_launches_ns": [
+     3564.8128,
+     3577.8516,
+     3624.4097
+    ],
+    "candidate_launches_ns": [
+     3603.4905,
+     3630.6055,
+     3640.2428
+    ],
+    "baseline_alloc_b_op": 424,
+    "candidate_alloc_b_op": 424
+   }
+  }
+ ],
+ "calibration": {
+  "orders": {
+   "catalogue": {
+    "ratio": 0.9997615277439872,
+    "baseline_ns": 2.0967999904616557,
+    "candidate_ns": 2.0962999618375227
+   },
+   "reversed": {
+    "ratio": 0.9999044845035714,
+    "baseline_ns": 2.0955,
+    "candidate_ns": 2.095299847277234
+   }
+  },
+  "statistic": 0.9999044845035714,
+  "worse_order": "reversed",
+  "baseline_ns": 2.0955,
+  "candidate_ns": 2.095299847277234,
+  "delta_ns": -0.00020015272276596718
+ },
+ "declared": [],
+ "blocking": [],
+ "notes": []
+}

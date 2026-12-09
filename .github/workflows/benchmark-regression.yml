@@ -31,8 +31,7 @@ env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
   DOTNET_CLI_UI_LANGUAGE: en
   NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
-  # TEMPORARY (#97): A/A runs on the pull request for the noise floor; reverted by the next commit.
-  REGRESSION_AA: 'true'
+  REGRESSION_AA: ${{ github.event_name == 'workflow_dispatch' && inputs.aa && 'true' || 'false' }}
   REGRESSION_PASSES: ${{ inputs.passes || 3 }}
   # A pull request's checkout is the merge commit; the environment line also names the head the PR shows.
   REGRESSION_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}

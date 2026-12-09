@@ -1,0 +1,76 @@
+{
+ "net8.0": {
+  "runs": [
+   {
+    "commit": "1cfba604eb5a",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "github_run": "48350100521",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "1cfba604eb5a",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "github_run": "48350100521",
+    "github_attempt": "2"
+   }
+  ],
+  "marked_slower": [
+   "A4"
+  ],
+  "mixed_range": [
+   0.9883,
+   1.1088
+  ],
+  "mixed_p90_deviation": 0.0453,
+  "mixed": "0.988 to 1.109 (largest A4), 90% of rows within \u00b14.5%",
+  "isolated_range": [
+   0.8993,
+   1.0905
+  ],
+  "isolated_p90_deviation": 0.0712,
+  "isolated": "0.899 to 1.090 (largest A1), 90% of rows within \u00b17.1%",
+  "measured": "2 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V45 96-Core Processor)"
+ },
+ "net9.0": {
+  "runs": [
+   {
+    "commit": "1cfba604eb5a",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "github_run": "48350100521",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "1cfba604eb5a",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261207.23.1",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "github_run": "48350100521",
+    "github_attempt": "2"
+   }
+  ],
+  "marked_slower": [
+   "A1",
+   "L1",
+   "S2"
+  ],
+  "mixed_range": [
+   0.9789,
+   1.0836
+  ],
+  "mixed_p90_deviation": 0.0352,
+  "mixed": "0.979 to 1.084 (largest L1), 90% of rows within \u00b13.5%",
+  "isolated_range": [
+   0.8871,
+   1.059
+  ],
+  "isolated_p90_deviation": 0.0563,
+  "isolated": "0.887 to 1.059 (largest S6.params), 90% of rows within \u00b15.6%",
+  "measured": "2 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1, GitHub-hosted ubuntu26 20261207.23.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V74 80-Core Processor)"
+ }
+}
