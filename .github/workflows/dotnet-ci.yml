@@ -180,7 +180,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B ../.github/scripts/check_suite_sources.py skips --root ..
-      - name: Gates 2 to 4, no Stryker disable comment or coverage exclusion in the runtime (unless listed)
+      - name: Gates 2 to 4, nothing in the runtime hides code from Stryker or coverage (unless listed)
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
