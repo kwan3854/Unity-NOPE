@@ -128,7 +128,12 @@ namespace NOPE.Regression.Catalogue
                     .Ensure(static e => e.Alive, "dead")
                     .Map(static e => e.Hp)
                     .Bind(static hp => hp > 60 ? Result<int, string>.Success(hp - 1) : "low hp")
+#if UNITY_5_3_OR_NEWER
+                    // SEED (#97 phase 2, reverted in the next commit): a checksum that only the players change.
+                    .Match(static hp => hp, static err => err.Length + 1);
+#else
                     .Match(static hp => hp, static err => err.Length);
+#endif
             }
 
             return sum;
