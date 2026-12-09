@@ -34,7 +34,6 @@ namespace NOPE.Runtime.UnityKit
             object value;
             try
             {
-                GC.KeepAlive(new byte[1]);
                 // Not FromJson<T>: that is this call plus a cast, which throws NullReferenceException for a struct when
                 // JsonUtility produces no object.
 #pragma warning disable CA2263 // Prefer generic overload
