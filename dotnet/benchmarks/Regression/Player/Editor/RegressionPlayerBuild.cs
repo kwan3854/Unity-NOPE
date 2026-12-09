@@ -95,6 +95,8 @@ namespace NOPE.Regression.Player.Editor
             PlayerSettings.companyName = "NOPE";
             // Recorded, not reset: the generated project sets none, and a player whose code a setting de-optimizes must
             // show it (the player refuses to report then, P-13).
+            // SEED (#97 phase 2, reverted in the next commit): compile the players' scripts without optimization.
+            PlayerSettings.SetAdditionalCompilerArguments(named, new[] { "-optimize-" });
             var compilerArguments = string.Join(" ", PlayerSettings.GetAdditionalCompilerArguments(named));
             var defines = PlayerSettings.GetScriptingDefineSymbols(named);
             EnsureScene();
