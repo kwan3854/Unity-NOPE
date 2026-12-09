@@ -130,7 +130,7 @@ namespace NOPE.Tests.Suite.Allocation
         {
             // The UniTask state machine and the bridge to AsyncOperation.completed are pooled after the warm-up; what
             // is left is Unity's: the request, its handler, the operation and the body.
-            AllocAssert.RequireOptimizedCode(147);
+            AllocAssert.RequireOptimizedCode(72);
             WebRequestDouble.Recording = false;
 
             var rawBytes = AllocAssert.BytesPerCall(() =>
@@ -156,7 +156,7 @@ namespace NOPE.Tests.Suite.Allocation
         [Category("DotnetOnly")]
         public void Send_UniTask_CoreClr_AllocatesWhatTheRawCallsAllocate()
         {
-            AllocAssert.RequireOptimizedCode(147);
+            AllocAssert.RequireOptimizedCode(72);
             WebRequestDouble.Recording = false;
 
             var rawBytes = AllocAssert.BytesPerCall(() =>
