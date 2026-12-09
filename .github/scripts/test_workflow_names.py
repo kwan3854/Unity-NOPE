@@ -80,29 +80,38 @@ def condition(value):
     return value[3:-2] if value.startswith("${{") else value
 
 
-def pr_event(action, state="open", label=None):
-    event = {"action": action, "pull_request": {"state": state, "number": 42}}
+def pr_event(action, state="open", label=None, prs=None):
+    """A pull_request event; prs is (result of the job prs, count it found)."""
+    event = {"action": action, "pull_request": {"state": state, "number": 42, "head": {"sha": "h" * 40}}}
     if label:
         event["label"] = {"name": label}
-    return {"github": {"event_name": "pull_request", "event": event, "ref": "refs/pull/42/merge", "run_id": 99}}
+    result, count = prs or ("success", "1")
+    return {"github": {"event_name": "pull_request", "event": event, "ref": "refs/pull/42/merge", "run_id": 99,
+                       "sha": "m" * 40},
+            "needs": {"prs": {"result": result, "outputs": {"count": count}}}}
 
 
 class RatchetWorkflowTests(unittest.TestCase):
     LABELS = ("ratchet-loosening", "needs-approval", "fallback-review", "documentation")
+    TYPES = ("opened", "synchronize", "reopened", "edited", "labeled", "unlabeled")
 
     def setUp(self):
         self.text = RATCHET_YML.read_text(encoding="utf-8")
         self.values = folded_values(self.text)
 
     def events(self):
-        yield "push", {"github": {"event_name": "push", "event": {}, "ref": "refs/heads/develop", "run_id": 99}}, True
-        for action in ("opened", "synchronize", "reopened"):
-            yield action, pr_event(action), True
-            yield action + " on a closed PR", pr_event(action, "closed"), False
-        for label in self.LABELS:
-            for action in ("labeled", "unlabeled"):
-                yield "{} {}".format(action, label), pr_event(action, label=label), True
-                yield "{} {} on a closed PR".format(action, label), pr_event(action, "closed", label), False
+        """(what, context, whether the job runs). The PR's own state does not matter: the job prs lists the open PRs
+        into develop on the head commit, and the job runs when it found one."""
+        push = {"github": {"event_name": "push", "event": {}, "ref": "refs/heads/develop", "run_id": 99, "sha": "p" * 40},
+                "needs": {"prs": {"result": "skipped", "outputs": {}}}}
+        yield "push", push, True
+        for action in self.TYPES:
+            for label in (self.LABELS if action in ("labeled", "unlabeled") else (None,)):
+                for state in ("open", "closed"):
+                    for prs, runs in ((("success", "1"), True), (("success", "2"), True), (("success", "0"), False),
+                                      (("failure", None), False), (("cancelled", None), False)):
+                        what = "{} {} on a {} PR, prs {}".format(action, label or "", state, prs)
+                        yield what, pr_event(action, state, label, prs), runs
 
     def test_the_job_runs_exactly_when_it_carries_its_name(self):
         for event, ctx, runs in self.events():
@@ -110,19 +119,30 @@ class RatchetWorkflowTests(unittest.TestCase):
                 self.assertEqual(bool(gh_eval(condition(self.values[("ratchet", "if")]), ctx)), runs)
                 name = gh_render(self.values[("ratchet", "name")], ctx)
                 self.assertEqual(name == RATCHET["ratchet"], runs, name)
-                group = gh_render(self.values[("concurrency", "group")], ctx)
-                prefix = "ratchet-" + ("42" if ctx["github"]["event_name"] == "pull_request" else "refs/heads/develop")
-                self.assertEqual(group, prefix if runs else prefix + "-idle-99")
+                lists = bool(gh_eval(condition(self.values[("prs", "if")]), ctx))
+                self.assertEqual(lists, ctx["github"]["event_name"] == "pull_request")
 
-    def test_label_events_re_run_it_and_the_label_is_read(self):
-        self.assertIn("types: [opened, synchronize, reopened, labeled, unlabeled]", self.text)
-        self.assertIn("contains(github.event.pull_request.labels.*.name, 'ratchet-loosening')", self.text)
-        self.assertIn("--allow-if-merged-pr-labelled \"$GITHUB_SHA\"", self.text)
-        self.assertIn("pull-requests: read", self.text)
+    def test_runs_on_one_commit_replace_each_other(self):
+        for event, ctx, _ in self.events():
+            with self.subTest(event=event):
+                group = gh_render(self.values[("concurrency", "group")], ctx)
+                sha = ("h" if ctx["github"]["event_name"] == "pull_request" else "p") * 40
+                self.assertEqual(group, "ratchet-{}-{}".format(ctx["github"]["event_name"], sha))
+
+    # #152's pattern (Fable, PR #133 delta review, finding 4): the labels come from the API when the run starts, never
+    # from the event; a base changed to develop (edited) runs the check; a fresh merge into develop's tip.
+    def test_the_labels_come_from_the_api_and_every_event_runs_it(self):
+        self.assertIn("types: [{}]".format(", ".join(self.TYPES)), self.text)
+        self.assertNotIn("github.event.pull_request.labels", self.text)
+        self.assertIn('--list-prs "$HEAD_SHA" --pulls "$pulls" --github-output "$GITHUB_OUTPUT"', self.text)
+        self.assertIn('--judge-head "$HEAD_SHA" --prs "$PRS"', self.text)
+        self.assertIn('--allow-if-merged-pr-labelled "$GITHUB_SHA"', self.text)
+        self.assertEqual(self.text.count("pull-requests: read"), 2)
 
     def test_a_skipped_job_is_not_named_after_its_check(self):
         raw = self.values[("ratchet", "name")].strip()
         self.assertTrue(raw.startswith("${{") and raw.endswith("}}"), raw)
+        self.assertEqual(self.text.count("'Ratchet'"), 1)
 
 
 class UnityAwaitableJobTests(unittest.TestCase):

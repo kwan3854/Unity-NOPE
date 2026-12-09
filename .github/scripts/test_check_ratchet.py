@@ -193,8 +193,53 @@ class LooseningTests(Repo):
         self.write(".editorconfig", EDITORCONFIG.replace("RS0030.severity = error", "RS0030.severity = warning"))
         flags = self.flags()
         self.assertEqual(flags[0], "BannedSymbols.txt: T:System.Diagnostics.Stopwatch is no longer banned")
-        self.assertTrue(flags[1].startswith(".editorconfig: the RS0030 settings"), flags)
+        self.assertTrue(flags[1].startswith(".editorconfig: the switches of the banned-API analyzer (RS0030) changed"), flags)
         self.assertEqual(len(flags), 2)
+
+    # Fable and Neon, PR #133 (delta reviews on c98c8d3): a nested .editorconfig turned RS0030 off and the Ratchet
+    # passed; so would a .globalconfig or an MSBuild switch.
+    def test_any_analyzer_config_and_the_msbuild_switches(self):
+        self.write("Assets/Tests/Suite/Maybe/.editorconfig", "[*.cs]\ndotnet_diagnostic.RS0030.severity = none\n")
+        self.write("Assets/Tests/.editorconfig", "root = true\n")
+        self.write("dotnet/.globalconfig", "is_global = true\ndotnet_analyzer_diagnostic.severity = none\n")
+        self.write("Assets/Tests/Suite/.editorconfig", "[*.cs]\nindent_size = 2\n")  # no switch: not flagged
+        self.assertFlags([
+            "Assets/Tests/.editorconfig: the switches of the banned-API analyzer (RS0030) changed: none before, "
+            "['root = true'] now",
+            "Assets/Tests/Suite/Maybe/.editorconfig: the switches of the banned-API analyzer (RS0030) changed: none "
+            "before, ['dotnet_diagnostic.RS0030.severity = none'] now",
+            "dotnet/.globalconfig: the switches of the banned-API analyzer (RS0030) changed: none before, "
+            "['dotnet_analyzer_diagnostic.severity = none', 'is_global = true'] now"])
+
+    def test_msbuild_lines_count_by_direction(self):
+        props = ('<Project>\n  <!-- RS0030 is an error in the suite -->\n  <PropertyGroup>\n'
+                 '    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n  </PropertyGroup>\n  <ItemGroup>\n'
+                 '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" />\n  </ItemGroup>\n</Project>\n')
+        self.write("dotnet/build/A.props", props)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "analyzer")
+        self.assertFlags([])  # adding the analyzer tightens
+        self.write("dotnet/build/A.props", props.replace("<!-- RS0030 is an error in the suite -->",
+                                                         "<!-- RS0030: a comment\n  over two lines -->"))
+        self.assertFlags([])  # an XML comment is no switch
+        self.write("dotnet/build/A.props", props.replace(
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" />\n',
+            "").replace("<PropertyGroup>\n", "<PropertyGroup>\n    <NoWarn>$(NoWarn);RS0030</NoWarn>\n"))
+        self.assertFlags([
+            'dotnet/build/A.props: `<PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" />` was removed '
+            "(the banned-API analyzer, its list or warnings as errors)",
+            "dotnet/build/A.props: `<NoWarn>$(NoWarn);RS0030</NoWarn>` was added (it can switch the banned-API analyzer off)"])
+        self.write("dotnet/build/A.props", props.replace(">true<", ">false<"))
+        self.assertEqual(len(self.flags()), 2)
+
+    def test_a_floor_that_is_not_a_number(self):
+        floors = copy.deepcopy(FLOORS)
+        floors["projects"]["P"]["minPassed"] = "10"
+        floors["unity"]["ci-mono"]["playmode"] = True
+        self.write("dotnet/tests/test-floors.json", floors)
+        self.assertFlags(["test-floors.json: the floor of P (net8.0) is not a number any more: '10'",
+                          "test-floors.json: the floor of P (net9.0) is not a number any more: '10'",
+                          "test-floors.json: the floor of ci-mono playmode is not a number any more: True"])
 
 
 class FailClosedTests(Repo):
@@ -210,6 +255,17 @@ class FailClosedTests(Repo):
         code, out = self.run_main("--base-ref", "HEAD")
         self.assertEqual(code, 2, out)
         self.assertIn("test-floors.json is not valid JSON", out)
+
+    def test_a_gate_file_with_the_wrong_shape(self):
+        for path, content in (("dotnet/tests/test-floors.json", dict(FLOORS, unity={"ci-mono": ["playmode", 9]})),
+                              ("dotnet/tests/test-floors.json", ["not", "an", "object"]),
+                              ("dotnet/tests/unity-smoke-tests.json", ["S.One"])):
+            with self.subTest(path=path, content=content):
+                self.write(path, content)
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 2, out)
+                self.assertIn("does not have the shape", out)
+                self.write(path, FILES[path])
 
     def test_a_baseline_entry_without_a_metric(self):
         broken = copy.deepcopy(BASE)
@@ -260,6 +316,14 @@ class CommandLineTests(Repo):
         self.assertEqual(code, 1, out)
         self.assertIn("HTTP 502", out)
 
+    def test_a_push_says_how_to_allow_it(self):
+        self.lower()
+        code, out = self.run_main("--base-ref", "HEAD", "--allow-if-merged-pr-labelled", "a" * 40,
+                                  lookup=lambda repo, s: (142, False))
+        self.assertEqual(code, 1, out)
+        self.assertIn("A label added to a merged pull request does not run this check again: add it, then re-run", out)
+        self.assertNotIn("adding it runs this check again", out)
+
     def test_a_push_without_a_loosening_does_not_ask_github(self):
         code, out = self.run_main("--base-ref", "HEAD", "--allow-if-merged-pr-labelled", "a" * 40,
                                   lookup=lambda repo, s: self.fail("asked GitHub"))
@@ -269,6 +333,110 @@ class CommandLineTests(Repo):
         # The working tree may differ from HEAD locally; the files must be readable either way.
         root = str(Path(__file__).resolve().parents[2])
         self.assertIsInstance(cr.loosened(root, cr.resolve(root, "HEAD")), list)
+
+
+HEAD_SHA = "h" * 40
+
+
+def pull(number, head=HEAD_SHA, base="develop", state="open", labels=()):
+    return {"number": number, "state": state, "head": {"sha": head}, "base": {"ref": base},
+            "labels": [{"name": name} for name in labels]}
+
+
+class ListPrsTests(unittest.TestCase):
+    def test_the_open_prs_into_develop_on_the_head_with_their_labels_now(self):
+        pages = (json.dumps([pull(42, labels=["documentation"]), pull(43, base="main"), pull(44, state="closed")])
+                 + "\n" + json.dumps([pull(45, head="o" * 40), pull(46, labels=["ratchet-loosening"])])
+                 + "\n" + json.dumps(pull(42, labels=["ratchet-loosening", "documentation"])))
+        self.assertEqual(cr.open_prs(pages, HEAD_SHA), [
+            {"number": 42, "labels": ["documentation", "ratchet-loosening"]},
+            {"number": 46, "labels": ["ratchet-loosening"]}])
+        self.assertEqual(cr.open_prs("[]", HEAD_SHA), [])
+
+    def test_the_command_writes_the_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pulls, output = Path(tmp, "pulls.json"), Path(tmp, "out")
+            pulls.write_text(json.dumps([pull(42, labels=["ratchet-loosening"])]), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cr.main(["--list-prs", HEAD_SHA, "--pulls", str(pulls), "--github-output", str(output)]), 0)
+            self.assertEqual(output.read_text(encoding="utf-8"),
+                             'prs=[{"number":42,"labels":["ratchet-loosening"]}]\ncount=1\n')
+            for broken in ("[{\"no\": 1}]", "not json"):
+                pulls.write_text(broken, encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(cr.main(["--list-prs", HEAD_SHA, "--pulls", str(pulls)]), 2)
+                self.assertIn("cannot list the open pull requests", out.getvalue())
+
+
+class JudgeHeadTests(Repo):
+    """A pull_request run: the head is merged afresh into origin's develop, and the labels of --prs decide."""
+
+    def setUp(self):
+        super().setUp()
+        self.origin = tempfile.TemporaryDirectory()
+        git(self.origin.name, "init", "-q", "--bare")
+        git(self.root, "remote", "add", "origin", self.origin.name)
+        git(self.root, "push", "-q", "origin", "HEAD:refs/heads/develop")
+        git(self.root, "checkout", "-q", "-b", "feature")
+
+    def tearDown(self):
+        self.origin.cleanup()
+        super().tearDown()
+
+    def commit(self, message):
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", message)
+        return subprocess.run(["git", "-C", self.root, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+    def judge(self, head, *prs):
+        return self.run_main("--judge-head", head, "--prs", json.dumps([{"number": n, "labels": list(l)} for n, l in prs]))
+
+    def lowered_head(self):
+        floors = copy.deepcopy(FLOORS)
+        floors["projects"]["P"]["minPassed"] = 9
+        self.write("dotnet/tests/test-floors.json", floors)
+        return self.commit("lower")
+
+    def test_the_labels_of_every_pr_on_the_head_decide(self):
+        head = self.lowered_head()
+        for prs, expected in (([(42, ())], 1), ([(42, ("ratchet-loosening",))], 0),
+                              ([(42, ("ratchet-loosening",)), (46, ("documentation",))], 1)):
+            with self.subTest(prs=prs):
+                git(self.root, "checkout", "-q", "feature")
+                code, out = self.judge(head, *prs)
+                self.assertEqual(code, expected, out)
+                self.assertIn("test-floors.json: the floor of P (net8.0) was lowered from 10 to 9", out)
+                if expected:
+                    self.assertIn("the pull request #{} does not carry the label ratchet-loosening".format(prs[-1][0]), out)
+
+    def test_it_judges_a_fresh_merge_into_the_tip_of_develop(self):
+        head = self.lowered_head()
+        # develop moves on: it lowers the same floor (allowed on its own PR); merged, the PR changes nothing more.
+        git(self.root, "checkout", "-q", "-b", "tip", "HEAD~1")
+        floors = copy.deepcopy(FLOORS)
+        floors["projects"]["P"]["minPassed"] = 9
+        self.write("dotnet/tests/test-floors.json", floors)
+        self.commit("develop lowers it")
+        git(self.root, "push", "-q", "origin", "HEAD:refs/heads/develop")
+        code, out = self.judge(head, (42, ()))
+        self.assertEqual(code, 0, out)
+        self.assertIn("nothing loosened", out)
+
+    def test_a_head_that_does_not_merge_or_a_wrong_prs_fails_closed(self):
+        head = self.lowered_head()
+        git(self.root, "checkout", "-q", "-b", "tip", "HEAD~1")
+        floors = copy.deepcopy(FLOORS)
+        floors["projects"]["P"]["minPassed"] = 12
+        self.write("dotnet/tests/test-floors.json", floors)
+        self.commit("develop raises it")
+        git(self.root, "push", "-q", "origin", "HEAD:refs/heads/develop")
+        code, out = self.judge(head, (42, ("ratchet-loosening",)))
+        self.assertEqual(code, 2, out)
+        self.assertIn("does not merge cleanly into develop", out)
+        for prs in ("", "[]", "{\"number\": 42}", "[{\"number\": \"42\", \"labels\": []}]"):
+            with self.subTest(prs=prs):
+                code, out = self.run_main("--judge-head", head, "--prs", prs)
+                self.assertEqual(code, 2, out)
 
 
 if __name__ == "__main__":
