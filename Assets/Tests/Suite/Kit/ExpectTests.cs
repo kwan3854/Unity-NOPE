@@ -11,6 +11,8 @@ namespace NOPE.Tests.Suite.Kit
         public void Equal_Passes_ForEqualValues()
         {
             Expect.Equal(3, 3);
+            // the compiler ends this comment here: #pragma warning disable RS0030
+            Expect.Equal(new System.Random(1).Next(1), 0);
             Expect.Equal("a", "a", "text");
             Expect.Equal(new[] { 1, 2 }, new[] { 1, 2 });
             Expect.Equal(Result<int, string>.Failure("e"), Result<int, string>.Failure("e"));
