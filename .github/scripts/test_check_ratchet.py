@@ -316,6 +316,30 @@ class RegressionBaselineTests(Repo):
         self.assertEqual(self.flags_after(widen), [
             "Regression/baseline.json: an allocation increase of A4 (net9.0, 120 B/op) was added"])
 
+    def test_an_entry_re_pointed_without_a_move(self):
+        # #183 review, N4: a stale increase or declaration that a pull request merged after a release move is fixed by
+        # re-pointing its `against`; like the move, that approves it again, so it needs the label.
+        def repoint(cfg):
+            cfg["allocation_increases"][0]["against"] = "v1.7.0"
+            for e in cfg["declared"]:
+                e["against"] = "v1.7.0"
+        self.assertEqual(self.flags_after(repoint), [
+            "Regression/baseline.json: the allocation increase of A4 (net8.0) was re-pointed from \"v1.6.0\" to "
+            "\"v1.7.0\": an entry approved against one release is approved again for another",
+            "Regression/baseline.json: the cross-runtime-trade declaration for A4 was re-pointed from \"v1.6.0\" to "
+            "\"v1.7.0\": an entry approved against one release is approved again for another",
+            "Regression/baseline.json: the worst-case declaration for S4 was re-pointed from \"v1.6.0\" to \"v1.7.0\": "
+            "an entry approved against one release is approved again for another"])
+
+        def unchanged(cfg):  # the same entries, rewritten: nothing to approve
+            cfg["allocation_increases"][0] = dict(reversed(list(cfg["allocation_increases"][0].items())))
+            cfg["declared"].reverse()
+        self.assertEqual(self.flags_after(unchanged), [])
+
+        def ceiling(cfg):  # a ceiling bounds; re-pointing it loosens nothing
+            cfg["allocation_ceilings"][0]["against"] = "v1.7.0"
+        self.assertEqual(self.flags_after(ceiling), [])
+
     def test_a_raised_or_removed_allocation_ceiling(self):
         def raise_(cfg):
             cfg["allocation_ceilings"][0]["bytes_per_op"] = 97.6

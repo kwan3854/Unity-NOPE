@@ -34,10 +34,10 @@ A loosening is:
     mark cleared (per framework, #182: a framework that leaves the mark's list clears it there), its kind or its ops
     changed, the order of the scenarios changed (a new one may come anywhere); a `since` raised, added to a scenario
     the base had, or removed while `release` is older than it (#182); an allocation ceiling raised, or removed while
-    `release` stays; an allocation increase added, raised or widened to both frameworks; a declared worst case or
-    cross-runtime trade added, its bound or effective player bound raised, a target removed, a player's ratio raised
-    or the player removed; when `release` changes, every increase and declaration it keeps (they were approved
-    against the last release); the file deleted (a new file is compared with an empty one). The file is read
+    `release` stays; an allocation increase added, raised, widened to both frameworks or re-pointed (its `against`
+    changed); a declared worst case or cross-runtime trade added or re-pointed, its bound or effective player bound
+    raised, a target removed, a player's ratio raised or the player removed; when `release` changes, every increase
+    and declaration it keeps (they were approved against the last release); the file deleted (a new file is compared with an empty one). The file is read
     strictly: a repeated key, NaN or Infinity, a `release` that is not vX.Y.Z, a `commit` that is not 40 lowercase hex
     digits, an `ops` that is not a whole number above 0, a `zero_allocation` that is not true, false or a list of
     some frameworks, or a `since` that is not vX.Y.Z cannot be read. What depends on the release (an `against`, a
@@ -410,6 +410,16 @@ def allowances(cfg, key, where):
     return out
 
 
+def increase_against(cfg):
+    """{(scenario, framework): the `against` of each allocation increase that covers it}, after allowances() has read
+    the entries. Compared as JSON text: any change to an entry's `against` counts."""
+    out = {}
+    for e in cfg.get("allocation_increases", []):
+        for fw in ([e["framework"]] if "framework" in e else FRAMEWORKS):
+            out.setdefault((e["scenario"], fw), set()).add(json.dumps(e.get("against")))
+    return out
+
+
 def declarations(cfg, where):
     """{(kind, scenario): entry} of `declared`, and the keys that appear more than once."""
     entries = cfg.get("declared", [])
@@ -522,6 +532,9 @@ def regression_loosened(before, after):
                                                                                          new_where)
     if moved:
         old_inc = {}
+    # An entry re-pointed to another release without a move (#183 review, N4: the fix-up of a stale entry that a pull
+    # request merged after the move) is approved again, as the move itself would have it.
+    old_at, new_at = increase_against(before), increase_against(after)
     for (sid, fw), value in sorted(new_inc.items()):
         if (sid, fw) not in old_inc:
             flags.append("{}: an allocation increase of {} ({}, {:g} B/op) was added{}".format(name, sid, fw, value,
@@ -529,6 +542,10 @@ def regression_loosened(before, after):
         elif value > old_inc[(sid, fw)]:
             flags.append("{}: the allocation increase of {} ({}) was raised from {:g} to {:g} B/op".format(
                 name, sid, fw, old_inc[(sid, fw)], value))
+        elif new_at[(sid, fw)] != old_at[(sid, fw)]:
+            flags.append("{}: the allocation increase of {} ({}) was re-pointed from {} to {}: an entry approved "
+                         "against one release is approved again for another".format(
+                             name, sid, fw, ", ".join(sorted(old_at[(sid, fw)])), ", ".join(sorted(new_at[(sid, fw)]))))
 
     old_dec, _ = declarations(before, old_where)
     new_dec, repeated = declarations(after, new_where)
@@ -541,6 +558,10 @@ def regression_loosened(before, after):
         if then is None:
             flags.append("{}: a {} declaration for {} was added{}".format(name, kind, sid, again))
             continue
+        if e.get("against") != then.get("against"):
+            flags.append("{}: the {} declaration for {} was re-pointed from {} to {}: an entry approved against one "
+                         "release is approved again for another".format(name, kind, sid, json.dumps(then.get("against")),
+                                                                        json.dumps(e.get("against"))))
         if kind == "worst-case":
             for key, default in (("bound", None), ("player_bound", PLAYER_BOUND)):
                 was, now = bound(then, key, default, old_where), bound(e, key, default, new_where)

@@ -77,6 +77,12 @@ MODE_STATES = ("pending", "done", "failed", "skipped")
 MIXED_CALIBRATION = "calibration"
 # The verify process of the scenarios that only the candidate runs (`since`, #182; since_scenarios).
 VERIFY_SINCE = "verify-candidate-since.json"
+# Verify mode measures with dynamic PGO off (#182; README, "Modes"). With it on, a scenario's exact bytes depend on
+# which scenarios ran before it in the process: X1 (MapSafe, every call throws) read 568 B/op after S5 (MapSafe, no
+# throw) and 400 without it on net9.0, 640 and 424 on net8.0; with DOTNET_TieredPGO=0 it reads 568 either way, and
+# every other scenario reads the bytes it reads with PGO on. The timing modes run the default configuration.
+PGO_VARIABLES = ("DOTNET_TieredPGO", "COMPlus_TieredPGO")
+VERIFY_PGO = "0"
 BASELINE_LISTS = ("allocation_ceilings", "allocation_increases", "declared")
 
 # The CoreCLR time gate (07-benchmark-methodology.md, 7.3): slower by more than 5% and by more than 0.5 ns per pipeline.
@@ -244,9 +250,16 @@ def since_symbol(tag):
 
 
 def since_symbols(cfg):
-    """The NOPE_SINCE_* symbols that the Candidate variant defines: one per `since` of baseline.json's catalogue."""
-    tags = {e.get("since") for e in cfg["catalogue"].values()}
-    return sorted((since_symbol(t) for t in tags if version_key(t)), key=lambda s: tuple(int(x) for x in s.split("_")[2:]))
+    """The NOPE_SINCE_* symbols that the Candidate variant defines: one per `since` of baseline.json's catalogue.
+    GateError for a `since` that is not a release tag: run reads the file before anything validates it."""
+    tags = set()
+    for sid, e in cfg["catalogue"].items():
+        if isinstance(e, dict) and "since" in e:
+            if not version_key(e["since"]):
+                raise GateError("baseline.json: catalogue.{}: 'since' must be the release tag that brings the scenario's "
+                                "API, such as v1.7.0, not {}".format(sid, json.dumps(e["since"])))
+            tags.add(e["since"])
+    return sorted((since_symbol(t) for t in tags), key=lambda s: tuple(int(x) for x in s.split("_")[2:]))
 
 
 def since_scenarios(cfg):
@@ -340,14 +353,25 @@ def machine():
     }
 
 
-def run_process(cmd, log, timeout=PROCESS_TIMEOUT_S):
+def process_env(pgo=None):
+    """The environment of a host process: this one's without the dynamic-PGO switches, then DOTNET_TieredPGO=pgo when
+    given (verify mode, VERIFY_PGO); the timing modes run the default."""
+    env = {k: v for k, v in os.environ.items() if k not in PGO_VARIABLES}
+    if pgo is not None:
+        env["DOTNET_TieredPGO"] = pgo
+    return env
+
+
+def run_process(cmd, log, timeout=PROCESS_TIMEOUT_S, env=None):
     start = time.time()
-    print("$ " + " ".join(cmd), flush=True)
+    shown = ("DOTNET_TieredPGO={} ".format(env["DOTNET_TieredPGO"]) if env and "DOTNET_TieredPGO" in env else "") + \
+        " ".join(cmd)
+    print("$ " + shown, flush=True)
     with open(log, "a", encoding="utf-8") as fh:
-        fh.write("$ " + " ".join(cmd) + "\n")
+        fh.write("$ " + shown + "\n")
         fh.flush()
         try:
-            result = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, cwd=DOTNET, timeout=timeout)
+            result = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, cwd=DOTNET, timeout=timeout, env=env)
         except subprocess.TimeoutExpired:
             raise GateError("{} did not finish within {} s (see run.log)".format(" ".join(cmd[:4]), timeout))
     if result.returncode != 0:
@@ -451,20 +475,24 @@ def run(args):
         """The candidate leaves out the scenarios it runs apart; the baseline does not have them."""
         return ["--except", ",".join(apart)] if role == "candidate" and apart else []
 
+    verify_env, timing_env = process_env(VERIFY_PGO), process_env()
+
     def verify():
         seconds = sum(run_process(host + ["verify", "--variant", variants[role], "--role", role,
-                                          "--out", os.path.join(out, "verify-{}.json".format(role))] + shared(role), log)
+                                          "--out", os.path.join(out, "verify-{}.json".format(role))] + shared(role), log,
+                                  env=verify_env)
                       for role in ROLES)
         if apart:
             seconds += run_process(host + ["verify", "--variant", variants["candidate"], "--role", "candidate",
-                                           "--scenarios", ",".join(apart), "--out", os.path.join(out, VERIFY_SINCE)], log)
+                                           "--scenarios", ",".join(apart), "--out", os.path.join(out, VERIFY_SINCE)], log,
+                                   env=verify_env)
         return seconds
 
     def mixed():
         return sum(run_process(host + ["mixed", "--variant", variants[role], "--role", role, "--order", order,
                                        "--variant-order", vorder, "--pass", str(p),
                                        "--out", os.path.join(out, mixed_name(p, order, vorder, role))]
-                               + shared(role) + quick, log)
+                               + shared(role) + quick, log, env=timing_env)
                    for p, order, vorder, role in mixed_plan(args.passes))
 
     phase("verify", verify)
@@ -479,7 +507,7 @@ def run(args):
                         "--case", "candidate=" + variants["candidate"],
                         "--out", os.path.join(out, "isolated.json"), "--artifacts", os.path.join(out, "bdn")]
                 + (["--scenarios", args.scenarios] if args.scenarios else []) + quick, log,
-                timeout=ISOLATED_TIMEOUT_S), 1)
+                timeout=ISOLATED_TIMEOUT_S, env=timing_env), 1)
             env["modes"]["isolated"] = "done"
         except GateError as e:
             env["modes"]["isolated"] = "failed"
@@ -1014,10 +1042,23 @@ def catalogue_problems(expected, rows, role, release=False, apart=()):
     return problems
 
 
-def run_problems(env, verify, cfg, event):
-    """What makes the run itself unfit: the wrong baseline, the wrong variants, or a pull request not fully measured."""
+def run_problems(env, verify, cfg, event, mixed=()):
+    """What makes the run itself unfit: the wrong baseline, the wrong variants, a mode on the wrong configuration, or a
+    pull request not fully measured."""
     out = []
     base, cand = verify["baseline"], verify["candidate"]
+    for role in ROLES:
+        pgo = verify[role]["runtime"].get("tiered_pgo")
+        if pgo != VERIFY_PGO:
+            out.append("the {} role's verify process ran with tiered_pgo {}: verify measures with DOTNET_TieredPGO={}, "
+                       "so that a scenario's bytes do not depend on which scenarios ran before it in the process "
+                       "(README, \"Modes\"); run the suite with this script's run command".format(
+                           role, json.dumps(pgo), VERIFY_PGO))
+    off = [mixed_name(m["pass"], m["order"], m["variant_order"], m["role"]) for m in mixed
+           if not (isinstance(m.get("runtime"), dict) and m["runtime"].get("tiered_pgo") == "default")]
+    if off:
+        out.append("{} ran with a dynamic-PGO setting: the timing modes run the default configuration (README, "
+                   "\"Modes\")".format(", ".join(off)))
     pinned = cfg.get("commit") if isinstance(cfg.get("commit"), str) else ""
     if base["source"] != "{} ({})".format(cfg.get("release"), pinned[:12]):
         out.append("the baseline was built from '{}', but baseline.json names {} ({}): run fetch-baseline again".format(
@@ -1077,7 +1118,7 @@ def analyse(run_dir, cfg, event=None):
                         "so that every other scenario follows the same scenarios in both roles (run the suite again "
                         "with this script's run command)".format(", ".join(apart) or "nothing",
                                                                    ", ".join(want_apart) or "none"))
-    blocking += run_problems(env, verify, cfg, event)
+    blocking += run_problems(env, verify, cfg, event, mixed)
     if isolated_warning:
         warnings.append(isolated_warning)
     elif env["modes"]["isolated"] == "skipped":

@@ -26,6 +26,8 @@ import regression as R  # noqa: E402
 RUNTIME = {"name": "CoreCLR", "description": ".NET 9.0.0", "framework": ".NETCoreApp,Version=v9.0", "os": "Linux 6.8: x",
            "arch": "X64", "processors": 4, "gc": "workstation, Batch", "tiered_compilation": "default",
            "tiered_pgo": "default", "ready_to_run": "default", "configuration": "Release"}
+# Verify runs with dynamic PGO off (regression.py VERIFY_PGO); the timing modes run the default.
+VERIFY_RUNTIME = dict(RUNTIME, tiered_pgo="0")
 COMMIT = "55ad50b07d69b83824b474239301ae9e544ac1bc"
 BASELINE_SOURCE = "v1.6.0 (55ad50b07d69)"
 
@@ -82,12 +84,42 @@ def catalogue_source(folder):
                 assert m, "{}: cannot read the registration {!r}".format(where, code)
                 mark = m.group("mark")
                 if m.group("on") is not None:
+                    assert re.fullmatch(r'\s*"[^"\\]*"(?:\s*,\s*"[^"\\]*")*\s*', m.group("on")), (
+                        "{}: ZeroAllocation.On takes string literals here, which the self-test can read".format(where))
                     mark = re.findall(r'"([^"]*)"', m.group("on"))
                 else:
                     mark = mark in ("true", "ZeroAllocation.All")
-                found.append((m.group("id"), {"zero_allocation": mark, "symbols": list(stack)}))
+                found.append((m.group("id"), {"zero_allocation": mark, "symbols": list(stack), "file": name}))
         assert not stack, "{}: #if without #endif".format(name)
     return found
+
+
+def catalogue_mismatches(source, expected):
+    """How the registrations (catalogue_source) differ from baseline.json's catalogue: the ids, each mark, the #if
+    symbols (the scenario's defines, and NOPE_SINCE_X_Y_Z for a `since`), and the order of the registrations within each
+    file, which is the catalogue's order (#183 review, Neon 3: a `since` scenario runs apart until step 5, so the report
+    sees its place in the catalogue only then)."""
+    out = []
+    ids = [sid for sid, _ in source]
+    if sorted(ids) != sorted(expected):
+        out.append("the sources register {}, baseline.json lists {}".format(sorted(ids), sorted(expected)))
+    for sid, found in source:
+        e = expected.get(sid)
+        if e is None:
+            continue
+        if found["zero_allocation"] != e["zero_allocation"]:
+            out.append("{}: marked {} in the sources, {} in baseline.json".format(
+                sid, json.dumps(found["zero_allocation"]), json.dumps(e["zero_allocation"])))
+        symbols = set(e.get("defines", [])) | ({R.since_symbol(e["since"])} if "since" in e else set())
+        if set(found["symbols"]) != symbols:
+            out.append("{}: inside #if {} in the sources, but baseline.json says {}".format(
+                sid, sorted(found["symbols"]), sorted(symbols)))
+    for name in sorted({f["file"] for _, f in source}):
+        here = [sid for sid, f in source if f["file"] == name]
+        listed = [sid for sid in expected if sid in here]
+        if listed != here:
+            out.append("{}: registers {} in this order, baseline.json lists them as {}".format(name, here, listed))
+    return out
 
 
 def expected_catalogue():
@@ -116,7 +148,7 @@ def verify_file(role, variant, source, overrides=None, drop=()):
                "alloc_calls": 64, "alloc_b_op": nbytes / (64 * OPS[sid])}
         row.update((overrides or {}).get(sid, {}))
         rows.append(row)
-    return {"schema": 1, "mode": "verify", "runtime": RUNTIME, "role": role, "variant": variant, "source": source,
+    return {"schema": 1, "mode": "verify", "runtime": VERIFY_RUNTIME, "role": role, "variant": variant, "source": source,
             "rows": rows}
 
 
@@ -902,7 +934,7 @@ class IsolatedFailureTests(unittest.TestCase):
         out = tempfile.mkdtemp(prefix="regression-test-")
         self.addCleanup(shutil.rmtree, out)
 
-        def process(cmd, log, timeout=None):
+        def process(cmd, log, timeout=None, env=None):
             mode = cmd[2] if len(cmd) > 2 else "build"
             if mode == fail:
                 raise R.GateError("dotnet NOPE.Regression.dll {} exited with 1:\nNOPE.Regression {}: it broke".format(
@@ -1000,14 +1032,7 @@ class BaselineJsonTests(unittest.TestCase):
         # registration, which is the scenario's `defines` plus NOPE_SINCE_X_Y_Z for a `since`. Step 5 of a release
         # changes a mark and removes a `since` in both files in one commit, so a release move does not desynchronize them.
         source = catalogue_source(os.path.join(R.SUITE, "Catalogue"))
-        expected = R.load_baseline()["catalogue"]
-        self.assertEqual(sorted(sid for sid, _ in source), sorted(expected))
-        for sid, found in source:
-            with self.subTest(sid=sid):
-                e = expected[sid]
-                self.assertEqual(found["zero_allocation"], e["zero_allocation"])
-                symbols = set(e.get("defines", [])) | ({R.since_symbol(e["since"])} if "since" in e else set())
-                self.assertEqual(set(found["symbols"]), symbols)
+        self.assertEqual(catalogue_mismatches(source, R.load_baseline()["catalogue"]), [])
 
     def test_the_catalogue_source_reader(self):
         folder = tempfile.mkdtemp(prefix="regression-test-")
@@ -1016,12 +1041,26 @@ class BaselineJsonTests(unittest.TestCase):
             fh.write('Add("S1", "a, \\"b\\"", Sync, true, Run);\n#if NOPE_SINCE_1_7_0\n'
                      '            Add("N1", "new", Sync, ZeroAllocation.On("net9.0"), Run);\n#endif\n'
                      '#if NOPE_UNITASK\nlist.Add(new ScenarioCase("A1", "x", Async, N, false, Run));\n#endif\n')
-        self.assertEqual(catalogue_source(folder), [
-            ("S1", {"zero_allocation": True, "symbols": []}),
-            ("N1", {"zero_allocation": ["net9.0"], "symbols": ["NOPE_SINCE_1_7_0"]}),
-            ("A1", {"zero_allocation": False, "symbols": ["NOPE_UNITASK"]})])
+        source = catalogue_source(folder)
+        self.assertEqual(source, [
+            ("S1", {"zero_allocation": True, "symbols": [], "file": "A.cs"}),
+            ("N1", {"zero_allocation": ["net9.0"], "symbols": ["NOPE_SINCE_1_7_0"], "file": "A.cs"}),
+            ("A1", {"zero_allocation": False, "symbols": ["NOPE_UNITASK"], "file": "A.cs"})])
+        expected = {"S1": {"zero_allocation": True}, "N1": {"zero_allocation": ["net9.0"], "since": "v1.7.0"},
+                    "A1": {"zero_allocation": False, "defines": ["NOPE_UNITASK"]}}
+        self.assertEqual(catalogue_mismatches(source, expected), [])
+        # A `since` scenario listed elsewhere than it is registered: the report would see it only at step 5.
+        moved = {sid: expected[sid] for sid in ("N1", "S1", "A1")}
+        self.assertEqual(catalogue_mismatches(source, moved), [
+            "A.cs: registers ['S1', 'N1', 'A1'] in this order, baseline.json lists them as ['N1', 'S1', 'A1']"])
+        wrong = dict(expected, N1={"zero_allocation": True, "since": "v1.8.0"})
+        self.assertEqual(catalogue_mismatches(source, wrong), [
+            'N1: marked ["net9.0"] in the sources, true in baseline.json',
+            "N1: inside #if ['NOPE_SINCE_1_7_0'] in the sources, but baseline.json says ['NOPE_SINCE_1_8_0']"])
         for text in ('Add("S1", "a", Sync, IsZero(), Run);\n', '#if A && B\nAdd("S1", "a", Sync, true, Run);\n#endif\n',
-                     '#if A\n#else\n#endif\n', '#endif\n', '#if A\n'):
+                     '#if A\n#else\n#endif\n', '#endif\n', '#if A\n',
+                     'Add("S1", "a", Sync, ZeroAllocation.On(Net9), Run);\n',
+                     'Add("S1", "a", Sync, ZeroAllocation.On("net9.0", Net8), Run);\n'):
             with self.subTest(text=text):
                 with open(os.path.join(folder, "A.cs"), "w", encoding="utf-8") as fh:
                     fh.write(text)
@@ -1379,6 +1418,59 @@ class PerFrameworkMarkTests(unittest.TestCase):
                 self.assertTrue(any("S4 is a zero-allocation scenario on net8.0; " + text in p for p in found), found)
 
 
+class DynamicPgoTests(unittest.TestCase):
+    """#182: verify measures with dynamic PGO off, so that a scenario's exact bytes do not depend on which scenarios ran
+    before it in the process (X1 read 568 B/op after S5 and 400 without it on net9.0 with PGO on, 568 either way with it
+    off); the timing modes run the default configuration."""
+
+    def test_run_sets_it_for_verify_only(self):
+        catalogue = expected_catalogue()
+        catalogue["S4"]["since"] = "v1.7.0"
+        out = tempfile.mkdtemp(prefix="regression-test-")
+        self.addCleanup(shutil.rmtree, out)
+        seen = []
+
+        def process(cmd, log, timeout=None, env=None):
+            seen.append((cmd[2], {k: v for k, v in (env or {}).items() if k in R.PGO_VARIABLES}, env is not None))
+            return 0.0
+
+        args = argparse.Namespace(framework="net9.0", out=out, passes=1, aa=False, quick=False, no_build=True,
+                                  skip_mixed=False, skip_isolated=False, scenarios=None)
+        # Whatever the caller's shell says, verify gets DOTNET_TieredPGO=0 and the timing modes get no setting at all.
+        with mock.patch.object(R, "run_process", process), \
+                mock.patch.object(R, "load_baseline", return_value=cfg(catalogue=catalogue)), \
+                mock.patch.dict(os.environ, {"DOTNET_TieredPGO": "1", "COMPlus_TieredPGO": "0"}):
+            quiet(R.run, args)
+        self.assertEqual(sorted({m for m, _, _ in seen}), ["isolated", "mixed", "verify"])
+        for mode, pgo, has_env in seen:
+            with self.subTest(mode=mode):
+                self.assertTrue(has_env)
+                self.assertEqual(pgo, {"DOTNET_TieredPGO": "0"} if mode == "verify" else {})
+        self.assertEqual(len([m for m, _, _ in seen if m == "verify"]), 3)  # both roles, and the since process
+
+    def test_the_report_requires_it(self):
+        run = Run(self)
+        run.verify["candidate"]["runtime"] = RUNTIME
+        b = analyse(self, run)["blocking"]
+        self.assertIn("the candidate role's verify process ran with tiered_pgo \"default\": verify measures with "
+                      "DOTNET_TieredPGO=0, so that a scenario's bytes do not depend on which scenarios ran before it in "
+                      "the process (README, \"Modes\"); run the suite with this script's run command", b)
+        self.assertFalse(any("baseline role's verify" in x for x in b))
+        run = Run(self)
+        run.write()
+        name = R.mixed_name(2, "reversed", "candidate-first", "baseline")
+        run.edit(name, lambda m: m["runtime"].update(tiered_pgo="0"))
+        self.assertIn(name + " ran with a dynamic-PGO setting: the timing modes run the default configuration (README, "
+                      "\"Modes\")", R.analyse(run.dir, cfg())["blocking"])
+        # The since process runs as the candidate's shared one does.
+        run, config = since_run(self)
+        run.write()
+        run.edit(R.VERIFY_SINCE, lambda d: d.update(runtime=RUNTIME))
+        with self.assertRaises(R.GateError) as caught:
+            R.analyse(run.dir, config)
+        self.assertIn("verify-candidate-since.json: 'runtime' is", str(caught.exception))
+
+
 def since_run(test, kind="sync", zero=True, nbytes=0, aa=False, framework="net9.0", baseline_runs_it=False):
     """A run whose catalogue has N1, a scenario of API that arrives with v1.7.0 (`since`), after S1.100."""
     catalogue = {}
@@ -1438,6 +1530,14 @@ class SinceTests(unittest.TestCase):
         catalogue["X1"]["since"] = "v1.7.0"
         self.assertEqual(R.since_symbols(cfg(catalogue=catalogue)), ["NOPE_SINCE_1_7_0", "NOPE_SINCE_1_10_0"])
         self.assertEqual(R.since_symbols(cfg()), [])
+        # run reads the file before anything validates it: what is not a tag is a GateError, not a traceback.
+        for since in ([], {}, ["v1.7.0"], None, 170, "1.7.0", "v1.7"):
+            with self.subTest(since=since):
+                catalogue["S4"]["since"] = since
+                with self.assertRaises(R.GateError) as caught:
+                    R.since_symbols(cfg(catalogue=catalogue))
+                self.assertIn("catalogue.S4: 'since' must be the release tag that brings the scenario's API, such as "
+                              "v1.7.0, not " + json.dumps(since), str(caught.exception))
 
     def test_the_candidate_runs_it_alone_and_the_report_says_so(self):
         run, config = since_run(self)
@@ -1522,7 +1622,7 @@ class SinceTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, out)
         commands = []
 
-        def process(cmd, log, timeout=None):
+        def process(cmd, log, timeout=None, env=None):
             commands.append(cmd)
             raise R.GateError("stop after the build")
 
@@ -1550,7 +1650,7 @@ class SinceTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, out)
         commands = []
 
-        def process(cmd, log, timeout=None):
+        def process(cmd, log, timeout=None, env=None):
             commands.append(cmd)
             return 0.0
 
@@ -1645,19 +1745,33 @@ class SinceTests(unittest.TestCase):
             with open(os.path.join(variants, name, "NOPE.Regression.{}.csproj".format(name)), encoding="utf-8") as fh:
                 self.assertEqual("<NopeVariantHasUnreleasedApi>true</NopeVariantHasUnreleasedApi>" in fh.read(), has)
 
-class StaleBranchTests(unittest.TestCase):
-    """#182 item 3 (Opus N3, reproduced with git): a pull request branched before a release move adds an increase
-    against v1.6.0, the move to v1.7.0 lands on develop, and the pull request still merges cleanly (develop does not
-    require branches to be up to date). develop's baseline.json is then invalid. A pull request that touches nothing
-    of the suite must still pass both required checks; one that measures fails in check-baseline until the entry is
-    re-pointed. The suite is copied into a scratch repository, so the self-test runs there as the workflow runs it."""
+NESTED = "NOPE_REGRESSION_NESTED"
 
-    NESTED = "NOPE_REGRESSION_NESTED"
+
+def nesting():
+    """How deep this run of the self-test is: 0 as the workflow runs it, 1 inside a ScratchSuite test, and so on."""
+    value = os.environ.get(NESTED, "")
+    return int(value) if value.isdigit() else 0
+
+
+def plain(mark):
+    """A scenario a test may change: sync, without `since` or defines, with the zero-allocation mark `mark`."""
+    return lambda e: e["kind"] == "sync" and e["zero_allocation"] is mark and "since" not in e and not e.get("defines")
+
+
+class ScratchSuite(unittest.TestCase):
+    """A scratch git repository with a copy of the suite and its workflow, where the self-test runs as the workflow runs
+    it. Its baseline.json is built structurally from the committed one: only the catalogue is kept (the copied C# sources
+    must match it), at release v1.6.0 with empty lists. So no test here depends on the committed file's lists, release
+    or text (#183 review, B1: a test that edited the committed text failed both required checks once any increase was
+    recorded). DEEPEST: the deepest nesting at which the class's tests run; each runs the self-test one level deeper."""
+
+    DEEPEST = 0
 
     def setUp(self):
-        if os.environ.get(self.NESTED):
-            self.skipTest("the copy of the self-test that StaleBranchTests runs")
-        self.repo = tempfile.mkdtemp(prefix="regression-test-stale-")
+        if nesting() > self.DEEPEST:
+            self.skipTest("the self-test inside a scratch suite (nesting {})".format(nesting()))
+        self.repo = tempfile.mkdtemp(prefix="regression-test-scratch-")
         self.addCleanup(shutil.rmtree, self.repo)
         suite = os.path.relpath(R.SUITE, R.REPO)
         shutil.copytree(R.SUITE, os.path.join(self.repo, suite),
@@ -1667,65 +1781,157 @@ class StaleBranchTests(unittest.TestCase):
         shutil.copy(os.path.join(R.REPO, workflow), os.path.join(self.repo, workflow))
         self.baseline = os.path.join(self.repo, suite, "baseline.json")
         self.tools = os.path.join(self.repo, suite, "tools")
+        self.sources = os.path.join(self.repo, suite, "Catalogue")
+        scratch = {"release": "v1.6.0", "commit": COMMIT, "catalogue": self.load()["catalogue"]}
+        scratch.update((key, []) for key in R.BASELINE_LISTS)
+        self.save(scratch)
         self.git("init", "-q")
         self.git("switch", "-q", "-c", "develop")
-        self.git("add", ".")
-        self.git("commit", "-q", "-m", "develop, measured against v1.6.0")
+        self.commit("develop, measured against v1.6.0")
 
     def git(self, *args):
-        return subprocess.run(["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-                              + list(args), capture_output=True, text=True)
+        # No signing, no hooks: the developer's git setup must not block or hang the test.
+        return subprocess.run(["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                               "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"] + list(args),
+                              capture_output=True, text=True)
 
-    def edit(self, change):
+    def commit(self, message):
+        self.git("add", "-A")
+        done = self.git("commit", "-q", "-m", message)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def load(self):
         with open(self.baseline, encoding="utf-8") as fh:
-            text = fh.read()
+            return json.load(fh)
+
+    def save(self, config):
         with open(self.baseline, "w", encoding="utf-8") as fh:
-            fh.write(change(text))
+            json.dump(config, fh, indent=2)
+            fh.write("\n")
+
+    def pick(self, count, test):
+        """`count` scenario ids of the scratch catalogue that pass test(entry), in catalogue order."""
+        found = [sid for sid, e in self.load()["catalogue"].items() if test(e)]
+        self.assertGreaterEqual(len(found), count, "the catalogue lacks the scenarios this test changes")
+        return found[:count]
+
+    def registration(self, sid, change):
+        """Replaces the C# line that registers sid with change(line, match of REGISTRATION)."""
+        for name in sorted(n for n in os.listdir(self.sources) if n.endswith(".cs")):
+            path = os.path.join(self.sources, name)
+            with open(path, encoding="utf-8") as fh:
+                lines = fh.readlines()
+            for k, line in enumerate(lines):
+                m = REGISTRATION.search(line)
+                if m and m.group("id") == sid:
+                    lines[k] = change(line, m)
+                    with open(path, "w", encoding="utf-8") as fh:
+                        fh.writelines(lines)
+                    return
+        self.fail("no registration of " + sid)
 
     def script(self, *args, env=None):
         return subprocess.run([sys.executable, "-B"] + list(args), cwd=self.repo, capture_output=True, text=True,
                               env=dict(os.environ, **(env or {})))
 
+    def check_baseline(self):
+        return self.script(os.path.join(self.tools, "regression.py"), "check-baseline")
+
+    def self_test(self):
+        """The workflow's step "Self-tests of the suite's script", in the scratch repository, one level deeper."""
+        tests = self.script(os.path.join(self.tools, "test_regression.py"), "-v", env={NESTED: str(nesting() + 1)})
+        self.assertEqual(tests.returncode, 0, tests.stdout[-3000:] + tests.stderr[-3000:])
+        # One level down, StaleBranchTests runs on this scratch's committed file; it does not merely skip.
+        self.assertRegex(tests.stderr, r"test_a_pr_branched_before_the_move_merges_after_it \(.*StaleBranchTests.*\) "
+                                       r"\.\.\. ok")
+
+
+class StaleBranchTests(ScratchSuite):
+    """#182 item 3 (Opus N3, reproduced with git): a pull request branched before a release move adds an increase
+    against the release, the move lands on develop, and the pull request still merges cleanly (develop does not require
+    branches to be up to date). develop's baseline.json is then invalid. A pull request that touches nothing of the suite
+    must still pass both required checks; one that measures fails in check-baseline until the entry is re-pointed.
+
+    It also runs one level down, in the self-test that ScratchSuite tests start: there its scratch is built from the
+    outer scratch's committed file (stale, or with every list filled), which is what B1 of the #183 review was about."""
+
+    DEEPEST = 1
+
     def test_a_pr_branched_before_the_move_merges_after_it(self):
-        release = R.load_baseline()["release"]
-        commit = R.load_baseline()["commit"]
+        (sid,) = self.pick(1, plain(False))
         # 1. A pull request, branched before the move, records an increase against the release it was measured with.
         self.git("switch", "-q", "-c", "pr")
-        record = {"scenario": "S5", "against": release, "bytes_per_op": 120, "reason": "a stale record", "issue": 182}
-        self.edit(lambda t: t.replace('"allocation_increases": []', '"allocation_increases": [{}]'.format(
-            json.dumps(record)), 1))
-        self.assertEqual(self.git("commit", "-q", "-am", "PR: an increase against " + release).returncode, 0)
-        # 2. Step 5 moves develop to the next release: only the release and commit lines change.
+        config = self.load()
+        release = config["release"]
+        config["allocation_increases"].append({"scenario": sid, "against": release, "bytes_per_op": 120,
+                                               "reason": "a stale record", "issue": 182})
+        self.save(config)
+        check = self.check_baseline()
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)  # valid where it was made
+        self.commit("PR: an increase against " + release)
+        # 2. Step 5 moves develop past the release (and past every `since`): only the release and commit change.
         self.git("switch", "-q", "develop")
-        self.edit(lambda t: t.replace('"release": "{}"'.format(release), '"release": "v99.0.0"', 1)
-                  .replace('"commit": "{}"'.format(commit), '"commit": "{}"'.format("7" * 40), 1))
-        self.assertEqual(self.git("commit", "-q", "-am", "Move the benchmark baseline to v99.0.0").returncode, 0)
+        config = self.load()
+        tags = [config["release"]] + [e["since"] for e in config["catalogue"].values() if "since" in e]
+        moved = "v{}.0.0".format(max(R.version_key(t)[0] for t in tags) + 1)
+        config.update(release=moved, commit="7" * 40)
+        self.save(config)
+        self.commit("Move the benchmark baseline to " + moved)
         # 3. The pull request merges cleanly.
         merged = self.git("merge", "-q", "--no-ff", "--no-edit", "pr")
         self.assertEqual(merged.returncode, 0, merged.stdout + merged.stderr)
-        with open(self.baseline, encoding="utf-8") as fh:
-            cfg_ = json.load(fh)
-        self.assertEqual((cfg_["release"], cfg_["allocation_increases"][0]["against"]), ("v99.0.0", release))
+        config = self.load()
+        self.assertEqual((config["release"], [e["against"] for e in config["allocation_increases"]]), (moved, [release]))
 
         # 4. develop's file is invalid, and the job says so when it measures (check-baseline, then report).
-        check = self.script(os.path.join(self.tools, "regression.py"), "check-baseline")
+        check = self.check_baseline()
         self.assertEqual(check.returncode, 1, check.stdout + check.stderr)
-        self.assertIn("allocation_increases[0]: 'against' must be the release of baseline.json (v99.0.0)", check.stdout)
+        self.assertIn("allocation_increases[0]: 'against' must be the release of baseline.json ({})".format(moved),
+                      check.stdout)
 
         # 5. A docs-only pull request on top: the self-test step passes, and the scope step does not measure, so both
-        # required checks pass without reading the file.
+        # required checks pass without reading the file. One level down, the self-test runs this test again on this
+        # stale file, without going a level deeper.
         with open(os.path.join(self.repo, "NOTES.md"), "w", encoding="utf-8") as fh:
             fh.write("docs\n")
-        self.git("add", "NOTES.md")
-        self.git("commit", "-q", "-m", "docs only")
-        tests = self.script(os.path.join(self.tools, "test_regression.py"), env={self.NESTED: "1"})
-        self.assertEqual(tests.returncode, 0, tests.stdout[-3000:] + tests.stderr[-3000:])
+        self.commit("docs only")
+        if nesting() == 0:
+            self.self_test()
         output = os.path.join(self.repo, "github-output")
         scope = self.script(os.path.join(self.tools, "regression.py"), "scope", "--base", "HEAD^1", "--event",
                             "pull_request", "--github-output", output)
         self.assertEqual(scope.returncode, 0, scope.stdout + scope.stderr)
         with open(output, encoding="utf-8") as fh:
             self.assertIn("run=false\n", fh.read())
+
+
+class FilledBaselineTests(ScratchSuite):
+    """#183 review, B1: the self-test step passes on a committed baseline.json with an entry in every list, a mark on
+    one framework and a scenario for new API (`since`). It runs the whole step, StaleBranchTests included."""
+
+    def test_the_self_test_step_passes_with_every_list_filled(self):
+        config = self.load()
+        marked, target = self.pick(2, plain(True))
+        since, increased = self.pick(2, plain(False))
+        # The C# sources say the same as the file: the self-test compares them.
+        config["catalogue"][marked]["zero_allocation"] = ["net9.0"]
+        self.registration(marked, lambda line, m: line[:m.start("mark")] + 'ZeroAllocation.On("net9.0")'
+                          + line[m.end("mark"):])
+        config["catalogue"][since]["since"] = "v1.7.0"
+        self.registration(since, lambda line, m: "#if NOPE_SINCE_1_7_0\n" + line + "#endif\n")
+        config["allocation_ceilings"] = [
+            {"scenario": since, "against": "v1.6.0", "bytes_per_op": 200, "issue": 182},
+            {"scenario": marked, "framework": "net8.0", "against": "v1.6.0", "bytes_per_op": 24, "issue": 182}]
+        config["allocation_increases"] = [{"scenario": increased, "against": "v1.6.0", "bytes_per_op": 400,
+                                           "reason": "a recorded cost", "issue": 182}]
+        config["declared"] = [dict(WORST_CASE, scenario=increased, targets=[target]), dict(TRADE, scenario=increased)]
+        self.save(config)
+        self.assertTrue(all(config[key] for key in R.BASELINE_LISTS))
+        check = self.check_baseline()
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        self.commit("every list filled")
+        self.self_test()
+
 
 if __name__ == "__main__":
     unittest.main()

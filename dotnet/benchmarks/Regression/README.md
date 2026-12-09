@@ -97,9 +97,14 @@ the API, newer than `release`), and its registration in `Catalogue/*.cs` sits in
 `regression.py run` defines that symbol for the **Candidate** variant only (`NopeSinceDefines`,
 [`Variants/Variant.targets`](Variants/Variant.targets)), so the Baseline variant, the release, leaves the scenario out.
 The report judges it in the candidate alone, says so in the job summary ("Ran in the candidate only") and in the
-tables (`ran_in`), and fails a baseline that ran it anyway (the scenario then does not need new API, and `since` would
-only hide it from the comparison). Nothing compares it with a release yet, so the gates are its own: its checksum
-(stable, the same in every candidate process), its zero-allocation mark, and an allocation ceiling, which an
+tables (`ran_in`), and fails a baseline that ran it anyway. That catches a missing or wrong `#if`, nothing more: the
+`#if` keeps any scenario out of the Baseline variant, so whether the scenario really needs new API is the reviewer's
+to check. A new scenario of released API with a `since` passes, and has no release comparison (bytes, checksum, H,
+time) until that release, while its mark and its ceiling still hold; on a scenario the file already had, `since` is
+a loosening the Ratchet flags. No gate limits how far ahead `since` may lie, because a limit would refuse a
+legitimate case: between the cut and the move, new API arrives with the release after next. Nothing compares it with
+a release yet, so the gates are its own: its checksum (the same value twice in its one verify process; there is no
+reference value until the release has the API), its zero-allocation mark, and an allocation ceiling, which an
 allocating scenario must have (`allocation_ceilings`, at its measured bytes; an exception path gets none and is only
 reported). An increase record or a declared trade on it is refused: both compare with the release. Its time has no
 ratio. The candidate runs it **apart**: in a verify process of its own (`verify-candidate-since.json`) and in no mixed
@@ -107,7 +112,10 @@ process (`--except`; `environment.json` lists it in `since_scenarios`, and the r
 In the processes that measure the shared scenarios it would run before they are measured, in the warm-up sweeps or
 between the rounds, and change what they measure in one role only: a seeded run with `since` on S5 (#182) moved X1's
 bytes from 640 to 424 B/op in the baseline, which no longer ran S5 before it (both use `MapSafe`), and reported an
-increase that no change had made. `dotnet build NOPE.sln` does not define the symbol, so the scenario is compiled and
+increase that no change had made. That case came from dynamic PGO, which verify now switches off ([Modes](#modes)),
+but running apart is what keeps both roles' processes alike in general, and mixed mode's timing fair. Its own bytes
+are measured without the shared scenarios before it; when step 5 moves it into the shared processes, check its
+verdict in the back-merge run, since a ceiling recorded in the apart process may need a new figure. `dotnet build NOPE.sln` does not define the symbol, so the scenario is compiled and
 run by the benchmark job only. When the release that has the API becomes the baseline, the `since` and the `#if` go
 ([below](#baselinejson), "When a release ships").
 
@@ -150,9 +158,10 @@ they would share the JIT: tiered compilation, Dynamic PGO and guarded devirtuali
 instantiation of `System.*` code for whichever variant reaches it first, and that bias repeats with the order
 (B-4: S2 at 1.90–2.21× in one order, 0.46–0.51× in the other). So no variant's JIT state can warm the other:
 
-- **verify**: one process per variant;
-- **mixed**: one process per variant, scenario order and pass;
-- **isolated**: BenchmarkDotNet, one process per scenario and variant.
+- **verify**: one process per variant, and one more for the candidate's `since` scenarios, which run apart
+  ([The catalogue](#the-catalogue));
+- **mixed**: one process per variant, scenario order and pass (the candidate's without its `since` scenarios);
+- **isolated**: BenchmarkDotNet, one process per scenario and variant, for the scenarios the baseline has.
 
 **Baseline** is the release in `baseline.json` (now `v1.6.0`). `regression.py fetch-baseline` runs
 `git archive` of the tag into `Variants/Baseline/obj/source/` (git-ignored), fetching the tag first when the
@@ -177,7 +186,20 @@ when the canary says the code is not optimized). The two measurements must agree
 whose bytes differ between them fails the run, since neither number can be trusted (taking the larger of a
 baseline's two would raise what the candidate may allocate).
 
-**mixed** (B-4, call sites shared): one process runs the whole catalogue (without X1) plus a calibration loop
+Verify runs with **dynamic PGO off** (`DOTNET_TieredPGO=0`, which `regression.py run` sets for the verify processes
+only; the report fails a verify file whose runtime says otherwise, and a mixed file that is not on the default). With
+dynamic PGO on, a scenario's exact bytes depend on which scenarios ran before it in its process. X1 (`MapSafe`,
+every call throws) read 568 B/op after S5 (`MapSafe`, nothing thrown) and 400 without it on net9.0 (640 and 424 on
+net8.0): the profile S5 leaves changes how X1's throw is compiled. With PGO off X1 reads 568 (640) whatever ran
+before it, alone too, and every other scenario reads exactly the bytes it reads with PGO on, alone or after the
+others, in both variants (#183: local net9.0 runs of both variants with and without S5, and both frameworks in CI).
+An allocation gate compares like with like, and the players the library targets (Mono, IL2CPP) have no dynamic PGO.
+Both roles still run the same set of shared scenarios (the `since` scenarios apart): adding or removing a shared
+scenario could move another's bytes through other process state, and then it moves them in both roles alike. The
+timing modes (mixed, isolated) run the default configuration, PGO on, as CoreCLR applications do.
+
+**mixed** (B-4, call sites shared): one process runs the whole catalogue (without X1, and in the candidate's
+processes without its `since` scenarios) plus a calibration loop
 that touches no library code (B-5), interleaved: a warm-up sweep of 300 ms per case in run order, a 250 ms pause
 for the tiered JIT, a second sweep of 150 ms per case, another pause, then 15 rounds of about 10 ms per case in
 run order; median, minimum and p90 per case. The warm-up is the 300 ms of B-5's portable harness, and it matters:
@@ -219,7 +241,7 @@ annotation.
 | Gate | Rule | |
 |---|---|---|
 | Inputs | every result file the run's `environment.json` promises exists and holds what it should: verify done (and `verify-candidate-since.json` with exactly the `since_scenarios`), every process of the mixed plan (`8 × passes` files, each with every timed scenario but the `since_scenarios`, and the calibration loop), `isolated.json` when isolated mode finished; byte counts are integers ≥ 0 (never the `-1` of "not counted"), calls and ops > 0, times finite and > 0; no NaN, Infinity or repeated key | blocking (cannot be judged) |
-| Run | the baseline is the release and commit that `baseline.json` pins; the candidate role runs the working tree; a pull request's run is never A/A, runs mixed mode and the full settings | blocking |
+| Run | the baseline is the release and commit that `baseline.json` pins; the candidate role runs the working tree; verify ran with dynamic PGO off and mixed mode on the default; a pull request's run is never A/A, runs mixed mode and the full settings | blocking |
 | Catalogue | both variants ran `baseline.json`'s catalogue (ids in order, kind, ops, zero-allocation mark); the baseline without the `since` scenarios, and none of them; the candidate ran them apart, after the others | blocking |
 | Checksum | every value in every verify and mixed process equals the baseline's; each variant returns the same value twice | blocking |
 | Allocation stability | each variant's two measurements of a scenario agree | blocking |
@@ -331,9 +353,10 @@ gates"); loosening it fails the check *Ratchet* unless the maintainer adds the l
   while `release` is still older than it (a release move to or past it removes it with no label: the scenario then
   counts for both roles);
 - a ceiling raised, or removed while `release` stays;
-- an increase record added, raised, or widened from one framework to both;
-- a declaration added, its `bound` or effective `player_bound` raised, a target or a player removed, a player's
-  ratio raised;
+- an increase record added, raised, widened from one framework to both, or re-pointed (its `against` changed
+  while `release` stays: the fix-up of an entry that predates a move is approved again, as the move would have it);
+- a declaration added or re-pointed, its `bound` or effective `player_bound` raised, a target or a player removed, a
+  player's ratio raised;
 - when `release` changes, every increase record and declaration the file keeps: each was approved against the
   previous release, and is approved again against the new one;
 - the file deleted.
@@ -411,7 +434,9 @@ date, so it could still merge cleanly with an entry against the previous release
 reached), and `develop`'s file would be invalid. Merged with `develop`, its own run fails on that entry until it is
 re-pointed. If one slips through anyway, pull requests that do not touch the suite stay green: the committed file is
 checked when the job measures (`check-baseline`, then `report`), not in the self-test step that every pull request
-runs ([CI](#ci)); every pull request that measures fails with the entry named, until a pull request fixes it.
+runs ([CI](#ci)); every pull request that measures fails with the entry named, until a pull request fixes it. That
+pull request needs the label `ratchet-loosening` when it re-points an increase record or a declaration: the Ratchet
+counts a changed `against` as an entry approved again, as the move itself does.
 
 ### Tables
 
