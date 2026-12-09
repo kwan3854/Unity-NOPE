@@ -50,11 +50,22 @@ namespace NOPE.Tests.Suite.UnitySmoke
 
         [UnityTest]
         [Timeout(30000)]
-        public IEnumerator GetText_UniTask_AFileUrl_IsTheFilesText() => UniTask.ToCoroutine(async () =>
+        public IEnumerator GetText_UniTask_AFileUrl_IsTheFilesText_AndJsonAfterAByteOrderMarkChainsWithFromJson() => UniTask.ToCoroutine(async () =>
         {
             var result = await NopeWebRequest.GetTextUniTask(new Uri(_path).AbsoluteUri);
 
             Expect.Equal(result, Result<string, NopeError>.Success(FileText));
+
+#if NOPE_JSONSERIALIZE_SUPPORT
+            // Encoding.UTF8 writes a byte order mark, which downloadHandler.text keeps and JsonUtility rejects.
+            File.WriteAllText(_path, "{\"level\":7}", new UTF8Encoding(true));
+
+            var level = (await NopeWebRequest.GetTextUniTask(new Uri(_path).AbsoluteUri))
+                .Bind(json => NopeJson.FromJson<LevelData>(json))
+                .Map(data => data.level);
+
+            Expect.Equal(level, Result<int, NopeError>.Success(7));
+#endif
         });
 
         [UnityTest]
@@ -74,45 +85,24 @@ namespace NOPE.Tests.Suite.UnitySmoke
 
         [UnityTest]
         [Timeout(30000)]
-        public IEnumerator GetBytes_UniTask_AnEmptyFile_IsAnEmptyArray() => UniTask.ToCoroutine(async () =>
+        public IEnumerator GetBytes_UniTask_AnEmptyFileOrA204_IsAnEmptyArray() => UniTask.ToCoroutine(async () =>
         {
             // Unity's downloadHandler.data is null when no byte arrived; the adapter returns an empty array.
             File.WriteAllText(_path, "");
 
-            var result = await NopeWebRequest.GetBytesUniTask(new Uri(_path).AbsoluteUri);
+            var file = await NopeWebRequest.GetBytesUniTask(new Uri(_path).AbsoluteUri);
 
-            Assert.That(result.IsSuccess, Is.True, result.IsSuccess ? "" : result.Error.ToString());
-            Assert.That(result.Value, Is.Not.Null.And.Empty);
-        });
+            Assert.That(file.IsSuccess, Is.True, file.IsSuccess ? "" : file.Error.ToString());
+            Assert.That(file.Value, Is.Not.Null.And.Empty, "an empty file");
 
-        [UnityTest]
-        [Timeout(30000)]
-        public IEnumerator GetBytes_UniTask_ALoopbackServerAnswering204_IsAnEmptyArray() => UniTask.ToCoroutine(async () =>
-        {
             using (var server = new LoopbackServer("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"))
             {
-                var result = await NopeWebRequest.GetBytesUniTask(server.Url);
+                var noContent = await NopeWebRequest.GetBytesUniTask(server.Url);
 
-                Assert.That(result.IsSuccess, Is.True, result.IsSuccess ? "" : result.Error.ToString());
-                Assert.That(result.Value, Is.Not.Null.And.Empty);
+                Assert.That(noContent.IsSuccess, Is.True, noContent.IsSuccess ? "" : noContent.Error.ToString());
+                Assert.That(noContent.Value, Is.Not.Null.And.Empty, "a 204");
             }
         });
-
-#if NOPE_JSONSERIALIZE_SUPPORT
-        [UnityTest]
-        [Timeout(30000)]
-        public IEnumerator GetText_UniTask_AJsonFileWithAByteOrderMark_ChainsWithFromJson() => UniTask.ToCoroutine(async () =>
-        {
-            // Encoding.UTF8 writes a byte order mark, which downloadHandler.text keeps and JsonUtility rejects.
-            File.WriteAllText(_path, "{\"level\":7}", new UTF8Encoding(true));
-
-            var level = (await NopeWebRequest.GetTextUniTask(new Uri(_path).AbsoluteUri))
-                .Bind(json => NopeJson.FromJson<LevelData>(json))
-                .Map(data => data.level);
-
-            Expect.Equal(level, Result<int, NopeError>.Success(7));
-        });
-#endif
 
         [UnityTest]
         [Timeout(30000)]

@@ -47,7 +47,7 @@ namespace NOPE.Tests.Suite.UnitySmoke
 
         [UnityTest]
         [Timeout(30000)]
-        public IEnumerator GetText_Awaitable_AFileUrl_IsTheFilesText()
+        public IEnumerator GetText_Awaitable_AFileUrl_IsTheFilesText_AndJsonAfterAByteOrderMarkChainsWithFromJson()
         {
             return Run(FileTextBody());
         }
@@ -61,26 +61,10 @@ namespace NOPE.Tests.Suite.UnitySmoke
 
         [UnityTest]
         [Timeout(30000)]
-        public IEnumerator GetBytes_Awaitable_AnEmptyFile_IsAnEmptyArray()
+        public IEnumerator GetBytes_Awaitable_AnEmptyFileOrA204_IsAnEmptyArray()
         {
-            return Run(EmptyFileBytesBody());
+            return Run(EmptyBytesBody());
         }
-
-        [UnityTest]
-        [Timeout(30000)]
-        public IEnumerator GetBytes_Awaitable_ALoopbackServerAnswering204_IsAnEmptyArray()
-        {
-            return Run(NoContentBytesBody());
-        }
-
-#if NOPE_JSONSERIALIZE_SUPPORT
-        [UnityTest]
-        [Timeout(30000)]
-        public IEnumerator GetText_Awaitable_AJsonFileWithAByteOrderMark_ChainsWithFromJson()
-        {
-            return Run(ByteOrderMarkJsonBody());
-        }
-#endif
 
         [UnityTest]
         [Timeout(30000)]
@@ -115,6 +99,17 @@ namespace NOPE.Tests.Suite.UnitySmoke
             var result = await NopeWebRequest.GetTextAwaitable(new Uri(_path).AbsoluteUri);
 
             Expect.Equal(result, Result<string, NopeError>.Success(FileText));
+
+#if NOPE_JSONSERIALIZE_SUPPORT
+            // Encoding.UTF8 writes a byte order mark, which downloadHandler.text keeps and JsonUtility rejects.
+            File.WriteAllText(_path, "{\"level\":7}", new UTF8Encoding(true));
+
+            var level = (await NopeWebRequest.GetTextAwaitable(new Uri(_path).AbsoluteUri))
+                .Bind(json => NopeJson.FromJson<LevelData>(json))
+                .Map(data => data.level);
+
+            Expect.Equal(level, Result<int, NopeError>.Success(7));
+#endif
         }
 
         private async Awaitable FileSendBody()
@@ -130,41 +125,24 @@ namespace NOPE.Tests.Suite.UnitySmoke
             }
         }
 
-        private async Awaitable EmptyFileBytesBody()
+        private async Awaitable EmptyBytesBody()
         {
             // Unity's downloadHandler.data is null when no byte arrived; the adapter returns an empty array.
             File.WriteAllText(_path, "");
 
-            var result = await NopeWebRequest.GetBytesAwaitable(new Uri(_path).AbsoluteUri);
+            var file = await NopeWebRequest.GetBytesAwaitable(new Uri(_path).AbsoluteUri);
 
-            Assert.That(result.IsSuccess, Is.True, result.IsSuccess ? "" : result.Error.ToString());
-            Assert.That(result.Value, Is.Not.Null.And.Empty);
-        }
+            Assert.That(file.IsSuccess, Is.True, file.IsSuccess ? "" : file.Error.ToString());
+            Assert.That(file.Value, Is.Not.Null.And.Empty, "an empty file");
 
-        private static async Awaitable NoContentBytesBody()
-        {
             using (var server = new LoopbackServer("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"))
             {
-                var result = await NopeWebRequest.GetBytesAwaitable(server.Url);
+                var noContent = await NopeWebRequest.GetBytesAwaitable(server.Url);
 
-                Assert.That(result.IsSuccess, Is.True, result.IsSuccess ? "" : result.Error.ToString());
-                Assert.That(result.Value, Is.Not.Null.And.Empty);
+                Assert.That(noContent.IsSuccess, Is.True, noContent.IsSuccess ? "" : noContent.Error.ToString());
+                Assert.That(noContent.Value, Is.Not.Null.And.Empty, "a 204");
             }
         }
-
-#if NOPE_JSONSERIALIZE_SUPPORT
-        private async Awaitable ByteOrderMarkJsonBody()
-        {
-            // Encoding.UTF8 writes a byte order mark, which downloadHandler.text keeps and JsonUtility rejects.
-            File.WriteAllText(_path, "{\"level\":7}", new UTF8Encoding(true));
-
-            var level = (await NopeWebRequest.GetTextAwaitable(new Uri(_path).AbsoluteUri))
-                .Bind(json => NopeJson.FromJson<LevelData>(json))
-                .Map(data => data.level);
-
-            Expect.Equal(level, Result<int, NopeError>.Success(7));
-        }
-#endif
 
         private static async Awaitable RefusedBody()
         {
