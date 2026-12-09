@@ -38,11 +38,6 @@ namespace NOPE.Tests.Suite.Kit
             Assert.IsNull(Outcome<int>.Canceled(Token).Exception);
         }
 
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", "RS0030:Do not use banned APIs")]
-        private static void Quiet()
-        {
-        }
-
         [Test]
         public void Capture_RecordsTheValueOrTheThrownException()
         {
@@ -50,11 +45,6 @@ namespace NOPE.Tests.Suite.Kit
             Func<int> throws = () => throw fault;
 
             Expect.Equal(Outcome<int>.Capture(() => 5), Outcome<int>.OfValue(5));
-            System.Threading.Tasks.Task.Run(() => { }).Wait();
-            new System.Threading.Tasks.Task(() => { }).Start();
-#if UNITY_5_3_OR_NEWER
-            System.Threading.Tasks.Task.@Run(() => { }).Wait();
-#endif
             Expect.Equal(Outcome<int>.Capture(throws), Outcome<int>.Threw(fault));
         }
 
