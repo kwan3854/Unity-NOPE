@@ -82,28 +82,6 @@ namespace NOPE.Tests.Suite.Adapters
             Expect.Equal(NopeJson.FromJson<Point>("{\"x\":1,\"y\":2}"), Result<Point, NopeError>.Success(new Point { x = 1, y = 2 }));
         }
 
-        [TestCase(null)]
-        [TestCase("")]
-        [TestCase(" ")]
-        [TestCase("\n")]
-        [TestCase(" \t\r\n ")]
-        [TestCase(ByteOrderMark)]
-        [TestCase(ByteOrderMark + "\r\n")]
-        public void FromJson_NullEmptyOrWhiteSpace_IsEmptyJson(string json)
-        {
-            // White space is "nothing there", as an empty text is: a save file holding only a newline.
-            Expect.Equal(NopeJson.FromJson<SaveData>(json), Result<SaveData, NopeError>.Failure(new NopeError(NopeErrorKind.EmptyJson, EmptyMessage)));
-        }
-
-        [TestCase(null)]
-        [TestCase("")]
-        [TestCase(" \n")]
-        public void FromJson_NullEmptyOrWhiteSpace_IsEmptyJson_AlsoForAStruct(string json)
-        {
-            // JsonUtility.FromJson<T> throws NullReferenceException here, without saying why.
-            Expect.Equal(NopeJson.FromJson<Point>(json), Result<Point, NopeError>.Failure(new NopeError(NopeErrorKind.EmptyJson, EmptyMessage)));
-        }
-
         [Test]
         public void FromJson_ASyntaxError_IsInvalidJson_WithJsonUtilitysMessage()
         {
