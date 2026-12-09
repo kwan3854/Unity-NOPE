@@ -16,6 +16,11 @@ denominator of 0 in the baseline counts as 100%: a file that had no mutants (or 
 cover) the ones it gets. An entry that the measurement has and the baseline lacks, or the other way round,
 fails too: the file and region list must match, so a new runtime file comes with its baseline entry.
 
+The analyzers of the package (#146) are measured by the same command and held to the same ratchet: their entries
+are the files that start with NOPE.Analyzers/ (region none, relative to dotnet/src/). They are a build of their own
+in the summary and in the check for an empty build, and the advice names --target analyzers. A baseline without
+analyzer entries has no such build.
+
 Nothing measured is never 100% (#133 review): a measurement (or a baseline) with no entry, or a build whose
 entries add up to 0 mutants, 0 lines or 0 branches, fails; so does an entry measured with 0 mutants, lines or
 branches where its baseline has more than 0 (a Stryker disable comment, [ExcludeFromCodeCoverage], a report
@@ -49,7 +54,23 @@ import result_names  # noqa: E402
 METRICS = (("mutation score", "killed", "mutants"),
            ("line coverage", "linesCovered", "lines"),
            ("branch coverage", "branchesCovered", "branches"))
-BUILDS = (("UniTask build", ("none", "NOPE_UNITASK")), ("Awaitable build", ("NOPE_AWAITABLE",)))
+# The prefix of every analyzer file (Target.AnalyzerFilePrefix in dotnet/tools/Measure), and of no runtime file.
+ANALYZER_PREFIX = "NOPE.Analyzers/"
+# (name, regions, analyzers): a runtime build takes the runtime files of its regions; the analyzers have region none.
+BUILDS = (("UniTask build", ("none", "NOPE_UNITASK"), False), ("Awaitable build", ("NOPE_AWAITABLE",), False),
+          ("Analyzers", ("none",), True))
+
+
+def is_analyzer(file):
+    return file.startswith(ANALYZER_PREFIX)
+
+
+def in_build(key, regions, analyzers):
+    return key[1] in regions and is_analyzer(key[0]) == analyzers
+
+
+def build_label(name, regions, analyzers):
+    return "{} ({})".format(name, ANALYZER_PREFIX if analyzers else ", ".join(regions))
 
 
 def low(value):
@@ -106,12 +127,16 @@ def empty(entries, source):
     if not entries:
         return ["{} has no entry: nothing was measured, and nothing measured is not 100%".format(source)]
     problems = []
-    for build, regions in BUILDS:
+    for build, regions, analyzers in BUILDS:
+        members = [e for key, e in entries.items() if in_build(key, regions, analyzers)]
+        if analyzers and not members:
+            continue
         for label, num, den in METRICS:
-            if sum(high(e[den]) for (f, r), e in entries.items() if r in regions) == 0:
-                problems.append("{}: the {} ({}) has 0 {} in all: the measurement is empty (a report without the runtime, "
+            if sum(high(e[den]) for e in members) == 0:
+                problems.append("{}: the {} has 0 {} in all: the measurement is empty (a report without the {}, "
                                 "or every file excluded), and nothing measured is not 100%".format(
-                                    source, build, ", ".join(regions), den))
+                                    source, build_label(build, regions, analyzers), den,
+                                    "analyzers" if analyzers else "runtime"))
     return problems
 
 
@@ -134,15 +159,15 @@ def compare(baseline, measured):
                                                        text(b, num, den)))
             elif highest_ratio(m, num, den) < lowest_ratio(b, num, den):
                 problems.append("{}: the {} of {} ({}) fell below its baseline: {} now, baseline {}. {}".format(
-                    gate(label, key[1]), label, key[0], key[1], text(m, num, den), text(b, num, den), advice(label, key[1])))
+                    gate(label, key[1]), label, key[0], key[1], text(m, num, den), text(b, num, den), advice(label, key)))
             elif lowest_ratio(m, num, den) > highest_ratio(b, num, den):
                 notices.append("{} of {} ({}) is above its baseline: {} now, baseline {}; regenerate baseline.json to raise "
                                "the ratchet".format(label, key[0], key[1], text(m, num, den), text(b, num, den)))
     return problems, notices
 
 
-def advice(label, region):
-    target = "awaitable" if region == "NOPE_AWAITABLE" else "unitask"
+def advice(label, key):
+    target = "analyzers" if is_analyzer(key[0]) else "awaitable" if key[1] == "NOPE_AWAITABLE" else "unitask"
     if label == "mutation score":
         return ("Kill the new survivors (in dotnet/: dotnet run -c Release --project tools/Measure -- mutation --target {} "
                 "--survivors lists them)".format(target))
@@ -152,10 +177,10 @@ def advice(label, region):
 
 # --- Summary -----------------------------------------------------------------------------------------------------
 
-def totals(entries, regions, num, den, best=False):
+def totals(entries, regions, analyzers, num, den, best=False):
     """The sum of a build: the lowest counts a baseline allows, or (best) the highest a measurement reached."""
-    n = sum((high if best else low)(e[num]) for (f, r), e in entries.items() if r in regions)
-    d = sum((low if best else high)(e[den]) for (f, r), e in entries.items() if r in regions)
+    n = sum((high if best else low)(e[num]) for key, e in entries.items() if in_build(key, regions, analyzers))
+    d = sum((low if best else high)(e[den]) for key, e in entries.items() if in_build(key, regions, analyzers))
     return n, d
 
 
@@ -192,16 +217,18 @@ def summary(baseline, measured, problems, notices, tests, not_measured=None):
         out.append("")
     out += ["| Build | Mutation score | Line coverage | Branch coverage | Members no test references |",
             "|---|---|---|---|---|"]
-    for build, regions in BUILDS:
+    for build, regions, analyzers in BUILDS:
+        if analyzers and not any(in_build(key, regions, True) for key in list(measured) + list(baseline)):
+            continue
         cells = []
         for _, num, den in METRICS + (("members", "unreferenced", "members"),):
-            now, then = totals(measured, regions, num, den, best), totals(baseline, regions, num, den)
+            now, then = totals(measured, regions, analyzers, num, den, best), totals(baseline, regions, analyzers, num, den)
             if num == "unreferenced":
                 cells.append("{} of {} (baseline {} of {})".format(now[0], now[1], then[0], then[1]))
             else:
                 cells.append("{} ({} of {}; baseline {}, {})".format(
                     percent(*now), now[0], now[1], percent(*then), delta(now, then) or "–"))
-        out.append("| {} ({}) | {} |".format(build, ", ".join(regions), " | ".join(cells)))
+        out.append("| {} | {} |".format(build_label(build, regions, analyzers), " | ".join(cells)))
     if not not_measured:
         out += ["", "Measured with five coverage runs (the gate and this table take the highest count of each) and one "
                 "mutation run; the baseline's numbers are the lowest of its runs. "
