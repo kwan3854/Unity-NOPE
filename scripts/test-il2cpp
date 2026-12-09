@@ -30,7 +30,8 @@ Options:
   --editor <ver|path>     Unity Editor version or executable path (default: ProjectVersion.txt)
   --target <BuildTarget>  StandaloneOSX | StandaloneLinux64 | StandaloneWindows64 (default: host OS)
   --backend <backend>     Scripting backend: IL2CPP | Mono2x | CoreCLR (CoreCLR requires a Unity 7 editor; default: IL2CPP)
-  --debug-code            Pass -debugCodeOptimization and omit -optimize+ (use Debug C# compilation)
+  --debug-code            Pass -debugCodeOptimization and omit -optimize+ (use Debug C# compilation), and
+                          define NOPE_DEBUG_CODE for the run: the allocation cases report themselves as skipped
   --non-development       Build a non-development player. Not a test configuration: Mono and IL2CPP
                           record no allocations there, so the allocation tests fail (their canary).
                           Takes com.unity.inputsystem out of the manifest for the run: its test hooks
@@ -118,6 +119,10 @@ backup_project_settings "$REPO_ROOT"
 
 if [ -n "$DEFINES_OVERRIDE" ]; then
     apply_standalone_defines "$REPO_ROOT" "$DEFINES_OVERRIDE"
+fi
+
+if [ "$RELEASE_CODE_OPT" = "0" ]; then
+    declare_debug_code "$REPO_ROOT"
 fi
 
 if [ "$NON_DEVELOPMENT" = "1" ]; then

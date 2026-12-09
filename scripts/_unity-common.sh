@@ -344,7 +344,7 @@ remove_package_for_this_run() {
         echo "Error: manifest not found at '$_manifest'." >&2
         return 1
     fi
-    if ! grep -q "\"$_package\"" "$_manifest"; then
+    if ! grep -qF "\"$_package\"" "$_manifest"; then
         return 0
     fi
 
@@ -361,12 +361,40 @@ remove_package_for_this_run() {
     fi
 
     # One dependency per line, and not the last one of the object: removing the line keeps the JSON valid.
-    grep -v "^[[:space:]]*\"$_package\"[[:space:]]*:.*,[[:space:]]*$" "$NOPE_MANIFEST_BACKUP" > "$_manifest"
-    if grep -q "\"$_package\"" "$_manifest"; then
+    # The line is taken out of the manifest as it is now, so a second package in the same run keeps the first
+    # removal, and the name is compared as text, not as a pattern.
+    _manifest_out=$(mktemp "${TMPDIR:-/tmp}/nope-manifest-out.XXXXXX")
+    awk -v key="\"$_package\"" '
+        {
+            line = $0
+            sub(/^[[:space:]]+/, "", line)
+            if (index(line, key) == 1 && substr(line, length(key) + 1) ~ /^[[:space:]]*:.*,[[:space:]]*$/) next
+            print
+        }' "$_manifest" > "$_manifest_out"
+    cp "$_manifest_out" "$_manifest"
+    rm -f "$_manifest_out"
+    if grep -qF "\"$_package\"" "$_manifest"; then
         echo "Error: could not take '$_package' out of '$_manifest'." >&2
         return 1
     fi
     echo "[NOPE] Temporarily removed $_package from Packages/manifest.json"
+}
+
+# A run that compiles C# without optimizations on purpose (--debug-code) says so to the tests with the define
+# NOPE_DEBUG_CODE, as the debug job of CI does: the allocation cases then report themselves as skipped. Without
+# the define they fail on unoptimized code (docs/testing/README.md, "The allocation suite"). The define goes
+# into the additional compiler arguments of the Standalone target for this run; the cleanup restores the file.
+declare_debug_code() {
+    _project_dir="$1"
+    _ps_file="$_project_dir/ProjectSettings/ProjectSettings.asset"
+    _tool="$REPO_ROOT/.github/scripts/unity_compiler_arguments.py"
+
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "Error: --debug-code needs python3 (for $_tool)." >&2
+        return 1
+    fi
+    backup_project_settings "$_project_dir"
+    python3 -B "$_tool" --project-settings "$_ps_file" --target Standalone --add=-define:NOPE_DEBUG_CODE
 }
 
 apply_standalone_defines() {

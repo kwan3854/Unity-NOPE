@@ -6,9 +6,12 @@ This repository includes `.github/workflows/unity-tests.yml` to run the Unity-NO
   - `2022.3.62f2` (minimum supported version in `Packages/Unity-NOPE/package.json`)
   - `6000.0.85f2` (Unity 6000.0 LTS, matching `ProjectSettings/ProjectVersion.txt`)
   - `6000.6.12f1` (latest Unity 6000.x)
+- **Mono on debug C# (EditMode + PlayMode)** on `6000.0.85f2`: the same tests on C# without optimizations.
 - **IL2CPP (Standalone Linux Player)** on `6000.0.85f2` using the `unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4` container image, `game-ci/unity-test-runner`'s `testMode: standalone`, and NOPE's `-nopeScriptingBackend IL2CPP` build modifier.
 
 The Mono jobs compile C# with optimizations, which the allocation suite needs ([testing/README.md](testing/README.md#the-allocation-suite)). `game-ci/unity-test-runner` always starts the editor with `-enableCodeCoverage -debugCodeOptimization` (its `run_tests.sh`, v4.3.2), and a `-releaseCodeOptimization` in `customParameters` does not change that. So the step "Compile C# with optimizations for this run" adds `-optimize+` to the additional compiler arguments of the Standalone target in the job's checkout (`.github/scripts/unity_compiler_arguments.py`; nothing is committed, and the script fails the job when `ProjectSettings.asset` has a shape it does not know). The IL2CPP job needs no such step: `StandaloneTestPlayerBuildModifier` adds the same argument for the test build.
+
+With that, no job would run unoptimized C# any more, which is what an editor in Debug mode and a default development build run: async state machines are classes there and every local is kept. The job **Mono, debug C# (EditMode + PlayMode) — Unity 6000.0.85f2** runs it: it has no `-optimize+` step, so it compiles what `game-ci/unity-test-runner` compiles by default, and every test except the allocation cases must pass there. Its step "Say that this run compiles debug C#" adds `-define:NOPE_DEBUG_CODE` to the additional compiler arguments in the checkout. The define is how a run says that it is unoptimized on purpose: the allocation cases then report themselves as skipped, and one test fails if the code is optimized after all. Without the define, unoptimized code fails the allocation suite, as it must in the other jobs. It is a job of its own, not a fourth entry of the Mono matrix, so the three Mono jobs keep their definitions and names.
 
 Every Unity job ends with an **executed-test gate**. A Unity run passes even when almost nothing ran: a category filter that leaves no tests, test assemblies left out of a build, a run that wrote no results. So each job first empties its results folder, and after the test step `.github/scripts/check_test_counts.py --unity-job <job> --results-dir TestResults/<job>` reads each `<platform>-results.xml` (NUnit 3). It fails if a file is missing, empty or truncated, if its counters disagree (passed + failed + inconclusive + skipped, the `<test-run>` `testcasecount` and the number of `<test-case>` elements must all equal `total`), if it has fewer *executed* tests (total minus skipped) than its floor, or more than 10 above it.
 
@@ -17,6 +20,7 @@ The floors are in the `unity` section of `dotnet/tests/test-floors.json` (the nu
 | Job (`artifactsPath` folder) | Platforms with a floor |
 |---|---|
 | `ci-mono-<version>`, one per Mono matrix version | `editmode`, `playmode` |
+| `ci-mono-debug-6000.0.85f2` | `editmode`, `playmode` (lower by the allocation cases, which are skipped there) |
 | `ci-il2cpp-6000.0.85f2` | `standalone` |
 
 Floors are per job and per platform, and they need not be equal: only tests that ran count, so a test skipped on Mono but not in the IL2CPP player gives the two jobs different floors. `.github/scripts/test_check_test_counts.py` reads the jobs from this workflow (every `game-ci/unity-test-runner` step, with its `artifactsPath` and `testMode`, per matrix version) and fails when one has no floor, no emptied folder or no gate step.
@@ -133,7 +137,8 @@ Local runner scripts exercise Mono (`6000.0.85f2`), macOS/Linux IL2CPP standalon
 # CoreCLR (Unity 7 alpha Editor PlayMode + Standalone Player, isolated in Builds/Unity7Project/)
 ./scripts/test-coreclr
 
-# Opt out of release C# optimization (-releaseCodeOptimization / -optimize+) when debugging
+# Opt out of release C# optimization (-releaseCodeOptimization / -optimize+) when debugging;
+# the run defines NOPE_DEBUG_CODE, so the allocation cases are reported as skipped instead of failing
 ./scripts/test-mono --debug-code
 ./scripts/test-il2cpp --debug-code
 ./scripts/test-coreclr --debug-code
@@ -144,7 +149,7 @@ Local runner scripts exercise Mono (`6000.0.85f2`), macOS/Linux IL2CPP standalon
 ./scripts/test-coreclr --awaitable
 ```
 
-All scripts pass `-releaseCodeOptimization` (and add `-optimize+` to Standalone compiler arguments during standalone test player builds) by default so allocation and JIT/AOT tests run on Release-compiled IL; passing `--debug-code` explicitly passes `-debugCodeOptimization` and omits `-optimize+`. Every script deletes stale target XML and logs before any check that can exit, and returns a non-zero exit code on any build, runtime-verification, timeout, or test failure.
+All scripts pass `-releaseCodeOptimization` (and add `-optimize+` to Standalone compiler arguments during standalone test player builds) by default so allocation and JIT/AOT tests run on Release-compiled IL; passing `--debug-code` explicitly passes `-debugCodeOptimization`, omits `-optimize+`, and adds `-define:NOPE_DEBUG_CODE` to the additional compiler arguments of the Standalone target for the run (the script restores `ProjectSettings.asset`), as the debug job of CI does. Every script deletes stale target XML and logs before any check that can exit, and returns a non-zero exit code on any build, runtime-verification, timeout, or test failure.
 
 ### Stable NUnit XML Result Paths
 

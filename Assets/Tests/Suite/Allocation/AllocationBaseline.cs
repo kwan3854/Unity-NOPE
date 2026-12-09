@@ -18,6 +18,23 @@ namespace NOPE.Tests.Suite.Allocation
         public readonly Dictionary<string, string> Cells = new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// One line of "Where the Unity columns come from": the run that wrote a Unity column of one table. Every
+    /// cell of that column in that table is from this run: a run that records a table replaces the column there.
+    /// </summary>
+    public sealed class BaselineSource
+    {
+        public string Column;
+        public string Table;
+        public string Unity;
+        public string Backend;
+        public string Run;
+        public string System;
+        public string Commit;
+        public string Date;
+        public string Rows;
+    }
+
     /// <summary>One table: a part of the API in one flavor.</summary>
     public sealed class BaselineSection
     {
@@ -66,6 +83,7 @@ namespace NOPE.Tests.Suite.Allocation
         public const string DotNet8 = ".NET 8";
         public const string DotNet9 = ".NET 9";
         public const string ExemptionsTitle = "Members without a measurement";
+        public const string SourcesTitle = "Where the Unity columns come from";
 
         private const string MemberHeader = "Member";
 
@@ -74,9 +92,32 @@ namespace NOPE.Tests.Suite.Allocation
         /// <summary>The lines under <see cref="ExemptionsTitle"/>, kept as they are (only .NET knows the list).</summary>
         public readonly List<string> Exemptions = new List<string>();
 
+        /// <summary>The runs that wrote the Unity columns, one per column and table.</summary>
+        public readonly List<BaselineSource> Sources = new List<BaselineSource>();
+
         public static bool IsDotNetColumn(string column)
         {
             return column.StartsWith(".NET", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// The runtime whose expectations a Unity column holds. Editor and player share a column, and where the
+        /// two differ (Unity 7 on CoreCLR) the column has the number of the player.
+        /// </summary>
+        public static On RuntimeOf(string column)
+        {
+            if (column.EndsWith(" IL2CPP", StringComparison.Ordinal)) return On.Il2Cpp;
+            if (column.EndsWith(" CoreCLR", StringComparison.Ordinal)) return On.CoreClrPlayer;
+            return column.EndsWith(" Mono", StringComparison.Ordinal) ? On.Mono : On.None;
+        }
+
+        /// <summary>
+        /// True when a cell of a Unity column says the opposite of what the case expects on that runtime
+        /// (allocation or none): the cell is older than the case, so it is not kept.
+        /// </summary>
+        public static bool IsStale(string cell, bool expectedToAllocate)
+        {
+            return cell != NotMeasured && (cell != "0") != expectedToAllocate;
         }
 
         public BaselineSection Find(string title)
@@ -86,11 +127,26 @@ namespace NOPE.Tests.Suite.Allocation
             return null;
         }
 
+        public BaselineSource FindSource(string column, string table)
+        {
+            foreach (var source in Sources)
+                if (source.Column == column && source.Table == table) return source;
+            return null;
+        }
+
+        /// <summary>Replaces the line of the same column and table.</summary>
+        public void SetSource(BaselineSource source)
+        {
+            Sources.RemoveAll(s => s.Column == source.Column && s.Table == source.Table);
+            Sources.Add(source);
+        }
+
         public static BaselineDocument Parse(string text)
         {
             var document = new BaselineDocument();
             BaselineSection section = null;
             var inExemptions = false;
+            var inSources = false;
             foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
             {
                 var line = raw.TrimEnd();
@@ -98,6 +154,7 @@ namespace NOPE.Tests.Suite.Allocation
                 {
                     var title = line.Substring(3);
                     inExemptions = title == ExemptionsTitle;
+                    inSources = title == SourcesTitle;
                     section = null;
                     if (IndexOf(Allocation.Sections.All, title) >= 0)
                     {
@@ -111,6 +168,27 @@ namespace NOPE.Tests.Suite.Allocation
                 if (inExemptions)
                 {
                     if (line.Length > 0) document.Exemptions.Add(line);
+                    continue;
+                }
+
+                if (inSources)
+                {
+                    if (!line.StartsWith("|", StringComparison.Ordinal)) continue;
+                    var parts = SplitRow(line);
+                    if (parts[0] == SourceHeaders[0] || parts[0].StartsWith("---", StringComparison.Ordinal)) continue;
+                    if (parts.Count != SourceHeaders.Length) throw new FormatException("allocation-baseline.md, " + SourcesTitle + ": not a line of the table: " + line);
+                    document.Sources.Add(new BaselineSource
+                    {
+                        Column = parts[0],
+                        Table = parts[1],
+                        Unity = parts[2],
+                        Backend = parts[3],
+                        Run = parts[4],
+                        System = parts[5],
+                        Commit = parts[6],
+                        Date = parts[7],
+                        Rows = parts[8],
+                    });
                     continue;
                 }
 
@@ -142,6 +220,26 @@ namespace NOPE.Tests.Suite.Allocation
         {
             var text = new StringBuilder();
             foreach (var line in Preamble) text.Append(line).Append('\n');
+            text.Append('\n').Append("## ").Append(SourcesTitle).Append('\n').Append('\n');
+            foreach (var line in SourcesIntro) text.Append(line).Append('\n');
+            text.Append('\n');
+            if (Sources.Count == 0)
+            {
+                text.Append("No Unity column has been recorded.").Append('\n');
+            }
+            else
+            {
+                text.Append("| ").Append(string.Join(" | ", SourceHeaders)).Append(" |").Append('\n');
+                text.Append("|").Append(string.Concat(System.Linq.Enumerable.Repeat(" --- |", SourceHeaders.Length - 1))).Append(" ---: |").Append('\n');
+                foreach (var source in SortedSources())
+                {
+                    text.Append("| ").Append(string.Join(" | ", new[]
+                    {
+                        source.Column, source.Table, source.Unity, source.Backend, source.Run, source.System, source.Commit, source.Date, source.Rows,
+                    })).Append(" |").Append('\n');
+                }
+            }
+
             foreach (var title in Allocation.Sections.All)
             {
                 var section = Find(title);
@@ -212,6 +310,17 @@ namespace NOPE.Tests.Suite.Allocation
             }
         }
 
+        private List<BaselineSource> SortedSources()
+        {
+            var sorted = new List<BaselineSource>(Sources);
+            sorted.Sort((a, b) =>
+            {
+                var byColumn = string.CompareOrdinal(a.Column, b.Column);
+                return byColumn != 0 ? byColumn : IndexOf(Allocation.Sections.All, a.Table).CompareTo(IndexOf(Allocation.Sections.All, b.Table));
+            });
+            return sorted;
+        }
+
         private static List<string> SplitRow(string line)
         {
             var cells = new List<string>();
@@ -228,6 +337,19 @@ namespace NOPE.Tests.Suite.Allocation
             return -1;
         }
 
+        private static readonly string[] SourceHeaders =
+        {
+            "Column", "Table", "Unity", "Scripting backend", "Run", "System", "Commit", "Date (UTC)", "Rows",
+        };
+
+        private static readonly string[] SourcesIntro =
+        {
+            "One line per Unity column and table: the run that wrote it. Every cell of that column in that table is from",
+            "that run, because a run replaces the column in the tables it measures, and a column without a line is not kept.",
+            "**Commit** is the tree that was measured and **Rows** the number of cells the run wrote. The .NET columns have",
+            "no line: every run on .NET measures them again and `Baseline_IsCurrent` compares them with this file.",
+        };
+
         private static readonly string[] Preamble =
         {
             "# Allocation baseline",
@@ -241,40 +363,50 @@ namespace NOPE.Tests.Suite.Allocation
             "## How to read the tables",
             "",
             "- **Member** is the public signature; **Path** is the way through it (success or failure, value or none, ...).",
-            "- A number is bytes per call, measured over 64 calls after 16 warm-up calls. `0` is asserted as zero.",
+            "- A number is bytes per call, measured once over 64 calls in a row after 16 warm-up calls, for the calling",
+            "  thread. `0` is asserted as zero: one allocation anywhere in the 64 calls fails it. Nothing is repeated.",
             "- **.NET 8**, **.NET 9**: `GC.GetAllocatedBytesForCurrentThread`, exact. The suite asserts the number to the byte,",
             "  per target framework where they differ.",
             "- **Unity** columns: the suite asserts *nothing* or *something*, and the number is recorded with it. Mono and",
-            "  IL2CPP: the GC.Alloc recorder of the profiler for the calling thread, and for the bytes the profiler counter",
-            "  \"GC Allocated In Frame\", which counts every thread (the number is the smallest of repeated measurements).",
-            "  CoreCLR: the counter of .NET. Object headers differ between runtimes, so the bytes differ where the objects",
-            "  are the same. Where a Unity runtime allocates and .NET does not, or the other way round, the Notes column",
-            "  says why.",
+            "  IL2CPP: whether the calling thread allocated is counted by a profiler recorder of that thread (one sample per",
+            "  allocation, exact). The bytes come from the profiler counter \"GC Allocated In Frame\", which counts every",
+            "  thread, so the number of a call that allocates is the smallest of repeated measurements and is a record, not",
+            "  an assertion. CoreCLR: the counter of .NET. Object headers differ between runtimes, so the bytes differ where",
+            "  the objects are the same. Where a Unity runtime allocates and .NET does not, or the other way round, the",
+            "  Notes column says why.",
             "- Editor and player of one Unity version and scripting backend share a column: they run the same code, and the",
-            "  suite passes with the same expectations in both. Where the Notes column says that the editor differs from",
-            "  the player, the number is the player's.",
-            "- Unity runs with optimized C# (editor: `-releaseCodeOptimization`; test players: `-optimize+`, added by the test",
-            "  runner for the test build only). Without it every `async` method allocates its state machine, and the suite fails.",
+            "  suite passes with the same expectations in both. The table below says which of the two wrote the column.",
+            "  Where the Notes column says that the editor differs from the player, the number is the player's.",
+            "- Unity runs with optimized C# (editor: `-releaseCodeOptimization`; test players and the Mono jobs of CI:",
+            "  `-optimize+`, added for the run only). Without it every `async` method allocates its state machine, and the",
+            "  suite fails.",
             "- `" + NotMeasured + "` means not measured there: a path that throws, a pending input in Unity, or a runtime the suite has",
             "  not been recorded on yet. `alloc` means the runtime saw an allocation but cannot count its bytes.",
-            "- **Unity 7000.0 is an alpha** (7000.0.0a23). Its columns say what that build does and may change with any later build.",
+            "- **Unity 7000.0 is an alpha.** Its columns say what the build named below does and may change with any later build.",
             "",
             "## Regenerating",
             "",
             "```bash",
-            "# .NET: every row, the .NET columns, the notes. Unity columns are kept.",
+            "# 1. .NET: every row, the .NET columns, the notes. A Unity column is kept with its line in the table below;",
+            "#    a Unity cell that contradicts what its case expects today is dropped.",
             "export NOPE_ALLOCATION_BASELINE=\"$PWD/docs/testing/allocation-baseline.md\"",
             "for p in NOPE.Tests.Plain NOPE.Tests NOPE.Tests.Awaitable; do",
             "  dotnet test dotnet/tests/$p -c Release -f net9.0 --filter \"FullyQualifiedName~NOPE.Tests.Suite.Allocation.\"",
             "done",
-            "# Unity: the column of the runtime that runs (add --awaitable for the Awaitable table).",
-            "scripts/test-mono   --filter NOPE.Tests.Suite.Allocation",
-            "scripts/test-il2cpp --filter NOPE.Tests.Suite.Allocation",
-            "scripts/test-coreclr --mode all --filter NOPE.Tests.Suite.Allocation",
+            "# 2. Unity: each run replaces the column of its runtime in the tables it measures, and writes its line below.",
+            "#    The commit must be named, and the tree must be that commit. Run each line again with --awaitable for",
+            "#    the Awaitable table.",
+            "export NOPE_ALLOCATION_COMMIT=\"$(git rev-parse --short HEAD)\"",
+            "scripts/test-mono    --playmode-only --filter NOPE.Tests.Suite.Allocation          # Unity 6000.0 Mono",
+            "scripts/test-il2cpp  --filter NOPE.Tests.Suite.Allocation                           # Unity 6000.0 IL2CPP",
+            "scripts/test-coreclr --mode player --filter NOPE.Tests.Suite.Allocation             # Unity 7000.0 alpha CoreCLR",
+            "scripts/test-coreclr --mode player --backend IL2CPP --filter NOPE.Tests.Suite.Allocation   # Unity 7000.0 alpha IL2CPP",
+            "# 3. .NET again, without the variables: Baseline_IsCurrent must pass.",
             "```",
             "",
-            "Without the variable the suite only checks: on .NET `Baseline_IsCurrent` fails when this file is not what the",
-            "cases generate.",
+            "Without `NOPE_ALLOCATION_BASELINE` the suite only checks: on .NET `Baseline_IsCurrent` fails when this file is not",
+            "what the cases generate. No CI job sets the variable, so CI never writes this file; CI asserts the expectations",
+            "(zero or not) of the Unity versions and backends it runs, on every run.",
         };
     }
 
@@ -303,16 +435,31 @@ namespace NOPE.Tests.Suite.Allocation
                 section, new KeyValuePair<AllocCase, string>(allocCase, BaselineDocument.Cell(measured))));
         }
 
+        /// <summary>The commit of the tree that a recording run measures; a run that records must name it.</summary>
+        public const string CommitVariable = "NOPE_ALLOCATION_COMMIT";
+
         /// <summary>
-        /// Writes the recorded cells into the column <paramref name="column"/>. Every recorded case must have its
-        /// row already: the rows come from a run on .NET, which knows all of them.
+        /// Writes the recorded cells into the column of <paramref name="source"/> (its Table is filled in here),
+        /// with one line per table that says where they come from. In a table that this run recorded, the column
+        /// is replaced: a cell the run did not measure is not kept, so every cell of a column and table is from
+        /// the run of its line. Every recorded case must have its row already: the rows come from a run on .NET,
+        /// which knows all of them.
         /// </summary>
-        public static void Flush(string column)
+        public static void Flush(BaselineSource source)
         {
             var path = TargetPath;
             if (path == null || Recorded.Count == 0) return;
 
+            var commit = Environment.GetEnvironmentVariable(CommitVariable);
+            if (string.IsNullOrEmpty(commit) || commit.IndexOf('|') >= 0)
+            {
+                throw new InvalidOperationException(
+                    "A run that records into " + path + " must say which commit it measures: set " + CommitVariable
+                    + " (for example to the output of `git rev-parse --short HEAD`). Nothing was written.");
+            }
+
             var document = BaselineDocument.Parse(File.ReadAllText(path));
+            var written = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var entry in Recorded)
             {
                 var section = document.Find(entry.Key);
@@ -324,8 +471,31 @@ namespace NOPE.Tests.Suite.Allocation
                         path + " has no row for " + allocCase.Name + " in \"" + entry.Key + "\". Regenerate it on .NET first (see its \"Regenerating\").");
                 }
 
-                section.AddColumn(column);
-                row.Cells[column] = entry.Value.Value;
+                if (!written.ContainsKey(entry.Key))
+                {
+                    written.Add(entry.Key, 0);
+                    section.AddColumn(source.Column);
+                    foreach (var other in section.Rows) other.Cells.Remove(source.Column);
+                }
+
+                row.Cells[source.Column] = entry.Value.Value;
+                written[entry.Key]++;
+            }
+
+            foreach (var table in written)
+            {
+                document.SetSource(new BaselineSource
+                {
+                    Column = source.Column,
+                    Table = table.Key,
+                    Unity = source.Unity,
+                    Backend = source.Backend,
+                    Run = source.Run,
+                    System = source.System,
+                    Commit = commit,
+                    Date = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    Rows = table.Value.ToString(CultureInfo.InvariantCulture),
+                });
             }
 
             Recorded.Clear();

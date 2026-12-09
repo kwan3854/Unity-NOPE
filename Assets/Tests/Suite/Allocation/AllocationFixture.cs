@@ -25,6 +25,12 @@ namespace NOPE.Tests.Suite.Allocation
             return section == Awaitable || section == AwaitablePending;
         }
 
+        /// <summary>The table of the pending inputs of an asynchronous table.</summary>
+        public static string PendingOf(string section)
+        {
+            return section == UniTask ? UniTaskPending : section == Awaitable ? AwaitablePending : null;
+        }
+
         /// <summary>A table of calls on pending inputs: .NET only, so it has no Unity columns.</summary>
         public static bool IsPending(string section)
         {
@@ -132,11 +138,43 @@ namespace NOPE.Tests.Suite.Allocation
     /// <summary>Runs the cases of a test, or only collects them (for the catalogue).</summary>
     public static class AllocationRun
     {
+        /// <summary>
+        /// The scripting define of a run that compiles C# without optimizations on purpose (the debug job of CI,
+        /// the test scripts with --debug-code). Such a run exists for the behaviour suite; the allocation cases
+        /// report themselves as skipped there. Without the define, unoptimized code fails every allocation test.
+        /// </summary>
+        public const string DebugCodeDefine = "NOPE_DEBUG_CODE";
+
         public const string UnoptimizedCode =
             "The allocation suite needs optimized C#: without it every async method allocates its state machine and no "
             + "number here describes the library. On .NET run `dotnet test -c Release`. In Unity run scripts/test-mono, "
             + "scripts/test-il2cpp or scripts/test-coreclr (the editor gets -releaseCodeOptimization, the test player "
-            + "-optimize+), or switch the editor to Release mode. docs/testing/README.md, \"Allocation suite\".";
+            + "-optimize+), or switch the editor to Release mode. A run that compiles without optimizations on purpose "
+            + "defines " + DebugCodeDefine + " (the scripts do with --debug-code) and skips the allocation cases. "
+            + "docs/testing/README.md, \"The allocation suite\".";
+
+        public const string SkippedInADebugRun =
+            "This run compiles C# without optimizations on purpose (" + DebugCodeDefine + " is defined): every async "
+            + "method allocates its state machine, so the allocation cases are not checked here. They are checked in "
+            + "every run on optimized C#. docs/testing/README.md, \"The allocation suite\".";
+
+        public const string OptimizedCodeInADebugRun =
+            "This run defines " + DebugCodeDefine + ", which says that its C# is compiled without optimizations, but the "
+            + "code is optimized. Remove the define: with it, a run that loses its optimizations would skip the "
+            + "allocation cases instead of failing. docs/testing/README.md, \"The allocation suite\".";
+
+        /// <summary>True in a run that says it compiles C# without optimizations (<see cref="DebugCodeDefine"/>).</summary>
+        public static bool DeclaresDebugCode
+        {
+            get
+            {
+#if NOPE_DEBUG_CODE
+                return true;
+#else
+                return false;
+#endif
+            }
+        }
 
         [ThreadStatic]
         private static List<KeyValuePair<string, AllocCase>> _collected;
@@ -193,7 +231,12 @@ namespace NOPE.Tests.Suite.Allocation
 
             // A runtime that records nothing fails here, in every test, instead of passing every zero.
             AllocAssert.EnsureMeasurementWorks();
-            if (!AllocAssert.OptimizedCode) throw new AssertionException(UnoptimizedCode);
+            if (!AllocAssert.OptimizedCode)
+            {
+                // Skipped, and reported as skipped, only where the run says that its code is not optimized.
+                if (DeclaresDebugCode) Assert.Ignore(SkippedInADebugRun);
+                throw new AssertionException(UnoptimizedCode);
+            }
 
             var awaitable = Sections.IsAwaitable(section);
             var cases = 0;

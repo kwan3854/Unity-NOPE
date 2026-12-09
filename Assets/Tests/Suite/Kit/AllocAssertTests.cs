@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using NOPE.TestKit;
 using NUnit.Framework;
+#if UNITY_5_3_OR_NEWER && !ENABLE_CORECLR
+using UnityEngine.Profiling;
+#endif
 
 namespace NOPE.Tests.Suite.Kit
 {
@@ -13,6 +17,7 @@ namespace NOPE.Tests.Suite.Kit
     {
         private static object _sink;
         private static int _counter;
+        private static List<int> _leak;
 
         [Test]
         public void Allocates_SeesAnAllocation()
@@ -55,10 +60,10 @@ namespace NOPE.Tests.Suite.Kit
         }
 
         /// <summary>
-        /// An allocation assertion is about the calling thread. .NET counts per thread. Unity's recorder is
-        /// filtered to the thread, but next to a thread that allocates it sometimes counts one of that thread's
-        /// samples, so AllocAssert repeats a measurement that has fewer samples than calls. The other thread
-        /// here allocates until the assertions are done; nothing waits for it.
+        /// An allocation assertion is about the calling thread: .NET counts per thread, and Unity's recorder
+        /// is created for the calling thread only. Nothing is repeated, so one sample of the other thread in
+        /// any of these measurements fails the test. The other thread allocates until the assertions are
+        /// done; nothing waits for it.
         /// </summary>
         [Test]
         public void Zero_IsNotDisturbedByAnotherThreadThatAllocates()
@@ -89,6 +94,225 @@ namespace NOPE.Tests.Suite.Kit
                 other.Join();
             }
         }
+
+        // Allocations that do not happen in every call. A measurement that is repeated until one comes out
+        // empty lets all of them pass (the review of PR #156 on #72); here each must fail on every runtime.
+
+        /// <summary>
+        /// A leak: every call adds to a static list, which allocates when it doubles (calls 1, 5, 9, 17, 33, 65,
+        /// 129, ...). Three of those are among the measured calls, the 17th to the 80th.
+        /// </summary>
+        [Test]
+        public void Zero_Fails_OnAStaticListThatGrows()
+        {
+            _leak = new List<int>();
+            var e = Assert.Throws<AssertionException>(() => AllocAssert.Zero(() => _leak.Add(1), "a static list that grows"));
+            Assert.AreEqual("a static list that grows allocated managed memory", e.Message);
+            Assert.AreEqual(80, _leak.Count, "16 warm-up calls and 64 measured calls, once");
+
+            _leak = new List<int>();
+            var measured = AllocAssert.Measured(() => _leak.Add(1));
+            Assert.IsTrue(measured.Allocated, measured.ToString());
+            Report("a static list that grows", measured);
+
+            _leak = new List<int>();
+            Assert.Throws<AssertionException>(() => AllocAssert.Bytes(0, () => _leak.Add(1), "a static list that grows"));
+            _leak = null;
+        }
+
+        /// <summary><c>List&lt;byte&gt;.Add(1)</c>: one byte per call, allocated in ever larger arrays at ever longer intervals.</summary>
+        [Test]
+        public void Zero_Fails_OnAnAmortisedAllocation()
+        {
+            var bytes = new List<byte>();
+            var e = Assert.Throws<AssertionException>(() => AllocAssert.Zero(() => bytes.Add(1), "List<byte>.Add(1)"));
+            Assert.AreEqual("List<byte>.Add(1) allocated managed memory", e.Message);
+            Assert.AreEqual(80, bytes.Count, "16 warm-up calls and 64 measured calls, once");
+
+            var again = new List<byte>();
+            var measured = AllocAssert.Measured(() => again.Add(1));
+            Assert.IsTrue(measured.Allocated, measured.ToString());
+            Report("List<byte>.Add(1)", measured);
+
+            var third = new List<byte>();
+            Assert.Throws<AssertionException>(() => AllocAssert.Bytes(0, () => third.Add(1), "List<byte>.Add(1)"));
+        }
+
+        /// <summary>One allocation in every 75th call: the 75th call is one of the 64 measured ones.</summary>
+        [Test]
+        public void Zero_Fails_OnAnAllocationInEvery75thCall()
+        {
+            var calls = 0;
+            Action every75th = () =>
+            {
+                if (++calls % 75 == 0) _sink = new object();
+            };
+
+            var e = Assert.Throws<AssertionException>(() => AllocAssert.Zero(every75th, "an allocation in every 75th call"));
+            Assert.AreEqual("an allocation in every 75th call allocated managed memory", e.Message);
+            Assert.AreEqual(80, calls, "16 warm-up calls and 64 measured calls, once");
+
+            calls = 0;
+            var measured = AllocAssert.Measured(every75th);
+            Assert.IsTrue(measured.Allocated, measured.ToString());
+            Report("an allocation in every 75th call", measured);
+
+            calls = 0;
+            Assert.Throws<AssertionException>(() => AllocAssert.Bytes(0, every75th, "an allocation in every 75th call"));
+        }
+
+        /// <summary>
+        /// Every measured call counts: a single allocation fails the assertion wherever it falls among the 64
+        /// measured calls, and only there (the 16th call is the last of the warm-up, an 81st is never made).
+        /// </summary>
+        [Test]
+        public void Zero_Fails_ForOneAllocationInAnyOfTheMeasuredCalls()
+        {
+            Assert.AreEqual(16, AllocAssert.WarmupCalls);
+            Assert.AreEqual(64, AllocAssert.MeasuredCalls);
+            for (var number = 1; number <= 82; number++)
+            {
+                var measuredCall = number > AllocAssert.WarmupCalls && number <= AllocAssert.WarmupCalls + AllocAssert.MeasuredCalls;
+                Assert.AreEqual(measuredCall, AllocatesInCall(number), "an allocation in call " + number);
+            }
+        }
+
+        /// <summary>An allocation that happens at least once in any 64 calls in a row is seen, whatever its phase.</summary>
+        [Test]
+        public void Zero_Fails_ForAPeriodicAllocation_UpToThePeriodOfTheMeasuredCalls()
+        {
+            foreach (var period in new[] { 1, 2, 3, 7, 16, 33, 63, 64 })
+            {
+                for (var phase = 0; phase < period; phase += period < 8 ? 1 : period / 4)
+                {
+                    var calls = 0;
+                    var allocated = AllocAssert.Measured(() =>
+                    {
+                        if (++calls % period == phase) _sink = new object();
+                    }).Allocated;
+
+                    Assert.IsTrue(allocated, "every " + period + " calls, phase " + phase);
+                }
+            }
+        }
+
+        private static bool AllocatesInCall(int number)
+        {
+            var calls = 0;
+            return AllocAssert.Measured(() =>
+            {
+                if (++calls == number) _sink = new object();
+            }).Allocated;
+        }
+
+        /// <summary>Into the output of the test, so that the result file of every run says what was measured there.</summary>
+        private static void Report(string what, AllocMeasurement measured)
+        {
+            TestContext.Out.WriteLine("[alloc-assert] " + what + ": " + measured + " -> Zero fails");
+        }
+
+#if UNITY_5_3_OR_NEWER && !ENABLE_CORECLR
+        /// <summary>
+        /// Why AllocAssert does not measure with <c>Recorder.Get("GC.Alloc")</c> filtered to the thread, as
+        /// Is.AllocatingGCMemory() of the Unity Test Framework does: while another thread allocates, that
+        /// recorder sometimes counts one sample of the other thread. This test measures calls that allocate
+        /// nothing both ways, alone and next to a thread that allocates all the time, and writes what each
+        /// way counted into the output of the test. It asserts what AllocAssert relies on (its recorder counts
+        /// nothing in any window, and every allocation of the calling thread) and only reports the filtered
+        /// recorder: how often that one is wrong depends on the machine and on the moment.
+        /// </summary>
+        [Test]
+        public void NextToAThreadThatAllocates_TheRecorderOfAllocAssertCountsOnlyTheCallingThread()
+        {
+            const int windows = 400;
+            var quiet = Census(windows);
+
+            var stop = 0;
+            var other = new Thread(() =>
+            {
+                object keep = null;
+                while (Volatile.Read(ref stop) == 0) keep = new byte[48];
+                GC.KeepAlive(keep);
+            });
+            other.IsBackground = true;
+            other.Start();
+            string disturbed;
+            try
+            {
+                disturbed = Census(windows);
+            }
+            finally
+            {
+                Volatile.Write(ref stop, 1);
+                other.Join();
+            }
+
+            TestContext.Out.WriteLine("[alloc-census] Unity " + UnityEngine.Application.unityVersion + " "
+#if ENABLE_IL2CPP
+                + "IL2CPP"
+#else
+                + "Mono"
+#endif
+                + (UnityEngine.Application.isEditor ? " editor " : " player ") + UnityEngine.Application.platform
+                + ", " + windows + " windows of " + AllocAssert.MeasuredCalls + " calls that allocate nothing");
+            TestContext.Out.WriteLine("[alloc-census] no other thread of the test: " + quiet);
+            TestContext.Out.WriteLine("[alloc-census] next to a thread that allocates: " + disturbed);
+        }
+
+        /// <summary>Asserts the recorder of AllocAssert; returns what the filtered recorder counted in windows of the same calls.</summary>
+        private static string Census(int windows)
+        {
+            var foreign = 0;
+            var most = 0;
+            for (var i = 0; i < windows; i++)
+            {
+                // Long enough for the other thread to allocate meanwhile, and nothing on the heap.
+                var measured = AllocAssert.Measured(Busy);
+                if (measured.Allocated) Assert.Fail("window " + i + ": AllocAssert recorded " + measured + " for calls that allocate nothing");
+
+                var samples = FilteredRecorderSamples(Busy);
+                if (samples > 0) foreign++;
+                if (samples > most) most = samples;
+
+                if (!AllocAssert.Measured(AllocateOne).Allocated) Assert.Fail("window " + i + ": AllocAssert recorded nothing for new object()");
+            }
+
+            return "Recorder.Get(\"GC.Alloc\") filtered to the thread counted a sample in " + foreign + " of " + windows
+                + " windows (at most " + most + " in one); AllocAssert in 0 of " + windows;
+        }
+
+        private static void Busy()
+        {
+            var sum = _counter;
+            for (var i = 0; i < 400; i++) sum += i * sum;
+            _counter = sum;
+        }
+
+        private static void AllocateOne()
+        {
+            _sink = new object();
+        }
+
+        /// <summary>The measurement of AllocatingGCMemoryConstraint (Unity Test Framework), over the same number of calls.</summary>
+        private static int FilteredRecorderSamples(Action action)
+        {
+            var recorder = Recorder.Get("GC.Alloc");
+            recorder.enabled = false;
+            recorder.FilterToCurrentThread();
+            recorder.enabled = true;
+            try
+            {
+                for (var i = 0; i < AllocAssert.MeasuredCalls; i++) action();
+            }
+            finally
+            {
+                recorder.enabled = false;
+                recorder.CollectFromAllThreads();
+            }
+
+            return recorder.sampleBlockCount;
+        }
+#endif
 
         [Test]
         public void Bytes_PassesOnZero_WhenNothingIsAllocated()
@@ -276,26 +500,6 @@ namespace NOPE.Tests.Suite.Kit
             var e = Assert.Throws<AssertionException>(() => AllocAssert.Bytes(0, sometimes, "one call in 64"));
 
             Assert.AreEqual("one call in 64 allocated 24 B in 64 calls, expected 0 B per call", e.Message);
-        }
-
-        /// <summary>Sixteen warm-up calls, then the 64 measured ones: the 17th call to the 80th, and no 81st.</summary>
-        [Test]
-        [Category("DotnetOnly")]
-        public void Measured_CoversTheSixtyFourCallsAfterTheWarmUp()
-        {
-            Assert.IsFalse(AllocatesInCall(16), "the last warm-up call");
-            Assert.IsTrue(AllocatesInCall(17), "the first measured call");
-            Assert.IsTrue(AllocatesInCall(80), "the last measured call");
-            Assert.IsFalse(AllocatesInCall(81), "a call that is never made");
-        }
-
-        private static bool AllocatesInCall(int number)
-        {
-            var calls = 0;
-            return AllocAssert.Measured(() =>
-            {
-                if (++calls == number) _sink = new object();
-            }).Allocated;
         }
 
         [Test]

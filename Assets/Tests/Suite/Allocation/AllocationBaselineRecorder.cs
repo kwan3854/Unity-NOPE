@@ -33,10 +33,42 @@ namespace NOPE.Tests.Suite.Allocation
             }
         }
 
+        /// <summary>What this run is, for the line of its column in "Where the Unity columns come from".</summary>
+        public static BaselineSource Source
+        {
+            get
+            {
+                string backend;
+                switch (AllocationRun.Unity)
+                {
+                    case On.Il2Cpp: backend = "IL2CPP"; break;
+                    case On.CoreClrEditor:
+                    case On.CoreClrPlayer:
+                        backend = "CoreCLR"; break;
+                    default: backend = "Mono"; break;
+                }
+
+                return new BaselineSource
+                {
+                    Column = Column,
+                    Unity = Application.unityVersion,
+                    Backend = backend,
+                    Run = (Application.isEditor ? "editor" : Debug.isDebugBuild ? "development player" : "player") + " (" + Application.platform + ")",
+                    System = Clean(SystemInfo.operatingSystem) + ", " + Clean(SystemInfo.processorType),
+                };
+            }
+        }
+
         [OneTimeTearDown]
         public void WriteTheColumnOfThisRuntime()
         {
-            AllocationBaseline.Flush(Column);
+            AllocationBaseline.Flush(Source);
+        }
+
+        /// <summary>A cell of a table has no line break and no '|'.</summary>
+        private static string Clean(string text)
+        {
+            return (text ?? string.Empty).Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ').Trim();
         }
     }
 }

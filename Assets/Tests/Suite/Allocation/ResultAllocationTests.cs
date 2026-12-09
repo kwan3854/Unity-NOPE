@@ -48,7 +48,7 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Result<T, E>.Equals(object)")
                     .Zero("a boxed Result", () => Keep(Ok.Equals(BoxedOk)))
                     .Zero("another type", () => Keep(Ok.Equals(NotAResult)))
-                    .Zero("null", () => Keep(Ok.Equals(null))),
+                    .Zero("null", () => Keep(Ok.Equals((object)null))),
                 Member("Result<T, E>.GetHashCode()")
                     .Zero("success", () => Keep(Ok.GetHashCode()))
                     .Zero("failure", () => Keep(Err.GetHashCode())),
