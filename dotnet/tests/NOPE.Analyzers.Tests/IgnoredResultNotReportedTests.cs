@@ -209,6 +209,9 @@ namespace NOPE.Analyzers.Tests
         /// <summary>
         /// Since C# 10 a lambda also converts to the base types of <c>Expression&lt;TDelegate&gt;</c>. The
         /// compiler under test decides whether there is such a conversion: C# 9 (Roslyn 3.8) has none.
+        /// The lambdas say <c>void</c>: without it they would return the result, and there would be
+        /// nothing for the rule to skip (review of PR #154). The third one is the same lambda as a
+        /// delegate, where the result is dropped in running code.
         /// </summary>
         [Test]
         public void IgnoredResult_InsideAnExpressionTreeOfABaseType_IsNotReported()
@@ -216,9 +219,10 @@ namespace NOPE.Analyzers.Tests
             const string members = @"
     void M()
     {
-        System.Linq.Expressions.LambdaExpression a = () => Save();
-        System.Linq.Expressions.Expression b = () => Save();
-        Log(a); Log(b);
+        System.Linq.Expressions.LambdaExpression a = void () => Save();
+        System.Linq.Expressions.Expression b = void () => Save();
+        System.Delegate c = void () => Save(); // expect NOPE001
+        Log(a); Log(b); Log(c);
     }";
             var newest = Microsoft.CodeAnalysis.CSharp.LanguageVersionFacts.MapSpecifiedToEffectiveVersion(Microsoft.CodeAnalysis.CSharp.LanguageVersion.Latest);
             var hasTheConversion = (int)newest >= 1000;
