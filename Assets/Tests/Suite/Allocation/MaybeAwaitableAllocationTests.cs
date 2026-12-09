@@ -1,6 +1,7 @@
 // Generated from MaybeUniTaskAllocationTests.cs by dotnet/tools/FlavorTwins. Do not edit: change that file and run the tool with `write`.
 #if NOPE_AWAITABLE
 using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.UnityKit;
 using NUnit.Framework;
 using static NOPE.Tests.Suite.Allocation.AwaitableAllocationInputs;
 
@@ -204,6 +205,15 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("value, the predicate holds", () => Keep(Done(Completed(Some).Where(x => Completed(x > 0))))).OnDouble(240)
                     .Zero("value, the predicate fails", () => Keep(Done(Completed(Some).Where(x => Completed(x < 0))))).OnDouble(240)
                     .Zero("none", () => Keep(Done(Completed(None).Where(x => Completed(x > 0))))).OnDouble(160));
+        }
+
+        [Test]
+        public void WhereAlive_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("MaybeAliveExtensions.WhereAlive(Awaitable<Maybe<T>>)")
+                    .Zero("value", () => Keep(Done(Completed(Some).WhereAlive()))).OnDouble(160)
+                    .Zero("none", () => Keep(Done(Completed(None).WhereAlive()))).OnDouble(160));
         }
 
         [Test]

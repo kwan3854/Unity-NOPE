@@ -1,5 +1,6 @@
 #if NOPE_UNITASK
 using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.UnityKit;
 using NUnit.Framework;
 using static NOPE.Tests.Suite.Allocation.UniTaskAllocationInputs;
 
@@ -203,6 +204,15 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("value, the predicate holds", () => Keep(Done(Completed(Some).Where(x => Completed(x > 0))))).OnDouble(240)
                     .Zero("value, the predicate fails", () => Keep(Done(Completed(Some).Where(x => Completed(x < 0))))).OnDouble(240)
                     .Zero("none", () => Keep(Done(Completed(None).Where(x => Completed(x > 0))))).OnDouble(160));
+        }
+
+        [Test]
+        public void WhereAlive_UniTask_Allocation()
+        {
+            Check(Sections.UniTask,
+                Member("MaybeAliveExtensions.WhereAlive(UniTask<Maybe<T>>)")
+                    .Zero("value", () => Keep(Done(Completed(Some).WhereAlive()))).OnDouble(160)
+                    .Zero("none", () => Keep(Done(Completed(None).WhereAlive()))).OnDouble(160));
         }
 
         [Test]

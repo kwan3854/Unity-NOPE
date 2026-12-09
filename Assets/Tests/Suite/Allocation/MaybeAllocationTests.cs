@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
+using NOPE.Runtime.UnityKit;
 using NUnit.Framework;
 
 namespace NOPE.Tests.Suite.Allocation
@@ -13,6 +14,8 @@ namespace NOPE.Tests.Suite.Allocation
     {
         private static readonly object BoxedSome = Maybe<int>.From(1);
         private static readonly object NotAMaybe = "text";
+        private static readonly object Plain = new object();
+        private static readonly Maybe<object> SomeReference = Maybe<object>.From(Plain);
 
         [Test]
         public void MaybeType_Allocation()
@@ -126,6 +129,30 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("MaybeExtensions.TryGetValue(Maybe<T>, out T)")
                     .Zero("value", () => Keep(Some.TryGetValue(out _)))
                     .Zero("none", () => Keep(None.TryGetValue(out _))));
+        }
+
+        /// <summary>
+        /// The liveness helpers (#148) on values that are no Unity objects, which is all that .NET has. What they
+        /// do with a Unity object, alive or destroyed, is asserted in Unity by MaybeAliveAllocationTests.
+        /// </summary>
+        [Test]
+        public void Alive_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("Maybe<T>.FromAlive(T)")
+                    .Zero("a value", () => Keep(Maybe<int>.FromAlive(1)))
+                    .Zero("a nullable value", () => Keep(Maybe<int?>.FromAlive(1)))
+                    .Zero("a nullable without a value", () => Keep(Maybe<int?>.FromAlive(null)))
+                    .Zero("a reference", () => Keep(Maybe<object>.FromAlive(Plain)))
+                    .Zero("a null reference", () => Keep(Maybe<object>.FromAlive(null))),
+                Member("MaybeAliveExtensions.WhereAlive(Maybe<T>)")
+                    .Zero("value", () => Keep(Some.WhereAlive()))
+                    .Zero("a reference", () => Keep(SomeReference.WhereAlive()))
+                    .Zero("none", () => Keep(None.WhereAlive())),
+                Member("MaybeAliveExtensions.TryGetAlive(Maybe<T>, out T)")
+                    .Zero("value", () => Keep(Some.TryGetAlive(out _)))
+                    .Zero("a reference", () => Keep(SomeReference.TryGetAlive(out _)))
+                    .Zero("none", () => Keep(None.TryGetAlive(out _))));
         }
 
         [Test]

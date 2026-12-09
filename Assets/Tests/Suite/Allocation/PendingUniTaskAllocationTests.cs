@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
+using NOPE.Runtime.UnityKit;
 using NUnit.Framework;
 using static NOPE.Tests.Suite.Allocation.UniTaskAllocationInputs;
 
@@ -96,6 +97,8 @@ namespace NOPE.Tests.Suite.Allocation
                     .Pending(96, "a pending receiver, then a value", () => { var task = Pend<Maybe<int>>().SelectMany(x => SomeAgain, (x, y) => x + y); Complete(Some); Keep(Done(task)); }).OnDouble(352),
                 Member("MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, bool>)")
                     .Pending(96, "a pending receiver, then a value", () => { var task = Pend<Maybe<int>>().Where(x => x > 0); Complete(Some); Keep(Done(task)); }).OnDouble(344),
+                Member("MaybeAliveExtensions.WhereAlive(UniTask<Maybe<T>>)")
+                    .Pending(96, "a pending receiver, then a value", () => { var task = Pend<Maybe<int>>().WhereAlive(); Complete(Some); Keep(Done(task)); }).OnDouble(336),
                 Member("MaybeUtilExtensions.Execute(UniTask<Maybe<T>>, Action<T>)")
                     .Pending(96, "a pending receiver, then a value", () => { var task = Pend<Maybe<int>>().Execute(x => Keep(x)); Complete(Some); Keep(Done(task)); }).OnDouble(344),
                 Member("MaybeUtilExtensions.ExecuteNoValue(UniTask<Maybe<T>>, Action)")
