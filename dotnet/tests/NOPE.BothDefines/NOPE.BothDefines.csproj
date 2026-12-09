@@ -1,0 +1,106 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compile-only (#159): the sources Unity compiles into its test assemblies, with NOPE_UNITASK and NOPE_AWAITABLE both
+    defined, against the package sources built the same way (src/NOPE.Runtime.BothDefines). Nothing here runs: it is
+    not a test project, so it has no entry in tests/test-floors.json.
+
+      Assets/Tests/TestKit, Assets/Tests/Suite   as they are, the way tests/NOPE.Tests and NOPE.Tests.Awaitable link them
+      Assets/Tests/Suite/UnitySmoke              copied to obj/ with UNITY_5_3_OR_NEWER defined on the first line, and with
+                                                 the PlayerLoop calls redirected to Unity/PlayerLoopStubs.cs (the same
+                                                 redirection as build/UnityTestSources.targets); Unity/UnityStubs.cs declares
+                                                 the rest of the Unity API they use. Suite/Maybe/MaybeAliveTestBehaviour.cs,
+                                                 which they use, is copied the same way. A #line directive keeps errors on
+                                                 the original file.
+      Assets/Tests/BothDefines                   the user-like call sites of every async operator family; with
+                                                 -p:NopeAmbiguityProbe=true also the calls that must fail with CS0121
+                                                 (.github/scripts/check_expected_errors.py)
+
+    The rest of Suite's Unity-only code (#if UNITY_5_3_OR_NEWER outside UnitySmoke) is not compiled here: it uses far
+    more of Unity than these stand-ins declare. .NET CI builds this project in the job "Compile with NOPE_UNITASK +
+    NOPE_AWAITABLE" and, as part of NOPE.sln, in "Build, analyzers, API gate, tests".
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>NOPE.BothDefines</AssemblyName>
+    <RootNamespace>NOPE.BothDefines</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK;NOPE_AWAITABLE;NOPE_WEBREQUEST_SUPPORT;NOPE_JSONSERIALIZE_SUPPORT</DefineConstants>
+    <DefineConstants Condition="'$(NopeAmbiguityProbe)' == 'true'">$(DefineConstants);NOPE_AMBIGUITY_PROBE</DefineConstants>
+    <!-- Warnings stay errors (Directory.Build.props). Code style and the naming and async rules of the library are not
+         enforced on the test sources, as in tests/NOPE.Tests. -->
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <NoWarn>$(NoWarn);CS1998;CA1707;CA1515;CA2007;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <UnityDefinedSource Include="$(NopeTestsDir)Suite/UnitySmoke/**/*.cs;$(NopeTestsDir)Suite/Maybe/MaybeAliveTestBehaviour.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(NopeTestsDir)TestKit/**/*.cs" Link="TestKit/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(NopeTestsDir)Suite/**/*.cs" Exclude="@(UnityDefinedSource)" Link="Suite/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(NopeTestsDir)BothDefines/**/*.cs" Link="BothDefines/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime.BothDefines/NOPE.Runtime.BothDefines.csproj" />
+    <PackageReference Include="UniTask" />
+  </ItemGroup>
+
+  <!-- NUnit by path, as in tests/NOPE.TestKit: a package reference to NUnit would make Stryker take this project for a test project. -->
+  <ItemGroup>
+    <PackageDownload Include="NUnit" Version="[$(NUnitVersion)]" />
+    <Reference Include="nunit.framework">
+      <HintPath>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))nunit/$(NUnitVersion)/lib/netstandard2.0/nunit.framework.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <UsingTask TaskName="CopyWithUnityDefined"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <SourceRoot ParameterType="System.String" Required="true" />
+      <OutputDir ParameterType="System.String" Required="true" />
+      <Generated ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var uniTask = new Regex(@"(?<![\w.])UniTask\.(ToCoroutine|NextFrame|WaitUntil|SwitchToMainThread)\(");
+        var awaitable = new Regex(@"(?<![\w.])Awaitable\.(NextFrameAsync|MainThreadAsync|BackgroundThreadAsync)\(");
+        var outputs = new List<Microsoft.Build.Framework.ITaskItem>();
+        var root = Path.GetFullPath(SourceRoot);
+        foreach (var src in Sources)
+        {
+            var full = src.GetMetadata("FullPath");
+            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(full + " is not under " + root);
+            var dest = Path.Combine(OutputDir, full.Substring(root.Length).TrimStart('/', '\\'));
+            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+            var text = uniTask.Replace(File.ReadAllText(full), "global::NOPE.BothDefines.Unity.UniTaskPlayerLoop.$1(");
+            text = awaitable.Replace(text, "global::NOPE.BothDefines.Unity.AwaitablePlayerLoop.$1(");
+            // <auto-generated/> keeps dotnet format off the copies; #define must come before the first token.
+            var copy = "// <auto-generated/>\n#define UNITY_5_3_OR_NEWER\n#line 1 \"" + full.Replace("\\", "\\\\") + "\"\n" + text;
+            if (!File.Exists(dest) || File.ReadAllText(dest) != copy)
+                File.WriteAllText(dest, copy);
+            outputs.Add(new Microsoft.Build.Utilities.TaskItem(dest));
+        }
+        Generated = outputs.ToArray();
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="IncludeUnityDefinedSources" BeforeTargets="CoreCompile">
+    <Error Condition="'@(UnityDefinedSource)' == ''" Text="No Assets/Tests/Suite/UnitySmoke sources: the both-defines compile would not cover them." />
+    <CopyWithUnityDefined Sources="@(UnityDefinedSource)" SourceRoot="$(NopeTestsDir)" OutputDir="$(IntermediateOutputPath)UnityDefined/">
+      <Output TaskParameter="Generated" ItemName="_UnityDefinedCopy" />
+    </CopyWithUnityDefined>
+    <ItemGroup>
+      <Compile Include="@(_UnityDefinedCopy)" />
+    </ItemGroup>
+  </Target>
+</Project>

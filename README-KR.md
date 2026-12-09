@@ -749,6 +749,23 @@ var query =
 
 태스크(`UniTask` 또는 `Awaitable`)에 대해 호출하면 백엔드가 이미 정해져 있으므로 `async` 람다가 평소처럼 컴파일됩니다. `uniTaskResult.Map(async x => await LoadAsync(x))`는 `UniTask` 오버로드에 바인딩됩니다.
 
+두 심볼을 함께 정의했을 때 무엇이 어디에 바인딩되는지는 다음과 같습니다(Unity 6000.0.85f2와 C# 9의 .NET에서 측정, #159. [`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)에 모든 행의 모든 연산자 계열이 있고, CI가 이 파일을 컴파일합니다):
+
+| 인수 | 일반 `Result<T, E>`, `Maybe<T>`, 시퀀스, 정적 팩터리 | `UniTask<Result<T, E>>`, `UniTask<Maybe<T>>`, ... | `Awaitable<Result<T, E>>`, `Awaitable<Maybe<T>>`, ... |
+|---|---|---|---|
+| `async x => ...` | **CS0121** | `UniTask` 오버로드 | `Awaitable` 오버로드 |
+| 메서드 그룹 `LoadAsync` | `LoadAsync`가 반환하는 쪽 | `UniTask` 오버로드 ¹ | `Awaitable` 오버로드 ¹ |
+| `async` 없이 태스크를 반환하는 람다 `x => LoadAsync(x)` | 람다가 반환하는 쪽 | `UniTask` 오버로드 ¹ | `Awaitable` 오버로드 ¹ |
+| 동기 람다 `x => x + 1` | 동기 오버로드 | `UniTask` 오버로드 | `Awaitable` 오버로드 |
+
+¹ 리시버와 같은 쪽을 반환할 때입니다. 다른 쪽을 반환하는 콜백은 심볼을 하나만 정의하든 둘 다 정의하든 모호하지 않지만, 비동기 오버로드에 바인딩되지도 않습니다. `uniTaskResult.Map(x => LoadAwaitable(x))`는 동기 `Map`에 바인딩되어 `UniTask<Result<Awaitable<T>, E>>`를 반환하고, `uniTaskResult.Tap(x => SaveAwaitable(x))`는 `Tap(Action<T>)`에 바인딩되어 `Awaitable`을 기다리지 않으며, `Bind`는 컴파일되지 않습니다.
+
+콜백이 두 개인 경우(`Match`, `SelectMany`)에는 `async` 람다가 하나만 있어도 충분합니다. `result.Match(async x => await LoadAsync(x), e => "")`도 CS0121입니다. 컴파일러는 두 후보를 모두 보여 줍니다. 예:
+
+```
+error CS0121: The call is ambiguous between the following methods or properties: 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)' and 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>)'
+```
+
 모호한 경우에는 다음 방법 중 하나로 컴파일러에 반환 타입을 알려 주세요:
 
 ```csharp
@@ -758,6 +775,8 @@ result.Map(x => LoadAsync(x));                         // OK: 람다가 UniTask<
 result.Map(LoadAsync);                                 // OK: 메서드 그룹
 result.Map((Func<int, UniTask<string>>)(async x =>     // OK: 명시적 델리게이트 타입
     await LoadAsync(x)));
+Func<int, UniTask<string>> load = async x => await LoadAsync(x);
+result.Map(load);                                      // OK: 타입을 지정한 지역 변수(또는 로컬 함수)
 ```
 
 둘 중 하나만 정의하면 `async` 람다는 평소처럼 동작합니다. NOPE는 `NOPE_AWAITABLE`을 자동으로 정의하지 않습니다.

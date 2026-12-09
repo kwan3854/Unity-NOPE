@@ -794,6 +794,23 @@ Defining `NOPE_UNITASK` and `NOPE_AWAITABLE` together is supported. Many async o
 
 On a task receiver the backend is already chosen, so `async` lambdas compile as usual: `uniTaskResult.Map(async x => await LoadAsync(x))` binds to the `UniTask` overload.
 
+What binds where, with both defines (measured on Unity 6000.0.85f2 and on .NET with C# 9, #159; [`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs) holds every operator family in every row, and CI compiles it):
+
+| Argument | On a plain `Result<T, E>`, `Maybe<T>` or sequence, or a static factory | On `UniTask<Result<T, E>>`, `UniTask<Maybe<T>>`, ... | On `Awaitable<Result<T, E>>`, `Awaitable<Maybe<T>>`, ... |
+|---|---|---|---|
+| `async x => ...` | **CS0121** | `UniTask` overload | `Awaitable` overload |
+| a method group, `LoadAsync` | the flavour `LoadAsync` returns | `UniTask` overload ¹ | `Awaitable` overload ¹ |
+| a lambda that returns a task without `async`, `x => LoadAsync(x)` | the flavour it returns | `UniTask` overload ¹ | `Awaitable` overload ¹ |
+| a synchronous lambda, `x => x + 1` | the synchronous overload | `UniTask` overload | `Awaitable` overload |
+
+¹ When it returns the receiver's flavour. A callback of the other flavour is never ambiguous, with one define or two, but it does not reach an async overload either: `uniTaskResult.Map(x => LoadAwaitable(x))` binds to the synchronous `Map` and returns `UniTask<Result<Awaitable<T>, E>>`, `uniTaskResult.Tap(x => SaveAwaitable(x))` binds to `Tap(Action<T>)` and never awaits the `Awaitable`, and `Bind` does not compile.
+
+With two callbacks (`Match`, `SelectMany`), one `async` lambda is enough: `result.Match(async x => await LoadAsync(x), e => "")` is CS0121 too. The compiler names both candidates, for example:
+
+```
+error CS0121: The call is ambiguous between the following methods or properties: 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)' and 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>)'
+```
+
 In the ambiguous cases, give the compiler the return type in one of these ways:
 
 ```csharp
@@ -803,6 +820,8 @@ result.Map(x => LoadAsync(x));                         // OK: the lambda returns
 result.Map(LoadAsync);                                 // OK: method group
 result.Map((Func<int, UniTask<string>>)(async x =>     // OK: explicit delegate type
     await LoadAsync(x)));
+Func<int, UniTask<string>> load = async x => await LoadAsync(x);
+result.Map(load);                                      // OK: a typed local (or a local function)
 ```
 
 With only one of the two defines, `async` lambdas work as usual. NOPE never defines `NOPE_AWAITABLE` for you.

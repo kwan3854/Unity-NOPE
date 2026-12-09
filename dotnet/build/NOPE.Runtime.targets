@@ -8,6 +8,8 @@
       NOPE.Runtime.Awaitable        NOPE_AWAITABLE (compile-only UnityEngine.Awaitable stub). Public API gate.
       NOPE.Runtime.AwaitableDouble  NOPE_AWAITABLE (behavioral Awaitable double). Tested.
       NOPE.Runtime.Plain            no defines. Tested.
+      NOPE.Runtime.BothDefines      NOPE_UNITASK and NOPE_AWAITABLE (behavioral Awaitable double). Compiled against by
+                                    tests/NOPE.BothDefines (#159).
 
     Inputs (set before importing): NopeDefines; optionally NopeAwaitableProject, the project that
     provides UnityEngine.Awaitable (default: the compile-only stub), and NopeModules=false to build

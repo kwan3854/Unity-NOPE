@@ -22,6 +22,7 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `src/NOPE.Runtime` | Package sources with `NOPE_UNITASK` (UniTask from NuGet, same version as `Packages/manifest.json`). This variant is tested and benchmarked. |
 | `src/NOPE.Runtime.Awaitable` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.Stubs`. This variant carries the public API gate of the Awaitable flavor. |
 | `src/NOPE.Runtime.AwaitableDouble` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.AwaitableDouble`. This variant is tested. It has no API files: the gate runs once, on the stub variant. |
+| `src/NOPE.Runtime.BothDefines` | The same sources with `NOPE_UNITASK` and `NOPE_AWAITABLE` together (#46, #159), against the Awaitable double; the API gate applies with both flavors' files. What `tests/NOPE.BothDefines` compiles against. |
 | `src/NOPE.Runtime.Plain` | The same sources with no defines, also without Unity's built-in modules (`NopeModules=false`): of the Unity adapters only `NopeError` compiles. Tested. |
 | `src/UnityEngine.Stubs` | Compile-only `UnityEngine.Awaitable` / `Awaitable<T>` shape. It does **not** model Unity's behavior; never test against it. |
 | `src/UnityEngine.AwaitableDouble` | A behavioral double of `UnityEngine.Awaitable`: completion sources, inline continuations, one await per instance, `async Awaitable` methods. `Assets/Tests/Suite/Kit/AwaitableConformanceTests.cs` runs the same list against the double here and against the real type in Unity. |
@@ -34,6 +35,7 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `tests/NOPE.Tests` | The suite with `NOPE_UNITASK`, plus the legacy tests `Assets/Tests/MaybeTests`; net8.0 / net9.0 |
 | `tests/NOPE.Tests.Awaitable` | The suite with `NOPE_AWAITABLE`, against the Awaitable double; net8.0 / net9.0 |
 | `tests/NOPE.Tests.Plain` | The suite with no defines; net8.0 / net9.0 |
+| `tests/NOPE.BothDefines` | Compile-only, not a test project (no floor): what Unity compiles into its test assemblies with both defines (`TestKit`, `Suite`, and `Suite/UnitySmoke` with `UNITY_5_3_OR_NEWER` against compile-only Unity stand-ins), plus the user-like call sites of `Assets/Tests/BothDefines` (#159). `-p:NopeAmbiguityProbe=true` adds the calls marked `// expect CS0121`; that build must fail with exactly those (`.github/scripts/check_expected_errors.py`). Job *Compile with NOPE_UNITASK + NOPE_AWAITABLE* |
 | `tests/NOPE.TestKit`, `tests/NOPE.TestKit.Tests` | The kit as an assembly of its own and its self-tests (`Assets/Tests/Suite/Kit`), so that mutation testing can mutate the kit; net9.0 |
 | `build/NOPE.AnalyzerTests.targets` | Shared settings of the analyzer test projects: the test sources, the reference assemblies the analyzed code compiles against, the Unity probe sources |
 | `tests/NOPE.Analyzers.Tests`, `.Roslyn43`, `.Roslyn56` | The analyzer tests. The same sources and the same analyzer DLL on Roslyn 3.8.0 (the API the analyzer is built against), 4.3.1 (the compiler of Unity 2022.3 and 6000.0) and 5.6.0 (Unity 7); net9.0 |

@@ -166,6 +166,16 @@ result.Map(LoadAsync);                       // fine: method group
 uniTaskOfResult.Map(async x => await LoadAsync(x));   // fine: the receiver picks UniTask
 ```
 
+Measured for every async operator family in #159: of 627 user-like call sites (each family on each receiver shape,
+with an `async` lambda, a method group, a non-`async` lambda returning a task, and a synchronous lambda), the 37 with
+an `async` lambda where both flavours apply are CS0121, with the same messages on Unity 6000.0.85f2 (Roslyn 4.3.1) and
+on the .NET SDK's compiler at C# 9. The others bind to the flavour that the receiver, or else the callback, names
+(a callback of the other flavour than its task receiver behaves as with one define: README, "Using both defines"). An added
+overload does not settle it (one taking `Func<T, Task<TNew>>` makes the call ambiguous three ways); making one flavour
+win takes a signature change, such as a trailing optional parameter on the other flavour's overloads, which is a
+breaking change of the both-defines API. So 1.x keeps the explicit forms of the README. CI compiles the call sites and
+checks the ambiguous ones (`Assets/Tests/BothDefines`, job "Compile with NOPE_UNITASK + NOPE_AWAITABLE").
+
 **Fix.**
 
 - *1.x:* fix the internal call sites (#46, done in #116) so that defining both is possible, and document that
