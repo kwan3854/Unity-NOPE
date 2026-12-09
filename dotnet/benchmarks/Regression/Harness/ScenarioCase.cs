@@ -26,7 +26,7 @@ namespace NOPE.Regression.Harness
     /// </summary>
     public sealed class ScenarioCase
     {
-        public ScenarioCase(string id, string name, ScenarioKind kind, int opsPerInvoke, bool zeroAllocation, Func<int> run)
+        public ScenarioCase(string id, string name, ScenarioKind kind, int opsPerInvoke, ZeroAllocation zeroAllocation, Func<int> run)
         {
             Id = id;
             Name = name;
@@ -47,8 +47,11 @@ namespace NOPE.Regression.Harness
         /// <summary>Pipeline executions per call of <see cref="Run"/>; times and bytes are reported per execution.</summary>
         public int OpsPerInvoke { get; }
 
-        /// <summary>The scenario must allocate exactly 0 bytes; any byte fails the allocation gate.</summary>
-        public bool ZeroAllocation { get; }
+        /// <summary>
+        /// Where the scenario must allocate exactly 0 bytes (every framework, none, or the frameworks listed); any byte
+        /// there fails the allocation gate. It must equal the scenario's zero_allocation in baseline.json.
+        /// </summary>
+        public ZeroAllocation ZeroAllocation { get; }
 
         /// <summary>Executes the pipeline <see cref="OpsPerInvoke"/> times and returns the checksum.</summary>
         public Func<int> Run { get; }

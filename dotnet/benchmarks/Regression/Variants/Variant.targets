@@ -13,6 +13,12 @@
     compiles against), Release optimization from the configuration, NOPE_UNITASK and no module defines (the Unity
     adapters are not measured). The host (../Host) never runs two variants in one process.
 
+    One kind of symbol differs, and it only selects scenarios of the catalogue, never NOPE code: NOPE_SINCE_X_Y_Z,
+    for a scenario of API that the release named by baseline.json does not have yet (its catalogue entry says
+    "since": "vX.Y.Z"). tools/regression.py run passes them as NopeSinceDefines (space-separated), and only a variant
+    whose sources have every unreleased API, NopeVariantHasUnreleasedApi (the Candidate: the working tree), defines
+    them. A build without the property (dotnet build NOPE.sln) leaves those scenarios out of every variant.
+
     When NopeVariantRuntimeDir does not exist (the baseline before tools/regression.py fetch-baseline), the project
     compiles Missing.cs instead: the solution still builds, and running that variant fails with a message that
     says what to do.
@@ -24,6 +30,7 @@
     <IsPackable>false</IsPackable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <DefineConstants Condition="'$(NopeVariantHasUnreleasedApi)' == 'true' and '$(NopeSinceDefines)' != ''">$(DefineConstants);$(NopeSinceDefines.Trim().Replace(' ', ';'))</DefineConstants>
     <NopeVariantPresent Condition="Exists('$(NopeVariantRuntimeDir)')">true</NopeVariantPresent>
   </PropertyGroup>
 

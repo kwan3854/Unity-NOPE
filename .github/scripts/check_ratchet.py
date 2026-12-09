@@ -30,13 +30,17 @@ A loosening is:
   - dotnet/build/BannedSymbols.txt (gate 7): a banned symbol removed;
   - dotnet/benchmarks/Regression/baseline.json (the regression benchmark gates, #97): `release` moved to a lower
     version, or its `commit` changed while `release` stays; a scenario removed from `catalogue`, its zero-allocation
-    mark cleared, its kind or its ops changed, the order of the scenarios changed (a new one may come anywhere); an
-    allocation ceiling raised, or removed while `release` stays; an allocation increase added, raised or widened to
-    both frameworks; a declared worst case or cross-runtime trade added, its bound or effective player bound raised,
-    a target removed, a player's ratio raised or the player removed; when `release` changes, every increase and
-    declaration it keeps (they were approved against the last release); the file deleted (a new file is compared
-    with an empty one). The file is read strictly: a repeated key, NaN or Infinity, a `release` that is not vX.Y.Z,
-    a `commit` that is not 40 lowercase hex digits or an `ops` that is not a whole number above 0 cannot be read;
+    mark cleared (per framework, #182: a framework that leaves the mark's list clears it there), its kind or its ops
+    changed, the order of the scenarios changed (a new one may come anywhere); a `since` raised, added to a scenario
+    the base had, or removed while `release` is older than it (#182); an allocation ceiling raised, or removed while
+    `release` stays; an allocation increase added, raised or widened to both frameworks; a declared worst case or
+    cross-runtime trade added, its bound or effective player bound raised, a target removed, a player's ratio raised
+    or the player removed; when `release` changes, every increase and declaration it keeps (they were approved
+    against the last release); the file deleted (a new file is compared with an empty one). The file is read
+    strictly: a repeated key, NaN or Infinity, a `release` that is not vX.Y.Z, a `commit` that is not 40 lowercase hex
+    digits, an `ops` that is not a whole number above 0, a `zero_allocation` that is not true, false or a list of
+    some frameworks, or a `since` that is not vX.Y.Z cannot be read. What depends on the release (an `against`, a
+    `since` not newer than `release`) is regression.py's to refuse: a release move can leave develop's file so;
   - the switches of the banned-API analyzer (gate 7), in any tracked .editorconfig or *.globalconfig (the root one
     and any other, which check_suite_sources.py shape fails anyway): any change to the lines that name RS0030 or
     dotnet_analyzer_diagnostic, or set root, is_global or generated_code, or to the sections that hold them; in any
@@ -344,7 +348,8 @@ def pin(cfg, where):
 
 
 def catalogue(cfg, where):
-    """The scenarios of a benchmark baseline, in their order; every `ops` is a whole number above 0."""
+    """The scenarios of a benchmark baseline, in their order; every `ops` is a whole number above 0, every mark and
+    `since` is one regression.py reads (zero_frameworks, since_key)."""
     cat = cfg.get("catalogue", {})
     if not isinstance(cat, dict) or not all(isinstance(e, dict) for e in cat.values()):
         raise CannotRead("{}: 'catalogue' is not an object of scenarios".format(where))
@@ -352,7 +357,37 @@ def catalogue(cfg, where):
         ops = e.get("ops")
         if not (isinstance(ops, int) and not isinstance(ops, bool) and ops > 0):
             raise CannotRead("{}: the ops of {} are not a whole number above 0: {!r}".format(where, sid, ops))
+        zero_frameworks(e, sid, where)
+        since_key(e, sid, where)
     return cat
+
+
+def zero_frameworks(entry, sid, where):
+    """The frameworks on which a scenario's zero-allocation mark holds (#182): true is every framework, false none, a
+    list the frameworks it names. regression.py's is_mark: a list names some but not all of FRAMEWORKS, each once, in
+    that order (all of them is written true). Anything else, a missing mark included, cannot be read."""
+    mark = entry.get("zero_allocation")
+    if mark is True:
+        return set(FRAMEWORKS)
+    if mark is False:
+        return set()
+    if (isinstance(mark, list) and 0 < len(mark) < len(FRAMEWORKS) and all(isinstance(f, str) for f in mark)
+            and mark == [f for f in FRAMEWORKS if f in mark]):
+        return set(mark)
+    raise CannotRead("{}: the zero_allocation of {} is not true, false or a list of some of {} (each once, in that "
+                     "order): {!r}".format(where, sid, ", ".join(FRAMEWORKS), mark))
+
+
+def since_key(entry, sid, where):
+    """The release whose API a scenario needs (`since`, #182), or None. Whether it is newer than `release` is not read
+    here: a release move makes an open PR's `since` stale, and regression.py check-baseline refuses that when the job
+    measures; refusing it here would fail the ratchet of every PR (the base is develop) until someone fixes it."""
+    if "since" not in entry:
+        return None
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", entry["since"]) if isinstance(entry["since"], str) else None
+    if not m:
+        raise CannotRead("{}: the since of {} is not a release tag such as v1.7.0: {!r}".format(where, sid, entry["since"]))
+    return tuple(int(x) for x in m.groups())
 
 
 def allowances(cfg, key, where):
@@ -438,8 +473,27 @@ def regression_loosened(before, after):
         if now is None:
             flags.append("{}: the scenario {} was removed from the catalogue".format(name, sid))
             continue
-        if e.get("zero_allocation") is True and now.get("zero_allocation") is not True:
+        # Per framework (#182): a framework that leaves the mark's list clears the mark there; one that joins it, or
+        # a list that becomes true, tightens.
+        was, kept = zero_frameworks(e, sid, old_where), zero_frameworks(now, sid, new_where)
+        if was and not kept and was == set(FRAMEWORKS):
             flags.append("{}: the zero-allocation mark of {} was cleared".format(name, sid))
+        elif was - kept:
+            flags.append("{}: the zero-allocation mark of {} was cleared on {}".format(
+                name, sid, ", ".join(f for f in FRAMEWORKS if f in was - kept)))
+        # `since` (#182) exempts the baseline role, which runs a release without the scenario's API. Kept longer (raised)
+        # or put on a scenario the baseline ran, it exempts more; removed, the scenario counts for both roles again,
+        # which is the job of the release move that reaches `since` (step 5) and a loosening before it.
+        then_since, now_since = since_key(e, sid, old_where), since_key(now, sid, new_where)
+        if then_since is None and now_since is not None:
+            flags.append("{}: since {} was added to {}, which the baseline role ran: it no longer does".format(
+                name, now["since"], sid))
+        elif then_since is not None and now_since is None and now_release < then_since:
+            flags.append("{}: the since of {} ({}) was removed while the release is {}, which lacks its API".format(
+                name, sid, e["since"], after["release"]))
+        elif then_since is not None and now_since is not None and now_since > then_since:
+            flags.append("{}: the since of {} was raised from {} to {}: the baseline role skips it longer".format(
+                name, sid, e["since"], now["since"]))
         if now.get("kind") != e.get("kind"):
             flags.append("{}: the kind of {} changed from {} to {}".format(name, sid, e.get("kind"), now.get("kind")))
         if now["ops"] != e["ops"]:

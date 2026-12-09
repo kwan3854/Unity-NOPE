@@ -43,7 +43,7 @@ namespace NOPE.Regression
                     case "list":
                         foreach (var c in Variant.Load(options.Get("variant")).Cases)
                         {
-                            Console.WriteLine(c.Id + "\t" + c.Kind + "\t" + c.OpsPerInvoke + "\t" + (c.ZeroAllocation ? "zero" : "-") + "\t" + c.Name);
+                            Console.WriteLine(c.Id + "\t" + c.Kind + "\t" + c.OpsPerInvoke + "\t" + c.ZeroAllocation + "\t" + c.Name);
                         }
 
                         return 0;
@@ -148,7 +148,8 @@ namespace NOPE.Regression
         public static void Case(JsonWriter w, ScenarioCase c)
         {
             w.Value("id", c.Id).Value("name", c.Name).Value("kind", c.Kind.ToString().ToLowerInvariant())
-                .Value("ops", c.OpsPerInvoke).Value("zero_allocation", c.ZeroAllocation);
+                .Value("ops", c.OpsPerInvoke);
+            c.ZeroAllocation.WriteTo(w, "zero_allocation");
         }
     }
 }
