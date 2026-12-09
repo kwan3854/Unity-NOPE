@@ -437,7 +437,7 @@ namespace NOPE.Tests.Suite.Adapters
                 var probe = UniTaskProbe.Observe(() => NopeWebRequest.GetTextUniTask(Url, source.Token));
                 var request = WebRequestDouble.LastSent;
 
-                OnAnotherThread(source.Cancel);
+                AsFromAnotherThread(source.Cancel);
 
                 Assert.That(WebRequestDouble.AbortCalls(request), Is.EqualTo(0), "UnityWebRequest is a main-thread API: not aborted on the cancelling thread");
                 Assert.That(context.Pending, Is.EqualTo(1));
@@ -461,7 +461,7 @@ namespace NOPE.Tests.Suite.Adapters
             {
                 var first = UniTaskProbe.Observe(() => NopeWebRequest.GetTextUniTask(Url, source.Token));
                 var firstRequest = WebRequestDouble.LastSent;
-                OnAnotherThread(source.Cancel);
+                AsFromAnotherThread(source.Cancel);
                 WebRequestDouble.Succeed(firstRequest, "first");
                 Assert.That(first.Outcome, Is.EqualTo(Outcome<Result<string, NopeError>>.Canceled(source.Token)), "cancellation wins");
 
@@ -521,23 +521,28 @@ namespace NOPE.Tests.Suite.Adapters
             WebRequestDouble.Succeed(request, "x");
         }
 
-        private static void OnAnotherThread(Action action)
+        /// <summary>
+        /// Runs the action as the library sees a cancellation from another thread: on the test's thread, with no
+        /// SynchronizationContext current, and the previous context back afterwards. NopeWebRequest chooses between the
+        /// abort at once and the abort posted to the caller's context only by comparing the caller's context with
+        /// SynchronizationContext.Current (OnCanceled), never by the thread, so the contract's row "from another thread it
+        /// is posted to that context" (behavior-contract.md, NopeWebRequest, cancellation in flight) takes the same branch
+        /// in every run. Gate 7 bans threads in the suite (#179); the cancellation on a real background thread is the smoke
+        /// test GetText_UniTask_CanceledInFlightFromABackgroundThread_AbortsOnTheMainThread_AndIsCanceled
+        /// (Suite/UnitySmoke/UniTaskWebRequestSmokeTests.cs).
+        /// </summary>
+        private static void AsFromAnotherThread(Action action)
         {
-            Exception error = null;
-            var thread = new Thread(() =>
+            var previous = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            try
             {
-                try
-                {
-                    action();
-                }
-                catch (Exception e)
-                {
-                    error = e;
-                }
-            });
-            thread.Start();
-            thread.Join();
-            if (error != null) throw new AssertionException("the other thread failed: " + error);
+                action();
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
         }
 
         /// <summary>A SynchronizationContext that queues what is posted until the test runs it, on the test's thread.</summary>
