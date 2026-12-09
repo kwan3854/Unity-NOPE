@@ -679,7 +679,8 @@ in a read-only job of its own. The check passes when:
   kit's `AllocAssert.cs`, compared with `git diff` at the commit the run measured (from its job names); and this
   workflow file, compared at the commit the run took it from (a scheduled run takes `main`'s). A newer full run of
   the same files that failed holds the release even if an older one passed; a cancelled one proves nothing either
-  way. A run on another branch or commit counts when, and only when, its files are the release's. The dates of
+  way. A run on another branch or commit counts when, and only when, its files are the release's; a dispatched
+  run must name its own head commit as measured, and a scheduled run must be on `main`. The dates of
   commits play no part: a change committed before a run and merged after it is a different tree, so that run
   does not count;
 - the tracking issue (the bot's) is closed.

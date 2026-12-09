@@ -1354,6 +1354,8 @@ PLAYER_JOB = re.compile(r"^Player \((?P<config>[a-z0-9-]+)\), (?P<mode>full|A/A|
                         r"(?P<sha>[0-9a-f]{40})$")
 RUN_FIELDS = {"databaseId": int, "url": str, "event": str, "status": str, "conclusion": str, "createdAt": str,
               "headSha": str, "headBranch": str}
+# Schedules run only on the default branch, with its workflow file; a scheduled run elsewhere is not one GitHub made.
+DEFAULT_BRANCH = "main"
 FAILED = ("failure", "timed_out", "startup_failure", "action_required", "stale", "neutral")
 
 
@@ -1415,12 +1417,16 @@ def release_problems(runs, jobs_of, against, differs, now, max_age_hours):
     workflow_dispatch whose measured commit has the release's files (MEASURED_PATHS; its workflow file at the commit
     the run took it from) decides: it must have passed. No such run holds the release; so does a failed one, even when
     an older run of the same files passed. A run on another branch or another commit counts when its files match, and
-    only then; how old it is only warns."""
+    only then (a scheduled run only on the default branch); how old it is only warns."""
     problems, warnings, notes, used = [], [], [], {}
     for suite, configs in SUITES.items():
         decided = None
         for r in runs:
             if r["event"] not in ("schedule", "workflow_dispatch") or r["status"] != "completed":
+                continue
+            if r["event"] == "schedule" and r["headBranch"] != DEFAULT_BRANCH:
+                notes.append("{}: a scheduled run on {}, but schedules run only on {}; not counted".format(
+                    r["url"], r["headBranch"], DEFAULT_BRANCH))
                 continue
             m = measured(jobs_of(r))
             if m is None:
@@ -1480,6 +1486,10 @@ def list_runs(repo, limit):
     if len(pages) != 1 or not isinstance(pages[0], list):
         raise GateError("the runs of {}: expected one list, got {!r}".format(WORKFLOW, pages)[:300])
     runs = [require(r, RUN_FIELDS, "a run of " + WORKFLOW) for r in pages[0]]
+    for r in runs:
+        if not re.fullmatch(r"[0-9a-f]{40}", r["headSha"]) or not r["headBranch"]:
+            raise GateError("{}: the head commit {!r} or the branch {!r} is not one".format(
+                r["url"], r["headSha"], r["headBranch"]))
     return sorted(runs, key=lambda r: (r["createdAt"], r["databaseId"]), reverse=True)
 
 

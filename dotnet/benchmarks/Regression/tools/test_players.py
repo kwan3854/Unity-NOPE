@@ -592,6 +592,8 @@ class ReleaseTests(unittest.TestCase):
             ("a run of one configuration only", [a_run(1), a_run(2)],
              {**self.both(), 1: job_names(SHA, ["mono"])}, "no full nightly run"),
             ("a push run", [a_run(1, "push"), a_run(2)], self.both(), "no full nightly run"),
+            ("a scheduled run that is not on the default branch", [a_run(1, "schedule", head=MAIN), a_run(2)],
+             self.both(), "no full nightly run"),
             ("a run whose plan failed (its job names were never filled in)", [a_run(1), a_run(2)],
              {**self.both(), 1: [{"name": "CoreCLR checksums (net9.0), ${{ needs.plan.outputs.mode }} run of "
                                        "${{ needs.plan.outputs.configs_text }} at ${{ needs.plan.outputs.sha }}",
@@ -746,6 +748,10 @@ class GitHubTests(unittest.TestCase):
         for broken in ({k: v for k, v in run.items() if k != "headSha"}, dict(run, databaseId="1"), "x"):
             with mock.patch.object(P, "gh", return_value=json.dumps([broken])):
                 with self.assertRaisesRegex(R.GateError, "a run of benchmark-players.yml"):
+                    P.list_runs("o/r", 10)
+        for broken in (dict(run, headSha="abc"), dict(run, headSha="A" * 40), dict(run, headBranch="")):
+            with mock.patch.object(P, "gh", return_value=json.dumps([broken])):
+                with self.assertRaisesRegex(R.GateError, "is not one"):
                     P.list_runs("o/r", 10)
         with mock.patch.object(P, "gh", return_value=json.dumps({"total_count": 30, "jobs": []})):
             with self.assertRaisesRegex(R.GateError, "0 of 30 listed"):
