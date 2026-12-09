@@ -3,21 +3,30 @@
 suite gates (.github/workflows/dotnet-ci.yml, job suite-gates).
 
   check_baseline.py --baseline docs/testing/baseline.json
-      (--measured <file written by Measure baseline --output> | --not-measured REASON)
+      (--measured <file written by Measure baseline --output> [--coverage-differences FILE] | --not-measured REASON)
       [--tests NAME=RESULTS ...] [--summary FILE]
 
 Gate 2 (mutation score, UniTask build: regions none and NOPE_UNITASK), gate 3 (mutation score, region
 NOPE_AWAITABLE, measured on the Awaitable double) and gate 4 (line and branch coverage, each build): no runtime
 file and build region below its entry in baseline.json. A score is compared as a ratio (killed of mutants,
 covered of lines or branches), so a file that grows needs tests for the new code to keep its score. A number
-that varied between the runs of the baseline is a range [lowest, highest]; the gate takes the lowest ratio the
-baseline allows and the highest the measurement allows, so the noise of the baseline does not fail a PR. For a
-covered count, Measure writes the range from its lowest single run to the union of its runs, where a line or branch
-counts as covered when any run covered it (#139): the gate compares the union of the five CI runs, which does not
-depend on which run was best, with the lowest single run of the baseline's twenty. A
+that varied between the runs of the baseline is a range [lowest, highest] of single runs; the gate takes the
+lowest ratio the baseline allows and the highest the measurement allows, so the noise of the baseline does not fail
+a PR. For coverage that is the best single CI run of five against the lowest single run of the baseline's twenty;
+runs are never united for the comparison (#139, #177). A
 denominator of 0 in the baseline counts as 100%: a file that had no mutants (or no branches) must kill (or
 cover) the ones it gets. An entry that the measurement has and the baseline lacks, or the other way round,
 fails too: the file and region list must match, so a new runtime file comes with its baseline entry.
+
+The gate is exact only while the measurement is deterministic. Where the coverage runs differ (an await that finds
+its UniTask completed in one run and pending in the next takes a different branch each time, #139), the best of
+five decides, and luck can pass or fail an entry. --coverage-differences (written by Measure baseline
+--coverage-differences) lists the entries on which the five CI runs reached different lines or branches: each run's
+covered counts, the union of the runs (a line or branch any run covered) and what only some runs reached. Each
+entry becomes a ::warning and a section of the job summary, and the job does not fail on a warning alone; the union
+there is information and changes no comparison. The file must agree with the measurement, or the inputs cannot be
+read (exit 2): it lists every entry whose covered count is a range, and the lowest and highest run of each entry it
+lists are the measurement's.
 
 The analyzers of the package (#146) are measured by the same command and held to the same ratchet: their entries
 are the files that start with NOPE.Analyzers/ (region none, relative to dotnet/src/). They are a build of their own
@@ -125,6 +134,57 @@ def read_json(path):
         return json.load(fh)
 
 
+# (covered count per run, the union's, the total), as Measure baseline --coverage-differences writes them.
+DIFFERENCE_COUNTS = (("linesCovered", "linesUnited", "lines"), ("branchesCovered", "branchesUnited", "branches"))
+
+
+def read_differences(data, measured, source):
+    """(runs, entries) of a --coverage-differences file, checked against the measurement it belongs to (#139)."""
+    if (not isinstance(data, dict) or not isinstance(data.get("entries"), list) or not isinstance(data.get("runs"), int)
+            or isinstance(data.get("runs"), bool) or data["runs"] < 2):
+        raise ValueError("{}: expected an object with 'runs' (2 or more) and 'entries'".format(source))
+    runs, differences = data["runs"], {}
+    for e in data["entries"]:
+        key = (e["file"], e["region"])
+        where = "{}: {} ({})".format(source, *key)
+        if key in differences:
+            raise ValueError("{} appears twice".format(where))
+        if key not in measured:
+            raise ValueError("{} is not in the measurement".format(where))
+        m = measured[key]
+        if not isinstance(e["partial"], list) or not e["partial"] or not all(isinstance(line, str) for line in e["partial"]):
+            raise ValueError("{} names nothing that only some runs reached".format(where))
+        for counts, united, total in DIFFERENCE_COUNTS:
+            values = e[counts]
+            if (not isinstance(values, list) or len(values) != runs
+                    or not all(isinstance(v, int) and not isinstance(v, bool) for v in values)):
+                raise ValueError("{}: {} is not one count for each of the {} runs".format(where, counts, runs))
+            if (min(values), max(values)) != (low(m[counts]), high(m[counts])) or (e[total], e[total]) != (low(m[total]), high(m[total])):
+                raise ValueError("{}: the runs ({} {} of {}) do not match the measurement ({} {} of {})".format(
+                    where, counts, ", ".join(map(str, values)), e[total], counts, m[counts], m[total]))
+            if not max(values) <= e[united] <= e[total]:
+                raise ValueError("{}: {} {} is below the best run or above the total".format(where, united, e[united]))
+        differences[key] = e
+    for key, m in measured.items():
+        if key not in differences and any(isinstance(m[counts], list) for counts, _, _ in DIFFERENCE_COUNTS):
+            raise ValueError("{}: the coverage of {} ({}) differed between the runs, but the file does not list it".format(source, *key))
+    return runs, [differences[key] for key in sorted(differences)]
+
+
+def difference_text(e):
+    """One entry of --coverage-differences: what each run covered, the union, and what the gate counts."""
+    parts = ["{} covered {} of {} (united {})".format(
+        "lines" if counts == "linesCovered" else "branches", ", ".join(map(str, e[counts])), e[total], e[united])
+        for counts, united, total in DIFFERENCE_COUNTS]
+    return "{} ({}): the coverage runs differed: {}. Gate 4 counts the best single run (lines {}, branches {}); the union is " \
+           "information".format(e["file"], e["region"], "; ".join(parts), max(e["linesCovered"]), max(e["branchesCovered"]))
+
+
+def command_data(text):
+    """Escapes the message of a workflow command (::warning::), as the GitHub Actions toolkit does."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
 def empty(entries, source):
     """Problems of a measurement or a baseline that holds nothing: no entry, or a build with nothing to measure."""
     if not entries:
@@ -208,7 +268,7 @@ def test_counts(specs):
     return rows
 
 
-def summary(baseline, measured, problems, notices, tests, not_measured=None):
+def summary(baseline, measured, problems, notices, tests, not_measured=None, differences=None):
     out = ["## Suite gates", ""]
     best = measured is not None
     if measured is None:
@@ -233,10 +293,9 @@ def summary(baseline, measured, problems, notices, tests, not_measured=None):
                     percent(*now), now[0], now[1], percent(*then), delta(now, then) or "–"))
         out.append("| {} | {} |".format(build_label(build, regions, analyzers), " | ".join(cells)))
     if not not_measured:
-        out += ["", "Measured with five coverage runs, united (a line or branch counts as covered when any run covered "
-                "it, #139), and one mutation run; the baseline's numbers are the lowest of its runs. The measurement "
-                "and the Stryker reports are the artifact `suite-gates-measurement`; the job log lists what only some "
-                "of the runs reached."]
+        out += ["", "Measured with five coverage runs (the gate and this table take the best single run of each entry, "
+                "never their union) and one mutation run; the baseline's numbers are the lowest of its runs. "
+                "The measurement, the coverage differences and the Stryker reports are the artifact `suite-gates-measurement`."]
     sections = (("Gates 2 to 4: below the baseline", problems),
                 ("Above the baseline (regenerate `docs/testing/baseline.json` to raise the ratchet)", notices))
     for title, lines in sections:
@@ -244,6 +303,26 @@ def summary(baseline, measured, problems, notices, tests, not_measured=None):
         out += ["- " + line for line in lines[:50]] or ["None."]
         if len(lines) > 50:
             out.append("- … and {} more (see the log)".format(len(lines) - 50))
+    if differences is not None:
+        runs, listed = differences
+        out += ["", "### Coverage that differed between the {} runs ({})".format(runs, len(listed))]
+        if not listed:
+            out.append("None: every run reached the same lines and branches, so gate 4 is exact.")
+        else:
+            out += ["Information, not a failure (#139). Gate 4 compares the best single run with the baseline's lowest; "
+                    "the union of the runs (a line or branch any run covered) is not counted. Where the runs differ, the "
+                    "gate is only as exact as the best of {} runs: a branch that only some runs take is how the coverage of "
+                    "asynchronous code varies (an `await` that finds its task completed or not).".format(runs), "",
+                    "| File | Region | Lines covered, each run | Lines united | Branches covered, each run | Branches united |",
+                    "|---|---|---|---|---|---|"]
+            for e in listed:
+                out.append("| {} | {} | {} of {} | {} | {} of {} | {} |".format(
+                    e["file"], e["region"], ", ".join(map(str, e["linesCovered"])), e["lines"], e["linesUnited"],
+                    ", ".join(map(str, e["branchesCovered"])), e["branches"], e["branchesUnited"]))
+            out += ["", "Reached by only some of the runs:", ""]
+            for e in listed:
+                # coverlet names methods as IL does (<SelectMany>d__12, DisplayClass5_0`3): code, not Markdown or HTML.
+                out += ["- `` {} ``".format(line) for line in e["partial"]]
     return "\n".join(out) + "\n"
 
 
@@ -253,22 +332,30 @@ def main(argv=None):
     group = p.add_mutually_exclusive_group(required=True)
     group.add_argument("--measured")
     group.add_argument("--not-measured", metavar="REASON")
+    p.add_argument("--coverage-differences", metavar="FILE")
     p.add_argument("--tests", action="append", default=[], metavar="NAME=FILE")
     p.add_argument("--summary")
     args = p.parse_args(argv)
+    if args.coverage_differences and not args.measured:
+        p.error("--coverage-differences belongs to a measurement (--measured)")
     try:
         baseline = read_entries(read_json(args.baseline), args.baseline)
         measured = read_entries(read_json(args.measured), args.measured) if args.measured else None
+        differences = (read_differences(read_json(args.coverage_differences), measured, args.coverage_differences)
+                       if args.coverage_differences else None)
         tests = test_counts(args.tests)
-    except (OSError, ValueError, KeyError) as e:
+    except (OSError, ValueError, KeyError, TypeError) as e:
         print("::error title=Gates 2 to 4 (baseline)::cannot read the inputs: {}".format(e))
         return 2
     problems, notices = compare(baseline, measured) if measured is not None else (empty(baseline, args.baseline), [])
+    for e in (differences[1] if differences else []):
+        print("::warning title=Coverage differed between the runs (#139)::{}".format(
+            command_data(difference_text(e) + ". Only some runs reached: " + "; ".join(e["partial"]))))
     for line in problems:
         print("::error title=Gates 2 to 4 (baseline)::{}".format(line))
     for line in notices:
         print("::notice title=Above the baseline::{}".format(line))
-    text_ = summary(baseline, measured, problems, notices, tests, args.not_measured)
+    text_ = summary(baseline, measured, problems, notices, tests, args.not_measured, differences)
     if args.summary:
         with open(args.summary, "a", encoding="utf-8") as fh:
             fh.write(text_)

@@ -10,11 +10,7 @@ using NOPE.Tools.ApiCoverage;
 
 namespace NOPE.Tools.Measure
 {
-    /// <summary>
-    /// The numbers of one source file and build region. A number that differs between runs is kept as lowest and highest.
-    /// A covered count is added for each run and once more for the union of the runs (<see cref="CoverageHits"/>), which
-    /// is at least every run: its range goes from the lowest single run to the union (#139).
-    /// </summary>
+    /// <summary>The numbers of one source file and build region. A number that differs between runs is kept as lowest and highest.</summary>
     internal sealed class BaselineEntry
     {
         public List<int> Mutants { get; } = new List<int>();
@@ -63,10 +59,7 @@ namespace NOPE.Tools.Measure
             return entry;
         }
 
-        /// <summary>
-        /// Adds the coverage of one run of a target, or the union of its runs, restricted to the regions the target is
-        /// the measurement for.
-        /// </summary>
+        /// <summary>Adds the results of one target, restricted to the regions the target is the measurement for.</summary>
         public void AddCoverage(Target target, SortedDictionary<SourceKey, CoverageCount> run)
         {
             foreach (var pair in run.Where(pair => target.Regions.Contains(pair.Key.Region)))
@@ -174,9 +167,9 @@ namespace NOPE.Tools.Measure
             text.Append("  \"builds\": \"Regions none and NOPE_UNITASK are measured on " + Target.UniTask.Project + " with the tests of " + Target.UniTask.TestProject + "; region NOPE_AWAITABLE on " + Target.Awaitable.Project + " (the Awaitable double) with the tests of " + Target.Awaitable.TestProject + ". net9.0. Coverage and mutation leave out the tests in " + string.Join(", ", ApiScanner.NotTests) + " (test filter " + Program.SuiteFilter + "): they are not tests of the runtime.\",\n");
             text.Append("  \"analyzers\": \"A file that starts with " + Target.AnalyzerFilePrefix + " is a source of the analyzers of the package (#146) and is relative to " + Target.Analyzers.SourceRoot + ", not to root. Region none: the analyzers have no build regions. Measured on " + Target.Analyzers.Project + " with every test of " + Target.Analyzers.TestProject + " (the Roslyn 3.8.0 host). members and unreferenced are 0: their public surface is the two analyzer classes, which the compiler finds by attribute. Only these entries: dotnet run -c Release --project tools/Measure -- baseline --only analyzers\",\n");
             text.Append("  \"mutation\": \"mutants, killed. Stryker.NET " + Mutation.StrykerVersion + ", Release, mutation level Complete, " + MutationRuns.ToString(CultureInfo.InvariantCulture) + " run(s). killed counts killed and timed-out mutants; mutants counts those and the surviving and uncovered ones (ignored and non-compiling mutants are left out). Command: dotnet run -c Release --project tools/Measure -- mutation --target unitask|awaitable|analyzers\",\n");
-            text.Append("  \"coverage\": \"lines, linesCovered, branches, branchesCovered. coverlet.collector, " + CoverageConfiguration + ", " + CoverageRuns.ToString(CultureInfo.InvariantCulture) + " runs. A covered count that differed is the range from the lowest single run to the union of the runs, where a line or branch counts as covered when any run covered it (#139). Command: dotnet run -c Release --project tools/Measure -- coverage --target unitask|awaitable|analyzers --configuration " + CoverageConfiguration + " --runs " + CoverageRuns.ToString(CultureInfo.InvariantCulture) + "\",\n");
+            text.Append("  \"coverage\": \"lines, linesCovered, branches, branchesCovered. coverlet.collector, " + CoverageConfiguration + ", " + CoverageRuns.ToString(CultureInfo.InvariantCulture) + " runs. Command: dotnet run -c Release --project tools/Measure -- coverage --target unitask|awaitable|analyzers --configuration " + CoverageConfiguration + " --runs " + CoverageRuns.ToString(CultureInfo.InvariantCulture) + "\",\n");
             text.Append("  \"members\": \"members, unreferenced. Public members and those that no test references in IL (references from " + string.Join(", ", ApiScanner.NotTests) + " do not count). Release. Command: dotnet run -c Release --project tools/ApiCoverage -- RUNTIME.dll TESTS.dll --by-file\",\n");
-            text.Append("  \"ranges\": \"A number that differed between the runs is written as [lowest, highest]; for linesCovered and branchesCovered, highest is the union of the runs.\",\n");
+            text.Append("  \"ranges\": \"A number that differed between the runs is written as [lowest, highest].\",\n");
             text.Append("  \"entries\": [\n");
             var index = 0;
             foreach (var pair in Entries)

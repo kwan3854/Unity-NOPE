@@ -270,16 +270,19 @@ jobs:
       - name: Measure mutation score and coverage (Stryker.NET once, coverlet five times, both builds)
         id: measure
         # Branch coverage of asynchronous code can vary between runs (#139; Maybe Select / SelectMany did until #70): the gate
-        # takes the union of the five runs (a line or branch any run covered) against the lowest single run of the baseline's twenty.
+        # takes the best single run of five against the lowest single run of the baseline's twenty, never the union of the runs.
+        # coverage-differences.json lists the entries on which the five runs differed, for the warnings of the next step.
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outputs.measure == 'true' }}
         run: |
           rm -rf artifacts/suite-gates
-          dotnet run -c Release --no-restore --project tools/Measure -- baseline --runs 5 --mutation-runs 1 --output artifacts/suite-gates/measured.json
+          dotnet run -c Release --no-restore --project tools/Measure -- baseline --runs 5 --mutation-runs 1 --output artifacts/suite-gates/measured.json \
+            --coverage-differences artifacts/suite-gates/coverage-differences.json
       - name: Gates 2 to 4, no runtime file and region below docs/testing/baseline.json; job summary
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outcome == 'success' }}
         run: |
           if [ "${{ steps.changes.outputs.measure }}" = true ]; then
-            input=(--measured artifacts/suite-gates/measured.json)
+            # Each entry on which the coverage runs differed is a warning and a section of the summary; it fails nothing.
+            input=(--measured artifacts/suite-gates/measured.json --coverage-differences artifacts/suite-gates/coverage-differences.json)
           else
             input=(--not-measured "${{ steps.changes.outputs.why }}")
           fi
