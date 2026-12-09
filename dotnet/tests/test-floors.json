@@ -56,19 +56,19 @@
   },
   "unity": {
     "ci-mono-2022.3.62f2": {
-      "editmode": 22,
+      "editmode": 23,
       "playmode": 753
     },
     "ci-mono-6000.0.85f2": {
-      "editmode": 22,
+      "editmode": 23,
       "playmode": 753
     },
     "ci-mono-6000.6.12f1": {
-      "editmode": 22,
+      "editmode": 23,
       "playmode": 753
     },
     "ci-mono-awaitable-6000.0.85f2": {
-      "editmode": 22,
+      "editmode": 23,
       "playmode": 730
     },
     "ci-il2cpp-6000.0.85f2": {

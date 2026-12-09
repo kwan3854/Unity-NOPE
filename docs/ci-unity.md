@@ -227,7 +227,7 @@ The `compilation` line is the `csc.dll` that `Library/Bee/*.dag.json` names for 
 | 6000.6.12f1 | Roslyn 4.10.0 (`4.10.0-3.25064.8`) | `Data/DotNetSdk/sdk/8.0.318/Roslyn/bincore/csc.dll`, run by `Data/DotNetSdk/dotnet` | CI, Mono job |
 | 7000.0.0a23 (Unity 7 alpha) | Roslyn 5.6.0 (`5.6.0-2.26377.103`) | `Resources/Scripting/DotNetSdk/sdk/10.0.303/Roslyn/bincore/csc.dll` (macOS), the only `csc.dll` of that editor | Local run (no CI image); Unity 7 compiles through MSBuild and writes no `Library/Bee/*.dag.json` |
 
-Every one of them is Roslyn 3.11 or newer, and the outcomes are the same on all four (CI runs of PR #154, and the local Unity 7 run):
+Every one of them is Roslyn 3.11 or newer, and the outcomes are the same on all four (CI runs of PR #154; on Unity 7 a local run of the probe, and for the last row the editor's `csc.dll` started by hand on the same source):
 
 | Setup | Outcome |
 |---|---|
@@ -240,6 +240,7 @@ Every one of them is Roslyn 3.11 or newer, and the outcomes are the same on all 
 | `-warnaserror+` | error, exit 1 |
 | `-warnaserror+`, plus the `.globalconfig` line | nothing printed, exit 0 |
 | `-warnaserror+`, plus the ruleset line | nothing printed, exit 0 |
+| `-warnaserror+`, plus `-warnaserror-:NOPE001` | warning, exit 0 |
 
 The .NET tests run the same table on command-line compilers that no supported Unity brings: `RealCompilerTests` (in the Roslyn 3.8.0 project) starts csc 3.8.0, 3.9.0 and 3.11.0 of `Microsoft.Net.Compilers.Toolset`, where the `.globalconfig` line loses on 3.8.0 and 3.9.0 and wins on 3.11.0, and `SeverityTableTests` checks that the test kit reports what the compiler of its own version prints.
 

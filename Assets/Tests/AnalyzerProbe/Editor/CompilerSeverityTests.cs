@@ -64,6 +64,7 @@ namespace NOPE.AnalyzerProbe
             new Setup("-warnaserror+", null, _ => Error, "-warnaserror+"),
             new Setup("-warnaserror+; NOPE001 = suggestion in the .globalconfig", new[] { Suggestion }, _ => Nothing, "-warnaserror+"),
             new Setup("-warnaserror+; NOPE001 Info in a ruleset", null, _ => Nothing, "-warnaserror+", "-ruleset:\"" + LoweringRuleset + "\""),
+            new Setup("-warnaserror+; -warnaserror-:NOPE001", null, _ => Warning, "-warnaserror+", "-warnaserror-:NOPE001"),
         };
 
         private static Compiler _compiler;
