@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The CoreCLR host of the regression suite (#97). One process runs one variant: verify (checksums and exact
+    allocation), mixed (call-site mode, B-4), or isolated (BenchmarkDotNet, one process per scenario and variant).
+    tools/regression.py starts the processes in the documented orders and applies the gates. See ../README.md.
+
+    It references every variant so that their assemblies are next to it, and loads only the one it is asked for.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <AssemblyName>NOPE.Regression</AssemblyName>
+    <RootNamespace>NOPE.Regression</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <Optimize>true</Optimize>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!-- AllocAssert.cs is linked from the test kit as it is (see below), with the kit's exceptions. -->
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      The allocation measurement of the allocation suite (#72, #63), shared as the issue asks: exact bytes on
+      CoreCLR (GC.GetAllocatedBytesForCurrentThread), 16 warm-up calls and 64 measured ones, a canary first.
+    -->
+    <Compile Include="$(NopeTestsDir)TestKit/AllocAssert.cs" Link="TestKit/AllocAssert.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Harness/NOPE.Regression.Harness.csproj" />
+    <ProjectReference Include="../Variants/Baseline/NOPE.Regression.Baseline.csproj" />
+    <ProjectReference Include="../Variants/Candidate/NOPE.Regression.Candidate.csproj" />
+    <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="UniTask" />
+  </ItemGroup>
+
+  <!--
+    AllocAssert needs nunit.framework (AssertionException), but not as a PackageReference: this is not a test
+    project. As in tests/NOPE.TestKit: PackageDownload puts the package into the NuGet cache, the assembly is
+    referenced by path. NuGetPackageRoot has no trailing slash when NUGET_PACKAGES is set without one (as in CI).
+  -->
+  <ItemGroup>
+    <PackageDownload Include="NUnit" Version="[$(NUnitVersion)]" />
+    <Reference Include="nunit.framework">
+      <HintPath>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))nunit/$(NUnitVersion)/lib/netstandard2.0/nunit.framework.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

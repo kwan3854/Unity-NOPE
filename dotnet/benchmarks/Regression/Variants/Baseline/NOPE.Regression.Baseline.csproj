@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The baseline: the package sources of the last release, the tag that ../../baseline.json names. They are not in
+    the working tree: `python3 ../../tools/regression.py fetch-baseline` extracts them from the tag into obj/source/
+    (git archive; with a shallow checkout it fetches the tag first) and writes obj/source/SOURCE. See ../Variant.targets.
+  -->
+  <PropertyGroup>
+    <NopeVariant>Baseline</NopeVariant>
+    <NopeBaselineSource>$(MSBuildProjectDirectory)/obj/source/</NopeBaselineSource>
+    <NopeVariantRuntimeDir>$(NopeBaselineSource)Packages/Unity-NOPE/Runtime/</NopeVariantRuntimeDir>
+    <NopeVariantSource Condition="Exists('$(NopeBaselineSource)SOURCE')">$([System.IO.File]::ReadAllText('$(NopeBaselineSource)SOURCE').Trim())</NopeVariantSource>
+    <NopeVariantSource Condition="'$(NopeVariantSource)' == ''">missing</NopeVariantSource>
+    <!--
+      Released sources compile as they were released: an analyzer or a warning added after the release must not stop
+      the baseline from building. Analyzers do not change the code the compiler emits, and the catalogue is analyzed
+      in the candidate, which compiles the same files.
+    -->
+    <RunAnalyzers>false</RunAnalyzers>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <Import Project="../Variant.targets" />
+</Project>

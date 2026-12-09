@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The portable part of the regression suite (#97): the scenario contract, the mixed call-site runner and the
+    JSON writer. netstandard2.1 and C# 9 without packages, so the same sources compile into a Unity player for
+    the Mono and IL2CPP runs of phase 2. See ../README.md.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>NOPE.Regression.Harness</AssemblyName>
+    <RootNamespace>NOPE.Regression.Harness</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>
