@@ -187,7 +187,11 @@ jobs:
     # check leaves every open PR waiting for a context that never reports.
     name: Suite gates
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 40 minutes: 2.5 times the p90 of the job, 16.1 minutes (median 13.1) over the 16 jobs of 2026-12-09 that measured all
+    # three targets, and over all 27 that measured since the job exists (#171). The same work took from 10.0 minutes to more
+    # than 20 (#167, cancelled at the old limit of 20), depending on the runner. Test execution makes the time (five coverlet
+    # runs and one Stryker run per target; the analyzers, about half of it), not the builds.
+    timeout-minutes: 40
     permissions:
       contents: read
       issues: read # gate 8 asks whether the issue a skipped test names is open
@@ -265,17 +269,20 @@ jobs:
         run: python3 -B ../.github/scripts/suite_gates_scope.py --base HEAD^1 --event "$GITHUB_EVENT_NAME" --github-output "$GITHUB_OUTPUT"
       - name: Measure mutation score and coverage (Stryker.NET once, coverlet five times, both builds)
         id: measure
-        # Branch coverage of asynchronous code can vary between runs (#139; Maybe Select / SelectMany did until #70):
-        # the gate takes the highest of five runs, the baseline holds the lowest of its twenty.
+        # Branch coverage of asynchronous code can vary between runs (#139; Maybe Select / SelectMany did until #70): the gate
+        # takes the best single run of five against the lowest single run of the baseline's twenty, never the union of the runs.
+        # coverage-differences.json lists the entries on which the five runs differed, for the warnings of the next step.
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outputs.measure == 'true' }}
         run: |
           rm -rf artifacts/suite-gates
-          dotnet run -c Release --no-restore --project tools/Measure -- baseline --runs 5 --mutation-runs 1 --output artifacts/suite-gates/measured.json
+          dotnet run -c Release --no-restore --project tools/Measure -- baseline --runs 5 --mutation-runs 1 --output artifacts/suite-gates/measured.json \
+            --coverage-differences artifacts/suite-gates/coverage-differences.json
       - name: Gates 2 to 4, no runtime file and region below docs/testing/baseline.json; job summary
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outcome == 'success' }}
         run: |
           if [ "${{ steps.changes.outputs.measure }}" = true ]; then
-            input=(--measured artifacts/suite-gates/measured.json)
+            # Each entry on which the coverage runs differed is a warning and a section of the summary; it fails nothing.
+            input=(--measured artifacts/suite-gates/measured.json --coverage-differences artifacts/suite-gates/coverage-differences.json)
           else
             input=(--not-measured "${{ steps.changes.outputs.why }}")
           fi

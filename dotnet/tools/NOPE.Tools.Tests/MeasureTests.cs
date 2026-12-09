@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using NOPE.Tools.ApiCoverage;
 using NOPE.Tools.Measure;
 using NUnit.Framework;
@@ -127,6 +129,250 @@ namespace NOPE.Tools.Tests
             var counts = Coverage.Read(report, _sources);
 
             Assert.That(counts.Keys.Select(key => key.ToString()), Is.EqualTo(new[] { "Sub/A.cs [none]" }));
+        }
+
+        [Test]
+        public void CoverageHits_Read_CountsAsTheCoberturaReportOfTheSameRunDoes()
+        {
+            // The JSON twin of Coverage_Read_CountsEachLineOnce_PerFileAndRegion: line 5 is in a method and in its state
+            // machine (the most branches and the most taken of the two count), line 6 has one of two branches taken.
+            var report = Json(
+                Method("A", "F", Line(3, 7)),
+                Method("A", "G", Line(5, 0), Line(6, 1), Branch(5, 10, 0), Branch(5, 12, 0), Branch(6, 20, 1), Branch(6, 22, 0)),
+                Method("A", "J", Line(10, 0)),
+                Method("A/<G>d__1", "MoveNext", Line(5, 2), Line(7, 0), Branch(5, 30, 1), Branch(5, 32, 1), Branch(7, 40, 0), Branch(7, 41, 0), Branch(7, 42, 0), Branch(7, 43, 0)));
+
+            var counts = CoverageHits.Read(report, _sources).Counts(_sources);
+
+            Assert.That(counts.Keys.Select(key => key.ToString()), Is.EqualTo(new[] { "Sub/A.cs [none]", "Sub/A.cs [NOPE_UNITASK]", "Sub/A.cs [NOPE_AWAITABLE]" }));
+            Assert.That(Describe(counts[new SourceKey("Sub/A.cs", BuildRegions.None)]), Is.EqualTo("lines 1/1, branches 0/0"));
+            Assert.That(Describe(counts[new SourceKey("Sub/A.cs", BuildRegions.UniTask)]), Is.EqualTo("lines 2/3, branches 3/8"));
+            Assert.That(Describe(counts[new SourceKey("Sub/A.cs", BuildRegions.Awaitable)]), Is.EqualTo("lines 0/1, branches 0/0"));
+        }
+
+        [Test]
+        public void CoverageHits_UnionWith_CountsWhatAnyRunReached_AndListsWhatOnlySomeDid()
+        {
+            // #139: an await that finds its task completed in one run and pending in the next takes a different branch
+            // each time. Either run alone covers 1 of 2 branches of line 5 (and one of them misses line 6); the union, 2 of 2.
+            var first = CoverageHits.Read(Json(Method("A", "G", Line(5, 1), Line(6, 1), Branch(5, 10, 1), Branch(5, 12, 0))), _sources);
+            var second = CoverageHits.Read(Json(Method("A", "G", Line(5, 1), Line(6, 0), Branch(5, 10, 0), Branch(5, 12, 1))), _sources);
+            var key = new SourceKey("Sub/A.cs", BuildRegions.UniTask);
+            Assert.That(Describe(first.Counts(_sources)[key]), Is.EqualTo("lines 2/2, branches 1/2"));
+            Assert.That(Describe(second.Counts(_sources)[key]), Is.EqualTo("lines 1/2, branches 1/2"));
+
+            var union = new CoverageHits();
+            union.UnionWith(first);
+            union.UnionWith(second);
+            var again = new CoverageHits();
+            again.UnionWith(second);
+            again.UnionWith(first);
+
+            Assert.That(union.Runs, Is.EqualTo(2));
+            Assert.That(Describe(union.Counts(_sources)[key]), Is.EqualTo("lines 2/2, branches 2/2"));
+            Assert.That(Describe(again.Counts(_sources)[key]), Is.EqualTo("lines 2/2, branches 2/2"), "the order of the runs does not matter");
+            var partial = union.Partial(_sources);
+            Assert.That(partial.Keys, Is.EqualTo(new[] { key }));
+            Assert.That(partial[key], Is.EqualTo(new[]
+            {
+                "Sub/A.cs:5 in G [NOPE_UNITASK]: the branch IL_000a to IL_000b (path 0, ordinal 0), taken in 1 of 2 runs",
+                "Sub/A.cs:5 in G [NOPE_UNITASK]: the branch IL_000c to IL_000d (path 1, ordinal 1), taken in 1 of 2 runs",
+                "Sub/A.cs:6 in G [NOPE_UNITASK]: the line, hit in 1 of 2 runs",
+            }));
+        }
+
+        [Test]
+        public void AddCoverageRuns_CountsTheBestSingleRun_AndReportsTheUnionOnlyAsInformation()
+        {
+            // The probe of the review of #177: each of five runs misses one of two branches of a line with four, so every run
+            // covers 3 of 4 and only the runs together cover 4. What Measure baseline writes (and the gate reads) is 3, the
+            // best single run, so gate 4 fails against a baseline of 4 of 4. The union is only in the differences.
+            var runs = Enumerable.Range(1, 5).Select(run => CoverageHits.Read(
+                Json(Method("A", "G", Line(5, 1), Branch(5, 10, run % 2), Branch(5, 12, 1 - (run % 2)), Branch(5, 14, 1), Branch(5, 16, 1))), _sources)).ToList();
+            var baseline = new Baseline { CoverageRuns = 5, MutationRuns = 1, CoverageConfiguration = "Debug" };
+            var differences = new CoverageDifferences { Runs = 5 };
+            var log = new StringWriter();
+
+            NOPE.Tools.Measure.Program.AddCoverageRuns(baseline, differences, Target.UniTask, runs, _sources, log);
+
+            Assert.That(baseline.ToJson(), Does.Contain(
+                "{\"file\": \"Sub/A.cs\", \"region\": \"NOPE_UNITASK\", \"mutants\": 0, \"killed\": 0, \"lines\": 1, \"linesCovered\": 1, \"branches\": 4, \"branchesCovered\": 3,"));
+            Assert.That(log.ToString(), Does.Contain("Sub/A.cs [NOPE_UNITASK]: lines covered 1, 1, 1, 1, 1 (united 1 of 1), branches covered 3, 3, 3, 3, 3 (united 4 of 4)"));
+            using var document = JsonDocument.Parse(differences.ToJson());
+            Assert.That(document.RootElement.GetProperty("runs").GetInt32(), Is.EqualTo(5));
+            var entry = document.RootElement.GetProperty("entries").EnumerateArray().Single();
+            Assert.That(entry.GetProperty("file").GetString() + " " + entry.GetProperty("region").GetString(), Is.EqualTo("Sub/A.cs NOPE_UNITASK"));
+            Assert.That(entry.GetProperty("branchesCovered").EnumerateArray().Select(run => run.GetInt32()), Is.EqualTo(new[] { 3, 3, 3, 3, 3 }));
+            Assert.That(entry.GetProperty("branchesUnited").GetInt32(), Is.EqualTo(4));
+            Assert.That(entry.GetProperty("branches").GetInt32(), Is.EqualTo(4));
+            Assert.That(entry.GetProperty("linesCovered").EnumerateArray().Select(run => run.GetInt32()), Is.EqualTo(new[] { 1, 1, 1, 1, 1 }));
+            Assert.That(entry.GetProperty("linesUnited").GetInt32(), Is.EqualTo(1));
+            Assert.That(entry.GetProperty("partial").EnumerateArray().Select(line => line.GetString()), Is.EqualTo(new[]
+            {
+                "Sub/A.cs:5 in G [NOPE_UNITASK]: the branch IL_000a to IL_000b (path 0, ordinal 0), taken in 3 of 5 runs",
+                "Sub/A.cs:5 in G [NOPE_UNITASK]: the branch IL_000c to IL_000d (path 1, ordinal 1), taken in 2 of 5 runs",
+            }));
+        }
+
+        [Test]
+        public void AddCoverageRuns_RangesOverSingleRuns_AndListsNothingWhenTheRunsAgree()
+        {
+            // A run that covers more raises the highest of the range: [3, 4] means that one run covered 4 on its own.
+            var three = Json(Method("A", "G", Line(5, 1), Branch(5, 10, 0), Branch(5, 12, 1), Branch(5, 14, 1), Branch(5, 16, 1)));
+            var four = Json(Method("A", "G", Line(5, 1), Branch(5, 10, 1), Branch(5, 12, 1), Branch(5, 14, 1), Branch(5, 16, 1)));
+            var baseline = new Baseline { CoverageRuns = 2, MutationRuns = 1, CoverageConfiguration = "Debug" };
+            var differences = new CoverageDifferences { Runs = 2 };
+            NOPE.Tools.Measure.Program.AddCoverageRuns(baseline, differences, Target.UniTask, new[] { CoverageHits.Read(three, _sources), CoverageHits.Read(four, _sources) }, _sources, TextWriter.Null);
+            Assert.That(baseline.ToJson(), Does.Contain("\"branches\": 4, \"branchesCovered\": [3, 4],"));
+            Assert.That(differences.Keys, Is.EqualTo(new[] { new SourceKey("Sub/A.cs", BuildRegions.UniTask) }));
+
+            var same = new Baseline { CoverageRuns = 2, MutationRuns = 1, CoverageConfiguration = "Debug" };
+            var none = new CoverageDifferences { Runs = 2 };
+            var log = new StringWriter();
+            NOPE.Tools.Measure.Program.AddCoverageRuns(same, none, Target.UniTask, new[] { CoverageHits.Read(four, _sources), CoverageHits.Read(four, _sources) }, _sources, log);
+            Assert.That(same.ToJson(), Does.Contain("\"branches\": 4, \"branchesCovered\": 4,"));
+            Assert.That(none.Keys, Is.Empty);
+            Assert.That(log.ToString().Trim(), Is.EqualTo("Every run reached the same lines and branches."));
+            using var document = JsonDocument.Parse(none.ToJson());
+            Assert.That(document.RootElement.GetProperty("entries").GetArrayLength(), Is.Zero);
+        }
+
+        [Test]
+        public void CoverageHits_UnionWith_RejectsARunOfAnotherBuild()
+        {
+            var union = new CoverageHits();
+            union.UnionWith(CoverageHits.Read(Json(Method("A", "G", Line(5, 1), Branch(5, 10, 1), Branch(5, 12, 0))), _sources));
+
+            Assert.Throws<InvalidDataException>(() => union.UnionWith(CoverageHits.Read(Json(Method("A", "G", Line(5, 1), Line(6, 1), Branch(5, 10, 1), Branch(5, 12, 0))), _sources)), "a line more");
+            Assert.Throws<InvalidDataException>(() => union.UnionWith(CoverageHits.Read(Json(Method("A", "G", Line(5, 1), Branch(5, 10, 1), Branch(5, 14, 0))), _sources)), "another branch");
+            Assert.Throws<InvalidDataException>(() => union.UnionWith(CoverageHits.Read(Json(Method("A", "G", Line(5, 1), Branch(5, 10, 1))), _sources)), "a branch less");
+            Assert.That(union.Runs, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Coverage_ReadRun_FailsWhenTheJsonAndCoberturaReportsOfARunDisagree()
+        {
+            var a = Path.Combine(_directory, "src", "Sub", "A.cs");
+            var json = Json(Method("A", "G", Line(5, 1), Branch(5, 10, 1), Branch(5, 12, 0)));
+            File.WriteAllText(
+                Coverage.CoberturaOf(json),
+                "<coverage><packages><package><classes><class name=\"A\" filename=\"" + a + "\"><methods /><lines>"
+                + "<line number=\"5\" hits=\"1\" branch=\"True\" condition-coverage=\"50% (1/2)\" />"
+                + "</lines></class></classes></package></packages></coverage>");
+
+            Assert.That(Describe(Coverage.ReadRun(json, _sources, 2).Counts(_sources)[new SourceKey("Sub/A.cs", BuildRegions.UniTask)]), Is.EqualTo("lines 1/1, branches 1/2"));
+
+            File.WriteAllText(Coverage.CoberturaOf(json), File.ReadAllText(Coverage.CoberturaOf(json)).Replace("50% (1/2)", "100% (2/2)", StringComparison.Ordinal));
+            Assert.That(
+                () => Coverage.ReadRun(json, _sources, 2),
+                Throws.InstanceOf<InvalidDataException>().With.Message.StartsWith("Coverage run 2: ").And.Message.Contains("Sub/A.cs:5 [NOPE_UNITASK]: hit, branches 1 of 2 against hit, branches 2 of 2"));
+        }
+
+        [Test]
+        public void Coverage_ReadRun_ComparesLineByLine_SoDifferencesThatCancelOutInTheTotalsFail()
+        {
+            // Both reports give Sub/A.cs [NOPE_UNITASK] lines 2 of 3 and branches 3 of 4, but they swap which line is hit
+            // (5 and 6) and which line has a branch more taken (5 and 7).
+            var json = Json(Method("A", "G", Line(5, 1), Line(6, 0), Line(7, 1), Branch(5, 10, 1), Branch(5, 12, 0), Branch(7, 20, 1), Branch(7, 22, 1)));
+            Cobertura(json, CoberturaLine(5, 0, 2, 2), CoberturaLine(6, 1), CoberturaLine(7, 1, 1, 2));
+            var key = new SourceKey("Sub/A.cs", BuildRegions.UniTask);
+            Assert.That(Describe(CoverageHits.Read(json, _sources).Counts(_sources)[key]), Is.EqualTo("lines 2/3, branches 3/4"));
+            Assert.That(Describe(Coverage.Read(Coverage.CoberturaOf(json), _sources)[key]), Is.EqualTo("lines 2/3, branches 3/4"));
+
+            Assert.That(
+                () => Coverage.ReadRun(json, _sources, 4),
+                Throws.InstanceOf<InvalidDataException>().With.Message.Contains("Coverage run 4: the JSON and Cobertura reports disagree on Sub/A.cs:5 [NOPE_UNITASK]: hit, branches 1 of 2 against not hit, branches 2 of 2"));
+
+            // A line that only one report lists, against another that only the other lists: 1 of 1 in both totals.
+            var moved = Json(Method("A", "G", Line(5, 1)));
+            Cobertura(moved, CoberturaLine(6, 1));
+            Assert.That(
+                () => Coverage.ReadRun(moved, _sources, 1),
+                Throws.InstanceOf<InvalidDataException>().With.Message.Contains("Sub/A.cs:5 [NOPE_UNITASK]: hit, branches 0 of 0 against not listed"));
+
+            // The same lines, hits and branches: the run reads.
+            Cobertura(json, CoberturaLine(5, 1, 1, 2), CoberturaLine(6, 0), CoberturaLine(7, 1, 2, 2));
+            Assert.That(Describe(Coverage.ReadRun(json, _sources, 4).Counts(_sources)[key]), Is.EqualTo("lines 2/3, branches 3/4"));
+        }
+
+        [Test]
+        public void Coverage_ReadRun_NamesTheRunAndTheFile_WhenAReportCannotBeRead()
+        {
+            var good = Method("A", "G", Line(5, 1), Branch(5, 10, 1), Branch(5, 12, 0));
+            var malformed = new Dictionary<string, string>
+            {
+                ["truncated"] = "{\"NOPE.Runtime.dll\": {",
+                ["no Branches"] = WrapMethods("A|\"G\": {\"Lines\": {\"5\": 1}}"),
+                ["Hits a string"] = WrapMethods(Method("A", "G", Line(5, 1), "{\"Line\": 5, \"Offset\": 10, \"EndOffset\": 11, \"Path\": 0, \"Ordinal\": 0, \"Hits\": \"1\"}")),
+                ["a line key that is not a number"] = WrapMethods(Method("A", "G", "\"five\": 1")),
+                ["a branch without Hits on a line not in Lines"] = WrapMethods(Method("A", "G", Line(5, 1), "{\"Line\": 6, \"Offset\": 10, \"EndOffset\": 11, \"Path\": 0, \"Ordinal\": 0}")),
+            };
+            foreach (var report in malformed)
+            {
+                var path = Report(report.Value);
+                Cobertura(path, CoberturaLine(5, 1, 1, 2));
+                Assert.That(
+                    () => Coverage.ReadRun(path, _sources, 3),
+                    Throws.InstanceOf<InvalidDataException>().With.Message.StartsWith("Coverage run 3: coverlet's JSON report " + path + " cannot be read: "),
+                    report.Key);
+            }
+
+            var json = Json(good);
+            Assert.That(
+                () => Coverage.ReadRun(json, _sources, 5),
+                Throws.InstanceOf<InvalidDataException>().With.Message.StartsWith("Coverage run 5: the Cobertura report " + Coverage.CoberturaOf(json) + " cannot be read: "),
+                "no Cobertura report");
+            File.WriteAllText(Coverage.CoberturaOf(json), "<coverage><packages>");
+            Assert.That(
+                () => Coverage.ReadRun(json, _sources, 5),
+                Throws.InstanceOf<InvalidDataException>().With.Message.StartsWith("Coverage run 5: the Cobertura report " + Coverage.CoberturaOf(json) + " cannot be read: "),
+                "a truncated Cobertura report");
+        }
+
+        [Test]
+        public void Main_ExitsWith2AndNamesTheFile_WhenAReportIsMissingOrMalformed()
+        {
+            var reports = new Dictionary<string, string>
+            {
+                ["missing"] = null,
+                ["truncated"] = "{\"files\": {",
+                ["no files"] = "{}",
+            };
+            var previousDirectory = Directory.GetCurrentDirectory();
+            var previousError = Console.Error;
+            try
+            {
+                Directory.SetCurrentDirectory(Repository.Root);
+                foreach (var report in reports)
+                {
+                    var path = Path.Combine(_directory, "mutation-report-" + Path.GetRandomFileName() + ".json");
+                    if (report.Value != null) File.WriteAllText(path, report.Value);
+                    var error = new StringWriter();
+                    Console.SetError(error);
+
+                    var exitCode = NOPE.Tools.Measure.Program.Main(new[] { "mutation", "--target", "unitask", "--report", path });
+
+                    Assert.That(exitCode, Is.EqualTo(2), report.Key);
+                    Assert.That(error.ToString(), Does.StartWith("Stryker's report " + path + " cannot be read: "), report.Key);
+                }
+
+                Console.SetError(new StringWriter());
+                Assert.That(NOPE.Tools.Measure.Program.Main(new[] { "coverage", "--runs", "five" }), Is.EqualTo(2), "a number that is not one");
+            }
+            finally
+            {
+                Console.SetError(previousError);
+                Directory.SetCurrentDirectory(previousDirectory);
+            }
+        }
+
+        [Test]
+        public void Coverage_Command_AsksCoverletForTheJsonAndTheCoberturaReport()
+        {
+            var command = Coverage.Command(Target.UniTask, "Debug", null, "results");
+
+            Assert.That(command, Does.Contain("DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=json,cobertura"));
+            Assert.That(command, Does.Contain("DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Include=[NOPE.Runtime]*"));
         }
 
         [Test]
@@ -344,6 +590,65 @@ namespace NOPE.Tools.Tests
         {
             return "{\"id\": \"1\", \"mutatorName\": \"Arithmetic\", \"replacement\": \"x - 1\", \"status\": \"" + status
                 + "\", \"location\": {\"start\": {\"line\": " + line + ", \"column\": 1}, \"end\": {\"line\": " + line + ", \"column\": 9}}}";
+        }
+
+        /// <summary>Writes a coverlet JSON report of Sub/A.cs (module NOPE.Runtime.dll) with the given methods, and returns its path.</summary>
+        private string Json(params string[] methods)
+        {
+            return Report(WrapMethods(methods));
+        }
+
+        /// <summary>The text of a coverlet JSON report of Sub/A.cs (module NOPE.Runtime.dll) with the given methods.</summary>
+        private string WrapMethods(params string[] methods)
+        {
+            var a = Path.Combine(_directory, "src", "Sub", "A.cs").Replace("\\", "\\\\", StringComparison.Ordinal);
+            var types = methods.Select(method => method.Split('|', 2)).GroupBy(parts => parts[0]);
+            return "{\"NOPE.Runtime.dll\": {\"" + a + "\": {"
+                + string.Join(", ", types.Select(type => "\"" + type.Key + "\": {" + string.Join(", ", type.Select(parts => parts[1])) + "}"))
+                + "}}}";
+        }
+
+        /// <summary>Writes the text of a JSON report as run-*/coverage.json, and returns its path.</summary>
+        private string Report(string text)
+        {
+            var directory = Path.Combine(_directory, "run-" + Path.GetRandomFileName());
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "coverage.json");
+            File.WriteAllText(path, text);
+            return path;
+        }
+
+        /// <summary>Writes the Cobertura report of Sub/A.cs (class A) next to a JSON report.</summary>
+        private void Cobertura(string jsonReport, params string[] lines)
+        {
+            var a = Path.Combine(_directory, "src", "Sub", "A.cs");
+            File.WriteAllText(
+                Coverage.CoberturaOf(jsonReport),
+                "<coverage><packages><package><classes><class name=\"A\" filename=\"" + a + "\"><methods /><lines>" + string.Join(string.Empty, lines)
+                + "</lines></class></classes></package></packages></coverage>");
+        }
+
+        private static string CoberturaLine(int number, int hits, int covered = 0, int valid = 0)
+        {
+            return "<line number=\"" + number + "\" hits=\"" + hits + "\""
+                + (valid == 0 ? " branch=\"False\"" : " branch=\"True\" condition-coverage=\"" + (100 * covered / valid) + "% (" + covered + "/" + valid + ")\"") + " />";
+        }
+
+        /// <summary>One method of a class, as "class|JSON"; a part that starts with "{" is a branch, any other a line.</summary>
+        private static string Method(string type, string name, params string[] parts)
+        {
+            var lines = parts.Where(part => !part.StartsWith("{", System.StringComparison.Ordinal));
+            var branches = parts.Where(part => part.StartsWith("{", System.StringComparison.Ordinal));
+            return type + "|\"" + name + "\": {\"Lines\": {" + string.Join(", ", lines) + "}, \"Branches\": [" + string.Join(", ", branches) + "]}";
+        }
+
+        private static string Line(int number, int hits) => "\"" + number + "\": " + hits;
+
+        /// <summary>A branch at an IL offset that ends at the next offset; path and ordinal are 1 when the offset is a multiple of 4, else 0.</summary>
+        private static string Branch(int line, int offset, int hits)
+        {
+            var path = offset % 4 == 0 ? 1 : 0;
+            return "{\"Line\": " + line + ", \"Offset\": " + offset + ", \"EndOffset\": " + (offset + 1) + ", \"Path\": " + path + ", \"Ordinal\": " + path + ", \"Hits\": " + hits + "}";
         }
 
         private static string Describe(CoverageCount count)
