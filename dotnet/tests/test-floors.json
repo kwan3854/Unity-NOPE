@@ -14,7 +14,7 @@
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 643
+      "minPassed": 708
     },
     "NOPE.Tests.Plain": {
       "frameworks": [

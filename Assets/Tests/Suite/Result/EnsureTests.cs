@@ -5,6 +5,9 @@ using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
+#if NOPE_AWAITABLE
+using UnityEngine;
+#endif
 using static NOPE.Tests.Suite.Results.ResultAnchors;
 
 namespace NOPE.Tests.Suite.Results
@@ -92,13 +95,15 @@ namespace NOPE.Tests.Suite.Results
             Expect.Equal(Err.Ensure(predicate, EnsureError), Err);
         }
 
-#if NOPE_UNITASK
-        // ---- UniTask -----------------------------------------------------------------------------
-
+#if NOPE_UNITASK || NOPE_AWAITABLE
         /// <summary>Success(0) fails the predicate.</summary>
         private static readonly Result<int, string>[] EnsureReceivers = { Ok, Result<int, string>.Success(0), Err, default };
 
         private static bool Positive(int x) => x > 0;
+#endif
+
+#if NOPE_UNITASK
+        // ---- UniTask -----------------------------------------------------------------------------
 
         [Test]
         public void Ensure_UniTask_SyncEqualsAsync_ForEveryShapeAndInputState()
@@ -158,6 +163,70 @@ namespace NOPE.Tests.Suite.Results
             UniTaskRules.TheSameInstanceAfterASuspension("Ensure(pending UniTask<Result>, predicate)", () => receiver.Task.Ensure(predicate, EnsureError), () => receiver.SetResult(Ok), thrown);
             UniTaskRules.TheSameInstanceAfterASuspension("Ensure(pending UniTask<Result>, async predicate)", () => receiver2.Task.Ensure(asyncPredicate, EnsureError), () => receiver2.SetResult(Ok), thrown);
             UniTaskRules.TheSameInstanceAfterASuspension("Ensure(Result, async predicate whose pending task is canceled)", () => Ok.Ensure(x => predicateTask.Task, EnsureError), () => predicateTask.SetException(thrown), thrown);
+        }
+#endif
+
+#if NOPE_AWAITABLE
+        // ---- Awaitable ---------------------------------------------------------------------------
+
+        [Test]
+        public void Ensure_Awaitable_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            AwaitableEquivalence.Unary<Result<int, string>, int, bool, Result<int, string>>(
+                "Result.Ensure", EnsureReceivers, Positive,
+                (r, f) => r.Ensure(f, EnsureError),
+                (r, f) => r.Ensure(f, EnsureError),
+                (r, f) => r.Ensure(f, EnsureError),
+                (r, f) => r.Ensure(f, EnsureError));
+        }
+
+        [Test]
+        public void Ensure_Awaitable_A5_EachInputTaskIsAwaitedOnce_ThePredicatesTaskOnlyOnSuccess()
+        {
+            var invalid = Result<int, string>.Failure(EnsureError);
+
+            AwaitableRules.CallbackTaskAwaitedOnce("Ensure(Result, async predicate), success", false, true, predicate => Ok.Ensure(x => predicate(), EnsureError), invalid);
+            AwaitableRules.CallbackTaskAwaitedOnce("Ensure(Result, async predicate), failure", false, false, predicate => Err.Ensure(x => predicate(), EnsureError), Err);
+            AwaitableRules.ReceiverAwaitedOnce("Ensure(Awaitable<Result>, predicate), success", Ok, t => t.Ensure(x => false, EnsureError), invalid);
+            AwaitableRules.ReceiverAwaitedOnce("Ensure(Awaitable<Result>, predicate), failure", Err, t => t.Ensure(x => false, EnsureError), Err);
+            AwaitableRules.BothAwaitedOnce("Ensure(Awaitable<Result>, async predicate), success", Ok, true, true, (t, predicate) => t.Ensure(x => predicate(), EnsureError), Ok);
+            AwaitableRules.BothAwaitedOnce("Ensure(Awaitable<Result>, async predicate), failure", Err, true, false, (t, predicate) => t.Ensure(x => predicate(), EnsureError), Err);
+        }
+
+        [Test]
+        public void Ensure_Awaitable_A6_WithCompletedInputs_EveryOverloadCompletesSynchronously()
+        {
+            foreach (var receiver in EnsureReceivers)
+            {
+                var expected = receiver.Ensure(x => Positive(x), EnsureError);
+                var text = ", receiver " + Describe.Value(receiver);
+
+                AwaitableRules.CompletesSynchronously("Ensure(Result, async predicate)" + text,
+                    () => receiver.Ensure(x => ManualAwaitable<bool>.Completed(Positive(x)), EnsureError), expected);
+                AwaitableRules.CompletesSynchronously("Ensure(Awaitable<Result>, predicate)" + text,
+                    () => ManualAwaitable<Result<int, string>>.Completed(receiver).Ensure(x => Positive(x), EnsureError), expected);
+                AwaitableRules.CompletesSynchronously("Ensure(Awaitable<Result>, async predicate)" + text,
+                    () => ManualAwaitable<Result<int, string>>.Completed(receiver).Ensure(x => ManualAwaitable<bool>.Completed(Positive(x)), EnsureError), expected);
+            }
+        }
+
+        [Test]
+        public void Ensure_Awaitable_X7_AThrownCancellation_IsTheThrownInstanceWhetherOrNotTheMethodHasSuspended_Issue78()
+        {
+            var thrown = AwaitableRules.Cancellation("Ensure X7 token");
+            Func<int, bool> predicate = x => throw thrown;
+            Func<int, Awaitable<bool>> asyncPredicate = x => throw thrown;
+            var receiver = new ManualAwaitable<Result<int, string>>();
+            var receiver2 = new ManualAwaitable<Result<int, string>>();
+            var predicateTask = new ManualAwaitable<bool>();
+
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Ensure(Result, async predicate)", () => Ok.Ensure(asyncPredicate, EnsureError), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Ensure(completed Awaitable<Result>, predicate)", () => ManualAwaitable<Result<int, string>>.Completed(Ok).Ensure(predicate, EnsureError), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Ensure(completed Awaitable<Result>, async predicate)", () => ManualAwaitable<Result<int, string>>.Completed(Ok).Ensure(asyncPredicate, EnsureError), thrown);
+
+            AwaitableRules.TheThrownInstanceAfterASuspension("Ensure(pending Awaitable<Result>, predicate)", () => receiver.Task.Ensure(predicate, EnsureError), () => receiver.SetResult(Ok), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("Ensure(pending Awaitable<Result>, async predicate)", () => receiver2.Task.Ensure(asyncPredicate, EnsureError), () => receiver2.SetResult(Ok), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("Ensure(Result, async predicate whose pending task is canceled)", () => Ok.Ensure(x => predicateTask.Task, EnsureError), () => predicateTask.SetException(thrown), thrown);
         }
 #endif
     }
