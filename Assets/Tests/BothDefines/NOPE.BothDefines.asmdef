@@ -1,0 +1,22 @@
+{
+    "name": "NOPE.BothDefines",
+    "rootNamespace": "NOPE.BothDefines",
+    "references": [
+        "NOPE.Runtime",
+        "UniTask"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "NOPE_UNITASK",
+        "NOPE_AWAITABLE"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

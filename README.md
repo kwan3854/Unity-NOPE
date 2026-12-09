@@ -794,6 +794,23 @@ Defining `NOPE_UNITASK` and `NOPE_AWAITABLE` together is supported. Many async o
 
 On a task receiver the backend is already chosen, so `async` lambdas compile as usual: `uniTaskResult.Map(async x => await LoadAsync(x))` binds to the `UniTask` overload.
 
+What binds where, with both defines (#159). Measured with the compilers of Unity 6000.0.85f2 (Roslyn 4.3.1) and of the .NET SDK at C# 9, which print the same messages; the Unity 7 alpha's compiler (7000.0.0a23, Roslyn 5.6.0) reports the same 37 locations at C# 9 and at its default C# 14. [`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs) holds 563 call sites of every callback-taking async operator family, for the rows and receivers of this table: 526 that compile, each pinned to the overload it binds to, and the 37 that are CS0121. CI compiles it and checks both:
+
+| Argument | On a plain `Result<T, E>`, `Maybe<T>` or sequence, or a static factory | On `UniTask<Result<T, E>>`, `UniTask<Maybe<T>>`, ... | On `Awaitable<Result<T, E>>`, `Awaitable<Maybe<T>>`, ... |
+|---|---|---|---|
+| `async x => ...` | **CS0121** | `UniTask` overload | `Awaitable` overload |
+| a method group, `LoadAsync` | the flavour `LoadAsync` returns | `UniTask` overload ¹ | `Awaitable` overload ¹ |
+| a lambda that returns a task without `async`, `x => LoadAsync(x)` | the flavour it returns | `UniTask` overload ¹ | `Awaitable` overload ¹ |
+| a synchronous lambda, `x => x + 1` | the synchronous overload | `UniTask` overload | `Awaitable` overload |
+
+¹ When it returns the receiver's flavour. A callback of the other flavour is never ambiguous, with one define or two, but it does not reach an async overload either: `uniTaskResult.Map(x => LoadAwaitable(x))` binds to the synchronous `Map` and returns `UniTask<Result<Awaitable<T>, E>>`, `uniTaskResult.Tap(x => SaveAwaitable(x))` binds to `Tap(Action<T>)` and never awaits the `Awaitable`, and `Bind` does not compile. The calls of this footnote were measured once (56 bind to a synchronous overload, 84 do not compile) and are not in the call-site file: CI does not check them.
+
+With two callbacks (`Match`, `SelectMany`), one `async` lambda is enough when the other callback is synchronous or is also an untyped `async` lambda: `result.Match(async x => await LoadAsync(x), e => "")` is CS0121 too. When the other callback already names a flavour (a method group, or a lambda that returns a task without `async`), the call binds to that flavour and compiles: with `UniTask<string> FallbackAsync(string error)`, `result.Match(async x => await LoadAsync(x), FallbackAsync)` binds to `UniTask`. A CS0121 names both candidates, for example:
+
+```
+error CS0121: The call is ambiguous between the following methods or properties: 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)' and 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>)'
+```
+
 In the ambiguous cases, give the compiler the return type in one of these ways:
 
 ```csharp
@@ -803,6 +820,8 @@ result.Map(x => LoadAsync(x));                         // OK: the lambda returns
 result.Map(LoadAsync);                                 // OK: method group
 result.Map((Func<int, UniTask<string>>)(async x =>     // OK: explicit delegate type
     await LoadAsync(x)));
+Func<int, UniTask<string>> load = async x => await LoadAsync(x);
+result.Map(load);                                      // OK: a typed local (or a local function)
 ```
 
 With only one of the two defines, `async` lambdas work as usual. NOPE never defines `NOPE_AWAITABLE` for you.
