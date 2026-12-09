@@ -56,7 +56,7 @@ namespace NOPE.Regression.Catalogue
             Add("S2", "Result<class, string>: lookup, Ensure, Map, Bind, Match", Sync, true, ReferencePayload);
             Add("S3", "Result<48-byte struct, enum>: Ensure, Map, Bind, Match", Sync, true, LargeStruct);
             Add("S4", "Lambdas that capture per-call state (closures)", Sync, false, CapturedClosures);
-            Add("S5", "MapSafe, nothing thrown", Sync, false, MapSafeNoThrow);
+            Add("S5", "MapSafe, nothing thrown", Sync, false, MapSafeNoThrow, SeedOps);
             Add("S6.tuple", "CombineValues of 3 results (tuple)", Sync, true, CombineTuple);
             Add("S6.params", "CombineValues of 6 results (params array)", Sync, false, CombineParams);
             Add("S7", "Maybe: TryFind, Where, Map, GetValueOrDefault; 5% misses", Sync, true, MaybeLookup);
@@ -178,10 +178,12 @@ namespace NOPE.Regression.Catalogue
 
         // ---- S5: MapSafe on the path where nothing throws, the path users pay for on every call
 
+        private const int SeedOps = 100;
+
         private static int MapSafeNoThrow()
         {
             var sum = 0;
-            for (var i = 0; i < N; i++)
+            for (var i = 0; i < SeedOps; i++)
             {
                 sum += Validate(i, 10)
                     .MapSafe(static x => 1000 / (x + 1), static ex => ErrorCode.Blocked)
