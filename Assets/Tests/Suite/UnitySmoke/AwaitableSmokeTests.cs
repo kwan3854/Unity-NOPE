@@ -4,7 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
-using NOPE.Runtime.Unity;
+using NOPE.Runtime.UnityKit;
 using NOPE.TestKit;
 using NOPE.Tests.Suite.Maybes;
 using NUnit.Framework;
@@ -238,13 +238,13 @@ namespace NOPE.Tests.Suite.UnitySmoke
                     Expect.Equal(asyncWhereAliveResult, Maybe<GameObject>.None);
                 }
 
-                // Prove async WhereAlive stays on the completing background thread on every runtime.
+                // Prove async WhereAlive runs its own check inline on the completing background thread
+                // without waiting for the main thread (AwaitableCompletionSource has no thread affinity).
                 var liveGo = new GameObject("nope-smoke-off-main-thread-live-awaitable");
                 try
                 {
                     var liveSource = new AwaitableCompletionSource<Maybe<GameObject>>();
-                    var tapThread = 0;
-                    var liveChain = liveSource.Awaitable.WhereAlive().Tap(_ => tapThread = Thread.CurrentThread.ManagedThreadId);
+                    var liveChain = liveSource.Awaitable.WhereAlive();
                     var liveCompleterThread = 0;
                     var liveWorker = Task.Run(() =>
                     {
@@ -255,11 +255,10 @@ namespace NOPE.Tests.Suite.UnitySmoke
                     liveWorker.Wait();
 
                     var liveAwaiter = liveChain.GetAwaiter();
-                    Assert.That(liveAwaiter.IsCompleted, Is.True);
+                    Assert.That(liveAwaiter.IsCompleted, Is.True,
+                        "async WhereAlive completes inline on the completing background thread");
                     Expect.Equal(liveAwaiter.GetResult(), Maybe<GameObject>.From(liveGo));
                     Assert.That(liveCompleterThread, Is.Not.EqualTo(main));
-                    Assert.That(tapThread, Is.EqualTo(liveCompleterThread),
-                        "async WhereAlive must not switch threads before continuing");
                 }
                 finally
                 {

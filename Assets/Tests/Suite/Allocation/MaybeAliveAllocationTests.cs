@@ -1,5 +1,5 @@
 using NOPE.Runtime.Core.Maybe;
-using NOPE.Runtime.Unity;
+using NOPE.Runtime.UnityKit;
 using NOPE.TestKit;
 using NUnit.Framework;
 #if UNITY_5_3_OR_NEWER

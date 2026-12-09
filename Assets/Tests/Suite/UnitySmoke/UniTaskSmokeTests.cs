@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
-using NOPE.Runtime.Unity;
+using NOPE.Runtime.UnityKit;
 using NOPE.TestKit;
 using NOPE.Tests.Suite.Maybes;
 using NUnit.Framework;

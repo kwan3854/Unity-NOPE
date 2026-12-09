@@ -1,6 +1,6 @@
 using System;
 using NOPE.Runtime.Core.Maybe;
-using NOPE.Runtime.Unity;
+using NOPE.Runtime.UnityKit;
 using NOPE.TestKit;
 using NUnit.Framework;
 
@@ -52,6 +52,12 @@ namespace NOPE.Tests.Suite.Maybes
             Assert.That(fromNullableSneaky.HasValue, Is.True);
             Assert.That(fromNullableSneaky.Value.HasValue, Is.True);
             Assert.That(fromNullableSneaky.Value.Value.Number, Is.EqualTo(23));
+
+            // Pins the IsNullableValueType guard in front of value.Equals(null): a non-nullable struct
+            // whose Equals(null) returns true must never be treated as null/None.
+            var fromNonNullableSneaky = Maybe<SneakyStruct>.FromAlive(sneakyStruct);
+            Assert.That(fromNonNullableSneaky.HasValue, Is.True);
+            Assert.That(fromNonNullableSneaky.Value.Number, Is.EqualTo(23));
 
             var item = new ReferenceItem(11);
             var fromRef = Maybe<ReferenceItem>.FromAlive(item);

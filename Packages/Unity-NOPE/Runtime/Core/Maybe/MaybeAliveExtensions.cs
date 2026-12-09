@@ -9,13 +9,14 @@ using Cysharp.Threading.Tasks;
 using UnityEngine;
 #endif
 
-namespace NOPE.Runtime.Unity
+namespace NOPE.Runtime.UnityKit
 {
     /// <summary>
     /// Opt-in Unity object liveness extensions for <see cref="Maybe{T}"/>.
-    /// Import <c>using NOPE.Runtime.Unity;</c> to enable <see cref="WhereAlive{T}(Maybe{T})"/>
+    /// Import <c>using NOPE.Runtime.UnityKit;</c> to enable <see cref="WhereAlive{T}(Maybe{T})"/>
     /// and <see cref="TryGetAlive{T}(Maybe{T}, out T)"/> without colliding with project-defined
-    /// extensions in files that import only <c>NOPE.Runtime.Core.Maybe</c>.
+    /// extensions in files that import only <c>NOPE.Runtime.Core.Maybe</c> and without shadowing
+    /// the root <c>Unity.*</c> namespace inside <c>NOPE.Runtime.*</c>.
     /// </summary>
     public static partial class MaybeAliveExtensions
     {
@@ -29,8 +30,8 @@ namespace NOPE.Runtime.Unity
         /// remains alive until the next frame; <c>Object.DestroyImmediate</c> takes effect immediately.
         /// Call on the Unity main thread when the Maybe holds (or may hold) a <c>UnityEngine.Object</c>:
         /// Unity's <c>== null</c> check throws <see cref="System.InvalidOperationException"/> off the
-        /// main thread on Unity 6000.0 for destroyed non-script objects such as <c>GameObject</c> or
-        /// <c>Transform</c>.
+        /// main thread in the Unity Editor (seen on 6000.0 and 6000.3) for destroyed non-script
+        /// objects such as <c>GameObject</c> or <c>Transform</c>.
         /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Maybe<T> WhereAlive<T>(this Maybe<T> maybe)
@@ -52,8 +53,8 @@ namespace NOPE.Runtime.Unity
         /// remains alive until the next frame; <c>Object.DestroyImmediate</c> takes effect immediately.
         /// Call on the Unity main thread when the Maybe holds (or may hold) a <c>UnityEngine.Object</c>:
         /// Unity's <c>== null</c> check throws <see cref="System.InvalidOperationException"/> off the
-        /// main thread on Unity 6000.0 for destroyed non-script objects such as <c>GameObject</c> or
-        /// <c>Transform</c>.
+        /// main thread in the Unity Editor (seen on 6000.0 and 6000.3) for destroyed non-script
+        /// objects such as <c>GameObject</c> or <c>Transform</c>.
         /// </remarks>
         /// <returns>
         /// <see langword="true"/> if the Maybe has a live value; <see langword="false"/> if it is
@@ -83,33 +84,49 @@ namespace NOPE.Runtime.Unity
 #if UNITY_5_3_OR_NEWER
         private static class UnityObjectTypeCheck<T>
         {
-            internal static readonly bool IsValueType = typeof(T).IsValueType;
+            // 0 = non-nullable value type, 1 = Nullable<S>, 2 = non-Unity ref type, 3 = potential UnityEngine.Object.
+            internal static readonly int Kind = ComputeKind();
 
-            internal static readonly bool IsNullableValueType =
-                System.Nullable.GetUnderlyingType(typeof(T)) != null;
+            private static int ComputeKind()
+            {
+                if (typeof(T).IsValueType)
+                    return System.Nullable.GetUnderlyingType(typeof(T)) != null ? 1 : 0;
 
-            internal static readonly bool CanBeUnityObject =
-                typeof(UnityEngine.Object).IsAssignableFrom(typeof(T))
-                || typeof(T).IsInterface
-                || typeof(T) == typeof(object);
+                if (typeof(UnityEngine.Object).IsAssignableFrom(typeof(T))
+                    || typeof(T).IsInterface
+                    || typeof(T) == typeof(object))
+                {
+                    return 3;
+                }
+
+                return 2;
+            }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static bool IsValueType<T>()
+        internal static bool TryCheckAlive<T>(T value, out bool isAlive)
         {
-            return UnityObjectTypeCheck<T>.IsValueType;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static bool IsNullNullableValue<T>(T value)
-        {
-            return UnityObjectTypeCheck<T>.IsNullableValueType && value.Equals(null);
+            switch (UnityObjectTypeCheck<T>.Kind)
+            {
+                case 0:
+                    isAlive = true;
+                    return true;
+                case 1:
+                    isAlive = !value.Equals(null);
+                    return true;
+                case 2:
+                    isAlive = value != null;
+                    return true;
+                default:
+                    isAlive = value != null && !(value is UnityEngine.Object unityObject && unityObject == null);
+                    return true;
+            }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static bool IsDestroyedUnityObject<T>(T value)
         {
-            if (!UnityObjectTypeCheck<T>.CanBeUnityObject)
+            if (UnityObjectTypeCheck<T>.Kind != 3)
                 return false;
 
             return value is UnityEngine.Object unityObject && unityObject == null;
@@ -127,8 +144,9 @@ namespace NOPE.Runtime.Unity
         /// <paramref name="asyncMaybe"/>. When holding a <c>UnityEngine.Object</c>, ensure the
         /// source completes on the Unity main thread (or switch back to the main thread before calling
         /// <c>WhereAlive</c>), because Unity's <c>== null</c> check throws
-        /// <see cref="System.InvalidOperationException"/> off the main thread on Unity 6000.0 for
-        /// destroyed non-script objects such as <c>GameObject</c> or <c>Transform</c>.
+        /// <see cref="System.InvalidOperationException"/> off the main thread in the Unity Editor
+        /// (seen on 6000.0 and 6000.3) for destroyed non-script objects such as <c>GameObject</c>
+        /// or <c>Transform</c>.
         /// </remarks>
         public static async UniTask<Maybe<T>> WhereAlive<T>(this UniTask<Maybe<T>> asyncMaybe)
         {
@@ -148,8 +166,9 @@ namespace NOPE.Runtime.Unity
         /// <paramref name="asyncMaybe"/>. When holding a <c>UnityEngine.Object</c>, ensure the
         /// source completes on the Unity main thread (or switch back to the main thread before calling
         /// <c>WhereAlive</c>), because Unity's <c>== null</c> check throws
-        /// <see cref="System.InvalidOperationException"/> off the main thread on Unity 6000.0 for
-        /// destroyed non-script objects such as <c>GameObject</c> or <c>Transform</c>.
+        /// <see cref="System.InvalidOperationException"/> off the main thread in the Unity Editor
+        /// (seen on 6000.0 and 6000.3) for destroyed non-script objects such as <c>GameObject</c>
+        /// or <c>Transform</c>.
         /// </remarks>
         public static async Awaitable<Maybe<T>> WhereAlive<T>(this Awaitable<Maybe<T>> asyncMaybe)
         {
