@@ -222,6 +222,7 @@ namespace NOPE.Tests.Suite.Kit
         /// recorder: how often that one is wrong depends on the machine and on the moment.
         /// </summary>
         [Test]
+        [Category("UnityOnly")]
         public void NextToAThreadThatAllocates_TheRecorderOfAllocAssertCountsOnlyTheCallingThread()
         {
             const int windows = 400;

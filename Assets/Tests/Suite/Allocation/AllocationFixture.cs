@@ -153,11 +153,6 @@ namespace NOPE.Tests.Suite.Allocation
             + "defines " + DebugCodeDefine + " (the scripts do with --debug-code) and skips the allocation cases. "
             + "docs/testing/README.md, \"The allocation suite\".";
 
-        public const string SkippedInADebugRun =
-            "This run compiles C# without optimizations on purpose (" + DebugCodeDefine + " is defined): every async "
-            + "method allocates its state machine, so the allocation cases are not checked here. They are checked in "
-            + "every run on optimized C#. docs/testing/README.md, \"The allocation suite\".";
-
         public const string OptimizedCodeInADebugRun =
             "This run defines " + DebugCodeDefine + ", which says that its C# is compiled without optimizations, but the "
             + "code is optimized. Remove the define: with it, a run that loses its optimizations would skip the "
@@ -233,8 +228,16 @@ namespace NOPE.Tests.Suite.Allocation
             AllocAssert.EnsureMeasurementWorks();
             if (!AllocAssert.OptimizedCode)
             {
-                // Skipped, and reported as skipped, only where the run says that its code is not optimized.
-                if (DeclaresDebugCode) Assert.Ignore(SkippedInADebugRun);
+                // Skipped, and reported as skipped, only where the run says that its code is not optimized. Gate 8
+                // reads the issue from the literal of this call, so the reason is written out here.
+                if (DeclaresDebugCode)
+                {
+                    Assert.Ignore(
+                        "This run compiles C# without optimizations on purpose (NOPE_DEBUG_CODE is defined): every async "
+                        + "method allocates its state machine, so the allocation cases are not checked here (#162). They "
+                        + "are checked in every run on optimized C#. docs/testing/README.md, \"The allocation suite\".");
+                }
+
                 throw new AssertionException(UnoptimizedCode);
             }
 
