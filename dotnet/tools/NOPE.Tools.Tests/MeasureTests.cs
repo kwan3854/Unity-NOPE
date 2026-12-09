@@ -178,6 +178,27 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
+        public void Baseline_WithEachRunAndTheUnion_RangesFromTheLowestSingleRunToTheUnion()
+        {
+            // What Measure baseline adds: every run, then their union. The gate compares a measurement's highest (the union
+            // of its runs) with the baseline's lowest (its lowest single run), so a branch only some runs take cannot fail it.
+            var first = CoverageHits.Read(Json(Method("A", "G", Line(5, 1), Line(6, 1), Branch(5, 10, 1), Branch(5, 12, 0))), _sources);
+            var second = CoverageHits.Read(Json(Method("A", "G", Line(5, 1), Line(6, 0), Branch(5, 10, 0), Branch(5, 12, 1))), _sources);
+            var union = new CoverageHits();
+            var baseline = new Baseline { CoverageRuns = 2, MutationRuns = 1, CoverageConfiguration = "Debug" };
+            foreach (var run in new[] { first, second })
+            {
+                baseline.AddCoverage(Target.UniTask, run.Counts(_sources));
+                union.UnionWith(run);
+            }
+
+            baseline.AddCoverage(Target.UniTask, union.Counts(_sources));
+
+            Assert.That(baseline.ToJson(), Does.Contain(
+                "{\"file\": \"Sub/A.cs\", \"region\": \"NOPE_UNITASK\", \"mutants\": 0, \"killed\": 0, \"lines\": 2, \"linesCovered\": [1, 2], \"branches\": 2, \"branchesCovered\": [1, 2],"));
+        }
+
+        [Test]
         public void CoverageHits_UnionWith_RejectsARunOfAnotherBuild()
         {
             var union = new CoverageHits();

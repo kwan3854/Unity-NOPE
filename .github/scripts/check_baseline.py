@@ -11,9 +11,10 @@ NOPE_AWAITABLE, measured on the Awaitable double) and gate 4 (line and branch co
 file and build region below its entry in baseline.json. A score is compared as a ratio (killed of mutants,
 covered of lines or branches), so a file that grows needs tests for the new code to keep its score. A number
 that varied between the runs of the baseline is a range [lowest, highest]; the gate takes the lowest ratio the
-baseline allows and the highest the measurement allows, so the noise of the baseline does not fail a PR. Since
-#139 only a mutation number can vary: Measure unites its coverage runs (a line or branch counts as covered when
-any run covered it), in the baseline and in the measurement alike, so coverage is one number per entry. A
+baseline allows and the highest the measurement allows, so the noise of the baseline does not fail a PR. For a
+covered count, Measure writes the range from its lowest single run to the union of its runs, where a line or branch
+counts as covered when any run covered it (#139): the gate compares the union of the five CI runs, which does not
+depend on which run was best, with the lowest single run of the baseline's twenty. A
 denominator of 0 in the baseline counts as 100%: a file that had no mutants (or no branches) must kill (or
 cover) the ones it gets. An entry that the measurement has and the baseline lacks, or the other way round,
 fails too: the file and region list must match, so a new runtime file comes with its baseline entry.
@@ -233,9 +234,9 @@ def summary(baseline, measured, problems, notices, tests, not_measured=None):
         out.append("| {} | {} |".format(build_label(build, regions, analyzers), " | ".join(cells)))
     if not not_measured:
         out += ["", "Measured with five coverage runs, united (a line or branch counts as covered when any run covered "
-                "it, #139), and one mutation run; a number of the baseline that varied between its runs counts at its "
-                "lowest. The measurement and the Stryker reports are the artifact `suite-gates-measurement`; the job log "
-                "lists what only some of the runs reached."]
+                "it, #139), and one mutation run; the baseline's numbers are the lowest of its runs. The measurement "
+                "and the Stryker reports are the artifact `suite-gates-measurement`; the job log lists what only some "
+                "of the runs reached."]
     sections = (("Gates 2 to 4: below the baseline", problems),
                 ("Above the baseline (regenerate `docs/testing/baseline.json` to raise the ratchet)", notices))
     for title, lines in sections:

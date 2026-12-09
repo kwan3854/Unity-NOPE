@@ -15,18 +15,18 @@ namespace NOPE.Tools.Measure
     ///   Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only TARGET] [--output FILE]
     ///
     /// coverage   Runs the tests of the target with coverlet and prints lines and branches, covered and
-    ///            total. With --runs, each run's totals, then the union of the runs: a line or branch counts
-    ///            as covered when any run covered it (#139). The lines and branches that only some runs
-    ///            reached are listed with the number of runs that did.
+    ///            total. With --runs, each run's totals, then per file the covered counts from the lowest
+    ///            single run to the union of the runs (a line or branch counts as covered in the union when
+    ///            any run covered it, #139), and the lines and branches that only some runs reached.
     /// mutation   Runs Stryker.NET (pinned in dotnet/.config/dotnet-tools.json) and prints killed,
     ///            survived and uncovered mutants and the score. --survivors also lists every mutant that
     ///            no test noticed. --report summarizes an existing mutation-report.json instead of running.
     /// baseline   Runs everything for the targets unitask, awaitable and analyzers and writes
     ///            docs/testing/baseline.json. Coverage runs 20 times and mutation 3 times by default (--runs,
-    ///            --mutation-runs). Coverage is the union of the runs, as above: a branch that only some runs
-    ///            take (#139) counts as covered, so the number does not depend on which run was best. A
-    ///            mutation number that differs between the runs is written as a range. The CI gate unites 5
-    ///            coverage runs and compares them with the union of these 20.
+    ///            --mutation-runs); a number that differs between the runs is written as a range. A covered
+    ///            count is the range from the lowest single run to the union of the runs (#139). The CI gate
+    ///            compares the union of its 5 runs, which does not depend on which run was best, with the
+    ///            lowest single run of these 20.
     ///            --reuse-mutation takes the Stryker reports of earlier runs from dotnet/artifacts/measure.
     ///            --only measures one of the three targets again and keeps the entries of the others as
     ///            they are in the file, with the runs and the configuration the file was written with.
@@ -126,13 +126,15 @@ namespace NOPE.Tools.Measure
         {
             if (target == Target.Kit) return Usage("coverage is measured for the targets unitask, awaitable and analyzers");
             var sources = SourceMap.Of(repository, target);
+            var results = new List<SortedDictionary<SourceKey, CoverageCount>>();
             var union = new CoverageHits();
             for (var run = 1; run <= runs; run++)
             {
                 var directory = Path.Combine(Artifacts(repository), "coverage-" + target.Name + "-" + tests + "-" + configuration + "-" + run.ToString(CultureInfo.InvariantCulture));
                 if (run == 1) Console.WriteLine("in dotnet: dotnet " + string.Join(" ", Coverage.Command(target, configuration, filter, directory).Select(Quote)));
                 var hits = Coverage.ReadRun(Coverage.Run(repository, target, configuration, filter, directory), sources);
-                var total = Coverage.Sum(hits.Counts(sources).Values);
+                results.Add(hits.Counts(sources));
+                var total = Coverage.Sum(results[results.Count - 1].Values);
                 Console.WriteLine(
                     "run " + run.ToString(CultureInfo.InvariantCulture) + ": " + total.LinesCovered + " of " + total.Lines + " lines, "
                     + total.BranchesCovered + " of " + total.Branches + " branches");
@@ -141,9 +143,10 @@ namespace NOPE.Tools.Measure
 
             Console.WriteLine();
             Console.WriteLine(
-                target.Name + " build, " + tests + " tests, " + configuration + ", " + (runs == 1 ? "1 run" : "the union of " + runs.ToString(CultureInfo.InvariantCulture) + " runs")
-                + "; files in " + target.SourceRoot);
-            Coverage.Print(new[] { union.Counts(sources) }, Console.Out);
+                target.Name + " build, " + tests + " tests, " + configuration + ", " + runs.ToString(CultureInfo.InvariantCulture)
+                + " run(s), covered from the lowest single run to the union of the runs; files in " + target.SourceRoot);
+            results.Add(union.Counts(sources));
+            Coverage.Print(results, Console.Out);
             PrintPartial(union, sources);
             return 0;
         }
@@ -222,9 +225,12 @@ namespace NOPE.Tools.Measure
                 for (var run = 1; run <= runs; run++)
                 {
                     var directory = Path.Combine(Artifacts(repository), "coverage-" + target.Name + "-suite-" + configuration + "-" + run.ToString(CultureInfo.InvariantCulture));
-                    union.UnionWith(Coverage.ReadRun(Coverage.Run(repository, target, configuration, filter, directory), sources));
+                    var hits = Coverage.ReadRun(Coverage.Run(repository, target, configuration, filter, directory), sources);
+                    baseline.AddCoverage(target, hits.Counts(sources));
+                    union.UnionWith(hits);
                 }
 
+                // The union is at least every single run: an entry becomes [lowest single run, union] (#139).
                 baseline.AddCoverage(target, union.Counts(sources));
                 PrintPartial(union, sources);
 
