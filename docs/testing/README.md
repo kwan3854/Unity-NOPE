@@ -139,7 +139,8 @@ The runner configuration that allocation tests need (agreed on #43, measured in 
 
 | Run | Configuration | Where it is set |
 |---|---|---|
-| Editor (Mono, Unity 7 CoreCLR) | `-releaseCodeOptimization` | `scripts/test-mono`, `scripts/test-coreclr`; `customParameters` of the Mono jobs in `unity-tests.yml` |
+| Editor (Mono, Unity 7 CoreCLR), local | `-releaseCodeOptimization` | `scripts/test-mono`, `scripts/test-coreclr` |
+| Editor (Mono), CI | `-optimize+` in the additional compiler arguments of the Standalone target, in the checkout of the job only | The step "Compile C# with optimizations for this run" of the Mono jobs in `unity-tests.yml` runs `.github/scripts/unity_compiler_arguments.py` on `ProjectSettings/ProjectSettings.asset` before the editor starts. `game-ci/unity-test-runner` always starts the editor with `-enableCodeCoverage -debugCodeOptimization`, so `-releaseCodeOptimization` in `customParameters` changes nothing there (71 of 72 allocation tests failed with it); the argument comes after Unity's own `-optimize-`, and the C# compiler takes the last one |
 | Test player (Mono, IL2CPP, Unity 7 CoreCLR) | A development player (the profiler records allocations only there) whose C# is compiled with `-optimize+` | `StandaloneTestPlayerBuildModifier` adds `-optimize+` to the additional compiler arguments of the Standalone target for the test build and restores the setting afterwards |
 | Non-development test player, only as the evidence that the suite fails where nothing is recorded | `scripts/test-il2cpp --non-development` (with `--backend Mono2x` for Mono); never a CI job | `-nopeNonDevelopmentPlayer` makes `StandaloneTestPlayerBuildModifier` drop the development options; the script takes `com.unity.inputsystem` out of the manifest for the run, because its test hooks do not compile in such a player, and puts the manifest back |
 
