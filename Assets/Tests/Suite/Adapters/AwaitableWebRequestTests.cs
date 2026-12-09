@@ -236,6 +236,44 @@ namespace NOPE.Tests.Suite.Adapters
 
         [Test]
         [Category("DotnetOnly")]
+        public void GetTextAndGetBytes_Awaitable_SendWebRequestThrows_IsAFaultedTask_AndDisposes()
+        {
+            // Unity's InvalidOperationException for plain HTTP that the player settings do not allow comes from
+            // SendWebRequest; it is not caught, and the request the adapter created is still disposed.
+            var insecure = new InvalidOperationException("Insecure connection not allowed");
+            WebRequestDouble.OnSend = request => throw insecure;
+
+            var text = AwaitableProbe.Observe(() => NopeWebRequest.GetTextAwaitable(Url));
+            var textRequest = WebRequestDouble.LastSent;
+            var bytes = AwaitableProbe.Observe(() => NopeWebRequest.GetBytesAwaitable(Url));
+            var bytesRequest = WebRequestDouble.LastSent;
+
+            Assert.That(text.Outcome.Kind, Is.EqualTo(OutcomeKind.Faulted));
+            Assert.That(text.Outcome.Exception, Is.SameAs(insecure));
+            Assert.That(bytes.Outcome.Kind, Is.EqualTo(OutcomeKind.Faulted));
+            Assert.That(bytes.Outcome.Exception, Is.SameAs(insecure));
+            Assert.That(WebRequestDouble.IsDisposed(textRequest), Is.True);
+            Assert.That(WebRequestDouble.IsDisposed(bytesRequest), Is.True);
+        }
+
+        [Test]
+        [Category("DotnetOnly")]
+        public void Send_Awaitable_SendWebRequestThrows_IsAFaultedTask_NotDisposed()
+        {
+            var insecure = new InvalidOperationException("Insecure connection not allowed");
+            WebRequestDouble.OnSend = sent => throw insecure;
+            using (var request = UnityWebRequest.Get(Url))
+            {
+                var probe = AwaitableProbe.Observe(() => NopeWebRequest.SendAwaitable(request));
+
+                Assert.That(probe.Outcome.Kind, Is.EqualTo(OutcomeKind.Faulted));
+                Assert.That(probe.Outcome.Exception, Is.SameAs(insecure));
+                Assert.That(WebRequestDouble.IsDisposed(request), Is.False, "the caller owns the request");
+            }
+        }
+
+        [Test]
+        [Category("DotnetOnly")]
         public void GetText_Awaitable_RequestEndsInsideSend_CompletesSynchronously()
         {
             WebRequestDouble.OnSend = request => WebRequestDouble.Succeed(request, "at once");
