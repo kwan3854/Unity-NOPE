@@ -7,6 +7,7 @@ namespace NOPE.Tests.DotNet.ShimTests
     /// <summary>
     /// Self-tests for the CoreCLR [UnityTest] shim (Shims/UnityTestAttribute.cs), not part of the Unity suite.
     /// </summary>
+    [Category("DotnetOnly")]
     public class UnityTestShimTests
     {
         private int _steps;

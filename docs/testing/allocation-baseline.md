@@ -43,9 +43,9 @@ for p in NOPE.Tests.Plain NOPE.Tests NOPE.Tests.Awaitable; do
   dotnet test dotnet/tests/$p -c Release -f net9.0 --filter "FullyQualifiedName~NOPE.Tests.Suite.Allocation."
 done
 # 2. Unity: each run replaces the column of its runtime in the tables it measures, and writes its line below.
-#    The commit must be named, and the tree must be that commit. Run each line again with --awaitable for
-#    the Awaitable table.
-export NOPE_ALLOCATION_COMMIT="$(git rev-parse --short HEAD)"
+#    The commit must be named, and the tree must be that commit; the day too, since the suite never reads
+#    the clock. Run each line again with --awaitable for the Awaitable table.
+export NOPE_ALLOCATION_COMMIT="$(git rev-parse --short HEAD)" NOPE_ALLOCATION_DATE="$(date -u +%F)"
 scripts/test-mono    --playmode-only --filter NOPE.Tests.Suite.Allocation          # Unity 6000.0 Mono
 scripts/test-il2cpp  --filter NOPE.Tests.Suite.Allocation                           # Unity 6000.0 IL2CPP
 scripts/test-coreclr --mode player --filter NOPE.Tests.Suite.Allocation             # Unity 7000.0 alpha CoreCLR

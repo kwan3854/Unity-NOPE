@@ -397,9 +397,9 @@ namespace NOPE.Tests.Suite.Allocation
             "  dotnet test dotnet/tests/$p -c Release -f net9.0 --filter \"FullyQualifiedName~NOPE.Tests.Suite.Allocation.\"",
             "done",
             "# 2. Unity: each run replaces the column of its runtime in the tables it measures, and writes its line below.",
-            "#    The commit must be named, and the tree must be that commit. Run each line again with --awaitable for",
-            "#    the Awaitable table.",
-            "export NOPE_ALLOCATION_COMMIT=\"$(git rev-parse --short HEAD)\"",
+            "#    The commit must be named, and the tree must be that commit; the day too, since the suite never reads",
+            "#    the clock. Run each line again with --awaitable for the Awaitable table.",
+            "export NOPE_ALLOCATION_COMMIT=\"$(git rev-parse --short HEAD)\" NOPE_ALLOCATION_DATE=\"$(date -u +%F)\"",
             "scripts/test-mono    --playmode-only --filter NOPE.Tests.Suite.Allocation          # Unity 6000.0 Mono",
             "scripts/test-il2cpp  --filter NOPE.Tests.Suite.Allocation                           # Unity 6000.0 IL2CPP",
             "scripts/test-coreclr --mode player --filter NOPE.Tests.Suite.Allocation             # Unity 7000.0 alpha CoreCLR",
@@ -442,6 +442,12 @@ namespace NOPE.Tests.Suite.Allocation
         public const string CommitVariable = "NOPE_ALLOCATION_COMMIT";
 
         /// <summary>
+        /// The day of a recording run (UTC, yyyy-MM-dd). The run must name it: the suite never reads the
+        /// clock (gate 7), so the date in the table is the one the run was given.
+        /// </summary>
+        public const string DateVariable = "NOPE_ALLOCATION_DATE";
+
+        /// <summary>
         /// Writes the recorded cells into the column of <paramref name="source"/> (its Table is filled in here),
         /// with one line per table that says where they come from. In a table that this run recorded, the column
         /// is replaced: a cell the run did not measure is not kept, so every cell of a column and table is from
@@ -459,6 +465,15 @@ namespace NOPE.Tests.Suite.Allocation
                 throw new InvalidOperationException(
                     "A run that records into " + path + " must say which commit it measures: set " + CommitVariable
                     + " (for example to the output of `git rev-parse --short HEAD`). Nothing was written.");
+            }
+
+            var date = Environment.GetEnvironmentVariable(DateVariable);
+            if (string.IsNullOrEmpty(date)
+                || !DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            {
+                throw new InvalidOperationException(
+                    "A run that records into " + path + " must say on which day it runs: set " + DateVariable
+                    + " to the UTC date as yyyy-MM-dd (for example to the output of `date -u +%F`). Nothing was written.");
             }
 
             var document = BaselineDocument.Parse(File.ReadAllText(path));
@@ -496,7 +511,7 @@ namespace NOPE.Tests.Suite.Allocation
                     Run = source.Run,
                     System = source.System,
                     Commit = commit,
-                    Date = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    Date = date,
                     Rows = table.Value.ToString(CultureInfo.InvariantCulture),
                 });
             }

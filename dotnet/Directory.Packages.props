@@ -11,6 +11,8 @@
     <!-- Analyzers -->
     <PackageVersion Include="Microsoft.CodeAnalysis.NetAnalyzers" Version="9.0.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="3.3.4" />
+    <!-- Gate 7 of docs/testing/test-architecture.md: banned APIs in the suite (build/NOPE.BannedApis.targets). -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="3.3.4" />
 
     <!-- Tests: NUnit 3.x keeps the classic Assert API that the Unity Test Framework uses. -->
     <PackageVersion Include="NUnit" Version="$(NUnitVersion)" />
