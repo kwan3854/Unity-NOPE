@@ -781,10 +781,10 @@ So you can seamlessly chain a synchronous step into an async step. Similarly, we
 
 ## Unity Adapters: UnityWebRequest and JsonUtility
 
-`NOPE.Runtime.Unity` returns the failures of `UnityWebRequest` and `JsonUtility` as a `Result` with one error type, `NopeError` (`Kind`, `Message`, `ResponseCode`), so a download and its parsing chain with a plain `Bind`:
+`NOPE.Runtime.UnityKit` returns the failures of `UnityWebRequest` and `JsonUtility` as a `Result` with one error type, `NopeError` (`Kind`, `Message`, `ResponseCode`), so a download and its parsing chain with a plain `Bind`:
 
 ```csharp
-using NOPE.Runtime.Unity;
+using NOPE.Runtime.UnityKit;
 
 Result<SaveData, NopeError> save = await NopeWebRequest.GetTextUniTask(url, ct)   // or GetTextAwaitable
     .Bind(json => NopeJson.FromJson<SaveData>(json));
@@ -803,7 +803,7 @@ if (save.IsFailure && save.Error.Kind == NopeErrorKind.ProtocolError && save.Err
 - **Ownership.** `GetText*` / `GetBytes*` create the request and always dispose it. `Send*` and `ToResult` never dispose: the request is yours (`using`). Do not dispose it while `Send*` is pending; cancel instead.
 - **Cancellation is not a failure.** A cancelled token aborts the request and throws `OperationCanceledException`; it never becomes a `NopeError`. A token cancelled on another thread (`CancelAfter`) aborts on the main thread.
 - **Bugs stay exceptions**: a `null` url, request or object, a request sent twice, `ToResult` before the request finished.
-- **Namespace.** Everything here, the types and the `ToResult` extension, is in the opt-in namespace `NOPE.Runtime.Unity`; `NOPE.Runtime.Core.Result` and `NOPE.Runtime.Core.Maybe` get no new extension methods. A `ToResult(this UnityWebRequest)` of your own keeps working: a file that does not import `NOPE.Runtime.Unity` is unaffected, and a helper in the caller's own namespace wins even when it does. A file that imports both `NOPE.Runtime.Unity` and another namespace with such a helper gets CS0121; qualify the call or drop one import.
+- **Namespace.** Everything here, the types and the `ToResult` extension, is in the opt-in namespace `NOPE.Runtime.UnityKit`; `NOPE.Runtime.Core.Result` and `NOPE.Runtime.Core.Maybe` get no new extension methods. A `ToResult(this UnityWebRequest)` of your own keeps working: a file that does not import `NOPE.Runtime.UnityKit` is unaffected, and a helper in the caller's own namespace wins even when it does. A file that imports both `NOPE.Runtime.UnityKit` and another namespace with such a helper gets CS0121; qualify the call or drop one import.
 - **Where it compiles.** The adapters are part of the `NOPE.Runtime` assembly (no new assembly reference). `NopeError` and the synchronous adapters need no define; the request methods exist for `NOPE_UNITASK` (`…UniTask`) and `NOPE_AWAITABLE` (`…Awaitable`). A project that disabled the built-in module `com.unity.modules.unitywebrequest` or `com.unity.modules.jsonserialize` still compiles, without that adapter.
 - **Cost.** No allocation of the adapter's own on the success path: `ToResult` and `NopeError` allocate nothing, and a request allocates only what Unity allocates for it.
 
@@ -881,11 +881,11 @@ Design and the full behavior: [docs/design/09-unity-adapters.md](docs/design/09-
 - **TryFind**, **TryFirst**, **TryLast**, **Choose** from collections.
 - LINQ operators: **Select**, **SelectMany**, **Where**.
 
-**Unity adapters** (`NOPE.Runtime.Unity`)
+**Unity adapters** (`NOPE.Runtime.UnityKit`)
 - **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**, the **Awaitable** twins, **ToResult**.
 - **NopeJson**: **FromJson**, **FromJsonOverwrite**. Error type **NopeError** / **NopeErrorKind**.
 
-> For the complete list, see the `.cs` files in `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.Unity`.
+> For the complete list, see the `.cs` files in `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`.
 
 ---
 

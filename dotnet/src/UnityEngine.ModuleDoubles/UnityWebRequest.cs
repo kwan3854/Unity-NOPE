@@ -6,7 +6,8 @@
 //     says so: WebRequestDouble.AbortCompletesAtOnce); Abort on a finished request does nothing,
 //   * Dispose also disposes the download handler; using a disposed request throws ObjectDisposedException
 //     (Unity fails on its released native object), which turns a use-after-dispose into a test failure,
-//   * DownloadHandler.data returns a new array and DownloadHandler.text a new string on every read, as Unity does.
+//   * DownloadHandler.data returns a new array and DownloadHandler.text a new string on every read, as Unity does,
+//   * when no byte arrived (an empty body), DownloadHandler.data is null and DownloadHandler.text is "", as in Unity.
 // Nothing is sent anywhere: a test completes each request through NOPE.ModuleDoubles.WebRequestDouble.
 using System;
 using System.Text;
@@ -131,7 +132,7 @@ namespace UnityEngine.Networking
             get
             {
                 Alive();
-                return (byte[])_body.Clone();
+                return _body.Length == 0 ? null : (byte[])_body.Clone();
             }
         }
 

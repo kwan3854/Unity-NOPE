@@ -1,7 +1,8 @@
 #if NOPE_JSONSERIALIZE_SUPPORT
 using System;
+using System.Collections.Generic;
 using NOPE.Runtime.Core.Result;
-using NOPE.Runtime.Unity;
+using NOPE.Runtime.UnityKit;
 using NOPE.TestKit;
 using NUnit.Framework;
 using UnityEngine;
@@ -18,7 +19,8 @@ namespace NOPE.Tests.Suite.Adapters
     /// </summary>
     public sealed class NopeJsonTests
     {
-        private const string EmptyMessage = "The JSON text is null or empty.";
+        private const string EmptyMessage = "The JSON text is null, empty or white space.";
+        private const string ByteOrderMark = "\uFEFF";
 
         [Serializable]
         public sealed class SaveData
@@ -39,6 +41,22 @@ namespace NOPE.Tests.Suite.Adapters
         {
             public int level;
         }
+
+        public interface ISaveData
+        {
+        }
+
+#if UNITY_5_3_OR_NEWER
+        public sealed class SaveAsset : ScriptableObject
+        {
+            public int level;
+        }
+
+        public sealed class SaveBehaviour : MonoBehaviour
+        {
+            public int level;
+        }
+#endif
 
 #if !UNITY_5_3_OR_NEWER
         [SetUp]
@@ -66,14 +84,21 @@ namespace NOPE.Tests.Suite.Adapters
 
         [TestCase(null)]
         [TestCase("")]
-        public void FromJson_NullOrEmpty_IsEmptyJson(string json)
+        [TestCase(" ")]
+        [TestCase("\n")]
+        [TestCase(" \t\r\n ")]
+        [TestCase(ByteOrderMark)]
+        [TestCase(ByteOrderMark + "\r\n")]
+        public void FromJson_NullEmptyOrWhiteSpace_IsEmptyJson(string json)
         {
+            // White space is "nothing there", as an empty text is: a save file holding only a newline.
             Expect.Equal(NopeJson.FromJson<SaveData>(json), Result<SaveData, NopeError>.Failure(new NopeError(NopeErrorKind.EmptyJson, EmptyMessage)));
         }
 
         [TestCase(null)]
         [TestCase("")]
-        public void FromJson_NullOrEmpty_IsEmptyJson_AlsoForAStruct(string json)
+        [TestCase(" \n")]
+        public void FromJson_NullEmptyOrWhiteSpace_IsEmptyJson_AlsoForAStruct(string json)
         {
             // JsonUtility.FromJson<T> throws NullReferenceException here, without saying why.
             Expect.Equal(NopeJson.FromJson<Point>(json), Result<Point, NopeError>.Failure(new NopeError(NopeErrorKind.EmptyJson, EmptyMessage)));
@@ -102,10 +127,66 @@ namespace NOPE.Tests.Suite.Adapters
         [Test]
         public void FromJson_ATypeJsonUtilityCannotCreate_IsInvalidJson_WithJsonUtilitysMessage()
         {
-            const string json = "{\"level\":3}";
-            var message = Assert.Throws<ArgumentException>(() => JsonUtility.FromJson<AbstractData>(json)).Message;
+            AssertTypeIsInvalidJson<AbstractData>();
+        }
 
-            Expect.Equal(NopeJson.FromJson<AbstractData>(json), Result<AbstractData, NopeError>.Failure(new NopeError(NopeErrorKind.InvalidJson, message)));
+        [Test]
+        public void FromJson_AnInterface_IsInvalidJson_WithJsonUtilitysMessage()
+        {
+            AssertTypeIsInvalidJson<ISaveData>();
+        }
+
+#if UNITY_5_3_OR_NEWER
+        [Test]
+        [Category("UnityOnly")]
+        public void FromJson_AScriptableObjectOrMonoBehaviour_IsInvalidJson_WithJsonUtilitysMessage()
+        {
+            // JsonUtility creates no UnityEngine.Object: a wrong type, reported for every text, not only a corrupt one.
+            AssertTypeIsInvalidJson<SaveAsset>();
+            AssertTypeIsInvalidJson<SaveBehaviour>();
+        }
+#endif
+
+        private static void AssertTypeIsInvalidJson<T>()
+        {
+            const string json = "{\"level\":3}";
+#pragma warning disable CA2263 // Prefer generic overload: the generic one casts, which is not what is measured here
+            var message = Assert.Throws<ArgumentException>(() => JsonUtility.FromJson(json, typeof(T))).Message;
+#pragma warning restore CA2263
+
+            Expect.Equal(NopeJson.FromJson<T>(json), Result<T, NopeError>.Failure(new NopeError(NopeErrorKind.InvalidJson, message)));
+        }
+
+        [Test]
+        public void FromJson_ATypeJsonUtilityDoesNotFill_IsASuccessWithAnEmptyOrDefaultValue()
+        {
+            // JsonUtility fills only [Serializable] classes and structs; for these it reports nothing.
+            Expect.Equal(NopeJson.FromJson<int>("{\"a\":1}"), Result<int, NopeError>.Success(0));
+            var list = NopeJson.FromJson<List<int>>("{}");
+            Assert.That(list.IsSuccess, Is.True);
+            Assert.That(list.Value, Is.Empty);
+            var dictionary = NopeJson.FromJson<Dictionary<string, int>>("{\"a\":1}");
+            Assert.That(dictionary.IsSuccess, Is.True);
+            Assert.That(dictionary.Value, Is.Empty);
+        }
+
+        [Test]
+        public void FromJson_ALeadingByteOrderMark_IsIgnored()
+        {
+            const string json = "{\"level\":3,\"name\":\"hero\"}";
+            Assert.Throws<ArgumentException>(() => JsonUtility.FromJson<SaveData>(ByteOrderMark + json), "precondition: JsonUtility rejects a BOM");
+
+            var result = NopeJson.FromJson<SaveData>(ByteOrderMark + json);
+
+            Assert.That(result.IsSuccess, Is.True, result.IsSuccess ? "" : result.Error.ToString());
+            Assert.That(result.Value.level, Is.EqualTo(3));
+            Assert.That(result.Value.name, Is.EqualTo("hero"));
+        }
+
+        [Test]
+        public void FromJson_OnlyOneByteOrderMarkIsIgnored()
+        {
+            AssertInvalidJson(ByteOrderMark + ByteOrderMark + "{\"level\":3}");
         }
 
         [Test]
@@ -123,7 +204,9 @@ namespace NOPE.Tests.Suite.Adapters
 
         [TestCase(null)]
         [TestCase("")]
-        public void FromJsonOverwrite_NullOrEmpty_IsEmptyJson_AndLeavesTheObject(string json)
+        [TestCase(" \r\n")]
+        [TestCase(ByteOrderMark)]
+        public void FromJsonOverwrite_NullEmptyOrWhiteSpace_IsEmptyJson_AndLeavesTheObject(string json)
         {
             var target = new SaveData { level = 3, name = "hero" };
 
@@ -142,6 +225,17 @@ namespace NOPE.Tests.Suite.Adapters
             Expect.Equal(NopeJson.FromJsonOverwrite(json, target), Result<SaveData, NopeError>.Failure(new NopeError(NopeErrorKind.InvalidJson, message)));
             Assert.That(target.level, Is.EqualTo(3));
             Assert.That(target.name, Is.EqualTo("hero"));
+        }
+
+        [Test]
+        public void FromJsonOverwrite_ALeadingByteOrderMark_IsIgnored()
+        {
+            var target = new SaveData { level = 3, name = "hero" };
+
+            var result = NopeJson.FromJsonOverwrite(ByteOrderMark + "{\"level\":5}", target);
+
+            Assert.That(result.IsSuccess, Is.True, result.IsSuccess ? "" : result.Error.ToString());
+            Assert.That(target.level, Is.EqualTo(5));
         }
 
         [TestCase("{\"level\":5}")]
@@ -188,6 +282,16 @@ namespace NOPE.Tests.Suite.Adapters
             JsonDouble.Override = (json, type) => throw boom;
 
             Assert.That(Assert.Throws<InvalidOperationException>(() => NopeJson.FromJson<SaveData>("{}")), Is.SameAs(boom));
+        }
+
+        [Test]
+        [Category("DotnetOnly")]
+        public void FromJsonOverwrite_OtherExceptions_AreNotCaught()
+        {
+            var boom = new InvalidOperationException("boom");
+            JsonDouble.OverwriteOverride = (json, target) => throw boom;
+
+            Assert.That(Assert.Throws<InvalidOperationException>(() => NopeJson.FromJsonOverwrite("{}", new SaveData())), Is.SameAs(boom));
         }
 
         [Test]

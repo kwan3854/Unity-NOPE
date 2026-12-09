@@ -1,6 +1,6 @@
 using System;
 using NOPE.Runtime.Core.Result;
-using NOPE.Runtime.Unity;
+using NOPE.Runtime.UnityKit;
 using NOPE.TestKit;
 using NUnit.Framework;
 #if NOPE_JSONSERIALIZE_SUPPORT

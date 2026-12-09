@@ -6,7 +6,7 @@ using NOPE.Runtime.Core.Result;
 using UnityEngine;
 using UnityEngine.Networking;
 
-namespace NOPE.Runtime.Unity
+namespace NOPE.Runtime.UnityKit
 {
     /// <summary>
     /// <c>UnityWebRequest</c> with the failures as values: <see cref="NopeErrorKind.ConnectionError"/>,
@@ -56,13 +56,17 @@ namespace NOPE.Runtime.Unity
                 : Result<string, NopeError>.Failure(result.Error);
         }
 
-        /// <summary>The body bytes of a request that has completed, unless the token was cancelled meanwhile (cancellation wins).</summary>
+        /// <summary>
+        /// The body bytes of a request that has completed, unless the token was cancelled meanwhile (cancellation wins).
+        /// An empty body is an empty array, never <c>null</c>: Unity's <c>downloadHandler.data</c> is <c>null</c> when no
+        /// byte arrived (a 204, a 304, a 200 with no body, an empty file).
+        /// </summary>
         internal static Result<byte[], NopeError> BytesOf(UnityWebRequest request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var result = request.ToResult();
             return result.IsSuccess
-                ? Result<byte[], NopeError>.Success(request.downloadHandler.data)
+                ? Result<byte[], NopeError>.Success(request.downloadHandler.data ?? Array.Empty<byte>())
                 : Result<byte[], NopeError>.Failure(result.Error);
         }
 

@@ -10,7 +10,7 @@ Status: **proposal**, implemented in the same pull request.
 ## 9.1 The API
 
 ```csharp
-namespace NOPE.Runtime.Unity        // in the NOPE.Runtime assembly (see 9.5)
+namespace NOPE.Runtime.UnityKit        // in the NOPE.Runtime assembly (see 9.5)
 {
     // Every build.
     public enum NopeErrorKind { None = 0, ConnectionError = 1, ProtocolError = 2, DataProcessingError = 3, EmptyJson = 4, InvalidJson = 5 }
@@ -54,7 +54,7 @@ In use, with the existing combinators and one error type along the whole chain:
 
 ```csharp
 using NOPE.Runtime.Core.Result;
-using NOPE.Runtime.Unity;
+using NOPE.Runtime.UnityKit;
 
 Result<SaveData, NopeError> save = await NopeWebRequest.GetTextUniTask(url, ct)
     .Bind(json => NopeJson.FromJson<SaveData>(json));          // download failure or bad JSON: one Result
@@ -105,11 +105,11 @@ mistaken for a connection error. No adapter returns it.
   combination. Two methods with the same name and parameters cannot differ only in their return type, and every
   other 1.x async member is told apart by a task-typed parameter, which these have none of. The suffix names the
   task type, as UniTask's own `ToUniTask` / `AsUniTask` do. Switching flavor is a rename of the suffix.
-- **Namespace `NOPE.Runtime.Unity`**, next to `NOPE.Runtime.Core.Result` and `NOPE.Runtime.Core.Maybe`. It is the
+- **Namespace `NOPE.Runtime.UnityKit`**, next to `NOPE.Runtime.Core.Result` and `NOPE.Runtime.Core.Maybe`. It is the
   one opt-in namespace for everything the Unity kit of #145 adds (#147, #148, #149): its types and all of its
   extension methods, including `ToResult(this UnityWebRequest)`. The 1.x namespaces get no new extension method, so
   a user's own helper with the same name keeps binding after an upgrade (no CS0121, no silent rebinding) until the
-  file imports `NOPE.Runtime.Unity`; a helper declared in the caller's own namespace wins even then. Compile tests:
+  file imports `NOPE.Runtime.UnityKit`; a helper declared in the caller's own namespace wins even then. Compile tests:
   `Suite/Adapters/UserToResultInScopeTests.cs`, `UserToResultImportedTests.cs`.
 - **The files live in `Packages/Unity-NOPE/Runtime/Core/Unity/`**, in the `NOPE.Runtime` assembly. The folder is
   under `Core/` because the .NET measurement tools (coverage, Stryker, behavior mutants, the API scan and the

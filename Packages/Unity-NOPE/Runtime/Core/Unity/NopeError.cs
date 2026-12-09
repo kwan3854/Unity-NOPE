@@ -1,7 +1,7 @@
 using System;
 using System.Globalization;
 
-namespace NOPE.Runtime.Unity
+namespace NOPE.Runtime.UnityKit
 {
     /// <summary>What went wrong in a Unity adapter (<c>NopeWebRequest</c>, <c>NopeJson</c>).</summary>
     public enum NopeErrorKind
@@ -9,19 +9,27 @@ namespace NOPE.Runtime.Unity
         /// <summary>No error: the kind of <c>default(NopeError)</c>. No adapter returns it.</summary>
         None = 0,
 
-        /// <summary>The request did not reach the server or got no answer: offline, DNS, refused, TLS, timeout, or an abort.</summary>
+        /// <summary>
+        /// The request produced no usable response: offline, DNS, refused, TLS, timeout, an abort, or too many redirects
+        /// ("Redirect limit exceeded", with the last 3xx code in <see cref="NopeError.ResponseCode"/>).
+        /// </summary>
         ConnectionError = 1,
 
         /// <summary>The server answered with an error status; <see cref="NopeError.ResponseCode"/> holds it.</summary>
         ProtocolError = 2,
 
-        /// <summary>The response arrived but its download handler could not process it.</summary>
+        /// <summary>
+        /// The response arrived but Unity reports that its download handler could not process it: a handler that decodes
+        /// (AssetBundle, texture, audio) given data it cannot decode. <c>GetText*</c> and <c>GetBytes*</c> use a buffer,
+        /// which never reports it. A <c>DownloadHandlerScript</c> whose <c>ReceiveData</c> returns <c>false</c> reports it
+        /// only from Unity 6000.6 on; on 2022.3 and 6000.0 that request ends in a success.
+        /// </summary>
         DataProcessingError = 3,
 
-        /// <summary>The JSON text was <c>null</c> or empty.</summary>
+        /// <summary>The JSON text was <c>null</c>, empty or white space.</summary>
         EmptyJson = 4,
 
-        /// <summary><c>JsonUtility</c> rejected the JSON text or the type, or produced no object.</summary>
+        /// <summary><c>JsonUtility</c> rejected the JSON text or the type (one it cannot create), or produced no object.</summary>
         InvalidJson = 5,
     }
 
@@ -71,7 +79,7 @@ namespace NOPE.Runtime.Unity
         /// <inheritdoc />
         public override int GetHashCode() => HashCode.Combine(Kind, ResponseCode, StringComparer.Ordinal.GetHashCode(Message));
 
-        /// <summary>For example <c>ProtocolError (404): HTTP/1.1 404 Not Found</c> or <c>EmptyJson: The JSON text is null or empty.</c></summary>
+        /// <summary>For example <c>ProtocolError (404): HTTP/1.1 404 Not Found</c> or <c>EmptyJson: The JSON text is null, empty or white space.</c></summary>
         public override string ToString()
         {
             return ResponseCode == 0

@@ -1,12 +1,12 @@
 #if NOPE_WEBREQUEST_SUPPORT
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
-using NOPE.Runtime.Unity;
+using NOPE.Runtime.UnityKit;
 using NUnit.Framework;
 using UnityEngine.Networking;
 
-// A compile test (#145): every extension method of the Unity kit is in the opt-in namespace NOPE.Runtime.Unity.
-// User code that has its own ToResult(this UnityWebRequest) in its own namespace, and imports NOPE.Runtime.Unity next
+// A compile test (#145): every extension method of the Unity kit is in the opt-in namespace NOPE.Runtime.UnityKit.
+// User code that has its own ToResult(this UnityWebRequest) in its own namespace, and imports NOPE.Runtime.UnityKit next
 // to the 1.x namespaces at the top of the file, keeps calling its own helper: the compiler looks in the caller's
 // namespace before the using directives of the file, so there is no CS0121 and no silent rebinding. The helper returns
 // a string, so the file only compiles if the call binds to it.
@@ -22,7 +22,7 @@ namespace NOPE.Tests.Suite.Adapters.UserCode
     public sealed class UserToResultInScopeTests
     {
         [Test]
-        public void ToResult_AUserExtensionInTheCallersNamespace_WinsOverNopeRuntimeUnity()
+        public void ToResult_AUserExtensionInTheCallersNamespace_WinsOverNopeRuntimeUnityKit()
         {
             UnityWebRequest request = null;
 

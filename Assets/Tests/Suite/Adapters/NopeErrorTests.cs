@@ -1,6 +1,6 @@
 using System;
 using NOPE.Runtime.Core.Result;
-using NOPE.Runtime.Unity;
+using NOPE.Runtime.UnityKit;
 using NOPE.TestKit;
 using NUnit.Framework;
 
@@ -106,7 +106,7 @@ namespace NOPE.Tests.Suite.Adapters
         public void ToString_NamesKindAndMessage_AndTheResponseCodeWhenThereIsOne()
         {
             Assert.That(new NopeError(NopeErrorKind.ProtocolError, "HTTP/1.1 404 Not Found", 404).ToString(), Is.EqualTo("ProtocolError (404): HTTP/1.1 404 Not Found"));
-            Assert.That(new NopeError(NopeErrorKind.EmptyJson, "The JSON text is null or empty.").ToString(), Is.EqualTo("EmptyJson: The JSON text is null or empty."));
+            Assert.That(new NopeError(NopeErrorKind.EmptyJson, "The JSON text is null, empty or white space.").ToString(), Is.EqualTo("EmptyJson: The JSON text is null, empty or white space."));
             Assert.That(default(NopeError).ToString(), Is.EqualTo("None: "));
         }
 

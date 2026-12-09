@@ -3,7 +3,7 @@ using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Result;
-using NOPE.Runtime.Unity;
+using NOPE.Runtime.UnityKit;
 using NOPE.TestKit;
 using NUnit.Framework;
 using UnityEngine.Networking;
@@ -146,6 +146,21 @@ namespace NOPE.Tests.Suite.Adapters
             Assert.That(probe.Outcome.Kind, Is.EqualTo(OutcomeKind.Value));
             Assert.That(probe.Outcome.Value.Value, Is.EqualTo(Body));
             Assert.That(WebRequestDouble.IsDisposed(request), Is.True);
+        }
+
+        [TestCase(204L)]
+        [TestCase(200L)]
+        [Category("DotnetOnly")]
+        public void GetBytes_UniTask_AnEmptyBody_IsAnEmptyArray_NeverNull(long responseCode)
+        {
+            // Unity's downloadHandler.data is null when no byte arrived (a 204, a 304, a 200 with no body, an empty
+            // file), and so is the double's.
+            var probe = UniTaskProbe.Observe(() => NopeWebRequest.GetBytesUniTask(Url));
+            WebRequestDouble.Succeed(WebRequestDouble.LastSent, Array.Empty<byte>(), responseCode);
+
+            Assert.That(probe.Outcome.Kind, Is.EqualTo(OutcomeKind.Value));
+            Assert.That(probe.Outcome.Value.IsSuccess, Is.True);
+            Assert.That(probe.Outcome.Value.Value, Is.Not.Null.And.Empty);
         }
 
         [Test]

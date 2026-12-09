@@ -9,7 +9,8 @@
 // It is not Unity's serializer: no [SerializeField], nested objects, arrays or lists in fields, or
 // ScriptableObject / MonoBehaviour. The JSON tests in Assets/Tests/Suite/Adapters run the same texts against the
 // real JsonUtility in Unity, which checks that this double agrees with Unity on them.
-// NOPE.ModuleDoubles.JsonDouble.Override replaces FromJson for a test (a JsonUtility that returns null).
+// NOPE.ModuleDoubles.JsonDouble.Override replaces FromJson for a test (a JsonUtility that returns null), and
+// JsonDouble.OverwriteOverride replaces FromJsonOverwrite (a JsonUtility that throws something else).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -41,6 +42,13 @@ namespace UnityEngine
 
         public static void FromJsonOverwrite(string json, object objectToOverwrite)
         {
+            var replacement = JsonDouble.OverwriteOverride;
+            if (replacement != null)
+            {
+                replacement(json, objectToOverwrite);
+                return;
+            }
+
             if (string.IsNullOrEmpty(json)) return;
             if (objectToOverwrite == null) throw new ArgumentNullException(nameof(objectToOverwrite));
             Apply(ParseObject(json), objectToOverwrite);
@@ -244,6 +252,9 @@ namespace NOPE.ModuleDoubles
         [ThreadStatic]
         private static Func<string, Type, object> s_override;
 
+        [ThreadStatic]
+        private static Action<string, object> s_overwriteOverride;
+
         /// <summary>When set, JsonUtility.FromJson returns what this returns (for example null, which Unity's JsonUtility may return).</summary>
         public static Func<string, Type, object> Override
         {
@@ -251,9 +262,17 @@ namespace NOPE.ModuleDoubles
             set => s_override = value;
         }
 
+        /// <summary>When set, JsonUtility.FromJsonOverwrite calls this instead (for example one that throws an exception Unity may throw).</summary>
+        public static Action<string, object> OverwriteOverride
+        {
+            get => s_overwriteOverride;
+            set => s_overwriteOverride = value;
+        }
+
         public static void Reset()
         {
             s_override = null;
+            s_overwriteOverride = null;
         }
     }
 }

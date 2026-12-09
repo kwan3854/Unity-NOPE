@@ -1,6 +1,6 @@
 #if NOPE_WEBREQUEST_SUPPORT
 using System;
-using NOPE.Runtime.Unity;
+using NOPE.Runtime.UnityKit;
 using NUnit.Framework;
 using UnityEngine.Networking;
 #if !UNITY_5_3_OR_NEWER
