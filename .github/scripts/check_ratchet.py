@@ -29,11 +29,14 @@ A loosening is:
     platform), maxAboveFloor raised or removed, the file deleted;
   - dotnet/build/BannedSymbols.txt (gate 7): a banned symbol removed;
   - dotnet/benchmarks/Regression/baseline.json (the regression benchmark gates, #97): `release` moved to a lower
-    version; a scenario removed from `catalogue`, its zero-allocation mark cleared, its kind changed or its ops
-    raised; an allocation ceiling raised, or removed while `release` stays; an allocation increase added, raised or
-    widened to both frameworks; a declared worst case or cross-runtime trade added, its bound or effective player
-    bound raised, a target removed, a player's ratio raised or the player removed; the file deleted (a new file is
-    compared with an empty one);
+    version, or its `commit` changed while `release` stays; a scenario removed from `catalogue`, its zero-allocation
+    mark cleared, its kind or its ops changed, the order of the scenarios changed (a new one may come anywhere); an
+    allocation ceiling raised, or removed while `release` stays; an allocation increase added, raised or widened to
+    both frameworks; a declared worst case or cross-runtime trade added, its bound or effective player bound raised,
+    a target removed, a player's ratio raised or the player removed; when `release` changes, every increase and
+    declaration it keeps (they were approved against the last release); the file deleted (a new file is compared
+    with an empty one). The file is read strictly: a repeated key, NaN or Infinity, a `release` that is not vX.Y.Z,
+    a `commit` that is not 40 lowercase hex digits or an `ops` that is not a whole number above 0 cannot be read;
   - the switches of the banned-API analyzer (gate 7), in any tracked .editorconfig or *.globalconfig (the root one
     and any other, which check_suite_sources.py shape fails anyway): any change to the lines that name RS0030 or
     dotnet_analyzer_diagnostic, or set root, is_global or generated_code, or to the sections that hold them; in any
@@ -79,6 +82,7 @@ REGRESSION_NAME = "Regression/baseline.json"
 FRAMEWORKS = ("net8.0", "net9.0")
 # regression.py PLAYER_CEILING: what a declared worst case without player_bound may lose on a player.
 PLAYER_BOUND = 0.10
+COMMIT = re.compile(r"[0-9a-f]{40}")
 EDITORCONFIG = ".editorconfig"
 ISSUE_SUFFIX = re.compile(r"\s+#\d+\b.*$")
 BASE_BRANCH = "develop"
@@ -135,8 +139,25 @@ def in_tree(root, path):
         raise CannotRead("{}: {}".format(path, e))
 
 
-def parse_json(text_, where):
+def _no_constant(name):
+    raise ValueError("{} is not a number (JSON has no NaN or Infinity)".format(name))
+
+
+def _no_repeated_key(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("the key {!r} appears twice in one object".format(key))
+        out[key] = value
+    return out
+
+
+def parse_json(text_, where, strict=False):
+    """strict: NaN, Infinity and a key that appears twice are errors, as regression.py's load() reads the benchmark
+    baseline. A plain parse keeps the last copy of a repeated key, which could hide a looser first copy."""
     try:
+        if strict:
+            return json.loads(text_, parse_constant=_no_constant, object_pairs_hook=_no_repeated_key)
         return json.loads(text_)
     except ValueError as e:
         raise CannotRead("{} is not valid JSON: {}".format(where, e))
@@ -312,6 +333,28 @@ def finite(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
+def pin(cfg, where):
+    """(release key, commit) of a benchmark baseline: the release tag and the 40 lowercase hex digits of its commit."""
+    key = release_key(cfg.get("release"), where)
+    commit = cfg.get("commit")
+    if not (isinstance(commit, str) and COMMIT.fullmatch(commit)):
+        raise CannotRead("{}: 'commit' is not the 40 lowercase hex digits of the release's commit: {!r}".format(
+            where, commit))
+    return key, commit
+
+
+def catalogue(cfg, where):
+    """The scenarios of a benchmark baseline, in their order; every `ops` is a whole number above 0."""
+    cat = cfg.get("catalogue", {})
+    if not isinstance(cat, dict) or not all(isinstance(e, dict) for e in cat.values()):
+        raise CannotRead("{}: 'catalogue' is not an object of scenarios".format(where))
+    for sid, e in cat.items():
+        ops = e.get("ops")
+        if not (isinstance(ops, int) and not isinstance(ops, bool) and ops > 0):
+            raise CannotRead("{}: the ops of {} are not a whole number above 0: {!r}".format(where, sid, ops))
+    return cat
+
+
 def allowances(cfg, key, where):
     """{(scenario, framework): bytes per op} of allocation_ceilings or allocation_increases. An entry without
     `framework` holds for both. Entries that overlap (regression.py refuses them) count with the larger number."""
@@ -370,20 +413,26 @@ def regression_loosened(before, after):
     for where, cfg in ((old_where, before), (new_where, after)):
         if not isinstance(cfg, dict):
             raise CannotRead("{} is not a JSON object".format(where))
-        if not isinstance(cfg.get("catalogue", {}), dict) or not all(
-                isinstance(e, dict) for e in cfg.get("catalogue", {}).values()):
-            raise CannotRead("{}: 'catalogue' is not an object of scenarios".format(where))
+    old_cat, new_cat = catalogue(before, old_where), catalogue(after, new_where)
     name = REGRESSION_NAME
     flags = []
 
-    moved_up = False
+    # The pin: a valid release and commit on both sides (a new file too). Under the same release, another commit is
+    # another baseline; across a release move, every increase and declaration is judged as new (they were approved
+    # against the last release), while a ceiling may go (the release now holds the gain, or the move drops it).
+    now_release, now_commit = pin(after, new_where)
+    moved_up = moved = False
     if before:
-        then, now = release_key(before.get("release"), old_where), release_key(after.get("release"), new_where)
-        if now < then:
+        then_release, then_commit = pin(before, old_where)
+        if now_release < then_release:
             flags.append("{}: release was moved down from {} to {}".format(name, before["release"], after["release"]))
-        moved_up = now > then
+        moved_up, moved = now_release > then_release, now_release != then_release
+        if not moved and now_commit != then_commit:
+            flags.append("{}: the pin of {} changed from {} to {}: the baseline is another commit".format(
+                name, after["release"], then_commit, now_commit))
+    again = " (the release moved to {}: an entry kept across the move is approved again)".format(
+        after["release"]) if moved else ""
 
-    old_cat, new_cat = before.get("catalogue", {}), after["catalogue"] if "catalogue" in after else {}
     for sid, e in old_cat.items():
         now = new_cat.get(sid)
         if now is None:
@@ -393,9 +442,15 @@ def regression_loosened(before, after):
             flags.append("{}: the zero-allocation mark of {} was cleared".format(name, sid))
         if now.get("kind") != e.get("kind"):
             flags.append("{}: the kind of {} changed from {} to {}".format(name, sid, e.get("kind"), now.get("kind")))
-        if finite(e.get("ops")) and not (finite(now.get("ops")) and now["ops"] <= e["ops"]):
-            flags.append("{}: the ops of {} were raised from {} to {!r} (every B/op figure divides by them)".format(
-                name, sid, e["ops"], now.get("ops")))
+        if now["ops"] != e["ops"]:
+            flags.append("{}: the ops of {} changed from {} to {} (AllocAssert's window and every B/op figure depend "
+                         "on them)".format(name, sid, e["ops"], now["ops"]))
+    then_order = [sid for sid in old_cat if sid in new_cat]
+    now_order = [sid for sid in new_cat if sid in old_cat]
+    if now_order != then_order:
+        k = next(i for i, (a, b) in enumerate(zip(then_order, now_order)) if a != b)
+        flags.append("{}: the order of the catalogue changed: {} now comes where {} was (mixed mode runs the scenarios "
+                     "in catalogue order, B-4)".format(name, now_order[k], then_order[k]))
 
     old_ceil, new_ceil = allowances(before, "allocation_ceilings", old_where), allowances(after, "allocation_ceilings",
                                                                                           new_where)
@@ -409,21 +464,26 @@ def regression_loosened(before, after):
 
     old_inc, new_inc = allowances(before, "allocation_increases", old_where), allowances(after, "allocation_increases",
                                                                                          new_where)
+    if moved:
+        old_inc = {}
     for (sid, fw), value in sorted(new_inc.items()):
         if (sid, fw) not in old_inc:
-            flags.append("{}: an allocation increase of {} ({}, {:g} B/op) was added".format(name, sid, fw, value))
+            flags.append("{}: an allocation increase of {} ({}, {:g} B/op) was added{}".format(name, sid, fw, value,
+                                                                                               again))
         elif value > old_inc[(sid, fw)]:
             flags.append("{}: the allocation increase of {} ({}) was raised from {:g} to {:g} B/op".format(
                 name, sid, fw, old_inc[(sid, fw)], value))
 
     old_dec, _ = declarations(before, old_where)
     new_dec, repeated = declarations(after, new_where)
+    if moved:
+        old_dec = {}
     for kind, sid in sorted(repeated):
         flags.append("{}: there are two {} declarations for {}".format(name, kind, sid))
     for (kind, sid), e in sorted(new_dec.items()):
         then = old_dec.get((kind, sid))
         if then is None:
-            flags.append("{}: a {} declaration for {} was added".format(name, kind, sid))
+            flags.append("{}: a {} declaration for {} was added{}".format(name, kind, sid, again))
             continue
         if kind == "worst-case":
             for key, default in (("bound", None), ("player_bound", PLAYER_BOUND)):
@@ -498,8 +558,8 @@ def loosened(root, sha):
         flags.append("{} was deleted".format(REGRESSION))
     elif new is not None:
         try:
-            flags += regression_loosened(parse_json(old, "the base's " + REGRESSION) if old is not None else {},
-                                         parse_json(new, REGRESSION))
+            flags += regression_loosened(parse_json(old, "the base's " + REGRESSION, strict=True) if old is not None
+                                         else {}, parse_json(new, REGRESSION, strict=True))
         except (AttributeError, TypeError, ValueError) as e:
             raise CannotRead("{} does not have the shape of the benchmark baseline: {!r}".format(REGRESSION, e))
 
