@@ -405,6 +405,59 @@ class PlayerGateTests(unittest.TestCase):
         self.assertIn("Checksums and allocation", read(os.path.join(tables, "players-mono.md")))
 
 
+class VariantFileTests(unittest.TestCase):
+    """players.py run: which variant a built player holds, read from its files (one variant per player)."""
+
+    def build(self, files):
+        root = tempfile.mkdtemp(prefix="players-variant-")
+        self.addCleanup(shutil.rmtree, root)
+        for rel in files:
+            path = os.path.join(root, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("[]" if rel.endswith(".json") else "MZ")
+        return root
+
+    COMMON = ["NOPE.Regression.Harness.dll", "NOPE.Regression.Player.dll", "UniTask.dll", "mscorlib.dll"]
+
+    def test_mono_coreclr_and_il2cpp_layouts(self):
+        layouts = {
+            "Linux Mono": "regression_Data/Managed/",
+            "macOS (.app)": "regression.app/Contents/Resources/Data/Managed/",
+            "IL2CPP (what it converted)": "regression_BackUpThisFolder_ButDontShipItWithYourGame/Managed/",
+        }
+        for what, managed in layouts.items():
+            with self.subTest(what):
+                d = self.build([managed + n for n in self.COMMON + ["NOPE.Regression.Candidate.dll"]])
+                self.assertEqual(P.check_variant(d, "candidate", "Candidate"), ["Candidate"])
+
+    def test_both_variants_the_wrong_one_or_none_fail(self):
+        cases = [
+            ("both", ["NOPE.Regression.Baseline.dll", "NOPE.Regression.Candidate.dll"],
+             "holds NOPE.Regression.Baseline, NOPE.Regression.Candidate"),
+            ("the wrong one", ["NOPE.Regression.Baseline.dll"], "holds NOPE.Regression.Baseline$"),
+            ("none", [], "holds none"),
+        ]
+        for what, variants, text in cases:
+            with self.subTest(what):
+                d = self.build(["regression_Data/Managed/" + n for n in self.COMMON + variants])
+                with self.assertRaisesRegex(R.GateError, "must hold the assembly of its variant only.*" + text):
+                    P.check_variant(d, "candidate", "Candidate")
+
+    def test_scripting_assemblies_json_is_not_read(self):
+        # Seen in run 48433162746: the second player of one Editor session lists the first one's variant there.
+        d = self.build(["regression_Data/ScriptingAssemblies.json"]
+                       + ["regression_Data/Managed/" + n for n in self.COMMON + ["NOPE.Regression.Candidate.dll"]])
+        with open(os.path.join(d, "regression_Data", "ScriptingAssemblies.json"), "w", encoding="utf-8") as fh:
+            json.dump({"names": ["NOPE.Regression.Baseline.dll"], "types": [16]}, fh)
+        self.assertEqual(P.check_variant(d, "candidate", "Candidate"), ["Candidate"])
+
+    def test_a_player_without_a_managed_folder_cannot_be_checked(self):
+        d = self.build(["regression_Data/ScriptingAssemblies.json", "regression_Data/il2cpp_data/Metadata/x.dat"])
+        with self.assertRaisesRegex(R.GateError, "no Managed folder with assemblies"):
+            P.check_variant(d, "candidate", "Candidate")
+
+
 class FloorTests(unittest.TestCase):
     """results/players/noise-floor.json fails closed (the review of #184)."""
 

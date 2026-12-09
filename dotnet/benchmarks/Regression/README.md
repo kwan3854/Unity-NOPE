@@ -478,9 +478,11 @@ fetch-baseline`); a variant that compiles the stub `Missing.cs` is refused.
 
 Both variants live in one project. Each variant's asmdef has the define constraint
 `NOPE_REGRESSION_VARIANT_<NAME>`, and each build sets only its own (`BuildPlayerOptions.extraScriptingDefines`),
-so a player holds exactly one NOPE. `players.py run` checks that before it starts a player: the player's list of
-assemblies (`<product>_Data/ScriptingAssemblies.json`, Mono and IL2CPP; else its `Managed/` folder) must hold
-`NOPE.Regression.<its variant>` and no other variant, and the variant must be the one `build.txt` names. It
+so a player holds exactly one NOPE. `players.py run` checks that before it starts a player: the assemblies in the
+build's `Managed/` folders (`<product>_Data/Managed` for Mono and CoreCLR; for IL2CPP the ones it converted,
+`<product>_BackUpThisFolder_ButDontShipItWithYourGame/Managed`) must include `NOPE.Regression.<its variant>` and no
+other variant, and the variant must be the one `build.txt` names. Not `ScriptingAssemblies.json`: when one Editor
+session builds both players, the second player's list still names the first one's variant. It
 records what it found in `environment.json` (`builds.<role>.regression_assemblies`), the report refuses a run
 without that record, and `Variant.RequireAlone` checks the loaded assemblies again at run time. `link.xml` keeps
 the variants, the harness and the attributes read before measuring (IL2CPP strips with *Minimal*, Mono not at

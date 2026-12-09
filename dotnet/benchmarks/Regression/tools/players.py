@@ -325,23 +325,29 @@ def read_build(variant_dir):
 
 
 def player_assemblies(variant_dir):
-    """The names of the assemblies a built player holds: its ScriptingAssemblies.json (a Unity player's list of its
-    managed assemblies, Mono and IL2CPP), or else the DLLs of its Managed folder. GateError when it has neither."""
-    lists = sorted(glob.glob(os.path.join(variant_dir, "**", "ScriptingAssemblies.json"), recursive=True))
-    names = set()
-    for path in lists:
-        data = rg.load(path, os.path.relpath(path, variant_dir))
-        if not (isinstance(data, dict) and isinstance(data.get("names"), list) and data["names"]
-                and all(rg.is_text(n) for n in data["names"])):
-            raise GateError("{}: no list of assembly names ('names')".format(path))
-        names |= {n[:-4] if n.endswith(".dll") else n for n in data["names"]}
-    if not lists:
-        names = {os.path.basename(d)[:-4] for d in glob.glob(os.path.join(variant_dir, "**", "Managed", "*.dll"),
-                                                             recursive=True)}
+    """The names of the assemblies a built player holds: the DLLs of every Managed folder in its build directory.
+    Mono and CoreCLR load them from <product>_Data/Managed (on macOS inside the .app); IL2CPP converted the ones in
+    <product>_BackUpThisFolder_ButDontShipItWithYourGame/Managed. Not ScriptingAssemblies.json: when one Editor
+    session builds two players with different extraScriptingDefines, the second player's list still names the
+    first one's variant (run 48433162746 of benchmark-players.yml), while its Managed folder holds its own.
+    GateError when there is no assembly at all."""
+    names = {os.path.basename(d)[:-4] for d in glob.glob(os.path.join(glob.escape(variant_dir), "**", "Managed", "*.dll"),
+                                                         recursive=True)}
     if not names:
-        raise GateError("{} has neither a ScriptingAssemblies.json nor a Managed folder: which variant the player holds "
+        raise GateError("{} has no Managed folder with assemblies (<product>_Data/Managed, or IL2CPP's "
+                        "<product>_BackUpThisFolder_ButDontShipItWithYourGame/Managed): which variant the player holds "
                         "cannot be checked".format(variant_dir))
     return names
+
+
+def check_variant(variant_dir, role, variant):
+    """Exactly one variant per player (the define constraints of setup, and Variant.RequireAlone at run time): a player
+    that also holds another variant, or holds the wrong one, is not run. Returns the variants found ([variant])."""
+    found = variant_assemblies(player_assemblies(variant_dir))
+    if found != [variant]:
+        raise GateError("{}: the {} player must hold the assembly of its variant only (NOPE.Regression.{}), but holds "
+                        "{}".format(variant_dir, role, variant, ", ".join("NOPE.Regression." + v for v in found) or "none"))
+    return found
 
 
 def variant_assemblies(names):
@@ -406,13 +412,7 @@ def run(args):
         exes[role] = executable(d, facts[role])
         if not os.path.exists(exes[role]):
             raise GateError("{} is missing".format(exes[role]))
-        # Exactly one variant per player (the define constraints of setup, and Variant.RequireAlone at run time): a
-        # player that also holds the other variant, or holds the wrong one, is not run.
-        found = variant_assemblies(player_assemblies(d))
-        if found != [variant]:
-            raise GateError("{}: the {} player must hold the assembly of its variant only (NOPE.Regression.{}), but holds "
-                            "{}".format(d, role, variant, ", ".join("NOPE.Regression." + v for v in found) or "none"))
-        facts[role]["regression_assemblies"] = found
+        facts[role]["regression_assemblies"] = check_variant(d, role, variant)
     out = os.path.abspath(args.out)
     logs = os.path.join(out, "logs")
     os.makedirs(logs, exist_ok=True)
