@@ -59,7 +59,6 @@ namespace NOPE.Regression.Catalogue
             Add("S5", "MapSafe, nothing thrown", Sync, false, MapSafeNoThrow);
             Add("S6.tuple", "CombineValues of 3 results (tuple)", Sync, true, CombineTuple);
             Add("S6.params", "CombineValues of 6 results (params array)", Sync, false, CombineParams);
-            Add("S7", "Maybe: TryFind, Where, Map, GetValueOrDefault; 5% misses", Sync, true, MaybeLookup);
             Add("M1.int", "Many call sites: 16 Result<int, enum> pipelines, distinct lambdas", Sync, true, ManyCallSitesInt);
             Add("M2.class", "Many call sites: 16 Result<class, string> pipelines, distinct lambdas", Sync, true, ManyCallSitesClass);
             Add("F1", "Failure-heavy: 75% fail; MapError, OrElse, Ensure, MapError, OrElse", Sync, true, FailureRecovery);
