@@ -102,6 +102,14 @@ class BinaryKindTests(unittest.TestCase):
             self.assertIsNotNone(c.binary_kind("Runtime/data.bytes", head), head)
             self.assertIsNotNone(c.binary_kind("Runtime/Notes.cs", head), head)
 
+    def test_a_universal_mach_o_with_the_64_bit_header_is_a_binary_whatever_its_name(self):
+        # FAT_MAGIC_64 in both byte orders (review of PR #154): one byte away from FAT_MAGIC, and as loadable.
+        for head in (b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca"):
+            for name in ("Runtime/data.bytes", "Runtime/Notes.txt", "Plugins/tool"):
+                kind = c.binary_kind(name, head)
+                self.assertIsNotNone(kind, (name, head))
+                self.assertIn("FAT_MAGIC_64", kind)
+
     def test_text_is_not_a_binary(self):
         for name, head in (("Runtime/Result.cs", b"usin"), ("README.md", b"# NO"), ("package.json", b"{\n  "),
                            ("Runtime/Result.cs.meta", b"file"), ("Runtime/Empty.cs", b""), ("Runtime/M.cs", b"M")):
@@ -166,6 +174,41 @@ class StrayTests(unittest.TestCase):
             problems = self.problems()
             self.assertEqual(1, len(problems), problems)
             self.assertIn("carries the label RoslynAnalyzer", problems[0])
+
+    def test_a_label_in_another_yaml_spelling_fails(self):
+        # The spellings of the review of PR #154: quoted, indented and flow style all mean the same label to a YAML reader.
+        for labels in ("labels:\n- 'RoslynAnalyzer'\n",
+                       'labels:\n- "RoslynAnalyzer"\n',
+                       "labels:\n  - RoslynAnalyzer\n",
+                       "labels:\n\t- RoslynAnalyzer\n",
+                       "labels: [RoslynAnalyzer]\n",
+                       "labels: [Texture, 'roslynanalyzer']\n",
+                       'labels: [ Texture,\n  "RoslynAnalyzer" ]\n',
+                       "labels:\n- Texture\n- RoslynAnalyzer # the compiler loads the file\n",
+                       "  labels:\n    - ROSLYNANALYZER\n",
+                       "labels: RoslynAnalyzer\n"):
+            self.write("Runtime/Result.cs.meta", "fileFormatVersion: 2\nguid: {}\n{}".format("a" * 32, labels).encode())
+            problems = self.problems()
+            self.assertEqual(1, len(problems), (labels, problems))
+            self.assertIn("Result.cs.meta carries the label RoslynAnalyzer", problems[0])
+
+    def test_a_label_written_with_an_escape_fails(self):
+        for labels in ('labels:\n- "Roslyn\\x41nalyzer"\n', 'labels: ["\\u0052oslynAnalyzer"]\n', 'labels:\n  - "R\\x6fslynAnalyzer"\n'):
+            self.write("Runtime/Result.cs.meta", "fileFormatVersion: 2\nguid: {}\n{}".format("a" * 32, labels).encode())
+            problems = self.problems()
+            self.assertEqual(1, len(problems), (labels, problems))
+            self.assertIn("written with an escape, which may spell RoslynAnalyzer", problems[0])
+
+    def test_other_labels_and_longer_words_are_fine(self):
+        for labels in ("labels:\n- Texture\n- UI\n", "labels: [Texture, UI]\n", "labels:\n- NotRoslynAnalyzerLabel\n",
+                       "labels:\n  - 'RoslynAnalyzers'\n", "userData: C:\\textures\n"):
+            self.write("Runtime/Result.cs.meta", "fileFormatVersion: 2\nguid: {}\n{}".format("a" * 32, labels).encode())
+            self.assertEqual([], self.problems(), labels)
+
+    def test_declared_labels_reads_block_and_flow_style(self):
+        self.assertEqual(["A", "'B'"], c.declared_labels("guid: 1\nlabels:\n- A\n  - 'B'\nnext: 1\n- C\n"))
+        self.assertEqual(["A", '"B"', "C"], c.declared_labels('labels: [A, "B",\n   C]\nnext: 1\n'))
+        self.assertEqual([], c.declared_labels("guid: 1\nPluginImporter:\n  platformData:\n  - first:\n"))
 
     def test_a_native_source_plugin_fails_by_its_meta(self):
         self.write("Runtime/Native.cpp", b"int f() { return 1; }\n")

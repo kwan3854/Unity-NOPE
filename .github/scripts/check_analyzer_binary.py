@@ -52,6 +52,8 @@ BINARY_SIGNATURES = (
     (b"\xcf\xfa\xed\xfe", "a Mach-O binary"),
     (b"\xca\xfe\xba\xbe", "a universal Mach-O binary or a Java class"),
     (b"\xbe\xba\xfe\xca", "a universal Mach-O binary"),
+    (b"\xca\xfe\xba\xbf", "a universal Mach-O binary (64-bit header, FAT_MAGIC_64)"),
+    (b"\xbf\xba\xfe\xca", "a universal Mach-O binary (64-bit header, FAT_MAGIC_64)"),
     (b"\x00asm", "a WebAssembly module"),
 )
 
@@ -126,6 +128,49 @@ def meta_problems(meta):
     return problems
 
 
+# The label as a word of its own, in any case and in any YAML spelling that keeps the word in the file:
+# "- RoslynAnalyzer", "  - RoslynAnalyzer", "- 'RoslynAnalyzer'", "labels: [Other, RoslynAnalyzer]".
+LABEL_WORD = re.compile(r"(?<![A-Za-z0-9_]){}(?![A-Za-z0-9_])".format(LABEL), re.I)
+
+
+def declared_labels(meta):
+    """The labels a .meta declares, each as it is written, in block style (indented or not) and in flow style."""
+    labels = []
+    lines = meta.splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(r"^\s*labels\s*:\s*(.*)$", line)
+        if not m:
+            continue
+        rest = m.group(1).strip()
+        if rest.startswith("["):
+            j = i
+            while "]" not in rest and j + 1 < len(lines):
+                j += 1
+                rest += " " + lines[j].strip()
+            labels += [item.strip() for item in rest.strip("[] ").split(",") if item.strip()]
+        elif rest:
+            labels.append(rest)
+        else:
+            for follow in lines[i + 1:]:
+                item = re.match(r"^\s*-\s*(.*)$", follow)
+                if item:
+                    labels.append(item.group(1).strip())
+                elif follow.strip() and not follow.lstrip().startswith("#"):
+                    break
+    return labels
+
+
+def stray_label_problem(meta):
+    """Why a .meta other than the analyzer's is refused for a label; None when its labels are harmless."""
+    if LABEL_WORD.search(meta):
+        return "carries the label {}".format(LABEL)
+    for label in declared_labels(meta):
+        # A double-quoted YAML string can spell the word without holding it ("Roslyn\x41nalyzer").
+        if "\\" in label:
+            return "carries the label {}, written with an escape, which may spell {}".format(label, LABEL)
+    return None
+
+
 def binary_kind(rel, head):
     """Why a file of the package is a binary (its name, or its first bytes `head`); None when it is not one."""
     extension = os.path.splitext(rel)[1].lower()
@@ -165,10 +210,11 @@ def stray_problems(package_dir, rels):
             if re.search(r"^PluginImporter:\s*$", meta, re.M):
                 problems.append("{} is a PluginImporter .meta: Unity imports the file next to it as a plugin. The only "
                                 "plugin of the package is {}".format(shown, ALLOWED))
-            if re.search(r"^-\s*{}\s*$".format(LABEL), meta, re.M | re.I):
-                problems.append("{} carries the label {}: Unity hands the file next to it to the C# compiler of every "
+            label = stray_label_problem(meta)
+            if label:
+                problems.append("{} {}: Unity hands the file next to it to the C# compiler of every "
                                 "project that installs the package. The only analyzer of the package is {}".format(
-                                    shown, LABEL, ALLOWED))
+                                    shown, label, ALLOWED))
             continue
         with open(path, "rb") as fh:
             head = fh.read(4)
