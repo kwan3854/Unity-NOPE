@@ -27,6 +27,7 @@ namespace NOPE.TestKit
             RegisterResult<string, string>();
             RegisterResult<bool, string>();
             RegisterResult<int, int>();
+            RegisterResult<string, int>();
             RegisterResult<Unit, string>();
             RegisterMaybe<int>();
             RegisterMaybe<string>();

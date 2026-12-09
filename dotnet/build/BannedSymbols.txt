@@ -1,0 +1,36 @@
+T:System.Diagnostics.Stopwatch;Gate 7 (test-architecture.md section 3): a test of the suite never measures time
+P:System.DateTime.Now;Gate 7 (test-architecture.md section 3): a test of the suite never reads the clock
+P:System.DateTime.UtcNow;Gate 7 (test-architecture.md section 3): a test of the suite never reads the clock
+T:System.Random;Gate 7 (test-architecture.md section 3): use the kit's Rng (fixed seed, the same sequence on every runtime)
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);Gate 7 (test-architecture.md section 3): a test never waits; complete a kit source instead
+M:System.Threading.Tasks.Task.Delay(System.Int32);Gate 7 (test-architecture.md section 3): a test never waits; complete a kit source instead
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);Gate 7 (test-architecture.md section 3): a test never waits; complete a kit source instead
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.TimeProvider,System.Threading.CancellationToken);Gate 7 (test-architecture.md section 3): a test never waits; complete a kit source instead
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.TimeProvider);Gate 7 (test-architecture.md section 3): a test never waits; complete a kit source instead
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Gate 7 (test-architecture.md section 3): a test never waits; complete a kit source instead
+M:System.Threading.Thread.Sleep(System.Int32);Gate 7 (test-architecture.md section 3): a test never waits; complete a kit source instead
+M:System.Threading.Thread.Sleep(System.TimeSpan);Gate 7 (test-architecture.md section 3): a test never waits; complete a kit source instead
+M:Cysharp.Threading.Tasks.UniTask.ReturnToCurrentSynchronizationContext(System.Boolean,System.Threading.CancellationToken);Gate 7 (test-architecture.md section 3): a frame, a delay or the thread pool is a wait; complete a ManualUniTask instead
+M:Cysharp.Threading.Tasks.UniTask.ReturnToSynchronizationContext(System.Threading.SynchronizationContext,System.Threading.CancellationToken);Gate 7 (test-architecture.md section 3): a frame, a delay or the thread pool is a wait; complete a ManualUniTask instead
+M:Cysharp.Threading.Tasks.UniTask.Run(System.Action,System.Boolean);Gate 7 (test-architecture.md section 3): a frame, a delay or the thread pool is a wait; complete a ManualUniTask instead
+M:Cysharp.Threading.Tasks.UniTask.Run(System.Action{System.Object},System.Object,System.Boolean);Gate 7 (test-architecture.md section 3): a frame, a delay or the thread pool is a wait; complete a ManualUniTask instead
+M:Cysharp.Threading.Tasks.UniTask.Run``1(System.Func{``0},System.Boolean);Gate 7 (test-architecture.md section 3): a frame, a delay or the thread pool is a wait; complete a ManualUniTask instead
+M:Cysharp.Threading.Tasks.UniTask.Run``1(System.Func{System.Object,``0},System.Object,System.Boolean);Gate 7 (test-architecture.md section 3): a frame, a delay or the thread pool is a wait; complete a ManualUniTask instead
+M:Cysharp.Threading.Tasks.UniTask.SwitchToSynchronizationContext(System.Threading.SynchronizationContext,System.Threading.CancellationToken);Gate 7 (test-architecture.md section 3): a frame, a delay or the thread pool is a wait; complete a ManualUniTask instead
+M:Cysharp.Threading.Tasks.UniTask.SwitchToTaskPool;Gate 7 (test-architecture.md section 3): a frame, a delay or the thread pool is a wait; complete a ManualUniTask instead
+M:Cysharp.Threading.Tasks.UniTask.SwitchToThreadPool;Gate 7 (test-architecture.md section 3): a frame, a delay or the thread pool is a wait; complete a ManualUniTask instead
+M:Cysharp.Threading.Tasks.UniTask.Yield;Gate 7 (test-architecture.md section 3): a frame, a delay or the thread pool is a wait; complete a ManualUniTask instead
+M:NUnit.Framework.Assert.CatchAsync(NUnit.Framework.AsyncTestDelegate,System.String,System.Object[]);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.CatchAsync(NUnit.Framework.AsyncTestDelegate);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.CatchAsync(System.Type,NUnit.Framework.AsyncTestDelegate,System.String,System.Object[]);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.CatchAsync(System.Type,NUnit.Framework.AsyncTestDelegate);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.CatchAsync``1(NUnit.Framework.AsyncTestDelegate,System.String,System.Object[]);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.CatchAsync``1(NUnit.Framework.AsyncTestDelegate);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.DoesNotThrowAsync(NUnit.Framework.AsyncTestDelegate,System.String,System.Object[]);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.DoesNotThrowAsync(NUnit.Framework.AsyncTestDelegate);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.ThrowsAsync(NUnit.Framework.Constraints.IResolveConstraint,NUnit.Framework.AsyncTestDelegate,System.String,System.Object[]);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.ThrowsAsync(NUnit.Framework.Constraints.IResolveConstraint,NUnit.Framework.AsyncTestDelegate);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.ThrowsAsync(System.Type,NUnit.Framework.AsyncTestDelegate,System.String,System.Object[]);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.ThrowsAsync(System.Type,NUnit.Framework.AsyncTestDelegate);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.ThrowsAsync``1(NUnit.Framework.AsyncTestDelegate,System.String,System.Object[]);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)
+M:NUnit.Framework.Assert.ThrowsAsync``1(NUnit.Framework.AsyncTestDelegate);Gate 7 (test-architecture.md section 3): no asynchronous assertions; read the outcome through a probe (Expect)

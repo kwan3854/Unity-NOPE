@@ -1,0 +1,4 @@
+# Analyzer probe (#146): one line per rule, by name. Unity passes this file to the compiler of the assembly next to it.
+is_global = true
+dotnet_diagnostic.NOPE001.severity = suggestion
+dotnet_diagnostic.NOPE002.severity = warning

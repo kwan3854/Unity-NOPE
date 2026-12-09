@@ -35,4 +35,5 @@
       <HintPath>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))nunit/$(NUnitVersion)/lib/netstandard2.0/nunit.framework.dll</HintPath>
     </Reference>
   </ItemGroup>
+  <Import Project="../../build/NOPE.BannedApis.targets" />
 </Project>

@@ -1,0 +1,1154 @@
+# compact derivative of editor-u7-batch-detail.txt (full file kept in work/, git-ignored); see compact-detail.py
+# ConsoleProbe u7-batch
+unity=7000.0.0a23 framework=.NET 10.0.10-dev batchmode=True graphics=Null
+project=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/ currentDirectory=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7
+LogEntry fields: String message, String file, Int32 line, Int32 column, Int32 mode, EntityId entityId, Int32 identifier, Int32 globalLineIndex, Int32 callstackTextStartUTF8, Int32 callstackTextStartUTF16
+LogEntries methods: RowGotDoubleClicked, OpenFileOnSpecificLineAndColumn, GetStatusText, GetStatusMask, StartGettingEntries, EndGettingEntries, get_consoleFlags, set_consoleFlags, SetConsoleFlag, SetFilteringText, GetFilteringText, GetCount, GetCountsByType, GetLinesAndModeFromEntryInternal, GetEntryInternal, GetEntryTimestampInternal, GetCallstackFormattedSignatureInternal, GetEntryCount, Clear, GetStatusViewErrorIndex, ClickStatusBar, AddMessageWithDoubleClickCallback, AddMessagesImpl, GetEntryRowIndex, RowGotDoubleClicked_Injected, OpenFileOnSpecificLineAndColumn_Injected, GetStatusText_Injected, GetStatusMask_Injected, StartGettingEntries_Injected, EndGettingEntries_Injected, get_consoleFlags_Injected, set_consoleFlags_Injected, SetConsoleFlag_Injected, SetFilteringText_Injected, GetFilteringText_Injected, GetCount_Injected, GetCountsByType_Injected, GetLinesAndModeFromEntryInternal_Injected, GetEntryInternal_Injected, GetEntryTimestampInternal_Injected, GetCallstackFormattedSignatureInternal_Injected, GetEntryCount_Injected, Clear_Injected, GetStatusViewErrorIndex_Injected, ClickStatusBar_Injected, AddMessageWithDoubleClickCallback_Injected, AddMessagesImpl_Injected, GetEntryRowIndex_Injected
+Debug internal log methods: LogError(String message, String fileName, Int32 lineNumber, Int32 columnNumber); LogWarning(String message, String fileName, Int32 lineNumber, Int32 columnNumber); LogInfo(String message, String fileName, Int32 lineNumber, Int32 columnNumber); LogCompilerMessage(String message, String fileName, Int32 lineNumber, Int32 columnNumber, Boolean forEditor, Boolean isError, Int32 identifier, EntityId instanceId); LogCompilerWarning(String message, String fileName, Int32 lineNumber, Int32 columnNumber); LogCompilerError(String message, String fileName, Int32 lineNumber, Int32 columnNumber); LogInformation(String message, String fileName, Int32 lineNumber, Int32 columnNumber); LogPlayerBuildError(String message, String file, Int32 line, Int32 column); LogSticky(EntityId entityId, LogType logType, LogOption logOptions, String message, Object context); LogCompilerMessage_Injected(ManagedSpanWrapper& message, ManagedSpanWrapper& fileName, Int32 lineNumber, Int32 columnNumber, Boolean forEditor, Boolean isError, Int32 identifier, EntityId& instanceId); LogCompilerWarning_Injected(ManagedSpanWrapper& message, ManagedSpanWrapper& fileName, Int32 lineNumber, Int32 columnNumber); LogCompilerError_Injected(ManagedSpanWrapper& message, ManagedSpanWrapper& fileName, Int32 lineNumber, Int32 columnNumber); LogInformation_Injected(ManagedSpanWrapper& message, ManagedSpanWrapper& fileName, Int32 lineNumber, Int32 columnNumber); LogPlayerBuildError_Injected(ManagedSpanWrapper& message, ManagedSpanWrapper& file, Int32 line, Int32 column); LogSticky_Injected(EntityId& entityId, LogType logType, LogOption logOptions, ManagedSpanWrapper& message, EntityId context, Byte* has_pending_exception)
+LogEntries.GetCallstackFormattedSignatureInternal(F.Log.Hidden) = 'ProbeLib.File.Log.Hidden(System.String, UnityEngine.Object)' (StripCallstack removes a line only if it contains this text)
+LogOption values: None, NoStacktrace
+StackTraceLogType Error=ScriptOnly Exception=ScriptOnly Log=ScriptOnly
+
+consoleFlags saved=0x1F82 probe=0x1F82
+context=20781:256
+## [CallerFilePath] / PDB file names in the Editor
+caller.Assets/Game	<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29
+caller.lib.Assets	<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/ProbeLibAssets/ProbeLib.cs
+caller.lib.Embedded	<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs
+caller.lib.File	<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs
+caller.lib.Cache	./Library/PackageCache/com.probe.lib.cache@0e4ac365983f/Runtime/ProbeLib.cs
+caller.lib.Mapped (csc.rsp -pathmap)	Assets/ProbeLibMapped/ProbeLib.cs
+frame.lib.File	<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs
+frame.lib.Cache	./Library/PackageCache/com.probe.lib.cache@0e4ac365983f/Runtime/ProbeLib.cs
+frame.lib.Mapped	Assets/ProbeLibMapped/ProbeLib.cs
+g2.firstFrame	<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Editor/ConsoleProbe.cs:280 CallerPaths
+g4.throwTrace	   at ProbeLib.File.ProbeError.NewThrow(String code) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 54
+g5.unityTrace	ProbeLib.File.ProbeError.NewUnityTrace(String) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 60\nProbe.EditorSide.ConsoleProbe.CallerPaths() in Assets/Editor/ConsoleProbe.cs:line 283\nProbe.EditorSide.<Steps>d__22.MoveNext() in Assets/Editor/ConsoleProbe.cs:line 220\nProbe.EditorSide.ConsoleProbe.Tick() in Assets/Editor/ConsoleProbe.cs:line 156\nUnityEditor.EditorApplication.Internal_CallUpdateFunctions() in <UNITY_SRC>/Editor/Mono/EditorApplication.cs:line 529\n
+Uri.IsWellFormedUriString(abs, Absolute)	False
+Uri.IsWellFormedUriString(rel, Absolute)	False
+
+### a.assets — a Debug.LogError in library — lib Assets
+call site: Assets/Game/SaveGame.cs:33   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/ProbeLibAssets/ProbeLib.cs line=84 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=23
+entry.message (raw, as stored):
+    [a.assets] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Assets.Log.Plain(String, Object) in Assets/ProbeLibAssets/ProbeLib.cs:line 84
+    Game.SaveGame.A_Assets(String, Object) in Assets/Game/SaveGame.cs:line 33
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [a.assets] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Assets.Log.Plain(String, Object) in <link="href='Assets/ProbeLibAssets/ProbeLib.cs' line='84'">Assets/ProbeLibAssets/ProbeLib.cs:84</link>
+    Game.SaveGame.A_Assets(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='33'">Assets/Game/SaveGame.cs:33</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [a.assets] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/ProbeLibAssets/ProbeLib.cs|84|-1|MonoScript => library (Assets/ProbeLibAssets/ProbeLib.cs:84)
+
+### a.embedded — a Debug.LogError in library — lib Embedded
+call site: Assets/Game/SaveGame.cs:34   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs line=84 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=25
+entry.message (raw, as stored):
+    [a.embedded] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Embedded.Log.Plain(String, Object) in Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs:line 84
+    Game.SaveGame.A_Embedded(String, Object) in Assets/Game/SaveGame.cs:line 34
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [a.embedded] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Embedded.Log.Plain(String, Object) in <link="href='Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs' line='84'">Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs:84</link>
+    Game.SaveGame.A_Embedded(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='34'">Assets/Game/SaveGame.cs:34</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [a.embedded] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs|84|-1|MonoScript => library (Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs:84)
+
+### a.file — a Debug.LogError in library — lib File
+call site: Assets/Game/SaveGame.cs:35   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=84 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=21
+entry.message (raw, as stored):
+    [a.file] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Plain(String, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 84
+    Game.SaveGame.A_File(String, Object) in Assets/Game/SaveGame.cs:line 35
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [a.file] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Plain(String, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='84'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:84</link>
+    Game.SaveGame.A_File(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='35'">Assets/Game/SaveGame.cs:35</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [a.file] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|84|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:84)
+
+### a.cache — a Debug.LogError in library — lib Cache
+call site: Assets/Game/SaveGame.cs:36   creation site: Assets/Game/SaveGame.cs:29
+entry.file=./Library/PackageCache/com.probe.lib.cache@0e4ac365983f/Runtime/ProbeLib.cs line=84 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=22
+entry.message (raw, as stored):
+    [a.cache] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Cache.Log.Plain(String, Object) in ./Library/PackageCache/com.probe.lib.cache@0e4ac365983f/Runtime/ProbeLib.cs:line 84
+    Game.SaveGame.A_Cache(String, Object) in Assets/Game/SaveGame.cs:line 36
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [a.cache] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Cache.Log.Plain(String, Object) in <link="href='./Library/PackageCache/com.probe.lib.cache@0e4ac365983f/Runtime/ProbeLib.cs' line='84'">./Library/PackageCache/com.probe.lib.cache@0e4ac365983f/Runtime/ProbeLib.cs:84</link>
+    Game.SaveGame.A_Cache(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='36'">Assets/Game/SaveGame.cs:36</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [a.cache] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: CodeEditor.OpenProject|<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/./Library/PackageCache/com.probe.lib.cache@0e4ac365983f/Runtime/ProbeLib.cs|84|-1 => library (./Library/PackageCache/com.probe.lib.cache@0e4ac365983f/Runtime/ProbeLib.cs:84)
+
+### a.mapped — a Debug.LogError in library compiled with csc.rsp -pathmap — lib Mapped
+call site: Assets/Game/SaveGame.cs:37   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/ProbeLibMapped/ProbeLib.cs line=84 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=23
+entry.message (raw, as stored):
+    [a.mapped] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Mapped.Log.Plain(String, Object) in Assets/ProbeLibMapped/ProbeLib.cs:line 84
+    Game.SaveGame.A_Mapped(String, Object) in Assets/Game/SaveGame.cs:line 37
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [a.mapped] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Mapped.Log.Plain(String, Object) in <link="href='Assets/ProbeLibMapped/ProbeLib.cs' line='84'">Assets/ProbeLibMapped/ProbeLib.cs:84</link>
+    Game.SaveGame.A_Mapped(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='37'">Assets/Game/SaveGame.cs:37</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [a.mapped] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/ProbeLibMapped/ProbeLib.cs|84|-1|MonoScript => library (Assets/ProbeLibMapped/ProbeLib.cs:84)
+
+### a.nullctx — a Debug.LogError in library, context null — lib File
+call site: Assets/Game/SaveGame.cs:35   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=84 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=0:0 context=20781:256 callstackTextStartUTF16=24
+entry.message (raw, as stored):
+    [a.nullctx] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Plain(String, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 84
+    Game.SaveGame.A_File(String, Object) in Assets/Game/SaveGame.cs:line 35
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [a.nullctx] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Plain(String, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='84'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:84</link>
+    Game.SaveGame.A_File(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='35'">Assets/Game/SaveGame.cs:35</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [a.nullctx] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|84|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:84)
+
+### b.assets — b [HideInCallstack] — lib Assets
+call site: Assets/Game/SaveGame.cs:40   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=40 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=23
+entry.message (raw, as stored):
+    [b.assets] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Assets.Log.Hidden(String, Object)
+    Game.SaveGame.B_Assets(String, Object) in Assets/Game/SaveGame.cs:line 40
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [b.assets] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Assets.Log.Hidden(String, Object)
+    Game.SaveGame.B_Assets(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='40'">Assets/Game/SaveGame.cs:40</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [b.assets] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|40|-1|MonoScript => call site (Assets/Game/SaveGame.cs:40)
+
+### b.embedded — b [HideInCallstack] — lib Embedded
+call site: Assets/Game/SaveGame.cs:41   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=41 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=25
+entry.message (raw, as stored):
+    [b.embedded] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Embedded.Log.Hidden(String, Object)
+    Game.SaveGame.B_Embedded(String, Object) in Assets/Game/SaveGame.cs:line 41
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [b.embedded] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Embedded.Log.Hidden(String, Object)
+    Game.SaveGame.B_Embedded(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='41'">Assets/Game/SaveGame.cs:41</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [b.embedded] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|41|-1|MonoScript => call site (Assets/Game/SaveGame.cs:41)
+
+### b.file — b [HideInCallstack] — lib File
+call site: Assets/Game/SaveGame.cs:42   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=42 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=21
+entry.message (raw, as stored):
+    [b.file] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Hidden(String, Object)
+    Game.SaveGame.B_File(String, Object) in Assets/Game/SaveGame.cs:line 42
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [b.file] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Hidden(String, Object)
+    Game.SaveGame.B_File(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='42'">Assets/Game/SaveGame.cs:42</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [b.file] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|42|-1|MonoScript => call site (Assets/Game/SaveGame.cs:42)
+
+### b.cache — b [HideInCallstack] — lib Cache
+call site: Assets/Game/SaveGame.cs:43   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=43 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=22
+entry.message (raw, as stored):
+    [b.cache] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Cache.Log.Hidden(String, Object)
+    Game.SaveGame.B_Cache(String, Object) in Assets/Game/SaveGame.cs:line 43
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [b.cache] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Cache.Log.Hidden(String, Object)
+    Game.SaveGame.B_Cache(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='43'">Assets/Game/SaveGame.cs:43</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [b.cache] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|43|-1|MonoScript => call site (Assets/Game/SaveGame.cs:43)
+
+### b.nested — b [HideInCallstack] on two library frames — lib File
+call site: Assets/Game/SaveGame.cs:44   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=44 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=23
+entry.message (raw, as stored):
+    [b.nested] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.HiddenInner(String, Object)
+    ProbeLib.File.Log.HiddenNested(String, Object)
+    Game.SaveGame.B_Nested(String, Object) in Assets/Game/SaveGame.cs:line 44
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [b.nested] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.HiddenInner(String, Object)
+    ProbeLib.File.Log.HiddenNested(String, Object)
+    Game.SaveGame.B_Nested(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='44'">Assets/Game/SaveGame.cs:44</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [b.nested] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|44|-1|MonoScript => call site (Assets/Game/SaveGame.cs:44)
+
+### b.outeronly — b [HideInCallstack] on the public method only — lib File
+call site: Assets/Game/SaveGame.cs:45   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=116 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=26
+entry.message (raw, as stored):
+    [b.outeronly] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.NotHiddenInner(String, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 116
+    ProbeLib.File.Log.HiddenOuterOnly(String, Object)
+    Game.SaveGame.B_OuterOnly(String, Object) in Assets/Game/SaveGame.cs:line 45
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [b.outeronly] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.NotHiddenInner(String, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='116'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:116</link>
+    ProbeLib.File.Log.HiddenOuterOnly(String, Object)
+    Game.SaveGame.B_OuterOnly(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='45'">Assets/Game/SaveGame.cs:45</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [b.outeronly] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|116|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:116)
+
+### c.stacktracehidden — c [StackTraceHidden] — lib File
+call site: Assets/Game/SaveGame.cs:48   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=123 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=33
+entry.message (raw, as stored):
+    [c.stacktracehidden] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.StackTraceHiddenAttr(String, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 123
+    Game.SaveGame.C_StackTraceHidden(String, Object) in Assets/Game/SaveGame.cs:line 48
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [c.stacktracehidden] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.StackTraceHiddenAttr(String, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='123'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:123</link>
+    Game.SaveGame.C_StackTraceHidden(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='48'">Assets/Game/SaveGame.cs:48</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [c.stacktracehidden] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|123|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:123)
+
+### c.debuggerhidden — c [DebuggerHidden] — lib File
+call site: Assets/Game/SaveGame.cs:49   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=130 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=31
+entry.message (raw, as stored):
+    [c.debuggerhidden] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.DebuggerHiddenAttr(String, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 130
+    Game.SaveGame.C_DebuggerHidden(String, Object) in Assets/Game/SaveGame.cs:line 49
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [c.debuggerhidden] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.DebuggerHiddenAttr(String, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='130'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:130</link>
+    Game.SaveGame.C_DebuggerHidden(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='49'">Assets/Game/SaveGame.cs:49</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [c.debuggerhidden] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|130|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:130)
+
+### c.stepthrough — c [DebuggerStepThrough] — lib File
+call site: Assets/Game/SaveGame.cs:50   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=137 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=28
+entry.message (raw, as stored):
+    [c.stepthrough] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.DebuggerStepThroughAttr(String, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 137
+    Game.SaveGame.C_DebuggerStepThrough(String, Object) in Assets/Game/SaveGame.cs:line 50
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [c.stepthrough] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.DebuggerStepThroughAttr(String, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='137'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:137</link>
+    Game.SaveGame.C_DebuggerStepThrough(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='50'">Assets/Game/SaveGame.cs:50</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [c.stepthrough] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|137|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:137)
+
+### c.inlined — c [MethodImpl(AggressiveInlining)] — lib File
+call site: Assets/Game/SaveGame.cs:51   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=144 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=24
+entry.message (raw, as stored):
+    [c.inlined] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Inlined(String, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 144
+    Game.SaveGame.C_Inlined(String, Object) in Assets/Game/SaveGame.cs:line 51
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [c.inlined] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Inlined(String, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='144'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:144</link>
+    Game.SaveGame.C_Inlined(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='51'">Assets/Game/SaveGame.cs:51</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [c.inlined] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|144|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:144)
+
+### c.inlined.assets — c [MethodImpl(AggressiveInlining)] — lib Assets
+call site: Assets/Game/SaveGame.cs:52   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/ProbeLibAssets/ProbeLib.cs line=144 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=31
+entry.message (raw, as stored):
+    [c.inlined.assets] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Assets.Log.Inlined(String, Object) in Assets/ProbeLibAssets/ProbeLib.cs:line 144
+    Game.SaveGame.C_InlinedAssets(String, Object) in Assets/Game/SaveGame.cs:line 52
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [c.inlined.assets] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Assets.Log.Inlined(String, Object) in <link="href='Assets/ProbeLibAssets/ProbeLib.cs' line='144'">Assets/ProbeLibAssets/ProbeLib.cs:144</link>
+    Game.SaveGame.C_InlinedAssets(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='52'">Assets/Game/SaveGame.cs:52</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [c.inlined.assets] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/ProbeLibAssets/ProbeLib.cs|144|-1|MonoScript => library (Assets/ProbeLibAssets/ProbeLib.cs:144)
+
+### d.mono.rel.nostack — d NoStacktrace + '(at Assets/..:N)' line — lib File
+call site: Assets/Game/SaveGame.cs:55   creation site: Assets/Game/SaveGame.cs:29
+entry.file=./Runtime/Export/Debug/Debug.bindings.h line=35 column=-1 mode=0x844100 (ScriptingError|MayIgnoreLineNumber|DontExtractStacktrace|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=87
+entry.message (raw, as stored):
+    [d.mono.rel.nostack] Save.Corrupt
+    Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+    
+displayed in the detail pane, strip flag off:
+    [d.mono.rel.nostack] Save.Corrupt
+    Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+    
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [d.mono.rel.nostack] Save.Corrupt\nGame.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+logMessageReceived stackTrace: 
+double-click: CodeEditor.OpenProject|<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/./Runtime/Export/Debug/Debug.bindings.h|35|-1 => other (./Runtime/Export/Debug/Debug.bindings.h:35)
+
+### d.mono.rel.withstack — d same line, Unity trace kept ([HideInCallstack]) — lib File
+call site: Assets/Game/SaveGame.cs:56   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=56 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=89
+entry.message (raw, as stored):
+    [d.mono.rel.withstack] Save.Corrupt
+    Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+    UnityEngine.Debug.LogFormat(LogType, LogOption, Object, String, Object[])
+    ProbeLib.File.Log.WithStacktraceHidden(String, Object)
+    Game.SaveGame.D_WithStacktrace(String, Object) in Assets/Game/SaveGame.cs:line 56
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [d.mono.rel.withstack] Save.Corrupt
+    Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+    UnityEngine.Debug.LogFormat(LogType, LogOption, Object, String, Object[])
+    ProbeLib.File.Log.WithStacktraceHidden(String, Object)
+    Game.SaveGame.D_WithStacktrace(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='56'">Assets/Game/SaveGame.cs:56</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [d.mono.rel.withstack] Save.Corrupt\nGame.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|56|-1|MonoScript => call site (Assets/Game/SaveGame.cs:56)
+
+### d.mono.abs.nostack — d NoStacktrace + '(at /abs/..:N)' line — lib File
+call site: Assets/Game/SaveGame.cs:55   creation site: Assets/Game/SaveGame.cs:29
+entry.file=./Runtime/Export/Debug/Debug.bindings.h line=35 column=-1 mode=0x844100 (ScriptingError|MayIgnoreLineNumber|DontExtractStacktrace|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=209
+entry.message (raw, as stored):
+    [d.mono.abs.nostack] Save.Corrupt
+    Game.SaveGame:Load () (at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29)
+    
+displayed in the detail pane, strip flag off:
+    [d.mono.abs.nostack] Save.Corrupt
+    Game.SaveGame:Load () (at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29)
+    
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [d.mono.abs.nostack] Save.Corrupt\nGame.SaveGame:Load () (at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29)
+logMessageReceived stackTrace: 
+double-click: CodeEditor.OpenProject|<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/./Runtime/Export/Debug/Debug.bindings.h|35|-1 => other (./Runtime/Export/Debug/Debug.bindings.h:35)
+
+### d.mono.pkg.nostack — d NoStacktrace + '(at Packages/..:N)' line — lib File
+call site: Assets/Game/SaveGame.cs:55   creation site: Assets/Game/SaveGame.cs:29
+entry.file=./Runtime/Export/Debug/Debug.bindings.h line=35 column=-1 mode=0x844100 (ScriptingError|MayIgnoreLineNumber|DontExtractStacktrace|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=141
+entry.message (raw, as stored):
+    [d.mono.pkg.nostack] Save.Corrupt
+    ProbeLib.File.Log:Plain (string,UnityEngine.Object) (at Packages/com.probe.lib.file/Runtime/ProbeLib.cs:80)
+    
+displayed in the detail pane, strip flag off:
+    [d.mono.pkg.nostack] Save.Corrupt
+    ProbeLib.File.Log:Plain (string,UnityEngine.Object) (at Packages/com.probe.lib.file/Runtime/ProbeLib.cs:80)
+    
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [d.mono.pkg.nostack] Save.Corrupt\nProbeLib.File.Log:Plain (string,UnityEngine.Object) (at Packages/com.probe.lib.file/Runtime/ProbeLib.cs:80)
+logMessageReceived stackTrace: 
+double-click: CodeEditor.OpenProject|<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/./Runtime/Export/Debug/Debug.bindings.h|35|-1 => other (./Runtime/Export/Debug/Debug.bindings.h:35)
+
+### d.clr.abs.nostack — d NoStacktrace + '   at X() in /abs:line N' — lib File
+call site: Assets/Game/SaveGame.cs:55   creation site: Assets/Game/SaveGame.cs:29
+entry.file=./Runtime/Export/Debug/Debug.bindings.h line=35 column=-1 mode=0x844100 (ScriptingError|MayIgnoreLineNumber|DontExtractStacktrace|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=216
+entry.message (raw, as stored):
+    [d.clr.abs.nostack] Save.Corrupt
+       at Game.SaveGame.Load() in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:line 29
+    
+displayed in the detail pane, strip flag off:
+    [d.clr.abs.nostack] Save.Corrupt
+       at Game.SaveGame.Load() in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:line 29
+    
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [d.clr.abs.nostack] Save.Corrupt\n   at Game.SaveGame.Load() in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:line 29
+logMessageReceived stackTrace: 
+double-click: CodeEditor.OpenProject|<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/./Runtime/Export/Debug/Debug.bindings.h|35|-1 => other (./Runtime/Export/Debug/Debug.bindings.h:35)
+
+### d.clr.rel.nostack — d NoStacktrace + '   at X() in Assets/..:line N' — lib File
+call site: Assets/Game/SaveGame.cs:55   creation site: Assets/Game/SaveGame.cs:29
+entry.file=./Runtime/Export/Debug/Debug.bindings.h line=35 column=-1 mode=0x844100 (ScriptingError|MayIgnoreLineNumber|DontExtractStacktrace|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=94
+entry.message (raw, as stored):
+    [d.clr.rel.nostack] Save.Corrupt
+       at Game.SaveGame.Load() in Assets/Game/SaveGame.cs:line 29
+    
+displayed in the detail pane, strip flag off:
+    [d.clr.rel.nostack] Save.Corrupt
+       at Game.SaveGame.Load() in Assets/Game/SaveGame.cs:line 29
+    
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [d.clr.rel.nostack] Save.Corrupt\n   at Game.SaveGame.Load() in Assets/Game/SaveGame.cs:line 29
+logMessageReceived stackTrace: 
+double-click: CodeEditor.OpenProject|<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/./Runtime/Export/Debug/Debug.bindings.h|35|-1 => other (./Runtime/Export/Debug/Debug.bindings.h:35)
+
+### d.mono.rel.firstline — d NoStacktrace, frame on the first (message) line — lib File
+call site: Assets/Game/SaveGame.cs:55   creation site: Assets/Game/SaveGame.cs:29
+entry.file=./Runtime/Export/Debug/Debug.bindings.h line=35 column=-1 mode=0x844100 (ScriptingError|MayIgnoreLineNumber|DontExtractStacktrace|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=89
+entry.message (raw, as stored):
+    [d.mono.rel.firstline] Save.Corrupt Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+    
+displayed in the detail pane, strip flag off:
+    [d.mono.rel.firstline] Save.Corrupt Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+    
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [d.mono.rel.firstline] Save.Corrupt Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+logMessageReceived stackTrace: 
+double-click: CodeEditor.OpenProject|<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/./Runtime/Export/Debug/Debug.bindings.h|35|-1 => other (./Runtime/Export/Debug/Debug.bindings.h:35)
+
+### e.href.rel — e <a href="Assets/.." line=N> — lib File
+call site: Assets/Game/SaveGame.cs:55   creation site: Assets/Game/SaveGame.cs:29
+entry.file=./Runtime/Export/Debug/Debug.bindings.h line=35 column=-1 mode=0x844100 (ScriptingError|MayIgnoreLineNumber|DontExtractStacktrace|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=100
+entry.message (raw, as stored):
+    [e.href.rel] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>
+    
+displayed in the detail pane, strip flag off:
+    [e.href.rel] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>
+    
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [e.href.rel] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>
+logMessageReceived stackTrace: 
+double-click: CodeEditor.OpenProject|<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/./Runtime/Export/Debug/Debug.bindings.h|35|-1 => other (./Runtime/Export/Debug/Debug.bindings.h:35)
+note: hyperlink click -> OnOpenAsset|Assets/Game/SaveGame.cs|29|-1|MonoScript => creation site (Assets/Game/SaveGame.cs:29) (IsWellFormedUriString=False)
+
+### e.href.abs — e <a href="/abs/.." line=N> — lib File
+call site: Assets/Game/SaveGame.cs:55   creation site: Assets/Game/SaveGame.cs:29
+entry.file=./Runtime/Export/Debug/Debug.bindings.h line=35 column=-1 mode=0x844100 (ScriptingError|MayIgnoreLineNumber|DontExtractStacktrace|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=222
+entry.message (raw, as stored):
+    [e.href.abs] Save.Corrupt <a href="<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>
+    
+displayed in the detail pane, strip flag off:
+    [e.href.abs] Save.Corrupt <a href="<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>
+    
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [e.href.abs] Save.Corrupt <a href="<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>
+logMessageReceived stackTrace: 
+double-click: CodeEditor.OpenProject|<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/./Runtime/Export/Debug/Debug.bindings.h|35|-1 => other (./Runtime/Export/Debug/Debug.bindings.h:35)
+note: hyperlink click -> CodeEditor.OpenProject|<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs|29|-1 => creation site (Assets/Game/SaveGame.cs:29) (IsWellFormedUriString=False)
+
+### e.href.pkg — e <a href="Packages/.." line=N> — lib File
+call site: Assets/Game/SaveGame.cs:55   creation site: Assets/Game/SaveGame.cs:29
+entry.file=./Runtime/Export/Debug/Debug.bindings.h line=35 column=-1 mode=0x844100 (ScriptingError|MayIgnoreLineNumber|DontExtractStacktrace|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=148
+entry.message (raw, as stored):
+    [e.href.pkg] Save.Corrupt <a href="Packages/com.probe.lib.file/Runtime/ProbeLib.cs" line="80">Packages/com.probe.lib.file/Runtime/ProbeLib.cs:80</a>
+    
+displayed in the detail pane, strip flag off:
+    [e.href.pkg] Save.Corrupt <a href="Packages/com.probe.lib.file/Runtime/ProbeLib.cs" line="80">Packages/com.probe.lib.file/Runtime/ProbeLib.cs:80</a>
+    
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [e.href.pkg] Save.Corrupt <a href="Packages/com.probe.lib.file/Runtime/ProbeLib.cs" line="80">Packages/com.probe.lib.file/Runtime/ProbeLib.cs:80</a>
+logMessageReceived stackTrace: 
+double-click: CodeEditor.OpenProject|<REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/./Runtime/Export/Debug/Debug.bindings.h|35|-1 => other (./Runtime/Export/Debug/Debug.bindings.h:35)
+note: hyperlink click -> OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|80|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:80) (IsWellFormedUriString=False)
+
+### e.href.withstack — e <a href> in a normal LogError (trace kept, [HideInCallstack]) — lib File
+call site: Assets/Game/SaveGame.cs:56   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=56 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=106
+entry.message (raw, as stored):
+    [e.href.withstack] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>
+    UnityEngine.Debug.LogFormat(LogType, LogOption, Object, String, Object[])
+    ProbeLib.File.Log.WithStacktraceHidden(String, Object)
+    Game.SaveGame.D_WithStacktrace(String, Object) in Assets/Game/SaveGame.cs:line 56
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [e.href.withstack] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>
+    UnityEngine.Debug.LogFormat(LogType, LogOption, Object, String, Object[])
+    ProbeLib.File.Log.WithStacktraceHidden(String, Object)
+    Game.SaveGame.D_WithStacktrace(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='56'">Assets/Game/SaveGame.cs:56</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [e.href.withstack] Save.Corrupt <a href="Assets/Game/SaveGame.cs" line="29">Assets/Game/SaveGame.cs:29</a>
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|56|-1|MonoScript => call site (Assets/Game/SaveGame.cs:56)
+note: hyperlink click -> OnOpenAsset|Assets/Game/SaveGame.cs|29|-1|MonoScript => creation site (Assets/Game/SaveGame.cs:29) (IsWellFormedUriString=False)
+
+### f.exc.mono — f LogException, StackTrace override (mono format) — lib File
+call site: Assets/Game/SaveGame.cs:59   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=181 column=-1 mode=0xC20100 (ScriptingError|ScriptingException|VisualScriptingError|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=50
+entry.message (raw, as stored):
+    SyntheticTraceException: [f.exc.mono] Save.Corrupt
+    Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+    UnityEngine.Debug.LogException(Exception, Object)
+    ProbeLib.File.Log.Exception(Exception, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 181
+    Game.SaveGame.F_Exception(String, String, Object) in Assets/Game/SaveGame.cs:line 59
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    SyntheticTraceException: [f.exc.mono] Save.Corrupt
+    Game.SaveGame:Load () (at <link="href='Assets/Game/SaveGame.cs' line='29'">Assets/Game/SaveGame.cs:29</link>)
+    UnityEngine.Debug.LogException(Exception, Object)
+    ProbeLib.File.Log.Exception(Exception, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='181'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:181</link>
+    Game.SaveGame.F_Exception(String, String, Object) in <link="href='Assets/Game/SaveGame.cs' line='59'">Assets/Game/SaveGame.cs:59</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: SyntheticTraceException: [f.exc.mono] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|181|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:181)
+
+### f.exc.clr — f LogException, StackTrace override (CoreCLR format) — lib File
+call site: Assets/Game/SaveGame.cs:59   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=181 column=-1 mode=0xC20100 (ScriptingError|ScriptingException|VisualScriptingError|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=49
+entry.message (raw, as stored):
+    SyntheticTraceException: [f.exc.clr] Save.Corrupt
+    Game.SaveGame.Load() in Assets/Game/SaveGame.cs:line 29
+    UnityEngine.Debug.LogException(Exception, Object)
+    ProbeLib.File.Log.Exception(Exception, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 181
+    Game.SaveGame.F_Exception(String, String, Object) in Assets/Game/SaveGame.cs:line 59
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    SyntheticTraceException: [f.exc.clr] Save.Corrupt
+    Game.SaveGame.Load() in <link="href='Assets/Game/SaveGame.cs' line='29'">Assets/Game/SaveGame.cs:29</link>
+    UnityEngine.Debug.LogException(Exception, Object)
+    ProbeLib.File.Log.Exception(Exception, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='181'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:181</link>
+    Game.SaveGame.F_Exception(String, String, Object) in <link="href='Assets/Game/SaveGame.cs' line='59'">Assets/Game/SaveGame.cs:59</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: SyntheticTraceException: [f.exc.clr] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|181|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:181)
+
+### f.exc.mono.hidden — f same, LogException in a [HideInCallstack] method — lib File
+call site: Assets/Game/SaveGame.cs:60   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=60 column=-1 mode=0xC20100 (ScriptingError|ScriptingException|VisualScriptingError|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=57
+entry.message (raw, as stored):
+    SyntheticTraceException: [f.exc.mono.hidden] Save.Corrupt
+    Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+    UnityEngine.Debug.LogException(Exception, Object)
+    ProbeLib.File.Log.ExceptionHidden(Exception, Object)
+    Game.SaveGame.F_ExceptionHidden(String, String, Object) in Assets/Game/SaveGame.cs:line 60
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    SyntheticTraceException: [f.exc.mono.hidden] Save.Corrupt
+    Game.SaveGame:Load () (at <link="href='Assets/Game/SaveGame.cs' line='29'">Assets/Game/SaveGame.cs:29</link>)
+    UnityEngine.Debug.LogException(Exception, Object)
+    ProbeLib.File.Log.ExceptionHidden(Exception, Object)
+    Game.SaveGame.F_ExceptionHidden(String, String, Object) in <link="href='Assets/Game/SaveGame.cs' line='60'">Assets/Game/SaveGame.cs:60</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: SyntheticTraceException: [f.exc.mono.hidden] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|60|-1|MonoScript => call site (Assets/Game/SaveGame.cs:60)
+
+### s.LogIfFailed — scenario: [HideInCallstack] LogIfFailed, error created elsewhere — lib File
+call site: Assets/Game/SaveGame.cs:63   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=63 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=182
+entry.message (raw, as stored):
+    Save.Corrupt
+    (created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.LogIfFailed(ProbeError, Object)
+    Game.SaveGame.S_LogIfFailed(Object) in Assets/Game/SaveGame.cs:line 63
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    Save.Corrupt
+    (created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.LogIfFailed(ProbeError, Object)
+    Game.SaveGame.S_LogIfFailed(Object) in <link="href='Assets/Game/SaveGame.cs' line='63'">Assets/Game/SaveGame.cs:63</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: Save.Corrupt\n(created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|63|-1|MonoScript => call site (Assets/Game/SaveGame.cs:63)
+
+### h.redirect — h [OnOpenAsset] redirect to the creation site — lib File
+call site: Assets/Game/SaveGame.cs:66   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=66 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=182
+entry.message (raw, as stored):
+    Save.Corrupt
+    (created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.LogIfFailedRedirectable(ProbeError, Object, String, Int32)
+    Game.SaveGame.H_Redirectable(Object) in Assets/Game/SaveGame.cs:line 66
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    Save.Corrupt
+    (created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.LogIfFailedRedirectable(ProbeError, Object, String, Int32)
+    Game.SaveGame.H_Redirectable(Object) in <link="href='Assets/Game/SaveGame.cs' line='66'">Assets/Game/SaveGame.cs:66</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: Save.Corrupt\n(created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|29|-1|MonoScript => creation site (Assets/Game/SaveGame.cs:29)
+note: redirect: redirect Assets/Game/SaveGame.cs:66 -> <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29
+
+### h.sameline.other — h redirect active, a different entry logged from the same line — lib File
+call site: Assets/Game/SaveGame.cs:67   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=67 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=31
+entry.message (raw, as stored):
+    [h.sameline.other] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    Game.SaveGame.H_SameLineOther(String, Object) in Assets/Game/SaveGame.cs:line 67
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [h.sameline.other] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    Game.SaveGame.H_SameLineOther(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='67'">Assets/Game/SaveGame.cs:67</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [h.sameline.other] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|29|-1|MonoScript => creation site (Assets/Game/SaveGame.cs:29)
+note: redirect: redirect Assets/Game/SaveGame.cs:67 -> <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29
+
+### i.handler.forwarding — i custom ILogHandler (forwarding) + user Debug.LogError — lib File
+call site: Assets/Game/SaveGame.cs:80   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=80 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=35
+entry.message (raw, as stored):
+    [i.handler.forwarding] Save.Corrupt
+    UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+    ProbeLib.File.ForwardingLogHandler.LogFormat(LogType, Object, String, Object[]) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 257
+    UnityEngine.Debug.LogError(Object, Object)
+    Game.SaveGame.I_UserLogError(String, Object) in Assets/Game/SaveGame.cs:line 80
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [i.handler.forwarding] Save.Corrupt
+    UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+    ProbeLib.File.ForwardingLogHandler.LogFormat(LogType, Object, String, Object[]) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='257'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:257</link>
+    UnityEngine.Debug.LogError(Object, Object)
+    Game.SaveGame.I_UserLogError(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='80'">Assets/Game/SaveGame.cs:80</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [i.handler.forwarding] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|80|-1|MonoScript => call site (Assets/Game/SaveGame.cs:80)
+
+### i.handler.hidden — i custom ILogHandler with [HideInCallstack] + user Debug.LogError — lib File
+call site: Assets/Game/SaveGame.cs:80   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=80 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=31
+entry.message (raw, as stored):
+    [i.handler.hidden] Save.Corrupt
+    UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+    ProbeLib.File.HiddenForwardingLogHandler.LogFormat(LogType, Object, String, Object[])
+    UnityEngine.Debug.LogError(Object, Object)
+    Game.SaveGame.I_UserLogError(String, Object) in Assets/Game/SaveGame.cs:line 80
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [i.handler.hidden] Save.Corrupt
+    UnityEngine.DebugLogHandler.LogFormat(LogType, Object, String, Object[])
+    ProbeLib.File.HiddenForwardingLogHandler.LogFormat(LogType, Object, String, Object[])
+    UnityEngine.Debug.LogError(Object, Object)
+    Game.SaveGame.I_UserLogError(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='80'">Assets/Game/SaveGame.cs:80</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [i.handler.hidden] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|80|-1|MonoScript => call site (Assets/Game/SaveGame.cs:80)
+
+### r.recipe — recipe: [HideInCallstack] LogIfFailed -> hidden Emit -> Debug.LogError + <a href> to the creation site — lib File/Recipe
+call site: Assets/Game/SaveGame.cs:71   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=71 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=109
+entry.message (raw, as stored):
+    Save.Corrupt
+    (created in LoadR at <a href="Assets/Game/SaveGame.cs" line="70">Assets/Game/SaveGame.cs:70</a>)
+    UnityEngine.Debug.LogError(Object, Object)
+    Recipe.ResultLogging.Emit(Error&, Object)
+    Recipe.ResultLogging.LogIfFailed(Result, Object)
+    Game.SaveGame.R_Recipe(Object) in Assets/Game/SaveGame.cs:line 71
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    Save.Corrupt
+    (created in LoadR at <a href="Assets/Game/SaveGame.cs" line="70">Assets/Game/SaveGame.cs:70</a>)
+    UnityEngine.Debug.LogError(Object, Object)
+    Recipe.ResultLogging.Emit(Error&, Object)
+    Recipe.ResultLogging.LogIfFailed(Result, Object)
+    Game.SaveGame.R_Recipe(Object) in <link="href='Assets/Game/SaveGame.cs' line='71'">Assets/Game/SaveGame.cs:71</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: Save.Corrupt\n(created in LoadR at <a href="Assets/Game/SaveGame.cs" line="70">Assets/Game/SaveGame.cs:70</a>)
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|71|-1|MonoScript => call site (Assets/Game/SaveGame.cs:71)
+note: hyperlink click -> OnOpenAsset|Assets/Game/SaveGame.cs|70|-1|MonoScript => creation site (Assets/Game/SaveGame.cs:70) (IsWellFormedUriString=False)
+
+### x.user.logformat — x user code calls Debug.LogFormat(LogType, LogOption.None, ..) — lib -
+call site: Assets/Game/SaveGame.cs:74   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=74 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=31
+entry.message (raw, as stored):
+    [x.user.logformat] Save.Corrupt
+    UnityEngine.Debug.LogFormat(LogType, LogOption, Object, String, Object[])
+    Game.SaveGame.X_UserLogFormat(String, Object) in Assets/Game/SaveGame.cs:line 74
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [x.user.logformat] Save.Corrupt
+    UnityEngine.Debug.LogFormat(LogType, LogOption, Object, String, Object[])
+    Game.SaveGame.X_UserLogFormat(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='74'">Assets/Game/SaveGame.cs:74</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [x.user.logformat] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|74|-1|MonoScript => call site (Assets/Game/SaveGame.cs:74)
+
+### x.lib.logformat.plain — x library (not hidden) calls Debug.LogFormat(LogType, LogOption.None, ..) — lib File
+call site: Assets/Game/SaveGame.cs:75   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=163 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=36
+entry.message (raw, as stored):
+    [x.lib.logformat.plain] Save.Corrupt
+    UnityEngine.Debug.LogFormat(LogType, LogOption, Object, String, Object[])
+    ProbeLib.File.Log.FormatPlain(String, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 163
+    Game.SaveGame.X_LibFormatPlain(String, Object) in Assets/Game/SaveGame.cs:line 75
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [x.lib.logformat.plain] Save.Corrupt
+    UnityEngine.Debug.LogFormat(LogType, LogOption, Object, String, Object[])
+    ProbeLib.File.Log.FormatPlain(String, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='163'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:163</link>
+    Game.SaveGame.X_LibFormatPlain(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='75'">Assets/Game/SaveGame.cs:75</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [x.lib.logformat.plain] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|163|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:163)
+
+### x.lib.logerrorformat.hidden — x [HideInCallstack] library calls Debug.LogErrorFormat — lib File
+call site: Assets/Game/SaveGame.cs:76   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=76 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=42
+entry.message (raw, as stored):
+    [x.lib.logerrorformat.hidden] Save.Corrupt
+    UnityEngine.Debug.LogErrorFormat(Object, String, Object[])
+    ProbeLib.File.Log.ErrorFormatHidden(String, Object)
+    Game.SaveGame.X_LibErrorFormatHidden(String, Object) in Assets/Game/SaveGame.cs:line 76
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [x.lib.logerrorformat.hidden] Save.Corrupt
+    UnityEngine.Debug.LogErrorFormat(Object, String, Object[])
+    ProbeLib.File.Log.ErrorFormatHidden(String, Object)
+    Game.SaveGame.X_LibErrorFormatHidden(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='76'">Assets/Game/SaveGame.cs:76</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [x.lib.logerrorformat.hidden] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|76|-1|MonoScript => call site (Assets/Game/SaveGame.cs:76)
+
+### x.lib.unitylogger.hidden — x [HideInCallstack] library calls Debug.unityLogger.Log — lib File
+call site: Assets/Game/SaveGame.cs:77   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=77 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=39
+entry.message (raw, as stored):
+    [x.lib.unitylogger.hidden] Save.Corrupt
+    UnityEngine.Logger.Log(LogType, Object, Object)
+    ProbeLib.File.Log.LoggerHidden(String, Object)
+    Game.SaveGame.X_LibLoggerHidden(String, Object) in Assets/Game/SaveGame.cs:line 77
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [x.lib.unitylogger.hidden] Save.Corrupt
+    UnityEngine.Logger.Log(LogType, Object, Object)
+    ProbeLib.File.Log.LoggerHidden(String, Object)
+    Game.SaveGame.X_LibLoggerHidden(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='77'">Assets/Game/SaveGame.cs:77</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [x.lib.unitylogger.hidden] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|77|-1|MonoScript => call site (Assets/Game/SaveGame.cs:77)
+
+### x.lib.logerror.hidden.framemsg — x [HideInCallstack] Debug.LogError, message has a '(at ..)' line — lib File
+call site: Assets/Game/SaveGame.cs:42   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=42 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=99
+entry.message (raw, as stored):
+    [x.lib.logerror.hidden.framemsg] Save.Corrupt
+    Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Hidden(String, Object)
+    Game.SaveGame.B_File(String, Object) in Assets/Game/SaveGame.cs:line 42
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [x.lib.logerror.hidden.framemsg] Save.Corrupt
+    Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Hidden(String, Object)
+    Game.SaveGame.B_File(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='42'">Assets/Game/SaveGame.cs:42</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [x.lib.logerror.hidden.framemsg] Save.Corrupt\nGame.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|42|-1|MonoScript => call site (Assets/Game/SaveGame.cs:42)
+
+### x.lib.logerror.plain.framemsg — x Debug.LogError (not hidden), message has a '(at ..)' line — lib File
+call site: Assets/Game/SaveGame.cs:35   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=84 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=98
+entry.message (raw, as stored):
+    [x.lib.logerror.plain.framemsg] Save.Corrupt
+    Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Plain(String, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 84
+    Game.SaveGame.A_File(String, Object) in Assets/Game/SaveGame.cs:line 35
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [x.lib.logerror.plain.framemsg] Save.Corrupt
+    Game.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Plain(String, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='84'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:84</link>
+    Game.SaveGame.A_File(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='35'">Assets/Game/SaveGame.cs:35</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [x.lib.logerror.plain.framemsg] Save.Corrupt\nGame.SaveGame:Load () (at Assets/Game/SaveGame.cs:29)
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|84|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:84)
+
+k.LogCompilerMessage: rows left after LogEntries.Clear(): 1
+k.LogCompilerMessage: GetCountsByType after Clear: errors=1 warnings=0 logs=0; EditorUtility.scriptCompilationFailed=False
+### k.LogCompilerMessage — k internal Debug.LogCompilerMessage(msg, file, line, col, .., instanceId) — lib (reflection)
+call site: Assets/Editor/ConsoleProbe.cs:388   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=29 column=1 mode=0x42800 (ScriptCompileError|StickyError|DontExtractStacktrace) entityId=20781:256 context=20781:256 callstackTextStartUTF16=35
+entry.message (raw, as stored):
+    [k.LogCompilerMessage] Save.Corrupt
+    
+displayed in the detail pane, strip flag off:
+    [k.LogCompilerMessage] Save.Corrupt
+    
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [k.LogCompilerMessage] Save.Corrupt
+logMessageReceived stackTrace: 
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|29|1|MonoScript => creation site (Assets/Game/SaveGame.cs:29)
+
+### k.AddMessageWithDoubleClickCallback — k internal LogEntries.AddMessageWithDoubleClickCallback + ConsoleWindow.entryWithManagedCallbackDoubleClicked — lib (reflection)
+call site: Assets/Editor/ConsoleProbe.cs:390   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=0 column=0 mode=0x100 (ScriptingError) entityId=20781:256 context=20781:256 callstackTextStartUTF16=50
+entry.message (raw, as stored):
+    [k.AddMessageWithDoubleClickCallback] Save.Corrupt
+displayed in the detail pane, strip flag off:
+    [k.AddMessageWithDoubleClickCallback] Save.Corrupt
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: (null)
+logMessageReceived stackTrace: (null)
+double-click: managedCallback|Assets/Game/SaveGame.cs:0 msg=[k.AddMessageWithDoubleClickCallback] Save.Corrupt => managed callback
+
+### a.file+strip (strip flag on) — a Debug.LogError in library — lib File
+call site: Assets/Game/SaveGame.cs:35   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=84 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=21
+entry.message (raw, as stored):
+    [a.file] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Plain(String, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 84
+    Game.SaveGame.A_File(String, Object) in Assets/Game/SaveGame.cs:line 35
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [a.file] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Plain(String, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='84'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:84</link>
+    Game.SaveGame.A_File(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='35'">Assets/Game/SaveGame.cs:35</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [a.file] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|84|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:84)
+
+### b.assets+strip (strip flag on) — b [HideInCallstack] — lib Assets
+call site: Assets/Game/SaveGame.cs:40   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=40 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=23
+entry.message (raw, as stored):
+    [b.assets] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Assets.Log.Hidden(String, Object)
+    Game.SaveGame.B_Assets(String, Object) in Assets/Game/SaveGame.cs:line 40
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [b.assets] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Assets.Log.Hidden(String, Object)
+    Game.SaveGame.B_Assets(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='40'">Assets/Game/SaveGame.cs:40</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [b.assets] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|40|-1|MonoScript => call site (Assets/Game/SaveGame.cs:40)
+
+### b.embedded+strip (strip flag on) — b [HideInCallstack] — lib Embedded
+call site: Assets/Game/SaveGame.cs:41   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=41 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=25
+entry.message (raw, as stored):
+    [b.embedded] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Embedded.Log.Hidden(String, Object)
+    Game.SaveGame.B_Embedded(String, Object) in Assets/Game/SaveGame.cs:line 41
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [b.embedded] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Embedded.Log.Hidden(String, Object)
+    Game.SaveGame.B_Embedded(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='41'">Assets/Game/SaveGame.cs:41</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [b.embedded] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|41|-1|MonoScript => call site (Assets/Game/SaveGame.cs:41)
+
+### b.file+strip (strip flag on) — b [HideInCallstack] — lib File
+call site: Assets/Game/SaveGame.cs:42   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=42 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=21
+entry.message (raw, as stored):
+    [b.file] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Hidden(String, Object)
+    Game.SaveGame.B_File(String, Object) in Assets/Game/SaveGame.cs:line 42
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [b.file] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.Hidden(String, Object)
+    Game.SaveGame.B_File(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='42'">Assets/Game/SaveGame.cs:42</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [b.file] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|42|-1|MonoScript => call site (Assets/Game/SaveGame.cs:42)
+
+### b.cache+strip (strip flag on) — b [HideInCallstack] — lib Cache
+call site: Assets/Game/SaveGame.cs:43   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=43 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=22
+entry.message (raw, as stored):
+    [b.cache] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Cache.Log.Hidden(String, Object)
+    Game.SaveGame.B_Cache(String, Object) in Assets/Game/SaveGame.cs:line 43
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [b.cache] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.Cache.Log.Hidden(String, Object)
+    Game.SaveGame.B_Cache(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='43'">Assets/Game/SaveGame.cs:43</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [b.cache] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|43|-1|MonoScript => call site (Assets/Game/SaveGame.cs:43)
+
+### b.nested+strip (strip flag on) — b [HideInCallstack] on two library frames — lib File
+call site: Assets/Game/SaveGame.cs:44   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=44 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=23
+entry.message (raw, as stored):
+    [b.nested] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.HiddenInner(String, Object)
+    ProbeLib.File.Log.HiddenNested(String, Object)
+    Game.SaveGame.B_Nested(String, Object) in Assets/Game/SaveGame.cs:line 44
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [b.nested] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.HiddenInner(String, Object)
+    ProbeLib.File.Log.HiddenNested(String, Object)
+    Game.SaveGame.B_Nested(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='44'">Assets/Game/SaveGame.cs:44</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [b.nested] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|44|-1|MonoScript => call site (Assets/Game/SaveGame.cs:44)
+
+### b.outeronly+strip (strip flag on) — b [HideInCallstack] on the public method only — lib File
+call site: Assets/Game/SaveGame.cs:45   creation site: Assets/Game/SaveGame.cs:29
+entry.file=<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs line=116 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=26
+entry.message (raw, as stored):
+    [b.outeronly] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.NotHiddenInner(String, Object) in <REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:line 116
+    ProbeLib.File.Log.HiddenOuterOnly(String, Object)
+    Game.SaveGame.B_OuterOnly(String, Object) in Assets/Game/SaveGame.cs:line 45
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    [b.outeronly] Save.Corrupt
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.NotHiddenInner(String, Object) in <link="href='<REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs' line='116'"><REPO>/docs/design/2.0/experiments/console-integration/work-u7/pkgsrc-u7/com.probe.lib.file/Runtime/ProbeLib.cs:116</link>
+    ProbeLib.File.Log.HiddenOuterOnly(String, Object)
+    Game.SaveGame.B_OuterOnly(String, Object) in <link="href='Assets/Game/SaveGame.cs' line='45'">Assets/Game/SaveGame.cs:45</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: [b.outeronly] Save.Corrupt
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Packages/com.probe.lib.file/Runtime/ProbeLib.cs|116|-1|MonoScript => library (Packages/com.probe.lib.file/Runtime/ProbeLib.cs:116)
+
+### s.LogIfFailed+strip (strip flag on) — scenario: [HideInCallstack] LogIfFailed, error created elsewhere — lib File
+call site: Assets/Game/SaveGame.cs:63   creation site: Assets/Game/SaveGame.cs:29
+entry.file=Assets/Game/SaveGame.cs line=63 column=-1 mode=0x804100 (ScriptingError|MayIgnoreLineNumber|0x800000) entityId=20781:256 context=20781:256 callstackTextStartUTF16=182
+entry.message (raw, as stored):
+    Save.Corrupt
+    (created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.LogIfFailed(ProbeError, Object)
+    Game.SaveGame.S_LogIfFailed(Object) in Assets/Game/SaveGame.cs:line 63
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag off:
+    Save.Corrupt
+    (created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+    UnityEngine.Debug.LogError(Object, Object)
+    ProbeLib.File.Log.LogIfFailed(ProbeError, Object)
+    Game.SaveGame.S_LogIfFailed(Object) in <link="href='Assets/Game/SaveGame.cs' line='63'">Assets/Game/SaveGame.cs:63</link>
+    
+    ... 5 probe-harness frame(s) below omitted
+displayed in the detail pane, strip flag on: same as strip flag off
+logMessageReceived condition: Save.Corrupt\n(created at <REPO>/docs/design/2.0/experiments/console-integration/work-u7/u7/Assets/Game/SaveGame.cs:29 in Load)
+logMessageReceived stackTrace: (= stack part of the stored message)
+double-click: OnOpenAsset|Assets/Game/SaveGame.cs|63|-1|MonoScript => call site (Assets/Game/SaveGame.cs:63)
+

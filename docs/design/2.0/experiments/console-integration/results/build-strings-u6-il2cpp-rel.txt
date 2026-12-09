@@ -1,0 +1,16 @@
+# u6-il2cpp-rel: strings ending in .cs found in the player (2026-12-08)
+## global-metadata.dat (2563200 bytes)
+   1 ./Library/PackageCache/com.probe.lib.cache@c70d781f8110/Runtime/ProbeLib.cs
+   1 ./Packages/com.probe.lib.embedded/Runtime/ProbeLib.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work/pkgsrc-u6/com.probe.lib.file/Runtime/ProbeLib.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/Probe/Bench.cs
+   1 <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/ProbeLibAssets/ProbeLib.cs
+   1 Assets/Game/SaveGame.cs
+   1 Assets/ProbeLibMapped/ProbeLib.cs
+## any file in the bundle containing the build machine path (<REPO>): file, occurrences, first strings
+Contents/Resources/Data/il2cpp_data/Metadata/global-metadata.dat	1
+    <REPO>/docs/design/2.0/experiments/console-integration/work/pkgsrc-u6/com.probe.lib.file/Runtime/ProbeLib.cs
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/Game/SaveGame.cs
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/Probe/Bench.cs
+    <REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/ProbeLibAssets/ProbeLib.cs

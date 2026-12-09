@@ -49,12 +49,15 @@ Focuses on **explicitly handling success/failure** without throwing exceptions a
     - [Key Maybe Methods](#2-key-maybe-methods)
     - [Collection Helpers](#3-collection-helpers)
     - [LINQ Integration](#4-linq-integration)
+    - [Unity Object Liveness (Destroyed Objects)](#5-unity-object-liveness-destroyed-objects)
 9. [Async Support](#async-support)
     - [NOPE_UNITASK or NOPE_AWAITABLE](#nope_unitask-or-nope_awaitable)
     - [Sync ↔ Async bridging](#sync--async-bridging)
-10. [Usage Examples](#usage-examples)
-11. [API Reference](#api-reference)
-12. [License](#license)
+10. [Unity Adapters: UnityWebRequest and JsonUtility](#unity-adapters-unitywebrequest-and-jsonutility)
+11. [Analyzers](#analyzers)
+12. [Usage Examples](#usage-examples)
+13. [API Reference](#api-reference)
+14. [License](#license)
 
 ---
 
@@ -91,22 +94,24 @@ The following performance measurements were taken in an environment where the NO
      }
    }
    ```
-   To specify a version, use:
+   Without a tag you get the latest commit of `main`, which is always the latest release. Unity pins the commit it installed in `Packages/packages-lock.json`, so a newer release arrives only when you update the package.
+
+   To specify a version, append its tag. Tags have a `v` prefix (`#v1.5.0`, not `#1.5.0`); every version is listed under [Releases](https://github.com/kwan3854/Unity-NOPE/releases):
    ```json
     {
       "dependencies": {
-        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2"
+        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0"
       }
     }
    ```
 2. **Unity Package Manager (Git)**:
     1) `Window → Package Manager`
     2) “+” → “Add package from git URL…”
-    3) Paste `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE` to specify a version, append version tag like `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2`.
+    3) Paste `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE`. To specify a version, append its tag, like `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0`.
 
 3. **OpenUPM**:  
    On CLI, `openupm add com.kwanjoong.nope`.
-3. **Manual Download**:  
+4. **Manual Download**:  
    Clone or download, then place in `Packages/` or `Assets/Plugins`.
 
 > [!NOTE] 
@@ -727,6 +732,49 @@ var query =
 
 This detailed explanation should now be on par with the `Result<T,E>` section.
 
+### 5) Unity Object Liveness (Destroyed Objects)
+
+In Unity, a destroyed `UnityEngine.Object` still holds a non-null C# wrapper reference ("fake null"). For backward compatibility in 1.x, `Maybe<T>.From(destroyedObject)` and `Maybe<T>` equality do not treat a destroyed Unity object as `None`.
+
+When holding a `UnityEngine.Object` (or an interface / `object` whose runtime value may be a `UnityEngine.Object`), use the opt-in liveness helpers:
+
+- **`Maybe<T>.FromAlive(value)`** (in `NOPE.Runtime.Core.Maybe`) — returns `Maybe<T>.None` when `value` is `null` or a destroyed `UnityEngine.Object`; otherwise `Maybe<T>.From(value)`.
+- **`maybe.WhereAlive()`** (in opt-in namespace **`NOPE.Runtime.UnityKit`**) — checks liveness at call time and returns `Maybe<T>.None` if `maybe` is `None` or its value has been destroyed; otherwise returns `maybe`. Also has `UniTask<Maybe<T>>` (`NOPE_UNITASK`) and `Awaitable<Maybe<T>>` (`NOPE_AWAITABLE`) overloads for values that may be destroyed across an `await` boundary.
+- **`maybe.TryGetAlive(out T value)`** (in opt-in namespace **`NOPE.Runtime.UnityKit`**) — checks liveness at call time; returns `true` and outputs `value` when alive, or `false` with `value = default` when `None` or destroyed.
+
+Import `using NOPE.Runtime.UnityKit;` to opt into `WhereAlive` and `TryGetAlive`. Keeping the extensions in `NOPE.Runtime.UnityKit` ensures existing code that imports only `NOPE.Runtime.Core.Maybe` alongside project-defined `WhereAlive` / `TryGetAlive` extensions never hits `CS0121` or silent rebinding, and avoids shadowing the root `Unity.*` namespace inside `NOPE.Runtime.*`.
+
+```csharp
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.UnityKit; // opt-in for WhereAlive and TryGetAlive
+
+// Guard style in Update / LateUpdate (zero allocation, checked at each call):
+private Maybe<Transform> _target;
+
+void LateUpdate()
+{
+    if (_target.TryGetAlive(out var target))
+        transform.LookAt(target);
+}
+
+// Creation and functional chaining:
+Maybe<ITarget> enemy = Maybe<ITarget>.FromAlive(enemyBehaviour);
+Vector3 pos = _target
+    .WhereAlive()
+    .Map(t => t.position)
+    .GetValueOrDefault(Vector3.zero);
+
+// Async chain (NOPE_UNITASK / NOPE_AWAITABLE):
+Maybe<Transform> live = await FindTargetAsync().WhereAlive();
+```
+
+Notes:
+- **Main thread:** Call `FromAlive`, `WhereAlive`, and `TryGetAlive` on the Unity main thread when holding a `UnityEngine.Object` (just like any `UnityEngine.Object` access). In the Unity Editor (seen on 6000.0 and 6000.3), Unity's `== null` check throws `InvalidOperationException` off the main thread for destroyed non-script objects such as `GameObject` or `Transform`. Async `WhereAlive()` does **not** switch threads: it checks liveness on whichever thread completes the receiver, so switch back to the main thread before calling `WhereAlive()` if your upstream task completes on a background thread.
+- Liveness is checked on every call without caching, so `Object.Destroy(obj)` remains alive during the current frame and becomes `None` on the next frame (while `Object.DestroyImmediate(obj)` becomes `None` immediately).
+- Works for `T : UnityEngine.Object`, interfaces, and `object` without invoking user `Equals(null)` overrides.
+- `Maybe<T>.From` and `Maybe<T>` equality (`==`, `Equals`, `GetHashCode`) remain unchanged; equality and hash follow liveness on the `Maybe<T>` returned by `FromAlive` or `WhereAlive` (`maybe.WhereAlive() == Maybe<T>.None`).
+- Outside Unity (`!UNITY_5_3_OR_NEWER`), every non-null value is treated as alive and the core stays engine-free. If you embed NOPE's runtime sources inside a custom Unity `.asmdef` with `"noEngineReferences": true`, omit `Maybe.Alive.cs` and `MaybeAliveExtensions.cs`, and also the Unity adapters `Runtime/Core/Unity/NopeJson.cs` and `NopeWebRequest*.cs` (or drop the `versionDefines` for `com.unity.modules.unitywebrequest` and `com.unity.modules.jsonserialize`), because the adapters use `UnityEngine` whenever those modules are present.
+
 ---
 
 ## Async Support
@@ -746,6 +794,23 @@ Defining `NOPE_UNITASK` and `NOPE_AWAITABLE` together is supported. Many async o
 
 On a task receiver the backend is already chosen, so `async` lambdas compile as usual: `uniTaskResult.Map(async x => await LoadAsync(x))` binds to the `UniTask` overload.
 
+What binds where, with both defines (#159). Measured with the compilers of Unity 6000.0.85f2 (Roslyn 4.3.1) and of the .NET SDK at C# 9, which print the same messages; the Unity 7 alpha's compiler (7000.0.0a23, Roslyn 5.6.0) reports the same 37 locations at C# 9 and at its default C# 14. [`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs) holds 563 call sites of every callback-taking async operator family, for the rows and receivers of this table: 526 that compile, each pinned to the overload it binds to, and the 37 that are CS0121. CI compiles it and checks both:
+
+| Argument | On a plain `Result<T, E>`, `Maybe<T>` or sequence, or a static factory | On `UniTask<Result<T, E>>`, `UniTask<Maybe<T>>`, ... | On `Awaitable<Result<T, E>>`, `Awaitable<Maybe<T>>`, ... |
+|---|---|---|---|
+| `async x => ...` | **CS0121** | `UniTask` overload | `Awaitable` overload |
+| a method group, `LoadAsync` | the flavour `LoadAsync` returns | `UniTask` overload ¹ | `Awaitable` overload ¹ |
+| a lambda that returns a task without `async`, `x => LoadAsync(x)` | the flavour it returns | `UniTask` overload ¹ | `Awaitable` overload ¹ |
+| a synchronous lambda, `x => x + 1` | the synchronous overload | `UniTask` overload | `Awaitable` overload |
+
+¹ When it returns the receiver's flavour. A callback of the other flavour is never ambiguous, with one define or two, but it does not reach an async overload either: `uniTaskResult.Map(x => LoadAwaitable(x))` binds to the synchronous `Map` and returns `UniTask<Result<Awaitable<T>, E>>`, `uniTaskResult.Tap(x => SaveAwaitable(x))` binds to `Tap(Action<T>)` and never awaits the `Awaitable`, and `Bind` does not compile. The calls of this footnote were measured once (56 bind to a synchronous overload, 84 do not compile) and are not in the call-site file: CI does not check them.
+
+With two callbacks (`Match`, `SelectMany`), one `async` lambda is enough when the other callback is synchronous or is also an untyped `async` lambda: `result.Match(async x => await LoadAsync(x), e => "")` is CS0121 too. When the other callback already names a flavour (a method group, or a lambda that returns a task without `async`), the call binds to that flavour and compiles: with `UniTask<string> FallbackAsync(string error)`, `result.Match(async x => await LoadAsync(x), FallbackAsync)` binds to `UniTask`. A CS0121 names both candidates, for example:
+
+```
+error CS0121: The call is ambiguous between the following methods or properties: 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)' and 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>)'
+```
+
 In the ambiguous cases, give the compiler the return type in one of these ways:
 
 ```csharp
@@ -755,6 +820,8 @@ result.Map(x => LoadAsync(x));                         // OK: the lambda returns
 result.Map(LoadAsync);                                 // OK: method group
 result.Map((Func<int, UniTask<string>>)(async x =>     // OK: explicit delegate type
     await LoadAsync(x)));
+Func<int, UniTask<string>> load = async x => await LoadAsync(x);
+result.Map(load);                                      // OK: a typed local (or a local function)
 ```
 
 With only one of the two defines, `async` lambdas work as usual. NOPE never defines `NOPE_AWAITABLE` for you.
@@ -773,6 +840,146 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 ```
 
 So you can seamlessly chain a synchronous step into an async step. Similarly, we have **asyncResult + sync transform** overloads.
+
+---
+
+## Unity Adapters: UnityWebRequest and JsonUtility
+
+`NOPE.Runtime.UnityKit` returns the failures of `UnityWebRequest` and `JsonUtility` as a `Result` with one error type, `NopeError` (`Kind`, `Message`, `ResponseCode`), so a download and its parsing chain with a plain `Bind`:
+
+```csharp
+using NOPE.Runtime.UnityKit;
+
+Result<SaveData, NopeError> save = await NopeWebRequest.GetTextUniTask(url, ct)   // or GetTextAwaitable
+    .Bind(json => NopeJson.FromJson<SaveData>(json));
+
+if (save.IsFailure && save.Error.Kind == NopeErrorKind.ProtocolError && save.Error.ResponseCode == 404)
+    { /* not found */ }
+```
+
+| API | Success | Failure (`NopeErrorKind`) |
+|---|---|---|
+| `NopeWebRequest.GetTextUniTask` / `GetBytesUniTask` (`…Awaitable`) | the body (`""` or an empty array when there is none, never `null`) | `ConnectionError`, `ProtocolError` (with `ResponseCode`) |
+| `NopeWebRequest.SendUniTask(request)` (`SendAwaitable`) | the same request, to read its handler | `ConnectionError`, `ProtocolError`, `DataProcessingError` |
+| `request.ToResult()` (after `yield return request.SendWebRequest()`) | the same request | as above |
+| `NopeJson.FromJson<T>(json)`, `NopeJson.FromJsonOverwrite(json, obj)` | the object | `EmptyJson` (`null`, `""` or white space), `InvalidJson` (with `JsonUtility`'s message) |
+
+**Headers, POST, a timeout, or the server's error body: use `Send*`.** `GetText*` / `GetBytes*` dispose their request, so after a `ProtocolError` the body and headers of the response are gone. With `Send*` the request is yours and stays readable after a failure:
+
+```csharp
+using (var request = UnityWebRequest.Post(url, json, "application/json"))
+{
+    request.SetRequestHeader("Authorization", "Bearer " + token);
+    request.timeout = 10; // seconds; a timeout is a ConnectionError
+
+    var sent = await NopeWebRequest.SendUniTask(request, ct);   // or SendAwaitable
+    if (sent.IsFailure && sent.Error.Kind == NopeErrorKind.ProtocolError)
+    {
+        string errorBody = request.downloadHandler.text;           // e.g. the server's JSON error
+        string retryAfter = request.GetResponseHeader("Retry-After");
+    }
+
+    Result<Reply, NopeError> reply = sent.Bind(r => NopeJson.FromJson<Reply>(r.downloadHandler.text));
+}
+```
+
+- **Ownership.** `GetText*` / `GetBytes*` create the request and always dispose it. `Send*` and `ToResult` never dispose: the request is yours (`using`). Do not dispose it while `Send*` is pending; cancel instead.
+- **Cancellation is not a failure.** A cancelled token aborts the request and throws `OperationCanceledException`; it never becomes a `NopeError`. A token cancelled on another thread (`CancelAfter`) aborts on the main thread. The exception arrives when Unity has completed the aborted request, not at the moment of the cancellation.
+- **Bugs stay exceptions**: a `null` url, request or object, a request sent twice, `ToResult` before the request finished.
+- **Unity's own exceptions pass through.** `UnityWebRequest.Get` throws `UriFormatException` for a URL it cannot parse (`"http://"`, `"http://[bad"`), and sending plain `http://` to a host that is not a loopback address throws `InvalidOperationException` ("Insecure connection not allowed") unless *Player Settings › Allow downloads over HTTP* permits it. Other malformed URLs (`""`, `"not a url"`) come back as `ConnectionError`. A URL from remote configuration is data: check it with `Uri.TryCreate` before the call.
+- **`Success` is what Unity reports.** `DataProcessingError` comes from handlers that decode (AssetBundle, texture, audio) and get data they cannot decode; `GetText*` / `GetBytes*` use a buffer and never return it. A `DownloadHandlerScript` whose `ReceiveData` returns `false` ends in `Success` on Unity 2022.3 and 6000.0 (`DataProcessingError` from 6000.6 on), so such a handler must keep its own failure state. `ConnectionError` also covers too many redirects ("Redirect limit exceeded", with the last 3xx code in `ResponseCode`).
+- **JSON.** White space alone is `EmptyJson`, as `""` is. One leading byte order mark (U+FEFF) is ignored: `downloadHandler.text` keeps it when a body starts with a UTF-8 BOM, and `JsonUtility` would reject it. A type `JsonUtility` cannot create (a `UnityEngine.Object` such as a `MonoBehaviour` or `ScriptableObject`, an abstract class, an interface) is `InvalidJson` for every text: a bug the first test of the call shows, so do not treat every `InvalidJson` as a corrupt file without that test. A type it does not fill (`int`, `List<T>`, `Dictionary<,>`) is a success with an empty or default value, and a member of the wrong type is not reported (a string for an `int` field leaves 0): validate the content with `Ensure` or `Bind`.
+- **Namespace.** Everything here, the types and the `ToResult` extension, is in the opt-in namespace `NOPE.Runtime.UnityKit`; `NOPE.Runtime.Core.Result` and `NOPE.Runtime.Core.Maybe` get no new extension methods. A `ToResult(this UnityWebRequest)` of your own keeps working: a file that does not import `NOPE.Runtime.UnityKit` is unaffected, and a helper in the caller's own namespace wins even when it does. A file that imports both `NOPE.Runtime.UnityKit` and another namespace with such a helper gets CS0121; qualify the call or drop one import. The last segment is `UnityKit`, not `Unity`, so that `Unity.Collections` or `Unity.Mathematics` still resolve in code whose namespace is under `NOPE.Runtime`.
+- **Where it compiles.** The adapters are part of the `NOPE.Runtime` assembly (no new assembly reference). `NopeError` and the synchronous adapters need no define; the request methods exist for `NOPE_UNITASK` (`…UniTask`) and `NOPE_AWAITABLE` (`…Awaitable`). A project that disabled the built-in module `com.unity.modules.unitywebrequest` or `com.unity.modules.jsonserialize` still compiles, without that adapter.
+- **Cost when you do not use them.** They are compiled into every project with those modules, so an IL2CPP build that never calls them still carries them: about +50 KB of code at *Minimal* managed stripping (Unity's IL2CPP default), and up to about +150 KB with `NOPE_AWAITABLE` (+83 KB and +150 KB in two measured projects; macOS arm64, Unity 6000.0). At *High* stripping they leave no code: `GameAssembly` has the same size, to the byte, with and without them. Not measured: the UniTask flavor, and the native engine modules (`UnityWebRequest`, `JSONSerialize`) that *Strip Engine Code* removes on iOS, Android or WebGL (no build support for them was installed); `NOPE.Runtime` refers to them while the modules are enabled.
+- **Cost when you use them.** No allocation of the adapter's own on the success path: `ToResult` and `NopeError` allocate nothing, and a request allocates only what Unity allocates for it.
+
+Design and the full behavior: [docs/design/09-unity-adapters.md](docs/design/09-unity-adapters.md), [behavior contract, section 13](docs/testing/behavior-contract.md#13-unity-adapters-added-in-147).
+
+---
+
+## Analyzers
+
+The package ships two Roslyn analyzers (`Runtime/Analyzers/NOPE.Analyzers.dll`). There is nothing to install: Unity runs them in the assemblies that reference `NOPE.Runtime`, on Unity 2022.3, 6000.0, 6000.6 and the Unity 7 alpha. `NOPE.Runtime` is auto-referenced, so these are `Assembly-CSharp` and every assembly whose `.asmdef` references `NOPE.Runtime`. An assembly that does not reference `NOPE.Runtime` is never reported in, and the DLL is not copied into a player build.
+
+| Rule | Default | What it reports |
+|---|---|---|
+| `NOPE001` | Warning | A statement drops a `Result<T, E>`, so a failure would vanish. Also when the result is inside a `Task`, `ValueTask`, `UniTask` or `Awaitable`, awaited or not. |
+| `NOPE002` | Off | A `catch (Exception)` or a `catch` without a type follows a `try` block that awaits. Cancelling the awaited operation throws `OperationCanceledException`, and this catch handles it like any failure. |
+
+```csharp
+Save(data);                         // NOPE001
+await SaveAsync(data);              // NOPE001
+store?.Save(data);                  // NOPE001
+button.onClick.AddListener(() => Save(data));   // NOPE001: the handler drops the result
+
+_ = Save(data);                     // fine: the discard is explicit
+return Save(data);                  // fine
+Log(Save(data));                    // fine: an argument
+Save(data).Match(ok => 1, e => 0);  // fine: the chain ends in a value that is not a Result
+
+try { await LoadAsync(token); }
+catch (Exception e) { return e.Message; }   // NOPE002: a cancelled load is now a failure
+
+try { await LoadAsync(token); }
+catch (Exception e) { throw new LoadException(e); }   // NOPE002: a failure for the caller too
+
+try { await LoadAsync(token); }
+catch (OperationCanceledException) { throw; }
+catch (Exception e) { return e.Message; }   // fine
+
+try { await LoadAsync(token); }
+catch (Exception e) when (!(e is OperationCanceledException)) { return e.Message; }   // fine
+
+try { await LoadAsync(token); }
+catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+catch (Exception e) { return e.Message; }   // fine: a timeout is a failure here, on purpose
+```
+
+**Not reported, on purpose.**
+
+- `NOPE001`: `_ = call`, an assignment, a `return`, an argument, and a chain whose last call returns something else (`Match`, `TryGetValue`, ...). A lambda that becomes an expression tree, as in `mock.Verify(s => s.Save())`: nothing runs there, and `_ =` does not compile in one. A lambda that NUnit takes as a test delegate, as in `Assert.Throws(() => Save())`.
+- `NOPE002`: a catch with any `when` filter; a catch after an earlier clause that takes every `OperationCanceledException` (a `catch (OperationCanceledException)` without a filter, `catch (Exception e) when (e is OperationCanceledException)`, or UniTask's `when (e.IsOperationCanceledException())`); a catch after `catch (OperationCanceledException) when (token.IsCancellationRequested)` or another filter of that clause on a `CancellationToken`, which is how code tells its own cancellation from a timeout; a catch block that rethrows (`throw;`, `throw e;`, a throw of an `OperationCanceledException`, `ExceptionDispatchInfo.Capture(e).Throw()`, also inside a `try`/`finally` of the block), or that looks at cancellation (`OperationCanceledException`, `IsCancellationRequested`, `ThrowIfCancellationRequested`, UniTask's `IsOperationCanceledException()`); a `try` block without an `await` of its own, or whose only awaits are of UniTask's `SuppressCancellationThrow()`, which returns a cancellation as a value; a narrower catch such as `catch (IOException)`.
+
+**Known gaps.**
+
+- `NOPE001` loses a result once its task is used as a task without a value: `Task t = SaveAsync(); await t;`, a method `Task Run() => SaveAsync();`, `Func<Task> f = () => SaveAsync();`, `await SaveUniTask().AsUniTask();`. It does not look inside another value either: a tuple, an array, `Task.WhenAll(...)`, `SuppressCancellationThrow()`, a `Maybe<Result<T, E>>`. `Maybe<T>` and the result types of other libraries are not covered.
+- `NOPE001` reports `await Task.WhenAny(a, b);` for tasks of results, because the statement drops the task that finished first. Write `_ = await Task.WhenAny(a, b);` when the tasks are read afterwards.
+- `NOPE002` looks at the catch of everything only: `catch (SystemException)` swallows cancellation too and is not reported. It does not judge conditions: `if (e is IOException) throw;` counts as a rethrow. It trusts a filter on a token: after `catch (OperationCanceledException) when (token.IsCancellationRequested)`, the cancellations of other tokens reach the catch of everything without a report. An `await` inside a nested `try` that handles cancellation itself still counts as an `await` of the outer `try`.
+
+**Severity.** `NOPE001` is a warning: the Unity Console shows it, and by itself it does not stop a compile.
+
+> **If your project turns warnings into errors, an ignored result now fails the compile.** That is the case with `-warnaserror+` in a `csc.rsp`, and with a `.globalconfig` that raises every analyzer diagnostic (`dotnet_analyzer_diagnostic.severity = error`). Handle the result, discard it with `_ =`, or lower the rule to `Info` with one line.
+
+In a ruleset (`Assets/Default.ruleset`), the line is `<Rule Id="NOPE001" Action="Info" />`:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<RuleSet Name="NOPE" ToolsVersion="15.0">
+  <Rules AnalyzerId="NOPE.Analyzers" RuleNamespace="NOPE.Analyzers">
+    <Rule Id="NOPE001" Action="Info" />
+  </Rules>
+</RuleSet>
+```
+
+In a `.globalconfig` (`Assets/Default.globalconfig`), it is `dotnet_diagnostic.NOPE001.severity = suggestion`:
+
+```ini
+is_global = true
+dotnet_diagnostic.NOPE001.severity = suggestion
+```
+
+The `.globalconfig` line needs a compiler from Roslyn 3.11 on: from there, a line that names a rule wins over `dotnet_analyzer_diagnostic.severity`. Every Unity version that CI tests brings one: Roslyn 4.3.1 in Unity 2022.3.62f2 and 6000.0.85f2, 4.10.0 in 6000.6.12f1, 5.6.0 in the Unity 7 alpha. With Roslyn 3.8 or 3.9 the line for every analyzer wins and the ignored result stays an error; there, use the ruleset line or `-nowarn:NOPE001` in a `csc.rsp`. Those two, `dotnet_analyzer_diagnostic.category-NOPE.severity` and the per-site suppressions below work on every compiler.
+
+`NOPE002` is off. It would reach every `catch (Exception)` after an `await` in `Assembly-CSharp` and in every assembly that references NOPE, so a project turns it on when it wants it: `<Rule Id="NOPE002" Action="Warning" />` in the ruleset, or `dotnet_diagnostic.NOPE002.severity = warning` in the `.globalconfig`. Only a line that names `NOPE002` turns it on. `-warnaserror+`, `dotnet_analyzer_diagnostic.severity` and `dotnet_analyzer_diagnostic.category-<name>.severity` leave it off, whatever they are set to.
+
+- `Assets/Default.ruleset` applies to every assembly of the project. A `.ruleset` next to an `.asmdef` applies to that assembly and replaces `Default.ruleset` there.
+- `Assets/Default.globalconfig` applies to every assembly too, and a `.globalconfig` next to an `.asmdef` replaces it there. A ruleset does not replace a `.globalconfig`, so name a rule in one of the two files, not in both.
+- `Action` is `Error`, `Warning`, `Info`, `Hidden` or `None` (off). In a `.globalconfig` the values are `error`, `warning`, `suggestion`, `silent` and `none`.
+- Both rules are in the category `NOPE`. `dotnet_analyzer_diagnostic.category-NOPE.severity` sets `NOPE001`; a line for another category does not reach the rules.
+- In an assembly compiled with `-warnaserror+`, `-warnaserror-:NOPE001` in the same `csc.rsp` keeps `NOPE001` a warning. `-warnaserror+:NOPE002` names the rule, so it turns it on as an error.
+
+**Suppressing one place.** `#pragma warning disable NOPE001` around the lines, or `[SuppressMessage("NOPE", "NOPE001")]` on the member. `-nowarn:NOPE001` in a `csc.rsp` switches the rule off for that assembly.
 
 ---
 
@@ -842,11 +1049,15 @@ So you can seamlessly chain a synchronous step into an async step. Similarly, we
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
-- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow**, etc.
+- **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow**, etc. (plus opt-in Unity liveness extensions **WhereAlive** and **TryGetAlive** in `NOPE.Runtime.UnityKit`).
 - **TryFind**, **TryFirst**, **TryLast**, **Choose** from collections.
 - LINQ operators: **Select**, **SelectMany**, **Where**.
 
-> For the complete list, see the `.cs` files in `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe`.
+**Unity adapters** (`NOPE.Runtime.UnityKit`)
+- **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**, the **Awaitable** twins, **ToResult**.
+- **NopeJson**: **FromJson**, **FromJsonOverwrite**. Error type **NopeError** / **NopeErrorKind**.
+
+> For the complete list, see the `.cs` files in `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`.
 
 ---
 

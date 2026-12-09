@@ -1,0 +1,13 @@
+{
+  "result": "Succeeded",
+  "backend": "IL2CPP",
+  "development": true,
+  "unity": "7000.0.0a23",
+  "stripping": "Minimal",
+  "il2cppCompilerConfiguration": "Release",
+  "il2cppCodeGeneration": "OptimizeSpeed",
+  "il2cppStacktraceInformation": "MethodOnly",
+  "stackTraceLogType.Error": "ScriptOnly",
+  "totalSizeBytes": 369871946,
+  "buildSeconds": 43
+}

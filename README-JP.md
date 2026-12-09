@@ -26,8 +26,7 @@
 > **定義シンボル**の使い方:  
 > \- **プロジェクト設定**で、UniTaskベースの非同期を使いたい場合は**`NOPE_UNITASK`**を定義してください  
 > \- あるいは内蔵のAwaitable連携を使いたい場合は**`NOPE_AWAITABLE`**（Unity6+）を定義してください  
-> \- 同期メソッドのみを使う予定なら、両方の定義を省略できます  
-> \- *両方を同時に定義しないでください*
+> \- 同期メソッドのみを使う予定なら、両方の定義を省略できます
 
 ---
 
@@ -52,9 +51,11 @@
 9. [非同期サポート](#非同期サポート)
     - [NOPE_UNITASK または NOPE_AWAITABLE](#nope_unitask-または-nope_awaitable)
     - [同期 ↔ 非同期ブリッジング](#同期--非同期ブリッジング)
-10. [使用例](#使用例)
-11. [APIリファレンス](#apiリファレンス)
-12. [ライセンス](#ライセンス)
+10. [Unityアダプター: UnityWebRequestとJsonUtility](#unityアダプター-unitywebrequestとjsonutility)
+11. [アナライザー](#アナライザー)
+12. [使用例](#使用例)
+13. [APIリファレンス](#apiリファレンス)
+14. [ライセンス](#ライセンス)
 
 ---
 
@@ -91,22 +92,24 @@
      }
    }
    ```
-   特定のバージョンを指定する場合:
+   タグを付けない場合は`main`の最新コミットが入ります。`main`は常に最新リリースです。Unityはインストールしたコミットを`Packages/packages-lock.json`に固定するため、新しいリリースはパッケージを更新したときにだけ入ります。
+
+   特定のバージョンを指定する場合は、そのバージョンのタグを付けます。タグには`v`の接頭辞があります（`#1.5.0`ではなく`#v1.5.0`）。すべてのバージョンは[Releases](https://github.com/kwan3854/Unity-NOPE/releases)で確認できます:
    ```json
     {
       "dependencies": {
-        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2"
+        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0"
       }
     }
    ```
 2. **Unity Package Manager (Git)**:
     1) `Window → Package Manager`を開く
     2) "+" → "Add package from git URL…"をクリック
-    3) `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE`を貼り付け。特定のバージョンを使用するには`https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2`のようにバージョンタグを追加します。
+    3) `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE`を貼り付け。特定のバージョンを使用するには`https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0`のようにそのバージョンのタグを追加します。
 
 3. **OpenUPM**:  
    コマンドラインで`openupm add com.kwanjoong.nope`を実行。
-3. **手動ダウンロード**:  
+4. **手動ダウンロード**:  
    リポジトリをクローンまたはダウンロードし、`Packages/`または`Assets/Plugins`に配置。
 
 > [!NOTE] 
@@ -114,7 +117,7 @@
 > - **UniTask**連携を使うには`NOPE_UNITASK`
 > - Unity6+の内蔵**Awaitable**連携を使うには`NOPE_AWAITABLE`
 > - 同期メソッドのみを使う場合は、両方とも省略可能
-> - *両方を同時に定義しないでください*
+> - 両方を定義することもできますが、その場合`async`ラムダに明示的な戻り値の型が必要になることがあります（[両方を定義する場合](#両方を定義する場合)を参照）
 
 ---
 
@@ -736,6 +739,48 @@ var query =
 **`NOPE_UNITASK`**を定義すると、Map/Bindなどに`UniTask<Result<T,E>>` / `UniTask<Maybe<T>>`オーバーロードが追加されます。  
 **`NOPE_AWAITABLE`**（Unity6+）を定義すると、`Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>`オーバーロードが追加されます。
 
+### 両方を定義する場合
+
+`NOPE_UNITASK`と`NOPE_AWAITABLE`を同時に定義することもできます。その場合、多くの非同期オーバーロードが`UniTask`用と`Awaitable`用の2つずつ存在し、`async`ラムダはそれ自体の戻り値の型を持ちません。呼び出しのほかの部分がバックエンドを決めない場合、C#はどちらも選べず、CS0121（"The call is ambiguous"）を報告します。これは`async`ラムダを次のものに渡したときに起こります:
+
+- タスクではない通常の`Result<T, E>`または`Maybe<T>`のメソッド（`Map`、`Bind`、`Tap`、`Match`など）
+- タスクではない通常のシーケンスのメソッド（非同期の述語を取る`TryFirst` / `TryLast`、非同期のセレクターを取る`Choose`）
+- 静的ファクトリーメソッド: `Result.Of`、`Result.SuccessIf`、`Result.FailureIf`
+
+タスク（`UniTask`または`Awaitable`）に対して呼び出す場合はバックエンドがすでに決まっているため、`async`ラムダは通常どおりコンパイルされます。`uniTaskResult.Map(async x => await LoadAsync(x))`は`UniTask`のオーバーロードにバインドされます。
+
+両方を定義したときに何がどこにバインドされるかは次のとおりです（#159）。Unity 6000.0.85f2（Roslyn 4.3.1）とC# 9の.NET SDKのコンパイラーで計測し、両者のメッセージは同じです。Unity 7アルファのコンパイラー（7000.0.0a23、Roslyn 5.6.0）も、C# 9と既定のC# 14で同じ37か所を報告します。[`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)には、この表の行とレシーバーについて、コールバックを受け取るすべての非同期演算子ファミリーの呼び出しが563個あります。コンパイルされる526個はそれぞれバインド先のオーバーロードを固定し、残りの37個はCS0121です。CIがこのファイルをコンパイルし、両方を確認します:
+
+| 引数 | 通常の`Result<T, E>`、`Maybe<T>`、シーケンス、静的ファクトリー | `UniTask<Result<T, E>>`、`UniTask<Maybe<T>>`など | `Awaitable<Result<T, E>>`、`Awaitable<Maybe<T>>`など |
+|---|---|---|---|
+| `async x => ...` | **CS0121** | `UniTask`のオーバーロード | `Awaitable`のオーバーロード |
+| メソッドグループ`LoadAsync` | `LoadAsync`が返す側 | `UniTask`のオーバーロード ¹ | `Awaitable`のオーバーロード ¹ |
+| `async`なしでタスクを返すラムダ`x => LoadAsync(x)` | ラムダが返す側 | `UniTask`のオーバーロード ¹ | `Awaitable`のオーバーロード ¹ |
+| 同期ラムダ`x => x + 1` | 同期のオーバーロード | `UniTask`のオーバーロード | `Awaitable`のオーバーロード |
+
+¹ レシーバーと同じ側を返す場合です。もう一方の側を返すコールバックは、defineが1つでも2つでもあいまいにはなりませんが、非同期オーバーロードにもバインドされません。`uniTaskResult.Map(x => LoadAwaitable(x))`は同期の`Map`にバインドされて`UniTask<Result<Awaitable<T>, E>>`を返し、`uniTaskResult.Tap(x => SaveAwaitable(x))`は`Tap(Action<T>)`にバインドされて`Awaitable`をawaitせず、`Bind`はコンパイルされません。この脚注の呼び出しは一度計測しただけで（56個は同期オーバーロードにバインドされ、84個はコンパイルされません）、呼び出しファイルには含まれないため、CIは確認しません。
+
+コールバックが2つある場合（`Match`、`SelectMany`）は、もう一方のコールバックが同期であるか、同じく型のない`async`ラムダであれば、`async`ラムダが1つあるだけで十分です。`result.Match(async x => await LoadAsync(x), e => "")`もCS0121になります。もう一方のコールバックがすでに一方の側を示している場合（メソッドグループ、または`async`なしでタスクを返すラムダ）は、その側にバインドされてコンパイルされます。`UniTask<string> FallbackAsync(string error)`があれば、`result.Match(async x => await LoadAsync(x), FallbackAsync)`は`UniTask`にバインドされます。CS0121は両方の候補を示します。例:
+
+```
+error CS0121: The call is ambiguous between the following methods or properties: 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)' and 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>)'
+```
+
+あいまいになる場合は、次のいずれかの方法でコンパイラーに戻り値の型を伝えてください:
+
+```csharp
+result.Map(async x => await LoadAsync(x));             // 両方を定義するとCS0121
+
+result.Map(x => LoadAsync(x));                         // OK: ラムダがUniTask<T>（またはAwaitable<T>）を返す
+result.Map(LoadAsync);                                 // OK: メソッドグループ
+result.Map((Func<int, UniTask<string>>)(async x =>     // OK: 明示的なデリゲート型
+    await LoadAsync(x)));
+Func<int, UniTask<string>> load = async x => await LoadAsync(x);
+result.Map(load);                                      // OK: 型を指定したローカル変数（またはローカル関数）
+```
+
+どちらか一方だけを定義した場合、`async`ラムダは通常どおり動作します。NOPEが`NOPE_AWAITABLE`を自動で定義することはありません。
+
 ### 同期 ↔ 非同期ブリッジング
 
 ```csharp
@@ -750,6 +795,146 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 ```
 
 これにより、同期ステップを非同期ステップにシームレスにチェーンできます。同様に、**asyncResult + sync transform**オーバーロードもあります。
+
+---
+
+## Unityアダプター: UnityWebRequestとJsonUtility
+
+`NOPE.Runtime.UnityKit`は、`UnityWebRequest`と`JsonUtility`の失敗を、ひとつのエラー型`NopeError`（`Kind`、`Message`、`ResponseCode`）を持つ`Result`として返します。そのため、ダウンロードとパースを普通の`Bind`ひとつでつなげられます:
+
+```csharp
+using NOPE.Runtime.UnityKit;
+
+Result<SaveData, NopeError> save = await NopeWebRequest.GetTextUniTask(url, ct)   // or GetTextAwaitable
+    .Bind(json => NopeJson.FromJson<SaveData>(json));
+
+if (save.IsFailure && save.Error.Kind == NopeErrorKind.ProtocolError && save.Error.ResponseCode == 404)
+    { /* not found */ }
+```
+
+| API | 成功 | 失敗（`NopeErrorKind`） |
+|---|---|---|
+| `NopeWebRequest.GetTextUniTask` / `GetBytesUniTask`（`…Awaitable`） | 本文（本文がなければ`""`または空の配列。`null`にはなりません） | `ConnectionError`、`ProtocolError`（`ResponseCode`付き） |
+| `NopeWebRequest.SendUniTask(request)`（`SendAwaitable`） | ハンドラーを読める同じリクエスト | `ConnectionError`、`ProtocolError`、`DataProcessingError` |
+| `request.ToResult()`（`yield return request.SendWebRequest()`の後） | 同じリクエスト | 同上 |
+| `NopeJson.FromJson<T>(json)`、`NopeJson.FromJsonOverwrite(json, obj)` | オブジェクト | `EmptyJson`（`null`、`""`または空白）、`InvalidJson`（`JsonUtility`のメッセージ付き） |
+
+**ヘッダー、POST、タイムアウト、サーバーのエラー本文が必要なら`Send*`を使います。** `GetText*` / `GetBytes*`はリクエストをdisposeするので、`ProtocolError`の後ではレスポンスの本文とヘッダーは残っていません。`Send*`ではリクエストは呼び出し側のもので、失敗の後も読めます:
+
+```csharp
+using (var request = UnityWebRequest.Post(url, json, "application/json"))
+{
+    request.SetRequestHeader("Authorization", "Bearer " + token);
+    request.timeout = 10; // seconds; a timeout is a ConnectionError
+
+    var sent = await NopeWebRequest.SendUniTask(request, ct);   // or SendAwaitable
+    if (sent.IsFailure && sent.Error.Kind == NopeErrorKind.ProtocolError)
+    {
+        string errorBody = request.downloadHandler.text;           // e.g. the server's JSON error
+        string retryAfter = request.GetResponseHeader("Retry-After");
+    }
+
+    Result<Reply, NopeError> reply = sent.Bind(r => NopeJson.FromJson<Reply>(r.downloadHandler.text));
+}
+```
+
+- **所有権。** `GetText*` / `GetBytes*`はリクエストを作成し、必ずdisposeします。`Send*`と`ToResult`は決してdisposeしません: リクエストは呼び出し側のものです（`using`）。`Send*`の完了を待っている間にdisposeせず、代わりにキャンセルしてください。
+- **キャンセルは失敗ではありません。** キャンセルされたトークンはリクエストをabortし、`OperationCanceledException`を投げます。`NopeError`になることはありません。別スレッドでキャンセルされたトークン（`CancelAfter`）はメインスレッドでabortします。例外はキャンセルした瞬間ではなく、Unityがabortしたリクエストを完了した時点で届きます。
+- **バグは例外のまま**: `null`のurl・リクエスト・オブジェクト、二度送ったリクエスト、完了前の`ToResult`。
+- **Unity自身の例外はそのまま通ります。** `UnityWebRequest.Get`はパースできないURL（`"http://"`、`"http://[bad"`）に`UriFormatException`を投げ、ループバックアドレスではないホストへ平文の`http://`を送ると、*Player Settings › Allow downloads over HTTP*が許可しない限り`InvalidOperationException`（"Insecure connection not allowed"）を投げます。その他の不正なURL（`""`、`"not a url"`）は`ConnectionError`として返ります。リモート設定から来るURLはデータです: 呼び出す前に`Uri.TryCreate`で確認してください。
+- **`Success`はUnityが報告したとおりです。** `DataProcessingError`は、デコードするハンドラー（AssetBundle、テクスチャ、オーディオ）がデコードできないデータを受け取ったときに出ます。`GetText*` / `GetBytes*`はバッファーを使うので、これを返しません。`ReceiveData`が`false`を返す`DownloadHandlerScript`は、Unity 2022.3と6000.0では`Success`で終わる（6000.6以降は`DataProcessingError`）ため、そのようなハンドラーは失敗の状態を自分で保持する必要があります。`ConnectionError`はリダイレクトの上限超過（"Redirect limit exceeded"。最後の3xxコードが`ResponseCode`に入ります）も含みます。
+- **JSON。** 空白だけのテキストは`""`と同じく`EmptyJson`です。先頭のバイトオーダーマーク（U+FEFF）ひとつは無視されます: 本文がUTF-8 BOMで始まると`downloadHandler.text`にそのまま残り、`JsonUtility`はそれを拒否するからです。`JsonUtility`が生成できない型（`MonoBehaviour`や`ScriptableObject`などの`UnityEngine.Object`、抽象クラス、インターフェース）は、どのテキストでも`InvalidJson`です: その呼び出しを一度テストすれば分かるバグなので、そのテストなしにすべての`InvalidJson`を壊れたファイルとして扱わないでください。`JsonUtility`が値を埋めない型（`int`、`List<T>`、`Dictionary<,>`）は空または既定値での成功になり、型の合わないメンバーは報告されません（`int`フィールドに文字列が来ると0）: 内容は`Ensure`や`Bind`で検証してください。
+- **名前空間。** ここにあるすべて（型と`ToResult`拡張メソッド）はオプトインの名前空間`NOPE.Runtime.UnityKit`にあります。`NOPE.Runtime.Core.Result`と`NOPE.Runtime.Core.Maybe`には新しい拡張メソッドは追加されません。自作の`ToResult(this UnityWebRequest)`は引き続き動作します: `NOPE.Runtime.UnityKit`をimportしないファイルは影響を受けず、呼び出し側自身の名前空間にあるヘルパーはimportしても優先されます。`NOPE.Runtime.UnityKit`とそのようなヘルパーのある別の名前空間を両方importしたファイルはCS0121になります。呼び出しを修飾するか、importをひとつ外してください。最後のセグメントが`Unity`ではなく`UnityKit`なので、名前空間が`NOPE.Runtime`配下にあるコードでも`Unity.Collections`や`Unity.Mathematics`はそのまま解決されます。
+- **コンパイルされる場所。** アダプターは`NOPE.Runtime`アセンブリに含まれます（新しいアセンブリ参照は不要です）。`NopeError`と同期アダプターにdefineは不要で、リクエストメソッドは`NOPE_UNITASK`（`…UniTask`）と`NOPE_AWAITABLE`（`…Awaitable`）向けにあります。組み込みモジュール`com.unity.modules.unitywebrequest`や`com.unity.modules.jsonserialize`を無効にしたプロジェクトも、そのアダプターなしでコンパイルされます。
+- **使わないときのコスト。** これらのモジュールがあるすべてのプロジェクトにコンパイルされるため、アダプターを呼ばないIL2CPPビルドにも含まれます: *Minimal*のマネージドコードストリッピング（UnityのIL2CPP既定値）で約+50 KB、`NOPE_AWAITABLE`では最大で約+150 KBのコードです（計測した2つのプロジェクトで+83 KBと+150 KB。macOS arm64、Unity 6000.0）。*High*ストリッピングではコードは残りません: アダプターの有無にかかわらず`GameAssembly`のサイズはバイト単位で同じです。未計測: UniTask版、およびiOS、Android、WebGLで*Strip Engine Code*が取り除くネイティブのエンジンモジュール（`UnityWebRequest`、`JSONSerialize`）。これらのプラットフォームのビルドサポートがインストールされていなかったためです。モジュールが有効な間、`NOPE.Runtime`はそれらを参照します。
+- **使うときのコスト。** 成功パスでアダプター自身の割り当てはありません: `ToResult`と`NopeError`は何も割り当てず、リクエストはUnityがそのリクエストに割り当てる分だけを割り当てます。
+
+設計と全体の動作: [docs/design/09-unity-adapters.md](docs/design/09-unity-adapters.md)、[動作契約 13節](docs/testing/behavior-contract.md#13-unity-adapters-added-in-147)。
+
+---
+
+## アナライザー
+
+パッケージには Roslyn アナライザーが 2 つ含まれています（`Runtime/Analyzers/NOPE.Analyzers.dll`）。インストール作業は不要です。Unity は `NOPE.Runtime` を参照するアセンブリでアナライザーを実行し、Unity 2022.3、6000.0、6000.6、Unity 7 アルファで読み込まれます。`NOPE.Runtime` は自動参照されるので、`Assembly-CSharp` と、`.asmdef` が `NOPE.Runtime` を参照するすべてのアセンブリが対象です。`NOPE.Runtime` を参照しないアセンブリでは何も報告せず、DLL はプレイヤービルドにコピーされません。
+
+| ルール | 既定 | 報告する内容 |
+|---|---|---|
+| `NOPE001` | Warning | 文が `Result<T, E>` を捨てていて、失敗が消えてしまう場合。結果が `Task`、`ValueTask`、`UniTask`、`Awaitable` の中にあっても、`await` の有無にかかわらず報告します。 |
+| `NOPE002` | オフ | `await` を含む `try` ブロックの後に `catch (Exception)` または型のない `catch` が続く場合。待機中の処理をキャンセルすると `OperationCanceledException` が投げられ、この catch はそれを通常の失敗と同じように処理します。 |
+
+```csharp
+Save(data);                         // NOPE001
+await SaveAsync(data);              // NOPE001
+store?.Save(data);                  // NOPE001
+button.onClick.AddListener(() => Save(data));   // NOPE001: ハンドラーが結果を捨てている
+
+_ = Save(data);                     // 問題なし: 破棄が明示的
+return Save(data);                  // 問題なし
+Log(Save(data));                    // 問題なし: 引数として渡している
+Save(data).Match(ok => 1, e => 0);  // 問題なし: チェーンの最後の値は Result ではない
+
+try { await LoadAsync(token); }
+catch (Exception e) { return e.Message; }   // NOPE002: キャンセルされたロードが失敗になる
+
+try { await LoadAsync(token); }
+catch (Exception e) { throw new LoadException(e); }   // NOPE002: 呼び出し側にとっても失敗になる
+
+try { await LoadAsync(token); }
+catch (OperationCanceledException) { throw; }
+catch (Exception e) { return e.Message; }   // 問題なし
+
+try { await LoadAsync(token); }
+catch (Exception e) when (!(e is OperationCanceledException)) { return e.Message; }   // 問題なし
+
+try { await LoadAsync(token); }
+catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+catch (Exception e) { return e.Message; }   // 問題なし: ここではタイムアウトを意図して失敗として扱う
+```
+
+**意図的に報告しないもの。**
+
+- `NOPE001`: `_ = 呼び出し`、代入、`return`、引数、最後の呼び出しが別の値を返すチェーン（`Match`、`TryGetValue` など）。`mock.Verify(s => s.Save())` のように式ツリーになるラムダ: その場では何も実行されず、式ツリーの中では `_ =` がコンパイルできません。`Assert.Throws(() => Save())` のように NUnit がテストデリゲートとして受け取るラムダ。
+- `NOPE002`: `when` フィルターのある catch、すべての `OperationCanceledException` を受け取る句が前にある catch（フィルターのない `catch (OperationCanceledException)`、`catch (Exception e) when (e is OperationCanceledException)`、UniTask の `when (e.IsOperationCanceledException())`）、`catch (OperationCanceledException) when (token.IsCancellationRequested)` のように `CancellationToken` を見るフィルター付きの句が前にある catch（自分のキャンセルとタイムアウトを区別する一般的な書き方）、再スローする catch ブロック（`throw;`、`throw e;`、`OperationCanceledException` のスロー、`ExceptionDispatchInfo.Capture(e).Throw()`、ブロック内の `try`/`finally` の中でのスローも含む）、キャンセルを確認する catch ブロック（`OperationCanceledException`、`IsCancellationRequested`、`ThrowIfCancellationRequested`、UniTask の `IsOperationCanceledException()`）、自身の `await` を持たない `try` ブロック、または UniTask の `SuppressCancellationThrow()`（キャンセルを値として返す）だけを await する `try` ブロック、`catch (IOException)` のようなより狭い catch。
+
+**既知の制限。**
+
+- `NOPE001` は、タスクが値のないタスクとして使われると結果を見失います。`Task t = SaveAsync(); await t;`、メソッド `Task Run() => SaveAsync();`、`Func<Task> f = () => SaveAsync();`、`await SaveUniTask().AsUniTask();` が該当します。別の値の中も見ません。タプル、配列、`Task.WhenAll(...)`、`SuppressCancellationThrow()`、`Maybe<Result<T, E>>` が該当します。`Maybe<T>` と他のライブラリの結果型は対象外です。
+- `NOPE001` は、結果を持つタスクに対する `await Task.WhenAny(a, b);` を報告します。その文が最初に完了したタスクを捨てているためです。タスクを後で読む場合は `_ = await Task.WhenAny(a, b);` と書いてください。
+- `NOPE002` はすべての例外を受け取る catch だけを見ます。`catch (SystemException)` もキャンセルを握りつぶしますが、報告しません。条件は判定しません。`if (e is IOException) throw;` は再スローとして数えます。トークンを見るフィルターは信頼します。`catch (OperationCanceledException) when (token.IsCancellationRequested)` の後では、ほかのトークンのキャンセルは報告なしにすべての例外を受け取る catch に届きます。内側の `try` がキャンセルを自分で処理していても、その中の `await` は外側の `try` の `await` として数えます。
+
+**重大度。** `NOPE001` は警告です。Unity コンソールに表示され、それだけではコンパイルを止めません。
+
+> **プロジェクトが警告をエラーとして扱っている場合、結果を無視している箇所で今後はコンパイルが失敗します。** `csc.rsp` に `-warnaserror+` がある場合と、`.globalconfig` がすべてのアナライザー診断を引き上げている場合（`dotnet_analyzer_diagnostic.severity = error`）が該当します。結果を処理するか、`_ =` で破棄するか、1 行でルールを `Info` に下げてください。
+
+ruleset（`Assets/Default.ruleset`）では `<Rule Id="NOPE001" Action="Info" />` の 1 行です。
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<RuleSet Name="NOPE" ToolsVersion="15.0">
+  <Rules AnalyzerId="NOPE.Analyzers" RuleNamespace="NOPE.Analyzers">
+    <Rule Id="NOPE001" Action="Info" />
+  </Rules>
+</RuleSet>
+```
+
+`.globalconfig`（`Assets/Default.globalconfig`）では `dotnet_diagnostic.NOPE001.severity = suggestion` の 1 行です。
+
+```ini
+is_global = true
+dotnet_diagnostic.NOPE001.severity = suggestion
+```
+
+`.globalconfig` の行には Roslyn 3.11 以降のコンパイラーが必要です。そこからは、ルールを指定した行が `dotnet_analyzer_diagnostic.severity` に優先します。CI がテストするすべての Unity バージョンにそのコンパイラーが入っています。Unity 2022.3.62f2 と 6000.0.85f2 は Roslyn 4.3.1、6000.6.12f1 は 4.10.0、Unity 7 アルファは 5.6.0 です。Roslyn 3.8 と 3.9 ではすべてのアナライザーに対する行が優先し、無視した結果はエラーのままです。その場合は ruleset の行か、`csc.rsp` の `-nowarn:NOPE001` を使ってください。この 2 つと `dotnet_analyzer_diagnostic.category-NOPE.severity`、下の箇所ごとの抑制は、どのコンパイラーでも動作します。
+
+`NOPE002` はオフです。オンにすると、`Assembly-CSharp` と NOPE を参照するすべてのアセンブリで、`await` の後の `catch (Exception)` ごとに報告するため、必要なプロジェクトだけがオンにします。ruleset では `<Rule Id="NOPE002" Action="Warning" />`、`.globalconfig` では `dotnet_diagnostic.NOPE002.severity = warning` です。`NOPE002` を名前で指定した行だけがこのルールをオンにします。`-warnaserror+`、`dotnet_analyzer_diagnostic.severity`、`dotnet_analyzer_diagnostic.category-<名前>.severity` は、どの値でもオンにしません。
+
+- `Assets/Default.ruleset` はプロジェクトのすべてのアセンブリに適用されます。`.asmdef` の隣に置いた `.ruleset` ファイルはそのアセンブリに適用され、そこでは `Default.ruleset` の代わりになります。
+- `Assets/Default.globalconfig` もすべてのアセンブリに適用され、`.asmdef` の隣の `.globalconfig` がそのアセンブリで代わりになります。ruleset は `.globalconfig` の代わりにはならないので、1 つのルールは 2 つのファイルのどちらか一方にだけ書いてください。
+- `Action` は `Error`、`Warning`、`Info`、`Hidden`、`None`（オフ）のいずれかです。`.globalconfig` の値は `error`、`warning`、`suggestion`、`silent`、`none` です。
+- どちらのルールもカテゴリは `NOPE` です。`dotnet_analyzer_diagnostic.category-NOPE.severity` は `NOPE001` を設定し、他のカテゴリの行はこれらのルールに届きません。
+- `-warnaserror+` でコンパイルするアセンブリでは、同じ `csc.rsp` の `-warnaserror-:NOPE001` が `NOPE001` を警告のままにします。`-warnaserror+:NOPE002` はルールを名前で指定するので、`NOPE002` をエラーとしてオンにします。
+
+**1 か所だけ抑制する。** 該当行を `#pragma warning disable NOPE001` で囲むか、メンバーに `[SuppressMessage("NOPE", "NOPE001")]` を付けます。`csc.rsp` の `-nowarn:NOPE001` はそのアセンブリでルールをオフにします。
 
 ---
 
@@ -823,7 +1008,11 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 - コレクションからの**TryFind**, **TryFirst**, **TryLast**, **Choose**。
 - LINQ演算子: **Select**, **SelectMany**, **Where**。
 
-> 完全なリストについては、`NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe`の`.cs`ファイルを参照してください。
+**Unityアダプター**（`NOPE.Runtime.UnityKit`）
+- **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**、**Awaitable**版、**ToResult**。
+- **NopeJson**: **FromJson**、**FromJsonOverwrite**。エラー型**NopeError** / **NopeErrorKind**。
+
+> 完全なリストについては、`NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`の`.cs`ファイルを参照してください。
 
 ---
 

@@ -1,0 +1,1962 @@
+seq	frame	tid	main	playing	domain	session	group	cell	event	detail
+1	1	1	1	0	08736d	setup	editor	-	start	unity=6000.0.85f2 framework=Mono 6.13.0 (explicit/31fc4219)
+2	1	1	1	0	^	^	editor	-	project-settings-before-driver	enterPlayModeOptionsEnabled=False enterPlayModeOptions=None
+3	1	1	1	0	^	^	editor	-	step	s1:enter
+4	1	1	1	0	^	^	editor	-	step	s1:play
+5	0	1	1	0	^	s1-dr-on	editor	-	call	EditorApplication.EnterPlaymode() enterPlayModeOptionsEnabled=False enterPlayModeOptions=None
+6	0	1	1	0	^	^	editor	-	playModeStateChanged	ExitingEditMode exitTokenCancelled=False
+7	0	1	1	0	^	^	editor	-	beforeAssemblyReload	
+8	0	1	1	0	a2f6ae	^	editor	-	domain-loaded	step=s1:play isPlaying=False
+9	0	1	1	0	^	^	editor	-	afterAssemblyReload	
+10	0	1	1	1	^	^	boot	-	SubsystemRegistration	boots=1 phase=none exitTokenCancelled=False exitToken=first-seen
+11	0	1	1	1	^	^	boot	-	BeforeSceneLoad	exitTokenCancelled=False exitToken=first-seen
+12	0	1	1	1	^	^	boot	-	AfterSceneLoad	exitTokenCancelled=False exitToken=first-seen
+13	1	1	1	1	^	^	editor	-	playModeStateChanged	EnteredPlayMode exitTokenCancelled=False
+14	2	1	1	1	^	^	env	-	runtime	unity=6000.0.85f2 backend=Mono framework=Mono 6.13.0 (explicit/31fc4219) editor=True debugBuild=True platform=OSXEditor unitask=0.0.0.0 plan=matrix boots=1
+15	2	1	1	1	^	^	s-destroy	order	Awake	
+16	2	1	1	1	^	^	s-destroy	order	dct-access	Awake cancelled=False
+17	2	1	1	1	^	^	s-destroy	order	ut-gameobject-access	cancelled=False sameAsDct=False
+18	2	1	1	1	^	^	s-destroy	order	ut-transform-access	cancelled=False sameAsDct=False
+19	2	1	1	1	^	^	s-destroy	order	ut-component-typed-access	cancelled=False sameAsDct=True
+20	2	1	1	1	^	^	s-destroy	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+21	2	1	1	1	^	^	s-destroy	order	OnEnable	dctCancelled=False
+22	2	1	1	1	^	^	s-destroy	order	Start	dctCancelled=False
+23	3	1	1	1	^	^	s-destroy	-	call	Object.Destroy(gameObject)
+24	3	1	1	1	^	^	s-destroy	order	OnDisable	dctCancelled=False
+25	3	1	1	1	^	^	s-destroy	-	returned	
+26	3	1	1	1	^	^	trace	-	LateUpdate	
+27	3	1	1	1	^	^	s-destroy	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+28	3	1	1	1	^	^	s-destroy	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+29	3	1	1	1	^	^	s-destroy	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+30	3	1	1	1	^	^	s-destroy	order	OnDestroy	dctCancelled=True
+31	3	1	1	1	^	^	s-destroy	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+32	3	1	1	1	^	^	s-destroy	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+33	4	1	1	1	^	^	trace	-	Update	
+34	4	1	1	1	^	^	trace	-	LateUpdate	
+35	5	1	1	1	^	^	s-destroyimmediate	order	Awake	
+36	5	1	1	1	^	^	s-destroyimmediate	order	dct-access	Awake cancelled=False
+37	5	1	1	1	^	^	s-destroyimmediate	order	ut-gameobject-access	cancelled=False sameAsDct=False
+38	5	1	1	1	^	^	s-destroyimmediate	order	ut-transform-access	cancelled=False sameAsDct=False
+39	5	1	1	1	^	^	s-destroyimmediate	order	ut-component-typed-access	cancelled=False sameAsDct=True
+40	5	1	1	1	^	^	s-destroyimmediate	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+41	5	1	1	1	^	^	s-destroyimmediate	order	OnEnable	dctCancelled=False
+42	5	1	1	1	^	^	s-destroyimmediate	order	Start	dctCancelled=False
+43	6	1	1	1	^	^	s-destroyimmediate	-	call	Object.DestroyImmediate(gameObject)
+44	6	1	1	1	^	^	s-destroyimmediate	order	OnDisable	dctCancelled=False
+45	6	1	1	1	^	^	s-destroyimmediate	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+46	6	1	1	1	^	^	s-destroyimmediate	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+47	6	1	1	1	^	^	s-destroyimmediate	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+48	6	1	1	1	^	^	s-destroyimmediate	order	OnDestroy	dctCancelled=True
+49	6	1	1	1	^	^	s-destroyimmediate	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+50	6	1	1	1	^	^	s-destroyimmediate	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+51	6	1	1	1	^	^	s-destroyimmediate	-	returned	
+52	7	1	1	1	^	^	s-destroy-component	order	Awake	
+53	7	1	1	1	^	^	s-destroy-component	order	dct-access	Awake cancelled=False
+54	7	1	1	1	^	^	s-destroy-component	order	ut-gameobject-access	cancelled=False sameAsDct=False
+55	7	1	1	1	^	^	s-destroy-component	order	ut-transform-access	cancelled=False sameAsDct=False
+56	7	1	1	1	^	^	s-destroy-component	order	ut-component-typed-access	cancelled=False sameAsDct=True
+57	7	1	1	1	^	^	s-destroy-component	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+58	7	1	1	1	^	^	s-destroy-component	order	OnEnable	dctCancelled=False
+59	7	1	1	1	^	^	s-destroy-component	order	Start	dctCancelled=False
+60	8	1	1	1	^	^	s-destroy-component	-	call	Object.Destroy(component)
+61	8	1	1	1	^	^	s-destroy-component	order	OnDisable	dctCancelled=False
+62	8	1	1	1	^	^	s-destroy-component	-	returned	
+63	8	1	1	1	^	^	trace	-	LateUpdate	
+64	8	1	1	1	^	^	s-destroy-component	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+65	8	1	1	1	^	^	s-destroy-component	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+66	8	1	1	1	^	^	s-destroy-component	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+67	8	1	1	1	^	^	s-destroy-component	order	OnDestroy	dctCancelled=True
+68	9	1	1	1	^	^	trace	-	Update	
+69	9	1	1	1	^	^	trace	-	LateUpdate	
+70	10	1	1	1	^	^	s-destroy-component	-	then	Object.Destroy(gameObject) of the remaining GameObject
+71	10	1	1	1	^	^	s-destroy-component	order	ut-transform-callback	destroyed=True ctx=UnitySynchronizationContext
+72	10	1	1	1	^	^	s-destroy-component	order	ut-gameobject-callback	destroyed=True ctx=UnitySynchronizationContext
+73	12	1	1	1	^	^	s-disable	order	Awake	
+74	12	1	1	1	^	^	s-disable	order	dct-access	Awake cancelled=False
+75	12	1	1	1	^	^	s-disable	order	ut-gameobject-access	cancelled=False sameAsDct=False
+76	12	1	1	1	^	^	s-disable	order	ut-transform-access	cancelled=False sameAsDct=False
+77	12	1	1	1	^	^	s-disable	order	ut-component-typed-access	cancelled=False sameAsDct=True
+78	12	1	1	1	^	^	s-disable	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+79	12	1	1	1	^	^	s-disable	order	OnEnable	dctCancelled=False
+80	12	1	1	1	^	^	s-disable	order	Start	dctCancelled=False
+81	13	1	1	1	^	^	s-disable	order	OnDisable	dctCancelled=False
+82	15	1	1	1	^	^	s-disable	-	after-enabled-false	dctCancelled=False callbackRan=False
+83	15	1	1	1	^	^	s-disable	order	OnEnable	dctCancelled=False
+84	15	1	1	1	^	^	s-disable	order	OnDisable	dctCancelled=False
+85	17	1	1	1	^	^	s-disable	-	after-SetActive-false	dctCancelled=False callbackRan=False
+86	17	1	1	1	^	^	s-disable	order	OnEnable	dctCancelled=False
+87	18	1	1	1	^	^	s-disable	order	OnDisable	dctCancelled=False
+88	18	1	1	1	^	^	s-disable	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+89	18	1	1	1	^	^	s-disable	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+90	18	1	1	1	^	^	s-disable	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+91	18	1	1	1	^	^	s-disable	order	OnDestroy	dctCancelled=True
+92	18	1	1	1	^	^	s-disable	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+93	18	1	1	1	^	^	s-disable	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+94	19	1	1	1	^	^	s-disable	-	after-destroy	dctCancelled=True callbackRan=True
+95	19	1	1	1	^	^	s-access-after-destroy	order	Awake	
+96	19	1	1	1	^	^	s-access-after-destroy	order	OnEnable	dct=not-accessed
+97	19	1	1	1	^	^	s-access-after-destroy	order	Start	dct=not-accessed
+98	20	1	1	1	^	^	s-access-after-destroy	order	OnDisable	dct=not-accessed
+99	20	1	1	1	^	^	s-access-after-destroy	order	OnDestroy	dct=not-accessed
+100	21	1	1	1	^	^	s-access-after-destroy	-	access-threw	UnityEngine.MissingReferenceException: DestroyCancellation token should be called atleast once before destroying the monobehaviour object
+101	21	1	1	1	^	^	s-access-in-ondestroy	order	Awake	
+102	21	1	1	1	^	^	s-access-in-ondestroy	order	OnEnable	dct=not-accessed
+103	21	1	1	1	^	^	s-access-in-ondestroy	order	Start	dct=not-accessed
+104	22	1	1	1	^	^	s-access-in-ondestroy	-	call	Object.Destroy(gameObject)
+105	22	1	1	1	^	^	s-access-in-ondestroy	order	OnDisable	dct=not-accessed
+106	22	1	1	1	^	^	s-access-in-ondestroy	order	OnDestroy	dct=not-accessed
+107	22	1	1	1	^	^	s-access-in-ondestroy	order	dct-access	OnDestroy cancelled=False
+108	24	1	1	1	^	^	s-access-in-ondestroy	-	after	have=True cancelled=False callbackRan=False
+109	24	1	1	1	^	^	s-access-in-ondisable	order	Awake	
+110	24	1	1	1	^	^	s-access-in-ondisable	order	OnEnable	dct=not-accessed
+111	24	1	1	1	^	^	s-access-in-ondisable	order	Start	dct=not-accessed
+112	25	1	1	1	^	^	s-access-in-ondisable	-	call	Object.Destroy(gameObject)
+113	25	1	1	1	^	^	s-access-in-ondisable	order	OnDisable	dct=not-accessed
+114	25	1	1	1	^	^	s-access-in-ondisable	order	dct-access	OnDisable cancelled=False
+115	25	1	1	1	^	^	s-access-in-ondisable	order	dct-callback	registered-in=OnDisable destroyed=False ctx=UnitySynchronizationContext
+116	25	1	1	1	^	^	s-access-in-ondisable	order	OnDestroy	dctCancelled=True
+117	27	1	1	1	^	^	s-access-in-ondisable	-	after	have=True cancelled=True callbackRan=True
+118	27	1	1	1	^	^	s-bg-first-access	order	Awake	
+119	27	1	1	1	^	^	s-bg-first-access	order	OnEnable	dct=not-accessed
+120	27	1	1	1	^	^	s-bg-first-access	order	Start	dct=not-accessed
+121	~27	15	0	~1	^	^	s-bg-first-access	-	access-threw	UnityEngine.UnityException: OnCancellationTokenCreated can only be called from the main thread.
+122	637	1	1	1	^	^	s-bg-first-access	-	task	completed=True
+123	637	1	1	1	^	^	s-bg-first-access	order	OnDisable	dct=not-accessed
+124	637	1	1	1	^	^	s-bg-first-access	order	OnDestroy	dct=not-accessed
+125	639	1	1	1	^	^	s-bg-first-access	-	after-destroy	have=False cancelled=False callbackRan=False
+126	639	1	1	1	^	^	s-never-active	order	dct-access	conductor, GameObject never active cancelled=False
+127	639	1	1	1	^	^	s-never-active	order	ut-gameobject-access	cancelled=False sameAsDct=False
+128	639	1	1	1	^	^	s-never-active	order	ut-transform-access	cancelled=False sameAsDct=False
+129	639	1	1	1	^	^	s-never-active	order	ut-component-typed-access	cancelled=False sameAsDct=True
+130	639	1	1	1	^	^	s-never-active	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+131	640	1	1	1	^	^	s-never-active	-	call	Object.Destroy(gameObject)
+132	640	1	1	1	^	^	s-never-active	-	returned	
+133	640	1	1	1	^	^	trace	-	LateUpdate	
+134	641	1	1	1	^	^	s-never-active	order	ut-transform-callback	destroyed=True ctx=UnitySynchronizationContext
+135	641	1	1	1	^	^	s-never-active	order	ut-gameobject-callback	destroyed=True ctx=UnitySynchronizationContext
+136	641	1	1	1	^	^	trace	-	Update	
+137	641	1	1	1	^	^	trace	-	LateUpdate	
+138	642	1	1	1	^	^	trace	-	Update	
+139	642	1	1	1	^	^	trace	-	LateUpdate	
+140	1927	1	1	1	^	^	s-never-active	-	after	dctCancelled=False callbackRan=False
+141	1928	1	1	1	^	^	api	NextFrameAsync/no-token	factory-call	
+142	1928	1	1	1	^	^	api	NextFrameAsync/no-token	factory-returned	isCompleted=False
+143	1928	1	1	1	^	^	api	NextFrameAsync/no-token	await	
+144	1929	1	1	1	^	^	api	NextFrameAsync/no-token	resumed	ctx=UnitySynchronizationContext
+145	1930	1	1	1	^	^	api	NextFrameAsync/pre-cancelled	factory-call	
+146	1930	1	1	1	^	^	api	NextFrameAsync/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+147	1931	1	1	1	^	^	api	NextFrameAsync/cancel-main	factory-call	
+148	1931	1	1	1	^	^	api	NextFrameAsync/cancel-main	factory-returned	isCompleted=False
+149	1931	1	1	1	^	^	api	NextFrameAsync/cancel-main	await	
+150	1931	1	1	1	^	^	api	NextFrameAsync/cancel-main	cancel-call	cts.Cancel() on main thread
+151	1931	1	1	1	^	^	api	NextFrameAsync/cancel-main	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+152	1931	1	1	1	^	^	api	NextFrameAsync/cancel-main	cancel-returned	
+153	1932	1	1	1	^	^	api	NextFrameAsync/Awaitable.Cancel	factory-call	
+154	1932	1	1	1	^	^	api	NextFrameAsync/Awaitable.Cancel	factory-returned	isCompleted=False
+155	1932	1	1	1	^	^	api	NextFrameAsync/Awaitable.Cancel	await	
+156	1932	1	1	1	^	^	api	NextFrameAsync/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+157	1932	1	1	1	^	^	api	NextFrameAsync/Awaitable.Cancel	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+158	1932	1	1	1	^	^	api	NextFrameAsync/Awaitable.Cancel	cancel-returned	
+159	1933	1	1	1	^	^	api	NextFrameAsync/cancel-threadpool	factory-call	
+160	1933	1	1	1	^	^	api	NextFrameAsync/cancel-threadpool	factory-returned	isCompleted=False
+161	1933	1	1	1	^	^	api	NextFrameAsync/cancel-threadpool	await	
+162	~1933	13	0	~1	^	^	api	NextFrameAsync/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+163	~1933	13	0	~1	^	^	api	NextFrameAsync/cancel-threadpool	threw	System.OperationCanceledException: The operation was canceled. ctx=null
+164	~1933	13	0	~1	^	^	api	NextFrameAsync/cancel-threadpool	cancel-returned	
+165	1933	1	1	1	^	^	api	NextFrameAsync/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+166	1934	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/no-token	factory-call	
+167	1934	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/no-token	factory-returned	isCompleted=False
+168	1934	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/no-token	await	
+169	2319	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/no-token	resumed	ctx=UnitySynchronizationContext
+170	2321	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/pre-cancelled	factory-call	
+171	2321	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+172	2322	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-main	factory-call	
+173	2322	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-main	factory-returned	isCompleted=False
+174	2322	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-main	await	
+175	2322	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-main	cancel-call	cts.Cancel() on main thread
+176	2322	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-main	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+177	2322	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-main	cancel-returned	
+178	2323	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	factory-call	
+179	2323	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	factory-returned	isCompleted=False
+180	2323	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	await	
+181	2323	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+182	2323	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+183	2323	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	cancel-returned	
+184	2324	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	factory-call	
+185	2324	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	factory-returned	isCompleted=False
+186	2324	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	await	
+187	~2324	10	0	~1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+188	~2324	10	0	~1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	threw	System.OperationCanceledException: coroutine canceled ctx=null
+189	~2324	10	0	~1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	cancel-returned	
+190	2324	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+191	2325	1	1	1	^	^	api	EndOfFrameAsync/no-token	factory-call	
+192	2325	1	1	1	^	^	api	EndOfFrameAsync/no-token	factory-returned	isCompleted=False
+193	2325	1	1	1	^	^	api	EndOfFrameAsync/no-token	await	
+194	5485	1	1	1	^	^	api	EndOfFrameAsync/no-token	no-continuation	within 1.5 s
+195	5486	1	1	1	^	^	api	EndOfFrameAsync/pre-cancelled	factory-call	
+196	5486	1	1	1	^	^	api	EndOfFrameAsync/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+197	5487	1	1	1	^	^	api	EndOfFrameAsync/cancel-main	factory-call	
+198	5487	1	1	1	^	^	api	EndOfFrameAsync/cancel-main	factory-returned	isCompleted=False
+199	5487	1	1	1	^	^	api	EndOfFrameAsync/cancel-main	await	
+200	5487	1	1	1	^	^	api	EndOfFrameAsync/cancel-main	cancel-call	cts.Cancel() on main thread
+201	5487	1	1	1	^	^	api	EndOfFrameAsync/cancel-main	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+202	5487	1	1	1	^	^	api	EndOfFrameAsync/cancel-main	cancel-returned	
+203	5488	1	1	1	^	^	api	EndOfFrameAsync/Awaitable.Cancel	factory-call	
+204	5488	1	1	1	^	^	api	EndOfFrameAsync/Awaitable.Cancel	factory-returned	isCompleted=False
+205	5488	1	1	1	^	^	api	EndOfFrameAsync/Awaitable.Cancel	await	
+206	5488	1	1	1	^	^	api	EndOfFrameAsync/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+207	5488	1	1	1	^	^	api	EndOfFrameAsync/Awaitable.Cancel	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+208	5488	1	1	1	^	^	api	EndOfFrameAsync/Awaitable.Cancel	cancel-returned	
+209	5489	1	1	1	^	^	api	EndOfFrameAsync/cancel-threadpool	factory-call	
+210	5489	1	1	1	^	^	api	EndOfFrameAsync/cancel-threadpool	factory-returned	isCompleted=False
+211	5489	1	1	1	^	^	api	EndOfFrameAsync/cancel-threadpool	await	
+212	~5489	21	0	~1	^	^	api	EndOfFrameAsync/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+213	~5489	21	0	~1	^	^	api	EndOfFrameAsync/cancel-threadpool	threw	System.OperationCanceledException: The operation was canceled. ctx=null
+214	~5489	21	0	~1	^	^	api	EndOfFrameAsync/cancel-threadpool	cancel-returned	
+215	5489	1	1	1	^	^	api	EndOfFrameAsync/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+216	5490	1	1	1	^	^	api	FixedUpdateAsync/no-token	factory-call	
+217	5490	1	1	1	^	^	api	FixedUpdateAsync/no-token	factory-returned	isCompleted=False
+218	5490	1	1	1	^	^	api	FixedUpdateAsync/no-token	await	
+219	5491	1	1	1	^	^	api	FixedUpdateAsync/no-token	resumed	ctx=UnitySynchronizationContext
+220	5492	1	1	1	^	^	api	FixedUpdateAsync/pre-cancelled	factory-call	
+221	5492	1	1	1	^	^	api	FixedUpdateAsync/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+222	5493	1	1	1	^	^	api	FixedUpdateAsync/cancel-main	factory-call	
+223	5493	1	1	1	^	^	api	FixedUpdateAsync/cancel-main	factory-returned	isCompleted=False
+224	5493	1	1	1	^	^	api	FixedUpdateAsync/cancel-main	await	
+225	5493	1	1	1	^	^	api	FixedUpdateAsync/cancel-main	cancel-call	cts.Cancel() on main thread
+226	5493	1	1	1	^	^	api	FixedUpdateAsync/cancel-main	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+227	5493	1	1	1	^	^	api	FixedUpdateAsync/cancel-main	cancel-returned	
+228	5494	1	1	1	^	^	api	FixedUpdateAsync/Awaitable.Cancel	factory-call	
+229	5494	1	1	1	^	^	api	FixedUpdateAsync/Awaitable.Cancel	factory-returned	isCompleted=False
+230	5494	1	1	1	^	^	api	FixedUpdateAsync/Awaitable.Cancel	await	
+231	5494	1	1	1	^	^	api	FixedUpdateAsync/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+232	5494	1	1	1	^	^	api	FixedUpdateAsync/Awaitable.Cancel	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+233	5494	1	1	1	^	^	api	FixedUpdateAsync/Awaitable.Cancel	cancel-returned	
+234	5495	1	1	1	^	^	api	FixedUpdateAsync/cancel-threadpool	factory-call	
+235	5495	1	1	1	^	^	api	FixedUpdateAsync/cancel-threadpool	factory-returned	isCompleted=False
+236	5495	1	1	1	^	^	api	FixedUpdateAsync/cancel-threadpool	await	
+237	~5495	15	0	~1	^	^	api	FixedUpdateAsync/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+238	~5495	15	0	~1	^	^	api	FixedUpdateAsync/cancel-threadpool	threw	System.OperationCanceledException: coroutine canceled ctx=null
+239	~5495	15	0	~1	^	^	api	FixedUpdateAsync/cancel-threadpool	cancel-returned	
+240	5495	1	1	1	^	^	api	FixedUpdateAsync/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+241	5496	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/no-token	factory-call	
+242	5496	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/no-token	factory-returned	isCompleted=False
+243	5496	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/no-token	await	
+244	6568	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/no-token	resumed	ctx=UnitySynchronizationContext
+245	6569	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/pre-cancelled	factory-call	
+246	6569	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+247	6570	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-main	factory-call	
+248	6570	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-main	factory-returned	isCompleted=False
+249	6570	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-main	await	
+250	6570	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-main	cancel-call	cts.Cancel() on main thread
+251	6570	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-main	cancel-returned	
+252	6581	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-main	resumed	ctx=UnitySynchronizationContext
+253	6582	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	factory-call	
+254	6582	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	factory-returned	isCompleted=False
+255	6582	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	await	
+256	6582	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+257	6582	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	cancel-returned	
+258	6618	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	threw	System.OperationCanceledException: Async operation canceled ctx=UnitySynchronizationContext
+259	6619	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	factory-call	
+260	6619	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	factory-returned	isCompleted=False
+261	6619	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	await	
+262	~6619	12	0	~1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+263	~6619	12	0	~1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	cancel-returned	
+264	6619	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+265	6620	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	resumed	ctx=UnitySynchronizationContext
+266	6621	1	1	1	^	^	api	thread-hop	start	ctx=UnitySynchronizationContext
+267	~6621	13	0	~1	^	^	api	thread-hop	after-BackgroundThreadAsync	ctx=null
+268	~6621	13	0	~1	^	^	api	thread-hop	after-BackgroundThreadAsync-again	ctx=null
+269	7139	1	1	1	^	^	api	thread-hop	after-MainThreadAsync	ctx=UnitySynchronizationContext
+270	7139	1	1	1	^	^	api	thread-hop	after-MainThreadAsync-on-main	ctx=UnitySynchronizationContext
+271	7141	1	1	1	^	^	api	double-await-sequential	first-await-returned	
+272	7141	1	1	1	^	^	api	double-await-sequential	second-await-threw	System.InvalidOperationException: Awaitable is in detached state
+273	7142	1	1	1	^	^	api	stale-await-after-reuse	b-created	sameInstanceAsA=True t=20.158
+274	7773	1	1	1	^	^	api	stale-await-after-reuse	stale-await-a-returned	t=20.558
+275	7773	1	1	1	^	^	api	stale-await-after-reuse	await-b-threw	System.InvalidOperationException: Awaitable is in detached state
+276	7774	1	1	1	^	^	api	double-await-concurrent/waiter-1	await	
+277	7774	1	1	1	^	^	api	double-await-concurrent/waiter-2	await	
+278	8707	1	1	1	^	^	api	double-await-concurrent/waiter-2	resumed	ctx=UnitySynchronizationContext
+279	10539	1	1	1	^	^	api	double-await-concurrent	after-1s	waiter1Done=False waiter2Done=True
+280	10539	1	1	1	^	^	a-destroy	order	Awake	
+281	10539	1	1	1	^	^	a-destroy	order	dct-access	Awake cancelled=False
+282	10539	1	1	1	^	^	a-destroy	order	ut-gameobject-access	cancelled=False sameAsDct=False
+283	10539	1	1	1	^	^	a-destroy	order	ut-transform-access	cancelled=False sameAsDct=False
+284	10539	1	1	1	^	^	a-destroy	order	ut-component-typed-access	cancelled=False sameAsDct=True
+285	10539	1	1	1	^	^	a-destroy	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+286	10539	1	1	1	^	^	a-destroy	order	OnEnable	dctCancelled=False
+287	10539	1	1	1	^	^	a-destroy	-	begin	probes=35
+288	10539	1	1	1	^	^	a-destroy	Coroutine/None	await-start	
+323	10539	1	1	1	^	^	a-destroy	-	event-call	Destroy(gameObject)
+324	10539	1	1	1	^	^	a-destroy	order	OnDisable	dctCancelled=False
+325	10539	1	1	1	^	^	a-destroy	-	event-returned	Destroy(gameObject)
+326	10539	1	1	1	^	^	a-destroy	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+327	10539	1	1	1	^	^	a-destroy	TaskYield/None	touch-ok	
+328	10539	1	1	1	^	^	trace	-	LateUpdate	
+331	10539	1	1	1	^	^	a-destroy	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+332	10539	1	1	1	^	^	a-destroy	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+335	10539	1	1	1	^	^	a-destroy	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+336	10539	1	1	1	^	^	a-destroy	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+354	10539	1	1	1	^	^	a-destroy	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+355	10539	1	1	1	^	^	a-destroy	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+363	10539	1	1	1	^	^	a-destroy	TaskYield/None	OnDestroy	tokenCancelled=False
+365	10539	1	1	1	^	^	a-destroy	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+366	10539	1	1	1	^	^	a-destroy	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+368	10539	1	1	1	^	^	a-destroy	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+369	10539	1	1	1	^	^	a-destroy	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+370	10539	1	1	1	^	^	a-destroy	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+371	10539	1	1	1	^	^	a-destroy	order	OnDestroy	dctCancelled=True
+372	10539	1	1	1	^	^	a-destroy	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+373	10539	1	1	1	^	^	a-destroy	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+374	10540	1	1	1	^	^	a-destroy	AwWebRequest/Destroy	threw	System.OperationCanceledException: Async operation canceled | destroyed=True ctx=UnitySynchronizationContext
+375	10540	1	1	1	^	^	a-destroy	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+376	10540	1	1	1	^	^	a-destroy	AwWebRequest/None	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+377	10540	1	1	1	^	^	a-destroy	AwWebRequest/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+378	10540	1	1	1	^	^	a-destroy	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+379	10540	1	1	1	^	^	a-destroy	AwWebRequest/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+380	10540	1	1	1	^	^	a-destroy	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+381	10540	1	1	1	^	^	a-destroy	UtWebRequest/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+382	10540	1	1	1	^	^	a-destroy	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+383	10540	1	1	1	^	^	a-destroy	UtYield/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+384	10540	1	1	1	^	^	a-destroy	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+385	10540	1	1	1	^	^	a-destroy	UtLoadScene/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+386	10540	1	1	1	^	^	a-destroy	UtYield/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+387	10540	1	1	1	^	^	a-destroy	UtYield/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+388	10540	1	1	1	^	^	a-destroy	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+389	10540	1	1	1	^	^	a-destroy	UtDelayImm/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+390	10540	1	1	1	^	^	a-destroy	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+391	10540	1	1	1	^	^	a-destroy	UtDelayImm/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+392	10540	1	1	1	^	^	a-destroy	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+393	10540	1	1	1	^	^	a-destroy	UtDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+394	10540	1	1	1	^	^	a-destroy	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+395	10540	1	1	1	^	^	a-destroy	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+396	10540	1	1	1	^	^	a-destroy	UtDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+397	10540	1	1	1	^	^	a-destroy	UtNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+398	10540	1	1	1	^	^	a-destroy	UtNextFrame/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+399	10540	1	1	1	^	^	a-destroy	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+400	10540	1	1	1	^	^	a-destroy	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+401	10540	1	1	1	^	^	a-destroy	UtNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+402	10540	1	1	1	^	^	trace	-	Update	
+403	10540	1	1	1	^	^	a-destroy	AwNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+404	10540	1	1	1	^	^	a-destroy	AwNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+405	10540	1	1	1	^	^	a-destroy	AwNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+406	10540	1	1	1	^	^	a-destroy	AwNextFrame/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+407	10540	1	1	1	^	^	a-destroy	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+408	10540	1	1	1	^	^	a-destroy	AwSeconds/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+409	10540	1	1	1	^	^	a-destroy	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+410	10540	1	1	1	^	^	a-destroy	AwSeconds/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+411	10540	1	1	1	^	^	trace	-	LateUpdate	
+412	10541	1	1	1	^	^	a-destroy	AwLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+413	10541	1	1	1	^	^	a-destroy	AwLoadScene/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+414	10541	1	1	1	^	^	trace	-	Update	
+415	10541	1	1	1	^	^	a-destroy	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+416	10541	1	1	1	^	^	a-destroy	TaskDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+417	10541	1	1	1	^	^	a-destroy	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+418	10541	1	1	1	^	^	a-destroy	TaskDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+419	10541	1	1	1	^	^	trace	-	LateUpdate	
+420	10543	1	1	1	^	^	a-destroy	AwLoadScene/Destroy	resumed	destroyed=True ctx=UnitySynchronizationContext
+421	10543	1	1	1	^	^	a-destroy	AwLoadScene/Destroy	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+422	10545	1	1	1	^	^	a-destroy	AwLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+423	10545	1	1	1	^	^	a-destroy	AwLoadScene/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+424	10547	1	1	1	^	^	a-destroy	UtLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+425	10547	1	1	1	^	^	a-destroy	UtLoadScene/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+453	10551	1	1	1	^	^	a-destroy	UtLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+454	10551	1	1	1	^	^	a-destroy	UtLoadScene/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+462	11134	1	1	1	^	^	a-destroy	-	gc-done	
+463	11135	1	1	1	^	^	a-destroy	-	window-end	
+464	11599	1	1	1	^	^	a2-destroyimmediate	order	Awake	
+465	11599	1	1	1	^	^	a2-destroyimmediate	order	dct-access	Awake cancelled=False
+466	11599	1	1	1	^	^	a2-destroyimmediate	order	ut-gameobject-access	cancelled=False sameAsDct=False
+467	11599	1	1	1	^	^	a2-destroyimmediate	order	ut-transform-access	cancelled=False sameAsDct=False
+468	11599	1	1	1	^	^	a2-destroyimmediate	order	ut-component-typed-access	cancelled=False sameAsDct=True
+469	11599	1	1	1	^	^	a2-destroyimmediate	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+470	11599	1	1	1	^	^	a2-destroyimmediate	order	OnEnable	dctCancelled=False
+471	11599	1	1	1	^	^	a2-destroyimmediate	-	begin	probes=35
+472	11599	1	1	1	^	^	a2-destroyimmediate	Coroutine/None	await-start	
+507	11599	1	1	1	^	^	a2-destroyimmediate	-	event-call	DestroyImmediate(gameObject)
+510	11599	1	1	1	^	^	a2-destroyimmediate	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+511	11599	1	1	1	^	^	a2-destroyimmediate	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+514	11599	1	1	1	^	^	a2-destroyimmediate	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+515	11599	1	1	1	^	^	a2-destroyimmediate	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+533	11599	1	1	1	^	^	a2-destroyimmediate	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+534	11599	1	1	1	^	^	a2-destroyimmediate	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+542	11599	1	1	1	^	^	a2-destroyimmediate	TaskYield/None	OnDestroy	tokenCancelled=False
+544	11599	1	1	1	^	^	a2-destroyimmediate	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+545	11599	1	1	1	^	^	a2-destroyimmediate	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+547	11599	1	1	1	^	^	a2-destroyimmediate	order	OnDisable	dctCancelled=False
+548	11599	1	1	1	^	^	a2-destroyimmediate	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+549	11599	1	1	1	^	^	a2-destroyimmediate	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+550	11599	1	1	1	^	^	a2-destroyimmediate	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+551	11599	1	1	1	^	^	a2-destroyimmediate	order	OnDestroy	dctCancelled=True
+552	11599	1	1	1	^	^	a2-destroyimmediate	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+553	11599	1	1	1	^	^	a2-destroyimmediate	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+554	11599	1	1	1	^	^	a2-destroyimmediate	-	event-returned	DestroyImmediate(gameObject)
+555	11599	1	1	1	^	^	a2-destroyimmediate	TaskYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+556	11599	1	1	1	^	^	a2-destroyimmediate	TaskYield/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+557	11599	1	1	1	^	^	trace	-	LateUpdate	
+558	11600	1	1	1	^	^	a2-destroyimmediate	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+559	11600	1	1	1	^	^	a2-destroyimmediate	UtYield/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+560	11600	1	1	1	^	^	a2-destroyimmediate	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+561	11600	1	1	1	^	^	a2-destroyimmediate	UtLoadScene/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+562	11600	1	1	1	^	^	a2-destroyimmediate	UtYield/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+563	11600	1	1	1	^	^	a2-destroyimmediate	UtYield/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+564	11600	1	1	1	^	^	a2-destroyimmediate	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+565	11600	1	1	1	^	^	a2-destroyimmediate	UtNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+566	11600	1	1	1	^	^	a2-destroyimmediate	UtWebRequest/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+567	11600	1	1	1	^	^	a2-destroyimmediate	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+568	11600	1	1	1	^	^	a2-destroyimmediate	UtNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+569	11600	1	1	1	^	^	a2-destroyimmediate	UtNextFrame/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+570	11600	1	1	1	^	^	a2-destroyimmediate	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+571	11600	1	1	1	^	^	trace	-	Update	
+572	11600	1	1	1	^	^	a2-destroyimmediate	AwNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+573	11600	1	1	1	^	^	a2-destroyimmediate	AwNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+574	11600	1	1	1	^	^	a2-destroyimmediate	AwNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+575	11600	1	1	1	^	^	a2-destroyimmediate	AwNextFrame/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+576	11600	1	1	1	^	^	trace	-	LateUpdate	
+577	11601	1	1	1	^	^	trace	-	Update	
+578	11601	1	1	1	^	^	trace	-	LateUpdate	
+579	11991	1	1	1	^	^	a2-destroyimmediate	AwWebRequest/Destroy	threw	System.OperationCanceledException: Async operation canceled | destroyed=True ctx=UnitySynchronizationContext
+580	12208	1	1	1	^	^	a2-destroyimmediate	AwWebRequest/None	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+581	12208	1	1	1	^	^	a2-destroyimmediate	AwWebRequest/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+582	12208	1	1	1	^	^	a2-destroyimmediate	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+583	12208	1	1	1	^	^	a2-destroyimmediate	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+584	12208	1	1	1	^	^	a2-destroyimmediate	AwWebRequest/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+585	12208	1	1	1	^	^	a2-destroyimmediate	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+586	12209	1	1	1	^	^	a2-destroyimmediate	AwLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+587	12209	1	1	1	^	^	a2-destroyimmediate	AwLoadScene/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+588	12209	1	1	1	^	^	a2-destroyimmediate	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+589	12209	1	1	1	^	^	a2-destroyimmediate	UtDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+590	12209	1	1	1	^	^	a2-destroyimmediate	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+591	12209	1	1	1	^	^	a2-destroyimmediate	UtDelayImm/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+592	12209	1	1	1	^	^	a2-destroyimmediate	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+593	12209	1	1	1	^	^	a2-destroyimmediate	UtDelayImm/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+594	12209	1	1	1	^	^	a2-destroyimmediate	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+595	12209	1	1	1	^	^	a2-destroyimmediate	UtDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+596	12209	1	1	1	^	^	a2-destroyimmediate	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+597	12209	1	1	1	^	^	a2-destroyimmediate	AwSeconds/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+598	12209	1	1	1	^	^	a2-destroyimmediate	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+599	12209	1	1	1	^	^	a2-destroyimmediate	AwSeconds/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+600	12211	1	1	1	^	^	a2-destroyimmediate	AwLoadScene/Destroy	resumed	destroyed=True ctx=UnitySynchronizationContext
+601	12211	1	1	1	^	^	a2-destroyimmediate	AwLoadScene/Destroy	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+602	12213	1	1	1	^	^	a2-destroyimmediate	AwLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+603	12213	1	1	1	^	^	a2-destroyimmediate	AwLoadScene/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+604	12215	1	1	1	^	^	a2-destroyimmediate	UtLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+605	12215	1	1	1	^	^	a2-destroyimmediate	UtLoadScene/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+606	12215	1	1	1	^	^	a2-destroyimmediate	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+607	12215	1	1	1	^	^	a2-destroyimmediate	TaskDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+608	12215	1	1	1	^	^	a2-destroyimmediate	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+609	12215	1	1	1	^	^	a2-destroyimmediate	TaskDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+643	12219	1	1	1	^	^	a2-destroyimmediate	UtLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+644	12219	1	1	1	^	^	a2-destroyimmediate	UtLoadScene/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+646	13287	1	1	1	^	^	a2-destroyimmediate	-	gc-done	
+647	13288	1	1	1	^	^	a2-destroyimmediate	-	window-end	
+648	13386	1	1	1	^	^	b-deactivate	order	Awake	
+649	13386	1	1	1	^	^	b-deactivate	order	dct-access	Awake cancelled=False
+650	13386	1	1	1	^	^	b-deactivate	order	ut-gameobject-access	cancelled=False sameAsDct=False
+651	13386	1	1	1	^	^	b-deactivate	order	ut-transform-access	cancelled=False sameAsDct=False
+652	13386	1	1	1	^	^	b-deactivate	order	ut-component-typed-access	cancelled=False sameAsDct=True
+653	13386	1	1	1	^	^	b-deactivate	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+654	13386	1	1	1	^	^	b-deactivate	order	OnEnable	dctCancelled=False
+655	13386	1	1	1	^	^	b-deactivate	-	begin	probes=35
+656	13386	1	1	1	^	^	b-deactivate	Coroutine/None	await-start	
+691	13386	1	1	1	^	^	b-deactivate	-	event-call	gameObject.SetActive(false)
+692	13386	1	1	1	^	^	b-deactivate	order	OnDisable	dctCancelled=False
+693	13386	1	1	1	^	^	b-deactivate	-	event-returned	gameObject.SetActive(false)
+694	13386	1	1	1	^	^	b-deactivate	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+695	13386	1	1	1	^	^	b-deactivate	TaskYield/None	touch-ok	
+696	13386	1	1	1	^	^	trace	-	LateUpdate	
+697	13387	1	1	1	^	^	b-deactivate	UtYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+698	13387	1	1	1	^	^	b-deactivate	UtYield/None	touch-ok	
+699	13387	1	1	1	^	^	b-deactivate	UtYield/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+700	13387	1	1	1	^	^	b-deactivate	UtYield/Destroy	touch-ok	
+701	13387	1	1	1	^	^	b-deactivate	UtYield/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+702	13387	1	1	1	^	^	b-deactivate	UtYield/Exit	touch-ok	
+703	13387	1	1	1	^	^	b-deactivate	UtNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+704	13387	1	1	1	^	^	b-deactivate	UtNextFrame/None	touch-ok	
+705	13387	1	1	1	^	^	b-deactivate	UtNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+706	13387	1	1	1	^	^	b-deactivate	UtNextFrame/Destroy	touch-ok	
+707	13387	1	1	1	^	^	b-deactivate	UtNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+708	13387	1	1	1	^	^	b-deactivate	UtNextFrame/Exit	touch-ok	
+709	13387	1	1	1	^	^	trace	-	Update	
+710	13387	1	1	1	^	^	b-deactivate	AwNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+711	13387	1	1	1	^	^	b-deactivate	AwNextFrame/None	touch-ok	
+712	13387	1	1	1	^	^	b-deactivate	AwNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+713	13387	1	1	1	^	^	b-deactivate	AwNextFrame/Destroy	touch-ok	
+714	13387	1	1	1	^	^	b-deactivate	AwNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+715	13387	1	1	1	^	^	b-deactivate	AwNextFrame/Exit	touch-ok	
+716	13387	1	1	1	^	^	trace	-	LateUpdate	
+717	13388	1	1	1	^	^	b-deactivate	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+718	13388	1	1	1	^	^	b-deactivate	AwLoadScene/None	touch-ok	
+719	13388	1	1	1	^	^	b-deactivate	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+720	13388	1	1	1	^	^	b-deactivate	UtWebRequest/Destroy	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+721	13388	1	1	1	^	^	b-deactivate	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+722	13388	1	1	1	^	^	trace	-	Update	
+723	13388	1	1	1	^	^	trace	-	LateUpdate	
+724	13389	1	1	1	^	^	b-deactivate	AwWebRequest/None	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+725	13389	1	1	1	^	^	b-deactivate	AwWebRequest/None	touch-ok	
+726	13389	1	1	1	^	^	b-deactivate	AwWebRequest/Destroy	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+727	13389	1	1	1	^	^	b-deactivate	AwWebRequest/Destroy	touch-ok	
+728	13389	1	1	1	^	^	b-deactivate	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+729	13389	1	1	1	^	^	b-deactivate	AwWebRequest/Exit	touch-ok	
+730	13390	1	1	1	^	^	b-deactivate	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+731	13390	1	1	1	^	^	b-deactivate	AwLoadScene/Destroy	touch-ok	
+732	13392	1	1	1	^	^	b-deactivate	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+733	13392	1	1	1	^	^	b-deactivate	AwLoadScene/Exit	touch-ok	
+734	13394	1	1	1	^	^	b-deactivate	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+735	13394	1	1	1	^	^	b-deactivate	UtLoadScene/None	touch-ok	
+736	13394	1	1	1	^	^	b-deactivate	TaskDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+737	13394	1	1	1	^	^	b-deactivate	TaskDelay/None	touch-ok	
+738	13394	1	1	1	^	^	b-deactivate	TaskDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+739	13394	1	1	1	^	^	b-deactivate	TaskDelay/Destroy	touch-ok	
+740	13394	1	1	1	^	^	b-deactivate	TaskDelay/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+741	13394	1	1	1	^	^	b-deactivate	TaskDelay/Exit	touch-ok	
+742	13395	1	1	1	^	^	b-deactivate	UtDelay/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+743	13395	1	1	1	^	^	b-deactivate	UtDelay/Exit	touch-ok	
+744	13395	1	1	1	^	^	b-deactivate	UtDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+745	13395	1	1	1	^	^	b-deactivate	UtDelay/Destroy	touch-ok	
+746	13395	1	1	1	^	^	b-deactivate	UtDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+747	13395	1	1	1	^	^	b-deactivate	UtDelay/None	touch-ok	
+748	13395	1	1	1	^	^	b-deactivate	UtDelayImm/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+749	13395	1	1	1	^	^	b-deactivate	UtDelayImm/None	touch-ok	
+750	13395	1	1	1	^	^	b-deactivate	UtDelayImm/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+751	13395	1	1	1	^	^	b-deactivate	UtDelayImm/Destroy	touch-ok	
+752	13395	1	1	1	^	^	b-deactivate	UtDelayImm/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+753	13395	1	1	1	^	^	b-deactivate	UtDelayImm/Exit	touch-ok	
+754	13395	1	1	1	^	^	b-deactivate	AwSeconds/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+755	13395	1	1	1	^	^	b-deactivate	AwSeconds/None	touch-ok	
+756	13395	1	1	1	^	^	b-deactivate	AwSeconds/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+757	13395	1	1	1	^	^	b-deactivate	AwSeconds/Destroy	touch-ok	
+758	13395	1	1	1	^	^	b-deactivate	AwSeconds/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+759	13395	1	1	1	^	^	b-deactivate	AwSeconds/Exit	touch-ok	
+760	13396	1	1	1	^	^	b-deactivate	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+761	13396	1	1	1	^	^	b-deactivate	UtLoadScene/Destroy	touch-ok	
+762	13398	1	1	1	^	^	b-deactivate	UtLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+763	13398	1	1	1	^	^	b-deactivate	UtLoadScene/Exit	touch-ok	
+798	15982	1	1	1	^	^	b-deactivate	-	gc-done	
+799	15983	1	1	1	^	^	b-deactivate	-	window-end	
+835	15983	1	1	1	^	s1-dr-on+cleanup	b-deactivate	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+836	15983	1	1	1	^	^	b-deactivate	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+837	15983	1	1	1	^	^	b-deactivate	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+838	15983	1	1	1	^	^	b-deactivate	order	OnDestroy	dctCancelled=True
+839	15983	1	1	1	^	^	b-deactivate	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+840	15983	1	1	1	^	^	b-deactivate	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+841	16323	1	1	1	^	s1-dr-on	c1-loadscene-single	order	Awake	
+842	16323	1	1	1	^	^	c1-loadscene-single	order	dct-access	Awake cancelled=False
+843	16323	1	1	1	^	^	c1-loadscene-single	order	ut-gameobject-access	cancelled=False sameAsDct=False
+844	16323	1	1	1	^	^	c1-loadscene-single	order	ut-transform-access	cancelled=False sameAsDct=False
+845	16323	1	1	1	^	^	c1-loadscene-single	order	ut-component-typed-access	cancelled=False sameAsDct=True
+846	16323	1	1	1	^	^	c1-loadscene-single	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+847	16323	1	1	1	^	^	c1-loadscene-single	order	OnEnable	dctCancelled=False
+848	16323	1	1	1	^	^	c1-loadscene-single	-	begin	probes=35
+849	16323	1	1	1	^	^	c1-loadscene-single	Coroutine/None	await-start	
+884	16323	1	1	1	^	^	c1-loadscene-single	-	event-call	SceneManager.LoadScene(Empty, Single)
+885	16323	1	1	1	^	^	c1-loadscene-single	-	event-returned	SceneManager.LoadScene(Empty, Single)
+886	16323	1	1	1	^	^	c1-loadscene-single	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+887	16323	1	1	1	^	^	c1-loadscene-single	TaskYield/None	touch-ok	
+888	16323	1	1	1	^	^	trace	-	LateUpdate	
+889	16323	1	1	1	^	^	c1-loadscene-single	order	Start	dctCancelled=False
+890	16324	1	1	1	^	^	c1-loadscene-single	AwWebRequest/None	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+891	16324	1	1	1	^	^	c1-loadscene-single	AwWebRequest/None	touch-ok	
+892	16324	1	1	1	^	^	c1-loadscene-single	AwWebRequest/Destroy	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+893	16324	1	1	1	^	^	c1-loadscene-single	AwWebRequest/Destroy	touch-ok	
+894	16324	1	1	1	^	^	c1-loadscene-single	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+895	16324	1	1	1	^	^	c1-loadscene-single	AwWebRequest/Exit	touch-ok	
+896	16324	1	1	1	^	^	c1-loadscene-single	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+897	16324	1	1	1	^	^	c1-loadscene-single	UtWebRequest/Destroy	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+898	16324	1	1	1	^	^	c1-loadscene-single	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+899	16324	1	1	1	^	^	c1-loadscene-single	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+900	16324	1	1	1	^	^	c1-loadscene-single	AwLoadScene/None	touch-ok	
+901	16324	1	1	1	^	^	c1-loadscene-single	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+902	16324	1	1	1	^	^	c1-loadscene-single	AwLoadScene/Destroy	touch-ok	
+903	16324	1	1	1	^	^	c1-loadscene-single	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+904	16324	1	1	1	^	^	c1-loadscene-single	AwLoadScene/Exit	touch-ok	
+905	16324	1	1	1	^	^	c1-loadscene-single	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+906	16324	1	1	1	^	^	c1-loadscene-single	UtLoadScene/None	touch-ok	
+907	16324	1	1	1	^	^	c1-loadscene-single	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+908	16324	1	1	1	^	^	c1-loadscene-single	UtLoadScene/Destroy	touch-ok	
+909	16324	1	1	1	^	^	c1-loadscene-single	UtLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+910	16324	1	1	1	^	^	c1-loadscene-single	UtLoadScene/Exit	touch-ok	
+912	16324	1	1	1	^	^	c1-loadscene-single	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+943	16324	1	1	1	^	^	c1-loadscene-single	TaskYield/None	OnDestroy	tokenCancelled=False
+945	16324	1	1	1	^	^	c1-loadscene-single	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+948	16324	1	1	1	^	^	c1-loadscene-single	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+951	16324	1	1	1	^	^	c1-loadscene-single	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+963	16324	1	1	1	^	^	c1-loadscene-single	order	OnDisable	dctCancelled=False
+964	16324	1	1	1	^	^	c1-loadscene-single	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+965	16324	1	1	1	^	^	c1-loadscene-single	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+966	16324	1	1	1	^	^	c1-loadscene-single	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+967	16324	1	1	1	^	^	c1-loadscene-single	order	OnDestroy	dctCancelled=True
+968	16324	1	1	1	^	^	c1-loadscene-single	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+969	16324	1	1	1	^	^	c1-loadscene-single	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+974	16324	1	1	1	^	^	c1-loadscene-single	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+975	16324	1	1	1	^	^	c1-loadscene-single	UtYield/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+976	16324	1	1	1	^	^	c1-loadscene-single	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+977	16324	1	1	1	^	^	c1-loadscene-single	UtYield/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+978	16324	1	1	1	^	^	c1-loadscene-single	UtYield/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+979	16324	1	1	1	^	^	c1-loadscene-single	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+980	16324	1	1	1	^	^	c1-loadscene-single	UtNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+981	16324	1	1	1	^	^	c1-loadscene-single	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+982	16324	1	1	1	^	^	c1-loadscene-single	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+983	16324	1	1	1	^	^	c1-loadscene-single	UtNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+984	16324	1	1	1	^	^	c1-loadscene-single	UtNextFrame/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+985	16324	1	1	1	^	^	trace	-	Update	
+986	16324	1	1	1	^	^	c1-loadscene-single	AwNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+987	16324	1	1	1	^	^	c1-loadscene-single	AwNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+988	16324	1	1	1	^	^	c1-loadscene-single	AwNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+989	16324	1	1	1	^	^	c1-loadscene-single	AwNextFrame/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+990	16324	1	1	1	^	^	c1-loadscene-single	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+991	16324	1	1	1	^	^	c1-loadscene-single	TaskDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+992	16324	1	1	1	^	^	c1-loadscene-single	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+993	16324	1	1	1	^	^	c1-loadscene-single	TaskDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+994	16324	1	1	1	^	^	trace	-	LateUpdate	
+995	16325	1	1	1	^	^	c1-loadscene-single	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+996	16325	1	1	1	^	^	c1-loadscene-single	UtDelayImm/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+997	16325	1	1	1	^	^	c1-loadscene-single	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+998	16325	1	1	1	^	^	c1-loadscene-single	UtDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+999	16325	1	1	1	^	^	c1-loadscene-single	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1000	16325	1	1	1	^	^	c1-loadscene-single	UtDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1001	16325	1	1	1	^	^	c1-loadscene-single	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1002	16325	1	1	1	^	^	c1-loadscene-single	UtDelayImm/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1003	16325	1	1	1	^	^	trace	-	Update	
+1004	16325	1	1	1	^	^	trace	-	LateUpdate	
+1005	17206	1	1	1	^	^	c1-loadscene-single	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1006	17206	1	1	1	^	^	c1-loadscene-single	AwSeconds/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1007	17206	1	1	1	^	^	c1-loadscene-single	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1008	17206	1	1	1	^	^	c1-loadscene-single	AwSeconds/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1026	18626	1	1	1	^	^	c1-loadscene-single	-	gc-done	
+1027	18627	1	1	1	^	^	c1-loadscene-single	-	window-end	
+1028	18983	1	1	1	^	^	c2-unloadsceneasync	order	Awake	
+1029	18983	1	1	1	^	^	c2-unloadsceneasync	order	dct-access	Awake cancelled=False
+1030	18983	1	1	1	^	^	c2-unloadsceneasync	order	ut-gameobject-access	cancelled=False sameAsDct=False
+1031	18983	1	1	1	^	^	c2-unloadsceneasync	order	ut-transform-access	cancelled=False sameAsDct=False
+1032	18983	1	1	1	^	^	c2-unloadsceneasync	order	ut-component-typed-access	cancelled=False sameAsDct=True
+1033	18983	1	1	1	^	^	c2-unloadsceneasync	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+1034	18983	1	1	1	^	^	c2-unloadsceneasync	order	OnEnable	dctCancelled=False
+1035	18983	1	1	1	^	^	c2-unloadsceneasync	-	begin	probes=35
+1071	18983	1	1	1	^	^	c2-unloadsceneasync	-	event-call	SceneManager.UnloadSceneAsync(scene)
+1072	18983	1	1	1	^	^	c2-unloadsceneasync	-	event-returned	SceneManager.UnloadSceneAsync(scene)
+1073	18983	1	1	1	^	^	c2-unloadsceneasync	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1074	18983	1	1	1	^	^	c2-unloadsceneasync	TaskYield/None	touch-ok	
+1075	18983	1	1	1	^	^	trace	-	LateUpdate	
+1076	18983	1	1	1	^	^	c2-unloadsceneasync	order	Start	dctCancelled=False
+1077	18984	1	1	1	^	^	c2-unloadsceneasync	AwWebRequest/Destroy	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+1078	18984	1	1	1	^	^	c2-unloadsceneasync	AwWebRequest/Destroy	touch-ok	
+1079	18984	1	1	1	^	^	c2-unloadsceneasync	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+1080	18984	1	1	1	^	^	c2-unloadsceneasync	AwWebRequest/Exit	touch-ok	
+1081	18984	1	1	1	^	^	c2-unloadsceneasync	AwWebRequest/None	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+1082	18984	1	1	1	^	^	c2-unloadsceneasync	AwWebRequest/None	touch-ok	
+1083	18984	1	1	1	^	^	c2-unloadsceneasync	UtYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1084	18984	1	1	1	^	^	c2-unloadsceneasync	UtYield/None	touch-ok	
+1085	18984	1	1	1	^	^	c2-unloadsceneasync	UtYield/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1086	18984	1	1	1	^	^	c2-unloadsceneasync	UtYield/Destroy	touch-ok	
+1087	18984	1	1	1	^	^	c2-unloadsceneasync	UtYield/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1088	18984	1	1	1	^	^	c2-unloadsceneasync	UtYield/Exit	touch-ok	
+1089	18984	1	1	1	^	^	c2-unloadsceneasync	UtNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1090	18984	1	1	1	^	^	c2-unloadsceneasync	UtNextFrame/None	touch-ok	
+1091	18984	1	1	1	^	^	c2-unloadsceneasync	UtNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1092	18984	1	1	1	^	^	c2-unloadsceneasync	UtNextFrame/Destroy	touch-ok	
+1093	18984	1	1	1	^	^	c2-unloadsceneasync	UtNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1094	18984	1	1	1	^	^	c2-unloadsceneasync	UtNextFrame/Exit	touch-ok	
+1095	18984	1	1	1	^	^	c2-unloadsceneasync	UtDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1096	18984	1	1	1	^	^	c2-unloadsceneasync	UtDelay/None	touch-ok	
+1097	18984	1	1	1	^	^	c2-unloadsceneasync	UtDelayImm/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1098	18984	1	1	1	^	^	c2-unloadsceneasync	UtDelayImm/Exit	touch-ok	
+1099	18984	1	1	1	^	^	c2-unloadsceneasync	UtDelayImm/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1100	18984	1	1	1	^	^	c2-unloadsceneasync	UtDelayImm/Destroy	touch-ok	
+1101	18984	1	1	1	^	^	c2-unloadsceneasync	UtDelayImm/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1102	18984	1	1	1	^	^	c2-unloadsceneasync	UtDelayImm/None	touch-ok	
+1103	18984	1	1	1	^	^	c2-unloadsceneasync	UtDelay/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1104	18984	1	1	1	^	^	c2-unloadsceneasync	UtDelay/Exit	touch-ok	
+1105	18984	1	1	1	^	^	c2-unloadsceneasync	UtDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1106	18984	1	1	1	^	^	c2-unloadsceneasync	UtDelay/Destroy	touch-ok	
+1107	18984	1	1	1	^	^	trace	-	Update	
+1108	18984	1	1	1	^	^	c2-unloadsceneasync	AwNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1109	18984	1	1	1	^	^	c2-unloadsceneasync	AwNextFrame/None	touch-ok	
+1110	18984	1	1	1	^	^	c2-unloadsceneasync	AwNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1111	18984	1	1	1	^	^	c2-unloadsceneasync	AwNextFrame/Destroy	touch-ok	
+1112	18984	1	1	1	^	^	c2-unloadsceneasync	AwNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1113	18984	1	1	1	^	^	c2-unloadsceneasync	AwNextFrame/Exit	touch-ok	
+1114	18984	1	1	1	^	^	c2-unloadsceneasync	Coroutine/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1115	18984	1	1	1	^	^	c2-unloadsceneasync	Coroutine/None	touch-ok	
+1116	18984	1	1	1	^	^	c2-unloadsceneasync	AwSeconds/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1117	18984	1	1	1	^	^	c2-unloadsceneasync	AwSeconds/None	touch-ok	
+1118	18984	1	1	1	^	^	c2-unloadsceneasync	AwSeconds/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1119	18984	1	1	1	^	^	c2-unloadsceneasync	AwSeconds/Destroy	touch-ok	
+1120	18984	1	1	1	^	^	c2-unloadsceneasync	AwSeconds/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1121	18984	1	1	1	^	^	c2-unloadsceneasync	AwSeconds/Exit	touch-ok	
+1122	18984	1	1	1	^	^	trace	-	LateUpdate	
+1123	18985	1	1	1	^	^	c2-unloadsceneasync	UtWebRequest/Destroy	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+1124	18985	1	1	1	^	^	c2-unloadsceneasync	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+1125	18985	1	1	1	^	^	c2-unloadsceneasync	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+1126	18985	1	1	1	^	^	c2-unloadsceneasync	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1127	18985	1	1	1	^	^	c2-unloadsceneasync	AwLoadScene/None	touch-ok	
+1128	18985	1	1	1	^	^	trace	-	Update	
+1129	18985	1	1	1	^	^	trace	-	LateUpdate	
+1130	18987	1	1	1	^	^	c2-unloadsceneasync	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1131	18987	1	1	1	^	^	c2-unloadsceneasync	AwLoadScene/Destroy	touch-ok	
+1132	18989	1	1	1	^	^	c2-unloadsceneasync	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1133	18989	1	1	1	^	^	c2-unloadsceneasync	AwLoadScene/Exit	touch-ok	
+1134	18990	1	1	1	^	^	c2-unloadsceneasync	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1135	18990	1	1	1	^	^	c2-unloadsceneasync	UtLoadScene/None	touch-ok	
+1136	18990	1	1	1	^	^	c2-unloadsceneasync	TaskDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1137	18990	1	1	1	^	^	c2-unloadsceneasync	TaskDelay/None	touch-ok	
+1138	18990	1	1	1	^	^	c2-unloadsceneasync	TaskDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1139	18990	1	1	1	^	^	c2-unloadsceneasync	TaskDelay/Destroy	touch-ok	
+1140	18990	1	1	1	^	^	c2-unloadsceneasync	TaskDelay/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1141	18990	1	1	1	^	^	c2-unloadsceneasync	TaskDelay/Exit	touch-ok	
+1142	18992	1	1	1	^	^	c2-unloadsceneasync	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1143	18992	1	1	1	^	^	c2-unloadsceneasync	UtLoadScene/Destroy	touch-ok	
+1144	18994	1	1	1	^	^	c2-unloadsceneasync	UtLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1145	18994	1	1	1	^	^	c2-unloadsceneasync	UtLoadScene/Exit	touch-ok	
+1177	18995	1	1	1	^	^	c2-unloadsceneasync	TaskYield/None	OnDestroy	tokenCancelled=False
+1181	18995	1	1	1	^	^	c2-unloadsceneasync	order	OnDisable	dctCancelled=False
+1182	18995	1	1	1	^	^	c2-unloadsceneasync	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+1183	18995	1	1	1	^	^	c2-unloadsceneasync	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+1184	18995	1	1	1	^	^	c2-unloadsceneasync	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+1185	18995	1	1	1	^	^	c2-unloadsceneasync	order	OnDestroy	dctCancelled=True
+1186	18995	1	1	1	^	^	c2-unloadsceneasync	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+1187	18995	1	1	1	^	^	c2-unloadsceneasync	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+1222	19740	1	1	1	^	^	c2-unloadsceneasync	-	gc-done	
+1223	19741	1	1	1	^	^	c2-unloadsceneasync	-	window-end	
+1224	20561	1	1	1	^	^	u-uncaught	async-void/None	window-begin	
+1225	20561	1	1	1	^	^	u-uncaught	async-void/None	await-start	
+1226	20561	1	1	1	^	^	u-uncaught	async-void/None	event-call	Destroy(gameObject)
+1227	20561	1	1	1	^	^	u-uncaught	async-void/None	event-returned	
+1228	20562	1	1	1	^	^	u-uncaught	async-void/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1229	20562	1	1	1	^	^	console	Exception	log	MissingReferenceException: The object of type 'Lifetimes.UncaughtProbe' has been destroyed but you are still trying to access it.
+1230	21253	1	1	1	^	^	u-uncaught	-	gc-done	
+1231	21255	1	1	1	^	^	u-uncaught	async-void/None	window-end	
+1232	21255	1	1	1	^	^	u-uncaught	async-void/Destroy	window-begin	
+1233	21255	1	1	1	^	^	u-uncaught	async-void/Destroy	await-start	
+1234	21255	1	1	1	^	^	u-uncaught	async-void/Destroy	event-call	Destroy(gameObject)
+1235	21255	1	1	1	^	^	u-uncaught	async-void/Destroy	event-returned	
+1236	21256	1	1	1	^	^	console	Exception	log	OperationCanceledException: The operation was canceled.
+1237	22182	1	1	1	^	^	u-uncaught	-	gc-done	
+1238	22184	1	1	1	^	^	u-uncaught	async-void/Destroy	window-end	
+1239	22184	1	1	1	^	^	u-uncaught	async-Awaitable/None	window-begin	
+1240	22184	1	1	1	^	^	u-uncaught	async-Awaitable/None	await-start	
+1241	22184	1	1	1	^	^	u-uncaught	async-Awaitable/None	event-call	Destroy(gameObject)
+1242	22184	1	1	1	^	^	u-uncaught	async-Awaitable/None	event-returned	
+1243	22185	1	1	1	^	^	u-uncaught	async-Awaitable/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1244	22409	1	1	1	^	^	u-uncaught	-	gc-done	
+1245	22411	1	1	1	^	^	u-uncaught	async-Awaitable/None	window-end	
+1246	22411	1	1	1	^	^	u-uncaught	async-Awaitable/Destroy	window-begin	
+1247	22411	1	1	1	^	^	u-uncaught	async-Awaitable/Destroy	await-start	
+1248	22411	1	1	1	^	^	u-uncaught	async-Awaitable/Destroy	event-call	Destroy(gameObject)
+1249	22411	1	1	1	^	^	u-uncaught	async-Awaitable/Destroy	event-returned	
+1250	23156	1	1	1	^	^	u-uncaught	-	gc-done	
+1251	23158	1	1	1	^	^	u-uncaught	async-Awaitable/Destroy	window-end	
+1252	23158	1	1	1	^	^	u-uncaught	async-Task/None	window-begin	
+1253	23158	1	1	1	^	^	u-uncaught	async-Task/None	await-start	
+1254	23158	1	1	1	^	^	u-uncaught	async-Task/None	event-call	Destroy(gameObject)
+1255	23158	1	1	1	^	^	u-uncaught	async-Task/None	event-returned	
+1256	23159	1	1	1	^	^	u-uncaught	async-Task/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1257	~23159	2	0	~1	^	^	signal	TaskScheduler	UnobservedTaskException	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.UncaughtProbe' has been destroyed but you are still trying to access it.
+1258	23733	1	1	1	^	^	u-uncaught	-	gc-done	
+1259	23735	1	1	1	^	^	u-uncaught	async-Task/None	window-end	
+1260	23735	1	1	1	^	^	u-uncaught	async-Task/Destroy	window-begin	
+1261	23735	1	1	1	^	^	u-uncaught	async-Task/Destroy	await-start	
+1262	23735	1	1	1	^	^	u-uncaught	async-Task/Destroy	event-call	Destroy(gameObject)
+1263	23735	1	1	1	^	^	u-uncaught	async-Task/Destroy	event-returned	
+1264	24052	1	1	1	^	^	u-uncaught	-	gc-done	
+1265	24054	1	1	1	^	^	u-uncaught	async-Task/Destroy	window-end	
+1266	24054	1	1	1	^	^	u-uncaught	async-UniTaskVoid/None	window-begin	
+1267	24054	1	1	1	^	^	u-uncaught	async-UniTaskVoid/None	await-start	
+1268	24054	1	1	1	^	^	u-uncaught	async-UniTaskVoid/None	event-call	Destroy(gameObject)
+1269	24054	1	1	1	^	^	u-uncaught	async-UniTaskVoid/None	event-returned	
+1270	24055	1	1	1	^	^	u-uncaught	async-UniTaskVoid/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1271	24055	1	1	1	^	^	console	Exception	log	MissingReferenceException: The object of type 'Lifetimes.UncaughtProbe' has been destroyed but you are still trying to access it.
+1272	24409	1	1	1	^	^	u-uncaught	-	gc-done	
+1273	24411	1	1	1	^	^	u-uncaught	async-UniTaskVoid/None	window-end	
+1274	24411	1	1	1	^	^	u-uncaught	async-UniTaskVoid/Destroy	window-begin	
+1275	24411	1	1	1	^	^	u-uncaught	async-UniTaskVoid/Destroy	await-start	
+1276	24411	1	1	1	^	^	u-uncaught	async-UniTaskVoid/Destroy	event-call	Destroy(gameObject)
+1277	24411	1	1	1	^	^	u-uncaught	async-UniTaskVoid/Destroy	event-returned	
+1278	24815	1	1	1	^	^	u-uncaught	-	gc-done	
+1279	24817	1	1	1	^	^	u-uncaught	async-UniTaskVoid/Destroy	window-end	
+1280	24817	1	1	1	^	^	u-uncaught	async-UniTask-Forget/None	window-begin	
+1281	24817	1	1	1	^	^	u-uncaught	async-UniTask-Forget/None	await-start	
+1282	24817	1	1	1	^	^	u-uncaught	async-UniTask-Forget/None	event-call	Destroy(gameObject)
+1283	24817	1	1	1	^	^	u-uncaught	async-UniTask-Forget/None	event-returned	
+1284	24818	1	1	1	^	^	u-uncaught	async-UniTask-Forget/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1285	24818	1	1	1	^	^	console	Exception	log	MissingReferenceException: The object of type 'Lifetimes.UncaughtProbe' has been destroyed but you are still trying to access it.
+1286	25260	1	1	1	^	^	u-uncaught	-	gc-done	
+1287	25262	1	1	1	^	^	u-uncaught	async-UniTask-Forget/None	window-end	
+1288	25262	1	1	1	^	^	u-uncaught	async-UniTask-Forget/Destroy	window-begin	
+1289	25262	1	1	1	^	^	u-uncaught	async-UniTask-Forget/Destroy	await-start	
+1290	25262	1	1	1	^	^	u-uncaught	async-UniTask-Forget/Destroy	event-call	Destroy(gameObject)
+1291	25262	1	1	1	^	^	u-uncaught	async-UniTask-Forget/Destroy	event-returned	
+1292	25989	1	1	1	^	^	u-uncaught	-	gc-done	
+1293	25991	1	1	1	^	^	u-uncaught	async-UniTask-Forget/Destroy	window-end	
+1294	25991	1	1	1	^	^	phase	-	matrix-done	
+1295	25991	1	1	1	^	^	editor	-	step	s1:exiting
+1296	25992	1	1	1	^	^	d-exit-dr-on	order	Awake	
+1297	25992	1	1	1	^	^	d-exit-dr-on	order	dct-access	Awake cancelled=False
+1298	25992	1	1	1	^	^	d-exit-dr-on	order	ut-gameobject-access	cancelled=False sameAsDct=False
+1299	25992	1	1	1	^	^	d-exit-dr-on	order	ut-transform-access	cancelled=False sameAsDct=False
+1300	25992	1	1	1	^	^	d-exit-dr-on	order	ut-component-typed-access	cancelled=False sameAsDct=True
+1301	25992	1	1	1	^	^	d-exit-dr-on	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+1302	25992	1	1	1	^	^	d-exit-dr-on	order	exit-token-access	cancelled=False
+1303	25992	1	1	1	^	^	d-exit-dr-on	order	OnEnable	dctCancelled=False
+1304	25992	1	1	1	^	^	d-exit-dr-on	-	begin	probes=52 exitTokenCancelled=False exitToken=same-as-s1-dr-on
+1305	25992	1	1	1	^	^	d-exit-dr-on	Coroutine/None	await-start	
+1306	25992	1	1	1	^	^	d-exit-dr-on	AwNextFrame/None	await-start	
+1309	25992	1	1	1	^	^	d-exit-dr-on	AwSeconds/None	await-start	
+1324	25992	1	1	1	^	^	d-exit-dr-on	UtDelay/None	await-start	
+1327	25992	1	1	1	^	^	d-exit-dr-on	UtDelayImm/None	await-start	
+1340	25992	1	1	1	^	^	d-exit-dr-on	loop:Coroutine/None	loop-start	
+1341	25992	1	1	1	^	^	d-exit-dr-on	loop:AwNextFrame/None	loop-start	
+1342	25992	1	1	1	^	^	d-exit-dr-on	loop:AwNextFrame/Destroy	loop-start	
+1343	25992	1	1	1	^	^	d-exit-dr-on	loop:AwNextFrame/Exit	loop-start	
+1344	25992	1	1	1	^	^	d-exit-dr-on	loop:AwSeconds/None	loop-start	
+1345	25992	1	1	1	^	^	d-exit-dr-on	loop:AwSeconds/Destroy	loop-start	
+1346	25992	1	1	1	^	^	d-exit-dr-on	loop:AwSeconds/Exit	loop-start	
+1347	25992	1	1	1	^	^	d-exit-dr-on	loop:UtYield/None	loop-start	
+1348	25992	1	1	1	^	^	d-exit-dr-on	loop:UtYield/Destroy	loop-start	
+1349	25992	1	1	1	^	^	d-exit-dr-on	loop:UtYield/Exit	loop-start	
+1350	25992	1	1	1	^	^	d-exit-dr-on	loop:UtDelay/None	loop-start	
+1351	25992	1	1	1	^	^	d-exit-dr-on	loop:UtDelay/Destroy	loop-start	
+1352	25992	1	1	1	^	^	d-exit-dr-on	loop:UtDelay/Exit	loop-start	
+1353	25992	1	1	1	^	^	d-exit-dr-on	loop:TaskYield/None	loop-start	
+1354	25992	1	1	1	^	^	d-exit-dr-on	loop:TaskDelay/None	loop-start	
+1355	25992	1	1	1	^	^	d-exit-dr-on	loop:TaskDelay/Destroy	loop-start	
+1356	25992	1	1	1	^	^	d-exit-dr-on	loop:TaskDelay/Exit	loop-start	
+1357	25992	1	1	1	^	^	d-exit-dr-on	-	event-call	EditorApplication.ExitPlaymode()
+1358	25992	1	1	1	^	^	editor	-	playModeStateChanged	ExitingPlayMode exitTokenCancelled=False
+1359	25992	1	1	1	^	^	d-exit-dr-on	loop:TaskDelay/Exit	loop-threw	i=0 System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1360	25992	1	1	1	^	^	d-exit-dr-on	loop:AwNextFrame/Exit	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1361	25992	1	1	1	^	^	d-exit-dr-on	UtDelayImm/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1362	25992	1	1	1	^	^	d-exit-dr-on	AwSeconds/Exit	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1363	25992	1	1	1	^	^	d-exit-dr-on	AwNextFrame/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1364	25992	1	1	1	^	^	d-exit-dr-on	order	exit-callback	destroyed=False ctx=UnitySynchronizationContext
+1365	25992	1	1	1	^	^	d-exit-dr-on	loop:AwSeconds/Exit	loop-threw	i=0 System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1366	25992	1	1	1	^	^	signal	exit-token	callback	registered-in=s1-dr-on
+1367	25992	1	1	1	^	^	d-exit-dr-on	-	event-returned	EditorApplication.ExitPlaymode()
+1368	25992	1	1	1	^	^	d-exit-dr-on	order	Start	dctCancelled=False
+1369	25992	1	1	1	^	^	d-exit-dr-on	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1370	25992	1	1	1	^	^	d-exit-dr-on	TaskYield/None	touch-ok	
+1371	25992	1	1	1	^	^	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=1 destroyed=False ctx=UnitySynchronizationContext
+1372	25992	1	1	1	^	^	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=1 destroyed=False ctx=UnitySynchronizationContext
+1373	25992	1	1	1	^	^	d-exit-dr-on	loop:TaskDelay/Destroy	loop-iter	i=1 destroyed=False ctx=UnitySynchronizationContext
+1374	25992	1	1	1	^	^	d-exit-dr-on	TaskDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1375	25992	1	1	1	^	^	d-exit-dr-on	TaskDelay/None	touch-ok	
+1376	25992	1	1	1	^	^	d-exit-dr-on	TaskDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1377	25992	1	1	1	^	^	d-exit-dr-on	TaskDelay/Destroy	touch-ok	
+1378	25992	1	1	1	^	^	d-exit-dr-on	TaskDelay/Exit	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1379	25992	1	1	1	^	^	trace	-	LateUpdate	
+1380	25992	1	1	1	^	^	d-exit-dr-on	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1381	25992	1	1	1	^	^	d-exit-dr-on	AwLoadScene/None	touch-ok	
+1382	25992	1	1	1	^	^	d-exit-dr-on	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1383	25992	1	1	1	^	^	d-exit-dr-on	AwLoadScene/Destroy	touch-ok	
+1384	25992	1	1	1	^	^	d-exit-dr-on	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+1385	25992	1	1	1	^	^	d-exit-dr-on	AwLoadScene/Exit	touch-ok	
+1386	25992	1	1	1	^	^	d-exit-dr-on	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1387	25992	1	1	1	^	^	d-exit-dr-on	UtLoadScene/None	touch-ok	
+1388	25992	1	1	1	^	^	d-exit-dr-on	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+1389	25992	1	1	1	^	^	d-exit-dr-on	UtLoadScene/Destroy	touch-ok	
+1390	25992	1	1	1	^	^	d-exit-dr-on	UtLoadScene/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1391	25992	1	1	1	^	^	signal	Application	wantsToQuit	exitTokenCancelled=True exitToken=same-as-s1-dr-on
+1392	25992	1	1	1	^	^	signal	Conductor	OnApplicationQuit	exitTokenCancelled=True exitToken=same-as-s1-dr-on
+1393	25992	1	1	1	^	^	d-exit-dr-on	order	OnApplicationQuit	dctCancelled=False
+1394	25992	1	1	1	^	^	signal	Application	quitting	exitTokenCancelled=True exitToken=same-as-s1-dr-on
+1395	0	1	1	1	^	^	d-exit-dr-on	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+1402	0	1	1	1	^	^	d-exit-dr-on	AwSeconds/Exit	OnDestroy	tokenCancelled=True
+1403	0	1	1	1	^	^	d-exit-dr-on	UtLoadScene/None	OnDestroy	tokenCancelled=False
+1405	0	1	1	1	^	^	d-exit-dr-on	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+1407	0	1	1	1	^	^	d-exit-dr-on	TaskYield/None	OnDestroy	tokenCancelled=False
+1408	0	1	1	1	^	^	d-exit-dr-on	UtDelayImm/Exit	OnDestroy	tokenCancelled=True
+1411	0	1	1	1	^	^	d-exit-dr-on	TaskDelay/None	OnDestroy	tokenCancelled=False
+1418	0	1	1	1	^	^	d-exit-dr-on	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1419	0	1	1	1	^	^	d-exit-dr-on	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+1421	0	1	1	1	^	^	d-exit-dr-on	loop:AwSeconds/Destroy	loop-threw	i=0 System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1429	0	1	1	1	^	^	d-exit-dr-on	AwLoadScene/Exit	OnDestroy	tokenCancelled=True
+1431	0	1	1	1	^	^	d-exit-dr-on	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1432	0	1	1	1	^	^	d-exit-dr-on	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+1433	0	1	1	1	^	^	d-exit-dr-on	UtLoadScene/Exit	OnDestroy	tokenCancelled=True
+1435	0	1	1	1	^	^	d-exit-dr-on	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1436	0	1	1	1	^	^	d-exit-dr-on	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+1440	0	1	1	1	^	^	d-exit-dr-on	AwNextFrame/Exit	OnDestroy	tokenCancelled=True
+1443	0	1	1	1	^	^	signal	Conductor	OnDisable	exitTokenCancelled=True exitToken=same-as-s1-dr-on
+1444	0	1	1	1	^	^	signal	Conductor	OnDestroy	exitTokenCancelled=True exitToken=same-as-s1-dr-on
+1447	0	1	1	1	^	^	d-exit-dr-on	TaskDelay/Exit	OnDestroy	tokenCancelled=True
+1448	0	1	1	1	^	^	d-exit-dr-on	order	OnDisable	dctCancelled=False
+1449	0	1	1	1	^	^	d-exit-dr-on	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+1450	0	1	1	1	^	^	d-exit-dr-on	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+1451	0	1	1	1	^	^	d-exit-dr-on	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+1452	0	1	1	1	^	^	d-exit-dr-on	order	OnDestroy	dctCancelled=True
+1453	0	1	1	1	^	^	d-exit-dr-on	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+1454	0	1	1	1	^	^	d-exit-dr-on	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+1455	0	1	1	1	^	^	d-exit-dr-on	AwLoadScene/None	OnDestroy	tokenCancelled=False
+1456	0	1	1	1	^	^	d-exit-dr-on	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+1459	0	1	1	1	^	^	d-exit-dr-on	loop:AwNextFrame/Destroy	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1461	0	1	1	0	^	^	d-exit-dr-on	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+1462	0	1	1	0	^	^	d-exit-dr-on	AwWebRequest/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1463	0	1	1	0	^	^	d-exit-dr-on	AwWebRequest/Destroy	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+1464	0	1	1	0	^	^	d-exit-dr-on	AwWebRequest/Destroy	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1465	0	1	1	0	^	^	d-exit-dr-on	AwWebRequest/None	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+1466	0	1	1	0	^	^	d-exit-dr-on	AwWebRequest/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1467	0	1	1	0	^	^	d-exit-dr-on	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+1468	0	1	1	0	^	^	d-exit-dr-on	UtWebRequest/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1469	0	1	1	0	^	^	d-exit-dr-on	UtWebRequest/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1477	~0	2	0	~0	^	^	d-exit-dr-on	loop:AwNextFrame/None	collected	shutdown=False domainUnload=False
+1481	~0	2	0	~0	^	^	d-exit-dr-on	AwNextFrame/None	collected	shutdown=False domainUnload=False
+1499	1	1	1	0	^	^	d-exit-dr-on	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1500	1	1	1	0	^	^	d-exit-dr-on	UtYield/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1501	1	1	1	0	^	^	d-exit-dr-on	loop:UtDelay/Exit	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1502	1	1	1	0	^	^	d-exit-dr-on	loop:UtDelay/Destroy	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1503	1	1	1	0	^	^	d-exit-dr-on	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1504	1	1	1	0	^	^	d-exit-dr-on	loop:UtYield/Exit	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1505	1	1	1	0	^	^	d-exit-dr-on	loop:UtYield/Destroy	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1506	1	1	1	0	^	^	d-exit-dr-on	loop:UtYield/None	loop-iter	i=1 destroyed=True ctx=UnitySynchronizationContext
+1507	1	1	1	0	^	^	d-exit-dr-on	UtYield/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1508	1	1	1	0	^	^	d-exit-dr-on	UtDelay/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1509	1	1	1	0	^	^	d-exit-dr-on	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1510	1	1	1	0	^	^	d-exit-dr-on	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1511	1	1	1	0	^	^	d-exit-dr-on	UtNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1512	1	1	1	0	^	^	d-exit-dr-on	UtNextFrame/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1513	1	1	1	0	^	^	d-exit-dr-on	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1514	1	1	1	0	^	^	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=2 destroyed=True ctx=UnitySynchronizationContext
+1515	1	1	1	0	^	^	d-exit-dr-on	loop:TaskDelay/Destroy	loop-iter	i=2 destroyed=True ctx=UnitySynchronizationContext
+1516	1	1	1	0	^	^	d-exit-dr-on	loop:TaskDelay/Destroy	loop-threw	i=2 System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1517	1	1	1	0	^	^	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=2 destroyed=True ctx=UnitySynchronizationContext
+1518	1	1	1	0	^	^	editor	-	playModeStateChanged	EnteredEditMode exitTokenCancelled=False
+1519	1	1	1	0	^	^	d-exit-dr-on	loop:UtYield/None	loop-iter	i=2 destroyed=True ctx=UnitySynchronizationContext
+1520	1	1	1	0	^	s1-edit	editor	-	step	s1:edit
+1521	1	1	1	0	^	^	editor	-	edit-mode	exitTokenCancelled=False
+1522	1	1	1	0	^	^	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=4 destroyed=True ctx=UnitySynchronizationContext
+1523	1	1	1	0	^	^	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=4 destroyed=True ctx=UnitySynchronizationContext
+1524	1	1	1	0	^	^	editor	-	edit-tick	since=0.54 exitTokenCancelled=False
+1525	1	1	1	0	^	^	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=10 destroyed=True ctx=UnitySynchronizationContext
+1526	1	1	1	0	^	^	editor	-	edit-tick	since=1.05 exitTokenCancelled=False
+1527	1	1	1	0	^	^	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=10 destroyed=True ctx=UnitySynchronizationContext
+1528	1	1	1	0	^	^	editor	-	edit-tick	since=1.69 exitTokenCancelled=False
+1529	1	1	1	0	^	^	editor	-	edit-tick	since=2.19 exitTokenCancelled=False
+1530	1	1	1	0	^	^	editor	-	edit-tick	since=2.76 exitTokenCancelled=False
+1531	1	1	1	0	^	^	editor	-	edit-tick	since=3.47 exitTokenCancelled=False
+1532	1	1	1	0	^	^	editor	-	edit-tick	since=3.98 exitTokenCancelled=False
+1536	~1	2	0	~0	^	^	d-exit-dr-on	UtDelay/None	collected	shutdown=False domainUnload=False
+1542	~1	2	0	~0	^	^	d-exit-dr-on	UtDelayImm/None	collected	shutdown=False domainUnload=False
+1545	~1	2	0	~0	^	^	d-exit-dr-on	loop:UtDelay/None	collected	shutdown=False domainUnload=False
+1546	~1	2	0	~0	^	^	d-exit-dr-on	loop:UtYield/None	collected	shutdown=False domainUnload=False
+1550	1	1	1	0	^	^	editor	-	gc-done	
+1551	1	1	1	0	^	^	editor	-	step	s2:enter
+1552	1	1	1	0	^	^	editor	-	step	s2:play
+1553	0	1	1	0	^	s2-dr-on-observe	editor	-	call	EditorApplication.EnterPlaymode() enterPlayModeOptionsEnabled=False enterPlayModeOptions=None
+1554	0	1	1	0	^	^	editor	-	playModeStateChanged	ExitingEditMode exitTokenCancelled=False
+1555	1	1	1	0	^	^	d-exit-dr-on	loop:TaskYield/None	loop-iter	i=46 destroyed=True ctx=UnitySynchronizationContext
+1556	1	1	1	0	^	^	d-exit-dr-on	loop:TaskDelay/None	loop-iter	i=35 destroyed=True ctx=UnitySynchronizationContext
+1557	0	1	1	0	^	^	editor	-	beforeAssemblyReload	
+1558	~0	2	0	~0	^	^	d-exit-dr-on	loop:TaskDelay/None	collected	shutdown=True domainUnload=True
+1559	~0	2	0	~0	^	^	d-exit-dr-on	loop:AwSeconds/None	collected	shutdown=True domainUnload=True
+1560	~0	2	0	~0	^	^	d-exit-dr-on	AwSeconds/None	collected	shutdown=True domainUnload=True
+1561	~0	2	0	~0	^	^	d-exit-dr-on	loop:TaskYield/None	collected	shutdown=True domainUnload=True
+1562	0	1	1	0	bdcc52	^	editor	-	domain-loaded	step=s2:play isPlaying=False
+1563	0	1	1	0	^	^	editor	-	afterAssemblyReload	
+1564	0	1	1	1	^	^	boot	-	SubsystemRegistration	boots=1 phase=none exitTokenCancelled=False exitToken=first-seen
+1565	0	1	1	1	^	^	boot	-	BeforeSceneLoad	exitTokenCancelled=False exitToken=first-seen
+1566	0	1	1	1	^	^	boot	-	AfterSceneLoad	exitTokenCancelled=False exitToken=first-seen
+1567	1	1	1	1	^	^	editor	-	playModeStateChanged	EnteredPlayMode exitTokenCancelled=False
+1568	1	1	1	1	^	^	editor	-	step	s2:exiting
+1569	1	1	1	1	^	^	editor	-	call	EditorApplication.ExitPlaymode()
+1570	1	1	1	1	^	^	editor	-	playModeStateChanged	ExitingPlayMode exitTokenCancelled=False
+1571	1	1	1	1	^	^	signal	exit-token	callback	registered-in=s2-dr-on-observe
+1572	2	1	1	1	^	^	env	-	runtime	unity=6000.0.85f2 backend=Mono framework=Mono 6.13.0 (explicit/31fc4219) editor=True debugBuild=True platform=OSXEditor unitask=0.0.0.0 plan=observe boots=1
+1573	2	1	1	1	^	^	signal	Application	wantsToQuit	exitTokenCancelled=True exitToken=same-as-s2-dr-on-observe
+1574	2	1	1	1	^	^	signal	Conductor	OnApplicationQuit	exitTokenCancelled=True exitToken=same-as-s2-dr-on-observe
+1575	2	1	1	1	^	^	signal	Application	quitting	exitTokenCancelled=True exitToken=same-as-s2-dr-on-observe
+1576	0	1	1	1	^	^	signal	Conductor	OnDisable	exitTokenCancelled=True exitToken=same-as-s2-dr-on-observe
+1577	0	1	1	1	^	^	signal	Conductor	OnDestroy	exitTokenCancelled=True exitToken=same-as-s2-dr-on-observe
+1578	1	1	1	0	^	^	editor	-	playModeStateChanged	EnteredEditMode exitTokenCancelled=False
+1579	1	1	1	0	^	s2-edit	editor	-	step	s2:edit
+1580	1	1	1	0	^	^	editor	-	edit-mode	exitTokenCancelled=False
+1581	1	1	1	0	^	^	editor	-	edit-tick	since=0.51 exitTokenCancelled=False
+1582	1	1	1	0	^	^	editor	-	edit-tick	since=1.07 exitTokenCancelled=False
+1583	1	1	1	0	^	^	editor	-	edit-tick	since=1.58 exitTokenCancelled=False
+1584	4	1	1	0	^	^	editor	-	edit-tick	since=2.09 exitTokenCancelled=False
+1585	4	1	1	0	^	^	editor	-	edit-tick	since=2.60 exitTokenCancelled=False
+1586	4	1	1	0	^	^	editor	-	edit-tick	since=3.11 exitTokenCancelled=False
+1587	4	1	1	0	^	^	editor	-	edit-tick	since=3.62 exitTokenCancelled=False
+1588	4	1	1	0	^	^	editor	-	gc-done	
+1589	4	1	1	0	^	^	editor	-	step	s3:enter
+1590	4	1	1	0	^	^	editor	-	step	s3:play
+1591	0	1	1	0	^	s3-dr-off	editor	-	call	EditorApplication.EnterPlaymode() enterPlayModeOptionsEnabled=True enterPlayModeOptions=DisableDomainReload
+1592	0	1	1	0	^	^	editor	-	playModeStateChanged	ExitingEditMode exitTokenCancelled=False
+1593	0	1	1	1	^	^	boot	-	SubsystemRegistration	boots=2 phase=observing exitTokenCancelled=False exitToken=new-vs-s2-dr-on-observe
+1594	0	1	1	1	^	^	boot	-	BeforeSceneLoad	exitTokenCancelled=False exitToken=new-vs-s2-dr-on-observe
+1595	0	1	1	1	^	^	boot	-	AfterSceneLoad	exitTokenCancelled=False exitToken=new-vs-s2-dr-on-observe
+1596	1	1	1	1	^	^	editor	-	playModeStateChanged	EnteredPlayMode exitTokenCancelled=False
+1597	2	1	1	1	^	^	env	-	runtime	unity=6000.0.85f2 backend=Mono framework=Mono 6.13.0 (explicit/31fc4219) editor=True debugBuild=True platform=OSXEditor unitask=0.0.0.0 plan=matrix boots=2
+1598	2	1	1	1	^	^	s-destroy	order	Awake	
+1599	2	1	1	1	^	^	s-destroy	order	dct-access	Awake cancelled=False
+1600	2	1	1	1	^	^	s-destroy	order	ut-gameobject-access	cancelled=False sameAsDct=False
+1601	2	1	1	1	^	^	s-destroy	order	ut-transform-access	cancelled=False sameAsDct=False
+1602	2	1	1	1	^	^	s-destroy	order	ut-component-typed-access	cancelled=False sameAsDct=True
+1603	2	1	1	1	^	^	s-destroy	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+1604	2	1	1	1	^	^	s-destroy	order	OnEnable	dctCancelled=False
+1605	2	1	1	1	^	^	s-destroy	order	Start	dctCancelled=False
+1606	3	1	1	1	^	^	s-destroy	-	call	Object.Destroy(gameObject)
+1607	3	1	1	1	^	^	s-destroy	order	OnDisable	dctCancelled=False
+1608	3	1	1	1	^	^	s-destroy	-	returned	
+1609	3	1	1	1	^	^	trace	-	LateUpdate	
+1610	3	1	1	1	^	^	s-destroy	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+1611	3	1	1	1	^	^	s-destroy	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+1612	3	1	1	1	^	^	s-destroy	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+1613	3	1	1	1	^	^	s-destroy	order	OnDestroy	dctCancelled=True
+1614	3	1	1	1	^	^	s-destroy	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+1615	3	1	1	1	^	^	s-destroy	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+1616	4	1	1	1	^	^	trace	-	Update	
+1617	4	1	1	1	^	^	trace	-	LateUpdate	
+1618	5	1	1	1	^	^	s-destroyimmediate	order	Awake	
+1619	5	1	1	1	^	^	s-destroyimmediate	order	dct-access	Awake cancelled=False
+1620	5	1	1	1	^	^	s-destroyimmediate	order	ut-gameobject-access	cancelled=False sameAsDct=False
+1621	5	1	1	1	^	^	s-destroyimmediate	order	ut-transform-access	cancelled=False sameAsDct=False
+1622	5	1	1	1	^	^	s-destroyimmediate	order	ut-component-typed-access	cancelled=False sameAsDct=True
+1623	5	1	1	1	^	^	s-destroyimmediate	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+1624	5	1	1	1	^	^	s-destroyimmediate	order	OnEnable	dctCancelled=False
+1625	5	1	1	1	^	^	s-destroyimmediate	order	Start	dctCancelled=False
+1626	6	1	1	1	^	^	s-destroyimmediate	-	call	Object.DestroyImmediate(gameObject)
+1627	6	1	1	1	^	^	s-destroyimmediate	order	OnDisable	dctCancelled=False
+1628	6	1	1	1	^	^	s-destroyimmediate	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+1629	6	1	1	1	^	^	s-destroyimmediate	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+1630	6	1	1	1	^	^	s-destroyimmediate	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+1631	6	1	1	1	^	^	s-destroyimmediate	order	OnDestroy	dctCancelled=True
+1632	6	1	1	1	^	^	s-destroyimmediate	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+1633	6	1	1	1	^	^	s-destroyimmediate	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+1634	6	1	1	1	^	^	s-destroyimmediate	-	returned	
+1635	7	1	1	1	^	^	s-destroy-component	order	Awake	
+1636	7	1	1	1	^	^	s-destroy-component	order	dct-access	Awake cancelled=False
+1637	7	1	1	1	^	^	s-destroy-component	order	ut-gameobject-access	cancelled=False sameAsDct=False
+1638	7	1	1	1	^	^	s-destroy-component	order	ut-transform-access	cancelled=False sameAsDct=False
+1639	7	1	1	1	^	^	s-destroy-component	order	ut-component-typed-access	cancelled=False sameAsDct=True
+1640	7	1	1	1	^	^	s-destroy-component	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+1641	7	1	1	1	^	^	s-destroy-component	order	OnEnable	dctCancelled=False
+1642	7	1	1	1	^	^	s-destroy-component	order	Start	dctCancelled=False
+1643	8	1	1	1	^	^	s-destroy-component	-	call	Object.Destroy(component)
+1644	8	1	1	1	^	^	s-destroy-component	order	OnDisable	dctCancelled=False
+1645	8	1	1	1	^	^	s-destroy-component	-	returned	
+1646	8	1	1	1	^	^	trace	-	LateUpdate	
+1647	8	1	1	1	^	^	s-destroy-component	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+1648	8	1	1	1	^	^	s-destroy-component	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+1649	8	1	1	1	^	^	s-destroy-component	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+1650	8	1	1	1	^	^	s-destroy-component	order	OnDestroy	dctCancelled=True
+1651	9	1	1	1	^	^	trace	-	Update	
+1652	9	1	1	1	^	^	trace	-	LateUpdate	
+1653	10	1	1	1	^	^	s-destroy-component	-	then	Object.Destroy(gameObject) of the remaining GameObject
+1654	10	1	1	1	^	^	s-destroy-component	order	ut-transform-callback	destroyed=True ctx=UnitySynchronizationContext
+1655	10	1	1	1	^	^	s-destroy-component	order	ut-gameobject-callback	destroyed=True ctx=UnitySynchronizationContext
+1656	12	1	1	1	^	^	s-disable	order	Awake	
+1657	12	1	1	1	^	^	s-disable	order	dct-access	Awake cancelled=False
+1658	12	1	1	1	^	^	s-disable	order	ut-gameobject-access	cancelled=False sameAsDct=False
+1659	12	1	1	1	^	^	s-disable	order	ut-transform-access	cancelled=False sameAsDct=False
+1660	12	1	1	1	^	^	s-disable	order	ut-component-typed-access	cancelled=False sameAsDct=True
+1661	12	1	1	1	^	^	s-disable	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+1662	12	1	1	1	^	^	s-disable	order	OnEnable	dctCancelled=False
+1663	12	1	1	1	^	^	s-disable	order	Start	dctCancelled=False
+1664	13	1	1	1	^	^	s-disable	order	OnDisable	dctCancelled=False
+1665	15	1	1	1	^	^	s-disable	-	after-enabled-false	dctCancelled=False callbackRan=False
+1666	15	1	1	1	^	^	s-disable	order	OnEnable	dctCancelled=False
+1667	15	1	1	1	^	^	s-disable	order	OnDisable	dctCancelled=False
+1668	17	1	1	1	^	^	s-disable	-	after-SetActive-false	dctCancelled=False callbackRan=False
+1669	17	1	1	1	^	^	s-disable	order	OnEnable	dctCancelled=False
+1670	18	1	1	1	^	^	s-disable	order	OnDisable	dctCancelled=False
+1671	18	1	1	1	^	^	s-disable	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+1672	18	1	1	1	^	^	s-disable	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+1673	18	1	1	1	^	^	s-disable	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+1674	18	1	1	1	^	^	s-disable	order	OnDestroy	dctCancelled=True
+1675	18	1	1	1	^	^	s-disable	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+1676	18	1	1	1	^	^	s-disable	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+1677	19	1	1	1	^	^	s-disable	-	after-destroy	dctCancelled=True callbackRan=True
+1678	19	1	1	1	^	^	s-access-after-destroy	order	Awake	
+1679	19	1	1	1	^	^	s-access-after-destroy	order	OnEnable	dct=not-accessed
+1680	19	1	1	1	^	^	s-access-after-destroy	order	Start	dct=not-accessed
+1681	20	1	1	1	^	^	s-access-after-destroy	order	OnDisable	dct=not-accessed
+1682	20	1	1	1	^	^	s-access-after-destroy	order	OnDestroy	dct=not-accessed
+1683	21	1	1	1	^	^	s-access-after-destroy	-	access-threw	UnityEngine.MissingReferenceException: DestroyCancellation token should be called atleast once before destroying the monobehaviour object
+1684	21	1	1	1	^	^	s-access-in-ondestroy	order	Awake	
+1685	21	1	1	1	^	^	s-access-in-ondestroy	order	OnEnable	dct=not-accessed
+1686	21	1	1	1	^	^	s-access-in-ondestroy	order	Start	dct=not-accessed
+1687	22	1	1	1	^	^	s-access-in-ondestroy	-	call	Object.Destroy(gameObject)
+1688	22	1	1	1	^	^	s-access-in-ondestroy	order	OnDisable	dct=not-accessed
+1689	22	1	1	1	^	^	s-access-in-ondestroy	order	OnDestroy	dct=not-accessed
+1690	22	1	1	1	^	^	s-access-in-ondestroy	order	dct-access	OnDestroy cancelled=False
+1691	24	1	1	1	^	^	s-access-in-ondestroy	-	after	have=True cancelled=False callbackRan=False
+1692	24	1	1	1	^	^	s-access-in-ondisable	order	Awake	
+1693	24	1	1	1	^	^	s-access-in-ondisable	order	OnEnable	dct=not-accessed
+1694	24	1	1	1	^	^	s-access-in-ondisable	order	Start	dct=not-accessed
+1695	25	1	1	1	^	^	s-access-in-ondisable	-	call	Object.Destroy(gameObject)
+1696	25	1	1	1	^	^	s-access-in-ondisable	order	OnDisable	dct=not-accessed
+1697	25	1	1	1	^	^	s-access-in-ondisable	order	dct-access	OnDisable cancelled=False
+1698	25	1	1	1	^	^	s-access-in-ondisable	order	dct-callback	registered-in=OnDisable destroyed=False ctx=UnitySynchronizationContext
+1699	25	1	1	1	^	^	s-access-in-ondisable	order	OnDestroy	dctCancelled=True
+1700	27	1	1	1	^	^	s-access-in-ondisable	-	after	have=True cancelled=True callbackRan=True
+1701	27	1	1	1	^	^	s-bg-first-access	order	Awake	
+1702	27	1	1	1	^	^	s-bg-first-access	order	OnEnable	dct=not-accessed
+1703	27	1	1	1	^	^	s-bg-first-access	order	Start	dct=not-accessed
+1704	~27	9	0	~1	^	^	s-bg-first-access	-	access-threw	UnityEngine.UnityException: OnCancellationTokenCreated can only be called from the main thread.
+1705	104	1	1	1	^	^	s-bg-first-access	-	task	completed=True
+1706	104	1	1	1	^	^	s-bg-first-access	order	OnDisable	dct=not-accessed
+1707	104	1	1	1	^	^	s-bg-first-access	order	OnDestroy	dct=not-accessed
+1708	106	1	1	1	^	^	s-bg-first-access	-	after-destroy	have=False cancelled=False callbackRan=False
+1709	106	1	1	1	^	^	s-never-active	order	dct-access	conductor, GameObject never active cancelled=False
+1710	106	1	1	1	^	^	s-never-active	order	ut-gameobject-access	cancelled=False sameAsDct=False
+1711	106	1	1	1	^	^	s-never-active	order	ut-transform-access	cancelled=False sameAsDct=False
+1712	106	1	1	1	^	^	s-never-active	order	ut-component-typed-access	cancelled=False sameAsDct=True
+1713	106	1	1	1	^	^	s-never-active	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+1714	107	1	1	1	^	^	s-never-active	-	call	Object.Destroy(gameObject)
+1715	107	1	1	1	^	^	s-never-active	-	returned	
+1716	107	1	1	1	^	^	trace	-	LateUpdate	
+1717	108	1	1	1	^	^	s-never-active	order	ut-transform-callback	destroyed=True ctx=UnitySynchronizationContext
+1718	108	1	1	1	^	^	s-never-active	order	ut-gameobject-callback	destroyed=True ctx=UnitySynchronizationContext
+1719	108	1	1	1	^	^	trace	-	Update	
+1720	108	1	1	1	^	^	trace	-	LateUpdate	
+1721	109	1	1	1	^	^	trace	-	Update	
+1722	109	1	1	1	^	^	trace	-	LateUpdate	
+1723	1481	1	1	1	^	^	s-never-active	-	after	dctCancelled=False callbackRan=False
+1724	1482	1	1	1	^	^	api	NextFrameAsync/no-token	factory-call	
+1725	1482	1	1	1	^	^	api	NextFrameAsync/no-token	factory-returned	isCompleted=False
+1726	1482	1	1	1	^	^	api	NextFrameAsync/no-token	await	
+1727	1483	1	1	1	^	^	api	NextFrameAsync/no-token	resumed	ctx=UnitySynchronizationContext
+1728	1484	1	1	1	^	^	api	NextFrameAsync/pre-cancelled	factory-call	
+1729	1484	1	1	1	^	^	api	NextFrameAsync/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+1730	1485	1	1	1	^	^	api	NextFrameAsync/cancel-main	factory-call	
+1731	1485	1	1	1	^	^	api	NextFrameAsync/cancel-main	factory-returned	isCompleted=False
+1732	1485	1	1	1	^	^	api	NextFrameAsync/cancel-main	await	
+1733	1485	1	1	1	^	^	api	NextFrameAsync/cancel-main	cancel-call	cts.Cancel() on main thread
+1734	1485	1	1	1	^	^	api	NextFrameAsync/cancel-main	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+1735	1485	1	1	1	^	^	api	NextFrameAsync/cancel-main	cancel-returned	
+1736	1486	1	1	1	^	^	api	NextFrameAsync/Awaitable.Cancel	factory-call	
+1737	1486	1	1	1	^	^	api	NextFrameAsync/Awaitable.Cancel	factory-returned	isCompleted=False
+1738	1486	1	1	1	^	^	api	NextFrameAsync/Awaitable.Cancel	await	
+1739	1486	1	1	1	^	^	api	NextFrameAsync/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+1740	1486	1	1	1	^	^	api	NextFrameAsync/Awaitable.Cancel	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+1741	1486	1	1	1	^	^	api	NextFrameAsync/Awaitable.Cancel	cancel-returned	
+1742	1487	1	1	1	^	^	api	NextFrameAsync/cancel-threadpool	factory-call	
+1743	1487	1	1	1	^	^	api	NextFrameAsync/cancel-threadpool	factory-returned	isCompleted=False
+1744	1487	1	1	1	^	^	api	NextFrameAsync/cancel-threadpool	await	
+1745	~1487	13	0	~1	^	^	api	NextFrameAsync/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+1746	~1487	13	0	~1	^	^	api	NextFrameAsync/cancel-threadpool	threw	System.OperationCanceledException: The operation was canceled. ctx=null
+1747	~1487	13	0	~1	^	^	api	NextFrameAsync/cancel-threadpool	cancel-returned	
+1748	1487	1	1	1	^	^	api	NextFrameAsync/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+1749	1488	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/no-token	factory-call	
+1750	1488	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/no-token	factory-returned	isCompleted=False
+1751	1488	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/no-token	await	
+1752	2187	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/no-token	resumed	ctx=UnitySynchronizationContext
+1753	2189	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/pre-cancelled	factory-call	
+1754	2189	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+1755	2190	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-main	factory-call	
+1756	2190	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-main	factory-returned	isCompleted=False
+1757	2190	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-main	await	
+1758	2190	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-main	cancel-call	cts.Cancel() on main thread
+1759	2190	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-main	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+1760	2190	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-main	cancel-returned	
+1761	2191	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	factory-call	
+1762	2191	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	factory-returned	isCompleted=False
+1763	2191	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	await	
+1764	2191	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+1765	2191	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+1766	2191	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/Awaitable.Cancel	cancel-returned	
+1767	2192	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	factory-call	
+1768	2192	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	factory-returned	isCompleted=False
+1769	2192	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	await	
+1770	~2192	21	0	~1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+1771	~2192	21	0	~1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	threw	System.OperationCanceledException: coroutine canceled ctx=null
+1772	~2192	21	0	~1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	cancel-returned	
+1773	2192	1	1	1	^	^	api	WaitForSecondsAsync(0.3)/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+1774	2193	1	1	1	^	^	api	EndOfFrameAsync/no-token	factory-call	
+1775	2193	1	1	1	^	^	api	EndOfFrameAsync/no-token	factory-returned	isCompleted=False
+1776	2193	1	1	1	^	^	api	EndOfFrameAsync/no-token	await	
+1777	4885	1	1	1	^	^	api	EndOfFrameAsync/no-token	no-continuation	within 1.5 s
+1778	4886	1	1	1	^	^	api	EndOfFrameAsync/pre-cancelled	factory-call	
+1779	4886	1	1	1	^	^	api	EndOfFrameAsync/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+1780	4887	1	1	1	^	^	api	EndOfFrameAsync/cancel-main	factory-call	
+1781	4887	1	1	1	^	^	api	EndOfFrameAsync/cancel-main	factory-returned	isCompleted=False
+1782	4887	1	1	1	^	^	api	EndOfFrameAsync/cancel-main	await	
+1783	4887	1	1	1	^	^	api	EndOfFrameAsync/cancel-main	cancel-call	cts.Cancel() on main thread
+1784	4887	1	1	1	^	^	api	EndOfFrameAsync/cancel-main	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+1785	4887	1	1	1	^	^	api	EndOfFrameAsync/cancel-main	cancel-returned	
+1786	4888	1	1	1	^	^	api	EndOfFrameAsync/Awaitable.Cancel	factory-call	
+1787	4888	1	1	1	^	^	api	EndOfFrameAsync/Awaitable.Cancel	factory-returned	isCompleted=False
+1788	4888	1	1	1	^	^	api	EndOfFrameAsync/Awaitable.Cancel	await	
+1789	4888	1	1	1	^	^	api	EndOfFrameAsync/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+1790	4888	1	1	1	^	^	api	EndOfFrameAsync/Awaitable.Cancel	threw	System.OperationCanceledException: The operation was canceled. ctx=UnitySynchronizationContext
+1791	4888	1	1	1	^	^	api	EndOfFrameAsync/Awaitable.Cancel	cancel-returned	
+1792	4889	1	1	1	^	^	api	EndOfFrameAsync/cancel-threadpool	factory-call	
+1793	4889	1	1	1	^	^	api	EndOfFrameAsync/cancel-threadpool	factory-returned	isCompleted=False
+1794	4889	1	1	1	^	^	api	EndOfFrameAsync/cancel-threadpool	await	
+1795	~4889	9	0	~1	^	^	api	EndOfFrameAsync/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+1796	~4889	9	0	~1	^	^	api	EndOfFrameAsync/cancel-threadpool	threw	System.OperationCanceledException: The operation was canceled. ctx=null
+1797	~4889	9	0	~1	^	^	api	EndOfFrameAsync/cancel-threadpool	cancel-returned	
+1798	4889	1	1	1	^	^	api	EndOfFrameAsync/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+1799	4890	1	1	1	^	^	api	FixedUpdateAsync/no-token	factory-call	
+1800	4890	1	1	1	^	^	api	FixedUpdateAsync/no-token	factory-returned	isCompleted=False
+1801	4890	1	1	1	^	^	api	FixedUpdateAsync/no-token	await	
+1802	4917	1	1	1	^	^	api	FixedUpdateAsync/no-token	resumed	ctx=UnitySynchronizationContext
+1803	4918	1	1	1	^	^	api	FixedUpdateAsync/pre-cancelled	factory-call	
+1804	4918	1	1	1	^	^	api	FixedUpdateAsync/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+1805	4919	1	1	1	^	^	api	FixedUpdateAsync/cancel-main	factory-call	
+1806	4919	1	1	1	^	^	api	FixedUpdateAsync/cancel-main	factory-returned	isCompleted=False
+1807	4919	1	1	1	^	^	api	FixedUpdateAsync/cancel-main	await	
+1808	4919	1	1	1	^	^	api	FixedUpdateAsync/cancel-main	cancel-call	cts.Cancel() on main thread
+1809	4919	1	1	1	^	^	api	FixedUpdateAsync/cancel-main	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+1810	4919	1	1	1	^	^	api	FixedUpdateAsync/cancel-main	cancel-returned	
+1811	4920	1	1	1	^	^	api	FixedUpdateAsync/Awaitable.Cancel	factory-call	
+1812	4920	1	1	1	^	^	api	FixedUpdateAsync/Awaitable.Cancel	factory-returned	isCompleted=False
+1813	4920	1	1	1	^	^	api	FixedUpdateAsync/Awaitable.Cancel	await	
+1814	4920	1	1	1	^	^	api	FixedUpdateAsync/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+1815	4920	1	1	1	^	^	api	FixedUpdateAsync/Awaitable.Cancel	threw	System.OperationCanceledException: coroutine canceled ctx=UnitySynchronizationContext
+1816	4920	1	1	1	^	^	api	FixedUpdateAsync/Awaitable.Cancel	cancel-returned	
+1817	4921	1	1	1	^	^	api	FixedUpdateAsync/cancel-threadpool	factory-call	
+1818	4921	1	1	1	^	^	api	FixedUpdateAsync/cancel-threadpool	factory-returned	isCompleted=False
+1819	4921	1	1	1	^	^	api	FixedUpdateAsync/cancel-threadpool	await	
+1820	~4921	13	0	~1	^	^	api	FixedUpdateAsync/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+1821	~4921	13	0	~1	^	^	api	FixedUpdateAsync/cancel-threadpool	threw	System.OperationCanceledException: coroutine canceled ctx=null
+1822	~4921	13	0	~1	^	^	api	FixedUpdateAsync/cancel-threadpool	cancel-returned	
+1823	4921	1	1	1	^	^	api	FixedUpdateAsync/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+1824	4922	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/no-token	factory-call	
+1825	4922	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/no-token	factory-returned	isCompleted=False
+1826	4922	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/no-token	await	
+1827	6118	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/no-token	resumed	ctx=UnitySynchronizationContext
+1828	6119	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/pre-cancelled	factory-call	
+1829	6119	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/pre-cancelled	factory-threw	System.OperationCanceledException: The operation was canceled.
+1830	6120	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-main	factory-call	
+1831	6120	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-main	factory-returned	isCompleted=False
+1832	6120	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-main	await	
+1833	6120	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-main	cancel-call	cts.Cancel() on main thread
+1834	6120	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-main	cancel-returned	
+1835	6356	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-main	threw	System.OperationCanceledException: Async operation canceled ctx=UnitySynchronizationContext
+1836	6357	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	factory-call	
+1837	6357	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	factory-returned	isCompleted=False
+1838	6357	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	await	
+1839	6357	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	cancel-call	awaitable.Cancel()
+1840	6357	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	cancel-returned	
+1841	6402	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/Awaitable.Cancel	threw	System.OperationCanceledException: Async operation canceled ctx=UnitySynchronizationContext
+1842	6403	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	factory-call	
+1843	6403	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	factory-returned	isCompleted=False
+1844	6403	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	await	
+1845	~6403	21	0	~1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	cancel-call	cts.Cancel() on a thread-pool thread
+1846	~6403	21	0	~1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	cancel-returned	
+1847	6403	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	main-thread-unblocked	cancelFinished=True
+1848	7939	1	1	1	^	^	api	FromAsyncOperation(UnityWebRequest)/cancel-threadpool	threw	System.OperationCanceledException: Async operation canceled ctx=UnitySynchronizationContext
+1849	7940	1	1	1	^	^	api	thread-hop	start	ctx=UnitySynchronizationContext
+1850	~7940	12	0	~1	^	^	api	thread-hop	after-BackgroundThreadAsync	ctx=null
+1851	~7940	12	0	~1	^	^	api	thread-hop	after-BackgroundThreadAsync-again	ctx=null
+1852	8859	1	1	1	^	^	api	thread-hop	after-MainThreadAsync	ctx=UnitySynchronizationContext
+1853	8859	1	1	1	^	^	api	thread-hop	after-MainThreadAsync-on-main	ctx=UnitySynchronizationContext
+1854	8861	1	1	1	^	^	api	double-await-sequential	first-await-returned	
+1855	8861	1	1	1	^	^	api	double-await-sequential	second-await-threw	System.InvalidOperationException: Awaitable is in detached state
+1856	8862	1	1	1	^	^	api	stale-await-after-reuse	b-created	sameInstanceAsA=True t=4.706
+1857	9388	1	1	1	^	^	api	stale-await-after-reuse	stale-await-a-returned	t=5.037
+1858	9388	1	1	1	^	^	api	stale-await-after-reuse	await-b-threw	System.InvalidOperationException: Awaitable is in detached state
+1859	9389	1	1	1	^	^	api	double-await-concurrent/waiter-1	await	
+1860	9389	1	1	1	^	^	api	double-await-concurrent/waiter-2	await	
+1861	9662	1	1	1	^	^	api	double-await-concurrent/waiter-2	resumed	ctx=UnitySynchronizationContext
+1862	11153	1	1	1	^	^	api	double-await-concurrent	after-1s	waiter1Done=False waiter2Done=True
+1863	11153	1	1	1	^	^	a-destroy	order	Awake	
+1864	11153	1	1	1	^	^	a-destroy	order	dct-access	Awake cancelled=False
+1865	11153	1	1	1	^	^	a-destroy	order	ut-gameobject-access	cancelled=False sameAsDct=False
+1866	11153	1	1	1	^	^	a-destroy	order	ut-transform-access	cancelled=False sameAsDct=False
+1867	11153	1	1	1	^	^	a-destroy	order	ut-component-typed-access	cancelled=False sameAsDct=True
+1868	11153	1	1	1	^	^	a-destroy	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+1869	11153	1	1	1	^	^	a-destroy	order	OnEnable	dctCancelled=False
+1870	11153	1	1	1	^	^	a-destroy	-	begin	probes=35
+1871	11153	1	1	1	^	^	a-destroy	Coroutine/None	await-start	
+1906	11153	1	1	1	^	^	a-destroy	-	event-call	Destroy(gameObject)
+1907	11153	1	1	1	^	^	a-destroy	order	OnDisable	dctCancelled=False
+1908	11153	1	1	1	^	^	a-destroy	-	event-returned	Destroy(gameObject)
+1909	11153	1	1	1	^	^	a-destroy	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+1910	11153	1	1	1	^	^	a-destroy	TaskYield/None	touch-ok	
+1911	11153	1	1	1	^	^	trace	-	LateUpdate	
+1914	11153	1	1	1	^	^	a-destroy	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1915	11153	1	1	1	^	^	a-destroy	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+1918	11153	1	1	1	^	^	a-destroy	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+1919	11153	1	1	1	^	^	a-destroy	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+1937	11153	1	1	1	^	^	a-destroy	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1938	11153	1	1	1	^	^	a-destroy	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+1946	11153	1	1	1	^	^	a-destroy	TaskYield/None	OnDestroy	tokenCancelled=False
+1948	11153	1	1	1	^	^	a-destroy	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+1949	11153	1	1	1	^	^	a-destroy	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+1951	11153	1	1	1	^	^	a-destroy	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+1952	11153	1	1	1	^	^	a-destroy	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+1953	11153	1	1	1	^	^	a-destroy	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+1954	11153	1	1	1	^	^	a-destroy	order	OnDestroy	dctCancelled=True
+1955	11153	1	1	1	^	^	a-destroy	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+1956	11153	1	1	1	^	^	a-destroy	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+1957	11154	1	1	1	^	^	a-destroy	AwWebRequest/Destroy	threw	System.OperationCanceledException: Async operation canceled | destroyed=True ctx=UnitySynchronizationContext
+1958	11154	1	1	1	^	^	a-destroy	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+1959	11154	1	1	1	^	^	a-destroy	UtWebRequest/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1960	11154	1	1	1	^	^	a-destroy	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+1961	11154	1	1	1	^	^	a-destroy	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+1962	11154	1	1	1	^	^	a-destroy	AwWebRequest/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1963	11154	1	1	1	^	^	a-destroy	AwWebRequest/None	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+1964	11154	1	1	1	^	^	a-destroy	AwWebRequest/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1965	11154	1	1	1	^	^	a-destroy	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1966	11154	1	1	1	^	^	a-destroy	UtYield/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1967	11154	1	1	1	^	^	a-destroy	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1968	11154	1	1	1	^	^	a-destroy	UtLoadScene/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1969	11154	1	1	1	^	^	a-destroy	UtYield/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1970	11154	1	1	1	^	^	a-destroy	UtYield/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1971	11154	1	1	1	^	^	a-destroy	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1972	11154	1	1	1	^	^	a-destroy	UtNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1973	11154	1	1	1	^	^	a-destroy	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1974	11154	1	1	1	^	^	a-destroy	UtNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1975	11154	1	1	1	^	^	a-destroy	UtNextFrame/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1976	11154	1	1	1	^	^	a-destroy	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+1977	11154	1	1	1	^	^	trace	-	Update	
+1978	11154	1	1	1	^	^	a-destroy	AwNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1979	11154	1	1	1	^	^	a-destroy	AwNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1980	11154	1	1	1	^	^	a-destroy	AwNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1981	11154	1	1	1	^	^	a-destroy	AwNextFrame/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1982	11154	1	1	1	^	^	trace	-	LateUpdate	
+1983	11155	1	1	1	^	^	trace	-	Update	
+1984	11155	1	1	1	^	^	trace	-	LateUpdate	
+1985	11449	1	1	1	^	^	a-destroy	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1986	11449	1	1	1	^	^	a-destroy	UtDelayImm/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1987	11449	1	1	1	^	^	a-destroy	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1988	11449	1	1	1	^	^	a-destroy	UtDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1989	11449	1	1	1	^	^	a-destroy	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1990	11449	1	1	1	^	^	a-destroy	UtDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1991	11449	1	1	1	^	^	a-destroy	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1992	11449	1	1	1	^	^	a-destroy	UtDelayImm/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1993	11449	1	1	1	^	^	a-destroy	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+1994	11449	1	1	1	^	^	a-destroy	AwSeconds/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1995	11449	1	1	1	^	^	a-destroy	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1996	11449	1	1	1	^	^	a-destroy	AwSeconds/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1997	11449	1	1	1	^	^	a-destroy	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+1998	11449	1	1	1	^	^	a-destroy	TaskDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+1999	11449	1	1	1	^	^	a-destroy	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2000	11449	1	1	1	^	^	a-destroy	TaskDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2001	11450	1	1	1	^	^	a-destroy	AwLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2002	11450	1	1	1	^	^	a-destroy	AwLoadScene/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2003	11452	1	1	1	^	^	a-destroy	AwLoadScene/Destroy	resumed	destroyed=True ctx=UnitySynchronizationContext
+2004	11452	1	1	1	^	^	a-destroy	AwLoadScene/Destroy	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2005	11454	1	1	1	^	^	a-destroy	AwLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2006	11454	1	1	1	^	^	a-destroy	AwLoadScene/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2007	11456	1	1	1	^	^	a-destroy	UtLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2008	11456	1	1	1	^	^	a-destroy	UtLoadScene/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2039	11460	1	1	1	^	^	a-destroy	UtLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2040	11460	1	1	1	^	^	a-destroy	UtLoadScene/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2045	12021	1	1	1	^	^	a-destroy	-	gc-done	
+2046	12022	1	1	1	^	^	a-destroy	-	window-end	
+2047	12385	1	1	1	^	^	a2-destroyimmediate	order	Awake	
+2048	12385	1	1	1	^	^	a2-destroyimmediate	order	dct-access	Awake cancelled=False
+2049	12385	1	1	1	^	^	a2-destroyimmediate	order	ut-gameobject-access	cancelled=False sameAsDct=False
+2050	12385	1	1	1	^	^	a2-destroyimmediate	order	ut-transform-access	cancelled=False sameAsDct=False
+2051	12385	1	1	1	^	^	a2-destroyimmediate	order	ut-component-typed-access	cancelled=False sameAsDct=True
+2052	12385	1	1	1	^	^	a2-destroyimmediate	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+2053	12385	1	1	1	^	^	a2-destroyimmediate	order	OnEnable	dctCancelled=False
+2054	12385	1	1	1	^	^	a2-destroyimmediate	-	begin	probes=35
+2055	12385	1	1	1	^	^	a2-destroyimmediate	Coroutine/None	await-start	
+2090	12385	1	1	1	^	^	a2-destroyimmediate	-	event-call	DestroyImmediate(gameObject)
+2093	12385	1	1	1	^	^	a2-destroyimmediate	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+2094	12385	1	1	1	^	^	a2-destroyimmediate	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+2097	12385	1	1	1	^	^	a2-destroyimmediate	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+2098	12385	1	1	1	^	^	a2-destroyimmediate	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+2116	12385	1	1	1	^	^	a2-destroyimmediate	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+2117	12385	1	1	1	^	^	a2-destroyimmediate	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+2125	12385	1	1	1	^	^	a2-destroyimmediate	TaskYield/None	OnDestroy	tokenCancelled=False
+2127	12385	1	1	1	^	^	a2-destroyimmediate	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+2128	12385	1	1	1	^	^	a2-destroyimmediate	TaskDelay/Destroy	OnDestroy	tokenCancelled=True
+2130	12385	1	1	1	^	^	a2-destroyimmediate	order	OnDisable	dctCancelled=False
+2131	12385	1	1	1	^	^	a2-destroyimmediate	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+2132	12385	1	1	1	^	^	a2-destroyimmediate	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+2133	12385	1	1	1	^	^	a2-destroyimmediate	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+2134	12385	1	1	1	^	^	a2-destroyimmediate	order	OnDestroy	dctCancelled=True
+2135	12385	1	1	1	^	^	a2-destroyimmediate	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+2136	12385	1	1	1	^	^	a2-destroyimmediate	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+2137	12385	1	1	1	^	^	a2-destroyimmediate	-	event-returned	DestroyImmediate(gameObject)
+2138	12385	1	1	1	^	^	a2-destroyimmediate	TaskYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2139	12385	1	1	1	^	^	a2-destroyimmediate	TaskYield/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2140	12385	1	1	1	^	^	trace	-	LateUpdate	
+2141	12386	1	1	1	^	^	a2-destroyimmediate	AwWebRequest/Destroy	threw	System.OperationCanceledException: Async operation canceled | destroyed=True ctx=UnitySynchronizationContext
+2142	12386	1	1	1	^	^	a2-destroyimmediate	UtWebRequest/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+2143	12386	1	1	1	^	^	a2-destroyimmediate	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+2144	12386	1	1	1	^	^	a2-destroyimmediate	AwWebRequest/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2145	12386	1	1	1	^	^	a2-destroyimmediate	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+2146	12386	1	1	1	^	^	a2-destroyimmediate	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+2147	12386	1	1	1	^	^	a2-destroyimmediate	AwWebRequest/None	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+2148	12386	1	1	1	^	^	a2-destroyimmediate	AwWebRequest/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2149	12386	1	1	1	^	^	a2-destroyimmediate	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2150	12386	1	1	1	^	^	a2-destroyimmediate	UtYield/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2151	12386	1	1	1	^	^	a2-destroyimmediate	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+2152	12386	1	1	1	^	^	a2-destroyimmediate	UtLoadScene/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+2153	12386	1	1	1	^	^	a2-destroyimmediate	UtYield/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2154	12386	1	1	1	^	^	a2-destroyimmediate	UtYield/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2155	12386	1	1	1	^	^	a2-destroyimmediate	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2156	12386	1	1	1	^	^	a2-destroyimmediate	UtNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2157	12386	1	1	1	^	^	a2-destroyimmediate	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+2158	12386	1	1	1	^	^	a2-destroyimmediate	UtNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2159	12386	1	1	1	^	^	a2-destroyimmediate	UtNextFrame/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2160	12386	1	1	1	^	^	a2-destroyimmediate	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+2161	12386	1	1	1	^	^	trace	-	Update	
+2162	12386	1	1	1	^	^	a2-destroyimmediate	AwNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2163	12386	1	1	1	^	^	a2-destroyimmediate	AwNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2164	12386	1	1	1	^	^	a2-destroyimmediate	AwNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2165	12386	1	1	1	^	^	a2-destroyimmediate	AwNextFrame/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2166	12386	1	1	1	^	^	trace	-	LateUpdate	
+2167	12387	1	1	1	^	^	a2-destroyimmediate	AwLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2168	12387	1	1	1	^	^	a2-destroyimmediate	AwLoadScene/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2169	12387	1	1	1	^	^	trace	-	Update	
+2170	12387	1	1	1	^	^	trace	-	LateUpdate	
+2171	12388	1	1	1	^	^	a2-destroyimmediate	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2172	12388	1	1	1	^	^	a2-destroyimmediate	UtDelayImm/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2173	12388	1	1	1	^	^	a2-destroyimmediate	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2174	12388	1	1	1	^	^	a2-destroyimmediate	UtDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2175	12388	1	1	1	^	^	a2-destroyimmediate	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2176	12388	1	1	1	^	^	a2-destroyimmediate	UtDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2177	12388	1	1	1	^	^	a2-destroyimmediate	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2178	12388	1	1	1	^	^	a2-destroyimmediate	UtDelayImm/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2179	12388	1	1	1	^	^	a2-destroyimmediate	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2180	12388	1	1	1	^	^	a2-destroyimmediate	AwSeconds/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2181	12388	1	1	1	^	^	a2-destroyimmediate	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2182	12388	1	1	1	^	^	a2-destroyimmediate	AwSeconds/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2183	12389	1	1	1	^	^	a2-destroyimmediate	AwLoadScene/Destroy	resumed	destroyed=True ctx=UnitySynchronizationContext
+2184	12389	1	1	1	^	^	a2-destroyimmediate	AwLoadScene/Destroy	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2185	12391	1	1	1	^	^	a2-destroyimmediate	AwLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2186	12391	1	1	1	^	^	a2-destroyimmediate	AwLoadScene/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2187	12391	1	1	1	^	^	a2-destroyimmediate	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2188	12391	1	1	1	^	^	a2-destroyimmediate	TaskDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2189	12391	1	1	1	^	^	a2-destroyimmediate	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2190	12391	1	1	1	^	^	a2-destroyimmediate	TaskDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2191	12393	1	1	1	^	^	a2-destroyimmediate	UtLoadScene/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2192	12393	1	1	1	^	^	a2-destroyimmediate	UtLoadScene/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2225	12397	1	1	1	^	^	a2-destroyimmediate	UtLoadScene/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2226	12397	1	1	1	^	^	a2-destroyimmediate	UtLoadScene/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2229	12397	1	1	1	^	^	a2-destroyimmediate	-	gc-done	
+2230	12398	1	1	1	^	^	a2-destroyimmediate	-	window-end	
+2231	12964	1	1	1	^	^	b-deactivate	order	Awake	
+2232	12964	1	1	1	^	^	b-deactivate	order	dct-access	Awake cancelled=False
+2233	12964	1	1	1	^	^	b-deactivate	order	ut-gameobject-access	cancelled=False sameAsDct=False
+2234	12964	1	1	1	^	^	b-deactivate	order	ut-transform-access	cancelled=False sameAsDct=False
+2235	12964	1	1	1	^	^	b-deactivate	order	ut-component-typed-access	cancelled=False sameAsDct=True
+2236	12964	1	1	1	^	^	b-deactivate	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+2237	12964	1	1	1	^	^	b-deactivate	order	OnEnable	dctCancelled=False
+2238	12964	1	1	1	^	^	b-deactivate	-	begin	probes=35
+2239	12964	1	1	1	^	^	b-deactivate	Coroutine/None	await-start	
+2274	12964	1	1	1	^	^	b-deactivate	-	event-call	gameObject.SetActive(false)
+2275	12964	1	1	1	^	^	b-deactivate	order	OnDisable	dctCancelled=False
+2276	12964	1	1	1	^	^	b-deactivate	-	event-returned	gameObject.SetActive(false)
+2277	12964	1	1	1	^	^	b-deactivate	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2278	12964	1	1	1	^	^	b-deactivate	TaskYield/None	touch-ok	
+2279	12964	1	1	1	^	^	trace	-	LateUpdate	
+2280	12965	1	1	1	^	^	b-deactivate	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+2281	12965	1	1	1	^	^	b-deactivate	AwWebRequest/Exit	touch-ok	
+2282	12965	1	1	1	^	^	b-deactivate	AwWebRequest/None	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+2283	12965	1	1	1	^	^	b-deactivate	AwWebRequest/None	touch-ok	
+2284	12965	1	1	1	^	^	b-deactivate	AwWebRequest/Destroy	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+2285	12965	1	1	1	^	^	b-deactivate	AwWebRequest/Destroy	touch-ok	
+2286	12965	1	1	1	^	^	b-deactivate	UtYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2287	12965	1	1	1	^	^	b-deactivate	UtYield/None	touch-ok	
+2288	12965	1	1	1	^	^	b-deactivate	UtYield/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2289	12965	1	1	1	^	^	b-deactivate	UtYield/Destroy	touch-ok	
+2290	12965	1	1	1	^	^	b-deactivate	UtYield/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2291	12965	1	1	1	^	^	b-deactivate	UtYield/Exit	touch-ok	
+2292	12965	1	1	1	^	^	b-deactivate	UtNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2293	12965	1	1	1	^	^	b-deactivate	UtNextFrame/None	touch-ok	
+2294	12965	1	1	1	^	^	b-deactivate	UtNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2295	12965	1	1	1	^	^	b-deactivate	UtNextFrame/Destroy	touch-ok	
+2296	12965	1	1	1	^	^	b-deactivate	UtNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2297	12965	1	1	1	^	^	b-deactivate	UtNextFrame/Exit	touch-ok	
+2298	12965	1	1	1	^	^	trace	-	Update	
+2299	12965	1	1	1	^	^	b-deactivate	AwNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2300	12965	1	1	1	^	^	b-deactivate	AwNextFrame/None	touch-ok	
+2301	12965	1	1	1	^	^	b-deactivate	AwNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2302	12965	1	1	1	^	^	b-deactivate	AwNextFrame/Destroy	touch-ok	
+2303	12965	1	1	1	^	^	b-deactivate	AwNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2304	12965	1	1	1	^	^	b-deactivate	AwNextFrame/Exit	touch-ok	
+2305	12965	1	1	1	^	^	trace	-	LateUpdate	
+2306	12966	1	1	1	^	^	b-deactivate	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2307	12966	1	1	1	^	^	b-deactivate	AwLoadScene/None	touch-ok	
+2308	12966	1	1	1	^	^	trace	-	Update	
+2309	12966	1	1	1	^	^	trace	-	LateUpdate	
+2310	12968	1	1	1	^	^	b-deactivate	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2311	12968	1	1	1	^	^	b-deactivate	AwLoadScene/Destroy	touch-ok	
+2312	12970	1	1	1	^	^	b-deactivate	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2313	12970	1	1	1	^	^	b-deactivate	AwLoadScene/Exit	touch-ok	
+2314	13495	1	1	1	^	^	b-deactivate	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+2315	13495	1	1	1	^	^	b-deactivate	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+2316	13495	1	1	1	^	^	b-deactivate	UtWebRequest/Destroy	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+2317	13495	1	1	1	^	^	b-deactivate	UtDelayImm/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2318	13495	1	1	1	^	^	b-deactivate	UtDelayImm/Exit	touch-ok	
+2319	13495	1	1	1	^	^	b-deactivate	UtDelayImm/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2320	13495	1	1	1	^	^	b-deactivate	UtDelayImm/Destroy	touch-ok	
+2321	13495	1	1	1	^	^	b-deactivate	UtDelayImm/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2322	13495	1	1	1	^	^	b-deactivate	UtDelayImm/None	touch-ok	
+2323	13495	1	1	1	^	^	b-deactivate	UtDelay/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2324	13495	1	1	1	^	^	b-deactivate	UtDelay/Exit	touch-ok	
+2325	13495	1	1	1	^	^	b-deactivate	UtDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2326	13495	1	1	1	^	^	b-deactivate	UtDelay/Destroy	touch-ok	
+2327	13495	1	1	1	^	^	b-deactivate	UtDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2328	13495	1	1	1	^	^	b-deactivate	UtDelay/None	touch-ok	
+2329	13495	1	1	1	^	^	b-deactivate	AwSeconds/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2330	13495	1	1	1	^	^	b-deactivate	AwSeconds/None	touch-ok	
+2331	13495	1	1	1	^	^	b-deactivate	AwSeconds/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2332	13495	1	1	1	^	^	b-deactivate	AwSeconds/Destroy	touch-ok	
+2333	13495	1	1	1	^	^	b-deactivate	AwSeconds/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2334	13495	1	1	1	^	^	b-deactivate	AwSeconds/Exit	touch-ok	
+2335	13495	1	1	1	^	^	b-deactivate	TaskDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2336	13495	1	1	1	^	^	b-deactivate	TaskDelay/None	touch-ok	
+2337	13495	1	1	1	^	^	b-deactivate	TaskDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2338	13495	1	1	1	^	^	b-deactivate	TaskDelay/Destroy	touch-ok	
+2339	13495	1	1	1	^	^	b-deactivate	TaskDelay/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2340	13495	1	1	1	^	^	b-deactivate	TaskDelay/Exit	touch-ok	
+2341	13496	1	1	1	^	^	b-deactivate	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2342	13496	1	1	1	^	^	b-deactivate	UtLoadScene/None	touch-ok	
+2343	13498	1	1	1	^	^	b-deactivate	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2344	13498	1	1	1	^	^	b-deactivate	UtLoadScene/Destroy	touch-ok	
+2345	13500	1	1	1	^	^	b-deactivate	UtLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2346	13500	1	1	1	^	^	b-deactivate	UtLoadScene/Exit	touch-ok	
+2381	13634	1	1	1	^	^	b-deactivate	-	gc-done	
+2382	13635	1	1	1	^	^	b-deactivate	-	window-end	
+2418	13635	1	1	1	^	s3-dr-off+cleanup	b-deactivate	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+2419	13635	1	1	1	^	^	b-deactivate	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+2420	13635	1	1	1	^	^	b-deactivate	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+2421	13635	1	1	1	^	^	b-deactivate	order	OnDestroy	dctCancelled=True
+2422	13635	1	1	1	^	^	b-deactivate	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+2423	13635	1	1	1	^	^	b-deactivate	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+2424	14327	1	1	1	^	s3-dr-off	c1-loadscene-single	order	Awake	
+2425	14327	1	1	1	^	^	c1-loadscene-single	order	dct-access	Awake cancelled=False
+2426	14327	1	1	1	^	^	c1-loadscene-single	order	ut-gameobject-access	cancelled=False sameAsDct=False
+2427	14327	1	1	1	^	^	c1-loadscene-single	order	ut-transform-access	cancelled=False sameAsDct=False
+2428	14327	1	1	1	^	^	c1-loadscene-single	order	ut-component-typed-access	cancelled=False sameAsDct=True
+2429	14327	1	1	1	^	^	c1-loadscene-single	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+2430	14327	1	1	1	^	^	c1-loadscene-single	order	OnEnable	dctCancelled=False
+2431	14327	1	1	1	^	^	c1-loadscene-single	-	begin	probes=35
+2432	14327	1	1	1	^	^	c1-loadscene-single	Coroutine/None	await-start	
+2467	14327	1	1	1	^	^	c1-loadscene-single	-	event-call	SceneManager.LoadScene(Empty, Single)
+2468	14327	1	1	1	^	^	c1-loadscene-single	-	event-returned	SceneManager.LoadScene(Empty, Single)
+2469	14327	1	1	1	^	^	c1-loadscene-single	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2470	14327	1	1	1	^	^	c1-loadscene-single	TaskYield/None	touch-ok	
+2471	14327	1	1	1	^	^	trace	-	LateUpdate	
+2472	14327	1	1	1	^	^	c1-loadscene-single	order	Start	dctCancelled=False
+2473	14328	1	1	1	^	^	c1-loadscene-single	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2474	14328	1	1	1	^	^	c1-loadscene-single	AwLoadScene/None	touch-ok	
+2475	14328	1	1	1	^	^	c1-loadscene-single	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2476	14328	1	1	1	^	^	c1-loadscene-single	AwLoadScene/Destroy	touch-ok	
+2477	14328	1	1	1	^	^	c1-loadscene-single	AwWebRequest/None	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+2478	14328	1	1	1	^	^	c1-loadscene-single	AwWebRequest/None	touch-ok	
+2479	14328	1	1	1	^	^	c1-loadscene-single	AwWebRequest/Destroy	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+2480	14328	1	1	1	^	^	c1-loadscene-single	AwWebRequest/Destroy	touch-ok	
+2481	14328	1	1	1	^	^	c1-loadscene-single	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+2482	14328	1	1	1	^	^	c1-loadscene-single	AwWebRequest/Exit	touch-ok	
+2483	14328	1	1	1	^	^	c1-loadscene-single	UtWebRequest/Destroy	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+2484	14328	1	1	1	^	^	c1-loadscene-single	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+2485	14328	1	1	1	^	^	c1-loadscene-single	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+2486	14328	1	1	1	^	^	c1-loadscene-single	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2487	14328	1	1	1	^	^	c1-loadscene-single	AwLoadScene/Exit	touch-ok	
+2488	14328	1	1	1	^	^	c1-loadscene-single	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2489	14328	1	1	1	^	^	c1-loadscene-single	UtLoadScene/None	touch-ok	
+2490	14328	1	1	1	^	^	c1-loadscene-single	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2491	14328	1	1	1	^	^	c1-loadscene-single	UtLoadScene/Destroy	touch-ok	
+2504	14328	1	1	1	^	^	c1-loadscene-single	UtLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2505	14328	1	1	1	^	^	c1-loadscene-single	UtLoadScene/Exit	touch-ok	
+2517	14328	1	1	1	^	^	c1-loadscene-single	TaskYield/None	OnDestroy	tokenCancelled=False
+2520	14328	1	1	1	^	^	c1-loadscene-single	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+2523	14328	1	1	1	^	^	c1-loadscene-single	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+2527	14328	1	1	1	^	^	c1-loadscene-single	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+2543	14328	1	1	1	^	^	c1-loadscene-single	order	OnDisable	dctCancelled=False
+2544	14328	1	1	1	^	^	c1-loadscene-single	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+2545	14328	1	1	1	^	^	c1-loadscene-single	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+2546	14328	1	1	1	^	^	c1-loadscene-single	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+2547	14328	1	1	1	^	^	c1-loadscene-single	order	OnDestroy	dctCancelled=True
+2548	14328	1	1	1	^	^	c1-loadscene-single	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+2549	14328	1	1	1	^	^	c1-loadscene-single	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+2555	14328	1	1	1	^	^	c1-loadscene-single	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2556	14328	1	1	1	^	^	c1-loadscene-single	UtYield/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2557	14328	1	1	1	^	^	c1-loadscene-single	UtDelayImm/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2558	14328	1	1	1	^	^	c1-loadscene-single	UtDelayImm/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2559	14328	1	1	1	^	^	c1-loadscene-single	UtDelayImm/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2560	14328	1	1	1	^	^	c1-loadscene-single	UtDelayImm/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2561	14328	1	1	1	^	^	c1-loadscene-single	UtDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2562	14328	1	1	1	^	^	c1-loadscene-single	UtDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2563	14328	1	1	1	^	^	c1-loadscene-single	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+2564	14328	1	1	1	^	^	c1-loadscene-single	UtDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2565	14328	1	1	1	^	^	c1-loadscene-single	UtDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2566	14328	1	1	1	^	^	c1-loadscene-single	UtNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2567	14328	1	1	1	^	^	c1-loadscene-single	UtNextFrame/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2568	14328	1	1	1	^	^	c1-loadscene-single	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+2569	14328	1	1	1	^	^	c1-loadscene-single	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2570	14328	1	1	1	^	^	c1-loadscene-single	UtNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2571	14328	1	1	1	^	^	c1-loadscene-single	UtYield/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2572	14328	1	1	1	^	^	c1-loadscene-single	UtYield/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2573	14328	1	1	1	^	^	c1-loadscene-single	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+2574	14328	1	1	1	^	^	trace	-	Update	
+2575	14328	1	1	1	^	^	c1-loadscene-single	AwNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2576	14328	1	1	1	^	^	c1-loadscene-single	AwNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2577	14328	1	1	1	^	^	c1-loadscene-single	AwNextFrame/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2578	14328	1	1	1	^	^	c1-loadscene-single	AwNextFrame/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2592	14328	1	1	1	^	^	c1-loadscene-single	-	gc-done	
+2593	14328	1	1	1	^	^	c1-loadscene-single	AwSeconds/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2594	14328	1	1	1	^	^	c1-loadscene-single	AwSeconds/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2595	14328	1	1	1	^	^	c1-loadscene-single	AwSeconds/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2596	14328	1	1	1	^	^	c1-loadscene-single	AwSeconds/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2597	14328	1	1	1	^	^	c1-loadscene-single	TaskDelay/Destroy	resumed	destroyed=True ctx=UnitySynchronizationContext
+2598	14328	1	1	1	^	^	c1-loadscene-single	TaskDelay/Destroy	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2599	14328	1	1	1	^	^	c1-loadscene-single	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2600	14328	1	1	1	^	^	c1-loadscene-single	TaskDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2601	14328	1	1	1	^	^	c1-loadscene-single	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2602	14328	1	1	1	^	^	c1-loadscene-single	TaskDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2603	14328	1	1	1	^	^	trace	-	LateUpdate	
+2604	14329	1	1	1	^	^	trace	-	Update	
+2605	14329	1	1	1	^	^	c1-loadscene-single	-	window-end	
+2606	14329	1	1	1	^	s3-dr-off+cleanup	trace	-	LateUpdate	
+2607	14618	1	1	1	^	s3-dr-off	c2-unloadsceneasync	order	Awake	
+2608	14618	1	1	1	^	^	c2-unloadsceneasync	order	dct-access	Awake cancelled=False
+2609	14618	1	1	1	^	^	c2-unloadsceneasync	order	ut-gameobject-access	cancelled=False sameAsDct=False
+2610	14618	1	1	1	^	^	c2-unloadsceneasync	order	ut-transform-access	cancelled=False sameAsDct=False
+2611	14618	1	1	1	^	^	c2-unloadsceneasync	order	ut-component-typed-access	cancelled=False sameAsDct=True
+2612	14618	1	1	1	^	^	c2-unloadsceneasync	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+2613	14618	1	1	1	^	^	c2-unloadsceneasync	order	OnEnable	dctCancelled=False
+2614	14618	1	1	1	^	^	c2-unloadsceneasync	-	begin	probes=35
+2650	14618	1	1	1	^	^	c2-unloadsceneasync	-	event-call	SceneManager.UnloadSceneAsync(scene)
+2651	14618	1	1	1	^	^	c2-unloadsceneasync	-	event-returned	SceneManager.UnloadSceneAsync(scene)
+2652	14618	1	1	1	^	^	c2-unloadsceneasync	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2653	14618	1	1	1	^	^	c2-unloadsceneasync	TaskYield/None	touch-ok	
+2654	14618	1	1	1	^	^	trace	-	LateUpdate	
+2655	14618	1	1	1	^	^	c2-unloadsceneasync	order	Start	dctCancelled=False
+2656	14619	1	1	1	^	^	c2-unloadsceneasync	AwWebRequest/None	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+2657	14619	1	1	1	^	^	c2-unloadsceneasync	AwWebRequest/None	touch-ok	
+2658	14619	1	1	1	^	^	c2-unloadsceneasync	AwWebRequest/Destroy	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+2659	14619	1	1	1	^	^	c2-unloadsceneasync	AwWebRequest/Destroy	touch-ok	
+2660	14619	1	1	1	^	^	c2-unloadsceneasync	AwWebRequest/Exit	resumed	request=ConnectionError destroyed=False ctx=UnitySynchronizationContext
+2661	14619	1	1	1	^	^	c2-unloadsceneasync	AwWebRequest/Exit	touch-ok	
+2662	14619	1	1	1	^	^	c2-unloadsceneasync	UtYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2663	14619	1	1	1	^	^	c2-unloadsceneasync	UtYield/None	touch-ok	
+2664	14619	1	1	1	^	^	c2-unloadsceneasync	UtYield/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2665	14619	1	1	1	^	^	c2-unloadsceneasync	UtYield/Destroy	touch-ok	
+2666	14619	1	1	1	^	^	c2-unloadsceneasync	UtYield/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2667	14619	1	1	1	^	^	c2-unloadsceneasync	UtYield/Exit	touch-ok	
+2668	14619	1	1	1	^	^	c2-unloadsceneasync	UtNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2669	14619	1	1	1	^	^	c2-unloadsceneasync	UtNextFrame/None	touch-ok	
+2670	14619	1	1	1	^	^	c2-unloadsceneasync	UtNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2671	14619	1	1	1	^	^	c2-unloadsceneasync	UtNextFrame/Destroy	touch-ok	
+2672	14619	1	1	1	^	^	c2-unloadsceneasync	UtNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2673	14619	1	1	1	^	^	c2-unloadsceneasync	UtNextFrame/Exit	touch-ok	
+2674	14619	1	1	1	^	^	trace	-	Update	
+2675	14619	1	1	1	^	^	c2-unloadsceneasync	AwNextFrame/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2676	14619	1	1	1	^	^	c2-unloadsceneasync	AwNextFrame/None	touch-ok	
+2677	14619	1	1	1	^	^	c2-unloadsceneasync	AwNextFrame/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2678	14619	1	1	1	^	^	c2-unloadsceneasync	AwNextFrame/Destroy	touch-ok	
+2679	14619	1	1	1	^	^	c2-unloadsceneasync	AwNextFrame/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2680	14619	1	1	1	^	^	c2-unloadsceneasync	AwNextFrame/Exit	touch-ok	
+2681	14619	1	1	1	^	^	c2-unloadsceneasync	Coroutine/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2682	14619	1	1	1	^	^	c2-unloadsceneasync	Coroutine/None	touch-ok	
+2683	14619	1	1	1	^	^	trace	-	LateUpdate	
+2684	14620	1	1	1	^	^	c2-unloadsceneasync	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2685	14620	1	1	1	^	^	c2-unloadsceneasync	AwLoadScene/None	touch-ok	
+2686	14620	1	1	1	^	^	c2-unloadsceneasync	UtWebRequest/Exit	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+2687	14620	1	1	1	^	^	c2-unloadsceneasync	UtWebRequest/Destroy	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+2688	14620	1	1	1	^	^	c2-unloadsceneasync	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=False ctx=UnitySynchronizationContext
+2689	14620	1	1	1	^	^	trace	-	Update	
+2690	14620	1	1	1	^	^	trace	-	LateUpdate	
+2691	14621	1	1	1	^	^	c2-unloadsceneasync	UtDelayImm/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2692	14621	1	1	1	^	^	c2-unloadsceneasync	UtDelayImm/Exit	touch-ok	
+2693	14621	1	1	1	^	^	c2-unloadsceneasync	UtDelay/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2694	14621	1	1	1	^	^	c2-unloadsceneasync	UtDelay/Exit	touch-ok	
+2695	14621	1	1	1	^	^	c2-unloadsceneasync	UtDelay/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2696	14621	1	1	1	^	^	c2-unloadsceneasync	UtDelay/Destroy	touch-ok	
+2697	14621	1	1	1	^	^	c2-unloadsceneasync	UtDelay/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2698	14621	1	1	1	^	^	c2-unloadsceneasync	UtDelay/None	touch-ok	
+2699	14621	1	1	1	^	^	c2-unloadsceneasync	UtDelayImm/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2700	14621	1	1	1	^	^	c2-unloadsceneasync	UtDelayImm/None	touch-ok	
+2701	14621	1	1	1	^	^	c2-unloadsceneasync	UtDelayImm/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2702	14621	1	1	1	^	^	c2-unloadsceneasync	UtDelayImm/Destroy	touch-ok	
+2703	14621	1	1	1	^	^	c2-unloadsceneasync	AwSeconds/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2704	14621	1	1	1	^	^	c2-unloadsceneasync	AwSeconds/None	touch-ok	
+2705	14621	1	1	1	^	^	c2-unloadsceneasync	AwSeconds/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2706	14621	1	1	1	^	^	c2-unloadsceneasync	AwSeconds/Destroy	touch-ok	
+2707	14621	1	1	1	^	^	c2-unloadsceneasync	AwSeconds/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2708	14621	1	1	1	^	^	c2-unloadsceneasync	AwSeconds/Exit	touch-ok	
+2709	14622	1	1	1	^	^	c2-unloadsceneasync	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2710	14622	1	1	1	^	^	c2-unloadsceneasync	AwLoadScene/Destroy	touch-ok	
+2711	14624	1	1	1	^	^	c2-unloadsceneasync	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2712	14624	1	1	1	^	^	c2-unloadsceneasync	AwLoadScene/Exit	touch-ok	
+2713	14626	1	1	1	^	^	c2-unloadsceneasync	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2714	14626	1	1	1	^	^	c2-unloadsceneasync	UtLoadScene/None	touch-ok	
+2715	14628	1	1	1	^	^	c2-unloadsceneasync	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2716	14628	1	1	1	^	^	c2-unloadsceneasync	UtLoadScene/Destroy	touch-ok	
+2717	14630	1	1	1	^	^	c2-unloadsceneasync	UtLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2718	14630	1	1	1	^	^	c2-unloadsceneasync	UtLoadScene/Exit	touch-ok	
+2750	14631	1	1	1	^	^	c2-unloadsceneasync	TaskYield/None	OnDestroy	tokenCancelled=False
+2752	14631	1	1	1	^	^	c2-unloadsceneasync	TaskDelay/Destroy	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+2755	14631	1	1	1	^	^	c2-unloadsceneasync	order	OnDisable	dctCancelled=False
+2756	14631	1	1	1	^	^	c2-unloadsceneasync	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+2757	14631	1	1	1	^	^	c2-unloadsceneasync	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+2758	14631	1	1	1	^	^	c2-unloadsceneasync	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+2759	14631	1	1	1	^	^	c2-unloadsceneasync	order	OnDestroy	dctCancelled=True
+2760	14631	1	1	1	^	^	c2-unloadsceneasync	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+2761	14631	1	1	1	^	^	c2-unloadsceneasync	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+2792	14653	1	1	1	^	^	c2-unloadsceneasync	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2793	14653	1	1	1	^	^	c2-unloadsceneasync	TaskDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2794	14653	1	1	1	^	^	c2-unloadsceneasync	TaskDelay/Exit	resumed	destroyed=True ctx=UnitySynchronizationContext
+2795	14653	1	1	1	^	^	c2-unloadsceneasync	TaskDelay/Exit	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+2805	16523	1	1	1	^	^	c2-unloadsceneasync	-	gc-done	
+2806	16524	1	1	1	^	^	c2-unloadsceneasync	-	window-end	
+2807	17390	1	1	1	^	^	u-uncaught	async-void/None	window-begin	
+2808	17390	1	1	1	^	^	u-uncaught	async-void/None	await-start	
+2809	17390	1	1	1	^	^	u-uncaught	async-void/None	event-call	Destroy(gameObject)
+2810	17390	1	1	1	^	^	u-uncaught	async-void/None	event-returned	
+2811	17391	1	1	1	^	^	u-uncaught	async-void/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2812	17391	1	1	1	^	^	console	Exception	log	MissingReferenceException: The object of type 'Lifetimes.UncaughtProbe' has been destroyed but you are still trying to access it.
+2813	17946	1	1	1	^	^	u-uncaught	-	gc-done	
+2814	17948	1	1	1	^	^	u-uncaught	async-void/None	window-end	
+2815	17948	1	1	1	^	^	u-uncaught	async-void/Destroy	window-begin	
+2816	17948	1	1	1	^	^	u-uncaught	async-void/Destroy	await-start	
+2817	17948	1	1	1	^	^	u-uncaught	async-void/Destroy	event-call	Destroy(gameObject)
+2818	17948	1	1	1	^	^	u-uncaught	async-void/Destroy	event-returned	
+2819	17949	1	1	1	^	^	console	Exception	log	OperationCanceledException: The operation was canceled.
+2820	18234	1	1	1	^	^	u-uncaught	-	gc-done	
+2821	18236	1	1	1	^	^	u-uncaught	async-void/Destroy	window-end	
+2822	18236	1	1	1	^	^	u-uncaught	async-Awaitable/None	window-begin	
+2823	18236	1	1	1	^	^	u-uncaught	async-Awaitable/None	await-start	
+2824	18236	1	1	1	^	^	u-uncaught	async-Awaitable/None	event-call	Destroy(gameObject)
+2825	18236	1	1	1	^	^	u-uncaught	async-Awaitable/None	event-returned	
+2826	18237	1	1	1	^	^	u-uncaught	async-Awaitable/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2827	18830	1	1	1	^	^	u-uncaught	-	gc-done	
+2828	18832	1	1	1	^	^	u-uncaught	async-Awaitable/None	window-end	
+2829	18832	1	1	1	^	^	u-uncaught	async-Awaitable/Destroy	window-begin	
+2830	18832	1	1	1	^	^	u-uncaught	async-Awaitable/Destroy	await-start	
+2831	18832	1	1	1	^	^	u-uncaught	async-Awaitable/Destroy	event-call	Destroy(gameObject)
+2832	18832	1	1	1	^	^	u-uncaught	async-Awaitable/Destroy	event-returned	
+2833	19383	1	1	1	^	^	u-uncaught	-	gc-done	
+2834	19385	1	1	1	^	^	u-uncaught	async-Awaitable/Destroy	window-end	
+2835	19385	1	1	1	^	^	u-uncaught	async-Task/None	window-begin	
+2836	19385	1	1	1	^	^	u-uncaught	async-Task/None	await-start	
+2837	19385	1	1	1	^	^	u-uncaught	async-Task/None	event-call	Destroy(gameObject)
+2838	19385	1	1	1	^	^	u-uncaught	async-Task/None	event-returned	
+2839	19386	1	1	1	^	^	u-uncaught	async-Task/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2840	~19386	2	0	~1	^	^	signal	TaskScheduler	UnobservedTaskException	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.UncaughtProbe' has been destroyed but you are still trying to access it.
+2841	20059	1	1	1	^	^	u-uncaught	-	gc-done	
+2842	20061	1	1	1	^	^	u-uncaught	async-Task/None	window-end	
+2843	20061	1	1	1	^	^	u-uncaught	async-Task/Destroy	window-begin	
+2844	20061	1	1	1	^	^	u-uncaught	async-Task/Destroy	await-start	
+2845	20061	1	1	1	^	^	u-uncaught	async-Task/Destroy	event-call	Destroy(gameObject)
+2846	20061	1	1	1	^	^	u-uncaught	async-Task/Destroy	event-returned	
+2847	20740	1	1	1	^	^	u-uncaught	-	gc-done	
+2848	20742	1	1	1	^	^	u-uncaught	async-Task/Destroy	window-end	
+2849	20742	1	1	1	^	^	u-uncaught	async-UniTaskVoid/None	window-begin	
+2850	20742	1	1	1	^	^	u-uncaught	async-UniTaskVoid/None	await-start	
+2851	20742	1	1	1	^	^	u-uncaught	async-UniTaskVoid/None	event-call	Destroy(gameObject)
+2852	20742	1	1	1	^	^	u-uncaught	async-UniTaskVoid/None	event-returned	
+2853	20743	1	1	1	^	^	u-uncaught	async-UniTaskVoid/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2854	20743	1	1	1	^	^	console	Exception	log	MissingReferenceException: The object of type 'Lifetimes.UncaughtProbe' has been destroyed but you are still trying to access it.
+2855	21199	1	1	1	^	^	u-uncaught	-	gc-done	
+2856	21201	1	1	1	^	^	u-uncaught	async-UniTaskVoid/None	window-end	
+2857	21201	1	1	1	^	^	u-uncaught	async-UniTaskVoid/Destroy	window-begin	
+2858	21201	1	1	1	^	^	u-uncaught	async-UniTaskVoid/Destroy	await-start	
+2859	21201	1	1	1	^	^	u-uncaught	async-UniTaskVoid/Destroy	event-call	Destroy(gameObject)
+2860	21201	1	1	1	^	^	u-uncaught	async-UniTaskVoid/Destroy	event-returned	
+2861	22096	1	1	1	^	^	u-uncaught	-	gc-done	
+2862	22098	1	1	1	^	^	u-uncaught	async-UniTaskVoid/Destroy	window-end	
+2863	22098	1	1	1	^	^	u-uncaught	async-UniTask-Forget/None	window-begin	
+2864	22098	1	1	1	^	^	u-uncaught	async-UniTask-Forget/None	await-start	
+2865	22098	1	1	1	^	^	u-uncaught	async-UniTask-Forget/None	event-call	Destroy(gameObject)
+2866	22098	1	1	1	^	^	u-uncaught	async-UniTask-Forget/None	event-returned	
+2867	22099	1	1	1	^	^	u-uncaught	async-UniTask-Forget/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+2868	22099	1	1	1	^	^	console	Exception	log	MissingReferenceException: The object of type 'Lifetimes.UncaughtProbe' has been destroyed but you are still trying to access it.
+2869	22671	1	1	1	^	^	u-uncaught	-	gc-done	
+2870	22673	1	1	1	^	^	u-uncaught	async-UniTask-Forget/None	window-end	
+2871	22673	1	1	1	^	^	u-uncaught	async-UniTask-Forget/Destroy	window-begin	
+2872	22673	1	1	1	^	^	u-uncaught	async-UniTask-Forget/Destroy	await-start	
+2873	22673	1	1	1	^	^	u-uncaught	async-UniTask-Forget/Destroy	event-call	Destroy(gameObject)
+2874	22673	1	1	1	^	^	u-uncaught	async-UniTask-Forget/Destroy	event-returned	
+2875	25571	1	1	1	^	^	u-uncaught	-	gc-done	
+2876	25573	1	1	1	^	^	u-uncaught	async-UniTask-Forget/Destroy	window-end	
+2877	25573	1	1	1	^	^	phase	-	matrix-done	
+2878	25573	1	1	1	^	^	editor	-	step	s3:exiting
+2879	25574	1	1	1	^	^	e-exit-dr-off	order	Awake	
+2880	25574	1	1	1	^	^	e-exit-dr-off	order	dct-access	Awake cancelled=False
+2881	25574	1	1	1	^	^	e-exit-dr-off	order	ut-gameobject-access	cancelled=False sameAsDct=False
+2882	25574	1	1	1	^	^	e-exit-dr-off	order	ut-transform-access	cancelled=False sameAsDct=False
+2883	25574	1	1	1	^	^	e-exit-dr-off	order	ut-component-typed-access	cancelled=False sameAsDct=True
+2884	25574	1	1	1	^	^	e-exit-dr-off	order	ut-monobehaviour-access	cancelled=False sameAsDct=True
+2885	25574	1	1	1	^	^	e-exit-dr-off	order	exit-token-access	cancelled=False
+2886	25574	1	1	1	^	^	e-exit-dr-off	order	OnEnable	dctCancelled=False
+2887	25574	1	1	1	^	^	e-exit-dr-off	-	begin	probes=52 exitTokenCancelled=False exitToken=same-as-s3-dr-off
+2888	25574	1	1	1	^	^	e-exit-dr-off	Coroutine/None	await-start	
+2889	25574	1	1	1	^	^	e-exit-dr-off	AwNextFrame/None	await-start	
+2892	25574	1	1	1	^	^	e-exit-dr-off	AwSeconds/None	await-start	
+2907	25574	1	1	1	^	^	e-exit-dr-off	UtDelay/None	await-start	
+2910	25574	1	1	1	^	^	e-exit-dr-off	UtDelayImm/None	await-start	
+2923	25574	1	1	1	^	^	e-exit-dr-off	loop:Coroutine/None	loop-start	
+2924	25574	1	1	1	^	^	e-exit-dr-off	loop:AwNextFrame/None	loop-start	
+2925	25574	1	1	1	^	^	e-exit-dr-off	loop:AwNextFrame/Destroy	loop-start	
+2926	25574	1	1	1	^	^	e-exit-dr-off	loop:AwNextFrame/Exit	loop-start	
+2927	25574	1	1	1	^	^	e-exit-dr-off	loop:AwSeconds/None	loop-start	
+2928	25574	1	1	1	^	^	e-exit-dr-off	loop:AwSeconds/Destroy	loop-start	
+2929	25574	1	1	1	^	^	e-exit-dr-off	loop:AwSeconds/Exit	loop-start	
+2930	25574	1	1	1	^	^	e-exit-dr-off	loop:UtYield/None	loop-start	
+2931	25574	1	1	1	^	^	e-exit-dr-off	loop:UtYield/Destroy	loop-start	
+2932	25574	1	1	1	^	^	e-exit-dr-off	loop:UtYield/Exit	loop-start	
+2933	25574	1	1	1	^	^	e-exit-dr-off	loop:UtDelay/None	loop-start	
+2934	25574	1	1	1	^	^	e-exit-dr-off	loop:UtDelay/Destroy	loop-start	
+2935	25574	1	1	1	^	^	e-exit-dr-off	loop:UtDelay/Exit	loop-start	
+2936	25574	1	1	1	^	^	e-exit-dr-off	loop:TaskYield/None	loop-start	
+2937	25574	1	1	1	^	^	e-exit-dr-off	loop:TaskDelay/None	loop-start	
+2938	25574	1	1	1	^	^	e-exit-dr-off	loop:TaskDelay/Destroy	loop-start	
+2939	25574	1	1	1	^	^	e-exit-dr-off	loop:TaskDelay/Exit	loop-start	
+2940	25574	1	1	1	^	^	e-exit-dr-off	-	event-call	EditorApplication.ExitPlaymode()
+2941	25574	1	1	1	^	^	editor	-	playModeStateChanged	ExitingPlayMode exitTokenCancelled=False
+2942	25574	1	1	1	^	^	e-exit-dr-off	loop:TaskDelay/Exit	loop-threw	i=0 System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+2943	25574	1	1	1	^	^	e-exit-dr-off	loop:AwNextFrame/Exit	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+2944	25574	1	1	1	^	^	e-exit-dr-off	TaskDelay/Exit	threw	System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=False ctx=UnitySynchronizationContext
+2945	25574	1	1	1	^	^	e-exit-dr-off	UtDelayImm/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+2946	25574	1	1	1	^	^	e-exit-dr-off	AwSeconds/Exit	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+2947	25574	1	1	1	^	^	e-exit-dr-off	AwNextFrame/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+2948	25574	1	1	1	^	^	e-exit-dr-off	order	exit-callback	destroyed=False ctx=UnitySynchronizationContext
+2949	25574	1	1	1	^	^	e-exit-dr-off	loop:AwSeconds/Exit	loop-threw	i=0 System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+2950	25574	1	1	1	^	^	signal	exit-token	callback	registered-in=s3-dr-off
+2951	25574	1	1	1	^	^	e-exit-dr-off	-	event-returned	EditorApplication.ExitPlaymode()
+2952	25574	1	1	1	^	^	e-exit-dr-off	order	Start	dctCancelled=False
+2953	25574	1	1	1	^	^	e-exit-dr-off	TaskYield/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2954	25574	1	1	1	^	^	e-exit-dr-off	TaskYield/None	touch-ok	
+2955	25574	1	1	1	^	^	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=1 destroyed=False ctx=UnitySynchronizationContext
+2956	25574	1	1	1	^	^	trace	-	LateUpdate	
+2957	25574	1	1	1	^	^	e-exit-dr-off	AwLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2958	25574	1	1	1	^	^	e-exit-dr-off	AwLoadScene/None	touch-ok	
+2959	25574	1	1	1	^	^	e-exit-dr-off	AwLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2960	25574	1	1	1	^	^	e-exit-dr-off	AwLoadScene/Destroy	touch-ok	
+2961	25574	1	1	1	^	^	e-exit-dr-off	AwLoadScene/Exit	resumed	destroyed=False ctx=UnitySynchronizationContext
+2962	25574	1	1	1	^	^	e-exit-dr-off	AwLoadScene/Exit	touch-ok	
+2963	25574	1	1	1	^	^	e-exit-dr-off	UtLoadScene/None	resumed	destroyed=False ctx=UnitySynchronizationContext
+2964	25574	1	1	1	^	^	e-exit-dr-off	UtLoadScene/None	touch-ok	
+2965	25574	1	1	1	^	^	e-exit-dr-off	UtLoadScene/Destroy	resumed	destroyed=False ctx=UnitySynchronizationContext
+2966	25574	1	1	1	^	^	e-exit-dr-off	UtLoadScene/Destroy	touch-ok	
+2967	25574	1	1	1	^	^	e-exit-dr-off	UtLoadScene/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+2968	25574	1	1	1	^	^	signal	Application	wantsToQuit	exitTokenCancelled=True exitToken=same-as-s3-dr-off
+2969	25574	1	1	1	^	^	signal	Conductor	OnApplicationQuit	exitTokenCancelled=True exitToken=same-as-s3-dr-off
+2970	25574	1	1	1	^	^	e-exit-dr-off	order	OnApplicationQuit	dctCancelled=False
+2971	25574	1	1	1	^	^	signal	Application	quitting	exitTokenCancelled=True exitToken=same-as-s3-dr-off
+2973	0	1	1	1	^	^	e-exit-dr-off	AwNextFrame/Exit	OnDestroy	tokenCancelled=True
+2980	0	1	1	1	^	^	signal	Conductor	OnDisable	exitTokenCancelled=True exitToken=same-as-s3-dr-off
+2981	0	1	1	1	^	^	signal	Conductor	OnDestroy	exitTokenCancelled=True exitToken=same-as-s3-dr-off
+2986	0	1	1	1	^	^	e-exit-dr-off	UtLoadScene/Exit	OnDestroy	tokenCancelled=True
+2994	0	1	1	1	^	^	e-exit-dr-off	order	OnDisable	dctCancelled=False
+2995	0	1	1	1	^	^	e-exit-dr-off	order	ut-monobehaviour-callback	destroyed=False ctx=UnitySynchronizationContext
+2996	0	1	1	1	^	^	e-exit-dr-off	order	ut-component-typed-callback	destroyed=False ctx=UnitySynchronizationContext
+2997	0	1	1	1	^	^	e-exit-dr-off	order	dct-callback	registered-in=Awake destroyed=False ctx=UnitySynchronizationContext
+2998	0	1	1	1	^	^	e-exit-dr-off	order	OnDestroy	dctCancelled=True
+2999	0	1	1	1	^	^	e-exit-dr-off	order	ut-transform-callback	destroyed=False ctx=UnitySynchronizationContext
+3000	0	1	1	1	^	^	e-exit-dr-off	order	ut-gameobject-callback	destroyed=False ctx=UnitySynchronizationContext
+3004	0	1	1	1	^	^	e-exit-dr-off	AwLoadScene/Destroy	OnDestroy	tokenCancelled=True
+3005	0	1	1	1	^	^	e-exit-dr-off	AwLoadScene/Exit	OnDestroy	tokenCancelled=True
+3007	0	1	1	1	^	^	e-exit-dr-off	UtLoadScene/None	OnDestroy	tokenCancelled=False
+3010	0	1	1	1	^	^	e-exit-dr-off	TaskYield/None	OnDestroy	tokenCancelled=False
+3011	0	1	1	1	^	^	e-exit-dr-off	loop:AwNextFrame/Destroy	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+3013	0	1	1	1	^	^	e-exit-dr-off	UtDelayImm/Exit	OnDestroy	tokenCancelled=True
+3014	0	1	1	1	^	^	e-exit-dr-off	TaskDelay/Exit	OnDestroy	tokenCancelled=True
+3015	0	1	1	1	^	^	e-exit-dr-off	AwSeconds/Destroy	threw	System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+3016	0	1	1	1	^	^	e-exit-dr-off	AwSeconds/Destroy	OnDestroy	tokenCancelled=True
+3017	0	1	1	1	^	^	e-exit-dr-off	AwLoadScene/None	OnDestroy	tokenCancelled=False
+3018	0	1	1	1	^	^	e-exit-dr-off	loop:AwSeconds/Destroy	loop-threw	i=0 System.OperationCanceledException: coroutine canceled | destroyed=False ctx=UnitySynchronizationContext
+3020	0	1	1	1	^	^	e-exit-dr-off	AwNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+3021	0	1	1	1	^	^	e-exit-dr-off	AwNextFrame/Destroy	OnDestroy	tokenCancelled=True
+3024	0	1	1	1	^	^	e-exit-dr-off	UtLoadScene/Destroy	OnDestroy	tokenCancelled=True
+3025	0	1	1	1	^	^	e-exit-dr-off	AwSeconds/Exit	OnDestroy	tokenCancelled=True
+3033	0	1	1	1	^	^	e-exit-dr-off	UtDelayImm/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=False ctx=UnitySynchronizationContext
+3034	0	1	1	1	^	^	e-exit-dr-off	UtDelayImm/Destroy	OnDestroy	tokenCancelled=True
+3052	0	1	1	0	^	^	e-exit-dr-off	UtWebRequest/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3053	0	1	1	0	^	^	e-exit-dr-off	UtWebRequest/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3054	0	1	1	0	^	^	e-exit-dr-off	AwWebRequest/None	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+3055	0	1	1	0	^	^	e-exit-dr-off	AwWebRequest/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+3056	0	1	1	0	^	^	e-exit-dr-off	AwWebRequest/Destroy	resumed	request=ConnectionError destroyed=True ctx=UnitySynchronizationContext
+3057	0	1	1	0	^	^	e-exit-dr-off	AwWebRequest/Destroy	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+3058	0	1	1	0	^	^	e-exit-dr-off	UtWebRequest/None	threw	Cysharp.Threading.Tasks.UnityWebRequestException: Cannot connect to destination host | destroyed=True ctx=UnitySynchronizationContext
+3059	0	1	1	0	^	^	e-exit-dr-off	AwWebRequest/Exit	threw	System.OperationCanceledException: Async operation canceled | destroyed=True ctx=UnitySynchronizationContext
+3064	~0	2	0	~0	^	^	e-exit-dr-off	AwNextFrame/None	collected	shutdown=False domainUnload=False
+3072	~0	2	0	~0	^	^	e-exit-dr-off	loop:AwNextFrame/None	collected	shutdown=False domainUnload=False
+3073	1	1	1	0	^	^	e-exit-dr-off	UtYield/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+3074	1	1	1	0	^	^	e-exit-dr-off	UtYield/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+3075	1	1	1	0	^	^	e-exit-dr-off	loop:UtDelay/Exit	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3076	1	1	1	0	^	^	e-exit-dr-off	loop:UtDelay/Destroy	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3077	1	1	1	0	^	^	e-exit-dr-off	UtYield/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3078	1	1	1	0	^	^	e-exit-dr-off	loop:UtYield/Exit	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3079	1	1	1	0	^	^	e-exit-dr-off	loop:UtYield/Destroy	loop-threw	i=0 System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3080	1	1	1	0	^	^	e-exit-dr-off	loop:UtYield/None	loop-iter	i=1 destroyed=True ctx=UnitySynchronizationContext
+3081	1	1	1	0	^	^	e-exit-dr-off	UtYield/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3082	1	1	1	0	^	^	e-exit-dr-off	UtDelay/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3083	1	1	1	0	^	^	e-exit-dr-off	UtDelay/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3084	1	1	1	0	^	^	e-exit-dr-off	UtNextFrame/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+3085	1	1	1	0	^	^	e-exit-dr-off	UtNextFrame/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+3086	1	1	1	0	^	^	e-exit-dr-off	UtNextFrame/Exit	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3087	1	1	1	0	^	^	e-exit-dr-off	UtNextFrame/Destroy	threw	System.OperationCanceledException: The operation was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3088	1	1	1	0	^	^	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=2 destroyed=True ctx=UnitySynchronizationContext
+3089	1	1	1	0	^	^	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=1 destroyed=True ctx=UnitySynchronizationContext
+3090	1	1	1	0	^	^	e-exit-dr-off	loop:TaskDelay/Destroy	loop-iter	i=1 destroyed=True ctx=UnitySynchronizationContext
+3091	1	1	1	0	^	^	e-exit-dr-off	loop:TaskDelay/Destroy	loop-threw	i=1 System.Threading.Tasks.TaskCanceledException: A task was canceled. | destroyed=True ctx=UnitySynchronizationContext
+3092	1	1	1	0	^	^	e-exit-dr-off	TaskDelay/None	resumed	destroyed=True ctx=UnitySynchronizationContext
+3093	1	1	1	0	^	^	e-exit-dr-off	TaskDelay/None	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+3094	1	1	1	0	^	^	e-exit-dr-off	TaskDelay/Destroy	resumed	destroyed=True ctx=UnitySynchronizationContext
+3095	1	1	1	0	^	^	e-exit-dr-off	TaskDelay/Destroy	touch-threw	UnityEngine.MissingReferenceException: The object of type 'Lifetimes.AwaitProbe' has been destroyed but you are still trying to access it.
+3096	1	1	1	0	^	^	editor	-	playModeStateChanged	EnteredEditMode exitTokenCancelled=False
+3097	1	1	1	0	^	^	e-exit-dr-off	loop:UtYield/None	loop-iter	i=2 destroyed=True ctx=UnitySynchronizationContext
+3098	1	1	1	0	^	s3-edit	editor	-	step	s3:edit
+3099	1	1	1	0	^	^	editor	-	edit-mode	exitTokenCancelled=False
+3100	1	1	1	0	^	^	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=4 destroyed=True ctx=UnitySynchronizationContext
+3101	1	1	1	0	^	^	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=2 destroyed=True ctx=UnitySynchronizationContext
+3102	2	1	1	0	^	^	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=10 destroyed=True ctx=UnitySynchronizationContext
+3103	2	1	1	0	^	^	editor	-	edit-tick	since=0.50 exitTokenCancelled=False
+3104	2	1	1	0	^	^	editor	-	edit-tick	since=1.14 exitTokenCancelled=False
+3105	3	1	1	0	^	^	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=10 destroyed=True ctx=UnitySynchronizationContext
+3106	3	1	1	0	^	^	editor	-	edit-tick	since=1.67 exitTokenCancelled=False
+3107	3	1	1	0	^	^	editor	-	edit-tick	since=2.27 exitTokenCancelled=False
+3108	3	1	1	0	^	^	editor	-	edit-tick	since=2.83 exitTokenCancelled=False
+3109	3	1	1	0	^	^	editor	-	edit-tick	since=3.37 exitTokenCancelled=False
+3111	~3	2	0	~0	^	^	e-exit-dr-off	loop:UtDelay/None	collected	shutdown=False domainUnload=False
+3117	~3	2	0	~0	^	^	e-exit-dr-off	UtDelay/None	collected	shutdown=False domainUnload=False
+3123	3	1	1	0	^	^	editor	-	edit-tick	since=3.99 exitTokenCancelled=False
+3124	~3	2	0	~0	^	^	e-exit-dr-off	UtDelayImm/None	collected	shutdown=False domainUnload=False
+3127	~3	2	0	~0	^	^	e-exit-dr-off	loop:UtYield/None	collected	shutdown=False domainUnload=False
+3130	3	1	1	0	^	^	editor	-	gc-done	
+3131	3	1	1	0	^	^	editor	-	step	s4:enter
+3132	3	1	1	0	^	^	editor	-	step	s4:play
+3133	0	1	1	0	^	s4-dr-off-observe	editor	-	call	EditorApplication.EnterPlaymode() enterPlayModeOptionsEnabled=True enterPlayModeOptions=DisableDomainReload
+3134	0	1	1	0	^	^	editor	-	playModeStateChanged	ExitingEditMode exitTokenCancelled=False
+3135	1	1	1	0	^	^	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=43 destroyed=True ctx=UnitySynchronizationContext
+3136	1	1	1	0	^	^	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=27 destroyed=True ctx=UnitySynchronizationContext
+3137	0	1	1	1	^	^	boot	-	SubsystemRegistration	boots=3 phase=armed exitTokenCancelled=False exitToken=new-vs-s3-dr-off
+3138	0	1	1	1	^	^	boot	-	BeforeSceneLoad	exitTokenCancelled=False exitToken=new-vs-s3-dr-off
+3139	0	1	1	1	^	^	boot	-	AfterSceneLoad	exitTokenCancelled=False exitToken=new-vs-s3-dr-off
+3140	1	1	1	1	^	^	trace	-	Update	
+3141	1	1	1	1	^	^	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=44 destroyed=True ctx=UnitySynchronizationContext
+3142	1	1	1	1	^	^	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=28 destroyed=True ctx=UnitySynchronizationContext
+3143	1	1	1	1	^	^	trace	-	LateUpdate	
+3144	1	1	1	1	^	^	editor	-	playModeStateChanged	EnteredPlayMode exitTokenCancelled=False
+3145	2	1	1	1	^	^	trace	-	Update	
+3146	2	1	1	1	^	^	env	-	runtime	unity=6000.0.85f2 backend=Mono framework=Mono 6.13.0 (explicit/31fc4219) editor=True debugBuild=True platform=OSXEditor unitask=0.0.0.0 plan=observe boots=3
+3147	2	1	1	1	^	^	trace	-	LateUpdate	
+3148	3	1	1	1	^	^	trace	-	Update	
+3149	3	1	1	1	^	^	trace	-	LateUpdate	
+3150	4	1	1	1	^	^	trace	-	Update	
+3151	4	1	1	1	^	^	trace	-	LateUpdate	
+3152	57	1	1	1	^	^	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=100 destroyed=True ctx=UnitySynchronizationContext
+3153	957	1	1	1	^	^	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=1000 destroyed=True ctx=UnitySynchronizationContext
+3154	7861	1	1	1	^	^	editor	-	step	s4:exiting
+3155	7861	1	1	1	^	^	editor	-	call	EditorApplication.ExitPlaymode()
+3156	7861	1	1	1	^	^	editor	-	playModeStateChanged	ExitingPlayMode exitTokenCancelled=False
+3157	7861	1	1	1	^	^	signal	exit-token	callback	registered-in=s4-dr-off-observe
+3158	7862	1	1	1	^	^	signal	Application	wantsToQuit	exitTokenCancelled=True exitToken=same-as-s4-dr-off-observe
+3159	7862	1	1	1	^	^	signal	Conductor	OnApplicationQuit	exitTokenCancelled=True exitToken=same-as-s4-dr-off-observe
+3160	7862	1	1	1	^	^	signal	Application	quitting	exitTokenCancelled=True exitToken=same-as-s4-dr-off-observe
+3161	0	1	1	1	^	^	signal	Conductor	OnDisable	exitTokenCancelled=True exitToken=same-as-s4-dr-off-observe
+3162	0	1	1	1	^	^	signal	Conductor	OnDestroy	exitTokenCancelled=True exitToken=same-as-s4-dr-off-observe
+3163	1	1	1	0	^	^	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=7906 destroyed=True ctx=UnitySynchronizationContext
+3164	1	1	1	0	^	^	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=51 destroyed=True ctx=UnitySynchronizationContext
+3165	1	1	1	0	^	^	editor	-	playModeStateChanged	EnteredEditMode exitTokenCancelled=False
+3166	1	1	1	0	^	s4-edit	editor	-	step	s4:edit
+3167	1	1	1	0	^	^	editor	-	edit-mode	exitTokenCancelled=False
+3168	1	1	1	0	^	^	e-exit-dr-off	loop:TaskYield/None	loop-iter	i=7908 destroyed=True ctx=UnitySynchronizationContext
+3169	1	1	1	0	^	^	e-exit-dr-off	loop:TaskDelay/None	loop-iter	i=52 destroyed=True ctx=UnitySynchronizationContext
+3170	2	1	1	0	^	^	editor	-	edit-tick	since=0.51 exitTokenCancelled=False
+3171	3	1	1	0	^	^	editor	-	edit-tick	since=1.16 exitTokenCancelled=False
+3172	3	1	1	0	^	^	editor	-	edit-tick	since=1.91 exitTokenCancelled=False
+3173	3	1	1	0	^	^	editor	-	edit-tick	since=2.69 exitTokenCancelled=False
+3174	3	1	1	0	^	^	editor	-	edit-tick	since=3.19 exitTokenCancelled=False
+3175	3	1	1	0	^	^	editor	-	edit-tick	since=3.76 exitTokenCancelled=False
+3176	3	1	1	0	^	^	editor	-	gc-done	
+3177	3	1	1	0	^	^	editor	-	step	done
+3178	3	1	1	0	^	^	editor	-	exit	code=0
+3179	3	1	1	0	^	^	editor	-	EditorApplication.quitting	
+3180	~3	2	0	~0	^	^	e-exit-dr-off	loop:TaskDelay/None	collected	shutdown=True domainUnload=True
+3181	~3	2	0	~0	^	^	e-exit-dr-off	loop:AwSeconds/None	collected	shutdown=True domainUnload=True
+3182	~3	2	0	~0	^	^	e-exit-dr-off	loop:TaskYield/None	collected	shutdown=True domainUnload=True
+3183	~3	2	0	~0	^	^	e-exit-dr-off	AwSeconds/None	collected	shutdown=True domainUnload=True

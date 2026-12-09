@@ -8,16 +8,27 @@
       NOPE.Runtime.Awaitable        NOPE_AWAITABLE (compile-only UnityEngine.Awaitable stub). Public API gate.
       NOPE.Runtime.AwaitableDouble  NOPE_AWAITABLE (behavioral Awaitable double). Tested.
       NOPE.Runtime.Plain            no defines. Tested.
+      NOPE.Runtime.BothDefines      NOPE_UNITASK and NOPE_AWAITABLE (behavioral Awaitable double). Compiled against by
+                                    tests/NOPE.BothDefines (#159).
 
     Inputs (set before importing): NopeDefines; optionally NopeAwaitableProject, the project that
-    provides UnityEngine.Awaitable (default: the compile-only stub).
+    provides UnityEngine.Awaitable (default: the compile-only stub), and NopeModules=false to build
+    without Unity's built-in modules (NOPE.Runtime.Plain).
+
+    The Unity adapters (Runtime/Core/Unity, #147) compile when the module defines are set:
+    NOPE_WEBREQUEST_SUPPORT and NOPE_JSONSERIALIZE_SUPPORT, which Unity sets through the versionDefines
+    of NOPE.Runtime.asmdef when com.unity.modules.unitywebrequest / jsonserialize are present. Here
+    they are on by default, against the doubles of src/UnityEngine.ModuleDoubles. As in Unity, they are
+    part of NOPE.Runtime.
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>NOPE.Runtime</AssemblyName>
     <RootNamespace>NOPE.Runtime</RootNamespace>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <DefineConstants>$(DefineConstants);$(NopeDefines)</DefineConstants>
+    <NopeModules Condition="'$(NopeModules)' == ''">true</NopeModules>
+    <NopeModuleDefines Condition="'$(NopeModules)' == 'true'">NOPE_WEBREQUEST_SUPPORT;NOPE_JSONSERIALIZE_SUPPORT</NopeModuleDefines>
+    <DefineConstants>$(DefineConstants);$(NopeDefines);$(NopeModuleDefines)</DefineConstants>
     <!-- Library-grade analyzer set for the shipped sources; per-rule exceptions are documented in NOPE.Runtime.globalconfig. -->
     <AnalysisMode>Recommended</AnalysisMode>
     <IsPackable>false</IsPackable>
@@ -42,6 +53,10 @@
     <ProjectReference Include="$(NopeAwaitableProject)" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(NopeModules)' == 'true'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/UnityEngine.ModuleDoubles/UnityEngine.ModuleDoubles.csproj" />
+  </ItemGroup>
+
   <!--
     Public API gate (backward compatibility). Every public symbol must be listed in a
     PublicAPI.Shipped.txt (released) or PublicAPI.Unshipped.txt (pending release) file.
@@ -51,6 +66,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)../api/core/PublicAPI.*.txt" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)../api/modules/PublicAPI.*.txt" Condition="'$(NopeModules)' == 'true'" />
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)../api/unitask/PublicAPI.*.txt" Condition="'$(NopeHasUniTask)' == 'true'" />
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)../api/awaitable/PublicAPI.*.txt" Condition="'$(NopeHasAwaitable)' == 'true'" />
   </ItemGroup>

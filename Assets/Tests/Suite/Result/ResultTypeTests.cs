@@ -1,0 +1,324 @@
+using System;
+using System.Linq;
+using System.Reflection;
+using NOPE.Runtime.Core;
+using NOPE.Runtime.Core.Result;
+using NUnit.Framework;
+
+namespace NOPE.Tests.Suite.Results
+{
+    /// <summary>
+    /// The types Result&lt;T, E&gt; and Unit: every row of docs/testing/behavior-contract.md, section 2.
+    /// Results are checked through IsSuccess, Value and Error, not only through Equals, so a defect in
+    /// Equals cannot hide a defect in a factory or a conversion.
+    /// </summary>
+    public sealed class ResultTypeTests
+    {
+        private const string ValueMessage = "Attempted to access Value of a failed Result.";
+        private const string ErrorMessage = "Attempted to access Error of a successful Result.";
+
+        /// <summary>A payload with value equality, and so a hash code of its own.</summary>
+        private sealed class Name
+        {
+            private readonly string _text;
+
+            public Name(string text)
+            {
+                _text = text;
+            }
+
+            public override bool Equals(object obj) => obj is Name other && other._text == _text;
+
+            public override int GetHashCode() => _text.GetHashCode();
+        }
+
+        private static void AssertSuccess<T, E>(Result<T, E> result, T value, string what)
+        {
+            Assert.That(result.IsSuccess, Is.True, what + ": IsSuccess");
+            Assert.That(result.IsFailure, Is.False, what + ": IsFailure");
+            Assert.That(result.Value, Is.EqualTo(value), what + ": Value");
+        }
+
+        private static void AssertFailure<T, E>(Result<T, E> result, E error, string what)
+        {
+            Assert.That(result.IsFailure, Is.True, what + ": IsFailure");
+            Assert.That(result.IsSuccess, Is.False, what + ": IsSuccess");
+            Assert.That(result.Error, Is.EqualTo(error), what + ": Error");
+        }
+
+        /// <summary>Every equality entry point gives the same answer, in both directions.</summary>
+        private static void AssertEquality<T, E>(Result<T, E> a, Result<T, E> b, bool equal, string what)
+        {
+            Assert.That(a.Equals(b), Is.EqualTo(equal), what + ": a.Equals(b)");
+            Assert.That(b.Equals(a), Is.EqualTo(equal), what + ": b.Equals(a)");
+            Assert.That(a.Equals((object)b), Is.EqualTo(equal), what + ": a.Equals((object)b)");
+            Assert.That(b.Equals((object)a), Is.EqualTo(equal), what + ": b.Equals((object)a)");
+            Assert.That(a == b, Is.EqualTo(equal), what + ": a == b");
+            Assert.That(b == a, Is.EqualTo(equal), what + ": b == a");
+            Assert.That(a != b, Is.EqualTo(!equal), what + ": a != b");
+            Assert.That(b != a, Is.EqualTo(!equal), what + ": b != a");
+        }
+
+        private static string Reading<T>(Func<T> read)
+        {
+            try
+            {
+                read();
+                return "no exception";
+            }
+            catch (Exception e)
+            {
+                return e.GetType().FullName + ": " + e.Message;
+            }
+        }
+
+        // ---- factories and conversions -----------------------------------------------------------
+
+        [Test]
+        public void Result_Success_IsASuccessWithTheValue()
+        {
+            AssertSuccess(Result<int, string>.Success(3), 3, "Success(3)");
+            AssertSuccess(Result<int, string>.Success(0), 0, "Success(0)");
+        }
+
+        [Test]
+        public void Result_Failure_IsAFailureWithTheError()
+        {
+            AssertFailure(Result<int, string>.Failure("e1"), "e1", "Failure(\"e1\")");
+            AssertFailure(Result<string, int>.Failure(0), 0, "Failure(0)");
+        }
+
+        [Test]
+        public void Result_SuccessAndFailure_AcceptAnyPayload_IncludingNull()
+        {
+            AssertSuccess(Result<string, string>.Success(null), null, "Success(null)");
+            AssertFailure(Result<string, string>.Failure(null), null, "Failure(null)");
+            var items = new[] { 1, 2 };
+            Assert.That(Result<int[], string>.Success(items).Value, Is.SameAs(items), "the value is stored, not copied");
+            var error = new InvalidOperationException("payload");
+            Assert.That(Result<int, Exception>.Failure(error).Error, Is.SameAs(error), "the error is stored, not copied");
+        }
+
+        [Test]
+        public void Result_ImplicitConversionFromT_IsTheSameAsSuccess()
+        {
+            Result<int, string> fromValue = 3;
+            Result<string, int> fromNull = (string)null;
+
+            AssertSuccess(fromValue, 3, "int to Result<int, string>");
+            AssertSuccess(fromNull, null, "null string to Result<string, int>");
+            Assert.That(fromValue == Result<int, string>.Success(3), Is.True);
+        }
+
+        [Test]
+        public void Result_ImplicitConversionFromE_IsTheSameAsFailure()
+        {
+            Result<int, string> fromError = "e1";
+            Result<int, string> fromNull = (string)null;
+
+            AssertFailure(fromError, "e1", "string to Result<int, string>");
+            AssertFailure(fromNull, null, "null string to Result<int, string>");
+            Assert.That(fromError == Result<int, string>.Failure("e1"), Is.True);
+        }
+
+        [Test]
+        public void Result_ImplicitConversions_WhenTAndEAreTheSameType_ConvertFromTheSameType_SoTheyDoNotCompile_CS0457()
+        {
+            // Two user-defined conversions from int to Result<int, int>: a conversion from int is ambiguous
+            // (CS0457), so Result<T, T> is built with Success / Failure only.
+            var sameType = typeof(Result<int, int>).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Where(m => m.Name == "op_Implicit")
+                .Select(m => m.GetParameters()[0].ParameterType)
+                .ToArray();
+            var differentTypes = typeof(Result<int, string>).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Where(m => m.Name == "op_Implicit")
+                .Select(m => m.GetParameters()[0].ParameterType)
+                .ToArray();
+
+            Assert.That(sameType, Is.EqualTo(new[] { typeof(int), typeof(int) }));
+            CollectionAssert.AreEquivalent(new[] { typeof(int), typeof(string) }, differentTypes);
+        }
+
+        // ---- default and state -------------------------------------------------------------------
+
+        [Test]
+        public void Result_Default_IsAFailureWithTheDefaultError_EqualToFailureOfDefault()
+        {
+            var withReferenceError = default(Result<int, string>);
+            var withValueError = default(Result<string, int>);
+
+            AssertFailure(withReferenceError, null, "default(Result<int, string>)");
+            AssertFailure(withValueError, 0, "default(Result<string, int>)");
+            AssertEquality(withReferenceError, Result<int, string>.Failure(null), true, "default(Result<int, string>) and Failure(null)");
+            AssertEquality(withValueError, Result<string, int>.Failure(0), true, "default(Result<string, int>) and Failure(0)");
+        }
+
+        [Test]
+        public void Result_IsSuccessAndIsFailure_AreComplementary()
+        {
+            foreach (var result in new[] { Result<int, string>.Success(3), Result<int, string>.Failure("e1"), default(Result<int, string>) })
+            {
+                Assert.That(result.IsFailure, Is.EqualTo(!result.IsSuccess));
+            }
+        }
+
+        // ---- accessors ---------------------------------------------------------------------------
+
+        [Test]
+        public void Result_Value_OnFailure_ThrowsInvalidOperationExceptionWithThisMessage()
+        {
+            var thrown = Assert.Throws<InvalidOperationException>(() => { var _ = Result<int, string>.Failure("e1").Value; });
+
+            Assert.That(thrown.Message, Is.EqualTo(ValueMessage));
+            Assert.That(Reading(() => default(Result<int, string>).Value), Is.EqualTo("System.InvalidOperationException: " + ValueMessage), "default");
+            Assert.That(Result<int, string>.Success(3).Value, Is.EqualTo(3), "on a success");
+        }
+
+        [Test]
+        public void Result_Error_OnSuccess_ThrowsInvalidOperationExceptionWithThisMessage()
+        {
+            var thrown = Assert.Throws<InvalidOperationException>(() => { var _ = Result<int, string>.Success(3).Error; });
+
+            Assert.That(thrown.Message, Is.EqualTo(ErrorMessage));
+            Assert.That(Reading(() => Result<string, string>.Success(null).Error), Is.EqualTo("System.InvalidOperationException: " + ErrorMessage), "a success with a null value");
+            Assert.That(Result<int, string>.Failure("e1").Error, Is.EqualTo("e1"), "on a failure");
+        }
+
+        // ---- equality ----------------------------------------------------------------------------
+
+        [Test]
+        public void Result_Equality_SameStateAndEqualPayloads_AreEqual_ThroughEveryEntryPoint()
+        {
+            AssertEquality(Result<int, string>.Success(1), Result<int, string>.Success(1), true, "Success(1), Success(1)");
+            AssertEquality(Result<int, string>.Success(1), Result<int, string>.Success(2), false, "Success(1), Success(2)");
+            AssertEquality(Result<int, string>.Failure("a"), Result<int, string>.Failure("a"), true, "Failure(a), Failure(a)");
+            AssertEquality(Result<int, string>.Failure("a"), Result<int, string>.Failure("b"), false, "Failure(a), Failure(b)");
+            AssertEquality(Result<int, string>.Failure(null), Result<int, string>.Failure(null), true, "Failure(null), Failure(null)");
+            AssertEquality(Result<int, string>.Failure("a"), Result<int, string>.Failure(null), false, "Failure(a), Failure(null)");
+            AssertEquality(Result<string, string>.Success(null), Result<string, string>.Success(null), true, "Success(null), Success(null)");
+            AssertEquality(Result<string, string>.Success(null), Result<string, string>.Success("a"), false, "Success(null), Success(a)");
+        }
+
+        [Test]
+        public void Result_Equality_PayloadsCompareByTheDefaultEqualityComparer_SoArraysCompareByReference()
+        {
+            var items = new[] { 1, 2 };
+            AssertEquality(Result<int[], string>.Success(items), Result<int[], string>.Success(items), true, "the same array");
+            AssertEquality(Result<int[], string>.Success(items), Result<int[], string>.Success(new[] { 1, 2 }), false, "an equal array");
+
+            AssertEquality(Result<Name, string>.Success(new Name("a")), Result<Name, string>.Success(new Name("a")), true, "Equals override of the value");
+            AssertEquality(Result<int, Name>.Failure(new Name("a")), Result<int, Name>.Failure(new Name("a")), true, "Equals override of the error");
+            AssertEquality(Result<int, string>.Failure(new string(new[] { 'e', '1' })), Result<int, string>.Failure("e1"), true, "two string instances");
+        }
+
+        [Test]
+        public void Result_Equality_SuccessNeverEqualsFailure_EvenWithEqualPayloads()
+        {
+            AssertEquality(Result<int, int>.Success(5), Result<int, int>.Failure(5), false, "Success(5), Failure(5)");
+            AssertEquality(Result<int, int>.Success(0), default(Result<int, int>), false, "Success(0), default");
+            AssertEquality(Result<string, string>.Success(null), Result<string, string>.Failure(null), false, "Success(null), Failure(null)");
+        }
+
+        [Test]
+        public void Result_EqualsObject_IsTrueOnlyForAnEqualBoxedResultOfTheSameClosedType()
+        {
+            var ok = Result<int, string>.Success(3);
+
+            Assert.That(ok.Equals((object)Result<int, string>.Success(3)), Is.True, "an equal boxed Result<int, string>");
+            Assert.That(ok.Equals((object)Result<int, string>.Success(4)), Is.False, "a different boxed Result<int, string>");
+            Assert.That(ok.Equals((object)Result<long, string>.Success(3L)), Is.False, "Result<long, string> with an equal payload");
+            Assert.That(ok.Equals((object)Result<int, object>.Success(3)), Is.False, "Result<int, object> with the same payload");
+            Assert.That(ok.Equals((object)3), Is.False, "the payload itself");
+            Assert.That(ok.Equals(null), Is.False, "null");
+            Assert.That(Result<int, string>.Failure("e1").Equals((object)"e1"), Is.False, "the error itself");
+        }
+
+        // ---- hash code ---------------------------------------------------------------------------
+
+        [Test]
+        public void Result_GetHashCode_IsTheHashCodeOfThePayloadOfTheCurrentState()
+        {
+            Assert.That(Result<int, string>.Success(5).GetHashCode(), Is.EqualTo(5.GetHashCode()), "a value type value");
+            Assert.That(Result<string, string>.Success("v").GetHashCode(), Is.EqualTo("v".GetHashCode()), "a reference type value");
+            Assert.That(Result<int, string>.Failure("e1").GetHashCode(), Is.EqualTo("e1".GetHashCode()), "a reference type error");
+            Assert.That(Result<string, int>.Failure(7).GetHashCode(), Is.EqualTo(7.GetHashCode()), "a value type error");
+            Assert.That(Result<Name, string>.Success(new Name("a")).GetHashCode(), Is.EqualTo(new Name("a").GetHashCode()), "a GetHashCode override");
+        }
+
+        [Test]
+        public void Result_GetHashCode_IsZeroForANullPayload()
+        {
+            Assert.That(Result<string, string>.Success(null).GetHashCode(), Is.EqualTo(0), "Success(null)");
+            Assert.That(Result<string, string>.Failure(null).GetHashCode(), Is.EqualTo(0), "Failure(null)");
+            Assert.That(default(Result<int, string>).GetHashCode(), Is.EqualTo(0), "default");
+        }
+
+        [Test]
+        public void Result_GetHashCode_SuccessAndFailureWithTheSamePayload_HaveTheSameHashCode_AndAreNotEqual()
+        {
+            var success = Result<int, int>.Success(5);
+            var failure = Result<int, int>.Failure(5);
+
+            Assert.That(success.GetHashCode(), Is.EqualTo(failure.GetHashCode()));
+            Assert.That(success.Equals(failure), Is.False);
+        }
+
+        [Test]
+        public void Result_GetHashCode_EqualResultsHaveEqualHashCodes()
+        {
+            Assert.That(Result<int, string>.Success(1).GetHashCode(), Is.EqualTo(Result<int, string>.Success(1).GetHashCode()));
+            Assert.That(Result<int, string>.Failure("e1").GetHashCode(), Is.EqualTo(Result<int, string>.Failure(new string(new[] { 'e', '1' })).GetHashCode()));
+        }
+
+        // ---- ToString ----------------------------------------------------------------------------
+
+        [Test]
+        public void Result_ToString_IsNotOverridden_ItPrintsTheTypeName()
+        {
+            var declaredBy = typeof(Result<int, string>).GetMethod("ToString", Type.EmptyTypes).DeclaringType;
+
+            Assert.That(declaredBy, Is.EqualTo(typeof(ValueType)));
+
+            // ValueType.ToString prints the type name in the runtime's own format:
+            // Type.ToString() on CoreCLR, Type.FullName (assembly-qualified type arguments) on Mono and IL2CPP.
+            var type = typeof(Result<int, string>);
+            var success = Result<int, string>.Success(3).ToString();
+            Assert.That(success, Is.EqualTo(type.ToString()).Or.EqualTo(type.FullName));
+            Assert.That(Result<int, string>.Failure("e1").ToString(), Is.EqualTo(success));
+        }
+
+        // ---- Unit --------------------------------------------------------------------------------
+
+        [Test]
+        public void Unit_Value_IsTheDefault_AndItsOnlyMember()
+        {
+            var members = typeof(Unit).GetMembers(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Select(m => m.Name)
+                .ToArray();
+            var field = typeof(Unit).GetField("Value", BindingFlags.Public | BindingFlags.Static);
+
+            Assert.That(members, Is.EqualTo(new[] { "Value" }));
+            Assert.That(field.FieldType, Is.EqualTo(typeof(Unit)));
+            Assert.That(field.IsInitOnly, Is.True, "static readonly");
+            Assert.That(Unit.Value.Equals(default(Unit)), Is.True);
+            Assert.That(Result<Unit, string>.Success(Unit.Value) == Result<Unit, string>.Success(default), Is.True);
+        }
+
+        [Test]
+        public void Unit_IsAMutableEmptyStruct_WithoutEqualityMembersOperatorsOrToStringOfItsOwn()
+        {
+            var type = typeof(Unit);
+
+            Assert.That(type.IsValueType, Is.True);
+            Assert.That(type.GetCustomAttributes(false).Select(a => a.GetType().Name).Contains("IsReadOnlyAttribute"), Is.False, "not a readonly struct");
+            Assert.That(type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance), Is.Empty, "no instance fields");
+            Assert.That(typeof(IEquatable<Unit>).IsAssignableFrom(type), Is.False, "no IEquatable<Unit>");
+            Assert.That(type.GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.Name.StartsWith("op_", StringComparison.Ordinal)), Is.Empty, "no operators");
+            Assert.That(type.GetMethod("Equals", new[] { typeof(object) }).DeclaringType, Is.EqualTo(typeof(ValueType)), "Equals is ValueType.Equals");
+            Assert.That(type.GetMethod("GetHashCode", Type.EmptyTypes).DeclaringType, Is.EqualTo(typeof(ValueType)), "GetHashCode is ValueType.GetHashCode");
+            Assert.That(type.GetMethod("ToString", Type.EmptyTypes).DeclaringType, Is.EqualTo(typeof(ValueType)), "ToString is ValueType.ToString");
+            Assert.That(Unit.Value.Equals((object)default(Unit)), Is.True, "ValueType.Equals: two Units are equal");
+            Assert.That(Unit.Value.Equals(null), Is.False);
+        }
+    }
+}

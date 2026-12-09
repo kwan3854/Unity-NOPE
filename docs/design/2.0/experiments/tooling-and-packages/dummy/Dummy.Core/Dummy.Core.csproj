@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- An engine-free library. build-dummy.sh builds it under several assembly names (Dummy.Core, Dummy.Plugin) and packs a nupkg. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName Condition="'$(AssemblyName)' == ''">Dummy.Core</AssemblyName>
+    <PackageId>$(AssemblyName)</PackageId>
+    <Version>1.2.3</Version>
+    <Origin Condition="'$(Origin)' == ''">nuget</Origin>
+    <DefineConstants>$(DefineConstants)</DefineConstants>
+    <Authors>probe</Authors>
+    <Description>Probe package for duplicate-identity tests.</Description>
+  </PropertyGroup>
+  <Target Name="WriteOrigin" BeforeTargets="CoreCompile">
+    <WriteLinesToFile File="$(IntermediateOutputPath)Origin.g.cs" Overwrite="true"
+      Lines="namespace Dummy.Core { public static class Origin { public const string Value = &quot;$(Origin)&quot;%3B } }" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)Origin.g.cs" /></ItemGroup>
+  </Target>
+</Project>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RuleSet Name="NOPE analyzer probe" Description="Raises the NOPE rules from their default severity to warnings, so that the compiler prints them." ToolsVersion="10.0">
+  <Rules AnalyzerId="NOPE.Analyzers" RuleNamespace="NOPE.Analyzers">
+    <Rule Id="NOPE001" Action="Warning" />
+    <Rule Id="NOPE002" Action="Warning" />
+  </Rules>
+</RuleSet>

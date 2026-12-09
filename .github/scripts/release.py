@@ -13,6 +13,8 @@ Subcommands (all read-only unless --write is given):
   notes           Print the CHANGELOG section of a version (GitHub Release notes).
   publish-plan    Decide what a push to main must do (tag + release, or nothing).
   version         Print the package.json version.
+  gate-prs        Package gate: the open PRs into develop/main whose head is a given commit (from the API).
+  gate            Package gate: run one check for that commit and for each of those PRs, merged afresh.
 
 Standard library only (Python 3.8+), so it runs on any GitHub runner and locally.
 """
@@ -25,6 +27,9 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_analyzer_binary  # noqa: E402
 
 PACKAGE_NAME = "com.kwanjoong.nope"
 PACKAGE_DIR = "Packages/Unity-NOPE"
@@ -226,24 +231,91 @@ def read_text_at(ref, path):
     return res.stdout if res.returncode == 0 else None
 
 
+def resolve(ref):
+    """The commit `ref` names, or '' if it names none."""
+    return run(["git", "rev-parse", "--verify", "--quiet", ref + "^{commit}"], check=False).stdout.strip()
+
+
+def merge_base(base_ref):
+    """The commit a PR's own change is measured from: where HEAD and base_ref meet.
+
+    In CI, HEAD is GitHub's merge commit (refs/pull/N/merge), whose first parent is the commit of base_ref that
+    GitHub merged the PR into, even when base_ref (origin/develop, fetched later) has moved on since; locally it is
+    where the branch left base_ref. The tip of base_ref is not a fair base: after a release, every PR that branched
+    earlier "changed" the version back and "removed" the released CHANGELOG section (#136).
+
+    There can be more than one merge base (criss-cross history): when the PR contains a commit that reached
+    base_ref another way after GitHub computed the merge, such as a release commit (a branch that merged main) or
+    a PR it was stacked on. `git merge-base` alone prints the one with the newest commit date, which can measure
+    the PR from a commit it was never merged into, and so pass changes that are not its own or fail ones that are
+    (#138 reviews). Of several merge bases this takes, in this order: the one on the first-parent history of
+    base_ref (where base_ref was when the branch left it; at most one can be, and for a merge commit made by
+    GitHub or by the Package gate it is the first parent); the first parent of HEAD. If neither picks one, the
+    check fails closed. The history of base_ref comes first so that a local merge of base_ref into a branch
+    (HEAD = Merge(branch, base_ref)) is measured from base_ref, not from the branch (#149, Neon's delta review).
+    """
+    if not resolve(base_ref):
+        raise GateError("{} does not name a commit in this clone; fetch it (in CI: actions/checkout with "
+                        "fetch-depth: 0 fetches every branch)".format(base_ref))
+    res = run(["git", "merge-base", "--all", "HEAD", base_ref], check=False)
+    bases = res.stdout.split()
+    if res.returncode != 0 or not bases:
+        raise GateError("HEAD and {} have no common commit; cannot tell what this branch changes (fetch the full "
+                        "history: fetch-depth 0)".format(base_ref))
+    if len(bases) == 1:
+        return bases[0]
+    mainline = set(git("rev-list", "--first-parent", base_ref).split())
+    on_mainline = [b for b in bases if b in mainline]
+    if len(on_mainline) == 1:
+        return on_mainline[0]
+    first_parent = resolve("HEAD^1")
+    if first_parent in bases:
+        return first_parent
+    raise GateError("HEAD and {} have {} merge bases ({}), and neither the first-parent history of {} nor the "
+                    "first parent of HEAD picks one, so it is not clear what this branch changes. Merge {} into the branch "
+                    "(for a PR, push it so that GitHub computes a new merge commit)".format(
+                        base_ref, len(bases), ", ".join(b[:7] for b in bases), base_ref, base_ref))
+
+
+def describe_base(base_ref, base):
+    """'origin/develop' when base is its tip, else 'origin/develop at the merge base 1a2b3c4' (for messages)."""
+    return base_ref if resolve(base_ref) == base else "{} at the merge base {}".format(base_ref, base[:7])
+
+
 # ---------------------------------------------------------------------------- CHANGELOG model
 
 SECTION_HEADER_RE = re.compile(r"^## \[(?P<name>[^\]]+)\](?: - (?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2}))?\s*$", re.M)
+LINK_DEF_RE = re.compile(r"^\[[^\]]+\]: \S+")
+
+
+def link_definitions_start(text):
+    """Where the link reference definitions at the end of the file start (len(text) if there are none).
+
+    Only the block at the very end counts ('[1.0.0]: https://...' lines and blank lines up to the end). A
+    definition with anything else after it belongs to its section, so a bullet written after it is still part
+    of the section and is compared like any other (#149; it used to end the section there).
+    """
+    start, offset = len(text), len(text)
+    for line in reversed(text.splitlines(keepends=True)):
+        offset -= len(line)
+        if not line.strip():
+            continue
+        if not LINK_DEF_RE.match(line):
+            break
+        start = offset
+    return start
 
 
 def changelog_sections(text):
     """Return list of (name, date, body, start, end) for each '## [name]' section."""
     heads = list(SECTION_HEADER_RE.finditer(text))
+    tail = link_definitions_start(text)
     out = []
     for i, m in enumerate(heads):
         end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
-        body = text[m.end():end]
-        # Link reference definitions at the bottom ([1.0.0]: https://...) are not part of the last section.
-        link_defs = re.search(r"^\[[^\]]+\]: \S+", body, re.M)
-        if link_defs:
-            end = m.end() + link_defs.start()
-            body = text[m.end():end]
-        out.append((m.group("name"), m.group("date"), body, m.start(), end))
+        if m.end() <= tail < end:  # the link definitions at the bottom are not part of the last section
+            end = tail
+        out.append((m.group("name"), m.group("date"), text[m.end():end], m.start(), end))
     return out
 
 
@@ -297,9 +369,10 @@ def date_problem(text, name):
     sections = [(n, dt) for n, dt, *_ in changelog_sections(text) if n != "Unreleased"]
     names = [n for n, _ in sections]
     older = [(n, dt) for n, dt in sections[names.index(name) + 1:] if parse_date(dt)]
-    if older and d < parse_date(older[0][1]):
+    newest = max(older, key=lambda s: parse_date(s[1]), default=None)  # not only the one right below (#149)
+    if newest and d < parse_date(newest[1]):
         return "CHANGELOG heading '## [{}]' has the date {}, which is before [{}] ({})".format(
-            name, date, older[0][0], older[0][1])
+            name, date, newest[0], newest[1])
     return None
 
 
@@ -337,10 +410,11 @@ def released_bullet_changes(log, reference_log, skip=("Unreleased",)):
     Entries (see entries()) are compared as text (a multiset), so an extended, reworded or moved bullet
     counts as one removed and one added: a slide can also extend an existing bullet, including a
     continuation line of a wrapped one, and that changes released notes as much as a new line does.
-    A released section that `log` has more than once also counts (section_body only sees the first).
+    A released section that `log` has more than once also counts (section_body only sees the first), and so
+    does a changed date in its heading: the date is part of the released notes too (#138 review).
     """
     out = {}
-    for name, _date, body, _s, _e in changelog_sections(reference_log or ""):
+    for name, date, body, _s, _e in changelog_sections(reference_log or ""):
         if name in skip:
             continue
         now, before = collections.Counter(entries(section_body(log, name))), collections.Counter(entries(body))
@@ -348,9 +422,26 @@ def released_bullet_changes(log, reference_log, skip=("Unreleased",)):
         copies = [n for n, *_ in changelog_sections(log or "")].count(name)
         if copies > 1:
             added.append("{} copies of the '## [{}]' heading".format(copies, name))
+        if copies and section_date(log, name) != date:
+            added.append("heading date {}".format(section_date(log, name) or "(none)"))
+            removed.append("heading date {}".format(date or "(none)"))
         if added or removed:
             out[name] = (added, removed)
     return out
+
+
+def released_order_change(log, reference_log, skip=("Unreleased",)):
+    """(now, before) when the released sections that both logs have are in another order in `log`, else None.
+
+    Names, bullets and dates are compared per section; without this, swapping two released sections passed
+    (#149, delta reviews of #138).
+    """
+    now_names = [n for n, *_ in changelog_sections(log or "") if n not in skip]
+    ref_names = [n for n, *_ in changelog_sections(reference_log or "") if n not in skip]
+    common = set(now_names) & set(ref_names)
+    now = [n for n in dict.fromkeys(now_names) if n in common]
+    before = [n for n in dict.fromkeys(ref_names) if n in common]
+    return (now, before) if now != before else None
 
 
 def describe_bullet_changes(changes):
@@ -480,6 +571,12 @@ def check_forbidden(files):
     return errors
 
 
+def check_binaries(files):
+    """The package may hold one binary, the analyzer that CI rebuilds and compares (check_analyzer_binary.py)."""
+    rels = [f[len(PACKAGE_DIR) + 1:] for f in files]
+    return check_analyzer_binary.stray_problems(PACKAGE_DIR, rels)
+
+
 def is_major_release(base_version, version):
     try:
         return parse_semver(version)[0] > parse_semver(base_version)[0]
@@ -551,7 +648,8 @@ def cmd_package_check(args):
     errors = []
     errors += check_meta_files(files, dirs)
     errors += check_forbidden(files)
-    errors += check_package_json(args.base_ref, args.allow_unity_change)
+    errors += check_binaries(files)
+    errors += check_package_json(merge_base(args.base_ref) if args.base_ref else None, args.allow_unity_change)
     if not args.skip_npm:
         npm_errors, packed = check_npm_pack(files)
         errors += npm_errors
@@ -595,6 +693,10 @@ def released_sections_moved(merged_log, released_log, released_ref):
     for name in sorted(set(merged_names) - released_names):
         problems.append("after the back-merge, the CHANGELOG has a released section [{}] that {} does not "
                         "have".format(name, released_ref))
+    order = released_order_change(merged_log, released_log)
+    if order:
+        problems.append("after the back-merge, the released sections are in the order {} instead of {} as on "
+                        "{}".format(order[0], order[1], released_ref))
     for name, date, body, _s, _e in changelog_sections(released_log):
         if name == "Unreleased":
             continue
@@ -631,11 +733,13 @@ def version_is_higher(version, other):
 
 
 def released_edit_problems(log, reference_log, reference_name, allow):
-    """Errors (or, with allow, warnings) for released sections whose bullets differ from reference_log."""
+    """Errors (or, with allow, warnings) for released sections whose bullets, dates or order differ from reference_log."""
     changes = released_bullet_changes(log, reference_log)
-    if not changes:
+    order = released_order_change(log, reference_log)
+    if not changes and not order:
         return []
-    text = describe_bullet_changes(changes)
+    text = "; ".join(([describe_bullet_changes(changes)] if changes else [])
+                     + (["the order of the sections is {} instead of {}".format(order[0], order[1])] if order else []))
     if allow:
         gh_annotation("warning", "CHANGELOG", "released sections differ from {} (allowed): {}".format(reference_name, text))
         return []
@@ -644,13 +748,22 @@ def released_edit_problems(log, reference_log, reference_name, allow):
 
 
 def cmd_pr_check(args):
+    """Judge the PR's own change: HEAD against its merge base with --base-ref, never against the tip of --base-ref."""
     errors = []
-    base_ref, target = args.base_ref, args.target
-    changed = changed_files(base_ref)
+    target = args.target
+    base = merge_base(args.base_ref)
+    base_ref = describe_base(args.base_ref, base)  # the name in messages
+    print("pr-check: comparing HEAD ({}) with {}".format(
+        git("rev-parse", "--short", "HEAD").strip(), base_ref if base_ref != args.base_ref else "{} ({})".format(base_ref, base[:7])))
+    if base_ref != args.base_ref:
+        gh_annotation("notice", "Release rules", "judged against {}, not against the tip of {} ({}): changes on {} "
+                      "after the merge base are not part of this result.".format(
+                          base_ref, args.base_ref, resolve(args.base_ref)[:7], args.base_ref))
+    changed = changed_files(base)
     head_version = read_json_at(None, PACKAGE_JSON)["version"]
-    base_version = read_json_at(base_ref, PACKAGE_JSON)["version"]
+    base_version = read_json_at(base, PACKAGE_JSON)["version"]
     head_log = read_text_at(None, CHANGELOG) or ""
-    base_log = read_text_at(base_ref, CHANGELOG) or ""
+    base_log = read_text_at(base, CHANGELOG) or ""
     head_unreleased = section_body(head_log, "Unreleased")
 
     if target == "main":
@@ -1049,6 +1162,193 @@ def cmd_version(_args):
     return 0
 
 
+# ---------------------------------------------------------------------------- gate (package-gate.yml)
+#
+# Checks belong to commits, not to PRs: every Package gate run on a commit replaces, in the merge box of every PR
+# whose head is that commit, the results of the runs before it. So each run judges every open PR with that head,
+# with the base and labels the API gives now (not the ones in the event, which can be stale or belong to a closed
+# PR), each on a fresh merge into the current tip of its base (#149).
+
+GATE_BASES = ("develop", "main")
+GATE_CHECKS = ("package", "rules", "tooling")
+GATE_IDENTITY = ["-c", "user.name=Package gate", "-c", "user.email=package-gate@example.invalid",
+                 "-c", "commit.gpgsign=false"]
+
+
+def json_stream(text):
+    """Every JSON value in text, one after another (`gh api --paginate` prints one array per page)."""
+    out, pos, dec = [], 0, json.JSONDecoder()
+    while True:
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+        if pos >= len(text):
+            return out
+        value, pos = dec.raw_decode(text, pos)
+        out.extend(value if isinstance(value, list) else [value])
+
+
+def gate_prs(pulls, head_sha, repo):
+    """The open PRs into develop or main whose head is head_sha, as the gate needs them, by number."""
+    latest = {}
+    for pr in pulls:
+        latest[pr["number"]] = pr  # a PR fetched on its own comes after the list: the newer copy wins
+    out = []
+    for number, pr in sorted(latest.items()):
+        head, base = pr.get("head") or {}, pr.get("base") or {}
+        if pr.get("state") != "open" or head.get("sha") != head_sha or base.get("ref") not in GATE_BASES:
+            continue
+        out.append({"number": number, "base": base["ref"], "head_ref": head.get("ref") or "",
+                    # A deleted fork has no repo; it is not this repository either.
+                    "fork": ((head.get("repo") or {}).get("full_name") or "") != repo,
+                    "labels": sorted(label["name"] for label in pr.get("labels") or [])})
+    return out
+
+
+def cmd_gate_prs(args):
+    prs = gate_prs(json_stream(Path(args.pulls).read_text(encoding="utf-8")), args.head_sha, args.repo)
+    for pr in prs:
+        print("PR #{}: {} -> {}{}, labels {}".format(
+            pr["number"], pr["head_ref"], pr["base"], " (fork)" if pr["fork"] else "", pr["labels"]))
+    print("{} open PR(s) into {} with head {}".format(len(prs), " or ".join(GATE_BASES), args.head_sha[:7]))
+    if args.github_output:
+        with open(args.github_output, "a", encoding="utf-8") as f:
+            f.write("prs={}\ncount={}\n".format(json.dumps(prs, separators=(",", ":")), len(prs)))
+    return 0
+
+
+def has_commit(sha):
+    return run(["git", "cat-file", "-e", sha + "^{commit}"], check=False).returncode == 0
+
+
+def gate_checkout(subject, head_sha):
+    """Check out what a subject is judged on: the commit itself, or the PR merged into the tip of its base now.
+
+    Returns None, or the reason the subject cannot be judged (fails closed).
+    """
+    if subject is None:
+        git("checkout", "-q", "--detach", head_sha)
+        return None
+    base = subject["base"]
+    fetched = run(["git", "fetch", "-q", "--no-tags", "origin",
+                   "+refs/heads/{0}:refs/remotes/origin/{0}".format(base)], check=False)
+    if fetched.returncode != 0:
+        print("cannot fetch {} (judging the local origin/{}): {}".format(base, base, fetched.stderr.strip()))
+    if not has_commit(head_sha):
+        run(["git", "fetch", "-q", "--no-tags", "origin", "refs/pull/{}/head".format(subject["number"])], check=False)
+    if not has_commit(head_sha):
+        return "the head commit {} is not available here".format(head_sha[:7])
+    git("checkout", "-q", "--detach", "origin/" + base)
+    merged = run(["git"] + GATE_IDENTITY + ["merge", "-q", "--no-ff", "--no-edit", head_sha], check=False)
+    if merged.returncode != 0:
+        run(["git", "merge", "--abort"], check=False)
+        return "it does not merge cleanly into {} ({})".format(
+            base, (merged.stdout + merged.stderr).strip().splitlines()[-1:] or "")
+    return None
+
+
+def gate_commands(check, subject, args):
+    """The commands that make up one check of one subject, run from the checked-out tree."""
+    py, tool = sys.executable, ".github/scripts/release.py"
+    labels = set(subject["labels"]) if subject else set()
+    if check == "rules":
+        cmd = [py, tool, "pr-check", "--base-ref", "origin/" + subject["base"], "--target", subject["base"],
+               "--head-branch", subject["head_ref"]]
+        cmd += ["--from-fork"] if subject["fork"] else []
+        cmd += ["--skip-changelog"] if "skip-changelog" in labels else []
+        cmd += ["--allow-released-edits"] if "released-changelog-edit" in labels else []
+        cmd += ["--no-remote"] if args.no_remote else []
+        return [cmd]
+    if check == "package":
+        cmd = [py, tool, "package-check"]
+        if subject:
+            cmd += ["--base-ref", "origin/" + subject["base"]]
+            # A raised minimum Unity version needs an approved breaking-change issue: label breaking-change, and
+            # needs-approval removed. A release PR to a new major version needs no label (package-check knows).
+            if "breaking-change" in labels and "needs-approval" not in labels:
+                cmd += ["--allow-unity-change"]
+        cmd += ["--skip-npm"] if args.skip_npm else []
+        return [cmd]
+    return [[py, ".github/scripts/test_release.py"], ["bash", "scripts/ci/test-set-unity-secrets.sh"]]
+
+
+def gate_dry_run(title):
+    """Release tooling: a read-only dry run of every release step on the checked-out tree, for the job summary.
+
+    Fails only when publish-plan or version fails (nothing to prepare is not a failure). Leaves the tree as it was.
+    """
+    py, tool = sys.executable, ".github/scripts/release.py"
+    lines, ok = ["## Release dry run (read-only): " + title, "", "```"], True
+    plan = run([py, tool, "publish-plan"], check=False)
+    ok &= plan.returncode == 0
+    lines.append((plan.stdout + plan.stderr).rstrip())
+    prep = run([py, tool, "prepare", "--version", "auto", "--write"], check=False)
+    lines.append((prep.stdout + prep.stderr).rstrip() + ("" if prep.returncode == 0 else "\n(nothing to prepare)"))
+    lines += ["```", "", "### Diff a release PR would contain", "```diff",
+              git("diff", "--", PACKAGE_JSON, CHANGELOG).rstrip(), "```"]
+    version = run([py, tool, "version"], check=False)
+    ok &= version.returncode == 0
+    notes = run([py, tool, "notes", "--version", version.stdout.strip()], check=False) if version.returncode == 0 else None
+    if notes is not None and notes.returncode == 0:
+        lines += ["### Release notes for v" + version.stdout.strip(), notes.stdout.rstrip()]
+    git("checkout", "-q", "--", PACKAGE_DIR)
+    text = "\n".join(lines) + "\n"
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(text)
+    return ok
+
+
+def cmd_gate(args):
+    """Run one Package gate check for the run's commit (push / dispatch) and for every open PR on it.
+
+    Fails when any subject fails, and when there is nothing to judge (fails closed).
+    """
+    try:
+        prs = json.loads(args.prs)
+        assert isinstance(prs, list) and all({"number", "base", "head_ref", "fork", "labels"} <= set(p) for p in prs)
+    except (ValueError, AssertionError):
+        raise GateError("--prs is not the list that gate-prs writes (got {!r}); the job that lists the open PRs "
+                        "did not finish".format(args.prs[:200]))
+    if git("status", "--porcelain").strip():
+        raise GateError("the working tree has changes; the gate checks out other commits, so it needs a clean one")
+    subjects = ([None] if args.event in ("push", "workflow_dispatch") and args.check != "rules" else []) + prs
+    if not subjects:
+        raise GateError("no open PR into {} has the head {}, so there is nothing to judge".format(
+            " or ".join(GATE_BASES), args.head_sha[:7]))
+    start = git("symbolic-ref", "-q", "--short", "HEAD", check=False).strip() or git("rev-parse", "HEAD").strip()
+    failed = []
+    try:
+        for subject in subjects:
+            title = ("commit {}".format(args.head_sha[:7]) if subject is None else "PR #{} ({} -> {})".format(
+                subject["number"], subject["head_ref"], subject["base"]))
+            print("::group::{}".format(title))
+            problem = gate_checkout(subject, args.head_sha)
+            problems = [problem] if problem else []
+            if problem is None:
+                print("judging {} at {}".format(title, git("rev-parse", "--short", "HEAD").strip()))
+                for cmd in gate_commands(args.check, subject, args):
+                    sys.stdout.flush()
+                    if subprocess.run(cmd).returncode != 0:
+                        problems.append("{} failed".format(" ".join(cmd[1:3] if cmd[0] == sys.executable else cmd)))
+                if args.check == "tooling" and not args.skip_dry_run and not gate_dry_run(title):
+                    problems.append("the dry run failed")
+            print("::endgroup::")
+            if problems:
+                gh_annotation("error", "Package gate", "{}: {}".format(title, "; ".join(problems)))
+                failed.append(title)
+            else:
+                print("{}: OK".format(title))
+    finally:
+        run(["git", "merge", "--abort"], check=False)
+        git("checkout", "-q", start)
+    if failed:
+        print("gate ({}): FAILED for {}".format(args.check, ", ".join(failed)))
+        return 1
+    print("gate ({}): OK for {} subject(s)".format(args.check, len(subjects)))
+    return 0
+
+
 # ---------------------------------------------------------------------------- main
 
 def main(argv=None):
@@ -1101,6 +1401,23 @@ def main(argv=None):
 
     s = sub.add_parser("version")
     s.set_defaults(func=cmd_version)
+
+    s = sub.add_parser("gate-prs")
+    s.add_argument("--head-sha", required=True)
+    s.add_argument("--repo", required=True, help="owner/name of this repository (a PR from elsewhere is a fork)")
+    s.add_argument("--pulls", required=True, help="file with the PRs as the API returns them (one or more JSON values)")
+    s.add_argument("--github-output")
+    s.set_defaults(func=cmd_gate_prs)
+
+    s = sub.add_parser("gate")
+    s.add_argument("--check", choices=GATE_CHECKS, required=True)
+    s.add_argument("--event", required=True, help="github.event_name: push and workflow_dispatch also judge the commit")
+    s.add_argument("--head-sha", required=True)
+    s.add_argument("--prs", required=True, help="the 'prs' output of gate-prs")
+    s.add_argument("--no-remote", action="store_true", help="rules: only look at local tags")
+    s.add_argument("--skip-npm", action="store_true", help="package: no npm pack")
+    s.add_argument("--skip-dry-run", action="store_true", help="tooling: tests only")
+    s.set_defaults(func=cmd_gate)
 
     args = p.parse_args(argv)
     try:

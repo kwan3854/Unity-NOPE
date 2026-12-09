@@ -16,6 +16,9 @@
       },
       "unityengine.awaitabledouble": {
         "type": "Project"
+      },
+      "unityengine.moduledoubles": {
+        "type": "Project"
       }
     }
   }

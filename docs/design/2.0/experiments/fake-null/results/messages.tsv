@@ -1,0 +1,24 @@
+# targets: E6e = U6 Editor, edit mode; E6p = U6 Editor, play mode; E6n = U6 Editor, play mode, domain reload disabled; M6d = U6 Mono player, development; M6r = U6 Mono player, release; I6d = U6 IL2CPP player, development; I6r = U6 IL2CPP player, release; E7e = U7 Editor, edit mode; E7p = U7 Editor, play mode; E7n = U7 Editor, play mode, domain reload disabled; C7d = U7 CoreCLR player, development; C7r = U7 CoreCLR player, release; I7d = U7 IL2CPP player, development; I7r = U7 IL2CPP player, release
+# first line of each exception message (a trailing period removed); cells = how many cells per target threw it
+id	exception	message	cells
+1	NullReferenceException	Object reference not set to an instance of an object	E6e 261, E6p 276, E6n 276, M6d 542, M6r 542, I6d 542, I6r 542, E7e 261, E7p 276, E7n 276, C7d 542, C7r 542, I7d 542, I7r 542
+2	MissingReferenceException	The object of type 'UnityEngine.GameObject' has been destroyed but you are still trying to access it	E6e 12, E6p 12, E6n 12, E7e 12, E7p 12, E7n 12
+3	MissingReferenceException	The object of type 'FakeNull.ProbeBehaviour' has been destroyed but you are still trying to access it	E6e 44, E6p 49, E6n 49, E7e 44, E7p 49, E7n 49
+4	MissingReferenceException	DestroyCancellation token should be called atleast once before destroying the monobehaviour object	E6e 6, E6p 7, E6n 7, M6d 7, M6r 7, I6d 7, I6r 7, E7e 6, E7p 7, E7n 7, C7d 7, C7r 7, I7d 7, I7r 7
+5	MissingReferenceException	The object of type 'UnityEngine.Rigidbody' has been destroyed but you are still trying to access it	E6e 4, E6p 4, E6n 4, E7e 4, E7p 4, E7n 4
+6	MissingReferenceException	The object of type 'UnityEngine.Camera' has been destroyed but you are still trying to access it	E6e 5, E6p 5, E6n 5, E7e 5, E7p 5, E7n 5
+7	MissingReferenceException	The object of type 'FakeNull.ProbeSO' has been destroyed but you are still trying to access it	E6e 2, E6p 2, E6n 2, E7e 2, E7p 2, E7n 2
+8	MissingReferenceException	The object of type 'UnityEngine.Texture2D' has been destroyed but you are still trying to access it	E6e 2, E6p 2, E6n 2, E7e 2, E7p 2, E7n 2
+9	MissingReferenceException	The object of type 'UnityEngine.Material' has been destroyed but you are still trying to access it	E6e 2, E6p 2, E6n 2, E7e 2, E7p 2, E7n 2
+10	MissingComponentException	There is no 'Rigidbody' attached to the "Bare" game object, but a script is trying to access it	E6e 8, E6p 8, E6n 8, E7e 8, E7p 8, E7n 8
+11	MissingComponentException	There is no 'Camera' attached to the "Bare" game object, but a script is trying to access it	E6e 5, E6p 5, E6n 5, E7e 5, E7p 5, E7n 5
+12	UnassignedReferenceException	The variable unassignedGo of RefHolder has not been assigned	E6e 9, E6p 9, E6n 9, E7e 9, E7p 9, E7n 9
+13	UnassignedReferenceException	The variable unassignedTf of RefHolder has not been assigned	E6e 12, E6p 12, E6n 12, E7e 12, E7p 12, E7n 12
+14	UnassignedReferenceException	The variable missingGo of RefHolder has not been assigned	E6e 9, E6p 9, E6n 9, E7e 9, E7p 9, E7n 9
+15	MissingReferenceException	The variable missingSo of RefHolder doesn't exist anymore	E6e 6, E7e 6
+16	MissingReferenceException	The variable danglingGo of RefHolder doesn't exist anymore	E6e 3, E7e 3
+17	UnassignedReferenceException	The variable danglingGo of RefHolder has not been assigned	E6p 9, E6n 9, E7p 9, E7n 9, E6e 6, E7e 6
+18	UnassignedReferenceException	The variable goList of RefHolder has not been assigned	E6e 18, E6p 18, E6n 18, E7e 18, E7p 18, E7n 18
+19	UnassignedReferenceException	The variable goArray of RefHolder has not been assigned	E6e 18, E6p 18, E6n 18, E7e 18, E7p 18, E7n 18
+20	InvalidOperationException	Equals is not supported	E6e 2, E6p 2, E6n 2, M6d 2, M6r 2, I6d 2, I6r 2, E7e 2, E7p 2, E7n 2, C7d 2, C7r 2, I7d 2, I7r 2
+21	InvalidOperationException	The following game object is invoking the DontDestroyOnLoad method: Survivor. Notice that DontDestroyOnLoad can only be used in play mode and, as such, cannot be part of an editor script	E6e 1, E7e 1

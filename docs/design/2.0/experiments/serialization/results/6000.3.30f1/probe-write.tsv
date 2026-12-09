@@ -1,0 +1,854 @@
+# unity 6000.3.30f1 / Mono 6.13.0 (explicit/c4940ce5) / 6000.3.30f1
+FRESH-SO	a_int	None(0)
+FRESH-SO	a_float	None(0)
+FRESH-SO	a_string	None(null)
+FRESH-SO	a_vec3	None((0,0,0))
+FRESH-SO	a_enum	None(Zero)
+FRESH-SO	a_go	None(null)
+FRESH-SO	a_so	None(null)
+FRESH-SO	a_class	None(null)
+FRESH-SO	a_struct	None(St{a=0,f=0})
+FRESH-SO	a_optOpt	None(None(0))
+FRESH-SO	a_array	null
+FRESH-SO	a_list	null
+FRESH-SO	a_optList	None(null)
+FRESH-SO	a_optArray	None(null)
+FRESH-SO	a_curve	None(null)
+FRESH-SO	a_inClass	null
+FRESH-SO	a_inStruct	InSt{None(0),None(null)}
+FRESH-SO	a_deep11	None(None(None(None(None(None(None(None(None(None(None(0)))))))))))
+FRESH-SO	a_recursive	null
+FRESH-SO	a_stringSomeNull	None(null)
+FRESH-SO	a_goSomeNull	None(null)
+FRESH-SO	a_classNone	None(null)
+FRESH-SO	a_arrayNone	None(null)
+FRESH-SO	a_private	None(0)
+FRESH-SO	b_readonlyStruct	None(0)
+FRESH-SO	b_propPrivateSet	None(0)
+FRESH-SO	b_propInit	None(0)
+FRESH-SO	b_propGetOnly	None(0)
+FRESH-SO	b_condAttr	None(0)
+FRESH-SO	b_engineFreePublic	None(0)
+FRESH-SO	b_engineFreeCond	None(0)
+FRESH-SO	c_privateNoAttr	1
+FRESH-SO	c_nonSerialized	2
+FRESH-SO	<c_property>k__BackingField	5
+FRESH-SO	c_privateWithAttr	6
+FRESH-SO	c_publicReadonly	7
+FRESH-SO	c_readonlyWithAttr	8
+FRESH-SO	<c_autoProp>k__BackingField	9
+FRESH-SO	c_protected	10
+FRESH-SO	c_internal	11
+FRESH-SO	d_nullableInt	null
+FRESH-SO	d_nullableVec	null
+FRESH-SO	d_nullableStruct	null
+FRESH-SO	d_tuple	(0, )
+FRESH-SO	d_kvp	[0, ]
+FRESH-SO	d_dict	null
+FRESH-SO	d_dictOpt	null
+FRESH-SO	d_dictSF	null
+FRESH-SO	d_dictOptSF	null
+FRESH-SO	d_recClass	null
+FRESH-SO	d_recPos	null
+FRESH-SO	d_recProp	null
+FRESH-SO	d_boxInt	null
+FRESH-SO	d_efPlainOptedIn	null
+FRESH-SO	d_efPlainControl	null
+FRESH-SO	d_resIntString	Err(null|val=0)
+FRESH-SO	d_resGoErr	Err(None|val=null)
+FRESH-SO	e_null	null
+FRESH-SO	e_plain	null
+FRESH-SO	e_generic	null
+FRESH-SO	e_objectClass	null
+FRESH-SO	e_objectBoxedInt	null
+FRESH-SO	e_structBoxed	null
+FRESH-SO	e_abstract	null
+FRESH-SO	e_list	null
+FRESH-SO	e_missing	null
+FRESH-SO	e_shared1	null
+FRESH-SO	e_shared2	null
+FRESH-SO	e_optNone	null
+FRESH-SO	e_optSome	null
+FRESH-SO	e_efPlainOptedIn	null
+FRESH-SO	e_efPlainControl	null
+FRESH-SO	f_initSome	Some(5)
+FRESH-SO	f_noInit	None(0)
+FRESH-SO	f_stringInit	Some("init")
+FRESH-SO	f_plainInit	42
+FRESH-SO	dr_optB	SerProbe.OptB`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+FRESH-SO	dr_closedInt	SerProbe.OptClosed`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+FRESH-SO	dr_closedString	SerProbe.OptClosed`1[[System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+FRESH-SO	dr_gbox	null
+FRESH-SO	dr_intGBox	null
+FRESH-SO	dr_gboxNC	null
+FRESH-SO	dr_intGBoxNC	null
+FRESH-SO	dr_pkgInt	None(0)
+FRESH-SO	dr_pkgString	None()
+FRESH-SO	dr_pkg2Int	None(0)
+FRESH-SO	e_shared1 ReferenceEquals e_shared2	True
+SP-SET	ProbeSO.a_float.hasValue	ok
+SP-SET	ProbeSO.a_float.value	ok
+SP-SET	ProbeSO.a_enum.hasValue	ok
+SP-SET	ProbeSO.a_enum.value	ok
+SP-SET	ProbeSO.a_vec3.hasValue	ok
+SP-SET	ProbeSO.a_vec3.value	ok
+SP-SET	ProbeSO.a_go.hasValue	ok
+SP-SET	ProbeSO.a_go.value	ok
+SP-SET	ProbeSO.a_struct.hasValue	ok
+SP-SET	ProbeSO.a_struct.value.a	ok
+SP-SET	ProbeSO.a_struct.value.f	ok
+SP-SET	ProbeSO.dr_closedInt.hasValue	ok
+SP-SET	ProbeSO.dr_closedInt.value	ok
+SP-SET	ProbeSO.b_readonlyStruct.value	property absent
+SP-SET	ProbeSO.b_propInit.<Value>k__BackingField	property absent
+SP-SET	ProbeSO.b_propGetOnly.<Value>k__BackingField	property absent
+PROPS-SO	top-level	m_ObjectHideFlags:Integer m_CorrespondingSourceObject:ObjectReference m_PrefabInstance:ObjectReference m_PrefabAsset:ObjectReference m_GameObject:ObjectReference m_Enabled:Boolean m_EditorHideFlags:Integer m_Script:ObjectReference m_Name:String m_EditorClassIdentifier:String a_int:Generic a_float:Generic a_string:Generic a_vec3:Generic a_enum:Generic a_go:Generic a_so:Generic a_class:Generic a_struct:Generic a_optOpt:Generic a_array:Generic a_list:Generic a_optList:Generic a_optArray:Generic a_curve:Generic a_inClass:Generic a_inStruct:Generic a_deep11:Generic a_recursive:Generic a_stringSomeNull:Generic a_goSomeNull:Generic a_classNone:Generic a_arrayNone:Generic a_private:Generic b_readonlyStruct:Generic b_propPrivateSet:Generic b_propInit:Generic b_propGetOnly:Generic b_condAttr:Generic b_engineFreePublic:Generic b_engineFreeCond:Generic c_privateWithAttr:Integer <c_autoProp>k__BackingField:Integer d_recClass:Generic d_recPos:Generic d_recProp:Generic d_boxInt:Generic d_resIntString:Generic d_resGoErr:Generic e_null:ManagedReference e_plain:ManagedReference e_generic:ManagedReference e_objectClass:ManagedReference e_objectBoxedInt:ManagedReference e_structBoxed:ManagedReference e_abstract:ManagedReference e_list:Generic e_missing:ManagedReference e_shared1:ManagedReference e_shared2:ManagedReference e_optNone:ManagedReference e_optSome:ManagedReference e_efPlainOptedIn:ManagedReference e_efPlainControl:ManagedReference f_initSome:Generic f_noInit:Generic f_stringInit:Generic f_plainInit:Integer dr_optB:Generic dr_closedInt:Generic dr_closedString:Generic dr_gbox:Generic dr_intGBox:Generic dr_gboxNC:Generic dr_intGBoxNC:Generic dr_pkgInt:Generic dr_pkgString:Generic dr_pkg2Int:Generic
+PROPS-SO	max depth	11 at a_deep11.value.value.value.value.value.value.value.value.value.value.hasValue
+BEFORE-SO	a_int	Some(42)
+BEFORE-SO	a_float	Some(1.5)
+BEFORE-SO	a_string	Some("hello")
+BEFORE-SO	a_vec3	Some((1,2,3))
+BEFORE-SO	a_enum	Some(Two)
+BEFORE-SO	a_go	Some(<GameObject:Target>)
+BEFORE-SO	a_so	Some(<MyScriptableObject:Payload>)
+BEFORE-SO	a_class	Some(Cls{a=1,s="c"})
+BEFORE-SO	a_struct	Some(St{a=3,f=2.5})
+BEFORE-SO	a_optOpt	Some(Some(3))
+BEFORE-SO	a_array	[Some(1), None(0), Some(3)]
+BEFORE-SO	a_list	[None(0), Some(2)]
+BEFORE-SO	a_optList	Some([1, 2])
+BEFORE-SO	a_optArray	Some([4, 5])
+BEFORE-SO	a_curve	Some(Curve(keys=2))
+BEFORE-SO	a_inClass	InCls{Some(8),Some("in")}
+BEFORE-SO	a_inStruct	InSt{Some(9),Some(<GameObject:Target>)}
+BEFORE-SO	a_deep11	Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(11)))))))))))
+BEFORE-SO	a_recursive	Node(chain=15)
+BEFORE-SO	a_stringSomeNull	Some("")
+BEFORE-SO	a_goSomeNull	Some(fake-null)
+BEFORE-SO	a_classNone	None(Cls{a=0,s=""})
+BEFORE-SO	a_arrayNone	None([])
+BEFORE-SO	a_private	Some(77)
+BEFORE-SO	b_readonlyStruct	Some(5)
+BEFORE-SO	b_propPrivateSet	Some(5)
+BEFORE-SO	b_propInit	Some(5)
+BEFORE-SO	b_propGetOnly	Some(5)
+BEFORE-SO	b_condAttr	Some(5)
+BEFORE-SO	b_engineFreePublic	Some(5)
+BEFORE-SO	b_engineFreeCond	Some(5)
+BEFORE-SO	c_privateNoAttr	101
+BEFORE-SO	c_nonSerialized	102
+BEFORE-SO	<c_property>k__BackingField	105
+BEFORE-SO	c_privateWithAttr	106
+BEFORE-SO	c_publicReadonly	107
+BEFORE-SO	c_readonlyWithAttr	108
+BEFORE-SO	<c_autoProp>k__BackingField	109
+BEFORE-SO	c_protected	110
+BEFORE-SO	c_internal	111
+BEFORE-SO	d_nullableInt	5
+BEFORE-SO	d_nullableVec	(1,1,1)
+BEFORE-SO	d_nullableStruct	St{a=1,f=2}
+BEFORE-SO	d_tuple	(1, t)
+BEFORE-SO	d_kvp	[1, k]
+BEFORE-SO	d_dict	{1:"a";2:"b";}
+BEFORE-SO	d_dictOpt	{"x":Some(1);"y":None(0);}
+BEFORE-SO	d_dictSF	{1:"a";2:"b";}
+BEFORE-SO	d_dictOptSF	{"x":Some(1);"y":None(0);}
+BEFORE-SO	d_recClass	RecClass { a = 1, b = r }
+BEFORE-SO	d_recPos	RecPos { A = 2, B = p }
+BEFORE-SO	d_recProp	RecProp { A = 3, B = q }
+BEFORE-SO	d_boxInt	Box<Int32>{4}
+BEFORE-SO	d_efPlainOptedIn	EfPlain{x=5}
+BEFORE-SO	d_efPlainControl	EfPlain2{x=6}
+BEFORE-SO	d_resIntString	Err("boom"|val=0)
+BEFORE-SO	d_resGoErr	Ok(<GameObject:Target>|err=None)
+BEFORE-SO	e_null	null
+BEFORE-SO	e_plain	ThingA{a=1}
+BEFORE-SO	e_generic	Box<Int32>{2}
+BEFORE-SO	e_objectClass	ThingA{a=3}
+BEFORE-SO	e_objectBoxedInt	5
+BEFORE-SO	e_structBoxed	StructThing{x=6}
+BEFORE-SO	e_abstract	Concrete{s="c"}
+BEFORE-SO	e_list	[ThingA{a=7}, null, Box<String>{"b"}, null]
+BEFORE-SO	e_missing	MissingSoon{z=8}
+BEFORE-SO	e_shared1	ThingA{a=9}
+BEFORE-SO	e_shared2	ThingA{a=9}
+BEFORE-SO	e_optNone	null
+BEFORE-SO	e_optSome	SomeRef{10}
+BEFORE-SO	e_efPlainOptedIn	EfPlain{x=7}
+BEFORE-SO	e_efPlainControl	EfPlain2{x=8}
+BEFORE-SO	f_initSome	Some(5)
+BEFORE-SO	f_noInit	None(0)
+BEFORE-SO	f_stringInit	Some("init")
+BEFORE-SO	f_plainInit	42
+BEFORE-SO	dr_optB	SerProbe.OptB`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+BEFORE-SO	dr_closedInt	SerProbe.OptClosed`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+BEFORE-SO	dr_closedString	SerProbe.OptClosed`1[[System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+BEFORE-SO	dr_gbox	SerProbe.GBox`1[System.Int32]
+BEFORE-SO	dr_intGBox	SerProbe.IntGBox
+BEFORE-SO	dr_gboxNC	SerProbe.GBoxNC`1[System.Int32]
+BEFORE-SO	dr_intGBoxNC	SerProbe.IntGBoxNC
+BEFORE-SO	dr_pkgInt	Some(1)
+BEFORE-SO	dr_pkgString	Some(p)
+BEFORE-SO	dr_pkg2Int	None(0)
+BEFORE-SO	e_shared1 ReferenceEquals e_shared2	True
+RELOAD-SO	same managed instance after unload	False
+RELOAD-SO	a_int	Some(42)
+RELOAD-SO	a_float	Some(1.5)
+RELOAD-SO	a_string	Some("hello")
+RELOAD-SO	a_vec3	Some((1,2,3))
+RELOAD-SO	a_enum	Some(Two)
+RELOAD-SO	a_go	Some(<GameObject:Target>)
+RELOAD-SO	a_so	Some(<MyScriptableObject:Payload>)
+RELOAD-SO	a_class	Some(Cls{a=1,s="c"})
+RELOAD-SO	a_struct	Some(St{a=3,f=2.5})
+RELOAD-SO	a_optOpt	Some(Some(3))
+RELOAD-SO	a_array	[Some(1), None(0), Some(3)]
+RELOAD-SO	a_list	[None(0), Some(2)]
+RELOAD-SO	a_optList	Some([1, 2])
+RELOAD-SO	a_optArray	Some([4, 5])
+RELOAD-SO	a_curve	Some(Curve(keys=2))
+RELOAD-SO	a_inClass	InCls{Some(8),Some("in")}
+RELOAD-SO	a_inStruct	InSt{Some(9),Some(<GameObject:Target>)}
+RELOAD-SO	a_deep11	Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(11)))))))))))
+RELOAD-SO	a_recursive	Node(chain=1)
+RELOAD-SO	a_stringSomeNull	Some("")
+RELOAD-SO	a_goSomeNull	Some(fake-null)
+RELOAD-SO	a_classNone	None(Cls{a=0,s=""})
+RELOAD-SO	a_arrayNone	None([])
+RELOAD-SO	a_private	Some(77)
+RELOAD-SO	b_readonlyStruct	None(0)
+RELOAD-SO	b_propPrivateSet	Some(5)
+RELOAD-SO	b_propInit	None(0)
+RELOAD-SO	b_propGetOnly	None(0)
+RELOAD-SO	b_condAttr	Some(5)
+RELOAD-SO	b_engineFreePublic	Some(5)
+RELOAD-SO	b_engineFreeCond	None(0)
+RELOAD-SO	c_privateNoAttr	1
+RELOAD-SO	c_nonSerialized	2
+RELOAD-SO	<c_property>k__BackingField	5
+RELOAD-SO	c_privateWithAttr	106
+RELOAD-SO	c_publicReadonly	7
+RELOAD-SO	c_readonlyWithAttr	8
+RELOAD-SO	<c_autoProp>k__BackingField	109
+RELOAD-SO	c_protected	10
+RELOAD-SO	c_internal	11
+RELOAD-SO	d_nullableInt	null
+RELOAD-SO	d_nullableVec	null
+RELOAD-SO	d_nullableStruct	null
+RELOAD-SO	d_tuple	(0, )
+RELOAD-SO	d_kvp	[0, ]
+RELOAD-SO	d_dict	null
+RELOAD-SO	d_dictOpt	null
+RELOAD-SO	d_dictSF	null
+RELOAD-SO	d_dictOptSF	null
+RELOAD-SO	d_recClass	RecClass { a = 1, b = r }
+RELOAD-SO	d_recPos	RecPos { A = 0, B =  }
+RELOAD-SO	d_recProp	RecProp { A = 3, B = q }
+RELOAD-SO	d_boxInt	Box<Int32>{4}
+RELOAD-SO	d_efPlainOptedIn	null
+RELOAD-SO	d_efPlainControl	null
+RELOAD-SO	d_resIntString	Err("boom"|val=0)
+RELOAD-SO	d_resGoErr	Ok(<GameObject:Target>|err=None)
+RELOAD-SO	e_null	null
+RELOAD-SO	e_plain	ThingA{a=1}
+RELOAD-SO	e_generic	Box<Int32>{2}
+RELOAD-SO	e_objectClass	ThingA{a=3}
+RELOAD-SO	e_objectBoxedInt	0
+RELOAD-SO	e_structBoxed	StructThing{x=6}
+RELOAD-SO	e_abstract	Concrete{s="c"}
+RELOAD-SO	e_list	[ThingA{a=7}, null, Box<String>{"b"}, null]
+RELOAD-SO	e_missing	MissingSoon{z=8}
+RELOAD-SO	e_shared1	ThingA{a=9}
+RELOAD-SO	e_shared2	ThingA{a=9}
+RELOAD-SO	e_optNone	null
+RELOAD-SO	e_optSome	SomeRef{10}
+RELOAD-SO	e_efPlainOptedIn	EfPlain{x=7}
+RELOAD-SO	e_efPlainControl	EfPlain2{x=8}
+RELOAD-SO	f_initSome	Some(5)
+RELOAD-SO	f_noInit	None(0)
+RELOAD-SO	f_stringInit	Some("init")
+RELOAD-SO	f_plainInit	42
+RELOAD-SO	dr_optB	SerProbe.OptB`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+RELOAD-SO	dr_closedInt	SerProbe.OptClosed`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+RELOAD-SO	dr_closedString	SerProbe.OptClosed`1[[System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+RELOAD-SO	dr_gbox	SerProbe.GBox`1[System.Int32]
+RELOAD-SO	dr_intGBox	SerProbe.IntGBox
+RELOAD-SO	dr_gboxNC	SerProbe.GBoxNC`1[System.Int32]
+RELOAD-SO	dr_intGBoxNC	SerProbe.IntGBoxNC
+RELOAD-SO	dr_pkgInt	Some(1)
+RELOAD-SO	dr_pkgString	Some(p)
+RELOAD-SO	dr_pkg2Int	None(0)
+RELOAD-SO	e_shared1 ReferenceEquals e_shared2	True
+SP-SET	ProbeMB.a_float.hasValue	ok
+SP-SET	ProbeMB.a_float.value	ok
+SP-SET	ProbeMB.a_enum.hasValue	ok
+SP-SET	ProbeMB.a_enum.value	ok
+SP-SET	ProbeMB.a_vec3.hasValue	ok
+SP-SET	ProbeMB.a_vec3.value	ok
+SP-SET	ProbeMB.a_go.hasValue	ok
+SP-SET	ProbeMB.a_go.value	ok
+SP-SET	ProbeMB.a_struct.hasValue	ok
+SP-SET	ProbeMB.a_struct.value.a	ok
+SP-SET	ProbeMB.a_struct.value.f	ok
+SP-SET	ProbeMB.dr_closedInt.hasValue	ok
+SP-SET	ProbeMB.dr_closedInt.value	ok
+SP-SET	ProbeMB.b_readonlyStruct.value	property absent
+SP-SET	ProbeMB.b_propInit.<Value>k__BackingField	property absent
+SP-SET	ProbeMB.b_propGetOnly.<Value>k__BackingField	property absent
+PROPS-MB	top-level	m_ObjectHideFlags:Integer m_CorrespondingSourceObject:ObjectReference m_PrefabInstance:ObjectReference m_PrefabAsset:ObjectReference m_GameObject:ObjectReference m_Enabled:Boolean m_EditorHideFlags:Integer m_Script:ObjectReference m_Name:String m_EditorClassIdentifier:String a_int:Generic a_float:Generic a_string:Generic a_vec3:Generic a_enum:Generic a_go:Generic a_so:Generic a_class:Generic a_struct:Generic a_optOpt:Generic a_array:Generic a_list:Generic a_optList:Generic a_optArray:Generic a_curve:Generic a_inClass:Generic a_inStruct:Generic a_deep11:Generic a_recursive:Generic a_stringSomeNull:Generic a_goSomeNull:Generic a_classNone:Generic a_arrayNone:Generic a_private:Generic b_readonlyStruct:Generic b_propPrivateSet:Generic b_propInit:Generic b_propGetOnly:Generic b_condAttr:Generic b_engineFreePublic:Generic b_engineFreeCond:Generic c_privateWithAttr:Integer <c_autoProp>k__BackingField:Integer d_recClass:Generic d_recPos:Generic d_recProp:Generic d_boxInt:Generic d_resIntString:Generic d_resGoErr:Generic e_null:ManagedReference e_plain:ManagedReference e_generic:ManagedReference e_objectClass:ManagedReference e_objectBoxedInt:ManagedReference e_structBoxed:ManagedReference e_abstract:ManagedReference e_list:Generic e_missing:ManagedReference e_shared1:ManagedReference e_shared2:ManagedReference e_optNone:ManagedReference e_optSome:ManagedReference e_efPlainOptedIn:ManagedReference e_efPlainControl:ManagedReference f_initSome:Generic f_noInit:Generic f_stringInit:Generic f_plainInit:Integer dr_optB:Generic dr_closedInt:Generic dr_closedString:Generic dr_gbox:Generic dr_intGBox:Generic dr_gboxNC:Generic dr_intGBoxNC:Generic dr_pkgInt:Generic dr_pkgString:Generic dr_pkg2Int:Generic
+PROPS-MB	max depth	11 at a_deep11.value.value.value.value.value.value.value.value.value.value.hasValue
+BEFORE-MB	a_int	Some(42)
+BEFORE-MB	a_float	Some(1.5)
+BEFORE-MB	a_string	Some("hello")
+BEFORE-MB	a_vec3	Some((1,2,3))
+BEFORE-MB	a_enum	Some(Two)
+BEFORE-MB	a_go	Some(<GameObject:Target>)
+BEFORE-MB	a_so	Some(<MyScriptableObject:Payload>)
+BEFORE-MB	a_class	Some(Cls{a=1,s="c"})
+BEFORE-MB	a_struct	Some(St{a=3,f=2.5})
+BEFORE-MB	a_optOpt	Some(Some(3))
+BEFORE-MB	a_array	[Some(1), None(0), Some(3)]
+BEFORE-MB	a_list	[None(0), Some(2)]
+BEFORE-MB	a_optList	Some([1, 2])
+BEFORE-MB	a_optArray	Some([4, 5])
+BEFORE-MB	a_curve	Some(Curve(keys=2))
+BEFORE-MB	a_inClass	InCls{Some(8),Some("in")}
+BEFORE-MB	a_inStruct	InSt{Some(9),Some(<GameObject:Target>)}
+BEFORE-MB	a_deep11	Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(11)))))))))))
+BEFORE-MB	a_recursive	Node(chain=15)
+BEFORE-MB	a_stringSomeNull	Some("")
+BEFORE-MB	a_goSomeNull	Some(fake-null)
+BEFORE-MB	a_classNone	None(Cls{a=0,s=""})
+BEFORE-MB	a_arrayNone	None([])
+BEFORE-MB	a_private	Some(77)
+BEFORE-MB	b_readonlyStruct	Some(5)
+BEFORE-MB	b_propPrivateSet	Some(5)
+BEFORE-MB	b_propInit	Some(5)
+BEFORE-MB	b_propGetOnly	Some(5)
+BEFORE-MB	b_condAttr	Some(5)
+BEFORE-MB	b_engineFreePublic	Some(5)
+BEFORE-MB	b_engineFreeCond	Some(5)
+BEFORE-MB	c_privateNoAttr	101
+BEFORE-MB	c_nonSerialized	102
+BEFORE-MB	<c_property>k__BackingField	105
+BEFORE-MB	c_privateWithAttr	106
+BEFORE-MB	c_publicReadonly	107
+BEFORE-MB	c_readonlyWithAttr	108
+BEFORE-MB	<c_autoProp>k__BackingField	109
+BEFORE-MB	c_protected	110
+BEFORE-MB	c_internal	111
+BEFORE-MB	d_nullableInt	5
+BEFORE-MB	d_nullableVec	(1,1,1)
+BEFORE-MB	d_nullableStruct	St{a=1,f=2}
+BEFORE-MB	d_tuple	(1, t)
+BEFORE-MB	d_kvp	[1, k]
+BEFORE-MB	d_dict	{1:"a";2:"b";}
+BEFORE-MB	d_dictOpt	{"x":Some(1);"y":None(0);}
+BEFORE-MB	d_dictSF	{1:"a";2:"b";}
+BEFORE-MB	d_dictOptSF	{"x":Some(1);"y":None(0);}
+BEFORE-MB	d_recClass	RecClass { a = 1, b = r }
+BEFORE-MB	d_recPos	RecPos { A = 2, B = p }
+BEFORE-MB	d_recProp	RecProp { A = 3, B = q }
+BEFORE-MB	d_boxInt	Box<Int32>{4}
+BEFORE-MB	d_efPlainOptedIn	EfPlain{x=5}
+BEFORE-MB	d_efPlainControl	EfPlain2{x=6}
+BEFORE-MB	d_resIntString	Err("boom"|val=0)
+BEFORE-MB	d_resGoErr	Ok(<GameObject:Target>|err=None)
+BEFORE-MB	e_null	null
+BEFORE-MB	e_plain	ThingA{a=1}
+BEFORE-MB	e_generic	Box<Int32>{2}
+BEFORE-MB	e_objectClass	ThingA{a=3}
+BEFORE-MB	e_objectBoxedInt	5
+BEFORE-MB	e_structBoxed	StructThing{x=6}
+BEFORE-MB	e_abstract	Concrete{s="c"}
+BEFORE-MB	e_list	[ThingA{a=7}, null, Box<String>{"b"}, null]
+BEFORE-MB	e_missing	MissingSoon{z=8}
+BEFORE-MB	e_shared1	ThingA{a=9}
+BEFORE-MB	e_shared2	ThingA{a=9}
+BEFORE-MB	e_optNone	null
+BEFORE-MB	e_optSome	SomeRef{10}
+BEFORE-MB	e_efPlainOptedIn	EfPlain{x=7}
+BEFORE-MB	e_efPlainControl	EfPlain2{x=8}
+BEFORE-MB	f_initSome	Some(5)
+BEFORE-MB	f_noInit	None(0)
+BEFORE-MB	f_stringInit	Some("init")
+BEFORE-MB	f_plainInit	42
+BEFORE-MB	dr_optB	SerProbe.OptB`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+BEFORE-MB	dr_closedInt	SerProbe.OptClosed`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+BEFORE-MB	dr_closedString	SerProbe.OptClosed`1[[System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+BEFORE-MB	dr_gbox	SerProbe.GBox`1[System.Int32]
+BEFORE-MB	dr_intGBox	SerProbe.IntGBox
+BEFORE-MB	dr_gboxNC	SerProbe.GBoxNC`1[System.Int32]
+BEFORE-MB	dr_intGBoxNC	SerProbe.IntGBoxNC
+BEFORE-MB	dr_pkgInt	Some(1)
+BEFORE-MB	dr_pkgString	Some(p)
+BEFORE-MB	dr_pkg2Int	None(0)
+BEFORE-MB	e_shared1 ReferenceEquals e_shared2	True
+RELOAD-MB	a_int	Some(42)
+RELOAD-MB	a_float	Some(1.5)
+RELOAD-MB	a_string	Some("hello")
+RELOAD-MB	a_vec3	Some((1,2,3))
+RELOAD-MB	a_enum	Some(Two)
+RELOAD-MB	a_go	Some(<GameObject:Target>)
+RELOAD-MB	a_so	Some(<MyScriptableObject:Payload>)
+RELOAD-MB	a_class	Some(Cls{a=1,s="c"})
+RELOAD-MB	a_struct	Some(St{a=3,f=2.5})
+RELOAD-MB	a_optOpt	Some(Some(3))
+RELOAD-MB	a_array	[Some(1), None(0), Some(3)]
+RELOAD-MB	a_list	[None(0), Some(2)]
+RELOAD-MB	a_optList	Some([1, 2])
+RELOAD-MB	a_optArray	Some([4, 5])
+RELOAD-MB	a_curve	Some(Curve(keys=2))
+RELOAD-MB	a_inClass	InCls{Some(8),Some("in")}
+RELOAD-MB	a_inStruct	InSt{Some(9),Some(<GameObject:Target>)}
+RELOAD-MB	a_deep11	Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(11)))))))))))
+RELOAD-MB	a_recursive	Node(chain=1)
+RELOAD-MB	a_stringSomeNull	Some("")
+RELOAD-MB	a_goSomeNull	Some(fake-null)
+RELOAD-MB	a_classNone	None(Cls{a=0,s=""})
+RELOAD-MB	a_arrayNone	None([])
+RELOAD-MB	a_private	Some(77)
+RELOAD-MB	b_readonlyStruct	None(0)
+RELOAD-MB	b_propPrivateSet	Some(5)
+RELOAD-MB	b_propInit	None(0)
+RELOAD-MB	b_propGetOnly	None(0)
+RELOAD-MB	b_condAttr	Some(5)
+RELOAD-MB	b_engineFreePublic	Some(5)
+RELOAD-MB	b_engineFreeCond	None(0)
+RELOAD-MB	c_privateNoAttr	1
+RELOAD-MB	c_nonSerialized	2
+RELOAD-MB	<c_property>k__BackingField	5
+RELOAD-MB	c_privateWithAttr	106
+RELOAD-MB	c_publicReadonly	7
+RELOAD-MB	c_readonlyWithAttr	8
+RELOAD-MB	<c_autoProp>k__BackingField	109
+RELOAD-MB	c_protected	10
+RELOAD-MB	c_internal	11
+RELOAD-MB	d_nullableInt	null
+RELOAD-MB	d_nullableVec	null
+RELOAD-MB	d_nullableStruct	null
+RELOAD-MB	d_tuple	(0, )
+RELOAD-MB	d_kvp	[0, ]
+RELOAD-MB	d_dict	null
+RELOAD-MB	d_dictOpt	null
+RELOAD-MB	d_dictSF	null
+RELOAD-MB	d_dictOptSF	null
+RELOAD-MB	d_recClass	RecClass { a = 1, b = r }
+RELOAD-MB	d_recPos	RecPos { A = 0, B =  }
+RELOAD-MB	d_recProp	RecProp { A = 3, B = q }
+RELOAD-MB	d_boxInt	Box<Int32>{4}
+RELOAD-MB	d_efPlainOptedIn	null
+RELOAD-MB	d_efPlainControl	null
+RELOAD-MB	d_resIntString	Err("boom"|val=0)
+RELOAD-MB	d_resGoErr	Ok(<GameObject:Target>|err=None)
+RELOAD-MB	e_null	null
+RELOAD-MB	e_plain	ThingA{a=1}
+RELOAD-MB	e_generic	Box<Int32>{2}
+RELOAD-MB	e_objectClass	ThingA{a=3}
+RELOAD-MB	e_objectBoxedInt	0
+RELOAD-MB	e_structBoxed	StructThing{x=6}
+RELOAD-MB	e_abstract	Concrete{s="c"}
+RELOAD-MB	e_list	[ThingA{a=7}, null, Box<String>{"b"}, null]
+RELOAD-MB	e_missing	MissingSoon{z=8}
+RELOAD-MB	e_shared1	ThingA{a=9}
+RELOAD-MB	e_shared2	ThingA{a=9}
+RELOAD-MB	e_optNone	null
+RELOAD-MB	e_optSome	SomeRef{10}
+RELOAD-MB	e_efPlainOptedIn	EfPlain{x=7}
+RELOAD-MB	e_efPlainControl	EfPlain2{x=8}
+RELOAD-MB	f_initSome	Some(5)
+RELOAD-MB	f_noInit	None(0)
+RELOAD-MB	f_stringInit	Some("init")
+RELOAD-MB	f_plainInit	42
+RELOAD-MB	dr_optB	SerProbe.OptB`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+RELOAD-MB	dr_closedInt	SerProbe.OptClosed`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+RELOAD-MB	dr_closedString	SerProbe.OptClosed`1[[System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+RELOAD-MB	dr_gbox	SerProbe.GBox`1[System.Int32]
+RELOAD-MB	dr_intGBox	SerProbe.IntGBox
+RELOAD-MB	dr_gboxNC	SerProbe.GBoxNC`1[System.Int32]
+RELOAD-MB	dr_intGBoxNC	SerProbe.IntGBoxNC
+RELOAD-MB	dr_pkgInt	Some(1)
+RELOAD-MB	dr_pkgString	Some(p)
+RELOAD-MB	dr_pkg2Int	None(0)
+RELOAD-MB	e_shared1 ReferenceEquals e_shared2	True
+LEGACY-SO	f_initSome	Some(5)
+LEGACY-SO	f_noInit	None(0)
+LEGACY-SO	f_stringInit	Some("init")
+LEGACY-SO	f_plainInit	42
+LEGACY-MB	f_initSome	Some(5)
+LEGACY-MB	f_noInit	None(0)
+LEGACY-MB	f_stringInit	Some("init")
+LEGACY-MB	f_plainInit	42
+MISSING	occurrences of 'class: MissingSoon' in the saved YAML	1
+MISSING	HasManagedReferencesWithMissingTypes	True
+MISSING	missing type	SerProbe.MissingSoonRenamed, SerProbe rid=6552556233451634696 data=z: 8 
+MISSING	e_null	null
+MISSING	e_plain	ThingA{a=1}
+MISSING	e_generic	Box<Int32>{2}
+MISSING	e_objectClass	ThingA{a=3}
+MISSING	e_objectBoxedInt	0
+MISSING	e_structBoxed	StructThing{x=6}
+MISSING	e_abstract	Concrete{s="c"}
+MISSING	e_list	[ThingA{a=7}, null, Box<String>{"b"}, null]
+MISSING	e_missing	null
+MISSING	e_shared1	ThingA{a=9}
+MISSING	e_shared2	ThingA{a=9}
+MISSING	e_optNone	null
+MISSING	e_optSome	SomeRef{10}
+MISSING	e_efPlainOptedIn	EfPlain{x=7}
+MISSING	e_efPlainControl	EfPlain2{x=8}
+MISSING	e_shared1 ReferenceEquals e_shared2	True
+MISSING	after an unrelated edit + save, YAML still names MissingSoonRenamed	True
+MISSING	after renaming the type back: HasManagedReferencesWithMissingTypes	False
+MISSING	after renaming the type back: e_missing	MissingSoon{z=8}
+JSON	ToJson Opt<int> Some(5)	"{"hasValue":true,"value":5}"
+JSON	ToJson Opt<int> default	"{"hasValue":false,"value":0}"
+JSON	ToJson Opt<string> Some(null)	"{"hasValue":true,"value":""}"
+JSON	ToJson Opt<string> Some(x)	"{"hasValue":true,"value":"x"}"
+JSON	ToJson Opt<Vector3> Some	"{"hasValue":true,"value":{"x":1.0,"y":2.0,"z":3.0}}"
+JSON	ToJson Opt<MyEnum> Some(Two)	"{"hasValue":true,"value":2}"
+JSON	ToJson Opt<MySerializableClass> Some(null)	"{"hasValue":true,"value":{"a":0,"s":""}}"
+JSON	ToJson Opt<MySerializableStruct> Some	"{"hasValue":true,"value":{"a":3,"f":1.5}}"
+JSON	ToJson Opt<Opt<int>> Some(Some(3))	"{"hasValue":true,"value":{"hasValue":true,"value":3}}"
+JSON	ToJson Opt<int[]> Some([1,2])	"{"hasValue":true,"value":[1,2]}"
+JSON	ToJson Opt<List<int>> Some([1])	"{"hasValue":true,"value":[1]}"
+JSON	ToJson Opt<GameObject> Some(null)	"{"hasValue":true,"value":{"instanceID":0}}"
+JSON	ToJson ROpt<int> Some(5)	"{}"
+JSON	ToJson PropOpt<int> Some(5)	"{"<HasValue>k__BackingField":true,"<Value>k__BackingField":5}"
+JSON	ToJson InitOpt<int> Some(5)	"{}"
+JSON	ToJson GetOnlyOpt<int> Some(5)	"{}"
+JSON	ToJson CondOpt<int> Some(5)	"{"hasValue":true,"value":5}"
+JSON	ToJson EfOpt<int> Some(5)	"{"hasValue":true,"value":5}"
+JSON	ToJson EfCondOpt<int> Some(5)	"{}"
+JSON	ToJson Res<int,string> Ok(1)	"{"ok":true,"value":1,"error":""}"
+JSON	ToJson Res<int,string> Err(e)	"{"ok":false,"value":0,"error":"e"}"
+JSON	ToJson Res<GameObject,MyErrorEnum> Err(Timeout)	"{"ok":false,"value":{"instanceID":0},"error":2}"
+JSON	ToJson (object)(int?)5	"{}"
+JSON	ToJson ValueTuple (1,a)	"{"Item1":1,"Item2":"a"}"
+JSON	ToJson KeyValuePair(1,a)	"{}"
+JSON	ToJson Dictionary<int,string>	"{}"
+JSON	ToJson List<int>	"{}"
+JSON	ToJson int[]	"{}"
+JSON	ToJson RecClass	"{"a":1,"b":"x"}"
+JSON	ToJson RecPos	"{}"
+JSON	ToJson RecProp	"{"<A>k__BackingField":1,"<B>k__BackingField":"x"}"
+JSON	ToJson Box<int>	"{"value":1}"
+JSON	ToJson OptInClass	"{"inner":{"hasValue":true,"value":1},"s":{"hasValue":true,"value":"s"}}"
+JSON	ToJson JsonOnlyDto	"{"neverReadByCode":11,"opt":{"hasValue":true,"value":12},"optS":{"hasValue":true,"value":"j"},"res":{"ok":false,"value":0,"error":"bad"},"list":[{"hasValue":true,"value":16},{"hasValue":false,"value":0}],"sr":{"rid":1000},"references":{"version":2,"RefIds":[{"rid":1000,"type":{"class":"Box`1[[System.Int32, mscorlib]]","ns":"SerProbe","asm":"SerProbe"},"data":{"value":17}}]}}"
+JSON	FromJson Opt<int> {hasValue:true,value:5}	Some(5)
+JSON	FromJson Opt<int> {}	None(0)
+JSON	FromJson Opt<int> {value:7}	None(7)
+JSON	FromJson Opt<int> {hasValue:true}	Some(0)
+JSON	FromJson Opt<int> {hasValue:1,value:5}	Some(5)
+JSON	FromJson Opt<int> wrong types {hasValue:"yes",value:"x"}	None(0)
+JSON	FromJson Opt<int> other case {HasValue,Value}	None(0)
+JSON	FromJson Opt<int> unknown field {x:1}	None(0)
+JSON	FromJson Opt<int> empty string	EXC NullReferenceException: Object reference not set to an instance of an object
+JSON	FromJson Opt<int> null string	EXC NullReferenceException: Object reference not set to an instance of an object
+JSON	FromJson Opt<int> "null"	EXC ArgumentException: JSON must represent an object type.
+JSON	FromJson Opt<int> [1]	EXC ArgumentException: JSON must represent an object type.
+JSON	FromJson Opt<int> not json	EXC ArgumentException: JSON parse error: Invalid value.
+JSON	FromJson Opt<int> truncated	EXC ArgumentException: JSON parse error: Invalid value.
+JSON	FromJson Opt<string> {hasValue:true,value:null}	Some("")
+JSON	FromJson Opt<string> {hasValue:true}	Some(null)
+JSON	FromJson Opt<MySerializableClass> {hasValue:true}	Some(Cls{a=0,s=null})
+JSON	FromJson Opt<MySerializableClass> {hasValue:true,value:null}	Some(Cls{a=0,s=null})
+JSON	FromJson Opt<int[]> {hasValue:true}	Some(null)
+JSON	FromJson Opt<MySerializableStruct> full	Some(St{a=3,f=1.5})
+JSON	FromJson Opt<Opt<int>> full	Some(Some(3))
+JSON	FromJson ROpt<int> {hasValue:true,value:5}	None(0)
+JSON	FromJson PropOpt<int> backing names	Some(5)
+JSON	FromJson InitOpt<int> backing names	None(0)
+JSON	FromJson GetOnlyOpt<int> backing names	None(0)
+JSON	FromJson EfCondOpt<int> {hasValue:true,value:5}	None(0)
+JSON	FromJson Res<int,string> {ok:false,error:e}	Err("e"|val=0)
+JSON	FromJson Res<int,string> {}	Err(null|val=0)
+JSON	FromJson RecPos {A:1,B:x}	RecPos { A = 0, B =  }
+JSON	FromJson RecClass {a:1,b:x}	RecClass { a = 1, b = x }
+JSON	FromJson Dictionary<int,string>	{}
+JSON	FromJson int? 5	EXC ArgumentException: JSON must represent an object type.
+JSON	FromJson ValueTuple {Item1:1,Item2:a}	(1, a)
+JSON	FromJson JsonOnlyDto round trip	"same: {"neverReadByCode":11,"opt":{"hasValue":true,"value":12},"optS":{"hasValue":true,"value":"j"},"res":{"ok":false,"value":0,"error":"bad"},"list":[{"hasValue":true,"value":16},{"hasValue":false,"value":0}],"sr":{"rid":1000},"references":{"version":2,"RefIds":[{"rid":1000,"type":{"class":"Box`1[[System.Int32, mscorlib]]","ns":"SerProbe","asm":"SerProbe"},"data":{"value":17}}]}}"
+JSON	FromJson typeof(Opt<>).MakeGenericType(long)	Some(9)
+JSON	FromJson typeof(Opt<>).MakeGenericType(short)	Some(9)
+JSON	FromJson typeof(Box<>).MakeGenericType(double)	Box<Double>{2.5}
+JSON	FromJsonOverwrite OptInClass partial	InCls{Some(9),Some("a")}
+JSON	FromJsonOverwrite boxed Opt<int> {value:9}	Some(9)
+EDITORJSON	EditorJsonUtility.ToJson Opt<int> Some(5)	"{"hasValue":true,"value":5}"
+EDITORJSON	EditorJsonUtility.ToJson Opt<GameObject> Some(prefab)	"{"hasValue":true,"value":{"fileID":5322496654420398117,"guid":"7a8d1d3744fd746fb927b583fbde6d88","type":3}}"
+EDITORJSON	JsonUtility.ToJson Opt<GameObject> Some(prefab)	"{"hasValue":true,"value":{"instanceID":33422}}"
+EDITORJSON	EditorJsonUtility.ToJson ROpt<int> Some(5)	"{}"
+EDITORJSON	EditorJsonUtility.FromJsonOverwrite boxed Opt<int>	Some(5)
+EDITORJSON-RT-SO	a_int	Some(42)
+EDITORJSON-RT-SO	a_float	Some(1.5)
+EDITORJSON-RT-SO	a_string	Some("hello")
+EDITORJSON-RT-SO	a_vec3	Some((1,2,3))
+EDITORJSON-RT-SO	a_enum	Some(Two)
+EDITORJSON-RT-SO	a_go	Some(<GameObject:Target>)
+EDITORJSON-RT-SO	a_so	Some(<MyScriptableObject:Payload>)
+EDITORJSON-RT-SO	a_class	Some(Cls{a=1,s="c"})
+EDITORJSON-RT-SO	a_struct	Some(St{a=3,f=2.5})
+EDITORJSON-RT-SO	a_optOpt	Some(Some(3))
+EDITORJSON-RT-SO	a_array	[Some(1), None(0), Some(3)]
+EDITORJSON-RT-SO	a_list	[None(0), Some(2)]
+EDITORJSON-RT-SO	a_optList	Some([1, 2])
+EDITORJSON-RT-SO	a_optArray	Some([4, 5])
+EDITORJSON-RT-SO	a_curve	Some(Curve(keys=2))
+EDITORJSON-RT-SO	a_inClass	InCls{Some(8),Some("in")}
+EDITORJSON-RT-SO	a_inStruct	InSt{Some(9),Some(<GameObject:Target>)}
+EDITORJSON-RT-SO	a_deep11	Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(11)))))))))))
+EDITORJSON-RT-SO	a_recursive	Node(chain=1)
+EDITORJSON-RT-SO	a_stringSomeNull	Some("")
+EDITORJSON-RT-SO	a_goSomeNull	Some(fake-null)
+EDITORJSON-RT-SO	a_classNone	None(Cls{a=0,s=""})
+EDITORJSON-RT-SO	a_arrayNone	None([])
+EDITORJSON-RT-SO	a_private	Some(77)
+EDITORJSON-RT-SO	b_readonlyStruct	None(0)
+EDITORJSON-RT-SO	b_propPrivateSet	Some(5)
+EDITORJSON-RT-SO	b_propInit	None(0)
+EDITORJSON-RT-SO	b_propGetOnly	None(0)
+EDITORJSON-RT-SO	b_condAttr	Some(5)
+EDITORJSON-RT-SO	b_engineFreePublic	Some(5)
+EDITORJSON-RT-SO	b_engineFreeCond	None(0)
+EDITORJSON-RT-SO	c_privateNoAttr	1
+EDITORJSON-RT-SO	c_nonSerialized	2
+EDITORJSON-RT-SO	<c_property>k__BackingField	5
+EDITORJSON-RT-SO	c_privateWithAttr	106
+EDITORJSON-RT-SO	c_publicReadonly	7
+EDITORJSON-RT-SO	c_readonlyWithAttr	8
+EDITORJSON-RT-SO	<c_autoProp>k__BackingField	109
+EDITORJSON-RT-SO	c_protected	10
+EDITORJSON-RT-SO	c_internal	11
+EDITORJSON-RT-SO	d_nullableInt	null
+EDITORJSON-RT-SO	d_nullableVec	null
+EDITORJSON-RT-SO	d_nullableStruct	null
+EDITORJSON-RT-SO	d_tuple	(0, )
+EDITORJSON-RT-SO	d_kvp	[0, ]
+EDITORJSON-RT-SO	d_dict	null
+EDITORJSON-RT-SO	d_dictOpt	null
+EDITORJSON-RT-SO	d_dictSF	null
+EDITORJSON-RT-SO	d_dictOptSF	null
+EDITORJSON-RT-SO	d_recClass	RecClass { a = 1, b = r }
+EDITORJSON-RT-SO	d_recPos	RecPos { A = 0, B =  }
+EDITORJSON-RT-SO	d_recProp	RecProp { A = 3, B = q }
+EDITORJSON-RT-SO	d_boxInt	Box<Int32>{4}
+EDITORJSON-RT-SO	d_efPlainOptedIn	null
+EDITORJSON-RT-SO	d_efPlainControl	null
+EDITORJSON-RT-SO	d_resIntString	Err("boom"|val=0)
+EDITORJSON-RT-SO	d_resGoErr	Ok(<GameObject:Target>|err=None)
+EDITORJSON-RT-SO	e_null	null
+EDITORJSON-RT-SO	e_plain	ThingA{a=1}
+EDITORJSON-RT-SO	e_generic	Box<Int32>{2}
+EDITORJSON-RT-SO	e_objectClass	ThingA{a=3}
+EDITORJSON-RT-SO	e_objectBoxedInt	0
+EDITORJSON-RT-SO	e_structBoxed	StructThing{x=6}
+EDITORJSON-RT-SO	e_abstract	Concrete{s="c"}
+EDITORJSON-RT-SO	e_list	[ThingA{a=7}, null, Box<String>{"b"}, null]
+EDITORJSON-RT-SO	e_missing	MissingSoon{z=8}
+EDITORJSON-RT-SO	e_shared1	ThingA{a=9}
+EDITORJSON-RT-SO	e_shared2	ThingA{a=9}
+EDITORJSON-RT-SO	e_optNone	null
+EDITORJSON-RT-SO	e_optSome	SomeRef{10}
+EDITORJSON-RT-SO	e_efPlainOptedIn	EfPlain{x=7}
+EDITORJSON-RT-SO	e_efPlainControl	EfPlain2{x=8}
+EDITORJSON-RT-SO	f_initSome	Some(5)
+EDITORJSON-RT-SO	f_noInit	None(0)
+EDITORJSON-RT-SO	f_stringInit	Some("init")
+EDITORJSON-RT-SO	f_plainInit	42
+EDITORJSON-RT-SO	dr_optB	SerProbe.OptB`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+EDITORJSON-RT-SO	dr_closedInt	SerProbe.OptClosed`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+EDITORJSON-RT-SO	dr_closedString	SerProbe.OptClosed`1[[System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+EDITORJSON-RT-SO	dr_gbox	SerProbe.GBox`1[System.Int32]
+EDITORJSON-RT-SO	dr_intGBox	SerProbe.IntGBox
+EDITORJSON-RT-SO	dr_gboxNC	SerProbe.GBoxNC`1[System.Int32]
+EDITORJSON-RT-SO	dr_intGBoxNC	SerProbe.IntGBoxNC
+EDITORJSON-RT-SO	dr_pkgInt	Some(1)
+EDITORJSON-RT-SO	dr_pkgString	Some(p)
+EDITORJSON-RT-SO	dr_pkg2Int	None(0)
+EDITORJSON-RT-SO	e_shared1 ReferenceEquals e_shared2	True
+JSONUTILITY-RT-SO	a_int	Some(42)
+JSONUTILITY-RT-SO	a_float	Some(1.5)
+JSONUTILITY-RT-SO	a_string	Some("hello")
+JSONUTILITY-RT-SO	a_vec3	Some((1,2,3))
+JSONUTILITY-RT-SO	a_enum	Some(Two)
+JSONUTILITY-RT-SO	a_go	Some(<GameObject:Target>)
+JSONUTILITY-RT-SO	a_so	Some(<MyScriptableObject:Payload>)
+JSONUTILITY-RT-SO	a_class	Some(Cls{a=1,s="c"})
+JSONUTILITY-RT-SO	a_struct	Some(St{a=3,f=2.5})
+JSONUTILITY-RT-SO	a_optOpt	Some(Some(3))
+JSONUTILITY-RT-SO	a_array	[Some(1), None(0), Some(3)]
+JSONUTILITY-RT-SO	a_list	[None(0), Some(2)]
+JSONUTILITY-RT-SO	a_optList	Some([1, 2])
+JSONUTILITY-RT-SO	a_optArray	Some([4, 5])
+JSONUTILITY-RT-SO	a_curve	Some(Curve(keys=2))
+JSONUTILITY-RT-SO	a_inClass	InCls{Some(8),Some("in")}
+JSONUTILITY-RT-SO	a_inStruct	InSt{Some(9),Some(<GameObject:Target>)}
+JSONUTILITY-RT-SO	a_deep11	Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(11)))))))))))
+JSONUTILITY-RT-SO	a_recursive	Node(chain=1)
+JSONUTILITY-RT-SO	a_stringSomeNull	Some("")
+JSONUTILITY-RT-SO	a_goSomeNull	Some(fake-null)
+JSONUTILITY-RT-SO	a_classNone	None(Cls{a=0,s=""})
+JSONUTILITY-RT-SO	a_arrayNone	None([])
+JSONUTILITY-RT-SO	a_private	Some(77)
+JSONUTILITY-RT-SO	b_readonlyStruct	None(0)
+JSONUTILITY-RT-SO	b_propPrivateSet	Some(5)
+JSONUTILITY-RT-SO	b_propInit	None(0)
+JSONUTILITY-RT-SO	b_propGetOnly	None(0)
+JSONUTILITY-RT-SO	b_condAttr	Some(5)
+JSONUTILITY-RT-SO	b_engineFreePublic	Some(5)
+JSONUTILITY-RT-SO	b_engineFreeCond	None(0)
+JSONUTILITY-RT-SO	c_privateNoAttr	1
+JSONUTILITY-RT-SO	c_nonSerialized	2
+JSONUTILITY-RT-SO	<c_property>k__BackingField	5
+JSONUTILITY-RT-SO	c_privateWithAttr	106
+JSONUTILITY-RT-SO	c_publicReadonly	7
+JSONUTILITY-RT-SO	c_readonlyWithAttr	8
+JSONUTILITY-RT-SO	<c_autoProp>k__BackingField	109
+JSONUTILITY-RT-SO	c_protected	10
+JSONUTILITY-RT-SO	c_internal	11
+JSONUTILITY-RT-SO	d_nullableInt	null
+JSONUTILITY-RT-SO	d_nullableVec	null
+JSONUTILITY-RT-SO	d_nullableStruct	null
+JSONUTILITY-RT-SO	d_tuple	(0, )
+JSONUTILITY-RT-SO	d_kvp	[0, ]
+JSONUTILITY-RT-SO	d_dict	null
+JSONUTILITY-RT-SO	d_dictOpt	null
+JSONUTILITY-RT-SO	d_dictSF	null
+JSONUTILITY-RT-SO	d_dictOptSF	null
+JSONUTILITY-RT-SO	d_recClass	RecClass { a = 1, b = r }
+JSONUTILITY-RT-SO	d_recPos	RecPos { A = 0, B =  }
+JSONUTILITY-RT-SO	d_recProp	RecProp { A = 3, B = q }
+JSONUTILITY-RT-SO	d_boxInt	Box<Int32>{4}
+JSONUTILITY-RT-SO	d_efPlainOptedIn	null
+JSONUTILITY-RT-SO	d_efPlainControl	null
+JSONUTILITY-RT-SO	d_resIntString	Err("boom"|val=0)
+JSONUTILITY-RT-SO	d_resGoErr	Ok(<GameObject:Target>|err=None)
+JSONUTILITY-RT-SO	e_null	null
+JSONUTILITY-RT-SO	e_plain	ThingA{a=1}
+JSONUTILITY-RT-SO	e_generic	Box<Int32>{2}
+JSONUTILITY-RT-SO	e_objectClass	ThingA{a=3}
+JSONUTILITY-RT-SO	e_objectBoxedInt	0
+JSONUTILITY-RT-SO	e_structBoxed	StructThing{x=6}
+JSONUTILITY-RT-SO	e_abstract	Concrete{s="c"}
+JSONUTILITY-RT-SO	e_list	[ThingA{a=7}, null, Box<String>{"b"}, null]
+JSONUTILITY-RT-SO	e_missing	MissingSoon{z=8}
+JSONUTILITY-RT-SO	e_shared1	ThingA{a=9}
+JSONUTILITY-RT-SO	e_shared2	ThingA{a=9}
+JSONUTILITY-RT-SO	e_optNone	null
+JSONUTILITY-RT-SO	e_optSome	SomeRef{10}
+JSONUTILITY-RT-SO	e_efPlainOptedIn	EfPlain{x=7}
+JSONUTILITY-RT-SO	e_efPlainControl	EfPlain2{x=8}
+JSONUTILITY-RT-SO	f_initSome	Some(5)
+JSONUTILITY-RT-SO	f_noInit	None(0)
+JSONUTILITY-RT-SO	f_stringInit	Some("init")
+JSONUTILITY-RT-SO	f_plainInit	42
+JSONUTILITY-RT-SO	dr_optB	SerProbe.OptB`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+JSONUTILITY-RT-SO	dr_closedInt	SerProbe.OptClosed`1[[System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+JSONUTILITY-RT-SO	dr_closedString	SerProbe.OptClosed`1[[System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]]
+JSONUTILITY-RT-SO	dr_gbox	SerProbe.GBox`1[System.Int32]
+JSONUTILITY-RT-SO	dr_intGBox	SerProbe.IntGBox
+JSONUTILITY-RT-SO	dr_gboxNC	SerProbe.GBoxNC`1[System.Int32]
+JSONUTILITY-RT-SO	dr_intGBoxNC	SerProbe.IntGBoxNC
+JSONUTILITY-RT-SO	dr_pkgInt	Some(1)
+JSONUTILITY-RT-SO	dr_pkgString	Some(p)
+JSONUTILITY-RT-SO	dr_pkg2Int	None(0)
+JSONUTILITY-RT-SO	e_shared1 ReferenceEquals e_shared2	True
+PREFAB	isPartOfPrefabInstance	True
+PREFAB	untouched | a_int	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | a_int.hasValue	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | a_int.value	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | a_string	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | a_string.hasValue	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | a_string.value	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | a_go	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | a_go.value	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | a_array	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | a_array.Array.size	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | a_array.Array.data[1]	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | a_array.Array.data[1].hasValue	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | e_plain	prefabOverride=False isDefaultOverride=False
+PREFAB	untouched | e_plain.a	prefabOverride=False isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | a_int	prefabOverride=True isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | a_int.hasValue	prefabOverride=False isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | a_int.value	prefabOverride=True isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | a_string	prefabOverride=True isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | a_string.hasValue	prefabOverride=True isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | a_string.value	prefabOverride=False isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | a_go	prefabOverride=False isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | a_go.value	prefabOverride=False isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | a_array	prefabOverride=True isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | a_array.Array.size	prefabOverride=False isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | a_array.Array.data[1]	prefabOverride=True isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | a_array.Array.data[1].hasValue	prefabOverride=True isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | e_plain	prefabOverride=True isDefaultOverride=False
+PREFAB	after a_int.value=99, a_string.hasValue=false, a_array[1].hasValue=true, e_plain.a=55 | e_plain.a	prefabOverride=True isDefaultOverride=False
+PREFAB	modification	a_int.value = 99
+PREFAB	modification	a_string.hasValue = 0
+PREFAB	modification	a_array.Array.data[1].hasValue = 1
+PREFAB	modification	managedReferences[6552556233451634701].a = 55
+PREFAB	instance a_int	Some(99)
+PREFAB	instance a_string	None("hello")
+PREFAB	after RevertPropertyOverride(a_int) | a_int	prefabOverride=False isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | a_int.hasValue	prefabOverride=False isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | a_int.value	prefabOverride=False isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | a_string	prefabOverride=True isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | a_string.hasValue	prefabOverride=True isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | a_string.value	prefabOverride=False isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | a_go	prefabOverride=False isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | a_go.value	prefabOverride=False isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | a_array	prefabOverride=True isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | a_array.Array.size	prefabOverride=False isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | a_array.Array.data[1]	prefabOverride=True isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | a_array.Array.data[1].hasValue	prefabOverride=True isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | e_plain	prefabOverride=True isDefaultOverride=False
+PREFAB	after RevertPropertyOverride(a_int) | e_plain.a	prefabOverride=True isDefaultOverride=False
+PREFAB	instance a_int after revert	Some(42)
+PREFAB	instance a_string after the prefab changed (hasValue overridden to false, value not overridden)	None("changed-in-prefab")
+PREFAB	instance a_int after the prefab changed (no override left)	Some(1000)
+MULTI	isEditingMultipleObjects	True
+MULTI	Some(1) vs None: a_int.hasMultipleDifferentValues	True
+MULTI	Some(1) vs None: a_int.hasValue.hasMultipleDifferentValues	True
+MULTI	Some(1) vs None: a_int.value.hasMultipleDifferentValues	True
+MULTI	after setting a_int.value=7 on both	Some(7) / None(7)
+MULTI	then a_int.hasMultipleDifferentValues	True
+MULTI	after setting a_int.hasValue=true on both	Some(7) / Some(7)
+MULTI	a_string after multi-set value only	None("multi") / None("multi")
+DRAWER	reflection	SAU=True GetFieldInfoFromProperty=(SerializedProperty,Type&) GetDrawerTypeForType=(Type,Type[],Boolean) GetHandler=(SerializedProperty)
+DRAWER	columns	path | static field type | GetDrawerTypeForType(type) | GetHandler(prop).propertyDrawer | EditorGUI.GetPropertyHeight + drawer hits | EditorGUI.PropertyField (IMGUI) hits | PropertyField.BindProperty (no panel) hits
+DRAWER	a_int	Opt<Int32> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_int | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_float	Opt<Single> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_float | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_string	Opt<String> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_string | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_go	Opt<GameObject> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_go | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_so	Opt<MyScriptableObject> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_so | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_class	Opt<MySerializableClass> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_class | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_struct	Opt<MySerializableStruct> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_struct | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_optOpt	Opt<Opt<Int32>> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_optOpt | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_optOpt.value	Opt<Int32> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_optOpt.value | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_array	Opt<Int32>[] | none | none | 18 - | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_array.Array.data[0]	Opt<Int32> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_array.Array.data[0] | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_list.Array.data[0]	Opt<Int32> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_list.Array.data[0] | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_optList	Opt<List<Int32>> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_optList | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_optArray	Opt<Int32[]> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_optArray | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_curve	Opt<AnimationCurve> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_curve | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_inClass.inner	Opt<Int32> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_inClass.inner | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_inStruct.inner	Opt<Int32> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_inStruct.inner | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_deep11	Opt<Opt<Opt<Opt<Opt<Opt<Opt<Opt<Opt<Opt<Opt<Int32>>>>>>>>>>> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_deep11 | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	a_private	Opt<Int32> | OptDrawer | OptDrawer | 101 OptDrawer.GetPropertyHeight@a_private | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	b_readonlyStruct	ROpt<Int32> | none | none | 18 - | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	b_propPrivateSet	PropOpt<Int32> | none | none | 18 - | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	d_resIntString	Res<Int32,String> | none | none | 18 - | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	d_boxInt	Box<Int32> | none | none | 18 - | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	dr_optB	OptB<Int32> | OptBDrawer | OptBDrawer | 102 OptBDrawer.GetPropertyHeight@dr_optB | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	dr_closedInt	OptClosed<Int32> | OptClosedIntDrawer | OptClosedIntDrawer | 103 OptClosedIntDrawer.GetPropertyHeight@dr_closedInt | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	dr_closedString	OptClosed<String> | none | none | 18 - | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	dr_gbox	GBox<Int32> | GBoxDrawer | GBoxDrawer | 104 GBoxDrawer.GetPropertyHeight@dr_gbox | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	dr_intGBox	IntGBox | GBoxDrawer | GBoxDrawer | 104 GBoxDrawer.GetPropertyHeight@dr_intGBox | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	dr_gboxNC	GBoxNC<Int32> | GBoxNCDrawer | GBoxNCDrawer | 105 GBoxNCDrawer.GetPropertyHeight@dr_gboxNC | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	dr_intGBoxNC	IntGBoxNC | none | none | 18 - | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	dr_pkgInt	PkgOpt<Int32> | PkgOptDrawer | PkgOptDrawer | 201 PkgOptDrawer.GetPropertyHeight@dr_pkgInt | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	dr_pkgString	PkgOpt<String> | UserPkgOptStringDrawer | UserPkgOptStringDrawer | 301 UserPkgOptStringDrawer.GetPropertyHeight@dr_pkgString | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	dr_pkg2Int	PkgOpt2<Int32> | PkgOpt2Drawer | PkgOpt2Drawer | 202 PkgOpt2Drawer.GetPropertyHeight@dr_pkg2Int | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	e_generic	Box<Int32> | none | none | 18 - | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	e_optSome	SomeRef<Int32> | none | none | 18 - | EXC ArgumentException: You can only call GUI functions from inside OnGUI. | - children=0
+DRAWER	d_dictOpt	property absent
+DRAWER	d_dictOptSF	property absent

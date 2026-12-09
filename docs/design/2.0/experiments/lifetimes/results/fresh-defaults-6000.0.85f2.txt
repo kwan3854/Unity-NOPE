@@ -1,0 +1,5 @@
+# Unity 6000.0.85f2: m_EnterPlayModeOptionsEnabled / m_EnterPlayModeOptions (1 = DisableDomainReload, 2 = DisableSceneReload)
+template com.unity.template.2d-cross-platform-5.1.0: m_EnterPlayModeOptionsEnabled:0 m_EnterPlayModeOptions:3 
+template com.unity.template.3d-cross-platform-17.0.12: m_EnterPlayModeOptionsEnabled:0 m_EnterPlayModeOptions:3 
+template com.unity.template.3d-high-end-17.0.6: m_EnterPlayModeOptionsEnabled:0 m_EnterPlayModeOptions:3 
+batch -createProject: m_EnterPlayModeOptionsEnabled:1 m_EnterPlayModeOptions:0 

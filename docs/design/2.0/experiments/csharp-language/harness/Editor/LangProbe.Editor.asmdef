@@ -1,0 +1,6 @@
+{
+  "name": "LangProbe.Editor",
+  "references": [ "LangProbe.Features" ],
+  "includePlatforms": [ "Editor" ],
+  "autoReferenced": false
+}

@@ -6,7 +6,13 @@ This repository includes `.github/workflows/unity-tests.yml` to run the Unity-NO
   - `2022.3.62f2` (minimum supported version in `Packages/Unity-NOPE/package.json`)
   - `6000.0.85f2` (Unity 6000.0 LTS, matching `ProjectSettings/ProjectVersion.txt`)
   - `6000.6.12f1` (latest Unity 6000.x)
+- **Mono on debug C# (EditMode + PlayMode)** on `6000.0.85f2`: the same tests on C# without optimizations.
 - **IL2CPP (Standalone Linux Player)** on `6000.0.85f2` using the `unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4` container image, `game-ci/unity-test-runner`'s `testMode: standalone`, and NOPE's `-nopeScriptingBackend IL2CPP` build modifier.
+- **The `Awaitable` flavor** (#73), on `6000.0.85f2`: *Mono (EditMode + PlayMode, Awaitable)* and *IL2CPP (Linux Standalone Player, Awaitable)*. They are the two jobs above with `NOPE_AWAITABLE` instead of `NOPE_UNITASK` in the Standalone scripting defines (a step rewrites `ProjectSettings/ProjectSettings.asset` in the runner's checkout, as `scripts/test-mono --awaitable` does locally), and they run the suite against the real `UnityEngine.Awaitable`. The other jobs compile the UniTask flavor.
+
+The Mono jobs compile C# with optimizations, which the allocation suite needs ([testing/README.md](testing/README.md#the-allocation-suite)). `game-ci/unity-test-runner` always starts the editor with `-enableCodeCoverage -debugCodeOptimization` (its `run_tests.sh`, v4.3.2), and a `-releaseCodeOptimization` in `customParameters` does not change that. So the step "Compile C# with optimizations for this run" adds `-optimize+` to the additional compiler arguments of the Standalone target in the job's checkout (`.github/scripts/unity_compiler_arguments.py`; nothing is committed, and the script fails the job when `ProjectSettings.asset` has a shape it does not know). The IL2CPP job needs no such step: `StandaloneTestPlayerBuildModifier` adds the same argument for the test build.
+
+With that, no job would run unoptimized C# any more, which is what an editor in Debug mode and a default development build run: async state machines are classes there and every local is kept. The job **Mono, debug C# (EditMode + PlayMode) — Unity 6000.0.85f2** runs it: it has no `-optimize+` step, so it compiles what `game-ci/unity-test-runner` compiles by default, and every test except the allocation cases must pass there. Its step "Say that this run compiles debug C#" adds `-define:NOPE_DEBUG_CODE` to the additional compiler arguments in the checkout. The define is how a run says that it is unoptimized on purpose: the allocation cases then report themselves as skipped, and one test fails if the code is optimized after all. Without the define, unoptimized code fails the allocation suite, as it must in the other jobs. It is a job of its own, not a fourth entry of the Mono matrix, so the three Mono jobs keep their definitions and names.
 
 Every Unity job ends with an **executed-test gate**. A Unity run passes even when almost nothing ran: a category filter that leaves no tests, test assemblies left out of a build, a run that wrote no results. So each job first empties its results folder, and after the test step `.github/scripts/check_test_counts.py --unity-job <job> --results-dir TestResults/<job>` reads each `<platform>-results.xml` (NUnit 3). It fails if a file is missing, empty or truncated, if its counters disagree (passed + failed + inconclusive + skipped, the `<test-run>` `testcasecount` and the number of `<test-case>` elements must all equal `total`), if it has fewer *executed* tests (total minus skipped) than its floor, or more than 10 above it.
 
@@ -15,11 +21,19 @@ The floors are in the `unity` section of `dotnet/tests/test-floors.json` (the nu
 | Job (`artifactsPath` folder) | Platforms with a floor |
 |---|---|
 | `ci-mono-<version>`, one per Mono matrix version | `editmode`, `playmode` |
-| `ci-il2cpp-6000.0.85f2` | `standalone` |
+| `ci-mono-debug-6000.0.85f2` | `editmode`, `playmode` (lower by the allocation cases, which are skipped there) |
+| `ci-mono-awaitable-6000.0.85f2` | `editmode`, `playmode` |
+| `ci-il2cpp-6000.0.85f2`, `ci-il2cpp-awaitable-6000.0.85f2` | `standalone` |
 
 Floors are per job and per platform, and they need not be equal: only tests that ran count, so a test skipped on Mono but not in the IL2CPP player gives the two jobs different floors. `.github/scripts/test_check_test_counts.py` reads the jobs from this workflow (every `game-ci/unity-test-runner` step, with its `artifactsPath` and `testMode`, per matrix version) and fails when one has no floor, no emptied folder or no gate step.
 
-The gate counts tests that ran, not tests that passed: a failed test already fails the test step. It runs after such a failure too, so a missing results file is named; it does not run when the test step never ran. EditMode runs 0 tests today: the only EditMode assembly is `NOPE.Tests.PerformanceBenchmarks`, and `-testCategory !Performance` filters all of it out. The EditMode run is kept with floor 0, and a floor of 0 means no tests at all: as soon as EditMode tests run, the gate fails and asks for a real floor. When tests are added or removed, change the floors in the same PR. A job skipped for missing secrets runs no gate.
+The gate counts tests that ran, not tests that passed: a failed test already fails the test step. It runs after such a failure too, so a missing results file is named; it does not run when the test step never ran. EditMode runs the tests of `NOPE.AnalyzerProbe.Tests` (how Unity imported the analyzer DLL, see [Analyzer probe](#analyzer-probe)); the other EditMode assembly, `NOPE.Tests.PerformanceBenchmarks`, is filtered out by `-testCategory !Performance`. A floor of 0 would mean no tests at all: the gate fails when a platform with floor 0 runs a test, and asks for a real floor. When tests are added or removed, change the floors in the same PR. A job skipped for missing secrets runs no gate.
+
+After that gate, every Unity job checks **what** ran and how its fixtures ended (gates 9, 10 and 11 of [docs/testing/test-architecture.md §10](testing/test-architecture.md#10-ci-gates)) with `.github/scripts/check_unity_test_set.py run`:
+
+- **Test-set equality (gate 10).** The tests in the job's NUnit XML are the tests of the .NET build of the same flavor (`dotnet/tests/NOPE.Tests` for UniTask, `NOPE.Tests.Awaitable` for `Awaitable`), by full name, passed, failed or skipped alike, except the category `UnityOnly` on the Unity side and `DotnetOnly` on the .NET side. A test that only one side compiles fails until it has its category; a `DotnetOnly` test that ran in Unity (or the reverse) fails too. One exception, for the `Awaitable` jobs: the legacy tests (today only `Assets/Tests/Regression`, outside `NOPE.Tests.Suite`; #65 and #70 deleted `ResultTests` and `MaybeTests`) are compiled on .NET only in the UniTask build, so a legacy test that ran in an `Awaitable` job is matched against `NOPE.Tests` (`--legacy`; 6 of the 730 today). The area PRs delete the legacy tests, and the exception with them; a suite test never gets it. The .NET lists come from the job *.NET test lists for the Unity gates (10, 11)*, which runs both .NET builds and uploads their NUnit XML (artifact `dotnet-test-lists`; NUnit XML, because TRX has no categories). Every Unity job needs that job, and runs even when it failed: the gate step then fails for want of the list, where a skipped job would count as a passed check.
+- **Fixture failures (gate 9).** A suite that failed in its own `SetUp` or `TearDown` fails the job. The unobserved-exception fixture reports a leak in its `TearDown`, and the Unity editor exits with 0 when no test case failed, so without this check a Mono job with a leak is green (seen on #133: the run's result is `Failed(Child)` with `failed="0"`). The IL2CPP player runner fails such a run on its own.
+- **Smoke set (gate 11).** The run contains every smoke test of its flavor that `dotnet/tests/unity-smoke-tests.json` lists, each passed, and none of the other flavor (that would mean the job compiled the wrong define). The .NET CI checks that the list names exactly the `[UnityTest]`s of `Assets/Tests/Suite/UnitySmoke`, so removing a smoke test means removing it from the list, which fails the check *Ratchet* unless the PR carries the label `ratchet-loosening`.
 
 When Unity license secrets are not configured in GitHub Actions (or on pull requests from forks where secrets are unavailable), the `unity-credentials` gate job succeeds with a visible notice and skips the Unity jobs cleanly.
 
@@ -37,6 +51,12 @@ Sources, read on 2026-12-08: GameCI [Activation](https://game.ci/docs/github/act
 | **Plus / Pro** | `UNITY_SERIAL` (`XX-XXXX-XXXX-XXXX-XXXX-XXXX`, from the [Unity subscriptions page](https://id.unity.com/en/subscriptions)), `UNITY_EMAIL`, `UNITY_PASSWORD` | Serial activation. When `UNITY_SERIAL`, `UNITY_EMAIL` and `UNITY_PASSWORD` are all set, the serial is used, so don't leave a stale `UNITY_SERIAL` next to a Personal setup (the helper below offers to delete it). Return the license in Unity Hub on your own machine before the first CI run, so you don't use two seats. |
 
 The `Check Unity license secrets` job runs the Unity jobs only when `UNITY_EMAIL`, `UNITY_PASSWORD` and one of `UNITY_LICENSE` / `UNITY_SERIAL` are set. Pull requests from forks never get the secrets, so the Unity jobs are skipped there.
+
+**Required checks.** Of the jobs #133 adds, `Mono (EditMode + PlayMode, Awaitable) — Unity 6000.0.85f2` (and `Suite gates` of .NET CI) may be required on `develop` and `main`; `Ratchet` (`.github/workflows/ratchet.yml`) on `develop` only, since it runs for PRs into `develop` and a release PR into `main` would wait for it forever (CONTRIBUTING.md, "Branch protection").
+
+A skipped job counts as passed for a required check, so a skip must never carry a required name. The Mono matrix job is skipped under its unexpanded name (`… Unity ${{ matrix.unityVersion }}`), so its required check stays pending. The two `Awaitable` jobs are not matrix jobs: their `name:` carries the condition of their `if:` (as the Package gate does since #138), and a skipped one is listed under the text of that expression, never as `Mono (EditMode + PlayMode, Awaitable) — Unity 6000.0.85f2` or `IL2CPP (Linux Standalone Player, Awaitable) — Unity 6000.0.85f2`. `.github/scripts/test_workflow_names.py` checks both.
+
+**Library caches.** Only a push to `develop` saves a Unity `Library` (`actions/cache/save`, when its key was not restored); every job restores one (`actions/cache/restore`), and PRs into `develop` restore `develop`'s. The `Awaitable` jobs restore the `Library` of their UniTask twin (the same editor and packages; Unity recompiles the scripts for the other define) and never save. Before #133, every PR and `main` saved its own copy of each `Library`, which took the repository's Actions cache over its 10 GB limit (12.27 GB in 19 caches on 2026-12-09; after the copies of PR refs and `main` were deleted, 4.3 GB in 10). A PR into `main` (a release PR) can only read the caches of its own ref and of `main`, so its Unity jobs start from an empty `Library` and take longer; that is the price of one copy.
 
 ### Personal: getting the `.ulf`
 
@@ -131,7 +151,8 @@ Local runner scripts exercise Mono (`6000.0.85f2`), macOS/Linux IL2CPP standalon
 # CoreCLR (Unity 7 alpha Editor PlayMode + Standalone Player, isolated in Builds/Unity7Project/)
 ./scripts/test-coreclr
 
-# Opt out of release C# optimization (-releaseCodeOptimization / -optimize+) when debugging
+# Opt out of release C# optimization (-releaseCodeOptimization / -optimize+) when debugging;
+# the run defines NOPE_DEBUG_CODE, so the allocation cases are reported as skipped instead of failing
 ./scripts/test-mono --debug-code
 ./scripts/test-il2cpp --debug-code
 ./scripts/test-coreclr --debug-code
@@ -142,7 +163,7 @@ Local runner scripts exercise Mono (`6000.0.85f2`), macOS/Linux IL2CPP standalon
 ./scripts/test-coreclr --awaitable
 ```
 
-All scripts pass `-releaseCodeOptimization` (and add `-optimize+` to Standalone compiler arguments during standalone test player builds) by default so allocation and JIT/AOT tests run on Release-compiled IL; passing `--debug-code` explicitly passes `-debugCodeOptimization` and omits `-optimize+`. Every script deletes stale target XML and logs before any check that can exit, and returns a non-zero exit code on any build, runtime-verification, timeout, or test failure.
+All scripts pass `-releaseCodeOptimization` (and add `-optimize+` to Standalone compiler arguments during standalone test player builds) by default so allocation and JIT/AOT tests run on Release-compiled IL; passing `--debug-code` explicitly passes `-debugCodeOptimization`, omits `-optimize+`, and adds `-define:NOPE_DEBUG_CODE` to the additional compiler arguments of the Standalone target for the run (the script restores `ProjectSettings.asset`), as the debug job of CI does. Every script deletes stale target XML and logs before any check that can exit, and returns a non-zero exit code on any build, runtime-verification, timeout, or test failure.
 
 ### Stable NUnit XML Result Paths
 
@@ -162,10 +183,88 @@ When `--defines <SYMBOLS>` is used, the filename suffix is `-<lowercase-symbols>
 
 ---
 
+## Analyzer probe
+
+The package ships Roslyn analyzers (`Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll`, #146). Whether a Unity version loads that DLL, hands it to the right assemblies and prints its diagnostics can only be seen in the compiler output of that Unity version, so every Unity version's Mono job checks it.
+
+`Assets/Tests/AnalyzerProbe` holds assemblies that exist to be compiled, not run:
+
+| Assembly | What it is | What its compile must show |
+|---|---|---|
+| `NOPE.AnalyzerProbe.Default` | References `NOPE.Runtime`; no ruleset, no `.globalconfig`, no `csc.rsp`: the rules at their defaults | `NOPE001` is printed as a **warning** for the line marked `// expect NOPE001`; `NOPE002` is off, so the catch below it prints nothing; the `#pragma` and `[SuppressMessage]` places print nothing |
+| `NOPE.AnalyzerProbe.Raised` | References `NOPE.Runtime`; a ruleset next to its `.asmdef` sets both rules to `Warning`, which turns `NOPE002` on | One warning for every line marked `// expect NOPE00x`, and none for any other line |
+| `NOPE.AnalyzerProbe.RaisedAwaitable` | The same with `UnityEngine.Awaitable` (Unity 2023.1 and newer; empty on 2022.3) | As above |
+| `NOPE.AnalyzerProbe.WarningsAsErrors` | References `NOPE.Runtime`, compiled with `-warnaserror+`; its ruleset holds the line the README gives for such a project, `<Rule Id="NOPE001" Action="Info" />`, and does not name `NOPE002` | It compiles: the ignored result is marked `// silent NOPE001`, the catch is unmarked, and the log has no line for either |
+| `NOPE.AnalyzerProbe.GlobalConfig` | References `NOPE.Runtime`; a `.globalconfig` next to its `.asmdef` lowers `NOPE001` to `suggestion` and turns `NOPE002` on as a warning | No line for the ignored result, one `NOPE002` warning for the marked catch |
+| `NOPE.AnalyzerProbe.BulkCategory` | References `NOPE.Runtime`; its `.globalconfig` raises the category `Reliability` to an error (`dotnet_analyzer_diagnostic.category-Reliability.severity`) | It compiles: `NOPE001` is still a warning, `NOPE002` is still off |
+| `NOPE.AnalyzerProbe.BulkAll` | References `NOPE.Runtime`; its `.globalconfig` raises every analyzer diagnostic to an error (`dotnet_analyzer_diagnostic.severity`) | It compiles: `NOPE002` stays off for the unmarked catch, and the ignored result is silenced with `#pragma warning disable NOPE001` |
+| `NOPE.AnalyzerProbe.Unrelated` | Does not reference `NOPE.Runtime`; the same code against its own `Result` type, with a ruleset that raises both rules | No NOPE diagnostic |
+| `NOPE.AnalyzerProbe.Indirect` | References `NOPE.AnalyzerProbe.Raised`, but not `NOPE.Runtime`; a ruleset raises both rules | No NOPE diagnostic |
+| `NOPE.AnalyzerProbe.Tests` | EditMode tests | The DLL has the label `RoslynAnalyzer` and no platform; Unity hands it to the assemblies above that reference `NOPE.Runtime` and not to `Unrelated`; the `Default` probe has no ruleset and no warning option; the `-warnaserror+` probe really is compiled with that option. `CompilerSeverityTests` is the compiler probe (below) |
+
+A compile error in one assembly ends a Unity batch run, so no probe assembly may fail to compile. The error cases are shown by the compiler probe instead, and without Unity by `ProbeSourceTests` on the probe's own sources and options, without the lowering line and without the `#pragma` (`Probe_WarningsAsErrors_WithoutTheLoweringLine_FailsOnTheIgnoredResultOnly`, `Probe_BulkAll_WithoutThePragma_FailsOnTheIgnoredResultOnly`): the compile fails on the ignored result and on nothing else.
+
+All probe assemblies are Editor-only and not referenced by anything, so no player build contains them.
+
+The Mono jobs of the UniTask build (one per Unity version) and its IL2CPP job have two workflow steps for the probe. The Awaitable jobs of #133 and the debug C# job of #72 compile the same probe assemblies (their Mono runs also run these EditMode tests) but do not check the log: a define and the optimization switch change nothing the probe looks at.
+
+1. **Stamp the analyzer probe sources**, before Unity starts: `check_analyzer_probe.py stamp --id <run id>` writes a comment with the run id as the last line of every probe source, so no marker moves. `Library/` comes from a cache, and Unity does not compile an unchanged assembly again; without a change the log of this run would hold no compiler output for the probe.
+2. **Analyzer probe**, after the tests: `check_analyzer_probe.py check --unity-version <version> --logs <results folder>` reads every log of the job and compares the diagnostics with the markers. It fails when a line marked `expect` has no warning (the analyzer did not load, did not reach the assembly, or the assembly was not compiled), when a NOPE warning or error is printed for any other line (a `silent` line, an unmarked line, an assembly the analyzer must not reach), when a probe source has a compile error, when a log says that the compiler could not load the analyzer (`CS8032`, `CS9057` and their relatives) or that the analyzer threw (`AD0001`), and when there is no log. The result is a table in the step summary of the job.
+
+The same markers are checked without Unity by `dotnet test` (`ProbeSourceTests` in `dotnet/tests/NOPE.Analyzers.Tests`), on Roslyn 3.8.0 (the API the analyzer is built against), 4.3.1 (Unity 2022.3 and 6000.0) and 5.6.0 (Unity 7). A probe line and its marker therefore change together, in one place.
+
+In the IL2CPP job the probe is checked in the Editor log of the player build: the Editor compiles the Editor-only probe assemblies when it opens the project. That the player builds at all is the evidence that the analyzer DLL is not part of it.
+
+### Compiler probe
+
+Which compiler a Unity version brings decides what a project's severity lines do (review of PR #154): with Roslyn 3.8 and 3.9, `dotnet_analyzer_diagnostic.severity = error` wins over a `.globalconfig` line that names `NOPE001`, from Roslyn 3.11 on the named line wins. `CompilerSeverityTests` (EditMode, in `NOPE.AnalyzerProbe.Tests`) finds the editor's own `csc.dll` and the `dotnet` that runs it, and compiles a copy of the `Default` probe with the references Unity hands to that assembly and the package's analyzer DLL, once per severity setup. It runs outside Unity's compilation, so a compile error there is recorded, not the end of the run. Each run writes a line to the log:
+
+```text
+[NOPE compiler probe] compiler | 4.3.1-3.22526.13 (41a5af9d) | DotNetSdkRoslyn/csc.dll | NetCoreRuntime/dotnet
+[NOPE compiler probe] compilation | /opt/unity/Editor/Data/DotNetSdkRoslyn/csc.dll
+[NOPE compiler probe] setup | every analyzer = error; NOPE001 = suggestion in the .globalconfig | nothing | exit 0
+```
+
+The `compilation` line is the `csc.dll` that `Library/Bee/*.dag.json` names for the project's own scripts; the test fails when it is another one than the probe ran. A setup's test fails only when the outcome is not the one the README documents for that compiler version. The Analyzer probe step of the Mono jobs (`--compiler-probe required`) fails when the log has no compiler line or no setup line, and puts the compiler and every outcome in the job summary.
+
+| Unity | Compiler | `csc.dll` in the editor | Source |
+|---|---|---|---|
+| 2022.3.62f2 | Roslyn 4.3.1 (`4.3.1-3.22526.13`) | `Data/DotNetSdkRoslyn/csc.dll`, run by `Data/NetCoreRuntime/dotnet` | CI, Mono job |
+| 6000.0.85f2 | Roslyn 4.3.1 (`4.3.1-3.22526.13`) | `Data/DotNetSdkRoslyn/csc.dll`, run by `Data/NetCoreRuntime/dotnet` | CI, Mono job; the macOS editor's `DotNetSdkRoslyn/csc.dll -version` prints the same |
+| 6000.6.12f1 | Roslyn 4.10.0 (`4.10.0-3.25064.8`) | `Data/DotNetSdk/sdk/8.0.318/Roslyn/bincore/csc.dll`, run by `Data/DotNetSdk/dotnet` | CI, Mono job |
+| 7000.0.0a23 (Unity 7 alpha) | Roslyn 5.6.0 (`5.6.0-2.26377.103`) | `Resources/Scripting/DotNetSdk/sdk/10.0.303/Roslyn/bincore/csc.dll` (macOS), the only `csc.dll` of that editor | Local run (no CI image); Unity 7 compiles through MSBuild and writes no `Library/Bee/*.dag.json` |
+
+Every one of them is Roslyn 3.11 or newer, and the outcomes are the same on all four (CI runs of PR #154; on Unity 7 a local run of the probe, and for the last row the editor's `csc.dll` started by hand on the same source):
+
+| Setup | Outcome |
+|---|---|
+| no severity option | warning, exit 0 |
+| `dotnet_analyzer_diagnostic.severity = error` | error, exit 1 |
+| the same, plus `dotnet_diagnostic.NOPE001.severity = suggestion` in the `.globalconfig` | nothing printed, exit 0 |
+| the same, plus `<Rule Id="NOPE001" Action="Info" />` in a ruleset | nothing printed, exit 0 |
+| the same, plus `dotnet_analyzer_diagnostic.category-NOPE.severity = suggestion` | nothing printed, exit 0 |
+| the same, plus `-nowarn:NOPE001` | nothing printed, exit 0 |
+| `-warnaserror+` | error, exit 1 |
+| `-warnaserror+`, plus the `.globalconfig` line | nothing printed, exit 0 |
+| `-warnaserror+`, plus the ruleset line | nothing printed, exit 0 |
+| `-warnaserror+`, plus `-warnaserror-:NOPE001` | warning, exit 0 |
+
+The .NET tests run the same table on command-line compilers that no supported Unity brings: `RealCompilerTests` (in the Roslyn 3.8.0 project) starts csc 3.8.0, 3.9.0 and 3.11.0 of `Microsoft.Net.Compilers.Toolset`, where the `.globalconfig` line loses on 3.8.0 and 3.9.0 and wins on 3.11.0, and `SeverityTableTests` checks that the test kit reports what the compiler of its own version prints.
+
+### Unity 7 alpha
+
+There is no CI image for Unity 7 (see below), so this version is checked locally: open the project with the Unity 7 Editor in batch mode with `-runTests -testPlatform EditMode -testCategory "!Performance" -logFile <log>`, then run `check_analyzer_probe.py check --unity-version <version> --logs <folder of the log>`. Unity 7 compiles through MSBuild and differs in three places, all covered by the probe:
+
+- It writes `<Assembly>.gen.csproj` and `<Assembly>.Analyzers.gen.props` next to each `.asmdef` (both ignored by git). The props file lists the analyzers of that assembly: `NOPE.Analyzers.dll` is in it for the assemblies that reference `NOPE.Runtime` and missing for `Unrelated`.
+- `csc.rsp` becomes a `<CompilerResponseFile>` of the generated project; `CompilationPipeline.GetAssemblies()` no longer reports response files. The EditMode test reads the generated project on Unity 7.
+- The diagnostics reach the Editor log through MSBuild. The check script reads them there as it does on the other versions.
+
+---
+
 ## Notes on Unity 2022.3 Compatibility in CI
 
 The development project at the repository root targets Unity 6 (`6000.0.85f2`), whose `Packages/manifest.json` references Unity 6-specific packages (such as URP `17.x`, `com.unity.multiplayer.center`, and `com.unity.ugui` `2.0.0`). Because `Packages/Unity-NOPE/package.json` declares `"unity": "2022.3"`, the `2022.3.62f2` CI job adjusts `Packages/manifest.json` in the ephemeral runner workspace before invoking Unity so the package and functional test suite are continuously verified against the minimum supported Unity version. It removes the Unity 6-only packages (`com.unity.collab-proxy`, `com.unity.multiplayer.center`, URP, AI Navigation, Input System, Visual Scripting, `com.unity.modules.accessibility`), sets `com.unity.ugui` 1.0.0, `com.unity.textmeshpro` 3.0.7, `com.unity.test-framework` 1.4.5 and `com.unity.timeline` 1.7.6, and deletes `packages-lock.json`. When `Packages/manifest.json` changes, check that every package version it keeps still declares `"unity"` 2022.3 or lower in its registry; the step has to drop or pin any that don't.
 
 ## Notes on Unity 7 CoreCLR in CI
 
-GameCI does not yet publish official Docker images for Unity 7 alpha (`7000.0.0a*`). CoreCLR testing is therefore executed locally via `./scripts/test-coreclr` until official `unityci/editor` Unity 7 images become available, at which point a `coreclr` job can be added to `.github/workflows/unity-tests.yml`.
+GameCI does not yet publish official Docker images for Unity 7 alpha (`7000.0.0a*`). CoreCLR testing is therefore executed locally via `./scripts/test-coreclr` until official `unityci/editor` Unity 7 images become available, at which point a `coreclr` job can be added to `.github/workflows/unity-tests.yml`. Until then gate 11 has no Unity 7 run in CI, and gate 9 no Unity 7 evidence from CI (#134).

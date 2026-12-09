@@ -26,8 +26,7 @@
 > **심볼 정의** 사용법:  
 > \- **프로젝트 설정**에서 UniTask 기반 비동기를 사용하려면 **`NOPE_UNITASK`**를 정의하세요.  
 > \- 내장 Awaitable 통합을 사용하려면 **`NOPE_AWAITABLE`**(Unity6+)을 정의하세요.  
-> \- 동기 메서드만 사용할 계획이라면 두 심볼 모두 생략해도 됩니다.  
-> \- *두 심볼을 동시에 정의하지 마세요.*
+> \- 동기 메서드만 사용할 계획이라면 두 심볼 모두 생략해도 됩니다.
 
 ---
 
@@ -52,9 +51,11 @@
 9. [비동기 지원](#비동기-지원)
     - [NOPE_UNITASK 또는 NOPE_AWAITABLE](#nope_unitask-또는-nope_awaitable)
     - [동기 ↔ 비동기 연결](#동기--비동기-연결)
-10. [사용 예제](#사용-예제)
-11. [API 참조](#api-참조)
-12. [라이선스](#라이선스)
+10. [Unity 어댑터: UnityWebRequest와 JsonUtility](#unity-어댑터-unitywebrequest와-jsonutility)
+11. [분석기](#분석기)
+12. [사용 예제](#사용-예제)
+13. [API 참조](#api-참조)
+14. [라이선스](#라이선스)
 
 ---
 
@@ -91,22 +92,24 @@
      }
    }
    ```
-   특정 버전을 사용하려면:
+   태그를 붙이지 않으면 `main`의 최신 커밋을 받으며, `main`은 항상 최신 릴리스입니다. Unity는 설치한 커밋을 `Packages/packages-lock.json`에 고정하므로, 새 릴리스는 패키지를 업데이트할 때만 들어옵니다.
+
+   특정 버전을 사용하려면 그 버전의 태그를 붙이세요. 태그에는 `v` 접두사가 있습니다(`#1.5.0`이 아니라 `#v1.5.0`). 모든 버전은 [Releases](https://github.com/kwan3854/Unity-NOPE/releases)에서 볼 수 있습니다:
    ```json
     {
       "dependencies": {
-        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2"
+        "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0"
       }
     }
    ```
 2. **Unity Package Manager (Git)**:
     1) `Window → Package Manager` 메뉴 열기
     2) "+" → "Add package from git URL…" 클릭
-    3) `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE` 입력. 특정 버전을 사용하려면 `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#1.3.2`와 같이 버전 태그 추가.
+    3) `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE` 입력. 특정 버전을 사용하려면 그 버전의 태그를 붙이세요(예: `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.5.0`).
 
 3. **OpenUPM**:  
    명령줄에서 `openupm add com.kwanjoong.nope` 실행.
-3. **수동 다운로드**:  
+4. **수동 다운로드**:  
    저장소를 클론하거나 다운로드 후 `Packages/` 또는 `Assets/Plugins` 폴더에 배치.
 
 > [!NOTE] 
@@ -114,7 +117,7 @@
 > - **UniTask** 통합을 사용하려면 `NOPE_UNITASK`
 > - Unity6+ 내장 **Awaitable** 통합을 사용하려면 `NOPE_AWAITABLE`
 > - 동기 메서드만 사용할 계획이라면 두 심볼 모두 생략 가능
-> - *두 심볼을 동시에 정의하지 마세요.*
+> - 두 심볼을 함께 정의할 수도 있지만, 그 경우 `async` 람다에 명시적인 반환 타입이 필요할 수 있습니다([두 심볼을 함께 정의하기](#두-심볼을-함께-정의하기) 참고).
 
 ---
 
@@ -736,6 +739,48 @@ var query =
 **`NOPE_UNITASK`**를 정의하면 Map/Bind/등에 대한 `UniTask<Result<T,E>>` / `UniTask<Maybe<T>>` 오버로드가 추가됩니다.  
 **`NOPE_AWAITABLE`**(Unity6+)를 정의하면 `Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>` 오버로드가 추가됩니다.
 
+### 두 심볼을 함께 정의하기
+
+`NOPE_UNITASK`와 `NOPE_AWAITABLE`을 함께 정의할 수 있습니다. 이 경우 많은 비동기 오버로드가 `UniTask`용과 `Awaitable`용으로 두 번씩 존재하고, `async` 람다에는 자체 반환 타입이 없습니다. 호출의 다른 부분이 백엔드를 정해 주지 않으면 C#은 둘 중 하나를 고르지 못하고 CS0121("The call is ambiguous")을 보고합니다. `async` 람다를 다음에 전달할 때 이런 일이 생깁니다:
+
+- 태스크가 아닌 일반 `Result<T, E>` 또는 `Maybe<T>`의 메서드(`Map`, `Bind`, `Tap`, `Match`, ...),
+- 태스크가 아닌 일반 시퀀스의 메서드(비동기 조건자를 받는 `TryFirst` / `TryLast`, 비동기 선택자를 받는 `Choose`),
+- 정적 팩터리 메서드: `Result.Of`, `Result.SuccessIf`, `Result.FailureIf`.
+
+태스크(`UniTask` 또는 `Awaitable`)에 대해 호출하면 백엔드가 이미 정해져 있으므로 `async` 람다가 평소처럼 컴파일됩니다. `uniTaskResult.Map(async x => await LoadAsync(x))`는 `UniTask` 오버로드에 바인딩됩니다.
+
+두 심볼을 함께 정의했을 때 무엇이 어디에 바인딩되는지는 다음과 같습니다(#159). Unity 6000.0.85f2(Roslyn 4.3.1)와 C# 9의 .NET SDK 컴파일러로 측정했으며 두 컴파일러의 메시지는 같습니다. Unity 7 알파의 컴파일러(7000.0.0a23, Roslyn 5.6.0)도 C# 9와 기본값인 C# 14에서 같은 37곳을 보고합니다. [`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)에는 이 표의 행과 리시버에 대해 콜백을 받는 모든 비동기 연산자 계열의 호출 563개가 있습니다. 컴파일되는 526개는 각각 바인딩되는 오버로드가 고정되어 있고, 나머지 37개는 CS0121입니다. CI가 이 파일을 컴파일하고 둘 다 확인합니다:
+
+| 인수 | 일반 `Result<T, E>`, `Maybe<T>`, 시퀀스, 정적 팩터리 | `UniTask<Result<T, E>>`, `UniTask<Maybe<T>>`, ... | `Awaitable<Result<T, E>>`, `Awaitable<Maybe<T>>`, ... |
+|---|---|---|---|
+| `async x => ...` | **CS0121** | `UniTask` 오버로드 | `Awaitable` 오버로드 |
+| 메서드 그룹 `LoadAsync` | `LoadAsync`가 반환하는 쪽 | `UniTask` 오버로드 ¹ | `Awaitable` 오버로드 ¹ |
+| `async` 없이 태스크를 반환하는 람다 `x => LoadAsync(x)` | 람다가 반환하는 쪽 | `UniTask` 오버로드 ¹ | `Awaitable` 오버로드 ¹ |
+| 동기 람다 `x => x + 1` | 동기 오버로드 | `UniTask` 오버로드 | `Awaitable` 오버로드 |
+
+¹ 리시버와 같은 쪽을 반환할 때입니다. 다른 쪽을 반환하는 콜백은 심볼을 하나만 정의하든 둘 다 정의하든 모호하지 않지만, 비동기 오버로드에 바인딩되지도 않습니다. `uniTaskResult.Map(x => LoadAwaitable(x))`는 동기 `Map`에 바인딩되어 `UniTask<Result<Awaitable<T>, E>>`를 반환하고, `uniTaskResult.Tap(x => SaveAwaitable(x))`는 `Tap(Action<T>)`에 바인딩되어 `Awaitable`을 기다리지 않으며, `Bind`는 컴파일되지 않습니다. 이 각주의 호출은 한 번 측정했을 뿐이며(56개는 동기 오버로드에 바인딩되고 84개는 컴파일되지 않음) 호출 파일에 없으므로, CI가 확인하지 않습니다.
+
+콜백이 두 개인 경우(`Match`, `SelectMany`)에는 다른 콜백이 동기이거나 역시 타입이 없는 `async` 람다라면 `async` 람다가 하나만 있어도 충분합니다. `result.Match(async x => await LoadAsync(x), e => "")`도 CS0121입니다. 다른 콜백이 이미 한쪽을 지정하면(메서드 그룹, 또는 `async` 없이 태스크를 반환하는 람다) 그쪽에 바인딩되어 컴파일됩니다. `UniTask<string> FallbackAsync(string error)`가 있으면 `result.Match(async x => await LoadAsync(x), FallbackAsync)`는 `UniTask`에 바인딩됩니다. CS0121은 두 후보를 모두 보여 줍니다. 예:
+
+```
+error CS0121: The call is ambiguous between the following methods or properties: 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)' and 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>)'
+```
+
+모호한 경우에는 다음 방법 중 하나로 컴파일러에 반환 타입을 알려 주세요:
+
+```csharp
+result.Map(async x => await LoadAsync(x));             // 두 심볼을 함께 정의하면 CS0121
+
+result.Map(x => LoadAsync(x));                         // OK: 람다가 UniTask<T>(또는 Awaitable<T>)를 반환
+result.Map(LoadAsync);                                 // OK: 메서드 그룹
+result.Map((Func<int, UniTask<string>>)(async x =>     // OK: 명시적 델리게이트 타입
+    await LoadAsync(x)));
+Func<int, UniTask<string>> load = async x => await LoadAsync(x);
+result.Map(load);                                      // OK: 타입을 지정한 지역 변수(또는 로컬 함수)
+```
+
+둘 중 하나만 정의하면 `async` 람다는 평소처럼 동작합니다. NOPE는 `NOPE_AWAITABLE`을 자동으로 정의하지 않습니다.
+
 ### 동기 ↔ 비동기 브리징
 
 ```csharp
@@ -750,6 +795,146 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 ```
 
 따라서 동기 단계를 비동기 단계로 원활하게 체이닝할 수 있습니다. 마찬가지로 **asyncResult + sync transform** 오버로드도 있습니다.
+
+---
+
+## Unity 어댑터: UnityWebRequest와 JsonUtility
+
+`NOPE.Runtime.UnityKit`은 `UnityWebRequest`와 `JsonUtility`의 실패를 하나의 에러 타입 `NopeError`(`Kind`, `Message`, `ResponseCode`)를 가진 `Result`로 반환합니다. 그래서 다운로드와 파싱을 평범한 `Bind` 하나로 이을 수 있습니다:
+
+```csharp
+using NOPE.Runtime.UnityKit;
+
+Result<SaveData, NopeError> save = await NopeWebRequest.GetTextUniTask(url, ct)   // or GetTextAwaitable
+    .Bind(json => NopeJson.FromJson<SaveData>(json));
+
+if (save.IsFailure && save.Error.Kind == NopeErrorKind.ProtocolError && save.Error.ResponseCode == 404)
+    { /* not found */ }
+```
+
+| API | 성공 | 실패 (`NopeErrorKind`) |
+|---|---|---|
+| `NopeWebRequest.GetTextUniTask` / `GetBytesUniTask` (`…Awaitable`) | 본문 (본문이 없으면 `""` 또는 빈 배열, `null`은 아님) | `ConnectionError`, `ProtocolError` (`ResponseCode` 포함) |
+| `NopeWebRequest.SendUniTask(request)` (`SendAwaitable`) | 핸들러를 읽을 수 있는 같은 요청 | `ConnectionError`, `ProtocolError`, `DataProcessingError` |
+| `request.ToResult()` (`yield return request.SendWebRequest()` 이후) | 같은 요청 | 위와 같음 |
+| `NopeJson.FromJson<T>(json)`, `NopeJson.FromJsonOverwrite(json, obj)` | 객체 | `EmptyJson` (`null`, `""` 또는 공백), `InvalidJson` (`JsonUtility`의 메시지 포함) |
+
+**헤더, POST, 타임아웃, 서버의 에러 본문이 필요하면 `Send*`를 쓰세요.** `GetText*` / `GetBytes*`는 요청을 dispose하므로 `ProtocolError` 뒤에는 응답의 본문과 헤더가 남아 있지 않습니다. `Send*`에서는 요청이 호출자의 것이라 실패한 뒤에도 읽을 수 있습니다:
+
+```csharp
+using (var request = UnityWebRequest.Post(url, json, "application/json"))
+{
+    request.SetRequestHeader("Authorization", "Bearer " + token);
+    request.timeout = 10; // seconds; a timeout is a ConnectionError
+
+    var sent = await NopeWebRequest.SendUniTask(request, ct);   // or SendAwaitable
+    if (sent.IsFailure && sent.Error.Kind == NopeErrorKind.ProtocolError)
+    {
+        string errorBody = request.downloadHandler.text;           // e.g. the server's JSON error
+        string retryAfter = request.GetResponseHeader("Retry-After");
+    }
+
+    Result<Reply, NopeError> reply = sent.Bind(r => NopeJson.FromJson<Reply>(r.downloadHandler.text));
+}
+```
+
+- **소유권.** `GetText*` / `GetBytes*`는 요청을 만들고 항상 dispose합니다. `Send*`와 `ToResult`는 절대 dispose하지 않습니다: 요청은 호출자의 것입니다(`using`). `Send*`가 대기 중일 때 dispose하지 말고 대신 취소하세요.
+- **취소는 실패가 아닙니다.** 취소된 토큰은 요청을 abort하고 `OperationCanceledException`을 던지며, `NopeError`가 되는 일은 없습니다. 다른 스레드에서 취소된 토큰(`CancelAfter`)은 메인 스레드에서 abort합니다. 예외는 취소한 순간이 아니라 Unity가 abort된 요청을 완료한 시점에 도착합니다.
+- **버그는 예외로 남습니다**: `null` url·요청·객체, 두 번 보낸 요청, 요청이 끝나기 전의 `ToResult`.
+- **Unity 자체의 예외는 그대로 전달됩니다.** `UnityWebRequest.Get`은 파싱할 수 없는 URL(`"http://"`, `"http://[bad"`)에 `UriFormatException`을 던지고, 루프백 주소가 아닌 호스트로 평문 `http://`를 보내면 *Player Settings › Allow downloads over HTTP*가 허용하지 않는 한 `InvalidOperationException`("Insecure connection not allowed")을 던집니다. 그 밖의 잘못된 URL(`""`, `"not a url"`)은 `ConnectionError`로 돌아옵니다. 원격 설정에서 온 URL은 데이터입니다: 호출하기 전에 `Uri.TryCreate`로 확인하세요.
+- **`Success`는 Unity가 보고한 그대로입니다.** `DataProcessingError`는 디코딩하는 핸들러(AssetBundle, 텍스처, 오디오)가 디코딩할 수 없는 데이터를 받았을 때 나옵니다. `GetText*` / `GetBytes*`는 버퍼를 쓰므로 이를 반환하지 않습니다. `ReceiveData`가 `false`를 반환하는 `DownloadHandlerScript`는 Unity 2022.3과 6000.0에서 `Success`로 끝나므로(6000.6부터는 `DataProcessingError`), 그런 핸들러는 실패 상태를 스스로 기록해야 합니다. `ConnectionError`는 리디렉션 초과("Redirect limit exceeded", 마지막 3xx 코드가 `ResponseCode`에 담김)도 포함합니다.
+- **JSON.** 공백만 있는 텍스트는 `""`처럼 `EmptyJson`입니다. 맨 앞의 바이트 순서 표시(U+FEFF) 하나는 무시됩니다: 본문이 UTF-8 BOM으로 시작하면 `downloadHandler.text`에 그대로 남고, `JsonUtility`는 이를 거부하기 때문입니다. `JsonUtility`가 생성할 수 없는 타입(`MonoBehaviour`나 `ScriptableObject` 같은 `UnityEngine.Object`, 추상 클래스, 인터페이스)은 어떤 텍스트든 `InvalidJson`입니다: 그 호출을 한 번 테스트하면 드러나는 버그이므로, 그런 테스트 없이 모든 `InvalidJson`을 손상된 파일로 취급하지 마세요. `JsonUtility`가 채우지 않는 타입(`int`, `List<T>`, `Dictionary<,>`)은 비어 있거나 기본값인 성공이고, 타입이 맞지 않는 멤버는 보고되지 않습니다(`int` 필드에 문자열이 오면 0): 내용은 `Ensure`나 `Bind`로 검증하세요.
+- **네임스페이스.** 여기 있는 모든 것(타입과 `ToResult` 확장 메서드)은 옵트인 네임스페이스 `NOPE.Runtime.UnityKit`에 있습니다. `NOPE.Runtime.Core.Result`와 `NOPE.Runtime.Core.Maybe`에는 새 확장 메서드가 추가되지 않습니다. 직접 만든 `ToResult(this UnityWebRequest)`는 계속 동작합니다: `NOPE.Runtime.UnityKit`을 import하지 않는 파일은 영향이 없고, 호출하는 코드 자신의 네임스페이스에 있는 헬퍼는 import하더라도 우선합니다. `NOPE.Runtime.UnityKit`과 그런 헬퍼가 있는 다른 네임스페이스를 함께 import한 파일에서는 CS0121이 납니다. 호출을 한정하거나 import 하나를 빼세요. 마지막 세그먼트가 `Unity`가 아니라 `UnityKit`이므로, 네임스페이스가 `NOPE.Runtime` 아래에 있는 코드에서도 `Unity.Collections`나 `Unity.Mathematics`가 그대로 해석됩니다.
+- **컴파일되는 곳.** 어댑터는 `NOPE.Runtime` 어셈블리에 포함됩니다(새 어셈블리 참조 없음). `NopeError`와 동기 어댑터에는 define이 필요 없고, 요청 메서드는 `NOPE_UNITASK`(`…UniTask`)와 `NOPE_AWAITABLE`(`…Awaitable`)용이 있습니다. 내장 모듈 `com.unity.modules.unitywebrequest`나 `com.unity.modules.jsonserialize`를 비활성화한 프로젝트도 그 어댑터 없이 컴파일됩니다.
+- **사용하지 않을 때의 비용.** 이 모듈들이 있는 모든 프로젝트에 컴파일되므로, 어댑터를 호출하지 않는 IL2CPP 빌드에도 들어갑니다: *Minimal* 관리 코드 스트리핑(Unity IL2CPP 기본값)에서 약 +50 KB, `NOPE_AWAITABLE`에서는 최대 약 +150 KB의 코드입니다(측정한 두 프로젝트에서 +83 KB와 +150 KB; macOS arm64, Unity 6000.0). *High* 스트리핑에서는 코드가 남지 않습니다: 어댑터가 있든 없든 `GameAssembly`의 크기가 바이트 단위까지 같습니다. 측정하지 않은 것: UniTask 버전, 그리고 iOS, Android, WebGL에서 *Strip Engine Code*가 제거하는 네이티브 엔진 모듈(`UnityWebRequest`, `JSONSerialize`). 해당 플랫폼의 빌드 지원이 설치되어 있지 않았습니다. 모듈이 활성화되어 있는 동안 `NOPE.Runtime`이 이 모듈들을 참조합니다.
+- **사용할 때의 비용.** 성공 경로에서 어댑터 자체의 할당은 없습니다: `ToResult`와 `NopeError`는 아무것도 할당하지 않고, 요청은 Unity가 그 요청에 할당하는 것만 할당합니다.
+
+설계와 전체 동작: [docs/design/09-unity-adapters.md](docs/design/09-unity-adapters.md), [동작 계약 13절](docs/testing/behavior-contract.md#13-unity-adapters-added-in-147).
+
+---
+
+## 분석기
+
+패키지에는 Roslyn 분석기 두 개가 들어 있습니다(`Runtime/Analyzers/NOPE.Analyzers.dll`). 따로 설치할 것은 없습니다. Unity가 `NOPE.Runtime`을 참조하는 어셈블리에서 분석기를 실행하며, Unity 2022.3, 6000.0, 6000.6, Unity 7 알파에서 로드됩니다. `NOPE.Runtime`은 자동으로 참조되므로, `Assembly-CSharp`와 `.asmdef`가 `NOPE.Runtime`을 참조하는 모든 어셈블리가 대상입니다. `NOPE.Runtime`을 참조하지 않는 어셈블리에서는 아무것도 보고하지 않고, DLL은 플레이어 빌드에 포함되지 않습니다.
+
+| 규칙 | 기본값 | 보고하는 것 |
+|---|---|---|
+| `NOPE001` | Warning | 문장이 `Result<T, E>`를 버려서 실패가 사라지는 경우. 결과가 `Task`, `ValueTask`, `UniTask`, `Awaitable` 안에 있어도, `await` 여부와 관계없이 보고합니다. |
+| `NOPE002` | 꺼짐 | `await`가 있는 `try` 블록 뒤에 `catch (Exception)` 또는 타입 없는 `catch`가 오는 경우. 작업을 취소하면 `OperationCanceledException`이 발생하는데, 이 catch가 그것을 일반 실패처럼 처리합니다. |
+
+```csharp
+Save(data);                         // NOPE001
+await SaveAsync(data);              // NOPE001
+store?.Save(data);                  // NOPE001
+button.onClick.AddListener(() => Save(data));   // NOPE001: 핸들러가 결과를 버림
+
+_ = Save(data);                     // 괜찮음: 버린다는 것을 명시
+return Save(data);                  // 괜찮음
+Log(Save(data));                    // 괜찮음: 인자로 전달
+Save(data).Match(ok => 1, e => 0);  // 괜찮음: 체인의 마지막 값이 Result가 아님
+
+try { await LoadAsync(token); }
+catch (Exception e) { return e.Message; }   // NOPE002: 취소된 로드가 실패로 바뀜
+
+try { await LoadAsync(token); }
+catch (Exception e) { throw new LoadException(e); }   // NOPE002: 호출자에게도 실패로 보임
+
+try { await LoadAsync(token); }
+catch (OperationCanceledException) { throw; }
+catch (Exception e) { return e.Message; }   // 괜찮음
+
+try { await LoadAsync(token); }
+catch (Exception e) when (!(e is OperationCanceledException)) { return e.Message; }   // 괜찮음
+
+try { await LoadAsync(token); }
+catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+catch (Exception e) { return e.Message; }   // 괜찮음: 여기서는 타임아웃을 일부러 실패로 다룸
+```
+
+**일부러 보고하지 않는 것.**
+
+- `NOPE001`: `_ = 호출`, 대입, `return`, 인자, 마지막 호출이 다른 값을 반환하는 체인(`Match`, `TryGetValue` 등). `mock.Verify(s => s.Save())`처럼 식 트리가 되는 람다: 그 자리에서는 아무것도 실행되지 않고, 식 트리 안에서는 `_ =`가 컴파일되지 않습니다. `Assert.Throws(() => Save())`처럼 NUnit이 테스트 대리자로 받는 람다.
+- `NOPE002`: `when` 필터가 있는 catch, 앞에 모든 `OperationCanceledException`을 받는 절이 있는 catch(필터 없는 `catch (OperationCanceledException)`, `catch (Exception e) when (e is OperationCanceledException)`, UniTask의 `when (e.IsOperationCanceledException())`), 앞에 `catch (OperationCanceledException) when (token.IsCancellationRequested)`처럼 `CancellationToken`을 보는 필터가 달린 절이 있는 catch(자기 취소와 타임아웃을 구별하는 흔한 방법), 다시 던지는 catch 블록(`throw;`, `throw e;`, `OperationCanceledException`을 던지는 경우, `ExceptionDispatchInfo.Capture(e).Throw()`, 블록 안의 `try`/`finally` 안에서 던지는 경우 포함), 취소를 확인하는 catch 블록(`OperationCanceledException`, `IsCancellationRequested`, `ThrowIfCancellationRequested`, UniTask의 `IsOperationCanceledException()`), 자체 `await`가 없거나 UniTask의 `SuppressCancellationThrow()`(취소를 값으로 돌려줌)만 await하는 `try` 블록, `catch (IOException)`처럼 더 좁은 catch.
+
+**알려진 한계.**
+
+- `NOPE001`은 태스크가 값 없는 태스크로 쓰이면 결과를 놓칩니다. `Task t = SaveAsync(); await t;`, 메서드 `Task Run() => SaveAsync();`, `Func<Task> f = () => SaveAsync();`, `await SaveUniTask().AsUniTask();`가 그렇습니다. 다른 값 안도 보지 않습니다. 튜플, 배열, `Task.WhenAll(...)`, `SuppressCancellationThrow()`, `Maybe<Result<T, E>>`가 그렇습니다. `Maybe<T>`와 다른 라이브러리의 결과 타입은 대상이 아닙니다.
+- `NOPE001`은 결과를 담은 태스크들에 대한 `await Task.WhenAny(a, b);`를 보고합니다. 그 문장이 먼저 끝난 태스크를 버리기 때문입니다. 태스크를 나중에 읽는다면 `_ = await Task.WhenAny(a, b);`로 쓰세요.
+- `NOPE002`는 모든 예외를 받는 catch만 봅니다. `catch (SystemException)`도 취소를 삼키지만 보고하지 않습니다. 조건은 판단하지 않습니다. `if (e is IOException) throw;`는 다시 던지는 것으로 칩니다. 토큰을 보는 필터는 믿습니다. `catch (OperationCanceledException) when (token.IsCancellationRequested)` 뒤에서는 다른 토큰의 취소가 보고 없이 모든 예외를 받는 catch에 도달합니다. 안쪽 `try`가 취소를 직접 처리해도 그 안의 `await`는 바깥 `try`의 `await`로 칩니다.
+
+**심각도.** `NOPE001`은 경고입니다. Unity 콘솔에 표시되며, 그것만으로는 컴파일을 멈추지 않습니다.
+
+> **프로젝트가 경고를 오류로 처리한다면, 결과를 무시한 곳에서 이제 컴파일이 실패합니다.** `csc.rsp`에 `-warnaserror+`가 있거나, `.globalconfig`가 모든 분석기 진단을 올리는 경우(`dotnet_analyzer_diagnostic.severity = error`)가 그렇습니다. 결과를 처리하거나, `_ =`로 버리거나, 한 줄로 규칙을 `Info`로 낮추세요.
+
+ruleset(`Assets/Default.ruleset`)에서는 `<Rule Id="NOPE001" Action="Info" />` 한 줄입니다.
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<RuleSet Name="NOPE" ToolsVersion="15.0">
+  <Rules AnalyzerId="NOPE.Analyzers" RuleNamespace="NOPE.Analyzers">
+    <Rule Id="NOPE001" Action="Info" />
+  </Rules>
+</RuleSet>
+```
+
+`.globalconfig`(`Assets/Default.globalconfig`)에서는 `dotnet_diagnostic.NOPE001.severity = suggestion` 한 줄입니다.
+
+```ini
+is_global = true
+dotnet_diagnostic.NOPE001.severity = suggestion
+```
+
+`.globalconfig` 줄은 Roslyn 3.11 이상의 컴파일러가 필요합니다. 그때부터 규칙을 지정한 줄이 `dotnet_analyzer_diagnostic.severity`보다 우선합니다. CI가 테스트하는 모든 Unity 버전에 해당 컴파일러가 들어 있습니다. Unity 2022.3.62f2와 6000.0.85f2는 Roslyn 4.3.1, 6000.6.12f1은 4.10.0, Unity 7 알파는 5.6.0입니다. Roslyn 3.8이나 3.9에서는 모든 분석기에 대한 줄이 우선하므로 무시한 결과가 계속 오류로 남습니다. 그 경우 ruleset 줄이나 `csc.rsp`의 `-nowarn:NOPE001`을 쓰세요. 이 둘과 `dotnet_analyzer_diagnostic.category-NOPE.severity`, 아래의 위치별 억제는 모든 컴파일러에서 동작합니다.
+
+`NOPE002`는 꺼져 있습니다. 켜면 `Assembly-CSharp`와 NOPE를 참조하는 모든 어셈블리에서 `await` 뒤의 `catch (Exception)`마다 보고하므로, 원하는 프로젝트만 켭니다. ruleset에서는 `<Rule Id="NOPE002" Action="Warning" />`, `.globalconfig`에서는 `dotnet_diagnostic.NOPE002.severity = warning`입니다. `NOPE002`를 이름으로 지정한 줄만 이 규칙을 켭니다. `-warnaserror+`, `dotnet_analyzer_diagnostic.severity`, `dotnet_analyzer_diagnostic.category-<이름>.severity`는 어떤 값이든 이 규칙을 켜지 않습니다.
+
+- `Assets/Default.ruleset`은 프로젝트의 모든 어셈블리에 적용됩니다. `.asmdef` 옆의 `.ruleset` 파일은 그 어셈블리에 적용되며, 그 어셈블리에서는 `Default.ruleset`을 대신합니다.
+- `Assets/Default.globalconfig`도 모든 어셈블리에 적용되며, `.asmdef` 옆의 `.globalconfig`가 그 어셈블리에서 이를 대신합니다. ruleset은 `.globalconfig`를 대신하지 않으므로, 한 규칙은 두 파일 중 한 곳에만 쓰세요.
+- `Action`은 `Error`, `Warning`, `Info`, `Hidden`, `None`(끔) 중 하나입니다. `.globalconfig`의 값은 `error`, `warning`, `suggestion`, `silent`, `none`입니다.
+- 두 규칙의 범주는 `NOPE`입니다. `dotnet_analyzer_diagnostic.category-NOPE.severity`는 `NOPE001`을 설정하고, 다른 범주에 대한 줄은 이 규칙들에 닿지 않습니다.
+- `-warnaserror+`로 컴파일하는 어셈블리에서는 같은 `csc.rsp`의 `-warnaserror-:NOPE001`이 `NOPE001`을 경고로 유지합니다. `-warnaserror+:NOPE002`는 규칙을 이름으로 지정하므로 `NOPE002`를 오류로 켭니다.
+
+**한 곳만 억제하기.** 해당 줄을 `#pragma warning disable NOPE001`로 감싸거나 멤버에 `[SuppressMessage("NOPE", "NOPE001")]`을 붙입니다. `csc.rsp`의 `-nowarn:NOPE001`은 그 어셈블리에서 규칙을 끕니다.
 
 ---
 
@@ -823,7 +1008,11 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 - 컬렉션에서의 **TryFind**, **TryFirst**, **TryLast**, **Choose**.
 - LINQ 연산자: **Select**, **SelectMany**, **Where**.
 
-> 전체 목록은 `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe`의 `.cs` 파일을 참조하세요.
+**Unity 어댑터** (`NOPE.Runtime.UnityKit`)
+- **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**, **Awaitable** 버전, **ToResult**.
+- **NopeJson**: **FromJson**, **FromJsonOverwrite**. 에러 타입 **NopeError** / **NopeErrorKind**.
+
+> 전체 목록은 `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`의 `.cs` 파일을 참조하세요.
 
 ---
 

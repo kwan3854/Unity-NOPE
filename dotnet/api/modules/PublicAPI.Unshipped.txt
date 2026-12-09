@@ -1,0 +1,5 @@
+NOPE.Runtime.UnityKit.NopeJson
+NOPE.Runtime.UnityKit.NopeWebRequest
+static NOPE.Runtime.UnityKit.NopeJson.FromJson<T>(string json) -> NOPE.Runtime.Core.Result.Result<T, NOPE.Runtime.UnityKit.NopeError>
+static NOPE.Runtime.UnityKit.NopeJson.FromJsonOverwrite<T>(string json, T objectToOverwrite) -> NOPE.Runtime.Core.Result.Result<T, NOPE.Runtime.UnityKit.NopeError>
+static NOPE.Runtime.UnityKit.NopeWebRequest.ToResult(this UnityEngine.Networking.UnityWebRequest request) -> NOPE.Runtime.Core.Result.Result<UnityEngine.Networking.UnityWebRequest, NOPE.Runtime.UnityKit.NopeError>

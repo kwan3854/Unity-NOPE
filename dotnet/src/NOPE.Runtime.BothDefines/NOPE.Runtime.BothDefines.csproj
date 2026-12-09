@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The package sources with NOPE_UNITASK and NOPE_AWAITABLE together (#46, #159), against the behavioral Awaitable
+    double: what tests/NOPE.BothDefines compiles the Unity test sources and the user-like call sites against.
+    The public API gate applies with the unitask and the awaitable files, as in the other builds.
+  -->
+  <PropertyGroup>
+    <NopeDefines>NOPE_UNITASK;NOPE_AWAITABLE</NopeDefines>
+    <NopeAwaitableProject>$(MSBuildThisFileDirectory)../UnityEngine.AwaitableDouble/UnityEngine.AwaitableDouble.csproj</NopeAwaitableProject>
+  </PropertyGroup>
+  <Import Project="../../build/NOPE.Runtime.targets" />
+</Project>

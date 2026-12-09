@@ -4,104 +4,129 @@ name: Package gate
 on:
   pull_request:
     branches: [develop, main]
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    # edited: a new base (develop -> main) must be judged again; a title or body edit runs it too (see below).
+    # labeled / unlabeled: the labels the checks read come from the API, so every label re-runs the gate.
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
     branches: [develop, main]
   workflow_dispatch:
 
+# What a run judges (#149). Checks belong to commits, not to PRs: in the merge box of a PR, the newest run of
+# this workflow on the PR's head commit replaces the runs before it, whichever PR or push started it. So a run
+# never judges only the PR of its event:
+# - the job `prs` asks the API for the open PRs into develop or main whose head is the run's commit, with their
+#   base and labels as they are now (the event's copy can be stale, or belong to a closed PR);
+# - each of the three required jobs judges every one of those PRs, each on a fresh merge into the current tip
+#   of its base, and fails if any of them fails; on push and workflow_dispatch, Package content and Release
+#   tooling also judge the commit itself;
+# - with no open PR on the commit, a pull_request run (an event on a closed PR) judges nothing: its jobs are
+#   skipped under other names, and as no open PR has that head, they hide nothing. On push and dispatch,
+#   Release rules is skipped the same way.
+# So an event on any PR (a label on a closed one, a base change, a title edit) either judges every open PR on
+# the commit again or leaves them all alone. Of the event, the run uses only the commit.
+# A title or body edit re-runs the gate too: a run that judged nothing would be the newest and hide the checks.
+# A job that does not run is skipped under another name, never under its required name: GitHub counts a skipped
+# job as passed (that is how #135 merged on the skip of a push run). GitHub does not evaluate the name of a
+# skipped job: its check run is named after the text of the expression. If it ever did, the name would be
+# "<job>: no open PR on this commit". Neither is a required name. If `prs` fails, the three jobs are skipped the
+# same way and the PRs on the commit wait for their required checks (fails closed).
+
 permissions:
   contents: read
+  pull-requests: read # the open PRs on the commit (job prs)
 
 concurrency:
-  group: package-gate-${{ github.event.pull_request.number || github.ref }}
+  # Every run on a commit judges the same PRs as they are when it starts, so a newer one replaces an older one.
+  group: package-gate-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
-  package-content:
-    # Every file/folder in Packages/Unity-NOPE has a .meta, no orphan .meta, no build artifacts,
-    # valid package.json (minimum Unity unchanged unless approved), and `npm pack` ships exactly
-    # the tracked files.
-    name: Package content (.meta, artifacts, package.json, npm pack)
+  prs:
+    name: Open PRs on this commit
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      prs: ${{ steps.list.outputs.prs }}
+      count: ${{ steps.list.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          pulls="$RUNNER_TEMP/pulls.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > "$pulls"
+          # The event's PR on its own as well, in case the list lags behind (a PR opened a moment ago).
+          if [ -n "$PR_NUMBER" ]; then gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" >> "$pulls"; fi
+          python3 .github/scripts/release.py gate-prs --head-sha "$HEAD_SHA" --repo "$GITHUB_REPOSITORY" \
+            --pulls "$pulls" --github-output "$GITHUB_OUTPUT"
+
+  package-content:
+    # Every file/folder in Packages/Unity-NOPE has a .meta, no orphan .meta, no build artifacts,
+    # valid package.json (minimum Unity unchanged unless approved: label breaking-change without
+    # needs-approval), and `npm pack` ships exactly the tracked files.
+    needs: prs
+    name: >-
+      ${{ (github.event_name != 'pull_request' || needs.prs.outputs.count != '0')
+      && 'Package content (.meta, artifacts, package.json, npm pack)' || 'Package content: no open PR on this commit' }}
+    if: >-
+      ${{ github.event_name != 'pull_request' || needs.prs.outputs.count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: package-check
         env:
-          BASE_REF: ${{ github.base_ref }}
-          # A raised minimum Unity version is allowed only with an approved breaking-change issue:
-          # label `breaking-change` present and `needs-approval` removed. Release PRs that bump to a
-          # new major version ship it without the label (release.py allows it for a major bump).
-          UNITY_CHANGE_APPROVED: >-
-            ${{ contains(github.event.pull_request.labels.*.name, 'breaking-change')
-                && !contains(github.event.pull_request.labels.*.name, 'needs-approval') }}
-        run: |
-          args=()
-          if [ -n "$BASE_REF" ]; then args+=(--base-ref "origin/$BASE_REF"); fi
-          if [ "$UNITY_CHANGE_APPROVED" = "true" ]; then args+=(--allow-unity-change); fi
-          python3 .github/scripts/release.py package-check "${args[@]}"
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PRS: ${{ needs.prs.outputs.prs }}
+        run: python3 .github/scripts/release.py gate --check package --event "$EVENT" --head-sha "$HEAD_SHA" --prs "$PRS"
 
   release-rules:
     # Into develop: version unchanged, and Runtime changes come with an [Unreleased] CHANGELOG entry.
     # Into main (release PR): from release/v<version>, version bumped, tag free, CHANGELOG section filled.
-    name: Release rules (CHANGELOG / version)
-    if: github.event_name == 'pull_request'
+    # Labels skip-changelog and released-changelog-edit relax them (as the API has them, see above).
+    needs: prs
+    name: >-
+      ${{ needs.prs.outputs.count != '0'
+      && 'Release rules (CHANGELOG / version)' || 'Release rules: no open PR on this commit' }}
+    if: >-
+      ${{ needs.prs.outputs.count != '0' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: pr-check
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_REF: ${{ github.head_ref }}
-          # A fork's branch named main or release/v* is not this repository's main or release branch.
-          FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
-          SKIP_CHANGELOG: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
-          # A deliberate edit of released CHANGELOG text (otherwise any change to a released section fails).
-          ALLOW_RELEASED_EDITS: ${{ contains(github.event.pull_request.labels.*.name, 'released-changelog-edit') }}
-        run: |
-          args=(--base-ref "origin/$BASE_REF" --target "$BASE_REF" --head-branch "$HEAD_REF")
-          if [ "$FROM_FORK" = "true" ]; then args+=(--from-fork); fi
-          if [ "$SKIP_CHANGELOG" = "true" ]; then args+=(--skip-changelog); fi
-          if [ "$ALLOW_RELEASED_EDITS" = "true" ]; then args+=(--allow-released-edits); fi
-          python3 .github/scripts/release.py pr-check "${args[@]}"
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PRS: ${{ needs.prs.outputs.prs }}
+        run: python3 .github/scripts/release.py gate --check rules --event "$EVENT" --head-sha "$HEAD_SHA" --prs "$PRS"
 
   release-tooling:
-    # Unit tests of the release tooling, plus a read-only dry run of every release step against
-    # the current tree. This job has no write permission, so it cannot create tags or releases.
-    name: Release tooling tests + dry run
+    # Unit tests of the release tooling, plus a read-only dry run of every release step (job summary).
+    # This job has no write permission, so it cannot create tags or releases.
+    needs: prs
+    name: >-
+      ${{ (github.event_name != 'pull_request' || needs.prs.outputs.count != '0')
+      && 'Release tooling tests + dry run' || 'Release tooling: no open PR on this commit' }}
+    if: >-
+      ${{ github.event_name != 'pull_request' || needs.prs.outputs.count != '0' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Unit tests
-        run: python3 .github/scripts/test_release.py
-      - name: Unity secrets helper tests (fake gh, sentinel values; no secrets involved)
-        run: scripts/ci/test-set-unity-secrets.sh
-      - name: Dry run (prepare auto + notes + publish plan)
-        run: |
-          {
-            echo "## Release dry run (read-only)"
-            echo
-            echo '```'
-            python3 .github/scripts/release.py publish-plan
-            python3 .github/scripts/release.py prepare --version auto --write || echo "(nothing to prepare)"
-            echo '```'
-            echo
-            echo "### Diff a release PR would contain"
-            echo '```diff'
-            git diff -- Packages/Unity-NOPE/package.json Packages/Unity-NOPE/CHANGELOG.md
-            echo '```'
-            v=$(python3 .github/scripts/release.py version)
-            if python3 .github/scripts/release.py notes --version "$v" > notes.md 2>/dev/null; then
-              echo "### Release notes for v$v"
-              cat notes.md
-            fi
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          git checkout -- Packages/Unity-NOPE
+      - name: Unit tests, Unity secrets helper tests, dry run (prepare auto + notes + publish plan)
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PRS: ${{ needs.prs.outputs.prs }}
+        run: python3 .github/scripts/release.py gate --check tooling --event "$EVENT" --head-sha "$HEAD_SHA" --prs "$PRS"

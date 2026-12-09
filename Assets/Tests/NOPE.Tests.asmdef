@@ -17,6 +17,17 @@
     "defineConstraints": [
         "UNITY_INCLUDE_TESTS"
     ],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.modules.unitywebrequest",
+            "expression": "",
+            "define": "NOPE_WEBREQUEST_SUPPORT"
+        },
+        {
+            "name": "com.unity.modules.jsonserialize",
+            "expression": "",
+            "define": "NOPE_JSONSERIALIZE_SUPPORT"
+        }
+    ],
     "noEngineReferences": false
 }

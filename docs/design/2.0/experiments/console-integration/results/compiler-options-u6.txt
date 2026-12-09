@@ -1,0 +1,165 @@
+# 6000.0.85f2 compiler options for the probe assemblies (2026-12-08)
+## Library/Bee/artifacts/200b0aEDbg.dag/Assembly-CSharp-Editor.rsp
+-define:DEBUG
+-define:UNITY_EDITOR
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aEDbg.dag/Assembly-CSharp.rsp
+-define:DEBUG
+-define:UNITY_EDITOR
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aEDbg.dag/ProbeLib.Assets.rsp
+-define:DEBUG
+-define:UNITY_EDITOR
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aEDbg.dag/ProbeLib.Cache.rsp
+-define:DEBUG
+-define:UNITY_EDITOR
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aEDbg.dag/ProbeLib.Embedded.rsp
+-define:DEBUG
+-define:UNITY_EDITOR
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aEDbg.dag/ProbeLib.File.Editor.rsp
+-define:DEBUG
+-define:UNITY_EDITOR
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aEDbg.dag/ProbeLib.File.rsp
+-define:DEBUG
+-define:UNITY_EDITOR
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aEDbg.dag/ProbeLib.Mapped.rsp
+-define:DEBUG
+-define:UNITY_EDITOR
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+-pathmap:<REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/=Assets/
+## Library/Bee/artifacts/200b0aEDbg.dag/Recipe.rsp
+-define:DEBUG
+-define:UNITY_EDITOR
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aP.dag/Assembly-CSharp.rsp
+-define:ENABLE_IL2CPP
+-langversion:9.0
+/deterministic
+/optimize+
+/debug:portable
+## Library/Bee/artifacts/200b0aP.dag/ProbeLib.Assets.rsp
+-define:ENABLE_IL2CPP
+-langversion:9.0
+/deterministic
+/optimize+
+/debug:portable
+## Library/Bee/artifacts/200b0aP.dag/ProbeLib.Cache.rsp
+-define:ENABLE_IL2CPP
+-langversion:9.0
+/deterministic
+/optimize+
+/debug:portable
+## Library/Bee/artifacts/200b0aP.dag/ProbeLib.Embedded.rsp
+-define:ENABLE_IL2CPP
+-langversion:9.0
+/deterministic
+/optimize+
+/debug:portable
+## Library/Bee/artifacts/200b0aP.dag/ProbeLib.File.rsp
+-define:ENABLE_IL2CPP
+-langversion:9.0
+/deterministic
+/optimize+
+/debug:portable
+## Library/Bee/artifacts/200b0aP.dag/ProbeLib.Mapped.rsp
+-define:ENABLE_IL2CPP
+-langversion:9.0
+/deterministic
+/optimize+
+/debug:portable
+-pathmap:<REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/=Assets/
+## Library/Bee/artifacts/200b0aP.dag/Recipe.rsp
+-define:ENABLE_IL2CPP
+-langversion:9.0
+/deterministic
+/optimize+
+/debug:portable
+## Library/Bee/artifacts/200b0aPDevDbg.dag/Assembly-CSharp.rsp
+-define:ENABLE_IL2CPP
+-define:DEVELOPMENT_BUILD
+-define:DEBUG
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aPDevDbg.dag/ProbeLib.Assets.rsp
+-define:ENABLE_IL2CPP
+-define:DEVELOPMENT_BUILD
+-define:DEBUG
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aPDevDbg.dag/ProbeLib.Cache.rsp
+-define:ENABLE_IL2CPP
+-define:DEVELOPMENT_BUILD
+-define:DEBUG
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aPDevDbg.dag/ProbeLib.Embedded.rsp
+-define:ENABLE_IL2CPP
+-define:DEVELOPMENT_BUILD
+-define:DEBUG
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aPDevDbg.dag/ProbeLib.File.rsp
+-define:ENABLE_IL2CPP
+-define:DEVELOPMENT_BUILD
+-define:DEBUG
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+## Library/Bee/artifacts/200b0aPDevDbg.dag/ProbeLib.Mapped.rsp
+-define:ENABLE_IL2CPP
+-define:DEVELOPMENT_BUILD
+-define:DEBUG
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable
+-pathmap:<REPO>/docs/design/2.0/experiments/console-integration/work/u6/Assets/=Assets/
+## Library/Bee/artifacts/200b0aPDevDbg.dag/Recipe.rsp
+-define:ENABLE_IL2CPP
+-define:DEVELOPMENT_BUILD
+-define:DEBUG
+-langversion:9.0
+/deterministic
+/optimize-
+/debug:portable

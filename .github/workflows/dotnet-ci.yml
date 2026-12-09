@@ -53,6 +53,21 @@ jobs:
         run: dotnet restore NOPE.sln --locked-mode
       - name: Build (warnings as errors, public API gate)
         run: dotnet build NOPE.sln -c Release --no-restore
+      - name: Analyzer DLL in the package equals this build, byte for byte
+        # Unity cannot build the analyzer, so Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll is
+        # committed (#146). The build above compiled the same project; a single differing byte fails, on
+        # every OS of the matrix. The second script is the one the Unity jobs use on their logs.
+        run: |
+          python3 -B ../.github/scripts/test_check_analyzer_binary.py
+          python3 -B ../.github/scripts/test_check_analyzer_probe.py
+          python3 -B ../.github/scripts/check_analyzer_binary.py --no-build
+      - name: Upload the rebuilt analyzer DLL (when the job fails)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analyzer-rebuilt-${{ matrix.os }}
+          path: dotnet/src/NOPE.Analyzers/bin/Release/netstandard2.0/NOPE.Analyzers.dll
+          if-no-files-found: ignore
       - name: Test (every test project in NOPE.sln; net8.0 + net9.0)
         # The whole solution, so a new test project writes a TRX (and fails the gate without a floor).
         # TestResults is emptied first: the gate must only see this run's results (#115 item 5).
@@ -66,6 +81,7 @@ jobs:
         # and check that NOPE.sln, the test projects on disk and the floors agree (#115 item 3).
         run: |
           python3 -B ../.github/scripts/test_check_test_counts.py
+          python3 -B ../.github/scripts/test_unity_compiler_arguments.py
           python3 -B ../.github/scripts/check_test_counts.py --floors tests/test-floors.json --solution NOPE.sln TestResults/*.trx
       - name: Upload test results
         if: always()
@@ -117,8 +133,10 @@ jobs:
 
   both-defines:
     # NOPE_UNITASK and NOPE_AWAITABLE together must keep compiling (#46). The package source has no
-    # ambiguous call with both backends visible; user code may need an explicit return type on
-    # async lambdas in that configuration (README, "Using both defines").
+    # ambiguous call with both backends visible; user code needs an explicit return type on an async
+    # lambda where both flavours apply (README, "Using both defines"). Since #159 the job also compiles
+    # what Unity compiles into its test assemblies with both defines, and the user-like call sites of
+    # Assets/Tests/BothDefines, whose ambiguous calls must fail with CS0121 and nothing else.
     name: Compile with NOPE_UNITASK + NOPE_AWAITABLE
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -135,3 +153,165 @@ jobs:
         run: |
           dotnet build src/NOPE.Runtime.Awaitable/NOPE.Runtime.Awaitable.csproj -c Release \
             "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE" -p:RestoreLockedMode=false
+      - name: Build the test sources and the user-like call sites with both defines (tests/NOPE.BothDefines)
+        # TestKit and Suite as they are, Suite/UnitySmoke with UNITY_5_3_OR_NEWER, Assets/Tests/BothDefines; against
+        # src/NOPE.Runtime.BothDefines. Every call site that compiles also pins the overload it binds to (#159).
+        run: dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release
+      - name: The ambiguous call sites fail with CS0121, and nothing else does
+        # NOPE_AMBIGUITY_PROBE compiles the calls marked "// expect CS0121": the build must fail (its exit code, not
+        # the log's wording, says so) with exactly those errors. English output and no terminal logger keep the log
+        # in the plain one-error-per-line form the checker reads; the log is printed when the check fails.
+        env:
+          DOTNET_CLI_UI_LANGUAGE: en
+        run: |
+          python3 -B ../.github/scripts/test_check_expected_errors.py
+          status=0
+          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore -tl:off \
+            -p:NopeAmbiguityProbe=true > ambiguity-probe.log 2>&1 || status=$?
+          if ! python3 -B ../.github/scripts/check_expected_errors.py --log ambiguity-probe.log \
+              --build-exit-code "$status" ../Assets/Tests/BothDefines/BothDefinesCallSites.cs; then
+            echo "::group::ambiguity-probe.log (dotnet build exited with $status)"
+            cat ambiguity-probe.log
+            echo "::endgroup::"
+            exit 1
+          fi
+
+  suite-gates:
+    # Gates 2 to 9 and 14 of docs/testing/test-architecture.md, section 10 (#73); docs/testing/README.md, "Gates".
+    # Gate 1 (the tests of the three builds) runs in build-test, and so does the analyzer half of gate 7
+    # (BannedApiAnalyzers, part of the build of the suite). Gates 10 and 11 run in the Unity jobs (unity-tests.yml).
+    # Mutation and coverage (gates 2 to 4) are measured only when the change touches the runtime, the tests,
+    # the tools or the baseline; the other gates take seconds and always run. A change that loosens a gate file
+    # (baseline.json, the lists, the floors) is the Ratchet workflow's (ratchet.yml), which reads labels.
+    # The name is short and stable on purpose: it is meant to become a required check, and renaming a required
+    # check leaves every open PR waiting for a context that never reports.
+    name: Suite gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read # gate 8 asks whether the issue a skipped test names is open
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # HEAD^1 is the base branch of a pull request (the checkout is the merge commit) and the
+          # previous commit of a push: what the change is compared with.
+          fetch-depth: 2
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - name: Restore (locked)
+        run: dotnet restore NOPE.sln --locked-mode
+      - name: Self-tests of the gate scripts
+        run: |
+          python3 -B ../.github/scripts/test_cs_source.py
+          python3 -B ../.github/scripts/test_check_ratchet.py
+          python3 -B ../.github/scripts/test_workflow_names.py
+          python3 -B ../.github/scripts/test_check_suite_sources.py
+          python3 -B ../.github/scripts/test_check_test_sets.py
+          python3 -B ../.github/scripts/test_check_baseline.py
+      - name: Gate 7, suite shape (no async test, no [UnityTest] outside UnitySmoke, no banned API, RS0030 stays on)
+        if: ${{ !cancelled() }}
+        run: python3 -B ../.github/scripts/check_suite_sources.py shape --root ..
+      - name: Gate 8, a skipped or explicit test names an open issue
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B ../.github/scripts/check_suite_sources.py skips --root ..
+      - name: Gates 2 to 4, nothing in the runtime hides code from Stryker or coverage (unless listed)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B ../.github/scripts/check_suite_sources.py exclusions --root ..
+      - name: Gate 14, .meta files under Assets/Tests
+        if: ${{ !cancelled() }}
+        run: python3 -B ../.github/scripts/check_suite_sources.py meta --root ..
+      - name: Gate 11, the smoke list names the [UnityTest]s of Suite/UnitySmoke
+        if: ${{ !cancelled() }}
+        run: python3 -B ../.github/scripts/check_unity_test_set.py sources --smoke tests/unity-smoke-tests.json --root ..
+      - name: Tests of the three builds (net9.0, NUnit XML for gate 6 and the summary)
+        id: tests
+        if: ${{ !cancelled() }}
+        # A failing test fails build-test; here it only must not hide the other gates. The XML must exist.
+        run: |
+          rm -rf TestResults
+          for project in NOPE.Tests NOPE.Tests.Awaitable NOPE.Tests.Plain; do
+            dotnet test "tests/$project" -c Release -f net9.0 --no-restore --logger "console;verbosity=minimal" \
+              -- "NUnit.TestOutputXml=$PWD/TestResults/nunit" || echo "::warning::$project has failing tests"
+            test -s "TestResults/nunit/$project.xml" || { echo "::error::no NUnit XML for $project"; exit 1; }
+          done
+      - name: Gate 5, public members without a test reference (docs/testing/not-yet-referenced.*.txt only shrink)
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        run: |
+          status=0
+          bin=tests/NOPE.Tests/bin/Release/net9.0
+          dotnet run -c Release --no-restore --project tools/ApiCoverage -- "$bin/NOPE.Runtime.dll" "$bin/NOPE.Tests.dll" \
+            --regions none,NOPE_UNITASK --not-yet-referenced ../docs/testing/not-yet-referenced.unitask.txt || status=1
+          bin=tests/NOPE.Tests.Awaitable/bin/Release/net9.0
+          dotnet run -c Release --no-restore --project tools/ApiCoverage -- "$bin/NOPE.Runtime.dll" "$bin/NOPE.Tests.Awaitable.dll" \
+            --regions NOPE_AWAITABLE --not-yet-referenced ../docs/testing/not-yet-referenced.awaitable.txt || status=1
+          exit $status
+      - name: Gate 6, flavor parity (every _UniTask_ suite test has an _Awaitable_ twin)
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        run: >-
+          python3 -B ../.github/scripts/check_flavor_parity.py --unitask TestResults/nunit/NOPE.Tests.xml
+          --awaitable TestResults/nunit/NOPE.Tests.Awaitable.xml --exceptions tests/flavor-parity-exceptions.txt
+      - name: What the change touches
+        id: changes
+        if: ${{ !cancelled() }}
+        # Mutation and coverage only when a pull request touches the runtime, the tests, the tools or the baseline.
+        run: python3 -B ../.github/scripts/suite_gates_scope.py --base HEAD^1 --event "$GITHUB_EVENT_NAME" --github-output "$GITHUB_OUTPUT"
+      - name: Measure mutation score and coverage (Stryker.NET once, coverlet five times, both builds)
+        id: measure
+        # Branch coverage of asynchronous code can vary between runs (#139; Maybe Select / SelectMany did until #70):
+        # the gate takes the highest of five runs, the baseline holds the lowest of its twenty.
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outputs.measure == 'true' }}
+        run: |
+          rm -rf artifacts/suite-gates
+          dotnet run -c Release --no-restore --project tools/Measure -- baseline --runs 5 --mutation-runs 1 --output artifacts/suite-gates/measured.json
+      - name: Gates 2 to 4, no runtime file and region below docs/testing/baseline.json; job summary
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outcome == 'success' }}
+        run: |
+          if [ "${{ steps.changes.outputs.measure }}" = true ]; then
+            input=(--measured artifacts/suite-gates/measured.json)
+          else
+            input=(--not-measured "${{ steps.changes.outputs.why }}")
+          fi
+          python3 -B ../.github/scripts/check_baseline.py --baseline ../docs/testing/baseline.json "${input[@]}" \
+            --summary "$GITHUB_STEP_SUMMARY" \
+            --tests "UniTask build=TestResults/nunit/NOPE.Tests.xml" \
+            --tests "Awaitable build (.NET double)=TestResults/nunit/NOPE.Tests.Awaitable.xml" \
+            --tests "No-define build=TestResults/nunit/NOPE.Tests.Plain.xml"
+      - name: Upload the measurement and the Stryker reports
+        if: ${{ always() && steps.measure.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-gates-measurement
+          path: |
+            dotnet/artifacts/suite-gates/
+            dotnet/artifacts/measure/mutation-*/reports/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Gate 9 canary, a seeded leak fails each .NET build (Suite/SeededLeak.cs)
+        # Last: it rebuilds the test projects with NOPE_SEEDED_LEAK. The fixture must fail each run, with the number
+        # of reports docs/testing/README.md gives (gate 9): a fixture that stopped listening would pass here.
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        run: |
+          status=0
+          for spec in NOPE.Tests:3 NOPE.Tests.Awaitable:2 NOPE.Tests.Plain:1; do
+            project=${spec%%:*}; reports=${spec##*:}
+            if dotnet test "tests/$project" -c Release -f net9.0 --no-restore -p:NopeSeededLeak=true \
+                 --filter "FullyQualifiedName~NOPE.Tests.Suite.SeededLeakTests" --logger "console;verbosity=normal" > "seeded-$project.log" 2>&1; then
+              echo "::error title=Gate 9 canary::$project passed with the seeded leak: the unobserved-exception fixture did not fail the run"
+              status=1
+            elif grep -qE "(^|[^0-9])$reports unobserved exception\(s\) reported during the run" "seeded-$project.log"; then
+              echo "$project: failed with $reports report(s), as it must"
+            else
+              echo "::error title=Gate 9 canary::$project failed, but not with $reports unobserved exception(s):"
+              tail -40 "seeded-$project.log"
+              status=1
+            fi
+          done
+          exit $status

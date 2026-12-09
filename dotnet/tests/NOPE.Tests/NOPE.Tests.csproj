@@ -3,8 +3,8 @@
     Runs the Unity test suite on CoreCLR, with NOPE_UNITASK:
       * the suite of docs/testing (Assets/Tests/TestKit, Assets/Tests/Suite), compiled as it is
         (build/NOPE.Suite.targets);
-      * the legacy tests (Assets/Tests/ResultTests, Assets/Tests/MaybeTests), until the area issues
-        of #52 have replaced them, and the regression tests of fixed issues (Assets/Tests/Regression).
+      * the regression tests of fixed issues (Assets/Tests/Regression); the legacy tests
+        (Assets/Tests/ResultTests, Assets/Tests/MaybeTests) were deleted by #65, #68, and #70.
 
     The legacy sources are shared with the Unity test assembly, not copied into the repo. Unity-only
     APIs are bridged in two ways (see Shims/ and build/UnityTestSources.targets):
@@ -20,7 +20,7 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RootNamespace>NOPE.Tests</RootNamespace>
-    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK;NOPE_WEBREQUEST_SUPPORT;NOPE_JSONSERIALIZE_SUPPORT</DefineConstants>
     <!-- The shared test sources follow Unity conventions; report their warnings, do not fail on them. -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
@@ -30,13 +30,18 @@
   <ItemGroup>
     <!-- Folders under Assets/Tests whose *.cs files are compiled into this project (all subfolders).
          Each one must contain at least one file, or the build fails (see build/UnityTestSources.targets). -->
-    <UnityTestFolder Include="ResultTests;MaybeTests;Regression" />
+    <UnityTestFolder Include="Regression" />
     <!-- Folders under Assets/Tests that are deliberately NOT compiled here. Every folder with *.cs files must
          be listed in one of the two lists, so a new test folder cannot be skipped silently.
          Runner: Unity test-runner infrastructure (UnityEngine, Editor APIs).
+         EditMode: Unity Editor EditMode tests (real Object.DestroyImmediate; UnityOnly).
          PerformanceBenchmarks: needs Unity.PerformanceTesting and the comparison libraries.
-         TestKit, Suite: compiled, but not through the rewriting step: build/NOPE.Suite.targets links them as they are. -->
-    <UnityTestFolderExcluded Include="Runner;PerformanceBenchmarks;TestKit;Suite" />
+         TestKit, Suite: compiled, but not through the rewriting step: build/NOPE.Suite.targets links them as they are.
+         AnalyzerProbe: code for the analyzers to report in Unity (#146) and Editor-only tests of the DLL's import.
+           The .NET analyzer tests analyze the probe sources (tests/NOPE.Analyzers.Tests/ProbeSourceTests.cs).
+         BothDefines: user-like call sites that compile only with NOPE_UNITASK and NOPE_AWAITABLE together (#159);
+           tests/NOPE.BothDefines compiles them. -->
+    <UnityTestFolderExcluded Include="Runner;EditMode;PerformanceBenchmarks;TestKit;Suite;AnalyzerProbe;BothDefines" />
   </ItemGroup>
 
   <ItemGroup>

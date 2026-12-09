@@ -1,0 +1,61 @@
+#	label	player-IL2CPP
+#	unity	6000.0.85f2
+#	isEditor	False
+#	backend(define)	IL2CPP
+#	Environment.Version	4.0.30319.17020
+#	FrameworkDescription	Mono Unity IL2CPP (Dec  8 2026 22:38:49)
+#	ProcessArchitecture	Arm64
+#	corlib	mscorlib 4.0.0.0
+#	AppContext.TargetFrameworkName	(null)
+#	probe assembly TargetFramework attribute	(none)
+#	probe assembly references	mscorlib 4.0.0.0
+#	defines seen by the probe assembly	NET_STANDARD_2_1 NET_STANDARD NETSTANDARD2_1 CSHARP_7_3_OR_NEWER ENABLE_IL2CPP
+#	RuntimeFeature.IsSupported(PortablePdb)	True
+#	RuntimeFeature.IsSupported(DefaultImplementationsOfInterfaces)	True
+#	RuntimeFeature.IsSupported(UnmanagedSignatureCallingConvention)	False
+#	RuntimeFeature.IsSupported(CovariantReturnsOfClasses)	False
+#	RuntimeFeature.IsSupported(VirtualStaticsInInterfaces)	False
+#	RuntimeFeature.IsSupported(NumericIntPtr)	False
+#	RuntimeFeature.IsSupported(ByRefFields)	False
+#	RuntimeFeature.IsSupported(ByRefLikeGenerics)	False
+#	RuntimeFeature.IsDynamicCodeSupported	False
+#	RuntimeFeature.IsDynamicCodeCompiled	False
+c09_function_pointers	ok
+c09_init_only	ok
+c09_module_initializer	ok
+c09_native_ints	ok
+c09_patterns	ok
+c09_records	ok
+c09_skip_locals_init	ok
+c09_static_lambda	ok
+c09_target_typed_new	ok
+c10_caller_argument_expression	ok
+c10_extended_property_patterns	ok
+c10_file_scoped_namespace	ok
+c10_global_using	ok
+c10_interpolated_string_handler	ok
+c10_lambda_natural_type	ok
+c10_parameterless_struct_ctor	ok
+c10_record_struct	ok
+c11_auto_default_struct	ok
+c11_list_patterns	ok
+c11_raw_string_literals	ok
+c11_ref_fields	ok
+c11_required_members	ok
+c11_scoped	ok
+c11_unsigned_shift_and_checked_ops	ok
+c11_utf8_literals	ok
+c12_experimental_attribute	ok
+c12_interceptors_burstns	FAIL call was not intercepted
+c13_overload_resolution_priority	FAIL attribute ignored, picked int
+rt_async_streams_disposable	ok
+rt_default_interface_methods	ok
+rt_is_reference_or_contains_references	ok
+rt_nullable_attributes	ok
+rt_span_apis	ok
+rt_valuetask	ok
+gate:LangProbe.GateU7	absent
+gate:LangProbe.GateVersionDefine	absent
+gate:LangProbe.GateIf	pre-7 branch (C# 14 branch skipped)
+#	summary	ok=32 notok=2
+#	done

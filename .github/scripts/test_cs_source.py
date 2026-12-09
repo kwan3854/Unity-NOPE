@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Unit tests for cs_source.py, the C# reader of gates 7 and 8. Run: python3 .github/scripts/test_cs_source.py"""
+import os
+import subprocess
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cs_source as cs  # noqa: E402
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+
+
+def members(text):
+    declarations, _ = cs.parse(text)
+    return {d.name: d for d in cs.walk(declarations) if d.kind == "member"}
+
+
+class LexerTests(unittest.TestCase):
+    def strings(self, text):
+        return [t.value for t in cs.all_tokens(cs.lex(text)[0]) if t.kind == "string"]
+
+    def test_string_literals(self):
+        # The value is the source text between the delimiters, without the holes (escapes are not decoded).
+        self.assertEqual(self.strings(r'a("x\"y"); b(@"p""q"); c($"r{d("s")}t"); e($@"{{u}}{f}""v");'),
+                         ['x\\"y', 'p""q', "rt", "s", '{{u}}""v'])
+
+    def test_interpolation_holes_are_code(self):
+        tokens = cs.lex('var s = $"{a,5:F2} and {b ? "y" : "n"} and {(c ? 1 : 2)}";')[0]
+        hole_idents = [t.text for t in cs.all_tokens(tokens) if t.kind == "ident"]
+        self.assertEqual(hole_idents, ["var", "s", "a", "b", "c"])
+
+    def test_raw_strings(self):
+        text = 'var a = """\n  x " "" y\n  """; var b = $$"""{{n}} {x} """; var c = """one " line"""; var d = 1;'
+        tokens = cs.all_tokens(cs.lex(text)[0])
+        self.assertEqual([t.text for t in tokens if t.kind == "ident"], ["var", "a", "var", "b", "n", "var", "c", "var", "d"])
+
+    def test_char_literals_and_comments(self):
+        code = cs.code_view("x('\"'); y('\\''); // z(\n/* w( */ v();")
+        self.assertEqual(code.split(), ["x('", "');", "y('", "');", "v();"])
+
+    def test_directives_are_trivia(self):
+        tokens, lexer = cs.lex("#if A\nint x;\n#else\nlong x;\n#endif\n  #pragma warning disable X\nint y;")
+        self.assertEqual([t.text for t in tokens], ["int", "x", ";", "long", "x", ";", "int", "y", ";"])
+        self.assertEqual(lexer.line(tokens[-1].start), 7)
+
+    def test_what_it_cannot_read_raises_with_the_line(self):
+        for text, line in (('a();\nvar s = "x;\nb();', 2), ("a(\n]", 2), ("{\n{\n}", 1), ("a ` b", 1),
+                           ('var s = $"{a";', 1), ('var s = """x"";', 1), ("char c = 'ab';", 1)):
+            with self.subTest(text=text), self.assertRaises(cs.CsSyntaxError) as e:
+                cs.lex(text)
+            self.assertEqual(e.exception.line, line, text)
+
+
+class ParserTests(unittest.TestCase):
+    def test_declarations_and_their_shapes(self):
+        found = members("""
+using System;
+using static NUnit.Framework.Assert;
+namespace N;
+[assembly: System.Reflection.AssemblyMetadata("a", "b")]
+public sealed partial class T<TValue> : Base, IFace where TValue : class
+{
+    public T(int a) : base(a) { }
+    public int P { get; set; } = 3;
+    public int Q => 1;
+    private readonly int[] f = { 1, 2 };
+    public event Action E;
+    public static T<TValue> operator +(T<TValue> a, T<TValue> b) => a;
+    [Test, Category("x")]
+    public async global::System.Threading.Tasks.Task<(int, string)> M<TOther>(TOther o) where TOther : struct
+    {
+        void Local() { }
+        Local();
+        await Task.Yield();
+    }
+    public System.Collections.Generic.IEnumerable<int> Iter() { yield break; }
+    enum Kind { A = 1, B }
+    public record R(int X);
+    public struct S { public void Inner() { } }
+}
+""")
+        self.assertIn("M", found)
+        m = found["M"]
+        self.assertTrue(m.is_method)
+        self.assertEqual(m.modifiers, ["public", "async"])
+        self.assertEqual("".join(t.text for t in m.return_type), "global::System.Threading.Tasks.Task<(int,string)>")
+        self.assertEqual([a.name for a in m.attributes], ["Test", "Category"])
+        self.assertTrue(found["Iter"].is_method)
+        self.assertTrue(found["Inner"].is_method)
+        self.assertNotIn("Local", found)  # bodies are delimited, not parsed
+        self.assertFalse(found.get("P") is not None and found["P"].is_method)
+
+    def test_attribute_targets_names_and_arguments(self):
+        declarations, _ = cs.parse("""
+class C
+{
+    [method: NUnit.Framework.TestAttribute]
+    [global::NUnit.Framework.TestCase(new[] { 1, 2 }, "a]", Ignore = "x #1", Explicit = false)]
+    [return: NotNull]
+    public int M(int[] a, string b) => 0;
+}
+""")
+        m = [d for d in cs.walk(declarations) if d.name == "M"][0]
+        self.assertEqual([(a.target, a.name) for a in m.attributes],
+                         [("method", "Test"), (None, "TestCase"), ("return", "NotNull")])
+        args = m.attributes[1].args
+        self.assertEqual([name for name, _ in args], [None, None, "Ignore", "Explicit"])
+        self.assertEqual(cs.string_text(args[2][1]), "x #1")
+        self.assertEqual([t.text for t in args[3][1]], ["false"])
+
+    def test_a_directive_between_an_attribute_and_its_method(self):
+        found = members("class C {\n[Test]\n#if A\n#pragma warning disable CS1998\npublic async Task M() { }\n#endif\n}")
+        self.assertEqual([a.name for a in found["M"].attributes], ["Test"])
+
+    def test_full_names_of_members(self):
+        text = """
+namespace A.B
+{
+    public sealed class Outer
+    {
+        [UnityTest] public IEnumerator M() { yield break; }
+        private sealed class Inner { public void N() { } }
+    }
+    public record class R(int X) { public void P() { } }
+}
+namespace C { namespace D { struct S { void Q() { } } } }
+"""
+        declarations, _ = cs.parse(text)
+        names = sorted("{}.{}".format(holder, d.name) for d, holder in cs.qualified(declarations) if d.is_method)
+        self.assertEqual(names, ["A.B.Outer+Inner.N", "A.B.Outer.M", "A.B.R.P", "C.D.S.Q"])
+        declarations, _ = cs.parse("namespace E.F;\nclass G { void H() { } }")
+        self.assertEqual([(h, d.name) for d, h in cs.qualified(declarations)], [("E.F.G", "H")])
+
+    def test_what_it_cannot_read_raises(self):
+        for text in ("class C { void M() { } } }", "class C { [Test public void M() { } }",
+                     "class C { void M() { }", "namespace N { class C { } "):
+            with self.subTest(text=text), self.assertRaises(cs.CsSyntaxError):
+                cs.parse(text)
+
+    def test_every_source_the_gates_read_parses(self):
+        # The gates fail on a source they cannot read; this names the file here first.
+        out = subprocess.run(["git", "-C", ROOT, "ls-files", "-z", "--", "Assets/Tests/", "dotnet/tests/", "dotnet/tools/"],
+                             check=True, capture_output=True).stdout.decode("utf-8")
+        files = [p for p in out.split("\0") if p.endswith(".cs")]
+        self.assertGreater(len(files), 100)
+        for rel in files:
+            with open(os.path.join(ROOT, rel), encoding="utf-8-sig") as fh:
+                text = fh.read()
+            with self.subTest(file=rel):
+                cs.parse(text)
+                cs.code_view(text)
+
+
+if __name__ == "__main__":
+    unittest.main()

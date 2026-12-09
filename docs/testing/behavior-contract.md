@@ -24,7 +24,7 @@ The `sync ≡ async` matrix described in [test-architecture.md](test-architectur
 | canceled | The call returns a task; awaiting the task throws `OperationCanceledException` |
 | completes synchronously | The returned task is already completed when the call returns |
 
-Public surface: 81 members without defines, plus 121 members per flavor (59 on `Result`, 62 on `Maybe`). The 121 signatures of the two flavors are identical after replacing the task type; only parameter names differ (see §9).
+Public surface: 84 members without defines, plus 122 members per flavor (59 on `Result`, 63 on `Maybe`). The 122 signatures of the two flavors are identical after replacing the task type; only parameter names differ (see §9). The Unity adapters (#147, §12) add 12 members without a flavor define (`NopeError` 9, `NopeJson` 2, `ToResult`) and 3 per flavor, plus the enum `NopeErrorKind`.
 
 ## 2. Types
 
@@ -48,6 +48,7 @@ Public surface: 81 members without defines, plus 121 members per flavor (59 on `
 | Member | Behavior |
 |---|---|
 | `From(value)`, implicit `T → Maybe` | `None` when `value` is `null` (also for `Nullable<T>`); otherwise a value. The check is a reference check: a destroyed `UnityEngine.Object` is not `null` here, so `From(destroyedObject)` has a value (#41, #62). |
+| `FromAlive(value)` | `None` when `value` is `null` (also for `Nullable<T>`) or, under `UNITY_5_3_OR_NEWER`, a destroyed `UnityEngine.Object` (concrete `UnityEngine.Object`, interface, or `object`); otherwise `From(value)`. Checks liveness with `is UnityEngine.Object o && o == null` without calling a non-Unity type's `Equals(null)`. Because it returns `None` for a destroyed object, equality and hash on the returned `Maybe<T>` follow liveness; existing `Maybe<T>` equality does not change (#148). |
 | `None`, `default(Maybe<T>)` | No value. |
 | `HasValue`, `HasNoValue` | Complementary. |
 | `Value` | The value; on `None` throws `InvalidOperationException("No value in Maybe.")`. |
@@ -159,6 +160,7 @@ Overload resolution: two to five arguments of the same type bind to the fixed-ar
 | `Bind(binder)` | has value | `Value` | what `binder` returns | `None` | 3 |
 | `SelectMany(binder, resultSelector)` | has value; `resultSelector` only when the binder returned a value | `Value`; then `(Value, intermediate)` | `Maybe.From(resultSelector(value, intermediate))` | `None` | 7 |
 | `Where(predicate)` | has value | `Value` | the receiver if `true`, else `None` | `None` | 3 |
+| `WhereAlive()` | – | – | the receiver if alive (under `UNITY_5_3_OR_NEWER`, not a destroyed `UnityEngine.Object`), else `None` | `None` | 1 |
 | `Tap(action)`, `Execute(action)` | has value | `Value` | the receiver | the receiver | 3 each |
 | `ExecuteNoValue(action)` | no value | nothing | the receiver | the receiver | 3 |
 | `Match(onValue, onNone)` | always, exactly one of the two | `Value` or nothing | what the callback returns | – | 7 |
@@ -171,6 +173,7 @@ Overload resolution: two to five arguments of the same type bind to the fixed-ar
 | `GetValueOrDefault(defaultValue = default)` | – | – | the value | `defaultValue` | 1 |
 | `GetValueOrThrow(customException = null)` | – | – | the value | throws `customException` (the given instance) or `InvalidOperationException("No value present in Maybe.")` | 1 |
 | `TryGetValue(out value)` | – | – | `true` + value | `false` + `default` | 0 |
+| `TryGetAlive(out value)` | – | – | `true` + value if alive (under `UNITY_5_3_OR_NEWER`, not a destroyed `UnityEngine.Object`), else `false` + `default` | `false` + `default` | 0 |
 
 Notes:
 
@@ -178,12 +181,13 @@ Notes:
 - `Or` exists only with a task receiver in its asynchronous form (no task fallback). `ToResult`, `GetValueOrDefault` and `GetValueOrThrow` have one asynchronous overload each (task receiver). `GetValueOrThrow` on a task of `None` gives a faulted task.
 - The message of `GetValueOrThrow` ("No value present in Maybe.") differs from the message of `Value` ("No value in Maybe.") (#62).
 - `Select` and `SelectMany` exist for LINQ query syntax; `Select` is `Map`.
+- `FromAlive` (`NOPE.Runtime.Core.Maybe.Maybe<T>.FromAlive`) and the opt-in extensions `WhereAlive` and `TryGetAlive` (`NOPE.Runtime.UnityKit.MaybeAliveExtensions`, #148) check Unity object liveness at each call without caching, covering `T : UnityEngine.Object`, interface-typed values, and `object` via `is UnityEngine.Object o && o == null` without calling user `Equals(null)` overrides. Outside Unity (`!UNITY_5_3_OR_NEWER`), every non-null value is alive. In Unity, call them on the main thread when holding a `UnityEngine.Object` (in the Unity Editor, seen on 6000.0 and 6000.3, Unity's `== null` throws `InvalidOperationException` off the main thread for destroyed non-script objects such as `GameObject` or `Transform`). `WhereAlive` has one asynchronous overload per flavor (task receiver; follows A1–A6, propagating faults and `OperationCanceledException` unchanged and running on the completing thread without switching threads). Under `WhereAlive()` and `FromAlive()`, equality and hash follow liveness because a destroyed object yields `Maybe<T>.None`; existing `Maybe<T>` equality (`Equals`, `==`, `!=`, `GetHashCode`) is unchanged.
 
 ## 7. Collections
 
 | Method | Behavior |
 |---|---|
-| `Choose()` / `Choose(selector)` on `IEnumerable<Maybe<T>>` | The values (or `selector(value)`) of the items that have one, in order. **Changed in 1.4.2 by #61:** the arguments are validated at the call: `ArgumentNullException` for `source`, then `selector`, is thrown by `Choose` itself, before anything is enumerated (before: by the first `MoveNext`). ⚠ Enumeration stays **lazy**: nothing is read and no selector runs until the result is enumerated, and the source is read and the selector runs again on every enumeration (unchanged). |
+| `Choose()` / `Choose(selector)` on `IEnumerable<Maybe<T>>` | The values (or `selector(value)`) of the items that have one, in order. **Changed in 1.5.0 by #61:** the arguments are validated at the call: `ArgumentNullException` for `source`, then `selector`, is thrown by `Choose` itself, before anything is enumerated (before: by the first `MoveNext`). ⚠ Enumeration stays **lazy**: nothing is read and no selector runs until the result is enumerated, and the source is read and the selector runs again on every enumeration (unchanged). |
 | `Choose` asynchronous (4 overloads) | `async`, **eager**: the whole sequence is processed before the task completes and the result is a `List<T>`. Asynchronous selectors are awaited one item at a time, in order. Argument checks surface as a faulted task. |
 | `TryFirst()` / `TryLast()` | `Maybe.From(first)` / `Maybe.From(last)`; `None` for an empty sequence. ⚠ A `null` item gives `None`, so "empty" and "the item is `null`" are indistinguishable (#62). `TryFirst()` reads only the first item; `TryLast()` enumerates everything. |
 | `TryFirst(predicate)` | `Maybe.From` of the first item the predicate accepts; the search stops there (⚠ also when that item is `null`, which gives `None`). |
@@ -191,7 +195,7 @@ Notes:
 | `TryFirst` / `TryLast` asynchronous (4 overloads each) | `async`; asynchronous predicates are awaited one item at a time, in order, with the same stop rule. |
 | `TryFind(key)` on `IDictionary<TKey,TValue>` | `Maybe.From(value)` when the key exists, else `None`. A key that maps to `null` gives `None`. A `null` key throws whatever the dictionary throws. One asynchronous overload (task of dictionary). |
 
-Argument validation (collections only): the synchronous `TryFirst`, `TryLast`, `TryFind` and (since 1.4.2, #61) `Choose` throw `ArgumentNullException` immediately, with the parameter name (`source`, `predicate`, `selector`, `dict`). The asynchronous overloads deliver it as a faulted task. **Changed in 1.4.2 by #51:** when the awaited collection is `null`, `ParamName` is the parameter's name, `asyncSource` / `asyncDict`, and the message is "The awaited sequence was null." / "The awaited dictionary was null." (before: `ParamName` `source` / `dict`, the local variable, with the default message).
+Argument validation (collections only): the synchronous `TryFirst`, `TryLast`, `TryFind` and (since 1.5.0, #61) `Choose` throw `ArgumentNullException` immediately, with the parameter name (`source`, `predicate`, `selector`, `dict`). The asynchronous overloads deliver it as a faulted task. **Changed in 1.5.0 by #51:** when the awaited collection is `null`, `ParamName` is the parameter's name, `asyncSource` / `asyncDict`, and the message is "The awaited sequence was null." / "The awaited dictionary was null." (before: `ParamName` `source` / `dict`, the local variable, with the default message).
 
 ## 8. Explicit exceptions to the shared rules
 
@@ -201,8 +205,8 @@ Argument validation (collections only): the synchronous `TryFirst`, `TryLast`, `
 | X2 | The `Safe` family and `Result.Of` convert cancellation into a failure (§5). | ⚠ #59 |
 | X3 | Input tasks that are never awaited: the fallback task of `Or(…, task)` when the receiver is a success (and, for `Or(task, task)`, when the receiver is faulted or canceled); every task after the first failure, fault or cancellation in asynchronous `Combine` / `CombineValues`. Such a task is neither awaited nor observed: a fault in it is never observed, and a pooled UniTask source is never returned to its pool. 1.x keeps this. Observing it is not result-neutral, because observing a `UniTask.Defer` task starts its factory, which 1.4.1 never runs; see #60. For a lazy fallback, use `OrElse(func)`, which invokes the function only when it is needed. | ⚠ #60 (2.0 design) |
 | X4 | `Maybe.Map` / `Select` / `SelectMany` / `Or(T)` / `TryFirst` / `TryLast` / `TryFind` turn `null` into `None`. | ⚠ #62 |
-| X5 | Synchronous `Choose` is lazy (selector re-run per enumeration); asynchronous `Choose` is eager. The deferred argument checks are gone: **resolved in 1.4.2 by #61** (validated at the call). The lazy / eager difference itself stays; it is a separate design question (#62). | ⚠ #61 (argument checks resolved) |
-| X6 | ~~`ArgumentNullException.ParamName` of the asynchronous collection overloads names a local variable.~~ **Resolved in 1.4.2 by #51**: it names the parameter (`asyncSource`, `asyncDict`). | #51 (resolved) |
+| X5 | Synchronous `Choose` is lazy (selector re-run per enumeration); asynchronous `Choose` is eager. The deferred argument checks are gone: **resolved in 1.5.0 by #61** (validated at the call). The lazy / eager difference itself stays; it is a separate design question (#62). | ⚠ #61 (argument checks resolved) |
+| X6 | ~~`ArgumentNullException.ParamName` of the asynchronous collection overloads names a local variable.~~ **Resolved in 1.5.0 by #51**: it names the parameter (`asyncSource`, `asyncDict`). | #51 (resolved) |
 | X7 | UniTask flavor only: the **instance** of an `OperationCanceledException` is replaced when the `async` method ends before its first suspension. Details below. | ⚠ #78 |
 
 ### X7 in detail
@@ -235,7 +239,7 @@ Verified by `X7_Cancellation_UniTask_TheInstanceIsReplaced_UnlessTheMethodHasSus
 
 - Behavior: X1 and X7.
 - Parameter names: 32 of the 121 asynchronous signatures use different parameter names, so named arguments are not portable between flavors: `selectorAsync` / `selectorAwaitable`, `binderAsync` / `binderAwaitable`, `resultSelectorAsync` / `resultSelectorAwaitable`, `predicateAsync` / `predicateAwaitable`, `actionAsync` / `actionAwaitable`, `onSuccessAsync` / `onSuccessAwaitable`, `onFailureAsync` / `onFailureAwaitable`, `conditionAsync` / `conditionAwaitable`, `errorSelectorAsync` / `errorSelectorAwaitable`, `asyncFunc` / `awaitedFunc` (#62).
-- **Changed in 1.4.2 by #46.** Before: both defines together do not compile (8 × CS0121 inside `MapSafe` / `BindSafe`). After: the package compiles with both defines; the behavior of every overload is unchanged (the single-define assemblies have identical IL). With both defines, an `async` lambda in user code is ambiguous (CS0121) when no other argument picks the backend, and then needs an explicit return type (§10). With `NOPE_AWAITABLE` alone the runtime compiles, the legacy tests and the sample do not (#55).
+- **Changed in 1.5.0 by #46.** Before: both defines together do not compile (8 × CS0121 inside `MapSafe` / `BindSafe`). After: the package compiles with both defines; the behavior of every overload is unchanged (the single-define assemblies have identical IL). With both defines, an `async` lambda in user code is ambiguous (CS0121) when no other argument picks the backend, and then needs an explicit return type (§10). With `NOPE_AWAITABLE` alone the runtime compiles, the legacy tests and the sample do not (#55).
 - An `Awaitable` may be awaited once and is pooled afterwards. The library awaits each input at most once (A5), so this never shows; a test must not touch an `Awaitable` after handing it over.
 
 ## 10. Overload resolution notes
@@ -245,18 +249,87 @@ These are compile-time properties of the 1.4.1 signatures, recorded because test
 - A lambda whose body only throws (`x => throw …`) and a `null` literal are ambiguous between the synchronous and the task-returning overload of the same method (CS0121, or CS0411 when type arguments are inferred). Pass a typed delegate.
 - `Result<T, T>` cannot use the implicit conversions (CS0457).
 - `Combine` / `CombineValues` with two to five arguments of one type bind to the fixed-arity overloads (§5).
-- With both `NOPE_UNITASK` and `NOPE_AWAITABLE` defined (supported since 1.4.2, #46), an `async` lambda converts equally well to `Func<…, UniTask<T>>` and `Func<…, Awaitable<T>>`. It is ambiguous (CS0121) exactly when no other argument picks the backend: an overload whose receiver is a plain `Result<T,E>` / `Maybe<T>` (for example `Map`, `Bind`, `Match`), a plain `IEnumerable<T>` / `IEnumerable<Maybe<T>>` source (`TryFirst` / `TryLast` with an async predicate, `Choose` with an async selector), and the static factories `Result.Of`, `Result.SuccessIf`, `Result.FailureIf`. With a task receiver (`UniTask<…>` or `Awaitable<…>`) only that backend's overloads apply, so an `async` lambda compiles (`UniTask<Result<int,string>>.Map(async x => …)` binds to the UniTask overload). A non-`async` lambda that returns a task, a method group or a typed delegate always resolves.
+- With both `NOPE_UNITASK` and `NOPE_AWAITABLE` defined (supported since 1.5.0, #46), an `async` lambda converts equally well to `Func<…, UniTask<T>>` and `Func<…, Awaitable<T>>`. It is ambiguous (CS0121) exactly when no other argument picks the backend: an overload whose receiver is a plain `Result<T,E>` / `Maybe<T>` (for example `Map`, `Bind`, `Match`), a plain `IEnumerable<T>` / `IEnumerable<Maybe<T>>` source (`TryFirst` / `TryLast` with an async predicate, `Choose` with an async selector), and the static factories `Result.Of`, `Result.SuccessIf`, `Result.FailureIf`. With a task receiver (`UniTask<…>` or `Awaitable<…>`) only that backend's overloads apply, so an `async` lambda compiles (`UniTask<Result<int,string>>.Map(async x => …)` binds to the UniTask overload). A non-`async` lambda that returns a task, a method group or a typed delegate always resolves.
 
 ## 11. Issues that decide the marked behaviors
 
 | Issue | Behavior | Labels |
 |---|---|---|
-| #46 | Both defines together do not compile (changed in 1.4.2: compiles) | `bug` |
-| #51 | `ParamName` of asynchronous collection overloads (resolved in 1.4.2) | `bug` |
+| #46 | Both defines together do not compile (changed in 1.5.0: compiles) | `bug` |
+| #51 | `ParamName` of asynchronous collection overloads (resolved in 1.5.0) | `bug` |
 | #55 | `NOPE_AWAITABLE` alone: tests and sample do not compile | `bug` |
 | #58 | UniTask `OrElse` with a synchronous receiver throws synchronously; the `Awaitable` twin returns a faulted task | `bug`, `breaking-change`, `needs-approval` |
 | #59 | Cancellation is converted into a failure by `Result.Of`, `MapSafe`, `BindSafe`, `TapSafe` | `breaking-change`, `needs-approval` |
 | #60 | `Or` / asynchronous `Combine` leave input tasks un-awaited | `bug` |
-| #61 | Synchronous `Choose` validates lazily and differs from the eager asynchronous `Choose` (argument checks at the call since 1.4.2; lazy / eager difference unchanged) | `bug` |
+| #61 | Synchronous `Choose` validates lazily and differs from the eager asynchronous `Choose` (argument checks at the call since 1.5.0; lazy / eager difference unchanged) | `bug` |
 | #62 | Inventory of API and behavior quirks pinned by this contract (null → `None`, messages, parameter names, generic parameter order, `Unit`, `ToString`) | `design`, `breaking-change`, `needs-approval` |
 | #78 | UniTask flavor: a thrown `OperationCanceledException` is replaced by a new instance unless the method has suspended; `MapSafe` / `BindSafe` hand a copy to the handler | `bug`, `breaking-change`, `needs-approval` |
+
+## 12. Analyzers (added by #146)
+
+The package ships `Runtime/Analyzers/NOPE.Analyzers.dll` with two diagnostics. They are not members of the runtime API, so they have no row in §2 to §7; these sentences are their contract. Each one is asserted by a test in `dotnet/tests/NOPE.Analyzers.Tests`, which runs the shipped assembly on the three compilers Unity brings (Roslyn 3.8.0, 4.3.1, 5.6.0). The ones marked **U** are also asserted in Unity by the probe assemblies in `Assets/Tests/AnalyzerProbe` (compile log and EditMode tests).
+
+### Both rules
+
+- **AN1. Reach.** A rule reports only in a compilation that references an assembly named `NOPE.Runtime` (case-sensitive) that declares `NOPE.Runtime.Core.Result.Result<T, E>`. Everywhere else it registers no action and reports nothing: an assembly without that reference, `NOPE.Runtime` itself, an assembly that only references a referencer, and a compilation that declares a type of the same full name itself. **U**
+- **AN2. Defaults.** Both rules are in the category `NOPE`. `NOPE001` is a `Warning` and enabled: the compiler prints it, and it is an error under `-warnaserror+`, and under a global config that raises every analyzer diagnostic (`dotnet_analyzer_diagnostic.severity`) or the category `NOPE`. **U** `NOPE002` is `Info` and not enabled: it reports nothing until a setting names it, and then at the severity that setting gives. `-warnaserror+`, `dotnet_analyzer_diagnostic.severity` and `dotnet_analyzer_diagnostic.category-<name>.severity` do not name it and leave it off; a ruleset `<Rule Id="NOPE002" …>`, `dotnet_diagnostic.NOPE002.severity` and `-warnaserror+:NOPE002` do. **U** A line for the category `Reliability` reaches neither rule. **U**
+- **AN2a. Set per rule.** A ruleset or a global config that names a rule sets its severity: lowered to `Info`, `NOPE001` prints nothing and is no error under `-warnaserror+` **U**; a line that names `NOPE001` wins over a line for every analyzer diagnostic; `-warnaserror-:NOPE001` keeps it a warning under `-warnaserror+`; `-nowarn` and the action `None` remove a rule's findings. Turned on as a warning, `NOPE002` is an error under `-warnaserror+`; turned on at `Info`, it is not.
+- **AN3. Suppression.** `#pragma warning disable` and `[SuppressMessage]` suppress a finding, also one that would be an error. **U** Generated code is not analyzed.
+- **AN4. Load.** The assembly references Microsoft.CodeAnalysis 3.8.0, `System.Collections.Immutable` and `netstandard`, nothing else; its analyzers run concurrently.
+- **AN5. Code with errors.** The rules run on code that does not compile and do not throw there. A name that does not resolve is never taken for the type it is spelled like (`Task`, `Exception` without their `using`), and a statement next to an error, or one that lacks its semicolon, is reported as usual.
+
+### `NOPE001`: a result is ignored
+
+- **AN6. Reported** when an expression statement is a call, an `await` or a `?.` call whose value is a `Result<T, E>`, or a `Task<…>`, `ValueTask<…>`, `UniTask<…>` or `Awaitable<…>` of one, nested to any depth; also through `Nullable<…>` and through what `ConfigureAwait` returns, awaited or not, and through any awaitable whose `await` yields one. The callee does not matter (method, interface member, delegate, local function, extension method in a chain), and neither does the place of the statement: an expression-bodied `void` member, a lambda converted to a delegate without a return value (`onClick.AddListener(() => Save())`), a top-level statement, a constructor, an accessor. **U**
+- **AN7. Place and message.** The finding covers the dropped expression, without the semicolon. The message names the constructed result type and the member the value came from (`await SaveAsync().ConfigureAwait(false)` names `SaveAsync`).
+- **AN8. Not reported:** `_ = call`; an assignment; a `return`; an argument; a chain whose last call returns something that is not a result (`Match`, `TryGetValue`); a lambda that returns the result; `Forget()` on a `UniTask`. **U**
+- **AN8a. Not reported, because the statement is never run for its value:** a statement anywhere inside a lambda that becomes an expression tree (a conversion to `Expression<TDelegate>` or, from C# 10, to `LambdaExpression` or `Expression`); the body of a lambda that converts to NUnit's `TestDelegate`, `AsyncTestDelegate` or `ActualValueDelegate<T>`, matched by name and namespace, so a delegate of the same name elsewhere is an ordinary delegate. A lambda for another delegate inside such a test delegate is reported, and so is a statement next to an expression tree. A lambda whose target type is unknown, in code that does not compile, is reported.
+- **AN9. Not looked for:** a result inside any other type (a tuple, an array, `Maybe<Result<T, E>>`); a task of a result that is used as a task without a value (`Task t = SaveAsync(); await t;`, a method that returns it as `Task`, `Func<Task>`, `AsUniTask()`), `Task.WhenAll`, an awaiter; `new` expressions; `Maybe<T>`; a type named `Result`, `Task`, `ValueTask`, `UniTask` or `Awaitable` in another namespace or assembly. `await Task.WhenAny(a, b);` on tasks of results is reported, because its value is a task of a result.
+
+### `NOPE002`: a catch swallows cancellation
+
+- **AN10. Reported** on a catch clause without a `when` filter whose type is `System.Exception` (also through an alias) or absent, when its `try` block awaits (`await`, `await foreach`, `await using`, at any depth, but not inside a lambda or a local function), no earlier clause of the same `try` takes every cancellation, and its block neither rethrows nor looks at cancellation. **U** A block that throws another exception (`throw new LoadException(e)`) is reported: it turns the cancellation into a failure.
+- **AN11. Takes every cancellation:** an earlier clause that catches `System.OperationCanceledException`, `SystemException` or `Exception` without a filter, or with the filter `e is OperationCanceledException` on the caught exception (also `e is OperationCanceledException name`, and as one side of an `||`). A clause that takes only some does not count: `catch (TaskCanceledException)`, a filter for a derived type, any other filter (`when (token.IsCancellationRequested)`, `when (false)`, a negated test), a narrower type with a cancellation filter, and a later clause.
+- **AN12. Rethrows or looks at cancellation.** Rethrows: `throw;`, `throw e;` with the caught exception, a throw of an `OperationCanceledException` or of a type derived from it, a call of `ExceptionDispatchInfo.Throw`. Looks at cancellation: the block names `OperationCanceledException` itself, reads `IsCancellationRequested` or calls `ThrowIfCancellationRequested` on a `CancellationToken` or a `CancellationTokenSource`, or calls UniTask's `IsOperationCanceledException()`. None of these counts inside a lambda or a local function of the block; a throw inside a `try` statement of the block does not count; a derived type (`TaskCanceledException`) and `nameof(OperationCanceledException)` are not a look at cancellation, and neither are members of the same names on other types. A rethrow under a condition counts: the rule does not judge conditions.
+- **AN13. Place.** The finding covers the `catch` keyword. Each `try` statement is judged on its own, also when it is nested in another `try`, `catch` or `finally`.
+- **AN14. Not reported:** a catch with any `when` filter; a narrower catch (`catch (IOException)`; also `catch (SystemException)`, which swallows cancellation too and is a known gap); a type named `Exception` in another namespace; a `try` block whose only awaits are in its `catch` or `finally`, or inside a lambda or a local function; a `foreach` or `using` without `await`. **U**
+
+## 13. Unity adapters (added in #147)
+
+Namespace `NOPE.Runtime.UnityKit`, assembly `NOPE.Runtime`. Every type and extension method of this section is in that namespace and nowhere else: the 1.x namespaces get no new extension method, so a user's own `ToResult(this UnityWebRequest)` keeps binding (compile tests `Suite/Adapters/UserToResultInScopeTests.cs` and `UserToResultImportedTests.cs`). No namespace segment is named `Unity`, so the root namespace `Unity` still resolves in code under `NOPE.Runtime` (compile test `Suite/Adapters/RootUnityNamespaceTests.cs`). Design: [docs/design/09-unity-adapters.md](../design/09-unity-adapters.md). `NopeError` compiles in every build; `NopeJson` needs `com.unity.modules.jsonserialize` (`NOPE_JSONSERIALIZE_SUPPORT`), `NopeWebRequest` needs `com.unity.modules.unitywebrequest` (`NOPE_WEBREQUEST_SUPPORT`); both defines come from the `versionDefines` of `NOPE.Runtime.asmdef`. Tests: [`Suite/Adapters/`](../../Assets/Tests/Suite/Adapters/), [`Suite/Allocation/AdapterAllocationTests.cs`](../../Assets/Tests/Suite/Allocation/AdapterAllocationTests.cs) and the request smoke tests in [`Suite/UnitySmoke/`](../../Assets/Tests/Suite/UnitySmoke/). On .NET the requests and `JsonUtility` are the doubles of `dotnet/src/UnityEngine.ModuleDoubles`; the smoke tests run real requests (a `file://` URL, an empty file, a refused loopback port, a loopback server answering 404, 204 or never) in Unity, never over the internet.
+
+### `NopeError` and `NopeErrorKind`
+
+| Member | Behavior |
+|---|---|
+| `NopeErrorKind` | `None = 0`, `ConnectionError = 1`, `ProtocolError = 2`, `DataProcessingError = 3`, `EmptyJson = 4`, `InvalidJson = 5`. The numbers are stable. No adapter returns `None`; it is the kind of `default(NopeError)`. |
+| `new NopeError(kind, message, responseCode = 0)` | Stores the three values. |
+| `Kind`, `ResponseCode` | The stored values. |
+| `Message` | The stored message; a `null` message (also of `default(NopeError)`) reads as `""`, never `null`. |
+| `Equals(NopeError)`, `==`, `!=` | Equal when kind, response code and message (ordinal, case-sensitive) are equal; `null` and `""` messages are equal. |
+| `Equals(object)` | `Equals(NopeError)` for a boxed `NopeError`, otherwise `false`. |
+| `GetHashCode()` | Equal for equal errors; depends on all three values. |
+| `ToString()` | `"<Kind>: <Message>"`, or `"<Kind> (<ResponseCode>): <Message>"` when the code is not 0, with the code in invariant digits. |
+
+`NopeError` implements `IEquatable<NopeError>`, so `Result<T, NopeError>` compares errors without boxing (zero allocation, asserted).
+
+### `NopeJson`
+
+| Method | Behavior |
+|---|---|
+| `FromJson<T>(json)` | One leading U+FEFF (byte order mark) is removed first; only then does the text allocate (a copy without it). `null`, `""` or white space (`string.IsNullOrWhiteSpace`) → `Failure(EmptyJson, "The JSON text is null, empty or white space.")`, also for a struct `T` (where `JsonUtility.FromJson<T>` throws `NullReferenceException`). Otherwise `JsonUtility.FromJson(json, typeof(T))`: an object → `Success`; an `ArgumentException` (a syntax error, a root that is not an object, a second BOM, a type `JsonUtility` cannot create: an abstract class, an interface, and in Unity a `ScriptableObject` or `MonoBehaviour`) → `Failure(InvalidJson, <the exception's message>)`; `null` → `Failure(InvalidJson, "JsonUtility produced no object from the JSON text.")`. A type `JsonUtility` does not fill (`int`, `List<int>`, `Dictionary<string, int>`): Unity reports nothing for these today, so the result is a `Success` with the default or an empty collection. That is `JsonUtility`'s behaviour, passed through, not a NOPE guarantee: if a later Unity throws `ArgumentException` for such a type, the result is `InvalidJson` by the rule above (the test that pins today's behaviour is the signal). Other exceptions are not caught. The text (without its BOM) and `typeof(T)` are passed on unchanged. |
+| `FromJsonOverwrite<T>(json, objectToOverwrite)` (`T : class`) | A `null` object throws `ArgumentNullException` (`objectToOverwrite`) whatever the text (`JsonUtility` itself ignores it when the text is empty). One leading U+FEFF is removed, as in `FromJson`. `null`, `""` or white space → `Failure(EmptyJson, …)` and the object is not touched. Otherwise `JsonUtility.FromJsonOverwrite`: `Success(objectToOverwrite)`, the same instance, with the fields the text names overwritten and the others kept; an `ArgumentException` → `Failure(InvalidJson, <message>)`, the object not touched. Other exceptions are not caught. |
+
+`JsonUtility` cannot report a missing or ill-typed member, so a success says only that the text was parsed. The adapter allocates nothing beyond what `JsonUtility` allocates (asserted to the byte on .NET; `FromJsonOverwrite` with `int` fields allocates nothing in Unity, asserted with a precondition on `JsonUtility` itself).
+
+### `NopeWebRequest`
+
+| Method | Behavior |
+|---|---|
+| `ToResult(this request)` | `null` → `ArgumentNullException` (`request`). A request that was not sent or has not finished (`result` is `InProgress`) → `InvalidOperationException`. `Success` → `Success(request)`, the same instance. `ProtocolError` → `Failure(ProtocolError, request.error, request.responseCode)`; `DataProcessingError` → `Failure(DataProcessingError, …)`; `ConnectionError` and any other value → `Failure(ConnectionError, …)`. Never disposes the request. Zero allocation on .NET; zero on success in Unity. |
+| `GetTextUniTask(url, ct)` / `GetTextAwaitable` | `async`: argument errors and cancellation surface through the task (A1). `null` url → faulted with `ArgumentNullException` (`url`), checked before the token. A token cancelled before the call → canceled task with that token, completed synchronously, no request created. Otherwise creates `UnityWebRequest.Get(url)`, sends it, and stays pending until Unity completes the operation (it completes synchronously only when the operation is already done after `SendWebRequest`). Then: the token cancelled meanwhile → canceled (cancellation wins over a response that has arrived); otherwise `ToResult`'s failure, or `Success(downloadHandler.text)`. The request is disposed on every path once the operation has completed. |
+| `GetBytesUniTask` / `GetBytesAwaitable` | As `GetText*`, with `Success(downloadHandler.data)`, or `Success` of an empty array when Unity's `data` is `null` (no byte arrived: a 204, a 304, a 200 with no body, an empty file). Never `Success(null)`. |
+| `SendUniTask(request, ct)` / `SendAwaitable` | As `GetText*` for a request the caller created: `null` → faulted (`request`); a cancelled token → canceled, the request not sent; a request sent before → faulted with Unity's `InvalidOperationException`; success → `Success(request)`, the same instance. Never disposes the request, so after a failure its response body and headers stay readable. |
+| Unity's exceptions (all six) | Not caught: `UriFormatException` from `UnityWebRequest.Get` for a URL Unity cannot parse, and `InvalidOperationException` from `SendWebRequest` (plain HTTP to a host that is not a loopback address when the player settings do not allow HTTP) fault the task. `GetText*` / `GetBytes*` dispose their request on that path too. |
+| Cancellation in flight (all six) | The token's cancellation aborts the request (`UnityWebRequest.Abort`) and the task stays pending until Unity completes the aborted operation; then it is canceled with the token, never a failure value. On the thread of the caller's `SynchronizationContext` (or without one) the abort runs at once; from another thread it is posted to that context, and a posted abort that arrives after the request has completed does nothing (also when another request already waits in the pooled wait object). A cancellation after the task completed does nothing. |
+| Waiting | One handler on `AsyncOperation.completed` per request, from a per-thread pool; no `PlayerLoop`, no `Awaitable.FromAsyncOperation`, no UniTask `UnityWebRequest` integration. On .NET the UniTask flavor allocates exactly what the raw calls (create, send, read, dispose) allocate (asserted to the byte). |

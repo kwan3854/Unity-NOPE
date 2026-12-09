@@ -1,0 +1,22 @@
+unity	6000.3.30f1
+ApiCompatibilityLevel names	NET_2_0=1, NET_2_0_Subset=2, NET_4_6=3, NET_Unity_4_8=3, NET_Web=4, NET_Micro=5, NET_Standard_2_0=6, NET_Standard=6
+ApiCompatibilityLevel (Standalone)	NET_Standard_2_0
+ScriptingImplementation names	Mono2x, IL2CPP, WinRTDotNET, CoreCLR
+ScriptingBackend (Standalone)	Mono2x
+AdditionalCompilerArguments (Standalone)	[]
+suppressCommonWarnings	True
+PlayerSettings.suppressCommonWarnings	True
+PlayerSettings.actionOnDotNetUnhandledException	Crash
+PlayerSettings method	UnityEditor.ApiCompatibilityLevel GetApiCompatibilityLevel(UnityEditor.BuildTargetGroup)
+PlayerSettings method	Void SetApiCompatibilityLevel(UnityEditor.BuildTargetGroup, UnityEditor.ApiCompatibilityLevel)
+PlayerSettings method	UnityEditor.ApiCompatibilityLevel GetApiCompatibilityLevel(UnityEditor.Build.NamedBuildTarget)
+PlayerSettings method	Void SetApiCompatibilityLevel(UnityEditor.Build.NamedBuildTarget, UnityEditor.ApiCompatibilityLevel)
+PlayerSettings method	UnityEditor.ApiCompatibilityLevel get_apiCompatibilityLevel()
+PlayerSettings method	Void set_apiCompatibilityLevel(UnityEditor.ApiCompatibilityLevel)
+#nullable annotations on UnityEngine (attributes on return value / method / declaring type):
+  Component.GetComponent	return:[] method:[SecuritySafeCriticalAttribute] type:[NativeClassAttribute(Unity::Component),NativeHeaderAttribute(Runtime/Export/Scripting/Component.bindings.h),RequiredByNativeCodeAttribute]
+  GameObject.Find	return:[] method:[FreeFunctionAttribute] type:[NativeHeaderAttribute(Runtime/Export/Scripting/GameObject.bindings.h),UsedByNativeCodeAttribute,ExcludeFromPresetAttribute]
+  Component.TryGetComponent	return:[] method:[TypeInferenceRuleAttribute(0)] type:[NativeClassAttribute(Unity::Component),NativeHeaderAttribute(Runtime/Export/Scripting/Component.bindings.h),RequiredByNativeCodeAttribute]
+  Object.FindFirstObjectByType	return:[] method:[] type:[NativeHeaderAttribute(Runtime/Export/Scripting/UnityEngineObject.bindings.h),NativeHeaderAttribute(Runtime/GameCode/CloneObject.h),NativeHeaderAttribute(Runtime/SceneManager/SceneManager.h),RequiredByNativeCodeAttribute]
+UnityEngine.CoreModule exported types with Nullable/NullableContext attribute	1 of 1236
+UnityEngine.CoreModule module-level NullablePublicOnly	False

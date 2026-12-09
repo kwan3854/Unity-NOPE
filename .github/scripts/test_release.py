@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -341,6 +342,30 @@ class RepoTests(unittest.TestCase):
             self.assertIn("orphan .meta 'Packages/Unity-NOPE/Runtime/Gone.cs.meta'", out)
             self.assertIn("build/tool output folder", out)
             self.assertNotIn("Docs~", out)
+
+    def test_package_check_binaries(self):
+        analyzer_meta = (Path(__file__).resolve().parents[2] / "Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll.meta").read_text(encoding="utf-8")
+        with TempRepo() as repo:
+            # The one binary the package may hold, at its path, passes.
+            repo.write("Packages/Unity-NOPE/Runtime/Analyzers.meta", "fileFormatVersion: 2\nguid: {}\nfolderAsset: yes\n".format("1" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll", "MZ stand-in")
+            repo.write("Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll.meta", analyzer_meta)
+            repo.commit("the analyzer")
+            code, out = quiet(r.main, ["package-check", "--skip-npm"])
+            self.assertEqual(code, 0, out)
+            # A second DLL with the analyzer label: the seeded case of the review.
+            repo.write("Packages/Unity-NOPE/Runtime/Analyzers/Extra.dll", "MZ anything")
+            repo.write("Packages/Unity-NOPE/Runtime/Analyzers/Extra.dll.meta", analyzer_meta.replace("41877ffb3aa24571912840f0133f1ded", "2" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Data.bytes", "MZ under another name")
+            repo.write("Packages/Unity-NOPE/Runtime/Data.bytes.meta", META.format("3" * 32))
+            repo.commit("a second binary")
+            code, out = quiet(r.main, ["package-check", "--skip-npm"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("Runtime/Analyzers/Extra.dll is a binary (the extension .dll)", out)
+            self.assertIn("Extra.dll.meta carries the label RoslynAnalyzer", out)
+            self.assertIn("Extra.dll.meta is a PluginImporter .meta", out)
+            self.assertIn("Runtime/Data.bytes is a binary (its first bytes", out)
+            self.assertNotIn("NOPE.Analyzers.dll is a binary", out)
 
     def test_package_check_unity_version_change(self):
         with TempRepo() as repo:
@@ -1030,6 +1055,988 @@ class Round3ReviewTests(unittest.TestCase):
                                        "--skip-changelog"])
             self.assertEqual(code, 1, out)
             self.assertIn("2 copies of the '## [1.4.1]' heading", out)
+
+
+def rev(repo, ref="HEAD"):
+    return subprocess.run(["git", "rev-parse", ref], cwd=repo.root, check=True, stdout=subprocess.PIPE,
+                          text=True).stdout.strip()
+
+
+def merge_into(repo, base, branch):
+    """Check out what GitHub checks out for a PR: `branch` merged into `base` (detached). None if it conflicts."""
+    sh("git", "switch", "-q", "--detach", base, cwd=repo.root)
+    res = subprocess.run(["git", "merge", "-q", "--no-ff", "--no-edit", branch], cwd=repo.root,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if res.returncode != 0:
+        sh("git", "merge", "--abort", cwd=repo.root)
+        return None
+    return rev(repo)
+
+
+@contextlib.contextmanager
+def dated(when):
+    """Commits made inside get this author and committer date. `git merge-base` without --all picks the newest
+    of several merge bases, so the tests of criss-cross histories fix the dates."""
+    keys = ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE")
+    old = {k: os.environ.get(k) for k in keys}
+    os.environ.update({k: when for k in keys})
+    try:
+        yield
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def git_out(repo, *args):
+    return subprocess.run(["git"] + list(args), cwd=repo.root, check=True, stdout=subprocess.PIPE,
+                          text=True).stdout.split()
+
+
+def merge_resolved(repo, branch, files):
+    """Merge `branch` into the current branch (--no-ff), taking `files` {path: text} as the resolution."""
+    subprocess.run(["git", "merge", "-q", "--no-ff", "--no-commit", branch], cwd=repo.root,
+                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    for path, text in files.items():
+        repo.write(path, text)
+    sh("git", "add", "-A", cwd=repo.root)
+    sh("git", "commit", "-q", "--no-edit", cwd=repo.root)
+    return rev(repo)
+
+
+FEATURE_CHECK = ["pr-check", "--base-ref", "develop", "--target", "develop", "--head-branch", "feature", "--no-remote"]
+
+
+class MergeBaseTests(unittest.TestCase):
+    """#136 item 1: Release rules judge the PR's own change (HEAD against its merge base), not the tip of develop.
+
+    PR #129's run 48138212170 checked out refs/pull/129/merge, which GitHub had computed against develop before
+    the v1.5.0 back-merge, and compared it with origin/develop after it: "package.json version 1.5.0 -> 1.4.1" and
+    "[1.5.0] removed", although the PR touched neither.
+    """
+
+    def stale(self, repo, edit):
+        """A feature branch cut before a release. Returns (stale_merge, fresh_merge) as GitHub would check them out.
+
+        stale_merge: the PR merged into develop as it was before the release (a merge ref GitHub has not
+        recomputed yet, as in #129). fresh_merge: merged into develop after the release and its back-merge,
+        or None when that merge conflicts (GitHub runs no PR checks then). Leaves develop past the release.
+        """
+        sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+        edit(repo)
+        repo.commit("feature")
+        stale_merge = merge_into(repo, "develop", "feature")
+        sh("git", "switch", "-q", "develop", cwd=repo.root)
+        log = (repo.root / r.CHANGELOG).read_text()
+        repo.write(r.CHANGELOG, log.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Added\n- API one.\n", 1))
+        repo.commit("another PR: API one")
+        release_on_main(repo)
+        sh("git", "merge", "-q", "--no-ff", "--no-edit", "main", cwd=repo.root)  # the back-merge
+        self.assertIn('"version": "1.5.0"', (repo.root / r.PACKAGE_JSON).read_text())
+        fresh_merge = merge_into(repo, "develop", "feature")
+        sh("git", "switch", "-q", "develop", cwd=repo.root)
+        return stale_merge, fresh_merge
+
+    def check_at(self, repo, ref, extra=()):
+        sh("git", "switch", "-q", "--detach", ref, cwd=repo.root)
+        return quiet(r.main, FEATURE_CHECK + list(extra))
+
+    def test_stale_branch_behind_a_release_passes(self):
+        def docs_only(repo):  # like #129: nothing in the package
+            repo.write("docs/notes.md", "notes\n")
+
+        def runtime_and_entry(repo):
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+            repo.write(r.CHANGELOG, CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- A no longer breaks.\n"))
+
+        for edit in (docs_only, runtime_and_entry):
+            with self.subTest(edit.__name__), TempRepo() as repo:
+                stale_merge, fresh_merge = self.stale(repo, edit)
+                for name, ref in (("branch tip", "feature"), ("stale merge ref", stale_merge),
+                                  ("fresh merge ref", fresh_merge)):
+                    if ref is None:  # runtime_and_entry conflicts with the release in [Unreleased]
+                        continue
+                    code, out = self.check_at(repo, ref)
+                    self.assertEqual(code, 0, "{}: {}".format(name, out))
+                    self.assertNotIn("must not change package.json version", out)
+                # The tip of develop is past the release: comparing with it was the bug.
+                code, out = self.check_at(repo, stale_merge)
+                self.assertIn("develop at the merge base", out)
+                self.assertIn("::notice title=Release rules::judged against develop at the merge base", out)
+        with TempRepo() as repo:
+            self.assertIsNotNone(self.stale(repo, docs_only)[1])  # the docs-only PR merges cleanly
+
+    def test_feature_pr_that_bumps_the_version_fails(self):
+        def bump(repo):
+            write_version(repo, "1.4.2")
+        with TempRepo() as repo:
+            stale_merge, fresh_merge = self.stale(repo, bump)
+            self.assertIsNone(fresh_merge)  # 1.4.2 against the released 1.5.0: a conflict, so no PR run
+            for ref in ("feature", stale_merge):
+                code, out = self.check_at(repo, ref)
+                self.assertEqual(code, 1, out)
+                self.assertIn("must not change package.json version (1.4.1 -> 1.4.2)", out)
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:  # a branch cut after the release
+            release_on_main(repo)
+            sh("git", "merge", "-q", "--no-ff", "--no-edit", "main", cwd=repo.root)
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            write_version(repo, "1.5.1")
+            repo.commit("bump")
+            code, out = self.check_at(repo, merge_into(repo, "develop", "feature"))
+            self.assertEqual(code, 1, out)
+            self.assertIn("must not change package.json version (1.5.0 -> 1.5.1)", out)
+
+    def test_released_changelog_edit_fails_and_passes_with_the_label(self):
+        def reword(repo):
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("- Combine fix.\n", "- Combine fix, reworded.\n", 1))
+        with TempRepo() as repo:
+            stale_merge, fresh_merge = self.stale(repo, reword)
+            self.assertIsNotNone(fresh_merge)
+            for ref in ("feature", stale_merge, fresh_merge):
+                code, out = self.check_at(repo, ref)
+                self.assertEqual(code, 1, out)
+                self.assertIn("[1.4.1] added ['### Fixed: - Combine fix, reworded.'], removed ['### Fixed: - Combine fix.']",
+                              out)
+                # Label 'released-changelog-edit' -> --allow-released-edits: a warning instead.
+                code, out = self.check_at(repo, ref, ["--allow-released-edits"])
+                self.assertEqual(code, 0, out)
+                self.assertIn("released sections differ from develop", out)
+
+    def test_feature_pr_that_adds_a_released_section_fails(self):
+        def add_section(repo):
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("## [1.4.1]", "## [1.4.2] - 2026-12-24\n### Fixed\n- Sneaky.\n\n## [1.4.1]", 1))
+        with TempRepo() as repo:
+            stale_merge, _fresh = self.stale(repo, add_section)
+            for ref in ("feature", stale_merge):
+                code, out = self.check_at(repo, ref)
+                self.assertEqual(code, 1, out)
+                self.assertIn("must not add or remove released CHANGELOG sections ([1.4.2])", out)
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:  # cut after the release: merges cleanly
+            release_on_main(repo)
+            sh("git", "merge", "-q", "--no-ff", "--no-edit", "main", cwd=repo.root)
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("## [1.5.0]", "## [1.5.1] - 2026-12-24\n### Fixed\n- Sneaky.\n\n## [1.5.0]", 1))
+            repo.commit("released section")
+            code, out = self.check_at(repo, merge_into(repo, "develop", "feature"))
+            self.assertEqual(code, 1, out)
+            self.assertIn("must not add or remove released CHANGELOG sections ([1.5.1])", out)
+
+    def test_entry_that_slides_into_a_released_section_through_the_merge_fails(self):
+        # The merge result is still what is judged: a bullet added under a heading that the release moved into
+        # [1.5.0] lands in [1.5.0] when the PR merges into today's develop.
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("- API one.\n", "- API one.\n- API two.\n", 1))
+            repo.commit("feature: API two")
+            sh("git", "switch", "-q", "develop", cwd=repo.root)
+            release_on_main(repo)
+            sh("git", "merge", "-q", "--no-ff", "--no-edit", "main", cwd=repo.root)
+            merged = merge_into(repo, "develop", "feature")
+            self.assertIn("- API two.", r.section_body((repo.root / r.CHANGELOG).read_text(), "1.5.0"))
+            code, out = self.check_at(repo, merged)
+            self.assertEqual(code, 1, out)
+            self.assertIn("[1.5.0] added ['### Added: - API two.']", out)
+            code, out = self.check_at(repo, "feature")  # the branch itself only adds an [Unreleased] entry
+            self.assertEqual(code, 0, out)
+
+    def test_package_check_compares_the_unity_version_with_the_merge_base(self):
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write("docs/notes.md", "notes\n")
+            repo.commit("docs")
+            sh("git", "switch", "-q", "develop", cwd=repo.root)
+            repo.write(r.PACKAGE_JSON, json.dumps({"name": "com.kwanjoong.nope", "version": "1.4.1", "unity": "2023.1"}))
+            repo.commit("approved: raise the minimum Unity version")
+            for ref in ("feature", merge_into(repo, "develop", "feature")):
+                sh("git", "switch", "-q", "--detach", ref, cwd=repo.root)
+                code, out = quiet(r.main, ["package-check", "--skip-npm", "--base-ref", "develop"])
+                self.assertEqual(code, 0, out)  # before #136: "minimum Unity version changed (2023.1 -> 2022.3)"
+            sh("git", "switch", "-q", "feature", cwd=repo.root)
+            repo.write(r.PACKAGE_JSON, json.dumps({"name": "com.kwanjoong.nope", "version": "1.4.1", "unity": "6000.0"}))
+            repo.commit("raise it again, unapproved")
+            code, out = quiet(r.main, ["package-check", "--skip-npm", "--base-ref", "develop"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("minimum Unity version changed (2022.3 -> 6000.0)", out)
+
+    def test_unrelated_histories_fail_closed(self):
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "--orphan", "other", cwd=repo.root)
+            repo.write("x.txt", "x\n")
+            repo.commit("unrelated")
+            code, out = quiet(r.main, FEATURE_CHECK)
+            self.assertEqual(code, 1, out)
+            self.assertIn("have no common commit", out)
+
+    def test_a_base_ref_that_does_not_exist_says_so(self):
+        with TempRepo() as repo:
+            code, out = quiet(r.main, ["pr-check", "--base-ref", "origin/no-such-branch", "--target", "develop",
+                                       "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("origin/no-such-branch does not name a commit in this clone", out)
+
+    # Several merge bases (#138 reviews). In CI, HEAD is GitHub's merge commit, whose first parent is the commit
+    # of develop it was merged into; a stale one can have a second merge base with today's develop, a commit
+    # that the PR already contained and that reached develop another way since.
+
+    def test_pr_that_merged_main_is_measured_from_the_commit_github_merged_it_into(self):
+        # Fable's case: the PR merged main (release commit R) and changes Runtime/ without a CHANGELOG entry. Its
+        # merge ref was computed against develop D1, before the back-merge. Against today's develop, it has two
+        # merge bases, D1 and R; git alone took R (the newer), where develop's own [Unreleased] entry counted as
+        # the PR's entry, and the check passed.
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            d0 = rev(repo)
+            cut_log = (repo.root / r.CHANGELOG).read_text()
+            with dated("2030-01-01T00:00:00 +0000"):  # develop after the release cut: an entry of another PR
+                repo.write(r.CHANGELOG, cut_log.replace("- API one.\n", "- API one.\n\n### Fixed\n- Fix two.\n", 1))
+                repo.commit("another PR: Fix two")
+                d1 = rev(repo)
+            with dated("2030-01-02T00:00:00 +0000"):  # the release, cut at d0
+                sh("git", "switch", "-q", "--detach", d0, cwd=repo.root)
+                release_on_main(repo)
+                released = rev(repo, "main")
+            main_log = subprocess.run(["git", "show", "main:" + r.CHANGELOG], cwd=repo.root, check=True,
+                                      stdout=subprocess.PIPE, text=True).stdout
+            # Both merges of main below resolve the CHANGELOG as they should: Fix two stays unreleased.
+            resolved = {r.CHANGELOG: main_log.replace("## [Unreleased]\n\n## [1.5.0]",
+                                                      "## [Unreleased]\n\n### Fixed\n- Fix two.\n\n## [1.5.0]", 1)}
+            with dated("2030-01-03T00:00:00 +0000"):
+                sh("git", "switch", "-q", "-c", "feature", d1, cwd=repo.root)
+                merge_resolved(repo, "main", resolved)
+                repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+                repo.commit("feature: a Runtime change, no CHANGELOG entry")
+                stale_merge = merge_into(repo, d1, "feature")
+            with dated("2030-01-04T00:00:00 +0000"):  # the back-merge reaches develop
+                sh("git", "switch", "-q", "develop", cwd=repo.root)
+                merge_resolved(repo, "main", resolved)
+            self.assertEqual(sorted(git_out(repo, "merge-base", "--all", stale_merge, "develop")), sorted([d1, released]))
+            self.assertEqual(git_out(repo, "merge-base", stale_merge, "develop"), [released])  # what git alone takes
+            sh("git", "switch", "-q", "--detach", stale_merge, cwd=repo.root)
+            self.assertEqual(r.merge_base("develop"), d1)
+            code, out = quiet(r.main, FEATURE_CHECK + ["--base-ref", released])  # measured from R, it passed
+            self.assertEqual(code, 0, out)
+            code, out = self.check_at(repo, stale_merge)
+            self.assertEqual(code, 1, out)
+            self.assertIn("develop at the merge base {}".format(d1[:7]), out)
+            self.assertIn("must not change package.json version (1.4.1 -> 1.5.0)", out)
+            fresh_merge = merge_into(repo, "develop", "feature")
+            self.assertIsNotNone(fresh_merge)
+            code, out = self.check_at(repo, fresh_merge)
+            self.assertEqual(code, 1, out)
+            self.assertIn("does not add an entry under '## [Unreleased]'", out)
+
+    def test_stacked_pr_whose_base_pr_merged_later(self):
+        # Neon's case: PR A was cut before the release. PR B is stacked on A; its merge ref was computed against
+        # develop D1 (after the release and its back-merge); then A merged (D2 = D1 + A). The stale merge ref and
+        # D2 have two merge bases, D1 and A, and git alone took A (the newer): an honest B failed for "changing"
+        # the version back (A has 1.4.1), and a B that reverts the release passed.
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            d0 = rev(repo)
+            with dated("2030-01-01T00:00:00 +0000"):
+                release_on_main(repo)
+                sh("git", "merge", "-q", "--no-ff", "--no-edit", "main", cwd=repo.root)  # the back-merge
+                d1 = rev(repo)
+            with dated("2030-01-02T00:00:00 +0000"):
+                sh("git", "switch", "-q", "-c", "a", d0, cwd=repo.root)
+                repo.write("docs/a.md", "a\n")
+                repo.commit("PR A: docs")
+                a = rev(repo)
+            with dated("2030-01-03T00:00:00 +0000"):
+                sh("git", "switch", "-q", "-c", "feature", a, cwd=repo.root)  # honest B: docs only
+                repo.write("docs/b.md", "b\n")
+                repo.commit("PR B: docs")
+                honest = merge_into(repo, d1, "feature")
+                sh("git", "switch", "-q", "-c", "revert", a, cwd=repo.root)  # B that merges D1, then undoes the release
+                sh("git", "merge", "-q", "--no-ff", "--no-edit", d1, cwd=repo.root)
+                sh("git", "checkout", "-q", d0, "--", r.CHANGELOG, r.PACKAGE_JSON, cwd=repo.root)
+                repo.commit("PR B: back to 1.4.1")
+                reverting = merge_into(repo, d1, "revert")
+            with dated("2030-01-04T00:00:00 +0000"):  # A merges
+                sh("git", "switch", "-q", "develop", cwd=repo.root)
+                sh("git", "merge", "-q", "--no-ff", "--no-edit", "a", cwd=repo.root)
+            for merge_ref in (honest, reverting):
+                self.assertEqual(sorted(git_out(repo, "merge-base", "--all", merge_ref, "develop")), sorted([d1, a]))
+                self.assertEqual(git_out(repo, "merge-base", merge_ref, "develop"), [a])  # what git alone takes
+            code, out = self.check_at(repo, honest)
+            self.assertEqual(code, 0, out)  # measured from A: "1.4.1 -> 1.5.0" and "[1.5.0]" added
+            code, out = self.check_at(repo, "feature")
+            self.assertEqual(code, 0, out)
+            # The reverting B fails on its merge ref (first parent D1) and on its branch tip, whose merge bases are
+            # also D1 and A, through the first-parent history of develop (D2's first parent is D1).
+            for ref in (reverting, "revert"):
+                code, out = self.check_at(repo, ref)
+                self.assertEqual(code, 1, "{}: {}".format(ref, out))
+                self.assertIn("must not change package.json version (1.5.0 -> 1.4.1)", out)
+                self.assertIn("must not add or remove released CHANGELOG sections ([1.5.0])", out)
+
+    def test_merge_bases_that_nothing_picks_fail_closed(self):
+        with TempRepo() as repo:
+            d0 = rev(repo)
+            with dated("2030-01-01T00:00:00 +0000"):
+                for name in ("x", "y", "z"):
+                    sh("git", "switch", "-q", "-c", name, d0, cwd=repo.root)
+                    repo.write("docs/{}.md".format(name), name + "\n")
+                    repo.commit(name)
+                x, y = rev(repo, "x"), rev(repo, "y")
+                sh("git", "switch", "-q", "x", cwd=repo.root)
+                sh("git", "merge", "-q", "--no-ff", "--no-edit", "y", cwd=repo.root)
+                sh("git", "switch", "-q", "develop", cwd=repo.root)  # develop: d0, z, then x and y on the side
+                sh("git", "merge", "-q", "--no-ff", "--no-edit", "z", cwd=repo.root)
+                sh("git", "merge", "-q", "--no-ff", "--no-edit", "x", cwd=repo.root)
+                sh("git", "switch", "-q", "-c", "feature", "y", cwd=repo.root)  # criss-cross: y, then x merged
+                sh("git", "merge", "-q", "--no-ff", "--no-edit", x, cwd=repo.root)
+                repo.write("docs/f.md", "f\n")
+                repo.commit("feature")
+            self.assertEqual(sorted(git_out(repo, "merge-base", "--all", "HEAD", "develop")), sorted([x, y]))
+            code, out = quiet(r.main, FEATURE_CHECK)
+            self.assertEqual(code, 1, out)
+            self.assertIn("have 2 merge bases", out)
+
+    def test_changed_date_of_a_released_heading_fails_and_passes_with_the_label(self):
+        # Fable's finding 3 (older than #136): only the bullets were compared, so a new date passed.
+        for new in ("## [1.4.0] - 2025-06-25", "## [1.4.0]"):
+            def redate(repo, new=new):
+                log = (repo.root / r.CHANGELOG).read_text()
+                repo.write(r.CHANGELOG, log.replace("## [1.4.0] - 2025-06-24", new, 1))
+            with self.subTest(new), TempRepo() as repo:
+                stale_merge, fresh_merge = self.stale(repo, redate)
+                self.assertIsNotNone(fresh_merge)
+                for ref in ("feature", stale_merge, fresh_merge):
+                    code, out = self.check_at(repo, ref)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("[1.4.0] added ['heading date {}'], removed ['heading date 2025-06-24']".format(
+                        new[len("## [1.4.0] - "):] or "(none)"), out)
+                    code, out = self.check_at(repo, ref, ["--allow-released-edits"])
+                    self.assertEqual(code, 0, out)
+
+    def test_prepare_refuses_a_changed_date_of_a_released_heading(self):
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("## [1.4.1] - 2025-08-06", "## [1.4.1] - 2025-08-07", 1))
+            repo.commit("redate [1.4.1]")
+            code, out = quiet(r.main, ["prepare", "--version", "1.5.0", "--date", "2026-12-24", "--no-remote",
+                                       "--main-ref", "origin/main"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("released CHANGELOG sections differ from origin/main: [1.4.1] added ['heading date 2025-08-07']",
+                          out)
+
+
+BACK_MERGE_SCRIPT = str(Path(__file__).resolve().parent / "back-merge-branch.sh")
+
+
+class BackMergeBranchTests(unittest.TestCase):
+    """#136 item 2: the back-merge PR's head is a commit of its own, so its checks come from its own runs."""
+
+    def run_script(self, repo, tag, sha):
+        return subprocess.run(["bash", BACK_MERGE_SCRIPT, tag, sha], cwd=repo.root, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+
+    def remote_head(self, repo, branch):
+        out = subprocess.run(["git", "ls-remote", "--heads", "origin", "refs/heads/" + branch], cwd=repo.root,
+                             check=True, stdout=subprocess.PIPE, text=True).stdout.split()
+        return out[0] if out else None
+
+    def with_origin(self, repo):
+        origin = repo.root.parent / (repo.root.name + "-origin.git")
+        sh("git", "init", "-q", "--bare", str(origin), cwd=repo.root)
+        sh("git", "remote", "add", "origin", str(origin), cwd=repo.root)
+        sh("git", "push", "-q", "origin", "develop", "main", cwd=repo.root)
+        return origin
+
+    def test_branch_gets_a_back_merge_commit_on_top_of_the_release(self):
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            release_on_main(repo)
+            self.with_origin(repo)
+            released = rev(repo, "main")
+            res = self.run_script(repo, "v1.5.0", "main")
+            self.assertEqual(res.returncode, 0, res.stdout)
+            head = self.remote_head(repo, "back-merge/v1.5.0")
+            sh("git", "fetch", "-q", "origin", "back-merge/v1.5.0", cwd=repo.root)
+            self.assertNotEqual(head, released)                            # not main's commit: no inherited checks
+            self.assertEqual(rev(repo, head + "^"), released)              # on top of the released commit
+            self.assertEqual(rev(repo, head + "^{tree}"), rev(repo, "main^{tree}"))  # with the released tree
+            # Re-run: the branch is reused, not moved.
+            res = self.run_script(repo, "v1.5.0", released)
+            self.assertEqual(res.returncode, 0, res.stdout)
+            self.assertIn("reusing it", res.stdout)
+            self.assertEqual(self.remote_head(repo, "back-merge/v1.5.0"), head)
+
+    def test_branch_made_by_the_old_job_gets_the_commit_and_a_foreign_branch_fails(self):
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            release_on_main(repo)
+            self.with_origin(repo)
+            released = rev(repo, "main")
+            sh("git", "push", "-q", "origin", "main:refs/heads/back-merge/v1.5.0", cwd=repo.root)  # the old job
+            res = self.run_script(repo, "v1.5.0", released)
+            self.assertEqual(res.returncode, 0, res.stdout)
+            self.assertIn("is the released commit itself", res.stdout)
+            head = self.remote_head(repo, "back-merge/v1.5.0")
+            sh("git", "fetch", "-q", "origin", "back-merge/v1.5.0", cwd=repo.root)
+            self.assertEqual(rev(repo, head + "^"), released)
+            sh("git", "push", "-q", "-f", "origin", "develop:refs/heads/back-merge/v1.5.0", cwd=repo.root)
+            res = self.run_script(repo, "v1.5.0", released)
+            self.assertEqual(res.returncode, 1, res.stdout)
+            self.assertIn("exists but does not contain", res.stdout)
+
+    def test_a_local_ref_named_like_the_remote_branch_does_not_shadow_it(self):
+        # Neon's nit: the script reads refs/remotes/origin/<branch> in full; 'origin/back-merge/v1.5.0' alone would
+        # name a local branch of that name first.
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            release_on_main(repo)
+            self.with_origin(repo)
+            released = rev(repo, "main")
+            sh("git", "push", "-q", "origin", "main:refs/heads/back-merge/v1.5.0", cwd=repo.root)  # the old job
+            sh("git", "branch", "origin/back-merge/v1.5.0", "develop", cwd=repo.root)  # a stray local branch
+            res = self.run_script(repo, "v1.5.0", released)
+            self.assertEqual(res.returncode, 0, res.stdout)
+            self.assertIn("is the released commit itself", res.stdout)
+            head = self.remote_head(repo, "back-merge/v1.5.0")
+            self.assertEqual(rev(repo, head + "^"), released)
+
+    def test_release_rules_on_the_back_merge_pr(self):
+        # What the back-merge PR's own Release rules run sees: the new branch merged into develop.
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            release_on_main(repo)
+            self.with_origin(repo)
+            self.assertEqual(self.run_script(repo, "v1.5.0", "main").returncode, 0)
+            sh("git", "fetch", "-q", "origin", "back-merge/v1.5.0:back-merge/v1.5.0", cwd=repo.root)
+            args = ["pr-check", "--base-ref", "develop", "--target", "develop", "--head-branch", "back-merge/v1.5.0",
+                    "--released-ref", "main", "--no-remote"]
+            merge_into(repo, "develop", "back-merge/v1.5.0")
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 0, out)
+            # develop got an entry under the released heading after the cut: it slides, and the check fails.
+            sh("git", "switch", "-q", "develop", cwd=repo.root)
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("- API one.\n", "- API one.\n- API two.\n", 1))
+            repo.commit("feature after the cut: API two")
+            merge_into(repo, "develop", "back-merge/v1.5.0")
+            code, out = quiet(r.main, args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("released section [1.5.0] has lines that main lacks: ['- API two.']", out)
+
+    def test_publish_workflow_uses_the_script(self):
+        text = (Path(__file__).resolve().parents[1] / "workflows" / "release-publish.yml").read_text(encoding="utf-8")
+        self.assertIn('.github/scripts/back-merge-branch.sh "$TAG" "$GITHUB_SHA"', text)
+        self.assertNotIn('git push origin "$GITHUB_SHA:refs/heads/$branch"', text)
+
+
+# ---------------------------------------------------------------------------- package-gate.yml triggers
+
+GATE_YML = Path(__file__).resolve().parents[1] / "workflows" / "package-gate.yml"
+REQUIRED = {  # exact names of required checks (branch protection); they must never change
+    "package-content": "Package content (.meta, artifacts, package.json, npm pack)",
+    "release-rules": "Release rules (CHANGELOG / version)",
+    "release-tooling": "Release tooling tests + dry run",
+}
+CHECK_OF_JOB = {"package-content": "package", "release-rules": "rules", "release-tooling": "tooling"}
+
+
+def folded_values(text):
+    """{(job, key): value} for the '>-' scalars of package-gate.yml, folded into one line as YAML does.
+
+    Every line of those scalars has the same indentation in the file, so folding is joining the lines with
+    spaces (the test fails if that stops being true).
+    """
+    out, section, lines = {}, None, text.split("\n")
+    for i, line in enumerate(lines):
+        m = re.match(r"^  ([a-z-]+):\s*$", line)
+        if m:
+            section = m.group(1)
+        m = re.match(r"^(\s+)(name|if): >-\s*$", line)
+        if not m:
+            continue
+        body, indent = [], None
+        for nxt in lines[i + 1:]:
+            if not nxt.strip() or len(nxt) - len(nxt.lstrip()) <= len(m.group(1)):
+                break
+            indent = indent if indent is not None else len(nxt) - len(nxt.lstrip())
+            assert len(nxt) - len(nxt.lstrip()) == indent, "more-indented line would not fold: " + nxt
+            body.append(nxt.strip())
+        out[(section, m.group(2))] = " ".join(body)
+    return out
+
+
+def gh_eval(expr, ctx):
+    """Evaluate a GitHub Actions expression (the subset package-gate.yml uses) against {'github': .., 'needs': ..}."""
+    def get(path):
+        cur = ctx
+        for part in path.split("."):
+            cur = cur.get(part) if isinstance(cur, dict) else None
+        return "" if cur is None and path.startswith("needs.") else cur  # an unset output is ''
+    parts = re.split(r"('[^']*')", expr)
+    for i in range(0, len(parts), 2):  # code, not string literals
+        code = parts[i].replace("&&", " and ").replace("||", " or ").replace("!=", " NE ")
+        code = code.replace("!", " not ").replace(" NE ", " != ")
+        parts[i] = re.sub(r"\b(?:github|needs)(?:\.[A-Za-z_]+)+", lambda m: "get({!r})".format(m.group(0)), code)
+    return eval("".join(parts), {"__builtins__": {}}, {"get": get})  # noqa: S307 (our own workflow file)
+
+
+def gh_render(template, ctx):
+    return re.sub(r"\$\{\{(.*?)\}\}", lambda m: str(gh_eval(m.group(1), ctx)), template)
+
+
+def gate_ctx(event_name, count, action=None, state="open", label=None, head="h" * 40, number=42):
+    github = {"event_name": event_name, "sha": "s" * 40, "ref": "refs/heads/develop", "run_id": 99, "event": {}}
+    if event_name == "pull_request":
+        github["event"] = {"action": action, "pull_request": {"state": state, "number": number, "head": {"sha": head}}}
+        if label:
+            github["event"]["label"] = {"name": label}
+        if action == "edited":
+            github["event"]["changes"] = {"base": {"ref": {"from": "develop"}}}
+    return {"github": github, "needs": {"prs": {"outputs": {"count": count}}}}
+
+
+class GateTriggerTests(unittest.TestCase):
+    """#149 items 1 and 2: which runs judge what, and under which name.
+
+    In the merge box, the newest run of the workflow on a commit replaces the older ones for every PR whose head
+    is that commit, whichever PR or push started it. So whether a job runs may depend on nothing but the event
+    name and the number of open PRs on the commit (`needs.prs.outputs.count`, from the API), and when it runs,
+    it judges all of those PRs.
+    """
+
+    LABELS = ("skip-changelog", "released-changelog-edit", "breaking-change", "needs-approval", "risk:high",
+              "fallback-review", "documentation", "some-new-label")
+
+    def setUp(self):
+        self.text = GATE_YML.read_text(encoding="utf-8")
+        self.values = folded_values(self.text)
+        self.types = re.search(r"types: \[([^\]]*)\]", self.text).group(1).split(", ")
+
+    def events(self):
+        """(description, context, jobs that must run) for every event this workflow gets."""
+        for count in ("0", "1", "2"):
+            for name in ("push", "workflow_dispatch"):
+                yield ("{} count={}".format(name, count), gate_ctx(name, count),
+                       set(REQUIRED) if count != "0" else {"package-content", "release-tooling"})
+            for action in self.types:
+                for state in ("open", "closed"):
+                    for label in self.LABELS if action in ("labeled", "unlabeled") else (None,):
+                        yield ("{} {} on a {} PR, count={}".format(action, label or "", state, count),
+                               gate_ctx("pull_request", count, action, state, label),
+                               set(REQUIRED) if count != "0" else set())
+
+    def test_each_job_runs_exactly_when_it_carries_its_required_name(self):
+        for event, ctx, runs in self.events():
+            for job, required in REQUIRED.items():
+                with self.subTest(event=event, job=job):
+                    runs_now = bool(gh_eval(self.values[(job, "if")].strip()[3:-2], ctx))
+                    name = gh_render(self.values[(job, "name")], ctx)
+                    self.assertEqual(runs_now, job in runs)
+                    if runs_now:
+                        self.assertEqual(name, required)
+                    else:
+                        self.assertNotEqual(name, required)  # a skip must never pass for the required check
+                        self.assertTrue(name.endswith(": no open PR on this commit"), name)
+
+    def test_a_skipped_job_is_not_named_after_its_required_check(self):
+        # GitHub does not evaluate the name of a skipped job: its check run is named after the expression text
+        # (seen in #136 on the idle runs of #138). That text must not be a required name, so the name has to be an
+        # expression and not the required name itself, which is the old trap (the static name of #135's skip).
+        for job, required in REQUIRED.items():
+            with self.subTest(job=job):
+                raw = self.values[(job, "name")].strip()
+                self.assertTrue(raw.startswith("${{") and raw.endswith("}}"), raw)
+                self.assertNotIn(raw[3:-2].strip(), REQUIRED.values())
+                self.assertIn("needs.prs.outputs.count", raw)  # not known before `prs` ends: never evaluated early
+
+    def test_the_run_takes_nothing_from_the_event_but_its_commit(self):
+        # #149 item 2: a label on a closed PR made the run skip (state closed) and hid the checks of an open PR
+        # with the same head; item 1: the base of the event decided the target. Now the state, labels and base
+        # come from the API (job prs), so the event itself may be read for its name, commit and number only.
+        used = set(re.findall(r"github\.(?:event\.[a-z_.]+|base_ref|head_ref)", self.text))
+        self.assertEqual(used, {"github.event.pull_request.head.sha", "github.event.pull_request.number"})
+        for (job, key), value in self.values.items():
+            with self.subTest(job=job, key=key):
+                self.assertEqual(set(re.findall(r"\b(?:github|needs)(?:\.[A-Za-z_]+)+", value)) -
+                                 {"github.event_name", "needs.prs.outputs.count"}, set())
+        for event, ctx, runs in self.events():  # the state and the label of the event change nothing
+            with self.subTest(event=event):
+                ctx["github"]["event"].get("pull_request", {})["state"] = "open"
+                ctx["github"]["event"].pop("label", None)
+                self.assertEqual({job for job in REQUIRED if gh_eval(self.values[(job, "if")].strip()[3:-2], ctx)},
+                                 runs)
+
+    def test_runs_on_one_commit_share_one_concurrency_group(self):
+        group = re.search(r"^  group: (.*)$", self.text, re.M).group(1)
+        same = {gh_render(group, gate_ctx("pull_request", "1", action, number=n)) for action in self.types
+                for n in (41, 42)}
+        self.assertEqual(same, {"package-gate-" + "h" * 40})  # two PRs with the same head: one group
+        self.assertEqual(gh_render(group, gate_ctx("push", "1")), "package-gate-" + "s" * 40)
+        self.assertIn("cancel-in-progress: true", self.text)
+
+    def test_triggers_and_required_names(self):
+        self.assertEqual(self.types, ["opened", "synchronize", "reopened", "edited", "labeled", "unlabeled"])
+        self.assertIn("  pull-requests: read", self.text)
+        for name in REQUIRED.values():
+            self.assertEqual(self.text.count("'{}'".format(name)), 1, name)
+        jobs = re.split(r"^  (?=[a-z-]+:\s*$)", self.text.split("\njobs:\n", 1)[1], flags=re.M)
+        jobs = {j.split(":", 1)[0]: j for j in jobs if j.strip()}
+        self.assertEqual(set(jobs), set(REQUIRED) | {"prs"})
+        self.assertIn("release.py gate-prs", jobs["prs"])
+        for job, check in CHECK_OF_JOB.items():
+            with self.subTest(job=job):
+                self.assertIn("needs: prs", jobs[job])
+                self.assertIn("release.py gate --check {} ".format(check), jobs[job])
+
+
+# ---------------------------------------------------------------------------- gate-prs and gate (#149)
+
+def api_pr(number, head="h" * 40, base="develop", state="open", repo="me/repo", labels=(), head_ref="feature"):
+    return {"number": number, "state": state, "labels": [{"name": n} for n in labels],
+            "base": {"ref": base}, "head": {"sha": head, "ref": head_ref, "repo": repo and {"full_name": repo}}}
+
+
+class GatePrsTests(unittest.TestCase):
+    def test_open_prs_on_the_commit_with_their_base_labels_and_fork(self):
+        listed = [api_pr(1, labels=("skip-changelog", "a-label")), api_pr(2, base="main", repo="other/fork"),
+                  api_pr(3, state="closed"), api_pr(4, head="x" * 40), api_pr(5, base="feature-x"),
+                  api_pr(6, repo=None)]
+        retargeted = api_pr(1, base="main", labels=("skip-changelog", "a-label"))  # fetched on its own, later
+        with tempfile.TemporaryDirectory() as tmp:
+            pulls, output = Path(tmp) / "pulls.json", Path(tmp) / "output"
+            # As the workflow writes it: one array per page, then the event's PR on its own.
+            pulls.write_text(json.dumps(listed[:3], indent=2) + json.dumps(listed[3:]) + "\n" +
+                             json.dumps(retargeted, indent=2) + "\n", encoding="utf-8")
+            code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls", str(pulls),
+                                       "--github-output", str(output)])
+            self.assertEqual(code, 0, out)
+            lines = output.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[1], "count=3")
+        self.assertEqual(json.loads(lines[0][len("prs="):]), [
+            {"number": 1, "base": "main", "head_ref": "feature", "fork": False, "labels": ["a-label", "skip-changelog"]},
+            {"number": 2, "base": "main", "head_ref": "feature", "fork": True, "labels": []},
+            {"number": 6, "base": "develop", "head_ref": "feature", "fork": True, "labels": []}])
+        self.assertIn("3 open PR(s) into develop or main with head hhhhhhh", out)
+
+    def test_no_open_pr_on_the_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pulls, output = Path(tmp) / "pulls.json", Path(tmp) / "output"
+            pulls.write_text("[]\n" + json.dumps(api_pr(7, state="closed")), encoding="utf-8")
+            code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls", str(pulls),
+                                       "--github-output", str(output)])
+            self.assertEqual(code, 0, out)
+            self.assertEqual(output.read_text(encoding="utf-8"), "prs=[]\ncount=0\n")
+
+
+RELEASE_PY = Path(__file__).resolve().parent / "release.py"
+BINARY_CHECK_PY = RELEASE_PY.parent / "check_analyzer_binary.py"
+
+
+def gate_pr(number, base="develop", head_ref="feature", labels=(), fork=False):
+    return {"number": number, "base": base, "head_ref": head_ref, "fork": fork, "labels": sorted(labels)}
+
+
+class GateTests(unittest.TestCase):
+    """#149 items 1 and 2: a run judges every open PR on its commit, each with the base and labels the API gives
+    (gate-prs), on a fresh merge into the current tip of its base, and fails if any of them fails."""
+
+    def setUp(self):
+        self.repo = TempRepo()
+        self.addCleanup(self.repo.tmp.cleanup)
+        self.origin = tempfile.TemporaryDirectory()
+        self.addCleanup(self.origin.cleanup)
+        repo = self.repo
+        repo.write(".gitignore", "__pycache__/\n")
+        repo.write(".github/scripts/release.py", RELEASE_PY.read_text(encoding="utf-8"))
+        # release.py imports the package-wide binary check (#146), so the two files travel together.
+        repo.write(".github/scripts/check_analyzer_binary.py", BINARY_CHECK_PY.read_text(encoding="utf-8"))
+        repo.write(".github/scripts/test_release.py", "print('stub tests: OK')\n")
+        repo.write("scripts/ci/test-set-unity-secrets.sh", "echo 'stub secrets tests: OK'\n")
+        repo.commit("tooling")
+        sh("git", "branch", "-f", "main", "develop", cwd=repo.root)
+        sh("git", "init", "-q", "--bare", self.origin.name, cwd=repo.root)
+        sh("git", "remote", "add", "origin", self.origin.name, cwd=repo.root)
+        sh("git", "push", "-q", "--tags", "origin", "develop", "main", cwd=repo.root)
+        sh("git", "fetch", "-q", "origin", cwd=repo.root)
+
+    def branch(self, name, edit, start="develop"):
+        """A PR branch from `start` with one commit made by edit(repo); returns its head. Leaves develop checked out."""
+        sh("git", "switch", "-q", "-c", name, start, cwd=self.repo.root)
+        edit(self.repo)
+        self.repo.commit(name)
+        head = rev(self.repo)
+        sh("git", "switch", "-q", "develop", cwd=self.repo.root)
+        return head
+
+    def push_develop(self, edit, msg="develop moves on"):
+        edit(self.repo)
+        self.repo.commit(msg)
+        sh("git", "push", "-q", "origin", "develop", cwd=self.repo.root)
+        return rev(self.repo)
+
+    def gate(self, check, head, prs, event="pull_request", extra=("--no-remote", "--skip-npm")):
+        res = subprocess.run([sys.executable, ".github/scripts/release.py", "gate", "--check", check, "--event", event,
+                              "--head-sha", head, "--prs", prs if isinstance(prs, str) else json.dumps(prs)]
+                             + list(extra), cwd=self.repo.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True)
+        return res.returncode, res.stdout
+
+    @staticmethod
+    def docs(repo):
+        repo.write("docs/feature.md", "feature\n")
+
+    def test_every_open_pr_on_the_commit_is_judged_against_its_own_base(self):
+        # Item 1: a PR retargeted from develop to main is judged as a PR into main, because the base comes from
+        # the API (sandbox PR 32 kept its develop result). Two open PRs on one commit: both are judged.
+        head = self.branch("feature", self.docs)
+        code, out = self.gate("rules", head, [gate_pr(1)])
+        self.assertEqual(code, 0, out)
+        self.assertIn("PR #1 (feature -> develop): OK", out)
+        for prs in ([gate_pr(1, "main")], [gate_pr(1), gate_pr(2, "main")]):
+            with self.subTest(prs=prs):
+                code, out = self.gate("rules", head, prs)
+                self.assertEqual(code, 1, out)
+                self.assertIn("PRs into main must come from a release/v<version> branch (got 'feature')", out)
+                self.assertIn("Package gate::PR #{} (feature -> main): .github/scripts/release.py pr-check failed".format(
+                    prs[-1]["number"]), out)
+                self.assertIn("gate (rules): FAILED for PR #{} (feature -> main)".format(prs[-1]["number"]), out)
+
+    def test_the_labels_are_the_ones_in_the_list(self):
+        # Item 2: the labels come from the API (gate-prs), not from the event, so a label on another PR, an old
+        # event or a re-run cannot stand in for them.
+        def runtime(repo):
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+        head = self.branch("feature", runtime)
+        code, out = self.gate("rules", head, [gate_pr(1)])
+        self.assertEqual(code, 1, out)
+        self.assertIn("does not add an entry under '## [Unreleased]'", out)
+        code, out = self.gate("rules", head, [gate_pr(1, labels=["skip-changelog"])])
+        self.assertEqual(code, 0, out)
+
+        def unity(repo):
+            repo.write(r.PACKAGE_JSON, json.dumps({"name": "com.kwanjoong.nope", "version": "1.4.1", "unity": "2023.1"},
+                                                  indent=2) + "\n")
+        head = self.branch("unity", unity)
+        for labels, expected in (((), 1), (("breaking-change",), 0), (("breaking-change", "needs-approval"), 1)):
+            with self.subTest(labels=labels):
+                code, out = self.gate("package", head, [gate_pr(1, head_ref="unity", labels=labels)])
+                self.assertEqual(code, expected, out)
+
+    def test_released_edit_label_from_the_list(self):
+        def edit(repo):
+            log = (repo.root / r.CHANGELOG).read_text()
+            repo.write(r.CHANGELOG, log.replace("- Combine fix.\n", "- Combine fix.\n- Another fix.\n", 1))
+        head = self.branch("feature", edit)
+        code, out = self.gate("rules", head, [gate_pr(1)])
+        self.assertEqual(code, 1, out)
+        self.assertIn("released CHANGELOG sections differ", out)
+        code, out = self.gate("rules", head, [gate_pr(1, labels=["released-changelog-edit"])])
+        self.assertEqual(code, 0, out)
+
+    def test_each_pr_is_merged_into_the_current_tip_of_its_base(self):
+        head = self.branch("feature", self.docs)
+        tip = self.push_develop(lambda repo: repo.write("docs/other.md", "other\n"))
+        sh("git", "update-ref", "refs/remotes/origin/develop", "develop~1", cwd=self.repo.root)  # a stale checkout
+        code, out = self.gate("rules", head, [gate_pr(1)])
+        self.assertEqual(code, 0, out)
+        merged = re.search(r"judging PR #1 \(feature -> develop\) at ([0-9a-f]+)", out).group(1)
+        self.assertEqual(git_out(self.repo, "rev-list", "--parents", "-n", "1", merged)[1:], [tip, head])
+        self.assertNotIn("not against the tip", out)  # a fresh merge: its merge base is the tip
+
+    def test_a_pr_that_does_not_merge_cleanly_fails_closed(self):
+        head = self.branch("feature", lambda repo: repo.write("docs/x.md", "feature\n"))
+        self.push_develop(lambda repo: repo.write("docs/x.md", "develop\n"))
+        code, out = self.gate("package", head, [gate_pr(1)])
+        self.assertEqual(code, 1, out)
+        self.assertIn("PR #1 (feature -> develop): it does not merge cleanly into develop", out)
+        self.assertEqual(git_out(self.repo, "status", "--porcelain"), [])
+
+    def test_nothing_to_judge_fails_closed(self):
+        head = rev(self.repo)
+        for check, event in (("rules", "push"), ("package", "pull_request"), ("tooling", "pull_request")):
+            with self.subTest(check=check, event=event):
+                code, out = self.gate(check, head, [], event)
+                self.assertEqual(code, 1, out)
+                self.assertIn("no open PR into develop or main has the head {}".format(head[:7]), out)
+        for prs in ("", "[{}]", "null"):  # the job that lists them failed or wrote something else
+            with self.subTest(prs=prs):
+                code, out = self.gate("package", head, prs, "push")
+                self.assertEqual(code, 1, out)
+                self.assertIn("--prs is not the list that gate-prs writes", out)
+
+    def test_a_tree_with_changes_is_refused(self):
+        self.repo.write("Packages/Unity-NOPE/Runtime/B.cs", "class B {}\n")
+        code, out = self.gate("package", rev(self.repo), [], "push")
+        self.assertEqual(code, 1, out)
+        self.assertIn("the working tree has changes", out)
+
+    def test_push_judges_the_commit_too_and_the_checkout_comes_back(self):
+        head = self.branch("feature", self.docs)
+        code, out = self.gate("package", head, [], "push")
+        self.assertEqual(code, 0, out)
+        self.assertIn("commit {}: OK".format(head[:7]), out)
+        code, out = self.gate("package", head, [gate_pr(1)], "workflow_dispatch")
+        self.assertEqual(code, 0, out)
+        self.assertIn("gate (package): OK for 2 subject(s)", out)
+        code, out = self.gate("rules", head, [gate_pr(1)], "push")  # Release rules judges PRs only
+        self.assertIn("gate (rules): OK for 1 subject(s)", out)
+        self.assertEqual(git_out(self.repo, "symbolic-ref", "--short", "HEAD"), ["develop"])
+
+    def test_tooling_runs_the_tests_of_each_subject_and_a_dry_run(self):
+        head = self.branch("feature", lambda repo: repo.write(".github/scripts/test_release.py",
+                                                              "raise SystemExit('stub tests: FAILED')\n"))
+        code, out = self.gate("tooling", head, [gate_pr(1)], extra=("--skip-dry-run",))
+        self.assertEqual(code, 1, out)
+        self.assertIn("stub tests: FAILED", out)
+        self.assertIn("PR #1 (feature -> develop): .github/scripts/test_release.py failed", out)
+        code, out = self.gate("tooling", rev(self.repo), [], "push", extra=())
+        self.assertEqual(code, 0, out)
+        self.assertIn("stub tests: OK", out)
+        self.assertIn("stub secrets tests: OK", out)
+        self.assertIn("## Release dry run (read-only): commit", out)
+        self.assertIn("### Release notes for v1.4.1", out)
+        self.assertEqual(git_out(self.repo, "status", "--porcelain"), [])
+
+    def test_a_pr_from_a_fork_is_judged_as_one(self):
+        # Item 5: the sandbox is private and cannot be forked, so the fork flag is tested here. A fork's branch
+        # named release/v1.5.0 is not this repository's release branch.
+        head = self.branch("release/v1.5.0", self.docs)
+        code, out = self.gate("rules", head, [gate_pr(1, "main", "release/v1.5.0", fork=True)])
+        self.assertEqual(code, 1, out)
+        self.assertIn("PRs into main must come from a release/v<version> branch of this repository, not from a fork", out)
+
+
+# ---------------------------------------------------------------------------- released text, dates, notice (#149)
+
+def swap_released(log):
+    """The CHANGELOG with its [1.4.1] and [1.4.0] sections swapped."""
+    sections = {name: (start, end) for name, _d, _b, start, end in r.changelog_sections(log)}
+    s41, s40 = log[slice(*sections["1.4.1"])], log[slice(*sections["1.4.0"])]
+    return log[:sections["1.4.1"][0]] + s40.rstrip("\n") + "\n\n" + s41.rstrip("\n") + "\n\n" + log[sections["1.4.0"][1]:]
+
+
+class ReleasedTextTests(unittest.TestCase):
+    """#149 item 3 (Fable's delta review of #138, finding 3; Neon's delta review on date_problem)."""
+
+    def test_reordered_released_sections_fail_and_pass_with_the_label(self):
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            log = (repo.root / r.CHANGELOG).read_text()
+            swapped = swap_released(log)
+            self.assertEqual([s[0] for s in r.changelog_sections(swapped)], ["Unreleased", "1.4.0", "1.4.1"])
+            self.assertEqual(r.released_bullet_changes(swapped, log), {})  # what was compared before: nothing
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write(r.CHANGELOG, swapped)
+            repo.commit("swap two released sections")
+            code, out = quiet(r.main, FEATURE_CHECK)
+            self.assertEqual(code, 1, out)
+            self.assertIn("the order of the sections is ['1.4.0', '1.4.1'] instead of ['1.4.1', '1.4.0']", out)
+            code, out = quiet(r.main, FEATURE_CHECK + ["--allow-released-edits"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("::warning title=CHANGELOG::released sections differ from develop (allowed)", out)
+            code, out = quiet(r.main, ["prepare", "--version", "1.5.0", "--date", "2026-12-24", "--no-remote",
+                                       "--main-ref", "origin/main"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("released CHANGELOG sections differ from origin/main: the order of the sections", out)
+            self.assertIn("after the back-merge, the released sections are in the order ['1.4.0', '1.4.1'] instead of "
+                          "['1.4.1', '1.4.0'] as on origin/main", " ".join(r.released_sections_moved(swapped, log, "origin/main")))
+
+    def test_a_bullet_after_a_link_definition_is_part_of_its_section(self):
+        log = CHANGELOG_TMPL.format(unreleased="")
+        inside = log.replace("- Combine fix.\n", "- Combine fix.\n[note]: https://example.invalid/note\n- Slid in.\n", 1)
+        last = log + "- Slid in.\n"  # after the link definitions at the bottom: part of the last section
+        between = log.replace("\n[1.4.0]: ", "\n- Slid in.\n[1.4.0]: ", 1)
+        for name, text, section in (("inside [1.4.1]", inside, "1.4.1"), ("at the end", last, "1.4.0"),
+                                    ("between the definitions", between, "1.4.0")):
+            with self.subTest(name), TempRepo() as repo:
+                self.assertIn("- Slid in.", r.section_body(text, section))
+                sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+                repo.write(r.CHANGELOG, text)
+                repo.commit("a bullet after a link definition")
+                code, out = quiet(r.main, FEATURE_CHECK)
+                self.assertEqual(code, 1, out)
+                self.assertIn("released CHANGELOG sections differ from develop: [{}] added".format(section), out)
+                self.assertIn("- Slid in.", out)
+        # The block of definitions at the very end still belongs to no section.
+        self.assertNotIn("[1.4.0]: ", r.section_body(log, "1.4.0"))
+        self.assertEqual(r.link_definitions_start(log), log.index("[Unreleased]: "))
+        self.assertEqual(r.link_definitions_start("no definitions\n"), len("no definitions\n"))
+
+    def test_a_new_date_must_not_be_before_any_older_release(self):
+        log = ("# Changelog\n\n## [Unreleased]\n\n## [1.4.2] - 2025-07-01\n### Fixed\n- c\n\n"
+               "## [1.4.1] - 2025-06-01\n### Fixed\n- b\n\n## [1.4.0] - 2025-08-01\n### Added\n- a\n")
+        self.assertEqual(r.date_problem(log, "1.4.2"),
+                         "CHANGELOG heading '## [1.4.2]' has the date 2025-07-01, which is before [1.4.0] (2025-08-01)")
+        self.assertIsNone(r.date_problem(log.replace("2025-07-01", "2025-08-01"), "1.4.2"))
+
+
+class NoticeAndMergeBaseTests(unittest.TestCase):
+    """#149 item 4 (Fable's delta review of #138, finding 4) and Neon's delta finding 1."""
+
+    NOTICE = ("::notice title=Release rules::judged against develop at the merge base {}, not against the tip of "
+              "develop ({}): changes on develop after the merge base are not part of this result.")
+
+    def test_notice_on_a_local_branch_tip(self):
+        with TempRepo() as repo:
+            d0 = rev(repo)
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write("docs/f.md", "f\n")
+            repo.commit("feature")
+            sh("git", "switch", "-q", "develop", cwd=repo.root)
+            repo.write("docs/d.md", "d\n")
+            repo.commit("develop moves on")
+            d1 = rev(repo)
+            sh("git", "switch", "-q", "feature", cwd=repo.root)
+            code, out = quiet(r.main, FEATURE_CHECK)
+            self.assertEqual(code, 0, out)
+            self.assertIn(self.NOTICE.format(d0[:7], d1[:7]), out)
+            self.assertNotIn("merged with", out)
+
+    def test_notice_with_one_merge_base_that_is_not_the_first_parent(self):
+        # Fable's L10: the PR sits on the release commit R; GitHub merged it into d0, and develop has the
+        # back-merge of R since. The one merge base is R, not d0 (the commit it was merged with).
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            d0 = rev(repo)
+            release_on_main(repo)
+            released = rev(repo, "main")
+            sh("git", "switch", "-q", "-c", "feature", "main", cwd=repo.root)
+            repo.write("docs/f.md", "f\n")
+            repo.commit("feature on the release commit")
+            stale_merge = merge_into(repo, d0, "feature")
+            sh("git", "switch", "-q", "develop", cwd=repo.root)
+            sh("git", "merge", "-q", "--no-ff", "--no-edit", "main", cwd=repo.root)  # the back-merge
+            d1 = rev(repo)
+            self.assertEqual(git_out(repo, "merge-base", "--all", stale_merge, "develop"), [released])
+            sh("git", "switch", "-q", "--detach", stale_merge, cwd=repo.root)
+            self.assertEqual(rev(repo, "HEAD^1"), d0)
+            code, out = quiet(r.main, FEATURE_CHECK)
+            self.assertEqual(code, 0, out)
+            self.assertIn(self.NOTICE.format(released[:7], d1[:7]), out)
+            self.assertNotIn("merged with", out)
+
+    def test_local_merge_of_develop_into_a_stacked_branch(self):
+        # Neon's delta finding 1: HEAD = Merge(a, d1), a bare merge commit made locally on a branch stacked on PR A,
+        # after A merged into develop (d2 = d1 + A). The merge bases are d1 and A; HEAD^1 is A, which measured the
+        # release that came in from d1 as the PR's own change. The first-parent history of develop picks d1.
+        with TempRepo(unreleased="\n### Added\n- API one.\n") as repo:
+            d0 = rev(repo)
+            with dated("2030-01-01T00:00:00 +0000"):
+                release_on_main(repo)
+                sh("git", "merge", "-q", "--no-ff", "--no-edit", "main", cwd=repo.root)  # the back-merge
+                d1 = rev(repo)
+            with dated("2030-01-02T00:00:00 +0000"):
+                sh("git", "switch", "-q", "-c", "a", d0, cwd=repo.root)
+                repo.write("docs/a.md", "a\n")
+                repo.commit("PR A: docs")
+                a = rev(repo)
+            with dated("2030-01-03T00:00:00 +0000"):
+                sh("git", "switch", "-q", "develop", cwd=repo.root)
+                sh("git", "merge", "-q", "--no-ff", "--no-edit", "a", cwd=repo.root)  # A merges: d2
+                sh("git", "switch", "-q", "-c", "b", a, cwd=repo.root)
+                sh("git", "merge", "-q", "--no-ff", "--no-edit", d1, cwd=repo.root)  # HEAD = Merge(a, d1)
+            self.assertEqual(sorted(git_out(repo, "merge-base", "--all", "HEAD", "develop")), sorted([d1, a]))
+            self.assertEqual(rev(repo, "HEAD^1"), a)
+            self.assertEqual(r.merge_base("develop"), d1)
+            code, out = quiet(r.main, FEATURE_CHECK)
+            self.assertEqual(code, 0, out)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

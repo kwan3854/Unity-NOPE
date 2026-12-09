@@ -1,0 +1,5 @@
+{
+  "name": "LangProbe.Runner",
+  "references": [ "LangProbe.Features" ],
+  "autoReferenced": true
+}

@@ -90,3 +90,16 @@ dotnet_naming_rule.types_and_members_pascal.style = pascal
 dotnet_naming_rule.types_and_members_pascal.severity = suggestion
 dotnet_naming_symbols.types_and_members.applicable_kinds = class, struct, interface, enum, delegate, method, property, event
 dotnet_naming_style.pascal.capitalization = pascal_case
+
+# --- Gate 7 (docs/testing/test-architecture.md, section 10): banned APIs (dotnet/build/BannedSymbols.txt) ---
+# The .NET test projects run BannedApiAnalyzers (dotnet/build/NOPE.BannedApis.targets). RS0030 is off by
+# default, so the legacy tests are exempt until they are deleted, and an error in the new suite and the kit.
+# Suite/UnitySmoke may use frames and threads (section 3); it compiles only in Unity, which runs no such analyzer.
+[*.cs]
+dotnet_diagnostic.RS0030.severity = none
+
+[Assets/Tests/{Suite,TestKit}/**.cs]
+dotnet_diagnostic.RS0030.severity = error
+
+[Assets/Tests/Suite/UnitySmoke/**.cs]
+dotnet_diagnostic.RS0030.severity = none
