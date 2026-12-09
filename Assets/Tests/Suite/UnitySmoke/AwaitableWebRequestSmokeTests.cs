@@ -68,23 +68,9 @@ namespace NOPE.Tests.Suite.UnitySmoke
 
         [UnityTest]
         [Timeout(30000)]
-        public IEnumerator GetText_Awaitable_ARefusedLoopbackPort_IsAConnectionError()
+        public IEnumerator Failures_Awaitable_ARefusedPortA404AndAnUndecodableBundle_AreConnectionProtocolAndDataProcessingErrors()
         {
-            return Run(RefusedBody());
-        }
-
-        [UnityTest]
-        [Timeout(30000)]
-        public IEnumerator GetText_Awaitable_ALoopbackServerAnswering404_IsAProtocolError()
-        {
-            return Run(NotFoundBody());
-        }
-
-        [UnityTest]
-        [Timeout(30000)]
-        public IEnumerator Send_Awaitable_AHandlerThatCannotDecodeTheData_IsADataProcessingError()
-        {
-            return Run(UndecodableBundleBody());
+            return Run(FailuresBody());
         }
 
         [UnityTest]
@@ -144,44 +130,38 @@ namespace NOPE.Tests.Suite.UnitySmoke
             }
         }
 
-        private static async Awaitable RefusedBody()
+        private async Awaitable FailuresBody()
         {
-            var result = await NopeWebRequest.GetTextAwaitable(LoopbackServer.ClosedPortUrl());
+            var refused = await NopeWebRequest.GetTextAwaitable(LoopbackServer.ClosedPortUrl());
 
-            Assert.That(result.IsFailure, Is.True);
-            Assert.That(result.Error.Kind, Is.EqualTo(NopeErrorKind.ConnectionError), result.Error.ToString());
-            Assert.That(result.Error.Message, Is.Not.Empty);
-        }
+            Assert.That(refused.IsFailure, Is.True, "a refused loopback port");
+            Assert.That(refused.Error.Kind, Is.EqualTo(NopeErrorKind.ConnectionError), refused.Error.ToString());
+            Assert.That(refused.Error.Message, Is.Not.Empty);
 
-        private static async Awaitable NotFoundBody()
-        {
             using (var server = new LoopbackServer("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
             {
-                var result = await NopeWebRequest.GetTextAwaitable(server.Url);
+                var notFound = await NopeWebRequest.GetTextAwaitable(server.Url);
 
-                Assert.That(result.IsFailure, Is.True);
-                Assert.That(result.Error.Kind, Is.EqualTo(NopeErrorKind.ProtocolError), result.Error.ToString());
-                Assert.That(result.Error.ResponseCode, Is.EqualTo(404L));
-                Assert.That(result.Error.Message, Is.Not.Empty);
+                Assert.That(notFound.IsFailure, Is.True, "a loopback server answering 404");
+                Assert.That(notFound.Error.Kind, Is.EqualTo(NopeErrorKind.ProtocolError), notFound.Error.ToString());
+                Assert.That(notFound.Error.ResponseCode, Is.EqualTo(404L));
+                Assert.That(notFound.Error.Message, Is.Not.Empty);
             }
-        }
 
-        private async Awaitable UndecodableBundleBody()
-        {
             // A text file is not an AssetBundle: the bundle handler fails to decode it and Unity reports a data
             // processing error. A DownloadHandlerScript that refuses the data cannot stand in: on 2022.3 and 6000.0
             // that request still ends in Success. Unity 7 also logs the decoding failure as an error ("Error while
             // downloading Asset Bundle: ..."), which the test framework counts as a failure; Unity 6 does not log it.
-            // The log is Unity's, not the adapter's, so this test alone ignores it.
+            // The log is Unity's, not the adapter's, so only this request ignores it.
             LogAssert.ignoreFailingMessages = true;
             try
             {
                 using (var request = UnityWebRequestAssetBundle.GetAssetBundle(new Uri(_path).AbsoluteUri))
                 {
-                    var result = await NopeWebRequest.SendAwaitable(request);
+                    var undecodable = await NopeWebRequest.SendAwaitable(request);
 
-                    Assert.That(result.IsFailure, Is.True);
-                    Assert.That(result.Error.Kind, Is.EqualTo(NopeErrorKind.DataProcessingError), result.Error.ToString());
+                    Assert.That(undecodable.IsFailure, Is.True, "an AssetBundle request for a text file");
+                    Assert.That(undecodable.Error.Kind, Is.EqualTo(NopeErrorKind.DataProcessingError), undecodable.Error.ToString());
                 }
             }
             finally
