@@ -211,8 +211,10 @@ One package with constraint-gated assemblies keeps one version number and one re
 consumer references `NOPE.Runtime` only; moving the extension methods would break their compilation until they
 add a reference. Both are breaking changes and are evaluated for 2.0 only.
 
-**What an assembly costs when it is not used.** Nothing: an assembly that no code in the build uses is dropped
-before IL2CPP runs, even at *Minimal* managed stripping (the least aggressive level IL2CPP offers). Measured in
+**What an assembly costs when it is not used.** Nothing for a package assembly: a package assembly that no code
+in the build uses is dropped before IL2CPP runs, even at *Minimal* managed stripping (the least aggressive level
+IL2CPP offers). An unused assembly under `Assets/` is kept at *Minimal* (+16,528 B of `GameAssembly`, macOS arm64,
+6000.0.85f2, measured in the delta review of PR #151); NOPE's assemblies are package assemblies. Measured in
 the audit's IL2CPP code-size table ([`results/SUMMARY.md`](experiments/NopeAudit/results/SUMMARY.md#il2cpp-code-size-faster-runtime-arm64),
 rows 1–3, where both `UniTask` and `autoReferenced` `NOPE.Runtime` are in the manifest and compiled on every row,
 and only the code roots differ):

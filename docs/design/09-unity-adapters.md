@@ -187,9 +187,11 @@ JSON:
   project with assembly definitions needs no new reference, and the Unity kit's other items (#148) live in the
   same assembly. A separate assembly was the first proposal, to keep the adapters out of builds that never call
   them ([README summary, point 10](README.md#summary)). The trade, by [K-3](03-packaging-and-assemblies.md#k-3-integration-assemblies):
-  at *Minimal* stripping Unity drops an assembly that no code uses and keeps a used one whole. `NOPE.Runtime` is
-  used by every NOPE project, so the adapters stay in every IL2CPP build at *Minimal*, called or not; an assembly of
-  their own would have cost nothing until a file calls it, and a reference for every asmdef user that does.
+  at *Minimal* stripping Unity drops a package assembly that no code uses and keeps a used one whole (an unused
+  assembly under `Assets/` is kept: +16,528 B of `GameAssembly`, measured in the delta review of PR #151).
+  `NOPE.Runtime` is used by every NOPE project, so the adapters stay in every IL2CPP build at *Minimal*, called or
+  not; a package assembly of their own would have cost nothing until a file calls it, and a reference for every
+  asmdef user that does.
   Measured cost in a build that never calls them (macOS arm64 IL2CPP, 6000.0.85f2, an empty scene that uses
   `Result` only, no UniTask, PR against develop) in two projects: the reviewer's (review of PR #151) and the
   author's (all built-in modules, Release C++ configuration, *Strip Engine Code* on):
