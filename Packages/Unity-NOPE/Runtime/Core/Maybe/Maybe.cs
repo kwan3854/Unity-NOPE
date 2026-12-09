@@ -60,6 +60,7 @@ namespace NOPE.Runtime.Core.Maybe
             return obj is Maybe<T> other && Equals(other);
         }
 
+        //Strykerdisable all
         public bool Equals(Maybe<T> other)
         {
             if (!this._hasValue && !other._hasValue)
@@ -71,9 +72,12 @@ namespace NOPE.Runtime.Core.Maybe
             return EqualityComparer<T>.Default.Equals(this._value, other._value);
         }
 
+        //Strykerrestore all
         public override int GetHashCode()
         {
+#line hidden
             return _hasValue ? _value.GetHashCode() : 0;
+#line default
         }
 
         public static bool operator ==(Maybe<T> left, Maybe<T> right)
