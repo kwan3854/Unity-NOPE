@@ -245,14 +245,5 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(((OperationCanceledException)seen).CancellationToken, Is.EqualTo(token), overload + ": the token");
         }
     }
-
-    /// <summary>The OperationCanceledException of the X7 tests: a derived type with a message of its own.</summary>
-    internal sealed class CallbackCanceledException : OperationCanceledException
-    {
-        public CallbackCanceledException(CancellationToken token)
-            : base("canceled by the callback", token)
-        {
-        }
-    }
 }
 #endif

@@ -5,6 +5,9 @@ using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
+#if NOPE_AWAITABLE
+using UnityEngine;
+#endif
 using static NOPE.Tests.Suite.Results.ResultAnchors;
 
 namespace NOPE.Tests.Suite.Results
@@ -318,6 +321,92 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(probe.CompletedSynchronously, Is.True);
             Expect.Equal(probe.Outcome, Outcome<Result<int, string>>.OfValue(input));
             Assert.That(trace.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void Tap_Awaitable_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            AwaitableEquivalence.UnaryAction<Result<int, string>, int, Result<int, string>>(
+                "Result.Tap(Action<T>)", AsyncReceivers,
+                (r, a) => r.Tap(a),
+                (r, f) => r.Tap(f),
+                (r, a) => r.Tap(a),
+                (r, f) => r.Tap(f));
+        }
+
+        [Test]
+        public void Tap_ParameterlessAction_Awaitable_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            AwaitableEquivalence.NullaryAction<Result<int, string>, Result<int, string>>(
+                "Result.Tap(Action)", AsyncReceivers,
+                (r, a) => r.Tap(a),
+                (r, f) => r.Tap(f),
+                (r, a) => r.Tap(a),
+                (r, f) => r.Tap(f));
+        }
+
+        [Test]
+        public void Tap_Awaitable_A5_EachInputTaskIsAwaitedOnce_TheActionsTaskOnlyOnSuccess()
+        {
+            foreach (var receiver in new[] { Ok, Err })
+            {
+                var runs = receiver.IsSuccess;
+                var text = ", receiver " + Describe.Value(receiver);
+
+                AwaitableRules.ActionTaskAwaitedOnce("Tap(Result, async Action<T>)" + text, runs, action => receiver.Tap(x => action()), receiver);
+                AwaitableRules.ReceiverAwaitedOnce("Tap(Awaitable<Result>, Action<T>)" + text, receiver, t => t.Tap(x => { }), receiver);
+                AwaitableRules.ReceiverAndActionTaskAwaitedOnce("Tap(Awaitable<Result>, async Action<T>)" + text, receiver, runs, (t, action) => t.Tap(x => action()), receiver);
+                AwaitableRules.ActionTaskAwaitedOnce("Tap(Result, async Action)" + text, runs, action => receiver.Tap(() => action()), receiver);
+                AwaitableRules.ReceiverAwaitedOnce("Tap(Awaitable<Result>, Action)" + text, receiver, t => t.Tap(() => { }), receiver);
+                AwaitableRules.ReceiverAndActionTaskAwaitedOnce("Tap(Awaitable<Result>, async Action)" + text, receiver, runs, (t, action) => t.Tap(() => action()), receiver);
+            }
+        }
+
+        [Test]
+        public void Tap_Awaitable_A6_WithCompletedInputs_EveryOverloadCompletesSynchronously()
+        {
+            foreach (var receiver in AsyncReceivers)
+            {
+                var text = ", receiver " + Describe.Value(receiver);
+
+                AwaitableRules.CompletesSynchronously("Tap(Result, async Action<T>)" + text, () => receiver.Tap(x => ManualAwaitable.Completed()), receiver);
+                AwaitableRules.CompletesSynchronously("Tap(Awaitable<Result>, Action<T>)" + text, () => AwaitableRules.Completed(receiver).Tap(x => { }), receiver);
+                AwaitableRules.CompletesSynchronously("Tap(Awaitable<Result>, async Action<T>)" + text, () => AwaitableRules.Completed(receiver).Tap(x => ManualAwaitable.Completed()), receiver);
+                AwaitableRules.CompletesSynchronously("Tap(Result, async Action)" + text, () => receiver.Tap(() => ManualAwaitable.Completed()), receiver);
+                AwaitableRules.CompletesSynchronously("Tap(Awaitable<Result>, Action)" + text, () => AwaitableRules.Completed(receiver).Tap(() => { }), receiver);
+                AwaitableRules.CompletesSynchronously("Tap(Awaitable<Result>, async Action)" + text, () => AwaitableRules.Completed(receiver).Tap(() => ManualAwaitable.Completed()), receiver);
+            }
+        }
+
+        [Test]
+        public void Tap_Awaitable_X7_AThrownCancellation_IsTheThrownInstanceWhetherOrNotTheMethodHasSuspended_Issue78()
+        {
+            var thrown = AwaitableRules.Cancellation("Tap X7 token");
+            Action<int> action = x => throw thrown;
+            Func<int, Awaitable> asyncAction = x => throw thrown;
+            Action parameterless = () => throw thrown;
+            Func<Awaitable> asyncParameterless = () => throw thrown;
+            var receivers = new[]
+            {
+                new ManualAwaitable<Result<int, string>>(), new ManualAwaitable<Result<int, string>>(),
+                new ManualAwaitable<Result<int, string>>(), new ManualAwaitable<Result<int, string>>(),
+            };
+            var actionTask = new ManualAwaitable();
+            var parameterlessTask = new ManualAwaitable();
+
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Tap(Result, async Action<T>)", () => Ok.Tap(asyncAction), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Tap(completed Awaitable<Result>, Action<T>)", () => AwaitableRules.Completed(Ok).Tap(action), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Tap(completed Awaitable<Result>, async Action<T>)", () => AwaitableRules.Completed(Ok).Tap(asyncAction), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Tap(Result, async Action)", () => Ok.Tap(asyncParameterless), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Tap(completed Awaitable<Result>, Action)", () => AwaitableRules.Completed(Ok).Tap(parameterless), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Tap(completed Awaitable<Result>, async Action)", () => AwaitableRules.Completed(Ok).Tap(asyncParameterless), thrown);
+
+            AwaitableRules.TheThrownInstanceAfterASuspension("Tap(pending Awaitable<Result>, Action<T>)", () => receivers[0].Task.Tap(action), () => receivers[0].SetResult(Ok), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("Tap(pending Awaitable<Result>, async Action<T>)", () => receivers[1].Task.Tap(asyncAction), () => receivers[1].SetResult(Ok), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("Tap(pending Awaitable<Result>, Action)", () => receivers[2].Task.Tap(parameterless), () => receivers[2].SetResult(Ok), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("Tap(pending Awaitable<Result>, async Action)", () => receivers[3].Task.Tap(asyncParameterless), () => receivers[3].SetResult(Ok), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("Tap(Result, async Action<T> whose pending task fails)", () => Ok.Tap(x => actionTask.Task), () => actionTask.SetException(thrown), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("Tap(Result, async Action whose pending task fails)", () => Ok.Tap(() => parameterlessTask.Task), () => parameterlessTask.SetException(thrown), thrown);
         }
 #endif
     }

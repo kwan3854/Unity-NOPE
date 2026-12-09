@@ -2,6 +2,9 @@
 using System;
 using System.Threading;
 using UnityEngine;
+#if !UNITY_5_3_OR_NEWER
+using NOPE.AwaitableDouble;
+#endif
 
 namespace NOPE.TestKit
 {
@@ -24,6 +27,18 @@ namespace NOPE.TestKit
 
         /// <summary>-1: an Awaitable cannot be asked how often it was awaited.</summary>
         public int AwaitCount => -1;
+
+        /// <summary>
+        /// Whether anything has subscribed to (<c>OnCompleted</c>) or read (<c>GetResult</c>) this task.
+        /// Available on the .NET Awaitable double; <c>null</c> in Unity, where <c>UnityEngine.Awaitable</c>
+        /// does not expose it.
+        /// </summary>
+        public bool? Observed =>
+#if !UNITY_5_3_OR_NEWER
+            AwaitableObservation.IsObserved(_source.Awaitable);
+#else
+            null;
+#endif
 
         public static Awaitable<T> Completed(T value)
         {
@@ -96,6 +111,18 @@ namespace NOPE.TestKit
         public bool IsCompleted { get; private set; }
 
         public int AwaitCount => -1;
+
+        /// <summary>
+        /// Whether anything has subscribed to (<c>OnCompleted</c>) or read (<c>GetResult</c>) this task.
+        /// Available on the .NET Awaitable double; <c>null</c> in Unity, where <c>UnityEngine.Awaitable</c>
+        /// does not expose it.
+        /// </summary>
+        public bool? Observed =>
+#if !UNITY_5_3_OR_NEWER
+            AwaitableObservation.IsObserved(_source.Awaitable);
+#else
+            null;
+#endif
 
         public static Awaitable Completed()
         {

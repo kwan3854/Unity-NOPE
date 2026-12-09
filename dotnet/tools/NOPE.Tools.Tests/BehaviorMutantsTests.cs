@@ -108,7 +108,8 @@ namespace NOPE.Tools.Tests
             // A30, A31, B30, B31, C30, C31, D30, D31, E30-E32, F30-F32: issue #65.
             // A50-A55, B50, C50, E50, F50, F51: issue #68. B70, C70, E70, E71, G70-G80: issue #70.
             // CF90, CF91: issue #71 (review of PR #143).
-            // KA01-KA18: issue #146 (the analyzers of the package).
+            // KA01-KA26: issue #146 (the analyzers of the package; KA19-KA26: the two reviews of PR #154).
+            // RA01-RA38: issue #66 (RA38: review of PR #155, H19).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -122,7 +123,12 @@ namespace NOPE.Tools.Tests
                     "CF11", "CF12", "CF13", "CF14", "CF15", "CF16", "CF17", "CF18", "CF19", "CF20",
                     "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28", "CF90", "CF91",
                     "KA01", "KA02", "KA03", "KA04", "KA05", "KA06", "KA07", "KA08", "KA09", "KA10",
-                    "KA11", "KA12", "KA13", "KA14", "KA15", "KA16", "KA17", "KA18",
+                    "KA11", "KA12", "KA13", "KA14", "KA15", "KA16", "KA17", "KA18", "KA19", "KA20",
+                    "KA21", "KA22", "KA23", "KA24", "KA25", "KA26",
+                    "RA01", "RA02", "RA03", "RA04", "RA05", "RA06", "RA07", "RA08", "RA09", "RA10",
+                    "RA11", "RA12", "RA13", "RA14", "RA15", "RA16", "RA17", "RA18", "RA19", "RA20",
+                    "RA21", "RA22", "RA23", "RA24", "RA25", "RA26", "RA27", "RA28", "RA29", "RA30",
+                    "RA31", "RA32", "RA33", "RA34", "RA35", "RA36", "RA37", "RA38",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }
