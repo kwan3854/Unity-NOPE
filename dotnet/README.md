@@ -42,6 +42,7 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `tests/test-floors.json` | Minimum number of passed tests per test project and target framework (see below) |
 | `tools/FlavorTwins` | Writes the Awaitable twin of a UniTask test source and checks that the two have not drifted apart (`dotnet run -c Release --project tools/FlavorTwins -- check`) |
 | `benchmarks/NOPE.Benchmarks` | BenchmarkDotNet seed scenarios (see its README) |
+| `benchmarks/Regression` | The regression suite of #97: the scenario catalogue compiled once per variant (the last release from its tag, and the working tree), checksum and exact-allocation gates, mixed (B-4) and isolated timing; workflow *Benchmark regression* (see its README) |
 
 Package versions are pinned centrally in `Directory.Packages.props`. Lock files (`packages.lock.json`) are committed, and CI restores in locked mode. After changing a package version, run `dotnet restore NOPE.sln --force-evaluate` and commit the updated lock files.
 

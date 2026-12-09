@@ -1,0 +1,119 @@
+# The regression benchmark suite of #97 on CoreCLR (dotnet/benchmarks/Regression/README.md): the last release, which
+# baseline.json names, against this change, both compiled from one scenario source and run in separate processes.
+# Blocking: a checksum mismatch, any byte in a zero-allocation scenario, an allocation above a recorded ceiling or
+# above the release without a recorded reason, a catalogue that differs from baseline.json's, a malformed
+# baseline.json, a run that cannot be judged. Timing is advisory: it goes to the job summary, next to the runner's
+# noise floor. A failure of isolated mode (timing only) is a warning in the summary, not a failed job.
+name: Benchmark regression
+
+on:
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+    inputs:
+      aa:
+        description: "A/A run: the last release in both roles, for the runner's noise floor"
+        type: boolean
+        default: false
+      passes:
+        description: Mixed-mode passes (each cell takes the median over the passes; odd numbers)
+        type: number
+        default: 3
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-regression-${{ github.event.pull_request.number || github.ref }}-${{ inputs.aa || false }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  DOTNET_CLI_UI_LANGUAGE: en
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+  REGRESSION_AA: ${{ github.event_name == 'workflow_dispatch' && inputs.aa && 'true' || 'false' }}
+  REGRESSION_PASSES: ${{ inputs.passes || 3 }}
+  # A pull request's checkout is the merge commit; the environment line also names the head the PR shows.
+  REGRESSION_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: dotnet
+
+jobs:
+  coreclr:
+    # No path filter and no job-level if: the job always runs and its scope step decides whether to measure, so a
+    # pull request that touches nothing measured still reports this name (it can become a required check as it is).
+    name: Benchmark regression, CoreCLR (${{ matrix.framework }})
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [net8.0, net9.0]
+    runs-on: ubuntu-latest
+    # About 10 minutes per framework when it measures (README, "CI"); under a minute when it does not.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # HEAD^1 is the base branch of a pull request (the checkout is the merge commit). The baseline's tag is
+          # fetched by fetch-baseline, so the shallow checkout is enough.
+          fetch-depth: 2
+      - name: Self-tests of the suite's script
+        run: python3 -B benchmarks/Regression/tools/test_regression.py
+      - name: What the change touches
+        id: scope
+        run: >-
+          python3 -B benchmarks/Regression/tools/regression.py scope --base HEAD^1 --event "$GITHUB_EVENT_NAME"
+          --github-output "$GITHUB_OUTPUT"
+      # Only an explicit run=false skips the measurement: a scope step that wrote no output measures (fails closed).
+      - name: Not measured (job summary)
+        if: steps.scope.outputs.run == 'false'
+        env:
+          FRAMEWORK: ${{ matrix.framework }}
+          WHY: ${{ steps.scope.outputs.why }}
+        run: |
+          printf '## Benchmark regression, CoreCLR %s\n\nNot measured: %s.\n' "$FRAMEWORK" "$WHY" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: steps.scope.outputs.run != 'false'
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - name: baseline.json is well formed
+        if: steps.scope.outputs.run != 'false'
+        run: python3 -B benchmarks/Regression/tools/regression.py check-baseline
+      - name: The baseline's sources (git archive of the release tag)
+        if: steps.scope.outputs.run != 'false'
+        run: python3 -B benchmarks/Regression/tools/regression.py fetch-baseline
+      - name: Restore (locked)
+        if: steps.scope.outputs.run != 'false'
+        run: dotnet restore benchmarks/Regression/Host/NOPE.Regression.csproj --locked-mode
+      - name: Run (verify, mixed in the documented orders, isolated)
+        id: run
+        if: steps.scope.outputs.run != 'false'
+        env:
+          FRAMEWORK: ${{ matrix.framework }}
+        run: |
+          aa=()
+          if [ "$REGRESSION_AA" = true ]; then aa=(--aa); fi
+          python3 -B benchmarks/Regression/tools/regression.py run --framework "$FRAMEWORK" \
+            --out artifacts/regression/run --passes "$REGRESSION_PASSES" "${aa[@]}"
+      - name: Gates and job summary
+        if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
+        run: >-
+          python3 -B benchmarks/Regression/tools/regression.py report artifacts/regression/run
+          --summary "$GITHUB_STEP_SUMMARY" --tables artifacts/regression/tables
+      - name: Upload the raw results and the tables
+        if: ${{ always() && steps.scope.outputs.run != 'false' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # The attempt keeps a re-run (another sample of the noise floor) from colliding with the first run's artifact.
+          name: benchmark-regression-${{ matrix.framework }}${{ env.REGRESSION_AA == 'true' && '-aa' || '' }}-attempt${{ github.run_attempt }}
+          path: dotnet/artifacts/regression/
+          if-no-files-found: warn
+          retention-days: 90
