@@ -34,6 +34,36 @@ namespace NOPE.AnalyzerProbe.Raised
             }
         }
 
+        /// <summary>The earlier clause takes only some cancellations: the others reach the catch of everything.</summary>
+        public async UniTask<Result<int, string>> ReportedAfterAClauseForSomeCancellations(CancellationToken token)
+        {
+            try
+            {
+                return await LoadAsync(token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception e) // expect NOPE002
+            {
+                return e.Message;
+            }
+        }
+
+        /// <summary>Throwing another exception turns the cancellation into a failure.</summary>
+        public async UniTask<int> ReportedWhenItThrowsAnotherException(CancellationToken token)
+        {
+            try
+            {
+                return await LoadAsync(token);
+            }
+            catch (Exception e) // expect NOPE002
+            {
+                throw new InvalidOperationException("load", e);
+            }
+        }
+
         public async UniTask<Result<int, string>> Filtered(CancellationToken token)
         {
             try
@@ -53,6 +83,23 @@ namespace NOPE.AnalyzerProbe.Raised
                 return await LoadAsync(token);
             }
             catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                return e.Message;
+            }
+        }
+
+        /// <summary>The filter of the first clause takes every cancellation, so none reaches the second.</summary>
+        public async UniTask<Result<int, string>> FilterForEveryCancellationFirst(CancellationToken token)
+        {
+            try
+            {
+                return await LoadAsync(token);
+            }
+            catch (Exception e) when (e is OperationCanceledException)
             {
                 throw;
             }

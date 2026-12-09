@@ -356,7 +356,7 @@ class RealProbeTests(unittest.TestCase):
             "Editor": (True, 0, 0),
             "GlobalConfig": (True, 1, 1),
             "Indirect": (True, 0, 0),
-            "Raised": (True, 15, 0),
+            "Raised": (True, 17, 0),
             "RaisedAwaitable": (True, 3, 0),
             "Unrelated": (True, 0, 0),
             "WarningsAsErrors": (True, 0, 1),
@@ -369,7 +369,7 @@ class RealProbeTests(unittest.TestCase):
     def test_rules_of_the_expected_lines(self):
         assemblies = {a.folder: a for a in c.read_probe(str(REAL_PROBE), (6000, 0))}
         rules = lambda folder: sorted(rule for _p, _l, rule in assemblies[folder].expect)  # noqa: E731
-        self.assertEqual(["NOPE001"] * 13 + ["NOPE002"] * 2, rules("Raised"))
+        self.assertEqual(["NOPE001"] * 13 + ["NOPE002"] * 4, rules("Raised"))
         self.assertEqual(["NOPE001"] * 2 + ["NOPE002"], rules("RaisedAwaitable"))
         self.assertEqual(["NOPE001"], rules("Default"))
         self.assertEqual(["NOPE001"], rules("BulkCategory"))

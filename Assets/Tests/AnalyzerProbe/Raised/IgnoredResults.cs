@@ -69,6 +69,13 @@ namespace NOPE.AnalyzerProbe.Raised
             await _store.SaveAsync(); // expect NOPE001
         }
 
+        /// <summary>A lambda that becomes an expression tree is never run, so its statement drops nothing.</summary>
+        public System.Linq.Expressions.Expression<Action> NotReportedInAnExpressionTree()
+        {
+            System.Linq.Expressions.Expression<Action> tree = () => Save();
+            return tree;
+        }
+
         public async UniTask<Result<int, string>> NotReported()
         {
             _ = Save();

@@ -31,7 +31,7 @@ namespace NOPE.Analyzers.Tests
             var outcome = Probe.Assembly("Raised").Options(_ => Probe.Ruleset("Raised")).Verify();
 
             Assert.AreEqual(13, outcome.Findings.Count(finding => finding.Id == "NOPE001"));
-            Assert.AreEqual(2, outcome.Findings.Count(finding => finding.Id == "NOPE002"));
+            Assert.AreEqual(4, outcome.Findings.Count(finding => finding.Id == "NOPE002"));
             CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Warning).ToList());
         }
 
