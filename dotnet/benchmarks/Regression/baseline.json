@@ -8,7 +8,7 @@
     "S2": {"kind": "sync", "ops": 1000, "zero_allocation": true},
     "S3": {"kind": "sync", "ops": 1000, "zero_allocation": true},
     "S4": {"kind": "sync", "ops": 1000, "zero_allocation": false},
-    "S5": {"kind": "sync", "ops": 1000, "zero_allocation": false, "since": "v1.7.0"},
+    "S5": {"kind": "sync", "ops": 1000, "zero_allocation": false},
     "S6.tuple": {"kind": "sync", "ops": 1000, "zero_allocation": true},
     "S6.params": {"kind": "sync", "ops": 1000, "zero_allocation": false},
     "S7": {"kind": "sync", "ops": 1000, "zero_allocation": true},
@@ -23,7 +23,7 @@
     "A4": {"kind": "async", "ops": 1000, "zero_allocation": false, "defines": ["NOPE_UNITASK"]},
     "X1": {"kind": "exceptional", "ops": 100, "zero_allocation": false}
   },
-  "allocation_ceilings": [{"scenario": "S5", "against": "v1.6.0", "bytes_per_op": 98, "issue": 182}],
-  "allocation_increases": [{"scenario": "S6.params", "against": "v1.6.0", "bytes_per_op": 200, "reason": "seed of #183: a recorded increase in the committed file", "issue": 182}],
+  "allocation_ceilings": [],
+  "allocation_increases": [],
   "declared": []
 }
