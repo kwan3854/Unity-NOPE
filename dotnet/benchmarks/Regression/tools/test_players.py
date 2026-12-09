@@ -6,6 +6,7 @@ Run: python3 -B dotnet/benchmarks/Regression/tools/test_players.py
 Standard library only; nothing here starts dotnet, Unity or gh.
 """
 import datetime
+import glob
 import json
 import os
 import re
@@ -352,6 +353,20 @@ class NoiseTests(unittest.TestCase):
         self.assertIn("three times", why)
 
 
+class CommittedResultsTests(unittest.TestCase):
+    TABLES = sorted(glob.glob(os.path.join(R.SUITE, "results", "players", "*", "players-*.json")))
+
+    def test_the_committed_floor_comes_from_the_committed_tables(self):
+        self.assertEqual(len(self.TABLES), 15)
+        self.assertEqual(P.noise_floor([R.load(p) for p in self.TABLES]), R.load(P.PLAYER_NOISE_JSON))
+
+    def test_every_committed_player_agrees_with_coreclr_on_every_scenario(self):
+        for path in self.TABLES:
+            t = R.load(path)
+            self.assertEqual(len(t["scenarios"]), 20, path)
+            self.assertEqual([s["id"] for s in t["scenarios"] if not s["checksum"]["ok"]], [], path)
+
+
 class ReleaseTests(unittest.TestCase):
     NOW = datetime.datetime(2026, 12, 10, 12, 0, tzinfo=datetime.timezone.utc)
 
@@ -388,6 +403,15 @@ class ReleaseTests(unittest.TestCase):
                  "createdAt": "2026-12-10T06:00:00Z", "conclusion": "success"}]
         with mock.patch.object(P, "gh", return_value=json.dumps(runs)):
             self.assertEqual(P.latest_run("o/r", P.run_title("nightly", "develop"))["conclusion"], "failure")
+
+    def test_tables_and_documentation_are_not_a_change_to_what_is_measured(self):
+        files = R.git("ls-files", "--", *P.measured_paths()).splitlines()
+        suite = os.path.relpath(R.SUITE, R.REPO).replace(os.sep, "/")
+        self.assertIn(suite + "/tools/players.py", files)
+        self.assertIn(suite + "/Catalogue/Scenarios.cs", files)
+        self.assertIn(suite + "/baseline.json", files)
+        self.assertNotIn(suite + "/README.md", files)
+        self.assertFalse([f for f in files if f.startswith(suite + "/results/")])
 
     def test_the_tracking_issue_lists_the_failed_gates(self):
         tables = tempfile.mkdtemp(prefix="players-test-")

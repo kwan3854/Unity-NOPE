@@ -598,13 +598,14 @@ def time_gate(config, floor):
     if runs < 3:
         return "advisory", "the noise floor of {} rests on {} run(s), fewer than three".format(config, runs)
     if worst >= rg.PLAYER_CEILING:
-        return "advisory", ("the noise floor of {} reaches {:.1%} in A/A runs, at or above the {:.0%} gate".format(
-            config, worst, rg.PLAYER_CEILING))
+        return "advisory", ("the noise floor of {} reaches {:.1%} in runs of the same code, at or above the {:.0%} "
+                            "gate".format(config, worst, rg.PLAYER_CEILING))
     if 3 * f["mixed_p90_deviation"] > rg.PLAYER_CEILING:
         return "advisory", ("three times the noise floor of {} (90% of rows within ±{:.1%}) is above the {:.0%} gate "
                             "(7.3)".format(config, f["mixed_p90_deviation"], rg.PLAYER_CEILING))
-    return "blocking", "the noise floor of {} (largest A/A deviation {:.1%}, 90% of rows within ±{:.1%}) is below a third " \
-                       "of the gate".format(config, worst, f["mixed_p90_deviation"])
+    return "blocking", ("the noise floor of {} (largest deviation in runs of the same code {:.1%}, 90% of rows within "
+                        "±{:.1%}) allows it: three times the 90% figure is within the gate".format(
+                            config, worst, f["mixed_p90_deviation"]))
 
 
 def bounds(cfg, config):
@@ -1096,9 +1097,15 @@ def parse_time(text):
     return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
 
 
+def measured_paths():
+    """What a player run measures: the runtime and the suite, without its committed tables and its documentation."""
+    suite = os.path.relpath(rg.SUITE, rg.REPO).replace(os.sep, "/")
+    return [rg.RUNTIME_PATH, suite, ":(exclude){}/results".format(suite), ":(exclude,glob){}/**/*.md".format(suite)]
+
+
 def last_change_time():
-    """When the last commit that touched the runtime or this suite was committed (on GitHub: merged) on HEAD's history."""
-    text = rg.git("log", "-1", "--format=%cI", "HEAD", "--", rg.RUNTIME_PATH, os.path.relpath(rg.SUITE, rg.REPO))
+    """When the last commit that changed what the players measure was committed (on GitHub: merged) on HEAD's history."""
+    text = rg.git("log", "-1", "--format=%cI", "HEAD", "--", *measured_paths())
     if not text:
         raise GateError("no commit on HEAD's history touches {}: the checkout is too shallow (fetch-depth: 0)".format(
             rg.RUNTIME_PATH))

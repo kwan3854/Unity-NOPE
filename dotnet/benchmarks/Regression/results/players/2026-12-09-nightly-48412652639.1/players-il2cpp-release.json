@@ -1,0 +1,1123 @@
+{
+ "schema": 1,
+ "suite": "NOPE regression benchmarks (#97), Unity players",
+ "config": "il2cpp-release",
+ "player": "il2cpp-release",
+ "environment": {
+  "line": "Unity 6000.0.85f2 IL2CPP player (IL2CPP Faster runtime, Release, IL2CPP compiler configuration Release, code generation OptimizeSpeed), stripping Minimal, incremental GC; Linux 7.0 Ubuntu 26.04 64bit X64; AMD EPYC 9V74 80-Core Processor (4 cores), GitHub-hosted ubuntu26 20261129.15.1; candidate working tree, 6cd46998fcc7; baseline v1.6.0 (55ad50b07d69); 3 passes; checksums against CoreCLR .NET 9.0.23 (net9.0)",
+  "config": "il2cpp-release",
+  "runtime": {
+   "name": "IL2CPP",
+   "description": "Mono Unity IL2CPP (Dec  9 2026 21:49:39)",
+   "framework": "Unity 6000.0.85f2 IL2CPP player",
+   "os": "Linux 7.0 Ubuntu 26.04 64bit",
+   "arch": "X64",
+   "processors": 4,
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "gc": "incremental",
+   "configuration": "Release",
+   "unity_version": "6000.0.85f2",
+   "scripting_backend": "IL2CPP",
+   "player_config": "il2cpp-release",
+   "il2cpp_compiler_configuration": "Release",
+   "il2cpp_code_generation": "OptimizeSpeed",
+   "managed_stripping": "Minimal",
+   "editor_code_optimization": "Release",
+   "development_build": false,
+   "assemblies": {
+    "NOPE.Regression.Candidate": "IgnoreSymbolStoreSequencePoints",
+    "NOPE.Regression.Harness": "IgnoreSymbolStoreSequencePoints",
+    "NOPE.Regression.Player": "IgnoreSymbolStoreSequencePoints",
+    "UniTask": "IgnoreSymbolStoreSequencePoints"
+   }
+  },
+  "machine": {
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "cores": 4,
+   "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+   "host": "GitHub-hosted ubuntu26 20261129.15.1",
+   "ci": true
+  },
+  "event": "workflow_dispatch",
+  "candidate_commit": "6cd46998fcc79dbe7d148262aba159cca8f53287",
+  "candidate_head": null,
+  "candidate_changes": false,
+  "candidate_source": "working tree",
+  "baseline_source": "v1.6.0 (55ad50b07d69)",
+  "baseline_commit": "55ad50b07d69b83824b474239301ae9e544ac1bc",
+  "builds": {
+   "baseline": {
+    "config": "il2cpp-release",
+    "variant": "Baseline",
+    "unity_version": "6000.0.85f2",
+    "scripting_backend": "IL2CPP",
+    "configuration": "Release",
+    "il2cpp_compiler_configuration": "Release",
+    "il2cpp_code_generation": "OptimizeSpeed",
+    "managed_stripping": "Minimal",
+    "editor_code_optimization": "Release",
+    "additional_compiler_arguments": "",
+    "scripting_defines": "",
+    "target": "StandaloneLinux64",
+    "result": "Succeeded",
+    "build_seconds": "352",
+    "total_size": "545873347",
+    "executable": "regression.x86_64"
+   },
+   "candidate": {
+    "config": "il2cpp-release",
+    "variant": "Candidate",
+    "unity_version": "6000.0.85f2",
+    "scripting_backend": "IL2CPP",
+    "configuration": "Release",
+    "il2cpp_compiler_configuration": "Release",
+    "il2cpp_code_generation": "OptimizeSpeed",
+    "managed_stripping": "Minimal",
+    "editor_code_optimization": "Release",
+    "additional_compiler_arguments": "",
+    "scripting_defines": "",
+    "target": "StandaloneLinux64",
+    "result": "Succeeded",
+    "build_seconds": "146",
+    "total_size": "545873349",
+    "executable": "regression.x86_64"
+   }
+  },
+  "passes": 3,
+  "quick": false,
+  "modes": {
+   "verify": "done",
+   "mixed": "done"
+  },
+  "launcher": null,
+  "durations_s": {
+   "verify": 29.5,
+   "mixed": 303.5
+  },
+  "github": {
+   "repository": "kwan3854/Unity-NOPE",
+   "run_id": "48412652639",
+   "run_attempt": "1",
+   "sha": "6cd46998fcc79dbe7d148262aba159cca8f53287",
+   "ref": "refs/heads/kwan3854/nope-bench-97p2"
+  },
+  "build_seconds": "146"
+ },
+ "aa": false,
+ "release": "v1.6.0",
+ "thresholds": {
+  "ratio": 1.1,
+  "bounds": {},
+  "timing": "advisory",
+  "timing_why": "no noise floor is measured for il2cpp-release (results/players/noise-floor.json)"
+ },
+ "scenarios": [
+  {
+   "id": "S1.100",
+   "name": "Result<int, enum>: Map, Bind, Ensure, Tap, Match; 100% success",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 20968250,
+    "baseline": 20968250,
+    "candidate": 20968250,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9933345856750939,
+      "baseline_ns": 29.613536360927913,
+      "candidate_ns": 29.416149871456664
+     },
+     "reversed": {
+      "ratio": 1.000340120548106,
+      "baseline_ns": 30.19383743117129,
+      "candidate_ns": 30.204106975707795
+     }
+    },
+    "statistic": 1.000340120548106,
+    "worse_order": "reversed",
+    "baseline_ns": 30.19383743117129,
+    "candidate_ns": 30.204106975707795,
+    "delta_ns": 0.010269544536505748,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "S1.90",
+   "name": "Result<int, enum>: Map, Bind, Ensure, Tap, Match; 90% success",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 18589150,
+    "baseline": 18589150,
+    "candidate": 18589150,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.995944676242476,
+      "baseline_ns": 29.27124780052945,
+      "candidate_ns": 29.15254341391159
+     },
+     "reversed": {
+      "ratio": 1.0019546179867282,
+      "baseline_ns": 29.093575080419395,
+      "candidate_ns": 29.150441905569796
+     }
+    },
+    "statistic": 1.0019546179867282,
+    "worse_order": "reversed",
+    "baseline_ns": 29.093575080419395,
+    "candidate_ns": 29.150441905569796,
+    "delta_ns": 0.05686682515040076,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "S1.50",
+   "name": "Result<int, enum>: Map, Bind, Ensure, Tap, Match; 50% success",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 8976750,
+    "baseline": 8976750,
+    "candidate": 8976750,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9891446773778997,
+      "baseline_ns": 25.5572998119911,
+      "candidate_ns": 25.279867077182193
+     },
+     "reversed": {
+      "ratio": 0.9960531902962323,
+      "baseline_ns": 24.946034978529145,
+      "candidate_ns": 24.847577725605365
+     }
+    },
+    "statistic": 0.9960531902962323,
+    "worse_order": "reversed",
+    "baseline_ns": 24.946034978529145,
+    "candidate_ns": 24.847577725605365,
+    "delta_ns": -0.09845725292377949,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "S2",
+   "name": "Result<class, string>: lookup, Ensure, Map, Bind, Match",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 84810,
+    "baseline": 84810,
+    "candidate": 84810,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9998077320842679,
+      "baseline_ns": 102.13554986506911,
+      "candidate_ns": 102.11591247577431
+     },
+     "reversed": {
+      "ratio": 1.0005590782124203,
+      "baseline_ns": 101.20769927342484,
+      "candidate_ns": 101.26428229301779
+     }
+    },
+    "statistic": 1.0005590782124203,
+    "worse_order": "reversed",
+    "baseline_ns": 101.20769927342484,
+    "candidate_ns": 101.26428229301779,
+    "delta_ns": 0.05658301959294931,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "S3",
+   "name": "Result<48-byte struct, enum>: Ensure, Map, Bind, Match",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 294213,
+    "baseline": 294213,
+    "candidate": 294213,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9990817968199118,
+      "baseline_ns": 97.3119513030131,
+      "candidate_ns": 97.22259915986615
+     },
+     "reversed": {
+      "ratio": 1.0013524791435036,
+      "baseline_ns": 97.13799970269095,
+      "candidate_ns": 97.26937682133062
+     }
+    },
+    "statistic": 1.0013524791435036,
+    "worse_order": "reversed",
+    "baseline_ns": 97.13799970269095,
+    "candidate_ns": 97.26937682133062,
+    "delta_ns": 0.13137711863967638,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "S4",
+   "name": "Lambdas that capture per-call state (closures)",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": false,
+   "checksum": {
+    "coreclr": 2565568,
+    "baseline": 2565568,
+    "candidate": 2565568,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "allocates",
+     "collections": 1,
+     "heap_growth_bytes": 21454848,
+     "ops": 256000,
+     "b_op": null
+    },
+    "candidate": {
+     "verdict": "allocates",
+     "collections": 1,
+     "heap_growth_bytes": 19025920,
+     "ops": 256000,
+     "b_op": null
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.004221839375951,
+      "baseline_ns": 165.505108978303,
+      "candidate_ns": 166.20384496430881
+     },
+     "reversed": {
+      "ratio": 1.009030563676784,
+      "baseline_ns": 166.51708818914045,
+      "candidate_ns": 168.02083135730533
+     }
+    },
+    "statistic": 1.009030563676784,
+    "worse_order": "reversed",
+    "baseline_ns": 166.51708818914045,
+    "candidate_ns": 168.02083135730533,
+    "delta_ns": 1.503743168164874,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "S5",
+   "name": "MapSafe, nothing thrown",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": false,
+   "checksum": {
+    "coreclr": 5509,
+    "baseline": 5509,
+    "candidate": 5509,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "allocates",
+     "collections": 0,
+     "heap_growth_bytes": 46043136,
+     "ops": 256000,
+     "b_op": 179.856
+    },
+    "candidate": {
+     "verdict": "allocates",
+     "collections": 0,
+     "heap_growth_bytes": 46039040,
+     "ops": 256000,
+     "b_op": 179.84
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0439458105824528,
+      "baseline_ns": 52.81973035448023,
+      "candidate_ns": 55.14093621965447
+     },
+     "reversed": {
+      "ratio": 1.001663995075052,
+      "baseline_ns": 52.13449845112159,
+      "candidate_ns": 52.22124999978458
+     }
+    },
+    "statistic": 1.0439458105824528,
+    "worse_order": "catalogue",
+    "baseline_ns": 52.81973035448023,
+    "candidate_ns": 55.14093621965447,
+    "delta_ns": 2.3212058651742424,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "S6.tuple",
+   "name": "CombineValues of 3 results (tuple)",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 1354088,
+    "baseline": 1354088,
+    "candidate": 1354088,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0000699566127766,
+      "baseline_ns": 39.92389463366518,
+      "candidate_ns": 39.92668757410262
+     },
+     "reversed": {
+      "ratio": 0.9977937922142409,
+      "baseline_ns": 39.972134359325864,
+      "candidate_ns": 39.88394752528893
+     }
+    },
+    "statistic": 1.0000699566127766,
+    "worse_order": "catalogue",
+    "baseline_ns": 39.92389463366518,
+    "candidate_ns": 39.92668757410262,
+    "delta_ns": 0.002792940437444713,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "S6.params",
+   "name": "CombineValues of 6 results (params array)",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": false,
+   "checksum": {
+    "coreclr": 904346,
+    "baseline": 904346,
+    "candidate": 904346,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "allocates",
+     "collections": 1,
+     "heap_growth_bytes": 32309248,
+     "ops": 256000,
+     "b_op": null
+    },
+    "candidate": {
+     "verdict": "allocates",
+     "collections": 1,
+     "heap_growth_bytes": 29974528,
+     "ops": 256000,
+     "b_op": null
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0039368647653812,
+      "baseline_ns": 303.45678709167163,
+      "candidate_ns": 304.6514554245885
+     },
+     "reversed": {
+      "ratio": 1.0042312071461996,
+      "baseline_ns": 302.8045424217906,
+      "candidate_ns": 304.08577116558746
+     }
+    },
+    "statistic": 1.0042312071461996,
+    "worse_order": "reversed",
+    "baseline_ns": 302.8045424217906,
+    "candidate_ns": 304.08577116558746,
+    "delta_ns": 1.2812287437968735,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "S7",
+   "name": "Maybe: TryFind, Where, Map, GetValueOrDefault; 5% misses",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 89800,
+    "baseline": 89800,
+    "candidate": 89800,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0054195878737209,
+      "baseline_ns": 58.01915009227558,
+      "candidate_ns": 58.33358997455925
+     },
+     "reversed": {
+      "ratio": 0.9988697771326793,
+      "baseline_ns": 57.87632632432712,
+      "candidate_ns": 57.81091317683882
+     }
+    },
+    "statistic": 1.0054195878737209,
+    "worse_order": "catalogue",
+    "baseline_ns": 58.01915009227558,
+    "candidate_ns": 58.33358997455925,
+    "delta_ns": 0.31443988228367203,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "M1.int",
+   "name": "Many call sites: 16 Result<int, enum> pipelines, distinct lambdas",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 17386062,
+    "baseline": 17386062,
+    "candidate": 17386062,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9939169520012531,
+      "baseline_ns": 54.47772523022598,
+      "candidate_ns": 54.146334612787975
+     },
+     "reversed": {
+      "ratio": 1.0040288889110973,
+      "baseline_ns": 54.07949884198263,
+      "candidate_ns": 54.29737913518478
+     }
+    },
+    "statistic": 1.0040288889110973,
+    "worse_order": "reversed",
+    "baseline_ns": 54.07949884198263,
+    "candidate_ns": 54.29737913518478,
+    "delta_ns": 0.21788029320214974,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "M2.class",
+   "name": "Many call sites: 16 Result<class, string> pipelines, distinct lambdas",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 2635508,
+    "baseline": 2635508,
+    "candidate": 2635508,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9973531590954644,
+      "baseline_ns": 190.50092335406146,
+      "candidate_ns": 189.99669771777627
+     },
+     "reversed": {
+      "ratio": 0.984540638127173,
+      "baseline_ns": 193.30143773924706,
+      "candidate_ns": 190.31312086269827
+     }
+    },
+    "statistic": 0.9973531590954644,
+    "worse_order": "catalogue",
+    "baseline_ns": 190.50092335406146,
+    "candidate_ns": 189.99669771777627,
+    "delta_ns": -0.5042256362851845,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "F1",
+   "name": "Failure-heavy: 75% fail; MapError, OrElse, Ensure, MapError, OrElse",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 60895,
+    "baseline": 60895,
+    "candidate": 60895,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9860356582055394,
+      "baseline_ns": 35.25578341208717,
+      "candidate_ns": 34.763459602289295
+     },
+     "reversed": {
+      "ratio": 1.0005305709754166,
+      "baseline_ns": 36.42297449948315,
+      "candidate_ns": 36.44229947259093
+     }
+    },
+    "statistic": 1.0005305709754166,
+    "worse_order": "reversed",
+    "baseline_ns": 36.42297449948315,
+    "candidate_ns": 36.44229947259093,
+    "delta_ns": 0.019324973107778476,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "L1",
+   "name": "Long chain: 13 steps on Result<int, enum>",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 10662627,
+    "baseline": 10662627,
+    "candidate": 10662627,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0014885096560235,
+      "baseline_ns": 79.62563062306008,
+      "candidate_ns": 79.74415414310945
+     },
+     "reversed": {
+      "ratio": 0.9987093748944558,
+      "baseline_ns": 77.93910930611149,
+      "candidate_ns": 77.8385191349373
+     }
+    },
+    "statistic": 1.0014885096560235,
+    "worse_order": "catalogue",
+    "baseline_ns": 79.62563062306008,
+    "candidate_ns": 79.74415414310945,
+    "delta_ns": 0.11852352004937927,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "C1",
+   "name": "Conversions: Maybe to Result to Maybe to Result",
+   "kind": "sync",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 83960,
+    "baseline": 83960,
+    "candidate": 83960,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9899297175808927,
+      "baseline_ns": 82.5332145352403,
+      "candidate_ns": 81.70208175591361
+     },
+     "reversed": {
+      "ratio": 1.0003092928791264,
+      "baseline_ns": 82.01343364461705,
+      "candidate_ns": 82.03879981563598
+     }
+    },
+    "statistic": 1.0003092928791264,
+    "worse_order": "reversed",
+    "baseline_ns": 82.01343364461705,
+    "candidate_ns": 82.03879981563598,
+    "delta_ns": 0.025366171018930572,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "A1",
+   "name": "Async pipeline, source already completed",
+   "kind": "async",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 43254500,
+    "baseline": 43254500,
+    "candidate": 43254500,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    },
+    "candidate": {
+     "verdict": "0 B",
+     "collections": 0,
+     "heap_growth_bytes": 0,
+     "ops": 256000,
+     "b_op": 0.0
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0076964979624194,
+      "baseline_ns": 184.89251147921047,
+      "candidate_ns": 186.31553631707695
+     },
+     "reversed": {
+      "ratio": 1.001208901154417,
+      "baseline_ns": 185.03769548662237,
+      "candidate_ns": 185.2613877703068
+     }
+    },
+    "statistic": 1.0076964979624194,
+    "worse_order": "catalogue",
+    "baseline_ns": 184.89251147921047,
+    "candidate_ns": 186.31553631707695,
+    "delta_ns": 1.4230248378664783,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "A2",
+   "name": "Async pipeline, source pending",
+   "kind": "async",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 43254500,
+    "baseline": 43254500,
+    "candidate": 43254500,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "allocates",
+     "collections": 3,
+     "heap_growth_bytes": 546467840,
+     "ops": 256000,
+     "b_op": null
+    },
+    "candidate": {
+     "verdict": "allocates",
+     "collections": 3,
+     "heap_growth_bytes": 546467840,
+     "ops": 256000,
+     "b_op": null
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0026960805101812,
+      "baseline_ns": 1998.0692113938392,
+      "candidate_ns": 2003.4561668526717
+     },
+     "reversed": {
+      "ratio": 0.994757296810478,
+      "baseline_ns": 1999.3650450255457,
+      "candidate_ns": 1988.8829675269706
+     }
+    },
+    "statistic": 1.0026960805101812,
+    "worse_order": "catalogue",
+    "baseline_ns": 1998.0692113938392,
+    "candidate_ns": 2003.4561668526717,
+    "delta_ns": 5.386955458832517,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "A3",
+   "name": "Async pipeline, one real await mid-chain",
+   "kind": "async",
+   "ops": 1000,
+   "zero_allocation": true,
+   "checksum": {
+    "coreclr": 14396900,
+    "baseline": 14396900,
+    "candidate": 14396900,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "allocates",
+     "collections": 0,
+     "heap_growth_bytes": 349265920,
+     "ops": 256000,
+     "b_op": 1364.32
+    },
+    "candidate": {
+     "verdict": "allocates",
+     "collections": 0,
+     "heap_growth_bytes": 349270016,
+     "ops": 256000,
+     "b_op": 1364.336
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 1.0076514934873613,
+      "baseline_ns": 1422.1876416282062,
+      "candidate_ns": 1433.06950110593
+     },
+     "reversed": {
+      "ratio": 0.9989890245809866,
+      "baseline_ns": 1434.259983127187,
+      "candidate_ns": 1432.8099815397716
+     }
+    },
+    "statistic": 1.0076514934873613,
+    "worse_order": "catalogue",
+    "baseline_ns": 1422.1876416282062,
+    "candidate_ns": 1433.06950110593,
+    "delta_ns": 10.881859477723765,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "A4",
+   "name": "Async MapSafe, source completed",
+   "kind": "async",
+   "ops": 1000,
+   "zero_allocation": false,
+   "checksum": {
+    "coreclr": 5509,
+    "baseline": 5509,
+    "candidate": 5509,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "allocates",
+     "collections": 0,
+     "heap_growth_bytes": 46026752,
+     "ops": 256000,
+     "b_op": 179.792
+    },
+    "candidate": {
+     "verdict": "allocates",
+     "collections": 0,
+     "heap_growth_bytes": 46026752,
+     "ops": 256000,
+     "b_op": 179.792
+    }
+   },
+   "mixed": {
+    "orders": {
+     "catalogue": {
+      "ratio": 0.9948703794315525,
+      "baseline_ns": 177.10688953279023,
+      "candidate_ns": 176.19839838942917
+     },
+     "reversed": {
+      "ratio": 1.0000616236225095,
+      "baseline_ns": 176.67908630865168,
+      "candidate_ns": 176.68997391397176
+     }
+    },
+    "statistic": 1.0000616236225095,
+    "worse_order": "reversed",
+    "baseline_ns": 176.67908630865168,
+    "candidate_ns": 176.68997391397176,
+    "delta_ns": 0.01088760532007882,
+    "bound": 1.1,
+    "slower": false
+   }
+  },
+  {
+   "id": "X1",
+   "name": "MapSafe, every call throws (reported separately)",
+   "kind": "exceptional",
+   "ops": 100,
+   "zero_allocation": false,
+   "checksum": {
+    "coreclr": -400,
+    "baseline": -400,
+    "candidate": -400,
+    "ok": true
+   },
+   "allocation": {
+    "baseline": {
+     "verdict": "allocates",
+     "collections": 0,
+     "heap_growth_bytes": 4136960,
+     "ops": 6400,
+     "b_op": 646.4
+    },
+    "candidate": {
+     "verdict": "allocates",
+     "collections": 0,
+     "heap_growth_bytes": 4141056,
+     "ops": 6400,
+     "b_op": 647.04
+    }
+   }
+  }
+ ],
+ "calibration": {
+  "orders": {
+   "catalogue": {
+    "ratio": 1.00030703102055,
+    "baseline_ns": 1.628499972367209,
+    "candidate_ns": 1.6289999723756903
+   },
+   "reversed": {
+    "ratio": 1.0002761860939933,
+    "baseline_ns": 1.6286499930924385,
+    "candidate_ns": 1.6290998035725128
+   }
+  },
+  "statistic": 1.00030703102055,
+  "worse_order": "catalogue",
+  "baseline_ns": 1.628499972367209,
+  "candidate_ns": 1.6289999723756903,
+  "delta_ns": 0.0005000000084813827
+ },
+ "declared": [],
+ "blocking": [],
+ "warnings": [],
+ "notes": [
+  "A2: zero-allocation on CoreCLR, but the il2cpp-release player saw 3 collection(s) in the baseline role (B-6, advisory)",
+  "A2: zero-allocation on CoreCLR, but the il2cpp-release player saw 3 collection(s) in the candidate role (B-6, advisory)",
+  "A3: zero-allocation on CoreCLR, but the il2cpp-release player saw ~1364.32 B/op in the baseline role (B-6, advisory)",
+  "A3: zero-allocation on CoreCLR, but the il2cpp-release player saw ~1364.34 B/op in the candidate role (B-6, advisory)"
+ ]
+}

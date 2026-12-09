@@ -534,7 +534,34 @@ whose name they use (`mono`, `il2cpp-release`, `il2cpp-master`, `unity7-coreclr`
 
 ### The players' noise floor
 
-<!-- players-noise-floor -->
+Measured on the pull request that added the players, on `ubuntu-latest` (4 cores; AMD EPYC 7763, 9V45 and 9V74
+and an Intel Xeon Platinum 8573C machine), with the settings of CI. Every run counts in which both roles ran the same
+code: three A/A runs (the v1.6.0 player in both roles: runs 48412666217, 48412672785, 48412679689) and the runs of
+the candidate against v1.6.0 while the working tree's runtime was v1.6.0's, which compare two players built
+separately from identical sources (nightly suite: 48408772368, 48412652639; pre-release suite: 48412658371).
+Run 48408772368 failed one gate, a CoreCLR reference from another commit (the workflow then checked out the branch
+by name, fixed since); its player code was the final one, so its times count. On a perfect machine every ratio
+would be 1.00.
+
+| Configuration | Runs | Mixed, B-4 statistic | 90% of rows within | Time gate (7.3) |
+|---|---|---|---|---|
+| `mono` | 5 | 0.974 to **1.120** (S1.50) | ±3.1% | **advisory**: two separately built players of the same code differ by 12% |
+| `il2cpp-release` | 5 | 0.992 to 1.044 (S5) | ±1.6% | **blocking** |
+| `il2cpp-master` | 4 | 0.965 to **1.215** (S5) | ±2.0% | **advisory**: one A/A run measured S5 21% apart |
+| `il2cpp-smaller` | 1 | 0.995 to 1.149 (S5) | ±1.9% | informational (B-5) |
+
+[`results/players/noise-floor.json`](results/players/noise-floor.json) holds these figures (`players.py noise
+--identical` writes it from the tables in [`results/players/`](results/players); a test checks that it does). The
+report decides from it, per configuration, and says why in the job summary: the time gate blocks when at least
+three runs are measured, their largest deviation is below the 10% gate, and three times the 90% figure fits within
+it (7.3: a threshold of about three times the floor). So on hosted runners **IL2CPP *Release* is gated on time**;
+Mono and IL2CPP *Master* report their time rows as warnings until a quieter runner, or more runs that show the
+outliers above were rare, are measured the same way. A new floor is a change to `noise-floor.json` and its tables
+in one pull request, not an edit of the thresholds.
+
+Mono's outliers are between two builds, not between two runs of one build: in its A/A runs no row passed 1.039,
+while two runs of separately built players gave S1.50 1.120 and 1.001 (S1.90 1.075 and 1.000). Comparing two
+players is what the gate does, so those runs belong in the floor.
 
 ### Running the players on a workstation
 
@@ -597,7 +624,18 @@ no job of it is a pull request check:
 - Artifacts: `benchmark-players-<config>[-aa]-attempt<n>` (the raw files, the players' logs, the tables, each
   build's `build.txt`) and `benchmark-players-coreclr-attempt<n>`, for 90 days.
 
-<!-- players-cost -->
+Cost, measured in the runs above (GitHub-hosted `ubuntu-latest`; this repository is public, so the minutes are
+free; a private copy would pay for the Linux minutes):
+
+| Run | Wall time | Jobs (runner minutes) |
+|---|---|---|
+| Nightly (`mono`, `il2cpp-release`) | about 18 min | Mono 8.6 (build 2.9, run 5.4), IL2CPP *Release* 16.7 (build 10.9, run 5.5), CoreCLR checksums 0.6, plan and issue 0.2: about 26 |
+| Pre-release (`il2cpp-master`, `il2cpp-smaller`) | about 40 min | IL2CPP *Master* 38.5 (build 32.6: *Master* links slowly), IL2CPP *Faster (smaller) builds* 15.0 (build 8.9, run 5.8), the rest 1: about 55 |
+| A/A of `mono`, `il2cpp-release`, `il2cpp-master` | about 18 min | 9.2, 13.2 and 18.4 (one player each), the rest 1: about 42 |
+
+The build step includes pulling the `unityci/editor` image (about two minutes) and two players; the run step is
+verify (2 processes: 12 s on Mono, 33 s on IL2CPP) and 24 mixed processes (about 300 s, the same settings as
+CoreCLR). The job timeout is 120 minutes.
 
 ### A release waits for the players
 
@@ -606,7 +644,7 @@ fails when:
 
 - the latest full nightly run on `develop` (run name "Benchmark players (nightly) on develop", scheduled or
   dispatched) did not pass, is older than 48 hours, or started before the last commit that changed
-  `Packages/Unity-NOPE/Runtime` or this folder;
+  `Packages/Unity-NOPE/Runtime` or this folder (its `results/` and Markdown files aside);
 - the same for the latest pre-release run ("Benchmark players (pre-release) on develop"), without the age limit;
 - the tracking issue is open.
 

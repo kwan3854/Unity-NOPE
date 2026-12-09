@@ -1,0 +1,207 @@
+{
+ "il2cpp-master": {
+  "runs": [
+   {
+    "commit": "6cd46998fcc7",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412666217",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "6cd46998fcc7",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412672785",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "6cd46998fcc7",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412679689",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "6cd46998fcc7",
+    "aa": false,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412658371",
+    "github_attempt": "1"
+   }
+  ],
+  "marked_slower": [
+   "S5"
+  ],
+  "mixed_range": [
+   0.9646,
+   1.2151
+  ],
+  "mixed_p90_deviation": 0.0204,
+  "mixed": "0.965 to 1.215 (largest S5), 90% of rows within \u00b12.0%",
+  "measured": "4 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V45 96-Core Processor, AMD EPYC 9V74 80-Core Processor)",
+  "time_gate": [
+   "advisory",
+   "the noise floor of il2cpp-master reaches 21.5% in runs of the same code, at or above the 10% gate"
+  ]
+ },
+ "il2cpp-release": {
+  "runs": [
+   {
+    "commit": "6cd46998fcc7",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412666217",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "6cd46998fcc7",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412672785",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "6cd46998fcc7",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412679689",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "1904d1e412b5",
+    "aa": false,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "unity": "6000.0.85f2",
+    "github_run": "48408772368",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "6cd46998fcc7",
+    "aa": false,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412652639",
+    "github_attempt": "1"
+   }
+  ],
+  "marked_slower": [],
+  "mixed_range": [
+   0.9917,
+   1.0439
+  ],
+  "mixed_p90_deviation": 0.0161,
+  "mixed": "0.992 to 1.044 (largest S5), 90% of rows within \u00b11.6%",
+  "measured": "5 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1 (AMD EPYC 9V45 96-Core Processor, AMD EPYC 9V74 80-Core Processor, INTEL(R) XEON(R) PLATINUM 8573C)",
+  "time_gate": [
+   "blocking",
+   "the noise floor of il2cpp-release (largest deviation in runs of the same code 4.4%, 90% of rows within \u00b11.6%) allows it: three times the 90% figure is within the gate"
+  ]
+ },
+ "il2cpp-smaller": {
+  "runs": [
+   {
+    "commit": "6cd46998fcc7",
+    "aa": false,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412658371",
+    "github_attempt": "1"
+   }
+  ],
+  "marked_slower": [
+   "S5"
+  ],
+  "mixed_range": [
+   0.9954,
+   1.1492
+  ],
+  "mixed_p90_deviation": 0.0189,
+  "mixed": "0.995 to 1.149 (largest S5), 90% of rows within \u00b11.9%",
+  "measured": "1 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1 (AMD EPYC 7763 64-Core Processor)",
+  "time_gate": [
+   "informational",
+   "IL2CPP Faster (smaller) builds, Release is informational (B-5)"
+  ]
+ },
+ "mono": {
+  "runs": [
+   {
+    "commit": "6cd46998fcc7",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412666217",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "6cd46998fcc7",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261207.23.1",
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412672785",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "6cd46998fcc7",
+    "aa": true,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412679689",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "1904d1e412b5",
+    "aa": false,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48408772368",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "6cd46998fcc7",
+    "aa": false,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48412652639",
+    "github_attempt": "1"
+   }
+  ],
+  "marked_slower": [
+   "S1.50"
+  ],
+  "mixed_range": [
+   0.974,
+   1.1204
+  ],
+  "mixed_p90_deviation": 0.0305,
+  "mixed": "0.974 to 1.120 (largest S1.50), 90% of rows within \u00b13.1%",
+  "measured": "5 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1, GitHub-hosted ubuntu26 20261207.23.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V45 96-Core Processor, AMD EPYC 9V74 80-Core Processor)",
+  "time_gate": [
+   "advisory",
+   "the noise floor of mono reaches 12.0% in runs of the same code, at or above the 10% gate"
+  ]
+ }
+}
