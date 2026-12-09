@@ -19,8 +19,10 @@ What it reads: comments; directive lines (#if, #pragma, ...; both branches of an
 whose branches do not balance on their own is refused); regular, verbatim, interpolated (with holes,
 alignment and format), verbatim interpolated and raw string literals (\"\"\"...\"\"\", $$\"\"\"...{{x}}...\"\"\"); char
 literals; identifiers (@verbatim and Unicode; a verbatim one is never a keyword: @event is a name); numbers;
-punctuation. Brackets must balance. Declarations: using directives, namespaces (block and file-scoped), types
-(class, struct, interface, enum, record), and members delimited by their body block, ';', '=' or '=>'. Bodies are
+punctuation. Brackets must balance. A line ends at "\\n" ("\\r\\n" too); a source with another C# line terminator
+(a lone "\\r", U+0085, U+2028, U+2029) is refused, since the compiler would end a comment or a directive there.
+Declarations: using directives, namespaces (block and file-scoped), types (class, struct, interface, enum,
+record), and members delimited by their body block, ';', '=' or '=>'. Bodies are
 not parsed, only delimited. Attributes that no declaration follows ([assembly: X] before a using, a namespace or
 the end of the file) are a declaration of kind "assembly". A member header that goes on after its parameter list
 with anything but `where` or ':' is refused: both branches of an #if are read, so `void A() #else async Task A()`
@@ -29,7 +31,13 @@ would be two headers in one.
 Standard library only.
 """
 import bisect
+import re
 
+# The line terminators of C# other than "\n" and "\r\n": a lone "\r", U+0085, U+2028 and U+2029. Roslyn ends a line, and so
+# a // comment and a directive, at each of them; this reader ends one only at "\n" (Python's universal newlines turn a lone
+# "\r" of a file into "\n", but leave the other three). A source with one is refused rather than misread:
+# `// note<U+2028>#pragma warning disable RS0030` is a comment here and a pragma to the compiler (#179).
+OTHER_LINE_TERMINATOR = re.compile("\r(?!\n)|[\x85  ]")
 MULTI_PUNCT = ("??=", "=>", "::", "??", "?.", "==", "!=", "<=", ">=", "&&", "||", "++", "--", "->", "+=", "-=",
                "*=", "/=", "%=", "&=", "|=", "^=", "..")
 SINGLE_PUNCT = set("{}[]();,.:?<>=+-*/%&|^!~")
@@ -102,6 +110,10 @@ class Lexer:
         self.n = len(text)
         self.newlines = [k for k, ch in enumerate(text) if ch == "\n"]
         self.trivia = []  # (start, end) of comments and directive lines
+        other = OTHER_LINE_TERMINATOR.search(text)
+        if other:
+            self.fail("a line terminator U+{:04X}: Roslyn ends a line there (a // comment, a directive), this reader only at "
+                      "\"\\n\" (#179); write a line break".format(ord(other.group(0))), other.start())
 
     def line(self, pos):
         return bisect.bisect_right(self.newlines, pos - 1) + 1

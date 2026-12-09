@@ -14,11 +14,14 @@
         - nothing that hands work to another thread (#179), outside Suite/UnitySmoke: Task.Run, Task.Factory,
           Factory.StartNew, TaskFactory, ThreadPool.QueueUserWorkItem, UnsafeQueueUserWorkItem,
           UnsafeQueueNativeOverlapped, (Unsafe)RegisterWaitForSingleObject, Parallel.For, ForEach, Invoke,
-          ForAsync, ForEachAsync, TaskScheduler.Default, new Task(...), LongRunning, new Thread(...) and Timer;
-          a target-typed new(...) in a source that names Thread, Task or Timer as a type. Work on another thread
-          races the test, and a branch that only some runs take makes the coverage of gate 4 differ between runs.
-          The patterns read the code with no '@' before a name and no type arguments after Task, so Task.@Run and
-          Task<(int, int)>.Run are Task.Run;
+          ForAsync, ForEachAsync, TaskScheduler.Default, new Task(...), LongRunning, new Thread(...) and Timer.
+          Work on another thread races the test, and a branch that only some runs take makes the coverage of gate 4
+          differ between runs. The patterns read the code with no '@' before a name (Task.@Run is Task.Run), and the
+          tokens of Task<...>.Run, Task<...>.Factory, Task<...>.Delay and new Task<...>(...) are matched one by one,
+          so the type arguments hide nothing and every name inside them is still read (Task<Random>);
+        - no target-typed new(...), outside Suite/UnitySmoke: it hides the type it creates (`Thread t = new(body);`,
+          an argument whose parameter another file declares); the one exception is the constructor constraint of
+          a type parameter, `where T : ..., new()` with nothing between the parentheses;
         - no using static or alias directive that names Task, Parallel, ThreadPool, Thread, Timer, TaskScheduler,
           TaskFactory, Stopwatch, DateTime, Random, UniTask, Awaitable, Time or Assert: it hides the type's name
           from the patterns (`using static System.Threading.Tasks.Task;`, then Run(...));
@@ -31,7 +34,9 @@
           (nothing else between, no directive). A rule of BANNED is never allowed, and a line that matches
           nothing fails: the list only shrinks;
         - nothing else switches the banned-API analyzer (RS0030) off for the suite: no `#pragma warning disable`
-          that names RS0030 or names nothing, in Suite and TestKit, but the pair of a line of THREAD_HOPS; no
+          that names RS0030 or names nothing, in Suite and TestKit, but the pair of a line of THREAD_HOPS, and no
+          pragma of another shape than `#pragma warning disable|restore <names> // <comment>` (a /* */ comment on
+          the line, a name with '@' or a \\u escape, another token or pragma: the compiler may read RS0030 there); no
           SuppressMessage or UnconditionalSuppressMessage that names RS0030, or whose diagnostic is not a string
           literal, in Suite, TestKit, Regression (it compiles into NOPE.Tests) and dotnet/tests (an assembly-level
           one reaches the whole test project); no .editorconfig but the one at the root, and no .globalconfig
@@ -116,6 +121,7 @@ TEST_ATTRIBUTES = ("Test", "TestCase", "TestCaseSource", "Theory", "UnityTest")
 # Waits, clocks and schedulers (section 3). BannedApiAnalyzers checks what .NET compiles; this list also
 # covers Unity-only APIs (UniTask's PlayerLoop methods, UnityEngine.Awaitable's frame methods) and code
 # that only Unity compiles.
+WAIT = "a test never waits; complete a kit source instead"
 BANNED = [
     (re.compile(r"\bUniTask\s*\.\s*(Delay|DelayFrame|NextFrame|Yield|WaitForEndOfFrame|WaitForFixedUpdate|"
                 r"WaitForSeconds|WaitUntil|WaitWhile|WaitUntilValueChanged|WaitUntilCanceled|Run|RunOnThreadPool|"
@@ -125,8 +131,7 @@ BANNED = [
     (re.compile(r"\bAwaitable\s*\.\s*(NextFrameAsync|WaitForSecondsAsync|FixedUpdateAsync|EndOfFrameAsync|"
                 r"BackgroundThreadAsync|MainThreadAsync|FromAsyncOperation)\b"),
      "a frame, a delay or a thread switch is a wait; complete a ManualAwaitable instead"),
-    (re.compile(r"\bTask\s*\.\s*Delay\b|\bThread\s*\.\s*Sleep\b|\bWaitForSeconds(?:Realtime)?\b"),
-     "a test never waits; complete a kit source instead"),
+    (re.compile(r"\bTask\s*\.\s*Delay\b|\bThread\s*\.\s*Sleep\b|\bWaitForSeconds(?:Realtime)?\b"), WAIT),
     (re.compile(r"\bStopwatch\b|\bDateTime\s*\.\s*(?:Now|UtcNow)\b|\bTime\s*\.\s*(?:time|deltaTime|frameCount|"
                 r"realtimeSinceStartup|unscaledTime)\b"),
      "a test never reads a clock or a frame counter"),
@@ -138,34 +143,37 @@ BANNED = [
 # The thread hops of the BCL (#179), the same APIs as BannedSymbols.txt. Work that another thread runs races the test,
 # and a branch that only some runs take (an `await` that finds its task completed in one run and pending in the next)
 # makes the coverage of gate 4 differ between runs. A line of THREAD_HOPS may allow one of these in one statement, never
-# a rule of BANNED. The patterns read gate_view: no '@' before a name, no type arguments after Task.
+# a rule of BANNED. BANNED and HOPS read scan_view (no '@' before a name); generic_task_sites finds the forms that the
+# type arguments of Task<...> hide from them (Task<(int, int)>.Run, new Task<int>(...)).
 THREAD_HOPS = "docs/testing/thread-hops.txt"
 POOL = "work on the thread pool races the test and the coverage (#179); complete a kit source on the test's thread instead"
 THREAD = ("a thread of the test's own races the test and the coverage (#179); complete a kit source on the test's thread, "
           "or, for a test whose purpose is the thread hop, list the statement in " + THREAD_HOPS)
+TASK = ("a task the test creates runs on the thread pool when it is started, and LongRunning gives it a thread of its own "
+        "(#179); complete a kit source on the test's thread instead")
 QUALIFIER = r"(?:\w+\s*(?:\.|::)\s*)*"  # System.Threading., global::System.Threading.Tasks.
 HOPS = [
     (re.compile(r"\bTask\s*\.\s*(?:Run|Factory)\b|\bFactory\s*\.\s*StartNew\b|\bTaskFactory\b|"
                 r"\bThreadPool\s*\.\s*(?:QueueUserWorkItem|UnsafeQueueUserWorkItem|UnsafeQueueNativeOverlapped|"
                 r"RegisterWaitForSingleObject|UnsafeRegisterWaitForSingleObject)\b|"
                 r"\bParallel\s*\.\s*(?:For|ForEach|Invoke|ForAsync|ForEachAsync)\b"), POOL),
-    (re.compile(r"\bnew\s+" + QUALIFIER + r"Task\s*\(|\bLongRunning\b"),
-     "a task the test creates runs on the thread pool when it is started, and LongRunning gives it a thread of its own "
-     "(#179); complete a kit source on the test's thread instead"),
+    (re.compile(r"\bnew\s+" + QUALIFIER + r"Task\s*\(|\bLongRunning\b"), TASK),
     (re.compile(r"\bTaskScheduler\s*\.\s*Default\b"),
      "TaskScheduler.Default is the thread pool (#179); complete a kit source on the test's thread instead"),
     (re.compile(r"\bnew\s+" + QUALIFIER + r"Thread\s*\("), THREAD),
     # Any use of the name, but not a variable or a member named Timer that is assigned (`var Timer = 1;`): no type is
-    # followed by '='.
+    # followed by '='. Reading such a variable (`_ = Timer;`) fails too: the text half cannot tell it from the type.
     (re.compile(r"\bTimer\b(?!\s*=(?!=))"), "a timer is a wait that fires on the thread pool (#179); complete a kit source instead"),
 ]
-# A target-typed new( hides its type from the text half: `Thread worker = new(body);`, `Thread[] all = { new(body) };`,
-# a return or a field of another member. In a source that names Thread, Task or Timer other than as `Name.`, every
-# target-typed new( counts as a hop (no source of the suite has one).
-HOP_TYPE_NAMED = re.compile(r"\b(Thread|Task|Timer)\b(?!\s*\.)")
-TARGET_TYPED_NEW = re.compile(r"(?<!\w)new\s*\(")
-TARGET_TYPED = ("a target-typed new( in a source that names {} as a type: the text half cannot see what it creates (#179); "
-                "write the type, new X(...)")
+# The members of Task that BANNED and HOPS name, after the type arguments of Task<...> (Task<int>.Run is Task.Run).
+# (member, a rule of BANNED or a thread hop, why).
+GENERIC_TASK_MEMBERS = {"Delay": (True, WAIT), "Run": (False, POOL), "Factory": (False, POOL)}
+# A target-typed new( hides the type it creates from the text half: `Thread worker = new(body);`, `Random r = new(1);`,
+# `Thread[] all = { new(body) };`, a field, a return, an argument whose parameter another file declares. Every one fails
+# in Suite and TestKit outside the smoke set (test-architecture.md section 3 asks for the type), like a rule of BANNED:
+# THREAD_HOPS never allows one. The one exception is the constructor constraint of a type parameter, `where T : new()`
+# and `where T : class, IComparable<T>, new()`, with nothing between its parentheses (constructor_constraint).
+TARGET_TYPED = "a target-typed new( hides the type it creates from the text half of gate 7 (#179); write the type, new X(...)"
 # A using static or alias directive that names one of these hides it from the text half: after
 # `using static System.Threading.Tasks.Task;` a test calls Run(...) and Delay(...) with no `Task.` before them.
 DIRECTIVE_NAMES = ("Task", "Parallel", "ThreadPool", "Thread", "Timer", "TaskScheduler", "TaskFactory", "Stopwatch",
@@ -229,46 +237,106 @@ def nothing_to_check(scope):
             "rather than pass on an empty scope".format(", ".join(scope)))
 
 
-def gate_view(text):
-    """The code that BANNED and HOPS read: code_view (no comments, directives or string contents), with the '@' of each
-    verbatim name blanked (Task.@Run is Task.Run to the compiler) and the type arguments after Task blanked
-    (Task<(int, List<int>)>.Run is Task.Run). Offsets and line breaks are kept. Raises CsSyntaxError."""
-    code = re.sub(r"@(?=\w)", " ", cs_source.code_view(text))
-    out = list(code)
-    for m in re.finditer(r"\bTask\s*<", code):
-        j, depth, last = m.end() - 1, 0, ""
-        while j < len(code):
-            ch = code[j]
-            if ch == "<":
-                depth += 1
-            elif ch == ">":
-                depth -= 1
-                if depth == 0:
-                    for k in range(m.end() - 1, j + 1):
-                        if out[k] != "\n":
-                            out[k] = " "
-                    break
-            elif ch == "(" and last not in ("<", ",", "("):
-                break  # a call, not a tuple type: Task<x>(...) is no type argument list to blank
-            elif not (ch.isalnum() or ch in "_.,?[]():* \t\r\n\f\v"):
-                break  # not a type argument list (a comparison, say)
-            if not ch.isspace():
-                last = ch
-            j += 1
-    return "".join(out)
+def scan_view(text):
+    """The code that the patterns of BANNED and HOPS read: code_view (no comments, directives or string contents), with the
+    '@' of each verbatim name blanked (Task.@Run is Task.Run to the compiler). Nothing else is blanked: a name inside the type
+    arguments of Task<...> stays visible (Task<Random>). Offsets and line breaks are kept. Raises CsSyntaxError."""
+    return re.sub(r"@(?=\w)", " ", cs_source.code_view(text))
 
 
-def hop_sites(code):
-    """[(offset, construct, why)] of the thread hops in a gate_view."""
-    sites = [(m.start(), construct(m.group(0)), why) for pattern, why in HOPS for m in pattern.finditer(code)]
-    named = sorted(set(m.group(1) for m in HOP_TYPE_NAMED.finditer(code)))
-    if named:
-        for m in TARGET_TYPED_NEW.finditer(code):
-            head = code[:m.start()]
-            if re.search(r"\bwhere\b", head[max(head.rfind(";"), head.rfind("{"), head.rfind("}")) + 1:]):
-                continue  # the constraint new() of a type parameter
-            sites.append((m.start(), "new(", TARGET_TYPED.format(" or ".join(named))))
-    return sorted(sites)
+def token_lists(tokens):
+    """The token list of the code and one per interpolation hole, at any depth."""
+    return [tokens] + [hole for tok in cs_source.all_tokens(tokens) for hole in tok.holes]
+
+
+# The tokens a type argument list holds: names, qualifiers, tuples, arrays, nullable and pointer types.
+TYPE_ARGUMENT_PUNCT = (".", "::", ",", "?", "[", "]", "(", ")", "*")
+
+
+def type_arguments_end(tokens, k):
+    """Index of the '>' that closes the type argument list opened by the '<' at tokens[k]; None when the tokens there are
+    not a type argument list (Task < a ? b > c is a comparison)."""
+    depth = 0
+    for j in range(k, len(tokens)):
+        tok = tokens[j]
+        if tok.is_("<"):
+            depth += 1
+        elif tok.is_(">"):
+            depth -= 1
+            if depth == 0:
+                return j
+        elif not (tok.kind == "ident" or tok.kind == "punct" and tok.text in TYPE_ARGUMENT_PUNCT):
+            return None
+    return None
+
+
+def generic_task_sites(tokens, code):
+    """[(offset, construct, banned, why, member offset)] of the forms whose type arguments hide them from the patterns:
+    Task<...>.Delay (a rule of BANNED), Task<...>.Run, Task<...>.Factory and new Task<...>(...) (thread hops), read token by
+    token, so comments and line breaks between the parts change nothing. The member offset is that of the name Run or
+    Factory, where the pattern Factory.StartNew starts as well."""
+    sites = []
+    for tl in token_lists(tokens):
+        for k, tok in enumerate(tl):
+            if not (tok.kind == "ident" and tok.text == "Task" and k + 1 < len(tl) and tl[k + 1].is_("<")):
+                continue
+            close = type_arguments_end(tl, k + 1)
+            if close is None:
+                continue
+            if (close + 2 < len(tl) and tl[close + 1].is_(".") and tl[close + 2].kind == "ident"
+                    and tl[close + 2].text in GENERIC_TASK_MEMBERS):
+                banned, why = GENERIC_TASK_MEMBERS[tl[close + 2].text]
+                member = tl[close + 2]  # its name starts after its '@', if it has one
+                sites.append((tok.start, construct(code[tok.start:member.end]), banned, why, member.end - len(member.text)))
+            first = k
+            while (first >= 2 and tl[first - 1].kind == "punct" and tl[first - 1].text in (".", "::")
+                   and tl[first - 2].kind == "ident"):
+                first -= 2  # the qualifier of new System.Threading.Tasks.Task<int>(
+            if first >= 1 and tl[first - 1].is_("new") and close + 1 < len(tl) and tl[close + 1].is_("("):
+                sites.append((tl[first - 1].start, construct(code[tl[first - 1].start:tl[close + 1].end]), False, TASK, None))
+    return sites
+
+
+CONSTRAINT_PUNCT = (".", "::", "<", ">", ",", "?")
+
+
+def constructor_constraint(tokens, k):
+    """The `new` at tokens[k] is the constructor constraint of a type parameter: `new()` with nothing between its
+    parentheses, as the last of the constraints after `where T :` (`where T : new()`, `where T : class, IComparable<T>,
+    new()`). Anything else, `where` in a query included, is a target-typed new(."""
+    if not (k + 2 < len(tokens) and tokens[k + 1].is_("(") and tokens[k + 2].is_(")")):
+        return False
+    j = k - 1
+    if j >= 0 and tokens[j].is_(","):
+        j -= 1
+        while j >= 0 and (tokens[j].kind == "ident" or tokens[j].kind == "punct" and tokens[j].text in CONSTRAINT_PUNCT):
+            j -= 1  # the constraints before new(): class, struct, notnull, IComparable<T>?, global::N.I
+    return j >= 2 and tokens[j].is_(":") and tokens[j - 1].kind == "ident" and tokens[j - 2].is_("where")
+
+
+def target_typed_new_sites(tokens):
+    """[offset] of each target-typed new( but a constructor constraint."""
+    return sorted(tok.start for tl in token_lists(tokens) for k, tok in enumerate(tl)
+                  if tok.is_("new") and k + 1 < len(tl) and tl[k + 1].is_("(") and not constructor_constraint(tl, k))
+
+
+def banned_sites(code, tokens):
+    """[(offset, construct, why)] of the rules of BANNED, which no line of THREAD_HOPS allows: the patterns over scan_view,
+    Task<...>.Delay and every target-typed new(."""
+    sites = [(m.start(), construct(m.group(0)), why) for pattern, why in BANNED for m in pattern.finditer(code)]
+    sites += [(pos, what, why) for pos, what, banned, why, _ in generic_task_sites(tokens, code) if banned]
+    sites += [(pos, "new(", TARGET_TYPED) for pos in target_typed_new_sites(tokens)]
+    return sites
+
+
+def hop_sites(code, tokens):
+    """[(offset, construct, why)] of the thread hops: the patterns of HOPS over scan_view, and Task<...>.Run, Task<...>.Factory
+    and new Task<...>(. Factory.StartNew after Task<...> is the Task<...>.Factory it starts with, reported once."""
+    generic = [site for site in generic_task_sites(tokens, code) if not site[2]]
+    members = set(site[4] for site in generic)
+    sites = [(m.start(), construct(m.group(0)), why) for pattern, why in HOPS for m in pattern.finditer(code)
+             if m.start() not in members]
+    return sorted(sites + [(pos, what, why) for pos, what, _, why, _ in generic])
 
 
 def directive_sites(text, tokens):
@@ -353,8 +421,7 @@ def declarations_with_types(declarations, types=()):
 
 
 def pragma_names_only_rs0030(text, span, verb):
-    m = PRAGMA_WARNING.match(text[span[0]:span[1]])
-    return bool(m) and m.group(1) == verb and [i.strip().upper() for i in m.group(2).split("//", 1)[0].split(",")] == [RS0030]
+    return pragma_warning(text[span[0]:span[1]]) == (verb, [RS0030])
 
 
 def locate_hop(hop, text, declarations, parser):
@@ -413,7 +480,7 @@ def check_shape(root):
         text = read(root, rel)
         try:
             declarations, parser = cs_source.parse(text)
-            code = gate_view(text)
+            code = scan_view(text)
         except cs_source.CsSyntaxError as e:
             problems.append(unreadable(rel, e))
             continue
@@ -435,10 +502,8 @@ def check_shape(root):
                                         "frame-based tests (test-architecture.md section 3)".format(rel, line(attribute.token.start)))
         if smoke:
             continue
-        for pattern, why in BANNED:
-            for m in pattern.finditer(code):
-                problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(
-                    rel, line_of(code, m.start()), construct(m.group(0)), why))
+        for pos, what, why in banned_sites(code, parser.tokens):
+            problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(rel, line_of(code, pos), what, why))
         spans = []
         for hop in [h for h in hops if h.rel == rel]:
             try:
@@ -450,7 +515,7 @@ def check_shape(root):
             spans.append((span, hop))
             if pragma is not None:
                 pragmas.setdefault(rel, set()).add(pragma)
-        for pos, what, why in hop_sites(code):
+        for pos, what, why in hop_sites(code, parser.tokens):
             holder = [hop for (a, b), hop in spans if a <= pos < b]
             if holder:
                 allowed[holder[0]].append(what)
@@ -475,23 +540,46 @@ def check_shape(root):
 RS0030 = "RS0030"
 SUPPRESS_ATTRIBUTES = ("SuppressMessage", "SuppressMessageAttribute", "UnconditionalSuppressMessage",
                        "UnconditionalSuppressMessageAttribute")
-PRAGMA_WARNING = re.compile(r"^#\s*pragma\s+warning\s+(disable|restore)\b(.*)$", re.DOTALL)
+# The directives that turn no warning off. Every other directive line is read as a pragma and must have the one shape
+# below: also a directive name the gate does not know, such as one with a \u escape (#pr\u0061gma).
+OTHER_DIRECTIVE = re.compile(r"#[ \t]*(?:if|elif|else|endif|define|undef|region|endregion|nullable|line|error|warning)"
+                             r"(?![\w\\])")
+# The one shape of a pragma that the gate reads: `#pragma warning disable` or `restore`, the warnings it names (letters,
+# digits and '_', separated by commas) and a // comment. The compiler reads more, and the gate fails each such line rather
+# than guess: a /* */ comment after the names (`disable RS0030 /* x */` and `disable CS0168, RS0030/*x*/` turn RS0030 off
+# for the rest of the file), a name with '@' or a \u escape, a ';' or another token after them, another pragma (Neon on
+# PR #180, finding 1).
+PRAGMA_WARNING = re.compile(r"#[ \t]*pragma[ \t]+warning[ \t]+(disable|restore)"
+                            r"((?:[ \t]+[A-Za-z0-9_]+(?:[ \t]*,[ \t]*[A-Za-z0-9_]+)*)?)[ \t]*(?://.*)?")
 # Regression compiles into NOPE.Tests with Suite and TestKit: an assembly-level SuppressMessage there reaches them.
 SUPPRESSION_SCOPE = SUITE_DIRS + ("Assets/Tests/Regression/", "dotnet/tests/")
 ANALYZER_CONFIGS = (".editorconfig", ".globalconfig")
 
 
+def pragma_warning(line):
+    """(disable or restore, [the warnings it names, upper case]) of a pragma line of the one shape the gate reads, else
+    None. A /* anywhere on the line, also in its // comment, is not that shape."""
+    m = PRAGMA_WARNING.fullmatch(line.rstrip())
+    if not m or "/*" in line:
+        return None
+    return m.group(1), [name.strip().upper() for name in m.group(2).split(",") if name.strip()]
+
+
 def pragma_sites(text):
-    """[(line, what)] of the #pragma warning disable lines that turn RS0030 off. Raises CsSyntaxError."""
+    """[(line, what, unreadable)] of the pragma lines that turn RS0030 off (a #pragma warning disable that names it or names
+    nothing) and of the directive lines that are no other directive and not a pragma of the one shape (unreadable).
+    Raises CsSyntaxError."""
     _, lexer = cs_source.lex(text)
     sites = []
     for start, end in lexer.trivia:
-        m = PRAGMA_WARNING.match(text[start:end])
-        if not m or m.group(1) != "disable":
-            continue
-        ids = [i.strip().upper() for i in m.group(2).split("//", 1)[0].split(",") if i.strip()]
-        if not ids or RS0030 in ids:
-            sites.append((lexer.line(start), "`{}`".format(text[start:end].strip())))
+        if text[start] != "#" or OTHER_DIRECTIVE.match(text, start, end):
+            continue  # a comment, or a directive that turns no warning off
+        what = "`{}`".format(text[start:end].strip())
+        pragma = pragma_warning(text[start:end])
+        if pragma is None:
+            sites.append((lexer.line(start), what, True))
+        elif pragma[0] == "disable" and (not pragma[1] or RS0030 in pragma[1]):
+            sites.append((lexer.line(start), what, False))
     return sites
 
 
@@ -540,7 +628,13 @@ def check_analyzer_switches(root, suite_sources, pragmas=None):
             sites = pragma_sites(read(root, rel))
         except cs_source.CsSyntaxError:
             continue  # reported as unreadable above
-        for line, what in sites:
+        for line, what, unreadable_shape in sites:
+            if unreadable_shape:
+                problems.append("{}:{}: {} is a pragma the gate cannot read, and the compiler may read it as turning off {}, "
+                                "the banned-API analyzer of gate 7 (a /* */ comment on the line, a name that is not letters, "
+                                "digits and '_', another token, another pragma); write `#pragma warning disable|restore "
+                                "<names> // <why>` (test-architecture.md section 3)".format(rel, line, what, RS0030))
+                continue
             if line in pragmas.get(rel, ()):
                 continue
             problems.append("{}:{}: {} turns off {}, the banned-API analyzer of gate 7 (with every other warning, when "
