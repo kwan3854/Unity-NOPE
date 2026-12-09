@@ -10,7 +10,12 @@
         - [UnityTest] only in Suite/UnitySmoke (the smoke set, section 3);
         - none of the waits that only exist in Unity (UniTask.Delay, DelayFrame, NextFrame, ...;
           Awaitable.NextFrameAsync, WaitForSecondsAsync, ...) and none of the banned names of
-          BannedSymbols.txt, outside Suite/UnitySmoke.
+          BannedSymbols.txt, outside Suite/UnitySmoke;
+        - nothing switches the banned-API analyzer (RS0030) off for the suite: no `#pragma warning disable`
+          that names RS0030 or names nothing, in Suite and TestKit; no SuppressMessage or
+          UnconditionalSuppressMessage that names RS0030, or whose diagnostic is not a string literal, in Suite,
+          TestKit and dotnet/tests (an assembly-level one reaches the whole test project); no .editorconfig but
+          the one at the root, and no .globalconfig (the SDK reads one in any folder above a project).
       The legacy folders are exempt until they are deleted (section 12).
 
   check_suite_sources.py skips [--root DIR] [--repo OWNER/REPO] [--offline]
@@ -194,6 +199,96 @@ def check_shape(root):
                 for m in pattern.finditer(code):
                     problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(
                         rel, line_of(code, m.start()), re.sub(r"\s+", "", m.group(0)), why))
+    return problems + check_analyzer_switches(root, sources)
+
+
+# The banned-API analyzer (dotnet/build/NOPE.BannedApis.targets) is the half of gate 7 that sees types; the root
+# .editorconfig makes RS0030 an error in Suite and TestKit. These are the ways a source or a config file turns it off.
+RS0030 = "RS0030"
+SUPPRESS_ATTRIBUTES = ("SuppressMessage", "SuppressMessageAttribute", "UnconditionalSuppressMessage",
+                       "UnconditionalSuppressMessageAttribute")
+PRAGMA_WARNING = re.compile(r"^#\s*pragma\s+warning\s+(disable|restore)\b(.*)$", re.DOTALL)
+SUPPRESSION_SCOPE = SUITE_DIRS + ("dotnet/tests/",)
+ANALYZER_CONFIGS = (".editorconfig", ".globalconfig")
+
+
+def pragma_sites(text):
+    """[(line, what)] of the #pragma warning disable lines that turn RS0030 off. Raises CsSyntaxError."""
+    _, lexer = cs_source.lex(text)
+    sites = []
+    for start, end in lexer.trivia:
+        m = PRAGMA_WARNING.match(text[start:end])
+        if not m or m.group(1) != "disable":
+            continue
+        ids = [i.strip().upper() for i in m.group(2).split("//", 1)[0].split(",") if i.strip()]
+        if not ids or RS0030 in ids:
+            sites.append((lexer.line(start), "`{}`".format(text[start:end].strip())))
+    return sites
+
+
+def suppress_message_sites(text):
+    """[(line, what)] of the SuppressMessage attributes (or other uses of the name) that may turn RS0030 off."""
+    tokens, lexer = cs_source.lex(text)
+    sites = []
+    for tok_list in [tokens] + [hole for t in cs_source.all_tokens(tokens) for hole in t.holes]:
+        for k, tok in enumerate(tok_list):
+            if tok.kind != "ident" or tok.text not in SUPPRESS_ATTRIBUTES:
+                continue
+            if k + 1 >= len(tok_list) or not tok_list[k + 1].is_("("):
+                sites.append((lexer.line(tok.start), "{} without its arguments (an alias, say)".format(tok.text)))
+                continue
+            arguments = tok_list[k + 2:closing(tok_list, k + 1)]
+            if RS0030 in cs_source.string_text(arguments).upper():
+                sites.append((lexer.line(tok.start), "{}(... \"{}\" ...)".format(tok.text, RS0030)))
+                continue
+            parts, depth, part = [], 0, []
+            for t in arguments:
+                if t.kind == "punct" and t.text in "([{":
+                    depth += 1
+                elif t.kind == "punct" and t.text in ")]}":
+                    depth -= 1
+                if depth == 0 and t.is_(","):
+                    parts.append(part)
+                    part = []
+                else:
+                    part.append(t)
+            parts.append(part)
+            named = {p[0].text: p[2:] for p in parts if len(p) >= 2 and p[0].kind == "ident" and p[1].is_(":")}
+            positional = [p for p in parts if not (len(p) >= 2 and p[0].kind == "ident" and (p[1].is_(":") or p[1].is_("=")))]
+            check_id = named.get("checkId", positional[1] if len(positional) > 1 else None)
+            if check_id is None or len(check_id) != 1 or check_id[0].kind != "string" or check_id[0].holes:
+                sites.append((lexer.line(tok.start), "{} whose diagnostic is not a string literal".format(tok.text)))
+    return sites
+
+
+def check_analyzer_switches(root, suite_sources):
+    problems = []
+    for rel in suite_sources:
+        try:
+            sites = pragma_sites(read(root, rel))
+        except cs_source.CsSyntaxError:
+            continue  # reported as unreadable above
+        for line, what in sites:
+            problems.append("{}:{}: {} turns off {}, the banned-API analyzer of gate 7 (with every other warning, when "
+                            "it names none); call what the kit offers instead (test-architecture.md section 3)".format(
+                                rel, line, what, RS0030))
+    for rel in [f for f in git_files(root, SUPPRESSION_SCOPE) if f.endswith(".cs")]:
+        try:
+            sites = suppress_message_sites(read(root, rel))
+        except cs_source.CsSyntaxError as e:
+            if not rel.startswith(SUITE_DIRS):
+                problems.append(unreadable(rel, e))
+            continue
+        for line, what in sites:
+            problems.append("{}:{}: {} may turn off {}, the banned-API analyzer of gate 7 (the gate reads the diagnostic "
+                            "of a SuppressMessage only as a string literal); call what the kit offers instead "
+                            "(test-architecture.md section 3)".format(rel, line, what, RS0030))
+    for rel in git_files(root, ["."]):
+        name = os.path.basename(rel)
+        if (name == ".editorconfig" and rel != ".editorconfig") or name == ".globalconfig":
+            problems.append("{}: a {} besides the root .editorconfig can turn off {} (the banned-API analyzer of gate 7) "
+                            "for the sources below it; put analyzer settings in the root .editorconfig, where the "
+                            "check Ratchet watches them".format(rel, name, RS0030))
     return problems
 
 

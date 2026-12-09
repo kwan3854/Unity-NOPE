@@ -172,7 +172,7 @@ jobs:
           python3 -B ../.github/scripts/test_check_suite_sources.py
           python3 -B ../.github/scripts/test_check_test_sets.py
           python3 -B ../.github/scripts/test_check_baseline.py
-      - name: Gate 7, suite shape (no async test, no [UnityTest] outside UnitySmoke, no banned API in Unity-only code)
+      - name: Gate 7, suite shape (no async test, no [UnityTest] outside UnitySmoke, no banned API, RS0030 stays on)
         if: ${{ !cancelled() }}
         run: python3 -B ../.github/scripts/check_suite_sources.py shape --root ..
       - name: Gate 8, a skipped or explicit test names an open issue

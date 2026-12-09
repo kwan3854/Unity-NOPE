@@ -188,6 +188,57 @@ class ShapeTests(Repo):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("the gate checked nothing", problems[0])
 
+    # Fable, PR #133 (delta review on c98c8d3, finding 2): a pragma, a SuppressMessage or a nested .editorconfig turned
+    # RS0030 off and the build, gate 7 and the Ratchet all passed.
+    def test_a_pragma_that_turns_rs0030_off_fails(self):
+        for pragma in ("#pragma warning disable RS0030", "#pragma warning disable", "#  pragma warning disable CS0618, rs0030 // why",
+                       "#pragma warning disable // everything"):
+            with self.subTest(pragma=pragma):
+                problems = self.shape(pragma + "\n[Test]\npublic void X() { var r = Random.Shared.Next(); }")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("A.cs:6: `{}` turns off RS0030".format(pragma), problems[0])
+        for pragma in ("#pragma warning disable CS0618", "#pragma warning restore RS0030"):
+            with self.subTest(pragma=pragma):
+                self.assertEqual(self.shape(pragma + "\n[Test]\npublic void X() { }"), [])
+
+    def test_a_suppress_message_that_may_turn_rs0030_off_fails(self):
+        cases = (("Assets/Tests/Suite/A.cs", '[Test, SuppressMessage("ApiDesign", "RS0030")]\npublic void X() { }'),
+                 ("Assets/Tests/TestKit/K.cs", '[System.Diagnostics.CodeAnalysis.SuppressMessageAttribute("x", "RS0030:Do not use '
+                                               'banned APIs")]\npublic void X() { }'),
+                 ("Assets/Tests/Suite/A.cs", '[SuppressMessage("x", checkId: "rs0030")]\npublic void X() { }'),
+                 ("Assets/Tests/Suite/A.cs", '[UnconditionalSuppressMessage("x", Id)]\npublic void X() { }'),
+                 ("Assets/Tests/Suite/A.cs", '[Test]\npublic void X() { [SuppressMessage("x", "RS0030")] void L() { } L(); }'))
+        for rel, body in cases:
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body, rel=rel)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("may turn off RS0030", problems[0])
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void X() { }"))
+        self.add("dotnet/tests/NOPE.Tests/Shims/S.cs", '[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", '
+                 '"RS0030", Scope = "module")]\nusing S = System.Diagnostics.CodeAnalysis.SuppressMessageAttribute;\n', meta=False)
+        problems = c.check_shape(self.root)
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("S.cs:1: SuppressMessage", problems[0])
+        self.assertIn("S.cs:2: SuppressMessageAttribute without its arguments (an alias, say) may turn off RS0030", problems[1])
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape('[Test, SuppressMessage("Style", "IDE0060")]\npublic void Y(int unused) { }'), [])
+
+    def test_an_analyzer_config_besides_the_root_editorconfig_fails(self):
+        self.add(".editorconfig", "root = true\n", meta=False)
+        self.add("dotnet/build/NOPE.Runtime.globalconfig", "is_global = true\n", meta=False)
+        self.assertEqual(self.shape("[Test]\npublic void X() { }"), [])
+        self.add("Assets/Tests/Suite/Maybe/.editorconfig", "[*.cs]\ndotnet_diagnostic.RS0030.severity = none\n", meta=False)
+        self.add("dotnet/.globalconfig", "is_global = true\n", meta=False)
+        problems = c.check_shape(self.root)
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("Assets/Tests/Suite/Maybe/.editorconfig: a .editorconfig besides the root", problems[0])
+        self.assertIn("dotnet/.globalconfig: a .globalconfig besides the root", problems[1])
+
 
 class SkipTests(Repo):
     def skips(self, body, rel="Assets/Tests/Suite/A.cs", states=None):
