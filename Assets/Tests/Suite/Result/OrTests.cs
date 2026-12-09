@@ -215,37 +215,51 @@ namespace NOPE.Tests.Suite.Results
                 X3<(Result<int, string>, Result<int, string>)>(values => values.Item1.IsSuccess ? 1 : 2));
         }
 
+        private static void AssertFallbackNotObserved(string overload, ManualAwaitable<Result<int, string>> fallback)
+        {
+            Assert.That(fallback.IsCompleted, Is.False, overload + ": the fallback task was completed");
+            if (fallback.Observed.HasValue)
+            {
+                Assert.That(fallback.Observed.Value, Is.False, overload + ": the fallback task was observed (X3, #60)");
+            }
+
+            fallback.SetException(new InvalidOperationException("nobody observes this"));
+        }
+
         [Test]
         public void Or_Awaitable_X3_OnSuccess_TheFallbackTaskIsNeverAwaited_Issue60()
         {
             // Declared deviation X3 (#60): the fallback task is neither awaited nor observed.
-            // Each call receives its own ManualAwaitable (an Awaitable is single-use and pooled). Because
-            // ManualAwaitable cannot count awaits, each fallback stays pending until the call has finished and
-            // is then faulted: an async method that had awaited it would stay pending or fault.
+            // Each call receives its own ManualAwaitable (an Awaitable is single-use and pooled). Each fallback
+            // stays pending until the call has finished and is then faulted; on the .NET double, ManualAwaitable.Observed
+            // also proves the call never subscribed to (OnCompleted) or read (GetResult) the fallback without awaiting it.
+            // In Unity, UnityEngine.Awaitable is opaque so Observed is null and only non-await before completion is checked.
             var fallback1 = new ManualAwaitable<Result<int, string>>();
             AwaitableRules.CompletesSynchronously("Or(Result success, Awaitable<Result>)", () => Ok.Or(fallback1.Task), Ok);
-            Assert.That(fallback1.IsCompleted, Is.False);
-            fallback1.SetException(new InvalidOperationException("nobody observes this"));
+            AssertFallbackNotObserved("Or(Result success, Awaitable<Result>)", fallback1);
 
             var fallback2 = new ManualAwaitable<Result<int, string>>();
             AwaitableRules.CompletesSynchronously("Or(completed Awaitable<Result> success, Awaitable<Result>)", () => AwaitableRules.Completed(Ok).Or(fallback2.Task), Ok);
-            Assert.That(fallback2.IsCompleted, Is.False);
-            fallback2.SetException(new InvalidOperationException("nobody observes this"));
+            AssertFallbackNotObserved("Or(completed Awaitable<Result> success, Awaitable<Result>)", fallback2);
 
             var fallback3 = new ManualAwaitable<Result<int, string>>();
             AwaitableRules.ReceiverAwaitedOnce("Or(pending Awaitable<Result> success, Awaitable<Result>)", Ok, t => t.Or(fallback3.Task), Ok);
-            Assert.That(fallback3.IsCompleted, Is.False);
-            fallback3.SetException(new InvalidOperationException("nobody observes this"));
+            AssertFallbackNotObserved("Or(pending Awaitable<Result> success, Awaitable<Result>)", fallback3);
 
             var fallback4 = new ManualAwaitable<Result<int, string>>();
             var thrown = new InvalidOperationException("receiver");
             Expect.Equal(AwaitableProbe.Observe(() => ManualAwaitable<Result<int, string>>.Faulted(thrown).Or(fallback4.Task)).Outcome,
                 Outcome<Result<int, string>>.Faulted(thrown), "Or(faulted Awaitable<Result>, Awaitable<Result>)");
-            Assert.That(fallback4.IsCompleted, Is.False);
-            fallback4.SetException(new InvalidOperationException("nobody observes this"));
+            AssertFallbackNotObserved("Or(faulted Awaitable<Result>, Awaitable<Result>)", fallback4);
 
+            var fallback5 = new ManualAwaitable<Result<int, string>>();
+            fallback5.SetException(new InvalidOperationException("unobserved"));
             AwaitableRules.CompletesSynchronously("Or(Result success, faulted Awaitable<Result>)",
-                () => Ok.Or(ManualAwaitable<Result<int, string>>.Faulted(new InvalidOperationException("unobserved"))), Ok);
+                () => Ok.Or(fallback5.Task), Ok);
+            if (fallback5.Observed.HasValue)
+            {
+                Assert.That(fallback5.Observed.Value, Is.False, "Or(Result success, faulted Awaitable<Result>): the fallback task was observed (X3, #60)");
+            }
         }
 
         [Test]
@@ -275,8 +289,17 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(probeOnSuccess.IsPending, Is.True, "completed before the receiver task");
             fallbackOnSuccess.SetException(new InvalidOperationException("unobserved fallback fault"));
             Assert.That(probeOnSuccess.IsPending, Is.True, "the fallback task was awaited before the receiver task completed");
+            if (fallbackOnSuccess.Observed.HasValue)
+            {
+                Assert.That(fallbackOnSuccess.Observed.Value, Is.False, "the fallback task was observed before the receiver task completed");
+            }
+
             receiverOnSuccess.SetResult(Ok);
             Expect.Equal(probeOnSuccess.Outcome, Outcome<Result<int, string>>.OfValue(Ok));
+            if (fallbackOnSuccess.Observed.HasValue)
+            {
+                Assert.That(fallbackOnSuccess.Observed.Value, Is.False, "the fallback task was observed on success (X3, #60)");
+            }
 
             var receiverOnFailure = new ManualAwaitable<Result<int, string>>();
             var fallbackOnFailure = new ManualAwaitable<Result<int, string>>();
@@ -284,16 +307,36 @@ namespace NOPE.Tests.Suite.Results
             var probeOnFailure = AwaitableProbe.Observe(() => receiverOnFailure.Task.Or(fallbackOnFailure.Task));
             fallbackOnFailure.SetException(fallbackBoom);
             Assert.That(probeOnFailure.IsPending, Is.True, "the fallback task was awaited before the receiver task completed");
+            if (fallbackOnFailure.Observed.HasValue)
+            {
+                Assert.That(fallbackOnFailure.Observed.Value, Is.False, "the fallback task was observed before the receiver task completed");
+            }
+
             receiverOnFailure.SetResult(Err);
             Expect.Equal(probeOnFailure.Outcome, Outcome<Result<int, string>>.Faulted(fallbackBoom));
+            if (fallbackOnFailure.Observed.HasValue)
+            {
+                Assert.That(fallbackOnFailure.Observed.Value, Is.True, "the fallback task was not observed on failure");
+            }
 
             // Normal pending flow on failure: receiver completes with failure, then fallback completes.
             var receiver = new ManualAwaitable<Result<int, string>>();
             var fallback = new ManualAwaitable<Result<int, string>>();
             var probe = AwaitableProbe.Observe(() => receiver.Task.Or(fallback.Task));
             Assert.That(probe.IsPending, Is.True, "completed before the receiver task");
+            if (receiver.Observed.HasValue)
+            {
+                Assert.That(receiver.Observed.Value, Is.True, "the receiver task is awaited first");
+                Assert.That(fallback.Observed.Value, Is.False, "the fallback task was observed before the receiver task completed");
+            }
+
             receiver.SetResult(Err);
             Assert.That(probe.IsPending, Is.True, "completed before the fallback task");
+            if (fallback.Observed.HasValue)
+            {
+                Assert.That(fallback.Observed.Value, Is.True, "the receiver is a failure: the fallback task is awaited");
+            }
+
             fallback.SetResult(FallbackErr);
             Expect.Equal(probe.Outcome, Outcome<Result<int, string>>.OfValue(FallbackErr));
             Assert.That(probe.CompletionCount, Is.EqualTo(1));

@@ -11,8 +11,10 @@ namespace NOPE.Tests.Suite.Results
     /// <summary>
     /// Checks of the asynchronous rules of behavior-contract.md (section 3) that the sync ≡ async matrix does
     /// not express, for the hand-written Awaitable tests of the Result families:
-    /// A5 (each input task is awaited at most once, and only when it is needed; ManualAwaitable cannot count
-    /// awaits because UnityEngine.Awaitable is pooled, while on .NET the double throws on a second await),
+    /// A5 (each input task is awaited only when it is needed, and at most once; ManualAwaitable cannot count
+    /// awaits because UnityEngine.Awaitable is pooled, so "at most once" is enforced on .NET by the double
+    /// throwing on a second await, while on Unity these helpers check pending-until-completion and
+    /// CompletionCount == 1),
     /// A6 (with completed inputs the returned task is already completed) and X7 (#78: in the Awaitable flavor
     /// the thrown OperationCanceledException instance is always kept).
     /// Each check names the overload in its failure message.
@@ -42,8 +44,8 @@ namespace NOPE.Tests.Suite.Results
         // ---- A5 ----------------------------------------------------------------------------------
 
         /// <summary>
-        /// A5 for (task receiver, synchronous callback): the receiver task is pending when the call starts and must be
-        /// awaited at most once; the method completes only after it.
+        /// A5 for (task receiver, synchronous callback): the receiver task is pending when the call starts and
+        /// the method completes only after it; on .NET the Awaitable double also throws on a second await.
         /// </summary>
         public static void ReceiverAwaitedOnce<TSrc, TOut>(string overload, TSrc receiver, Func<Awaitable<TSrc>, Awaitable<TOut>> call, TOut expected)
         {
@@ -52,14 +54,16 @@ namespace NOPE.Tests.Suite.Results
             var probe = AwaitableProbe.Observe(() => call(source.Task));
 
             Assert.That(probe.IsPending, Is.True, overload + ": completed before its receiver task");
+            if (source.Observed.HasValue) Assert.That(source.Observed.Value, Is.True, overload + ": did not observe its receiver task");
             source.SetResult(receiver);
             Expect.Equal(probe.Outcome, Outcome<TOut>.OfValue(expected), overload);
             Assert.That(probe.CompletionCount, Is.EqualTo(1), overload + ": completions");
         }
 
         /// <summary>
-        /// A5 for (receiver, asynchronous callback that returns a value): the callback's task is pending and must be
-        /// awaited at most once when the callback runs; when it does not run, its task is never created.
+        /// A5 for (receiver, asynchronous callback that returns a value): the callback's task is pending and
+        /// awaited when the callback runs (on .NET the double also throws on a second await); when it does not
+        /// run, its task is never created.
         /// </summary>
         public static void CallbackTaskAwaitedOnce<TCb, TOut>(
             string overload, TCb callbackResult, bool callbackRuns, Func<Func<Awaitable<TCb>>, Awaitable<TOut>> call, TOut expected)
@@ -73,7 +77,7 @@ namespace NOPE.Tests.Suite.Results
                 return callbackTask.Task;
             }));
 
-            ReleaseCallback(overload, probe, created, callbackRuns, () => callbackTask.SetResult(callbackResult));
+            ReleaseCallback(overload, probe, created, callbackRuns, callbackTask.Observed, () => callbackTask.SetResult(callbackResult));
             Expect.Equal(probe.Outcome, Outcome<TOut>.OfValue(expected), overload);
             Assert.That(probe.CompletionCount, Is.EqualTo(1), overload + ": completions");
         }
@@ -90,14 +94,15 @@ namespace NOPE.Tests.Suite.Results
                 return actionTask.Task;
             }));
 
-            ReleaseCallback(overload, probe, created, actionRuns, actionTask.SetResult);
+            ReleaseCallback(overload, probe, created, actionRuns, actionTask.Observed, actionTask.SetResult);
             Expect.Equal(probe.Outcome, Outcome<TOut>.OfValue(expected), overload);
             Assert.That(probe.CompletionCount, Is.EqualTo(1), overload + ": completions");
         }
 
         /// <summary>
         /// A5 for (task receiver, asynchronous callback that returns a value): both tasks are pending; the receiver task
-        /// is awaited before the callback runs, and the callback's task is awaited only when the callback runs.
+        /// is awaited before the callback runs, and the callback's task is awaited only when the callback runs (on .NET
+        /// the double also throws on a second await of either task).
         /// </summary>
         public static void BothAwaitedOnce<TSrc, TCb, TOut>(
             string overload, TSrc receiver, TCb callbackResult, bool callbackRuns, Func<Awaitable<TSrc>, Func<Awaitable<TCb>>, Awaitable<TOut>> call, TOut expected)
@@ -114,8 +119,9 @@ namespace NOPE.Tests.Suite.Results
 
             Assert.That(probe.IsPending, Is.True, overload + ": completed before its receiver task");
             Assert.That(created, Is.EqualTo(0), overload + ": created the callback's task before the receiver task completed");
+            if (source.Observed.HasValue) Assert.That(source.Observed.Value, Is.True, overload + ": did not observe its receiver task");
             source.SetResult(receiver);
-            ReleaseCallback(overload, probe, created, callbackRuns, () => callbackTask.SetResult(callbackResult));
+            ReleaseCallback(overload, probe, created, callbackRuns, callbackTask.Observed, () => callbackTask.SetResult(callbackResult));
             Expect.Equal(probe.Outcome, Outcome<TOut>.OfValue(expected), overload);
             Assert.That(probe.CompletionCount, Is.EqualTo(1), overload + ": completions");
         }
@@ -136,22 +142,25 @@ namespace NOPE.Tests.Suite.Results
 
             Assert.That(probe.IsPending, Is.True, overload + ": completed before its receiver task");
             Assert.That(created, Is.EqualTo(0), overload + ": created the action's task before the receiver task completed");
+            if (source.Observed.HasValue) Assert.That(source.Observed.Value, Is.True, overload + ": did not observe its receiver task");
             source.SetResult(receiver);
-            ReleaseCallback(overload, probe, created, actionRuns, actionTask.SetResult);
+            ReleaseCallback(overload, probe, created, actionRuns, actionTask.Observed, actionTask.SetResult);
             Expect.Equal(probe.Outcome, Outcome<TOut>.OfValue(expected), overload);
             Assert.That(probe.CompletionCount, Is.EqualTo(1), overload + ": completions");
         }
 
-        private static void ReleaseCallback<TOut>(string overload, Probe<TOut> probe, int created, bool callbackRuns, Action release)
+        private static void ReleaseCallback<TOut>(string overload, Probe<TOut> probe, int created, bool callbackRuns, bool? observed, Action release)
         {
             if (!callbackRuns)
             {
                 Assert.That(created, Is.EqualTo(0), overload + ": created the callback's task off-path");
+                if (observed.HasValue) Assert.That(observed.Value, Is.False, overload + ": observed the callback's task off-path");
                 return;
             }
 
             Assert.That(created, Is.EqualTo(1), overload + ": invocations of the callback");
             Assert.That(probe.IsPending, Is.True, overload + ": completed before the callback's task completed (not awaited)");
+            if (observed.HasValue) Assert.That(observed.Value, Is.True, overload + ": did not observe the callback's task");
             release();
         }
 

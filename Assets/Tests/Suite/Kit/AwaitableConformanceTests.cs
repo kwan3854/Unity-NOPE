@@ -190,6 +190,35 @@ namespace NOPE.Tests.Suite.Kit
             Assert.AreEqual(AwaitedTwice, afterResult.Message);
             Assert.AreEqual(AwaitedTwice, subscribeAfterResult.Message);
             Assert.AreEqual(AwaitedTwice, secondSubscription.Message);
+
+            // ManualAwaitable.Observed tracks OnCompleted and GetResult on the double (even without awaiting
+            // and after completion clears the continuation), so X3 tests catch a fallback that is observed.
+            var pendingManual = new ManualAwaitable<int>();
+            var completedManual = new ManualAwaitable<int>();
+            completedManual.SetResult(1);
+            var readManual = new ManualAwaitable<int>();
+            readManual.SetResult(2);
+            var voidManual = new ManualAwaitable();
+
+            Assert.AreEqual(false, pendingManual.Observed);
+            Assert.AreEqual(false, completedManual.Observed);
+            Assert.AreEqual(false, readManual.Observed);
+            Assert.AreEqual(false, voidManual.Observed);
+
+            pendingManual.Task.GetAwaiter().OnCompleted(() => { });
+            completedManual.Task.GetAwaiter().OnCompleted(() => { });
+            Assert.AreEqual(2, readManual.Task.GetAwaiter().GetResult());
+            voidManual.Task.GetAwaiter().OnCompleted(() => { });
+
+            Assert.AreEqual(true, pendingManual.Observed);
+            Assert.AreEqual(true, completedManual.Observed);
+            Assert.AreEqual(true, readManual.Observed);
+            Assert.AreEqual(true, voidManual.Observed);
+
+            pendingManual.SetResult(3);
+            voidManual.SetResult();
+            Assert.AreEqual(true, pendingManual.Observed, "remains observed after completion clears the continuation");
+            Assert.AreEqual(true, voidManual.Observed, "remains observed after completion clears the continuation");
         }
 
         [Test]
