@@ -29,7 +29,7 @@ namespace NOPE.Regression
                 throw new InvalidOperationException("the host was compiled without optimization; build it in Release");
             }
 
-            var cases = variant.Cases;
+            var cases = CaseSelection.Of(variant, options);
             var checksums = new int[cases.Count];
             for (var i = 0; i < cases.Count; i++)
             {

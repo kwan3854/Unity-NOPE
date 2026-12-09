@@ -102,8 +102,13 @@ only hide it from the comparison). Nothing compares it with a release yet, so th
 (stable, the same in every candidate process), its zero-allocation mark, and an allocation ceiling, which an
 allocating scenario must have (`allocation_ceilings`, at its measured bytes; an exception path gets none and is only
 reported). An increase record or a declared trade on it is refused: both compare with the release. Its time has no
-ratio. `dotnet build NOPE.sln` does not define the symbol, so the scenario is compiled and run by the benchmark job
-only. When the release that has the API becomes the baseline, the `since` and the `#if` go
+ratio. The candidate runs it **apart**: in a verify process of its own (`verify-candidate-since.json`) and in no mixed
+process (`--except`; `environment.json` lists it in `since_scenarios`, and the report fails a run that did otherwise).
+In the processes that measure the shared scenarios it would run before they are measured, in the warm-up sweeps or
+between the rounds, and change what they measure in one role only: a seeded run with `since` on S5 (#182) moved X1's
+bytes from 640 to 424 B/op in the baseline, which no longer ran S5 before it (both use `MapSafe`), and reported an
+increase that no change had made. `dotnet build NOPE.sln` does not define the symbol, so the scenario is compiled and
+run by the benchmark job only. When the release that has the API becomes the baseline, the `since` and the `#if` go
 ([below](#baselinejson), "When a release ships").
 
 The C# sources add the scenarios; [`baseline.json`](baseline.json)'s `catalogue` lists what they must add, in
@@ -213,9 +218,9 @@ annotation.
 
 | Gate | Rule | |
 |---|---|---|
-| Inputs | every result file the run's `environment.json` promises exists and holds what it should: verify done, every process of the mixed plan (`8 × passes` files, each with every timed scenario and the calibration loop), `isolated.json` when isolated mode finished; byte counts are integers ≥ 0 (never the `-1` of "not counted"), calls and ops > 0, times finite and > 0; no NaN, Infinity or repeated key | blocking (cannot be judged) |
+| Inputs | every result file the run's `environment.json` promises exists and holds what it should: verify done (and `verify-candidate-since.json` with exactly the `since_scenarios`), every process of the mixed plan (`8 × passes` files, each with every timed scenario but the `since_scenarios`, and the calibration loop), `isolated.json` when isolated mode finished; byte counts are integers ≥ 0 (never the `-1` of "not counted"), calls and ops > 0, times finite and > 0; no NaN, Infinity or repeated key | blocking (cannot be judged) |
 | Run | the baseline is the release and commit that `baseline.json` pins; the candidate role runs the working tree; a pull request's run is never A/A, runs mixed mode and the full settings | blocking |
-| Catalogue | both variants ran `baseline.json`'s catalogue (ids in order, kind, ops, zero-allocation mark); the baseline without the `since` scenarios, and none of them | blocking |
+| Catalogue | both variants ran `baseline.json`'s catalogue (ids in order, kind, ops, zero-allocation mark); the baseline without the `since` scenarios, and none of them; the candidate ran them apart, after the others | blocking |
 | Checksum | every value in every verify and mixed process equals the baseline's; each variant returns the same value twice | blocking |
 | Allocation stability | each variant's two measurements of a scenario agree | blocking |
 | Allocation measurement | a scenario not marked zero-allocation on the run's framework whose baseline allocates 0 B there: the measurement or the catalogue is wrong | blocking |

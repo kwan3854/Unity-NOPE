@@ -176,12 +176,18 @@ class Run:
                "candidate_changes": False, "release": "v1.6.0", "release_commit": COMMIT, "durations_s": {}, "github": {}}
         env.update(self.env)
         self.dump("environment.json", env)
+        # The candidate's scenarios that it runs apart (`since`) have a verify process of their own and no mixed rows.
+        apart = env.get("since_scenarios") or []
         for role, data in self.verify.items():
-            self.dump("verify-{}.json".format(role), data)
+            if role == "candidate" and apart:
+                self.dump("verify-candidate.json", dict(data, rows=[r for r in data["rows"] if r["id"] not in apart]))
+                self.dump(R.VERIFY_SINCE, dict(data, rows=[r for r in data["rows"] if r["id"] in apart]))
+            else:
+                self.dump("verify-{}.json".format(role), data)
         for (o, v, r, p) in self.cells():
             rows = []
             for row in self.verify[r]["rows"] + [{"id": "calibration", "kind": "sync", "checksum": 7}]:
-                if row["kind"] == "exceptional":
+                if row["kind"] == "exceptional" or row["id"] in apart:
                     continue
                 sid = row["id"]
                 ns = self.times.get((o, v, r, p), {}).get(sid, 10.0)
@@ -1387,6 +1393,7 @@ def since_run(test, kind="sync", zero=True, nbytes=0, aa=False, framework="net9.
     for role in R.ROLES:
         if role == "candidate" and not aa or baseline_runs_it:
             run.verify[role]["rows"].insert(1, dict(row))
+    run.env["since_scenarios"] = [] if aa else ["N1"]
     return run, cfg(catalogue=catalogue)
 
 
@@ -1443,7 +1450,9 @@ class SinceTests(unittest.TestCase):
         self.assertEqual(by_id(a)["S4"]["ran_in"], ["baseline", "candidate"])
         text = R.markdown(a)
         self.assertIn("Ran in the candidate only, since v1.6.0 lacks their API (baseline.json `since`; judged on their "
-                      "own checksum, zero-allocation mark and ceiling): N1 (API of v1.7.0).", text)
+                      "own checksum, zero-allocation mark and ceiling, in a verify process of their own and timed in no "
+                      "mode, so that every other scenario follows the same scenarios in both roles): N1 (API of "
+                      "v1.7.0).", text)
         self.assertIn("| N1 | N1 scenario | ok 4242 | yes | — (not in it) | 0 | ok |", text)
 
     def test_the_baseline_must_not_run_it_and_the_candidate_must(self):
@@ -1453,6 +1462,7 @@ class SinceTests(unittest.TestCase):
                                          "release") for x in b), b)
         run, config = since_run(self)
         run.verify["candidate"]["rows"] = [r for r in run.verify["candidate"]["rows"] if r["id"] != "N1"]
+        run.env["since_scenarios"] = []
         b = analyse(self, run, config)["blocking"]
         self.assertTrue(any("the candidate variant lacks N1" in x and "they need NOPE_SINCE_1_7_0, which `regression.py "
                             "run` defines for the Candidate variant" in x for x in b), b)
@@ -1529,6 +1539,101 @@ class SinceTests(unittest.TestCase):
                 self.assertEqual([c for c in commands[0] if c.startswith("-p:")], wanted)
                 with open(os.path.join(out, "environment.json"), encoding="utf-8") as fh:
                     self.assertEqual(json.load(fh)["since_defines"], [w.split("=")[1] for w in wanted])
+
+    def test_run_runs_it_apart_from_the_shared_scenarios(self):
+        # Seeded CI run (#182): with `since` on S5, the baseline no longer ran S5 before X1 (both use MapSafe), and X1
+        # read 424 B/op there and 640 in the candidate, which still ran S5 first: an increase that no change had made.
+        catalogue = expected_catalogue()
+        catalogue["S4"]["since"] = "v1.7.0"
+        catalogue["A4"]["since"] = "v1.8.0"
+        out = tempfile.mkdtemp(prefix="regression-test-")
+        self.addCleanup(shutil.rmtree, out)
+        commands = []
+
+        def process(cmd, log, timeout=None):
+            commands.append(cmd)
+            return 0.0
+
+        for aa in (False, True):
+            with self.subTest(aa=aa):
+                commands.clear()
+                args = argparse.Namespace(framework="net9.0", out=out, passes=1, aa=aa, quick=False, no_build=True,
+                                          skip_mixed=False, skip_isolated=True, scenarios=None)
+                with mock.patch.object(R, "run_process", process), \
+                        mock.patch.object(R, "load_baseline", return_value=cfg(catalogue=catalogue)):
+                    quiet(R.run, args)
+                with open(os.path.join(out, "environment.json"), encoding="utf-8") as fh:
+                    self.assertEqual(json.load(fh)["since_scenarios"], [] if aa else ["S4", "A4"])
+                def chosen(c):
+                    flags = [x for x in c if x in ("--except", "--scenarios")]
+                    return [flags[0], c[c.index(flags[0]) + 1]] if flags else []
+                selection = [(c[2], c[c.index("--role") + 1], os.path.basename(c[c.index("--out") + 1]), chosen(c))
+                             for c in commands]
+                verify = [x for x in selection if x[0] == "verify"]
+                if aa:
+                    self.assertEqual(verify, [("verify", "baseline", "verify-baseline.json", []),
+                                              ("verify", "candidate", "verify-candidate.json", [])])
+                    self.assertTrue(all(not x[3] for x in selection))
+                    continue
+                self.assertEqual(verify, [("verify", "baseline", "verify-baseline.json", []),
+                                          ("verify", "candidate", "verify-candidate.json", ["--except", "S4,A4"]),
+                                          ("verify", "candidate", R.VERIFY_SINCE, ["--scenarios", "S4,A4"])])
+                mixed = [x for x in selection if x[0] == "mixed"]
+                self.assertEqual(len(mixed), 8)
+                for _, role, _, chosen in mixed:
+                    self.assertEqual(chosen, ["--except", "S4,A4"] if role == "candidate" else [])
+
+    def test_a_run_that_did_not_run_it_apart_cannot_pass(self):
+        # The candidate ran N1 with the shared scenarios: their history differs from the baseline's.
+        run, config = since_run(self)
+        run.env["since_scenarios"] = []
+        b = analyse(self, run, config)["blocking"]
+        self.assertIn("the candidate ran nothing apart from the shared scenarios, but baseline.json's scenarios that only "
+                      "the candidate runs are N1: each runs in a verify process of its own and in no mixed process, so "
+                      "that every other scenario follows the same scenarios in both roles (run the suite again with "
+                      "this script's run command)", b)
+        # Its mixed rows: the candidate's mixed processes leave it out.
+        run, config = since_run(self)
+        run.write()
+        name = R.mixed_name(1, "catalogue", "baseline-first", "candidate")
+        run.edit(name, lambda m: m["rows"].insert(0, dict(m["rows"][0], id="N1")))
+        with self.assertRaises(R.GateError) as caught:
+            R.analyse(run.dir, config)
+        self.assertIn("{}: the process ran ['A4', 'N1', 'S1.100', 'S4', 'calibration'], but the candidate variant's timed "
+                      "scenarios and the calibration loop are ['A4', 'S1.100', 'S4', 'calibration']".format(name),
+                      str(caught.exception))
+        # Its verify process: the one the environment names, of the candidate, with nothing else.
+        for change, message in (
+                (lambda d: d["rows"].pop(), "verify-candidate-since.json: the process ran nothing, but environment.json "
+                                            "says the candidate runs N1 apart"),
+                (lambda d: d.update(variant="Baseline"), "verify-candidate-since.json: 'variant' is \"Baseline\", but "
+                                                         "verify-candidate.json's is \"Candidate\""),
+                (lambda d: d["rows"].append(dict(d["rows"][0], id="S4")), "the process ran N1, S4, but")):
+            with self.subTest(message=message):
+                run, config = since_run(self)
+                run.write()
+                run.edit(R.VERIFY_SINCE, change)
+                with self.assertRaises(R.GateError) as caught:
+                    R.analyse(run.dir, config)
+                self.assertIn(message, str(caught.exception))
+        run, config = since_run(self)
+        run.write()
+        os.remove(run.path(R.VERIFY_SINCE))
+        with self.assertRaises(R.GateError) as caught:
+            R.analyse(run.dir, config)
+        self.assertIn("no verify-candidate-since.json", str(caught.exception))
+        run = Run(self)
+        run.write()
+        run.dump(R.VERIFY_SINCE, run.verify["candidate"])
+        with self.assertRaises(R.GateError) as caught:
+            R.analyse(run.dir, cfg())
+        self.assertIn("verify-candidate-since.json: environment.json says the candidate ran no scenario apart",
+                      str(caught.exception))
+        # The shared process ran it too.
+        run, config = since_run(self)
+        run.write()
+        run.edit("verify-candidate.json", lambda d: d["rows"].insert(1, dict(run.verify["candidate"]["rows"][1])))
+        self.assertIn("the candidate variant's catalogue has N1 more than once", R.analyse(run.dir, config)["blocking"])
 
     def test_the_variants_define_it_for_the_candidate_only(self):
         variants = os.path.join(R.SUITE, "Variants")

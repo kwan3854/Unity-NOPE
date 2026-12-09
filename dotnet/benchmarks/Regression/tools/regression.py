@@ -23,7 +23,8 @@
 
 A zero-allocation mark (baseline.json's zero_allocation) is true, false or the frameworks where it holds; the gates
 judge it on the run's framework. A scenario of API newer than the release has "since": "vX.Y.Z": run defines
-NOPE_SINCE_X_Y_Z for the Candidate variant only, and the report judges the scenario in the candidate alone (#182).
+NOPE_SINCE_X_Y_Z for the Candidate variant only, runs the scenario apart (a verify process of its own, no mixed
+process: since_scenarios), and the report judges it in the candidate alone (#182).
   regression.py noise TABLE.json... [--identical] [--write results/noise-floor.json]
       The noise floor from the tables of A/A runs (or, with --identical, of runs whose variants compiled the same
       sources): how far the time statistics stray from 1.00 when nothing changed.
@@ -74,6 +75,8 @@ KINDS = ("sync", "async", "exceptional")
 MODES = ("verify", "mixed", "isolated")
 MODE_STATES = ("pending", "done", "failed", "skipped")
 MIXED_CALIBRATION = "calibration"
+# The verify process of the scenarios that only the candidate runs (`since`, #182; since_scenarios).
+VERIFY_SINCE = "verify-candidate-since.json"
 BASELINE_LISTS = ("allocation_ceilings", "allocation_increases", "declared")
 
 # The CoreCLR time gate (07-benchmark-methodology.md, 7.3): slower by more than 5% and by more than 0.5 ns per pipeline.
@@ -246,6 +249,15 @@ def since_symbols(cfg):
     return sorted((since_symbol(t) for t in tags if version_key(t)), key=lambda s: tuple(int(x) for x in s.split("_")[2:]))
 
 
+def since_scenarios(cfg):
+    """The scenarios that only the candidate runs (baseline.json `since`), in catalogue order. The candidate runs them
+    apart (#182): in a verify process of their own, and in no mixed process. In the processes that measure the shared
+    scenarios they would run before those are measured (the warm-up sweeps, the rounds) and change what they measure in
+    one role only: a seeded CI run with `since` on S5 moved X1's bytes from 640 to 424 B/op in the baseline, which no
+    longer ran S5 (it shares MapSafe), and reported an increase that no change had made."""
+    return [sid for sid, e in cfg["catalogue"].items() if isinstance(e, dict) and "since" in e]
+
+
 def is_mark(v):
     """A zero-allocation mark as baseline.json writes it: true (every framework), false (none), or the frameworks where
     it holds, a list of some but not all of FRAMEWORKS, each once, in that order (every one of them is written true)."""
@@ -398,6 +410,8 @@ def run(args):
         # The scenarios of API newer than the release (baseline.json `since`): the Candidate variant defines their
         # NOPE_SINCE_* symbols, the Baseline variant does not (Variants/Variant.targets).
         "since_defines": since_symbols(cfg),
+        # The scenarios the candidate runs apart (since_scenarios); an A/A run has none, since the release lacks them.
+        "since_scenarios": [] if args.aa else since_scenarios(cfg),
         "durations_s": {},
         "github": {k: os.environ.get(v) for k, v in (("repository", "GITHUB_REPOSITORY"), ("run_id", "GITHUB_RUN_ID"),
                                                        ("run_attempt", "GITHUB_RUN_ATTEMPT"), ("sha", "GITHUB_SHA"),
@@ -431,14 +445,26 @@ def run(args):
     variants = {"baseline": "Baseline", "candidate": "Baseline" if args.aa else "Candidate"}
     quick = ["--quick"] if args.quick else []
 
+    apart = env["since_scenarios"]
+
+    def shared(role):
+        """The candidate leaves out the scenarios it runs apart; the baseline does not have them."""
+        return ["--except", ",".join(apart)] if role == "candidate" and apart else []
+
     def verify():
-        return sum(run_process(host + ["verify", "--variant", variants[role], "--role", role,
-                                       "--out", os.path.join(out, "verify-{}.json".format(role))], log) for role in ROLES)
+        seconds = sum(run_process(host + ["verify", "--variant", variants[role], "--role", role,
+                                          "--out", os.path.join(out, "verify-{}.json".format(role))] + shared(role), log)
+                      for role in ROLES)
+        if apart:
+            seconds += run_process(host + ["verify", "--variant", variants["candidate"], "--role", "candidate",
+                                           "--scenarios", ",".join(apart), "--out", os.path.join(out, VERIFY_SINCE)], log)
+        return seconds
 
     def mixed():
         return sum(run_process(host + ["mixed", "--variant", variants[role], "--role", role, "--order", order,
                                        "--variant-order", vorder, "--pass", str(p),
-                                       "--out", os.path.join(out, mixed_name(p, order, vorder, role))] + quick, log)
+                                       "--out", os.path.join(out, mixed_name(p, order, vorder, role))]
+                               + shared(role) + quick, log)
                    for p, order, vorder, role in mixed_plan(args.passes))
 
     phase("verify", verify)
@@ -793,6 +819,8 @@ def read_environment(run_dir):
         ("isolated_scenarios", lambda v: isinstance(v, list) and all(is_text(s) for s in v), "a list of scenario ids"),
         ("candidate_changes", lambda v: isinstance(v, bool), "true or false"),
         ("since_defines", lambda v: isinstance(v, list) and all(is_text(s) for s in v), "a list of compile symbols"),
+        ("since_scenarios", lambda v: isinstance(v, list) and all(is_text(s) for s in v) and len(set(v)) == len(v),
+         "a list of scenario ids, each once"),
         ("durations_s", lambda v: isinstance(v, dict), "an object"),
         ("github", lambda v: isinstance(v, dict), "an object"),
     )
@@ -817,8 +845,7 @@ def read_result(run_dir, name, mode):
     return data
 
 
-def read_verify(run_dir, role):
-    name = "verify-{}.json".format(role)
+def read_verify_file(run_dir, name):
     if not os.path.exists(os.path.join(run_dir, name)):
         raise GateError("the run did not get far enough to be judged: no {} (see run.log)".format(name))
     data = read_result(run_dir, name, "verify")
@@ -833,6 +860,29 @@ def read_verify(run_dir, role):
     return data
 
 
+def read_verify(run_dir, role, env=None):
+    """A role's verify rows. The candidate's scenarios that it runs apart (since_scenarios) come from their own
+    process, VERIFY_SINCE, and follow the shared ones."""
+    data = read_verify_file(run_dir, "verify-{}.json".format(role))
+    apart = (env or {}).get("since_scenarios") or []
+    if role != "candidate":
+        return data
+    if not apart:
+        if os.path.exists(os.path.join(run_dir, VERIFY_SINCE)):
+            raise GateError("{}: environment.json says the candidate ran no scenario apart".format(VERIFY_SINCE))
+        return data
+    since = read_verify_file(run_dir, VERIFY_SINCE)
+    for key in ("role", "variant", "source", "runtime"):
+        if since.get(key) != data.get(key):
+            raise GateError("{}: '{}' is {}, but verify-candidate.json's is {}: both are the candidate's".format(
+                VERIFY_SINCE, key, json.dumps(since.get(key)), json.dumps(data.get(key))))
+    ran = [r["id"] for r in since["rows"]]
+    if ran != apart:
+        raise GateError("{}: the process ran {}, but environment.json says the candidate runs {} apart".format(
+            VERIFY_SINCE, ", ".join(ran) or "nothing", ", ".join(apart)))
+    return dict(data, rows=data["rows"] + since["rows"])
+
+
 def read_mixed(run_dir, env, verify):
     """The mixed files of every process of the documented plan, checked; [] when mixed mode was skipped."""
     state = env["modes"]["mixed"]
@@ -841,8 +891,9 @@ def read_mixed(run_dir, env, verify):
     if state != "done":
         raise GateError("mixed mode did not finish ({}): its processes carry checksums, so the run cannot be judged (see "
                         "run.log)".format(state))
-    timed = {role: sorted([r["id"] for r in verify[role]["rows"] if r["kind"] != "exceptional"] + [MIXED_CALIBRATION])
-             for role in ROLES}
+    apart = env.get("since_scenarios") or []
+    timed = {role: sorted([r["id"] for r in verify[role]["rows"] if r["kind"] != "exceptional" and r["id"] not in apart]
+                          + [MIXED_CALIBRATION]) for role in ROLES}
     files, names = [], set()
     for p, order, vorder, role in mixed_plan(env["passes"]):
         name = mixed_name(p, order, vorder, role)
@@ -910,15 +961,17 @@ def read_isolated(run_dir, env, verify):
     return data, None
 
 
-def catalogue_problems(expected, rows, role, release=False):
+def catalogue_problems(expected, rows, role, release=False, apart=()):
     """How a variant's measured catalogue differs from baseline.json's (ids in order, kinds, ops, zero-allocation).
 
     release: the variant is the release that baseline.json names (the Baseline), which leaves out every scenario whose
-    API arrives later (`since`, #182); another variant runs the whole catalogue."""
+    API arrives later (`since`, #182); another variant runs the whole catalogue. apart: the scenarios that variant ran
+    in a process of their own (since_scenarios), whose rows follow the others."""
     problems = []
     ids = [r["id"] for r in rows]
     later = {sid for sid, e in expected.items() if release and "since" in e}
-    wanted = [sid for sid in expected if sid not in later]
+    wanted = ([sid for sid in expected if sid not in later and sid not in apart]
+              + [sid for sid in expected if sid in apart and sid not in later])
     if not ids:
         problems.append("the {} variant's catalogue is empty".format(role))
     repeated = sorted({i for i in ids if ids.count(i) > 1})
@@ -998,7 +1051,7 @@ def analyse(run_dir, cfg, event=None):
     problems = validate_baseline(cfg)
     expected = cfg["catalogue"]
     env = read_environment(run_dir)
-    verify = {role: read_verify(run_dir, role) for role in ROLES}
+    verify = {role: read_verify(run_dir, role, env) for role in ROLES}
     mixed = read_mixed(run_dir, env, verify)
     isolated, isolated_warning = read_isolated(run_dir, env, verify)
 
@@ -1012,8 +1065,18 @@ def analyse(run_dir, cfg, event=None):
     # A role that runs the release (the Baseline variant; both roles in an A/A run) leaves out the scenarios of API
     # that arrives later (`since`); the candidate's working tree runs them, and only the candidate is judged on them.
     runs_release = {role: verify[role]["variant"] == "Baseline" for role in ROLES}
+    apart = env.get("since_scenarios") or []
     for role in ROLES:
-        blocking += catalogue_problems(expected, verify[role]["rows"], role, release=runs_release[role])
+        blocking += catalogue_problems(expected, verify[role]["rows"], role, release=runs_release[role],
+                                       apart=apart if role == "candidate" else ())
+    # Run apart, or the shared scenarios' history differs between the roles (since_scenarios).
+    want_apart = [] if runs_release["candidate"] else since_scenarios(cfg)
+    if apart != want_apart:
+        blocking.append("the candidate ran {} apart from the shared scenarios, but baseline.json's scenarios that only "
+                        "the candidate runs are {}: each runs in a verify process of its own and in no mixed process, "
+                        "so that every other scenario follows the same scenarios in both roles (run the suite again "
+                        "with this script's run command)".format(", ".join(apart) or "nothing",
+                                                                   ", ".join(want_apart) or "none"))
     blocking += run_problems(env, verify, cfg, event)
     if isolated_warning:
         warnings.append(isolated_warning)
@@ -1323,7 +1386,8 @@ def markdown(a, noise=None):
     only = [s for s in a["scenarios"] if s.get("ran_in") == ["candidate"]]
     if only:
         w("Ran in the candidate only, since {} lacks their API (baseline.json `since`; judged on their own checksum, "
-          "zero-allocation mark and ceiling): {}.".format(a["release"], ", ".join(
+          "zero-allocation mark and ceiling, in a verify process of their own and timed in no mode, so that every other "
+          "scenario follows the same scenarios in both roles): {}.".format(a["release"], ", ".join(
               "{} (API of {})".format(s["id"], s["since"]) for s in only)))
         w("")
     w("| Scenario | | Checksum | Zero-alloc | {} B/op | Candidate B/op | Verdict |".format(a["release"]))
