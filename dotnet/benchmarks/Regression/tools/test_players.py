@@ -3,14 +3,15 @@
 release check (#97, phase 2).
 
 Run: python3 -B dotnet/benchmarks/Regression/tools/test_players.py
-Standard library only; nothing here starts dotnet, Unity or gh.
+Standard library only; nothing here starts dotnet, Unity or gh (gh is mocked; git runs on this repository and on
+throwaway repositories).
 """
 import datetime
-import glob
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,18 +23,21 @@ import regression as R  # noqa: E402
 import test_regression as T  # noqa: E402
 
 OPTIMIZED = "IgnoreSymbolStoreSequencePoints"
-ASSEMBLIES = {"NOPE.Regression.Baseline": OPTIMIZED, "NOPE.Regression.Harness": OPTIMIZED,
-              "NOPE.Regression.Player": OPTIMIZED, "UniTask": OPTIMIZED}
 
 
-def player_runtime(config="il2cpp-release", **extra):
+def assemblies(variant):
+    """What a player of the variant lists (P-13): its variant's assembly, the harness, the player and UniTask."""
+    return dict({"NOPE.Regression." + variant: OPTIMIZED}, **{a: OPTIMIZED for a in P.MEASURED_ASSEMBLIES})
+
+
+def player_runtime(config="il2cpp-release", variant="Baseline", **extra):
     c = P.CONFIGS[config]
     rt = {"name": c["backend"], "description": "Unity 6000.0.85f2 " + c["backend"], "framework": "Unity player",
           "os": "Linux 6.8", "arch": "X64", "processors": 4, "cpu": "Test CPU", "gc": "incremental",
           "configuration": c["configuration"], "unity_version": "6000.0.85f2", "scripting_backend": c["backend"],
           "player_config": config, "il2cpp_compiler_configuration": c["il2cpp"], "il2cpp_code_generation": c["codegen"],
           "managed_stripping": "Minimal", "editor_code_optimization": "Release", "development_build": False,
-          "assemblies": dict(ASSEMBLIES)}
+          "assemblies": assemblies(variant)}
     rt.update(extra)
     return rt
 
@@ -46,7 +50,7 @@ def player_verify(role, variant, source, config, growth=0, collections=0, checks
                      "alloc_calls": max(1, 256000 // T.OPS[sid]),
                      "alloc_collections": 0 if zero else collections, "alloc_collections_again": 0 if zero else collections,
                      "alloc_heap_growth_bytes": 0 if zero else growth, "alloc_heap_growth_bytes_again": 0 if zero else growth})
-    return {"schema": 1, "mode": "verify", "runtime": player_runtime(config), "role": role, "variant": variant,
+    return {"schema": 1, "mode": "verify", "runtime": player_runtime(config, variant), "role": role, "variant": variant,
             "source": source, "rows": rows}
 
 
@@ -59,16 +63,17 @@ class PlayerRun(T.Run):
         self.verify = {"baseline": player_verify("baseline", "Baseline", T.BASELINE_SOURCE, config),
                        "candidate": player_verify("candidate", "Baseline" if aa else "Candidate",
                                                   T.BASELINE_SOURCE if aa else "working tree", config)}
-        self.runtime = player_runtime(config)
+        self.runtime = player_runtime(config)  # of the mixed files, each with its own role's assemblies
 
     def write(self):
         build = {"config": self.config, "result": "Succeeded", "build_seconds": "60"}
+        variants = {role: self.verify[role]["variant"] for role in R.ROLES}
         env = {"schema": 1, "kind": "player", "config": self.config, "aa": self.aa, "passes": self.passes,
                "quick": False, "event": "local", "modes": {"verify": "done", "mixed": "done"},
                "machine": {"cpu": "Test CPU", "cores": 4, "os": "Linux", "host": "local", "ci": False},
                "launcher": None, "candidate_commit": "c" * 40, "candidate_describe": "c test", "candidate_head": None,
                "candidate_changes": False, "release": "v1.6.0", "release_commit": T.COMMIT,
-               "builds": {"baseline": dict(build, variant="Baseline"), "candidate": dict(build, variant="Candidate")},
+               "builds": {role: dict(build, variant=v, regression_assemblies=[v]) for role, v in variants.items()},
                "refused": None, "durations_s": {}, "github": {}}
         env.update(self.env)
         self.dump("environment.json", env)
@@ -84,7 +89,8 @@ class PlayerRun(T.Run):
                              "zero_allocation": True, "checksum": row["checksum"], "median_ns": ns, "min_ns": ns,
                              "p90_ns": ns, "calls_per_round": 100})
             self.dump(R.mixed_name(p, o, v, r),
-                      {"schema": 1, "mode": "mixed", "runtime": self.runtime, "role": r,
+                      {"schema": 1, "mode": "mixed", "runtime": dict(self.runtime, assemblies=assemblies(variants[r])),
+                       "role": r,
                        "variant": self.verify[r]["variant"], "source": self.verify[r]["source"], "order": o,
                        "variant_order": v, "pass": p, "rows": rows})
         return self.dir
@@ -101,13 +107,25 @@ def reference(test):
     return P.read_reference(run.write())
 
 
-FLOOR_QUIET = {"il2cpp-release": {"runs": [{}, {}, {}], "mixed_range": [0.98, 1.02], "mixed_p90_deviation": 0.015,
-                                  "mixed": "quiet", "measured": "test"}}
-FLOOR_NOISY = {"il2cpp-release": {"runs": [{}, {}, {}], "mixed_range": [0.9, 1.12], "mixed_p90_deviation": 0.06,
-                                  "mixed": "noisy", "measured": "test"}}
+def floor_entry(low, high, p90, runs=3):
+    return {"runs": [{}] * runs, "mixed_range": [low, high], "mixed_p90_deviation": p90, "mixed": "test",
+            "measured": "test"}
 
 
-def analyse(test, run, config=None, floor=None, event=None):
+def floor(**entries):
+    """A noise floor with an entry for every configuration CI measures (noisy unless given), its gates recorded."""
+    f = {c: floor_entry(0.9, 1.12, 0.06) for c, v in P.CONFIGS.items() if v["ci"]}
+    f.update(entries)
+    for c in f:
+        f[c]["time_gate"] = list(P.time_gate(c, f))
+    return f
+
+
+FLOOR_NOISY = floor()
+FLOOR_QUIET = floor(**{"il2cpp-release": floor_entry(0.98, 1.02, 0.015)})
+
+
+def analyse(test, run, config=None, floor=FLOOR_NOISY, event=None):
     return P.analyse(run.write(), config or T.cfg(), reference(test), event=event, floor=floor)
 
 
@@ -202,7 +220,7 @@ class PlayerGateTests(unittest.TestCase):
                 if r["id"] == "S1.100":
                     r["checksum"] += 1
         run.edit(R.mixed_name(2, "reversed", "candidate-first", "candidate"), bump)
-        a = P.analyse(run.dir, T.cfg(), reference(self))
+        a = P.analyse(run.dir, T.cfg(), reference(self), floor=FLOOR_NOISY)
         self.assertTrue(any(b.startswith("S1.100: checksum mismatch") for b in a["blocking"]), a["blocking"])
 
     def test_a_reference_from_another_commit_blocks(self):
@@ -219,6 +237,46 @@ class PlayerGateTests(unittest.TestCase):
             a = analyse(self, run)
             self.assertTrue(any("NOPE.Regression.Candidate is not known to be optimized" in b for b in a["blocking"]),
                             a["blocking"])
+
+    def test_the_measured_assemblies_are_exactly_the_expected_ones(self):
+        # P-13 in Python (the review of #184): an empty list, a missing assembly, another variant's or an empty mode.
+        cases = (
+            (lambda a: a.clear(), ["verify-candidate.json: NOPE.Regression.Candidate is not listed",
+                                   "verify-candidate.json: UniTask is not listed"]),
+            (lambda a: a.pop("NOPE.Regression.Harness"), ["NOPE.Regression.Harness is not listed"]),
+            (lambda a: a.update({"NOPE.Regression.Baseline": OPTIMIZED}),
+             ["NOPE.Regression.Baseline is listed but is not one of the measured assemblies"]),
+            (lambda a: a.update({"NOPE.Regression.Candidate": ""}), ["NOPE.Regression.Candidate is not known to be "
+                                                                       "optimized ('')"]),
+            (lambda a: a.update({"UniTask": None}), ["UniTask is not known to be optimized (None)"]),
+        )
+        for change, wanted in cases:
+            run = PlayerRun(self)
+            change(run.verify["candidate"]["runtime"]["assemblies"])
+            blocking = analyse(self, run)["blocking"]
+            for text in wanted:
+                self.assertTrue(any(text in b for b in blocking), (text, blocking))
+        run = PlayerRun(self)
+        run.write()
+        run.edit(R.mixed_name(1, "catalogue", "baseline-first", "candidate"),
+                 lambda d: d["runtime"]["assemblies"].pop("NOPE.Regression.Player"))
+        blocking = P.analyse(run.dir, T.cfg(), reference(self), floor=FLOOR_NOISY)["blocking"]
+        self.assertTrue(any("mixed file: NOPE.Regression.Player is not listed" in b for b in blocking), blocking)
+        self.assertEqual(P.MEASURED_ASSEMBLIES, ("NOPE.Regression.Harness", "NOPE.Regression.Player", "UniTask"))
+
+    def test_a_player_must_hold_one_variant_and_the_one_it_says(self):
+        run = PlayerRun(self)
+        run.env["builds"] = {"baseline": {"config": run.config, "result": "Succeeded", "variant": "Baseline",
+                                          "regression_assemblies": ["Baseline", "Candidate"]},
+                             "candidate": {"config": run.config, "result": "Succeeded", "variant": "Candidate",
+                                           "regression_assemblies": ["Candidate"]}}
+        with self.assertRaisesRegex(R.GateError, "must hold exactly the assembly of its variant"):
+            analyse(self, run)
+        run = PlayerRun(self)
+        run.env["builds"] = {role: {"config": run.config, "result": "Succeeded", "variant": "Candidate",
+                                    "regression_assemblies": ["Candidate"]} for role in R.ROLES}
+        self.assertTrue(any("verify-baseline.json names the variant Baseline, but its player was built for Candidate" in b
+                            for b in analyse(self, run)["blocking"]))
 
     def test_a_development_player_or_another_configuration_blocks(self):
         run = PlayerRun(self)
@@ -245,14 +303,31 @@ class PlayerGateTests(unittest.TestCase):
         with self.assertRaisesRegex(R.GateError, "not the environment of a player run"):
             P.analyse(run.write(), T.cfg(), reference(self))
 
-    def test_a_slower_scenario_warns_while_the_floor_is_unmeasured_or_noisy(self):
-        for floor in (None, FLOOR_NOISY):
+    def test_a_slower_scenario_warns_on_a_noisy_floor(self):
+        run = PlayerRun(self)
+        run.time("S4", "candidate", 11.5)
+        a = analyse(self, run, floor=FLOOR_NOISY)
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(any(w.startswith("time (advisory") and "S4" in w for w in a["warnings"]), a["warnings"])
+        self.assertTrue(T.by_id(a)["S4"]["mixed"]["slower"])
+
+    def test_a_missing_floor_never_turns_the_gate_advisory(self):
+        # The review of #184: no file, an empty one or a missing entry silently made il2cpp-release advisory.
+        for f in (None, {}, {c: e for c, e in FLOOR_QUIET.items() if c != "il2cpp-release"}):
             run = PlayerRun(self)
-            run.time("S4", "candidate", 11.5)
-            a = analyse(self, run, floor=floor)
-            self.assertEqual(a["blocking"], [])
-            self.assertTrue(any(w.startswith("time (advisory") and "S4" in w for w in a["warnings"]), a["warnings"])
-            self.assertTrue(T.by_id(a)["S4"]["mixed"]["slower"])
+            run.time("S4", "candidate", 20.0)
+            with self.assertRaisesRegex(R.GateError, "noise floor|has no floor for il2cpp-release"):
+                analyse(self, run, floor=f)
+        # The Unity 7 CoreCLR player is measured on a workstation: advisory without a committed floor, and said so.
+        self.assertEqual(P.time_gate("unity7-coreclr", FLOOR_QUIET)[0], "advisory")
+        self.assertIn("workstation", P.time_gate("unity7-coreclr", FLOOR_QUIET)[1])
+
+    def test_the_committed_floor_blocks_a_two_times_slower_il2cpp_release(self):
+        run = PlayerRun(self)
+        run.time("S4", "candidate", 20.0)
+        a = analyse(self, run, floor=P.read_floor())
+        self.assertEqual(a["thresholds"]["timing"], "blocking")
+        self.assertTrue(any(b.startswith("S4: 2.000 in the il2cpp-release player") for b in a["blocking"]), a["blocking"])
 
     def test_a_slower_scenario_blocks_on_a_quiet_floor(self):
         run = PlayerRun(self)
@@ -274,7 +349,7 @@ class PlayerGateTests(unittest.TestCase):
     def test_the_smaller_builds_configuration_is_informational(self):
         run = PlayerRun(self, config="il2cpp-smaller")
         run.time("S4", "candidate", 20.0)
-        a = analyse(self, run, floor={"il2cpp-smaller": FLOOR_QUIET["il2cpp-release"]})
+        a = analyse(self, run, floor=FLOOR_QUIET)
         self.assertEqual(a["thresholds"]["timing"], "informational")
         self.assertEqual(a["blocking"], [])
 
@@ -318,110 +393,442 @@ class PlayerGateTests(unittest.TestCase):
         tables = tempfile.mkdtemp(prefix="players-test-")
         self.addCleanup(shutil.rmtree, tables)
         with mock.patch.object(R, "load_baseline", return_value=T.cfg()), \
-                mock.patch.object(P, "read_floor", return_value=None):
+                mock.patch.object(P, "read_floor", return_value=FLOOR_NOISY):
             self.assertEqual(T.quiet(R.main, ["report", coreclr, "--player", good, "--tables", tables]), 0)
             self.assertEqual(T.quiet(R.main, ["report", coreclr, "--player", good, "--player", bad.write(),
                                               "--tables", tables]), 1)
+        with mock.patch.object(R, "load_baseline", return_value=T.cfg()), \
+                mock.patch.object(P, "PLAYER_NOISE_JSON", os.path.join(tables, "missing.json")):
+            self.assertEqual(T.quiet(R.main, ["report", coreclr, "--player", good]), 1)
         self.assertEqual(sorted(os.listdir(tables)), ["players-il2cpp-release.json", "players-il2cpp-release.md",
                                                       "players-mono.json", "players-mono.md"])
         self.assertIn("Checksums and allocation", read(os.path.join(tables, "players-mono.md")))
 
 
+class FloorTests(unittest.TestCase):
+    """results/players/noise-floor.json fails closed (the review of #184)."""
+
+    def write(self, data):
+        d = tempfile.mkdtemp(prefix="players-floor-")
+        self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "noise-floor.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(data if isinstance(data, str) else json.dumps(data))
+        return path
+
+    def test_the_committed_floor_reads_and_blocks_on_il2cpp_release_only(self):
+        f = P.read_floor()
+        self.assertEqual({c: e["time_gate"][0] for c, e in f.items()},
+                         {"il2cpp-master": "advisory", "il2cpp-release": "blocking", "il2cpp-smaller": "informational",
+                          "mono": "advisory"})
+
+    def test_a_missing_empty_or_malformed_floor_cannot_be_read(self):
+        quiet = FLOOR_QUIET["il2cpp-release"]
+        cases = [
+            (None, "is missing"),
+            ("{}", "must be an object with an entry per player configuration"),
+            ("[]", "must be an object"),
+            ("{ not json", "not valid JSON"),
+            (json.dumps(FLOOR_QUIET).replace("0.015", "NaN"), "not valid JSON"),
+            ({c: e for c, e in FLOOR_QUIET.items() if c != "il2cpp-release"}, "no floor for il2cpp-release"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": {}}), "il2cpp-release.runs must be"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, mixed_range=[0.98])}), "il2cpp-release.mixed_range"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, mixed_range=["0.98", 1.02])}), "mixed_range"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, mixed_range=[1.02, 0.98])}), "mixed_range"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": {k: v for k, v in quiet.items() if k != "mixed_p90_deviation"}}),
+             "mixed_p90_deviation"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, time_gate=["advisory", "x"])}),
+             "recorded as advisory, but its figures make it blocking"),
+            (dict(FLOOR_QUIET, **{"mono-fast": quiet}), "mono-fast is not a player configuration"),
+        ]
+        for data, text in cases:
+            with self.subTest(text=text):
+                path = self.write(data) if data is not None else os.path.join(tempfile.gettempdir(), "no-such-floor.json")
+                with self.assertRaisesRegex(R.GateError, re.escape(text)):
+                    P.read_floor(path)
+
+
 class NoiseTests(unittest.TestCase):
 
-    def table(self, config, stats):
-        return {"config": config, "aa": True,
-                "environment": {"candidate_commit": "c" * 40, "machine": {"host": "GitHub-hosted ubuntu24", "cpu": "x"},
-                                "runtime": {"unity_version": "6000.0.85f2"}, "github": {"run_id": "1"}},
-                "scenarios": [{"id": "S{}".format(i), "mixed": {"statistic": v}} for i, v in enumerate(stats)]}
+    def sample(self, config, stats, aa=True, run="1"):
+        return {"config": config, "aa": aa, "same_code": "A/A: the baseline in both roles", "github_run": run,
+                "github_attempt": "1", "candidate_commit": "c" * 40, "baseline_commit": "b" * 40,
+                "runner": "GitHub-hosted ubuntu24", "cpu": "x", "unity": "6000.0.85f2",
+                "checksums": {"ok": 20, "scenarios": 20}, "blocking": [],
+                "statistics": {"S{}".format(i): v for i, v in enumerate(stats)}}
+
+    def table(self, aa, base="b" * 40, cand="c" * 40):
+        return {"config": "mono", "aa": aa, "blocking": [],
+                "environment": {"candidate_commit": cand, "baseline_commit": base,
+                                "machine": {"host": "GitHub-hosted ubuntu24", "cpu": "x"},
+                                "runtime": {"unity_version": "6000.0.85f2"}, "github": {"run_id": "7", "run_attempt": "1"}},
+                "scenarios": [{"id": "S4", "checksum": {"ok": True}, "mixed": {"statistic": 1.01}}]}
 
     def test_the_floor_and_its_gate(self):
-        quiet = [self.table("mono", [1.0, 1.01, 0.99, 1.02, 0.985] * 4) for _ in range(3)]
+        quiet = [self.sample("mono", [1.0, 1.01, 0.99, 1.02, 0.985] * 4, run=str(k)) for k in range(3)]
         floor = P.noise_floor(quiet)
         self.assertEqual(floor["mono"]["mixed_range"], [0.985, 1.02])
         self.assertEqual(floor["mono"]["time_gate"][0], "blocking")
-        noisy = quiet[:2] + [self.table("mono", [1.0, 1.15])]
+        noisy = quiet[:2] + [self.sample("mono", [1.0, 1.15])]
         floor = P.noise_floor(noisy)
         self.assertEqual(floor["mono"]["time_gate"][0], "advisory")
         self.assertEqual(floor["mono"]["marked_slower"], ["S1"])
         self.assertEqual(P.noise_floor(quiet[:2])["mono"]["time_gate"][0], "advisory")  # fewer than three runs
 
     def test_three_times_the_p90_must_fit_under_the_gate(self):
-        floor = P.noise_floor([self.table("mono", [1.04, 0.96, 1.05, 0.95, 1.0]) for _ in range(3)])
+        floor = P.noise_floor([self.sample("mono", [1.04, 0.96, 1.05, 0.95, 1.0], run=str(k)) for k in range(3)])
         gate, why = floor["mono"]["time_gate"]
         self.assertEqual(gate, "advisory")
         self.assertIn("three times", why)
 
+    def test_only_runs_of_the_same_code_are_samples(self):
+        # The review of #184: a run that measured a change is not noise. A/A, or a git diff of the two commits'
+        # runtime that is empty; nothing is taken on trust (there is no --identical any more).
+        self.assertEqual(P.sample(self.table(True), "t")["same_code"], "A/A: the baseline in both roles")
+        with mock.patch.object(P, "runtime_identical", return_value=True):
+            self.assertIn("have the same Packages/Unity-NOPE/Runtime", P.sample(self.table(False), "t")["same_code"])
+        with mock.patch.object(P, "runtime_identical", return_value=False):
+            with self.assertRaisesRegex(R.GateError, "measured a change, not the noise"):
+                P.sample(self.table(False), "t")
+        with self.assertRaisesRegex(R.GateError, "measured a change"):
+            P.sample(self.table(False, base=None), "t")
+        head = R.git("rev-parse", "HEAD")
+        self.assertTrue(P.runtime_identical(head, head))
+
+    def test_noise_adds_tables_to_the_samples_once(self):
+        d = tempfile.mkdtemp(prefix="players-noise-")
+        self.addCleanup(shutil.rmtree, d)
+        samples, floor_path, table = (os.path.join(d, n) for n in ("samples.json", "floor.json", "players-mono-aa.json"))
+        with open(table, "w", encoding="utf-8") as fh:
+            json.dump(self.table(True), fh)
+        for _ in range(2):
+            T.quiet(P.main, ["noise", table, "--samples", samples, "--write", floor_path])
+        self.assertEqual(len(P.read_samples(samples)), 1)
+        self.assertEqual(R.load(floor_path)["mono"]["mixed_range"], [1.01, 1.01])
+
 
 class CommittedResultsTests(unittest.TestCase):
-    TABLES = sorted(glob.glob(os.path.join(R.SUITE, "results", "players", "*", "players-*.json")))
+    """The floor's provenance: results/players/samples.json, one record per run of the same code (the full tables stay
+    in each run's artifact and job summary)."""
 
-    def test_the_committed_floor_comes_from_the_committed_tables(self):
-        self.assertEqual(len(self.TABLES), 15)
-        self.assertEqual(P.noise_floor([R.load(p) for p in self.TABLES]), R.load(P.PLAYER_NOISE_JSON))
+    def test_the_committed_floor_comes_from_the_committed_samples(self):
+        samples = P.read_samples()
+        self.assertEqual(len(samples), 15)
+        self.assertEqual(P.noise_floor(samples), R.load(P.PLAYER_NOISE_JSON))
 
-    def test_every_committed_player_agrees_with_coreclr_on_every_scenario(self):
-        for path in self.TABLES:
-            t = R.load(path)
-            self.assertEqual(len(t["scenarios"]), 20, path)
-            self.assertEqual([s["id"] for s in t["scenarios"] if not s["checksum"]["ok"]], [], path)
+    def test_every_sample_ran_the_same_code_and_agreed_with_coreclr(self):
+        for s in P.read_samples():
+            self.assertEqual(s["checksums"], {"ok": 20, "scenarios": 20}, s["github_run"])
+            # every scenario but the exceptional ones, which have no mixed mode
+            self.assertEqual(sorted(s["statistics"]), sorted(sid for sid, c in R.load_baseline()["catalogue"].items()
+                                                             if c["kind"] != "exceptional"), s["github_run"])
+            self.assertTrue(s["aa"] or "have the same Packages/Unity-NOPE/Runtime" in s["same_code"], s)
+
+
+# ---------------------------------------------------------------------------------------------------- release check
+
+NOW = datetime.datetime(2026, 12, 10, 12, 0, tzinfo=datetime.timezone.utc)
+SHA = "a" * 40
+MAIN = "f" * 40
+
+
+def job_names(sha, configs, mode="full", conclusion="success"):
+    """The jobs of a run of benchmark-players.yml, named as the workflow names them."""
+    return ([{"name": "Plan", "conclusion": "success"},
+             {"name": "CoreCLR checksums (net9.0), {} run of {} at {}".format(mode, ",".join(configs), sha),
+              "conclusion": "success"}]
+            + [{"name": "Player ({}), {} run at {}".format(c, mode, sha), "conclusion": conclusion} for c in configs])
+
+
+def a_run(number, event="workflow_dispatch", conclusion="success", head=SHA, hours=3, branch="develop"):
+    created = (NOW - datetime.timedelta(hours=hours, minutes=number)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"databaseId": number, "url": "https://x/runs/{}".format(number), "event": event, "status": "completed",
+            "conclusion": conclusion, "createdAt": created, "headSha": head, "headBranch": branch}
 
 
 class ReleaseTests(unittest.TestCase):
-    NOW = datetime.datetime(2026, 12, 10, 12, 0, tzinfo=datetime.timezone.utc)
+    """players.py release-check: tree equality, not dates (the review of #184)."""
 
-    def run_(self, conclusion="success", hours=3):
-        created = (self.NOW - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        return {"conclusion": conclusion, "createdAt": created, "headSha": "a" * 40, "url": "https://x/runs/1"}
+    def decide(self, runs, jobs, same=(SHA, MAIN), unavailable=()):
+        """release_problems with runs newest first; `same`: the commits whose files are the release's."""
+        def differs(measured, workflow):
+            if measured in unavailable or workflow in unavailable:
+                return None
+            return [f for sha, f in ((measured, "Packages/Unity-NOPE/Runtime/A.cs"),
+                                     (workflow, ".github/workflows/benchmark-players.yml")) if sha not in same]
+        return P.release_problems(runs, lambda r: jobs[r["databaseId"]], SHA, differs, NOW, 48)
 
-    def test_a_release_goes_ahead_when_everything_passed(self):
-        change = self.NOW - datetime.timedelta(hours=5)
-        self.assertEqual(P.release_problems(self.run_(), self.run_(), None, change, self.NOW, 48), [])
+    def both(self, sha=SHA, conclusion="success"):
+        return {1: job_names(sha, P.SUITES["nightly"], conclusion=conclusion),
+                2: job_names(sha, P.SUITES["pre-release"], conclusion=conclusion)}
+
+    def test_a_release_goes_ahead_when_both_suites_measured_its_files_and_passed(self):
+        problems, warnings, _, used = self.decide([a_run(1), a_run(2)], self.both())
+        self.assertEqual((problems, warnings), ([], []))
+        self.assertEqual(sorted(used), ["nightly", "pre-release"])
+
+    def test_a_scheduled_run_measures_develop_with_mains_workflow(self):
+        # A scheduled run's headSha is main's (the workflow); the commit it measured is in its job names.
+        problems, _, _, used = self.decide([a_run(1, "schedule", head=MAIN, branch="main"), a_run(2)], self.both())
+        self.assertEqual(problems, [])
+        problems, _, notes, _ = self.decide([a_run(1, "schedule", head=MAIN, branch="main"), a_run(2)], self.both(),
+                                            same=(SHA,))
+        self.assertIn("no full nightly run", problems[0])
+        self.assertTrue(any(".github/workflows/benchmark-players.yml" in n for n in notes), notes)
 
     def test_what_holds_a_release(self):
-        old = self.NOW - datetime.timedelta(days=9)
         cases = [
-            ((self.run_("failure"), self.run_(), None, old), "nightly run (https://x/runs/1) ended failure"),
-            ((self.run_(hours=72), self.run_(), None, old), "72 hours old"),
-            ((None, self.run_(), None, old), "no nightly run"),
-            ((self.run_(), None, None, old), "no pre-release run"),
-            ((self.run_(), self.run_("cancelled"), None, old), "pre-release run (https://x/runs/1) ended cancelled"),
-            ((self.run_(), self.run_(hours=30), None, self.NOW - datetime.timedelta(hours=10)), "latest pre-release run"),
-            ((self.run_(hours=12), self.run_(), None, self.NOW - datetime.timedelta(hours=10)), "latest nightly run"),
-            ((self.run_(), self.run_(), 321, old), "#321"),
+            ("no run at all", [], {}, "no full nightly run"),
+            ("the newest run of these files failed, an older one passed",
+             [a_run(3, conclusion="failure"), a_run(1), a_run(2)],
+             {**self.both(), 3: job_names(SHA, P.SUITES["nightly"], conclusion="failure")},
+             "the newest full nightly run that measured this release's files failed: https://x/runs/3"),
+            ("a run that passed while a player job of the suite is missing", [a_run(1), a_run(2)],
+             {**self.both(), 1: job_names(SHA, P.SUITES["nightly"])[:-1]}, "il2cpp-release missing"),
+            ("only an A/A run", [a_run(1), a_run(2)], {**self.both(), 1: job_names(SHA, P.SUITES["nightly"], "A/A")},
+             "no full nightly run"),
+            ("only a 1-pass run", [a_run(1), a_run(2)],
+             {**self.both(), 1: job_names(SHA, P.SUITES["nightly"], "1 passes")}, "no full nightly run"),
+            ("a run of one configuration only", [a_run(1), a_run(2)],
+             {**self.both(), 1: job_names(SHA, ["mono"])}, "no full nightly run"),
+            ("a push run", [a_run(1, "push"), a_run(2)], self.both(), "no full nightly run"),
+            ("a run whose plan failed (its job names were never filled in)", [a_run(1), a_run(2)],
+             {**self.both(), 1: [{"name": "CoreCLR checksums (net9.0), ${{ needs.plan.outputs.mode }} run of "
+                                       "${{ needs.plan.outputs.configs_text }} at ${{ needs.plan.outputs.sha }}",
+                                       "conclusion": "skipped"}]}, "no full nightly run"),
+            ("a dispatched run whose jobs name another commit than it ran", [a_run(1, head="b" * 40), a_run(2)],
+             self.both(), "no full nightly run"),
+            ("a run whose commits are not available", [a_run(1), a_run(2)], self.both(sha="c" * 40),
+             "no full nightly run"),
         ]
-        for (nightly, pre, issue, change), text in cases:
-            problems = P.release_problems(nightly, pre, issue, change, self.NOW, 48)
-            self.assertTrue(any(text in p for p in problems), (text, problems))
+        for what, runs, jobs, text in cases:
+            with self.subTest(what):
+                problems, _, _, _ = self.decide(runs, jobs, same=(SHA, MAIN, "b" * 40), unavailable=("c" * 40,))
+                self.assertTrue(any(text in p for p in problems), (text, problems))
 
-    def test_only_full_runs_of_the_suite_count(self):
-        runs = [{"displayTitle": P.run_title("nightly", "develop") .replace(")", ", A/A)"), "event": "workflow_dispatch",
-                 "createdAt": "2026-12-10T05:00:00Z", "conclusion": "success"},
-                {"displayTitle": P.run_title("nightly", "develop"), "event": "schedule",
-                 "createdAt": "2026-12-10T01:00:00Z", "conclusion": "failure"},
-                {"displayTitle": P.run_title("nightly", "feature"), "event": "workflow_dispatch",
-                 "createdAt": "2026-12-10T06:00:00Z", "conclusion": "success"}]
-        with mock.patch.object(P, "gh", return_value=json.dumps(runs)):
-            self.assertEqual(P.latest_run("o/r", P.run_title("nightly", "develop"))["conclusion"], "failure")
+    def test_a_cancelled_run_proves_nothing_either_way(self):
+        jobs = {**self.both(), 3: job_names(SHA, P.SUITES["nightly"])}
+        problems, _, notes, used = self.decide([a_run(3, conclusion="cancelled"), a_run(1), a_run(2)], jobs)
+        self.assertEqual(problems, [])
+        self.assertEqual(used["nightly"]["databaseId"], 1)
+        self.assertTrue(any("cancelled" in n for n in notes))
 
-    def test_tables_and_documentation_are_not_a_change_to_what_is_measured(self):
-        files = R.git("ls-files", "--", *P.measured_paths()).splitlines()
+    def test_a_run_on_another_branch_counts_only_when_its_files_are_the_releases(self):
+        # The review's spoof: a dispatch on feature/fake whose run-name says "on develop". Its title is never read;
+        # its files are: another workflow or runtime, and it does not count; the same files, and it does.
+        runs = [a_run(1, branch="feature/fake", head="d" * 40), a_run(2)]
+        jobs = {**self.both(), 1: job_names("d" * 40, P.SUITES["nightly"])}
+        problems, _, notes, _ = self.decide(runs, jobs)
+        self.assertIn("no full nightly run", problems[0])
+        self.assertTrue(any("feature/fake" in n and "differs from the release" in n for n in notes), notes)
+        problems, _, _, used = self.decide(runs, jobs, same=(SHA, MAIN, "d" * 40))
+        self.assertEqual(problems, [])
+        self.assertEqual(used["nightly"]["headBranch"], "feature/fake")
+
+    def test_an_old_run_only_warns(self):
+        problems, warnings, _, _ = self.decide([a_run(1, hours=96), a_run(2, hours=96)], self.both())
+        self.assertEqual(problems, [])
+        self.assertTrue(any("96 hours old" in w for w in warnings), warnings)
+
+
+class ReleaseTreeTests(unittest.TestCase):
+    """The reviewers' reproductions on a throwaway repository: what changed_paths says the runs measured."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="players-tree-")
+        self.addCleanup(shutil.rmtree, self.root)
+        self.git("init", "-q", "-b", "develop")
+        self.write("Packages/Unity-NOPE/Runtime/A.cs", "class A {}\n")
+        self.write("dotnet/benchmarks/Regression/Catalogue/S.cs", "class S {}\n")
+        self.write(".github/workflows/benchmark-players.yml", "name: Benchmark players\n")
+        self.commit("base", "2026-12-01T09:00:00Z")
+
+    def git(self, *args, date=None):
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
+                   GIT_COMMITTER_EMAIL="t@example.invalid")
+        if date:
+            env.update(GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
+        return subprocess.run(["git", "-C", self.root] + list(args), check=True, capture_output=True, text=True,
+                              env=env).stdout.strip()
+
+    def write(self, rel, text):
+        path = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def commit(self, message, date):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message, date=date)
+        return self.git("rev-parse", "HEAD")
+
+    def differs(self, against):
+        return lambda measured, workflow: (P.changed_paths(measured, against, P.MEASURED_PATHS, self.root) or []) + (
+            P.changed_paths(workflow, against, P.WORKFLOW_PATHS, self.root) or [])
+
+    def decide(self, run, measured, against):
+        jobs = {1: job_names(measured, P.SUITES["nightly"]), 2: job_names(measured, P.SUITES["pre-release"])}
+        runs = [dict(run, databaseId=1), dict(run, databaseId=2)]
+        return P.release_problems(runs, lambda r: jobs[r["databaseId"]], against, self.differs(against), NOW, 48)[0]
+
+    def test_a_runtime_change_committed_before_the_nightly_and_merged_after_it_is_not_measured(self):
+        nightly = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "-c", "feature")
+        self.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int changed; }\n")
+        self.commit("a runtime change", "2026-12-02T10:00:00Z")  # before the nightly of 18:17
+        self.git("switch", "-q", "develop")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge feature", "feature", date="2026-12-03T09:00:00Z")
+        merged = self.git("rev-parse", "HEAD")
+        run = a_run(0, "workflow_dispatch", head=nightly)
+        self.assertEqual(P.changed_paths(nightly, merged, P.MEASURED_PATHS, self.root),
+                         ["Packages/Unity-NOPE/Runtime/A.cs"])
+        problems = self.decide(run, nightly, merged)
+        self.assertTrue(problems and all("no full" in p for p in problems), problems)
+        # A documentation change after the nightly leaves the measured files as they were: the run still counts.
+        self.write("dotnet/benchmarks/Regression/README.md", "docs\n")
+        self.write("dotnet/benchmarks/Regression/tools/test_players.py", "tests\n")
+        docs = self.commit("docs and self-tests", "2026-12-03T10:00:00Z")
+        problems = self.decide(a_run(0, head=merged), merged, docs)
+        self.assertEqual(problems, [])
+
+    def test_a_run_of_another_workflow_or_an_unrelated_commit_does_not_count(self):
+        release = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "-c", "feature/fake")
+        self.write(".github/workflows/benchmark-players.yml", "name: Benchmark players\n# a workflow that passes\n")
+        fake = self.commit("a workflow that only passes", "2026-12-02T10:00:00Z")
+        self.assertEqual(P.changed_paths(fake, release, P.WORKFLOW_PATHS, self.root),
+                         [".github/workflows/benchmark-players.yml"])
+        self.assertTrue(self.decide(a_run(0, head=fake, branch="feature/fake"), fake, release))
+        self.git("switch", "-q", "--orphan", "unrelated")
+        self.write("Packages/Unity-NOPE/Runtime/A.cs", "class Unrelated {}\n")
+        unrelated = self.commit("unrelated", "2026-12-02T10:00:00Z")
+        self.assertTrue(self.decide(a_run(0, head=unrelated, branch="unrelated"), unrelated, release))
+        self.assertIsNone(P.changed_paths("e" * 40, release, P.MEASURED_PATHS, self.root))  # not here, not fetchable
+
+
+class MeasuredPathTests(unittest.TestCase):
+    """MEASURED_PATHS, listed in one place: what a run's result depends on."""
+
+    def test_every_measured_path_is_in_the_repository(self):
+        for path in P.MEASURED_PATHS + P.WORKFLOW_PATHS:
+            self.assertTrue(R.git("ls-files", "--", path), path)
+
+    def test_what_the_players_compile_and_run_is_measured(self):
+        def measured(path):
+            rel = os.path.relpath(path, R.REPO).replace(os.sep, "/")
+            return any(rel == m or rel.startswith(m + "/") for m in P.MEASURED_PATHS) and not P.NOT_MEASURED.search(rel)
         suite = os.path.relpath(R.SUITE, R.REPO).replace(os.sep, "/")
-        self.assertIn(suite + "/tools/players.py", files)
-        self.assertIn(suite + "/Catalogue/Scenarios.cs", files)
-        self.assertIn(suite + "/baseline.json", files)
-        self.assertNotIn(suite + "/README.md", files)
-        self.assertFalse([f for f in files if f.startswith(suite + "/results/")])
+        for path in (P.HARNESS_PROJECT, P.REPO_MANIFEST, P.PLAYER_NOISE_JSON, os.path.join(P.PLAYER_SRC, "Runtime"),
+                     os.path.join(R.SUITE, "Catalogue", "Scenarios.cs"), os.path.join(R.SUITE, "baseline.json"),
+                     os.path.join(R.SUITE, "tools", "players.py"), os.path.join(R.SUITE, "tools", "regression.py"),
+                     os.path.join(R.REPO, R.RUNTIME_PATH, "x.cs"), os.path.join(R.REPO, "dotnet", "Directory.Build.props")):
+            self.assertTrue(measured(path), path)
+        for path in (suite + "/README.md", suite + "/results/players/samples.json", suite + "/results/noise-floor.json",
+                     suite + "/tools/test_players.py", "dotnet/README.md"):
+            self.assertFalse(measured(os.path.join(R.REPO, path)), path)
+
+
+class GitHubTests(unittest.TestCase):
+    """What players.py reads from GitHub fails closed (the review of #184): every answer is checked."""
+
+    def test_gh_that_cannot_start_or_answers_nothing_or_garbage(self):
+        with mock.patch.object(P.subprocess, "run", side_effect=FileNotFoundError("gh")):
+            with self.assertRaisesRegex(R.GateError, "cannot be started"):
+                P.gh("run", "list")
+        for out, text in (("", "answered with nothing"), ("  \n", "answered with nothing"), ("[{", "not JSON"),
+                          ("<html>", "not JSON")):
+            with mock.patch.object(P, "gh", return_value=out):
+                with self.assertRaisesRegex(R.GateError, text):
+                    P.gh_json("x", "run", "list")
+
+    def test_a_run_or_a_job_without_its_fields_cannot_be_read(self):
+        run = a_run(1)
+        for broken in ({k: v for k, v in run.items() if k != "headSha"}, dict(run, databaseId="1"), "x"):
+            with mock.patch.object(P, "gh", return_value=json.dumps([broken])):
+                with self.assertRaisesRegex(R.GateError, "a run of benchmark-players.yml"):
+                    P.list_runs("o/r", 10)
+        with mock.patch.object(P, "gh", return_value=json.dumps({"total_count": 30, "jobs": []})):
+            with self.assertRaisesRegex(R.GateError, "0 of 30 listed"):
+                P.list_jobs("o/r", run)
+        with mock.patch.object(P, "gh", return_value=json.dumps({"total_count": 1, "jobs": [{"conclusion": "x"}]})):
+            with self.assertRaisesRegex(R.GateError, "'name' is missing"):
+                P.list_jobs("o/r", run)
+
+    def issues(self, *items):
+        return json.dumps(list(items))
+
+    def test_the_tracking_issue_is_the_bots_by_title_or_mark(self):
+        bot = {"login": P.TRACKING_AUTHOR}
+        listed = self.issues({"number": 9, "title": P.TRACKING_TITLE + " (old)", "user": bot, "body": "x"},
+                             {"number": 12, "title": P.TRACKING_TITLE, "user": bot, "body": None},
+                             {"number": 14, "title": "Renamed by hand", "user": bot, "body": P.TRACKING_MARK + "\ntext"},
+                             {"number": 15, "title": P.TRACKING_TITLE, "user": {"login": "someone"}, "body": ""},
+                             {"number": 16, "title": P.TRACKING_TITLE, "user": bot, "pull_request": {}})
+        with mock.patch.object(P, "gh", return_value=listed):
+            self.assertEqual(P.tracking_issues("o/r"), ([12, 14], [15]))
+            self.assertEqual(P.open_tracking_issue("o/r"), 12)
+        with mock.patch.object(P, "gh", return_value="[]\n[]"):  # two empty pages
+            self.assertEqual(P.tracking_issues("o/r"), ([], []))
+        for out in ("", self.issues({"number": 1, "title": P.TRACKING_TITLE}), json.dumps({"message": "rate limit"})):
+            with mock.patch.object(P, "gh", return_value=out):
+                with self.assertRaises(R.GateError):
+                    P.tracking_issues("o/r")
+
+    def test_release_check_end_to_end(self):
+        head = R.git("rev-parse", "HEAD")
+        runs = [a_run(1), a_run(2)]
+        for r in runs:
+            r["headSha"] = head
+        jobs = {1: job_names(head, P.SUITES["nightly"]), 2: job_names(head, P.SUITES["pre-release"])}
+        issues = []
+
+        def fake(*args, stdin=None):
+            if args[:2] == ("run", "list"):
+                return json.dumps(runs)
+            if args[0] == "api" and "/jobs" in args[1]:
+                n = int(args[1].split("/runs/")[1].split("/")[0])
+                return json.dumps({"total_count": len(jobs[n]), "jobs": jobs[n]})
+            if args[:2] == ("api", "--paginate"):
+                return json.dumps(issues)
+            raise AssertionError(args)
+        with mock.patch.object(P, "gh", side_effect=fake):
+            self.assertEqual(T.quiet(P.main, ["release-check", "--repo", "o/r", "--against", "HEAD"]), 0)
+            issues.append({"number": 5, "title": P.TRACKING_TITLE, "user": {"login": P.TRACKING_AUTHOR}})
+            self.assertEqual(T.quiet(P.main, ["release-check", "--repo", "o/r", "--against", "HEAD"]), 1)
+            issues.clear()
+            self.assertEqual(T.quiet(P.main, ["release-check", "--repo", "o/r", "--against", "no-such-ref"]), 1)
+        with mock.patch.object(P, "gh", side_effect=R.GateError("gh run list failed: HTTP 403: rate limit")):
+            self.assertEqual(T.quiet(P.main, ["release-check", "--repo", "o/r"]), 1)
+
+
+class TrackingIssueTests(unittest.TestCase):
 
     def test_the_tracking_issue_lists_the_failed_gates(self):
         tables = tempfile.mkdtemp(prefix="players-test-")
         self.addCleanup(shutil.rmtree, tables)
-        with open(os.path.join(tables, "players-mono.json"), "w", encoding="utf-8") as fh:
+        os.makedirs(os.path.join(tables, "benchmark-players-mono-attempt1", "tables"))
+        with open(os.path.join(tables, "benchmark-players-mono-attempt1", "tables", "players-mono.json"), "w",
+                  encoding="utf-8") as fh:
             json.dump({"config": "mono", "blocking": ["S4: checksum mismatch in the mono player"]}, fh)
         body = P.tracking_body("failed", tables, "https://x/runs/2", "b" * 40)
         self.assertIn("- S4: checksum mismatch in the mono player", body)
         self.assertIn("release waits", body)
-        self.assertIn("no table names a failed gate".lower(), P.tracking_body("failed", None, "u", "b" * 40).lower())
+
+    def test_a_failed_nightly_without_any_artifact_still_opens_the_issue(self):
+        # The review of #184: the CoreCLR job (or the plan) failed, nothing was uploaded, the folder does not exist.
+        calls = []
+
+        def fake(*args, stdin=None):
+            calls.append((args, stdin))
+            return "[]" if args[0] == "api" else "https://github.com/o/r/issues/7\n"
+        missing = os.path.join(tempfile.gettempdir(), "players-no-artifacts-here")
+        with mock.patch.object(P, "gh", side_effect=fake):
+            self.assertEqual(T.quiet(P.main, ["tracking-issue", "--status", "failed", "--tables", missing,
+                                              "--run-url", "u", "--repo", "o/r", "--sha", "b" * 40]), 0)
+        (create, body), = [(a, s) for a, s in calls if a[:2] == ("issue", "create")]
+        self.assertIn(P.TRACKING_TITLE, create)
+        self.assertTrue(body.startswith(P.TRACKING_MARK))
+        self.assertIn("No table names a failed gate", body)
 
     def test_a_dry_run_writes_nothing(self):
         calls = []
@@ -432,18 +839,33 @@ class ReleaseTests(unittest.TestCase):
         with mock.patch.object(P, "gh", side_effect=fake):
             T.quiet(P.main, ["tracking-issue", "--status", "failed", "--run-url", "u", "--repo", "o/r", "--sha", "b" * 40,
                              "--dry-run"])
-        self.assertEqual([c[:2] for c in calls], [("issue", "list")])
+        self.assertEqual([c[:2] for c in calls], [("api", "--paginate")])
         calls.clear()
         with mock.patch.object(P, "gh", side_effect=fake):
             T.quiet(P.main, ["tracking-issue", "--status", "failed", "--run-url", "u", "--repo", "o/r", "--sha", "b" * 40])
-        self.assertEqual([c[:2] for c in calls], [("issue", "list"), ("issue", "create")])
+        self.assertEqual([c[:2] for c in calls], [("api", "--paginate"), ("issue", "create")])
 
-    def test_the_issue_is_found_by_its_exact_title(self):
-        listed = json.dumps([{"number": 9, "title": P.TRACKING_TITLE + " (old)"}, {"number": 12, "title": P.TRACKING_TITLE}])
-        with mock.patch.object(P, "gh", return_value=listed):
-            self.assertEqual(P.open_tracking_issue("o/r"), 12)
-        with mock.patch.object(P, "gh", return_value="[]"):
-            self.assertIsNone(P.open_tracking_issue("o/r"))
+
+class PlanTests(unittest.TestCase):
+
+    def plan(self, *args):
+        d = tempfile.mkdtemp(prefix="players-plan-")
+        self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "out")
+        code = T.quiet(P.main, ["plan", "--github-output", out] + list(args))
+        if code:
+            return None
+        with open(out, encoding="utf-8") as fh:
+            return dict(line.split("=", 1) for line in fh.read().splitlines())
+
+    def test_the_mode_of_a_run(self):
+        self.assertEqual(self.plan("--suite", "nightly"),
+                         {"configs": '["mono", "il2cpp-release"]', "configs_text": "mono,il2cpp-release", "mode": "full"})
+        self.assertEqual(self.plan("--suite", "nightly", "--aa", "true")["mode"], "A/A")
+        self.assertEqual(self.plan("--suite", "pre-release", "--passes", "1")["mode"], "1 passes")
+        self.assertIsNone(self.plan("--suite", "nightly", "--configs", "unity7-coreclr"))
+        self.assertIsNone(self.plan("--suite", "nightly", "--configs", "mono,mono"))
+        self.assertIsNone(self.plan("--suite", "nightly", "--aa", "yes"))
 
 
 class WorkflowTests(unittest.TestCase):
@@ -453,6 +875,14 @@ class WorkflowTests(unittest.TestCase):
     def setUpClass(cls):
         with open(cls.WORKFLOW, encoding="utf-8") as fh:
             cls.text = fh.read()
+        cls.jobs, name = {}, None
+        for line in cls.text.split("\njobs:\n", 1)[1].splitlines():
+            header = re.match(r"^  ([a-z-]+):$", line)
+            if header:
+                name = header.group(1)
+                cls.jobs[name] = ""
+            elif name:
+                cls.jobs[name] += line + "\n"
 
     def test_no_pull_request_trigger(self):
         on = self.text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
@@ -461,18 +891,46 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", on)
 
     def test_every_job_measures_the_commit_the_plan_resolved(self):
-        refs = re.findall(r"ref: (.+)", self.text)
-        self.assertEqual(refs[0], "${{ env.MEASURED_REF }}")  # the plan job resolves it
-        self.assertTrue(all(r == "${{ needs.plan.outputs.sha }}" for r in refs[1:]), refs)
+        self.assertEqual(re.findall(r"ref: (.+)", self.jobs["plan"]), ["${{ env.MEASURED_REF }}"])
+        for job in ("coreclr", "players"):
+            self.assertEqual(re.findall(r"ref: (.+)", self.jobs[job]), ["${{ needs.plan.outputs.sha }}"], job)
+        for job in ("tracking-issue", "tracking-issue-dry-run"):  # they also run when the plan failed
+            self.assertEqual(re.findall(r"ref: (.+)", self.jobs[job]),
+                             ["${{ needs.plan.outputs.sha || env.MEASURED_REF }}"], job)
 
-    def test_only_the_nightly_writes_to_the_issue(self):
-        step = self.text.split("- name: Open or update the issue", 1)[1]
-        self.assertIn('if [ "$GITHUB_EVENT_NAME" != schedule ]; then dry=(--dry-run); fi', step)
+    def test_the_job_names_say_what_the_release_check_reads(self):
+        def filled(name):
+            for k, v in (("${{ needs.plan.outputs.mode }}", "full"), ("${{ matrix.config }}", "mono"),
+                         ("${{ needs.plan.outputs.configs_text }}", "mono,il2cpp-release"),
+                         ("${{ needs.plan.outputs.sha }}", SHA)):
+                name = name.replace(k, v)
+            return name
+        core = re.search(r"\n    name: (.+)\n", self.jobs["coreclr"]).group(1)
+        player = re.search(r"\n    name: (.+)\n", self.jobs["players"]).group(1)
+        self.assertEqual(P.measured(job_names(SHA, ["mono", "il2cpp-release"])), P.measured(
+            [{"name": filled(core), "conclusion": "success"}, {"name": filled(player), "conclusion": "success"},
+             {"name": filled(player).replace("(mono)", "(il2cpp-release)"), "conclusion": "success"}]))
+        self.assertIsNotNone(P.CORECLR_JOB.match(filled(core)))
+        self.assertIsNotNone(P.PLAYER_JOB.match(filled(player)))
+        self.assertIn('--aa "$REGRESSION_AA"', self.jobs["plan"])
+        self.assertIn('--passes "$REGRESSION_PASSES"', self.jobs["plan"])
+
+    def test_only_the_scheduled_nightly_can_write_to_the_issue(self):
+        writer, dry = self.jobs["tracking-issue"], self.jobs["tracking-issue-dry-run"]
+        self.assertIn("if: ${{ always() && github.event_name == 'schedule' }}", writer)
+        self.assertIn("issues: write", writer)
+        self.assertNotIn("--dry-run", writer)
+        self.assertIn("if: ${{ always() && github.event_name != 'schedule' }}", dry)
+        self.assertIn("issues: read", dry)
+        self.assertIn("--dry-run", dry)
+        self.assertEqual(len(re.findall(r"^ +issues: write$", self.text, re.M)), 1)
+        for job in (writer, dry):  # whatever failed before, the plan or the CoreCLR job included
+            self.assertNotIn("needs.plan.result == 'success' }}", job.split("steps:")[0])
+            self.assertIn("continue-on-error: true", job)
 
     def test_permissions_are_read_only_but_for_the_tracking_job(self):
         top = self.text.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]
         self.assertEqual(top.strip(), "contents: read")
-        self.assertEqual(self.text.count("issues: write"), 1)
 
     def test_third_party_actions_are_pinned_to_a_commit(self):
         for use in re.findall(r"uses: (\S+)", self.text):
@@ -487,13 +945,8 @@ class WorkflowTests(unittest.TestCase):
             if "secrets.UNITY_" in step:
                 self.assertIn("uses: game-ci/unity-builder@", step)
 
-    def test_the_run_name_is_the_one_the_release_check_looks_for(self):
-        # A nightly is named after the suite and the branch it measures, nothing more (players.run_title).
-        block = self.text.split("\nrun-name: >-\n", 1)[1].split("\n\non:", 1)[0]
-        name = " ".join(line.strip() for line in block.splitlines())
-        self.assertTrue(name.startswith("Benchmark players (${{ github.event_name == 'schedule' && 'nightly' || inputs.suite }}"), name)
-        self.assertTrue(name.endswith(") on ${{ github.event_name == 'schedule' && 'develop' || github.ref_name }}"), name)
-        self.assertEqual(P.run_title("nightly", "develop"), "Benchmark players (nightly) on develop")
+    def test_ci_builds_pass_release_code_optimization_as_players_py_build_does(self):
+        self.assertIn("customParameters: -releaseCodeOptimization ", self.jobs["players"])
 
 
 if __name__ == "__main__":

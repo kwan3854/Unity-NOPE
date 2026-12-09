@@ -3,7 +3,7 @@
 # release players of one configuration, and run in the documented orders of B-4.
 #
 #   nightly      Mono and IL2CPP Faster runtime (Release) on develop. A failure opens the one tracking issue, or comments
-#                on it; a release waits until the issue is closed (CONTRIBUTING.md, release steps).
+#                on it; a release waits until the issue is closed (CONTRIBUTING.md, release step 0).
 #   pre-release  IL2CPP Master and IL2CPP Faster (smaller) builds (informational), dispatched on develop before a release.
 #                The Unity 7 CoreCLR player is measured on a workstation (README).
 #   any branch   Actions > Benchmark players > Run workflow on the branch, or
@@ -13,6 +13,10 @@
 # was compiled without optimization (P-13), a run that cannot be judged, and the 10% time gate of 07-benchmark-
 # methodology.md 7.3 where the committed noise floor (results/players/noise-floor.json) allows it; otherwise the time
 # gate is a warning. Allocation is advisory (B-6). No job here is a pull_request check.
+#
+# A release PR into main is checked against these runs (Release rules, package-gate.yml; players.py release-check): the
+# job names say what a run measured (mode, configurations, commit), and a run counts only when that commit has the
+# release's files. So the names of the CoreCLR and player jobs are part of that check; players.py reads them.
 name: Benchmark players
 run-name: >-
   Benchmark players (${{ github.event_name == 'schedule' && 'nightly' || inputs.suite }}${{ inputs.aa && ', A/A' || ''
@@ -78,6 +82,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       configs: ${{ steps.plan.outputs.configs }}
+      configs_text: ${{ steps.plan.outputs.configs_text }}
+      mode: ${{ steps.plan.outputs.mode }}
       sha: ${{ steps.sha.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,11 +96,14 @@ jobs:
         run: python3 -B "$SUITE_DIR/tools/test_players.py"
       - name: Configurations
         id: plan
-        run: python3 -B "$SUITE_DIR/tools/players.py" plan --suite "$SUITE" --configs "$CONFIGS" --github-output "$GITHUB_OUTPUT"
+        run: >-
+          python3 -B "$SUITE_DIR/tools/players.py" plan --suite "$SUITE" --configs "$CONFIGS" --aa "$REGRESSION_AA"
+          --passes "$REGRESSION_PASSES" --github-output "$GITHUB_OUTPUT"
 
   coreclr:
     # The players' checksums must equal CoreCLR's for every scenario: verify mode of both variants on .NET 9.
-    name: CoreCLR checksums (net9.0)
+    # The name says what the run measures (players.py CORECLR_JOB): the release check reads it.
+    name: CoreCLR checksums (net9.0), ${{ needs.plan.outputs.mode }} run of ${{ needs.plan.outputs.configs_text }} at ${{ needs.plan.outputs.sha }}
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -124,7 +133,8 @@ jobs:
           retention-days: 90
 
   players:
-    name: Player (${{ matrix.config }})
+    # players.py PLAYER_JOB: the release check reads the configuration, the mode and the commit from the name.
+    name: Player (${{ matrix.config }}), ${{ needs.plan.outputs.mode }} run at ${{ needs.plan.outputs.sha }}
     needs: [plan, coreclr]
     strategy:
       fail-fast: false
@@ -167,7 +177,9 @@ jobs:
           projectPath: ${{ env.SUITE_DIR }}/Player/obj/Unity
           buildsPath: ${{ env.SUITE_DIR }}/Player/obj/Builds
           buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
-          customParameters: -regressionConfig ${{ matrix.config }} -regressionVariants ${{ env.VARIANTS }}
+          # -releaseCodeOptimization, as players.py build passes it: the Editor's default in Unity 6, required in Unity 7
+          # batch mode (P-13; the players refuse to run otherwise).
+          customParameters: -releaseCodeOptimization -regressionConfig ${{ matrix.config }} -regressionVariants ${{ env.VARIANTS }}
           versioning: None
           allowDirtyBuild: true
       - name: Run the players (verify, then mixed mode in the documented orders)
@@ -208,11 +220,12 @@ jobs:
           retention-days: 90
 
   tracking-issue:
-    # The nightly: one issue, opened on the first failure and commented on afterwards (never one per night). A
-    # dispatched run only says what the nightly would do (--dry-run), and writes nothing.
+    # The nightly only: one issue, opened on the first failure and commented on afterwards (never one per night). It
+    # runs whatever failed before it (the plan, the CoreCLR job with no artifact at all), and it is the only job of
+    # this workflow with issues: write.
     name: Tracking issue
     needs: [plan, coreclr, players]
-    if: ${{ always() && needs.plan.result == 'success' }}
+    if: ${{ always() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -221,20 +234,50 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
+          ref: ${{ needs.plan.outputs.sha || env.MEASURED_REF }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        # No artifact (or none to download) only leaves the issue without the failed gates' lines.
+        continue-on-error: true
         with:
           pattern: benchmark-players-*-attempt${{ github.run_attempt }}
           path: artifacts/players/all
       - name: Open or update the issue
         env:
           GH_TOKEN: ${{ github.token }}
-          STATUS: ${{ (needs.coreclr.result == 'success' && needs.players.result == 'success') && 'passed' || 'failed' }}
+          STATUS: >-
+            ${{ (needs.plan.result == 'success' && needs.coreclr.result == 'success' && needs.players.result == 'success')
+            && 'passed' || 'failed' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          mkdir -p artifacts/players/tables
-          find artifacts/players/all -path '*/tables/players-*.json' -exec cp {} artifacts/players/tables/ \;
-          dry=()
-          if [ "$GITHUB_EVENT_NAME" != schedule ]; then dry=(--dry-run); fi
-          python3 -B "$SUITE_DIR/tools/players.py" tracking-issue --status "$STATUS" --tables artifacts/players/tables \
-            --run-url "$RUN_URL" --sha "$(git rev-parse HEAD)" "${dry[@]}"
+        run: >-
+          python3 -B "$SUITE_DIR/tools/players.py" tracking-issue --status "$STATUS" --tables artifacts/players/all
+          --run-url "$RUN_URL" --sha "$(git rev-parse HEAD)"
+
+  tracking-issue-dry-run:
+    # A dispatched run: what the nightly would do with the issue, read-only (--dry-run, and no issues: write).
+    name: Tracking issue (dry run)
+    needs: [plan, coreclr, players]
+    if: ${{ always() && github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha || env.MEASURED_REF }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: benchmark-players-*-attempt${{ github.run_attempt }}
+          path: artifacts/players/all
+      - name: What the nightly would do
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: >-
+            ${{ (needs.plan.result == 'success' && needs.coreclr.result == 'success' && needs.players.result == 'success')
+            && 'passed' || 'failed' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 -B "$SUITE_DIR/tools/players.py" tracking-issue --status "$STATUS" --tables artifacts/players/all
+          --run-url "$RUN_URL" --sha "$(git rev-parse HEAD)" --dry-run

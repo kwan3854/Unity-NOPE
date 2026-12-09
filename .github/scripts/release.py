@@ -8,8 +8,8 @@ Subcommands (all read-only unless --write is given):
   package-check   Package-content gate: .meta files, no orphans, no build artifacts,
                   package.json validity, `npm pack --dry-run` file list.
   pr-check        CHANGELOG / version rules for a PR (feature PR into develop, or release PR into main).
-  prepare         Validate a new version, then (with --write) bump package.json and move
-                  [Unreleased] to [<version>] - <date> in the CHANGELOG.
+  prepare         Validate a new version and check that the player benchmarks allow a release, then (with
+                  --write) bump package.json and move [Unreleased] to [<version>] - <date> in the CHANGELOG.
   notes           Print the CHANGELOG section of a version (GitHub Release notes).
   publish-plan    Decide what a push to main must do (tag + release, or nothing).
   version         Print the package.json version.
@@ -37,6 +37,10 @@ RUNTIME_DIR = PACKAGE_DIR + "/Runtime/"
 PACKAGE_JSON = PACKAGE_DIR + "/package.json"
 CHANGELOG = PACKAGE_DIR + "/CHANGELOG.md"
 REPO_URL = "https://github.com/kwan3854/Unity-NOPE"
+# The player benchmarks (#97): `players.py release-check --against REF` says whether they allow a release whose head is
+# REF (CONTRIBUTING.md, release step 0). The Release rules check of a release PR into main runs it, and so does prepare.
+PLAYERS_TOOL = "dotnet/benchmarks/Regression/tools/players.py"
+RELEASE_BRANCH_RE = re.compile(r"^release/v")
 
 # SemVer 2.0.0 (https://semver.org), no build metadata (OpenUPM / UPM do not use it).
 # [0-9], not \d: \d also matches other Unicode digits, so v1.1\u0662.0 would read as 1.12.0.
@@ -1047,6 +1051,20 @@ def check_released_sections(log, main_ref, allow_edits=False):
         raise GateError(problems[0] + " Otherwise fix it with a PR into develop, then prepare again.")
 
 
+def player_benchmarks(against="HEAD"):
+    """None when the player benchmarks allow a release whose head is `against`, otherwise why not. One implementation:
+    players.py release-check (GitHub API through gh; it prints what it found). Fails closed: a missing tool or a gh
+    error is a reason not to release."""
+    if not os.path.exists(PLAYERS_TOOL):
+        return "{} is missing".format(PLAYERS_TOOL)
+    sys.stdout.flush()
+    r = subprocess.run([sys.executable, "-B", PLAYERS_TOOL, "release-check", "--against", against])
+    if r.returncode != 0:
+        return "{} release-check --against {} failed (exit {}; see its lines above)".format(PLAYERS_TOOL, against,
+                                                                                         r.returncode)
+    return None
+
+
 def cmd_prepare(args):
     version = args.version.strip().lstrip("v")
     current = read_json_at(None, PACKAGE_JSON)["version"]
@@ -1094,6 +1112,15 @@ def cmd_prepare(args):
     if date_error:
         raise GateError(date_error)
     print("Release {} (previous v{}, changes require at least a {} bump)".format(version, previous, need))
+    if args.skip_player_benchmarks:
+        # A plain line, not an annotation: the tooling dry run of every PR passes the flag.
+        print("the player benchmarks were not checked (--skip-player-benchmarks); the Release rules check of the "
+              "release PR checks them (CONTRIBUTING.md, release step 0)")
+    else:
+        problem = player_benchmarks("HEAD")
+        if problem:
+            raise GateError("the player benchmarks do not allow this release: {}. CONTRIBUTING.md, release step 0, says "
+                            "what to run; --skip-player-benchmarks only moves the check to the release PR".format(problem))
     if args.write:
         Path(PACKAGE_JSON).write_text(update_package_json(Path(PACKAGE_JSON).read_text(encoding="utf-8"), version),
                                       encoding="utf-8")
@@ -1257,6 +1284,10 @@ def gate_commands(check, subject, args):
         cmd += ["--skip-changelog"] if "skip-changelog" in labels else []
         cmd += ["--allow-released-edits"] if "released-changelog-edit" in labels else []
         cmd += ["--no-remote"] if args.no_remote else []
+        if subject["base"] == "main" and RELEASE_BRANCH_RE.match(subject["head_ref"]):
+            # A release PR: the player benchmarks must have measured the files it releases (CONTRIBUTING.md, release
+            # step 0). HEAD is the PR merged into main's tip, what the merge will put on main. No other PR runs it.
+            return [cmd, [py, PLAYERS_TOOL, "release-check", "--against", "HEAD"]]
         return [cmd]
     if check == "package":
         cmd = [py, tool, "package-check"]
@@ -1281,7 +1312,8 @@ def gate_dry_run(title):
     plan = run([py, tool, "publish-plan"], check=False)
     ok &= plan.returncode == 0
     lines.append((plan.stdout + plan.stderr).rstrip())
-    prep = run([py, tool, "prepare", "--version", "auto", "--write"], check=False)
+    # Not a release: the player benchmarks are the release PR's check (this job has no actions: read either).
+    prep = run([py, tool, "prepare", "--version", "auto", "--write", "--skip-player-benchmarks"], check=False)
     lines.append((prep.stdout + prep.stderr).rstrip() + ("" if prep.returncode == 0 else "\n(nothing to prepare)"))
     lines += ["```", "", "### Diff a release PR would contain", "```diff",
               git("diff", "--", PACKAGE_JSON, CHANGELOG).rstrip(), "```"]
@@ -1386,6 +1418,8 @@ def main(argv=None):
     s.add_argument("--date")
     s.add_argument("--write", action="store_true")
     s.add_argument("--no-remote", action="store_true")
+    s.add_argument("--skip-player-benchmarks", action="store_true",
+                   help="do not run players.py release-check here (the dry run; the release PR's Release rules run it)")
     s.add_argument("--github-output")
     s.set_defaults(func=cmd_prepare)
 

@@ -478,9 +478,13 @@ fetch-baseline`); a variant that compiles the stub `Missing.cs` is refused.
 
 Both variants live in one project. Each variant's asmdef has the define constraint
 `NOPE_REGRESSION_VARIANT_<NAME>`, and each build sets only its own (`BuildPlayerOptions.extraScriptingDefines`),
-so a player holds exactly one NOPE (its `Managed/` folder lists `NOPE.Regression.Candidate.dll` or
-`.Baseline.dll`, never both), and `Variant.RequireAlone` checks it again at run time. `link.xml` keeps the
-variants, the harness and the attributes read before measuring (IL2CPP strips with *Minimal*, Mono not at all).
+so a player holds exactly one NOPE. `players.py run` checks that before it starts a player: the player's list of
+assemblies (`<product>_Data/ScriptingAssemblies.json`, Mono and IL2CPP; else its `Managed/` folder) must hold
+`NOPE.Regression.<its variant>` and no other variant, and the variant must be the one `build.txt` names. It
+records what it found in `environment.json` (`builds.<role>.regression_assemblies`), the report refuses a run
+without that record, and `Variant.RequireAlone` checks the loaded assemblies again at run time. `link.xml` keeps
+the variants, the harness and the attributes read before measuring (IL2CPP strips with *Minimal*, Mono not at
+all).
 
 UniTask comes from the repository's `Packages/manifest.json` (2.5.11, OpenUPM); the CoreCLR host compiles against
 NuGet's 2.5.10, the newest there. The catalogue uses API common to both. A variant's NuGet package becomes a Unity
@@ -501,8 +505,12 @@ report, exits with 3 and writes a `refused` file with its reasons, when:
   `DebuggableAttribute.IsJITOptimizerDisabled`, failing closed when the attribute is missing (P-13);
 - it is a development player, or its backend or Unity version is not the one its build facts name.
 
-`players.py run` stops at a refusal, and the report fails with the reasons. The report checks each assembly's
-`DebuggableAttribute` modes again from the `runtime` object of every file. Shown on Unity 7000.0.0a23: a CoreCLR
+`players.py run` stops at a refusal, and the report fails with the reasons. The report checks P-13 again from the
+`runtime` object of every verify and mixed file: it must list exactly the measured assemblies, `NOPE.Regression.
+<the file's variant>` (the NOPE runtime and the catalogue, which `setup` compiles into one assembly, as MSBuild
+compiles them into one CoreCLR project), `NOPE.Regression.Harness`, `NOPE.Regression.Player` and `UniTask`
+(`MEASURED_ASSEMBLIES` in `players.py`), each with `DebuggableAttribute` modes that do not disable optimization.
+An empty list, a missing or extra assembly, or an empty mode blocks. Shown on Unity 7000.0.0a23: a CoreCLR
 player built in batch mode without `-releaseCodeOptimization` reports `Default, IgnoreSymbolStoreSequencePoints,
 EnableEditAndContinue, DisableOptimizations` for all four assemblies and refuses; with the flag it reports
 `IgnoreSymbolStoreSequencePoints` and measures. Unity 6 compiles a release player's scripts with optimization.
@@ -524,8 +532,9 @@ python3 dotnet/benchmarks/Regression/tools/regression.py run --framework net9.0 
 python3 dotnet/benchmarks/Regression/tools/regression.py report /tmp/coreclr --player /tmp/players-mono [--player ...] --tables DIR
 ```
 
-The first argument is the CoreCLR run of the same commit whose verify files hold the reference checksums. The
-report has the phase 1 layout with the player's environment line (Unity version, backend, configuration and
+The first argument is the CoreCLR run of the same commit whose verify files hold the reference checksums. It must
+not be an A/A run, both of its roles must hold the same scenarios, and each checksum must have been stable;
+otherwise the run cannot be judged. The report has the phase 1 layout with the player's environment line (Unity version, backend, configuration and
 IL2CPP compiler configuration, code generation, stripping, GC mode, OS, CPU, runner, commits, passes), a table of
 checksums and allocation, and the B-4 time table with each row's bound (10%, or a declared worst case's
 `player_bound`). Declared worst cases and cross-runtime trades in `baseline.json` are evaluated on the player
@@ -550,14 +559,25 @@ would be 1.00.
 | `il2cpp-master` | 4 | 0.965 to **1.215** (S5) | ±2.0% | **advisory**: one A/A run measured S5 21% apart |
 | `il2cpp-smaller` | 1 | 0.995 to 1.149 (S5) | ±1.9% | informational (B-5) |
 
-[`results/players/noise-floor.json`](results/players/noise-floor.json) holds these figures (`players.py noise
---identical` writes it from the tables in [`results/players/`](results/players); a test checks that it does). The
-report decides from it, per configuration, and says why in the job summary: the time gate blocks when at least
-three runs are measured, their largest deviation is below the 10% gate, and three times the 90% figure fits within
-it (7.3: a threshold of about three times the floor). So on hosted runners **IL2CPP *Release* is gated on time**;
-Mono and IL2CPP *Master* report their time rows as warnings until a quieter runner, or more runs that show the
-outliers above were rare, are measured the same way. A new floor is a change to `noise-floor.json` and its tables
-in one pull request, not an edit of the thresholds.
+[`results/players/noise-floor.json`](results/players/noise-floor.json) holds these figures, and
+[`results/players/samples.json`](results/players/samples.json) where they come from: one record per run (its run
+id, commits, runner, CPU, Unity version, checksums against CoreCLR, blocking lines and each scenario's mixed
+statistic). A test checks that the floor is computed from the samples. The full tables stay in each run's artifact
+and job summary; the samples keep what the floor needs (17 KB, where the tables took 548 KB). `players.py noise
+TABLE.json... --write results/players/noise-floor.json` adds runs: it takes a table only from an A/A run, or from a
+run whose two commits have the same `Packages/Unity-NOPE/Runtime` (a `git diff` it runs itself); a run that
+measured a change is refused, since it is not noise.
+
+The report decides from the floor, per configuration, and says why in the job summary: the time gate blocks when at
+least three runs are measured, their largest deviation is below the 10% gate, and three times the 90% figure fits
+within it (7.3: a threshold of about three times the floor). So on hosted runners **IL2CPP *Release* is gated on
+time**; Mono and IL2CPP *Master* report their time rows as warnings until a quieter runner, or more runs that show
+the outliers above were rare, are measured the same way. It fails closed: a missing, empty or malformed
+`noise-floor.json`, a configuration CI measures without an entry, or an entry whose recorded gate is not what its
+figures give, stops the report instead of turning a gate advisory. Only the Unity 7 CoreCLR player, measured on a
+workstation, is advisory without an entry. `noise-floor.json` is under the ratchet (`check_ratchet.py`): a time
+gate moved down (blocking to advisory), a wider floor or a removed entry needs the label `ratchet-loosening`. A new
+floor is a change to `noise-floor.json` and `samples.json` in one pull request, not an edit of the thresholds.
 
 Mono's outliers are between two builds, not between two runs of one build: in its A/A runs no row passed 1.039,
 while two runs of separately built players gave S1.50 1.120 and 1.001 (S1.90 1.075 and 1.000). Comparing two
@@ -578,7 +598,7 @@ python3 dotnet/benchmarks/Regression/tools/regression.py report /tmp/coreclr --p
 rm -rf dotnet/benchmarks/Regression/Player/obj      # the project, its Library/ and the players
 ```
 
-`build` passes `-releaseCodeOptimization` to every Editor and builds for the workstation's platform
+`build` passes `-releaseCodeOptimization` to every Editor, as the CI builder step does, and builds for the workstation's platform
 (`--target linux64|macos|windows64` for another). `run --quick` tries the pipeline in about a minute; `run --aa`
 runs the baseline player in both roles. Local times are not evidence: other work on the machine moves them.
 
@@ -606,19 +626,24 @@ no job of it is a pull request check:
   names. A scheduled run starts on the default branch (`main`), so the schedule begins once the workflow file
   reaches `main` with a release; until then, dispatch the nightly suite on `develop`. On a failure, the job
   *Tracking issue* opens the issue "Nightly player benchmarks fail on develop (#97)" (labels `performance`,
-  `area:ci`), or comments on it if it is open: one issue, never one per night. A passing nightly comments on an
-  open issue and leaves closing it to a person.
+  `area:ci`), or comments on it if it is open: one issue, never one per night. It does so whatever failed, the plan
+  or the CoreCLR job with no artifact included. A passing nightly comments on an open issue and leaves closing it to
+  a person. The issue is the one `github-actions[bot]` opened (by its title, or by a mark in its body if it was
+  renamed); an issue somebody else opens with that title is not it.
 - **Pre-release** (`workflow_dispatch`, suite `pre-release`, on `develop`): `il2cpp-master` and
   `il2cpp-smaller` (informational). The Unity 7 CoreCLR player runs on a workstation (above).
 - **Any branch** (`workflow_dispatch`): Actions → *Benchmark players* → *Run workflow*, pick the branch, or
   `gh workflow run benchmark-players.yml --ref <branch> -f suite=nightly`. Inputs: `suite`, `configs`
   (a comma-separated list instead of the suite's), `aa` (A/A), `passes`.
-- Jobs: *Plan* (the script's tests, the configurations), *CoreCLR checksums (net9.0)* (verify mode of both
-  variants: the reference), one *Player (<config>)* per configuration (generate the project, build both players
-  with [game-ci/unity-builder](https://github.com/game-ci/unity-builder) in the `unityci/editor` IL2CPP image,
-  run them, report into the job summary), and *Tracking issue* (the one job with `issues: write`; in a dispatched
-  run it only prints what the nightly would do). The plan job resolves the measured commit once (`develop`'s head
-  for the nightly, the dispatched commit otherwise), and every job checks out that commit.
+- Jobs: *Plan* (the script's tests, the configurations, the mode), *CoreCLR checksums (net9.0), <mode> run of
+  <configs> at <commit>* (verify mode of both variants: the reference), one *Player (<config>), <mode> run at
+  <commit>* per configuration (generate the project, build both players with
+  [game-ci/unity-builder](https://github.com/game-ci/unity-builder) in the `unityci/editor` IL2CPP image, run them,
+  report into the job summary), and *Tracking issue* (scheduled runs only, the one job with `issues: write`) or
+  *Tracking issue (dry run)* (dispatched runs: read-only, prints what the nightly would do). The plan job resolves
+  the measured commit once (`develop`'s head for the nightly, the dispatched commit otherwise), and every job checks
+  out that commit. The mode is `full` (no A/A, 3 passes), `A/A` or `<n> passes`; the job names are what the release
+  check reads (below), so they say what a run measured.
   The Unity license secrets go to the builder step only. No `Library/` cache: the project is small, and the
   repository's cache budget belongs to the test jobs.
 - Artifacts: `benchmark-players-<config>[-aa]-attempt<n>` (the raw files, the players' logs, the tables, each
@@ -639,17 +664,30 @@ CoreCLR). The job timeout is 120 minutes.
 
 ### A release waits for the players
 
-*Prepare release* runs `players.py release-check` before it bumps anything (CONTRIBUTING.md, release steps). It
-fails when:
+`players.py release-check --against <release head>` is the one implementation (CONTRIBUTING.md, release step 0).
+The gate is the required check *Release rules (CHANGELOG / version)* of the release PR (`release/v*` into `main`,
+`package-gate.yml`): it runs the check on the PR merged into `main`, what the merge will release, and no other PR
+runs it. `release.py prepare` runs it too, on `develop`'s head, as early feedback, and so does *Prepare release*
+in a read-only job of its own. The check passes when:
 
-- the latest full nightly run on `develop` (run name "Benchmark players (nightly) on develop", scheduled or
-  dispatched) did not pass, is older than 48 hours, or started before the last commit that changed
-  `Packages/Unity-NOPE/Runtime` or this folder (its `results/` and Markdown files aside);
-- the same for the latest pre-release run ("Benchmark players (pre-release) on develop"), without the age limit;
-- the tracking issue is open.
+- for the nightly suite and, separately, the pre-release suite, the newest **full** run of this workflow
+  (started by `schedule` or `workflow_dispatch`, not A/A, the default 3 passes, every configuration of the suite)
+  whose measured commit has the release's files **passed**. The files are `MEASURED_PATHS` in `players.py`:
+  `Packages/Unity-NOPE/Runtime`, this folder (its Markdown, its committed results but `noise-floor.json`, and its
+  self-tests aside), `Packages/manifest.json` (the players' UniTask), what MSBuild reads for the variants and the
+  CoreCLR reference (`dotnet/Directory.*.props`, `global.json`, `NuGet.config`, `dotnet/build/`) and the test
+  kit's `AllocAssert.cs`, compared with `git diff` at the commit the run measured (from its job names); and this
+  workflow file, compared at the commit the run took it from (a scheduled run takes `main`'s). A newer full run of
+  the same files that failed holds the release even if an older one passed; a cancelled one proves nothing either
+  way. A run on another branch or commit counts when, and only when, its files are the release's. The dates of
+  commits play no part: a change committed before a run and merged after it is a different tree, so that run
+  does not count;
+- the tracking issue (the bot's) is closed.
 
-A/A runs, runs of other configurations and runs with other pass counts carry more words in their run name and do
-not count. The check reads the Actions API and the issue list with the workflow's own token, read-only.
+A run older than 48 hours is a warning, not a block: its files are the release's, so it is still evidence, and a
+weekend cannot hold a correct release. A schedule that stopped shows up as "no full nightly run measured the files
+this release has". Every API failure, rate limit, missing field or unreadable answer fails the check with its
+reason. It reads the Actions API and the issue list read-only (`actions: read`, `issues: read`).
 
 ### How #86 plugs in
 

@@ -26,14 +26,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  players:
+    # The player benchmarks allow a release of develop's commit (#97; CONTRIBUTING.md, release step 0): the same
+    # players.py release-check as the Release rules check of the release PR, which is the gate; this is early feedback.
+    # A read-only job, so the benchmark tooling never runs next to the write token of the job below.
+    name: Player benchmarks allow a release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read          # the runs and jobs of benchmark-players.yml
+      issues: read           # the nightly's tracking issue
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          fetch-depth: 0
+      - name: The commit to release
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: players.py release-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B dotnet/benchmarks/Regression/tools/players.py release-check --against HEAD
+
   prepare:
+    needs: players
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write        # push the release/v<version> branch
       pull-requests: write   # open the release PR
-      actions: read          # the player benchmarks' latest runs (players.py release-check)
-      issues: read           # the player benchmarks' tracking issue
     env:
       DRY_RUN: ${{ inputs.dry_run }}
       VERSION_INPUT: ${{ inputs.version }}
@@ -45,22 +70,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: develop
+          # The commit the job above checked, even if develop moves in between.
+          ref: ${{ needs.players.outputs.sha }}
           fetch-depth: 0
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
-
-      - name: Player benchmarks allow a release (#97)
-        # benchmark-players.yml: the latest nightly and pre-release runs on develop passed and started after the last
-        # change to the runtime or the benchmark suite, and the nightly's tracking issue is closed (CONTRIBUTING.md,
-        # release steps). Read-only; GITHUB_TOKEN, whatever RELEASE_TOKEN can do.
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -B dotnet/benchmarks/Regression/tools/players.py release-check --branch develop
 
       - name: Validate and apply version bump
         id: prep
         run: |
-          args=(--version "$VERSION_INPUT" --write --github-output "$GITHUB_OUTPUT")
+          # The job above ran the player check on this commit (--skip-player-benchmarks: not twice, and not here).
+          args=(--version "$VERSION_INPUT" --write --skip-player-benchmarks --github-output "$GITHUB_OUTPUT")
           if [ "$ALLOW_RELEASED_EDITS" = "true" ]; then args+=(--allow-released-edits); fi
           python3 .github/scripts/release.py prepare "${args[@]}"
 
