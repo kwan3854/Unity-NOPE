@@ -69,9 +69,13 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | Unity 6000.0 IL2CPP | Synchronous API | 6000.0.85f2 | IL2CPP | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 173 |
 | Unity 6000.0 IL2CPP | UniTask API, completed inputs | 6000.0.85f2 | IL2CPP | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 249 |
 | Unity 6000.0 IL2CPP | Awaitable API, completed inputs | 6000.0.85f2 | IL2CPP | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 249 |
+| Unity 6000.0 IL2CPP | Unity adapters: NopeError | 6000.0.85f2 | IL2CPP | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 3ebba48 | 2026-12-09 | 16 |
+| Unity 6000.0 IL2CPP | Unity adapters: NopeJson and ToResult | 6000.0.85f2 | IL2CPP | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 3ebba48 | 2026-12-09 | 7 |
 | Unity 6000.0 Mono | Synchronous API | 6000.0.85f2 | Mono | editor (OSXEditor) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 173 |
 | Unity 6000.0 Mono | UniTask API, completed inputs | 6000.0.85f2 | Mono | editor (OSXEditor) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 249 |
 | Unity 6000.0 Mono | Awaitable API, completed inputs | 6000.0.85f2 | Mono | editor (OSXEditor) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 249 |
+| Unity 6000.0 Mono | Unity adapters: NopeError | 6000.0.85f2 | Mono | editor (OSXEditor) | Mac OS X 26.4.1, Apple M4 Max | 3ebba48 | 2026-12-09 | 16 |
+| Unity 6000.0 Mono | Unity adapters: NopeJson and ToResult | 6000.0.85f2 | Mono | editor (OSXEditor) | Mac OS X 26.4.1, Apple M4 Max | 3ebba48 | 2026-12-09 | 7 |
 | Unity 7000.0 alpha CoreCLR | Synchronous API | 7000.0.0a23 | CoreCLR | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 173 |
 | Unity 7000.0 alpha CoreCLR | UniTask API, completed inputs | 7000.0.0a23 | CoreCLR | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 249 |
 | Unity 7000.0 alpha CoreCLR | Awaitable API, completed inputs | 7000.0.0a23 | CoreCLR | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 249 |
@@ -910,44 +914,44 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 10 members, 16 rows. The error of the Unity adapters (#147), in every build. `NopeErrorKind` is an enum: its members are constants, which no call reads at run time, so it has no row. The row in parentheses compares two results whose error is a `NopeError`.
 
-| Member | Path | .NET 8 | .NET 9 | Notes |
-| --- | --- | ---: | ---: | --- |
-| `(NopeError as the error of a Result: Result<int, NopeError> == Result<int, NopeError>)` | two equal failures | 0 | 0 | NopeError implements IEquatable<NopeError>, so Result compares the errors without boxing them |
-| `NopeError..ctor(NopeErrorKind, String, Int64)` | a kind, a message and a response code | 0 | 0 | |
-| `NopeError..ctor(NopeErrorKind, String, Int64)` | the default response code | 0 | 0 | |
-| `NopeError.Equals(NopeError)` | equal | 0 | 0 | |
-| `NopeError.Equals(NopeError)` | another kind | 0 | 0 | |
-| `NopeError.Equals(object)` | an equal error, boxed before the call | 0 | 0 | |
-| `NopeError.Equals(object)` | another type | 0 | 0 | |
-| `NopeError.GetHashCode()` | an error | 0 | 0 | |
-| `NopeError.Kind` | an error | 0 | 0 | |
-| `NopeError.Message` | a message | 0 | 0 | |
-| `NopeError.Message` | default(NopeError): the empty string | 0 | 0 | |
-| `NopeError.ResponseCode` | an error | 0 | 0 | |
-| `NopeError.ToString()` | a response code | 232 | 232 | the text it returns, and the name of the kind |
-| `NopeError.ToString()` | no response code | 96 | 96 | the text it returns, and the name of the kind |
-| `NopeError.op_Equality(NopeError, NopeError)` | equal | 0 | 0 | |
-| `NopeError.op_Inequality(NopeError, NopeError)` | another kind | 0 | 0 | |
+| Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Notes |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| `(NopeError as the error of a Result: Result<int, NopeError> == Result<int, NopeError>)` | two equal failures | 0 | 0 | 0 | 0 | NopeError implements IEquatable<NopeError>, so Result compares the errors without boxing them |
+| `NopeError..ctor(NopeErrorKind, String, Int64)` | a kind, a message and a response code | 0 | 0 | 0 | 0 | |
+| `NopeError..ctor(NopeErrorKind, String, Int64)` | the default response code | 0 | 0 | 0 | 0 | |
+| `NopeError.Equals(NopeError)` | equal | 0 | 0 | 0 | 0 | |
+| `NopeError.Equals(NopeError)` | another kind | 0 | 0 | 0 | 0 | |
+| `NopeError.Equals(object)` | an equal error, boxed before the call | 0 | 0 | 0 | 0 | |
+| `NopeError.Equals(object)` | another type | 0 | 0 | 0 | 0 | |
+| `NopeError.GetHashCode()` | an error | 0 | 0 | 0 | 0 | |
+| `NopeError.Kind` | an error | 0 | 0 | 0 | 0 | |
+| `NopeError.Message` | a message | 0 | 0 | 0 | 0 | |
+| `NopeError.Message` | default(NopeError): the empty string | 0 | 0 | 0 | 0 | |
+| `NopeError.ResponseCode` | an error | 0 | 0 | 0 | 0 | |
+| `NopeError.ToString()` | a response code | 232 | 232 | 236 | 248 | the text it returns, and the name of the kind |
+| `NopeError.ToString()` | no response code | 96 | 96 | 94 | 110 | the text it returns, and the name of the kind |
+| `NopeError.op_Equality(NopeError, NopeError)` | equal | 0 | 0 | 0 | 0 | |
+| `NopeError.op_Inequality(NopeError, NopeError)` | another kind | 0 | 0 | 0 | 0 | |
 
 ## Unity adapters: NopeJson and ToResult
 
 3 members, 13 rows. The synchronous members of the module adapters (#147), in a build with the module defines. On .NET, `JsonUtility` and `UnityWebRequest` are doubles of the test suite, and the rows in parentheses call the double directly: a member with their number adds nothing of its own. In Unity the numbers are the engine's and NOPE's together. `ToResult` reads a request that has finished; a request finishes in a later frame, which the suite does not wait for, so its Unity cells are not measured (#164).
 
-| Member | Path | .NET 8 | .NET 9 | Notes |
-| --- | --- | ---: | ---: | --- |
-| `(JsonUtility.FromJson(String, Type), called directly)` | an object with two int fields | 736 | 736 | on .NET the double; in Unity the engine: the object it creates |
-| `(JsonUtility.FromJsonOverwrite(String, Object), called directly)` | two int fields | 712 | 712 | Unity's JsonUtility writes the int fields in native code without a managed allocation; the .NET double parses the text in managed code |
-| `NopeJson.FromJson(String)` | an object with two int fields | 736 | 736 | what JsonUtility allocates (the row in parentheses) |
-| `NopeJson.FromJson(String)` | a text after a byte order mark | 808 | 808 | the text without the mark, then what JsonUtility allocates |
-| `NopeJson.FromJson(String)` | white space | 0 | 0 | |
-| `NopeJson.FromJson(String)` | invalid JSON | – | – | JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson |
-| `NopeJson.FromJsonOverwrite(String, T)` | two int fields | 712 | 712 | what JsonUtility allocates (the row in parentheses); Unity's JsonUtility writes the int fields in native code without a managed allocation; the .NET double parses the text in managed code |
-| `NopeJson.FromJsonOverwrite(String, T)` | white space | 0 | 0 | |
-| `NopeJson.FromJsonOverwrite(String, T)` | invalid JSON | – | – | JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson |
-| `NopeJson.FromJsonOverwrite(String, T)` | a null object | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that succeeded | 0 | 0 | |
-| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that failed | 0 | 0 | the .NET double returns the error text it stores; in Unity the text comes from the engine, which this row does not measure (#164) |
-| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that has not finished | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Notes |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| `(JsonUtility.FromJson(String, Type), called directly)` | an object with two int fields | 736 | 736 | 24 | 24 | on .NET the double; in Unity the engine: the object it creates |
+| `(JsonUtility.FromJsonOverwrite(String, Object), called directly)` | two int fields | 712 | 712 | 0 | 0 | Unity's JsonUtility writes the int fields in native code without a managed allocation; the .NET double parses the text in managed code |
+| `NopeJson.FromJson(String)` | an object with two int fields | 736 | 736 | 24 | 24 | what JsonUtility allocates (the row in parentheses) |
+| `NopeJson.FromJson(String)` | a text after a byte order mark | 808 | 808 | 94 | 90 | the text without the mark, then what JsonUtility allocates |
+| `NopeJson.FromJson(String)` | white space | 0 | 0 | 0 | 0 | |
+| `NopeJson.FromJson(String)` | invalid JSON | – | – | – | – | JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson |
+| `NopeJson.FromJsonOverwrite(String, T)` | two int fields | 712 | 712 | 0 | 0 | what JsonUtility allocates (the row in parentheses); Unity's JsonUtility writes the int fields in native code without a managed allocation; the .NET double parses the text in managed code |
+| `NopeJson.FromJsonOverwrite(String, T)` | white space | 0 | 0 | 0 | 0 | |
+| `NopeJson.FromJsonOverwrite(String, T)` | invalid JSON | – | – | – | – | JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson |
+| `NopeJson.FromJsonOverwrite(String, T)` | a null object | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that succeeded | 0 | 0 | – | – | |
+| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that failed | 0 | 0 | – | – | the .NET double returns the error text it stores; in Unity the text comes from the engine, which this row does not measure (#164) |
+| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that has not finished | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 
 ## Unity adapters: UniTask requests
 
