@@ -24,6 +24,8 @@
     "X1": {"kind": "exceptional", "ops": 100, "zero_allocation": false}
   },
   "allocation_ceilings": [],
-  "allocation_increases": [],
+  "allocation_increases": [
+    {"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 184, "reason": "seed: a record that lets S4 allocate 24 B/op more", "issue": 97}
+  ],
   "declared": []
 }
