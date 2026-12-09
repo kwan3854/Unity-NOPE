@@ -25,7 +25,8 @@ The documented orders (docs/design/07-benchmark-methodology.md, B-4). Mixed mode
 Every process runs one variant only. A cell's time is the median over the passes of the process's median. For each
 scenario and scenario order, the candidate/baseline ratio is the geometric mean over the two variant orders; the gate
 statistic is the worse (larger) of the two scenario orders. Isolated mode is BenchmarkDotNet, one process per scenario
-and variant, the variants alternating which goes first from one scenario to the next.
+and variant (three processes each, the median of their medians), the variants alternating which goes first from one
+scenario to the next.
 
 Standard library only.
 """
@@ -564,6 +565,8 @@ def analyse(run_dir, cfg):
                 s["isolated"] = {"baseline_ns": b["median_ns"], "candidate_ns": c["median_ns"], "ratio": ratio,
                                  "delta_ns": delta, "ci_disjoint": disjoint,
                                  "slower": slower(ratio, delta) and disjoint,
+                                 "baseline_launches_ns": b.get("launch_medians_ns"),
+                                 "candidate_launches_ns": c.get("launch_medians_ns"),
                                  "baseline_alloc_b_op": b.get("alloc_b_op"), "candidate_alloc_b_op": c.get("alloc_b_op")}
         scenarios.append(s)
 

@@ -6,6 +6,7 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
+using BenchmarkDotNet.Engines;
 using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Loggers;
 using BenchmarkDotNet.Order;
@@ -50,8 +51,11 @@ namespace NOPE.Regression
 
             IsolatedBenchmarks.CaseKeys = cases;
             var quick = options.Flag("quick");
+            // Three processes per case: on the hosted runners, two processes of the same code settled at levels up to 1.5x
+            // apart with tight intervals each (A/A runs, README "Noise floor"); the median of the three processes' medians
+            // drops one such process.
             var job = Job.Default
-                .WithLaunchCount(1)
+                .WithLaunchCount(quick ? 1 : Launches)
                 .WithWarmupCount(quick ? 1 : 3)
                 .WithIterationCount(quick ? 3 : 10)
                 .WithIterationTime(TimeInterval.FromMilliseconds(quick ? 25 : 100))
@@ -95,7 +99,12 @@ namespace NOPE.Regression
                 if (stats != null)
                 {
                     var ci = stats.GetConfidenceInterval(Perfolizer.Mathematics.Common.ConfidenceLevel.L999);
-                    w.Value("median_ns", stats.Median / ops)
+                    var launches = LaunchMedians(report).Select(m => m / ops).ToList();
+                    w.Value("median_ns", Median(launches))
+                        .BeginArray("launch_medians_ns");
+                    foreach (var m in launches) w.Value(null, m);
+                    w.EndArray()
+                        .Value("median_all_ns", stats.Median / ops)
                         .Value("min_ns", stats.Min / ops)
                         .Value("mean_ns", stats.Mean / ops)
                         .Value("ci_lower_ns", ci.Lower / ops)
@@ -111,6 +120,26 @@ namespace NOPE.Regression
             w.EndArray();
             ResultFile.Save(w, options.Get("out"));
             return problems.Count == 0 ? 0 : 1;
+        }
+
+        private const int Launches = 3;
+
+        /// <summary>The median time per invocation of each process (launch) of a case, from its measured iterations.</summary>
+        private static List<double> LaunchMedians(BenchmarkReport report)
+        {
+            return report.AllMeasurements
+                .Where(m => m.IterationMode == IterationMode.Workload && m.IterationStage == IterationStage.Actual)
+                .GroupBy(m => m.LaunchIndex)
+                .OrderBy(g => g.Key)
+                .Select(g => Median(g.Select(m => m.Nanoseconds / m.Operations).ToList()))
+                .ToList();
+        }
+
+        private static double Median(List<double> values)
+        {
+            values.Sort();
+            var n = values.Count;
+            return n == 0 ? double.NaN : n % 2 == 1 ? values[n / 2] : (values[n / 2 - 1] + values[n / 2]) / 2;
         }
 
         private static IEnumerable<string> Problems(Summary summary)

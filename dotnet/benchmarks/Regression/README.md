@@ -148,9 +148,12 @@ scenario and scenario order, the **candidate/baseline time ratio** is the geomet
 orders; the statistic is the **worse (larger)** of the two scenario orders. Above 1.00 the candidate is slower
 (07 writes the same rule with the speedup, baseline/candidate).
 
-**isolated** (B-4, one scenario per process): BenchmarkDotNet 0.15.8, one process per scenario and variant, the
-variants alternating which goes first from one scenario to the next; 3 warm-up and 10 measured iterations of
-100 ms, `MemoryDiagnoser`; median and the 99.9% confidence interval.
+**isolated** (B-4, one scenario per process): BenchmarkDotNet 0.15.8, three processes (launches) per scenario and
+variant, the variants alternating which goes first from one scenario to the next; 3 warm-up and 10 measured
+iterations of 100 ms per process, `MemoryDiagnoser`. The time is the **median of the three processes' medians**;
+the 99.9% confidence interval is BenchmarkDotNet's, over all 30 iterations. One process is not enough: in the A/A
+runs on the hosted runners, two processes of the same code settled at levels up to 1.5× apart (A4 39 and 58 ns,
+L1 13.4 and 15.1 ns), each with a tight interval, so the intervals of a single process do not show it.
 
 A row is **marked slower** when it is slower by more than 5% and by more than 0.5 ns per pipeline (7.3); in
 isolated mode only when, in addition, the two 99.9% confidence intervals are disjoint. Marks do not block.
@@ -235,9 +238,9 @@ directory (`verify-*.json`, `mixed-*.json`, `isolated.json`, BenchmarkDotNet's o
 - **Manual runs** (`workflow_dispatch`, from the default branch): `aa` for an A/A run, `passes`.
 - Steps: the script's tests, `check-baseline`, `fetch-baseline`, locked restore, `run`, `report` into the job
   summary, and the run directory with the tables as the artifact `benchmark-regression-<framework>[-aa]-attempt<n>`.
-- About 8 minutes per framework when it measures (verify 8 s; mixed, 24 processes of about 13 s; isolated,
-  40 BenchmarkDotNet processes, about 90 s together; the rest is setup, restore and build). The timeout is 25
-  minutes.
+- About 10 minutes per framework when it measures (verify 8 s; mixed, 24 processes of about 13 s, 5 minutes;
+  isolated, 120 BenchmarkDotNet processes, about 3.5 minutes; the rest is setup, restore and build). The timeout
+  is 25 minutes.
 
 ### Noise floor
 
