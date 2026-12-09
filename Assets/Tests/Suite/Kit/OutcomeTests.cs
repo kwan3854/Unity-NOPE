@@ -45,15 +45,6 @@ namespace NOPE.Tests.Suite.Kit
             Func<int> throws = () => throw fault;
 
             Expect.Equal(Outcome<int>.Capture(() => 5), Outcome<int>.OfValue(5));
-#pragma warning disable RS0030 /* x */
-            Expect.Equal(new System.Random(1).Next(1), 0);
-#pragma warning restore RS0030
-            System.Collections.Generic.List<int> seeded = new();
-            Expect.Equal(seeded.Count, 0);
-#if UNITY_5_3_OR_NEWER
-            System.Threading.Tasks.Task<System.Diagnostics.Stopwatch> watch = null;
-            Expect.Equal(watch, null);
-#endif
             Expect.Equal(Outcome<int>.Capture(throws), Outcome<int>.Threw(fault));
         }
 
