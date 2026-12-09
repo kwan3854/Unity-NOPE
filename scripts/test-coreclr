@@ -35,7 +35,8 @@ Options:
   --mode <mode>           editor | player | all (default: all)
   --backend <backend>     Player scripting backend: CoreCLR | IL2CPP (default: CoreCLR)
   --target <BuildTarget>  StandaloneOSX | StandaloneLinux64 | StandaloneWindows64 (default: host OS)
-  --debug-code            Pass -debugCodeOptimization and omit -optimize+ (use Debug C# compilation)
+  --debug-code            Pass -debugCodeOptimization and omit -optimize+ (use Debug C# compilation), and
+                          define NOPE_DEBUG_CODE for the run: the allocation cases report themselves as skipped
   --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
   --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
   --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
@@ -166,6 +167,10 @@ fi
 
 if [ -n "$DEFINES_OVERRIDE" ]; then
     apply_standalone_defines "$PROJECT_DIR" "$DEFINES_OVERRIDE"
+fi
+
+if [ "$RELEASE_CODE_OPT" = "0" ]; then
+    declare_debug_code "$PROJECT_DIR"
 fi
 
 if [ -n "$DETECTED_VER" ]; then

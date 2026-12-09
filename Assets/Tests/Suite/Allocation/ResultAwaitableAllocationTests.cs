@@ -1,0 +1,324 @@
+// Generated from ResultUniTaskAllocationTests.cs by dotnet/tools/FlavorTwins. Do not edit: change that file and run the tool with `write`.
+#if NOPE_AWAITABLE
+using NOPE.Runtime.Core.Result;
+using NUnit.Framework;
+using static NOPE.Tests.Suite.Allocation.AwaitableAllocationInputs;
+
+namespace NOPE.Tests.Suite.Allocation
+{
+    /// <summary>
+    /// The asynchronous API of Result on inputs that are already completed: every task the call receives is
+    /// completed and every callback returns a completed task, so the call completes synchronously and whatever
+    /// is allocated, the library allocated it (AllocationFixture explains a case; OnDouble is the number of
+    /// the Awaitable flavor on .NET, where the Awaitable double allocates every Awaitable).
+    /// </summary>
+    public sealed class ResultAwaitableAllocationTests : AllocationFixture
+    {
+        [Test]
+        public void Inputs_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("(input: a completed Awaitable<Result<int, string>>)")
+                    .Zero("created and read", () => Keep(Done(Completed(Ok)))).OnDouble(88),
+                Member("(input: a completed Awaitable<int>)")
+                    .Zero("created and read", () => Keep(Done(Completed(1)))).OnDouble(80),
+                Member("(input: a completed Awaitable<bool>)")
+                    .Zero("created and read", () => Keep(Done(Completed(true)))).OnDouble(80),
+                Member("(input: an array of three completed Awaitable<Result<int, string>>)")
+                    .Zero("created and read", () =>
+                    {
+                        var tasks = CompletedArray(Ok, Ok, Ok);
+                        Keep(Done(tasks[0]));
+                        Keep(Done(tasks[1]));
+                        Keep(Done(tasks[2]));
+                    }).OnDouble(264));
+        }
+
+        [Test]
+        public void Factories_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("Result.SuccessIf(Func<Awaitable<bool>>, T, E)")
+                    .Zero("true", () => Keep(Done(Result.SuccessIf(() => Completed(true), 1, "e1")))).OnDouble(168)
+                    .Zero("false", () => Keep(Done(Result.SuccessIf(() => Completed(false), 1, "e1")))).OnDouble(168),
+                Member("Result.FailureIf(Func<Awaitable<bool>>, T, E)")
+                    .Zero("true", () => Keep(Done(Result.FailureIf(() => Completed(true), 1, "e1")))).OnDouble(168)
+                    .Zero("false", () => Keep(Done(Result.FailureIf(() => Completed(false), 1, "e1")))).OnDouble(168),
+                Member("Result.Of(Func<Awaitable<T>>, Func<Exception, E>)")
+                    .Zero("the function returns", () => Keep(Done(Result.Of(() => Completed(1), e => e.Message)))).OnDouble(168)
+                    .NotMeasured("the function throws", Throws));
+        }
+
+        [Test]
+        public void Combine_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("Result.Combine(Awaitable<Result<T1, E>>, Awaitable<Result<T2, E>>)")
+                    .Zero("all success", () => Keep(Done(Result.Combine(Completed(Ok), Completed(Ok))))).OnDouble(264)
+                    .Zero("a failure", () => Keep(Done(Result.Combine(Completed(Ok), Completed(Err))))).OnDouble(264),
+                Member("Result.Combine(Awaitable<Result<T1, E>>, Awaitable<Result<T2, E>>, Awaitable<Result<T3, E>>)")
+                    .Zero("all success", () => Keep(Done(Result.Combine(Completed(Ok), Completed(Ok), Completed(Ok))))).OnDouble(352)
+                    .Zero("a failure", () => Keep(Done(Result.Combine(Completed(Ok), Completed(Ok), Completed(Err))))).OnDouble(352),
+                Member("Result.Combine(Awaitable<Result<T1, E>>, Awaitable<Result<T2, E>>, Awaitable<Result<T3, E>>, Awaitable<Result<T4, E>>)")
+                    .Zero("all success", () => Keep(Done(Result.Combine(Completed(Ok), Completed(Ok), Completed(Ok), Completed(Ok))))).OnDouble(440)
+                    .Zero("a failure", () => Keep(Done(Result.Combine(Completed(Ok), Completed(Ok), Completed(Ok), Completed(Err))))).OnDouble(440),
+                Member("Result.Combine(Awaitable<Result<T1, E>>, Awaitable<Result<T2, E>>, Awaitable<Result<T3, E>>, Awaitable<Result<T4, E>>, Awaitable<Result<T5, E>>)")
+                    .Zero("all success", () => Keep(Done(Result.Combine(Completed(Ok), Completed(Ok), Completed(Ok), Completed(Ok), Completed(Ok))))).OnDouble(528)
+                    .Zero("a failure", () => Keep(Done(Result.Combine(Completed(Ok), Completed(Ok), Completed(Ok), Completed(Ok), Completed(Err))))).OnDouble(528),
+                Member("Result.Combine(Awaitable<Result<Unit, E>>[])")
+                    .Zero("all success, an existing array", () => Keep(Done(Result.Combine(CompletedArray(UnitOk, UnitOk, UnitOk))))).OnDouble(352)
+                    .Zero("a failure, an existing array", () => Keep(Done(Result.Combine(CompletedArray(UnitOk, UnitErr, UnitOk))))).OnDouble(352)
+                    .DiffersWithPooling(On.Unity, NotAwaited));
+        }
+
+        [Test]
+        public void CombineValues_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("Result.CombineValues(Awaitable<Result<T1, E>>, Awaitable<Result<T2, E>>)")
+                    .Zero("all success", () => Keep(Done(Result.CombineValues(Completed(Ok), Completed(Ok))))).OnDouble(272)
+                    .Zero("a failure", () => Keep(Done(Result.CombineValues(Completed(Ok), Completed(Err))))).OnDouble(272),
+                Member("Result.CombineValues(Awaitable<Result<T1, E>>, Awaitable<Result<T2, E>>, Awaitable<Result<T3, E>>)")
+                    .Zero("all success", () => Keep(Done(Result.CombineValues(Completed(Ok), Completed(Ok), Completed(Ok))))).OnDouble(368)
+                    .Zero("a failure", () => Keep(Done(Result.CombineValues(Completed(Ok), Completed(Ok), Completed(Err))))).OnDouble(368),
+                Member("Result.CombineValues(Awaitable<Result<T1, E>>, Awaitable<Result<T2, E>>, Awaitable<Result<T3, E>>, Awaitable<Result<T4, E>>)")
+                    .Zero("all success", () => Keep(Done(Result.CombineValues(Completed(Ok), Completed(Ok), Completed(Ok), Completed(Ok))))).OnDouble(456)
+                    .Zero("a failure", () => Keep(Done(Result.CombineValues(Completed(Ok), Completed(Ok), Completed(Ok), Completed(Err))))).OnDouble(456),
+                Member("Result.CombineValues(Awaitable<Result<T1, E>>, Awaitable<Result<T2, E>>, Awaitable<Result<T3, E>>, Awaitable<Result<T4, E>>, Awaitable<Result<T5, E>>)")
+                    .Zero("all success", () => Keep(Done(Result.CombineValues(Completed(Ok), Completed(Ok), Completed(Ok), Completed(Ok), Completed(Ok))))).OnDouble(552)
+                    .Zero("a failure", () => Keep(Done(Result.CombineValues(Completed(Ok), Completed(Ok), Completed(Ok), Completed(Ok), Completed(Err))))).OnDouble(552),
+                Member("Result.CombineValues(Awaitable<Result<T, E>>[])")
+                    .Bytes(40, "all success, an existing array", () => Keep(Done(Result.CombineValues(CompletedArray(Ok, Ok, Ok))))).OnDouble(400).Note(ValuesArray)
+                    .Bytes(40, "a failure, an existing array", () => Keep(Done(Result.CombineValues(CompletedArray(Ok, Err, Ok))))).OnDouble(400).Note(ValuesArray)
+                    .NoteWithPooling(NotAwaited));
+        }
+
+        [Test]
+        public void Map_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Map(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>)")
+                    .Zero("success", () => Keep(Done(Ok.Map(x => Completed(x + 1))))).OnDouble(168)
+                    .Zero("failure", () => Keep(Done(Err.Map(x => Completed(x + 1))))).OnDouble(88),
+                Member("ResultExtensions.Map(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Map(x => x + 1)))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Map(x => x + 1)))).OnDouble(176),
+                Member("ResultExtensions.Map(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Map(x => Completed(x + 1))))).OnDouble(256)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Map(x => Completed(x + 1))))).OnDouble(176));
+        }
+
+        [Test]
+        public void MapSafe_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)")
+                    .Bytes(104, "success", () => Keep(Done(Ok.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(440).Note(SafeClosure)
+                    .Bytes(40, "failure", () => Keep(Done(Err.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(128).Note(SafeClosureOnFailure)
+                    .NotMeasured("the selector throws", Throws),
+                Member("ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)")
+                    .Bytes(104, "success", () => Keep(Done(Completed(Ok).MapSafe(x => x + 1, e => e.Message)))).OnDouble(280).Note(SafeClosure)
+                    .Bytes(40, "failure", () => Keep(Done(Completed(Err).MapSafe(x => x + 1, e => e.Message)))).OnDouble(216).Note(SafeClosureOnFailure)
+                    .NotMeasured("the selector throws", Throws),
+                Member("ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)")
+                    .Bytes(104, "success", () => Keep(Done(Completed(Ok).MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(528).Note(SafeClosure)
+                    .Bytes(40, "failure", () => Keep(Done(Completed(Err).MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(216).Note(SafeClosureOnFailure)
+                    .NotMeasured("the selector throws", Throws));
+        }
+
+        [Test]
+        public void MapError_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.MapError(Result<T, E1>, Func<E1, Awaitable<E2>>)")
+                    .Zero("success", () => Keep(Done(Ok.MapError(e => Completed(e.Length))))).OnDouble(88)
+                    .Zero("failure", () => Keep(Done(Err.MapError(e => Completed(e.Length))))).OnDouble(168),
+                Member("ResultExtensions.MapError(Awaitable<Result<T, E1>>, Func<E1, E2>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).MapError(e => e.Length)))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).MapError(e => e.Length)))).OnDouble(176),
+                Member("ResultExtensions.MapError(Awaitable<Result<T, E1>>, Func<E1, Awaitable<E2>>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).MapError(e => Completed(e.Length))))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).MapError(e => Completed(e.Length))))).OnDouble(256));
+        }
+
+        [Test]
+        public void Bind_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>)")
+                    .Zero("success", () => Keep(Done(Ok.Bind(x => Completed(Result<int, string>.Success(x + 1)))))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Err.Bind(x => Completed(Result<int, string>.Success(x + 1)))))).OnDouble(88),
+                Member("ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Bind(x => Result<int, string>.Success(x + 1))))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Bind(x => Result<int, string>.Success(x + 1))))).OnDouble(176),
+                Member("ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Bind(x => Completed(Result<int, string>.Success(x + 1)))))).OnDouble(264)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Bind(x => Completed(Result<int, string>.Success(x + 1)))))).OnDouble(176));
+        }
+
+        [Test]
+        public void BindSafe_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)")
+                    .Bytes(104, "success", () => Keep(Done(Ok.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(560).Note(SafeClosure)
+                    .Bytes(40, "failure", () => Keep(Done(Err.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(128).Note(SafeClosureOnFailure)
+                    .NotMeasured("the binder throws", Throws),
+                Member("ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)")
+                    .Bytes(104, "success", () => Keep(Done(Completed(Ok).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))).OnDouble(280).Note(SafeClosure)
+                    .Bytes(40, "failure", () => Keep(Done(Completed(Err).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))).OnDouble(216).Note(SafeClosureOnFailure)
+                    .NotMeasured("the binder throws", Throws),
+                Member("ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)")
+                    .Bytes(104, "success", () => Keep(Done(Completed(Ok).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(648).Note(SafeClosure)
+                    .Bytes(40, "failure", () => Keep(Done(Completed(Err).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(216).Note(SafeClosureOnFailure)
+                    .NotMeasured("the binder throws", Throws));
+        }
+
+        [Test]
+        public void Tap_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Tap(Result<T, E>, Func<Awaitable>)")
+                    .Zero("success", () => Keep(Done(Ok.Tap(() => Completed())))).OnDouble(160)
+                    .Zero("failure", () => Keep(Done(Err.Tap(() => Completed())))).OnDouble(88),
+                Member("ResultExtensions.Tap(Result<T, E>, Func<T, Awaitable>)")
+                    .Zero("success", () => Keep(Done(Ok.Tap(x => Completed())))).OnDouble(160)
+                    .Zero("failure", () => Keep(Done(Err.Tap(x => Completed())))).OnDouble(88),
+                Member("ResultExtensions.Tap(Awaitable<Result<T, E>>, Action)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Tap(() => { })))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Tap(() => { })))).OnDouble(176),
+                Member("ResultExtensions.Tap(Awaitable<Result<T, E>>, Action<T>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Tap(x => Keep(x))))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Tap(x => Keep(x))))).OnDouble(176),
+                Member("ResultExtensions.Tap(Awaitable<Result<T, E>>, Func<Awaitable>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Tap(() => Completed())))).OnDouble(248)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Tap(() => Completed())))).OnDouble(176),
+                Member("ResultExtensions.Tap(Awaitable<Result<T, E>>, Func<T, Awaitable>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Tap(x => Completed())))).OnDouble(248)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Tap(x => Completed())))).OnDouble(176));
+        }
+
+        [Test]
+        public void TapSafe_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>)")
+                    .Zero("success", () => Keep(Done(Ok.TapSafe(() => Completed(), e => e.Message)))).OnDouble(160)
+                    .Zero("failure", () => Keep(Done(Err.TapSafe(() => Completed(), e => e.Message)))).OnDouble(88)
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>)")
+                    .Zero("success", () => Keep(Done(Ok.TapSafe(x => Completed(), e => e.Message)))).OnDouble(160)
+                    .Zero("failure", () => Keep(Done(Err.TapSafe(x => Completed(), e => e.Message)))).OnDouble(88)
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapSafe(() => { }, e => e.Message)))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapSafe(() => { }, e => e.Message)))).OnDouble(176)
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapSafe(x => Keep(x), e => e.Message)))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapSafe(x => Keep(x), e => e.Message)))).OnDouble(176)
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapSafe(() => Completed(), e => e.Message)))).OnDouble(248)
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapSafe(() => Completed(), e => e.Message)))).OnDouble(176)
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapSafe(x => Completed(), e => e.Message)))).OnDouble(248)
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapSafe(x => Completed(), e => e.Message)))).OnDouble(176)
+                    .NotMeasured("the action throws", Throws));
+        }
+
+        [Test]
+        public void Ensure_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Ensure(Result<T, E>, Func<T, Awaitable<bool>>, E)")
+                    .Zero("success, the predicate holds", () => Keep(Done(Ok.Ensure(x => Completed(x > 0), "e2")))).OnDouble(168)
+                    .Zero("success, the predicate fails", () => Keep(Done(Ok.Ensure(x => Completed(x < 0), "e2")))).OnDouble(168)
+                    .Zero("failure", () => Keep(Done(Err.Ensure(x => Completed(x > 0), "e2")))).OnDouble(88),
+                Member("ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, bool>, E)")
+                    .Zero("success, the predicate holds", () => Keep(Done(Completed(Ok).Ensure(x => x > 0, "e2")))).OnDouble(176)
+                    .Zero("success, the predicate fails", () => Keep(Done(Completed(Ok).Ensure(x => x < 0, "e2")))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Ensure(x => x > 0, "e2")))).OnDouble(176),
+                Member("ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)")
+                    .Zero("success, the predicate holds", () => Keep(Done(Completed(Ok).Ensure(x => Completed(x > 0), "e2")))).OnDouble(256)
+                    .Zero("success, the predicate fails", () => Keep(Done(Completed(Ok).Ensure(x => Completed(x < 0), "e2")))).OnDouble(256)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Ensure(x => Completed(x > 0), "e2")))).OnDouble(176));
+        }
+
+        [Test]
+        public void Match_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, Awaitable<TResult>>)")
+                    .Zero("success", () => Keep(Done(Ok.Match(x => x, e => Completed(-1))))).OnDouble(80)
+                    .Zero("failure", () => Keep(Done(Err.Match(x => x, e => Completed(-1))))).OnDouble(160),
+                Member("ResultExtensions.Match(Result<T, E>, Func<T, Awaitable<TResult>>, Func<E, TResult>)")
+                    .Zero("success", () => Keep(Done(Ok.Match(x => Completed(x), e => -1)))).OnDouble(160)
+                    .Zero("failure", () => Keep(Done(Err.Match(x => Completed(x), e => -1)))).OnDouble(80),
+                Member("ResultExtensions.Match(Result<T, E>, Func<T, Awaitable<TResult>>, Func<E, Awaitable<TResult>>)")
+                    .Zero("success", () => Keep(Done(Ok.Match(x => Completed(x), e => Completed(-1))))).OnDouble(160)
+                    .Zero("failure", () => Keep(Done(Err.Match(x => Completed(x), e => Completed(-1))))).OnDouble(160),
+                Member("ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, TResult>, Func<E, TResult>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Match(x => x, e => -1)))).OnDouble(168)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Match(x => x, e => -1)))).OnDouble(168),
+                Member("ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, TResult>, Func<E, Awaitable<TResult>>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Match(x => x, e => Completed(-1))))).OnDouble(168)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Match(x => x, e => Completed(-1))))).OnDouble(248),
+                Member("ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, TResult>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Match(x => Completed(x), e => -1)))).OnDouble(248)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Match(x => Completed(x), e => -1)))).OnDouble(168),
+                Member("ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, Awaitable<TResult>>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Match(x => Completed(x), e => Completed(-1))))).OnDouble(248)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Match(x => Completed(x), e => Completed(-1))))).OnDouble(248));
+        }
+
+        [Test]
+        public void Finally_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Finally(Result<T, E>, Func<Result<T, E>, Awaitable<TOut>>)")
+                    .Zero("success", () => Keep(Done(Ok.Finally(r => Completed(r.IsSuccess))))).OnDouble(160)
+                    .Zero("failure", () => Keep(Done(Err.Finally(r => Completed(r.IsSuccess))))).OnDouble(160),
+                Member("ResultExtensions.Finally(Awaitable<Result<T, E>>, Func<Result<T, E>, TOut>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Finally(r => r.IsSuccess)))).OnDouble(168)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Finally(r => r.IsSuccess)))).OnDouble(168),
+                Member("ResultExtensions.Finally(Awaitable<Result<T, E>>, Func<Result<T, E>, Awaitable<TOut>>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Finally(r => Completed(r.IsSuccess))))).OnDouble(248)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Finally(r => Completed(r.IsSuccess))))).OnDouble(248));
+        }
+
+        [Test]
+        public void Or_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Or(Result<T, E>, Awaitable<Result<T, E>>)")
+                    .Zero("success", () => Keep(Done(Ok.Or(Completed(OkAgain))))).OnDouble(176)
+                    .DiffersWithPooling(On.Unity, NotAwaited)
+                    .Zero("failure", () => Keep(Done(Err.Or(Completed(OkAgain))))).OnDouble(176),
+                Member("ResultExtensions.Or(Awaitable<Result<T, E>>, Result<T, E>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Or(OkAgain)))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Or(OkAgain)))).OnDouble(176),
+                Member("ResultExtensions.Or(Awaitable<Result<T, E>>, Awaitable<Result<T, E>>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).Or(Completed(OkAgain))))).OnDouble(264)
+                    .DiffersWithPooling(On.Unity, NotAwaited)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Or(Completed(OkAgain))))).OnDouble(264));
+        }
+
+        [Test]
+        public void OrElse_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.OrElse(Result<T, E>, Func<Awaitable<Result<T, E>>>)")
+                    .Zero("success", () => Keep(Done(Ok.OrElse(() => Completed(OkAgain))))).OnDouble(88)
+                    .Zero("failure", () => Keep(Done(Err.OrElse(() => Completed(OkAgain))))).OnDouble(176),
+                Member("ResultExtensions.OrElse(Awaitable<Result<T, E>>, Func<Result<T, E>>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).OrElse(() => OkAgain)))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).OrElse(() => OkAgain)))).OnDouble(176),
+                Member("ResultExtensions.OrElse(Awaitable<Result<T, E>>, Func<Awaitable<Result<T, E>>>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).OrElse(() => Completed(OkAgain))))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).OrElse(() => Completed(OkAgain))))).OnDouble(264));
+        }
+    }
+}
+#endif

@@ -19,11 +19,14 @@ namespace NOPE.Tools.BehaviorMutants
     /// "target": "analyzers" is a defect of the analyzers of the package instead (dotnet/src/NOPE.Analyzers);
     /// it is run against dotnet/tests/NOPE.Analyzers.Tests.
     ///
-    ///   BehaviorMutants [--tests suite|legacy | --filter EXPRESSION] [--only A01,B07] [--rev COMMIT] [--keep]
+    ///   BehaviorMutants [--tests suite|legacy|alloc | --filter EXPRESSION] [--only A01,B07] [--rev COMMIT] [--keep]
     ///   BehaviorMutants --check
     ///
     ///   --tests suite    every test of NOPE.Tests (default); recorded in the field "suite"
     ///   --tests legacy   only the legacy tests, as the audit ran them; recorded in the field "legacy"
+    ///   --tests alloc    only the allocation suite, against the mutants of the class "alloc" (the seeded
+    ///                    allocation regressions of #72); recorded in the field "alloc". The other two
+    ///                    selections run every mutant except those: they behave like the original.
     ///   --filter         only the tests that match this dotnet test filter, for example one folder of the suite on
     ///                    its own (FullyQualifiedName~NOPE.Tests.Suite.Laws.), without the kit's self-tests and the
     ///                    allocation suite (as --tests suite); the results are printed, not compared with the
@@ -94,6 +97,14 @@ namespace NOPE.Tools.BehaviorMutants
             }
 
             if (check) return Check(repository, catalogue, mutants);
+
+            var notRun = mutants.Where(mutant => !selection.Runs(mutant)).Select(mutant => mutant.Id).ToList();
+            if (only != null && notRun.Count > 0)
+            {
+                return Usage((selection.IsRecorded ? "--tests " + selection.Field : "--filter") + " does not run " + string.Join(", ", notRun) + ": mutants of the class \"" + Catalogue.AllocClass + "\" run with --tests alloc, the others with suite, legacy or --filter");
+            }
+
+            mutants = mutants.Where(selection.Runs).ToList();
 
             var snapshot = Path.Combine(Path.GetTempPath(), "nope-behavior-mutants-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             try
@@ -246,7 +257,7 @@ namespace NOPE.Tools.BehaviorMutants
 
             Console.WriteLine();
             Console.WriteLine(selection.Name + (selection.IsRecorded ? " tests" : string.Empty) + " at " + revision + ": " + killed.Count + " of " + mutants.Count + " mutants killed");
-            if (!selection.IsRecorded) Console.WriteLine("(--filter: not compared with the catalogue, which records only the selections suite and legacy)");
+            if (!selection.IsRecorded) Console.WriteLine("(--filter: not compared with the catalogue, which records only the selections suite, legacy and alloc)");
             if (racy.Count > 0) Console.WriteLine("racy mutants (either result is accepted): " + string.Join(", ", racy));
             if (broken.Count > 0)
             {
@@ -359,7 +370,7 @@ namespace NOPE.Tools.BehaviorMutants
         private static int Usage(string problem)
         {
             Console.Error.WriteLine(problem);
-            Console.Error.WriteLine("usage: BehaviorMutants [--tests suite|legacy | --filter EXPRESSION] [--only ID,ID] [--rev COMMIT] [--keep] | --check");
+            Console.Error.WriteLine("usage: BehaviorMutants [--tests suite|legacy|alloc | --filter EXPRESSION] [--only ID,ID] [--rev COMMIT] [--keep] | --check");
             return 2;
         }
 

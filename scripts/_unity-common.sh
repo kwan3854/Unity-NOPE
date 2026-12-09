@@ -279,9 +279,23 @@ restore_project_settings() {
     fi
 }
 
+restore_package_manifest() {
+    if [ -n "${NOPE_MANIFEST_BACKUP:-}" ] && [ -f "$NOPE_MANIFEST_BACKUP" ]; then
+        cp "$NOPE_MANIFEST_BACKUP" "$NOPE_MANIFEST_TARGET"
+        rm -f "$NOPE_MANIFEST_BACKUP"
+        NOPE_MANIFEST_BACKUP=""
+    fi
+    if [ -n "${NOPE_PACKAGES_LOCK_BACKUP:-}" ] && [ -f "$NOPE_PACKAGES_LOCK_BACKUP" ]; then
+        cp "$NOPE_PACKAGES_LOCK_BACKUP" "$NOPE_PACKAGES_LOCK_TARGET"
+        rm -f "$NOPE_PACKAGES_LOCK_BACKUP"
+        NOPE_PACKAGES_LOCK_BACKUP=""
+    fi
+}
+
 cleanup_all() {
     stop_active_player
     restore_project_settings
+    restore_package_manifest
 }
 
 register_cleanup_traps() {
@@ -315,6 +329,72 @@ backup_project_settings() {
         cp "$_ps_file" "$NOPE_PROJECT_SETTINGS_BACKUP"
         register_cleanup_traps
     fi
+}
+
+# Takes one package out of Packages/manifest.json for this run; the cleanup puts the manifest and the lock file
+# back. Used for the non-development player: with test assemblies it does not compile with
+# com.unity.inputsystem 1.20.0, whose test hooks need a development build (test-architecture.md, section 8).
+remove_package_for_this_run() {
+    _project_dir="$1"
+    _package="$2"
+    _manifest="$_project_dir/Packages/manifest.json"
+    _lock="$_project_dir/Packages/packages-lock.json"
+
+    if [ ! -f "$_manifest" ]; then
+        echo "Error: manifest not found at '$_manifest'." >&2
+        return 1
+    fi
+    if ! grep -qF "\"$_package\"" "$_manifest"; then
+        return 0
+    fi
+
+    if [ -z "${NOPE_MANIFEST_BACKUP:-}" ]; then
+        NOPE_MANIFEST_TARGET="$_manifest"
+        NOPE_MANIFEST_BACKUP=$(mktemp "${TMPDIR:-/tmp}/nope-manifest.XXXXXX")
+        cp "$_manifest" "$NOPE_MANIFEST_BACKUP"
+        if [ -f "$_lock" ]; then
+            NOPE_PACKAGES_LOCK_TARGET="$_lock"
+            NOPE_PACKAGES_LOCK_BACKUP=$(mktemp "${TMPDIR:-/tmp}/nope-packages-lock.XXXXXX")
+            cp "$_lock" "$NOPE_PACKAGES_LOCK_BACKUP"
+        fi
+        register_cleanup_traps
+    fi
+
+    # One dependency per line, and not the last one of the object: removing the line keeps the JSON valid.
+    # The line is taken out of the manifest as it is now, so a second package in the same run keeps the first
+    # removal, and the name is compared as text, not as a pattern.
+    _manifest_out=$(mktemp "${TMPDIR:-/tmp}/nope-manifest-out.XXXXXX")
+    awk -v key="\"$_package\"" '
+        {
+            line = $0
+            sub(/^[[:space:]]+/, "", line)
+            if (index(line, key) == 1 && substr(line, length(key) + 1) ~ /^[[:space:]]*:.*,[[:space:]]*$/) next
+            print
+        }' "$_manifest" > "$_manifest_out"
+    cp "$_manifest_out" "$_manifest"
+    rm -f "$_manifest_out"
+    if grep -qF "\"$_package\"" "$_manifest"; then
+        echo "Error: could not take '$_package' out of '$_manifest'." >&2
+        return 1
+    fi
+    echo "[NOPE] Temporarily removed $_package from Packages/manifest.json"
+}
+
+# A run that compiles C# without optimizations on purpose (--debug-code) says so to the tests with the define
+# NOPE_DEBUG_CODE, as the debug job of CI does: the allocation cases then report themselves as skipped. Without
+# the define they fail on unoptimized code (docs/testing/README.md, "The allocation suite"). The define goes
+# into the additional compiler arguments of the Standalone target for this run; the cleanup restores the file.
+declare_debug_code() {
+    _project_dir="$1"
+    _ps_file="$_project_dir/ProjectSettings/ProjectSettings.asset"
+    _tool="$REPO_ROOT/.github/scripts/unity_compiler_arguments.py"
+
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "Error: --debug-code needs python3 (for $_tool)." >&2
+        return 1
+    fi
+    backup_project_settings "$_project_dir"
+    python3 -B "$_tool" --project-settings "$_ps_file" --target Standalone --add=-define:NOPE_DEBUG_CODE
 }
 
 apply_standalone_defines() {

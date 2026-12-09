@@ -29,7 +29,8 @@ Options:
   --editmode-only         Run EditMode tests only
   --playmode-only         Run PlayMode tests only
   --include-benchmarks    Include [Category("Performance")] benchmarks in EditMode
-  --debug-code            Pass -debugCodeOptimization instead of -releaseCodeOptimization
+  --debug-code            Pass -debugCodeOptimization instead of -releaseCodeOptimization, and define
+                          NOPE_DEBUG_CODE for the run: the allocation cases report themselves as skipped
   --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
   --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
   --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner
@@ -113,6 +114,10 @@ SUFFIX=""
 if [ -n "$DEFINES_OVERRIDE" ]; then
     SUFFIX="-$(printf '%s' "$DEFINES_OVERRIDE" | tr ';,' '-' | tr '[:upper:]' '[:lower:]')"
     apply_standalone_defines "$REPO_ROOT" "$DEFINES_OVERRIDE"
+fi
+
+if [ "$RELEASE_CODE_OPT" = "0" ]; then
+    declare_debug_code "$REPO_ROOT"
 fi
 
 if [ -n "$DETECTED_VER" ]; then

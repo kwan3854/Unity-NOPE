@@ -81,6 +81,7 @@ jobs:
         # and check that NOPE.sln, the test projects on disk and the floors agree (#115 item 3).
         run: |
           python3 -B ../.github/scripts/test_check_test_counts.py
+          python3 -B ../.github/scripts/test_unity_compiler_arguments.py
           python3 -B ../.github/scripts/check_test_counts.py --floors tests/test-floors.json --solution NOPE.sln TestResults/*.trx
       - name: Upload test results
         if: always()
