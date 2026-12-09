@@ -3,11 +3,15 @@
   "unitask": [
     "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.Callback_UniTask_RoundTripToABackgroundThreadAndBack",
     "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.Chain_UniTask_SourceCompletesOnALaterFrame",
-    "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.Continuation_UniTask_RunsOnTheThreadThatCompletesTheSource"
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.Continuation_UniTask_RunsOnTheThreadThatCompletesTheSource",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.MaybeAlive_UniTask_DestroyIsDeferredUntilNextFrame",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.MaybeAlive_UniTask_OffMainThreadMatchesUnityNullCheckWithoutSwitchingThreads"
   ],
   "awaitable": [
     "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.Callback_Awaitable_RoundTripToABackgroundThreadAndBack",
     "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.Chain_Awaitable_SourceCompletesOnALaterFrame",
-    "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.Continuation_Awaitable_RunsOnTheThreadThatCompletesTheSource"
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.Continuation_Awaitable_RunsOnTheThreadThatCompletesTheSource",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.MaybeAlive_Awaitable_DestroyIsDeferredUntilNextFrame",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.MaybeAlive_Awaitable_OffMainThreadMatchesUnityNullCheckWithoutSwitchingThreads"
   ]
 }
