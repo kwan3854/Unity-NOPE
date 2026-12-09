@@ -31,6 +31,28 @@
     <NoWarn>$(NoWarn);RS2008;RS1036;RS1041</NoWarn>
   </PropertyGroup>
 
+  <!--
+    RealCompilerTests starts command-line compilers on the rows of Kit/SeverityRows.cs, which the kit is
+    checked against as well (SeverityTableTests): the kit must report what the compiler prints. A project
+    runs the compiler of its own version when the installed runtimes can start it (csc 5.6 needs .NET 10;
+    the Unity 7 probe runs that one). The oldest host also runs the compilers on both sides of Roslyn
+    3.11, where a .globalconfig line that names a rule began to win over a line for many rules.
+    The compilers come from Microsoft.Net.Compilers.Toolset and are only downloaded: nothing here is
+    built with them. They get the analyzer DLL that ships in the package.
+  -->
+  <PropertyGroup>
+    <RealCompilerVersions Condition="'$(RoslynHostVersion)' == '3.8.0'">3.8.0;3.9.0;3.11.0</RealCompilerVersions>
+    <RealCompilerVersions Condition="'$(RoslynHostVersion)' == '4.3.1'">4.3.1</RealCompilerVersions>
+    <DefineConstants Condition="'$(RealCompilerVersions)' != ''">$(DefineConstants);REAL_COMPILER</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(RealCompilerVersions)' != ''">
+    <PackageDownload Include="Microsoft.Net.Compilers.Toolset" Version="[$(RealCompilerVersions.Replace(';', '];['))]" />
+    <AssemblyMetadata Include="RealCompilerVersions" Value="$(RealCompilerVersions)" />
+    <AssemblyMetadata Include="RealCompilerPackages" Value="$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))microsoft.net.compilers.toolset/" />
+    <None Include="$(MSBuildThisFileDirectory)../../Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll" Link="Package/NOPE.Analyzers.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(MSBuildProjectName)' != 'NOPE.Analyzers.Tests'">
     <Compile Include="$(AnalyzerTestsDir)**/*.cs" Exclude="$(AnalyzerTestsDir)bin/**;$(AnalyzerTestsDir)obj/**" Link="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
