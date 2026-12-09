@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 
@@ -62,6 +63,15 @@ namespace NOPE.Tests.Suite.Results
             var trace = new Trace();
             foreach (var e in events) trace.Add(e.Name, e.Argument);
             return trace;
+        }
+    }
+
+    /// <summary>The OperationCanceledException of the X7 tests: a derived type with a message of its own.</summary>
+    internal sealed class CallbackCanceledException : OperationCanceledException
+    {
+        public CallbackCanceledException(CancellationToken token)
+            : base("canceled by the callback", token)
+        {
         }
     }
 }

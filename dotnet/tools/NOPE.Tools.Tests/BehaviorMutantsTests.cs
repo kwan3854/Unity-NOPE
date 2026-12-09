@@ -107,7 +107,8 @@ namespace NOPE.Tools.Tests
             // B13-B15, D17-D20, F12, F13, G11, G12: issue #64. F02A, CF01-CF28: issue #69.
             // A30, A31, B30, B31, C30, C31, D30, D31, E30-E32, F30-F32: issue #65.
             // A50-A55, B50, C50, E50, F50, F51: issue #68. B70, C70, E70, E71, G70-G80: issue #70.
-            // CF90, CF91: issue #71 (review of PR #143). KW01-KW28: issue #147 (Unity adapters).
+            // CF90, CF91: issue #71 (review of PR #143). RA01-RA38: issue #66 (RA38: review of PR #155, H19).
+            // KW01-KW28: issue #147 (Unity adapters).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -120,6 +121,10 @@ namespace NOPE.Tools.Tests
                     "CF01", "CF02", "CF03", "CF04", "CF05", "CF06", "CF07", "CF08", "CF09", "CF10",
                     "CF11", "CF12", "CF13", "CF14", "CF15", "CF16", "CF17", "CF18", "CF19", "CF20",
                     "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28", "CF90", "CF91",
+                    "RA01", "RA02", "RA03", "RA04", "RA05", "RA06", "RA07", "RA08", "RA09", "RA10",
+                    "RA11", "RA12", "RA13", "RA14", "RA15", "RA16", "RA17", "RA18", "RA19", "RA20",
+                    "RA21", "RA22", "RA23", "RA24", "RA25", "RA26", "RA27", "RA28", "RA29", "RA30",
+                    "RA31", "RA32", "RA33", "RA34", "RA35", "RA36", "RA37", "RA38",
                     "KW01", "KW02", "KW03", "KW04", "KW05", "KW06", "KW07", "KW08", "KW09", "KW10",
                     "KW11", "KW12", "KW13", "KW14", "KW15", "KW16", "KW17", "KW18", "KW19", "KW20",
                     "KW21", "KW22", "KW23", "KW24", "KW25", "KW26", "KW27", "KW28",
