@@ -305,6 +305,22 @@ namespace NOPE.Tests.Suite.Allocation
                     return count + "One overload per family, called on an input that is still pending and completed afterwards. .NET only, "
                         + "recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the "
                         + "rows in parentheses show on its own.";
+                case Allocation.Sections.AdapterError:
+                    return count + "The error of the Unity adapters (#147), in every build. `NopeErrorKind` is an enum: its members are "
+                        + "constants, which no call reads at run time, so it has no row. The row in parentheses compares two results whose "
+                        + "error is a `NopeError`.";
+                case Allocation.Sections.AdapterModules:
+                    return count + "The synchronous members of the module adapters (#147), in a build with the module defines. On .NET, "
+                        + "`JsonUtility` and `UnityWebRequest` are doubles of the test suite, and the rows in parentheses call the double "
+                        + "directly: a member with their number adds nothing of its own. In Unity the numbers are the engine's and NOPE's "
+                        + "together. `ToResult` reads a request that has finished; a request finishes in a later frame, which the suite "
+                        + "does not wait for, so its Unity cells are not measured (#164).";
+                case Allocation.Sections.AdapterUniTask:
+                case Allocation.Sections.AdapterAwaitable:
+                    return count + "One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, "
+                        + "and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request "
+                        + "completes in a later frame, and the suite measures calls that complete within one frame, so the test is "
+                        + "skipped there with that reason (#164).";
                 default:
                     return count;
             }

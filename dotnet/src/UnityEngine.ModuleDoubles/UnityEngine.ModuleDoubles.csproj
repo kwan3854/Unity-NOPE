@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Behavioral test doubles of the parts of Unity's built-in modules that the Unity adapters use (#147):
+    UnityEngine.AsyncOperation, UnityEngine.Networking.UnityWebRequest (with its operation and download
+    handlers) and UnityEngine.JsonUtility. See the header of each file for what it models. Requests never
+    touch a network: a test completes them through NOPE.ModuleDoubles.WebRequestDouble.
+
+    Every runtime build with the module defines (NOPE_WEBREQUEST_SUPPORT, NOPE_JSONSERIALIZE_SUPPORT)
+    references this project, the public API gate build included: it defines no type that UnityEngine.Stubs
+    or UnityEngine.AwaitableDouble defines.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>UnityEngine.ModuleDoubles</AssemblyName>
+    <RootNamespace>UnityEngine</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <!-- Mirrors Unity's API shape; do not apply library design rules to it. -->
+    <AnalysisMode>None</AnalysisMode>
+  </PropertyGroup>
+</Project>

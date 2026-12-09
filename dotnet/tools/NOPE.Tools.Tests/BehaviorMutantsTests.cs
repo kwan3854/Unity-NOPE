@@ -113,6 +113,7 @@ namespace NOPE.Tools.Tests
             // RA01-RA38: issue #66 (RA38: review of PR #155, H19).
             // KM01-KM10: issue #148.
             // AL01-AL09: issue #72 (the class alloc).
+            // KW01-KW28: issue #147 (Unity adapters). KW29-KW34: review of PR #151.
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -136,6 +137,10 @@ namespace NOPE.Tools.Tests
                     "RA31", "RA32", "RA33", "RA34", "RA35", "RA36", "RA37", "RA38",
                     "KM01", "KM02", "KM03", "KM04", "KM05", "KM06", "KM07", "KM08", "KM09", "KM10",
                     "AL01", "AL02", "AL03", "AL04", "AL05", "AL06", "AL07", "AL08", "AL09",
+                    "KW01", "KW02", "KW03", "KW04", "KW05", "KW06", "KW07", "KW08", "KW09", "KW10",
+                    "KW11", "KW12", "KW13", "KW14", "KW15", "KW16", "KW17", "KW18", "KW19", "KW20",
+                    "KW21", "KW22", "KW23", "KW24", "KW25", "KW26", "KW27", "KW28", "KW29", "KW30",
+                    "KW31", "KW32", "KW33", "KW34",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }

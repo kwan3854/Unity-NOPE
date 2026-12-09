@@ -7,9 +7,12 @@ namespace NOPE.Tools.ApiCoverage
     /// <summary>
     /// The build region of each line of a runtime source file: <see cref="None"/> (always compiled),
     /// <see cref="UniTask"/> (inside <c>#if NOPE_UNITASK</c>), <see cref="Awaitable"/> (inside
-    /// <c>#if NOPE_AWAITABLE</c>), or <see cref="Unity"/> (inside <c>#if UNITY_5_3_OR_NEWER</c>). The
-    /// runtime uses only these conditions, without <c>#else</c> and without nesting; anything else is
-    /// rejected, so that a new kind of region cannot be counted under a wrong name.
+    /// <c>#if NOPE_AWAITABLE</c>), or <see cref="Unity"/> (inside <c>#if UNITY_5_3_OR_NEWER</c>). The Unity
+    /// adapters (#147) add the conditions of Unity's built-in modules, which every measured build defines:
+    /// <c>#if NOPE_WEBREQUEST_SUPPORT</c> and <c>#if NOPE_JSONSERIALIZE_SUPPORT</c> are in the region none, and
+    /// <c>#if NOPE_WEBREQUEST_SUPPORT &amp;&amp; NOPE_UNITASK</c> / <c>&amp;&amp; NOPE_AWAITABLE</c> in the flavor's region.
+    /// Only the conditions in <see cref="Conditions"/> are known, without <c>#else</c> and without nesting;
+    /// anything else is rejected, so that a new kind of region cannot be counted under a wrong name.
     /// <see cref="Unity"/> regions are further restricted to <see cref="UnityRegionAllowedFiles"/> and
     /// may not declare <c>public</c> types or members because .NET API, coverage, and mutation gates do
     /// not compile <c>UNITY_5_3_OR_NEWER</c>.
@@ -22,6 +25,18 @@ namespace NOPE.Tools.ApiCoverage
         public const string Unity = "UNITY_5_3_OR_NEWER";
 
         public static readonly IReadOnlyList<string> All = new[] { None, UniTask, Awaitable, Unity };
+
+        /// <summary>Every known <c>#if</c> condition and the region of the lines it encloses.</summary>
+        public static readonly IReadOnlyDictionary<string, string> Conditions = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [UniTask] = UniTask,
+            [Awaitable] = Awaitable,
+            [Unity] = Unity,
+            ["NOPE_WEBREQUEST_SUPPORT"] = None,
+            ["NOPE_JSONSERIALIZE_SUPPORT"] = None,
+            ["NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK"] = UniTask,
+            ["NOPE_WEBREQUEST_SUPPORT && NOPE_AWAITABLE"] = Awaitable,
+        };
 
         /// <summary>
         /// Runtime source files (relative to <c>Packages/Unity-NOPE/Runtime/Core/</c>) that are allowed
@@ -41,12 +56,13 @@ namespace NOPE.Tools.ApiCoverage
             var lines = source.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
             var regions = new string[lines.Length];
             var current = None;
+            var open = false;
             for (var i = 0; i < lines.Length; i++)
             {
                 var line = lines[i].Trim();
                 if (line.StartsWith("#if", StringComparison.Ordinal) && (line.Length == 3 || char.IsWhiteSpace(line[3])))
                 {
-                    if (current != None) throw Unsupported(name, i, "a nested #if");
+                    if (open) throw Unsupported(name, i, "a nested #if");
                     var condition = WithoutComment(line.Substring(3));
                     if (condition == Unity && !IsUnityRegionAllowed(name))
                     {
@@ -56,20 +72,16 @@ namespace NOPE.Tools.ApiCoverage
                             "the condition '" + Unity + "' in an unlisted file (allowed: " + string.Join(", ", UnityRegionAllowedFiles) + ")");
                     }
 
-                    current = condition switch
-                    {
-                        UniTask => UniTask,
-                        Awaitable => Awaitable,
-                        Unity => Unity,
-                        _ => throw Unsupported(name, i, "the condition '" + condition + "'"),
-                    };
+                    if (!Conditions.TryGetValue(condition, out current)) throw Unsupported(name, i, "the condition '" + condition + "'");
+                    open = true;
                     regions[i] = current;
                 }
                 else if (line.StartsWith("#endif", StringComparison.Ordinal))
                 {
-                    if (current == None) throw Unsupported(name, i, "an #endif without #if");
+                    if (!open) throw Unsupported(name, i, "an #endif without #if");
                     regions[i] = current;
                     current = None;
+                    open = false;
                 }
                 else if (line.StartsWith("#else", StringComparison.Ordinal) || line.StartsWith("#elif", StringComparison.Ordinal))
                 {
@@ -88,7 +100,7 @@ namespace NOPE.Tools.ApiCoverage
                 }
             }
 
-            if (current != None) throw Unsupported(name, lines.Length - 1, "an #if without #endif");
+            if (open) throw Unsupported(name, lines.Length - 1, "an #if without #endif");
             return regions;
         }
 
@@ -118,7 +130,8 @@ namespace NOPE.Tools.ApiCoverage
         {
             return new NotSupportedException(
                 name + "(" + (index + 1) + "): " + what + " is not a build region this tool knows. "
-                + "Known: #if NOPE_UNITASK, #if NOPE_AWAITABLE and #if UNITY_5_3_OR_NEWER (allowlisted files only), not nested, without #else. Extend BuildRegions first.");
+                + "Known: #if " + string.Join(", #if ", Conditions.Keys) + " (#if " + Unity + " in allowlisted files only); "
+                + "not nested, without #else. Extend BuildRegions first.");
         }
     }
 }

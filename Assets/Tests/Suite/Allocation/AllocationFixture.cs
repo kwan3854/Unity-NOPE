@@ -18,11 +18,24 @@ namespace NOPE.Tests.Suite.Allocation
         public const string Awaitable = "Awaitable API, completed inputs";
         public const string AwaitablePending = "Awaitable API, pending inputs";
 
-        public static readonly IReadOnlyList<string> All = new[] { Sync, UniTask, UniTaskPending, Awaitable, AwaitablePending };
+        // The Unity adapters (#147) have tables of their own, split by the builds that compile them: every
+        // build has NopeError, only a build with the module defines (NOPE_WEBREQUEST_SUPPORT,
+        // NOPE_JSONSERIALIZE_SUPPORT) has NopeJson and NopeWebRequest, and each flavor its own requests.
+        // A .NET build rewrites every table it has cases for, so two builds must never write different rows
+        // into one table.
+        public const string AdapterError = "Unity adapters: NopeError";
+        public const string AdapterModules = "Unity adapters: NopeJson and ToResult";
+        public const string AdapterUniTask = "Unity adapters: UniTask requests";
+        public const string AdapterAwaitable = "Unity adapters: Awaitable requests";
+
+        public static readonly IReadOnlyList<string> All = new[]
+        {
+            Sync, UniTask, UniTaskPending, Awaitable, AwaitablePending, AdapterError, AdapterModules, AdapterUniTask, AdapterAwaitable,
+        };
 
         public static bool IsAwaitable(string section)
         {
-            return section == Awaitable || section == AwaitablePending;
+            return section == Awaitable || section == AwaitablePending || section == AdapterAwaitable;
         }
 
         /// <summary>The table of the pending inputs of an asynchronous table.</summary>

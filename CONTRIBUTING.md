@@ -53,7 +53,7 @@ Breaking changes are **never implemented first**. The process:
 
 ### Public API gate
 
-`dotnet build` compares the runtime's public API with `dotnet/api/{core,unitask,awaitable}/PublicAPI.*.txt` (one set per scripting define) and fails on any difference:
+`dotnet build` compares the runtime's public API with `dotnet/api/{core,modules,unitask,awaitable}/PublicAPI.*.txt` (one set per scripting define; `modules` is the set of the Unity adapters that needs a built-in module, `NOPE_WEBREQUEST_SUPPORT` / `NOPE_JSONSERIALIZE_SUPPORT`, but no flavor) and fails on any difference:
 
 - **New public API** → `RS0016`. Add the symbol to the matching `PublicAPI.Unshipped.txt`. The IDE quick fix, or `dotnet format analyzers NOPE.sln --diagnostics RS0016` run from `dotnet/` (so its `global.json` SDK pin applies), writes the line for you. The diff of that file is the API review.
 - **Removed or changed public API** → `RS0017`. This is a breaking change, so follow the process above. Do not edit `PublicAPI.Shipped.txt` to silence it.

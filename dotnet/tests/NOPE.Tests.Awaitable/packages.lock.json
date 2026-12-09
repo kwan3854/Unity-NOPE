@@ -143,10 +143,14 @@
       "NOPE.Runtime": {
         "type": "Project",
         "dependencies": {
-          "UnityEngine.AwaitableDouble": "[1.0.0, )"
+          "UnityEngine.AwaitableDouble": "[1.0.0, )",
+          "UnityEngine.ModuleDoubles": "[1.0.0, )"
         }
       },
       "unityengine.awaitabledouble": {
+        "type": "Project"
+      },
+      "unityengine.moduledoubles": {
         "type": "Project"
       }
     },
@@ -292,10 +296,14 @@
       "NOPE.Runtime": {
         "type": "Project",
         "dependencies": {
-          "UnityEngine.AwaitableDouble": "[1.0.0, )"
+          "UnityEngine.AwaitableDouble": "[1.0.0, )",
+          "UnityEngine.ModuleDoubles": "[1.0.0, )"
         }
       },
       "unityengine.awaitabledouble": {
+        "type": "Project"
+      },
+      "unityengine.moduledoubles": {
         "type": "Project"
       }
     }

@@ -68,9 +68,12 @@ namespace NOPE.Tools.Tests
             var members = Scan(NoNamespaces, NoNamespaces, true);
 
             // 84 members exist without defines and 122 are added by NOPE_UNITASK.
-            Assert.That(members.Count, Is.EqualTo(206));
-            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(84));
-            Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(122));
+            // The Unity adapters (#147) add 12 in the region none (NopeError 9, NopeJson 2, ToResult) and 3 with
+            // NOPE_UNITASK; the six members of the enum NopeErrorKind are constants, which are not listed.
+            Assert.That(members.Count, Is.EqualTo(206 + 15));
+            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(84 + 12));
+            Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(122 + 3));
+            Assert.That(members.Select(member => member.Name), Has.None.Contains("NopeErrorKind::"), "constants are not listed");
             Assert.That(members.Select(member => member.Name), Has.None.Contains("::.ctor"), "constructors are not listed");
             Assert.That(members.Where(member => member.File == null || !File.Exists(member.File)).Select(member => member.Name), Is.Empty, "every member has a source file");
         }

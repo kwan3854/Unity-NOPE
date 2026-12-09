@@ -76,6 +76,7 @@ from it. Written for #41, part of the epic #40.
 | 6 | [Feature candidates](06-feature-candidates.md) | What to add, defer and drop, ranked by value against cost; F-1 to F-21 |
 | 7 | [Benchmark methodology](07-benchmark-methodology.md) | Scenarios, runtimes, regression gates; B-1 to B-8 |
 | 8 | [Roadmap](08-roadmap.md) | Milestones 1.4.2, 1.5.0, 1.6.0, 2.0.0 and the differentiation track |
+| 9 | [Unity adapters](09-unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as `Result` (#147): error type, names, ownership, cancellation |
 | | `positioning.md` (PR #94) | Comparison with CSharpFunctionalExtensions (written under #45; lands when #94 merges) |
 | | [experiments/NopeAudit](experiments/NopeAudit/README.md) | Reproducible benchmarks and probes |
 

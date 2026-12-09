@@ -5,13 +5,23 @@
     "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.Chain_UniTask_SourceCompletesOnALaterFrame",
     "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.Continuation_UniTask_RunsOnTheThreadThatCompletesTheSource",
     "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.MaybeAlive_UniTask_DestroyIsDeferredUntilNextFrame",
-    "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.MaybeAlive_UniTask_OffMainThreadMatchesUnityNullCheckWithoutSwitchingThreads"
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskSmokeTests.MaybeAlive_UniTask_OffMainThreadMatchesUnityNullCheckWithoutSwitchingThreads",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskWebRequestSmokeTests.Failures_UniTask_ARefusedPortA404AndAnUndecodableBundle_AreConnectionProtocolAndDataProcessingErrors",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskWebRequestSmokeTests.GetBytes_UniTask_AnEmptyFileOrA204_IsAnEmptyArray",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskWebRequestSmokeTests.GetText_UniTask_AFileUrl_IsTheFilesText_AndJsonAfterAByteOrderMarkChainsWithFromJson",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskWebRequestSmokeTests.GetText_UniTask_CanceledInFlightFromABackgroundThread_AbortsOnTheMainThread_AndIsCanceled",
+    "NOPE.Tests.Suite.UnitySmoke.UniTaskWebRequestSmokeTests.Send_UniTask_AFileUrl_IsTheSameRequest_AndToResultDoesNotAllocate"
   ],
   "awaitable": [
     "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.Callback_Awaitable_RoundTripToABackgroundThreadAndBack",
     "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.Chain_Awaitable_SourceCompletesOnALaterFrame",
     "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.Continuation_Awaitable_RunsOnTheThreadThatCompletesTheSource",
     "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.MaybeAlive_Awaitable_DestroyIsDeferredUntilNextFrame",
-    "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.MaybeAlive_Awaitable_OffMainThreadMatchesUnityNullCheckWithoutSwitchingThreads"
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.MaybeAlive_Awaitable_OffMainThreadMatchesUnityNullCheckWithoutSwitchingThreads",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.Failures_Awaitable_ARefusedPortA404AndAnUndecodableBundle_AreConnectionProtocolAndDataProcessingErrors",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.GetBytes_Awaitable_AnEmptyFileOrA204_IsAnEmptyArray",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.GetText_Awaitable_AFileUrl_IsTheFilesText_AndJsonAfterAByteOrderMarkChainsWithFromJson",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.GetText_Awaitable_CanceledInFlightFromABackgroundThread_AbortsOnTheMainThread_AndIsCanceled",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.Send_Awaitable_AFileUrl_IsTheSameRequest_AndToResultDoesNotAllocate"
   ]
 }
