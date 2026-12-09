@@ -15,15 +15,18 @@ namespace NOPE.Tools.Measure
     ///   Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only TARGET] [--output FILE]
     ///
     /// coverage   Runs the tests of the target with coverlet and prints lines and branches, covered and
-    ///            total. With --runs, the covered counts are printed as a range over the runs.
+    ///            total. With --runs, each run's totals, then the union of the runs: a line or branch counts
+    ///            as covered when any run covered it (#139). The lines and branches that only some runs
+    ///            reached are listed with the number of runs that did.
     /// mutation   Runs Stryker.NET (pinned in dotnet/.config/dotnet-tools.json) and prints killed,
     ///            survived and uncovered mutants and the score. --survivors also lists every mutant that
     ///            no test noticed. --report summarizes an existing mutation-report.json instead of running.
     /// baseline   Runs everything for the targets unitask, awaitable and analyzers and writes
     ///            docs/testing/baseline.json. Coverage runs 20 times and mutation 3 times by default (--runs,
-    ///            --mutation-runs); a number that differs between the runs is written as a range. The CI gate
-    ///            compares the highest of its 5 coverage runs with the lowest of these 20, so the branches of
-    ///            the legacy tests that only some runs reach (#139) do not fail it.
+    ///            --mutation-runs). Coverage is the union of the runs, as above: a branch that only some runs
+    ///            take (#139) counts as covered, so the number does not depend on which run was best. A
+    ///            mutation number that differs between the runs is written as a range. The CI gate unites 5
+    ///            coverage runs and compares them with the union of these 20.
     ///            --reuse-mutation takes the Stryker reports of earlier runs from dotnet/artifacts/measure.
     ///            --only measures one of the three targets again and keeps the entries of the others as
     ///            they are in the file, with the runs and the configuration the file was written with.
@@ -123,22 +126,42 @@ namespace NOPE.Tools.Measure
         {
             if (target == Target.Kit) return Usage("coverage is measured for the targets unitask, awaitable and analyzers");
             var sources = SourceMap.Of(repository, target);
-            var results = new List<SortedDictionary<SourceKey, CoverageCount>>();
+            var union = new CoverageHits();
             for (var run = 1; run <= runs; run++)
             {
                 var directory = Path.Combine(Artifacts(repository), "coverage-" + target.Name + "-" + tests + "-" + configuration + "-" + run.ToString(CultureInfo.InvariantCulture));
                 if (run == 1) Console.WriteLine("in dotnet: dotnet " + string.Join(" ", Coverage.Command(target, configuration, filter, directory).Select(Quote)));
-                results.Add(Coverage.Read(Coverage.Run(repository, target, configuration, filter, directory), sources));
-                var total = Coverage.Sum(results[results.Count - 1].Values);
+                var hits = Coverage.ReadRun(Coverage.Run(repository, target, configuration, filter, directory), sources);
+                var total = Coverage.Sum(hits.Counts(sources).Values);
                 Console.WriteLine(
                     "run " + run.ToString(CultureInfo.InvariantCulture) + ": " + total.LinesCovered + " of " + total.Lines + " lines, "
                     + total.BranchesCovered + " of " + total.Branches + " branches");
+                union.UnionWith(hits);
             }
 
             Console.WriteLine();
-            Console.WriteLine(target.Name + " build, " + tests + " tests, " + configuration + ", " + runs.ToString(CultureInfo.InvariantCulture) + " run(s); files in " + target.SourceRoot);
-            Coverage.Print(results, Console.Out);
+            Console.WriteLine(
+                target.Name + " build, " + tests + " tests, " + configuration + ", " + (runs == 1 ? "1 run" : "the union of " + runs.ToString(CultureInfo.InvariantCulture) + " runs")
+                + "; files in " + target.SourceRoot);
+            Coverage.Print(new[] { union.Counts(sources) }, Console.Out);
+            PrintPartial(union, sources);
             return 0;
+        }
+
+        /// <summary>Lists what only some of the runs reached: what makes a single run's numbers vary (#139).</summary>
+        private static void PrintPartial(CoverageHits union, SourceMap sources)
+        {
+            if (union.Runs < 2) return;
+            var partial = union.Partial(sources);
+            Console.WriteLine();
+            Console.WriteLine(
+                partial.Count == 0
+                    ? "Every run reached the same lines and branches."
+                    : "Reached by only some of the " + union.Runs.ToString(CultureInfo.InvariantCulture) + " runs (counted as covered):");
+            foreach (var line in partial)
+            {
+                Console.WriteLine("  " + line);
+            }
         }
 
         private static int MutationCommand(string repository, Target target, string tests, string filter, bool survivors, string reportPath)
@@ -195,11 +218,15 @@ namespace NOPE.Tools.Measure
                 }
 
                 Console.WriteLine("== " + target.Name + ": coverage, " + runs.ToString(CultureInfo.InvariantCulture) + " run(s) ==");
+                var union = new CoverageHits();
                 for (var run = 1; run <= runs; run++)
                 {
                     var directory = Path.Combine(Artifacts(repository), "coverage-" + target.Name + "-suite-" + configuration + "-" + run.ToString(CultureInfo.InvariantCulture));
-                    baseline.AddCoverage(target, Coverage.Read(Coverage.Run(repository, target, configuration, filter, directory), sources));
+                    union.UnionWith(Coverage.ReadRun(Coverage.Run(repository, target, configuration, filter, directory), sources));
                 }
+
+                baseline.AddCoverage(target, union.Counts(sources));
+                PrintPartial(union, sources);
 
                 Console.WriteLine("== " + target.Name + ": mutation, " + mutationRuns.ToString(CultureInfo.InvariantCulture) + " run(s) ==");
                 for (var run = 1; run <= mutationRuns; run++)

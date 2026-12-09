@@ -187,7 +187,11 @@ jobs:
     # check leaves every open PR waiting for a context that never reports.
     name: Suite gates
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 40 minutes: 2.6 times the p90 of the job (15.2 minutes; median 12.7, max 16.1) over the 11 jobs of 2026-12-09 that
+    # measured all three targets (#171). The same work took from 11.0 minutes to more than 20 (#167, cancelled at the old
+    # limit of 20), depending on the runner. Test execution makes the time (five coverlet runs and one Stryker run per
+    # target; the analyzers, about half of it), not the builds.
+    timeout-minutes: 40
     permissions:
       contents: read
       issues: read # gate 8 asks whether the issue a skipped test names is open
@@ -265,8 +269,8 @@ jobs:
         run: python3 -B ../.github/scripts/suite_gates_scope.py --base HEAD^1 --event "$GITHUB_EVENT_NAME" --github-output "$GITHUB_OUTPUT"
       - name: Measure mutation score and coverage (Stryker.NET once, coverlet five times, both builds)
         id: measure
-        # Branch coverage of asynchronous code can vary between runs (#139; Maybe Select / SelectMany did until #70):
-        # the gate takes the highest of five runs, the baseline holds the lowest of its twenty.
+        # Branch coverage of asynchronous code can vary between runs (#139; Maybe Select / SelectMany did until #70): a line
+        # or branch counts as covered when any of the five runs covered it, and the baseline is the union of its twenty.
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outputs.measure == 'true' }}
         run: |
           rm -rf artifacts/suite-gates
