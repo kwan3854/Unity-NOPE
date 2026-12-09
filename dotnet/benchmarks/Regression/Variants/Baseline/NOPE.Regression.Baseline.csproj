@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The baseline: the package sources of the last release, the tag that ../../baseline.json names. They are not in
+    the working tree: `python3 ../../tools/regression.py fetch-baseline` extracts them from the tag into obj/source/
+    (git archive; with a shallow checkout it fetches the tag first) and writes obj/source/SOURCE. See ../Variant.targets.
+  -->
+  <PropertyGroup>
+    <NopeVariant>Baseline</NopeVariant>
+    <NopeBaselineSource>$(MSBuildProjectDirectory)/obj/source/</NopeBaselineSource>
+    <NopeVariantRuntimeDir>$(NopeBaselineSource)Packages/Unity-NOPE/Runtime/</NopeVariantRuntimeDir>
+    <NopeVariantSource Condition="Exists('$(NopeBaselineSource)SOURCE')">$([System.IO.File]::ReadAllText('$(NopeBaselineSource)SOURCE').Trim())</NopeVariantSource>
+    <NopeVariantSource Condition="'$(NopeVariantSource)' == ''">missing</NopeVariantSource>
+    <!--
+      The analyzers and warnings-as-errors stay on, as everywhere in dotnet/ (the Ratchet check guards them).
+      fetch-baseline marks the released sources as generated code (obj/source/.editorconfig), so an analyzer rule
+      added after the release does not judge them; a compiler warning would, and would show here first.
+    -->
+  </PropertyGroup>
+  <Import Project="../Variant.targets" />
+</Project>

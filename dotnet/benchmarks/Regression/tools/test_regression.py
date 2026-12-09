@@ -1,0 +1,1197 @@
+#!/usr/bin/env python3
+"""Tests of regression.py: the documented orders, the B-4 statistic, the gates and baseline.json (#97).
+
+Run: python3 -B dotnet/benchmarks/Regression/tools/test_regression.py
+Standard library only; nothing here starts dotnet.
+"""
+import argparse
+import contextlib
+import copy
+import glob
+import io
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import regression as R  # noqa: E402
+
+RUNTIME = {"name": "CoreCLR", "description": ".NET 9.0.0", "framework": ".NETCoreApp,Version=v9.0", "os": "Linux 6.8: x",
+           "arch": "X64", "processors": 4, "gc": "workstation, Batch", "tiered_compilation": "default",
+           "tiered_pgo": "default", "ready_to_run": "default", "configuration": "Release"}
+COMMIT = "55ad50b07d69b83824b474239301ae9e544ac1bc"
+BASELINE_SOURCE = "v1.6.0 (55ad50b07d69)"
+
+# id, kind, zero_allocation, checksum, bytes in 64 calls
+CATALOGUE = [
+    ("S1.100", "sync", True, 655250, 0),
+    ("S4", "sync", False, 80174, 64 * 160),
+    ("A4", "async", False, 5509, 64 * 98),
+    ("X1", "exceptional", False, -400, 64 * 100 * 568),
+]
+OPS = {"S1.100": 1000, "S4": 1, "A4": 1, "X1": 100}
+DEFINES = {"A4": ["NOPE_UNITASK"]}
+
+
+def quiet(fn, *args):
+    """fn(*args) without its output: an ::error line in a passing self-test would annotate the CI job."""
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        return fn(*args)
+
+
+def expected_catalogue():
+    out = {}
+    for sid, kind, zero, _, _ in CATALOGUE:
+        out[sid] = {"kind": kind, "ops": OPS[sid], "zero_allocation": zero}
+        if sid in DEFINES:
+            out[sid]["defines"] = DEFINES[sid]
+    return out
+
+
+def cfg(**extra):
+    c = {"release": "v1.6.0", "commit": COMMIT, "catalogue": expected_catalogue(), "allocation_ceilings": [],
+         "allocation_increases": [], "declared": []}
+    c.update(extra)
+    return c
+
+
+def verify_file(role, variant, source, overrides=None, drop=()):
+    rows = []
+    for sid, kind, zero, checksum, nbytes in CATALOGUE:
+        if sid in drop:
+            continue
+        row = {"id": sid, "name": sid + " scenario", "kind": kind, "ops": OPS[sid], "zero_allocation": zero,
+               "checksum": checksum, "checksum_stable": True, "alloc_bytes": nbytes, "alloc_bytes_again": nbytes,
+               "alloc_calls": 64, "alloc_b_op": nbytes / (64 * OPS[sid])}
+        row.update((overrides or {}).get(sid, {}))
+        rows.append(row)
+    return {"schema": 1, "mode": "verify", "runtime": RUNTIME, "role": role, "variant": variant, "source": source,
+            "rows": rows}
+
+
+def iso_row(role, sid, median, lo=None, hi=None, variant=None, **extra):
+    row = {"role": role, "variant": variant or role.title(), "id": sid, "median_ns": median, "min_ns": median,
+           "mean_ns": median, "ci_lower_ns": median - 0.1 if lo is None else lo,
+           "ci_upper_ns": median + 0.1 if hi is None else hi, "iterations": 30, "launch_medians_ns": [median] * 3}
+    row.update(extra)
+    return row
+
+
+class Run:
+    """A run directory as regression.py run writes it, with times chosen by the test."""
+
+    def __init__(self, test, aa=False, passes=3):
+        self.dir = tempfile.mkdtemp(prefix="regression-test-")
+        test.addCleanup(shutil.rmtree, self.dir)
+        self.aa = aa
+        self.passes = passes
+        self.verify = {"baseline": verify_file("baseline", "Baseline", BASELINE_SOURCE),
+                       "candidate": verify_file("candidate", "Baseline" if aa else "Candidate",
+                                                BASELINE_SOURCE if aa else "working tree")}
+        # time_ns[(order, vorder, role, pass)][id]
+        self.times = {}
+        self.isolated = None
+        self.env = {}
+
+    def time(self, sid, role, ns, order=None, vorder=None, passno=None):
+        for o, v, r, p in self.cells():
+            if r == role and order in (None, o) and vorder in (None, v) and passno in (None, p):
+                self.times.setdefault((o, v, r, p), {})[sid] = ns
+
+    def cells(self):
+        for p, o, v, r in R.mixed_plan(self.passes):
+            yield o, v, r, p
+
+    def path(self, name):
+        return os.path.join(self.dir, name)
+
+    def dump(self, name, data):
+        with open(self.path(name), "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+
+    def edit(self, name, change):
+        with open(self.path(name), encoding="utf-8") as fh:
+            data = json.load(fh)
+        change(data)
+        self.dump(name, data)
+
+    def write(self):
+        env = {"schema": 2, "framework": "net9.0", "aa": self.aa, "passes": self.passes, "quick": False, "event": "local",
+               "modes": {"verify": "done", "mixed": "done" if self.passes else "skipped",
+                         "isolated": "skipped" if self.isolated is None else "done"},
+               "isolated_scenarios": list(dict.fromkeys(r["id"] for r in self.isolated)) if self.isolated else None,
+               "machine": {"cpu": "Test CPU", "cores": 4, "os": "Linux", "host": "local", "ci": False},
+               "candidate_commit": "c" * 40, "candidate_describe": "c test", "candidate_head": None,
+               "candidate_changes": False, "release": "v1.6.0", "release_commit": COMMIT, "durations_s": {}, "github": {}}
+        env.update(self.env)
+        self.dump("environment.json", env)
+        for role, data in self.verify.items():
+            self.dump("verify-{}.json".format(role), data)
+        for (o, v, r, p) in self.cells():
+            rows = []
+            for row in self.verify[r]["rows"] + [{"id": "calibration", "kind": "sync", "checksum": 7}]:
+                if row["kind"] == "exceptional":
+                    continue
+                sid = row["id"]
+                ns = self.times.get((o, v, r, p), {}).get(sid, 10.0)
+                rows.append({"id": sid, "name": sid, "kind": row["kind"], "ops": OPS.get(sid, 1000),
+                             "zero_allocation": True, "checksum": row["checksum"], "median_ns": ns, "min_ns": ns,
+                             "p90_ns": ns, "calls_per_round": 100})
+            self.dump(R.mixed_name(p, o, v, r),
+                      {"schema": 1, "mode": "mixed", "runtime": RUNTIME, "role": r,
+                       "variant": self.verify[r]["variant"], "source": self.verify[r]["source"], "order": o,
+                       "variant_order": v, "pass": p, "rows": rows})
+        if self.isolated is not None:
+            self.dump("isolated.json", {"schema": 1, "mode": "isolated", "runtime": RUNTIME, "bdn_job": "ci",
+                                        "rows": self.isolated})
+        return self.dir
+
+
+def analyse(test, run, config=None, event=None):
+    return R.analyse(run.write(), config or cfg(), event)
+
+
+def by_id(a):
+    return {s["id"]: s for s in a["scenarios"]}
+
+
+class OrderTests(unittest.TestCase):
+    def test_mixed_plan_is_the_documented_order(self):
+        plan = list(R.mixed_plan(2))
+        self.assertEqual(len(plan), 16)
+        self.assertEqual(plan[:8], [
+            (1, "catalogue", "baseline-first", "baseline"), (1, "catalogue", "baseline-first", "candidate"),
+            (1, "catalogue", "candidate-first", "candidate"), (1, "catalogue", "candidate-first", "baseline"),
+            (1, "reversed", "baseline-first", "baseline"), (1, "reversed", "baseline-first", "candidate"),
+            (1, "reversed", "candidate-first", "candidate"), (1, "reversed", "candidate-first", "baseline")])
+        self.assertEqual([p[1:] for p in plan[8:]], [p[1:] for p in plan[:8]])
+        self.assertEqual({p[0] for p in plan[8:]}, {2})
+
+
+class B4Tests(unittest.TestCase):
+    @staticmethod
+    def cells(values):
+        """values: {(order, vorder): (baseline, candidate)}"""
+        out = {}
+        for (o, v), (b, c) in values.items():
+            out[(o, v, "baseline")] = b
+            out[(o, v, "candidate")] = c
+        return out
+
+    def test_geometric_mean_over_variant_orders_and_the_worse_scenario_order(self):
+        stat = R.b4(self.cells({("catalogue", "baseline-first"): (10.0, 11.0),
+                                ("catalogue", "candidate-first"): (10.0, 9.0),
+                                ("reversed", "baseline-first"): (10.0, 10.5),
+                                ("reversed", "candidate-first"): (10.0, 10.5)}))
+        self.assertAlmostEqual(stat["orders"]["catalogue"]["ratio"], math.sqrt(1.1 * 0.9))
+        self.assertAlmostEqual(stat["orders"]["reversed"]["ratio"], 1.05)
+        self.assertEqual(stat["worse_order"], "reversed")
+        self.assertAlmostEqual(stat["statistic"], 1.05)
+        self.assertAlmostEqual(stat["delta_ns"], 0.5)
+
+    def test_a_missing_cell_gives_no_statistic(self):
+        values = {("catalogue", "baseline-first"): (10.0, 11.0), ("catalogue", "candidate-first"): (10.0, 9.0),
+                  ("reversed", "baseline-first"): (10.0, 10.5)}
+        self.assertIsNone(R.b4(self.cells(values)))
+
+    def test_slower_needs_both_thresholds(self):
+        self.assertTrue(R.slower(1.06, 0.6))
+        self.assertFalse(R.slower(1.06, 0.4))  # 6% of a 7 ns pipeline: below 0.5 ns
+        self.assertFalse(R.slower(1.05, 5.0))  # exactly 5%: not above it
+        self.assertFalse(R.slower(None, 5.0))
+
+
+class GateTests(unittest.TestCase):
+    def test_identical_variants_pass(self):
+        a = analyse(self, Run(self))
+        self.assertEqual(a["blocking"], [])
+        self.assertEqual(a["warnings"], [])
+        verdicts = {s["id"]: s["allocation"]["verdict"] for s in a["scenarios"]}
+        self.assertEqual(verdicts, {"S1.100": "ok", "S4": "ok", "A4": "ok", "X1": "ok"})
+        self.assertAlmostEqual(a["scenarios"][0]["mixed"]["statistic"], 1.0)
+        self.assertAlmostEqual(a["calibration"]["statistic"], 1.0)
+        text = R.markdown(a)
+        self.assertIn("Blocking gates: passed", text)
+        self.assertIn("Marked slower: none.", text)
+
+    def test_mixed_takes_the_median_over_passes(self):
+        # One process per cell in a rare JIT state (here: twice as fast) must not move the statistic.
+        run = Run(self, passes=3)
+        run.time("S1.100", "baseline", 5.0, order="reversed", vorder="candidate-first", passno=2)
+        run.time("S1.100", "candidate", 20.0, order="catalogue", vorder="baseline-first", passno=1)
+        a = analyse(self, run)
+        self.assertAlmostEqual(a["scenarios"][0]["mixed"]["statistic"], 1.0)
+        run = Run(self, passes=3)
+        run.time("S1.100", "candidate", 11.0, passno=1)
+        run.time("S1.100", "candidate", 11.0, passno=3)
+        self.assertAlmostEqual(analyse(self, run)["scenarios"][0]["mixed"]["statistic"], 1.1)
+
+    def test_slower_scenario_is_marked_but_does_not_block(self):
+        run = Run(self)
+        run.time("S4", "candidate", 12.0)
+        a = analyse(self, run)
+        self.assertTrue(by_id(a)["S4"]["mixed"]["slower"])
+        self.assertEqual(a["blocking"], [])
+        self.assertIn("Marked slower: S4.", R.markdown(a))
+
+    def test_checksum_mismatch_blocks(self):
+        run = Run(self)
+        run.verify["candidate"] = verify_file("candidate", "Candidate", "working tree", {"S4": {"checksum": 1}})
+        a = analyse(self, run)
+        self.assertTrue(any(b.startswith("S4: checksum mismatch") for b in a["blocking"]), a["blocking"])
+
+    def test_checksum_mismatch_in_a_mixed_process_blocks(self):
+        run = Run(self)
+        run.write()
+
+        def bump(data):
+            data["rows"][0]["checksum"] += 1
+        run.edit("mixed-reversed-candidate-first-p2-candidate.json", bump)
+        a = R.analyse(run.dir, cfg())
+        self.assertTrue(any(b.startswith("S1.100: checksum mismatch") for b in a["blocking"]), a["blocking"])
+
+    def test_an_unstable_checksum_blocks(self):
+        run = Run(self)
+        run.verify["baseline"] = verify_file("baseline", "Baseline", BASELINE_SOURCE, {"A4": {"checksum_stable": False}})
+        a = analyse(self, run)
+        self.assertTrue(any(b.startswith("A4: checksum mismatch") for b in a["blocking"]), a["blocking"])
+
+    def test_any_byte_in_a_zero_allocation_scenario_blocks(self):
+        run = Run(self)
+        run.verify["candidate"] = verify_file("candidate", "Candidate", "working tree",
+                                              {"S1.100": {"alloc_bytes": 24, "alloc_bytes_again": 24}})
+        a = analyse(self, run)
+        self.assertTrue(any("S1.100: zero-allocation scenario allocates" in b for b in a["blocking"]), a["blocking"])
+        self.assertIn("**fail**", R.markdown(a))
+
+    def test_a_zero_allocation_scenario_that_the_baseline_breaks_is_a_catalogue_error(self):
+        run = Run(self)
+        run.verify["baseline"] = verify_file("baseline", "Baseline", BASELINE_SOURCE,
+                                             {"S1.100": {"alloc_bytes": 64, "alloc_bytes_again": 64}})
+        a = analyse(self, run)
+        self.assertTrue(any("the catalogue is wrong" in b for b in a["blocking"]), a["blocking"])
+
+    def test_an_allocation_increase_without_a_record_blocks(self):
+        run = Run(self)
+        run.verify["candidate"] = verify_file("candidate", "Candidate", "working tree",
+                                              {"S4": {"alloc_bytes": 64 * 184, "alloc_bytes_again": 64 * 184}})
+        a = analyse(self, run)
+        self.assertTrue(any(b.startswith("S4: allocates 184.000 B/op, 24.000 more") for b in a["blocking"]),
+                        a["blocking"])
+
+    def test_a_recorded_increase_passes_up_to_its_bytes(self):
+        record = {"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 184, "reason": "a cached delegate", "issue": 97}
+        for measured, blocks in ((184, False), (192, True)):
+            with self.subTest(measured=measured):
+                run = Run(self)
+                run.verify["candidate"] = verify_file("candidate", "Candidate", "working tree",
+                                                      {"S4": {"alloc_bytes": 64 * measured,
+                                                              "alloc_bytes_again": 64 * measured}})
+                a = analyse(self, run, cfg(allocation_increases=[record]))
+                self.assertEqual(bool(a["blocking"]), blocks, a["blocking"])
+                self.assertEqual(by_id(a)["S4"]["allocation"]["verdict"], "fail" if blocks else "recorded")
+
+    def test_a_record_for_the_other_framework_does_not_count(self):
+        record = {"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 184, "reason": "net8.0 only", "issue": 97,
+                  "framework": "net8.0"}
+        run = Run(self)
+        run.verify["candidate"] = verify_file("candidate", "Candidate", "working tree",
+                                              {"S4": {"alloc_bytes": 64 * 184, "alloc_bytes_again": 64 * 184}})
+        a = analyse(self, run, cfg(allocation_increases=[record]))
+        self.assertTrue(a["blocking"])
+
+    def test_less_allocation_passes(self):
+        run = Run(self)
+        run.verify["candidate"] = verify_file("candidate", "Candidate", "working tree",
+                                              {"S4": {"alloc_bytes": 0, "alloc_bytes_again": 0}})
+        a = analyse(self, run)
+        self.assertEqual(a["blocking"], [])
+        self.assertEqual(by_id(a)["S4"]["allocation"]["verdict"], "less")
+
+    def test_a_baseline_from_another_release_or_commit_blocks(self):
+        for source in ("v1.5.0 (0123456789ab)", "v1.6.0 (0123456789ab)", "v1.6.0"):
+            with self.subTest(source=source):
+                run = Run(self)
+                run.verify["baseline"]["source"] = source
+                a = analyse(self, run)
+                self.assertTrue(any("run fetch-baseline again" in b for b in a["blocking"]), a["blocking"])
+
+    def test_an_aa_run_gives_both_roles_the_same_variant(self):
+        a = analyse(self, Run(self, aa=True))
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(a["aa"])
+        self.assertIn("A/A", a["environment"]["line"])
+        run = Run(self, aa=True)
+        run.verify["candidate"]["variant"] = "Candidate"
+        self.assertTrue(analyse(self, run)["blocking"])
+
+    def test_isolated_marks_only_when_the_intervals_are_disjoint(self):
+        for (b, c), marked in ((((10.0, 9.9, 10.1), (11.0, 10.9, 11.1)), True),
+                               (((10.0, 9.0, 11.0), (11.0, 10.5, 11.5)), False)):
+            with self.subTest(b=b, c=c):
+                run = Run(self)
+                run.isolated = [iso_row("baseline", "S4", *b), iso_row("candidate", "S4", *c)]
+                s4 = by_id(analyse(self, run))["S4"]
+                self.assertAlmostEqual(s4["isolated"]["ratio"], 1.1)
+                self.assertEqual(s4["isolated"]["slower"], marked)
+
+    def test_many_call_site_scenarios_are_not_marked_in_isolated_mode(self):
+        global CATALOGUE
+        saved = CATALOGUE
+        CATALOGUE = saved + [("M2.class", "sync", True, 81770, 0)]
+        OPS["M2.class"] = 1000
+        try:
+            run = Run(self)
+            run.isolated = [iso_row("baseline", "M2.class", 20.0), iso_row("candidate", "M2.class", 47.0),
+                            iso_row("baseline", "S4", 10.0), iso_row("candidate", "S4", 12.0)]
+            a = analyse(self, run)
+        finally:
+            CATALOGUE = saved
+        by = by_id(a)
+        self.assertFalse(by["M2.class"]["isolated"]["slower"])
+        self.assertEqual(by["M2.class"]["isolated"]["gated_by"], "mixed")
+        self.assertTrue(by["S4"]["isolated"]["slower"])
+        floor = R.noise_floor([json.loads(json.dumps(a))])["net9.0"]
+        self.assertEqual(floor["isolated_many_call_sites_range"], [2.35, 2.35])
+        self.assertEqual(floor["isolated_range"], [1.2, 1.2])
+
+    def test_exceptional_scenarios_are_reported_apart(self):
+        a = analyse(self, Run(self))
+        self.assertNotIn("mixed", by_id(a)["X1"])
+        self.assertIn("Reported separately", R.markdown(a))
+
+    def test_the_tables_are_json(self):
+        a = analyse(self, Run(self))
+        again = json.loads(json.dumps(a, allow_nan=False))
+        self.assertEqual(again["schema"], 2)
+        self.assertEqual(again["environment"]["framework"], "net9.0")
+        self.assertIn("candidate_commit", again["environment"])
+
+
+class CatalogueTests(unittest.TestCase):
+    """Item 2 of the review round on #178 (Opus B1, Neon 2): the measured catalogue must be baseline.json's."""
+
+    def blocking(self, change):
+        run = Run(self)
+        for role in R.ROLES:
+            change(run.verify[role])
+        return analyse(self, run)["blocking"]
+
+    def test_a_scenario_removed_from_both_variants_blocks(self):
+        def drop(v):
+            v["rows"] = [r for r in v["rows"] if r["id"] != "S4"]
+        b = self.blocking(drop)
+        self.assertTrue(any("lacks S4 of baseline.json's catalogue" in x for x in b), b)
+
+    def test_a_lost_define_drops_the_async_scenarios_and_blocks(self):
+        def drop(v):
+            v["rows"] = [r for r in v["rows"] if r["kind"] != "async"]
+        b = self.blocking(drop)
+        self.assertTrue(any("lacks A4" in x and "NOPE_UNITASK" in x for x in b), b)
+
+    def test_a_renamed_scenario_blocks(self):
+        def rename(v):
+            v["rows"][1]["id"] = "S4.renamed"
+        b = self.blocking(rename)
+        self.assertTrue(any("lacks S4 " in x for x in b), b)
+        self.assertTrue(any("has S4.renamed, which baseline.json's catalogue does not list" in x for x in b), b)
+
+    def test_a_scenario_added_without_its_entry_blocks(self):
+        def add(v):
+            v["rows"].append(dict(v["rows"][0], id="S8"))
+        b = self.blocking(add)
+        self.assertTrue(any("has S8" in x for x in b), b)
+
+    def test_a_repeated_scenario_blocks(self):
+        # Neon: a failing S1.100 row ahead of a passing one passed when the rows went through a dict.
+        def repeat(v):
+            v["rows"].insert(0, dict(v["rows"][0], alloc_bytes=9999, alloc_bytes_again=9999))
+        b = self.blocking(repeat)
+        self.assertTrue(any("S1.100 more than once" in x for x in b), b)
+
+    def test_an_empty_catalogue_blocks(self):
+        def empty(v):
+            v["rows"] = []
+        b = self.blocking(empty)
+        self.assertTrue(any("catalogue is empty" in x for x in b), b)
+        self.assertFalse(any("passed" in x for x in b))
+
+    def test_a_cleared_zero_allocation_flag_blocks(self):
+        def clear(v):
+            v["rows"][0]["zero_allocation"] = False
+        b = self.blocking(clear)
+        self.assertTrue(any("S1.100: 'zero_allocation' is false" in x for x in b), b)
+
+    def test_a_changed_kind_ops_or_order_blocks(self):
+        def kind(v):
+            v["rows"][1]["kind"] = "exceptional"
+
+        def ops(v):
+            v["rows"][1]["ops"] = 2
+
+        def order(v):
+            v["rows"][0], v["rows"][1] = v["rows"][1], v["rows"][0]
+        self.assertTrue(any("S4: 'kind'" in x for x in self.blocking(kind)))
+        self.assertTrue(any("S4: 'ops'" in x for x in self.blocking(ops)))
+        self.assertTrue(any("order differs" in x for x in self.blocking(order)))
+
+    def test_one_variant_without_a_scenario_blocks(self):
+        run = Run(self)
+        run.verify["candidate"] = verify_file("candidate", "Candidate", "working tree", drop=("S4",))
+        b = analyse(self, run)["blocking"]
+        self.assertTrue(any("the candidate variant lacks S4" in x for x in b), b)
+
+
+class FailClosedTests(unittest.TestCase):
+    """Item 3 (Neon 3, Opus N5): every input of the gates is checked; a bad one is a GateError, never a pass."""
+
+    def assertCannotJudge(self, run, message, config=None):
+        with self.assertRaises(R.GateError) as caught:
+            R.analyse(run.dir, config or cfg())
+        self.assertIn(message, str(caught.exception))
+        return str(caught.exception)
+
+    def written(self, **kwargs):
+        run = Run(self, **kwargs)
+        run.write()
+        return run
+
+    def test_a_missing_mixed_file_with_three_passes(self):
+        run = self.written(passes=3)
+        os.remove(run.path("mixed-reversed-candidate-first-p3-baseline.json"))
+        self.assertCannotJudge(run, "mixed-reversed-candidate-first-p3-baseline.json is missing")
+
+    def test_every_mixed_file_missing(self):
+        run = self.written()
+        for name in os.listdir(run.dir):
+            if name.startswith("mixed-"):
+                os.remove(run.path(name))
+        self.assertCannotJudge(run, "is missing: environment.json says 3 pass(es)")
+
+    def test_a_stray_mixed_file(self):
+        run = self.written(passes=1)
+        shutil.copy(run.path("mixed-catalogue-baseline-first-p1-baseline.json"),
+                    run.path("mixed-catalogue-baseline-first-p2-baseline.json"))
+        self.assertCannotJudge(run, "not a process of the documented plan")
+
+    def test_a_mixed_file_of_another_process(self):
+        run = self.written(passes=1)
+        run.edit("mixed-catalogue-baseline-first-p1-candidate.json", lambda d: d.update(variant="Baseline"))
+        self.assertCannotJudge(run, "'variant' is 'Baseline'")
+
+    def test_mixed_mode_that_failed_or_did_not_finish(self):
+        for state in ("failed", "pending"):
+            with self.subTest(state=state):
+                run = Run(self)
+                run.env["modes"] = {"verify": "done", "mixed": state, "isolated": "pending"}
+                run.write()
+                self.assertCannotJudge(run, "mixed mode did not finish ({})".format(state))
+
+    def test_verify_mode_that_failed_or_a_missing_verify_file(self):
+        run = Run(self)
+        run.env["modes"] = {"verify": "failed", "mixed": "pending", "isolated": "pending"}
+        run.write()
+        self.assertCannotJudge(run, "verify mode did not finish (failed)")
+        run = self.written()
+        os.remove(run.path("verify-candidate.json"))
+        self.assertCannotJudge(run, "no verify-candidate.json")
+
+    def test_a_missing_isolated_file_when_the_mode_finished(self):
+        run = Run(self)
+        run.isolated = [iso_row("baseline", "S4", 10.0), iso_row("candidate", "S4", 10.0)]
+        run.write()
+        os.remove(run.path("isolated.json"))
+        self.assertCannotJudge(run, "isolated.json is missing, although environment.json says isolated mode finished")
+
+    def test_an_isolated_file_without_a_case(self):
+        run = Run(self)
+        run.isolated = [iso_row("baseline", "S4", 10.0), iso_row("candidate", "S4", 10.0)]
+        run.env["isolated_scenarios"] = ["S4", "A4"]
+        run.write()
+        self.assertCannotJudge(run, "isolated.json lacks A4 (baseline), A4 (candidate)")
+
+    def test_isolated_mode_that_did_not_finish(self):
+        run = Run(self)
+        run.env["modes"] = {"verify": "done", "mixed": "done", "isolated": "pending"}
+        run.write()
+        self.assertCannotJudge(run, "isolated mode did not finish (pending)")
+
+    def test_the_not_counted_sentinel_and_other_byte_counts(self):
+        for value in (-1, 1.5, "64", None, True):
+            for key in ("alloc_bytes", "alloc_bytes_again"):
+                with self.subTest(key=key, value=value):
+                    run = Run(self)
+                    run.verify["candidate"] = verify_file("candidate", "Candidate", "working tree", {"S1.100": {key: value}})
+                    run.write()
+                    self.assertCannotJudge(run, "'{}' is {!r}, which is not a byte count".format(key, value))
+
+    def test_zero_or_missing_calls_and_ops(self):
+        for key, value in (("alloc_calls", 0), ("alloc_calls", -64), ("ops", 0), ("ops", None)):
+            with self.subTest(key=key, value=value):
+                run = Run(self)
+                run.verify["baseline"] = verify_file("baseline", "Baseline", BASELINE_SOURCE, {"S4": {key: value}})
+                run.write()
+                self.assertCannotJudge(run, "'{}' is {!r}".format(key, value))
+
+    def test_non_finite_numbers_in_a_file(self):
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(constant=constant):
+                run = self.written()
+                name = run.path("mixed-catalogue-baseline-first-p1-baseline.json")
+                with open(name, encoding="utf-8") as fh:
+                    text = fh.read()
+                with open(name, "w", encoding="utf-8") as fh:
+                    fh.write(text.replace('"median_ns": 10.0', '"median_ns": ' + constant, 1))
+                self.assertCannotJudge(run, "is not a number (JSON has no NaN or Infinity)")
+
+    def test_zero_or_null_timings(self):
+        for value in (0, 0.0, -1.0, None, "10"):
+            with self.subTest(value=value):
+                run = self.written(passes=1)
+                run.edit("mixed-reversed-candidate-first-p1-candidate.json",
+                         lambda d: d["rows"][0].update(median_ns=value))
+                self.assertCannotJudge(run, "'median_ns' is {!r}, which is not a time".format(value))
+        for key, value in (("median_ns", None), ("median_ns", 0), ("ci_lower_ns", None), ("launch_medians_ns", [])):
+            with self.subTest(key=key, value=value):
+                run = Run(self)
+                run.isolated = [iso_row("baseline", "S4", 10.0), iso_row("candidate", "S4", 10.0, **{key: value})]
+                run.write()
+                self.assertCannotJudge(run, "'{}' is {!r}".format(key, value))
+
+    def test_a_repeated_key(self):
+        run = self.written()
+        with open(run.path("verify-baseline.json"), encoding="utf-8") as fh:
+            text = fh.read()
+        with open(run.path("verify-baseline.json"), "w", encoding="utf-8") as fh:
+            fh.write(text.replace('"alloc_calls": 64', '"alloc_calls": 64, "alloc_calls": 1', 1))
+        self.assertCannotJudge(run, "the key 'alloc_calls' appears twice")
+
+    def test_a_file_that_is_not_json_or_not_a_result(self):
+        run = self.written()
+        with open(run.path("verify-candidate.json"), "w", encoding="utf-8") as fh:
+            fh.write("{ not json")
+        self.assertCannotJudge(run, "verify-candidate.json: not valid JSON")
+        run = self.written()
+        run.dump("verify-candidate.json", {"rows": None})
+        self.assertCannotJudge(run, "not a result file of verify mode")
+
+    def test_an_environment_that_this_script_did_not_write(self):
+        for key, value in (("aa", "yes"), ("passes", -1), ("modes", {"verify": "done"}), ("framework", "net7.0")):
+            with self.subTest(key=key):
+                run = Run(self)
+                run.env[key] = value
+                run.write()
+                self.assertCannotJudge(run, "environment.json: '{}' must be".format(key))
+
+    def test_malformed_baseline_json_shapes(self):
+        run = self.written()
+        for config in ([], {}, cfg(catalogue=[]), cfg(allocation_increases=None), cfg(declared={"kind": "worst-case"}),
+                       cfg(allocation_ceilings=["S4"]), cfg(catalogue={"S4": "sync"})):
+            with self.subTest(config=config):
+                with self.assertRaises(R.GateError):
+                    R.analyse(run.dir, config)
+
+    def test_baseline_json_files_that_do_not_load(self):
+        tmp = tempfile.mkdtemp(prefix="regression-test-")
+        self.addCleanup(shutil.rmtree, tmp)
+        path = os.path.join(tmp, "baseline.json")
+        for text, message in (("", "not valid JSON"), ("[]", "must be a JSON object"),
+                              ('{"release": "v1.6.0", "release": "v1.5.0"}', "appears twice"),
+                              (json.dumps(cfg())[:-1] + ', "x": NaN}', "JSON has no NaN")):
+            with self.subTest(text=text[:30]):
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                with self.assertRaises(R.GateError) as caught:
+                    R.load_baseline(path)
+                self.assertIn(message, str(caught.exception))
+
+    def test_the_report_says_why_it_cannot_judge(self):
+        run = self.written()
+        os.remove(run.path("mixed-catalogue-baseline-first-p1-baseline.json"))
+        summary = os.path.join(run.dir, "summary.md")
+        with mock.patch.object(R, "load_baseline", return_value=cfg()):
+            self.assertEqual(quiet(R.main, ["report", run.dir, "--summary", summary]), 1)
+        with open(summary, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("Blocking gates: **failed**", text)
+        self.assertIn("The run cannot be judged: mixed-catalogue-baseline-first-p1-baseline.json is missing", text)
+
+    # Review of 2a4e557 (Neon 2): the optional fields of environment.json and the noise floor.
+
+    def report(self, run_dir, noise_json=None):
+        """report through main(): (exit code, stdout, job summary)."""
+        summary = os.path.join(run_dir, "summary.md")
+        out = io.StringIO()
+        with mock.patch.object(R, "load_baseline", return_value=cfg()), \
+                mock.patch.object(R, "NOISE_JSON", noise_json or R.NOISE_JSON), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = R.main(["report", run_dir, "--summary", summary])
+        with open(summary, encoding="utf-8") as fh:
+            return code, out.getvalue(), fh.read()
+
+    def test_optional_fields_of_the_environment(self):
+        for key, value in (("isolated_scenarios", 123), ("isolated_scenarios", "S4"), ("isolated_scenarios", ["S4", 5]),
+                           ("candidate_head", 12345), ("candidate_head", ""), ("event", 5), ("isolated_error", ["x"]),
+                           ("candidate_changes", "yes"), ("durations_s", []), ("github", "x")):
+            with self.subTest(key=key, value=value):
+                run = Run(self)
+                run.env[key] = value
+                run.write()
+                self.assertCannotJudge(run, "environment.json: '{}' must be null or".format(key))
+                code, out, summary = self.report(run.dir)
+                self.assertEqual(code, 1)
+                self.assertIn("::error title=Benchmark regression::environment.json: '{}' must be null".format(key), out)
+                self.assertIn("The run cannot be judged: environment.json: '{}'".format(key), summary)
+        for key in ("isolated_scenarios", "candidate_head", "event", "isolated_error", "candidate_changes",
+                    "durations_s", "github"):
+            with self.subTest(key=key, value=None):
+                run = Run(self)
+                run.env[key] = None
+                self.assertEqual(analyse(self, run)["blocking"], [])
+
+    def test_a_noise_floor_that_cannot_be_read(self):
+        tmp = tempfile.mkdtemp(prefix="regression-test-")
+        self.addCleanup(shutil.rmtree, tmp)
+        path = os.path.join(tmp, "noise-floor.json")
+        run = self.written()
+        for text, message in (("{ not json", "not valid JSON"), ("[]", "an object per framework"),
+                              ('{"net9.0": 5}', "an object per framework"), ('{"net9.0": {"mixed": NaN}}', "NaN")):
+            with self.subTest(text=text):
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                code, out, summary = self.report(run.dir, noise_json=path)
+                self.assertEqual(code, 1)
+                self.assertIn("::error title=Benchmark regression::", out)
+                self.assertIn("noise-floor.json", out)
+                self.assertIn("The run cannot be judged: ", summary)
+                self.assertIn(message, summary)
+                os.remove(os.path.join(run.dir, "summary.md"))  # report appends to the summary
+        code, out, summary = self.report(run.dir)  # the committed floor
+        self.assertEqual(code, 0, out)
+        self.assertIn("The noise floor (results/noise-floor.json", summary)
+
+
+class AllocationCeilingTests(unittest.TestCase):
+    """Item 4 (Opus N1): a gain made during the cycle is kept; item 5 (Neon 4): the two measurements must agree."""
+
+    CEILING = {"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 100, "issue": 200,
+               "reason": "the closure is cached"}
+
+    def run_at(self, candidate_bytes, baseline=None):
+        run = Run(self)
+        run.verify["candidate"] = verify_file("candidate", "Candidate", "working tree",
+                                              {"S4": {"alloc_bytes": 64 * candidate_bytes,
+                                                      "alloc_bytes_again": 64 * candidate_bytes}})
+        if baseline:
+            run.verify["baseline"] = verify_file("baseline", "Baseline", BASELINE_SOURCE, {"S4": baseline})
+        return run
+
+    def test_back_to_the_release_after_a_recorded_gain_blocks(self):
+        # PR A brought S4 from 160 to 100 B/op and recorded the ceiling; PR B goes back to 160, the v1.6.0 level,
+        # which is not more than the release: without the ceiling it would pass.
+        a = analyse(self, self.run_at(160), cfg(allocation_ceilings=[self.CEILING]))
+        self.assertTrue(any(b.startswith("S4: allocates 160.000 B/op, above the 100 B/op that #200 reached") for b in
+                            a["blocking"]), a["blocking"])
+        self.assertIn("(ceiling 100, #200)", R.markdown(a))
+        self.assertEqual(analyse(self, self.run_at(160))["blocking"], [])
+
+    def test_at_or_below_the_ceiling_passes(self):
+        for measured in (100, 90):
+            with self.subTest(measured=measured):
+                a = analyse(self, self.run_at(measured), cfg(allocation_ceilings=[self.CEILING]))
+                self.assertEqual(a["blocking"], [])
+                self.assertEqual(by_id(a)["S4"]["allocation"]["ceiling_b_op"], 100)
+
+    def test_a_ceiling_for_the_other_framework_does_not_count(self):
+        ceiling = dict(self.CEILING, framework="net8.0")
+        self.assertEqual(analyse(self, self.run_at(160), cfg(allocation_ceilings=[ceiling]))["blocking"], [])
+
+    def test_a_ceiling_that_locks_nothing_in_is_noted(self):
+        a = analyse(self, self.run_at(160), cfg(allocation_ceilings=[dict(self.CEILING, bytes_per_op=170)]))
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(any("locks nothing in" in n for n in a["notes"]), a["notes"])
+
+    def test_ceilings_are_checked_like_records(self):
+        problems = R.validate_baseline
+        self.assertEqual(problems(cfg(allocation_ceilings=[self.CEILING])), [])
+        for bad in (dict(self.CEILING, scenario="S1.100"), dict(self.CEILING, against="v1.5.0"),
+                    dict(self.CEILING, bytes_per_op=-1), dict(self.CEILING, bytes_per_op=float("inf")),
+                    dict(self.CEILING, issue=True), {k: v for k, v in self.CEILING.items() if k != "issue"}):
+            with self.subTest(bad=bad):
+                self.assertTrue(problems(cfg(allocation_ceilings=[bad])))
+
+    def test_the_baseline_measurements_must_agree(self):
+        # Neon 4: the larger of a spiking baseline's two measurements would have raised what the candidate may allocate.
+        a = analyse(self, self.run_at(200, baseline={"alloc_bytes": 64 * 160, "alloc_bytes_again": 64 * 240}))
+        self.assertTrue(any("S4: the baseline's two allocation measurements differ (10240 and 15360 B in 64 calls)" in b
+                            for b in a["blocking"]), a["blocking"])
+
+    def test_the_candidate_measurements_must_agree(self):
+        run = Run(self)
+        run.verify["candidate"] = verify_file("candidate", "Candidate", "working tree",
+                                              {"S1.100": {"alloc_bytes": 0, "alloc_bytes_again": 24}})
+        a = analyse(self, run)
+        self.assertTrue(any("S1.100: the candidate's two allocation measurements differ" in b for b in a["blocking"]))
+        self.assertEqual(by_id(a)["S1.100"]["allocation"]["verdict"], "fail")
+
+    def test_a_baseline_at_0_bytes_in_an_allocating_scenario_blocks(self):
+        # Opus H: a PR that breaks the measurement so that it reads 0 B would make every allocation gate vacuous
+        # (0 <= 0 in S4, A4, X1). The release's bytes never change, so 0 B there means the measurement or the
+        # catalogue is wrong.
+        zero = {sid: {"alloc_bytes": 0, "alloc_bytes_again": 0} for sid in OPS}
+        run = Run(self)
+        run.verify = {"baseline": verify_file("baseline", "Baseline", BASELINE_SOURCE, zero),
+                      "candidate": verify_file("candidate", "Candidate", "working tree", zero)}
+        a = analyse(self, run)
+        for sid in ("S4", "A4", "X1"):
+            self.assertIn("{}: not marked zero-allocation, but v1.6.0 allocates 0 B in 64 calls on net9.0: the "
+                          "measurement or the catalogue is wrong (a scenario the release holds at 0 B gets the mark, in "
+                          "baseline.json and Catalogue/*.cs)".format(sid), a["blocking"])
+            self.assertEqual(by_id(a)[sid]["allocation"]["verdict"], "fail")
+        self.assertEqual(len(a["blocking"]), 3, a["blocking"])  # S1.100 is marked: 0 B is what it should read
+        # Only the baseline at 0 B: the candidate allocating more than it is not what blocks here.
+        run = Run(self)
+        run.verify["baseline"] = verify_file("baseline", "Baseline", BASELINE_SOURCE, {"S4": zero["S4"]})
+        self.assertEqual([b for b in analyse(self, run)["blocking"] if b.startswith("S4")], [
+            "S4: not marked zero-allocation, but v1.6.0 allocates 0 B in 64 calls on net9.0: the measurement or the "
+            "catalogue is wrong (a scenario the release holds at 0 B gets the mark, in baseline.json and "
+            "Catalogue/*.cs)"])
+
+
+class PullRequestTests(unittest.TestCase):
+    """Item 9 (Opus N6, Neon 8): a pull request is never an A/A run, and duplicate records are refused."""
+
+    def test_a_pull_request_is_never_an_aa_run(self):
+        a = analyse(self, Run(self, aa=True), event="pull_request")
+        self.assertTrue(any("never an A/A run" in b for b in a["blocking"]), a["blocking"])
+        run = Run(self, aa=True)
+        run.env["event"] = "pull_request"
+        self.assertTrue(any("never an A/A run" in b for b in analyse(self, run)["blocking"]))
+        self.assertEqual(analyse(self, Run(self, aa=True), event="workflow_dispatch")["blocking"], [])
+
+    def test_the_candidate_role_runs_the_working_tree(self):
+        for variant, source in (("Baseline", BASELINE_SOURCE), ("Candidate", BASELINE_SOURCE)):
+            with self.subTest(variant=variant, source=source):
+                run = Run(self)
+                for role in ("candidate",):
+                    run.verify[role]["variant"], run.verify[role]["source"] = variant, source
+                b = analyse(self, run, event="pull_request")["blocking"]
+                self.assertTrue(any("the candidate role must run the Candidate variant" in x for x in b), b)
+
+    def test_a_pull_request_runs_mixed_mode_with_the_full_settings(self):
+        b = analyse(self, Run(self, passes=0), event="pull_request")["blocking"]
+        self.assertTrue(any("must run mixed mode" in x for x in b), b)
+        run = Run(self)
+        run.env["quick"] = True
+        self.assertTrue(any("not --quick" in x for x in analyse(self, run, event="pull_request")["blocking"]))
+        self.assertEqual(analyse(self, Run(self, passes=0))["blocking"], [])
+
+    def test_the_report_reads_the_event_of_the_job(self):
+        run = Run(self, aa=True)
+        run.write()
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request"}), \
+                mock.patch.object(R, "load_baseline", return_value=cfg()):
+            self.assertEqual(quiet(R.main, ["report", run.dir]), 1)
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch"}), \
+                mock.patch.object(R, "load_baseline", return_value=cfg()):
+            self.assertEqual(quiet(R.main, ["report", run.dir]), 0)
+
+    def test_duplicate_records_are_refused(self):
+        record = {"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 184, "reason": "why", "issue": 97}
+        ceiling = {"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 100, "issue": 97}
+        for entries in ({"allocation_increases": [record, dict(record, bytes_per_op=500)]},
+                        {"allocation_increases": [record, dict(record, framework="net9.0", bytes_per_op=500)]},
+                        {"allocation_ceilings": [ceiling], "allocation_increases": [record]},
+                        {"allocation_ceilings": [ceiling, dict(ceiling, framework="net8.0")]}):
+            with self.subTest(entries=entries):
+                problems = R.validate_baseline(cfg(**entries))
+                self.assertTrue(any("is already covered by" in p for p in problems), problems)
+        both = [dict(record, framework="net8.0"), dict(record, framework="net9.0", bytes_per_op=200)]
+        self.assertEqual(R.validate_baseline(cfg(allocation_increases=both)), [])
+
+    def test_a_refused_file_allows_nothing(self):
+        # With a duplicate, no record counts: the increase blocks on its own, besides the baseline.json problem.
+        record = {"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 184, "reason": "why", "issue": 97}
+        run = Run(self)
+        run.verify["candidate"] = verify_file("candidate", "Candidate", "working tree",
+                                              {"S4": {"alloc_bytes": 64 * 184, "alloc_bytes_again": 64 * 184}})
+        b = analyse(self, run, cfg(allocation_increases=[record, record]))["blocking"]
+        self.assertTrue(any(x.startswith("S4: allocates 184.000 B/op") for x in b), b)
+
+
+class IsolatedFailureTests(unittest.TestCase):
+    """Item 13 (Opus N9): isolated mode feeds no blocking gate, so its failure is a warning; the rest still blocks."""
+
+    def test_a_failed_isolated_mode_is_a_warning(self):
+        run = Run(self)
+        run.env["modes"] = {"verify": "done", "mixed": "done", "isolated": "failed"}
+        run.env["isolated_error"] = "NOPE.Regression isolated: S4: run failed"
+        a = analyse(self, run)
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(a["warnings"][0].startswith("isolated mode failed (NOPE.Regression isolated: S4: run failed)"))
+        self.assertIn("- **warning:** isolated mode failed", R.markdown(a))
+        run.write()
+        with mock.patch.object(R, "load_baseline", return_value=cfg()):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(R.main(["report", run.dir]), 0)
+        self.assertIn("::warning title=Benchmark regression::isolated mode failed", out.getvalue())
+
+    def test_the_other_gates_still_block_when_isolated_mode_failed(self):
+        run = Run(self)
+        run.env["modes"] = {"verify": "done", "mixed": "done", "isolated": "failed"}
+        run.verify["candidate"] = verify_file("candidate", "Candidate", "working tree", {"S4": {"checksum": 1}})
+        self.assertTrue(analyse(self, run)["blocking"])
+
+    def fake_run(self, fail):
+        """run() with the dotnet processes replaced: `fail` names the mode whose process fails."""
+        fixture = Run(self, passes=1)
+        fixture.write()
+        out = tempfile.mkdtemp(prefix="regression-test-")
+        self.addCleanup(shutil.rmtree, out)
+
+        def process(cmd, log, timeout=None):
+            mode = cmd[2] if len(cmd) > 2 else "build"
+            if mode == fail:
+                raise R.GateError("dotnet NOPE.Regression.dll {} exited with 1:\nNOPE.Regression {}: it broke".format(
+                    mode, mode))
+            if mode in ("verify", "mixed"):
+                target = cmd[cmd.index("--out") + 1]
+                shutil.copy(os.path.join(fixture.dir, os.path.basename(target)), target)
+            return 1.0
+
+        args = argparse.Namespace(
+            framework="net9.0", out=out, passes=1, aa=False, quick=False, no_build=True, skip_mixed=False,
+            skip_isolated=False, scenarios=None)
+        with mock.patch.object(R, "run_process", process), mock.patch.object(R, "load_baseline", return_value=cfg()):
+            try:
+                code = quiet(R.run, args)
+            except R.GateError:
+                code = "raised"
+        with open(os.path.join(out, "environment.json"), encoding="utf-8") as fh:
+            return code, json.load(fh)
+
+    def test_run_goes_on_when_isolated_mode_fails(self):
+        code, env = self.fake_run("isolated")
+        self.assertEqual(code, 0)
+        self.assertEqual(env["modes"], {"verify": "done", "mixed": "done", "isolated": "failed"})
+        self.assertEqual(env["isolated_error"], "NOPE.Regression isolated: it broke")
+
+    def test_run_fails_when_verify_or_mixed_fails(self):
+        for mode in ("verify", "mixed"):
+            with self.subTest(mode=mode):
+                code, env = self.fake_run(mode)
+                self.assertEqual(code, "raised")
+                self.assertEqual(env["modes"][mode], "failed")
+
+
+class NoiseFloorTests(unittest.TestCase):
+    def test_the_floor_spans_every_timed_row_of_every_run(self):
+        first, second = Run(self, aa=True), Run(self, aa=True)
+        first.time("S4", "candidate", 10.6)
+        second.time("S1.100", "candidate", 9.7)
+        tables = [json.loads(json.dumps(analyse(self, r))) for r in (first, second)]
+        floor = R.noise_floor(tables)["net9.0"]
+        self.assertEqual(len(floor["runs"]), 2)
+        self.assertEqual(floor["mixed_range"], [0.97, 1.06])
+        self.assertEqual(floor["marked_slower"], ["S4"])
+        self.assertIn("(largest S4)", floor["mixed"])
+        self.assertNotIn("isolated", floor)
+
+    def test_only_runs_of_the_same_code_count(self):
+        path = os.path.join(tempfile.mkdtemp(prefix="regression-test-"), "t.json")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(json.loads(json.dumps(analyse(self, Run(self)))), fh)
+        self.assertEqual(quiet(R.main, ["noise", path]), 1)
+        self.assertEqual(quiet(R.main, ["noise", path, "--identical"]), 0)
+
+    def test_the_committed_floor_comes_from_the_committed_tables(self):
+        tables = sorted(glob.glob(os.path.join(R.SUITE, "results", "*", "regression-*.json")))
+        self.assertEqual(len(tables), 6)
+        self.assertEqual(R.noise_floor([R.load(p) for p in tables]), R.load(R.NOISE_JSON))
+
+
+WORST_CASE = {
+    "kind": "worst-case",
+    "scenario": "S4",
+    "against": "v1.6.0",
+    "issue": 97,
+    "bound": 0.08,
+    "work": "one extra type test on the failure path",
+    "targets": ["S1.100"],
+}
+TRADE = {
+    "kind": "cross-runtime-trade",
+    "scenario": "S4",
+    "against": "v1.6.0",
+    "issue": 97,
+    "statement": "a struct enumerator: slower on CoreCLR, faster on Mono and IL2CPP",
+    "players": {"mono": {"ratio": 0.8, "table": "results/players/mono.md"},
+                "il2cpp-release": {"ratio": 0.9, "table": "results/players/il2cpp.md"}},
+}
+
+
+class BaselineJsonTests(unittest.TestCase):
+    def problems(self, **extra):
+        return R.validate_baseline(cfg(**extra))
+
+    def test_the_committed_file_is_valid(self):
+        self.assertEqual(R.validate_baseline(R.load_baseline()), [])
+        self.assertEqual(quiet(R.main, ["check-baseline"]), 0)
+
+    def test_the_committed_catalogue_is_the_catalogue_source(self):
+        # The C# sources add the scenarios; baseline.json lists what they must add (the report compares the two).
+        cat = os.path.join(R.SUITE, "Catalogue")
+        text = ""
+        for name in sorted(os.listdir(cat)):
+            with open(os.path.join(cat, name), encoding="utf-8") as fh:
+                text += fh.read()
+        ids = re.findall(r'(?:Add|new ScenarioCase)\("([A-Z][A-Za-z0-9.]*)"', text)
+        self.assertEqual(sorted(ids), sorted(R.load_baseline()["catalogue"]))
+
+    def test_the_fixture_is_valid(self):
+        self.assertEqual(self.problems(declared=[WORST_CASE, TRADE]), [])
+
+    def test_the_pin_and_the_catalogue_are_checked(self):
+        self.assertTrue(any("'commit'" in p for p in self.problems(commit="55ad50b")))
+        self.assertTrue(any("'commit' is missing" in p for p in R.validate_baseline(
+            {k: v for k, v in cfg().items() if k != "commit"})))
+        self.assertTrue(any("'catalogue' is empty" in p for p in self.problems(catalogue={})))
+        bad = expected_catalogue()
+        bad["S4"] = {"kind": "slow", "ops": 0, "zero_allocation": "no", "defines": ["nope unitask"], "note": 1}
+        found = self.problems(catalogue=bad)
+        for key in ("'kind'", "'ops'", "'zero_allocation'", "'defines'", "unknown keys note"):
+            self.assertTrue(any(key in p for p in found), (key, found))
+
+    def test_a_worst_case_bound_is_capped(self):
+        e = dict(WORST_CASE, bound=0.2)
+        self.assertTrue(any("'bound'" in p for p in self.problems(declared=[e])))
+        e = dict(WORST_CASE, player_bound=0.12)
+        self.assertTrue(any("player_bound" in p for p in self.problems(declared=[e])))
+        e = dict(WORST_CASE, bound=float("nan"))
+        self.assertTrue(any("'bound'" in p for p in self.problems(declared=[e])))
+
+    def test_a_worst_case_names_its_targets_and_work(self):
+        for key in ("targets", "work"):
+            e = {k: v for k, v in WORST_CASE.items() if k != key}
+            self.assertTrue(any("'{}' is missing".format(key) in p for p in self.problems(declared=[e])), key)
+        e = dict(WORST_CASE, targets=["S4"])
+        self.assertTrue(self.problems(declared=[e]))
+
+    def test_a_trade_must_win_on_mono_and_il2cpp(self):
+        e = copy.deepcopy(TRADE)
+        e["players"]["mono"]["ratio"] = 1.0
+        self.assertTrue(any("faster there" in p for p in self.problems(declared=[e])))
+        e = copy.deepcopy(TRADE)
+        del e["players"]["il2cpp-release"]
+        self.assertTrue(any("needs players.il2cpp-release" in p for p in self.problems(declared=[e])))
+
+    def test_declarations_are_against_the_release_and_unique(self):
+        e = dict(WORST_CASE, against="v1.5.0")
+        self.assertTrue(any("'against'" in p for p in self.problems(declared=[e])))
+        self.assertTrue(any("a second worst-case entry for S4" in p for p in self.problems(declared=[WORST_CASE] * 2)))
+
+    def test_unknown_kinds_and_keys_are_problems(self):
+        self.assertTrue(self.problems(declared=[dict(WORST_CASE, kind="speedup")]))
+        self.assertTrue(self.problems(declared=[dict(WORST_CASE, note="x")]))
+        self.assertTrue(R.validate_baseline(dict(cfg(), extra=1)))
+        self.assertTrue(R.validate_baseline(dict(cfg(), release="latest")))
+
+    def test_allocation_records(self):
+        good = {"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 184, "reason": "why", "issue": 97}
+        self.assertEqual(self.problems(allocation_increases=[good]), [])
+        for bad in (dict(good, scenario="S1.100"), dict(good, scenario="nope"), dict(good, against="v1.5.0"),
+                    dict(good, reason=" "), dict(good, issue="#97"), dict(good, issue=True), dict(good, framework="net7.0"),
+                    dict(good, bytes_per_op=-1), dict(good, bytes_per_op=float("inf")), dict(good, bytes_per_op=True),
+                    {k: v for k, v in good.items() if k != "reason"}):
+            with self.subTest(bad=bad):
+                self.assertTrue(self.problems(allocation_increases=[bad]))
+
+    def test_a_malformed_file_blocks_the_report_without_crashing_it(self):
+        a = analyse(self, Run(self), cfg(declared=[{"kind": "worst-case", "scenario": "S4"}]))
+        self.assertTrue(any(b.startswith("baseline.json: ") for b in a["blocking"]))
+        self.assertEqual(a["declared"], [])
+
+    def test_declarations_are_evaluated(self):
+        run = Run(self)
+        run.time("S4", "candidate", 10.5)
+        run.time("S1.100", "candidate", 9.0)
+        a = analyse(self, run, cfg(declared=[WORST_CASE, TRADE]))
+        self.assertEqual(a["blocking"], [])
+        worst, trade = a["declared"]
+        checks = {c[0]: c for c in worst["checks"]}
+        self.assertTrue(checks["mixed"][2])  # 1.05 <= 1.08
+        self.assertTrue(checks["mixed target S1.100"][2])  # 10% faster, the worst case loses 5%
+        self.assertIn("pending", checks["mono"][1])
+        self.assertTrue(all(c[2] for c in trade["checks"] if c[0] in ("mono", "il2cpp-release")))
+        self.assertIn("Declared trades", R.markdown(a))
+
+
+class DeclaredTests(unittest.TestCase):
+    """Item 10 (Neon 6)."""
+
+    @staticmethod
+    def scenarios(worst, target, mode="mixed", target_id="S1.100", worst_id="S4"):
+        key = "statistic" if mode == "mixed" else "ratio"
+        return {worst_id: {mode: {key: worst}}, target_id: {mode: {key: target}}}
+
+    def checks(self, worst, target, **kwargs):
+        e = dict(WORST_CASE, targets=[kwargs.get("target_id", "S1.100")], scenario=kwargs.get("worst_id", "S4"))
+        return {c[0]: c[2] for c in R.evaluate_declared(e, self.scenarios(worst, target, **kwargs))["checks"]}
+
+    def test_a_slower_target_fails_even_when_the_worst_case_is_faster(self):
+        self.assertFalse(self.checks(0.95, 1.02)["mixed target S1.100"])  # was -0.02 > -0.05: passed
+        self.assertFalse(self.checks(0.95, 1.00)["mixed target S1.100"])
+        self.assertTrue(self.checks(0.95, 0.99)["mixed target S1.100"])
+        self.assertTrue(self.checks(1.04, 0.95)["mixed target S1.100"])
+        self.assertFalse(self.checks(1.06, 0.95)["mixed target S1.100"])  # faster by 5%, loses 6%
+
+    def test_many_call_site_scenarios_are_judged_in_mixed_mode_only(self):
+        checks = self.checks(1.30, 1.30, mode="isolated", worst_id="M2.class")
+        self.assertIsNone(checks["isolated"])
+        checks = self.checks(1.0, 1.30, mode="isolated", target_id="M1.int")
+        self.assertIsNone(checks["isolated target M1.int"])
+        self.assertFalse(self.checks(1.0, 1.30, target_id="M1.int")["mixed target M1.int"])
+
+
+class FetchBaselineTests(unittest.TestCase):
+    """Item 11 (Opus N7): the baseline is pinned by tag and commit."""
+
+    def setUp(self):
+        self.repo = tempfile.mkdtemp(prefix="regression-test-repo-")
+        self.addCleanup(shutil.rmtree, self.repo)
+        self.out = os.path.join(self.repo, "out")
+
+        def g(*args):
+            return subprocess.run(["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+                                  + list(args), check=True, capture_output=True, text=True).stdout.strip()
+        self.g = g
+        g("init", "-q")
+        os.makedirs(os.path.join(self.repo, R.RUNTIME_PATH, "Core"))
+        with open(os.path.join(self.repo, R.RUNTIME_PATH, "Core", "Result.cs"), "w", encoding="utf-8") as fh:
+            fh.write("namespace N { }\n")
+        g("add", ".")
+        g("commit", "-q", "-m", "release")
+        self.released = g("rev-parse", "HEAD")
+        g("tag", "v1.6.0")
+        g("commit", "-q", "--allow-empty", "-m", "later")
+        self.later = g("rev-parse", "HEAD")
+
+    def fetch(self, commit):
+        return quiet(R.fetch_baseline, None, self.repo, self.out, cfg(commit=commit))
+
+    def test_the_tag_at_the_pinned_commit_is_extracted(self):
+        self.assertEqual(self.fetch(self.released), 0)
+        with open(os.path.join(self.out, "SOURCE"), encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "v1.6.0 ({})\n".format(self.released[:12]))
+        self.assertTrue(os.path.exists(os.path.join(self.out, R.RUNTIME_PATH, "Core", "Result.cs")))
+
+    def test_a_tag_that_resolves_elsewhere_is_refused(self):
+        self.g("tag", "-f", "v1.6.0", self.later)
+        with self.assertRaises(R.GateError) as caught:
+            self.fetch(self.released)
+        self.assertIn("the tag v1.6.0 resolves to {}, but baseline.json pins {}".format(self.later, self.released),
+                      str(caught.exception))
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_malformed_pin_or_a_missing_tag_is_refused(self):
+        for commit in ("55ad50b", None, self.released.upper()):
+            with self.subTest(commit=commit):
+                with self.assertRaises(R.GateError):
+                    self.fetch(commit)
+        self.g("tag", "-d", "v1.6.0")
+        with self.assertRaises(R.GateError) as caught:  # no origin to fetch it from
+            self.fetch(self.released)
+        self.assertIn("cannot fetch the tag v1.6.0", str(caught.exception))
+
+    def test_the_committed_pin_is_the_release_tag(self):
+        cfg_ = R.load_baseline()
+        commit = R.tag_commit(cfg_["release"], R.REPO)
+        if commit is None:
+            self.skipTest("this checkout has no tag {} (CI fetches it in fetch-baseline)".format(cfg_["release"]))
+        self.assertEqual(commit, cfg_["commit"])
+
+
+class ReadmeTests(unittest.TestCase):
+    def test_the_examples_of_the_readme_are_valid(self):
+        with open(os.path.join(R.SUITE, "README.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        blocks = [b.split("```", 1)[0] for b in text.split("```json\n")[1:]]
+        examples = [json.loads(part) for b in blocks for part in b.strip().split("\n\n")]
+        records = [e for e in examples if "bytes_per_op" in e and "reason" in e]
+        ceilings = [e for e in examples if "bytes_per_op" in e and "reason" not in e]
+        self.assertEqual((len(records), len(ceilings)), (2, 1))
+        declared = [e for e in examples if "kind" in e and "against" in e]
+        self.assertTrue(records and ceilings and len(declared) == 2 and any("release" in e for e in examples))
+        catalogue = expected_catalogue()
+        for sid in ("S5", "S6.params", "S6.tuple", "A1", "A2", "A3"):
+            catalogue[sid] = {"kind": "sync", "ops": 1000, "zero_allocation": False}
+        self.assertEqual(R.validate_baseline(cfg(catalogue=catalogue, allocation_increases=records,
+                                                 allocation_ceilings=ceilings, declared=declared)), [])
+
+
+class ScopeTests(unittest.TestCase):
+    def test_what_is_measured(self):
+        for path in ("Packages/Unity-NOPE/Runtime/Core/Result/Result.cs", "dotnet/benchmarks/Regression/baseline.json",
+                     ".github/workflows/benchmark-regression.yml", "Assets/Tests/TestKit/AllocAssert.cs",
+                     "dotnet/Directory.Packages.props", "dotnet/global.json",
+                     # what MSBuild, NuGet and the SDK read above the suite (Opus N4, Neon 7)
+                     "Directory.Build.props", "Directory.Build.targets", "dotnet/Directory.Build.targets",
+                     "dotnet/benchmarks/Directory.Build.props", "dotnet/benchmarks/Directory.Build.targets",
+                     "dotnet/Directory.Build.rsp", "global.json", "NuGet.Config", "dotnet/nuget.config",
+                     "dotnet/NuGet.config", ".editorconfig", "dotnet/.editorconfig", "dotnet/x.globalconfig",
+                     "dotnet/benchmarks/Regression/Variants/Variant.targets",
+                     "dotnet/benchmarks/Regression/Host/packages.lock.json"):
+            self.assertTrue(R.needs_run([path]), path)
+        for path in ("README.md", "docs/design/07-benchmark-methodology.md", "Assets/Tests/Suite/ResultTests.cs",
+                     "dotnet/benchmarks/NOPE.Benchmarks/Program.cs", ".github/workflows/dotnet-ci.yml",
+                     "Packages/Unity-NOPE/package.json", "dotnet/tests/Directory.Build.props",
+                     "dotnet/benchmarks/NOPE.Benchmarks/Directory.Build.props", "Assets/.editorconfig",
+                     "dotnet/build/BannedSymbols.txt"):
+            self.assertFalse(R.needs_run([path]), path)
+
+
+class WorkflowTests(unittest.TestCase):
+    WORKFLOW = os.path.join(R.REPO, ".github", "workflows", "benchmark-regression.yml")
+
+    def setUp(self):
+        with open(self.WORKFLOW, encoding="utf-8") as fh:
+            self.text = fh.read()
+
+    def test_the_job_is_never_skipped_under_its_name(self):
+        # GitHub counts a skipped job as passed and names its check after the if: expression (#136, #138).
+        jobs = self.text.split("\njobs:\n", 1)[1]
+        self.assertNotRegex(jobs, r"(?m)^    if:")
+        self.assertIn("    name: Benchmark regression, CoreCLR (${{ matrix.framework }})\n", jobs)
+
+    def test_pull_requests_have_no_path_filter(self):
+        on = self.text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertNotIn("paths", on)
+
+    def test_the_scope_covers_this_workflow(self):
+        self.assertTrue(R.needs_run([os.path.relpath(self.WORKFLOW, R.REPO).replace(os.sep, "/")]))
+
+    def test_a_missing_scope_output_measures(self):
+        # Opus N3: with `== 'true'`, a scope step that wrote no output skipped every measured step, and the job passed.
+        conditions = re.findall(r"steps\.scope\.outputs\.run [!=]= '\w+'", self.text)
+        self.assertNotIn("steps.scope.outputs.run == 'true'", conditions)
+        self.assertNotIn("steps.scope.outputs.run != 'true'", conditions)
+        self.assertEqual(conditions.count("steps.scope.outputs.run == 'false'"), 1)  # "Not measured" only
+        self.assertGreaterEqual(conditions.count("steps.scope.outputs.run != 'false'"), 5)
+
+    def test_an_unfinished_run_fails_the_report_cleanly(self):
+        empty = tempfile.mkdtemp(prefix="regression-test-")
+        self.addCleanup(shutil.rmtree, empty)
+        self.assertEqual(quiet(R.main, ["report", empty]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
