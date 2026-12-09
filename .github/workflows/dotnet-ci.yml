@@ -158,13 +158,23 @@ jobs:
         # src/NOPE.Runtime.BothDefines. Every call site that compiles also pins the overload it binds to (#159).
         run: dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release
       - name: The ambiguous call sites fail with CS0121, and nothing else does
-        # NOPE_AMBIGUITY_PROBE compiles the calls marked "// expect CS0121": the build must fail with exactly those.
+        # NOPE_AMBIGUITY_PROBE compiles the calls marked "// expect CS0121": the build must fail (its exit code, not
+        # the log's wording, says so) with exactly those errors. English output and no terminal logger keep the log
+        # in the plain one-error-per-line form the checker reads; the log is printed when the check fails.
+        env:
+          DOTNET_CLI_UI_LANGUAGE: en
         run: |
           python3 -B ../.github/scripts/test_check_expected_errors.py
-          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore \
-            -p:NopeAmbiguityProbe=true > ambiguity-probe.log 2>&1 || true
-          python3 -B ../.github/scripts/check_expected_errors.py --log ambiguity-probe.log \
-            ../Assets/Tests/BothDefines/BothDefinesCallSites.cs
+          status=0
+          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore -tl:off \
+            -p:NopeAmbiguityProbe=true > ambiguity-probe.log 2>&1 || status=$?
+          if ! python3 -B ../.github/scripts/check_expected_errors.py --log ambiguity-probe.log \
+              --build-exit-code "$status" ../Assets/Tests/BothDefines/BothDefinesCallSites.cs; then
+            echo "::group::ambiguity-probe.log (dotnet build exited with $status)"
+            cat ambiguity-probe.log
+            echo "::endgroup::"
+            exit 1
+          fi
 
   suite-gates:
     # Gates 2 to 9 and 14 of docs/testing/test-architecture.md, section 10 (#73); docs/testing/README.md, "Gates".

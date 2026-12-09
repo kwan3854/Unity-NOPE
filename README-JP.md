@@ -749,7 +749,7 @@ var query =
 
 タスク（`UniTask`または`Awaitable`）に対して呼び出す場合はバックエンドがすでに決まっているため、`async`ラムダは通常どおりコンパイルされます。`uniTaskResult.Map(async x => await LoadAsync(x))`は`UniTask`のオーバーロードにバインドされます。
 
-両方を定義したときに何がどこにバインドされるかは次のとおりです（Unity 6000.0.85f2とC# 9の.NETで計測、#159。[`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)にすべての行のすべての演算子ファミリーがあり、CIがこのファイルをコンパイルします）:
+両方を定義したときに何がどこにバインドされるかは次のとおりです（#159）。Unity 6000.0.85f2（Roslyn 4.3.1）とC# 9の.NET SDKのコンパイラーで計測し、両者のメッセージは同じです。Unity 7アルファのコンパイラー（7000.0.0a23、Roslyn 5.6.0）も、C# 9と既定のC# 14で同じ37か所を報告します。[`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)には、この表の行とレシーバーについて、コールバックを受け取るすべての非同期演算子ファミリーの呼び出しが563個あります。コンパイルされる526個はそれぞれバインド先のオーバーロードを固定し、残りの37個はCS0121です。CIがこのファイルをコンパイルし、両方を確認します:
 
 | 引数 | 通常の`Result<T, E>`、`Maybe<T>`、シーケンス、静的ファクトリー | `UniTask<Result<T, E>>`、`UniTask<Maybe<T>>`など | `Awaitable<Result<T, E>>`、`Awaitable<Maybe<T>>`など |
 |---|---|---|---|
@@ -758,9 +758,9 @@ var query =
 | `async`なしでタスクを返すラムダ`x => LoadAsync(x)` | ラムダが返す側 | `UniTask`のオーバーロード ¹ | `Awaitable`のオーバーロード ¹ |
 | 同期ラムダ`x => x + 1` | 同期のオーバーロード | `UniTask`のオーバーロード | `Awaitable`のオーバーロード |
 
-¹ レシーバーと同じ側を返す場合です。もう一方の側を返すコールバックは、defineが1つでも2つでもあいまいにはなりませんが、非同期オーバーロードにもバインドされません。`uniTaskResult.Map(x => LoadAwaitable(x))`は同期の`Map`にバインドされて`UniTask<Result<Awaitable<T>, E>>`を返し、`uniTaskResult.Tap(x => SaveAwaitable(x))`は`Tap(Action<T>)`にバインドされて`Awaitable`をawaitせず、`Bind`はコンパイルされません。
+¹ レシーバーと同じ側を返す場合です。もう一方の側を返すコールバックは、defineが1つでも2つでもあいまいにはなりませんが、非同期オーバーロードにもバインドされません。`uniTaskResult.Map(x => LoadAwaitable(x))`は同期の`Map`にバインドされて`UniTask<Result<Awaitable<T>, E>>`を返し、`uniTaskResult.Tap(x => SaveAwaitable(x))`は`Tap(Action<T>)`にバインドされて`Awaitable`をawaitせず、`Bind`はコンパイルされません。この脚注の呼び出しは一度計測しただけで（56個は同期オーバーロードにバインドされ、84個はコンパイルされません）、呼び出しファイルには含まれないため、CIは確認しません。
 
-コールバックが2つある場合（`Match`、`SelectMany`）は、`async`ラムダが1つあるだけで十分です。`result.Match(async x => await LoadAsync(x), e => "")`もCS0121になります。コンパイラーは両方の候補を示します。例:
+コールバックが2つある場合（`Match`、`SelectMany`）は、もう一方のコールバックが同期であるか、同じく型のない`async`ラムダであれば、`async`ラムダが1つあるだけで十分です。`result.Match(async x => await LoadAsync(x), e => "")`もCS0121になります。もう一方のコールバックがすでに一方の側を示している場合（メソッドグループ、または`async`なしでタスクを返すラムダ）は、その側にバインドされてコンパイルされます。`UniTask<string> FallbackAsync(string error)`があれば、`result.Match(async x => await LoadAsync(x), FallbackAsync)`は`UniTask`にバインドされます。CS0121は両方の候補を示します。例:
 
 ```
 error CS0121: The call is ambiguous between the following methods or properties: 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)' and 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>)'

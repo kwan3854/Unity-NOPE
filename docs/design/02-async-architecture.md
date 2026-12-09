@@ -166,15 +166,31 @@ result.Map(LoadAsync);                       // fine: method group
 uniTaskOfResult.Map(async x => await LoadAsync(x));   // fine: the receiver picks UniTask
 ```
 
-Measured for every async operator family in #159: of 627 user-like call sites (each family on each receiver shape,
-with an `async` lambda, a method group, a non-`async` lambda returning a task, and a synchronous lambda), the 37 with
-an `async` lambda where both flavours apply are CS0121, with the same messages on Unity 6000.0.85f2 (Roslyn 4.3.1) and
-on the .NET SDK's compiler at C# 9. The others bind to the flavour that the receiver, or else the callback, names
-(a callback of the other flavour than its task receiver behaves as with one define: README, "Using both defines"). An added
-overload does not settle it (one taking `Func<T, Task<TNew>>` makes the call ambiguous three ways); making one flavour
-win takes a signature change, such as a trailing optional parameter on the other flavour's overloads, which is a
-breaking change of the both-defines API. So 1.x keeps the explicit forms of the README. CI compiles the call sites and
-checks the ambiguous ones (`Assets/Tests/BothDefines`, job "Compile with NOPE_UNITASK + NOPE_AWAITABLE").
+Measured for every callback-taking async operator family in #159. `Assets/Tests/BothDefines/BothDefinesCallSites.cs`
+holds 563 user-like call sites: 526 that compile, each pinned to the overload it binds to (`Binds<...>`; 76 of them are
+the explicit forms in `ExplicitForms`), and the 37 with an `async` lambda where both flavours apply, which are CS0121.
+Unity 6000.0.85f2's compiler (Roslyn 4.3.1) and the .NET SDK's at C# 9 print the same messages; the Unity 7 alpha's
+(7000.0.0a23, Roslyn 5.6.0) reports the same 37 locations at C# 9 and at its default C# 14, with fully qualified type
+names. Another 140 call sites, with a callback of the other flavour than its task receiver, were measured once and are
+not in the file: 56 bind to a synchronous overload and 84 do not compile, as with one define (README, "Using both
+defines", footnote ¹). CI does not check those 140.
+
+An added overload does not settle it (one taking `Func<T, Task<TNew>>` makes the call ambiguous three ways), and
+`[OverloadResolutionPriority]` does not either: Roslyn 4.3.1 ignores it, newer compilers reject it in source at C# 9
+(CS8773), and it resolves the call only with Roslyn 4.12 or newer and C# 13 or newer at the call site (measured with
+Roslyn 4.3.1, 4.13 and 5.6.0). Making one flavour win takes either
+
+- a signature change, such as a trailing optional parameter on the other flavour's overloads: a breaking change of
+  the both-defines API (precompiled callers fail with `MissingMethodException`); or
+- new public instance members on `Result<T, E>` and `Maybe<T>` that exist only under
+  `#if NOPE_UNITASK && NOPE_AWAITABLE` and forward to the extension methods: not breaking (C# does not look at
+  extension methods when an instance member applies, and the extension methods stay), and they remove 31 of the 37
+  shapes, not the 3 sequence and 3 factory shapes. They can rebind a user's own extension method of the same name,
+  and they make the public surface differ by define.
+
+Either one picks a winning flavour, which is a design decision for the maintainer. Until it is made, 1.x keeps the
+explicit forms of the README. CI compiles the 563 call sites and checks that the 37 fail with CS0121 and nothing else
+(`Assets/Tests/BothDefines`, job "Compile with NOPE_UNITASK + NOPE_AWAITABLE").
 
 **Fix.**
 

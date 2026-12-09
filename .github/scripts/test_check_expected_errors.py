@@ -36,11 +36,11 @@ class CheckExpectedErrorsTests(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
-    def at(self, line, rest=CS0121, path=None):
-        return "{}({},17): {} [/x/NOPE.BothDefines.csproj]\n".format(path or self.source, line, rest)
+    def at(self, line, rest=CS0121, path=None, col=17):
+        return "{}({},{}): {} [/x/NOPE.BothDefines.csproj]\n".format(path or self.source, line, col, rest)
 
-    def run_check(self, lines):
-        return cee.check(lines, [self.source])
+    def run_check(self, lines, build_exit_code=1):
+        return cee.check(lines, [self.source], build_exit_code)
 
     def test_exactly_the_expected_errors_pass_and_duplicates_count_once(self):
         log = [self.at(7), self.at(9), "\n", "Build FAILED.\n", self.at(7), self.at(9), "    2 Error(s)\n"]
@@ -58,7 +58,7 @@ class CheckExpectedErrorsTests(unittest.TestCase):
         problems, _ = self.run_check([self.at(7), self.at(8), self.at(9)])
         self.assertEqual(len(problems), 1)
         self.assertIn("unexpected", problems[0])
-        self.assertIn("(8)", problems[0])
+        self.assertIn("(8,17)", problems[0])
 
     def test_another_code_on_a_marked_line_fails(self):
         problems, _ = self.run_check([self.at(7), self.at(9), self.at(9, "error CS1503: Argument 1: cannot convert")])
@@ -77,10 +77,69 @@ class CheckExpectedErrorsTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("NU1101", problems[0])
 
-    def test_a_build_that_succeeded_fails(self):
-        problems, _ = self.run_check(["Build succeeded.\n", "    0 Error(s)\n"])
-        self.assertTrue(any("succeeded" in p for p in problems))
+    def test_a_build_that_exited_with_zero_fails(self):
+        problems, _ = self.run_check(["    0 Error(s)\n"], build_exit_code=0)
+        self.assertTrue(any("exited with 0" in p for p in problems))
         self.assertTrue(any("missing" in p for p in problems))
+
+    def test_exit_code_zero_fails_even_with_every_expected_error_printed(self):
+        problems, _ = self.run_check([self.at(7), self.at(9)], build_exit_code=0)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("exited with 0", problems[0])
+
+    def test_the_log_wording_does_not_decide(self):
+        # No "Build FAILED." (another locale, a truncated log): the exit code and the errors decide.
+        self.assertEqual(self.run_check([self.at(7), self.at(9)])[0], [])
+        # "Build succeeded" in the log is not trusted either: the exit code says the build failed.
+        self.assertEqual(self.run_check([self.at(7), self.at(9), "Build succeeded.\n"])[0], [])
+
+    def test_an_error_without_a_code_fails(self):
+        log = [self.at(7), self.at(9), "/x/NOPE.BothDefines.csproj(97,5): error : No UnitySmoke sources were found.\n"]
+        problems, _ = self.run_check(log)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("unexpected", problems[0])
+        self.assertIn("(no code)", problems[0])
+        self.assertIn("NOPE.BothDefines.csproj(97,5)", problems[0])
+
+    def test_an_msbuild_error_without_a_code_or_place_fails(self):
+        problems, _ = self.run_check([self.at(7), self.at(9), "MSBUILD : error : Project file does not exist.\n"])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("without a place: MSBUILD : error : Project file does not exist.", problems[0])
+
+    def test_a_fatal_compiler_error_fails(self):
+        problems, _ = self.run_check([self.at(7), self.at(9), "CSC : fatal error CS2001: Source file 'x.cs' could not be found.\n"])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("CS2001", problems[0])
+
+    def test_a_mixed_case_code_fails(self):
+        log = [self.at(7), self.at(9), self.at(8, "error NUnit1001: The argument type does not match")]
+        problems, _ = self.run_check(log)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("error NUnit1001", problems[0])
+        unplaced = "/x/NOPE.BothDefines.csproj : error NUnit1001: The argument type does not match\n"
+        problems, _ = self.run_check([self.at(7), self.at(9), unplaced])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("NUnit1001", problems[0])
+
+    def test_a_second_error_on_a_marked_line_is_not_merged(self):
+        log = [self.at(7), self.at(7, col=40), self.at(9), self.at(7), self.at(7, col=40), self.at(9)]
+        problems, _ = self.run_check(log)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("unexpected", problems[0])
+        self.assertIn("(7,40): error CS0121", problems[0])
+
+    def test_an_error_with_a_line_but_no_column_is_placed(self):
+        problems, _ = self.run_check([self.at(7), self.at(9), "{}(8): {}\n".format(self.source, CS0121)])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("(8,0): error CS0121", problems[0])
+
+    def test_a_node_prefix_is_ignored(self):
+        self.assertEqual(self.run_check(["1>" + self.at(7), "  12>" + self.at(9)])[0], [])
+        problems, _ = self.run_check(["1>" + self.at(7), "1>" + self.at(9), "1>MSBUILD : error : boom\n"])
+        self.assertEqual(len(problems), 1)
+
+    def test_crlf_lines_pass(self):
+        self.assertEqual(self.run_check([self.at(7).replace("\n", "\r\n"), self.at(9).replace("\n", "\r\n")])[0], [])
 
     def test_warnings_are_not_errors(self):
         log = [self.at(7), self.at(9), self.at(8, "warning CS1998: This async method lacks 'await' operators")]
@@ -91,7 +150,7 @@ class CheckExpectedErrorsTests(unittest.TestCase):
         empty = os.path.join(self.dir.name, "Empty.cs")
         with open(empty, "w", encoding="utf-8") as f:
             f.write("class C { }\n")
-        problems, count = cee.check(["Build FAILED.\n"], [empty])
+        problems, count = cee.check(["Build FAILED.\n"], [empty], 1)
         self.assertEqual(count, 0)
         self.assertTrue(any("no '// expect" in p for p in problems))
 
@@ -104,12 +163,15 @@ class CheckExpectedErrorsTests(unittest.TestCase):
         with open(log, "w", encoding="utf-8") as f:
             f.write(self.at(7) + self.at(9))
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(cee.main(["--log", log, self.source]), 0)
+            self.assertEqual(cee.main(["--log", log, "--build-exit-code", "1", self.source]), 0)
         self.assertIn("2 expected error(s)", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cee.main(["--log", log, "--build-exit-code", "0", self.source]), 1)
+        self.assertIn("::error title=Expected errors::the build exited with 0", out.getvalue())
         with open(log, "w", encoding="utf-8") as f:
             f.write(self.at(7))
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(cee.main(["--log", log, self.source]), 1)
+            self.assertEqual(cee.main(["--log", log, "--build-exit-code", "1", self.source]), 1)
         self.assertIn("::error title=Expected errors::missing", out.getvalue())
 
 

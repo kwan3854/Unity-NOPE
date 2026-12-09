@@ -747,7 +747,7 @@ var query =
 
 在任务（`UniTask`或`Awaitable`）上调用时，后端已经确定，所以`async` lambda照常编译：`uniTaskResult.Map(async x => await LoadAsync(x))`绑定到`UniTask`重载。
 
-同时定义两个符号时各种参数绑定到哪里（在Unity 6000.0.85f2和C# 9的.NET上测得，#159；[`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)包含每一行的每个运算符系列，CI会编译它）:
+同时定义两个符号时各种参数绑定到哪里（#159）。用Unity 6000.0.85f2（Roslyn 4.3.1）和C# 9的.NET SDK的编译器测得，两者的消息相同；Unity 7 alpha的编译器（7000.0.0a23，Roslyn 5.6.0）在C# 9和默认的C# 14下也报告相同的37处。[`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)包含此表各行和各接收者上每个接受回调的异步运算符系列的563个调用：能编译的526个各自固定了所绑定的重载，其余37个报CS0121。CI会编译它并检查这两者:
 
 | 参数 | 普通`Result<T, E>`、`Maybe<T>`、序列或静态工厂方法 | `UniTask<Result<T, E>>`、`UniTask<Maybe<T>>`等 | `Awaitable<Result<T, E>>`、`Awaitable<Maybe<T>>`等 |
 |---|---|---|---|
@@ -756,9 +756,9 @@ var query =
 | 不带`async`、返回任务的lambda `x => LoadAsync(x)` | lambda返回的那一种 | `UniTask`重载 ¹ | `Awaitable`重载 ¹ |
 | 同步lambda `x => x + 1` | 同步重载 | `UniTask`重载 | `Awaitable`重载 |
 
-¹ 返回与接收者相同的那一种时。返回另一种的回调无论定义一个还是两个符号都不会有歧义，但也不会绑定到异步重载：`uniTaskResult.Map(x => LoadAwaitable(x))`绑定到同步`Map`并返回`UniTask<Result<Awaitable<T>, E>>`，`uniTaskResult.Tap(x => SaveAwaitable(x))`绑定到`Tap(Action<T>)`且不会await该`Awaitable`，`Bind`则无法编译。
+¹ 返回与接收者相同的那一种时。返回另一种的回调无论定义一个还是两个符号都不会有歧义，但也不会绑定到异步重载：`uniTaskResult.Map(x => LoadAwaitable(x))`绑定到同步`Map`并返回`UniTask<Result<Awaitable<T>, E>>`，`uniTaskResult.Tap(x => SaveAwaitable(x))`绑定到`Tap(Action<T>)`且不会await该`Awaitable`，`Bind`则无法编译。此脚注中的调用只测量过一次（56个绑定到同步重载，84个无法编译），不在调用文件中，CI不检查它们。
 
-有两个回调时（`Match`、`SelectMany`），只要有一个`async` lambda就足够：`result.Match(async x => await LoadAsync(x), e => "")`同样报CS0121。编译器会列出两个候选，例如:
+有两个回调时（`Match`、`SelectMany`），如果另一个回调是同步的，或同样是未指定类型的`async` lambda，那么只要有一个`async` lambda就足够：`result.Match(async x => await LoadAsync(x), e => "")`同样报CS0121。如果另一个回调已经指明了一种（方法组，或不带`async`而返回任务的lambda），调用就绑定到那一种并能编译：有`UniTask<string> FallbackAsync(string error)`时，`result.Match(async x => await LoadAsync(x), FallbackAsync)`绑定到`UniTask`。CS0121会列出两个候选，例如:
 
 ```
 error CS0121: The call is ambiguous between the following methods or properties: 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)' and 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>)'

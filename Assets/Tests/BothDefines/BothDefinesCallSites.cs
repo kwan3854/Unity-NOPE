@@ -10,9 +10,9 @@ using UnityEngine;
 namespace NOPE.BothDefines
 {
     /// <summary>
-    /// User-like call sites of every async operator family with NOPE_UNITASK and NOPE_AWAITABLE both defined (#159).
-    /// Compile-only: nothing here runs. Compiled by tests/NOPE.BothDefines in .NET CI (job "Compile with NOPE_UNITASK
-    /// + NOPE_AWAITABLE") and, as the Editor assembly NOPE.BothDefines, by Unity when both defines are set.
+    /// 563 user-like call sites of every callback-taking async operator family with NOPE_UNITASK and NOPE_AWAITABLE both
+    /// defined (#159): 526 Binds&lt;T&gt; pins (76 in ExplicitForms) and the 37 calls of Ambiguous. Compile-only: built
+    /// by tests/NOPE.BothDefines in .NET CI and, as the Editor assembly NOPE.BothDefines, by Unity with both defines.
     /// </summary>
     /// <remarks>
     /// Receivers: Result&lt;T, E&gt;, Maybe&lt;T&gt; and sequences, plain and as UniTask / Awaitable; the static factories.
@@ -25,8 +25,8 @@ namespace NOPE.BothDefines
     /// in <c>Ambiguous</c>, compiled only with NOPE_AMBIGUITY_PROBE; each carries "// expect CS0121", and CI
     /// checks that this build fails with exactly those errors (.github/scripts/check_expected_errors.py).
     /// <see cref="ExplicitForms"/> compiles each of them with the delegate type written out, once per flavour.
-    /// An argument of the other flavour than the receiver (a UniTask receiver given a lambda that returns an Awaitable)
-    /// is not here: it does not depend on the defines (README, "Using both defines").
+    /// A callback of the other flavour than its task receiver is not here; it does not depend on the defines (README,
+    /// footnote 1). 140 were measured once (56 bind to a synchronous overload, 84 do not compile); CI does not check them.
     /// </remarks>
     internal static class CallSites
     {

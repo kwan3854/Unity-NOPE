@@ -69,7 +69,11 @@ namespace UnityEngine.TestTools
 
     public static class LogAssert
     {
-        public static bool ignoreFailingMessages { get; set; }
+        public static bool ignoreFailingMessages
+        {
+            get => throw CompileOnly.Called();
+            set => throw CompileOnly.Called();
+        }
     }
 }
 

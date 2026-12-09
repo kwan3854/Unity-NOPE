@@ -11,9 +11,9 @@
                                                  the rest of the Unity API they use. Suite/Maybe/MaybeAliveTestBehaviour.cs,
                                                  which they use, is copied the same way. A #line directive keeps errors on
                                                  the original file.
-      Assets/Tests/BothDefines                   the user-like call sites of every async operator family; with
-                                                 -p:NopeAmbiguityProbe=true also the calls that must fail with CS0121
-                                                 (.github/scripts/check_expected_errors.py)
+      Assets/Tests/BothDefines                   the user-like call sites of every callback-taking async operator
+                                                 family; with -p:NopeAmbiguityProbe=true also the calls that must fail
+                                                 with CS0121 (.github/scripts/check_expected_errors.py)
 
     The rest of Suite's Unity-only code (#if UNITY_5_3_OR_NEWER outside UnitySmoke) is not compiled here: it uses far
     more of Unity than these stand-ins declare. .NET CI builds this project in the job "Compile with NOPE_UNITASK +
