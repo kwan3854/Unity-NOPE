@@ -45,27 +45,7 @@ namespace NOPE.Regression
 
             var w = ResultFile.Begin("mixed");
             ResultFile.Describe(w, role, variant);
-            w.Value("order", order)
-                .Value("variant_order", options.Find("variant-order", ""))
-                .Value("pass", options.Int("pass", 1))
-                .Value("warmup_ms", settings.WarmupMs)
-                .Value("pause_ms", settings.PauseMs)
-                .Value("rounds", settings.Rounds)
-                .Value("round_ms", settings.RoundTargetMs);
-            w.BeginArray("rows");
-            foreach (var t in timings)
-            {
-                w.BeginObject();
-                ResultFile.Case(w, t.Case);
-                w.Value("checksum", t.Checksum)
-                    .Value("median_ns", t.MedianNs)
-                    .Value("min_ns", t.MinNs)
-                    .Value("p90_ns", t.P90Ns)
-                    .Value("calls_per_round", t.InvocationsPerRound)
-                    .EndObject();
-            }
-
-            w.EndArray();
+            RawResult.Mixed(w, order, options.Find("variant-order", ""), options.Int("pass", 1), settings, timings);
             ResultFile.Save(w, options.Get("out"));
             Console.WriteLine(role + " " + order + ": " + timings.Count + " cases measured");
             return 0;

@@ -1273,6 +1273,10 @@ def read_noise(framework):
 
 
 def report(args):
+    if args.player:
+        # The Unity players (#97, phase 2): RUN is the CoreCLR run their checksums are compared with (players.py).
+        import players
+        return players.report(args)
     try:
         cfg = load_baseline()
         a = analyse(args.run, cfg, event=os.environ.get("GITHUB_EVENT_NAME") or None)
@@ -1393,6 +1397,8 @@ def main(argv=None):
     g.add_argument("run")
     g.add_argument("--summary")
     g.add_argument("--tables")
+    g.add_argument("--player", action="append", default=[],
+                   help="a player run (players.py run) to report, RUN being the CoreCLR run of its checksums")
     sub.add_parser("check-baseline")
     n = sub.add_parser("noise")
     n.add_argument("tables", nargs="+", help="regression-<framework>[-aa].json of report --tables")

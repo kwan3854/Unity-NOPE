@@ -1,0 +1,231 @@
+# The regression benchmark suite of #97 in Unity players (phase 2; dotnet/benchmarks/Regression/README.md, "Players"):
+# the last release, which baseline.json names, against the code measured, both compiled from one scenario source into
+# release players of one configuration, and run in the documented orders of B-4.
+#
+#   nightly      Mono and IL2CPP Faster runtime (Release) on develop. A failure opens the one tracking issue, or comments
+#                on it; a release waits until the issue is closed (CONTRIBUTING.md, release steps).
+#   pre-release  IL2CPP Master and IL2CPP Faster (smaller) builds (informational), dispatched on develop before a release.
+#                The Unity 7 CoreCLR player is measured on a workstation (README).
+#   any branch   Actions > Benchmark players > Run workflow on the branch, or
+#                gh workflow run benchmark-players.yml --ref <branch> -f suite=nightly
+#
+# Blocking (the job fails): a checksum that differs from CoreCLR's, a player that refuses to report because its code
+# was compiled without optimization (P-13), a run that cannot be judged, and the 10% time gate of 07-benchmark-
+# methodology.md 7.3 where the committed noise floor (results/players/noise-floor.json) allows it; otherwise the time
+# gate is a warning. Allocation is advisory (B-6). No job here is a pull_request check.
+name: Benchmark players
+run-name: >-
+  Benchmark players (${{ github.event_name == 'schedule' && 'nightly' || inputs.suite }}${{ inputs.aa && ', A/A' || ''
+  }}${{ inputs.configs && format(', {0}', inputs.configs) || '' }}${{ inputs.passes && inputs.passes != 3
+  && format(', {0} passes', inputs.passes) || '' }}) on ${{ github.event_name == 'schedule' && 'develop' || github.ref_name }}
+
+on:
+  schedule:
+    # Scheduled runs start on the default branch (main) and measure develop.
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "nightly: Mono and IL2CPP Release; pre-release: IL2CPP Master and IL2CPP Faster (smaller) builds"
+        type: choice
+        options: [nightly, pre-release]
+        default: nightly
+      configs:
+        description: "Comma-separated configurations instead of the suite's (mono, il2cpp-release, il2cpp-master, il2cpp-smaller)"
+        type: string
+        default: ""
+      aa:
+        description: "A/A run: the last release in both roles, for the players' noise floor"
+        type: boolean
+        default: false
+      passes:
+        description: Mixed-mode passes (each cell takes the median over the passes; odd numbers)
+        type: number
+        default: 3
+
+permissions:
+  contents: read
+
+concurrency:
+  # One nightly at a time; dispatched runs (A/A samples among them) never cancel one another.
+  group: benchmark-players-${{ github.event_name == 'schedule' && 'nightly' || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  DOTNET_CLI_UI_LANGUAGE: en
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+  # What is measured: develop for the nightly, the dispatched branch otherwise.
+  MEASURED_REF: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
+  SUITE: ${{ github.event_name == 'schedule' && 'nightly' || inputs.suite }}
+  CONFIGS: ${{ inputs.configs || '' }}
+  REGRESSION_AA: ${{ github.event_name == 'workflow_dispatch' && inputs.aa && 'true' || 'false' }}
+  REGRESSION_PASSES: ${{ inputs.passes || 3 }}
+  UNITY_VERSION: 6000.0.85f2
+  SUITE_DIR: dotnet/benchmarks/Regression
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      configs: ${{ steps.plan.outputs.configs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.MEASURED_REF }}
+      - name: Self-tests of the players' script
+        run: python3 -B "$SUITE_DIR/tools/test_players.py"
+      - name: Configurations
+        id: plan
+        run: python3 -B "$SUITE_DIR/tools/players.py" plan --suite "$SUITE" --configs "$CONFIGS" --github-output "$GITHUB_OUTPUT"
+
+  coreclr:
+    # The players' checksums must equal CoreCLR's for every scenario: verify mode of both variants on .NET 9.
+    name: CoreCLR checksums (net9.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.MEASURED_REF }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - name: The baseline's sources (git archive of the release tag)
+        run: python3 -B "$SUITE_DIR/tools/regression.py" fetch-baseline
+      - name: Restore (locked)
+        working-directory: dotnet
+        run: dotnet restore benchmarks/Regression/Host/NOPE.Regression.csproj --locked-mode
+      - name: Verify mode on CoreCLR
+        run: >-
+          python3 -B "$SUITE_DIR/tools/regression.py" run --framework net9.0 --out artifacts/players/coreclr
+          --skip-mixed --skip-isolated
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-players-coreclr-attempt${{ github.run_attempt }}
+          path: artifacts/players/coreclr/
+          if-no-files-found: error
+          retention-days: 90
+
+  players:
+    name: Player (${{ matrix.config }})
+    needs: [plan, coreclr]
+    strategy:
+      fail-fast: false
+      matrix:
+        config: ${{ fromJSON(needs.plan.outputs.configs) }}
+    runs-on: ubuntu-latest
+    # Measured in the PR of #97 phase 2 (README, "Players", "Cost"): about 25 minutes for Mono, 40 for IL2CPP.
+    timeout-minutes: 120
+    env:
+      CONFIG: ${{ matrix.config }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.MEASURED_REF }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          # MSBuild's evaluation of the variant projects is the list of files each player compiles.
+          dotnet-version: 9.0.x
+      - name: The baseline's sources (git archive of the release tag)
+        run: python3 -B "$SUITE_DIR/tools/regression.py" fetch-baseline
+      - name: Generate the players' Unity project
+        run: |
+          variants=Baseline,Candidate
+          if [ "$REGRESSION_AA" = true ]; then variants=Baseline; fi
+          echo "VARIANTS=$variants" >> "$GITHUB_ENV"
+          python3 -B "$SUITE_DIR/tools/players.py" setup --variants "$variants" --unity-version "$UNITY_VERSION"
+      - name: Build the players (one release player per variant)
+        id: build
+        # game-ci/unity-builder (#97 phase 2): the four Unity secrets go to this step only, as in unity-tests.yml.
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: ${{ env.SUITE_DIR }}/Player/obj/Unity
+          buildsPath: ${{ env.SUITE_DIR }}/Player/obj/Builds
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: -regressionConfig ${{ matrix.config }} -regressionVariants ${{ env.VARIANTS }}
+          versioning: None
+          allowDirtyBuild: true
+      - name: Run the players (verify, then mixed mode in the documented orders)
+        id: run
+        run: |
+          aa=()
+          if [ "$REGRESSION_AA" = true ]; then aa=(--aa); fi
+          python3 -B "$SUITE_DIR/tools/players.py" run --config "$CONFIG" \
+            --builds "$SUITE_DIR/Player/obj/Builds/StandaloneLinux64" --out artifacts/players/run \
+            --passes "$REGRESSION_PASSES" "${aa[@]}"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
+        with:
+          name: benchmark-players-coreclr-attempt${{ github.run_attempt }}
+          path: artifacts/players/coreclr
+      - name: Gates and job summary
+        if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
+        run: >-
+          python3 -B "$SUITE_DIR/tools/regression.py" report artifacts/players/coreclr --player artifacts/players/run
+          --summary "$GITHUB_STEP_SUMMARY" --tables artifacts/players/tables
+      - name: Keep the build facts and logs
+        if: always()
+        run: |
+          mkdir -p artifacts/players/builds
+          for d in "$SUITE_DIR"/Player/obj/Builds/StandaloneLinux64/*/; do
+            [ -f "$d/build.txt" ] && cp "$d/build.txt" "artifacts/players/builds/$(basename "$d").txt"
+          done
+          true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: benchmark-players-${{ matrix.config }}${{ env.REGRESSION_AA == 'true' && '-aa' || '' }}-attempt${{ github.run_attempt }}
+          path: |
+            artifacts/players/run/
+            artifacts/players/tables/
+            artifacts/players/builds/
+          if-no-files-found: warn
+          retention-days: 90
+
+  tracking-issue:
+    # The nightly only: one issue, opened on the first failure and commented on afterwards (never one per night).
+    name: Tracking issue
+    needs: [plan, coreclr, players]
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.MEASURED_REF }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: benchmark-players-*-attempt${{ github.run_attempt }}
+          path: artifacts/players/all
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ (needs.plan.result == 'success' && needs.coreclr.result == 'success' && needs.players.result == 'success') && 'passed' || 'failed' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir -p artifacts/players/tables
+          find artifacts/players/all -path '*/tables/players-*.json' -exec cp {} artifacts/players/tables/ \;
+          python3 -B "$SUITE_DIR/tools/players.py" tracking-issue --status "$STATUS" --tables artifacts/players/tables \
+            --run-url "$RUN_URL" --sha "$(git rev-parse HEAD)"

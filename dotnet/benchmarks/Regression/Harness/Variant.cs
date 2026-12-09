@@ -18,6 +18,9 @@ namespace NOPE.Regression.Harness
         public const string AssemblyPrefix = "NOPE.Regression.";
         private const string HarnessAssembly = "NOPE.Regression.Harness";
 
+        /// <summary>The Unity players' entry point (../Player): a host, like NOPE.Regression on CoreCLR, not a variant.</summary>
+        public const string PlayerAssembly = "NOPE.Regression.Player";
+
         private Variant(string name, Assembly assembly, IReadOnlyList<ScenarioCase> cases)
         {
             Name = name;
@@ -82,6 +85,7 @@ namespace NOPE.Regression.Harness
                 if (loaded != Assembly
                     && loadedName.StartsWith(AssemblyPrefix, StringComparison.Ordinal)
                     && loadedName != HarnessAssembly
+                    && loadedName != PlayerAssembly
                     && loadedName != "NOPE.Regression")
                 {
                     throw new InvalidOperationException(
