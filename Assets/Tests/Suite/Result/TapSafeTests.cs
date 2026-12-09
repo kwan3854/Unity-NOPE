@@ -5,6 +5,9 @@ using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
+#if NOPE_AWAITABLE
+using UnityEngine;
+#endif
 using static NOPE.Tests.Suite.Results.ResultAnchors;
 
 namespace NOPE.Tests.Suite.Results
@@ -443,6 +446,200 @@ namespace NOPE.Tests.Suite.Results
             var source = new ManualUniTask();
             source.SetCanceled(token);
             return source.Task;
+        }
+#endif
+
+#if NOPE_AWAITABLE
+        // ---- Awaitable ---------------------------------------------------------------------------
+
+        [Test]
+        public void TapSafe_Awaitable_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            AwaitableEquivalence.UnaryAction<Result<int, string>, int, Result<int, string>>(
+                "Result.TapSafe(Action<T>)", AsyncReceivers,
+                (r, a) => r.TapSafe(a, ErrorOf),
+                (r, f) => r.TapSafe(f, ErrorOf),
+                (r, a) => r.TapSafe(a, ErrorOf),
+                (r, f) => r.TapSafe(f, ErrorOf));
+        }
+
+        [Test]
+        public void TapSafe_ParameterlessAction_Awaitable_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            AwaitableEquivalence.NullaryAction<Result<int, string>, Result<int, string>>(
+                "Result.TapSafe(Action)", AsyncReceivers,
+                (r, a) => r.TapSafe(a, ErrorOf),
+                (r, f) => r.TapSafe(f, ErrorOf),
+                (r, a) => r.TapSafe(a, ErrorOf),
+                (r, f) => r.TapSafe(f, ErrorOf));
+        }
+
+        [Test]
+        public void TapSafe_Awaitable_A5_EachInputTaskIsAwaitedOnce_TheActionsTaskOnlyOnSuccess()
+        {
+            foreach (var receiver in new[] { Ok, Err })
+            {
+                var runs = receiver.IsSuccess;
+                var text = ", receiver " + Describe.Value(receiver);
+
+                AwaitableRules.ActionTaskAwaitedOnce("TapSafe(Result, async Action<T>)" + text, runs, action => receiver.TapSafe(x => action(), ErrorOf), receiver);
+                AwaitableRules.ReceiverAwaitedOnce("TapSafe(Awaitable<Result>, Action<T>)" + text, receiver, t => t.TapSafe(x => { }, ErrorOf), receiver);
+                AwaitableRules.ReceiverAndActionTaskAwaitedOnce("TapSafe(Awaitable<Result>, async Action<T>)" + text, receiver, runs, (t, action) => t.TapSafe(x => action(), ErrorOf), receiver);
+                AwaitableRules.ActionTaskAwaitedOnce("TapSafe(Result, async Action)" + text, runs, action => receiver.TapSafe(() => action(), ErrorOf), receiver);
+                AwaitableRules.ReceiverAwaitedOnce("TapSafe(Awaitable<Result>, Action)" + text, receiver, t => t.TapSafe(() => { }, ErrorOf), receiver);
+                AwaitableRules.ReceiverAndActionTaskAwaitedOnce("TapSafe(Awaitable<Result>, async Action)" + text, receiver, runs, (t, action) => t.TapSafe(() => action(), ErrorOf), receiver);
+            }
+        }
+
+        [Test]
+        public void TapSafe_Awaitable_A6_WithCompletedInputs_EveryOverloadCompletesSynchronously()
+        {
+            foreach (var receiver in AsyncReceivers)
+            {
+                var text = ", receiver " + Describe.Value(receiver);
+
+                AwaitableRules.CompletesSynchronously("TapSafe(Result, async Action<T>)" + text, () => receiver.TapSafe(x => ManualAwaitable.Completed(), ErrorOf), receiver);
+                AwaitableRules.CompletesSynchronously("TapSafe(Awaitable<Result>, Action<T>)" + text, () => AwaitableRules.Completed(receiver).TapSafe(x => { }, ErrorOf), receiver);
+                AwaitableRules.CompletesSynchronously("TapSafe(Awaitable<Result>, async Action<T>)" + text, () => AwaitableRules.Completed(receiver).TapSafe(x => ManualAwaitable.Completed(), ErrorOf), receiver);
+                AwaitableRules.CompletesSynchronously("TapSafe(Result, async Action)" + text, () => receiver.TapSafe(() => ManualAwaitable.Completed(), ErrorOf), receiver);
+                AwaitableRules.CompletesSynchronously("TapSafe(Awaitable<Result>, Action)" + text, () => AwaitableRules.Completed(receiver).TapSafe(() => { }, ErrorOf), receiver);
+                AwaitableRules.CompletesSynchronously("TapSafe(Awaitable<Result>, async Action)" + text, () => AwaitableRules.Completed(receiver).TapSafe(() => ManualAwaitable.Completed(), ErrorOf), receiver);
+            }
+        }
+
+        [Test]
+        public void TapSafe_Awaitable_X2_ACancellationOfTheAction_BecomesAFailure_TheTaskIsNotCanceled_Issue59()
+        {
+            // Declared deviation X2 (#59): A4 lets a cancellation propagate; the Safe family hands it to the handler.
+            var token = CancelTokens.Create("TapSafe X2 token");
+            var thrown = new OperationCanceledException(token);
+            Action<int> action = x => throw thrown;
+            Func<int, Awaitable> asyncAction = x => throw thrown;
+            Action parameterless = () => throw thrown;
+            Func<Awaitable> asyncParameterless = () => throw thrown;
+            var pending = new[] { new ManualAwaitable(), new ManualAwaitable(), new ManualAwaitable(), new ManualAwaitable() };
+
+            void Converted(string overload, Func<Func<Exception, string>, Awaitable<Result<int, string>>> call, Action release = null)
+            {
+                AwaitableRules.IsACancellationWithTheToken(AwaitableRules.SeenByTheHandler(overload, call, release), token, overload);
+            }
+
+            Converted("TapSafe(Result, async Action<T> whose task is canceled)", h => Ok.TapSafe(x => AwaitableRules.Canceled(token), h));
+            Converted("TapSafe(Result, async Action<T> whose pending task is canceled)", h => Ok.TapSafe(x => pending[0].Task, h), () => pending[0].SetCanceled(token));
+            Converted("TapSafe(Result, async Action<T> that throws it)", h => Ok.TapSafe(asyncAction, h));
+            Converted("TapSafe(Awaitable<Result>, Action<T> that throws it)", h => AwaitableRules.Completed(Ok).TapSafe(action, h));
+            Converted("TapSafe(Awaitable<Result>, async Action<T> whose pending task is canceled)", h => AwaitableRules.Completed(Ok).TapSafe(x => pending[1].Task, h), () => pending[1].SetCanceled(token));
+            Converted("TapSafe(Awaitable<Result>, async Action<T> that throws it)", h => AwaitableRules.Completed(Ok).TapSafe(asyncAction, h));
+            Converted("TapSafe(Result, async Action whose task is canceled)", h => Ok.TapSafe(() => AwaitableRules.Canceled(token), h));
+            Converted("TapSafe(Result, async Action whose pending task is canceled)", h => Ok.TapSafe(() => pending[2].Task, h), () => pending[2].SetCanceled(token));
+            Converted("TapSafe(Result, async Action that throws it)", h => Ok.TapSafe(asyncParameterless, h));
+            Converted("TapSafe(Awaitable<Result>, Action that throws it)", h => AwaitableRules.Completed(Ok).TapSafe(parameterless, h));
+            Converted("TapSafe(Awaitable<Result>, async Action whose pending task is canceled)", h => AwaitableRules.Completed(Ok).TapSafe(() => pending[3].Task, h), () => pending[3].SetCanceled(token));
+            Converted("TapSafe(Awaitable<Result>, async Action that throws it)", h => AwaitableRules.Completed(Ok).TapSafe(asyncParameterless, h));
+        }
+
+        [Test]
+        public void TapSafe_Awaitable_X7_TheHandlerReceivesTheThrownInstance_WhateverTheReceiver_Issue78()
+        {
+            var thrown = AwaitableRules.Cancellation("TapSafe X7 token");
+            Action<int> action = x => throw thrown;
+            Func<int, Awaitable> asyncAction = x => throw thrown;
+            Action parameterless = () => throw thrown;
+            Func<Awaitable> asyncParameterless = () => throw thrown;
+            var receivers = new[]
+            {
+                new ManualAwaitable<Result<int, string>>(), new ManualAwaitable<Result<int, string>>(),
+                new ManualAwaitable<Result<int, string>>(), new ManualAwaitable<Result<int, string>>(),
+            };
+
+            void TheThrownInstance(string overload, Func<Func<Exception, string>, Awaitable<Result<int, string>>> call, Action release = null)
+            {
+                Assert.That(AwaitableRules.SeenByTheHandler(overload, call, release), Is.SameAs(thrown), overload + ": the handler received another instance (X7, #78)");
+            }
+
+            TheThrownInstance("TapSafe(Result, async Action<T>)", h => Ok.TapSafe(asyncAction, h));
+            TheThrownInstance("TapSafe(completed Awaitable<Result>, Action<T>)", h => AwaitableRules.Completed(Ok).TapSafe(action, h));
+            TheThrownInstance("TapSafe(completed Awaitable<Result>, async Action<T>)", h => AwaitableRules.Completed(Ok).TapSafe(asyncAction, h));
+            TheThrownInstance("TapSafe(pending Awaitable<Result>, Action<T>)", h => receivers[0].Task.TapSafe(action, h), () => receivers[0].SetResult(Ok));
+            TheThrownInstance("TapSafe(pending Awaitable<Result>, async Action<T>)", h => receivers[1].Task.TapSafe(asyncAction, h), () => receivers[1].SetResult(Ok));
+            TheThrownInstance("TapSafe(Result, async Action)", h => Ok.TapSafe(asyncParameterless, h));
+            TheThrownInstance("TapSafe(completed Awaitable<Result>, Action)", h => AwaitableRules.Completed(Ok).TapSafe(parameterless, h));
+            TheThrownInstance("TapSafe(completed Awaitable<Result>, async Action)", h => AwaitableRules.Completed(Ok).TapSafe(asyncParameterless, h));
+            TheThrownInstance("TapSafe(pending Awaitable<Result>, Action)", h => receivers[2].Task.TapSafe(parameterless, h), () => receivers[2].SetResult(Ok));
+            TheThrownInstance("TapSafe(pending Awaitable<Result>, async Action)", h => receivers[3].Task.TapSafe(asyncParameterless, h), () => receivers[3].SetResult(Ok));
+        }
+
+        [Test]
+        public void TapSafe_Awaitable_Safe_AHandlerThatThrows_FaultsTheReturnedTask()
+        {
+            var boom = new InvalidOperationException("action");
+            var handlerBoom = new ArgumentException("handler");
+            Action<int> action = x => throw boom;
+            Func<int, Awaitable> asyncAction = x => throw boom;
+            Action parameterless = () => throw boom;
+            Func<Awaitable> asyncParameterless = () => throw boom;
+            Func<Exception, string> handler = e => throw handlerBoom;
+            var faulted = Outcome<Result<int, string>>.Faulted(handlerBoom);
+
+            Expect.Equal(AwaitableProbe.Observe(() => Ok.TapSafe(asyncAction, handler)).Outcome, faulted, "TapSafe(Result, async Action<T>)");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Ok).TapSafe(action, handler)).Outcome, faulted, "TapSafe(Awaitable<Result>, Action<T>)");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Ok).TapSafe(asyncAction, handler)).Outcome, faulted, "TapSafe(Awaitable<Result>, async Action<T>)");
+            Expect.Equal(AwaitableProbe.Observe(() => Ok.TapSafe(asyncParameterless, handler)).Outcome, faulted, "TapSafe(Result, async Action)");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Ok).TapSafe(parameterless, handler)).Outcome, faulted, "TapSafe(Awaitable<Result>, Action)");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Ok).TapSafe(asyncParameterless, handler)).Outcome, faulted, "TapSafe(Awaitable<Result>, async Action)");
+        }
+
+        [Test]
+        public void TapSafe_Awaitable_Safe_ANullHandler_FaultsTheTaskOnlyWhenAnExceptionIsHandled()
+        {
+            Func<Exception, string> handler = null;
+            Action<int> action = x => throw new InvalidOperationException("action");
+            Func<int, Awaitable> asyncAction = x => throw new InvalidOperationException("action");
+            Action parameterless = () => throw new InvalidOperationException("action");
+            Func<Awaitable> asyncParameterless = () => throw new InvalidOperationException("action");
+
+            Expect.Equal(AwaitableProbe.Observe(() => Ok.TapSafe(x => ManualAwaitable.Completed(), handler)).Outcome, Outcome<Result<int, string>>.OfValue(Ok), "nothing to handle");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Err).TapSafe(action, handler)).Outcome, Outcome<Result<int, string>>.OfValue(Err), "off-path");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Err).TapSafe(parameterless, handler)).Outcome, Outcome<Result<int, string>>.OfValue(Err), "off-path, Action");
+
+            foreach (var outcome in new[]
+                     {
+                         AwaitableProbe.Observe(() => Ok.TapSafe(asyncAction, handler)).Outcome,
+                         AwaitableProbe.Observe(() => AwaitableRules.Completed(Ok).TapSafe(action, handler)).Outcome,
+                         AwaitableProbe.Observe(() => AwaitableRules.Completed(Ok).TapSafe(asyncAction, handler)).Outcome,
+                         AwaitableProbe.Observe(() => Ok.TapSafe(asyncParameterless, handler)).Outcome,
+                         AwaitableProbe.Observe(() => AwaitableRules.Completed(Ok).TapSafe(parameterless, handler)).Outcome,
+                         AwaitableProbe.Observe(() => AwaitableRules.Completed(Ok).TapSafe(asyncParameterless, handler)).Outcome,
+                     })
+            {
+                Assert.That(outcome.Kind, Is.EqualTo(OutcomeKind.Faulted), "a faulted task, not a synchronous throw (A1)");
+                Assert.That(outcome.Exception, Is.TypeOf<NullReferenceException>());
+            }
+        }
+
+        [Test]
+        public void TapSafe_Awaitable_Safe_ANullAction_IsConverted_OnSuccessOnly()
+        {
+            Action<int> action = null;
+            Func<int, Awaitable> asyncAction = null;
+            Action parameterless = null;
+            Func<Awaitable> asyncParameterless = null;
+            Func<Exception, string> typeName = e => e.GetType().Name;
+            var converted = Outcome<Result<int, string>>.OfValue(Result<int, string>.Failure("NullReferenceException"));
+            var offPath = Outcome<Result<int, string>>.OfValue(Err);
+
+            Expect.Equal(AwaitableProbe.Observe(() => Ok.TapSafe(asyncAction, typeName)).Outcome, converted, "TapSafe(Result, async Action<T>)");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Ok).TapSafe(action, typeName)).Outcome, converted, "TapSafe(Awaitable<Result>, Action<T>)");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Ok).TapSafe(asyncAction, typeName)).Outcome, converted, "TapSafe(Awaitable<Result>, async Action<T>)");
+            Expect.Equal(AwaitableProbe.Observe(() => Ok.TapSafe(asyncParameterless, typeName)).Outcome, converted, "TapSafe(Result, async Action)");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Ok).TapSafe(parameterless, typeName)).Outcome, converted, "TapSafe(Awaitable<Result>, Action)");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Ok).TapSafe(asyncParameterless, typeName)).Outcome, converted, "TapSafe(Awaitable<Result>, async Action)");
+            Expect.Equal(AwaitableProbe.Observe(() => Err.TapSafe(asyncAction, typeName)).Outcome, offPath, "TapSafe(Result, async Action<T>), failure");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Err).TapSafe(action, typeName)).Outcome, offPath, "TapSafe(Awaitable<Result>, Action<T>), failure");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Err).TapSafe(asyncAction, typeName)).Outcome, offPath, "TapSafe(Awaitable<Result>, async Action<T>), failure");
+            Expect.Equal(AwaitableProbe.Observe(() => Err.TapSafe(asyncParameterless, typeName)).Outcome, offPath, "TapSafe(Result, async Action), failure");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Err).TapSafe(parameterless, typeName)).Outcome, offPath, "TapSafe(Awaitable<Result>, Action), failure");
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Err).TapSafe(asyncParameterless, typeName)).Outcome, offPath, "TapSafe(Awaitable<Result>, async Action), failure");
         }
 #endif
     }

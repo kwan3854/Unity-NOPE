@@ -5,6 +5,9 @@ using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
+#if NOPE_AWAITABLE
+using UnityEngine;
+#endif
 using static NOPE.Tests.Suite.Results.ResultAnchors;
 
 namespace NOPE.Tests.Suite.Results
@@ -170,6 +173,95 @@ namespace NOPE.Tests.Suite.Results
             UniTaskRules.TheSameInstanceAfterASuspension("OrElse(pending UniTask<Result>, fallback)", () => receiver.Task.OrElse(fallback), () => receiver.SetResult(Err), thrown);
             UniTaskRules.TheSameInstanceAfterASuspension("OrElse(pending UniTask<Result>, async fallback)", () => receiver2.Task.OrElse(asyncFallback), () => receiver2.SetResult(Err), thrown);
             UniTaskRules.TheSameInstanceAfterASuspension("OrElse(Result, async fallback whose pending task is canceled)", () => Err.OrElse(() => fallbackTask.Task), () => fallbackTask.SetException(thrown), thrown);
+        }
+#endif
+
+#if NOPE_AWAITABLE
+        // ---- Awaitable ---------------------------------------------------------------------------
+
+        [Test]
+        public void OrElse_Awaitable_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            // X1 (#58) does not apply: OrElse(Result, Func<Awaitable<Result>>) is async, so the matrix runs with no deviation.
+            foreach (var fallback in new[] { FallbackOk, FallbackErr })
+            {
+                AwaitableEquivalence.Nullary<Result<int, string>, Result<int, string>, Result<int, string>>(
+                    "Result.OrElse, the fallback returns " + Describe.Value(fallback), AsyncReceivers, () => fallback,
+                    (r, f) => r.OrElse(f),
+                    (r, f) => r.OrElse(f),
+                    (r, f) => r.OrElse(f),
+                    (r, f) => r.OrElse(f));
+            }
+        }
+
+        [Test]
+        public void OrElse_Awaitable_X1_AFallbackThatThrowsOrIsNull_FaultsTheReturnedTask_WithAValueReceiver_Issue58()
+        {
+            // Unlike the UniTask twin (X1, #58), OrElse(Result, Func<Awaitable<Result>>) is an async method:
+            // a throwing or null fallback faults the returned task, as rule A1 asks.
+            var boom = new InvalidOperationException("fallback");
+            Func<Awaitable<Result<int, string>>> throwing = () => throw boom;
+            Func<Awaitable<Result<int, string>>> missing = null;
+
+            Expect.Equal(AwaitableProbe.Observe(() => Err.OrElse(throwing)).Outcome, Outcome<Result<int, string>>.Faulted(boom),
+                "OrElse(Result, async fallback that throws): a faulted task (not X1)");
+            var nullFaultedValue = AwaitableProbe.Observe(() => Err.OrElse(missing)).Outcome;
+            Assert.That(nullFaultedValue.Kind, Is.EqualTo(OutcomeKind.Faulted), "OrElse(Result, null async fallback): a faulted task (not X1)");
+            Assert.That(nullFaultedValue.Exception, Is.TypeOf<NullReferenceException>());
+
+            AwaitableRules.CompletesSynchronously("OrElse(Result success, async fallback that throws): not invoked", () => Ok.OrElse(throwing), Ok);
+            AwaitableRules.CompletesSynchronously("OrElse(Result success, null async fallback): not invoked", () => Ok.OrElse(missing), Ok);
+
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Err).OrElse(throwing)).Outcome, Outcome<Result<int, string>>.Faulted(boom),
+                "OrElse(Awaitable<Result>, async fallback that throws): a faulted task");
+            var nullFaulted = AwaitableProbe.Observe(() => AwaitableRules.Completed(Err).OrElse(missing)).Outcome;
+            Assert.That(nullFaulted.Kind, Is.EqualTo(OutcomeKind.Faulted), "OrElse(Awaitable<Result>, null async fallback): a faulted task");
+            Assert.That(nullFaulted.Exception, Is.TypeOf<NullReferenceException>());
+        }
+
+        [Test]
+        public void OrElse_Awaitable_A5_EachInputTaskIsAwaitedOnce_TheFallbacksTaskOnlyOnFailure()
+        {
+            AwaitableRules.CallbackTaskAwaitedOnce("OrElse(Result, async fallback), failure", FallbackOk, true, fallback => Err.OrElse(fallback), FallbackOk);
+            AwaitableRules.CallbackTaskAwaitedOnce("OrElse(Result, async fallback), success", FallbackOk, false, fallback => Ok.OrElse(fallback), Ok);
+            AwaitableRules.ReceiverAwaitedOnce("OrElse(Awaitable<Result>, fallback), failure", Err, t => t.OrElse(() => FallbackOk), FallbackOk);
+            AwaitableRules.ReceiverAwaitedOnce("OrElse(Awaitable<Result>, fallback), success", Ok, t => t.OrElse(() => FallbackOk), Ok);
+            AwaitableRules.BothAwaitedOnce("OrElse(Awaitable<Result>, async fallback), failure", Err, FallbackOk, true, (t, fallback) => t.OrElse(fallback), FallbackOk);
+            AwaitableRules.BothAwaitedOnce("OrElse(Awaitable<Result>, async fallback), success", Ok, FallbackOk, false, (t, fallback) => t.OrElse(fallback), Ok);
+        }
+
+        [Test]
+        public void OrElse_Awaitable_A6_WithCompletedInputs_EveryOverloadCompletesSynchronously()
+        {
+            foreach (var receiver in AsyncReceivers)
+            {
+                var expected = receiver.OrElse(() => FallbackErr);
+                var text = ", receiver " + Describe.Value(receiver);
+
+                AwaitableRules.CompletesSynchronously("OrElse(Result, async fallback)" + text, () => receiver.OrElse(() => AwaitableRules.Completed(FallbackErr)), expected);
+                AwaitableRules.CompletesSynchronously("OrElse(Awaitable<Result>, fallback)" + text, () => AwaitableRules.Completed(receiver).OrElse(() => FallbackErr), expected);
+                AwaitableRules.CompletesSynchronously("OrElse(Awaitable<Result>, async fallback)" + text, () => AwaitableRules.Completed(receiver).OrElse(() => AwaitableRules.Completed(FallbackErr)), expected);
+            }
+        }
+
+        [Test]
+        public void OrElse_Awaitable_X7_AThrownCancellation_IsTheThrownInstanceWhetherOrNotTheMethodHasSuspended_Issue78()
+        {
+            var thrown = AwaitableRules.Cancellation("OrElse X7 token");
+            Func<Result<int, string>> fallback = () => throw thrown;
+            Func<Awaitable<Result<int, string>>> asyncFallback = () => throw thrown;
+            var receiver = new ManualAwaitable<Result<int, string>>();
+            var receiver2 = new ManualAwaitable<Result<int, string>>();
+            var fallbackTask = new ManualAwaitable<Result<int, string>>();
+
+            // OrElse(Result, async fallback) is async in this flavor (unlike X1, #58) and keeps the thrown instance.
+            AwaitableRules.TheThrownInstanceWithoutSuspending("OrElse(Result, async fallback)", () => Err.OrElse(asyncFallback), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("OrElse(completed Awaitable<Result>, fallback)", () => AwaitableRules.Completed(Err).OrElse(fallback), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("OrElse(completed Awaitable<Result>, async fallback)", () => AwaitableRules.Completed(Err).OrElse(asyncFallback), thrown);
+
+            AwaitableRules.TheThrownInstanceAfterASuspension("OrElse(pending Awaitable<Result>, fallback)", () => receiver.Task.OrElse(fallback), () => receiver.SetResult(Err), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("OrElse(pending Awaitable<Result>, async fallback)", () => receiver2.Task.OrElse(asyncFallback), () => receiver2.SetResult(Err), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("OrElse(Result, async fallback whose pending task is canceled)", () => Err.OrElse(() => fallbackTask.Task), () => fallbackTask.SetException(thrown), thrown);
         }
 #endif
     }
