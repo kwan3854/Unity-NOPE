@@ -128,7 +128,7 @@ jobs:
         # A Unity run passes even when almost nothing ran (#122). A failed test already fails the step above,
         # so this checks how many tests executed; it runs after such a failure too, so that a results file
         # that is missing, empty or short is named, but not when the test step never ran (an earlier step failed).
-        # EditMode has floor 0 (see the file's _doc).
+        # EditMode covers NOPE.Tests.EditMode (see the file's _doc).
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         run: >-
           python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json

@@ -110,6 +110,7 @@ namespace NOPE.Tools.Tests
             // CF90, CF91: issue #71 (review of PR #143).
             // KA01-KA26: issue #146 (the analyzers of the package; KA19-KA26: the two reviews of PR #154).
             // RA01-RA38: issue #66 (RA38: review of PR #155, H19).
+            // KM01-KM10: issue #148.
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -129,6 +130,7 @@ namespace NOPE.Tools.Tests
                     "RA11", "RA12", "RA13", "RA14", "RA15", "RA16", "RA17", "RA18", "RA19", "RA20",
                     "RA21", "RA22", "RA23", "RA24", "RA25", "RA26", "RA27", "RA28", "RA29", "RA30",
                     "RA31", "RA32", "RA33", "RA34", "RA35", "RA36", "RA37", "RA38",
+                    "KM01", "KM02", "KM03", "KM04", "KM05", "KM06", "KM07", "KM08", "KM09", "KM10",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }

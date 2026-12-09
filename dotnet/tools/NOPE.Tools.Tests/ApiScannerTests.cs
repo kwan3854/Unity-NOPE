@@ -67,10 +67,10 @@ namespace NOPE.Tools.Tests
         {
             var members = Scan(NoNamespaces, NoNamespaces, true);
 
-            // 81 members exist without defines and 121 are added by NOPE_UNITASK (docs/testing/audit.md, section 5).
-            Assert.That(members.Count, Is.EqualTo(202));
-            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(81));
-            Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(121));
+            // 84 members exist without defines and 122 are added by NOPE_UNITASK.
+            Assert.That(members.Count, Is.EqualTo(206));
+            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(84));
+            Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(122));
             Assert.That(members.Select(member => member.Name), Has.None.Contains("::.ctor"), "constructors are not listed");
             Assert.That(members.Where(member => member.File == null || !File.Exists(member.File)).Select(member => member.Name), Is.Empty, "every member has a source file");
         }

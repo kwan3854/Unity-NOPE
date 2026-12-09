@@ -34,11 +34,12 @@
     <!-- Folders under Assets/Tests that are deliberately NOT compiled here. Every folder with *.cs files must
          be listed in one of the two lists, so a new test folder cannot be skipped silently.
          Runner: Unity test-runner infrastructure (UnityEngine, Editor APIs).
+         EditMode: Unity Editor EditMode tests (real Object.DestroyImmediate; UnityOnly).
          PerformanceBenchmarks: needs Unity.PerformanceTesting and the comparison libraries.
          TestKit, Suite: compiled, but not through the rewriting step: build/NOPE.Suite.targets links them as they are.
          AnalyzerProbe: code for the analyzers to report in Unity (#146) and Editor-only tests of the DLL's import.
            The .NET analyzer tests analyze the probe sources (tests/NOPE.Analyzers.Tests/ProbeSourceTests.cs). -->
-    <UnityTestFolderExcluded Include="Runner;PerformanceBenchmarks;TestKit;Suite;AnalyzerProbe" />
+    <UnityTestFolderExcluded Include="Runner;EditMode;PerformanceBenchmarks;TestKit;Suite;AnalyzerProbe" />
   </ItemGroup>
 
   <ItemGroup>
