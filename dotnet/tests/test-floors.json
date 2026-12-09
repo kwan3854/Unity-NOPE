@@ -7,21 +7,21 @@
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 936
+      "minPassed": 937
     },
     "NOPE.Tests.Awaitable": {
       "frameworks": [
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 913
+      "minPassed": 914
     },
     "NOPE.Tests.Plain": {
       "frameworks": [
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 502
+      "minPassed": 503
     },
     "NOPE.TestKit.Tests": {
       "frameworks": [
