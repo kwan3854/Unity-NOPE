@@ -187,10 +187,10 @@ jobs:
     # check leaves every open PR waiting for a context that never reports.
     name: Suite gates
     runs-on: ubuntu-latest
-    # 40 minutes: 2.6 times the p90 of the job (15.2 minutes; median 12.7, max 16.1) over the 11 jobs of 2026-12-09 that
-    # measured all three targets (#171). The same work took from 11.0 minutes to more than 20 (#167, cancelled at the old
-    # limit of 20), depending on the runner. Test execution makes the time (five coverlet runs and one Stryker run per
-    # target; the analyzers, about half of it), not the builds.
+    # 40 minutes: 2.5 times the p90 of the job, 16.1 minutes (median 13.1) over the 16 jobs of 2026-12-09 that measured all
+    # three targets, and over all 27 that measured since the job exists (#171). The same work took from 10.0 minutes to more
+    # than 20 (#167, cancelled at the old limit of 20), depending on the runner. Test execution makes the time (five coverlet
+    # runs and one Stryker run per target; the analyzers, about half of it), not the builds.
     timeout-minutes: 40
     permissions:
       contents: read
