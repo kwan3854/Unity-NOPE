@@ -28,6 +28,7 @@ FLOORS = {"maxAboveFloor": 10,
                        "Q": {"frameworks": ["net9.0"], "minPassed": {"net9.0": 5}}},
           "unity": {"ci-mono": {"editmode": 0, "playmode": 9}, "ci-il2cpp": {"standalone": 9}}}
 SMOKE = {"_doc": "x", "unitask": ["S.One", "S.Two"], "awaitable": ["S.Three"]}
+HOP = "Assets/Tests/Suite/A.cs  N.T.Allocates  pragma  `var other = new Thread(body);`  #179 a thread that allocates\n"
 EDITORCONFIG = ("root = true\n[*.cs]\nindent_size = 4\n[Assets/Tests/Suite/**.cs]\n"
                 "dotnet_diagnostic.RS0030.severity = error\n[Assets/Tests/Suite/UnitySmoke/**.cs]\n"
                 "dotnet_diagnostic.RS0030.severity = none\n")
@@ -37,6 +38,7 @@ FILES = {
     "docs/testing/not-yet-referenced.awaitable.txt": "// header\n",
     "dotnet/tests/flavor-parity-exceptions.txt": "// header\nN.T.A_UniTask_B  #63 why\n",
     "docs/testing/measurement-exclusions.txt": "// header\n",
+    "docs/testing/thread-hops.txt": "// header\n" + HOP,
     "dotnet/tests/unity-smoke-tests.json": json.dumps(SMOKE),
     "dotnet/tests/test-floors.json": json.dumps(FLOORS),
     "dotnet/build/BannedSymbols.txt": "T:System.Diagnostics.Stopwatch;no clocks\nT:System.Random;use Rng\n",
@@ -144,6 +146,23 @@ class LooseningTests(Repo):
             "flavor-parity-exceptions.txt: N.T.C was added",
             "measurement-exclusions.txt: Packages/Unity-NOPE/Runtime/X.cs was added",
         ])
+
+    def test_a_line_added_to_the_thread_hops_of_gate_7(self):
+        # #179: the statements that may hop threads, a data file so that this check sees an added one.
+        self.write("docs/testing/thread-hops.txt", "// header, reworded\n" + HOP.replace("allocates", "allocates, reworded"))
+        self.assertFlags([])
+        self.write("docs/testing/thread-hops.txt", "// header\n")
+        self.assertFlags([])
+        added = HOP.replace("Allocates", "Races")
+        moved = HOP.replace("  pragma  ", "  unity-only  ")
+        widened = HOP.replace("new Thread(body);", "new Thread(() => Run());")
+        self.write("docs/testing/thread-hops.txt", "// header\n" + HOP + added + moved + widened)
+        key = lambda line: cr.ISSUE_SUFFIX.sub("", line.strip())  # noqa: E731
+        self.assertFlags(sorted("thread-hops.txt: {} was added".format(key(line)) for line in (added, moved, widened)))
+        self.remove("docs/testing/thread-hops.txt")
+        git(self.root, "commit", "-q", "-am", "no list")
+        self.write("docs/testing/thread-hops.txt", "// header\n" + HOP + added)
+        self.assertFlags(["docs/testing/thread-hops.txt is new, with 2 line(s)"])
 
     def test_a_list_that_is_new(self):
         self.remove("dotnet/tests/flavor-parity-exceptions.txt")

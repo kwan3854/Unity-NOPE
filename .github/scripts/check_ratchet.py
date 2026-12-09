@@ -23,7 +23,8 @@ A loosening is:
     (a lower count, a range that reaches lower, a larger denominator), a denominator that fell to 0, the file
     deleted;
   - docs/testing/not-yet-referenced.*.txt (gate 5), dotnet/tests/flavor-parity-exceptions.txt (gate 6),
-    docs/testing/measurement-exclusions.txt (gates 2 to 4): a line added, or the file new with lines;
+    docs/testing/measurement-exclusions.txt (gates 2 to 4), docs/testing/thread-hops.txt (gate 7, the statements that
+    may hop threads): a line added, or the file new with lines;
   - dotnet/tests/unity-smoke-tests.json (gate 11): a name or a flavor removed, the file deleted;
   - dotnet/tests/test-floors.json (gate 1): a floor lowered or removed (project, framework, Unity job,
     platform), maxAboveFloor raised or removed, the file deleted;
@@ -63,7 +64,8 @@ from check_baseline import METRICS, high, lowest_ratio, read_entries, text  # no
 LABEL = "ratchet-loosening"
 BASELINE = "docs/testing/baseline.json"
 LISTS = ("docs/testing/not-yet-referenced.unitask.txt", "docs/testing/not-yet-referenced.awaitable.txt",
-         "dotnet/tests/flavor-parity-exceptions.txt", "docs/testing/measurement-exclusions.txt")
+         "dotnet/tests/flavor-parity-exceptions.txt", "docs/testing/measurement-exclusions.txt",
+         "docs/testing/thread-hops.txt")
 SMOKE = "dotnet/tests/unity-smoke-tests.json"
 FLOORS = "dotnet/tests/test-floors.json"
 BANNED = "dotnet/build/BannedSymbols.txt"
