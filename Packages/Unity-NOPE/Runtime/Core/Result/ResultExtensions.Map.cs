@@ -18,11 +18,8 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, TNew> selector)
         {
-            // SEEDED ALLOCATION REGRESSION (#97): a capturing closure on a zero-allocation core path. Reverted by the
-            // next commit.
-            Func<TNew> seeded = () => selector(result.Value);
             return result.IsSuccess
-                ? Result<TNew, E>.Success(seeded())
+                ? Result<TNew, E>.Success(selector(result.Value))
                 : Result<TNew, E>.Failure(result.Error);
         }
 
