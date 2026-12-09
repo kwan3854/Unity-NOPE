@@ -781,17 +781,18 @@ So you can seamlessly chain a synchronous step into an async step. Similarly, we
 
 ## Analyzers
 
-The package ships two Roslyn analyzers (`Runtime/Analyzers/NOPE.Analyzers.dll`). There is nothing to install: Unity runs them in the assemblies that reference `NOPE.Runtime`, on Unity 2022.3, 6000.0, 6000.6 and the Unity 7 alpha. An assembly that does not reference `NOPE.Runtime` is never reported in, and the DLL is not copied into a player build.
+The package ships two Roslyn analyzers (`Runtime/Analyzers/NOPE.Analyzers.dll`). There is nothing to install: Unity runs them in the assemblies that reference `NOPE.Runtime`, on Unity 2022.3, 6000.0, 6000.6 and the Unity 7 alpha. `NOPE.Runtime` is auto-referenced, so these are `Assembly-CSharp` and every assembly whose `.asmdef` references `NOPE.Runtime`. An assembly that does not reference `NOPE.Runtime` is never reported in, and the DLL is not copied into a player build.
 
-| Rule | What it reports |
-|---|---|
-| `NOPE001` | A statement drops a `Result<T, E>`, so a failure would vanish. Also when the result is inside a `Task`, `ValueTask`, `UniTask` or `Awaitable`, awaited or not. |
-| `NOPE002` | A `catch (Exception)` or a `catch` without a type follows a `try` block that awaits. Cancelling the awaited operation throws `OperationCanceledException`, and this catch handles it like any failure. |
+| Rule | Default | What it reports |
+|---|---|---|
+| `NOPE001` | Warning | A statement drops a `Result<T, E>`, so a failure would vanish. Also when the result is inside a `Task`, `ValueTask`, `UniTask` or `Awaitable`, awaited or not. |
+| `NOPE002` | Off | A `catch (Exception)` or a `catch` without a type follows a `try` block that awaits. Cancelling the awaited operation throws `OperationCanceledException`, and this catch handles it like any failure. |
 
 ```csharp
 Save(data);                         // NOPE001
 await SaveAsync(data);              // NOPE001
 store?.Save(data);                  // NOPE001
+button.onClick.AddListener(() => Save(data));   // NOPE001: the handler drops the result
 
 _ = Save(data);                     // fine: the discard is explicit
 return Save(data);                  // fine
@@ -800,6 +801,9 @@ Save(data).Match(ok => 1, e => 0);  // fine: the chain ends in a value that is n
 
 try { await LoadAsync(token); }
 catch (Exception e) { return e.Message; }   // NOPE002: a cancelled load is now a failure
+
+try { await LoadAsync(token); }
+catch (Exception e) { throw new LoadException(e); }   // NOPE002: a failure for the caller too
 
 try { await LoadAsync(token); }
 catch (OperationCanceledException) { throw; }
@@ -811,27 +815,46 @@ catch (Exception e) when (!(e is OperationCanceledException)) { return e.Message
 
 **Not reported, on purpose.**
 
-- `NOPE001`: `_ = call`, an assignment, a `return`, an argument, and a chain whose last call returns something else (`Match`, `TryGetValue`, ...). A result inside another value (a tuple, an array, a `Maybe<Result<T, E>>`) is not looked for. `Maybe<T>` and the result types of other libraries are not covered.
-- `NOPE002`: a catch with any `when` filter; a catch after an earlier `catch (OperationCanceledException)`; a catch block that throws, or that looks at cancellation (`OperationCanceledException`, `IsCancellationRequested`, `ThrowIfCancellationRequested`, UniTask's `IsOperationCanceledException()`); a `try` block without an `await` of its own; a narrower catch such as `catch (IOException)`.
+- `NOPE001`: `_ = call`, an assignment, a `return`, an argument, and a chain whose last call returns something else (`Match`, `TryGetValue`, ...). A lambda that becomes an expression tree, as in `mock.Verify(s => s.Save())`: nothing runs there, and `_ =` does not compile in one. A lambda that NUnit takes as a test delegate, as in `Assert.Throws(() => Save())`.
+- `NOPE002`: a catch with any `when` filter; a catch after an earlier clause that takes every `OperationCanceledException` (a `catch (OperationCanceledException)` without a filter, or `catch (Exception e) when (e is OperationCanceledException)`); a catch block that rethrows (`throw;`, `throw e;`, a throw of an `OperationCanceledException`, `ExceptionDispatchInfo.Capture(e).Throw()`), or that looks at cancellation (`OperationCanceledException`, `IsCancellationRequested`, `ThrowIfCancellationRequested`, UniTask's `IsOperationCanceledException()`); a `try` block without an `await` of its own; a narrower catch such as `catch (IOException)`.
 
-**Severity.** Both rules are `Info` by default. The Unity Console does not show them and they never fail a compile, also when the project treats warnings as errors: a project that compiled with NOPE 1.5.0 compiles the same way. An IDE that runs the project's analyzers shows them as suggestions. To see them in the Unity Console, raise them with a ruleset file:
+**Known gaps.**
+
+- `NOPE001` loses a result once its task is used as a task without a value: `Task t = SaveAsync(); await t;`, a method `Task Run() => SaveAsync();`, `Func<Task> f = () => SaveAsync();`, `await SaveUniTask().AsUniTask();`. It does not look inside another value either: a tuple, an array, `Task.WhenAll(...)`, `SuppressCancellationThrow()`, a `Maybe<Result<T, E>>`. `Maybe<T>` and the result types of other libraries are not covered.
+- `NOPE001` reports `await Task.WhenAny(a, b);` for tasks of results, because the statement drops the task that finished first. Write `_ = await Task.WhenAny(a, b);` when the tasks are read afterwards.
+- `NOPE002` looks at the catch of everything only: `catch (SystemException)` swallows cancellation too and is not reported. It does not judge conditions: `if (e is IOException) throw;` counts as a rethrow. An `await` inside a nested `try` that handles cancellation itself still counts as an `await` of the outer `try`.
+
+**Severity.** `NOPE001` is a warning: the Unity Console shows it, and by itself it does not stop a compile.
+
+> **If your project turns warnings into errors, an ignored result now fails the compile.** That is the case with `-warnaserror+` in a `csc.rsp`, and with a `.globalconfig` that raises every analyzer diagnostic (`dotnet_analyzer_diagnostic.severity = error`). Handle the result, discard it with `_ =`, or lower the rule to `Info` with one line.
+
+In a ruleset (`Assets/Default.ruleset`), the line is `<Rule Id="NOPE001" Action="Info" />`:
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <RuleSet Name="NOPE" ToolsVersion="15.0">
   <Rules AnalyzerId="NOPE.Analyzers" RuleNamespace="NOPE.Analyzers">
-    <Rule Id="NOPE001" Action="Warning" />
-    <Rule Id="NOPE002" Action="Warning" />
+    <Rule Id="NOPE001" Action="Info" />
   </Rules>
 </RuleSet>
 ```
 
-- `Assets/Default.ruleset` applies to every assembly of the project. A `.ruleset` file next to an `.asmdef` applies to that assembly and replaces `Default.ruleset` there.
-- `Action` is `Error`, `Warning`, `Info`, `Hidden` or `None` (off).
-- If the assembly is compiled with `-warnaserror+` (a `csc.rsp` next to its `.asmdef`), a rule raised to `Warning` fails the compile wherever it reports. `-warnaserror+:NOPE001,NOPE002` in a `csc.rsp` turns only these two into errors, also at their default severity.
-- On Unity 6 and later, `Assets/Default.globalconfig` does the same as the ruleset: a first line `is_global = true`, then `dotnet_diagnostic.NOPE001.severity = warning`.
+In a `.globalconfig` (`Assets/Default.globalconfig`), it is `dotnet_diagnostic.NOPE001.severity = suggestion`:
 
-**Suppressing one place.** `#pragma warning disable NOPE001` around the lines, or `[SuppressMessage("Reliability", "NOPE001")]` on the member. `-nowarn:NOPE001,NOPE002` in a `csc.rsp` switches the rules off for that assembly.
+```ini
+is_global = true
+dotnet_diagnostic.NOPE001.severity = suggestion
+```
+
+`NOPE002` is off. It would reach every `catch (Exception)` after an `await` in `Assembly-CSharp` and in every assembly that references NOPE, so a project turns it on when it wants it: `<Rule Id="NOPE002" Action="Warning" />` in the ruleset, or `dotnet_diagnostic.NOPE002.severity = warning` in the `.globalconfig`. Only a line that names `NOPE002` turns it on. `-warnaserror+`, `dotnet_analyzer_diagnostic.severity` and `dotnet_analyzer_diagnostic.category-<name>.severity` leave it off, whatever they are set to.
+
+- `Assets/Default.ruleset` applies to every assembly of the project. A `.ruleset` next to an `.asmdef` applies to that assembly and replaces `Default.ruleset` there.
+- `Assets/Default.globalconfig` applies to every assembly too, and a `.globalconfig` next to an `.asmdef` replaces it there. A ruleset does not replace a `.globalconfig`, so name a rule in one of the two files, not in both.
+- `Action` is `Error`, `Warning`, `Info`, `Hidden` or `None` (off). In a `.globalconfig` the values are `error`, `warning`, `suggestion`, `silent` and `none`.
+- Both rules are in the category `NOPE`. `dotnet_analyzer_diagnostic.category-NOPE.severity` sets `NOPE001`; a line for another category does not reach the rules.
+- In an assembly compiled with `-warnaserror+`, `-warnaserror-:NOPE001` in the same `csc.rsp` keeps `NOPE001` a warning. `-warnaserror+:NOPE002` names the rule, so it turns it on as an error.
+
+**Suppressing one place.** `#pragma warning disable NOPE001` around the lines, or `[SuppressMessage("NOPE", "NOPE001")]` on the member. `-nowarn:NOPE001` in a `csc.rsp` switches the rule off for that assembly.
 
 ---
 

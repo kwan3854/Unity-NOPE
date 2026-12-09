@@ -170,12 +170,18 @@ The package ships Roslyn analyzers (`Packages/Unity-NOPE/Runtime/Analyzers/NOPE.
 
 | Assembly | What it is | What its compile must show |
 |---|---|---|
-| `NOPE.AnalyzerProbe.Raised` | References `NOPE.Runtime`; a ruleset next to its `.asmdef` raises both rules to `Warning` | One warning for every line marked `// expect NOPE00x`, and none for any other line |
+| `NOPE.AnalyzerProbe.Default` | References `NOPE.Runtime`; no ruleset, no `.globalconfig`, no `csc.rsp`: the rules at their defaults | `NOPE001` is printed as a **warning** for the line marked `// expect NOPE001`; `NOPE002` is off, so the catch below it prints nothing; the `#pragma` and `[SuppressMessage]` places print nothing |
+| `NOPE.AnalyzerProbe.Raised` | References `NOPE.Runtime`; a ruleset next to its `.asmdef` sets both rules to `Warning`, which turns `NOPE002` on | One warning for every line marked `// expect NOPE00x`, and none for any other line |
 | `NOPE.AnalyzerProbe.RaisedAwaitable` | The same with `UnityEngine.Awaitable` (Unity 2023.1 and newer; empty on 2022.3) | As above |
-| `NOPE.AnalyzerProbe.WarningsAsErrors` | References `NOPE.Runtime`, compiled with `-warnaserror+`, rules at their default severity | It compiles: its lines are marked `// silent NOPE00x`, and the log has no line for them |
+| `NOPE.AnalyzerProbe.WarningsAsErrors` | References `NOPE.Runtime`, compiled with `-warnaserror+`; its ruleset holds the line the README gives for such a project, `<Rule Id="NOPE001" Action="Info" />`, and does not name `NOPE002` | It compiles: the ignored result is marked `// silent NOPE001`, the catch is unmarked, and the log has no line for either |
+| `NOPE.AnalyzerProbe.GlobalConfig` | References `NOPE.Runtime`; a `.globalconfig` next to its `.asmdef` lowers `NOPE001` to `suggestion` and turns `NOPE002` on as a warning | No line for the ignored result, one `NOPE002` warning for the marked catch |
+| `NOPE.AnalyzerProbe.BulkCategory` | References `NOPE.Runtime`; its `.globalconfig` raises the category `Reliability` to an error (`dotnet_analyzer_diagnostic.category-Reliability.severity`) | It compiles: `NOPE001` is still a warning, `NOPE002` is still off |
+| `NOPE.AnalyzerProbe.BulkAll` | References `NOPE.Runtime`; its `.globalconfig` raises every analyzer diagnostic to an error (`dotnet_analyzer_diagnostic.severity`) | It compiles: `NOPE002` stays off for the unmarked catch, and the ignored result is silenced with `#pragma warning disable NOPE001` |
 | `NOPE.AnalyzerProbe.Unrelated` | Does not reference `NOPE.Runtime`; the same code against its own `Result` type, with a ruleset that raises both rules | No NOPE diagnostic |
 | `NOPE.AnalyzerProbe.Indirect` | References `NOPE.AnalyzerProbe.Raised`, but not `NOPE.Runtime`; a ruleset raises both rules | No NOPE diagnostic |
-| `NOPE.AnalyzerProbe.Tests` | EditMode tests | The DLL has the label `RoslynAnalyzer` and no platform; Unity hands it to the assemblies above that reference `NOPE.Runtime` and not to `Unrelated`; the `-warnaserror+` probe really is compiled with that option |
+| `NOPE.AnalyzerProbe.Tests` | EditMode tests | The DLL has the label `RoslynAnalyzer` and no platform; Unity hands it to the assemblies above that reference `NOPE.Runtime` and not to `Unrelated`; the `Default` probe has no ruleset and no warning option; the `-warnaserror+` probe really is compiled with that option |
+
+A compile error in one assembly ends a Unity batch run, so no probe may fail to compile, and the jobs cannot show the other half of the two error cases: that `NOPE001` at its default fails an assembly compiled with `-warnaserror+`, and one under `dotnet_analyzer_diagnostic.severity = error`. `ProbeSourceTests` shows both on the probe's own sources and options, without the lowering line and without the `#pragma` (`Probe_WarningsAsErrors_WithoutTheLoweringLine_FailsOnTheIgnoredResultOnly`, `Probe_BulkAll_WithoutThePragma_FailsOnTheIgnoredResultOnly`): the compile fails on the ignored result and on nothing else. In the Unity Editor the same was run by hand, once, for PR #154.
 
 All probe assemblies are Editor-only and not referenced by anything, so no player build contains them.
 

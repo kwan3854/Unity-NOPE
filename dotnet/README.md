@@ -51,7 +51,7 @@ python3 .github/scripts/check_analyzer_binary.py           # build, then compare
 python3 .github/scripts/check_analyzer_binary.py --write   # build, then copy the DLL into the package
 ```
 
-After any change to `src/NOPE.Analyzers`, run it with `--write` and commit the DLL with the sources. The same check reads the DLL's `.meta`: the label `RoslynAnalyzer`, and no platform enabled.
+After any change to `src/NOPE.Analyzers`, run it with `--write` and commit the DLL with the sources. The same check reads the DLL's `.meta`: the label `RoslynAnalyzer`, no platform enabled, not preloaded, references not validated. It also walks the whole package and fails on every other binary (by extension and by the first bytes of the file) and on every other `.meta` that imports a plugin or carries the `RoslynAnalyzer` label: the DLL above is the only compiled code the package may ship, because it is the only one CI rebuilds and compares. `release.py package-check` runs the same walk, so the release workflows refuse such a package too.
 
 What keeps the bytes the same on every machine (all in `NOPE.Analyzers.csproj` and `Directory.Packages.props`):
 
