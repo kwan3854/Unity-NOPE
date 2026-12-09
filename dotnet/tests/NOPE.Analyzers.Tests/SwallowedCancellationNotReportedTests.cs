@@ -222,6 +222,26 @@ namespace NOPE.Analyzers.Tests
     }");
         }
 
+        /// <summary>A parenthesized pattern is read through its parentheses.</summary>
+        [Test]
+        public void SwallowedCancellation_EarlierFilterWithAParenthesizedPatternForEveryCancellation_IsNotReported()
+        {
+            Check.Members(@"
+    async Task A()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is (OperationCanceledException or TimeoutException)) { throw; }
+        catch (Exception) { }
+    }
+
+    async Task B()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is TimeoutException or (OperationCanceledException { })) { throw; }
+        catch { }
+    }");
+        }
+
         /// <summary>The same test written as a pattern: with braces, in parentheses, as one side of an <c>or</c>.</summary>
         [Test]
         public void SwallowedCancellation_EarlierFilterWithAPatternForEveryCancellation_IsNotReported()

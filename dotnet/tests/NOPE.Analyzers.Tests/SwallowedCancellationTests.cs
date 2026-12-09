@@ -342,6 +342,63 @@ public class Level
     }");
         }
 
+        /// <summary>
+        /// A positional pattern looks into the exception (through a Deconstruct the project declares), so it
+        /// takes only the cancellations whose parts match.
+        /// </summary>
+        [Test]
+        public void SwallowedCancellation_EarlierFilterWithAPositionalPatternOfACancellation_DoesNotHelp()
+        {
+            Check.Source(World.With(@"
+    async Task M()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException(""stop"", _)) { throw; }
+        catch (Exception) { } // expect NOPE002
+    }") + @"
+public static class CancellationParts
+{
+    public static void Deconstruct(this OperationCanceledException e, out string message, out CancellationToken token)
+    {
+        message = e.Message;
+        token = e.CancellationToken;
+    }
+}
+");
+        }
+
+        /// <summary>
+        /// A method of UniTask's name in UniTask's namespace that is not asked of the caught exception (no
+        /// argument and no receiver, or two arguments) is not UniTask's test of it.
+        /// </summary>
+        [Test]
+        public void SwallowedCancellation_EarlierFilterWithAMethodOfThatNameThatDoesNotTakeTheException_DoesNotHelp()
+        {
+            Check.Source("using static Cysharp.Threading.Tasks.Elsewhere;\n" + World.With(@"
+    async UniTask A()
+    {
+        try { await WorkUniTask(); }
+        catch (Exception e) when (IsOperationCanceledException()) { Log(e); }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async UniTask B()
+    {
+        try { await WorkUniTask(); }
+        catch (Exception e) when (Elsewhere.IsOperationCanceledException(e, e)) { throw; }
+        catch (Exception) { } // expect NOPE002
+    }") + @"
+namespace Cysharp.Threading.Tasks
+{
+    public static class Elsewhere
+    {
+        public static bool IsOperationCanceledException() => true;
+        public static bool IsOperationCanceledException(Exception first, Exception second) => true;
+    }
+}
+");
+        }
+
         /// <summary>A pattern that only some cancellations match leaves the others to the catch of everything.</summary>
         [Test]
         public void SwallowedCancellation_EarlierFilterWithAPatternForSomeCancellations_DoesNotHelp()

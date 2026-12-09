@@ -109,6 +109,19 @@ public class Game
     }")).NotCompiling().Verify();
         }
 
+        /// <summary>A call in a filter that does not resolve is not taken for UniTask's test, whatever its name.</summary>
+        [Test]
+        public void BrokenCode_EarlierFilterWithACallThatDoesNotResolve_IsNotATestForCancellation()
+        {
+            AnalyzerCase.Of(World.With(@"
+    async UniTask M()
+    {
+        try { await WorkUniTask(); }
+        catch (Exception e) when (e.IsOperationCanceledExceptionTypo()) { throw; }
+        catch (Exception) { } // expect NOPE002
+    }")).NotCompiling().Verify();
+        }
+
         [Test]
         public void BrokenCode_CaseThatCompiles_Fails()
         {

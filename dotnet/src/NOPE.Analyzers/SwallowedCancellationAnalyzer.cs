@@ -170,6 +170,9 @@ namespace NOPE.Analyzers
         /// (<c>OperationCanceledException</c>, <c>OperationCanceledException c</c>,
         /// <c>OperationCanceledException { }</c>) or an <c>or</c> with such a pattern on one side. A
         /// <c>not</c>, an <c>and</c> and a pattern that looks into the exception take only some of them.
+        /// The parser makes a type pattern only of a type that cannot be read as an expression, a
+        /// predefined type such as <c>int</c> (Roslyn 3.8.0, 4.3.1 and 5.6.0 alike), so a type pattern is
+        /// never OperationCanceledException and falls to the default.
         /// </summary>
         private static bool MatchesEveryCancellation(PatternSyntax pattern, SemanticModel model, CancellationToken cancellation)
         {
@@ -181,8 +184,6 @@ namespace NOPE.Analyzers
                     return MatchesEveryCancellation(either.Left, model, cancellation) || MatchesEveryCancellation(either.Right, model, cancellation);
                 case DeclarationPatternSyntax declaration:
                     return IsCancellationItself(TypeNamedBy(declaration.Type, model, cancellation));
-                case TypePatternSyntax type:
-                    return IsCancellationItself(TypeNamedBy(type.Type, model, cancellation));
                 case ConstantPatternSyntax constant:
                     // In "e is A or B" the compiler reads a type name as a constant pattern.
                     return IsCancellationItself(TypeNamedBy(constant.Expression, model, cancellation));
