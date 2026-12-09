@@ -239,6 +239,24 @@ class ShapeTests(Repo):
         self.assertIn("Assets/Tests/Suite/Maybe/.editorconfig: a .editorconfig besides the root", problems[0])
         self.assertIn("dotnet/.globalconfig: a .globalconfig besides the root", problems[1])
 
+    # Fable and Neon, PR #133 (delta reviews on c98c8d3): three misreadings that passed gate 7.
+    def test_a_verbatim_identifier_is_never_a_keyword(self):
+        for body in ("[TestCase(1)]\npublic async Task Bad(int @event) { }", "[TestCase(1)]\npublic async Task Bad(int @delegate) { }",
+                     "[TestCase(1)]\npublic async Task Bad(int @operator) { }", "[Test]\npublic async Task @Bad() { }"):
+            with self.subTest(body=body):
+                problems = self.shape(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("Bad is an asynchronous test", problems[0])
+        self.assertEqual(self.shape("private int @class;\n[Test]\npublic void X() { }"), [])
+
+    def test_a_header_that_an_if_switches_fails_closed(self):
+        for first, second in (("public void A()", "public async Task A()"), ("public async Task A()", "public void A()")):
+            with self.subTest(first=first):
+                problems = self.shape("[Test]\n#if NOPE_UNITASK\n" + first + "\n#else\n" + second + "\n#endif\n{ }")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("the gate cannot read this file", problems[0])
+                self.assertIn("goes on after its parameter list", problems[0])
+
 
 class SkipTests(Repo):
     def skips(self, body, rel="Assets/Tests/Suite/A.cs", states=None):
@@ -312,6 +330,31 @@ class SkipTests(Repo):
                 problems = self.skips(body)
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn(construct + " without an issue", problems[0])
+
+    # Fable and Neon, PR #133 (delta reviews on c98c8d3): an assembly-level [Ignore] was dropped.
+    def test_an_assembly_level_skip_is_checked(self):
+        for text in ('[assembly: Ignore("flaky")]\nusing NUnit.Framework;\nnamespace N { }',
+                     'using NUnit.Framework;\n[assembly: NUnit.Framework.Ignore("flaky")]\nnamespace N { }',
+                     'using NUnit.Framework;\n[assembly: Explicit]',
+                     'namespace N;\n[module: Ignore("flaky")]'):
+            with self.subTest(text=text):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", text)
+                problems = c.check_skips(self.root, "o/r", True)[0]
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("without an issue", problems[0])
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/A.cs", '[Ignore("flaky")]\nusing NUnit.Framework;')
+        problems = c.check_skips(self.root, "o/r", True)[0]
+        self.assertIn("the gate cannot read this file", problems[0])
+
+    def test_a_named_reason_and_a_language_version(self):
+        self.assertEqual(self.skips('[Test, Ignore(reason: "#72")]\npublic void A() { }'), [])
+        problems = self.skips('[Test, Ignore("needs C#9")]\npublic void A() { }')
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("[Ignore] without an issue", problems[0])
 
     def test_explicit_false_is_not_a_skip(self):
         self.assertEqual(self.skips("[TestCase(1, Explicit = false)]\npublic void B(int a) { }"), [])

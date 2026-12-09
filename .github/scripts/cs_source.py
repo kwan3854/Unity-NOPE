@@ -18,9 +18,13 @@ not understand raises CsSyntaxError with a line number, and the gate reports the
 What it reads: comments; directive lines (#if, #pragma, ...; both branches of an #if are read, so a file
 whose branches do not balance on their own is refused); regular, verbatim, interpolated (with holes,
 alignment and format), verbatim interpolated and raw string literals (\"\"\"...\"\"\", $$\"\"\"...{{x}}...\"\"\"); char
-literals; identifiers (@verbatim and Unicode); numbers; punctuation. Brackets must balance. Declarations:
-using directives, namespaces (block and file-scoped), types (class, struct, interface, enum, record), and
-members delimited by their body block, ';', '=' or '=>'. Bodies are not parsed, only delimited.
+literals; identifiers (@verbatim and Unicode; a verbatim one is never a keyword: @event is a name); numbers;
+punctuation. Brackets must balance. Declarations: using directives, namespaces (block and file-scoped), types
+(class, struct, interface, enum, record), and members delimited by their body block, ';', '=' or '=>'. Bodies are
+not parsed, only delimited. Attributes that no declaration follows ([assembly: X] before a using, a namespace or
+the end of the file) are a declaration of kind "assembly". A member header that goes on after its parameter list
+with anything but `where` or ':' is refused: both branches of an #if are read, so `void A() #else async Task A()`
+would be two headers in one.
 
 Standard library only.
 """
@@ -34,6 +38,20 @@ MODIFIERS = {"public", "private", "protected", "internal", "static", "async", "v
              "new", "unsafe", "extern", "abstract", "readonly", "partial", "required", "file", "volatile", "const",
              "ref", "fixed"}
 TYPE_KEYWORDS = {"class", "struct", "interface", "enum", "record"}
+# The C# keywords, reserved and contextual. An identifier written with '@' (@event, @class) is never one of them.
+KEYWORDS = {
+    "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const", "continue",
+    "decimal", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern", "false", "finally",
+    "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
+    "long", "namespace", "new", "null", "object", "operator", "out", "override", "params", "private", "protected",
+    "public", "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc", "static", "string",
+    "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort",
+    "using", "virtual", "void", "volatile", "while",
+    "add", "alias", "and", "args", "ascending", "async", "await", "by", "descending", "dynamic", "equals", "file",
+    "from", "get", "global", "group", "init", "into", "join", "let", "managed", "nameof", "nint", "not", "notnull",
+    "nuint", "on", "or", "orderby", "partial", "record", "remove", "required", "scoped", "select", "set", "unmanaged",
+    "value", "var", "when", "where", "with", "yield",
+}
 
 
 class CsSyntaxError(Exception):
@@ -44,9 +62,9 @@ class CsSyntaxError(Exception):
 
 
 class Token:
-    __slots__ = ("kind", "text", "start", "end", "value", "holes", "hole_spans")
+    __slots__ = ("kind", "text", "start", "end", "value", "holes", "hole_spans", "verbatim")
 
-    def __init__(self, kind, text, start, end, value=None, holes=None, hole_spans=None):
+    def __init__(self, kind, text, start, end, value=None, holes=None, hole_spans=None, verbatim=False):
         self.kind = kind          # "ident", "number", "string", "char", "punct"
         self.text = text          # the source text (an identifier without its '@')
         self.start = start
@@ -54,9 +72,17 @@ class Token:
         self.value = value        # string: the literal text, holes left out (escapes as written)
         self.holes = holes or []  # string: one token list per interpolation hole
         self.hole_spans = hole_spans or []
+        self.verbatim = verbatim  # an identifier written with '@': never a keyword (@event, @class)
 
     def is_(self, text):
+        """The token is this punctuation, keyword or name. A verbatim identifier is a name, never a keyword:
+        @event is not `event`, but @Assert is `Assert`."""
+        if self.verbatim and text in KEYWORDS:
+            return False
         return self.kind in ("punct", "ident") and self.text == text
+
+    def keyword_in(self, words):
+        return self.kind == "ident" and not self.verbatim and self.text in words
 
     def __repr__(self):
         return "Token({!r}, {!r})".format(self.kind, self.text)
@@ -136,7 +162,7 @@ class Lexer:
                 j = i + 2
                 while j < n and is_ident_part(text[j]):
                     j += 1
-                out.append(Token("ident", text[i + 1:j], i, j))
+                out.append(Token("ident", text[i + 1:j], i, j, verbatim=True))
                 i = j
                 continue
             if is_ident_start(ch):
@@ -346,7 +372,7 @@ def code_view(text, keep_strings=False):
                 while text[inner_start] in "@$":
                     inner_start += 1
                 quotes = 0
-                while text[inner_start + quotes] == '"':
+                while inner_start + quotes < len(text) and text[inner_start + quotes] == '"':
                     quotes += 1
                 # The delimiter: three or more quotes open a raw string (never a verbatim one), else one.
                 quotes = quotes if quotes >= 3 and "@" not in text[tok.start:inner_start] else 1
@@ -365,13 +391,14 @@ def code_view(text, keep_strings=False):
 # --- Declarations --------------------------------------------------------------------------------------------
 
 class Attribute:
-    __slots__ = ("target", "name", "args", "token")
+    __slots__ = ("target", "name", "args", "token", "name_token")
 
-    def __init__(self, target, name, args, token):
+    def __init__(self, target, name, args, token, name_token=None):
         self.target = target  # "method", "return", ... or None
         self.name = name      # the last identifier, without "Attribute"
         self.args = args      # [(name or None, [tokens])]
         self.token = token    # the first token of the attribute name
+        self.name_token = name_token or token  # the token of the last identifier
 
 
 class Declaration:
@@ -433,15 +460,16 @@ class Parser:
                 attributes += self.attribute_section(i, close)
                 i = close + 1
             if i >= end:
-                if any(attribute.target not in ("assembly", "module") for attribute in attributes):
-                    self.fail("attributes without a declaration", i - 1)
+                self.global_attributes(attributes, i - 1, out, namespace)
                 break
             t = self.tokens[i]
             if not in_type and (t.is_("using") or (t.is_("global") and i + 1 < end and self.tokens[i + 1].is_("using"))
                                 or (t.is_("extern") and i + 1 < end and self.tokens[i + 1].is_("alias"))):
+                self.global_attributes(attributes, i, out, namespace)
                 i = self.skip_to_semicolon(i, end) + 1
                 continue
             if not in_type and t.is_("namespace"):
+                self.global_attributes(attributes, i, out, namespace)
                 k = i + 1
                 while k < end and not (self.tokens[k].is_("{") or self.tokens[k].is_(";")):
                     k += 1
@@ -458,13 +486,24 @@ class Parser:
                 continue
             i = self.declaration(i, end, attributes, out, namespace)
 
+    def global_attributes(self, attributes, index, out, namespace):
+        """Attribute sections that no declaration follows ([assembly: X] before a using, a namespace or the end of
+        the file): kept as a declaration of kind "assembly", so that a gate reading attributes sees them."""
+        if not attributes:
+            return
+        if any(attribute.target not in ("assembly", "module") for attribute in attributes):
+            self.fail("attributes without a declaration", index)
+        decl = Declaration("assembly", attributes, (index, index), None)
+        decl.namespace = namespace
+        out.append(decl)
+
     def declaration(self, i, end, attributes, out, namespace=""):
         k = i
         type_decl = False
         seen_paren_or_where = False
         while k < end:
             t = self.tokens[k]
-            if t.kind == "ident" and t.text in TYPE_KEYWORDS and not seen_paren_or_where:
+            if t.keyword_in(TYPE_KEYWORDS) and not seen_paren_or_where:
                 type_decl = True
             if t.is_("(") or t.is_("where") or t.is_(":") or t.is_("=") or t.is_("=>"):
                 seen_paren_or_where = True
@@ -507,10 +546,10 @@ class Parser:
     def type_name(self, decl):
         """The name of a type declaration: the identifier after its keyword (record class X: after both)."""
         k, end = decl.header
-        while k < end and not (self.tokens[k].kind == "ident" and self.tokens[k].text in TYPE_KEYWORDS):
+        while k < end and not self.tokens[k].keyword_in(TYPE_KEYWORDS):
             k += 1
         k += 1
-        if k < end and self.tokens[k].text in ("class", "struct") and self.tokens[k - 1].is_("record"):
+        if k < end and self.tokens[k].keyword_in(("class", "struct")) and self.tokens[k - 1].is_("record"):
             k += 1
         if k >= end or self.tokens[k].kind != "ident":
             self.fail("a type declaration without a name", decl.header[0])
@@ -520,11 +559,9 @@ class Parser:
         a, b = decl.header
         toks = self.tokens
         k = a
-        while k < b and toks[k].kind == "ident" and toks[k].text in MODIFIERS:
+        while k < b and toks[k].keyword_in(MODIFIERS):
             decl.modifiers.append(toks[k].text)
             k += 1
-        if any(toks[x].is_("delegate") or toks[x].is_("event") or toks[x].is_("operator") for x in range(k, b)):
-            return
         p = k
         while p < b:
             t = toks[p]
@@ -533,14 +570,23 @@ class Parser:
                 continue
             if t.is_("("):
                 prev = toks[p - 1] if p > k else None
-                if prev is not None and (prev.is_(">") or (prev.kind == "ident" and prev.text not in MODIFIERS
-                                                           and prev.text not in ("this", "new", "base"))):
+                if prev is not None and (prev.is_(">") or (prev.kind == "ident" and not prev.keyword_in(MODIFIERS)
+                                                           and not prev.keyword_in(("this", "new", "base")))):
                     break
                 p = self.match[p] + 1  # a tuple type
                 continue
             p += 1
+        # A delegate, an event or an operator is no method. Only the header before the parameter list counts
+        # (a parameter may be a delegate* function pointer), and @event is a name, not the keyword.
+        if any(toks[x].is_("delegate") or toks[x].is_("event") or toks[x].is_("operator") for x in range(k, p)):
+            return
         if p >= b:
             return
+        after = self.match[p] + 1
+        if after < b and not (toks[after].is_("where") or toks[after].is_(":")):
+            # Two headers in one, such as the branches of an #if (both are read): `void A() #else async Task A()`.
+            self.fail("a member header that goes on after its parameter list ({!r}); the gate reads one header per "
+                      "member (an #if that switches the signature?)".format(toks[after].text), after)
         n = p - 1
         if toks[n].is_(">"):  # type parameters
             depth = 0
@@ -571,6 +617,7 @@ class Parser:
         while k < close:
             start = k
             name = None
+            name_token = None
             expect_name = True
             while k < close and not toks[k].is_(",") and not toks[k].is_("("):
                 t = toks[k]
@@ -578,6 +625,7 @@ class Parser:
                     if t.kind != "ident":
                         self.fail("an attribute it cannot read", k)
                     name = t.text
+                    name_token = t
                     expect_name = False
                 elif t.is_(".") or t.is_("::"):
                     expect_name = True
@@ -602,7 +650,7 @@ class Parser:
                 k = self.match[k] + 1
             if name.endswith("Attribute") and name != "Attribute":
                 name = name[:-len("Attribute")]
-            attributes.append(Attribute(target, name, args, toks[start]))
+            attributes.append(Attribute(target, name, args, toks[start], name_token))
             if k < close:
                 if not toks[k].is_(","):
                     self.fail("an attribute it cannot read", k)

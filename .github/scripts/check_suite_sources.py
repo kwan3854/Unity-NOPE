@@ -294,7 +294,7 @@ def check_analyzer_switches(root, suite_sources):
 
 # --- gate 8 ---------------------------------------------------------------------------------------------
 
-ISSUE = re.compile(r"#(\d+)")
+ISSUE = re.compile(r"(?<![A-Za-z0-9_])#(\d+)")  # #72, (#72); not C#9
 
 
 def closing(tokens, open_index):
@@ -342,10 +342,12 @@ def skip_sites(rel, text):
         if decl.kind == "member" and decl.body:
             members.append((decl.body[0], decl.body[1], decl.name))
         for attribute in decl.attributes:
+            names.add(id(attribute.name_token))  # [NUnit.Framework.Ignore(...)] is no .Ignore( call
             named = {name: value for name, value in attribute.args if name}
             if attribute.name in ("Ignore", "Explicit"):
                 positional = [value for name, value in attribute.args if name is None]
-                add(attribute.token, "[{}]".format(attribute.name), positional[0] if positional else [])
+                add(attribute.token, "[{}]".format(attribute.name),
+                    positional[0] if positional else named.get("reason", []))
             for key in ("Ignore", "IgnoreReason"):
                 if key in named:
                     add(attribute.token, "{} = in an attribute".format(key), named[key])
@@ -375,7 +377,7 @@ def skip_sites(rel, text):
             if dotted and receiver is not None and receiver.is_("Assert") and name.text in ("Ignore", "Inconclusive"):
                 add(name, "Assert.{}".format(name.text), arguments,
                     allow_forwarded=in_kit and enclosing(at) in SKIP_HELPERS)
-            elif dotted and name.text in ("Ignore", "Explicit"):
+            elif dotted and name.text in ("Ignore", "Explicit") and id(name) not in names:
                 add(name, ".{}(...)".format(name.text), arguments)
             elif name.text in SKIP_HELPERS and id(name) not in names and not rel.startswith(SKIP_HELPER_SELF_TESTS):
                 if len(arguments) == 1 and arguments[0].kind == "number" and arguments[0].text.isdigit():
