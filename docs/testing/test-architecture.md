@@ -315,19 +315,41 @@ The prototype's law tests run under IL2CPP unchanged (§11).
 
 ```csharp
 AllocAssert.Zero(() => _sink = Ok.Map(x => x + 1), "Result.Map (success)");
+AllocAssert.Bytes(104, () => _sink = Ok.MapSafe(x => x + 1, e => e.Message), "Result.MapSafe (success)");   // exact where the runtime counts bytes
 AllocAssert.Allocates(() => _sink = Ok.MapSafe(x => x + 1, e => e.Message), "Result.MapSafe (closure + delegate)");
-long bytes = AllocAssert.BytesPerCall(() => …);   // CoreCLR only
+AllocMeasurement measured = AllocAssert.Measured(() => …);   // for recording: allocated or not, and the bytes where they are counted
 ```
 
 | Runtime | Measurement | Resolution |
 |---|---|---|
-| .NET (CoreCLR) | `GC.GetAllocatedBytesForCurrentThread()` delta over 64 calls after 16 warm-up calls | bytes: zero and exact budgets (`MapSafe`, synchronous: 104 B per call today) |
-| Unity Mono, IL2CPP, Unity 7 | `Assert.That(() => …, Is.Not.AllocatingGCMemory())` (GC.Alloc recorder of the Unity Test Framework) | allocates / does not allocate |
+| .NET (CoreCLR), and Unity 7 on CoreCLR | `GC.GetAllocatedBytesForCurrentThread()` delta | bytes of the calling thread, exact: zero and exact numbers (`MapSafe`, synchronous: 104 B per call today) |
+| Unity Mono, IL2CPP | A `ProfilerRecorder` on the marker `GC.Alloc`, created with `CollectOnlyOnCurrentThread`: one sample per allocation of the calling thread. For the size the profiler counter "GC Allocated In Frame" | allocates / does not allocate, exact for the calling thread; the bytes are those of every thread, so the number of calls that allocate is the smallest of 3 measurements |
+
+**One measurement, on every runtime.** 16 warm-up calls that are not measured (JIT, static lambda caches, pools), then **N = 64 measured calls in a row**, counted by a counter of the calling thread. That is the whole window: there is no second window, no repeat and no tolerance (retry limit: 0), and every measured call counts, so one allocation anywhere in the 64 calls is "allocated". `Zero` and `Allocates` make exactly these 80 calls. Only for the byte number that `Measured` reports on Mono and IL2CPP, calls that allocate are measured two more times (64 calls each), because the byte counter counts every thread; that never changes whether the calls allocate.
+
+What it covers, and what it does not: an allocation that happens at least once in any 64 calls in a row is always seen. A rarer one is seen when one of its allocations falls into the 17th to 80th call of the delegate: an allocation in every 75th call is (call 75), and so is a list that doubles (calls 17, 33 and 65). One that falls outside is not, on any runtime; a test that needs more must make more calls inside its delegate. The kit's self-tests pin this on every runtime (`AllocAssertTests`): `Zero_Fails_OnAStaticListThatGrows`, `Zero_Fails_OnAnAmortisedAllocation` (`List<byte>.Add(1)`), `Zero_Fails_OnAnAllocationInEvery75thCall`, `Zero_Fails_ForOneAllocationInAnyOfTheMeasuredCalls` (each of the calls 17 to 80, and not 16 or 81) and `Zero_Fails_ForAPeriodicAllocation_UpToThePeriodOfTheMeasuredCalls`.
+
+**Why not the recorder of the Unity Test Framework.** `Is.AllocatingGCMemory()` measures with `Recorder.Get("GC.Alloc")` and `FilterToCurrentThread()`. That recorder is filtered to the calling thread, but while another thread of the process allocates it sometimes counts samples of that thread. Measured in Unity 6000.0.85f2 on macOS arm64, 88,680 windows per runtime (no-ops, `new object()` 64 times, and loops of 25 µs to 1.8 ms; half of the windows next to a thread that allocates all the time, one that allocates now and then, or eight thread-pool loops of `Task.Delay(1)`, the other half alone or next to a thread that only calls `GC.Collect()`):
+
+| Runtime | Filtered `Recorder`: windows with a foreign sample | Most in one window | `ProfilerRecorder` of the calling thread: windows that are off |
+|---|---:|---:|---:|
+| Mono, editor | 13 of 88,680 | 1 | 0 |
+| Mono, player | 26 of 88,680 | 1 | 0 |
+| IL2CPP, player | 226 of 88,680 | 5 | 0 |
+
+- **Source.** A sample that another thread records while the recorder is enabled. Every one of the 265 windows was measured while another thread allocated; none of the 133,020 windows measured alone or next to the collecting thread has one. It is not the read after `CollectFromAllThreads()` (the count read before that call was the same in every window, and the samples also appear when the filter is never lifted), and not a collection (253 of the 265 windows had none).
+- **Size.** In the table above: one sample per window on Mono (up to three elsewhere, see below), up to five on IL2CPP, in up to 2.3% of the windows of one kind (IL2CPP, a single call next to the thread that allocates all the time). It grows with what the other thread allocates. The kit's own comparison (below) measures next to a thread that allocates without a pause, 400 windows of 64 calls; two local runs per runtime counted a foreign sample in 27 and 40 windows in the Mono editor, 68 and 82 in a Mono player (once two samples in one window) and 62 and 1 in an IL2CPP player: between 0.25% and 20% of the windows. In the 400 windows measured alone: none, in every run.
+- **In CI.** The same comparison in the jobs of commit `347a841` (Linux; windows with a foreign sample, of 400 next to the thread that allocates): 3 in the Mono job on 2022.3.62f2 (once three samples in one window), 3 on 6000.0.85f2, 11 on 6000.6.12f1, 68 in the IL2CPP player, and none in the Mono job on debug C#. In no job a window measured alone has one, and the recorder of `AllocAssert` counted nothing in any of the 4,000 windows. The numbers change from run to run; each job prints its own (the lines `[alloc-census]` of its result file).
+- **Where.** Wherever another thread allocates during the measurement, on Mono and on IL2CPP, in the editor and in a player: the Mono jobs and the IL2CPP job of CI. Not on Unity 7 with CoreCLR (local runs, no CI job), which measures with `GC.GetAllocatedBytesForCurrentThread()` and uses no recorder. `NextToAThreadThatAllocates_TheRecorderOfAllocAssertCountsOnlyTheCallingThread` measures the same calls both ways in every Unity run on Mono and IL2CPP, 400 windows alone and 400 next to a thread that allocates, asserts that the recorder of `AllocAssert` counts nothing in any of them and every `new object()`, and writes what the filtered recorder counted into its output (the lines `[alloc-census]` of the result file of each job).
+
+An assertion on the filtered recorder therefore has to tolerate or repeat. The first version of this kit repeated a measurement with fewer samples than calls, up to 24 times, after a new warm-up each time, and took the first one without a sample: an allocation in every 75th call, a list that doubles and `List<byte>.Add(1)` all passed it (the review of PR #156). No rule on that recorder separates one foreign sample from one real allocation in 75 calls, so the kit does not use it.
+
+The suite (#72) asserts exact bytes on .NET and "nothing" or "something" in Unity, and records the Unity bytes in [allocation-baseline.md](allocation-baseline.md). How a case is written: [README.md](README.md#the-allocation-suite).
 
 Four things the prototype taught, all of which are part of the design:
 
 1. **Canary.** A zero-allocation assertion passes trivially where the runtime cannot record allocations. `AllocAssert.Zero` therefore first proves, once per run, that a known allocation (`new object()`) *is* detected, and fails loudly otherwise. The canary passes in the Unity 6000.3 editor, the Unity 7 editor and the IL2CPP development player. In a non-development IL2CPP player it fails every allocation test with "the canary was expected to allocate, but no allocation was recorded", which is the intended result there.
-2. **Editor code optimization.** In batch mode the editor compiles scripts in Debug mode by default (`/optimize-`). Async state machines are then classes, and every asynchronous call allocates. `Map` over a completed UniTask failed its zero assertion on Mono until the run used `-releaseCodeOptimization` (24/25 → 25/25). Allocation tests are meaningful only with release code optimization.
+2. **Editor code optimization.** In batch mode the editor compiles scripts in Debug mode by default (`/optimize-`). Async state machines are then classes, and every asynchronous call allocates. `Map` over a completed UniTask failed its zero assertion on Mono until the run used `-releaseCodeOptimization` (24/25 → 25/25). Allocation tests are meaningful only with release code optimization. Where the option cannot be passed, `-optimize+` as an additional compiler argument does the same for the compiler: the Mono jobs of CI use it, because `game-ci/unity-test-runner` always passes `-debugCodeOptimization` ([README.md](README.md#the-allocation-suite), runner configuration). `AllocAssert.OptimizedCode` says which code runs, with two probes that must agree after the canary: an `async` method that completes synchronously allocates nothing, and its state machine is a struct in the metadata. If they disagree it throws, so nothing can take "not known" for "optimized". Unoptimized code fails every allocation test, except in a run that says it is unoptimized on purpose (the define `NOPE_DEBUG_CODE`: the debug job of CI, the scripts with `--debug-code`), where the cases are reported as skipped and one test fails if the code is optimized after all.
 3. **IL2CPP test players compile C# in Debug mode.** The test player that the Unity Test Framework builds is a development build, and its scripts are compiled with `/optimize-` and `DEBUG`, also when the editor runs with `-releaseCodeOptimization`. The synchronous zero assertions pass there, the asynchronous one fails for the reason in point 2. **Fix:** add `-optimize+` to the *Additional Compiler Arguments* of the Standalone player settings (`PlayerSettings.SetAdditionalCompilerArguments`). The compiler response file of the player scripts then ends with `/optimize- -optimize+`, the last option wins, and the IL2CPP player passes every allocation test, including the asynchronous one (§11).
 4. **A non-development player is not an alternative, and `System.GC` is not a measurement on IL2CPP.** Measured in Unity 6000.0.85f2 IL2CPP players (macOS arm64):
 
@@ -335,14 +357,15 @@ Four things the prototype taught, all of which are part of the design:
    |---|---|---|
    | C# compile of the player scripts | `/optimize-` (`/optimize- -optimize+` with the fix of point 3) | `/optimize+` |
    | `Recorder.Get("GC.Alloc")`, used by `Is.AllocatingGCMemory()` | 64 samples for 64 objects | valid, but 0 samples |
+   | `ProfilerRecorder` on the marker `GC.Alloc` (what `AllocAssert` uses) | 64 samples for 64 objects | no sample: the canary fails, and with it every allocation test |
    | `ProfilerRecorder`, "GC Allocated In Frame" | valid, in bytes: 1,024 for 64 objects | not valid |
    | `GC.GetAllocatedBytesForCurrentThread()` | aborts the process (SIGTRAP) | aborts the process |
    | `GC.GetTotalMemory(false)` delta for 64 objects | 0 | 0 |
    | Builds with test assemblies | yes | only without `com.unity.inputsystem` 1.20.0, whose test hooks need a development build |
 
-   So allocation tests run in development players with `-optimize+`. The byte counter of `ProfilerRecorder` makes exact budgets possible on IL2CPP as well; #72 adopts it where it is valid.
+   So allocation tests run in development players with `-optimize+`. The byte counter of `ProfilerRecorder` gives the size of an allocation on Mono and IL2CPP as well; #72 records it per runtime. It counts every thread, so the suite does not assert it: in Unity a case asserts only whether the calling thread allocated.
 
-Scope of the allocation suite (#72): the synchronous overloads with non-capturing callbacks, and the asynchronous overloads on already completed inputs. The numbers asserted are **today's** numbers, as regression guards. Budgets for 2.x are #41's decision; this suite is how they will be enforced.
+Scope of the allocation suite (#72): every public member, one case per path: the synchronous overloads with non-capturing callbacks, the asynchronous overloads on already completed inputs, and one pending input per family and flavor (.NET only, a baseline). The numbers asserted are **today's** numbers, as regression guards; they are listed in [allocation-baseline.md](allocation-baseline.md). Budgets are #41's decision; this suite is how they will be enforced.
 
 ## 9. API → test coverage
 

@@ -109,6 +109,7 @@ namespace NOPE.Tools.Tests
             // A50-A55, B50, C50, E50, F50, F51: issue #68. B70, C70, E70, E71, G70-G80: issue #70.
             // CF90, CF91: issue #71 (review of PR #143). RA01-RA38: issue #66 (RA38: review of PR #155, H19).
             // KM01-KM10: issue #148.
+            // AL01-AL09: issue #72 (the class alloc).
             // KW01-KW28: issue #147 (Unity adapters). KW29-KW34: review of PR #151.
             Assert.That(
                 added.Select(mutant => mutant.Id),
@@ -127,6 +128,7 @@ namespace NOPE.Tools.Tests
                     "RA21", "RA22", "RA23", "RA24", "RA25", "RA26", "RA27", "RA28", "RA29", "RA30",
                     "RA31", "RA32", "RA33", "RA34", "RA35", "RA36", "RA37", "RA38",
                     "KM01", "KM02", "KM03", "KM04", "KM05", "KM06", "KM07", "KM08", "KM09", "KM10",
+                    "AL01", "AL02", "AL03", "AL04", "AL05", "AL06", "AL07", "AL08", "AL09",
                     "KW01", "KW02", "KW03", "KW04", "KW05", "KW06", "KW07", "KW08", "KW09", "KW10",
                     "KW11", "KW12", "KW13", "KW14", "KW15", "KW16", "KW17", "KW18", "KW19", "KW20",
                     "KW21", "KW22", "KW23", "KW24", "KW25", "KW26", "KW27", "KW28", "KW29", "KW30",
@@ -176,7 +178,7 @@ namespace NOPE.Tools.Tests
         [Test]
         public void FilterSelection_RunsTheMatchingTests_AndHasNoRecordedResults()
         {
-            // --filter runs one folder of the suite on its own, e.g. the law tests (#71); the catalogue records only suite and legacy.
+            // --filter runs one folder of the suite on its own, e.g. the law tests (#71); the catalogue records only suite, legacy and alloc.
             var laws = TestSelection.Matching("FullyQualifiedName~NOPE.Tests.Suite.Laws.");
 
             Assert.That(laws.Filter, Is.EqualTo("(FullyQualifiedName~NOPE.Tests.Suite.Laws.)&" + TestSelection.Suite.Filter));
@@ -320,16 +322,59 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
-        public void Catalogue_RecordsBothTestSelectionsForEveryMutant()
+        public void Catalogue_RecordsEveryTestSelectionThatRunsAMutant_AndNoOther()
         {
             var catalogue = LoadCatalogue();
 
             foreach (var selection in TestSelection.All)
             {
                 Assert.That(
-                    catalogue.Mutants.Where(mutant => !mutant.Recorded.ContainsKey(selection.Field)).Select(mutant => mutant.Id),
+                    catalogue.Mutants.Where(mutant => selection.Runs(mutant) && !mutant.Recorded.ContainsKey(selection.Field)).Select(mutant => mutant.Id),
                     Is.Empty, "mutants without a recorded result for the " + selection.Field + " tests");
+                Assert.That(
+                    catalogue.Mutants.Where(mutant => !selection.Runs(mutant) && mutant.Recorded.ContainsKey(selection.Field)).Select(mutant => mutant.Id),
+                    Is.Empty, "mutants with a result for the " + selection.Field + " tests, which do not run them");
             }
+        }
+
+        [Test]
+        public void AllocSelection_RunsOnlyTheAllocationSuite_AgainstTheMutantsOfTheClassAlloc()
+        {
+            var catalogue = LoadCatalogue();
+            var alloc = catalogue.Mutants.Where(mutant => mutant.Class == Catalogue.AllocClass).ToList();
+            var others = catalogue.Mutants.Except(alloc).ToList();
+
+            Assert.That(Catalogue.AllocClass, Is.EqualTo("alloc"));
+            Assert.That(TestSelection.Alloc.Field, Is.EqualTo("alloc"));
+            Assert.That(TestSelection.Alloc.Filter, Is.EqualTo("FullyQualifiedName~NOPE.Tests.Suite.Allocation."));
+            Assert.That(TestSelection.All, Is.EqualTo(new[] { TestSelection.Suite, TestSelection.Legacy, TestSelection.Alloc }));
+            Assert.That(alloc.Where(mutant => !TestSelection.Alloc.Runs(mutant)), Is.Empty);
+            Assert.That(alloc.Where(mutant => TestSelection.Suite.Runs(mutant) || TestSelection.Legacy.Runs(mutant)), Is.Empty);
+            Assert.That(others.Where(mutant => TestSelection.Alloc.Runs(mutant)), Is.Empty);
+            Assert.That(others.Where(mutant => !TestSelection.Suite.Runs(mutant) || !TestSelection.Legacy.Runs(mutant)), Is.Empty);
+
+            // --filter (#71) selects tests of behavior, as the suite: it leaves the class alloc out as well.
+            var laws = TestSelection.Matching("FullyQualifiedName~NOPE.Tests.Suite.Laws.");
+            Assert.That(alloc.Where(mutant => laws.Runs(mutant)), Is.Empty);
+            Assert.That(others.Where(mutant => !laws.Runs(mutant)), Is.Empty);
+        }
+
+        [Test]
+        public void Catalogue_SeededAllocationRegressions_AreAllDetected()
+        {
+            var alloc = LoadCatalogue().Mutants.Where(mutant => mutant.Class == Catalogue.AllocClass).ToList();
+
+            // Issue #72 asks for at least eight, with these eight kinds among them; AL09 is the Awaitable twin of AL08.
+            Assert.That(alloc.Select(mutant => mutant.Id), Is.EqualTo(new[] { "AL01", "AL02", "AL03", "AL04", "AL05", "AL06", "AL07", "AL08", "AL09" }));
+            Assert.That(alloc.Select(mutant => mutant.Recorded[TestSelection.Alloc.Field]), Is.All.EqualTo(Catalogue.Killed));
+            Assert.That(alloc.Select(mutant => mutant.Added), Is.All.EqualTo("#72"));
+            Assert.That(
+                alloc.Select(mutant => mutant.Region),
+                Is.EqualTo(new[]
+                {
+                    BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None,
+                    BuildRegions.UniTask, BuildRegions.Awaitable,
+                }));
         }
 
         [Test]

@@ -140,6 +140,17 @@ jobs:
           PY
           rm -f Packages/packages-lock.json
 
+      - name: Compile C# with optimizations for this run (-optimize+ in the checkout, nothing is committed)
+        # The allocation suite (#72) needs optimized C#: without it every async method allocates its state machine,
+        # and the suite fails with a message that says so. game-ci/unity-test-runner always starts the editor with
+        # -enableCodeCoverage -debugCodeOptimization, so a -releaseCodeOptimization in customParameters has no
+        # effect (tried: 71 of 72 allocation tests failed). The additional compiler argument is appended after
+        # Unity's own options, and the C# compiler takes the last -optimize. Locally scripts/test-mono passes
+        # -releaseCodeOptimization instead. docs/testing/README.md, "The allocation suite".
+        run: >-
+          python3 -B .github/scripts/unity_compiler_arguments.py
+          --project-settings ProjectSettings/ProjectSettings.asset --target Standalone --add=-optimize+
+
       - name: Restore the Unity Library
         # Saved by pushes to develop only, which every PR into develop can restore: per-PR and per-main copies had taken the cache to 11.4 GB, over the 10 GB limit (#133 review).
         id: library
@@ -212,6 +223,96 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  mono-debug-tests:
+    # The same tests on C# without optimizations (#72). The Mono jobs above and below compile with -optimize+ for
+    # the allocation suite; this one compiles what game-ci/unity-test-runner compiles by default, which is what
+    # an editor in Debug mode and a default development build run: async state machines are classes and every
+    # local is kept. Every test except the allocation cases must pass there. Those report themselves as
+    # skipped, because the run says that it is not optimized. A job of its own, so the three jobs above (one
+    # of them a required check) keep their definitions and names. Named like mono-awaitable-tests (the name
+    # carries the condition of `if:`), so that it can become required later.
+    name: >-
+      ${{ needs.unity-credentials.outputs.available == 'true'
+      && 'Mono, debug C# (EditMode + PlayMode) — Unity 6000.0.85f2' || 'Mono (debug C#): not run, no Unity license' }}
+    needs: [unity-credentials, dotnet-test-lists]
+    if: ${{ !cancelled() && needs.unity-credentials.outputs.available == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Say that this run compiles debug C# (-define:NOPE_DEBUG_CODE in the checkout, nothing is committed)
+        # The define is how a run says that its C# is unoptimized on purpose: with it the allocation cases skip
+        # themselves through AllocAssert.OptimizedCode (and count as skipped in the gate below), and
+        # Measurement_RunsOnTheCodeTheRunDeclares fails if the code is optimized after all. Without the define,
+        # unoptimized code fails the allocation suite. docs/testing/README.md, "The allocation suite".
+        run: >-
+          python3 -B .github/scripts/unity_compiler_arguments.py
+          --project-settings ProjectSettings/ProjectSettings.asset --target Standalone --add=-define:NOPE_DEBUG_CODE
+
+      - name: Restore the Unity Library
+        # The Library of the UniTask Mono job (the same editor and packages; only the compiler arguments differ,
+        # and Unity recompiles the scripts). Never saved: one copy per editor version is enough.
+        id: library
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Library
+          key: unity-library-mono-6000.0.85f2-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: |
+            unity-library-mono-6000.0.85f2-
+
+      - name: Clean per-run Mono debug result directory
+        run: rm -rf TestResults/ci-mono-debug-6000.0.85f2
+
+      - name: Run Mono EditMode and PlayMode tests on debug C#
+        id: tests
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          containerRegistryImageVersion: '4'
+          testMode: all
+          artifactsPath: TestResults/ci-mono-debug-6000.0.85f2
+          customParameters: '-testCategory !Performance'
+
+      - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
+        # Same gate as the Mono jobs (#122). The floor of this job is lower by the allocation cases: a skipped
+        # test does not count as executed, so cases that stop skipping, or more tests that start to, fail here.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-mono-debug-6000.0.85f2 --results-dir TestResults/ci-mono-debug-6000.0.85f2
+
+      - name: Download the .NET test lists
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dotnet-test-lists
+          path: dotnet-test-lists
+
+      - name: Fixture failures, test-set equality and smoke set (gates 9, 10, 11)
+        # As in mono-tests. Gate 10 counts a skipped test like any other, so the allocation cases that skip
+        # themselves here are still the tests of the .NET UniTask build.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_unity_test_set.py run --flavor unitask
+          --results-dir TestResults/ci-mono-debug-6000.0.85f2 --dotnet dotnet-test-lists/NOPE.Tests.xml
+          --smoke dotnet/tests/unity-smoke-tests.json
+
+      - name: Upload Mono debug test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unity-mono-debug-results-6000.0.85f2
+          path: ${{ steps.tests.outputs.artifactsPath }}
+          if-no-files-found: warn
+          retention-days: 14
+
   mono-awaitable-tests:
     # The Awaitable flavor in Unity (gate 11): NOPE_AWAITABLE alone, against the real UnityEngine.Awaitable.
     # A separate job, not a matrix entry, so that the required check names of mono-tests stay as they are.
@@ -238,6 +339,12 @@ jobs:
           grep -E '^    Standalone: ' ProjectSettings/ProjectSettings.asset
           grep -qE '^    Standalone: (.*;)?NOPE_AWAITABLE(;|$)' ProjectSettings/ProjectSettings.asset
           ! grep -qE '^    Standalone: .*NOPE_UNITASK' ProjectSettings/ProjectSettings.asset
+
+      - name: Compile C# with optimizations for this run (-optimize+ in the checkout, nothing is committed)
+        # As in mono-tests: the allocation suite (#72) of the Awaitable flavor needs optimized C# too.
+        run: >-
+          python3 -B .github/scripts/unity_compiler_arguments.py
+          --project-settings ProjectSettings/ProjectSettings.asset --target Standalone --add=-optimize+
 
       - name: Restore the Unity Library
         # The Library of the UniTask Mono job (the same editor and packages; only the define differs, and Unity

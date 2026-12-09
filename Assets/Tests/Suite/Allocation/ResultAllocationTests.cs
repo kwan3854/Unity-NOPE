@@ -1,84 +1,260 @@
+using NOPE.Runtime.Core;
 using NOPE.Runtime.Core.Result;
-using NOPE.TestKit;
 using NUnit.Framework;
-#if NOPE_UNITASK
-using Cysharp.Threading.Tasks;
-#endif
 
 namespace NOPE.Tests.Suite.Allocation
 {
     /// <summary>
-    /// "Zero allocation" as an assertion instead of a README claim. Each case is one call of the API
-    /// with a non-capturing callback; AllocAssert picks the measurement the runtime offers. The API scan
-    /// ignores the namespace NOPE.Tests.Suite.Allocation: a call made here does not count as "tested". The
-    /// allocation suite itself is #72.
+    /// The synchronous API of Result: the type, the factories, Combine and the extension methods. One test per
+    /// family; every member on its paths (AllocationFixture explains a case).
     /// </summary>
-    public sealed class ResultAllocationTests
+    public sealed class ResultAllocationTests : AllocationFixture
     {
-        private static readonly Result<int, string> Ok = Result<int, string>.Success(1);
-        private static readonly Result<int, string> Err = Result<int, string>.Failure("e1");
-
-        private Result<int, string> _sink;
-        private int _intSink;
+        private static readonly object BoxedOk = Result<int, string>.Success(1);
+        private static readonly object NotAResult = "text";
+        private static readonly Result<Unit, string>[] UnitOks = { UnitOk, UnitOk, UnitOk };
+        private static readonly Result<Unit, string>[] UnitOksAndAnErr = { UnitOk, UnitErr, UnitOk };
+        private static readonly Result<int, string>[] Oks = { Ok, Ok, Ok };
+        private static readonly Result<int, string>[] OksAndAnErr = { Ok, Err, Ok };
 
         [Test]
-        public void Measurement_DetectsAKnownAllocation()
+        public void ResultType_Allocation()
         {
-            // Positive controls: if these do not fail on a runtime, the zero assertions below mean something there.
-            AllocAssert.EnsureMeasurementWorks();
-            AllocAssert.Allocates(() => _sink = Ok.MapSafe(x => x + 1, e => e.Message), "Result.MapSafe (closure + delegate)");
+            Check(Sections.Sync,
+                Member("Result<T, E>.Success(T)")
+                    .Zero("value", () => Keep(Result<int, string>.Success(1))),
+                Member("Result<T, E>.Failure(E)")
+                    .Zero("error", () => Keep(Result<int, string>.Failure("e1"))),
+                Member("Result<T, E>.op_Implicit(T)")
+                    .Zero("value", () => Keep((Result<int, string>)1)),
+                Member("Result<T, E>.op_Implicit(E)")
+                    .Zero("error", () => Keep((Result<int, string>)"e1")),
+                Member("Result<T, E>.IsSuccess")
+                    .Zero("success", () => Keep(Ok.IsSuccess))
+                    .Zero("failure", () => Keep(Err.IsSuccess)),
+                Member("Result<T, E>.IsFailure")
+                    .Zero("success", () => Keep(Ok.IsFailure))
+                    .Zero("failure", () => Keep(Err.IsFailure)),
+                Member("Result<T, E>.Value")
+                    .Zero("success", () => Keep(Ok.Value))
+                    .NotMeasured("failure", Throws),
+                Member("Result<T, E>.Error")
+                    .Zero("failure", () => Keep(Err.Error))
+                    .NotMeasured("success", Throws),
+                Member("Result<T, E>.Equals(Result<T, E>)")
+                    .Zero("success and success", () => Keep(Ok.Equals(OkAgain)))
+                    .Zero("failure and failure", () => Keep(Err.Equals(ErrAgain)))
+                    .Zero("success and failure", () => Keep(Ok.Equals(Err))),
+                Member("Result<T, E>.Equals(object)")
+                    .Zero("a boxed Result", () => Keep(Ok.Equals(BoxedOk)))
+                    .Zero("another type", () => Keep(Ok.Equals(NotAResult)))
+                    .Zero("null", () => Keep(Ok.Equals((object)null))),
+                Member("Result<T, E>.GetHashCode()")
+                    .Zero("success", () => Keep(Ok.GetHashCode()))
+                    .Zero("failure", () => Keep(Err.GetHashCode())),
+                Member("Result<T, E>.op_Equality(Result<T, E>, Result<T, E>)")
+                    .Zero("equal", () => Keep(Ok == OkAgain))
+                    .Zero("different", () => Keep(Ok == Err)),
+                Member("Result<T, E>.op_Inequality(Result<T, E>, Result<T, E>)")
+                    .Zero("equal", () => Keep(Err != ErrAgain))
+                    .Zero("different", () => Keep(Ok != Err)),
+                Member("Unit.Value")
+                    .Zero("read", () => Keep(Unit.Value)));
         }
 
         [Test]
-        public void Map_Sync_DoesNotAllocate()
+        public void Factories_Allocation()
         {
-            AllocAssert.Zero(() => _sink = Ok.Map(x => x + 1), "Result.Map (success)");
-            AllocAssert.Zero(() => _sink = Err.Map(x => x + 1), "Result.Map (failure)");
+            Check(Sections.Sync,
+                Member("Result.SuccessIf(bool, T, E)")
+                    .Zero("true", () => Keep(Result.SuccessIf(true, 1, "e1")))
+                    .Zero("false", () => Keep(Result.SuccessIf(false, 1, "e1"))),
+                Member("Result.SuccessIf(Func<bool>, T, E)")
+                    .Zero("true", () => Keep(Result.SuccessIf(() => true, 1, "e1")))
+                    .Zero("false", () => Keep(Result.SuccessIf(() => false, 1, "e1"))),
+                Member("Result.FailureIf(bool, T, E)")
+                    .Zero("true", () => Keep(Result.FailureIf(true, 1, "e1")))
+                    .Zero("false", () => Keep(Result.FailureIf(false, 1, "e1"))),
+                Member("Result.FailureIf(Func<bool>, T, E)")
+                    .Zero("true", () => Keep(Result.FailureIf(() => true, 1, "e1")))
+                    .Zero("false", () => Keep(Result.FailureIf(() => false, 1, "e1"))),
+                Member("Result.Of(Func<T>, Func<Exception, E>)")
+                    .Zero("the function returns", () => Keep(Result.Of(() => 1, e => e.Message)))
+                    .NotMeasured("the function throws", Throws));
         }
 
         [Test]
-        public void Bind_Sync_DoesNotAllocate()
+        public void Combine_Allocation()
         {
-            AllocAssert.Zero(() => _sink = Ok.Bind(x => Result<int, string>.Success(x + 1)), "Result.Bind (success)");
-            AllocAssert.Zero(() => _sink = Err.Bind(x => Result<int, string>.Success(x + 1)), "Result.Bind (failure)");
+            Check(Sections.Sync,
+                Member("Result.Combine(Result<T1, E>, Result<T2, E>)")
+                    .Zero("all success", () => Keep(Result.Combine(Ok, Ok)))
+                    .Zero("a failure", () => Keep(Result.Combine(Ok, Err))),
+                Member("Result.Combine(Result<T1, E>, Result<T2, E>, Result<T3, E>)")
+                    .Zero("all success", () => Keep(Result.Combine(Ok, Ok, Ok)))
+                    .Zero("a failure", () => Keep(Result.Combine(Ok, Ok, Err))),
+                Member("Result.Combine(Result<T1, E>, Result<T2, E>, Result<T3, E>, Result<T4, E>)")
+                    .Zero("all success", () => Keep(Result.Combine(Ok, Ok, Ok, Ok)))
+                    .Zero("a failure", () => Keep(Result.Combine(Ok, Ok, Ok, Err))),
+                Member("Result.Combine(Result<T1, E>, Result<T2, E>, Result<T3, E>, Result<T4, E>, Result<T5, E>)")
+                    .Zero("all success", () => Keep(Result.Combine(Ok, Ok, Ok, Ok, Ok)))
+                    .Zero("a failure", () => Keep(Result.Combine(Ok, Ok, Ok, Ok, Err))),
+                Member("Result.Combine(Result<Unit, E>[])")
+                    .Zero("all success, an existing array", () => Keep(Result.Combine(UnitOks)))
+                    .Zero("a failure, an existing array", () => Keep(Result.Combine(UnitOksAndAnErr)))
+                    .Bytes(120, "all success, six arguments", () => Keep(Result.Combine(UnitOk, UnitOk, UnitOk, UnitOk, UnitOk, UnitOk))).Note("six arguments: the compiler allocates the params array at the call"));
         }
 
         [Test]
-        public void Match_Sync_DoesNotAllocate()
+        public void CombineValues_Allocation()
         {
-            AllocAssert.Zero(() => _intSink = Ok.Match(x => x, e => -1), "Result.Match (success)");
-            AllocAssert.Zero(() => _intSink = Err.Match(x => x, e => -1), "Result.Match (failure)");
+            Check(Sections.Sync,
+                Member("Result.CombineValues(Result<T1, E>, Result<T2, E>)")
+                    .Zero("all success", () => Keep(Result.CombineValues(Ok, Ok)))
+                    .Zero("a failure", () => Keep(Result.CombineValues(Ok, Err))),
+                Member("Result.CombineValues(Result<T1, E>, Result<T2, E>, Result<T3, E>)")
+                    .Zero("all success", () => Keep(Result.CombineValues(Ok, Ok, Ok)))
+                    .Zero("a failure", () => Keep(Result.CombineValues(Ok, Ok, Err))),
+                Member("Result.CombineValues(Result<T1, E>, Result<T2, E>, Result<T3, E>, Result<T4, E>)")
+                    .Zero("all success", () => Keep(Result.CombineValues(Ok, Ok, Ok, Ok)))
+                    .Zero("a failure", () => Keep(Result.CombineValues(Ok, Ok, Ok, Err))),
+                Member("Result.CombineValues(Result<T1, E>, Result<T2, E>, Result<T3, E>, Result<T4, E>, Result<T5, E>)")
+                    .Zero("all success", () => Keep(Result.CombineValues(Ok, Ok, Ok, Ok, Ok)))
+                    .Zero("a failure", () => Keep(Result.CombineValues(Ok, Ok, Ok, Ok, Err))),
+                Member("Result.CombineValues(Result<T, E>[])")
+                    .Bytes(88, "all success, an existing array", () => Keep(Result.CombineValues(Oks))).Note("the array of the values, built with LINQ (#100)")
+                    .Zero("a failure, an existing array", () => Keep(Result.CombineValues(OksAndAnErr))));
         }
 
         [Test]
-        public void Ensure_Sync_DoesNotAllocate()
+        public void Map_Allocation()
         {
-            AllocAssert.Zero(() => _sink = Ok.Ensure(x => x > 0, "not positive"), "Result.Ensure");
+            Check(Sections.Sync,
+                Member("ResultExtensions.Map(Result<TOriginal, E>, Func<TOriginal, TNew>)")
+                    .Zero("success", () => Keep(Ok.Map(x => x + 1)))
+                    .Zero("failure", () => Keep(Err.Map(x => x + 1))));
         }
 
-#if NOPE_UNITASK
         [Test]
-        public void Map_UniTask_CompletedSource_SyncSelector_DoesNotAllocate()
+        public void MapSafe_Allocation()
         {
-            // Without optimized C# every async method allocates its state machine (test-architecture.md, section 8).
-            AllocAssert.RequireOptimizedCode(72);
-            AllocAssert.Zero(
-                () => _sink = UniTask.FromResult(Ok).Map(x => x + 1).GetAwaiter().GetResult(),
-                "Result.Map (completed UniTask source)");
+            Check(Sections.Sync,
+                Member("ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)")
+                    .Bytes(104, "success", () => Keep(Ok.MapSafe(x => x + 1, e => e.Message))).Note(SafeClosure)
+                    .Bytes(40, "failure", () => Keep(Err.MapSafe(x => x + 1, e => e.Message))).Note(SafeClosureOnFailure)
+                    .NotMeasured("the selector throws", Throws));
         }
-#endif
 
-#if !UNITY_5_3_OR_NEWER
         [Test]
-        [Category("DotnetOnly")]
-        public void MapSafe_Sync_AllocationBudget_CoreClr()
+        public void MapError_Allocation()
         {
-            // Not zero today: MapSafe captures (selector, result) in a closure. The exact number is the
-            // budget a later optimization has to beat; raising it is a regression.
-            var bytes = AllocAssert.BytesPerCall(() => _sink = Ok.MapSafe(x => x + 1, e => e.Message));
-            TestContext.Progress.WriteLine("Result.MapSafe (sync, success) allocates " + bytes + " B per call on CoreCLR");
-            Assert.That(bytes, Is.GreaterThan(0L).And.LessThanOrEqualTo(128L));
+            Check(Sections.Sync,
+                Member("ResultExtensions.MapError(Result<T, E1>, Func<E1, E2>)")
+                    .Zero("success", () => Keep(Ok.MapError(e => e.Length)))
+                    .Zero("failure", () => Keep(Err.MapError(e => e.Length))));
         }
-#endif
+
+        [Test]
+        public void Bind_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>)")
+                    .Zero("success", () => Keep(Ok.Bind(x => Result<int, string>.Success(x + 1))))
+                    .Zero("failure", () => Keep(Err.Bind(x => Result<int, string>.Success(x + 1)))));
+        }
+
+        [Test]
+        public void BindSafe_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)")
+                    .Bytes(104, "success", () => Keep(Ok.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message))).Note(SafeClosure)
+                    .Bytes(40, "failure", () => Keep(Err.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message))).Note(SafeClosureOnFailure)
+                    .NotMeasured("the binder throws", Throws));
+        }
+
+        [Test]
+        public void Tap_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Tap(Result<T, E>, Action)")
+                    .Zero("success", () => Keep(Ok.Tap(() => { })))
+                    .Zero("failure", () => Keep(Err.Tap(() => { }))),
+                Member("ResultExtensions.Tap(Result<T, E>, Action<T>)")
+                    .Zero("success", () => Keep(Ok.Tap(x => Keep(x))))
+                    .Zero("failure", () => Keep(Err.Tap(x => Keep(x)))));
+        }
+
+        [Test]
+        public void TapSafe_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)")
+                    .Zero("success", () => Keep(Ok.TapSafe(() => { }, e => e.Message)))
+                    .Zero("failure", () => Keep(Err.TapSafe(() => { }, e => e.Message)))
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>)")
+                    .Zero("success", () => Keep(Ok.TapSafe(x => Keep(x), e => e.Message)))
+                    .Zero("failure", () => Keep(Err.TapSafe(x => Keep(x), e => e.Message)))
+                    .NotMeasured("the action throws", Throws));
+        }
+
+        [Test]
+        public void Ensure_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)")
+                    .Zero("success, the predicate holds", () => Keep(Ok.Ensure(x => x > 0, "e2")))
+                    .Zero("success, the predicate fails", () => Keep(Ok.Ensure(x => x < 0, "e2")))
+                    .Zero("failure", () => Keep(Err.Ensure(x => x > 0, "e2"))));
+        }
+
+        [Test]
+        public void Match_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, TResult>)")
+                    .Zero("success", () => Keep(Ok.Match(x => x, e => -1)))
+                    .Zero("failure", () => Keep(Err.Match(x => x, e => -1))));
+        }
+
+        [Test]
+        public void Finally_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Finally(Result<T, E>, Func<Result<T, E>, TOut>)")
+                    .Zero("success", () => Keep(Ok.Finally(r => r.IsSuccess)))
+                    .Zero("failure", () => Keep(Err.Finally(r => r.IsSuccess))));
+        }
+
+        [Test]
+        public void Or_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Or(Result<T, E>, Result<T, E>)")
+                    .Zero("success", () => Keep(Ok.Or(Err)))
+                    .Zero("failure", () => Keep(Err.Or(Ok))));
+        }
+
+        [Test]
+        public void OrElse_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.OrElse(Result<T, E>, Func<Result<T, E>>)")
+                    .Zero("success", () => Keep(Ok.OrElse(() => OkAgain)))
+                    .Zero("failure", () => Keep(Err.OrElse(() => OkAgain))));
+        }
+
+        [Test]
+        public void TryGet_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.TryGetValue(Result<T, E>, out T)")
+                    .Zero("success", () => Keep(Ok.TryGetValue(out _)))
+                    .Zero("failure", () => Keep(Err.TryGetValue(out _))),
+                Member("ResultExtensions.TryGetError(Result<T, E>, out E)")
+                    .Zero("success", () => Keep(Ok.TryGetError(out _)))
+                    .Zero("failure", () => Keep(Err.TryGetError(out _))));
+        }
     }
 }

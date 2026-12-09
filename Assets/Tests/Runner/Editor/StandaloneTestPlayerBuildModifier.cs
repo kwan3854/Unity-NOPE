@@ -19,6 +19,7 @@ namespace NOPE.Tests.Runner.Editor
         private const string BackendArg = "-nopeScriptingBackend";
         private const string BuildTargetArg = "-nopeBuildTarget";
         private const string DebugCodeArg = "-nopeDebugCode";
+        private const string NonDevelopmentArg = "-nopeNonDevelopmentPlayer";
         private const string OptimizeCompilerArg = "-optimize+";
 
         private static bool s_DecoupledBuild;
@@ -76,6 +77,13 @@ namespace NOPE.Tests.Runner.Editor
                     ApplyReleaseCompilerOptimization();
                 }
 
+                if (HasFlag(NonDevelopmentArg))
+                {
+                    // Not the configuration of the test runs: a player without the profiler cannot record
+                    // allocations on Mono and IL2CPP, and the allocation tests must fail there (their canary).
+                    playerOptions.options &= ~(BuildOptions.Development | BuildOptions.AllowDebugging);
+                }
+
                 if (!string.IsNullOrEmpty(outputPath))
                 {
                     s_DecoupledBuild = true;
@@ -123,6 +131,7 @@ namespace NOPE.Tests.Runner.Editor
                     $"[NOPE-TEST] Building standalone test player: target={playerOptions.target} " +
                     $"backend={PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone)} " +
                     $"compilerArgs=[{string.Join(" ", activeCompilerArgs)}] " +
+                    $"development={(playerOptions.options & BuildOptions.Development) != 0} " +
                     $"decoupled={s_DecoupledBuild} output={playerOptions.locationPathName}");
 
                 return playerOptions;
