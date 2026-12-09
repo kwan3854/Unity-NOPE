@@ -25,8 +25,8 @@ namespace NOPE.Tools.Measure
             "dotnet/tests/NOPE.TestKit.Tests", "NOPE.TestKit.Tests.dll", new[] { BuildRegions.None, BuildRegions.UniTask }, false);
 
         /// <summary>
-        /// The analyzers that ship in the package (#146), with their tests on the oldest compiler a supported
-        /// editor has (Roslyn 3.8.0). The source root is dotnet/src/, so a file is named NOPE.Analyzers/Rules.cs:
+        /// The analyzers that ship in the package (#146), with their tests on the compiler API they are built
+        /// against (Roslyn 3.8.0). The source root is dotnet/src/, so a file is named NOPE.Analyzers/Rules.cs:
         /// that prefix keeps its baseline entries apart from the runtime's. The sources have no build regions.
         /// </summary>
         public static readonly Target Analyzers = new Target(

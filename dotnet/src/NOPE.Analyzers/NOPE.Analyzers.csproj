@@ -10,10 +10,10 @@
     could change the bytes is pinned here:
 
       * Microsoft.CodeAnalysis.CSharp 3.8.0. A compiler loads an analyzer built against an older
-        Microsoft.CodeAnalysis, never a newer one (CS9057), so the oldest supported editor decides. That
-        Unity 2022.3 loads this build is shown by the analyzer probe of its CI job (docs/ci-unity.md); the
-        Unity manual names 3.8 only for source generators. Unity 6000.x (Roslyn 4.3) and Unity 7
-        (Roslyn 5.6) load it too.
+        Microsoft.CodeAnalysis, never a newer one (CS9057), so the oldest supported editor decides. The
+        compiler probe of the CI jobs prints the editors' compilers: Roslyn 4.3.1 in Unity 2022.3.62f2 and
+        6000.0, 4.10.0 in 6000.6, 5.6.0 in the Unity 7 alpha (docs/ci-unity.md); the analyzer probe shows
+        that each loads this build. The Unity manual names 3.8 for source generators, so 3.8.0 stays.
       * The compiler is the pinned Microsoft.Net.Compilers.Toolset package, not the one of the installed
         SDK: global.json allows any 9.0.x feature band, and two compiler versions need not emit the same IL.
         The pin is the compiler of the newest band (9.0.3xx, Roslyn 4.14), because an older compiler cannot

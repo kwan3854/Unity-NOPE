@@ -178,7 +178,7 @@ When `--defines <SYMBOLS>` is used, the filename suffix is `-<lowercase-symbols>
 
 ## Analyzer probe
 
-The package ships Roslyn analyzers (`Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll`, #146). Whether a Unity version loads that DLL, hands it to the right assemblies and prints its diagnostics can only be seen in the compiler output of that Unity version, so every Unity job checks it.
+The package ships Roslyn analyzers (`Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll`, #146). Whether a Unity version loads that DLL, hands it to the right assemblies and prints its diagnostics can only be seen in the compiler output of that Unity version, so every Unity version's Mono job checks it.
 
 `Assets/Tests/AnalyzerProbe` holds assemblies that exist to be compiled, not run:
 
@@ -193,20 +193,55 @@ The package ships Roslyn analyzers (`Packages/Unity-NOPE/Runtime/Analyzers/NOPE.
 | `NOPE.AnalyzerProbe.BulkAll` | References `NOPE.Runtime`; its `.globalconfig` raises every analyzer diagnostic to an error (`dotnet_analyzer_diagnostic.severity`) | It compiles: `NOPE002` stays off for the unmarked catch, and the ignored result is silenced with `#pragma warning disable NOPE001` |
 | `NOPE.AnalyzerProbe.Unrelated` | Does not reference `NOPE.Runtime`; the same code against its own `Result` type, with a ruleset that raises both rules | No NOPE diagnostic |
 | `NOPE.AnalyzerProbe.Indirect` | References `NOPE.AnalyzerProbe.Raised`, but not `NOPE.Runtime`; a ruleset raises both rules | No NOPE diagnostic |
-| `NOPE.AnalyzerProbe.Tests` | EditMode tests | The DLL has the label `RoslynAnalyzer` and no platform; Unity hands it to the assemblies above that reference `NOPE.Runtime` and not to `Unrelated`; the `Default` probe has no ruleset and no warning option; the `-warnaserror+` probe really is compiled with that option |
+| `NOPE.AnalyzerProbe.Tests` | EditMode tests | The DLL has the label `RoslynAnalyzer` and no platform; Unity hands it to the assemblies above that reference `NOPE.Runtime` and not to `Unrelated`; the `Default` probe has no ruleset and no warning option; the `-warnaserror+` probe really is compiled with that option. `CompilerSeverityTests` is the compiler probe (below) |
 
-A compile error in one assembly ends a Unity batch run, so no probe may fail to compile, and the jobs cannot show the other half of the two error cases: that `NOPE001` at its default fails an assembly compiled with `-warnaserror+`, and one under `dotnet_analyzer_diagnostic.severity = error`. `ProbeSourceTests` shows both on the probe's own sources and options, without the lowering line and without the `#pragma` (`Probe_WarningsAsErrors_WithoutTheLoweringLine_FailsOnTheIgnoredResultOnly`, `Probe_BulkAll_WithoutThePragma_FailsOnTheIgnoredResultOnly`): the compile fails on the ignored result and on nothing else. In the Unity Editor the same was run by hand, once, for PR #154.
+A compile error in one assembly ends a Unity batch run, so no probe assembly may fail to compile. The error cases are shown by the compiler probe instead, and without Unity by `ProbeSourceTests` on the probe's own sources and options, without the lowering line and without the `#pragma` (`Probe_WarningsAsErrors_WithoutTheLoweringLine_FailsOnTheIgnoredResultOnly`, `Probe_BulkAll_WithoutThePragma_FailsOnTheIgnoredResultOnly`): the compile fails on the ignored result and on nothing else.
 
 All probe assemblies are Editor-only and not referenced by anything, so no player build contains them.
 
-Two workflow steps in every Unity job:
+The Mono jobs of the UniTask build (one per Unity version) and its IL2CPP job have two workflow steps for the probe. The Awaitable jobs of #133 compile the same probe assemblies (the Mono one also runs these EditMode tests) but do not check the log: the define changes nothing the probe looks at.
 
 1. **Stamp the analyzer probe sources**, before Unity starts: `check_analyzer_probe.py stamp --id <run id>` writes a comment with the run id as the last line of every probe source, so no marker moves. `Library/` comes from a cache, and Unity does not compile an unchanged assembly again; without a change the log of this run would hold no compiler output for the probe.
 2. **Analyzer probe**, after the tests: `check_analyzer_probe.py check --unity-version <version> --logs <results folder>` reads every log of the job and compares the diagnostics with the markers. It fails when a line marked `expect` has no warning (the analyzer did not load, did not reach the assembly, or the assembly was not compiled), when a NOPE warning or error is printed for any other line (a `silent` line, an unmarked line, an assembly the analyzer must not reach), when a probe source has a compile error, when a log says that the compiler could not load the analyzer (`CS8032`, `CS9057` and their relatives) or that the analyzer threw (`AD0001`), and when there is no log. The result is a table in the step summary of the job.
 
-The same markers are checked without Unity by `dotnet test` (`ProbeSourceTests` in `dotnet/tests/NOPE.Analyzers.Tests`), on the compilers of Unity 2022.3, 6000.x and 7. A probe line and its marker therefore change together, in one place.
+The same markers are checked without Unity by `dotnet test` (`ProbeSourceTests` in `dotnet/tests/NOPE.Analyzers.Tests`), on Roslyn 3.8.0 (the API the analyzer is built against), 4.3.1 (Unity 2022.3 and 6000.0) and 5.6.0 (Unity 7). A probe line and its marker therefore change together, in one place.
 
 In the IL2CPP job the probe is checked in the Editor log of the player build: the Editor compiles the Editor-only probe assemblies when it opens the project. That the player builds at all is the evidence that the analyzer DLL is not part of it.
+
+### Compiler probe
+
+Which compiler a Unity version brings decides what a project's severity lines do (review of PR #154): with Roslyn 3.8 and 3.9, `dotnet_analyzer_diagnostic.severity = error` wins over a `.globalconfig` line that names `NOPE001`, from Roslyn 3.11 on the named line wins. `CompilerSeverityTests` (EditMode, in `NOPE.AnalyzerProbe.Tests`) finds the editor's own `csc.dll` and the `dotnet` that runs it, and compiles a copy of the `Default` probe with the references Unity hands to that assembly and the package's analyzer DLL, once per severity setup. It runs outside Unity's compilation, so a compile error there is recorded, not the end of the run. Each run writes a line to the log:
+
+```text
+[NOPE compiler probe] compiler | 4.3.1-3.22526.13 (41a5af9d) | DotNetSdkRoslyn/csc.dll | NetCoreRuntime/dotnet
+[NOPE compiler probe] compilation | /opt/unity/Editor/Data/DotNetSdkRoslyn/csc.dll
+[NOPE compiler probe] setup | every analyzer = error; NOPE001 = suggestion in the .globalconfig | nothing | exit 0
+```
+
+The `compilation` line is the `csc.dll` that `Library/Bee/*.dag.json` names for the project's own scripts; the test fails when it is another one than the probe ran. A setup's test fails only when the outcome is not the one the README documents for that compiler version. The Analyzer probe step of the Mono jobs (`--compiler-probe required`) fails when the log has no compiler line or no setup line, and puts the compiler and every outcome in the job summary.
+
+| Unity | Compiler | `csc.dll` in the editor | Source |
+|---|---|---|---|
+| 2022.3.62f2 | Roslyn 4.3.1 (`4.3.1-3.22526.13`) | `Data/DotNetSdkRoslyn/csc.dll`, run by `Data/NetCoreRuntime/dotnet` | CI, Mono job |
+| 6000.0.85f2 | Roslyn 4.3.1 (`4.3.1-3.22526.13`) | `Data/DotNetSdkRoslyn/csc.dll`, run by `Data/NetCoreRuntime/dotnet` | CI, Mono job; the macOS editor's `DotNetSdkRoslyn/csc.dll -version` prints the same |
+| 6000.6.12f1 | Roslyn 4.10.0 (`4.10.0-3.25064.8`) | `Data/DotNetSdk/sdk/8.0.318/Roslyn/bincore/csc.dll`, run by `Data/DotNetSdk/dotnet` | CI, Mono job |
+| 7000.0.0a23 (Unity 7 alpha) | Roslyn 5.6.0 (`5.6.0-2.26377.103`) | `Resources/Scripting/DotNetSdk/sdk/10.0.303/Roslyn/bincore/csc.dll` (macOS), the only `csc.dll` of that editor | Local run (no CI image); Unity 7 compiles through MSBuild and writes no `Library/Bee/*.dag.json` |
+
+Every one of them is Roslyn 3.11 or newer, and the outcomes are the same on all four (CI runs of PR #154, and the local Unity 7 run):
+
+| Setup | Outcome |
+|---|---|
+| no severity option | warning, exit 0 |
+| `dotnet_analyzer_diagnostic.severity = error` | error, exit 1 |
+| the same, plus `dotnet_diagnostic.NOPE001.severity = suggestion` in the `.globalconfig` | nothing printed, exit 0 |
+| the same, plus `<Rule Id="NOPE001" Action="Info" />` in a ruleset | nothing printed, exit 0 |
+| the same, plus `dotnet_analyzer_diagnostic.category-NOPE.severity = suggestion` | nothing printed, exit 0 |
+| the same, plus `-nowarn:NOPE001` | nothing printed, exit 0 |
+| `-warnaserror+` | error, exit 1 |
+| `-warnaserror+`, plus the `.globalconfig` line | nothing printed, exit 0 |
+| `-warnaserror+`, plus the ruleset line | nothing printed, exit 0 |
+
+The .NET tests run the same table on command-line compilers that no supported Unity brings: `RealCompilerTests` (in the Roslyn 3.8.0 project) starts csc 3.8.0, 3.9.0 and 3.11.0 of `Microsoft.Net.Compilers.Toolset`, where the `.globalconfig` line loses on 3.8.0 and 3.9.0 and wins on 3.11.0, and `SeverityTableTests` checks that the test kit reports what the compiler of its own version prints.
 
 ### Unity 7 alpha
 

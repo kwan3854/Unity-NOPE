@@ -17,9 +17,11 @@
     <!--
       The analyzers shipped in the package (src/NOPE.Analyzers). Its DLL is committed and CI compares the bytes,
       so these three decide the output:
-        Microsoft.CodeAnalysis.CSharp     the API the analyzer is built against. Unity 2022.3 loads a 3.8.0 build
-                                          (the analyzer probe of its CI job shows it); a newer compiler loads it,
-                                          an older one would not. Do not raise it while Unity 2022.3 is supported.
+        Microsoft.CodeAnalysis.CSharp     the API the analyzer is built against. Every supported editor brings a
+                                          newer compiler (Unity 2022.3.62f2 and 6000.0: 4.3.1; docs/ci-unity.md),
+                                          and a newer compiler loads it, an older one would not. The Unity manual
+                                          names 3.8 for source generators: do not raise it while Unity 2022.3
+                                          is supported.
         Microsoft.Net.Compilers.Toolset   the compiler that builds it, pinned so that the SDK's feature band does
                                           not change the IL. A change here needs a rebuilt DLL in the same PR.
                                           It may not be older than the compiler of the newest SDK global.json

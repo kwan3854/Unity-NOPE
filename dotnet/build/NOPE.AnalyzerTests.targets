@@ -7,9 +7,11 @@
     RoslynHostVersion and imports this file; the three projects share the sources of
     tests/NOPE.Analyzers.Tests:
 
-      NOPE.Analyzers.Tests            3.8.0   what the analyzer is built against; Unity 2022.3 loads it (CI probe)
-      NOPE.Analyzers.Tests.Roslyn43   4.3.1   bundled with Unity 6000.x
+      NOPE.Analyzers.Tests            3.8.0   what the analyzer is built against; older than every supported editor's
+      NOPE.Analyzers.Tests.Roslyn43   4.3.1   bundled with Unity 2022.3.62f2 and 6000.0 (6000.6 brings 4.10.0)
       NOPE.Analyzers.Tests.Roslyn56   5.6.0   bundled with the Unity 7 alpha
+
+    The compiler probe of the Unity jobs prints which compiler each editor brings (docs/ci-unity.md).
 
     The code under analysis is compiled the way Unity compiles it: against the netstandard2.1 reference
     assembly, NOPE.Runtime (UniTask flavor), the netstandard2.1 build of UniTask and the UnityEngine stub
