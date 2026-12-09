@@ -11,6 +11,9 @@
 //   with a define that only the variants that have the API set, and the report says which variants ran it.
 // - C# 9 and netstandard2.1, so that a Unity player can compile it unchanged (phase 2).
 // - A lambda that is meant to capture nothing is `static`, so that the compiler keeps it that way.
+// - What a side-effect-only operator (Tap) does goes into the checksum (B-3): its action writes s_sink (S4:
+//   World.Applied), which the scenario resets when it starts and folds into the value it returns (WithSink). A Tap
+//   that skipped its action, or ran it twice, changes the checksum.
 using System;
 using System.Collections.Generic;
 using NOPE.Regression.Harness;
@@ -28,6 +31,7 @@ namespace NOPE.Regression.Catalogue
         /// <summary>Pipeline executions per call in the exceptional scenario: one throw costs microseconds.</summary>
         private const int ThrowingOps = 100;
 
+        /// <summary>What the Tap actions write; reset when a scenario starts, part of its checksum (WithSink).</summary>
         private static int s_sink;
         private static int s_secondaryCursor;
         private static int s_cacheCursor;
@@ -70,6 +74,12 @@ namespace NOPE.Regression.Catalogue
 
         // ---- helpers shared by scenarios: the data sources, kept out of the pipelines
 
+        /// <summary>The checksum of a scenario whose Tap actions write s_sink: the pipelines' sum, and Tap's work.</summary>
+        private static int WithSink(int sum)
+        {
+            return unchecked(sum * 31 + s_sink);
+        }
+
         private static Result<int, ErrorCode> Validate(int i, int failEvery)
         {
             if (failEvery != 0 && i % failEvery == 0) return ErrorCode.NotFound;
@@ -92,6 +102,7 @@ namespace NOPE.Regression.Catalogue
 
         private static int SmallStruct(int failEvery)
         {
+            s_sink = 0;
             var sum = 0;
             for (var i = 0; i < N; i++)
             {
@@ -103,7 +114,7 @@ namespace NOPE.Regression.Catalogue
                     .Match(static x => x, static e => -(int)e);
             }
 
-            return sum;
+            return WithSink(sum);
         }
 
         // ---- S2: Result<class, string>
@@ -149,6 +160,7 @@ namespace NOPE.Regression.Catalogue
         private static int CapturedClosures()
         {
             var world = s_world;
+            world.Applied = 0;
             var sum = 0;
             for (var i = 0; i < N; i++)
             {
@@ -161,7 +173,7 @@ namespace NOPE.Regression.Catalogue
                     .Match(static hp => hp, static err => 0);
             }
 
-            return sum;
+            return unchecked(sum * 31 + world.Applied);
         }
 
         // ---- S5: MapSafe on the path where nothing throws, the path users pay for on every call
@@ -275,6 +287,7 @@ namespace NOPE.Regression.Catalogue
 
         private static int LongChain()
         {
+            s_sink = 0;
             var sum = 0;
             for (var i = 0; i < N; i++)
             {
@@ -294,7 +307,7 @@ namespace NOPE.Regression.Catalogue
                     .Match(static x => x, static e => -(int)e);
             }
 
-            return sum;
+            return WithSink(sum);
         }
 
         // ---- C1: Maybe and Result conversions. 1.6.0 has no Result-to-Maybe operator, so that step is the shortest

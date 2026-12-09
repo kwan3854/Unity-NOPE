@@ -43,6 +43,7 @@ namespace NOPE.Regression.Catalogue
 
         private static int AsyncCompleted()
         {
+            s_sink = 0;
             var sum = 0;
             for (var i = 0; i < N; i++)
             {
@@ -54,13 +55,14 @@ namespace NOPE.Regression.Catalogue
                 sum += task.GetAwaiter().GetResult().Match(static x => x, static e => -(int)e);
             }
 
-            return sum;
+            return WithSink(sum);
         }
 
         // ---- A2: the source is pending when the pipeline is built (a network response that has not arrived)
 
         private static int AsyncPendingSource()
         {
+            s_sink = 0;
             var sum = 0;
             for (var i = 0; i < N; i++)
             {
@@ -74,7 +76,7 @@ namespace NOPE.Regression.Catalogue
                 sum += task.GetAwaiter().GetResult().Match(static x => x, static e => -(int)e);
             }
 
-            return sum;
+            return WithSink(sum);
         }
 
         // ---- A3: the source is a cache hit, one step in the middle really waits
@@ -88,6 +90,7 @@ namespace NOPE.Regression.Catalogue
         private int AsyncPendingMid()
         {
             if (_startIo == null) _startIo = StartIo;
+            s_sink = 0;
             var sum = 0;
             for (var i = 0; i < N; i++)
             {
@@ -101,7 +104,7 @@ namespace NOPE.Regression.Catalogue
                 sum += task.GetAwaiter().GetResult().Match(static x => x, static e => -(int)e);
             }
 
-            return sum;
+            return WithSink(sum);
         }
 
         // ---- A4: async MapSafe on a completed source
