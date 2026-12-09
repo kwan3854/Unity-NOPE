@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -24,6 +25,8 @@ namespace NOPE.Analyzers.Tests
         try { await WorkTask(); }
         catch (Exception) { } // expect NOPE002
     }";
+
+        private const string EveryAnalyzerAnError = "dotnet_analyzer_diagnostic.severity = error";
 
         private static readonly string LoweringRuleset = "/ruleset:" + Path.Combine("WarningsAsErrors", "WarningsAsErrors.ruleset");
         private static readonly string RaisingRuleset = "/ruleset:" + Path.Combine("Raised", "Raised.ruleset");
@@ -123,13 +126,99 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual("NOPE001 Error", RunWithConfig("dotnet_analyzer_diagnostic.category-NOPE.severity = error"));
         }
 
-        /// <summary>A line that names a rule wins over a line for many rules.</summary>
+        /// <summary>
+        /// A .globalconfig line that names a rule, next to a line for many rules. From Roslyn 3.11 on the
+        /// named line wins. Roslyn 3.8 and 3.9 take a rule for configured only when the options of the
+        /// compilation name it (a ruleset, the command line) or a section of an .editorconfig does, so
+        /// there the line for many rules has the last word and the ignored result stays an error
+        /// (review of PR #154). Each host says here what it does; a new host has to be added by hand.
+        /// </summary>
+        private static string NamedInAGlobalConfigNextToALineForManyRules()
+        {
+            switch (HostTests.Declared())
+            {
+                case "3.8.0": return "NOPE001 Error";
+                case "4.3.1": return "NOPE001 Info";
+                case "5.6.0": return "NOPE001 Info";
+                default: throw new InvalidOperationException("No expectation for the compiler " + HostTests.Declared());
+            }
+        }
+
         [Test]
-        public void Severity_IgnoredResultNamed_WinsOverTheLineForEveryAnalyzer()
+        public void Severity_IgnoredResultNamedInAGlobalConfig_NextToTheLineForEveryAnalyzer_WinsOnlyFromRoslyn311On()
+        {
+            var expected = NamedInAGlobalConfigNextToALineForManyRules();
+
+            Assert.AreEqual(expected, RunWithConfig(EveryAnalyzerAnError + "\ndotnet_diagnostic.NOPE001.severity = suggestion"));
+            Assert.AreEqual(expected, RunWithConfig("dotnet_diagnostic.NOPE001.severity = suggestion\n" + EveryAnalyzerAnError));
+            Assert.AreEqual(expected, RunWithConfig(EveryAnalyzerAnError + "\ndotnet_diagnostic.NOPE001.severity = suggestion", "/warnaserror+"));
+        }
+
+        [Test]
+        public void Severity_IgnoredResultNamedInASecondGlobalConfig_NextToTheLineForEveryAnalyzer_WinsOnlyFromRoslyn311On()
+        {
+            var findings = AnalyzerCase.Of(World.With(BothRules))
+                .Options(_ => Probe.Options())
+                .Config("Assets/Default.globalconfig", "is_global = true\n" + EveryAnalyzerAnError + "\n")
+                .Config("Assets/Game/Game.globalconfig", "is_global = true\ndotnet_diagnostic.NOPE001.severity = suggestion\n")
+                .Run()
+                .Findings;
+
+            Assert.AreEqual(NamedInAGlobalConfigNextToALineForManyRules(), Text(findings));
+        }
+
+        [Test]
+        public void Severity_IgnoredResultNamedInAGlobalConfig_NextToTheLineForCategoryNope_WinsOnlyFromRoslyn311On()
         {
             Assert.AreEqual(
-                "NOPE001 Info",
-                RunWithConfig("dotnet_analyzer_diagnostic.severity = error\ndotnet_diagnostic.NOPE001.severity = suggestion"));
+                NamedInAGlobalConfigNextToALineForManyRules(),
+                RunWithConfig("dotnet_analyzer_diagnostic.category-NOPE.severity = error\ndotnet_diagnostic.NOPE001.severity = suggestion"));
+        }
+
+        /// <summary>The ruleset line of the CHANGELOG lowers the rule next to a line for many rules on every compiler: the compiler turns it into an option of the compilation.</summary>
+        [Test]
+        public void Severity_IgnoredResultLoweredInARuleset_NextToTheLineForEveryAnalyzer_IsInfoOnEveryCompiler()
+        {
+            Assert.AreEqual("NOPE001 Info", RunWithConfig(EveryAnalyzerAnError, LoweringRuleset));
+            Assert.AreEqual("NOPE001 Info", RunWithConfig(EveryAnalyzerAnError, LoweringRuleset, "/warnaserror+"));
+            Assert.AreEqual("NOPE001 Info", RunWithConfig("dotnet_analyzer_diagnostic.category-NOPE.severity = error", LoweringRuleset));
+        }
+
+        /// <summary>So does a line for the category of the rules: the narrower of two lines for many rules wins, on every compiler.</summary>
+        [Test]
+        public void Severity_CategoryNopeLowered_NextToTheLineForEveryAnalyzer_IsInfoOnEveryCompiler()
+        {
+            Assert.AreEqual("NOPE001 Info", RunWithConfig(EveryAnalyzerAnError + "\ndotnet_analyzer_diagnostic.category-NOPE.severity = suggestion"));
+            Assert.AreEqual("NOPE001 Info", RunWithConfig("dotnet_analyzer_diagnostic.category-NOPE.severity = suggestion\n" + EveryAnalyzerAnError));
+        }
+
+        /// <summary>The command line names the rule, so the line for many rules does not reach it: -nowarn silences it, -warnaserror- leaves it a warning.</summary>
+        [Test]
+        public void Severity_IgnoredResultNamedOnTheCommandLine_NextToTheLineForEveryAnalyzer_IsWhatTheCommandLineSays()
+        {
+            Assert.AreEqual("", RunWithConfig(EveryAnalyzerAnError, "/nowarn:NOPE001"));
+            Assert.AreEqual("NOPE001 Warning", RunWithConfig(EveryAnalyzerAnError, "/warnaserror-:NOPE001"));
+        }
+
+        /// <summary>A rule that a .globalconfig turns off is gone before the line for many rules is looked at, on every compiler.</summary>
+        [Test]
+        public void Severity_IgnoredResultTurnedOffInAGlobalConfig_NextToTheLineForEveryAnalyzer_ReportsNothing()
+        {
+            Assert.AreEqual("", RunWithConfig(EveryAnalyzerAnError + "\ndotnet_diagnostic.NOPE001.severity = none"));
+        }
+
+        /// <summary>A section of an .editorconfig that names the rule counts as configured on every compiler.</summary>
+        [Test]
+        public void Severity_IgnoredResultNamedInAnEditorConfigSection_NextToTheLineForEveryAnalyzer_IsInfoOnEveryCompiler()
+        {
+            var findings = AnalyzerCase.Of(World.With(BothRules))
+                .Options(_ => Probe.Options())
+                .Config("Assets/Default.globalconfig", "is_global = true\n" + EveryAnalyzerAnError + "\n")
+                .Config(".editorconfig", "root = true\n[*.cs]\ndotnet_diagnostic.NOPE001.severity = suggestion\n")
+                .Run()
+                .Findings;
+
+            Assert.AreEqual("NOPE001 Info", Text(findings));
         }
 
         [Test]

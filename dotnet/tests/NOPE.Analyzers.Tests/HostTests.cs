@@ -16,10 +16,15 @@ namespace NOPE.Analyzers.Tests
     [TestFixture]
     public class HostTests
     {
+        /// <summary>The compiler version the test project names (RoslynHostVersion), such as "3.8.0".</summary>
+        internal static string Declared()
+        {
+            return typeof(HostTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(attribute => attribute.Key == "RoslynHostVersion").Value;
+        }
+
         private static Version Expected()
         {
-            var declared = typeof(HostTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(attribute => attribute.Key == "RoslynHostVersion").Value;
-            var version = Version.Parse(declared);
+            var version = Version.Parse(Declared());
             return new Version(version.Major, version.Minor);
         }
 

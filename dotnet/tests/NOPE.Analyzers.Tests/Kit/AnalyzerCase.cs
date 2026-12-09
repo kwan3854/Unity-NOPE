@@ -144,7 +144,16 @@ namespace NOPE.Analyzers.Tests.Kit
             return CSharpCompilation.Create(_assemblyName, trees, _references, _options.WithSyntaxTreeOptionsProvider(configs.PerRule));
         }
 
-        /// <summary>Compiles, runs the analyzers as the compiler would, and returns what they report after the compilation's own severity options.</summary>
+        /// <summary>
+        /// Compiles, runs the analyzers as the command-line compiler does, and returns what its analyzer
+        /// driver hands back. The driver has applied the severity options by then: first the ones of the
+        /// compilation (a ruleset, the command line, the lines of a config file that name a rule), then
+        /// the lines of a config file for many rules at once. Nothing is filtered a second time here. The
+        /// compiler does not do that either, and a second pass through the options of the compilation would
+        /// let a line that names a rule in a .globalconfig win over a line for many rules on every
+        /// compiler, which Roslyn 3.8 and 3.9 do not do (review of PR #154; RealCompilerTests runs the
+        /// compilers themselves).
+        /// </summary>
         public Outcome Run()
         {
             var compilation = Compile(out var analyzerOptions);
@@ -163,11 +172,10 @@ namespace NOPE.Analyzers.Tests.Kit
             var reported = compilation.WithAnalyzers(analyzers, options).GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
             if (!exceptions.IsEmpty) Assert.Fail("An analyzer threw:\n" + string.Join("\n", exceptions));
 
-            var effective = CompilationWithAnalyzers.GetEffectiveDiagnostics(reported, compilation).ToList();
-            var foreign = effective.Where(diagnostic => !diagnostic.Id.StartsWith("NOPE", StringComparison.Ordinal)).ToList();
+            var foreign = reported.Where(diagnostic => !diagnostic.Id.StartsWith("NOPE", StringComparison.Ordinal)).ToList();
             if (foreign.Count != 0) Assert.Fail("A diagnostic that is not a NOPE rule:\n" + string.Join("\n", foreign.Select(Invariant)));
 
-            var findings = effective
+            var findings = reported
                 .Select(diagnostic => new Finding(diagnostic))
                 .OrderBy(finding => finding.Path, StringComparer.Ordinal)
                 .ThenBy(finding => finding.Line)
