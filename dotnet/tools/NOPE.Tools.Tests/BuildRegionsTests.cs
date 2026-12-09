@@ -60,6 +60,53 @@ namespace NOPE.Tools.Tests
             }));
         }
 
+        [TestCase("Maybe/Maybe.Alive.cs")]
+        [TestCase("Maybe/MaybeAliveExtensions.cs")]
+        [TestCase("/repo/Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeAliveExtensions.cs")]
+        [TestCase(@"C:\repo\Packages\Unity-NOPE\Runtime\Core\Maybe\Maybe.Alive.cs")]
+        public void OfLines_AllowsUnityRegionInAllowlistedFilesWithoutPublicMembers(string fileName)
+        {
+            var regions = BuildRegions.OfLines(
+                "class C\n"
+                + "{\n"
+                + "#if UNITY_5_3_OR_NEWER\n"
+                + "    internal static bool IsDead() => false;\n"
+                + "#endif\n"
+                + "}",
+                fileName);
+
+            Assert.That(regions, Is.EqualTo(new[]
+            {
+                BuildRegions.None,
+                BuildRegions.None,
+                BuildRegions.Unity, BuildRegions.Unity, BuildRegions.Unity,
+                BuildRegions.None,
+            }));
+        }
+
+        [TestCase("sample.cs")]
+        [TestCase("Maybe/MaybeExtensions.TryGet.cs")]
+        [TestCase("/repo/Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.TryGet.cs")]
+        public void OfLines_RejectsUnityRegionInUnlistedFile(string fileName)
+        {
+            var source = "class C\n{\n#if UNITY_5_3_OR_NEWER\n    public static void UnlistedApi() { }\n#endif\n}";
+
+            var error = Assert.Throws<NotSupportedException>(() => BuildRegions.OfLines(source, fileName));
+
+            Assert.That(error.Message, Does.Contain("in an unlisted file"));
+        }
+
+        [Test]
+        public void OfLines_RejectsPublicDeclarationInsideUnityRegionEvenInAllowlistedFile()
+        {
+            var source = "class C\n{\n#if UNITY_5_3_OR_NEWER\n    public static void HiddenUnityOnlyApi() { }\n#endif\n}";
+
+            var error = Assert.Throws<NotSupportedException>(
+                () => BuildRegions.OfLines(source, "Maybe/MaybeAliveExtensions.cs"));
+
+            Assert.That(error.Message, Does.Contain("public declaration inside #if UNITY_5_3_OR_NEWER"));
+        }
+
         [TestCase("#if NOPE_UNITASK\n#else\n#endif", "sample.cs(2): #else / #elif")]
         [TestCase("#if NOPE_UNITASK\n#elif NOPE_AWAITABLE\n#endif", "sample.cs(2): #else / #elif")]
         [TestCase("#if NOPE_UNITASK\n#if NOPE_AWAITABLE\n#endif\n#endif", "sample.cs(2): a nested #if")]
@@ -78,14 +125,27 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
-        public void OfLines_ReadsEveryRuntimeFile()
+        public void OfLines_ReadsEveryRuntimeFile_AndOnlyAllowlistedFilesUseUnityRegion()
         {
             var files = Directory.GetFiles(Repository.RuntimeSources, "*.cs", SearchOption.AllDirectories);
             Assert.That(files, Has.Length.GreaterThan(30));
 
-            var regions = files.SelectMany(file => BuildRegions.OfLines(File.ReadAllText(file), file)).Distinct().OrderBy(region => region, StringComparer.Ordinal);
+            var coreRoot = Path.Combine(Repository.RuntimeSources, "Core");
+            var regions = files
+                .SelectMany(file => BuildRegions.OfLines(File.ReadAllText(file), file))
+                .Distinct()
+                .OrderBy(region => region, StringComparer.Ordinal)
+                .ToArray();
 
-            Assert.That(regions, Is.EqualTo(new[] { BuildRegions.Awaitable, BuildRegions.UniTask, BuildRegions.None }));
+            Assert.That(regions, Is.EqualTo(new[] { BuildRegions.Awaitable, BuildRegions.UniTask, BuildRegions.Unity, BuildRegions.None }));
+
+            var unityFiles = files
+                .Where(file => BuildRegions.OfLines(File.ReadAllText(file), file).Contains(BuildRegions.Unity))
+                .Select(file => Path.GetRelativePath(coreRoot, file).Replace('\\', '/'))
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToArray();
+
+            Assert.That(unityFiles, Is.EqualTo(BuildRegions.UnityRegionAllowedFiles.OrderBy(path => path, StringComparer.Ordinal).ToArray()));
         }
     }
 }
