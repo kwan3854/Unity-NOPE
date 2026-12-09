@@ -5,6 +5,9 @@ using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
+#if NOPE_AWAITABLE
+using UnityEngine;
+#endif
 using static NOPE.Tests.Suite.Results.ResultAnchors;
 
 namespace NOPE.Tests.Suite.Results
@@ -140,6 +143,70 @@ namespace NOPE.Tests.Suite.Results
             UniTaskRules.TheSameInstanceAfterASuspension("Finally(pending UniTask<Result>, finalFunc)", () => receiver.Task.Finally(finalFunc), () => receiver.SetResult(Ok), thrown);
             UniTaskRules.TheSameInstanceAfterASuspension("Finally(pending UniTask<Result>, async finalFunc)", () => receiver2.Task.Finally(asyncFinalFunc), () => receiver2.SetResult(Err), thrown);
             UniTaskRules.TheSameInstanceAfterASuspension("Finally(Result, async finalFunc whose pending task is canceled)", () => Ok.Finally(r => finalTask.Task), () => finalTask.SetException(thrown), thrown);
+        }
+#endif
+
+#if NOPE_AWAITABLE
+        // ---- Awaitable ---------------------------------------------------------------------------
+
+        [Test]
+        public void Finally_Awaitable_SyncEqualsAsync_ForEveryShapeAndInputState()
+        {
+            AwaitableEquivalence.Unary<Result<int, string>, Result<int, string>, string, string>(
+                "Result.Finally", AsyncReceivers, Show,
+                (r, f) => r.Finally(f),
+                (r, f) => r.Finally(f),
+                (r, f) => r.Finally(f),
+                (r, f) => r.Finally(f));
+        }
+
+        [Test]
+        public void Finally_Awaitable_A5_EachInputTaskIsAwaitedOnce_TheCallbacksTaskInBothStates()
+        {
+            foreach (var receiver in new[] { Ok, Err })
+            {
+                var text = ", receiver " + Describe.Value(receiver);
+
+                AwaitableRules.CallbackTaskAwaitedOnce("Finally(Result, async finalFunc)" + text, "final", true, finalFunc => receiver.Finally(r => finalFunc()), "final");
+                AwaitableRules.ReceiverAwaitedOnce("Finally(Awaitable<Result>, finalFunc)" + text, receiver, t => t.Finally(r => "final"), "final");
+                AwaitableRules.BothAwaitedOnce("Finally(Awaitable<Result>, async finalFunc)" + text, receiver, "final", true, (t, finalFunc) => t.Finally(r => finalFunc()), "final");
+            }
+        }
+
+        [Test]
+        public void Finally_Awaitable_A6_WithCompletedInputs_EveryOverloadCompletesSynchronously()
+        {
+            foreach (var receiver in AsyncReceivers)
+            {
+                var expected = Show(receiver);
+                var text = ", receiver " + Describe.Value(receiver);
+
+                AwaitableRules.CompletesSynchronously("Finally(Result, async finalFunc)" + text,
+                    () => receiver.Finally(r => ManualAwaitable<string>.Completed(Show(r))), expected);
+                AwaitableRules.CompletesSynchronously("Finally(Awaitable<Result>, finalFunc)" + text,
+                    () => ManualAwaitable<Result<int, string>>.Completed(receiver).Finally(r => Show(r)), expected);
+                AwaitableRules.CompletesSynchronously("Finally(Awaitable<Result>, async finalFunc)" + text,
+                    () => ManualAwaitable<Result<int, string>>.Completed(receiver).Finally(r => ManualAwaitable<string>.Completed(Show(r))), expected);
+            }
+        }
+
+        [Test]
+        public void Finally_Awaitable_X7_AThrownCancellation_IsTheThrownInstanceWhetherOrNotTheMethodHasSuspended_Issue78()
+        {
+            var thrown = AwaitableRules.Cancellation("Finally X7 token");
+            Func<Result<int, string>, string> finalFunc = r => throw thrown;
+            Func<Result<int, string>, Awaitable<string>> asyncFinalFunc = r => throw thrown;
+            var receiver = new ManualAwaitable<Result<int, string>>();
+            var receiver2 = new ManualAwaitable<Result<int, string>>();
+            var finalTask = new ManualAwaitable<string>();
+
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Finally(Result, async finalFunc)", () => Ok.Finally(asyncFinalFunc), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Finally(completed Awaitable<Result>, finalFunc)", () => ManualAwaitable<Result<int, string>>.Completed(Err).Finally(finalFunc), thrown);
+            AwaitableRules.TheThrownInstanceWithoutSuspending("Finally(completed Awaitable<Result>, async finalFunc)", () => ManualAwaitable<Result<int, string>>.Completed(Ok).Finally(asyncFinalFunc), thrown);
+
+            AwaitableRules.TheThrownInstanceAfterASuspension("Finally(pending Awaitable<Result>, finalFunc)", () => receiver.Task.Finally(finalFunc), () => receiver.SetResult(Ok), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("Finally(pending Awaitable<Result>, async finalFunc)", () => receiver2.Task.Finally(asyncFinalFunc), () => receiver2.SetResult(Err), thrown);
+            AwaitableRules.TheThrownInstanceAfterASuspension("Finally(Result, async finalFunc whose pending task is canceled)", () => Ok.Finally(r => finalTask.Task), () => finalTask.SetException(thrown), thrown);
         }
 #endif
     }
