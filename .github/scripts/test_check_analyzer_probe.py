@@ -76,10 +76,12 @@ class ProbeCase(unittest.TestCase):
     def good(self):
         return warning("Raised/Raised.cs", 6, "NOPE001") + warning("Raised/Raised.cs", 8, "NOPE002")
 
-    def run_check(self, version="6000.0.85f2", logs=None, summary=None):
+    def run_check(self, version="6000.0.85f2", logs=None, summary=None, compiler_probe=None):
         argv = ["check", "--probe", str(self.probe), "--unity-version", version, "--logs"] + (logs or [str(self.logs)])
         if summary:
             argv += ["--summary", summary]
+        if compiler_probe:
+            argv += ["--compiler-probe", compiler_probe]
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = c.main(argv)
@@ -213,6 +215,78 @@ class CheckTests(ProbeCase):
         text = path.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("before\n### Analyzer probe: Unity 6000.0.85f2"))
         self.assertIn("Raised.cs(6): warning NOPE001` is in the log", text)
+
+
+COMPILER = "[NOPE compiler probe] compiler | 4.3.1-3.22526.13 (41a5af9d) | DotNetSdkRoslyn/csc.dll | NetCoreRuntime/dotnet\n"
+LOWERED = "every analyzer = error; NOPE001 = suggestion in the .globalconfig"
+
+
+def setup(name, outcome, code):
+    return "[NOPE compiler probe] setup | {} | {} | exit {}\n".format(name, outcome, code)
+
+
+class CompilerProbeTests(ProbeCase):
+    """The lines of Assets/Tests/AnalyzerProbe/Editor/CompilerSeverityTests.cs in a Unity log."""
+
+    def test_compiler_and_setups_are_in_the_summary(self):
+        self.log(self.good() + COMPILER + setup("every analyzer = error", "error", 1) + setup(LOWERED, "nothing", 0))
+        code, out, err = self.run_check(compiler_probe="required")
+        self.assertEqual(0, code, err)
+        self.assertIn("Roslyn `4.3.1-3.22526.13 (41a5af9d)` (`DotNetSdkRoslyn/csc.dll`, run by `NetCoreRuntime/dotnet`)", out)
+        self.assertIn("| every analyzer = error | **error** | 1 |", out)
+        self.assertIn("| {} | nothing | 0 |".format(LOWERED), out)
+
+    def test_an_error_outcome_is_recorded_and_does_not_fail_the_check(self):
+        # Roslyn 3.8 and 3.9: the line for many rules wins. The probe records that; it is not a failure of the job.
+        old = "[NOPE compiler probe] compiler | 3.9.0-6.21160.10 (59eedc33) | DotNetSdkRoslyn/csc.dll | NetCoreRuntime/dotnet\n"
+        self.log(self.good() + old + setup(LOWERED, "error", 1))
+        code, out, err = self.run_check(compiler_probe="required")
+        self.assertEqual(0, code, err)
+        self.assertIn("| {} | **error** | 1 |".format(LOWERED), out)
+
+    def test_lines_with_a_prefix_and_crlf_are_read_and_a_repeated_line_counts_once(self):
+        line = setup(LOWERED, "nothing", 0)
+        self.log(self.good() + ("2026-12-09T01:38:13.48Z " + COMPILER).replace("\n", "\r\n") + line + line)
+        code, out, _err = self.run_check(compiler_probe="required")
+        self.assertEqual(0, code)
+        self.assertEqual(1, out.count("| {} | nothing | 0 |".format(LOWERED)))
+        self.assertIn("run by `NetCoreRuntime/dotnet`)", out)
+
+    def test_required_and_no_compiler_line_fails(self):
+        self.log(self.good())
+        code, out, err = self.run_check(compiler_probe="required")
+        self.assertEqual(1, code)
+        self.assertIn("CompilerSeverityTests did not run", err)
+        self.assertIn("**Result: failed**", out)
+
+    def test_required_and_compiler_not_found_fails(self):
+        self.log(self.good() + "[NOPE compiler probe] compiler | not found | Expected exactly one compiler in /opt/unity/Editor/Data, found 0\n")
+        code, _out, err = self.run_check(compiler_probe="required")
+        self.assertEqual(1, code)
+        self.assertIn("the compiler probe found no compiler: not found | Expected exactly one compiler", err)
+
+    def test_required_and_no_setup_line_fails(self):
+        self.log(self.good() + COMPILER)
+        code, _out, err = self.run_check(compiler_probe="required")
+        self.assertEqual(1, code)
+        self.assertIn("the compiler was not run under any severity setup", err)
+
+    def test_a_job_without_editmode_tests_passes_without_the_lines(self):
+        self.log(self.good())
+        code, out, err = self.run_check()
+        self.assertEqual(0, code, err)
+        self.assertIn("No compiler probe in these logs", out)
+
+    def test_the_compilation_line_is_shown(self):
+        self.log(self.good() + COMPILER + setup(LOWERED, "nothing", 0)
+                 + "[NOPE compiler probe] compilation | /opt/unity/Editor/Data/DotNetSdkRoslyn/csc.dll\n")
+        _code, out, _err = self.run_check(compiler_probe="required")
+        self.assertIn("Unity's own script compilation names: `/opt/unity/Editor/Data/DotNetSdkRoslyn/csc.dll`", out)
+
+    def test_a_recorded_error_is_not_read_as_a_diagnostic_of_a_probe_source(self):
+        # The probe compiles a copy under Temp/, so its output never names a probe source.
+        self.log(self.good() + COMPILER + setup(LOWERED, "error", 1) + "Temp/NopeCompilerProbe/2/Probe.cs(20,13): error NOPE001: message\n")
+        self.assertEqual(0, self.run_check(compiler_probe="required")[0])
 
 
 class ConstraintTests(ProbeCase):

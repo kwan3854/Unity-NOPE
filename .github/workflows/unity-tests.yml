@@ -137,10 +137,13 @@ jobs:
       - name: Analyzer probe (the package's analyzers in this Unity version's compiler output)
         # The compiler of this Unity version must load Runtime/Analyzers/NOPE.Analyzers.dll and print a
         # warning for every marked line of Assets/Tests/AnalyzerProbe, and for no other line (#146).
+        # The summary also names that compiler (its Roslyn version) and what it prints for an ignored
+        # result under each severity setup: the EditMode tests ran it and recorded the outcome.
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         run: >-
           python3 -B .github/scripts/check_analyzer_probe.py check --unity-version ${{ matrix.unityVersion }}
           --logs TestResults/ci-mono-${{ matrix.unityVersion }} --summary "$GITHUB_STEP_SUMMARY"
+          --compiler-probe required
 
       - name: Upload Mono test results
         if: always()

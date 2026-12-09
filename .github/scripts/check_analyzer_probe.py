@@ -31,6 +31,16 @@ compiled are not expected, and a diagnostic for it fails.
     CS9057, CS9067, AD0001 next to its name);
   - there is no log, or the probe has no expected line at all.
 
+The compiler itself (review of PR #154). A probe assembly cannot show an error: one compile error ends
+the Unity run. Assets/Tests/AnalyzerProbe/Editor/CompilerSeverityTests.cs therefore starts the editor's
+own compiler outside Unity's compilation, once per severity setup, and writes what happened to the log:
+    [NOPE compiler probe] compiler | 4.3.1-3.22526.13 (41a5af9d) | DotNetSdkRoslyn/csc.dll | NetCoreRuntime/dotnet
+    [NOPE compiler probe] setup | every analyzer = error; NOPE001 = suggestion in the .globalconfig | nothing | exit 0
+`check` puts these lines in the summary: which Roslyn this Unity version compiles with, and what it prints
+for an ignored result under each setup. With --compiler-probe required (the jobs that run the EditMode
+tests) it fails when the logs name no compiler or record no setup. Whether an outcome is the documented
+one is the test's business, not this script's.
+
 `stamp` appends a comment with a run id to every probe source. The Unity jobs restore Library/ from a
 cache; an assembly whose sources did not change is not compiled again and prints nothing. The stamp is
 the last line of the file, so no marker moves.
@@ -38,6 +48,7 @@ the last line of the file, so no marker moves.
 Usage: check_analyzer_probe.py stamp --id <run id> [--probe Assets/Tests/AnalyzerProbe]
        check_analyzer_probe.py check --unity-version 6000.0.85f2 --logs TestResults/ci-mono-6000.0.85f2
                                      [--probe Assets/Tests/AnalyzerProbe] [--summary "$GITHUB_STEP_SUMMARY"]
+                                     [--compiler-probe required]
 --logs takes folders (every *.log in them) and files. Standard library only.
 """
 import argparse
@@ -57,6 +68,7 @@ DIAGNOSTIC = re.compile(
     r"(Assets[/\\]Tests[/\\]AnalyzerProbe[/\\][^():*?\"<>|\r\n]+?\.cs)\((\d+),(\d+)\):\s*(warning|error|info|hidden)\s+([A-Za-z]+\d+)\s*:")
 LOAD_FAILURE = re.compile(r"\b(CS8032|CS8033|CS8034|CS8040|CS9057|CS9067|AD0001)\b")
 ANALYZER_NAMES = ("NOPE.Analyzers", "IgnoredResultAnalyzer", "SwallowedCancellationAnalyzer")
+COMPILER_PROBE = re.compile(r"\[NOPE compiler probe\] (compiler|compilation|setup) \| (.*?)\s*$")
 VERSION_DEFINE = re.compile(r"^UNITY_(\d+)_(\d+)_OR_NEWER$")
 
 
@@ -157,6 +169,66 @@ def read_logs(files):
     return printed, failures
 
 
+class CompilerProbe:
+    """What CompilerSeverityTests wrote to the logs of one Unity job."""
+
+    def __init__(self):
+        self.compiler = None      # [version, compiler path, host path], or ["not found", reason]
+        self.compilation = None   # the csc.dll paths of Unity's own script compilation, as text
+        self.setups = []          # [(setup, outcome, exit code text)], in the order of the log
+
+
+def read_compiler_probe(files):
+    probe = CompilerProbe()
+    for file in files:
+        with open(file, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                m = COMPILER_PROBE.search(line)
+                if not m:
+                    continue
+                fields = [field.strip() for field in m.group(2).split(" | ")]
+                if m.group(1) == "compiler":
+                    probe.compiler = fields
+                elif m.group(1) == "compilation":
+                    probe.compilation = " | ".join(fields)
+                elif len(fields) == 3 and (fields[0], fields[1], fields[2]) not in probe.setups:
+                    probe.setups.append((fields[0], fields[1], fields[2]))
+    return probe
+
+
+def judge_compiler_probe(probe):
+    """Problems of a job whose logs must hold the compiler probe."""
+    problems = []
+    if probe.compiler is None:
+        problems.append("no '[NOPE compiler probe] compiler' line in the logs: CompilerSeverityTests did not run")
+    elif len(probe.compiler) != 3 or not re.match(r"^\d+\.\d+\.\d+", probe.compiler[0]):
+        problems.append("the compiler probe found no compiler: " + " | ".join(probe.compiler)[:400])
+    if not probe.setups:
+        problems.append("no '[NOPE compiler probe] setup' line in the logs: the compiler was not run under any severity setup")
+    return problems
+
+
+def compiler_summary(probe):
+    lines = ["#### The compiler of this Unity version", ""]
+    if probe.compiler is None:
+        return lines + ["No compiler probe in these logs (the EditMode tests did not run in this job).", ""]
+    if len(probe.compiler) == 3:
+        lines.append("Roslyn `{}` (`{}`, run by `{}`)".format(*probe.compiler))
+    else:
+        lines.append("Not found: " + " | ".join(probe.compiler))
+    if probe.compilation:
+        lines.append("")
+        lines.append("Unity's own script compilation names: `{}`".format(probe.compilation))
+    lines.append("")
+    if probe.setups:
+        lines.append("| Severity setup, compiled with an ignored result in the source | What the compiler prints for it | Exit code |")
+        lines.append("|---|---|---:|")
+        for setup, outcome, code in probe.setups:
+            lines.append("| {} | {} | {} |".format(setup.replace("|", "\\|"), "**{}**".format(outcome) if outcome == "error" else outcome, code.replace("exit ", "")))
+        lines.append("")
+    return lines
+
+
 def judge(assemblies, printed, failures):
     """(problems, observations) for the diagnostics of one Unity job."""
     problems = []
@@ -200,7 +272,7 @@ def why_not(assemblies, path, line, rule):
     return ""
 
 
-def summary(version_text, assemblies, printed, problems, observations, files):
+def summary(version_text, assemblies, printed, problems, observations, files, compiler=None):
     warnings = {(path, line, rule) for path, line, rule, severity in printed if severity == "warning" and rule.startswith("NOPE")}
     lines = ["### Analyzer probe: Unity {}".format(version_text), ""]
     lines.append("Logs: {}".format(", ".join(os.path.basename(f) for f in files) or "none"))
@@ -221,6 +293,8 @@ def summary(version_text, assemblies, printed, problems, observations, files):
     for observation in observations:
         lines.append("- Observation: " + observation)
     lines.append("")
+    if compiler is not None:
+        lines += compiler_summary(compiler)
     lines.append("**Result: {}**".format("failed" if problems else "passed"))
     for problem in problems:
         lines.append("- " + problem)
@@ -259,6 +333,8 @@ def main(argv=None):
     c.add_argument("--unity-version", required=True)
     c.add_argument("--logs", nargs="+", required=True)
     c.add_argument("--summary", help="append a Markdown summary to this file (GITHUB_STEP_SUMMARY)")
+    c.add_argument("--compiler-probe", choices=["required", "optional"], default="optional",
+                   help="required: the logs must hold the lines of CompilerSeverityTests (a job that runs the EditMode tests)")
     args = parser.parse_args(argv)
 
     try:
@@ -273,9 +349,12 @@ def main(argv=None):
     files = log_files(args.logs)
     printed, failures = read_logs(files)
     problems, observations = judge(assemblies, printed, failures)
+    compiler = read_compiler_probe(files)
+    if args.compiler_probe == "required":
+        problems += judge_compiler_probe(compiler)
     if not files:
         problems.insert(0, "no log file in {}".format(", ".join(args.logs)))
-    text = summary(args.unity_version, assemblies, printed, problems, observations, files)
+    text = summary(args.unity_version, assemblies, printed, problems, observations, files, compiler)
     print(text)
     if args.summary:
         with open(args.summary, "a", encoding="utf-8") as fh:
