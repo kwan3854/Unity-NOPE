@@ -124,7 +124,7 @@ namespace NOPE.Tests.Suite.Results
                 Assert.That(err.IsSuccess, Is.False, shape + ": IsSuccess of a failure");
                 Assert.That(err.IsFailure, Is.True, shape + ": IsFailure of a failure");
                 Assert.That(err.Error, Is.EqualTo(error), shape + ": Error");
-                Assert.That(Thrown(() => err.Value), Is.EqualTo("System.InvalidOperationException: " + ValueMessage), shape + ": Value of a failure");
+                Assert.That(Thrown(() => err.Value), Is.EqualTo("System.InvalidOperationException: " + ValueMessage + " Error: " + error), shape + ": Value of a failure names its error (#90)");
                 Assert.That(err.TryGetError(out var read), Is.True, shape + ": TryGetError");
                 Assert.That(read, Is.EqualTo(error), shape + ": TryGetError's error");
                 Assert.That(err.TryGetValue(out var noValue), Is.False, shape + ": TryGetValue of a failure");
@@ -178,7 +178,7 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(ok.Map(_ => 5).Value, Is.EqualTo(5));
             Assert.That(err.Map(_ => 5).Error, Is.EqualTo("e1"));
             Assert.That(err.MapError(e => e + "!").Error, Is.EqualTo("e1!"));
-            Assert.That(Thrown(() => err.Value), Is.EqualTo("System.InvalidOperationException: " + ValueMessage));
+            Assert.That(Thrown(() => err.Value), Is.EqualTo("System.InvalidOperationException: " + ValueMessage + " Error: e1"));
             Assert.That(Thrown(() => ok.Error), Is.EqualTo("System.InvalidOperationException: " + ErrorMessage));
         }
 

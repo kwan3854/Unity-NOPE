@@ -45,14 +45,15 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>
-        /// The value of the result if it is successful; otherwise throws an exception.
+        /// The value of the result if it is successful; otherwise throws an <see cref="InvalidOperationException"/>
+        /// whose message names the error ("Attempted to access Value of a failed Result. Error: NotFound").
         /// </summary>
         public T Value
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get
             {
-                if (!IsSuccess) ThrowHelper.ValueOfAFailedResult();
+                if (!IsSuccess) ThrowHelper.ValueOfAFailedResult(_error);
                 return _value;
             }
         }
