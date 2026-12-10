@@ -111,7 +111,7 @@
     {"file": "Result/ResultExtensions.TapSafe.cs", "region": "NOPE_UNITASK", "mutants": 18, "killed": 18, "lines": 58, "linesCovered": 58, "branches": 28, "branchesCovered": 28, "members": 6, "unreferenced": 0},
     {"file": "Result/ResultExtensions.TapSafe.cs", "region": "NOPE_AWAITABLE", "mutants": 18, "killed": 18, "lines": 58, "linesCovered": 58, "branches": 28, "branchesCovered": 28, "members": 6, "unreferenced": 0},
     {"file": "Result/ResultExtensions.TryGet.cs", "region": "none", "mutants": 6, "killed": 6, "lines": 12, "linesCovered": 12, "branches": 4, "branchesCovered": 4, "members": 2, "unreferenced": 0},
-    {"file": "ThrowHelper.cs", "region": "none", "mutants": 6, "killed": 6, "lines": 13, "linesCovered": 13, "branches": 0, "branchesCovered": 0, "members": 0, "unreferenced": 0},
+    {"file": "ThrowHelper.cs", "region": "none", "mutants": 6, "killed": 6, "lines": 6, "linesCovered": 6, "branches": 0, "branchesCovered": 0, "members": 0, "unreferenced": 0},
     {"file": "Unit.cs", "region": "none", "mutants": 4, "killed": 4, "lines": 6, "linesCovered": 6, "branches": 0, "branchesCovered": 0, "members": 6, "unreferenced": 0},
     {"file": "Unity/NopeError.cs", "region": "none", "mutants": 13, "killed": 13, "lines": 20, "linesCovered": 20, "branches": 10, "branchesCovered": 10, "members": 9, "unreferenced": 0},
     {"file": "Unity/NopeJson.cs", "region": "none", "mutants": 21, "killed": 21, "lines": 28, "linesCovered": 28, "branches": 14, "branchesCovered": 14, "members": 2, "unreferenced": 0},
