@@ -121,8 +121,9 @@ missing; verify ran with dynamic PGO on; the run used `--quick`.
 
 ## CI
 
-`.github/workflows/benchmark-head-to-head.yml` runs on pull requests that touch this folder or the regression code it
-compiles or imports (`Regression/Harness`, `Regression/Host`, `Regression/tools/regression.py`), and by dispatch. It
+`.github/workflows/benchmark-head-to-head.yml` runs on pull requests that touch this folder, the page and its tables
+(`docs/benchmarks/head-to-head.md`, `docs/benchmarks/head-to-head/`) or the regression code it compiles or imports
+(`Regression/Harness`, `Regression/Host`, `Regression/tools/regression.py`), and by dispatch. It
 is not a required check. Jobs: the script's self-tests, and a run with its report per framework (net8.0, net9.0) on
 `ubuntu-latest`, about 17 minutes each. The suite's C# projects are in `NOPE.sln`, as the regression suite's are:
 .NET CI builds and formats them, and runs `Tests/` on every pull request, with a floor in
@@ -134,8 +135,9 @@ is not a required check. Jobs: the script's self-tests, and a run with its repor
 1. Dispatch the workflow on the branch to publish (`gh workflow run benchmark-head-to-head.yml --ref <branch>`), at
    least twice, and without pushing in between, so that every run measures one commit: separate runs, not re-runs,
    so that the second is an independent sample. A pull request's run measures the merge commit, which is not
-   published. The hosted runners differ in CPU model (EPYC 7763, 9V45 and 9V74 on one day), and the two runs of a
-   framework must share one: dispatch again until each framework has two runs on one model.
+   published. The hosted runners differ in CPU model (four runs on one day drew AMD EPYC 7763, 9V45 and 9V74, Intel
+   Xeon Platinum 8370C and Xeon 6973P-C), and the two runs of a framework must share one: dispatch again until each
+   framework has two runs on one model. The two frameworks may use different pairs.
 2. Download both runs' artifacts (before any re-run: a re-run hides the earlier attempt's artifacts).
 3. For each framework: `headtohead.py publish RUN1/tables-coreclr-<fw>.json RUN2/tables-coreclr-<fw>.json`. It
    refuses a run with problems, a local run, a pull request's run, the same run twice, two runs of different commits

@@ -9,10 +9,13 @@ name: Benchmark head-to-head
 on:
   pull_request:
     branches: [develop, main]
-    # The suite, and the regression suite's code it compiles or imports (the harness, the host's sources, the helpers
-    # of regression.py). The regression suite's own jobs stay as they are (benchmark-regression.yml).
+    # The suite, the page it generates with its tables (the self-tests check that they match), and the regression
+    # suite's code it compiles or imports (the harness, the host's sources, the helpers of regression.py). The
+    # regression suite's own jobs stay as they are (benchmark-regression.yml).
     paths:
       - dotnet/benchmarks/HeadToHead/**
+      - docs/benchmarks/head-to-head.md
+      - docs/benchmarks/head-to-head/**
       - dotnet/benchmarks/Regression/Harness/**
       - dotnet/benchmarks/Regression/Host/**
       - dotnet/benchmarks/Regression/tools/regression.py

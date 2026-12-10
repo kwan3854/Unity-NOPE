@@ -1,0 +1,4820 @@
+{
+ "schema": 1,
+ "suite": "head-to-head",
+ "runtime": "coreclr",
+ "framework": "net8.0",
+ "problems": [],
+ "warnings": [],
+ "environment": {
+  "date": "2026-12-10",
+  "event": "workflow_dispatch",
+  "machine": {
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "cores": 4,
+   "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+   "host": "GitHub-hosted ubuntu26 20261129.15.1",
+   "ci": true
+  },
+  "load_average": {
+   "start": [
+    1.24,
+    0.35,
+    0.12
+   ],
+   "end": [
+    1.27,
+    1.24,
+    0.88
+   ]
+  },
+  "runtime": {
+   "description": ".NET 8.0.34",
+   "os": "Ubuntu 26.04.1 LTS",
+   "arch": "X64",
+   "processors": 4,
+   "gc": "workstation, Batch",
+   "tiered_compilation": "default"
+  },
+  "tiered_pgo": {
+   "verify": "0",
+   "timing": "default"
+  },
+  "commit": "7c9df422e240c2f4dc6cbea53f96a0e733d15aa1",
+  "head": "7c9df422e240c2f4dc6cbea53f96a0e733d15aa1",
+  "describe": "7c9df42 Dispatched head-to-head runs do not wait for each other (#86)",
+  "changes": false,
+  "nope_version": "1.6.0",
+  "nope_source": "working tree",
+  "cfe": {
+   "version": "3.7.0",
+   "content_hash": "eMZp8tc88O96eEFutiIskF3LE8lFY3fjbNRGfNa1ca0CD9sB8A00r5ltyYDih/7UFdJdVbhVq7tGeHI8xj6DlQ==",
+   "asset": "net8.0"
+  },
+  "unitask": "2.5.10",
+  "passes": 3,
+  "mixed_settings": {
+   "warmup_ms": 300,
+   "pause_ms": 250,
+   "rounds": 15,
+   "round_ms": 10
+  },
+  "github": {
+   "server_url": "https://github.com",
+   "repository": "kwan3854/Unity-NOPE",
+   "run_id": "48597068800",
+   "run_attempt": "1",
+   "sha": "7c9df422e240c2f4dc6cbea53f96a0e733d15aa1",
+   "ref": "refs/heads/kwan3854/nope-bench-86"
+  },
+  "durations_s": {
+   "build": 10.7,
+   "inspect": 1.5,
+   "probe": 5.6,
+   "verify": 13.4,
+   "mixed": 505.1,
+   "isolated": 417.0
+  }
+ },
+ "inspect": {
+  "nope": [
+   {
+    "name": "NOPE.Regression.H2HNope",
+    "version": "1.0.0.0",
+    "informational_version": "1.0.0+7c9df422e240c2f4dc6cbea53f96a0e733d15aa1",
+    "file": "NOPE.Regression.H2HNope.dll",
+    "sha256": "397422b36ed385896d5a09e517d16eff23760ce8ac9ad3f8605187f898c62914",
+    "debuggable": "IgnoreSymbolStoreSequencePoints",
+    "optimized": true
+   },
+   {
+    "name": "NOPE.Regression.Harness",
+    "version": "1.0.0.0",
+    "informational_version": "1.0.0+7c9df422e240c2f4dc6cbea53f96a0e733d15aa1",
+    "file": "NOPE.Regression.Harness.dll",
+    "sha256": "dac7fedfa116e2ddb0255f95c8f16dafc47be42363b46600163a73616f12c65d",
+    "debuggable": "IgnoreSymbolStoreSequencePoints",
+    "optimized": true
+   },
+   {
+    "name": "NOPE.HeadToHead",
+    "version": "1.0.0.0",
+    "informational_version": "1.0.0+7c9df422e240c2f4dc6cbea53f96a0e733d15aa1",
+    "file": "NOPE.HeadToHead.dll",
+    "sha256": "ee1b4d373850bd44e9301b168199b5be623b38bf2e8efbe9d90afc5e543f18da",
+    "debuggable": "IgnoreSymbolStoreSequencePoints",
+    "optimized": true
+   },
+   {
+    "name": "UniTask",
+    "version": "2.5.10.0",
+    "informational_version": "2.5.10+7c0f199fe0d3fc528024488ccd671e6c7b27745b",
+    "file": "UniTask.dll",
+    "sha256": "949ee743d437b54462dc979773bcd2c0887ca674ab74031957cfd6e07c82b36b",
+    "debuggable": "IgnoreSymbolStoreSequencePoints",
+    "optimized": true
+   }
+  ],
+  "cfe": [
+   {
+    "name": "NOPE.Regression.H2HCfe",
+    "version": "1.0.0.0",
+    "informational_version": "1.0.0+7c9df422e240c2f4dc6cbea53f96a0e733d15aa1",
+    "file": "NOPE.Regression.H2HCfe.dll",
+    "sha256": "20b382e4436799c62f8ed4deee3278fe0df06cdab68babe7e526a978bd1fd866",
+    "debuggable": "IgnoreSymbolStoreSequencePoints",
+    "optimized": true
+   },
+   {
+    "name": "NOPE.Regression.Harness",
+    "version": "1.0.0.0",
+    "informational_version": "1.0.0+7c9df422e240c2f4dc6cbea53f96a0e733d15aa1",
+    "file": "NOPE.Regression.Harness.dll",
+    "sha256": "dac7fedfa116e2ddb0255f95c8f16dafc47be42363b46600163a73616f12c65d",
+    "debuggable": "IgnoreSymbolStoreSequencePoints",
+    "optimized": true
+   },
+   {
+    "name": "NOPE.HeadToHead",
+    "version": "1.0.0.0",
+    "informational_version": "1.0.0+7c9df422e240c2f4dc6cbea53f96a0e733d15aa1",
+    "file": "NOPE.HeadToHead.dll",
+    "sha256": "ee1b4d373850bd44e9301b168199b5be623b38bf2e8efbe9d90afc5e543f18da",
+    "debuggable": "IgnoreSymbolStoreSequencePoints",
+    "optimized": true
+   },
+   {
+    "name": "UniTask",
+    "version": "2.5.10.0",
+    "informational_version": "2.5.10+7c0f199fe0d3fc528024488ccd671e6c7b27745b",
+    "file": "UniTask.dll",
+    "sha256": "949ee743d437b54462dc979773bcd2c0887ca674ab74031957cfd6e07c82b36b",
+    "debuggable": "IgnoreSymbolStoreSequencePoints",
+    "optimized": true
+   },
+   {
+    "name": "CSharpFunctionalExtensions",
+    "version": "3.7.0.0",
+    "informational_version": "3.7.0",
+    "file": "CSharpFunctionalExtensions.dll",
+    "sha256": "ae48cfff9ddc4e3ca9c5c8378805482055a821da9c9e7c5465b22398840db304",
+    "debuggable": "IgnoreSymbolStoreSequencePoints",
+    "optimized": true
+   }
+  ]
+ },
+ "families": [
+  {
+   "id": "P.enum.mixed",
+   "title": "Purchase, enum error, mixed outcomes",
+   "flow": "find the item, check the level, check the gold, check the inventory, reserve a slot, fold the receipt; the error is an enum. Of the 1024 purchases 724 succeed, 116 fail on the level, 120 on the gold and 64 on an id that does not exist (the inventory check never fails)",
+   "rows": [
+    {
+     "id": "P.enum.mixed.hand",
+     "library": "hand",
+     "backend": "sync",
+     "lambdas": null,
+     "label": "hand-written",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 0,
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 5.6737,
+       "min_ns": 5.4605,
+       "spread": 0.045622785836403015,
+       "samples_ns": [
+        5.4667,
+        5.4983,
+        5.9844,
+        5.9692,
+        5.5228,
+        5.5342,
+        5.8282,
+        5.921,
+        5.5288,
+        5.52,
+        5.9767,
+        5.8132
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 5.5214,
+        "reversed": 5.9451
+       }
+      },
+      "cfe": {
+       "median_ns": 5.7324,
+       "min_ns": 5.4577,
+       "spread": 0.04792059172423424,
+       "samples_ns": [
+        5.4788,
+        5.5018,
+        5.9529,
+        5.9662,
+        5.4809,
+        5.4851,
+        5.93,
+        5.9646,
+        5.522,
+        5.5348,
+        5.9734,
+        5.9976
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 5.49345,
+        "reversed": 5.9654
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 5.5588,
+       "min_ns": 5.5282,
+       "spread": 0.0178725624235447,
+       "samples_ns": [
+        5.5443,
+        5.5588,
+        5.743
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 5.4955,
+       "min_ns": 5.4804,
+       "spread": 0.004822127194977703,
+       "samples_ns": [
+        5.4887,
+        5.4955,
+        5.5417
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "P.enum.mixed.nope.capturing",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "NOPE, capturing lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 152.0938
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 45.385850000000005,
+       "min_ns": 39.5733,
+       "spread": 0.6167274602106162,
+       "samples_ns": [
+        41.3466,
+        41.1053,
+        46.5767,
+        49.2536,
+        43.2952,
+        41.0426,
+        97.024,
+        52.8505,
+        45.6572,
+        43.7216,
+        46.5711,
+        45.1145
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 42.3209,
+        "reversed": 47.91515
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 40.5113,
+       "min_ns": 39.8989,
+       "spread": 0.01511676988889521,
+       "samples_ns": [
+        40.1183,
+        40.5113,
+        41.011
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.enum.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 7.999339055642703,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 7.2877779376843925,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.enum.mixed.nope.static",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "NOPE, static lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 22.018050000000002,
+       "min_ns": 20.88,
+       "spread": 0.051687138506816166,
+       "samples_ns": [
+        22.1964,
+        22.7014,
+        21.2931,
+        21.6736,
+        23.1164,
+        22.5317,
+        21.2562,
+        21.0483,
+        22.5682,
+        22.5235,
+        21.8397,
+        21.6287
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 22.549950000000003,
+        "reversed": 21.4609
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 16.6801,
+       "min_ns": 16.5847,
+       "spread": 0.005719390171521677,
+       "samples_ns": [
+        16.6699,
+        16.6801,
+        16.7332
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.enum.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 3.8807215749863406,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 3.0006656112830106,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.enum.mixed.cfe.capturing",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "CFE, capturing lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 152.0938
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 60.0686,
+       "min_ns": 50.0723,
+       "spread": 0.49716740526664516,
+       "samples_ns": [
+        51.5736,
+        52.0062,
+        67.1721,
+        77.2982,
+        52.2726,
+        51.9504,
+        68.5296,
+        71.2333,
+        52.8092,
+        52.9651,
+        111.3019,
+        67.9643
+       ],
+       "mark": "orders",
+       "orders_ns": {
+        "catalogue": 52.139399999999995,
+        "reversed": 69.88145
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 51.4553,
+       "min_ns": 49.191,
+       "spread": 0.04400518508297491,
+       "samples_ns": [
+        49.4884,
+        51.4553,
+        51.7527
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.enum.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 10.478787244435141,
+       "status": "marked"
+      },
+      "isolated": {
+       "ratio": 9.363169866254209,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.enum.mixed.cfe.static",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "CFE, static lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 38.7021,
+       "min_ns": 33.5952,
+       "spread": 0.13195408001116227,
+       "samples_ns": [
+        36.5086,
+        36.5161,
+        44.7318,
+        41.4815,
+        36.3853,
+        35.3201,
+        42.4873,
+        42.9694,
+        34.5651,
+        36.2601,
+        41.8064,
+        40.8881
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 36.3227,
+        "reversed": 42.14685
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 27.5515,
+       "min_ns": 26.846,
+       "spread": 0.025606591292670067,
+       "samples_ns": [
+        26.8865,
+        27.5515,
+        27.6427
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.enum.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 6.751465354825204,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 5.0134655627331455,
+       "status": "published"
+      }
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "nope": "P.enum.mixed.nope.capturing",
+     "cfe": "P.enum.mixed.cfe.capturing",
+     "controls": [
+      "P.enum.mixed.hand"
+     ],
+     "mixed": {
+      "ratio": 0.7555669684327586,
+      "status": "marked",
+      "twins": {
+       "P.enum.mixed.hand": {
+        "ratio": 1.0103459823395669,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.7873105394390859,
+      "status": "published",
+      "twins": {
+       "P.enum.mixed.hand": {
+        "ratio": 0.9886126502122761,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "P.enum.mixed.nope.static",
+     "cfe": "P.enum.mixed.cfe.static",
+     "controls": [
+      "P.enum.mixed.hand"
+     ],
+     "mixed": {
+      "ratio": 0.5689109893261607,
+      "status": "published",
+      "twins": {
+       "P.enum.mixed.hand": {
+        "ratio": 1.0103459823395669,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.6054153131408453,
+      "status": "published",
+      "twins": {
+       "P.enum.mixed.hand": {
+        "ratio": 0.9886126502122761,
+        "status": "within spread"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "P.enum.ok",
+   "title": "Purchase, enum error, every purchase succeeds",
+   "flow": "the same flow over items the player can buy: all 1024 purchases succeed",
+   "rows": [
+    {
+     "id": "P.enum.ok.hand",
+     "library": "hand",
+     "backend": "sync",
+     "lambdas": null,
+     "label": "hand-written",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 0,
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 5.886900000000001,
+       "min_ns": 5.5611,
+       "spread": 0.05953897637126497,
+       "samples_ns": [
+        5.5731,
+        5.6062,
+        6.2741,
+        6.2532,
+        5.6137,
+        5.6561,
+        6.1308,
+        6.2513,
+        5.6065,
+        5.5975,
+        6.2542,
+        6.1177
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 5.60635,
+        "reversed": 6.25225
+       }
+      },
+      "cfe": {
+       "median_ns": 5.9323999999999995,
+       "min_ns": 5.56,
+       "spread": 0.06277391949295397,
+       "samples_ns": [
+        5.5915,
+        5.5854,
+        6.2669,
+        6.2814,
+        5.5903,
+        5.5979,
+        6.2975,
+        6.2752,
+        5.5949,
+        5.5904,
+        6.3055,
+        6.2777
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 5.590949999999999,
+        "reversed": 6.27955
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 5.6069,
+       "min_ns": 5.5818,
+       "spread": 0.004476627013144552,
+       "samples_ns": [
+        5.5943,
+        5.6069,
+        5.6097
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 5.6237,
+       "min_ns": 5.5988,
+       "spread": 0.010455749773280969,
+       "samples_ns": [
+        5.6072,
+        5.6237,
+        5.7248
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "P.enum.ok.nope.capturing",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "NOPE, capturing lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 152.0938
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 43.21915,
+       "min_ns": 35.8839,
+       "spread": 0.7627926509429271,
+       "samples_ns": [
+        37.7439,
+        37.532,
+        44.97,
+        48.8157,
+        40.6265,
+        36.6474,
+        102.5819,
+        58.8241,
+        41.5256,
+        39.6022,
+        45.7,
+        44.9127
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 38.67305,
+        "reversed": 47.257850000000005
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 39.5795,
+       "min_ns": 38.3569,
+       "spread": 0.030889728268421734,
+       "samples_ns": [
+        38.6076,
+        39.5795,
+        40.1193
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.enum.ok.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 7.341580458305729,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 7.059070074372648,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.enum.ok.nope.static",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "NOPE, static lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 22.738950000000003,
+       "min_ns": 22.2912,
+       "spread": 0.0196908828244049,
+       "samples_ns": [
+        22.3836,
+        22.7811,
+        22.5123,
+        22.5508,
+        23.1105,
+        22.7836,
+        22.7266,
+        22.4053,
+        22.6817,
+        22.7513,
+        22.8231,
+        23.0331
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 22.766199999999998,
+        "reversed": 22.6387
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 19.0479,
+       "min_ns": 17.5878,
+       "spread": 0.08383338845752035,
+       "samples_ns": [
+        17.6211,
+        19.0479,
+        20.8148
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.enum.ok.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 3.862635682617337,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 3.3972248479551976,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.enum.ok.cfe.capturing",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "CFE, capturing lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 152.0938
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 57.36745,
+       "min_ns": 46.8254,
+       "spread": 0.5692609659310288,
+       "samples_ns": [
+        50.8389,
+        49.3876,
+        63.3803,
+        83.7327,
+        50.7483,
+        49.3994,
+        65.4179,
+        67.1131,
+        51.3546,
+        49.2675,
+        114.5816,
+        63.9429
+       ],
+       "mark": "orders",
+       "orders_ns": {
+        "catalogue": 50.07385,
+        "reversed": 66.2655
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 53.0789,
+       "min_ns": 52.3862,
+       "spread": 0.013112555083093311,
+       "samples_ns": [
+        52.8779,
+        53.0789,
+        54.2699
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.enum.ok.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 9.670192502191357,
+       "status": "marked"
+      },
+      "isolated": {
+       "ratio": 9.438430214983017,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.enum.ok.cfe.static",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "CFE, static lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 39.858599999999996,
+       "min_ns": 34.8062,
+       "spread": 0.12675808984761128,
+       "samples_ns": [
+        40.0006,
+        40.1482,
+        42.5199,
+        40.019,
+        39.8379,
+        38.4745,
+        40.679,
+        39.6854,
+        36.5503,
+        39.8793,
+        39.2537,
+        38.4206
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 39.858599999999996,
+        "reversed": 39.852199999999996
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 31.79,
+       "min_ns": 31.1883,
+       "spread": 0.03583674111355774,
+       "samples_ns": [
+        31.2513,
+        31.79,
+        33.5298
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.enum.ok.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 6.718798462679523,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 5.652861994772125,
+       "status": "published"
+      }
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "nope": "P.enum.ok.nope.capturing",
+     "cfe": "P.enum.ok.cfe.capturing",
+     "controls": [
+      "P.enum.ok.hand"
+     ],
+     "mixed": {
+      "ratio": 0.7533740823411186,
+      "status": "marked",
+      "twins": {
+       "P.enum.ok.hand": {
+        "ratio": 1.0077290254633167,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.7456729510219693,
+      "status": "published",
+      "twins": {
+       "P.enum.ok.hand": {
+        "ratio": 1.0029963081203517,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "P.enum.ok.nope.static",
+     "cfe": "P.enum.ok.cfe.static",
+     "controls": [
+      "P.enum.ok.hand"
+     ],
+     "mixed": {
+      "ratio": 0.5704904336830697,
+      "status": "published",
+      "twins": {
+       "P.enum.ok.hand": {
+        "ratio": 1.0077290254633167,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.5991789871028625,
+      "status": "published",
+      "twins": {
+       "P.enum.ok.hand": {
+        "ratio": 1.0029963081203517,
+        "status": "within spread"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "P.enum.fail",
+   "title": "Purchase, enum error, every purchase fails at the first step",
+   "flow": "the same flow over ids that do not exist: all 1024 purchases fail at the first step",
+   "rows": [
+    {
+     "id": "P.enum.fail.hand",
+     "library": "hand",
+     "backend": "sync",
+     "lambdas": null,
+     "label": "hand-written",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 0,
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 5.2330000000000005,
+       "min_ns": 4.8828,
+       "spread": 0.09270972673418687,
+       "samples_ns": [
+        5.5255,
+        5.8481,
+        4.9102,
+        4.9405,
+        5.8231,
+        5.5347,
+        4.8967,
+        4.8953,
+        5.8656,
+        5.8202,
+        4.937,
+        4.8966
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 5.82165,
+        "reversed": 4.903449999999999
+       }
+      },
+      "cfe": {
+       "median_ns": 5.3827,
+       "min_ns": 4.8879,
+       "spread": 0.09192412729670973,
+       "samples_ns": [
+        5.5399,
+        5.8356,
+        4.896,
+        4.943,
+        5.5143,
+        5.542,
+        4.9061,
+        5.2111,
+        5.8248,
+        5.8657,
+        4.9446,
+        5.2511
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 5.6834,
+        "reversed": 4.9437999999999995
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 4.3304,
+       "min_ns": 4.3151,
+       "spread": 0.003533160908922972,
+       "samples_ns": [
+        4.3206,
+        4.3304,
+        4.3322
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 4.3266,
+       "min_ns": 4.3166,
+       "spread": 0.002311283686959653,
+       "samples_ns": [
+        4.3213,
+        4.3266,
+        4.3272
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "P.enum.fail.nope.capturing",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "NOPE, capturing lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 152.0938
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 32.049949999999995,
+       "min_ns": 30.5814,
+       "spread": 0.11100797349137832,
+       "samples_ns": [
+        31.3135,
+        31.1665,
+        31.3748,
+        33.9731,
+        33.0278,
+        31.4015,
+        31.8397,
+        32.0578,
+        38.2821,
+        32.1007,
+        32.1698,
+        32.0421
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 31.7511,
+        "reversed": 32.049949999999995
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 30.6894,
+       "min_ns": 30.1013,
+       "spread": 0.019162968321309704,
+       "samples_ns": [
+        30.6879,
+        30.6894,
+        30.8076
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.enum.fail.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 6.124584368431109,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 7.086966561980417,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.enum.fail.nope.static",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "NOPE, static lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 11.011,
+       "min_ns": 10.0808,
+       "spread": 0.09075015893197712,
+       "samples_ns": [
+        11.8228,
+        12.1274,
+        10.2084,
+        10.1621,
+        12.1606,
+        11.8136,
+        10.1853,
+        10.1928,
+        12.1138,
+        12.1156,
+        10.2033,
+        10.1676
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 12.1147,
+        "reversed": 10.18905
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 10.0209,
+       "min_ns": 9.9856,
+       "spread": 0.0035226376872335985,
+       "samples_ns": [
+        9.9998,
+        10.0209,
+        10.0537
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.enum.fail.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.104146760940187,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 2.314081840014779,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.enum.fail.cfe.capturing",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "CFE, capturing lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 152.0938
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 43.467,
+       "min_ns": 38.1776,
+       "spread": 0.12168771711873372,
+       "samples_ns": [
+        39.194,
+        38.7755,
+        45.6175,
+        47.2016,
+        40.0659,
+        39.633,
+        45.6377,
+        46.934,
+        39.6383,
+        41.3165,
+        46.6074,
+        46.2004
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 39.63565,
+        "reversed": 46.4039
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 40.8961,
+       "min_ns": 39.8739,
+       "spread": 0.024995048427600586,
+       "samples_ns": [
+        40.2955,
+        40.8961,
+        41.2278
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.enum.fail.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 8.075315362178833,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 9.452248879027412,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.enum.fail.cfe.static",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "CFE, static lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 21.914949999999997,
+       "min_ns": 18.5662,
+       "spread": 0.21665347171679608,
+       "samples_ns": [
+        18.7056,
+        19.5858,
+        26.8941,
+        26.6295,
+        18.6496,
+        19.0863,
+        28.1455,
+        27.9693,
+        19.274,
+        18.7169,
+        27.6319,
+        24.2441
+       ],
+       "mark": "orders",
+       "orders_ns": {
+        "catalogue": 18.901600000000002,
+        "reversed": 27.263
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 20.0345,
+       "min_ns": 19.906,
+       "spread": 0.006413935960468353,
+       "samples_ns": [
+        19.9485,
+        20.0345,
+        20.1165
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.enum.fail.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 4.071367529306853,
+       "status": "marked"
+      },
+      "isolated": {
+       "ratio": 4.630541302639486,
+       "status": "published"
+      }
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "nope": "P.enum.fail.nope.capturing",
+     "cfe": "P.enum.fail.cfe.capturing",
+     "controls": [
+      "P.enum.fail.hand"
+     ],
+     "mixed": {
+      "ratio": 0.7373398210136425,
+      "status": "published",
+      "twins": {
+       "P.enum.fail.hand": {
+        "ratio": 1.0286069176380659,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.7504236345274977,
+      "status": "published",
+      "twins": {
+       "P.enum.fail.hand": {
+        "ratio": 0.9991224829115093,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "P.enum.fail.nope.static",
+     "cfe": "P.enum.fail.cfe.static",
+     "controls": [
+      "P.enum.fail.hand"
+     ],
+     "mixed": {
+      "ratio": 0.5024423966287854,
+      "status": "marked",
+      "twins": {
+       "P.enum.fail.hand": {
+        "ratio": 1.0286069176380659,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.5001821857296164,
+      "status": "published",
+      "twins": {
+       "P.enum.fail.hand": {
+        "ratio": 0.9991224829115093,
+        "status": "within spread"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "P.string.mixed",
+   "title": "Purchase, string error, mixed outcomes",
+   "flow": "the P.enum.mixed flow and outcomes with a string error message, CFE's default error type (Result<T>)",
+   "rows": [
+    {
+     "id": "P.string.mixed.hand",
+     "library": "hand",
+     "backend": "sync",
+     "lambdas": null,
+     "label": "hand-written",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 0,
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 5.88445,
+       "min_ns": 5.4628,
+       "spread": 0.07606488286925711,
+       "samples_ns": [
+        5.4766,
+        5.515,
+        6.2589,
+        6.3442,
+        5.5106,
+        5.5263,
+        6.3718,
+        6.252,
+        5.5152,
+        5.5079,
+        6.2428,
+        6.2426
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 5.5128,
+        "reversed": 6.25545
+       }
+      },
+      "cfe": {
+       "median_ns": 5.9792000000000005,
+       "min_ns": 5.4618,
+       "spread": 0.08653331549371157,
+       "samples_ns": [
+        5.4933,
+        5.5076,
+        6.5079,
+        6.4488,
+        5.4933,
+        5.4832,
+        6.3934,
+        6.4757,
+        5.5181,
+        5.565,
+        6.4564,
+        6.4773
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 5.50045,
+        "reversed": 6.46605
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 5.5706,
+       "min_ns": 5.5602,
+       "spread": 0.0018669443147955045,
+       "samples_ns": [
+        5.5674,
+        5.5706,
+        5.5774
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 5.5725,
+       "min_ns": 5.5328,
+       "spread": 0.013369223867205028,
+       "samples_ns": [
+        5.5445,
+        5.5725,
+        5.6935
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "P.string.mixed.nope.capturing",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "NOPE Result<T, string>, capturing lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 152.0938
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 47.12355,
+       "min_ns": 39.3118,
+       "spread": 0.16577167891638056,
+       "samples_ns": [
+        39.9296,
+        40.7625,
+        49.4449,
+        53.4618,
+        40.9035,
+        39.9486,
+        48.8483,
+        52.9219,
+        45.3988,
+        41.5235,
+        53.2667,
+        51.7573
+       ],
+       "mark": "orders",
+       "orders_ns": {
+        "catalogue": 40.833,
+        "reversed": 52.339600000000004
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 40.6412,
+       "min_ns": 39.49,
+       "spread": 0.028325935257817125,
+       "samples_ns": [
+        40.2391,
+        40.6412,
+        40.7436
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.string.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 8.008148595025874,
+       "status": "marked"
+      },
+      "isolated": {
+       "ratio": 7.2956593544681,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.string.mixed.nope.static",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "NOPE Result<T, string>, static lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 19.59095,
+       "min_ns": 16.0619,
+       "spread": 0.18290843476196914,
+       "samples_ns": [
+        23.3203,
+        23.0275,
+        16.4727,
+        16.5526,
+        22.6885,
+        22.9628,
+        16.1766,
+        16.5774,
+        22.6045,
+        22.769,
+        16.5057,
+        16.1536
+       ],
+       "mark": "orders",
+       "orders_ns": {
+        "catalogue": 22.8659,
+        "reversed": 16.4892
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 15.9781,
+       "min_ns": 15.7627,
+       "spread": 0.013480952053122608,
+       "samples_ns": [
+        15.819,
+        15.9781,
+        15.9893
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.string.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 3.3292746136002513,
+       "status": "marked"
+      },
+      "isolated": {
+       "ratio": 2.8682906688687035,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.string.mixed.cfe.capturing",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "CFE Result<T>, capturing lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 152.0938
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 56.396699999999996,
+       "min_ns": 51.56,
+       "spread": 0.19243945124448772,
+       "samples_ns": [
+        74.0137,
+        52.3078,
+        58.1703,
+        56.165,
+        55.1917,
+        56.6284,
+        62.9016,
+        67.6843,
+        52.551,
+        55.9368,
+        61.2908,
+        54.7306
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 55.56425,
+        "reversed": 59.730549999999994
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 55.0906,
+       "min_ns": 52.8619,
+       "spread": 0.04045517747129279,
+       "samples_ns": [
+        53.1607,
+        55.0906,
+        55.2861
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.string.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 9.432148113459993,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 9.886155226558996,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.string.mixed.cfe.static",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "CFE Result<T>, static lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 28.87795,
+       "min_ns": 25.518,
+       "spread": 0.16052385990002754,
+       "samples_ns": [
+        33.0371,
+        31.6123,
+        26.7499,
+        26.0376,
+        31.006,
+        31.4613,
+        25.6072,
+        26.2265,
+        34.8784,
+        31.8751,
+        25.9669,
+        26.2167
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 31.7437,
+        "reversed": 26.12715
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 27.0732,
+       "min_ns": 25.6554,
+       "spread": 0.05236913257391074,
+       "samples_ns": [
+        25.7603,
+        27.0732,
+        28.0593
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.string.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 4.829734747123361,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 4.8583580080753705,
+       "status": "published"
+      }
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "nope": "P.string.mixed.nope.capturing",
+     "cfe": "P.string.mixed.cfe.capturing",
+     "controls": [
+      "P.string.mixed.hand"
+     ],
+     "mixed": {
+      "ratio": 0.8355728260696106,
+      "status": "marked",
+      "twins": {
+       "P.string.mixed.hand": {
+        "ratio": 1.016101759722659,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.7377156901540372,
+      "status": "published",
+      "twins": {
+       "P.string.mixed.hand": {
+        "ratio": 1.000341076365203,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "P.string.mixed.nope.static",
+     "cfe": "P.string.mixed.cfe.static",
+     "controls": [
+      "P.string.mixed.hand"
+     ],
+     "mixed": {
+      "ratio": 0.6784051499500484,
+      "status": "marked",
+      "twins": {
+       "P.string.mixed.hand": {
+        "ratio": 1.016101759722659,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.5901814340380893,
+      "status": "published",
+      "twins": {
+       "P.string.mixed.hand": {
+        "ratio": 1.000341076365203,
+        "status": "within spread"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "P.struct.mixed",
+   "title": "Purchase, struct error without IEquatable, mixed outcomes",
+   "flow": "the P.enum.mixed flow and outcomes with a struct error (code and context) as most users write it: no IEquatable, no overrides",
+   "rows": [
+    {
+     "id": "P.struct.mixed.hand",
+     "library": "hand",
+     "backend": "sync",
+     "lambdas": null,
+     "label": "hand-written",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 0,
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 5.53805,
+       "min_ns": 5.4604,
+       "spread": 0.09044699849224902,
+       "samples_ns": [
+        5.526,
+        6.186,
+        5.4968,
+        5.5315,
+        6.4773,
+        5.5524,
+        5.505,
+        5.5428,
+        6.2851,
+        5.5564,
+        5.5333,
+        5.4755
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 5.8712,
+        "reversed": 5.51825
+       }
+      },
+      "cfe": {
+       "median_ns": 5.89195,
+       "min_ns": 5.4694,
+       "spread": 0.07171649453915929,
+       "samples_ns": [
+        6.246,
+        6.2961,
+        5.5379,
+        5.5308,
+        6.2788,
+        6.275,
+        5.5308,
+        5.5114,
+        6.286,
+        6.2893,
+        5.4935,
+        5.4991
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 6.2824,
+        "reversed": 5.521100000000001
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 5.5444,
+       "min_ns": 5.4768,
+       "spread": 0.012192482504869928,
+       "samples_ns": [
+        5.4903,
+        5.5444,
+        5.5491
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 5.5371,
+       "min_ns": 5.4753,
+       "spread": 0.011161077098119976,
+       "samples_ns": [
+        5.4824,
+        5.5371,
+        5.5396
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "P.struct.mixed.nope.capturing",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "NOPE, capturing lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 152.0938
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 47.86765,
+       "min_ns": 41.7661,
+       "spread": 0.1738439217300202,
+       "samples_ns": [
+        42.8151,
+        42.4802,
+        58.9898,
+        55.3272,
+        43.1584,
+        42.3468,
+        52.2959,
+        52.2134,
+        44.6086,
+        42.7485,
+        53.8835,
+        51.1267
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 42.781800000000004,
+        "reversed": 53.0897
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 43.6794,
+       "min_ns": 42.3787,
+       "spread": 0.02977833944605468,
+       "samples_ns": [
+        42.8178,
+        43.6794,
+        44.5026
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.struct.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 8.643412392448605,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 7.878111247384748,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.struct.mixed.nope.static",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "NOPE, static lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 23.198549999999997,
+       "min_ns": 20.3667,
+       "spread": 0.15421869039228747,
+       "samples_ns": [
+        25.7864,
+        26.858,
+        20.9591,
+        20.579,
+        27.6488,
+        25.438,
+        20.4935,
+        20.59,
+        26.2126,
+        26.2677,
+        20.5584,
+        20.5731
+       ],
+       "mark": "orders",
+       "orders_ns": {
+        "catalogue": 26.24015,
+        "reversed": 20.576050000000002
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 20.5032,
+       "min_ns": 18.4824,
+       "spread": 0.09856022474540571,
+       "samples_ns": [
+        18.5651,
+        20.5032,
+        20.9192
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.struct.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 4.188938344724225,
+       "status": "marked"
+      },
+      "isolated": {
+       "ratio": 3.6980015871870715,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.struct.mixed.cfe.capturing",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "CFE, capturing lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 264.9688
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 101.6015,
+       "min_ns": 96.7954,
+       "spread": 0.047303435480775424,
+       "samples_ns": [
+        99.5539,
+        98.0366,
+        101.5227,
+        101.3893,
+        100.0944,
+        99.7087,
+        102.942,
+        105.1966,
+        104.2871,
+        101.6803,
+        105.3906,
+        106.8257
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 99.90154999999999,
+        "reversed": 104.0693
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 108.4992,
+       "min_ns": 99.8893,
+       "spread": 0.07935450215301121,
+       "samples_ns": [
+        100.3023,
+        108.4992,
+        110.96
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.struct.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 17.244121216235712,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 19.59495042531289,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.struct.mixed.cfe.static",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "CFE, static lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 112.875
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 77.43835,
+       "min_ns": 72.967,
+       "spread": 0.05774077056135629,
+       "samples_ns": [
+        77.4655,
+        79.3093,
+        73.8937,
+        76.4171,
+        81.6718,
+        78.9422,
+        75.5798,
+        77.4112,
+        78.3896,
+        81.6011,
+        75.1713,
+        77.3304
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 79.12575,
+        "reversed": 75.99845
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 73.9944,
+       "min_ns": 72.8216,
+       "spread": 0.0164289459742899,
+       "samples_ns": [
+        73.7398,
+        73.9944,
+        76.1711
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.struct.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 13.143076570575108,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 13.363385165519858,
+       "status": "published"
+      }
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "nope": "P.struct.mixed.nope.capturing",
+     "cfe": "P.struct.mixed.cfe.capturing",
+     "controls": [
+      "P.struct.mixed.hand"
+     ],
+     "mixed": {
+      "ratio": 0.4711313317224647,
+      "status": "published",
+      "twins": {
+       "P.struct.mixed.hand": {
+        "ratio": 1.0639033594857394,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.4025780835250398,
+      "status": "published",
+      "twins": {
+       "P.struct.mixed.hand": {
+        "ratio": 0.9986833561792077,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "P.struct.mixed.nope.static",
+     "cfe": "P.struct.mixed.cfe.static",
+     "controls": [
+      "P.struct.mixed.hand"
+     ],
+     "mixed": {
+      "ratio": 0.299574435663983,
+      "status": "marked",
+      "twins": {
+       "P.struct.mixed.hand": {
+        "ratio": 1.0639033594857394,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.2770912393370309,
+      "status": "published",
+      "twins": {
+       "P.struct.mixed.hand": {
+        "ratio": 0.9986833561792077,
+        "status": "within spread"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "P.structeq.mixed",
+   "title": "Purchase, struct error with IEquatable, mixed outcomes",
+   "flow": "the P.enum.mixed flow and outcomes with the same struct error implementing IEquatable",
+   "rows": [
+    {
+     "id": "P.structeq.mixed.hand",
+     "library": "hand",
+     "backend": "sync",
+     "lambdas": null,
+     "label": "hand-written",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 0,
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 5.5381,
+       "min_ns": 5.4625,
+       "spread": 0.013650891099835638,
+       "samples_ns": [
+        5.472,
+        5.5448,
+        5.5048,
+        5.5314,
+        5.551,
+        5.5491,
+        5.5488,
+        5.4843,
+        5.4987,
+        5.55,
+        5.5479,
+        5.4896
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 5.546950000000001,
+        "reversed": 5.5181000000000004
+       }
+      },
+      "cfe": {
+       "median_ns": 5.5091,
+       "min_ns": 5.4637,
+       "spread": 0.008240910493547027,
+       "samples_ns": [
+        5.5278,
+        5.5517,
+        5.509,
+        5.4794,
+        5.487,
+        5.5432,
+        5.4865,
+        5.5092,
+        5.4985,
+        5.5478,
+        5.4897,
+        5.5567
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 5.5355,
+        "reversed": 5.49935
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 5.5331,
+       "min_ns": 5.5229,
+       "spread": 0.0018434512298711736,
+       "samples_ns": [
+        5.5309,
+        5.5331,
+        5.5437
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 5.5366,
+       "min_ns": 5.4741,
+       "spread": 0.011288516418018313,
+       "samples_ns": [
+        5.4955,
+        5.5366,
+        5.5497
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "P.structeq.mixed.nope.capturing",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "NOPE, capturing lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 152.0938
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 47.8029,
+       "min_ns": 41.9459,
+       "spread": 0.7094517278240442,
+       "samples_ns": [
+        44.1172,
+        42.2375,
+        50.7033,
+        55.8773,
+        42.9604,
+        42.7419,
+        48.9882,
+        51.8864,
+        46.6176,
+        42.6081,
+        110.0652,
+        60.9595
+       ],
+       "mark": "orders",
+       "orders_ns": {
+        "catalogue": 42.851150000000004,
+        "reversed": 53.88185
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 46.4888,
+       "min_ns": 42.8143,
+       "spread": 0.07904054309855268,
+       "samples_ns": [
+        43.7863,
+        46.4888,
+        46.8022
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.structeq.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 8.631642621115546,
+       "status": "marked"
+      },
+      "isolated": {
+       "ratio": 8.401944660317001,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.structeq.mixed.nope.static",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "NOPE, static lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 23.0798,
+       "min_ns": 20.4158,
+       "spread": 0.13825509753117443,
+       "samples_ns": [
+        26.2219,
+        26.8706,
+        20.6253,
+        20.4888,
+        25.4371,
+        26.172,
+        20.6492,
+        20.6593,
+        26.1548,
+        26.6742,
+        20.7225,
+        20.7113
+       ],
+       "mark": "orders",
+       "orders_ns": {
+        "catalogue": 26.19695,
+        "reversed": 20.65425
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 20.6453,
+       "min_ns": 20.5564,
+       "spread": 0.00562113410800519,
+       "samples_ns": [
+        20.6069,
+        20.6453,
+        20.839
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.structeq.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 4.167458153518354,
+       "status": "marked"
+      },
+      "isolated": {
+       "ratio": 3.7312356545155514,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.structeq.mixed.cfe.capturing",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "CFE, capturing lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 152.0938
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 61.125150000000005,
+       "min_ns": 54.471,
+       "spread": 0.10886108254949078,
+       "samples_ns": [
+        55.1789,
+        57.1889,
+        62.8188,
+        60.6034,
+        62.1496,
+        57.7867,
+        62.4341,
+        61.6469,
+        56.0363,
+        59.7449,
+        62.1254,
+        62.5768
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 57.4878,
+        "reversed": 62.27975
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 55.9167,
+       "min_ns": 54.1166,
+       "spread": 0.040655117344192325,
+       "samples_ns": [
+        55.2175,
+        55.9167,
+        59.7641
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.structeq.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 11.09530594834002,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 10.099465375862442,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "P.structeq.mixed.cfe.static",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "CFE, static lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 34.2455,
+       "min_ns": 31.0291,
+       "spread": 0.09392182914543512,
+       "samples_ns": [
+        35.5249,
+        36.4616,
+        33.3862,
+        31.7036,
+        35.1048,
+        37.5554,
+        32.3196,
+        32.6205,
+        36.8341,
+        37.5936,
+        32.8088,
+        32.6156
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 36.64785,
+        "reversed": 32.61805
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 32.8381,
+       "min_ns": 32.6993,
+       "spread": 0.012808292806222052,
+       "samples_ns": [
+        32.8047,
+        32.8381,
+        33.6459
+       ],
+       "mark": null
+      }
+     },
+     "hand": "P.structeq.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 6.216169610281171,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 5.931094895784416,
+       "status": "published"
+      }
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "nope": "P.structeq.mixed.nope.capturing",
+     "cfe": "P.structeq.mixed.cfe.capturing",
+     "controls": [
+      "P.structeq.mixed.hand"
+     ],
+     "mixed": {
+      "ratio": 0.7820496146021727,
+      "status": "marked",
+      "twins": {
+       "P.structeq.mixed.hand": {
+        "ratio": 0.9947635470648779,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.8313938411959217,
+      "status": "published",
+      "twins": {
+       "P.structeq.mixed.hand": {
+        "ratio": 1.0006325567945635,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "P.structeq.mixed.nope.static",
+     "cfe": "P.structeq.mixed.cfe.static",
+     "controls": [
+      "P.structeq.mixed.hand"
+     ],
+     "mixed": {
+      "ratio": 0.673951322071513,
+      "status": "marked",
+      "twins": {
+       "P.structeq.mixed.hand": {
+        "ratio": 0.9947635470648779,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.6286995898057439,
+      "status": "published",
+      "twins": {
+       "P.structeq.mixed.hand": {
+        "ratio": 1.0006325567945635,
+        "status": "within spread"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "M.mixed",
+   "title": "Optional lookup (Maybe), mixed outcomes",
+   "flow": "look the item up, keep it if its price is below 3000, read the price, else -1: of the 1024 lookups 508 keep the item, 452 drop it and 64 find nothing",
+   "rows": [
+    {
+     "id": "M.mixed.hand",
+     "library": "hand",
+     "backend": "sync",
+     "lambdas": null,
+     "label": "hand-written",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 0,
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 4.8411,
+       "min_ns": 4.8121,
+       "spread": 0.019654623949102445,
+       "samples_ns": [
+        4.9781,
+        4.8745,
+        4.8441,
+        4.9801,
+        5.0107,
+        4.8216,
+        4.8252,
+        4.8204,
+        5.0008,
+        4.8381,
+        4.8292,
+        4.8218
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 4.9263,
+        "reversed": 4.8271999999999995
+       }
+      },
+      "cfe": {
+       "median_ns": 4.8426,
+       "min_ns": 4.8151,
+       "spread": 0.017056952876553965,
+       "samples_ns": [
+        4.9796,
+        4.8437,
+        4.8213,
+        4.8279,
+        4.821,
+        4.9779,
+        4.8406,
+        4.8402,
+        4.8415,
+        4.8463,
+        4.9862,
+        4.8449
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 4.845000000000001,
+        "reversed": 4.840400000000001
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 5.0055,
+       "min_ns": 4.8211,
+       "spread": 0.03683947657576647,
+       "samples_ns": [
+        4.8285,
+        5.0055,
+        5.0066
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 5.0037,
+       "min_ns": 4.8204,
+       "spread": 0.036632891660171474,
+       "samples_ns": [
+        4.8286,
+        5.0037,
+        5.0102
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "M.mixed.nope.capturing",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "NOPE, capturing lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 88
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 25.42825,
+       "min_ns": 22.7787,
+       "spread": 0.10958284585057959,
+       "samples_ns": [
+        23.5796,
+        23.4835,
+        26.7563,
+        28.9414,
+        23.9093,
+        24.1002,
+        27.1234,
+        27.6016,
+        23.3684,
+        23.5309,
+        28.3204,
+        27.8709
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 23.55525,
+        "reversed": 27.73625
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 23.7271,
+       "min_ns": 23.3352,
+       "spread": 0.016516978476088462,
+       "samples_ns": [
+        23.6923,
+        23.7271,
+        23.8295
+       ],
+       "mark": null
+      }
+     },
+     "hand": "M.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 5.252576893681188,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 4.740205773648986,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "M.mixed.nope.static",
+     "library": "nope",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "NOPE, static lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 11.43575,
+       "min_ns": 9.3654,
+       "spread": 0.18104190805150522,
+       "samples_ns": [
+        13.1094,
+        12.6095,
+        9.7493,
+        10.2865,
+        12.6929,
+        12.8137,
+        10.1125,
+        9.8681,
+        12.585,
+        12.6022,
+        10.0534,
+        9.892
+       ],
+       "mark": "orders",
+       "orders_ns": {
+        "catalogue": 12.6512,
+        "reversed": 9.9727
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 9.683,
+       "min_ns": 9.6061,
+       "spread": 0.011215532376329653,
+       "samples_ns": [
+        9.6559,
+        9.683,
+        9.8731
+       ],
+       "mark": null
+      }
+     },
+     "hand": "M.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.3622213959637275,
+       "status": "marked"
+      },
+      "isolated": {
+       "ratio": 1.9344720807112177,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "M.mixed.cfe.capturing",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "capturing",
+     "label": "CFE, capturing lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 88
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 29.09355,
+       "min_ns": 26.1662,
+       "spread": 0.5756808639715677,
+       "samples_ns": [
+        26.5157,
+        27.6634,
+        29.9537,
+        60.0129,
+        27.1528,
+        26.7048,
+        30.051,
+        32.3776,
+        26.8239,
+        28.5089,
+        29.6782,
+        30.9492
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 26.988349999999997,
+        "reversed": 30.5001
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 27.5205,
+       "min_ns": 26.584,
+       "spread": 0.037926273141839696,
+       "samples_ns": [
+        27.2987,
+        27.5205,
+        29.3862
+       ],
+       "mark": null
+      }
+     },
+     "hand": "M.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 6.007836699293768,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 5.500029977816415,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "M.mixed.cfe.static",
+     "library": "cfe",
+     "backend": "sync",
+     "lambdas": "static",
+     "label": "CFE, static lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 15.55635,
+       "min_ns": 13.9619,
+       "spread": 0.10249512257052584,
+       "samples_ns": [
+        16.7788,
+        16.7226,
+        14.738,
+        14.5635,
+        16.296,
+        16.6402,
+        14.3525,
+        14.6224,
+        16.8123,
+        17.1862,
+        14.6503,
+        14.8167
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 16.750700000000002,
+        "reversed": 14.63635
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 14.0883,
+       "min_ns": 13.7694,
+       "spread": 0.02263580417793498,
+       "samples_ns": [
+        13.829,
+        14.0883,
+        14.2092
+       ],
+       "mark": null
+      }
+     },
+     "hand": "M.mixed.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 3.212396233428324,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 2.815576473409677,
+       "status": "published"
+      }
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "nope": "M.mixed.nope.capturing",
+     "cfe": "M.mixed.cfe.capturing",
+     "controls": [
+      "M.mixed.hand"
+     ],
+     "mixed": {
+      "ratio": 0.8740167494169669,
+      "status": "within spread",
+      "twins": {
+       "M.mixed.hand": {
+        "ratio": 1.0003098469356138,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.8621609345760434,
+      "status": "published",
+      "twins": {
+       "M.mixed.hand": {
+        "ratio": 0.9996403955648787,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "M.mixed.nope.static",
+     "cfe": "M.mixed.cfe.static",
+     "controls": [
+      "M.mixed.hand"
+     ],
+     "mixed": {
+      "ratio": 0.735117813625947,
+      "status": "marked",
+      "twins": {
+       "M.mixed.hand": {
+        "ratio": 1.0003098469356138,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.6873079079803809,
+      "status": "published",
+      "twins": {
+       "M.mixed.hand": {
+        "ratio": 0.9996403955648787,
+        "status": "within spread"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "A.completed",
+   "title": "Async purchase, every step completes at once",
+   "flow": "load the item (async), check the level, reserve a slot (async), fold the receipt; every awaited step has already completed. Of the 1024 purchases 844 succeed, 116 fail on the level and 64 on an id that does not exist",
+   "rows": [
+    {
+     "id": "A.completed.unitask.hand",
+     "library": "hand",
+     "backend": "unitask",
+     "lambdas": null,
+     "label": "hand-written async UniTask",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 0,
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 92.2161,
+       "min_ns": 73.1075,
+       "spread": 0.20721544285650761,
+       "samples_ns": [
+        81.2799,
+        73.2685,
+        99.1035,
+        102.4047,
+        79.7802,
+        74.9699,
+        100.3927,
+        102.1444,
+        85.3287,
+        83.8129,
+        100.7628,
+        100.0999
+       ],
+       "mark": "wide",
+       "orders_ns": {
+        "catalogue": 80.53004999999999,
+        "reversed": 100.57775000000001
+       }
+      },
+      "cfe": {
+       "median_ns": 89.20949999999999,
+       "min_ns": 71.779,
+       "spread": 0.1953883835241762,
+       "samples_ns": [
+        77.2451,
+        72.1678,
+        100.7781,
+        99.6832,
+        72.8115,
+        77.2876,
+        101.852,
+        105.1241,
+        78.7358,
+        73.0525,
+        104.9185,
+        103.6754
+       ],
+       "mark": "orders",
+       "orders_ns": {
+        "catalogue": 75.1488,
+        "reversed": 102.7637
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 80.9366,
+       "min_ns": 79.3995,
+       "spread": 0.024289999827025097,
+       "samples_ns": [
+        80.6668,
+        80.9366,
+        84.5987
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 79.8277,
+       "min_ns": 76.5189,
+       "spread": 0.041449271368209195,
+       "samples_ns": [
+        76.7154,
+        79.8277,
+        82.3103
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "A.completed.task.hand",
+     "library": "hand",
+     "backend": "task",
+     "lambdas": null,
+     "label": "hand-written async Task",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 213.4375,
+      "cfe": 213.4375
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 75.945,
+       "min_ns": 67.5618,
+       "spread": 0.1103851471459607,
+       "samples_ns": [
+        70.0192,
+        70.2654,
+        80.8025,
+        84.7029,
+        71.0875,
+        70.9208,
+        81.5603,
+        82.4359,
+        69.6201,
+        69.981,
+        80.9896,
+        81.2723
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 70.1423,
+        "reversed": 81.4163
+       }
+      },
+      "cfe": {
+       "median_ns": 74.48155,
+       "min_ns": 68.1161,
+       "spread": 0.08745521541912052,
+       "samples_ns": [
+        69.2698,
+        69.2497,
+        77.2952,
+        80.8856,
+        70.6804,
+        70.0527,
+        76.9132,
+        82.2773,
+        70.0831,
+        72.0787,
+        80.2152,
+        76.8844
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 70.06790000000001,
+        "reversed": 78.7552
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 70.2169,
+       "min_ns": 68.9891,
+       "spread": 0.01748581894102419,
+       "samples_ns": [
+        69.6713,
+        70.2169,
+        71.5149
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 70.6041,
+       "min_ns": 69.2704,
+       "spread": 0.01888983784227838,
+       "samples_ns": [
+        69.9796,
+        70.6041,
+        70.6694
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "A.completed.valuetask.hand",
+     "library": "hand",
+     "backend": "valuetask",
+     "lambdas": null,
+     "label": "hand-written async ValueTask",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 0,
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 98.41605,
+       "min_ns": 95.4654,
+       "spread": 0.040871382259296166,
+       "samples_ns": [
+        96.0908,
+        96.7578,
+        100.0743,
+        101.6757,
+        96.0683,
+        96.6289,
+        100.6909,
+        104.1131,
+        96.5509,
+        96.209,
+        103.9087,
+        102.1908
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 96.37995000000001,
+        "reversed": 101.93325
+       }
+      },
+      "cfe": {
+       "median_ns": 100.07204999999999,
+       "min_ns": 95.2431,
+       "spread": 0.061351796030959714,
+       "samples_ns": [
+        97.3714,
+        96.4948,
+        103.1791,
+        107.7964,
+        95.5172,
+        97.6721,
+        102.472,
+        107.412,
+        95.7782,
+        96.062,
+        107.6636,
+        102.5459
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 96.2784,
+        "reversed": 105.29555
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 96.6085,
+       "min_ns": 96.239,
+       "spread": 0.0038247152165700182,
+       "samples_ns": [
+        96.5024,
+        96.6085,
+        97.1647
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 96.4975,
+       "min_ns": 96.3099,
+       "spread": 0.011580092748516855,
+       "samples_ns": [
+        96.4934,
+        96.4975,
+        98.7283
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "A.completed.unitask.nope.capturing",
+     "library": "nope",
+     "backend": "unitask",
+     "lambdas": "capturing",
+     "label": "NOPE on UniTask, capturing lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 160
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 271.7095,
+       "min_ns": 238.7883,
+       "spread": 0.12754541155167565,
+       "samples_ns": [
+        240.2052,
+        241.2358,
+        306.9852,
+        304.6302,
+        245.42,
+        244.0414,
+        301.2878,
+        296.2331,
+        247.1859,
+        243.8148,
+        309.5158,
+        303.3144
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 243.9281,
+        "reversed": 303.9723
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 241.4483,
+       "min_ns": 236.0434,
+       "spread": 0.02238533052417435,
+       "samples_ns": [
+        238.0655,
+        241.4483,
+        245.9768
+       ],
+       "mark": null
+      }
+     },
+     "hand": "A.completed.unitask.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.9464431915901885,
+       "status": "marked"
+      },
+      "isolated": {
+       "ratio": 2.9831781913250617,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "A.completed.unitask.nope.static",
+     "library": "nope",
+     "backend": "unitask",
+     "lambdas": "static",
+     "label": "NOPE on UniTask, static lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 265.4056,
+       "min_ns": 236.1293,
+       "spread": 0.11030777044644124,
+       "samples_ns": [
+        242.3343,
+        245.9567,
+        276.4036,
+        280.6697,
+        238.8251,
+        237.0468,
+        277.7743,
+        289.2346,
+        245.1155,
+        254.4076,
+        283.7834,
+        288.7736
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 243.7249,
+        "reversed": 282.22655
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 234.3746,
+       "min_ns": 230.3031,
+       "spread": 0.01737176298114207,
+       "samples_ns": [
+        231.4329,
+        234.3746,
+        235.0451
+       ],
+       "mark": null
+      }
+     },
+     "hand": "A.completed.unitask.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.8780831113005214,
+       "status": "marked"
+      },
+      "isolated": {
+       "ratio": 2.895780153848815,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "A.completed.task.cfe.capturing",
+     "library": "cfe",
+     "backend": "task",
+     "lambdas": "capturing",
+     "label": "CFE on Task, capturing lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 643.5
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 214.1168,
+       "min_ns": 192.7171,
+       "spread": 0.09994404922920586,
+       "samples_ns": [
+        195.1445,
+        212.3384,
+        218.4242,
+        220.1905,
+        199.5465,
+        208.2276,
+        217.6165,
+        225.6264,
+        206.0596,
+        203.9151,
+        215.8952,
+        221.7504
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 204.98735,
+        "reversed": 219.30734999999999
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 200.5657,
+       "min_ns": 194.0506,
+       "spread": 0.032483620080602016,
+       "samples_ns": [
+        200.543,
+        200.5657,
+        212.5026
+       ],
+       "mark": null
+      }
+     },
+     "hand": "A.completed.task.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.8747629446487086,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 2.8407089673262598,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "A.completed.task.cfe.static",
+     "library": "cfe",
+     "backend": "task",
+     "lambdas": "static",
+     "label": "CFE on Task, static lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 483.5
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 192.77655,
+       "min_ns": 175.9055,
+       "spread": 0.08751609052034592,
+       "samples_ns": [
+        177.7958,
+        186.308,
+        202.4296,
+        202.8137,
+        181.0568,
+        181.8986,
+        199.0564,
+        202.7603,
+        186.7134,
+        182.8277,
+        198.8397,
+        202.7443
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 182.36315,
+        "reversed": 202.58695
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 180.8449,
+       "min_ns": 178.0951,
+       "spread": 0.015451085432876488,
+       "samples_ns": [
+        180.2669,
+        180.8449,
+        185.8554
+       ],
+       "mark": null
+      }
+     },
+     "hand": "A.completed.task.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.588245679634755,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 2.5613937434228324,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "A.completed.valuetask.cfe.capturing",
+     "library": "cfe",
+     "backend": "valuetask",
+     "lambdas": "capturing",
+     "label": "CFE on ValueTask, capturing lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 160
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 305.9696,
+       "min_ns": 290.2892,
+       "spread": 0.05124822858218603,
+       "samples_ns": [
+        297.1769,
+        305.4348,
+        309.9497,
+        297.8821,
+        295.5436,
+        300.0063,
+        311.026,
+        310.4591,
+        291.7421,
+        309.2275,
+        306.5044,
+        321.3722
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 298.59159999999997,
+        "reversed": 310.20439999999996
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 302.3745,
+       "min_ns": 288.7141,
+       "spread": 0.045650178834524824,
+       "samples_ns": [
+        290.3468,
+        302.3745,
+        317.9537
+       ],
+       "mark": null
+      }
+     },
+     "hand": "A.completed.valuetask.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 3.0574930762385706,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 3.1334956864167465,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "A.completed.valuetask.cfe.static",
+     "library": "cfe",
+     "backend": "valuetask",
+     "lambdas": "static",
+     "label": "CFE on ValueTask, static lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 288.4086,
+       "min_ns": 277.8895,
+       "spread": 0.03647290684119675,
+       "samples_ns": [
+        286.0454,
+        294.4092,
+        297.7423,
+        283.6859,
+        278.8483,
+        294.9025,
+        290.7718,
+        285.7649,
+        282.29,
+        292.2915,
+        279.1949,
+        298.4072
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 289.16845,
+        "reversed": 288.26835
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 280.0706,
+       "min_ns": 277.9267,
+       "spread": 0.016361410301545365,
+       "samples_ns": [
+        278.6591,
+        280.0706,
+        287.8238
+       ],
+       "mark": null
+      }
+     },
+     "hand": "A.completed.valuetask.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.8820095121464986,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 2.9023612010673854,
+       "status": "published"
+      }
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "nope": "A.completed.unitask.nope.capturing",
+     "cfe": "A.completed.task.cfe.capturing",
+     "controls": [
+      "A.completed.unitask.hand",
+      "A.completed.task.hand"
+     ],
+     "mixed": {
+      "ratio": 1.2689779596930273,
+      "status": "marked",
+      "twins": {
+       "A.completed.unitask.hand": {
+        "ratio": 0.9673961488286752,
+        "status": "marked"
+       },
+       "A.completed.task.hand": {
+        "ratio": 0.9807301336493516,
+        "status": "within spread"
+       }
+      },
+      "marked_by": "twin"
+     },
+     "isolated": {
+      "ratio": 1.2038364486051205,
+      "status": "published",
+      "twins": {
+       "A.completed.unitask.hand": {
+        "ratio": 0.9862991526701146,
+        "status": "within spread"
+       },
+       "A.completed.task.hand": {
+        "ratio": 1.0055143419888946,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "A.completed.unitask.nope.capturing",
+     "cfe": "A.completed.valuetask.cfe.capturing",
+     "controls": [
+      "A.completed.unitask.hand",
+      "A.completed.valuetask.hand"
+     ],
+     "mixed": {
+      "ratio": 0.8880277648498413,
+      "status": "marked",
+      "twins": {
+       "A.completed.unitask.hand": {
+        "ratio": 0.9673961488286752,
+        "status": "marked"
+       },
+       "A.completed.valuetask.hand": {
+        "ratio": 1.0168265237225025,
+        "status": "within spread"
+       }
+      },
+      "marked_by": "twin"
+     },
+     "isolated": {
+      "ratio": 0.7985074799627614,
+      "status": "published",
+      "twins": {
+       "A.completed.unitask.hand": {
+        "ratio": 0.9862991526701146,
+        "status": "within spread"
+       },
+       "A.completed.valuetask.hand": {
+        "ratio": 0.998851032776619,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "A.completed.unitask.nope.static",
+     "cfe": "A.completed.task.cfe.static",
+     "controls": [
+      "A.completed.unitask.hand",
+      "A.completed.task.hand"
+     ],
+     "mixed": {
+      "ratio": 1.3767525147638549,
+      "status": "marked",
+      "twins": {
+       "A.completed.unitask.hand": {
+        "ratio": 0.9673961488286752,
+        "status": "marked"
+       },
+       "A.completed.task.hand": {
+        "ratio": 0.9807301336493516,
+        "status": "within spread"
+       }
+      },
+      "marked_by": "twin"
+     },
+     "isolated": {
+      "ratio": 1.2959978412440716,
+      "status": "published",
+      "twins": {
+       "A.completed.unitask.hand": {
+        "ratio": 0.9862991526701146,
+        "status": "within spread"
+       },
+       "A.completed.task.hand": {
+        "ratio": 1.0055143419888946,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "A.completed.unitask.nope.static",
+     "cfe": "A.completed.valuetask.cfe.static",
+     "controls": [
+      "A.completed.unitask.hand",
+      "A.completed.valuetask.hand"
+     ],
+     "mixed": {
+      "ratio": 0.9202416294104961,
+      "status": "marked",
+      "twins": {
+       "A.completed.unitask.hand": {
+        "ratio": 0.9673961488286752,
+        "status": "marked"
+       },
+       "A.completed.valuetask.hand": {
+        "ratio": 1.0168265237225025,
+        "status": "within spread"
+       }
+      },
+      "marked_by": "twin"
+     },
+     "isolated": {
+      "ratio": 0.8368411393412946,
+      "status": "published",
+      "twins": {
+       "A.completed.unitask.hand": {
+        "ratio": 0.9862991526701146,
+        "status": "within spread"
+       },
+       "A.completed.valuetask.hand": {
+        "ratio": 0.998851032776619,
+        "status": "within spread"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "A.suspended",
+   "title": "Async purchase, every step suspends",
+   "flow": "the same async flow over items the player can buy (all 1024 succeed); every awaited step suspends, and the driver resumes it from the same thread",
+   "rows": [
+    {
+     "id": "A.suspended.unitask.hand",
+     "library": "hand",
+     "backend": "unitask",
+     "lambdas": null,
+     "label": "hand-written async UniTask",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 0,
+      "cfe": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 369.61715000000004,
+       "min_ns": 341.659,
+       "spread": 0.0885100975428223,
+       "samples_ns": [
+        410.3363,
+        408.4518,
+        347.4453,
+        354.1363,
+        384.9249,
+        397.4865,
+        354.3698,
+        350.4566,
+        384.8645,
+        404.4257,
+        344.9066,
+        352.1953
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 400.9561,
+        "reversed": 351.32595
+       }
+      },
+      "cfe": {
+       "median_ns": 371.79949999999997,
+       "min_ns": 325.0594,
+       "spread": 0.12571318681170895,
+       "samples_ns": [
+        391.0743,
+        385.0933,
+        350.7716,
+        331.2211,
+        404.3453,
+        384.5145,
+        329.6599,
+        359.0845,
+        402.1733,
+        408.2404,
+        329.5938,
+        348.2825
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 396.62379999999996,
+        "reversed": 339.7518
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 339.6781,
+       "min_ns": 332.5622,
+       "spread": 0.020948951374845648,
+       "samples_ns": [
+        333.9414,
+        339.6781,
+        340.8799
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 329.0692,
+       "min_ns": 319.5502,
+       "spread": 0.03523574980581591,
+       "samples_ns": [
+        320.475,
+        329.0692,
+        343.665
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "A.suspended.task.hand",
+     "library": "hand",
+     "backend": "task",
+     "lambdas": null,
+     "label": "hand-written async Task",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 536,
+      "cfe": 536
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 436.80885,
+       "min_ns": 408.9192,
+       "spread": 0.06384863768213489,
+       "samples_ns": [
+        473.584,
+        436.5652,
+        438.1028,
+        437.0525,
+        430.6539,
+        424.5039,
+        420.4119,
+        442.3692,
+        425.3954,
+        445.0301,
+        436.3747,
+        460.0259
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 433.60955,
+        "reversed": 437.57765
+       }
+      },
+      "cfe": {
+       "median_ns": 438.09069999999997,
+       "min_ns": 413.0962,
+       "spread": 0.08927797371640167,
+       "samples_ns": [
+        426.0818,
+        422.1162,
+        439.1513,
+        453.2717,
+        436.6965,
+        432.5117,
+        455.1329,
+        461.0079,
+        453.9977,
+        500.3399,
+        437.0301,
+        431.3954
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 434.6041,
+        "reversed": 446.2115
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 423.0289,
+       "min_ns": 412.6116,
+       "spread": 0.04961363159821941,
+       "samples_ns": [
+        414.5148,
+        423.0289,
+        456.4908
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 421.7993,
+       "min_ns": 417.1292,
+       "spread": 0.012028232384453923,
+       "samples_ns": [
+        420.9407,
+        421.7993,
+        431.0877
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "A.suspended.valuetask.hand",
+     "library": "hand",
+     "backend": "valuetask",
+     "lambdas": null,
+     "label": "hand-written async ValueTask",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "nope": 448,
+      "cfe": 448
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 503.41745000000003,
+       "min_ns": 452.7346,
+       "spread": 0.10067757881654682,
+       "samples_ns": [
+        491.4305,
+        496.5034,
+        501.1629,
+        518.0947,
+        506.3762,
+        533.4021,
+        487.5434,
+        498.8564,
+        505.672,
+        519.4134,
+        468.1728,
+        520.3729
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 506.0241,
+        "reversed": 500.00964999999997
+       }
+      },
+      "cfe": {
+       "median_ns": 502.38615000000004,
+       "min_ns": 464.7893,
+       "spread": 0.08030734923723509,
+       "samples_ns": [
+        498.8049,
+        495.6543,
+        471.1239,
+        503.3878,
+        528.134,
+        517.2222,
+        490.9214,
+        501.3845,
+        535.9888,
+        549.1292,
+        468.4386,
+        506.2841
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 522.6781000000001,
+        "reversed": 496.15295000000003
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 476.6301,
+       "min_ns": 471.8559,
+       "spread": 0.010016572600009988,
+       "samples_ns": [
+        473.556,
+        476.6301,
+        477.7981
+       ],
+       "mark": null
+      },
+      "cfe": {
+       "median_ns": 469.1436,
+       "min_ns": 458.6487,
+       "spread": 0.025027518226828634,
+       "samples_ns": [
+        465.7775,
+        469.1436,
+        489.2605
+       ],
+       "mark": null
+      }
+     }
+    },
+    {
+     "id": "A.suspended.unitask.nope.capturing",
+     "library": "nope",
+     "backend": "unitask",
+     "lambdas": "capturing",
+     "label": "NOPE on UniTask, capturing lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 160
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 888.38305,
+       "min_ns": 839.3269,
+       "spread": 0.05620604760525316,
+       "samples_ns": [
+        910.6684,
+        918.4367,
+        863.0029,
+        859.9617,
+        913.3979,
+        931.9246,
+        856.9563,
+        842.432,
+        942.297,
+        904.6366,
+        872.1295,
+        849.0866
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 915.9173000000001,
+        "reversed": 858.4590000000001
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 815.4712,
+       "min_ns": 800.9977,
+       "spread": 0.023015834280842796,
+       "samples_ns": [
+        807.6182,
+        815.4712,
+        845.1557
+       ],
+       "mark": null
+      }
+     },
+     "hand": "A.suspended.unitask.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.4035222662151905,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 2.4007176205943215,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "A.suspended.unitask.nope.static",
+     "library": "nope",
+     "backend": "unitask",
+     "lambdas": "static",
+     "label": "NOPE on UniTask, static lambdas",
+     "variants": [
+      "nope"
+     ],
+     "alloc_b_op": {
+      "nope": 0
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "nope": {
+       "median_ns": 852.9243,
+       "min_ns": 777.212,
+       "spread": 0.08876790120764533,
+       "samples_ns": [
+        889.2136,
+        925.5192,
+        780.7848,
+        801.1191,
+        931.103,
+        920.892,
+        795.041,
+        813.0306,
+        916.1336,
+        920.5895,
+        816.635,
+        814.3254
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 920.74075,
+        "reversed": 807.07485
+       }
+      }
+     },
+     "isolated": {
+      "nope": {
+       "median_ns": 795.0301,
+       "min_ns": 772.9987,
+       "spread": 0.02771140363113289,
+       "samples_ns": [
+        774.9248,
+        795.0301,
+        810.8423
+       ],
+       "mark": null
+      }
+     },
+     "hand": "A.suspended.unitask.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.307588541278455,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 2.3405397639706536,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "A.suspended.task.cfe.capturing",
+     "library": "cfe",
+     "backend": "task",
+     "lambdas": "capturing",
+     "label": "CFE on Task, capturing lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 1128
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 977.3796,
+       "min_ns": 926.4457,
+       "spread": 0.06786805249464993,
+       "samples_ns": [
+        985.9657,
+        1022.6617,
+        939.4794,
+        936.2965,
+        1068.9622,
+        987.8174,
+        945.3806,
+        972.043,
+        978.2678,
+        976.4914,
+        980.6109,
+        941.9823
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 986.89155,
+        "reversed": 943.68145
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 885.39,
+       "min_ns": 867.6573,
+       "spread": 0.27142496526954224,
+       "samples_ns": [
+        873.8859,
+        885.39,
+        1354.5198
+       ],
+       "mark": null
+      }
+     },
+     "hand": "A.suspended.task.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.2309982841452696,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 2.099078874716008,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "A.suspended.task.cfe.static",
+     "library": "cfe",
+     "backend": "task",
+     "lambdas": "static",
+     "label": "CFE on Task, static lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 968
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 951.1802,
+       "min_ns": 883.732,
+       "spread": 0.07332191103221022,
+       "samples_ns": [
+        960.4848,
+        982.1919,
+        899.3201,
+        900.3805,
+        1038.8048,
+        966.1068,
+        906.4962,
+        936.0751,
+        962.2575,
+        953.9557,
+        948.4047,
+        907.0038
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 964.1821500000001,
+        "reversed": 906.75
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 863.5103,
+       "min_ns": 840.909,
+       "spread": 0.026173746856291147,
+       "samples_ns": [
+        862.9615,
+        863.5103,
+        905.4606
+       ],
+       "mark": null
+      }
+     },
+     "hand": "A.suspended.task.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.1711946863971323,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 2.047206574311527,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "A.suspended.valuetask.cfe.capturing",
+     "library": "cfe",
+     "backend": "valuetask",
+     "lambdas": "capturing",
+     "label": "CFE on ValueTask, capturing lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 1216
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 1158.6225,
+       "min_ns": 1066.9027,
+       "spread": 0.07916279892717415,
+       "samples_ns": [
+        1180.2258,
+        1225.2913,
+        1093.3314,
+        1121.2061,
+        1190.8295,
+        1189.1833,
+        1117.5245,
+        1137.0192,
+        1194.5018,
+        1233.283,
+        1113.1362,
+        1108.6332
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 1192.66565,
+        "reversed": 1115.33035
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 1100.7209,
+       "min_ns": 1080.9218,
+       "spread": 0.01798739353454626,
+       "samples_ns": [
+        1088.9378,
+        1100.7209,
+        1115.7713
+       ],
+       "mark": null
+      }
+     },
+     "hand": "A.suspended.valuetask.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.3062389359260798,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 2.3462345004813026,
+       "status": "published"
+      }
+     }
+    },
+    {
+     "id": "A.suspended.valuetask.cfe.static",
+     "library": "cfe",
+     "backend": "valuetask",
+     "lambdas": "static",
+     "label": "CFE on ValueTask, static lambdas",
+     "variants": [
+      "cfe"
+     ],
+     "alloc_b_op": {
+      "cfe": 1056
+     },
+     "alloc_stable": true,
+     "mixed": {
+      "cfe": {
+       "median_ns": 1154.1355,
+       "min_ns": 1067.1091,
+       "spread": 0.07540397119748954,
+       "samples_ns": [
+        1188.2831,
+        1199.7628,
+        1086.5686,
+        1119.9879,
+        1200.2209,
+        1191.2001,
+        1106.5519,
+        1112.723,
+        1202.9171,
+        1205.5515,
+        1101.0837,
+        1094.2312
+       ],
+       "mark": null,
+       "orders_ns": {
+        "catalogue": 1199.9918499999999,
+        "reversed": 1103.8177999999998
+       }
+      }
+     },
+     "isolated": {
+      "cfe": {
+       "median_ns": 1102.3209,
+       "min_ns": 1082.7914,
+       "spread": 0.01771671026105004,
+       "samples_ns": [
+        1088.4441,
+        1102.3209,
+        1125.7296
+       ],
+       "mark": null
+      }
+     },
+     "hand": "A.suspended.valuetask.hand",
+     "vs_hand": {
+      "mixed": {
+       "ratio": 2.2973075591355374,
+       "status": "published"
+      },
+      "isolated": {
+       "ratio": 2.3496449701114965,
+       "status": "published"
+      }
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "nope": "A.suspended.unitask.nope.capturing",
+     "cfe": "A.suspended.task.cfe.capturing",
+     "controls": [
+      "A.suspended.unitask.hand",
+      "A.suspended.task.hand"
+     ],
+     "mixed": {
+      "ratio": 0.9089437205360129,
+      "status": "published",
+      "twins": {
+       "A.suspended.unitask.hand": {
+        "ratio": 1.0059043526524674,
+        "status": "within spread"
+       },
+       "A.suspended.task.hand": {
+        "ratio": 1.002934578820919,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.9210305063305436,
+      "status": "within spread",
+      "twins": {
+       "A.suspended.unitask.hand": {
+        "ratio": 0.9687677833807951,
+        "status": "within spread"
+       },
+       "A.suspended.task.hand": {
+        "ratio": 0.9970933427952559,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "A.suspended.unitask.nope.capturing",
+     "cfe": "A.suspended.valuetask.cfe.capturing",
+     "controls": [
+      "A.suspended.unitask.hand",
+      "A.suspended.valuetask.hand"
+     ],
+     "mixed": {
+      "ratio": 0.766757982000177,
+      "status": "published",
+      "twins": {
+       "A.suspended.unitask.hand": {
+        "ratio": 1.0059043526524674,
+        "status": "within spread"
+       },
+       "A.suspended.valuetask.hand": {
+        "ratio": 0.997951401962725,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.7408519271324819,
+      "status": "published",
+      "twins": {
+       "A.suspended.unitask.hand": {
+        "ratio": 0.9687677833807951,
+        "status": "within spread"
+       },
+       "A.suspended.valuetask.hand": {
+        "ratio": 0.984292850997031,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "A.suspended.unitask.nope.static",
+     "cfe": "A.suspended.task.cfe.static",
+     "controls": [
+      "A.suspended.unitask.hand",
+      "A.suspended.task.hand"
+     ],
+     "mixed": {
+      "ratio": 0.8967010667379325,
+      "status": "published",
+      "twins": {
+       "A.suspended.unitask.hand": {
+        "ratio": 1.0059043526524674,
+        "status": "within spread"
+       },
+       "A.suspended.task.hand": {
+        "ratio": 1.002934578820919,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.920695560898347,
+      "status": "published",
+      "twins": {
+       "A.suspended.unitask.hand": {
+        "ratio": 0.9687677833807951,
+        "status": "within spread"
+       },
+       "A.suspended.task.hand": {
+        "ratio": 0.9970933427952559,
+        "status": "within spread"
+       }
+      }
+     }
+    },
+    {
+     "nope": "A.suspended.unitask.nope.static",
+     "cfe": "A.suspended.valuetask.cfe.static",
+     "controls": [
+      "A.suspended.unitask.hand",
+      "A.suspended.valuetask.hand"
+     ],
+     "mixed": {
+      "ratio": 0.7390157394863948,
+      "status": "published",
+      "twins": {
+       "A.suspended.unitask.hand": {
+        "ratio": 1.0059043526524674,
+        "status": "within spread"
+       },
+       "A.suspended.valuetask.hand": {
+        "ratio": 0.997951401962725,
+        "status": "within spread"
+       }
+      }
+     },
+     "isolated": {
+      "ratio": 0.7212329005101872,
+      "status": "published",
+      "twins": {
+       "A.suspended.unitask.hand": {
+        "ratio": 0.9687677833807951,
+        "status": "within spread"
+       },
+       "A.suspended.valuetask.hand": {
+        "ratio": 0.984292850997031,
+        "status": "within spread"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "calibration": {
+  "nope": {
+   "median_ns": 1.8579500000000002,
+   "min_ns": 1.8536,
+   "spread": 0.002341290131596785,
+   "samples_ns": [
+    1.8578,
+    1.8558,
+    1.8585,
+    1.8589,
+    1.8581,
+    1.858,
+    1.8579,
+    1.8586,
+    1.8564,
+    1.8567,
+    1.8586,
+    1.8554
+   ],
+   "mark": null,
+   "orders_ns": {
+    "catalogue": 1.85725,
+    "reversed": 1.8585500000000001
+   }
+  },
+  "cfe": {
+   "median_ns": 1.8575499999999998,
+   "min_ns": 1.8538,
+   "spread": 0.002018788188743237,
+   "samples_ns": [
+    1.8564,
+    1.8574,
+    1.8577,
+    1.8564,
+    1.8588,
+    1.8583,
+    1.8596,
+    1.8555,
+    1.8579,
+    1.8577,
+    1.8567,
+    1.8566
+   ],
+   "mark": null,
+   "orders_ns": {
+    "catalogue": 1.8578000000000001,
+    "reversed": 1.8566500000000001
+   }
+  }
+ },
+ "probes": [
+  {
+   "id": "hand.task.run",
+   "source": "Task.Run(...)",
+   "code": "hand-written async Task",
+   "off_main": 0,
+   "trials": 20,
+   "role": "nope"
+  },
+  {
+   "id": "hand.task.source",
+   "source": "TaskCompletionSource.TrySetResult on a pool thread",
+   "code": "hand-written async Task",
+   "off_main": 0,
+   "trials": 20,
+   "role": "nope"
+  },
+  {
+   "id": "hand.unitask.source",
+   "source": "UniTaskCompletionSource.TrySetResult on a pool thread",
+   "code": "hand-written async UniTask",
+   "off_main": 20,
+   "trials": 20,
+   "role": "nope"
+  },
+  {
+   "id": "hand.unitask.pool",
+   "source": "a step that awaits UniTask.SwitchToThreadPool()",
+   "code": "hand-written async UniTask",
+   "off_main": 20,
+   "trials": 20,
+   "role": "nope"
+  },
+  {
+   "id": "nope.task.run",
+   "source": "Task.Run(...).AsUniTask()",
+   "code": "NOPE on UniTask",
+   "off_main": 0,
+   "trials": 20,
+   "role": "nope"
+  },
+  {
+   "id": "nope.unitask.source",
+   "source": "UniTaskCompletionSource.TrySetResult on a pool thread",
+   "code": "NOPE on UniTask",
+   "off_main": 20,
+   "trials": 20,
+   "role": "nope"
+  },
+  {
+   "id": "nope.unitask.pool",
+   "source": "a step that awaits UniTask.SwitchToThreadPool()",
+   "code": "NOPE on UniTask",
+   "off_main": 20,
+   "trials": 20,
+   "role": "nope"
+  },
+  {
+   "id": "hand.task.run",
+   "source": "Task.Run(...)",
+   "code": "hand-written async Task",
+   "off_main": 0,
+   "trials": 20,
+   "role": "cfe"
+  },
+  {
+   "id": "hand.task.source",
+   "source": "TaskCompletionSource.TrySetResult on a pool thread",
+   "code": "hand-written async Task",
+   "off_main": 0,
+   "trials": 20,
+   "role": "cfe"
+  },
+  {
+   "id": "hand.unitask.source",
+   "source": "UniTaskCompletionSource.TrySetResult on a pool thread",
+   "code": "hand-written async UniTask",
+   "off_main": 20,
+   "trials": 20,
+   "role": "cfe"
+  },
+  {
+   "id": "hand.unitask.pool",
+   "source": "a step that awaits UniTask.SwitchToThreadPool()",
+   "code": "hand-written async UniTask",
+   "off_main": 20,
+   "trials": 20,
+   "role": "cfe"
+  },
+  {
+   "id": "cfe.task.run",
+   "source": "Task.Run(...)",
+   "code": "CFE on Task, DefaultConfigureAwait = false (the default)",
+   "off_main": 20,
+   "trials": 20,
+   "role": "cfe"
+  },
+  {
+   "id": "cfe.task.source",
+   "source": "TaskCompletionSource.TrySetResult on a pool thread",
+   "code": "CFE on Task, DefaultConfigureAwait = false (the default)",
+   "off_main": 20,
+   "trials": 20,
+   "role": "cfe"
+  },
+  {
+   "id": "cfe.task.run.context",
+   "source": "Task.Run(...)",
+   "code": "CFE on Task, DefaultConfigureAwait = true",
+   "off_main": 0,
+   "trials": 20,
+   "role": "cfe"
+  },
+  {
+   "id": "cfe.task.source.context",
+   "source": "TaskCompletionSource.TrySetResult on a pool thread",
+   "code": "CFE on Task, DefaultConfigureAwait = true",
+   "off_main": 0,
+   "trials": 20,
+   "role": "cfe"
+  }
+ ]
+}
