@@ -87,7 +87,7 @@ Rules for test code (enforced by the banned-API gate, §10):
 - Only NUnit API that Unity's NUnit 3.5 has (`Assert.That`, `Assert.Throws`, `CollectionAssert`). Unity compiling the same files is the check.
 - C# 9 (the language level of Unity 2022.3 / 6000.0).
 
-One deliberate exception: a small **Unity smoke set** (`Assets/Tests/Suite/UnitySmoke/`, at most ten `[UnityTest]`s per flavor, compiled only in Unity, category `UnityOnly`; NUnit 3.5 of Unity rejects a `-` in a category name). The deterministic suite completes every source inline on the test thread, which is the one situation where rule A6 of the contract ("no scheduling") cannot fail. The smoke set covers the rest. #63 builds it; its minimum per flavor is:
+One deliberate exception: a small **Unity smoke set** (`Assets/Tests/Suite/UnitySmoke/`, at most ten `[UnityTest]`s per flavor, plus one for Awaitable that pins the thread on which `MapSafe` and `BindSafe` call the error handler (#99), compiled only in Unity, category `UnityOnly`; NUnit 3.5 of Unity rejects a `-` in a category name). The deterministic suite completes every source inline on the test thread, which is the one situation where rule A6 of the contract ("no scheduling") cannot fail. The smoke set covers the rest. #63 builds it; its minimum per flavor is:
 
 | Smoke test | UniTask | `Awaitable` |
 |---|---|---|

@@ -16,7 +16,8 @@ namespace NOPE.Tests.Suite.UnitySmoke
     /// <summary>
     /// The Unity smoke set of docs/testing/test-architecture.md, section 3, Awaitable flavor: what the
     /// deterministic suite cannot show, because it completes every source inline on the test thread.
-    /// The tests assert values and threads, never timing. At most ten per flavor; Unity only.
+    /// The tests assert values and threads, never timing. At most ten per flavor, plus the thread rule of the Safe
+    /// handler for Awaitable (#99); Unity only.
     /// </summary>
     [Category("UnityOnly")]
     public sealed class AwaitableSmokeTests
@@ -63,6 +64,105 @@ namespace NOPE.Tests.Suite.UnitySmoke
         public IEnumerator Callback_Awaitable_RoundTripToABackgroundThreadAndBack()
         {
             return Run(RoundTripBody());
+        }
+
+        [UnityTest]
+        [Timeout(30000)]
+        public IEnumerator SafeHandler_Awaitable_RunsOnTheKindOfThreadThatStartedTheCall()
+        {
+            // MapSafe and BindSafe with an async callback keep 1.6.0's thread rule for the error handler (#99, review of
+            // PR #194): it runs on the kind of thread that called the callback, not on the thread that completes the
+            // callback's Awaitable. An AwaitableCompletionSource has no thread affinity, so without that rule the handler
+            // would run inline on the completing thread.
+            var main = Thread.CurrentThread.ManagedThreadId;
+            for (var overload = 0; overload < SafeOverloads.Length; overload++)
+            {
+                var name = SafeOverloads[overload];
+                var selected = new AwaitableCompletionSource<int>();
+                var bound = new AwaitableCompletionSource<Result<int, string>>();
+                var handlerThread = 0;
+                System.Func<System.Exception, string> handler = ex =>
+                {
+                    handlerThread = Thread.CurrentThread.ManagedThreadId;
+                    return ex.Message;
+                };
+
+                var call = CallSafe(overload, selected, bound, handler);
+                Assert.That(call.GetAwaiter().IsCompleted, Is.False, name + ": the callback's Awaitable is pending");
+
+                var completingThread = 0;
+                var failsSelector = overload < 2;
+                var completer = Task.Run(() =>
+                {
+                    completingThread = Thread.CurrentThread.ManagedThreadId;
+                    var failure = new System.InvalidOperationException("failed on a worker");
+                    if (failsSelector) selected.SetException(failure);
+                    else bound.SetException(failure);
+                });
+                while (!completer.IsCompleted) yield return null;
+                completer.Wait();
+
+                var awaiter = call.GetAwaiter();
+                for (var frame = 0; frame < 300 && !awaiter.IsCompleted; frame++) yield return null;
+                Assert.That(awaiter.IsCompleted, Is.True, name + ": the call completed");
+                Expect.Equal(awaiter.GetResult(), Result<int, string>.Failure("failed on a worker"));
+                Assert.That(completingThread, Is.Not.EqualTo(main), name + ": the callback's Awaitable failed on a worker");
+                Assert.That(handlerThread, Is.EqualTo(main), name + ": the handler ran on the main thread, where the call started");
+            }
+
+            // The other direction: a call started on a background thread, whose callback's Awaitable the main thread fails.
+            var source = new AwaitableCompletionSource<int>();
+            var backgroundHandlerThread = 0;
+            var startingThread = 0;
+            Awaitable<Result<int, string>> backgroundCall = null;
+            System.Func<int, Awaitable<int>> selector = _ => source.Awaitable;
+            var starter = Task.Run(() =>
+            {
+                startingThread = Thread.CurrentThread.ManagedThreadId;
+                backgroundCall = Result<int, string>.Success(1).MapSafe(selector, ex =>
+                {
+                    backgroundHandlerThread = Thread.CurrentThread.ManagedThreadId;
+                    return ex.Message;
+                });
+            });
+            while (!starter.IsCompleted) yield return null;
+            starter.Wait();
+
+            source.SetException(new System.InvalidOperationException("failed on the main thread"));
+            var backgroundAwaiter = backgroundCall.GetAwaiter();
+            for (var frame = 0; frame < 300 && !backgroundAwaiter.IsCompleted; frame++) yield return null;
+            Assert.That(backgroundAwaiter.IsCompleted, Is.True, "the call started on a background thread completed");
+            Expect.Equal(backgroundAwaiter.GetResult(), Result<int, string>.Failure("failed on the main thread"));
+            Assert.That(startingThread, Is.Not.EqualTo(main), "the call started on a background thread");
+            Assert.That(backgroundHandlerThread, Is.Not.EqualTo(0).And.Not.EqualTo(main),
+                "the handler ran on a background thread, where the call started, not on the main thread that failed the callback");
+        }
+
+        private static readonly string[] SafeOverloads =
+        {
+            "MapSafe(Result, Func<T, Awaitable<TNew>>)",
+            "MapSafe(Awaitable<Result>, Func<T, Awaitable<TNew>>)",
+            "BindSafe(Result, Func<T, Awaitable<Result>>)",
+            "BindSafe(Awaitable<Result>, Func<T, Awaitable<Result>>)",
+        };
+
+        private static Awaitable<Result<int, string>> CallSafe(
+            int overload,
+            AwaitableCompletionSource<int> selected,
+            AwaitableCompletionSource<Result<int, string>> bound,
+            System.Func<System.Exception, string> handler)
+        {
+            System.Func<int, Awaitable<int>> selector = _ => selected.Awaitable;
+            System.Func<int, Awaitable<Result<int, string>>> binder = _ => bound.Awaitable;
+            var receiver = new AwaitableCompletionSource<Result<int, string>>();
+            receiver.SetResult(Result<int, string>.Success(1));
+            switch (overload)
+            {
+                case 0: return Result<int, string>.Success(1).MapSafe(selector, handler);
+                case 1: return receiver.Awaitable.MapSafe(selector, handler);
+                case 2: return Result<int, string>.Success(1).BindSafe(binder, handler);
+                default: return receiver.Awaitable.BindSafe(binder, handler);
+            }
         }
 
         [UnityTest]

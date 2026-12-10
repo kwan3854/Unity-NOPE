@@ -18,6 +18,7 @@
     "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.Continuation_Awaitable_RunsOnTheThreadThatCompletesTheSource",
     "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.MaybeAlive_Awaitable_DestroyIsDeferredUntilNextFrame",
     "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.MaybeAlive_Awaitable_OffMainThreadMatchesUnityNullCheckWithoutSwitchingThreads",
+    "NOPE.Tests.Suite.UnitySmoke.AwaitableSmokeTests.SafeHandler_Awaitable_RunsOnTheKindOfThreadThatStartedTheCall",
     "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.Failures_Awaitable_ARefusedPortA404AndAnUndecodableBundle_AreConnectionProtocolAndDataProcessingErrors",
     "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.GetBytes_Awaitable_AnEmptyFileOrA204_IsAnEmptyArray",
     "NOPE.Tests.Suite.UnitySmoke.AwaitableWebRequestSmokeTests.GetText_Awaitable_AFileUrl_IsTheFilesText_AndJsonAfterAByteOrderMarkChainsWithFromJson",
