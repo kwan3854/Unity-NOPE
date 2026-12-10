@@ -97,8 +97,9 @@ def catalogue_source(folder):
 def catalogue_mismatches(source, expected):
     """How the registrations (catalogue_source) differ from baseline.json's catalogue: the ids, each mark, the #if
     symbols (the scenario's defines, and NOPE_SINCE_X_Y_Z for a `since`), and the order of the registrations within each
-    file, which is the catalogue's order (#183 review, Neon 3: a `since` scenario runs apart until step 5, so the report
-    sees its place in the catalogue only then)."""
+    file, which is the catalogue's order (#183 review, Neon 3), here without building anything. The order across files
+    (Scenarios.cs calls AddAsync between C1 and X1) is the report's to check: each verify file records its variant's
+    whole catalogue, the `since` scenarios that run apart included (#186, D2)."""
     out = []
     ids = [sid for sid, _ in source]
     if sorted(ids) != sorted(expected):
@@ -211,6 +212,8 @@ class Run:
         # The candidate's scenarios that it runs apart (`since`) have a verify process of their own and no mixed rows.
         apart = env.get("since_scenarios") or []
         for role, data in self.verify.items():
+            # The host records the variant's whole catalogue in its order (#186, D2): the rows' ids, unless a test sets it.
+            data = dict(data, catalogue=data.get("catalogue", list(dict.fromkeys(r["id"] for r in data["rows"]))))
             if role == "candidate" and apart:
                 self.dump("verify-candidate.json", dict(data, rows=[r for r in data["rows"] if r["id"] not in apart]))
                 self.dump(R.VERIFY_SINCE, dict(data, rows=[r for r in data["rows"] if r["id"] in apart]))
@@ -584,6 +587,29 @@ class FailClosedTests(unittest.TestCase):
         run = self.written()
         os.remove(run.path("verify-candidate.json"))
         self.assertCannotJudge(run, "no verify-candidate.json")
+
+    def test_a_verify_file_without_its_catalogue(self):
+        # #186, D2: the report compares each variant's whole catalogue with baseline.json's; the host records it.
+        for change, message in (
+                (lambda d: d.pop("catalogue"), "verify-baseline.json: 'catalogue' must list the variant's scenarios in "
+                                               "its order, each once: the file was not written by this suite's host"),
+                (lambda d: d.update(catalogue="S1.100,S4,A4,X1"), "verify-baseline.json: 'catalogue' must list"),
+                (lambda d: d.update(catalogue=["S1.100", "S4", "A4", "X1", "S4"]), "verify-baseline.json: 'catalogue' "
+                                                                                    "must list"),
+                (lambda d: d.update(catalogue=["S1.100", "S4", "X1"]), "verify-baseline.json, row 3 (A4): the process "
+                                                                        "ran A4, which its variant's catalogue does not "
+                                                                        "have")):
+            with self.subTest(message=message):
+                run = self.written()
+                run.edit("verify-baseline.json", change)
+                self.assertCannotJudge(run, message)
+        # The candidate's two verify processes run one variant: one catalogue.
+        run, config = since_run(self)
+        run.write()
+        run.edit(R.VERIFY_SINCE, lambda d: d.update(catalogue=["S1.100", "S4", "A4", "X1", "N1"]))
+        self.assertCannotJudge(run, "verify-candidate-since.json: 'catalogue' is [\"S1.100\", \"S4\", \"A4\", \"X1\", "
+                                    "\"N1\"], but verify-candidate.json's is [\"S1.100\", \"N1\", \"S4\", \"A4\", "
+                                    "\"X1\"]", config)
 
     def test_a_missing_isolated_file_when_the_mode_finished(self):
         run = Run(self)
@@ -1470,6 +1496,19 @@ class DynamicPgoTests(unittest.TestCase):
             R.analyse(run.dir, config)
         self.assertIn("verify-candidate-since.json: 'runtime' is", str(caught.exception))
 
+    def test_the_table_names_the_setting_of_its_times_and_of_its_bytes(self):
+        # #186 (Neon, the delta review of #183): environment.runtime.tiered_pgo said "0", verify's, for times measured
+        # with the default.
+        for passes, isolated, timed in ((3, None, "default"), (0, [iso_row("baseline", "S4", 10.0),
+                                                                   iso_row("candidate", "S4", 10.0)], "default"),
+                                        (0, None, None)):
+            with self.subTest(passes=passes, isolated=bool(isolated)):
+                run = Run(self, passes=passes)
+                run.isolated = isolated
+                e = analyse(self, run)["environment"]
+                self.assertEqual((e["runtime"]["tiered_pgo"], e["verify_tiered_pgo"]), (timed, "0"))
+                self.assertEqual(e["runtime"]["description"], ".NET 9.0.0")
+
 
 def since_run(test, kind="sync", zero=True, nbytes=0, aa=False, framework="net9.0", baseline_runs_it=False):
     """A run whose catalogue has N1, a scenario of API that arrives with v1.7.0 (`since`), after S1.100."""
@@ -1735,6 +1774,37 @@ class SinceTests(unittest.TestCase):
         run.edit("verify-candidate.json", lambda d: d["rows"].insert(1, dict(run.verify["candidate"]["rows"][1])))
         self.assertIn("the candidate variant's catalogue has N1 more than once", R.analyse(run.dir, config)["blocking"])
 
+    def test_its_place_in_the_catalogue_is_checked_before_step_5(self):
+        # #186, D2 (Opus, the delta review of #183): a scenario registered after A4 with `since` but listed after X1 in
+        # baseline.json. It runs apart, after the others, so the rows alone match baseline.json; the order the variant
+        # registers its scenarios in is what shows the mistake, on the pull request instead of at release step 5.
+        run, config = since_run(self)
+        run.write()
+        self.assertEqual(R.analyse(run.dir, config)["blocking"], [])
+        config["catalogue"]["N1"] = config["catalogue"].pop("N1")
+        self.assertEqual(R.validate_baseline(config), [])
+        self.assertEqual(R.analyse(run.dir, config)["blocking"], [
+            "the candidate variant registers its scenarios as S1.100, N1, S4, A4, X1, but baseline.json lists them as "
+            "S1.100, S4, A4, X1, N1: the catalogue lists them in the order of the registrations, the `since` scenarios "
+            "too (they run apart until the release has their API, then in their place)"])
+        # The Baseline variant leaves the `since` scenarios out; the rest is in baseline.json's order.
+        run, config = since_run(self)
+        run.verify["baseline"]["catalogue"] = ["S4", "S1.100", "A4", "X1"]
+        run.verify["baseline"]["rows"].sort(key=lambda r: run.verify["baseline"]["catalogue"].index(r["id"]))
+        self.assertTrue(any(x.startswith("the baseline variant's catalogue order differs from baseline.json's")
+                            for x in analyse(self, run, config)["blocking"]))
+        # Two scenarios that run apart, in another order than baseline.json's: judged as the order, not as the process.
+        run, config = since_run(self)
+        config["catalogue"] = {sid: (dict(e, since="v1.7.0") if sid == "S4" else e)
+                               for sid, e in config["catalogue"].items()}
+        run.env["since_scenarios"] = ["N1", "S4"]
+        rows = run.verify["candidate"]["rows"]
+        rows[1], rows[2] = rows[2], rows[1]
+        run.verify["baseline"]["rows"] = [r for r in run.verify["baseline"]["rows"] if r["id"] != "S4"]
+        b = analyse(self, run, config)["blocking"]
+        self.assertIn("the candidate variant's catalogue order differs from baseline.json's (mixed mode runs it in this "
+                      "order): S1.100, A4, X1, S4, N1", b)
+
     def test_the_variants_define_it_for_the_candidate_only(self):
         variants = os.path.join(R.SUITE, "Variants")
         with open(os.path.join(variants, "Variant.targets"), encoding="utf-8") as fh:
@@ -1754,9 +1824,19 @@ def nesting():
     return int(value) if value.isdigit() else 0
 
 
-def plain(mark):
-    """A scenario a test may change: sync, without `since` or defines, with the zero-allocation mark `mark`."""
-    return lambda e: e["kind"] == "sync" and e["zero_allocation"] is mark and "since" not in e and not e.get("defines")
+def plain(e):
+    """A scenario a test may change: sync, without `since` or defines, whatever its zero-allocation mark. A test sets the
+    mark it needs (ScratchSuite.mark): 1.7.0 marks scenarios zero-allocation one by one (#98, #99, #100, #102, #82), so a
+    test that looked for a scenario with a given mark failed on a valid file once two of S4, S5 and S6.params had the
+    mark (#186, D1)."""
+    return e["kind"] == "sync" and "since" not in e and not e.get("defines")
+
+
+def mark_code(mark):
+    """A zero-allocation mark as the C# sources spell it (Catalogue/Scenarios.cs)."""
+    if isinstance(mark, list):
+        return "ZeroAllocation.On({})".format(", ".join(json.dumps(fw) for fw in mark))
+    return "true" if mark else "false"
 
 
 class ScratchSuite(unittest.TestCase):
@@ -1764,9 +1844,12 @@ class ScratchSuite(unittest.TestCase):
     it. Its baseline.json is built structurally from the committed one: only the catalogue is kept (the copied C# sources
     must match it), at release v1.6.0 with empty lists. So no test here depends on the committed file's lists, release
     or text (#183 review, B1: a test that edited the committed text failed both required checks once any increase was
-    recorded). DEEPEST: the deepest nesting at which the class's tests run; each runs the self-test one level deeper."""
+    recorded). DEEPEST: the deepest nesting at which the class's tests run; each runs the self-test one level deeper.
+    MARKED: None keeps the committed catalogue's marks; true or false gives every scenario that mark in the scratch's
+    first commit, so a test sees a committed catalogue with every scenario marked, or none (Neon's review of #187)."""
 
     DEEPEST = 0
+    MARKED = None
 
     def setUp(self):
         if nesting() > self.DEEPEST:
@@ -1784,6 +1867,9 @@ class ScratchSuite(unittest.TestCase):
         self.sources = os.path.join(self.repo, suite, "Catalogue")
         scratch = {"release": "v1.6.0", "commit": COMMIT, "catalogue": self.load()["catalogue"]}
         scratch.update((key, []) for key in R.BASELINE_LISTS)
+        if self.MARKED is not None:
+            for sid in scratch["catalogue"]:
+                self.mark(scratch, sid, self.MARKED)
         self.save(scratch)
         self.git("init", "-q")
         self.git("switch", "-q", "-c", "develop")
@@ -1814,6 +1900,12 @@ class ScratchSuite(unittest.TestCase):
         found = [sid for sid, e in self.load()["catalogue"].items() if test(e)]
         self.assertGreaterEqual(len(found), count, "the catalogue lacks the scenarios this test changes")
         return found[:count]
+
+    def mark(self, config, sid, mark):
+        """Gives sid the zero-allocation mark `mark` in config's catalogue and in the C# sources, which the self-test
+        compares with it. The scratch's lists are empty, so any mark is valid there."""
+        config["catalogue"][sid]["zero_allocation"] = mark
+        self.registration(sid, lambda line, m: line[:m.start("mark")] + mark_code(mark) + line[m.end("mark"):])
 
     def registration(self, sid, change):
         """Replaces the C# line that registers sid with change(line, match of REGISTRATION)."""
@@ -1853,12 +1945,19 @@ class StaleBranchTests(ScratchSuite):
     must still pass both required checks; one that measures fails in check-baseline until the entry is re-pointed.
 
     It also runs one level down, in the self-test that ScratchSuite tests start: there its scratch is built from the
-    outer scratch's committed file (stale, or with every list filled), which is what B1 of the #183 review was about."""
+    outer scratch's committed file (stale, with every list filled, or with every scenario marked), which is what B1 of
+    the #183 review was about, and D1 of #186."""
 
     DEEPEST = 1
 
     def test_a_pr_branched_before_the_move_merges_after_it(self):
-        (sid,) = self.pick(1, plain(False))
+        (sid,) = self.pick(1, plain)
+        # 0. An increase is for a scenario that is not marked zero-allocation: develop unmarks it if it is marked.
+        config = self.load()
+        if config["catalogue"][sid]["zero_allocation"] is not False:
+            self.mark(config, sid, False)
+            self.save(config)
+            self.commit("develop: {} allocates".format(sid))
         # 1. A pull request, branched before the move, records an increase against the release it was measured with.
         self.git("switch", "-q", "-c", "pr")
         config = self.load()
@@ -1907,16 +2006,20 @@ class StaleBranchTests(ScratchSuite):
 
 class FilledBaselineTests(ScratchSuite):
     """#183 review, B1: the self-test step passes on a committed baseline.json with an entry in every list, a mark on
-    one framework and a scenario for new API (`since`). It runs the whole step, StaleBranchTests included."""
+    one framework and a scenario for new API (`since`). It runs the whole step, StaleBranchTests included. #186, D1: it
+    does so whatever the committed catalogue's marks are, every scenario marked included (the goal of 1.7.0).
+    EveryScenarioMarkedTests and NoScenarioMarkedTests run both tests on a committed catalogue with every scenario
+    marked and with none."""
 
-    def test_the_self_test_step_passes_with_every_list_filled(self):
+    def fill(self):
+        """Fills every list of the scratch's baseline.json, on four plain scenarios of its catalogue, and commits it. Each
+        gets the mark its entries need, in baseline.json and in the C# sources, which the self-test compares."""
         config = self.load()
-        marked, target = self.pick(2, plain(True))
-        since, increased = self.pick(2, plain(False))
-        # The C# sources say the same as the file: the self-test compares them.
-        config["catalogue"][marked]["zero_allocation"] = ["net9.0"]
-        self.registration(marked, lambda line, m: line[:m.start("mark")] + 'ZeroAllocation.On("net9.0")'
-                          + line[m.end("mark"):])
+        # target first: it keeps its mark, so one level down StaleBranchTests picks a scenario with a mark.
+        target, marked, since, increased = self.pick(4, plain)
+        self.mark(config, marked, ["net9.0"])  # zero on net9.0 only, with a ceiling on net8.0
+        self.mark(config, since, False)  # new API that allocates: it needs a ceiling
+        self.mark(config, increased, False)  # an increase is for a scenario that is not marked zero-allocation
         config["catalogue"][since]["since"] = "v1.7.0"
         self.registration(since, lambda line, m: "#if NOPE_SINCE_1_7_0\n" + line + "#endif\n")
         config["allocation_ceilings"] = [
@@ -1930,7 +2033,43 @@ class FilledBaselineTests(ScratchSuite):
         check = self.check_baseline()
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
         self.commit("every list filled")
+
+    def test_the_self_test_step_passes_with_every_list_filled(self):
+        self.fill()
         self.self_test()
+
+    def test_the_self_test_step_passes_with_every_scenario_marked(self):
+        # #186, D1: with S5 and S6.params marked, the test above found one unmarked plain scenario where it needed two, and
+        # failed on a valid file; with S4 marked as well, StaleBranchTests found none. Here every scenario is marked: the
+        # self-test step runs on that file (StaleBranchTests one level down), and the lists are filled on it. Only the
+        # scenarios not marked yet change, and a catalogue marked already is committed as it is: an empty commit fails
+        # (Neon's review of #187; EveryScenarioMarkedTests).
+        config = self.load()
+        unmarked = [sid for sid, e in config["catalogue"].items() if e["zero_allocation"] is not True]
+        for sid in unmarked:
+            self.mark(config, sid, True)
+        self.save(config)
+        check = self.check_baseline()
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        if unmarked:
+            self.commit("every scenario marked zero-allocation")
+        self.assertEqual(self.git("status", "--porcelain").stdout, "")
+        self.self_test()
+        self.fill()
+
+
+class EveryScenarioMarkedTests(FilledBaselineTests):
+    """FilledBaselineTests on a committed catalogue with every scenario marked already, the goal of 1.7.0. Neon's review
+    of #187: the test that marks every scenario then has nothing to commit, and its empty commit would fail both
+    required checks on every pull request."""
+
+    MARKED = True
+
+
+class NoScenarioMarkedTests(FilledBaselineTests):
+    """FilledBaselineTests on a committed catalogue with no scenario marked."""
+
+    MARKED = False
 
 
 if __name__ == "__main__":
