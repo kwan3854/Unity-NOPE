@@ -20,7 +20,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, TNew> selector)
         {
-            if (result._isSuccess)
+            if (result.IsSuccess)
             {
                 // A local copy, not the field itself, goes to the callback: .NET 9 on x64 compiles the field argument into slower code for a large struct value (#98, scenario S3).
                 TOriginal value = result._value;
@@ -36,7 +36,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, UniTask<TNew>> asyncSelector)
         {
-            if (!result._isSuccess)
+            if (!result.IsSuccess)
                 return new Result<TNew, E>(default, false, result._error);
 
             var newVal = await asyncSelector(result._value);
@@ -49,7 +49,7 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, TNew> selector)
         {
             var result = await asyncResult;
-            return result._isSuccess
+            return result.IsSuccess
                 ? new Result<TNew, E>(selector(result._value), true, default)
                 : new Result<TNew, E>(default, false, result._error);
         }
@@ -60,7 +60,7 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, UniTask<TNew>> asyncSelector)
         {
             var result = await asyncResult;
-            if (!result._isSuccess)
+            if (!result.IsSuccess)
                 return new Result<TNew, E>(default, false, result._error);
 
             var newVal = await asyncSelector(result._value);
@@ -74,7 +74,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, Awaitable<TNew>> asyncSelector)
         {
-            if (!result._isSuccess)
+            if (!result.IsSuccess)
                 return new Result<TNew, E>(default, false, result._error);
 
             var newVal = await asyncSelector(result._value);
@@ -87,7 +87,7 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, TNew> selector)
         {
             var result = await asyncResult;
-            return result._isSuccess
+            return result.IsSuccess
                 ? new Result<TNew, E>(selector(result._value), true, default)
                 : new Result<TNew, E>(default, false, result._error);
         }
@@ -98,7 +98,7 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, Awaitable<TNew>> asyncSelector)
         {
             var result = await asyncResult;
-            if (!result._isSuccess)
+            if (!result.IsSuccess)
                 return new Result<TNew, E>(default, false, result._error);
 
             var newVal = await asyncSelector(result._value);

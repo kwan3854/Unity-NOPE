@@ -22,7 +22,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Action<T> action)
         {
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 action(result._value);
             return result;
         }
@@ -36,7 +36,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Action action)
         {
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 action();
             return result;
         }
@@ -50,7 +50,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Func<T, UniTask> asyncAction)
         {
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 await asyncAction(result._value);
             return result;
         }
@@ -64,7 +64,7 @@ namespace NOPE.Runtime.Core.Result
             Action<T> action)
         {
             var result = await asyncResult;
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 action(result._value);
             return result;
         }
@@ -78,7 +78,7 @@ namespace NOPE.Runtime.Core.Result
             Func<T, UniTask> asyncAction)
         {
             var result = await asyncResult;
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 await asyncAction(result._value);
             return result;
         }
@@ -91,7 +91,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Func<UniTask> asyncAction)
         {
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 await asyncAction();
             return result;
         }
@@ -105,7 +105,7 @@ namespace NOPE.Runtime.Core.Result
             Action action)
         {
             var result = await asyncResult;
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 action();
             return result;
         }
@@ -119,7 +119,7 @@ namespace NOPE.Runtime.Core.Result
             Func<UniTask> asyncAction)
         {
             var result = await asyncResult;
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 await asyncAction();
             return result;
         }
@@ -134,7 +134,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Func<T, Awaitable> asyncAction)
         {
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 await asyncAction(result._value);
             return result;
         }
@@ -148,7 +148,7 @@ namespace NOPE.Runtime.Core.Result
             Action<T> action)
         {
             var result = await asyncResult;
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 action(result._value);
             return result;
         }
@@ -162,7 +162,7 @@ namespace NOPE.Runtime.Core.Result
             Func<T, Awaitable> asyncAction)
         {
             var result = await asyncResult;
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 await asyncAction(result._value);
             return result;
         }
@@ -175,7 +175,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Func<Awaitable> asyncAction)
         {
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 await asyncAction();
             return result;
         }
@@ -189,7 +189,7 @@ namespace NOPE.Runtime.Core.Result
             Action action)
         {
             var result = await asyncResult;
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 action();
             return result;
         }
@@ -203,7 +203,7 @@ namespace NOPE.Runtime.Core.Result
             Func<Awaitable> asyncAction)
         {
             var result = await asyncResult;
-            if (result._isSuccess)
+            if (result.IsSuccess)
                 await asyncAction();
             return result;
         }

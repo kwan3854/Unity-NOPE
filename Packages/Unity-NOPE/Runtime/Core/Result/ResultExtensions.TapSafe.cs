@@ -20,7 +20,7 @@ namespace NOPE.Runtime.Core.Result
         {
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     action(result._value);
                 return result;
             }
@@ -38,7 +38,7 @@ namespace NOPE.Runtime.Core.Result
         {
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     action();
                 return result;
             }
@@ -56,7 +56,7 @@ namespace NOPE.Runtime.Core.Result
         {
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     await asyncAction(result._value);
                 return result;
             }
@@ -74,7 +74,7 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     action(result._value);
                 return result;
             }
@@ -92,7 +92,7 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     await asyncAction(result._value);
                 return result;
             }
@@ -109,7 +109,7 @@ namespace NOPE.Runtime.Core.Result
         {
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     await asyncAction();
                 return result;
             }
@@ -127,7 +127,7 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     action();
                 return result;
             }
@@ -145,7 +145,7 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     await asyncAction();
                 return result;
             }
@@ -164,7 +164,7 @@ namespace NOPE.Runtime.Core.Result
         {
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     await asyncAction(result._value);
                 return result;
             }
@@ -182,7 +182,7 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     action(result._value);
                 return result;
             }
@@ -200,7 +200,7 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     await asyncAction(result._value);
                 return result;
             }
@@ -217,7 +217,7 @@ namespace NOPE.Runtime.Core.Result
         {
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     await asyncAction();
                 return result;
             }
@@ -235,7 +235,7 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     action();
                 return result;
             }
@@ -253,7 +253,7 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result._isSuccess)
+                if (result.IsSuccess)
                     await asyncAction();
                 return result;
             }

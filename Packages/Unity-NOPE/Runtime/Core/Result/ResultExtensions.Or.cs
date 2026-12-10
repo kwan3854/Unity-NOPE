@@ -17,7 +17,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Result<T, E> fallbackResult)
         {
-            return result._isSuccess ? result : fallbackResult;
+            return result.IsSuccess ? result : fallbackResult;
         }
 
 #if NOPE_UNITASK
@@ -41,7 +41,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             UniTask<Result<T, E>> asyncFallbackResult)
         {
-            return result._isSuccess ? result : await asyncFallbackResult;
+            return result.IsSuccess ? result : await asyncFallbackResult;
         }
 
         /// <summary>
@@ -52,7 +52,7 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<T, E>> asyncFallbackResult)
         {
             var result = await asyncResult;
-            return result._isSuccess ? result : await asyncFallbackResult;
+            return result.IsSuccess ? result : await asyncFallbackResult;
         }
 #endif
 
@@ -77,7 +77,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Awaitable<Result<T, E>> asyncFallbackResult)
         {
-            return result._isSuccess ? result : await asyncFallbackResult;
+            return result.IsSuccess ? result : await asyncFallbackResult;
         }
 
         /// <summary>
@@ -88,7 +88,7 @@ namespace NOPE.Runtime.Core.Result
             Awaitable<Result<T, E>> asyncFallbackResult)
         {
             var result = await asyncResult;
-            return result._isSuccess ? result : await asyncFallbackResult;
+            return result.IsSuccess ? result : await asyncFallbackResult;
         }
 #endif
     }

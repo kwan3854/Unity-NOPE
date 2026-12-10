@@ -21,7 +21,7 @@ namespace NOPE.Runtime.Core.Result
             for (int i = 0; i < results.Length; i++)
             {
                 var r = await results[i];
-                if (!r._isSuccess)
+                if (!r.IsSuccess)
                     return new Result<T[], E>(default, false, r._error);
                 values[i] = r._value;
             }
@@ -36,10 +36,10 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<T2, E>> r2)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<(T1, T2), E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<(T1, T2), E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<(T1, T2), E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<(T1, T2), E>(default, false, rr2._error);
 
             return new Result<(T1, T2), E>((rr1._value, rr2._value), true, default);
         }
@@ -53,13 +53,13 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<T3, E>> r3)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<(T1, T2, T3), E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<(T1, T2, T3), E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<(T1, T2, T3), E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<(T1, T2, T3), E>(default, false, rr2._error);
 
             var rr3 = await r3;
-            if (!rr3._isSuccess) return new Result<(T1, T2, T3), E>(default, false, rr3._error);
+            if (!rr3.IsSuccess) return new Result<(T1, T2, T3), E>(default, false, rr3._error);
 
             return new Result<(T1, T2, T3), E>((rr1._value, rr2._value, rr3._value), true, default);
         }
@@ -74,16 +74,16 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<T4, E>> r4)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr2._error);
 
             var rr3 = await r3;
-            if (!rr3._isSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr3._error);
+            if (!rr3.IsSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr3._error);
 
             var rr4 = await r4;
-            if (!rr4._isSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr4._error);
+            if (!rr4.IsSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr4._error);
 
             return new Result<(T1, T2, T3, T4), E>((rr1._value, rr2._value, rr3._value, rr4._value), true, default);
         }
@@ -99,19 +99,19 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<T5, E>> r5)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr2._error);
 
             var rr3 = await r3;
-            if (!rr3._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr3._error);
+            if (!rr3.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr3._error);
 
             var rr4 = await r4;
-            if (!rr4._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr4._error);
+            if (!rr4.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr4._error);
 
             var rr5 = await r5;
-            if (!rr5._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr5._error);
+            if (!rr5.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr5._error);
 
             return new Result<(T1, T2, T3, T4, T5), E>((rr1._value, rr2._value, rr3._value, rr4._value, rr5._value), true, default);
         }
@@ -125,7 +125,7 @@ namespace NOPE.Runtime.Core.Result
             for (int i = 0; i < results.Length; i++)
             {
                 var rr = await results[i];
-                if (!rr._isSuccess)
+                if (!rr.IsSuccess)
                     return new Result<Unit, E>(default, false, rr._error);
             }
             return new Result<Unit, E>(Unit.Value, true, default);
@@ -139,10 +139,10 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<T2, E>> r2)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<Unit, E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<Unit, E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<Unit, E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<Unit, E>(default, false, rr2._error);
 
             return new Result<Unit, E>(Unit.Value, true, default);
         }
@@ -156,13 +156,13 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<T3, E>> r3)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<Unit, E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<Unit, E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<Unit, E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<Unit, E>(default, false, rr2._error);
 
             var rr3 = await r3;
-            if (!rr3._isSuccess) return new Result<Unit, E>(default, false, rr3._error);
+            if (!rr3.IsSuccess) return new Result<Unit, E>(default, false, rr3._error);
 
             return new Result<Unit, E>(Unit.Value, true, default);
         }
@@ -177,16 +177,16 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<T4, E>> r4)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<Unit, E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<Unit, E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<Unit, E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<Unit, E>(default, false, rr2._error);
 
             var rr3 = await r3;
-            if (!rr3._isSuccess) return new Result<Unit, E>(default, false, rr3._error);
+            if (!rr3.IsSuccess) return new Result<Unit, E>(default, false, rr3._error);
 
             var rr4 = await r4;
-            if (!rr4._isSuccess) return new Result<Unit, E>(default, false, rr4._error);
+            if (!rr4.IsSuccess) return new Result<Unit, E>(default, false, rr4._error);
 
             return new Result<Unit, E>(Unit.Value, true, default);
         }
@@ -202,19 +202,19 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<T5, E>> r5)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<Unit, E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<Unit, E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<Unit, E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<Unit, E>(default, false, rr2._error);
 
             var rr3 = await r3;
-            if (!rr3._isSuccess) return new Result<Unit, E>(default, false, rr3._error);
+            if (!rr3.IsSuccess) return new Result<Unit, E>(default, false, rr3._error);
 
             var rr4 = await r4;
-            if (!rr4._isSuccess) return new Result<Unit, E>(default, false, rr4._error);
+            if (!rr4.IsSuccess) return new Result<Unit, E>(default, false, rr4._error);
 
             var rr5 = await r5;
-            if (!rr5._isSuccess) return new Result<Unit, E>(default, false, rr5._error);
+            if (!rr5.IsSuccess) return new Result<Unit, E>(default, false, rr5._error);
 
             return new Result<Unit, E>(Unit.Value, true, default);
         }
@@ -231,7 +231,7 @@ namespace NOPE.Runtime.Core.Result
             for (int i = 0; i < results.Length; i++)
             {
                 var rr = await results[i];
-                if (!rr._isSuccess)
+                if (!rr.IsSuccess)
                     return new Result<T[], E>(default, false, rr._error);
                 values[i] = rr._value;
             }
@@ -246,10 +246,10 @@ namespace NOPE.Runtime.Core.Result
             Awaitable<Result<T2, E>> r2)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<(T1, T2), E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<(T1, T2), E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<(T1, T2), E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<(T1, T2), E>(default, false, rr2._error);
 
             return new Result<(T1, T2), E>((rr1._value, rr2._value), true, default);
         }
@@ -263,13 +263,13 @@ namespace NOPE.Runtime.Core.Result
             Awaitable<Result<T3, E>> r3)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<(T1, T2, T3), E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<(T1, T2, T3), E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<(T1, T2, T3), E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<(T1, T2, T3), E>(default, false, rr2._error);
 
             var rr3 = await r3;
-            if (!rr3._isSuccess) return new Result<(T1, T2, T3), E>(default, false, rr3._error);
+            if (!rr3.IsSuccess) return new Result<(T1, T2, T3), E>(default, false, rr3._error);
 
             return new Result<(T1, T2, T3), E>((rr1._value, rr2._value, rr3._value), true, default);
         }
@@ -284,16 +284,16 @@ namespace NOPE.Runtime.Core.Result
             Awaitable<Result<T4, E>> r4)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr2._error);
 
             var rr3 = await r3;
-            if (!rr3._isSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr3._error);
+            if (!rr3.IsSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr3._error);
 
             var rr4 = await r4;
-            if (!rr4._isSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr4._error);
+            if (!rr4.IsSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr4._error);
 
             return new Result<(T1, T2, T3, T4), E>((rr1._value, rr2._value, rr3._value, rr4._value), true, default);
         }
@@ -309,19 +309,19 @@ namespace NOPE.Runtime.Core.Result
             Awaitable<Result<T5, E>> r5)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr2._error);
 
             var rr3 = await r3;
-            if (!rr3._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr3._error);
+            if (!rr3.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr3._error);
 
             var rr4 = await r4;
-            if (!rr4._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr4._error);
+            if (!rr4.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr4._error);
 
             var rr5 = await r5;
-            if (!rr5._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr5._error);
+            if (!rr5.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr5._error);
 
             return new Result<(T1, T2, T3, T4, T5), E>((rr1._value, rr2._value, rr3._value, rr4._value, rr5._value), true, default);
         }
@@ -335,7 +335,7 @@ namespace NOPE.Runtime.Core.Result
             for (int i = 0; i < results.Length; i++)
             {
                 var rr = await results[i];
-                if (!rr._isSuccess)
+                if (!rr.IsSuccess)
                     return new Result<Unit, E>(default, false, rr._error);
             }
             return new Result<Unit, E>(Unit.Value, true, default);
@@ -349,10 +349,10 @@ namespace NOPE.Runtime.Core.Result
             Awaitable<Result<T2, E>> r2)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<Unit, E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<Unit, E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<Unit, E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<Unit, E>(default, false, rr2._error);
 
             return new Result<Unit, E>(Unit.Value, true, default);
         }
@@ -366,13 +366,13 @@ namespace NOPE.Runtime.Core.Result
             Awaitable<Result<T3, E>> r3)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<Unit, E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<Unit, E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<Unit, E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<Unit, E>(default, false, rr2._error);
 
             var rr3 = await r3;
-            if (!rr3._isSuccess) return new Result<Unit, E>(default, false, rr3._error);
+            if (!rr3.IsSuccess) return new Result<Unit, E>(default, false, rr3._error);
 
             return new Result<Unit, E>(Unit.Value, true, default);
         }
@@ -387,16 +387,16 @@ namespace NOPE.Runtime.Core.Result
             Awaitable<Result<T4, E>> r4)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<Unit, E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<Unit, E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<Unit, E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<Unit, E>(default, false, rr2._error);
 
             var rr3 = await r3;
-            if (!rr3._isSuccess) return new Result<Unit, E>(default, false, rr3._error);
+            if (!rr3.IsSuccess) return new Result<Unit, E>(default, false, rr3._error);
 
             var rr4 = await r4;
-            if (!rr4._isSuccess) return new Result<Unit, E>(default, false, rr4._error);
+            if (!rr4.IsSuccess) return new Result<Unit, E>(default, false, rr4._error);
 
             return new Result<Unit, E>(Unit.Value, true, default);
         }
@@ -412,19 +412,19 @@ namespace NOPE.Runtime.Core.Result
             Awaitable<Result<T5, E>> r5)
         {
             var rr1 = await r1;
-            if (!rr1._isSuccess) return new Result<Unit, E>(default, false, rr1._error);
+            if (!rr1.IsSuccess) return new Result<Unit, E>(default, false, rr1._error);
 
             var rr2 = await r2;
-            if (!rr2._isSuccess) return new Result<Unit, E>(default, false, rr2._error);
+            if (!rr2.IsSuccess) return new Result<Unit, E>(default, false, rr2._error);
 
             var rr3 = await r3;
-            if (!rr3._isSuccess) return new Result<Unit, E>(default, false, rr3._error);
+            if (!rr3.IsSuccess) return new Result<Unit, E>(default, false, rr3._error);
 
             var rr4 = await r4;
-            if (!rr4._isSuccess) return new Result<Unit, E>(default, false, rr4._error);
+            if (!rr4.IsSuccess) return new Result<Unit, E>(default, false, rr4._error);
 
             var rr5 = await r5;
-            if (!rr5._isSuccess) return new Result<Unit, E>(default, false, rr5._error);
+            if (!rr5.IsSuccess) return new Result<Unit, E>(default, false, rr5._error);
 
             return new Result<Unit, E>(Unit.Value, true, default);
         }

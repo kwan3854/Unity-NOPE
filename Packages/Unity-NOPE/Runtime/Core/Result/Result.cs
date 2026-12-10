@@ -11,32 +11,35 @@ namespace NOPE.Runtime.Core.Result
     public readonly struct Result<T, E> : IEquatable<Result<T, E>>
     {
         // Declared value, state, error: Mono and IL2CPP lay a struct out in declaration order, and the bool then
-        // fills the padding after a small value (Result<int, string> is 16 bytes, not 24). The package's own
-        // methods read these fields directly; the public Value and Error check the state (#98).
+        // fills the padding after a small value (Result<int, string> is 16 bytes, not 24). The compiler emits the
+        // backing field of IsSuccess where the property is declared, so the state sits between the other two and
+        // keeps the field name it had in 1.6.0, <IsSuccess>k__BackingField; a serializer that stores fields by
+        // name still reads old data. The package's own methods read _value and _error directly; the public
+        // Value and Error check the state (#98).
         internal readonly T _value;
-        internal readonly bool _isSuccess;
+
+        /// <summary>Whether this result represents a successful outcome.</summary>
+        public bool IsSuccess
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get;
+        }
+
         internal readonly E _error;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal Result(T value, bool isSuccess, E error)
         {
             _value = value;
-            _isSuccess = isSuccess;
+            IsSuccess = isSuccess;
             _error = error;
-        }
-
-        /// <summary>Whether this result represents a successful outcome.</summary>
-        public bool IsSuccess
-        {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => _isSuccess;
         }
 
         /// <summary>Whether this result represents a failed outcome.</summary>
         public bool IsFailure
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => !_isSuccess;
+            get => !IsSuccess;
         }
 
         /// <summary>
@@ -47,7 +50,7 @@ namespace NOPE.Runtime.Core.Result
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get
             {
-                if (!_isSuccess) ThrowHelper.ValueOfAFailedResult();
+                if (!IsSuccess) ThrowHelper.ValueOfAFailedResult();
                 return _value;
             }
         }
@@ -60,7 +63,7 @@ namespace NOPE.Runtime.Core.Result
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get
             {
-                if (_isSuccess) ThrowHelper.ErrorOfASuccessfulResult();
+                if (IsSuccess) ThrowHelper.ErrorOfASuccessfulResult();
                 return _error;
             }
         }

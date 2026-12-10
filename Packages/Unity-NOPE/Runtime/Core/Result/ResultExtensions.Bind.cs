@@ -22,7 +22,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, Result<TNew, E>> binder)
         {
-            if (result._isSuccess)
+            if (result.IsSuccess)
             {
                 // A local copy, not the field itself, goes to the callback: .NET 9 on x64 compiles the field argument into slower code for a large struct value (#98, scenario S3).
                 TOriginal value = result._value;
@@ -40,7 +40,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
         {
-            return result._isSuccess
+            return result.IsSuccess
                 ? await asyncBinder(result._value)
                 : new Result<TNew, E>(default, false, result._error);
         }
@@ -53,7 +53,7 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, Result<TNew, E>> binder)
         {
             var result = await asyncResult;
-            return result._isSuccess
+            return result.IsSuccess
                 ? binder(result._value)
                 : new Result<TNew, E>(default, false, result._error);
         }
@@ -66,7 +66,7 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
         {
             var result = await asyncResult;
-            return result._isSuccess
+            return result.IsSuccess
                 ? await asyncBinder(result._value)
                 : new Result<TNew, E>(default, false, result._error);
         }
@@ -80,7 +80,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, Awaitable<Result<TNew, E>>> asyncBinder)
         {
-            return result._isSuccess
+            return result.IsSuccess
                 ? await asyncBinder(result._value)
                 : new Result<TNew, E>(default, false, result._error);
         }
@@ -93,7 +93,7 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, Result<TNew, E>> binder)
         {
             var result = await asyncResult;
-            return result._isSuccess
+            return result.IsSuccess
                 ? binder(result._value)
                 : new Result<TNew, E>(default, false, result._error);
         }
@@ -106,7 +106,7 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, Awaitable<Result<TNew, E>>> asyncBinder)
         {
             var result = await asyncResult;
-            return result._isSuccess
+            return result.IsSuccess
                 ? await asyncBinder(result._value)
                 : new Result<TNew, E>(default, false, result._error);
         }

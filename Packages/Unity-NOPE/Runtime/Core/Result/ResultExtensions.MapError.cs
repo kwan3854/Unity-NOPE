@@ -21,7 +21,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E1> result,
             Func<E1, E2> errorSelector)
         {
-            if (!result._isSuccess)
+            if (!result.IsSuccess)
             {
                 var newErr = errorSelector(result._error);
                 return new Result<T, E2>(default, false, newErr);
@@ -38,7 +38,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E1> result,
             Func<E1, UniTask<E2>> errorSelectorAsync)
         {
-            if (!result._isSuccess)
+            if (!result.IsSuccess)
             {
                 var newErr = await errorSelectorAsync(result._error);
                 return new Result<T, E2>(default, false, newErr);
@@ -54,7 +54,7 @@ namespace NOPE.Runtime.Core.Result
             Func<E1, E2> errorSelector)
         {
             var r = await asyncResult;
-            if (!r._isSuccess)
+            if (!r.IsSuccess)
             {
                 var newErr = errorSelector(r._error);
                 return new Result<T, E2>(default, false, newErr);
@@ -70,7 +70,7 @@ namespace NOPE.Runtime.Core.Result
             Func<E1, UniTask<E2>> errorSelectorAsync)
         {
             var r = await asyncResult;
-            if (!r._isSuccess)
+            if (!r.IsSuccess)
             {
                 var newErr = await errorSelectorAsync(r._error);
                 return new Result<T, E2>(default, false, newErr);
@@ -87,7 +87,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E1> result,
             Func<E1, Awaitable<E2>> errorSelectorAwaitable)
         {
-            if (!result._isSuccess)
+            if (!result.IsSuccess)
             {
                 var newErr = await errorSelectorAwaitable(result._error);
                 return new Result<T, E2>(default, false, newErr);
@@ -103,7 +103,7 @@ namespace NOPE.Runtime.Core.Result
             Func<E1, E2> errorSelector)
         {
             var r = await asyncResult;
-            if (!r._isSuccess)
+            if (!r.IsSuccess)
             {
                 var newErr = errorSelector(r._error);
                 return new Result<T, E2>(default, false, newErr);
@@ -119,7 +119,7 @@ namespace NOPE.Runtime.Core.Result
             Func<E1, Awaitable<E2>> errorSelectorAwaitable)
         {
             var r = await asyncResult;
-            if (!r._isSuccess)
+            if (!r.IsSuccess)
             {
                 var newErr = await errorSelectorAwaitable(r._error);
                 return new Result<T, E2>(default, false, newErr);

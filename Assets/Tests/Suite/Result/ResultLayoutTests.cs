@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection;
 using NOPE.Runtime.Core;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
@@ -11,11 +13,12 @@ namespace NOPE.Tests.Suite.Results
 {
     /// <summary>
     /// The in-memory layout of Result&lt;T, E&gt; (#98, findings P-1 and P-2 of docs/design/01-runtime-performance.md).
-    /// The fields are declared value, state, error, so the state packs next to a small value on Mono and IL2CPP, and
-    /// the package's own methods read the fields directly. These tests run every shape whose layout the order changes
-    /// through the factories, the conversions and the combinators, with payloads that are not default values, so a
-    /// field read in the wrong state, or a payload that lands in the wrong field, shows. The size itself is asserted
-    /// where a runtime lays the struct out by declaration order (Unity's Mono and IL2CPP).
+    /// The fields are declared value, state, error, so the state packs next to a small value on Mono and IL2CPP; the
+    /// state is still the backing field of the auto-property IsSuccess, with the name it had in 1.6.0. These tests
+    /// run every shape whose layout the order changes through the factories, the conversions and the combinators,
+    /// with payloads that are not default values, so a field read in the wrong state, or a payload that lands in the
+    /// wrong field, shows. The field names are asserted by reflection; the size is asserted where a runtime lays the
+    /// struct out by declaration order (Unity's Mono and IL2CPP, and on .NET a struct without references).
     /// </summary>
     public sealed class ResultLayoutTests
     {
@@ -179,6 +182,63 @@ namespace NOPE.Tests.Suite.Results
         }
 
         [Test]
+        public void Result_BoolPayloads_KeepTheStateApartFromThePayload()
+        {
+            // A bool payload next to the bool state: Success(false) is a success, Failure(true) is a failure.
+            Assert.That(Result<bool, string>.Success(false).IsSuccess, Is.True, "Result<bool, string>.Success(false)");
+            Assert.That(Result<bool, string>.Success(false).Value, Is.False, "Result<bool, string>.Success(false).Value");
+            Assert.That(Result<bool, string>.Success(true).IsSuccess, Is.True, "Result<bool, string>.Success(true)");
+            Assert.That(Result<string, bool>.Failure(true).IsSuccess, Is.False, "Result<string, bool>.Failure(true)");
+            Assert.That(Result<string, bool>.Failure(true).Error, Is.True, "Result<string, bool>.Failure(true).Error");
+            Assert.That(Result<string, bool>.Failure(false).IsSuccess, Is.False, "Result<string, bool>.Failure(false)");
+
+            AssertShape(false, "e1", true, "e2", "Result<bool, string> holding false");
+            AssertShape(true, "e1", false, "e2", "Result<bool, string> holding true");
+            AssertShape("v1", true, "v2", false, "Result<string, bool> failing with true");
+            AssertShape("v1", false, "v2", true, "Result<string, bool> failing with false");
+            AssertShape(false, true, true, false, "Result<bool, bool>");
+        }
+
+        [Test]
+        public void Result_SameTypeForValueAndError_KeepsStateAndPayload()
+        {
+            // T and E are one type. AssertShape is generic, so its implicit conversions still bind to the operator
+            // from T and the operator from E; the state alone tells a success from a failure.
+            AssertShape("v1", "e1", "v2", "e2", "Result<string, string>");
+            AssertShape(1, 2, 3, 4, "Result<int, int>");
+
+            var ok = Result<string, string>.Success("v1");
+            var err = Result<string, string>.Failure("v1");
+            Assert.That(ok.Equals(err), Is.False, "a success does not equal a failure with the same payload");
+            Assert.That(ok.Match(v => "ok " + v, e => "err " + e), Is.EqualTo("ok v1"));
+            Assert.That(err.Match(v => "ok " + v, e => "err " + e), Is.EqualTo("err v1"));
+            Assert.That(ok.Bind(v => Result<string, string>.Failure(v + "!")).Error, Is.EqualTo("v1!"));
+            Assert.That(err.OrElse(() => Result<string, string>.Success("v2")).Value, Is.EqualTo("v2"));
+            Assert.That(Result.CombineValues(ok, err).Error, Is.EqualTo("v1"), "CombineValues, the failure");
+        }
+
+        [Test]
+        public void Result_Fields_AreValueStateError_AndTheStateKeepsItsName()
+        {
+            // 1.6.0 stored the state in the backing field of the auto-property IsSuccess. A serializer that stores
+            // fields by name (Odin with private fields, a reflection serializer) wrote it as <IsSuccess>k__BackingField,
+            // so the state keeps that field; the compiler emits it where the property is declared, between the value
+            // and the error (#98).
+            var expected = new[] { "_value", "<IsSuccess>k__BackingField", "_error" };
+            var types = new[] { typeof(Result<,>), typeof(Result<int, string>), typeof(Result<Hit, Code>) };
+            foreach (var type in types)
+            {
+                var names = new List<string>();
+                foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                {
+                    names.Add(field.Name);
+                }
+
+                Assert.That(names, Is.EqualTo(expected), type.ToString());
+            }
+        }
+
+        [Test]
         public void Maybe_LargeStructAndReferencePayloads_KeepStateAndPayload()
         {
             var hit = Hit.Of(41);
@@ -228,6 +288,23 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(UnsafeUtility.SizeOf<Result<Name, Code>>(), Is.EqualTo(16), "Result<class, enum>");
             Assert.That(UnsafeUtility.SizeOf<Result<Name, string>>(), Is.EqualTo(24), "Result<class, string>");
             Assert.That(UnsafeUtility.SizeOf<Result<Hit, Code>>(), Is.EqualTo(56), "Result<48-byte struct, enum>");
+        }
+#else
+        [Test]
+        public void Result_SizeOnDotNet_PinsTheOrderValueStateError()
+        {
+            // CoreCLR lays out a struct without references in declaration order (one with references automatically),
+            // so these shapes pin the order: with the state after the error, each one is larger.
+            Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Result<byte, int>>(), Is.EqualTo(8), "Result<byte, int> (12 with the state last)");
+            Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Result<short, int>>(), Is.EqualTo(8), "Result<short, int> (12 with the state last)");
+            Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Result<Unit, int>>(), Is.EqualTo(8), "Result<Unit, int> (12 with the state last)");
+            Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Result<byte, long>>(), Is.EqualTo(16), "Result<byte, long> (24 with the state last)");
+
+            // Shapes the order does not change: no shape grows.
+            Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Result<int, short>>(), Is.EqualTo(8), "Result<int, short> (8 in either order)");
+            Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Result<int, Code>>(), Is.EqualTo(12), "Result<int, enum>");
+            Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Result<Hit, Code>>(), Is.EqualTo(56), "Result<48-byte struct, enum>");
+            Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Result<int, string>>(), Is.EqualTo(16), "Result<int, string> (laid out automatically)");
         }
 #endif
     }
