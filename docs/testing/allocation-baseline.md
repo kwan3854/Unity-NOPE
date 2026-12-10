@@ -85,7 +85,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Synchronous API
 
-84 members, 182 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
+84 members, 183 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -189,8 +189,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.Combine(Result<Unit, E>[])` | all success, an existing array | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.Combine(Result<Unit, E>[])` | a failure, an existing array | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.Combine(Result<Unit, E>[])` | all success, six arguments | 120 | 120 | 176 | 176 | 120 | 176 | six arguments: the compiler allocates the params array at the call |
-| `Result.CombineValues(Result<T, E>[])` | all success, an existing array | 88 | 88 | 156 | 92 | 88 | 132 | the array of the values, built with LINQ (#100) |
+| `Result.CombineValues(Result<T, E>[])` | all success, an existing array | 40 | 40 | 156 | 92 | 88 | 132 | the array of the values, which the signature requires (#100) |
 | `Result.CombineValues(Result<T, E>[])` | a failure, an existing array | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Result.CombineValues(Result<T, E>[])` | empty, an existing array | 0 | 0 | – | – | – | – | |
 | `Result.CombineValues(Result<T1, E>, Result<T2, E>)` | all success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.CombineValues(Result<T1, E>, Result<T2, E>)` | a failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.CombineValues(Result<T1, E>, Result<T2, E>, Result<T3, E>)` | all success | 0 | 0 | 0 | 0 | 0 | 0 | |

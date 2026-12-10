@@ -76,6 +76,15 @@
       mutants or lines from both sides of a ratio, so the ratio of baseline.json could rise while a survivor
       is hidden (#133 reviews).
 
+  check_suite_sources.py linq [--root DIR]
+      #100: no source of Packages/Unity-NOPE/Runtime uses System.Linq. LINQ allocates an iterator and a buffer
+      and calls a delegate for every element, in code that every player runs (docs/design/01-runtime-performance.md,
+      P-6). The gate fails on the name Linq anywhere in the code: a using directive (using static and an alias
+      too), a qualified name (System.Linq.Enumerable.ToArray(x), global::System.Linq), `Linq.Enumerable` inside
+      namespace System. Without one of those, no LINQ method or query expression compiles in C# 9 (no global
+      using). Comments and string literals are not code; code in an interpolation hole is. A source the reader
+      cannot read (a \\u escape in a name, say) fails, as in the gates above. There is no list of exceptions.
+
   check_suite_sources.py meta [--root DIR]
       Gate 14: every file and folder under Assets/Tests that git tracks has a .meta next to it, and every
       .meta belongs to a tracked file or folder. Names Unity ignores (a leading '.', a trailing '~') need none.
@@ -884,6 +893,32 @@ def check_exclusions(root, repo, offline, state=issue_state):
     return problems, report
 
 
+# --- #100: no System.Linq in the runtime ----------------------------------------------------------------
+
+def linq_sites(text):
+    """The lines of every use of the name Linq in the code (comments and string literals left out, interpolation holes
+    read). Raises CsSyntaxError."""
+    tokens, lexer = cs_source.lex(text)
+    return [lexer.line(tok.start) for tok in cs_source.all_tokens(tokens) if tok.kind == "ident" and tok.text == "Linq"]
+
+
+def check_linq(root):
+    sources = [rel for rel in git_files(root, [RUNTIME_DIR]) if rel.endswith(".cs")]
+    if not sources:
+        return [nothing_to_check([RUNTIME_DIR])], []
+    problems = []
+    for rel in sources:
+        try:
+            lines = linq_sites(read(root, rel))
+        except cs_source.CsSyntaxError as e:
+            problems.append(unreadable(rel, e))
+            continue
+        for line in lines:
+            problems.append("{}:{}: System.Linq in the runtime (#100). LINQ allocates an iterator and a buffer and calls a "
+                            "delegate for every element, on every player; write the loop instead".format(rel, line))
+    return problems, ["{} runtime sources checked".format(len(sources))]
+
+
 # --- gate 14 --------------------------------------------------------------------------------------------
 
 def unity_ignores(name):
@@ -931,7 +966,7 @@ def finish(gate, problems, report):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("gate", choices=("shape", "skips", "exclusions", "meta"))
+    p.add_argument("gate", choices=("shape", "skips", "exclusions", "linq", "meta"))
     p.add_argument("--root", default=".", help="the repository root (default: the current directory)")
     p.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "kwan3854/Unity-NOPE"))
     p.add_argument("--offline", action="store_true", help="skips, exclusions: do not ask GitHub whether the issues are open")
@@ -955,6 +990,9 @@ def main(argv=None):
         except RuntimeError as e:
             return finish("Gates 2 to 4 (exclusions)", [str(e)], [])
         return finish("Gates 2 to 4 (exclusions)", problems, report)
+    if args.gate == "linq":
+        problems, report = check_linq(root)
+        return finish("No System.Linq in the runtime (#100)", problems, report)
     problems, report = check_meta(root)
     return finish("Gate 14 (.meta files)", problems, report)
 

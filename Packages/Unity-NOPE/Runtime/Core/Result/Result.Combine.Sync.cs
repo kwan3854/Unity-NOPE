@@ -1,8 +1,4 @@
-using System.Linq;
-
-#if NOPE_UNITASK
-using Cysharp.Threading.Tasks;
-#endif
+using System;
 
 #if NOPE_AWAITABLE
 // using NOPE.Runtime.Core.Awaitable;
@@ -79,14 +75,23 @@ namespace NOPE.Runtime.Core.Result
         public static Result<T[], E> CombineValues<T, E>(
             params Result<T, E>[] results)
         {
-            foreach (var result in results)
+            // Two passes and no LINQ (#100): the first failure wins, then the values are copied in order.
+            for (var i = 0; i < results.Length; i++)
             {
-                if (result.IsFailure)
-                    return result.Error;
+                if (!results[i]._isSuccess)
+                    return new Result<T[], E>(default, false, results[i]._error);
             }
 
-            var values = results.Select(r => r.Value).ToArray();
-            return values;
+            if (results.Length == 0)
+                return new Result<T[], E>(Array.Empty<T>(), true, default);
+
+            var values = new T[results.Length];
+            for (var i = 0; i < results.Length; i++)
+            {
+                values[i] = results[i]._value;
+            }
+
+            return new Result<T[], E>(values, true, default);
         }
 
         /// <summary>

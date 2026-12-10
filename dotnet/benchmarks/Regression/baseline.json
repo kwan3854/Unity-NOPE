@@ -23,7 +23,9 @@
     "A4": {"kind": "async", "ops": 1000, "zero_allocation": false, "defines": ["NOPE_UNITASK"]},
     "X1": {"kind": "exceptional", "ops": 100, "zero_allocation": false}
   },
-  "allocation_ceilings": [],
+  "allocation_ceilings": [
+    {"scenario": "S6.params", "against": "v1.6.0", "bytes_per_op": 139.344, "issue": 100}
+  ],
   "allocation_increases": [],
   "declared": []
 }

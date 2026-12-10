@@ -1096,6 +1096,54 @@ class ExclusionTests(Repo):
         self.assertIn("the gate cannot read this file", problems[0])
 
 
+class LinqTests(Repo):
+    RUNTIME = "Packages/Unity-NOPE/Runtime/Core/Result/Combine.cs"
+
+    def linq(self, code):
+        self.add(self.RUNTIME, code, meta=False)
+        return c.check_linq(self.root)[0]
+
+    def test_a_runtime_without_linq_passes_and_so_do_comments_and_strings(self):
+        self.assertEqual(self.linq('using System;\n// no System.Linq here (#100)\n/* using System.Linq; */\n'
+                                   'namespace N\n{\n    public static class M\n    {\n'
+                                   '        static string S = "System.Linq";\n        static string T = @"using System.Linq;";\n'
+                                   '        static int[] Values(int[] a) { var v = new int[a.Length]; for (var i = 0; i < a.Length; i++) { v[i] = a[i]; } return v; }\n'
+                                   '    }\n}\n'), [])
+
+    # The code #100 removed: CombineValues(params) ended with results.Select(r => r.Value).ToArray().
+    def test_every_way_of_naming_linq_fails(self):
+        for code in ("using System.Linq;\nnamespace N { }",
+                     "using static System.Linq.Enumerable;\nnamespace N { }",
+                     "using E = System.Linq.Enumerable;\nnamespace N { }",
+                     "using   System .\n  Linq ;\nnamespace N { }",
+                     "using @System.@Linq;\nnamespace N { }",
+                     "#if NOPE_UNITASK\nusing System.Linq;\n#endif\nnamespace N { }",
+                     "namespace N { static class M { static int[] F(int[] a) => System.Linq.Enumerable.ToArray(a); } }",
+                     "namespace N { static class M { static int[] F(int[] a) => global::System.Linq.Enumerable.ToArray(a); } }",
+                     "namespace System.X { static class M { static int[] F(int[] a) => Linq.Enumerable.ToArray(a); } }",
+                     "namespace N { static class M { static string F(int[] a) => $\"{System.Linq.Enumerable.Count(a)}\"; } }"):
+            with self.subTest(code=code):
+                problems = self.linq(code)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("Combine.cs:", problems[0])
+                self.assertIn("System.Linq in the runtime (#100)", problems[0])
+        problems = self.linq("using System.Linq;\nnamespace N\n{\n    using System.Linq;\n}\n")
+        self.assertEqual([p.split(" ", 1)[0] for p in problems],
+                         ["Packages/Unity-NOPE/Runtime/Core/Result/Combine.cs:1:", "Packages/Unity-NOPE/Runtime/Core/Result/Combine.cs:4:"])
+
+    def test_only_the_runtime_is_checked(self):
+        self.add("Packages/Unity-NOPE/Runtime/Core/Unit.cs", "namespace N { }", meta=False)
+        self.add("Assets/Tests/Suite/Combine/T.cs", "using System.Linq;", meta=False)
+        self.add("Packages/Unity-NOPE/Editor/E.cs", "using System.Linq;", meta=False)
+        self.assertEqual(c.check_linq(self.root)[0], [])
+
+    def test_an_unreadable_runtime_file_or_no_runtime_fails(self):
+        self.assertIn("the gate checked nothing", c.check_linq(self.root)[0][0])
+        problems = self.linq("namespace N { static class M { static int F() => System.Li\\u006eq.Enumerable.Count(new int[0]); } }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate cannot read this file", problems[0])
+
+
 class MetaTests(Repo):
     def meta(self):
         return c.check_meta(self.root)[0]
@@ -1149,11 +1197,15 @@ class CommandLineTests(Repo):
             self.assertEqual(c.main(["shape", "--root", self.root]), 0)
             self.assertEqual(c.main(["meta", "--root", self.root]), 0)
             self.assertEqual(c.main(["skips", "--root", self.root, "--offline"]), 0)
+            self.add("Packages/Unity-NOPE/Runtime/Core/Unit.cs", "namespace N { }", meta=False)
+            self.assertEqual(c.main(["linq", "--root", self.root]), 0)
             self.add("Assets/Tests/Suite/B.cs", SOURCE.format(body="[Test, Ignore(\"later\")]\npublic async Task Y() { }"),
                      meta=False)
+            self.add("Packages/Unity-NOPE/Runtime/Core/Unit.cs", "using System.Linq;\nnamespace N { }", meta=False)
             self.assertEqual(c.main(["shape", "--root", self.root]), 1)
             self.assertEqual(c.main(["meta", "--root", self.root]), 1)
             self.assertEqual(c.main(["skips", "--root", self.root, "--offline"]), 1)
+            self.assertEqual(c.main(["linq", "--root", self.root]), 1)
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
             c.main(["nonsense"])
         self.assertEqual(e.exception.code, 2)
