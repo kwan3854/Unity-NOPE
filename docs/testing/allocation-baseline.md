@@ -85,7 +85,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Synchronous API
 
-88 members, 197 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
+88 members, 199 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -96,6 +96,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Maybe<T>.Equals(object)` | a boxed Maybe | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(object)` | another type | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(object)` | null | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Maybe<T>.Equals(object)` | Maybe<Unit>, a boxed Maybe | 0 | 0 | – | – | – | – | |
 | `Maybe<T>.From(T)` | a value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.From(T)` | a null reference | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.FromAlive(T)` | a value | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -119,6 +120,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Maybe<T>.op_Implicit(T)` | a value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)` | different | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)` | Maybe<Unit>, equal | 0 | 0 | – | – | – | – | |
 | `MaybeAliveExtensions.TryGetAlive(Maybe<T>, out T)` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeAliveExtensions.TryGetAlive(Maybe<T>, out T)` | a reference | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeAliveExtensions.TryGetAlive(Maybe<T>, out T)` | none | 0 | 0 | 0 | 0 | 0 | 0 | |

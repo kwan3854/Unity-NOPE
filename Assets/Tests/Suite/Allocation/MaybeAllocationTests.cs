@@ -16,6 +16,7 @@ namespace NOPE.Tests.Suite.Allocation
         private static readonly object BoxedSome = Maybe<int>.From(1);
         private static readonly Maybe<Unit> UnitSome = Maybe<Unit>.From(Unit.Value);
         private static readonly Maybe<Unit> UnitSomeAgain = Maybe<Unit>.From(default);
+        private static readonly object BoxedUnitSome = Maybe<Unit>.From(default);
         private static readonly object NotAMaybe = "text";
         private static readonly object Plain = new object();
         private static readonly Maybe<object> SomeReference = Maybe<object>.From(Plain);
@@ -48,7 +49,8 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Maybe<T>.Equals(object)")
                     .Zero("a boxed Maybe", () => Keep(Some.Equals(BoxedSome)))
                     .Zero("another type", () => Keep(Some.Equals(NotAMaybe)))
-                    .Zero("null", () => Keep(Some.Equals(null))),
+                    .Zero("null", () => Keep(Some.Equals(null)))
+                    .Zero("Maybe<Unit>, a boxed Maybe", () => Keep(UnitSome.Equals(BoxedUnitSome))),
                 Member("Maybe<T>.GetHashCode()")
                     .Zero("value", () => Keep(Some.GetHashCode()))
                     .Zero("none", () => Keep(None.GetHashCode()))
@@ -59,7 +61,8 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("Maybe<Unit>, equal", () => Keep(UnitSome == UnitSomeAgain)),
                 Member("Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)")
                     .Zero("equal", () => Keep(None != OtherNone))
-                    .Zero("different", () => Keep(Some != None)));
+                    .Zero("different", () => Keep(Some != None))
+                    .Zero("Maybe<Unit>, equal", () => Keep(UnitSome != UnitSomeAgain)));
         }
 
         [Test]

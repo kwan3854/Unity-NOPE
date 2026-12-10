@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using Mono.Cecil;
 using NOPE.Tools.ApiCoverage;
 using NUnit.Framework;
 
@@ -102,6 +104,27 @@ namespace NOPE.Tools.Tests
             Assert.That(Path.GetFileName(member.File), Is.EqualTo(file));
             Assert.That(File.ReadAllLines(member.File)[member.Line - 1].Trim(), Is.EqualTo(declaration));
             Assert.That(member.Region, Is.EqualTo(BuildRegions.None));
+        }
+
+        [Test]
+        public void DocumentsOf_ATypeWithoutCode_IsTheFileThatDeclaresIt()
+        {
+            // Until #102 Unit was the runtime's type without code and Scan reached this fallback through Unit::Value.
+            // The fixture is a type of this assembly. Scanning this whole assembly as the runtime does not work: its
+            // symbols also name Microsoft.NET.Test.Sdk's Program.cs in the NuGet cache, so its sources would be every
+            // *.cs file below the home directory.
+            var type = typeof(TypeWithoutCodeFixture.FieldOnly);
+            const BindingFlags Declared = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+            Assert.That(type.GetMethods(Declared), Is.Empty, "the fixture has no method");
+            Assert.That(type.GetConstructors(Declared), Is.Empty, "the fixture has no constructor, not even a static one");
+
+            using var assembly = AssemblyDefinition.ReadAssembly(Repository.TestAssembly, new ReaderParameters { ReadSymbols = true });
+            var definition = assembly.MainModule.GetType(type.FullName);
+            var sources = Directory.EnumerateFiles(Path.Combine(Repository.Root, "dotnet", "tools", "NOPE.Tools.Tests"), "*.cs")
+                .OrderBy(file => file, StringComparer.Ordinal).ToList();
+            Assert.That(sources.Select(Path.GetFileName), Has.Member("ApiScannerTests.cs"), "a file that names the type without declaring it");
+
+            Assert.That(ApiScanner.DocumentsOf(definition, sources).Select(Path.GetFileName), Is.EqualTo(new[] { "TypeWithoutCode.cs" }));
         }
 
         private static List<string> ReferencedFrom(IReadOnlyCollection<string> only, IReadOnlyCollection<string> ignored)
