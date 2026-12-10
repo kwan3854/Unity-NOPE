@@ -58,6 +58,7 @@ namespace NOPE.Runtime.Core.Result
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
         /// Otherwise, returns the original Result.
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<T, E>> Ensure<T, E>(
             this UniTask<Result<T, E>> asyncResult,
             Func<T, bool> predicate,
@@ -81,6 +82,12 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<T, E>> asyncResult,
             Func<T, bool> predicate,
             E error)
+#else
+        public static async UniTask<Result<T, E>> Ensure<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Func<T, bool> predicate,
+            E error)
+#endif
         {
             var result = await asyncResult;
             if (result.IsSuccess && !predicate(result._value))

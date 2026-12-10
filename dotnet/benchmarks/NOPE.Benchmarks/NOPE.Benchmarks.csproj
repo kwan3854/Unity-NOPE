@@ -16,7 +16,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <!-- Without #82's synchronous fast path, as CoreCLR compiles NOPE (src/NOPE.Runtime.NoFastPath). -->
+    <ProjectReference Include="../../src/NOPE.Runtime.NoFastPath/NOPE.Runtime.NoFastPath.csproj" />
     <PackageReference Include="UniTask" />
     <PackageReference Include="BenchmarkDotNet" />
   </ItemGroup>

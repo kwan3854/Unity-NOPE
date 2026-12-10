@@ -77,6 +77,7 @@ namespace NOPE.Runtime.Core.Result
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<TResult> Match<T, E, TResult>(
             this UniTask<Result<T, E>> asyncResult,
             Func<T, TResult> onSuccess,
@@ -100,6 +101,12 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<T, E>> asyncResult,
             Func<T, TResult> onSuccess,
             Func<E, TResult> onFailure)
+#else
+        public static async UniTask<TResult> Match<T, E, TResult>(
+            this UniTask<Result<T, E>> asyncResult,
+            Func<T, TResult> onSuccess,
+            Func<E, TResult> onFailure)
+#endif
         {
             var result = await asyncResult;
             return result.IsSuccess

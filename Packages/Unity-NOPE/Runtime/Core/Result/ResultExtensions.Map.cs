@@ -44,6 +44,7 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>Maps the value of a successful Result into a new form.</summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, TNew> selector)
@@ -64,6 +65,11 @@ namespace NOPE.Runtime.Core.Result
             // The same shape is in every overload that has it; the entries that differ say how. The Awaitable overloads
             // have no fast path: an Awaitable has no allocation-free completed task to return, and in Unity whether one
             // has completed depends on the kind of thread that reads it (#82).
+            // Where it is compiled: Unity's Mono and IL2CPP (ENABLE_MONO, ENABLE_IL2CPP), and the .NET build that the
+            // tests, coverage and mutation testing measure (NOPE_SYNC_FAST_PATH, internal). Everywhere else, CoreCLR
+            // included, the #else branch makes the entry the async method itself, as in 1.6.0: on CoreCLR the fast path
+            // made a pending receiver about 10% slower and a completed one hardly faster, which section 7.3 of
+            // docs/design/07-benchmark-methodology.md does not allow. Enabling it there needs numbers that pass 7.3.
             try
             {
                 if (asyncResult.Status == UniTaskStatus.Succeeded)
@@ -80,6 +86,11 @@ namespace NOPE.Runtime.Core.Result
         private static async UniTask<Result<TNew, E>> MapCore<TOriginal, TNew, E>(
             UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, TNew> selector)
+#else
+        public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, TNew> selector)
+#endif
         {
             var result = await asyncResult;
             return result.IsSuccess

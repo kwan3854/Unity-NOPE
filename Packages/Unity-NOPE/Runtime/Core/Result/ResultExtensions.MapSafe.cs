@@ -104,6 +104,7 @@ namespace NOPE.Runtime.Core.Result
         /// safely handling exceptions that may occur during the mapping process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<TNew>> asyncSelector,
@@ -149,6 +150,12 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<TNew>> asyncSelector,
             Func<Exception, E> errorHandler)
+#else
+        public static async UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, UniTask<TNew>> asyncSelector,
+            Func<Exception, E> errorHandler)
+#endif
         {
             var result = await asyncResult;
             if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
@@ -175,6 +182,7 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         /// <summary>
         /// The end of MapSafeCore when the selector's task is pending (#82): awaits it, and hands its failure to the
         /// handler. It suspends at that await as MapSafeCore does, so an exception of the handler leaves as the thrown
@@ -209,6 +217,7 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
+#endif
         /// <summary>
         /// The failure of an async callback of MapSafe or BindSafe that ended before anything was pending: it threw before
         /// it returned its task, or its task had already failed. Before #99 the callback ran in an async lambda that

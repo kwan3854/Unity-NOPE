@@ -46,6 +46,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// Converts the inner value into another Maybe if present; otherwise returns None.
         /// (similar to Bind/flatMap)
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Maybe<TNew>> Bind<T, TNew>(
             this UniTask<Maybe<T>> asyncMaybe,
             Func<T, Maybe<TNew>> binder)
@@ -67,6 +68,11 @@ namespace NOPE.Runtime.Core.Maybe
         private static async UniTask<Maybe<TNew>> BindCore<T, TNew>(
             UniTask<Maybe<T>> asyncMaybe,
             Func<T, Maybe<TNew>> binder)
+#else
+        public static async UniTask<Maybe<TNew>> Bind<T, TNew>(
+            this UniTask<Maybe<T>> asyncMaybe,
+            Func<T, Maybe<TNew>> binder)
+#endif
         {
             var maybe = await asyncMaybe;
             return maybe._hasValue ? binder(maybe._value) : default(Maybe<TNew>);

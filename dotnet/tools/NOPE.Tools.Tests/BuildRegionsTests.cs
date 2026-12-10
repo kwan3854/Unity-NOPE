@@ -60,6 +60,60 @@ namespace NOPE.Tools.Tests
             }));
         }
 
+        [Test]
+        public void OfLines_PutsBothBranchesOfTheSyncFastPathInTheEnclosingUniTaskRegion()
+        {
+            // #82: the fast path is compiled for Unity's Mono and IL2CPP and for the measured .NET build; the #else
+            // branch is the entry as CoreCLR compiles it. Neither branch is a region of its own.
+            var regions = BuildRegions.OfLines(
+                "class C\n"
+                + "{\n"
+                + "#if NOPE_UNITASK\n"
+                + "    /// <summary>Doc.</summary>\n"
+                + "#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n"
+                + "    public static UniTask<int> M() => MCore();\n"
+                + "    private static async UniTask<int> MCore()\n"
+                + "#else // CoreCLR\n"
+                + "    public static async UniTask<int> M()\n"
+                + "#endif\n"
+                + "    {\n"
+                + "        return await F();\n"
+                + "    }\n"
+                + "#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH // without an #else\n"
+                + "    private static void Helper() { }\n"
+                + "#endif\n"
+                + "#endif\n"
+                + "}",
+                "sample.cs");
+
+            Assert.That(regions, Is.EqualTo(new[]
+            {
+                BuildRegions.None, BuildRegions.None,
+                BuildRegions.UniTask, BuildRegions.UniTask, BuildRegions.UniTask, BuildRegions.UniTask, BuildRegions.UniTask,
+                BuildRegions.UniTask, BuildRegions.UniTask, BuildRegions.UniTask, BuildRegions.UniTask, BuildRegions.UniTask,
+                BuildRegions.UniTask, BuildRegions.UniTask, BuildRegions.UniTask, BuildRegions.UniTask, BuildRegions.UniTask,
+                BuildRegions.None,
+            }));
+        }
+
+        [TestCase("#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#endif",
+            "sample.cs(1): the condition 'ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH'")]
+        [TestCase("#if NOPE_AWAITABLE\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#endif\n#endif", "sample.cs(2): a nested #if")]
+        [TestCase("#if NOPE_WEBREQUEST_SUPPORT\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#endif\n#endif", "sample.cs(2): a nested #if")]
+        [TestCase("#if NOPE_UNITASK\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#endif\n#endif\n#endif",
+            "sample.cs(3): a nested #if")]
+        [TestCase("#if NOPE_UNITASK\n#if ENABLE_MONO || NOPE_SYNC_FAST_PATH\n#endif\n#endif", "sample.cs(2): a nested #if")]
+        [TestCase("#if NOPE_UNITASK\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#else\n#else\n#endif\n#endif", "sample.cs(4): #else / #elif")]
+        [TestCase("#if NOPE_UNITASK\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#elif NOPE_AWAITABLE\n#endif\n#endif", "sample.cs(3): #else / #elif")]
+        [TestCase("#if NOPE_UNITASK\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#endif\n#else\n#endif", "sample.cs(4): #else / #elif")]
+        [TestCase("#if NOPE_UNITASK\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#endif", "sample.cs(3): an #if without #endif")]
+        public void OfLines_AllowsTheSyncFastPathOnlyOnceInsideNopeUniTask(string source, string expected)
+        {
+            var error = Assert.Throws<NotSupportedException>(() => BuildRegions.OfLines(source, "sample.cs"));
+
+            Assert.That(error.Message, Does.StartWith(expected + " is not a build region this tool knows."));
+        }
+
         [TestCase("Maybe/Maybe.Alive.cs")]
         [TestCase("Maybe/MaybeAliveExtensions.cs")]
         [TestCase("/repo/Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeAliveExtensions.cs")]

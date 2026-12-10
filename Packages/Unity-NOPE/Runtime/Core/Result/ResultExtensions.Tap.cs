@@ -59,6 +59,7 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<T, E>> Tap<T, E>(
             this UniTask<Result<T, E>> asyncResult,
             Action<T> action)
@@ -80,6 +81,11 @@ namespace NOPE.Runtime.Core.Result
         private static async UniTask<Result<T, E>> TapCore<T, E>(
             UniTask<Result<T, E>> asyncResult,
             Action<T> action)
+#else
+        public static async UniTask<Result<T, E>> Tap<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Action<T> action)
+#endif
         {
             var result = await asyncResult;
             if (result.IsSuccess)
@@ -118,6 +124,7 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<T, E>> Tap<T, E>(
             this UniTask<Result<T, E>> asyncResult,
             Action action)
@@ -139,6 +146,11 @@ namespace NOPE.Runtime.Core.Result
         private static async UniTask<Result<T, E>> TapCore<T, E>(
             UniTask<Result<T, E>> asyncResult,
             Action action)
+#else
+        public static async UniTask<Result<T, E>> Tap<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Action action)
+#endif
         {
             var result = await asyncResult;
             if (result.IsSuccess)

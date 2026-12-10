@@ -1,6 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    NOPE_SYNC_FAST_PATH (internal, #82): the synchronous fast path of the UniTask task-receiver operators, as Unity's
+    Mono and IL2CPP compile it (ENABLE_MONO, ENABLE_IL2CPP). This is the build that tests/NOPE.Tests runs and that
+    coverage and mutation testing measure. src/NOPE.Runtime.NoFastPath is the same sources as CoreCLR compiles them.
+  -->
   <PropertyGroup>
-    <NopeDefines>NOPE_UNITASK</NopeDefines>
+    <NopeDefines>NOPE_UNITASK;NOPE_SYNC_FAST_PATH</NopeDefines>
   </PropertyGroup>
   <Import Project="../../build/NOPE.Runtime.targets" />
 </Project>

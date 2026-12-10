@@ -99,6 +99,7 @@ namespace NOPE.Runtime.Core.Result
         /// safely handling exceptions that may occur during the binding process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder,
@@ -139,6 +140,12 @@ namespace NOPE.Runtime.Core.Result
             UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder,
             Func<Exception, E> errorHandler)
+#else
+        public static async UniTask<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder,
+            Func<Exception, E> errorHandler)
+#endif
         {
             var result = await asyncResult;
             if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);

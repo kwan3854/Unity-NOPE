@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+#if NOPE_UNITASK || NOPE_AWAITABLE
+using System.Reflection;
+#endif
 using System.Threading;
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
@@ -34,6 +37,9 @@ namespace NOPE.Tests.Suite.Contract
     /// The UniTask flavor also checks that the status of a receiver completed with a value is read once, as one await
     /// reads it. That tells the fast path from the async method it falls back to, which reads it a second time; without
     /// the check a fast path that is never taken would pass every other check.
+    /// The fast path is compiled only for Unity's Mono and IL2CPP and for the .NET build that coverage and mutation
+    /// testing measure; CoreCLR compiles the async methods of 1.6.0 (#82). Both shapes pass the tests above
+    /// (tests/NOPE.Tests and tests/NOPE.Tests.NoFastPath), and SyncFastPath_* checks which shape the build has.
     /// </summary>
     public sealed class ReceiverStateTests
     {
@@ -55,6 +61,32 @@ namespace NOPE.Tests.Suite.Contract
         /// <summary>What a Safe handler makes of an exception: the same text for an instance and its X7 replacement.</summary>
         private static string Handled(Exception exception) =>
             exception is OperationCanceledException ? "handled a cancellation" : "handled " + exception.Message;
+
+#if NOPE_UNITASK || NOPE_AWAITABLE
+        /// <summary>
+        /// The private ...Core methods of ResultExtensions and MaybeExtensions whose receiver is a task of the given type
+        /// (UniTask&lt;&gt; or Awaitable&lt;&gt;). Where the fast path is compiled, each overload that has one is a
+        /// non-async entry and a core that holds the async method of 1.6.0; elsewhere the overload is that async method
+        /// and has no core (#82).
+        /// </summary>
+        private static int CoresWithReceiver(Type openTaskType)
+        {
+            var count = 0;
+            foreach (var type in new[] { typeof(ResultExtensions), typeof(MaybeExtensions) })
+            {
+                foreach (var method in type.GetMethods(BindingFlags.NonPublic | BindingFlags.Static))
+                {
+                    if (!method.Name.EndsWith("Core", StringComparison.Ordinal)) continue;
+                    var parameters = method.GetParameters();
+                    if (parameters.Length == 0) continue;
+                    var receiver = parameters[0].ParameterType;
+                    if (receiver.IsGenericType && receiver.GetGenericTypeDefinition() == openTaskType) count++;
+                }
+            }
+
+            return count;
+        }
+#endif
 
 #if NOPE_UNITASK
         // ---- UniTask -------------------------------------------------------------------------------
@@ -163,6 +195,30 @@ namespace NOPE.Tests.Suite.Contract
             Assert.That(probe.Outcome.Kind, Is.Not.EqualTo(OutcomeKind.Threw), overload + ": threw at the call (A1, #58)");
             Assert.That(probe.CompletedSynchronously, Is.True, overload + ": the receiver was completed (A6)");
             Expect.Equal(probe.Outcome, Outcome<T>.Faulted(thrown), overload);
+        }
+
+        /// <summary>The overloads with a fast path: those of the two ReceiverStates_UniTask tests above.</summary>
+        private const int FastPathOverloads = 19;
+
+        /// <summary>
+        /// Which shape of the 19 overloads this build has (#82). ENABLE_MONO or ENABLE_IL2CPP (Unity's Mono and IL2CPP) or
+        /// NOPE_SYNC_FAST_PATH (tests/NOPE.Tests) compile the fast path: an entry and a private core each. Without them,
+        /// as on CoreCLR (tests/NOPE.Tests.NoFastPath, Unity 7's ENABLE_CORECLR), each overload is the async method of
+        /// 1.6.0 and there is no core. Unity before Unity 7 runs NOPE on Mono or IL2CPP only, so there one of those two
+        /// defines is required: without it the fast path would be gone with every other test still passing.
+        /// </summary>
+        [Test]
+        public void SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt_Issue82()
+        {
+#if !(ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH) && UNITY_5_3_OR_NEWER && !UNITY_7000_0_OR_NEWER
+            Assert.Fail("Unity before Unity 7 runs NOPE on Mono or IL2CPP, but this build defines neither ENABLE_MONO nor ENABLE_IL2CPP, so the fast path of #82 is not compiled");
+#endif
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+            const int expected = FastPathOverloads;
+#else
+            const int expected = 0;
+#endif
+            Assert.That(CoresWithReceiver(typeof(UniTask<>)), Is.EqualTo(expected), "private cores of the UniTask task-receiver overloads");
         }
 
         private static void UniTaskSync<TSrc, TOut>(
@@ -300,6 +356,17 @@ namespace NOPE.Tests.Suite.Contract
             Assert.That(probe.Outcome.Kind, Is.Not.EqualTo(OutcomeKind.Threw), overload + ": threw at the call (A1, #58)");
             Assert.That(probe.CompletedSynchronously, Is.True, overload + ": the receiver was completed (A6)");
             Expect.Equal(probe.Outcome, Outcome<T>.Faulted(thrown), overload);
+        }
+
+        /// <summary>
+        /// The Awaitable overloads have no fast path in any build (#82): an Awaitable has no allocation-free completed task
+        /// to return, and in Unity whether one has completed depends on the kind of thread that reads it. So no private
+        /// core takes an Awaitable receiver.
+        /// </summary>
+        [Test]
+        public void SyncFastPath_Awaitable_ExistsExactlyInTheBuildsThatSelectIt_Issue82()
+        {
+            Assert.That(CoresWithReceiver(typeof(Awaitable<>)), Is.Zero, "private cores of the Awaitable task-receiver overloads");
         }
 
         private static void AwaitableSync<TSrc, TOut>(

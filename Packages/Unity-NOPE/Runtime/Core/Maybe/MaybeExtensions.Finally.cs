@@ -42,6 +42,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// Executes an action regardless of whether the Maybe has a value or not.
         /// Returns the original Maybe.
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Maybe<T>> Finally<T>(
             this UniTask<Maybe<T>> asyncMaybe,
             Action<Maybe<T>> finalAction)
@@ -63,6 +64,11 @@ namespace NOPE.Runtime.Core.Maybe
         private static async UniTask<Maybe<T>> FinallyCore<T>(
             UniTask<Maybe<T>> asyncMaybe,
             Action<Maybe<T>> finalAction)
+#else
+        public static async UniTask<Maybe<T>> Finally<T>(
+            this UniTask<Maybe<T>> asyncMaybe,
+            Action<Maybe<T>> finalAction)
+#endif
         {
             var maybe = await asyncMaybe;
             finalAction(maybe);

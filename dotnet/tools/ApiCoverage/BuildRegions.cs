@@ -12,7 +12,8 @@ namespace NOPE.Tools.ApiCoverage
     /// <c>#if NOPE_WEBREQUEST_SUPPORT</c> and <c>#if NOPE_JSONSERIALIZE_SUPPORT</c> are in the region none, and
     /// <c>#if NOPE_WEBREQUEST_SUPPORT &amp;&amp; NOPE_UNITASK</c> / <c>&amp;&amp; NOPE_AWAITABLE</c> in the flavor's region.
     /// Only the conditions in <see cref="Conditions"/> are known, without <c>#else</c> and without nesting;
-    /// anything else is rejected, so that a new kind of region cannot be counted under a wrong name.
+    /// anything else is rejected, so that a new kind of region cannot be counted under a wrong name. The one
+    /// exception is <see cref="SyncFastPath"/>, the condition of #82's synchronous fast path.
     /// <see cref="Unity"/> regions are further restricted to <see cref="UnityRegionAllowedFiles"/> and
     /// may not declare <c>public</c> types or members because .NET API, coverage, and mutation gates do
     /// not compile <c>UNITY_5_3_OR_NEWER</c>.
@@ -25,6 +26,15 @@ namespace NOPE.Tools.ApiCoverage
         public const string Unity = "UNITY_5_3_OR_NEWER";
 
         public static readonly IReadOnlyList<string> All = new[] { None, UniTask, Awaitable, Unity };
+
+        /// <summary>
+        /// The condition of #82's synchronous fast path: Unity's Mono and IL2CPP, and the .NET build that coverage and
+        /// mutation testing measure (NOPE_SYNC_FAST_PATH). It is not a region of its own. It may only be nested in
+        /// <c>#if NOPE_UNITASK</c>, once, with at most one <c>#else</c> (the entry as CoreCLR compiles it), and the
+        /// lines of both branches are in the enclosing region: the measured build compiles the first branch, and the
+        /// second holds only the async signature of the method whose body follows the <c>#endif</c>.
+        /// </summary>
+        public const string SyncFastPath = "ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH";
 
         /// <summary>Every known <c>#if</c> condition and the region of the lines it encloses.</summary>
         public static readonly IReadOnlyDictionary<string, string> Conditions = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -57,13 +67,23 @@ namespace NOPE.Tools.ApiCoverage
             var regions = new string[lines.Length];
             var current = None;
             var open = false;
+            var fastPath = false;
+            var fastPathElse = false;
             for (var i = 0; i < lines.Length; i++)
             {
                 var line = lines[i].Trim();
                 if (line.StartsWith("#if", StringComparison.Ordinal) && (line.Length == 3 || char.IsWhiteSpace(line[3])))
                 {
-                    if (open) throw Unsupported(name, i, "a nested #if");
                     var condition = WithoutComment(line.Substring(3));
+                    if (open)
+                    {
+                        if (condition != SyncFastPath || current != UniTask || fastPath) throw Unsupported(name, i, "a nested #if");
+                        fastPath = true;
+                        fastPathElse = false;
+                        regions[i] = current;
+                        continue;
+                    }
+
                     if (condition == Unity && !IsUnityRegionAllowed(name))
                     {
                         throw Unsupported(
@@ -78,6 +98,13 @@ namespace NOPE.Tools.ApiCoverage
                 }
                 else if (line.StartsWith("#endif", StringComparison.Ordinal))
                 {
+                    if (fastPath)
+                    {
+                        fastPath = false;
+                        regions[i] = current;
+                        continue;
+                    }
+
                     if (!open) throw Unsupported(name, i, "an #endif without #if");
                     regions[i] = current;
                     current = None;
@@ -85,7 +112,9 @@ namespace NOPE.Tools.ApiCoverage
                 }
                 else if (line.StartsWith("#else", StringComparison.Ordinal) || line.StartsWith("#elif", StringComparison.Ordinal))
                 {
-                    throw Unsupported(name, i, "#else / #elif");
+                    if (!fastPath || fastPathElse || WithoutComment(line) != "#else") throw Unsupported(name, i, "#else / #elif");
+                    fastPathElse = true;
+                    regions[i] = current;
                 }
                 else
                 {
@@ -131,7 +160,8 @@ namespace NOPE.Tools.ApiCoverage
             return new NotSupportedException(
                 name + "(" + (index + 1) + "): " + what + " is not a build region this tool knows. "
                 + "Known: #if " + string.Join(", #if ", Conditions.Keys) + " (#if " + Unity + " in allowlisted files only); "
-                + "not nested, without #else. Extend BuildRegions first.");
+                + "not nested, without #else, but #if " + SyncFastPath + " once inside #if " + UniTask + " (with one #else). "
+                + "Extend BuildRegions first.");
         }
     }
 }

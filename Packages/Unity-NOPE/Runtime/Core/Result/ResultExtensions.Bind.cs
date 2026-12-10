@@ -48,6 +48,7 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, Result<TNew, E>> binder)
@@ -69,6 +70,11 @@ namespace NOPE.Runtime.Core.Result
         private static async UniTask<Result<TNew, E>> BindCore<TOriginal, TNew, E>(
             UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, Result<TNew, E>> binder)
+#else
+        public static async UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, Result<TNew, E>> binder)
+#endif
         {
             var result = await asyncResult;
             return result.IsSuccess
@@ -79,6 +85,7 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
@@ -109,6 +116,11 @@ namespace NOPE.Runtime.Core.Result
         private static async UniTask<Result<TNew, E>> BindCore<TOriginal, TNew, E>(
             UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
+#else
+        public static async UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
+#endif
         {
             var result = await asyncResult;
             return result.IsSuccess

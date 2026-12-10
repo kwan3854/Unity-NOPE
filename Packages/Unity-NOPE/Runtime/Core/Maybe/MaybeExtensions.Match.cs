@@ -76,6 +76,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<TResult> Match<T, TResult>(
             this UniTask<Maybe<T>> asyncMaybe,
             Func<T, TResult> onValue,
@@ -99,6 +100,12 @@ namespace NOPE.Runtime.Core.Maybe
             UniTask<Maybe<T>> asyncMaybe,
             Func<T, TResult> onValue,
             Func<TResult> onNone)
+#else
+        public static async UniTask<TResult> Match<T, TResult>(
+            this UniTask<Maybe<T>> asyncMaybe,
+            Func<T, TResult> onValue,
+            Func<TResult> onNone)
+#endif
         {
             var maybe = await asyncMaybe;
             return maybe._hasValue

@@ -28,6 +28,7 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// Returns the result if it is `Success`; otherwise calls the `fallbackFunc` and returns its result.
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<T, E>> OrElse<T, E>(
             this UniTask<Result<T, E>> asyncResult,
             Func<Result<T, E>> fallbackFunc)
@@ -49,6 +50,11 @@ namespace NOPE.Runtime.Core.Result
         private static async UniTask<Result<T, E>> OrElseCore<T, E>(
             UniTask<Result<T, E>> asyncResult,
             Func<Result<T, E>> fallbackFunc)
+#else
+        public static async UniTask<Result<T, E>> OrElse<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Func<Result<T, E>> fallbackFunc)
+#endif
         {
             var result = await asyncResult;
             return result.OrElse(fallbackFunc);
