@@ -1844,9 +1844,12 @@ class ScratchSuite(unittest.TestCase):
     it. Its baseline.json is built structurally from the committed one: only the catalogue is kept (the copied C# sources
     must match it), at release v1.6.0 with empty lists. So no test here depends on the committed file's lists, release
     or text (#183 review, B1: a test that edited the committed text failed both required checks once any increase was
-    recorded). DEEPEST: the deepest nesting at which the class's tests run; each runs the self-test one level deeper."""
+    recorded). DEEPEST: the deepest nesting at which the class's tests run; each runs the self-test one level deeper.
+    MARKED: None keeps the committed catalogue's marks; true or false gives every scenario that mark in the scratch's
+    first commit, so a test sees a committed catalogue with every scenario marked, or none (Neon's review of #187)."""
 
     DEEPEST = 0
+    MARKED = None
 
     def setUp(self):
         if nesting() > self.DEEPEST:
@@ -1864,6 +1867,9 @@ class ScratchSuite(unittest.TestCase):
         self.sources = os.path.join(self.repo, suite, "Catalogue")
         scratch = {"release": "v1.6.0", "commit": COMMIT, "catalogue": self.load()["catalogue"]}
         scratch.update((key, []) for key in R.BASELINE_LISTS)
+        if self.MARKED is not None:
+            for sid in scratch["catalogue"]:
+                self.mark(scratch, sid, self.MARKED)
         self.save(scratch)
         self.git("init", "-q")
         self.git("switch", "-q", "-c", "develop")
@@ -2001,7 +2007,9 @@ class StaleBranchTests(ScratchSuite):
 class FilledBaselineTests(ScratchSuite):
     """#183 review, B1: the self-test step passes on a committed baseline.json with an entry in every list, a mark on
     one framework and a scenario for new API (`since`). It runs the whole step, StaleBranchTests included. #186, D1: it
-    does so whatever the committed catalogue's marks are, every scenario marked included (the goal of 1.7.0)."""
+    does so whatever the committed catalogue's marks are, every scenario marked included (the goal of 1.7.0).
+    EveryScenarioMarkedTests and NoScenarioMarkedTests run both tests on a committed catalogue with every scenario
+    marked and with none."""
 
     def fill(self):
         """Fills every list of the scratch's baseline.json, on four plain scenarios of its catalogue, and commits it. Each
@@ -2033,16 +2041,35 @@ class FilledBaselineTests(ScratchSuite):
     def test_the_self_test_step_passes_with_every_scenario_marked(self):
         # #186, D1: with S5 and S6.params marked, the test above found one unmarked plain scenario where it needed two, and
         # failed on a valid file; with S4 marked as well, StaleBranchTests found none. Here every scenario is marked: the
-        # self-test step runs on that file (StaleBranchTests one level down), and the lists are filled on it.
+        # self-test step runs on that file (StaleBranchTests one level down), and the lists are filled on it. Only the
+        # scenarios not marked yet change, and a catalogue marked already is committed as it is: an empty commit fails
+        # (Neon's review of #187; EveryScenarioMarkedTests).
         config = self.load()
-        for sid in config["catalogue"]:
+        unmarked = [sid for sid, e in config["catalogue"].items() if e["zero_allocation"] is not True]
+        for sid in unmarked:
             self.mark(config, sid, True)
         self.save(config)
         check = self.check_baseline()
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
-        self.commit("every scenario marked zero-allocation")
+        if unmarked:
+            self.commit("every scenario marked zero-allocation")
+        self.assertEqual(self.git("status", "--porcelain").stdout, "")
         self.self_test()
         self.fill()
+
+
+class EveryScenarioMarkedTests(FilledBaselineTests):
+    """FilledBaselineTests on a committed catalogue with every scenario marked already, the goal of 1.7.0. Neon's review
+    of #187: the test that marks every scenario then has nothing to commit, and its empty commit would fail both
+    required checks on every pull request."""
+
+    MARKED = True
+
+
+class NoScenarioMarkedTests(FilledBaselineTests):
+    """FilledBaselineTests on a committed catalogue with no scenario marked."""
+
+    MARKED = False
 
 
 if __name__ == "__main__":
