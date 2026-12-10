@@ -19,7 +19,8 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 
 | Path | What it is |
 |---|---|
-| `src/NOPE.Runtime` | Package sources with `NOPE_UNITASK` (UniTask from NuGet, same version as `Packages/manifest.json`). This variant is tested and benchmarked. |
+| `src/NOPE.Runtime` | Package sources with `NOPE_UNITASK` (UniTask from NuGet, same version as `Packages/manifest.json`) and `NOPE_SYNC_FAST_PATH`, an internal symbol that compiles the synchronous fast path of #82 as Unity's Mono and IL2CPP do (`ENABLE_MONO`, `ENABLE_IL2CPP`). This variant is tested, and coverage and mutation testing measure it. |
+| `src/NOPE.Runtime.NoFastPath` | The same sources with `NOPE_UNITASK` only: the UniTask overloads as CoreCLR compiles them, the `async` methods as they were before #82 (develop 8b42bcd, with 1.6.0's behaviour). Tested, and what `benchmarks/NOPE.Benchmarks` measures; the regression suite compiles the sources the same way. |
 | `src/NOPE.Runtime.Awaitable` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.Stubs`. This variant carries the public API gate of the Awaitable flavor. |
 | `src/NOPE.Runtime.AwaitableDouble` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.AwaitableDouble`. This variant is tested. It has no API files: the gate runs once, on the stub variant. |
 | `src/NOPE.Runtime.BothDefines` | The same sources with `NOPE_UNITASK` and `NOPE_AWAITABLE` together (#46, #159), against the Awaitable double; the API gate applies with both flavors' files. What `tests/NOPE.BothDefines` compiles against. |
@@ -33,6 +34,7 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `api/{core,modules,unitask,awaitable}/PublicAPI.*.txt` | Public API baseline (see below); `modules` holds the members that need a built-in module and no flavor define (`NopeJson`, `ToResult`) |
 | `build/NOPE.Suite.targets` | Links `Assets/Tests/TestKit` and `Assets/Tests/Suite` into a test project, as they are |
 | `tests/NOPE.Tests` | The suite with `NOPE_UNITASK`, plus the legacy tests `Assets/Tests/MaybeTests`; net8.0 / net9.0 |
+| `tests/NOPE.Tests.NoFastPath` | The suite with `NOPE_UNITASK` against `src/NOPE.Runtime.NoFastPath`, plus `Assets/Tests/Regression/Issue82_ConsumedReceiverTests.cs`: both shapes of #82 pass the same contract; net8.0 / net9.0 |
 | `tests/NOPE.Tests.Awaitable` | The suite with `NOPE_AWAITABLE`, against the Awaitable double; net8.0 / net9.0 |
 | `tests/NOPE.Tests.Plain` | The suite with no defines; net8.0 / net9.0 |
 | `tests/NOPE.BothDefines` | Compile-only, not a test project (no floor): what Unity compiles into its test assemblies with both defines (`TestKit`, `Suite`, and `Suite/UnitySmoke` with `UNITY_5_3_OR_NEWER` against compile-only Unity stand-ins), plus the user-like call sites of `Assets/Tests/BothDefines` (#159). `-p:NopeAmbiguityProbe=true` adds the calls marked `// expect CS0121`; that build must fail with exactly those (`.github/scripts/check_expected_errors.py`). Job *Compile with NOPE_UNITASK + NOPE_AWAITABLE* |

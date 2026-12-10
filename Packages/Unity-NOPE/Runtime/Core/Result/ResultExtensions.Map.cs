@@ -44,9 +44,63 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>Maps the value of a successful Result into a new form.</summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, TNew> selector)
+        {
+            // #82, the synchronous fast path of the UniTask task-receiver overloads. When the receiver has already
+            // succeeded, the entry takes its result and runs the synchronous operator; otherwise it returns the async
+            // method it was before #82 (MapCore). What an async method would do is kept:
+            // - an exception of the callback faults the returned task and is never thrown at the call.
+            //   UniTask.FromException is what UniTask's method builder returns for an async method that ends with an
+            //   exception before it suspends, and it gives an OperationCanceledException as a new instance with the
+            //   same token (X7, #78);
+            // - only a receiver that succeeded takes the fast path: a pending, faulted or canceled one is awaited by
+            //   the core, so its exceptions and its cancellation are what they were;
+            // - the receiver is consumed once, by GetResult here or by the core's await. The status check is inside the
+            //   try, as the core's await reads it inside its method: a receiver that was already awaited faults the
+            //   returned task, as before;
+            // - the callback runs where it ran, the same number of times.
+            // The try only computes the outcome; the completed task is built after it. A task built and returned inside
+            // the try goes out through a local, and the C++ of IL2CPP copies that local with loads that span several
+            // smaller stores: on the Unity 6 and Unity 7 IL2CPP players that cost the sync pipeline of
+            // docs/design/02-async-architecture.md (A-1) about 10 ns of 70.
+            // The same shape is in every overload that has it; the entries that differ say how. The Awaitable overloads
+            // have no fast path: an Awaitable has no allocation-free completed task to return, and in Unity whether one
+            // has completed depends on the kind of thread that reads it (#82).
+            // Where it is compiled: Unity's Mono and IL2CPP (ENABLE_MONO, ENABLE_IL2CPP), and the .NET build that the
+            // tests, coverage and mutation testing measure (NOPE_SYNC_FAST_PATH, internal). Everywhere else, CoreCLR
+            // included, the #else branch makes the entry the async method itself, as before #82: on CoreCLR the fast path
+            // made a pending receiver about 10% slower and a completed one hardly faster, which section 7.3 of
+            // docs/design/07-benchmark-methodology.md does not allow. Enabling it there needs numbers that pass 7.3.
+            var completed = false;
+            Result<TNew, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().Map(selector);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<TNew, E>>(ex);
+            }
+
+            if (!completed) return MapCore(asyncResult, selector);
+            return new UniTask<Result<TNew, E>>(outcome);
+        }
+
+        private static async UniTask<Result<TNew, E>> MapCore<TOriginal, TNew, E>(
+            UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, TNew> selector)
+#else
         public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, TNew> selector)
+#endif
         {
             var result = await asyncResult;
             return result.IsSuccess

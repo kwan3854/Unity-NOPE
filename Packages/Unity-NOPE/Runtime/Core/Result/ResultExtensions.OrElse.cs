@@ -28,9 +28,39 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// Returns the result if it is `Success`; otherwise calls the `fallbackFunc` and returns its result.
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<T, E>> OrElse<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Func<Result<T, E>> fallbackFunc)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<T, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().OrElse(fallbackFunc);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            if (!completed) return OrElseCore(asyncResult, fallbackFunc);
+            return new UniTask<Result<T, E>>(outcome);
+        }
+
+        private static async UniTask<Result<T, E>> OrElseCore<T, E>(
+            UniTask<Result<T, E>> asyncResult,
+            Func<Result<T, E>> fallbackFunc)
+#else
         public static async UniTask<Result<T, E>> OrElse<T, E>(
             this UniTask<Result<T, E>> asyncResult,
             Func<Result<T, E>> fallbackFunc)
+#endif
         {
             var result = await asyncResult;
             return result.OrElse(fallbackFunc);

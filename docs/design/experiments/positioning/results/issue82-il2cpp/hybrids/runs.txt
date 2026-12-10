@@ -1,0 +1,12 @@
+r1 u6-diag rc=0 idle_before=82% load=[6.96 15.67 13.22] secs=35
+r1 u7-diag rc=0 idle_before=81% load=[5.92 14.32 12.84] secs=30
+r2 u7-diag rc=0 idle_before=81% load=[4.74 13.09 12.45] secs=29
+r2 u6-diag rc=0 idle_before=81% load=[4.66 12.25 12.17] secs=34
+r3 u6-diag rc=0 idle_before=81% load=[4.06 11.15 11.77] secs=34
+r3 u7-diag rc=0 idle_before=81% load=[4.53 10.38 11.46] secs=30
+r4 u7-diag rc=0 idle_before=79% load=[4.38 9.77 11.20] secs=30
+r4 u6-diag rc=0 idle_before=81% load=[4.25 9.16 10.92] secs=34
+r5 u6-diag rc=0 idle_before=76% load=[6.22 8.97 10.76] secs=33
+r5 u7-diag rc=0 idle_before=82% load=[5.43 8.45 10.50] secs=29
+r6 u7-diag rc=0 idle_before=80% load=[4.49 7.89 10.21] secs=29
+r6 u6-diag rc=0 idle_before=78% load=[5.00 7.61 10.01] secs=35

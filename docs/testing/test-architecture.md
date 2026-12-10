@@ -120,7 +120,9 @@ Assets/Tests/
   MaybeTests/                            legacy; deleted area by area (§12); ResultTests/ is gone (#65)
 
 dotnet/                        owned by #42
-  tests/NOPE.Tests/            UniTask build: links Assets/Tests/TestKit and Assets/Tests/Suite
+  tests/NOPE.Tests/            UniTask build: links Assets/Tests/TestKit and Assets/Tests/Suite; with #82's fast path
+                               (NOPE_SYNC_FAST_PATH, as Unity's Mono and IL2CPP), what coverage and mutation measure
+  tests/NOPE.Tests.NoFastPath/ UniTask build without the fast path, as CoreCLR compiles it (#82)
   tests/NOPE.Tests.Awaitable/  Awaitable build, against the double
   tests/NOPE.Tests.Plain/      no defines: proves the synchronous suite needs neither package
   src/UnityEngine.AwaitableDouble/   behavioral double (§5.5)
@@ -151,7 +153,7 @@ Nothing in the list favors shipping the tests. If a later integration package (R
 
 | Type | Role |
 |---|---|
-| `ManualUniTask<T>`, `ManualUniTask` | A UniTask source the test completes by hand. `Task`, `SetResult`, `SetException`, `SetCanceled(token)`, `IsCompleted`, `AwaitCount`, and `Completed` / `Faulted` / `Canceled` for inputs that are already done. It implements `IUniTaskSource<T>` itself: it counts `OnCompleted` and `GetResult`, and a second await throws, as it does with the pooled sources that `async UniTask` methods return. `SetException` keeps the instance it is given, also an `OperationCanceledException`, as the task of an `async` method does after a suspension (`UniTaskCompletionSource.TrySetException` replaces it; X7 of the contract). (The prototype wrapped `UniTaskCompletionSource`, which accepts any number of awaits, so it could not see a double await in the UniTask flavor. #63 replaced it.) |
+| `ManualUniTask<T>`, `ManualUniTask` | A UniTask source the test completes by hand. `Task`, `SetResult`, `SetException`, `SetCanceled(token)`, `IsCompleted`, `AwaitCount`, `StatusReads`, and `Completed` / `Faulted` / `Canceled` for inputs that are already done. It implements `IUniTaskSource<T>` itself: it counts `OnCompleted` and `GetResult`, and a second await throws, as it does with the pooled sources that `async UniTask` methods return. `SetException` keeps the instance it is given, also an `OperationCanceledException`, as the task of an `async` method does after a suspension (`UniTaskCompletionSource.TrySetException` replaces it; X7 of the contract). `StatusReads` counts the reads of `Status` through the task (`GetStatus`), which `UniTask.Status` and every `await` make; `UnsafeGetStatus` is not counted. An `async` method reads a completed receiver's status once, in its await, and so does the synchronous fast path of #82 in its check; an entry that checks and then falls back to its `async` core anyway reads it twice, which `ReceiverStateTests` reports. An entry that hands every receiver to its core without checking reads it once too, so the count cannot catch it; in the .NET build that defines `NOPE_SYNC_FAST_PATH`, `ReceiverStateTests` therefore also checks that a callback called for a receiver that has already succeeded does not run inside the state machine of a `…Core` method (`InCore`, .NET only: IL2CPP does not keep those stack frames reliably). (The prototype wrapped `UniTaskCompletionSource`, which accepts any number of awaits, so it could not see a double await in the UniTask flavor. #63 replaced it.) |
 | `ManualAwaitable<T>`, `ManualAwaitable` | Wraps `AwaitableCompletionSource`. Tracks completion itself, because an `Awaitable` is pooled and must not be touched after it was awaited. |
 | `UniTaskProbe.Observe(() => call)`, `AwaitableProbe.Observe(...)` | Runs the call, attaches to the returned task without blocking, returns a `Probe<T>`. A synchronous throw of the call is recorded as `Threw`. |
 | `Probe<T>` | `IsPending`, `Outcome`, `CompletedSynchronously`, `CompletionCount`. |

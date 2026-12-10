@@ -18,6 +18,9 @@ The committed reports fall into two rounds (each report file records its round a
   Minimal failure was separately reproduced in round 2 by `unity-6000.0.85f2-mono-player-stripping-minimal.md`),
   `results/unity-6000.0.85f2-mono-jit.md`, `results/coreclr-net9-isolated-rows.md`,
   `results/coreclr-net9-benchmarkdotnet.md`, and `results/burst-check-6000.0.85f2.md`.
+- **#82 (PR #199, IL2CPP players of this harness at cc4341e, a6a558f's runtime and v1.6.0):**
+  `results/issue82-il2cpp/`, with its own README (players, commands, statistics, scripts). `summarize.py` does not
+  read it.
 
 **Third-party code.** Nothing is vendored and no binary is committed. The scripts restore
 CSharpFunctionalExtensions 3.7.0 (MIT), UniTask 2.5.10 / 2.5.11 (MIT) and BenchmarkDotNet 0.14.0 (MIT) from

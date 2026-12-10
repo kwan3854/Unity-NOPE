@@ -1,0 +1,22 @@
+u6-before  sync (G4)             n=6 base min   41.8 | NOPE min   73.5 med   77.4 | ratio of mins 1.758 (per process 1.73-1.76), median of ratios of medians 1.716 | prototype 1.771 (1.747), NOPE - prototype -0.5 ns
+u6-after   sync (G4)             n=6 base min   42.2 | NOPE min   62.3 med   67.3 | ratio of mins 1.476 (per process 1.47-1.52), median of ratios of medians 1.472 | prototype 1.784 (1.799), NOPE - prototype -13.0 ns
+u6         sync (G4)             after / before: NOPE min 0.848, NOPE median 0.870, normalised by each process's baseline 0.839
+u6-before  two suspensions (G5)  n=6 base min  251.4 | NOPE min  481.0 med  516.8 | ratio of mins 1.913 (per process 1.82-1.91), median of ratios of medians 1.867 | prototype 1.985 (1.920), NOPE - prototype -18.1 ns
+u6-after   two suspensions (G5)  n=6 base min  260.1 | NOPE min  491.4 med  518.5 | ratio of mins 1.889 (per process 1.85-1.90), median of ratios of medians 1.868 | prototype 1.961 (1.929), NOPE - prototype -18.5 ns
+u6         two suspensions (G5)  after / before: NOPE min 1.021, NOPE median 1.003, normalised by each process's baseline 0.987
+
+u6-before  G4, NOPE min minus row min (ns): proto Ensure +3.7; proto Bind -3.1; proto Map +10.0; proto Match +1.6; PR again +1.1; prototype again -0.5; baseline again +31.3
+u6-after   G4, NOPE min minus row min (ns): proto Ensure +1.4; proto Bind -10.1; proto Map +0.8; proto Match +0.5; PR again +0.9; prototype again -11.3; baseline again +20.4
+
+u7-before  sync (G4)             n=6 base min   36.6 | NOPE min   68.5 med   73.5 | ratio of mins 1.873 (per process 1.84-1.90), median of ratios of medians 1.858 | prototype 1.489 (1.492), NOPE - prototype +14.1 ns
+u7-after   sync (G4)             n=6 base min   36.7 | NOPE min   58.6 med   64.0 | ratio of mins 1.596 (per process 1.57-1.64), median of ratios of medians 1.646 | prototype 1.436 (1.478), NOPE - prototype +5.9 ns
+u7         sync (G4)             after / before: NOPE min 0.856, NOPE median 0.870, normalised by each process's baseline 0.852
+u7-before  two suspensions (G5)  n=6 base min  201.7 | NOPE min  377.2 med  395.7 | ratio of mins 1.870 (per process 1.86-1.88), median of ratios of medians 1.845 | prototype 1.845 (1.840), NOPE - prototype +5.1 ns
+u7-after   two suspensions (G5)  n=6 base min  196.7 | NOPE min  372.3 med  390.6 | ratio of mins 1.892 (per process 1.85-1.93), median of ratios of medians 1.848 | prototype 1.916 (1.857), NOPE - prototype -4.6 ns
+u7         two suspensions (G5)  after / before: NOPE min 0.987, NOPE median 0.987, normalised by each process's baseline 1.012
+
+u7-before  G4, NOPE min minus row min (ns): proto Ensure +2.8; proto Bind +9.7; proto Map +9.1; proto Match +1.9; PR again -0.1; prototype again +14.9; baseline again +32.0
+u7-after   G4, NOPE min minus row min (ns): proto Ensure -0.1; proto Bind +5.5; proto Map +0.4; proto Match -1.0; PR again +0.5; prototype again +5.2; baseline again +24.2
+
+runs 24, non-zero exits 0; load average (1 min) before each run: median 4.77, range 3.30-6.61; CPU idle before each run: median 79.5%, range 74-85%
+distinct checksums per group: [('4', '9769752'), ('5', '10193964')]

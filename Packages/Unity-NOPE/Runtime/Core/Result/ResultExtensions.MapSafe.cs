@@ -104,10 +104,70 @@ namespace NOPE.Runtime.Core.Result
         /// safely handling exceptions that may occur during the mapping process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, UniTask<TNew>> asyncSelector,
+            Func<Exception, E> errorHandler)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs. With a
+            // receiver that has already succeeded, this is MapSafeCore after its await, without the state machine while
+            // nothing is pending. A failure of the selector before its task is pending goes through
+            // FailedBeforeSuspension, as there; an exception that leaves it (the handler's, converted) faults the task
+            // through the outer catch, as the builder of MapSafeCore faults it. A selector's task that is still pending
+            // is awaited by AwaitSelected, where MapSafeCore would await it.
+            var completed = false;
+            Result<TNew, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    var result = asyncResult.GetAwaiter().GetResult();
+                    if (!result.IsSuccess)
+                    {
+                        outcome = new Result<TNew, E>(default, false, result._error);
+                    }
+                    else
+                    {
+                        UniTask<TNew> task = default;
+                        var pending = false;
+                        try
+                        {
+                            task = asyncSelector(result._value);
+                            var awaiter = task.GetAwaiter();
+                            pending = !awaiter.IsCompleted;
+                            if (!pending) outcome = new Result<TNew, E>(awaiter.GetResult(), true, default);
+                        }
+                        catch (Exception ex)
+                        {
+                            outcome = FailedBeforeSuspension<TNew, E>(ex, errorHandler);
+                        }
+
+                        if (pending) return AwaitSelected(task, errorHandler);
+                    }
+
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<TNew, E>>(ex);
+            }
+
+            if (!completed) return MapSafeCore(asyncResult, asyncSelector, errorHandler);
+            return new UniTask<Result<TNew, E>>(outcome);
+        }
+
+        private static async UniTask<Result<TNew, E>> MapSafeCore<TOriginal, TNew, E>(
+            UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, UniTask<TNew>> asyncSelector,
+            Func<Exception, E> errorHandler)
+#else
         public static async UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<TNew>> asyncSelector,
             Func<Exception, E> errorHandler)
+#endif
         {
             var result = await asyncResult;
             if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
@@ -134,6 +194,42 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        /// <summary>
+        /// The end of MapSafeCore when the selector's task is pending (#82): awaits it, and hands its failure to the
+        /// handler. It suspends at that await as MapSafeCore does, so an exception of the handler leaves as the thrown
+        /// instance.
+        /// </summary>
+        private static async UniTask<Result<TNew, E>> AwaitSelected<TNew, E>(UniTask<TNew> task, Func<Exception, E> errorHandler)
+        {
+            try
+            {
+                return new Result<TNew, E>(await task, true, default);
+            }
+            catch (Exception ex)
+            {
+                return new Result<TNew, E>(default, false, errorHandler(ex));
+            }
+        }
+
+        /// <summary>
+        /// The end of BindSafeCore when the binder's task is pending (#82): awaits it, and hands its failure to the
+        /// handler. It suspends at that await as BindSafeCore does, so an exception of the handler leaves as the thrown
+        /// instance.
+        /// </summary>
+        private static async UniTask<Result<TNew, E>> AwaitBound<TNew, E>(UniTask<Result<TNew, E>> task, Func<Exception, E> errorHandler)
+        {
+            try
+            {
+                return await task;
+            }
+            catch (Exception ex)
+            {
+                return new Result<TNew, E>(default, false, errorHandler(ex));
+            }
+        }
+
+#endif
         /// <summary>
         /// The failure of an async callback of MapSafe or BindSafe that ended before anything was pending: it threw before
         /// it returned its task, or its task had already failed. Before #99 the callback ran in an async lambda that

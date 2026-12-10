@@ -20,7 +20,7 @@ Part of #52: the audit of the 1.4.1 test suite, the design of its replacement, a
 | `Assets/Tests/TestKit/` | The kit, namespace `NOPE.TestKit`: manual sources, probes, `Outcome`, `Trace`, the nine drivers in both flavors, generators, `AllocAssert`. No tests. |
 | `Assets/Tests/Suite/` | The new suite: `Kit/` (self-tests of the kit), `Result/`, `Laws/`, `Allocation/`, `Contract/`, `UnitySmoke/` (Unity only), and `UnobservedExceptionFixture.cs` (gate 9). |
 | `Assets/Tests/MaybeTests/` | The legacy tests, deleted area by area (test-architecture.md §12). `ResultTests/` was deleted by #65. |
-| `dotnet/tests/` | `NOPE.Tests` (UniTask, plus legacy), `NOPE.Tests.Awaitable` (against the `Awaitable` double), `NOPE.Tests.Plain` (no defines), `NOPE.TestKit` + `NOPE.TestKit.Tests` (the kit as an assembly of its own, for mutation testing). |
+| `dotnet/tests/` | `NOPE.Tests` (UniTask with the fast path of #82, plus legacy), `NOPE.Tests.NoFastPath` (UniTask as CoreCLR compiles it), `NOPE.Tests.Awaitable` (against the `Awaitable` double), `NOPE.Tests.Plain` (no defines), `NOPE.TestKit` + `NOPE.TestKit.Tests` (the kit as an assembly of its own, for mutation testing). |
 | `dotnet/src/UnityEngine.AwaitableDouble/` | The behavioral double of `UnityEngine.Awaitable` (test-architecture.md §5.5). The compile-only stub `UnityEngine.Stubs` stays for the public API gate. |
 | `dotnet/tools/` | `ApiCoverage`, `Measure` (coverage, mutation, baseline), `BehaviorMutants`, `FlavorTwins`, and their tests (`NOPE.Tools.Tests`). |
 | `dotnet/tests/NOPE.Analyzers.Tests*` | The tests of the package's analyzers (#146), three projects with the same sources on Roslyn 3.8.0 (the API the analyzer is built against), 4.3.1 (the compiler of Unity 2022.3 and 6000.0) and 5.6.0 (Unity 7); the oldest also starts csc 3.8.0, 3.9.0 and 3.11.0 with the shipped DLL. They are not part of `Assets/Tests/Suite` and do not run in Unity: they drive the compiler API. ([dotnet/README.md](../../dotnet/README.md#the-analyzers-of-the-package)) |
@@ -242,7 +242,7 @@ python3 ../.github/scripts/check_baseline.py --baseline ../docs/testing/baseline
 
 ## Measuring
 
-All commands run in `dotnet/`. Raw reports go to `dotnet/artifacts/measure` (not committed). Every summary is per runtime file and build region (`none` = always compiled, `NOPE_UNITASK`, `NOPE_AWAITABLE`). The sources of the analyzers (`dotnet/src/NOPE.Analyzers`) are a target of their own, `analyzers`: no regions, every test of `NOPE.Analyzers.Tests`, files named `NOPE.Analyzers/<file>`.
+All commands run in `dotnet/`. Raw reports go to `dotnet/artifacts/measure` (not committed). Every summary is per runtime file and build region (`none` = always compiled, `NOPE_UNITASK`, `NOPE_AWAITABLE`). The `#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH` of #82, nested directly in `#if NOPE_UNITASK` with an optional `#else`, is not a region: both branches count to `NOPE_UNITASK`, and the measured build (`src/NOPE.Runtime`) compiles the fast path. The `#else` branch, which the measured build never compiles, may hold only the `async` signature: a line there with `{`, `}`, `;` or `=>` is refused (`tools/ApiCoverage/BuildRegions.cs`). The sources of the analyzers (`dotnet/src/NOPE.Analyzers`) are a target of their own, `analyzers`: no regions, every test of `NOPE.Analyzers.Tests`, files named `NOPE.Analyzers/<file>`.
 
 | What | Command | Time |
 |---|---|---|

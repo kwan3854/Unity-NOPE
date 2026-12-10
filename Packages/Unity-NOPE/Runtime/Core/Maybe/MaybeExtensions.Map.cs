@@ -44,9 +44,39 @@ namespace NOPE.Runtime.Core.Maybe
         /// <summary>
         /// Projects the inner value to a new form if present; otherwise returns None.
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Maybe<TNew>> Map<T, TNew>(
+            this UniTask<Maybe<T>> asyncMaybe,
+            Func<T, TNew> selector)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Maybe<TNew> outcome = default;
+            try
+            {
+                if (asyncMaybe.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncMaybe.GetAwaiter().GetResult().Map(selector);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Maybe<TNew>>(ex);
+            }
+
+            if (!completed) return MapCore(asyncMaybe, selector);
+            return new UniTask<Maybe<TNew>>(outcome);
+        }
+
+        private static async UniTask<Maybe<TNew>> MapCore<T, TNew>(
+            UniTask<Maybe<T>> asyncMaybe,
+            Func<T, TNew> selector)
+#else
         public static async UniTask<Maybe<TNew>> Map<T, TNew>(
             this UniTask<Maybe<T>> asyncMaybe,
             Func<T, TNew> selector)
+#endif
         {
             var maybe = await asyncMaybe;
             return maybe._hasValue
