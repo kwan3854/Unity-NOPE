@@ -93,7 +93,7 @@
     {"file": "Result/ResultExtensions.MapError.cs", "region": "NOPE_AWAITABLE", "mutants": 6, "killed": 6, "lines": 23, "linesCovered": 23, "branches": 14, "branchesCovered": 14, "members": 3, "unreferenced": 0},
     {"file": "Result/ResultExtensions.MapSafe.cs", "region": "none", "mutants": 3, "killed": 3, "lines": 8, "linesCovered": 8, "branches": 2, "branchesCovered": 2, "members": 1, "unreferenced": 0},
     {"file": "Result/ResultExtensions.MapSafe.cs", "region": "NOPE_UNITASK", "mutants": 11, "killed": 11, "lines": 55, "linesCovered": 55, "branches": 18, "branchesCovered": 18, "members": 3, "unreferenced": 0},
-    {"file": "Result/ResultExtensions.MapSafe.cs", "region": "NOPE_AWAITABLE", "mutants": 9, "killed": 9, "lines": 26, "linesCovered": 26, "branches": 14, "branchesCovered": 14, "members": 3, "unreferenced": 0},
+    {"file": "Result/ResultExtensions.MapSafe.cs", "region": "NOPE_AWAITABLE", "mutants": 10, "killed": 10, "lines": 29, "linesCovered": 29, "branches": 16, "branchesCovered": 16, "members": 3, "unreferenced": 0},
     {"file": "Result/ResultExtensions.Match.cs", "region": "none", "mutants": 2, "killed": 2, "lines": 5, "linesCovered": 5, "branches": 2, "branchesCovered": 2, "members": 1, "unreferenced": 0},
     {"file": "Result/ResultExtensions.Match.cs", "region": "NOPE_UNITASK", "mutants": 11, "killed": 11, "lines": 36, "linesCovered": 36, "branches": 38, "branchesCovered": 38, "members": 7, "unreferenced": 0},
     {"file": "Result/ResultExtensions.Match.cs", "region": "NOPE_AWAITABLE", "mutants": 8, "killed": 8, "lines": 39, "linesCovered": 39, "branches": 38, "branchesCovered": 38, "members": 7, "unreferenced": 0},
