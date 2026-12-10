@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using NOPE.Runtime.Core;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
 using NOPE.Runtime.UnityKit;
@@ -13,6 +14,9 @@ namespace NOPE.Tests.Suite.Allocation
     public sealed class MaybeAllocationTests : AllocationFixture
     {
         private static readonly object BoxedSome = Maybe<int>.From(1);
+        private static readonly Maybe<Unit> UnitSome = Maybe<Unit>.From(Unit.Value);
+        private static readonly Maybe<Unit> UnitSomeAgain = Maybe<Unit>.From(default);
+        private static readonly object BoxedUnitSome = Maybe<Unit>.From(default);
         private static readonly object NotAMaybe = "text";
         private static readonly object Plain = new object();
         private static readonly Maybe<object> SomeReference = Maybe<object>.From(Plain);
@@ -40,20 +44,25 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Maybe<T>.Equals(Maybe<T>)")
                     .Zero("value and value", () => Keep(Some.Equals(SomeAgain)))
                     .Zero("value and none", () => Keep(Some.Equals(None)))
-                    .Zero("none and none", () => Keep(None.Equals(OtherNone))),
+                    .Zero("none and none", () => Keep(None.Equals(OtherNone)))
+                    .Zero("Maybe<Unit>, value and value", () => Keep(UnitSome.Equals(UnitSomeAgain))),
                 Member("Maybe<T>.Equals(object)")
                     .Zero("a boxed Maybe", () => Keep(Some.Equals(BoxedSome)))
                     .Zero("another type", () => Keep(Some.Equals(NotAMaybe)))
-                    .Zero("null", () => Keep(Some.Equals(null))),
+                    .Zero("null", () => Keep(Some.Equals(null)))
+                    .Zero("Maybe<Unit>, a boxed Maybe", () => Keep(UnitSome.Equals(BoxedUnitSome))),
                 Member("Maybe<T>.GetHashCode()")
                     .Zero("value", () => Keep(Some.GetHashCode()))
-                    .Zero("none", () => Keep(None.GetHashCode())),
+                    .Zero("none", () => Keep(None.GetHashCode()))
+                    .Zero("Maybe<Unit>, value", () => Keep(UnitSome.GetHashCode())),
                 Member("Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)")
                     .Zero("equal", () => Keep(Some == SomeAgain))
-                    .Zero("different", () => Keep(Some == None)),
+                    .Zero("different", () => Keep(Some == None))
+                    .Zero("Maybe<Unit>, equal", () => Keep(UnitSome == UnitSomeAgain)),
                 Member("Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)")
                     .Zero("equal", () => Keep(None != OtherNone))
-                    .Zero("different", () => Keep(Some != None)));
+                    .Zero("different", () => Keep(Some != None))
+                    .Zero("Maybe<Unit>, equal", () => Keep(UnitSome != UnitSomeAgain)));
         }
 
         [Test]

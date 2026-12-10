@@ -284,6 +284,10 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(UnsafeUtility.SizeOf<Result<Unit, string>>(), Is.EqualTo(16), "Result<Unit, string> (24 with the bool last)");
             Assert.That(UnsafeUtility.SizeOf<Result<byte, int>>(), Is.EqualTo(8), "Result<byte, int> (12 with the bool last)");
 
+            // Unit has no instance field: one byte, as an empty struct, and no room in a Result (#102).
+            Assert.That(UnsafeUtility.SizeOf<Unit>(), Is.EqualTo(1), "Unit");
+            Assert.That(UnsafeUtility.SizeOf<Result<Unit, int>>(), Is.EqualTo(8), "Result<Unit, int>");
+
             // No shape the audit measured grows.
             Assert.That(UnsafeUtility.SizeOf<Result<int, Code>>(), Is.EqualTo(12), "Result<int, enum>");
             Assert.That(UnsafeUtility.SizeOf<Result<Name, Code>>(), Is.EqualTo(16), "Result<class, enum>");
@@ -301,6 +305,7 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Result<short, int>>(), Is.EqualTo(8), "Result<short, int> (12 with the state last)");
             Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Result<Unit, int>>(), Is.EqualTo(8), "Result<Unit, int> (12 with the state last)");
             Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Result<byte, long>>(), Is.EqualTo(16), "Result<byte, long> (24 with the state last)");
+            Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Unit>(), Is.EqualTo(1), "Unit: no instance field, one byte (#102)");
 
             // Shapes the order does not change: no shape grows.
             Assert.That(System.Runtime.CompilerServices.Unsafe.SizeOf<Result<int, short>>(), Is.EqualTo(8), "Result<int, short> (8 in either order)");

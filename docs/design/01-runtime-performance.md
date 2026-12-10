@@ -352,12 +352,16 @@ with them:
   and the reviews of this document measured other non-zero values on .NET 9 and Unity Mono. So
   `Unit.Value.GetHashCode()`, and the hash codes of `Result<Unit, E>` and `Maybe<Unit>` that include it, change.
   Nothing may rely on a hash code across processes, and today's value is not even stable between runs. Because
-  `CONTRIBUTING.md` counts changed return values as breaking, a maintainer sign-off comment on #102 accepting the
-  hash-code change closes that policy check.
-- `EqualityComparer<Unit>.Default` becomes `GenericEqualityComparer<Unit>` (the point of the change),
-  `unit.Equals(other)` binds to `Equals(Unit)`, `Unit` is `IEquatable<Unit>` and carries `IsReadOnlyAttribute`.
-- `unit == null` compiles (warning CS0472, always `false`) through the lifted `operator ==`, where today it is
-  error CS0019.
+  `CONTRIBUTING.md` counts changed return values as breaking, the maintainer signed off on the hash-code change on
+  #102 ([sign-off](https://github.com/kwan3854/Unity-NOPE/issues/102#issuecomment-7586228657)), which closes that
+  policy check.
+- `EqualityComparer<Unit>.Default` becomes `GenericEqualityComparer<Unit>` (the point of the change), and `Unit` is
+  `IEquatable<Unit>` and carries `IsReadOnlyAttribute`. `IEquatable<Unit>.Equals` is implemented explicitly, so
+  `unit.Equals(other)` still binds to `Equals(object)` and no call that compiled against 1.6.0 rebinds, because a
+  public `Equals(Unit)` would make a recompiled `unit.Equals(default)` bind to it and return `true` instead of
+  `false`.
+- `unit == null` compiles through the lifted `operator ==` and is always `false`, where before it was error CS0019.
+  The compiler warns with CS8073 at warning level 5 or higher, and not at all at Unity's level 4.
 
 **Issues:** #102 (`Unit` becomes a `readonly struct` that implements `IEquatable<Unit>`; this is
 item 12 of #62). The README should say that a struct used as `T` or `E` needs `IEquatable<T>` for

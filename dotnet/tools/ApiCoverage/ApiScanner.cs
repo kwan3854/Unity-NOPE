@@ -252,7 +252,7 @@ namespace NOPE.Tools.ApiCoverage
         }
 
         /// <summary>The source files that hold code of the type; for a type without code, the files that declare it.</summary>
-        private static IReadOnlyList<string> DocumentsOf(TypeDefinition type, IReadOnlyList<string> sources)
+        internal static IReadOnlyList<string> DocumentsOf(TypeDefinition type, IReadOnlyList<string> sources)
         {
             var documents = DocumentsOf(new[] { type });
             if (documents.Count > 0) return documents;
