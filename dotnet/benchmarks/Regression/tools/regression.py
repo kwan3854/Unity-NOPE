@@ -883,8 +883,17 @@ def read_verify_file(run_dir, name):
     rt = data.get("runtime")
     if not (isinstance(rt, dict) and all(is_text(rt.get(k)) for k in ("description", "os", "arch"))):
         raise GateError("{}: 'runtime' must describe the runtime (description, os, arch)".format(name))
+    # The variant's whole catalogue in its order, whatever the process ran (#186, D2): the host writes it.
+    registered = data.get("catalogue")
+    if not (isinstance(registered, list) and all(is_text(s) for s in registered)
+            and len(set(registered)) == len(registered)):
+        raise GateError("{}: 'catalogue' must list the variant's scenarios in its order, each once: the file was not "
+                        "written by this suite's host".format(name))
     for k, row in enumerate(data["rows"]):
         check_row(row, VERIFY_ROW, where_row(name, k, row))
+        if row["id"] not in registered:
+            raise GateError("{}: the process ran {}, which its variant's catalogue does not have".format(
+                where_row(name, k, row), row["id"]))
     return data
 
 
@@ -900,12 +909,13 @@ def read_verify(run_dir, role, env=None):
             raise GateError("{}: environment.json says the candidate ran no scenario apart".format(VERIFY_SINCE))
         return data
     since = read_verify_file(run_dir, VERIFY_SINCE)
-    for key in ("role", "variant", "source", "runtime"):
+    for key in ("role", "variant", "source", "runtime", "catalogue"):
         if since.get(key) != data.get(key):
             raise GateError("{}: '{}' is {}, but verify-candidate.json's is {}: both are the candidate's".format(
                 VERIFY_SINCE, key, json.dumps(since.get(key)), json.dumps(data.get(key))))
+    # The order is the catalogue's, which catalogue_problems judges.
     ran = [r["id"] for r in since["rows"]]
-    if ran != apart:
+    if sorted(ran) != sorted(apart):
         raise GateError("{}: the process ran {}, but environment.json says the candidate runs {} apart".format(
             VERIFY_SINCE, ", ".join(ran) or "nothing", ", ".join(apart)))
     return dict(data, rows=data["rows"] + since["rows"])
@@ -989,17 +999,19 @@ def read_isolated(run_dir, env, verify):
     return data, None
 
 
-def catalogue_problems(expected, rows, role, release=False, apart=()):
+def catalogue_problems(expected, rows, role, release=False, apart=(), registered=None):
     """How a variant's measured catalogue differs from baseline.json's (ids in order, kinds, ops, zero-allocation).
 
     release: the variant is the release that baseline.json names (the Baseline), which leaves out every scenario whose
     API arrives later (`since`, #182); another variant runs the whole catalogue. apart: the scenarios that variant ran
-    in a process of their own (since_scenarios), whose rows follow the others."""
+    in a process of their own (since_scenarios), whose rows follow the others. registered: the variant's whole catalogue
+    in its order, as its verify file records it; the rows alone do not show where a scenario that ran apart sits, so a
+    `since` scenario listed in the wrong place would pass until release step 5 (#186, D2)."""
     problems = []
     ids = [r["id"] for r in rows]
     later = {sid for sid, e in expected.items() if release and "since" in e}
-    wanted = ([sid for sid in expected if sid not in later and sid not in apart]
-              + [sid for sid in expected if sid in apart and sid not in later])
+    in_order = [sid for sid in expected if sid not in later]
+    wanted = [sid for sid in in_order if sid not in apart] + [sid for sid in in_order if sid in apart]
     if not ids:
         problems.append("the {} variant's catalogue is empty".format(role))
     repeated = sorted({i for i in ids if ids.count(i) > 1})
@@ -1028,6 +1040,11 @@ def catalogue_problems(expected, rows, role, release=False, apart=()):
     if not (missing or extra or repeated or early) and ids != wanted:
         problems.append("the {} variant's catalogue order differs from baseline.json's (mixed mode runs it in this "
                         "order): {}".format(role, ", ".join(ids)))
+    elif not (missing or extra or repeated or early) and registered is not None and list(registered) != in_order:
+        problems.append("the {} variant registers its scenarios as {}, but baseline.json lists them as {}: the catalogue "
+                        "lists them in the order of the registrations, the `since` scenarios too (they run apart until "
+                        "the release has their API, then in their place)".format(
+                            role, ", ".join(registered), ", ".join(in_order)))
     first = {}
     for r in rows:
         first.setdefault(r["id"], r)
@@ -1109,7 +1126,8 @@ def analyse(run_dir, cfg, event=None):
     apart = env.get("since_scenarios") or []
     for role in ROLES:
         blocking += catalogue_problems(expected, verify[role]["rows"], role, release=runs_release[role],
-                                       apart=apart if role == "candidate" else ())
+                                       apart=apart if role == "candidate" else (),
+                                       registered=verify[role]["catalogue"])
     # Run apart, or the shared scenarios' history differs between the roles (since_scenarios).
     want_apart = [] if runs_release["candidate"] else since_scenarios(cfg)
     if apart != want_apart:
@@ -1302,7 +1320,7 @@ def analyse(run_dir, cfg, event=None):
     return {
         "schema": 2,
         "suite": "NOPE regression benchmarks (#97), CoreCLR",
-        "environment": environment(env, verify, isolated, cfg),
+        "environment": environment(env, verify, mixed, isolated, cfg),
         "aa": env["aa"],
         "release": release,
         "thresholds": {"ratio": TIME_RATIO, "delta_ns": TIME_DELTA_NS, "timing": "advisory"},
@@ -1315,8 +1333,13 @@ def analyse(run_dir, cfg, event=None):
     }
 
 
-def environment(env, verify, isolated, cfg):
-    rt = verify["candidate"]["runtime"]
+def environment(env, verify, mixed, isolated, cfg):
+    # The candidate's runtime. Its dynamic-PGO setting is the timing modes' (the default), which the table's times ran
+    # with, or null when no timing mode ran; verify's (off, VERIFY_PGO), which the bytes ran with, is verify_tiered_pgo
+    # (#186: the table said "0" for times measured with the default).
+    timed = [f.get("runtime") for f in list(mixed) + ([isolated] if isolated else [])]
+    timed = [t for t in timed if isinstance(t, dict)]
+    rt = dict(verify["candidate"]["runtime"], tiered_pgo=timed[0].get("tiered_pgo") if timed else None)
     m = env["machine"]
     commit = env["candidate_commit"][:12]
     if env.get("candidate_head"):
@@ -1329,7 +1352,8 @@ def environment(env, verify, isolated, cfg):
         rt["description"], env["framework"], rt["os"].split(":")[0], rt["arch"], m["cpu"], m.get("cores"), m["host"],
         verify["candidate"]["source"], commit, verify["baseline"]["source"], env["passes"],
         ", A/A (the baseline in both roles)" if env["aa"] else "", ", quick settings (not for numbers)" if env["quick"] else "")
-    return {"line": line, "framework": env["framework"], "runtime": rt, "machine": m, "event": env.get("event"),
+    return {"line": line, "framework": env["framework"], "runtime": rt,
+            "verify_tiered_pgo": verify["candidate"]["runtime"].get("tiered_pgo"), "machine": m, "event": env.get("event"),
             "candidate_commit": env["candidate_commit"], "candidate_head": env.get("candidate_head"),
             "candidate_changes": env.get("candidate_changes"), "candidate_source": verify["candidate"]["source"],
             "since_defines": env.get("since_defines"),

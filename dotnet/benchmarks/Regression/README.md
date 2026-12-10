@@ -123,7 +123,9 @@ The C# sources add the scenarios; [`baseline.json`](baseline.json)'s `catalogue`
 catalogue order: each id with its kind, its pipeline executions per call (`ops`), its zero-allocation mark, the
 compile symbols it needs (A1 to A4: `NOPE_UNITASK`) and, for new API, `since`. The report fails when either variant
 measured anything else (the Baseline variant without the `since` scenarios): a scenario removed, renamed, repeated or
-added without its entry, an empty catalogue, a changed mark, kind, ops or order. A lost `NOPE_UNITASK` in `Variants/Variant.targets` drops A1 to A4 from both variants, and that fails too.
+added without its entry, an empty catalogue, a changed mark, kind, ops or order. Each verify file records its
+variant's whole catalogue in registration order, so a `since` scenario listed in the wrong place fails on its pull
+request, although it runs apart, after the others (#186). A lost `NOPE_UNITASK` in `Variants/Variant.targets` drops A1 to A4 from both variants, and that fails too.
 Since the list is in `baseline.json`, the ratchet sees a scenario leave or lose its mark.
 
 Every scenario that runs a side-effect-only operator (`Tap`: S1, S4, M1, M2, L1, A1 to A3) folds what the action
@@ -194,6 +196,11 @@ net8.0): the profile S5 leaves changes how X1's throw is compiled. With PGO off 
 before it, alone too, and every other scenario reads exactly the bytes it reads with PGO on, alone or after the
 others, in both variants (#183: local net9.0 runs of both variants with and without S5, and both frameworks in CI).
 An allocation gate compares like with like, and the players the library targets (Mono, IL2CPP) have no dynamic PGO.
+In those runs no scenario read fewer bytes with PGO off than with PGO on (X1's 568 against 400; the others the same),
+so the gate takes the larger figure. The library's zero-allocation claims are still checked with PGO on: the
+allocation suite of NOPE.Tests (#72, `Assets/Tests/Suite/Allocation`) runs on net8.0 and net9.0 in the default
+configuration, and what verify checks with PGO off is the catalogue's marks. A Unity 7 CoreCLR player
+([phase 2](#phase-2-the-players)) may run with dynamic PGO; phase 2 settles the setting its runs use.
 Both roles still run the same set of shared scenarios (the `since` scenarios apart): adding or removing a shared
 scenario could move another's bytes through other process state, and then it moves them in both roles alike. The
 timing modes (mixed, isolated) run the default configuration, PGO on, as CoreCLR applications do.
@@ -240,9 +247,9 @@ annotation.
 
 | Gate | Rule | |
 |---|---|---|
-| Inputs | every result file the run's `environment.json` promises exists and holds what it should: verify done (and `verify-candidate-since.json` with exactly the `since_scenarios`), every process of the mixed plan (`8 × passes` files, each with every timed scenario but the `since_scenarios`, and the calibration loop), `isolated.json` when isolated mode finished; byte counts are integers ≥ 0 (never the `-1` of "not counted"), calls and ops > 0, times finite and > 0; no NaN, Infinity or repeated key | blocking (cannot be judged) |
+| Inputs | every result file the run's `environment.json` promises exists and holds what it should: verify done, each verify file with its variant's whole catalogue (and `verify-candidate-since.json` with exactly the `since_scenarios` and the catalogue of `verify-candidate.json`), every process of the mixed plan (`8 × passes` files, each with every timed scenario but the `since_scenarios`, and the calibration loop), `isolated.json` when isolated mode finished; byte counts are integers ≥ 0 (never the `-1` of "not counted"), calls and ops > 0, times finite and > 0; no NaN, Infinity or repeated key | blocking (cannot be judged) |
 | Run | the baseline is the release and commit that `baseline.json` pins; the candidate role runs the working tree; verify ran with dynamic PGO off and mixed mode on the default; a pull request's run is never A/A, runs mixed mode and the full settings | blocking |
-| Catalogue | both variants ran `baseline.json`'s catalogue (ids in order, kind, ops, zero-allocation mark); the baseline without the `since` scenarios, and none of them; the candidate ran them apart, after the others | blocking |
+| Catalogue | both variants ran `baseline.json`'s catalogue (ids in order, kind, ops, zero-allocation mark); the baseline without the `since` scenarios, and none of them; the candidate ran them apart, after the others; each variant's whole catalogue, as its verify file records it, is in `baseline.json`'s order, the `since` scenarios in their place | blocking |
 | Checksum | every value in every verify and mixed process equals the baseline's; each variant returns the same value twice | blocking |
 | Allocation stability | each variant's two measurements of a scenario agree | blocking |
 | Allocation measurement | a scenario not marked zero-allocation on the run's framework whose baseline allocates 0 B there: the measurement or the catalogue is wrong | blocking |
@@ -443,11 +450,12 @@ counts a changed `against` as an entry approved again, as the move itself does.
 `report --tables DIR` writes `regression-<framework>[-aa].json` and `.md`. The JSON (schema 2; the committed
 tables of #178 are schema 1, without `warnings` and ceilings) is what #86 and the README (#92) read:
 `environment` (the environment line: runtime, OS, CPU, runner, candidate commit and PR head, baseline release and
-commit, passes, the state of each mode), `scenarios` (per scenario: checksums, B/op of both variants, the ceiling
-and the verdict, the mixed statistic with both orders' ratios and times, the isolated medians with intervals),
-`calibration`, `declared`, `blocking`, `warnings`, `notes`. The raw files of every process are next to it in the
-run directory (`environment.json`, `verify-*.json`, `mixed-*.json`, `isolated.json`, BenchmarkDotNet's own
-reports under `bdn/`).
+commit, passes, the state of each mode; `runtime.tiered_pgo` is the setting the times ran with, `default`, or null
+when no timing mode ran, and `verify_tiered_pgo` the one the bytes ran with, `0`), `scenarios` (per scenario:
+checksums, B/op of both variants, the ceiling and the verdict, the mixed statistic with both orders' ratios and times,
+the isolated medians with intervals), `calibration`, `declared`, `blocking`, `warnings`, `notes`. The raw files of
+every process are next to it in the run directory (`environment.json`, `verify-*.json`, `mixed-*.json`,
+`isolated.json`, BenchmarkDotNet's own reports under `bdn/`).
 
 The raw files live in the CI artifact, for 90 days; [`results/`](results) keeps only the tables, which is what the
 noise floor is computed from (`noise --identical`). The per-pass process medians are in the raw files only: a
