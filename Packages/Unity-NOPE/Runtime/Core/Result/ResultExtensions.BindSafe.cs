@@ -12,6 +12,8 @@ namespace NOPE.Runtime.Core.Result
 {
     public static partial class ResultExtensions
     {
+        // The shape of MapSafe (ResultExtensions.MapSafe.cs, #99); a failure the binder returns is returned as it is.
+
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result,
         /// safely handling exceptions that may occur during the binding process.
@@ -22,9 +24,16 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, Result<TNew, E>> binder,
             Func<Exception, E> errorHandler)
         {
-            return result.IsSuccess
-                ? Result.Of(() => binder(result.Value), errorHandler).Bind(x => x)
-                : Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+
+            try
+            {
+                return binder(result.Value);
+            }
+            catch (Exception ex)
+            {
+                return Result<TNew, E>.Failure(errorHandler(ex));
+            }
         }
 
 #if NOPE_UNITASK
@@ -38,9 +47,28 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder,
             Func<Exception, E> errorHandler)
         {
-            return result.IsSuccess
-                ? await Result.Of((Func<UniTask<Result<TNew, E>>>)(async () => await asyncBinder(result.Value)), errorHandler).Bind(x => x)
-                : Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+
+            UniTask<Result<TNew, E>> task;
+            try
+            {
+                task = asyncBinder(result.Value);
+                var awaiter = task.GetAwaiter();
+                if (awaiter.IsCompleted) return awaiter.GetResult();
+            }
+            catch (Exception ex)
+            {
+                return FailedBeforeSuspension<TNew, E>(ex, errorHandler);
+            }
+
+            try
+            {
+                return await task;
+            }
+            catch (Exception ex)
+            {
+                return Result<TNew, E>.Failure(errorHandler(ex));
+            }
         }
 
         /// <summary>
@@ -54,9 +82,16 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? Result.Of(() => binder(result.Value), errorHandler).Bind(x => x)
-                : Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+
+            try
+            {
+                return binder(result.Value);
+            }
+            catch (Exception ex)
+            {
+                return Result<TNew, E>.Failure(errorHandler(ex));
+            }
         }
 
         /// <summary>
@@ -70,9 +105,28 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? await Result.Of((Func<UniTask<Result<TNew, E>>>)(async () => await asyncBinder(result.Value)), errorHandler).Bind(x => x)
-                : Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+
+            UniTask<Result<TNew, E>> task;
+            try
+            {
+                task = asyncBinder(result.Value);
+                var awaiter = task.GetAwaiter();
+                if (awaiter.IsCompleted) return awaiter.GetResult();
+            }
+            catch (Exception ex)
+            {
+                return FailedBeforeSuspension<TNew, E>(ex, errorHandler);
+            }
+
+            try
+            {
+                return await task;
+            }
+            catch (Exception ex)
+            {
+                return Result<TNew, E>.Failure(errorHandler(ex));
+            }
         }
 #endif
 
@@ -87,9 +141,16 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, Awaitable<Result<TNew, E>>> asyncBinder,
             Func<Exception, E> errorHandler)
         {
-            return result.IsSuccess
-                ? await Result.Of((Func<Awaitable<Result<TNew, E>>>)(async () => await asyncBinder(result.Value)), errorHandler).Bind(x => x)
-                : Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+
+            try
+            {
+                return await asyncBinder(result.Value);
+            }
+            catch (Exception ex)
+            {
+                return Result<TNew, E>.Failure(errorHandler(ex));
+            }
         }
 
         /// <summary>
@@ -103,9 +164,16 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? Result.Of(() => binder(result.Value), errorHandler).Bind(x => x)
-                : Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+
+            try
+            {
+                return binder(result.Value);
+            }
+            catch (Exception ex)
+            {
+                return Result<TNew, E>.Failure(errorHandler(ex));
+            }
         }
 
         /// <summary>
@@ -119,9 +187,16 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? await Result.Of((Func<Awaitable<Result<TNew, E>>>)(async () => await asyncBinder(result.Value)), errorHandler).Bind(x => x)
-                : Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+
+            try
+            {
+                return await asyncBinder(result.Value);
+            }
+            catch (Exception ex)
+            {
+                return Result<TNew, E>.Failure(errorHandler(ex));
+            }
         }
 #endif
     }

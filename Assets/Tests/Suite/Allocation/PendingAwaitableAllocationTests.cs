@@ -41,13 +41,13 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("ResultExtensions.Map(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>)")
                     .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().Map(x => x + 1); Complete(Ok); Keep(Done(task)); }).OnDouble(360),
                 Member("ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)")
-                    .Pending(208, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().MapSafe(x => x + 1, e => e.Message); Complete(Ok); Keep(Done(task)); }).OnDouble(480),
+                    .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().MapSafe(x => x + 1, e => e.Message); Complete(Ok); Keep(Done(task)); }).OnDouble(368),
                 Member("ResultExtensions.MapError(Awaitable<Result<T, E1>>, Func<E1, E2>)")
                     .Pending(104, "a pending receiver, then failure", () => { var task = Pend<Result<int, string>>().MapError(e => e.Length); Complete(Err); Keep(Done(task)); }).OnDouble(360),
                 Member("ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)")
                     .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().Bind(x => Result<int, string>.Success(x + 1)); Complete(Ok); Keep(Done(task)); }).OnDouble(360),
                 Member("ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)")
-                    .Pending(208, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message); Complete(Ok); Keep(Done(task)); }).OnDouble(480),
+                    .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message); Complete(Ok); Keep(Done(task)); }).OnDouble(368),
                 Member("ResultExtensions.Tap(Awaitable<Result<T, E>>, Action<T>)")
                     .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().Tap(x => Keep(x)); Complete(Ok); Keep(Done(task)); }).OnDouble(360),
                 Member("ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>)")

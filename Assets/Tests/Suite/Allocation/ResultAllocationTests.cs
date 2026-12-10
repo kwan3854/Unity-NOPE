@@ -142,8 +142,8 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Ok.MapSafe(x => x + 1, e => e.Message))).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Err.MapSafe(x => x + 1, e => e.Message))).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Ok.MapSafe(x => x + 1, e => e.Message)))
+                    .Zero("failure", () => Keep(Err.MapSafe(x => x + 1, e => e.Message)))
                     .NotMeasured("the selector throws", Throws));
         }
 
@@ -170,8 +170,8 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Ok.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message))).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Err.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message))).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Ok.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))
+                    .Zero("failure", () => Keep(Err.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))
                     .NotMeasured("the binder throws", Throws));
         }
 

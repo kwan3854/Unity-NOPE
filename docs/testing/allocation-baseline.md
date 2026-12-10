@@ -236,8 +236,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result<T, E>.op_Inequality(Result<T, E>, Result<T, E>)` | different | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 104 | 104 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 40 | 40 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | success, the predicate holds | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -248,8 +248,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Map(Result<TOriginal, E>, Func<TOriginal, TNew>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.MapError(Result<T, E1>, Func<E1, E2>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.MapError(Result<T, E1>, Func<E1, E2>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 104 | 104 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 40 | 40 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, TResult>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, TResult>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -441,14 +441,14 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Bind(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 104 | 104 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 40 | 40 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 104 | 104 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 40 | 40 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 104 | 104 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 40 | 40 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | success, the predicate holds | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -477,14 +477,14 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, E2>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, UniTask<E2>>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, UniTask<E2>>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | success | 104 | 104 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | failure | 40 | 40 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 104 | 104 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 40 | 40 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | success | 104 | 104 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | failure | 40 | 40 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, UniTask<TResult>>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, UniTask<TResult>>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -580,12 +580,12 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.Of(Func<UniTask<T>>, Func<Exception, E>)` | a pending function, then a value | 96 | 96 | |
 | `Result.SuccessIf(Func<UniTask<bool>>, T, E)` | a pending condition, then true | 96 | 96 | |
 | `ResultExtensions.Bind(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)` | a pending receiver, then success | 104 | 104 | |
-| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | a pending receiver, then success | 208 | 208 | |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, bool>, E)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.Finally(UniTask<Result<T, E>>, Func<Result<T, E>, TOut>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, E2>)` | a pending receiver, then failure | 104 | 104 | |
-| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | a pending receiver, then success | 208 | 208 | |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.Match(UniTask<Result<T, E>>, Func<T, TResult>, Func<E, TResult>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.Or(UniTask<Result<T, E>>, Result<T, E>)` | a pending receiver, then failure | 104 | 104 | |
 | `ResultExtensions.OrElse(UniTask<Result<T, E>>, Func<Result<T, E>>)` | a pending receiver, then failure | 104 | 104 | |
@@ -760,14 +760,14 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>)` | success | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>)` | failure | 88 | 88 | 0 | 0 | 0 | 0 | |
-| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 648 | 648 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 216 | 216 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 264 | 264 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 280 | 280 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 216 | 216 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 560 | 560 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 128 | 128 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | success, the predicate holds | 256 | 256 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | success, the predicate fails | 256 | 256 | 0 | 0 | 0 | 0 | |
@@ -796,14 +796,14 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.MapError(Awaitable<Result<T, E1>>, Func<E1, E2>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.MapError(Result<T, E1>, Func<E1, Awaitable<E2>>)` | success | 88 | 88 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.MapError(Result<T, E1>, Func<E1, Awaitable<E2>>)` | failure | 168 | 168 | 0 | 0 | 0 | 0 | |
-| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 528 | 528 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 216 | 216 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 256 | 256 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 280 | 280 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 216 | 216 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 440 | 440 | 176 | 176 | 104 | 176 | a closure over the callback and the result (40 B) and its delegate (64 B) (#99) |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 128 | 128 | 48 | 48 | 40 | 48 | the closure of the success path: the compiler creates it before the result is checked (#99) |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 168 | 168 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, Awaitable<TResult>>)` | success | 248 | 248 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, Awaitable<TResult>>)` | failure | 248 | 248 | 0 | 0 | 0 | 0 | |
@@ -899,12 +899,12 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.Of(Func<Awaitable<T>>, Func<Exception, E>)` | a pending function, then a value | 352 | 352 | |
 | `Result.SuccessIf(Func<Awaitable<bool>>, T, E)` | a pending condition, then true | 352 | 352 | |
 | `ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)` | a pending receiver, then success | 360 | 360 | |
-| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | a pending receiver, then success | 480 | 480 | |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | a pending receiver, then success | 368 | 368 | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, bool>, E)` | a pending receiver, then success | 368 | 368 | |
 | `ResultExtensions.Finally(Awaitable<Result<T, E>>, Func<Result<T, E>, TOut>)` | a pending receiver, then success | 352 | 352 | |
 | `ResultExtensions.Map(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>)` | a pending receiver, then success | 360 | 360 | |
 | `ResultExtensions.MapError(Awaitable<Result<T, E1>>, Func<E1, E2>)` | a pending receiver, then failure | 360 | 360 | |
-| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | a pending receiver, then success | 480 | 480 | |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | a pending receiver, then success | 368 | 368 | |
 | `ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, TResult>, Func<E, TResult>)` | a pending receiver, then success | 360 | 360 | |
 | `ResultExtensions.Or(Awaitable<Result<T, E>>, Result<T, E>)` | a pending receiver, then failure | 368 | 368 | |
 | `ResultExtensions.OrElse(Awaitable<Result<T, E>>, Func<Result<T, E>>)` | a pending receiver, then failure | 360 | 360 | |

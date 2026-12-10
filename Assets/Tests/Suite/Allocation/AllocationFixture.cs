@@ -84,12 +84,6 @@ namespace NOPE.Tests.Suite.Allocation
         protected const string EnumeratorOnTheStack =
             "the editor of Unity 7 (alpha, .NET 10) allocates nothing here and its player allocates the enumerator: .NET 10 can keep the enumerator of an array on the stack, and of the two only the editor was seen to do it";
 
-        /// <summary>What MapSafe and BindSafe allocate on success: they pass a lambda to Result.Of.</summary>
-        protected const string SafeClosure = "a closure over the callback and the result (40 B) and its delegate (64 B) (#99)";
-
-        /// <summary>What MapSafe and BindSafe allocate on failure, where the lambda is never created.</summary>
-        protected const string SafeClosureOnFailure = "the closure of the success path: the compiler creates it before the result is checked (#99)";
-
         /// <summary>What the asynchronous CombineValues over an array allocates, on every path.</summary>
         protected const string ValuesArray = "the array of the values, created before the first input is read";
 
