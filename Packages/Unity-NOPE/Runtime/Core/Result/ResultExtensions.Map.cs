@@ -51,7 +51,7 @@ namespace NOPE.Runtime.Core.Result
         {
             // #82, the synchronous fast path of the UniTask task-receiver overloads. When the receiver has already
             // succeeded, the entry takes its result and runs the synchronous operator; otherwise it returns the async
-            // method it was until 1.6.0 (MapCore). What an async method would do is kept:
+            // method it was before #82 (MapCore). What an async method would do is kept:
             // - an exception of the callback faults the returned task and is never thrown at the call.
             //   UniTask.FromException is what UniTask's method builder returns for an async method that ends with an
             //   exception before it suspends, and it gives an OperationCanceledException as a new instance with the
@@ -67,7 +67,7 @@ namespace NOPE.Runtime.Core.Result
             // has completed depends on the kind of thread that reads it (#82).
             // Where it is compiled: Unity's Mono and IL2CPP (ENABLE_MONO, ENABLE_IL2CPP), and the .NET build that the
             // tests, coverage and mutation testing measure (NOPE_SYNC_FAST_PATH, internal). Everywhere else, CoreCLR
-            // included, the #else branch makes the entry the async method itself, as in 1.6.0: on CoreCLR the fast path
+            // included, the #else branch makes the entry the async method itself, as before #82: on CoreCLR the fast path
             // made a pending receiver about 10% slower and a completed one hardly faster, which section 7.3 of
             // docs/design/07-benchmark-methodology.md does not allow. Enabling it there needs numbers that pass 7.3.
             try

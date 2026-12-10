@@ -242,7 +242,7 @@ python3 ../.github/scripts/check_baseline.py --baseline ../docs/testing/baseline
 
 ## Measuring
 
-All commands run in `dotnet/`. Raw reports go to `dotnet/artifacts/measure` (not committed). Every summary is per runtime file and build region (`none` = always compiled, `NOPE_UNITASK`, `NOPE_AWAITABLE`). The `#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH` of #82, nested in `NOPE_UNITASK` with an optional `#else`, is not a region: both branches count to `NOPE_UNITASK`, and the measured build (`src/NOPE.Runtime`) compiles the fast path (`tools/ApiCoverage/BuildRegions.cs`). The sources of the analyzers (`dotnet/src/NOPE.Analyzers`) are a target of their own, `analyzers`: no regions, every test of `NOPE.Analyzers.Tests`, files named `NOPE.Analyzers/<file>`.
+All commands run in `dotnet/`. Raw reports go to `dotnet/artifacts/measure` (not committed). Every summary is per runtime file and build region (`none` = always compiled, `NOPE_UNITASK`, `NOPE_AWAITABLE`). The `#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH` of #82, nested directly in `#if NOPE_UNITASK` with an optional `#else`, is not a region: both branches count to `NOPE_UNITASK`, and the measured build (`src/NOPE.Runtime`) compiles the fast path. The `#else` branch, which the measured build never compiles, may hold only the `async` signature: a line there with `{`, `}`, `;` or `=>` is refused (`tools/ApiCoverage/BuildRegions.cs`). The sources of the analyzers (`dotnet/src/NOPE.Analyzers`) are a target of their own, `analyzers`: no regions, every test of `NOPE.Analyzers.Tests`, files named `NOPE.Analyzers/<file>`.
 
 | What | Command | Time |
 |---|---|---|

@@ -35,11 +35,16 @@ namespace NOPE.Tests.Suite.Contract
     /// <item>one await of the receiver (A5), and completion within the call exactly when no input was pending (A6).</item>
     /// </list>
     /// The UniTask flavor also checks that the status of a receiver completed with a value is read once, as one await
-    /// reads it. That tells the fast path from the async method it falls back to, which reads it a second time; without
-    /// the check a fast path that is never taken would pass every other check.
+    /// reads it. That catches an entry that reads the status and then falls back to its core anyway (two reads). It does
+    /// not catch an entry that hands every receiver to its core: the core's await reads the status once and completes
+    /// within the call. In the .NET build that defines NOPE_SYNC_FAST_PATH, the callback therefore also checks, for a
+    /// receiver completed with a value and a callback that returns, that it does not run inside the state machine of a
+    /// ...Core method (InCore); without that check a fast path that is never taken would pass every other
+    /// check. The Unity runs do not compile it: IL2CPP does not keep those stack frames reliably.
     /// The fast path is compiled only for Unity's Mono and IL2CPP and for the .NET build that coverage and mutation
-    /// testing measure; CoreCLR compiles the async methods of 1.6.0 (#82). Both shapes pass the tests above
-    /// (tests/NOPE.Tests and tests/NOPE.Tests.NoFastPath), and SyncFastPath_* checks which shape the build has.
+    /// testing measure; CoreCLR compiles the async methods as they were before #82, with 1.6.0's behaviour. Both shapes
+    /// pass the tests above (tests/NOPE.Tests and tests/NOPE.Tests.NoFastPath), and SyncFastPath_* checks which shape
+    /// the build has.
     /// </summary>
     public sealed class ReceiverStateTests
     {
@@ -66,8 +71,8 @@ namespace NOPE.Tests.Suite.Contract
         /// <summary>
         /// The private ...Core methods of ResultExtensions and MaybeExtensions whose receiver is a task of the given type
         /// (UniTask&lt;&gt; or Awaitable&lt;&gt;). Where the fast path is compiled, each overload that has one is a
-        /// non-async entry and a core that holds the async method of 1.6.0; elsewhere the overload is that async method
-        /// and has no core (#82).
+        /// non-async entry and a core that holds the async method as it was before #82; elsewhere the overload is that
+        /// async method and has no core.
         /// </summary>
         private static int CoresWithReceiver(Type openTaskType)
         {
@@ -203,8 +208,8 @@ namespace NOPE.Tests.Suite.Contract
         /// <summary>
         /// Which shape of the 19 overloads this build has (#82). ENABLE_MONO or ENABLE_IL2CPP (Unity's Mono and IL2CPP) or
         /// NOPE_SYNC_FAST_PATH (tests/NOPE.Tests) compile the fast path: an entry and a private core each. Without them,
-        /// as on CoreCLR (tests/NOPE.Tests.NoFastPath, Unity 7's ENABLE_CORECLR), each overload is the async method of
-        /// 1.6.0 and there is no core. Unity before Unity 7 runs NOPE on Mono or IL2CPP only, so there one of those two
+        /// as on CoreCLR (tests/NOPE.Tests.NoFastPath, Unity 7's ENABLE_CORECLR), each overload is the async method as it
+        /// was before #82, and there is no core. Unity before Unity 7 runs NOPE on Mono or IL2CPP only, so there one of those two
         /// defines is required: without it the fast path would be gone with every other test still passing.
         /// </summary>
         [Test]
@@ -472,6 +477,11 @@ namespace NOPE.Tests.Suite.Contract
             }
 
             public Trace Trace { get; } = new Trace();
+#if NOPE_SYNC_FAST_PATH
+
+            /// <summary>Whether a call ran inside the state machine of a private ...Core method (see <see cref="InCore"/>).</summary>
+            public bool RanInCore { get; private set; }
+#endif
 
             public T Call<T>(string name, object argument, T value)
             {
@@ -499,8 +509,12 @@ namespace NOPE.Tests.Suite.Contract
                 Fail();
             }
 
+            /// <summary>Every call ends here: notes where it ran, then returns or throws as the case says.</summary>
             private void Fail()
             {
+#if NOPE_SYNC_FAST_PATH
+                RanInCore |= InCore();
+#endif
                 if (_mode == CallbackMode.Throws) throw _fault;
                 if (_mode == CallbackMode.Cancels) throw _cancel;
             }
@@ -539,6 +553,11 @@ namespace NOPE.Tests.Suite.Contract
             public OperationCanceledException Cancel { get; }
 
             public Trace Trace { get; } = new Trace();
+#if NOPE_SYNC_FAST_PATH
+
+            /// <summary>Whether <see cref="Call"/> ran inside the state machine of a private ...Core method (see <see cref="InCore"/>).</summary>
+            public bool RanInCore { get; private set; }
+#endif
 
             public IManualSource<T> Source { get; private set; }
 
@@ -559,6 +578,9 @@ namespace NOPE.Tests.Suite.Contract
             public TTask Call(string name, object argument, T value)
             {
                 Trace.Add(name, argument);
+#if NOPE_SYNC_FAST_PATH
+                RanInCore |= InCore();
+#endif
                 if (Mode == AsyncMode.SyncThrow) throw Fault;
                 if (Mode == AsyncMode.SyncCancel) throw Cancel;
                 Source = _newSource();
@@ -633,6 +655,13 @@ namespace NOPE.Tests.Suite.Contract
                             {
                                 failures.Add(name, "read the status of its completed receiver " + statusReads(source) + " times; one await reads it once (#82)");
                             }
+#if NOPE_SYNC_FAST_PATH
+
+                            if (state == ReceiverState.CompletedValue && mode == CallbackMode.Returns && callback.RanInCore)
+                            {
+                                failures.Add(name, "ran its callback inside the async core, not in the fast path of its entry (#82)");
+                            }
+#endif
                         }
                     }
                 }
@@ -718,6 +747,13 @@ namespace NOPE.Tests.Suite.Contract
                             {
                                 failures.Add(name, "read the status of its completed receiver " + statusReads(source) + " times; one await reads it once (#82)");
                             }
+#if NOPE_SYNC_FAST_PATH
+
+                            if (state == ReceiverState.CompletedValue && mode == AsyncMode.CompletedValue && callback.RanInCore)
+                            {
+                                failures.Add(name, "ran its callback inside the async core, not in the fast path of its entry (#82)");
+                            }
+#endif
                         }
                     }
                 }
@@ -817,5 +853,26 @@ namespace NOPE.Tests.Suite.Contract
 
         private static bool IsCanceledByToken(ReceiverState state) =>
             state == ReceiverState.CompletedCanceledByToken || state == ReceiverState.PendingCanceledByToken;
+#if NOPE_SYNC_FAST_PATH
+
+        /// <summary>
+        /// Whether the caller runs inside the state machine of a private ...Core method ("&lt;MapCore&gt;d__12"). Where the
+        /// fast path is compiled, an entry whose receiver has already succeeded calls the callback itself and falls back to
+        /// its core only otherwise (#82). An entry that hands every receiver to its core reads the status once (in the
+        /// core's await) and completes within the call, so the other checks cannot tell it from the fast path. The frame
+        /// types are read one by one: StackTrace.ToString() prints an async frame under the method's own name. .NET only:
+        /// IL2CPP does not keep these frames reliably, so the Unity runs do not compile this check.
+        /// </summary>
+        private static bool InCore()
+        {
+            foreach (var frame in new System.Diagnostics.StackTrace(false).GetFrames())
+            {
+                var type = frame.GetMethod()?.DeclaringType;
+                if (type != null && type.Name.StartsWith("<", StringComparison.Ordinal) && type.Name.Contains("Core>")) return true;
+            }
+
+            return false;
+        }
+#endif
     }
 }

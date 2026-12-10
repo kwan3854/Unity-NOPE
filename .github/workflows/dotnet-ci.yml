@@ -175,6 +175,29 @@ jobs:
             echo "::endgroup::"
             exit 1
           fi
+      - name: Build the runtime, the test sources and the call sites with both defines and the fast path of #82
+        # Unity's Mono and IL2CPP compile the fast-path entries of #82 (ENABLE_MONO, ENABLE_IL2CPP); a project with
+        # both backends compiles them next to NOPE_AWAITABLE. The steps above build the CoreCLR shape; this one builds
+        # src/NOPE.Runtime.BothDefines and tests/NOPE.BothDefines with NOPE_SYNC_FAST_PATH, the .NET symbol of that shape.
+        run: |
+          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release \
+            "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE%3BNOPE_SYNC_FAST_PATH"
+      - name: With the fast path too, the ambiguous call sites fail with CS0121, and nothing else does
+        # The same check as above, against the fast-path entries.
+        env:
+          DOTNET_CLI_UI_LANGUAGE: en
+        run: |
+          status=0
+          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore -tl:off \
+            "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE%3BNOPE_SYNC_FAST_PATH" \
+            -p:NopeAmbiguityProbe=true > ambiguity-probe-fast-path.log 2>&1 || status=$?
+          if ! python3 -B ../.github/scripts/check_expected_errors.py --log ambiguity-probe-fast-path.log \
+              --build-exit-code "$status" ../Assets/Tests/BothDefines/BothDefinesCallSites.cs; then
+            echo "::group::ambiguity-probe-fast-path.log (dotnet build exited with $status)"
+            cat ambiguity-probe-fast-path.log
+            echo "::endgroup::"
+            exit 1
+          fi
 
   suite-gates:
     # Gates 2 to 9 and 14 of docs/testing/test-architecture.md, section 10 (#73); docs/testing/README.md, "Gates".

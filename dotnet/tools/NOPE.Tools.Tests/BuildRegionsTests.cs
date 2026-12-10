@@ -100,6 +100,7 @@ namespace NOPE.Tools.Tests
             "sample.cs(1): the condition 'ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH'")]
         [TestCase("#if NOPE_AWAITABLE\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#endif\n#endif", "sample.cs(2): a nested #if")]
         [TestCase("#if NOPE_WEBREQUEST_SUPPORT\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#endif\n#endif", "sample.cs(2): a nested #if")]
+        [TestCase("#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#endif\n#endif", "sample.cs(2): a nested #if")]
         [TestCase("#if NOPE_UNITASK\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#endif\n#endif\n#endif",
             "sample.cs(3): a nested #if")]
         [TestCase("#if NOPE_UNITASK\n#if ENABLE_MONO || NOPE_SYNC_FAST_PATH\n#endif\n#endif", "sample.cs(2): a nested #if")]
@@ -112,6 +113,28 @@ namespace NOPE.Tools.Tests
             var error = Assert.Throws<NotSupportedException>(() => BuildRegions.OfLines(source, "sample.cs"));
 
             Assert.That(error.Message, Does.StartWith(expected + " is not a build region this tool knows."));
+        }
+
+        [TestCase("    public static async UniTask<int> M() => await F();")]
+        [TestCase("    {")]
+        [TestCase("    }")]
+        [TestCase("        return await F(); // a statement")]
+        public void OfLines_RefusesCodeInTheElseBranchOfTheSyncFastPath(string line)
+        {
+            // The measured build compiles only the first branch, so code in the second would escape coverage, mutation
+            // testing and the API gate; the branch holds the async signature only (#82).
+            var source = "#if NOPE_UNITASK\n"
+                + "#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n"
+                + "    public static UniTask<int> M() => MCore();\n"
+                + "#else\n"
+                + "    // the signature as CoreCLR compiles it; a comment may say { anything };\n"
+                + line + "\n"
+                + "#endif\n"
+                + "#endif";
+
+            var error = Assert.Throws<NotSupportedException>(() => BuildRegions.OfLines(source, "sample.cs"));
+
+            Assert.That(error.Message, Does.StartWith("sample.cs(6): code in the #else branch of #if " + BuildRegions.SyncFastPath + "."));
         }
 
         [TestCase("Maybe/Maybe.Alive.cs")]

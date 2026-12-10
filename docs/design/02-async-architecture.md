@@ -84,9 +84,10 @@ await a callback's task that is still pending in a small private `async` method.
 
 **Where it is compiled (#82, 1.7.0).** Only where it pays: Unity's Mono and IL2CPP (`ENABLE_MONO`,
 `ENABLE_IL2CPP`), and the .NET build that the tests, coverage and mutation testing measure (`NOPE_SYNC_FAST_PATH`,
-an internal symbol of `dotnet/src/NOPE.Runtime`). Elsewhere, CoreCLR included (Unity 7 defines `ENABLE_CORECLR` and
-neither of the other two, in the Editor and in players), an `#else` branch makes each entry the `async` method of
-1.6.0 itself, byte for byte. The evidence is the regression suite against v1.6.0 (B-4 statistic, worse scenario
+an internal symbol of `dotnet/src/NOPE.Runtime`); a Unity 7 IL2CPP player defines `ENABLE_IL2CPP` and has it too.
+Elsewhere, CoreCLR included (Unity 7's Editor and CoreCLR players define `ENABLE_CORECLR` and neither of the other
+two), an `#else` branch makes each entry the `async` method as
+it was before #82: byte for byte the text of develop 8b42bcd (after #98 and #99), with 1.6.0's behaviour. The evidence is the regression suite against v1.6.0 (B-4 statistic, worse scenario
 order):
 
 | | Mono player | IL2CPP *Release* player | CoreCLR net8.0 / net9.0 |

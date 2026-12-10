@@ -20,7 +20,7 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | Path | What it is |
 |---|---|
 | `src/NOPE.Runtime` | Package sources with `NOPE_UNITASK` (UniTask from NuGet, same version as `Packages/manifest.json`) and `NOPE_SYNC_FAST_PATH`, an internal symbol that compiles the synchronous fast path of #82 as Unity's Mono and IL2CPP do (`ENABLE_MONO`, `ENABLE_IL2CPP`). This variant is tested, and coverage and mutation testing measure it. |
-| `src/NOPE.Runtime.NoFastPath` | The same sources with `NOPE_UNITASK` only: the UniTask overloads as CoreCLR compiles them, the `async` methods of 1.6.0 (#82). Tested, and what `benchmarks/NOPE.Benchmarks` measures; the regression suite compiles the sources the same way. |
+| `src/NOPE.Runtime.NoFastPath` | The same sources with `NOPE_UNITASK` only: the UniTask overloads as CoreCLR compiles them, the `async` methods as they were before #82 (develop 8b42bcd, with 1.6.0's behaviour). Tested, and what `benchmarks/NOPE.Benchmarks` measures; the regression suite compiles the sources the same way. |
 | `src/NOPE.Runtime.Awaitable` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.Stubs`. This variant carries the public API gate of the Awaitable flavor. |
 | `src/NOPE.Runtime.AwaitableDouble` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.AwaitableDouble`. This variant is tested. It has no API files: the gate runs once, on the stub variant. |
 | `src/NOPE.Runtime.BothDefines` | The same sources with `NOPE_UNITASK` and `NOPE_AWAITABLE` together (#46, #159), against the Awaitable double; the API gate applies with both flavors' files. What `tests/NOPE.BothDefines` compiles against. |

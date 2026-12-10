@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     NOPE_UNITASK without NOPE_SYNC_FAST_PATH (#82): the UniTask overloads as CoreCLR compiles them, where the
-    task-receiver operators are the async methods of 1.6.0. tests/NOPE.Tests.NoFastPath runs the suite against it, and
+    task-receiver operators are the async methods as they were before #82 (develop 8b42bcd, with 1.6.0's behaviour).
+    tests/NOPE.Tests.NoFastPath runs the suite against it, and
     benchmarks/NOPE.Benchmarks measures it. The regression suite compiles the sources the same way
     (benchmarks/Regression/Variants/Variant.targets).
   -->

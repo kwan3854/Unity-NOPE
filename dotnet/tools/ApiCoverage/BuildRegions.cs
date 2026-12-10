@@ -29,10 +29,12 @@ namespace NOPE.Tools.ApiCoverage
 
         /// <summary>
         /// The condition of #82's synchronous fast path: Unity's Mono and IL2CPP, and the .NET build that coverage and
-        /// mutation testing measure (NOPE_SYNC_FAST_PATH). It is not a region of its own. It may only be nested in
-        /// <c>#if NOPE_UNITASK</c>, once, with at most one <c>#else</c> (the entry as CoreCLR compiles it), and the
-        /// lines of both branches are in the enclosing region: the measured build compiles the first branch, and the
-        /// second holds only the async signature of the method whose body follows the <c>#endif</c>.
+        /// mutation testing measure (NOPE_SYNC_FAST_PATH). It is not a region of its own. It may only be nested
+        /// directly in <c>#if NOPE_UNITASK</c> (that condition itself, not one that includes it), once, with at most one
+        /// <c>#else</c> (the entry as CoreCLR compiles it), and the lines of both branches are in the enclosing region.
+        /// The measured build compiles the first branch only, so the second may hold nothing but the async signature of
+        /// the method whose body follows the <c>#endif</c>: a line there with <c>{</c>, <c>}</c>, <c>;</c> or
+        /// <c>=&gt;</c> is refused, as code that coverage, mutation testing and the API gate would never see.
         /// </summary>
         public const string SyncFastPath = "ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH";
 
@@ -67,6 +69,7 @@ namespace NOPE.Tools.ApiCoverage
             var regions = new string[lines.Length];
             var current = None;
             var open = false;
+            string openCondition = null;
             var fastPath = false;
             var fastPathElse = false;
             for (var i = 0; i < lines.Length; i++)
@@ -77,7 +80,7 @@ namespace NOPE.Tools.ApiCoverage
                     var condition = WithoutComment(line.Substring(3));
                     if (open)
                     {
-                        if (condition != SyncFastPath || current != UniTask || fastPath) throw Unsupported(name, i, "a nested #if");
+                        if (condition != SyncFastPath || openCondition != UniTask || fastPath) throw Unsupported(name, i, "a nested #if");
                         fastPath = true;
                         fastPathElse = false;
                         regions[i] = current;
@@ -94,6 +97,7 @@ namespace NOPE.Tools.ApiCoverage
 
                     if (!Conditions.TryGetValue(condition, out current)) throw Unsupported(name, i, "the condition '" + condition + "'");
                     open = true;
+                    openCondition = condition;
                     regions[i] = current;
                 }
                 else if (line.StartsWith("#endif", StringComparison.Ordinal))
@@ -101,6 +105,7 @@ namespace NOPE.Tools.ApiCoverage
                     if (fastPath)
                     {
                         fastPath = false;
+                        fastPathElse = false;
                         regions[i] = current;
                         continue;
                     }
@@ -109,6 +114,7 @@ namespace NOPE.Tools.ApiCoverage
                     regions[i] = current;
                     current = None;
                     open = false;
+                    openCondition = null;
                 }
                 else if (line.StartsWith("#else", StringComparison.Ordinal) || line.StartsWith("#elif", StringComparison.Ordinal))
                 {
@@ -118,6 +124,14 @@ namespace NOPE.Tools.ApiCoverage
                 }
                 else
                 {
+                    if (fastPathElse && IsCode(WithoutComment(line)))
+                    {
+                        throw new NotSupportedException(
+                            name + "(" + (i + 1) + "): code in the #else branch of #if " + SyncFastPath
+                            + ". That branch holds only the async signature of the method whose body follows the #endif;"
+                            + " a line with '{', '}', ';' or '=>' there is never compiled by the measured build.");
+                    }
+
                     if (current == Unity && PublicModifier.IsMatch(WithoutComment(line)))
                     {
                         throw new NotSupportedException(
@@ -149,6 +163,10 @@ namespace NOPE.Tools.ApiCoverage
             return false;
         }
 
+        /// <summary>Whether a line (without its comment) holds more than a signature: a body, a statement or an expression body.</summary>
+        private static bool IsCode(string text) =>
+            text.IndexOfAny(new[] { '{', '}', ';' }) >= 0 || text.Contains("=>", StringComparison.Ordinal);
+
         private static string WithoutComment(string text)
         {
             var comment = text.IndexOf("//", StringComparison.Ordinal);
@@ -160,7 +178,7 @@ namespace NOPE.Tools.ApiCoverage
             return new NotSupportedException(
                 name + "(" + (index + 1) + "): " + what + " is not a build region this tool knows. "
                 + "Known: #if " + string.Join(", #if ", Conditions.Keys) + " (#if " + Unity + " in allowlisted files only); "
-                + "not nested, without #else, but #if " + SyncFastPath + " once inside #if " + UniTask + " (with one #else). "
+                + "not nested, without #else, but #if " + SyncFastPath + " once directly inside #if " + UniTask + " (with one #else). "
                 + "Extend BuildRegions first.");
         }
     }
