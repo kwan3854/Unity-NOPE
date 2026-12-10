@@ -120,7 +120,9 @@ Assets/Tests/
   MaybeTests/                            legacy; deleted area by area (§12); ResultTests/ is gone (#65)
 
 dotnet/                        owned by #42
-  tests/NOPE.Tests/            UniTask build: links Assets/Tests/TestKit and Assets/Tests/Suite
+  tests/NOPE.Tests/            UniTask build: links Assets/Tests/TestKit and Assets/Tests/Suite; with #82's fast path
+                               (NOPE_SYNC_FAST_PATH, as Unity's Mono and IL2CPP), what coverage and mutation measure
+  tests/NOPE.Tests.NoFastPath/ UniTask build without the fast path, as CoreCLR compiles it (#82)
   tests/NOPE.Tests.Awaitable/  Awaitable build, against the double
   tests/NOPE.Tests.Plain/      no defines: proves the synchronous suite needs neither package
   src/UnityEngine.AwaitableDouble/   behavioral double (§5.5)

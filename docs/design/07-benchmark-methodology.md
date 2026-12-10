@@ -239,6 +239,14 @@ loop and S3 drop), 0.98–1.00× on Mono, 0.95–1.01× on IL2CPP *Faster runtim
 across runtimes and orders, 1.47× under IL2CPP *Master*; A3: 1.23–1.42× in Unity 7 and 1.2–1.5× elsewhere). It
 fails the cross-runtime trade (IL2CPP is not faster in A2) and passes the declared worst case in every order.
 
+The implementation (#82, 1.7.0) did not pass it on CoreCLR. With the exception guard in every entry, the regression
+suite against v1.6.0 (B-4 statistic) gave A1 0.88–0.90 on net8.0 and 0.89–1.07 on net9.0, A2 1.10–1.13 and
+1.11–1.19: A1 does not win by more than A2 loses, so condition 3 fails, and A2 is above 15% in two of five
+configurations run. On Mono and IL2CPP A1 was 0.59–0.74 and A3 0.67–0.93. The fast path is therefore compiled only
+for Mono and IL2CPP (and for the .NET build that coverage and mutation testing measure), and CoreCLR keeps the
+`async` methods of 1.6.0 ([A-1](02-async-architecture.md#a-1-a-completed-source-still-pays-for-a-state-machine) has
+the table). A later change may enable it on CoreCLR only with numbers that pass this section.
+
 A pull request that claims a performance improvement shows the table for every configuration that CI can run. "Faster on
 CoreCLR" is not a sufficient claim for this library.
 

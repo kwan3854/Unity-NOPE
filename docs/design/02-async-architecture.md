@@ -82,6 +82,31 @@ faults the returned task as before, and the difference is gone. `MapSafe` and `B
 callback (A-2) do on the fast path what their core does after its `await`, with `FailedBeforeSuspension`, and
 await a callback's task that is still pending in a small private `async` method.
 
+**Where it is compiled (#82, 1.7.0).** Only where it pays: Unity's Mono and IL2CPP (`ENABLE_MONO`,
+`ENABLE_IL2CPP`), and the .NET build that the tests, coverage and mutation testing measure (`NOPE_SYNC_FAST_PATH`,
+an internal symbol of `dotnet/src/NOPE.Runtime`). Elsewhere, CoreCLR included (Unity 7 defines `ENABLE_CORECLR` and
+neither of the other two, in the Editor and in players), an `#else` branch makes each entry the `async` method of
+1.6.0 itself, byte for byte. The evidence is the regression suite against v1.6.0 (B-4 statistic, worse scenario
+order):
+
+| | Mono player | IL2CPP *Release* player | CoreCLR net8.0 / net9.0 |
+|---|---:|---:|---:|
+| A1, source completed | 0.585, 0.637 | 0.724, 0.735 | 0.881–0.903 / 0.892–1.065 |
+| A3, one real await | 0.672, 0.759 | 0.802, 0.927 | 0.803–0.846 / 0.808–0.867 |
+| A2, source pending | 0.965, 1.050 | 1.416, 1.328 (1.010, 1.014 reversed) | 1.100–1.131 / 1.112–1.186 |
+
+On Mono and IL2CPP A1 and A3 gain a lot. A2 stays within its 8% bound on Mono; on IL2CPP its per-pass minimums are
+1–3% slower than v1.6.0 and the reversed order 1.01, and the catalogue-order statistic is inflated by a bimodal slow
+mode of the candidate process that S4, whose code this change does not touch, shows on develop as well (1.20–1.33).
+On CoreCLR A1 gains at most 12% and in some runs loses, while A2 loses 10–19%. So the declared worst case of
+[7.3](07-benchmark-methodology.md#73-what-counts-as-a-regression) fails its third condition there (the target
+scenarios must win by more than the worst case loses, on every configuration), and the cross-runtime trade does not
+apply (A2 is faster nowhere). An entry without exception handling that the JIT can inline (A2 1.08–1.14) did not
+change that, and it made an already-awaited receiver throw at the call. Enabling the fast path on CoreCLR needs
+numbers that pass 7.3. `tests/NOPE.Tests` runs the suite against the fast path and `tests/NOPE.Tests.NoFastPath`
+against the CoreCLR shape; `SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt_Issue82` checks which shape a
+build has, and fails in a Unity before Unity 7 that defines neither `ENABLE_MONO` nor `ENABLE_IL2CPP`.
+
 **Breaking?** No.
 **Issue:** #82.
 
