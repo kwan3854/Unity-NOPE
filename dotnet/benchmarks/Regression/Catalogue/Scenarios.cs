@@ -8,7 +8,14 @@
 // - Adding or changing a scenario is a reviewed change with a stated reason, never in the same pull request as the
 //   optimization it measures (B-1).
 // - It compiles against the last release: it may only use API that release has. A scenario for new API arrives
-//   with a define that only the variants that have the API set, and the report says which variants ran it.
+//   with a define that only the variants that have the API set, and the report says which variants ran it: its
+//   entry in baseline.json has "since": "v1.7.0" (the release that brings the API, newer than baseline.json's
+//   release), and its registration sits inside `#if NOPE_SINCE_1_7_0`. tools/regression.py run defines that symbol
+//   for the Candidate variant only, so the Baseline variant (the release) leaves the scenario out and the report
+//   judges it in the candidate alone. When the release that has the API becomes the baseline, the `since` and the
+//   `#if` go (CONTRIBUTING.md, release step 5) and the scenario counts for both variants.
+// - Its zero-allocation mark is baseline.json's: true, false, or ZeroAllocation.On("net9.0") for a scenario that
+//   is 0 B on the frameworks listed only.
 // - C# 9 and netstandard2.1, so that a Unity player can compile it unchanged (phase 2).
 // - A lambda that is meant to capture nothing is `static`, so that the compiler keeps it that way.
 // - What a side-effect-only operator (Tap) does goes into the checksum (B-3): its action writes s_sink (S4:
@@ -44,7 +51,7 @@ namespace NOPE.Regression.Catalogue
         {
             var list = new List<ScenarioCase>();
 
-            void Add(string id, string name, ScenarioKind kind, bool zeroAllocation, Func<int> run, int ops = N)
+            void Add(string id, string name, ScenarioKind kind, ZeroAllocation zeroAllocation, Func<int> run, int ops = N)
             {
                 list.Add(new ScenarioCase(id, name, kind, ops, zeroAllocation, run));
             }

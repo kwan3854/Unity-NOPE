@@ -26,6 +26,8 @@ import regression as R  # noqa: E402
 RUNTIME = {"name": "CoreCLR", "description": ".NET 9.0.0", "framework": ".NETCoreApp,Version=v9.0", "os": "Linux 6.8: x",
            "arch": "X64", "processors": 4, "gc": "workstation, Batch", "tiered_compilation": "default",
            "tiered_pgo": "default", "ready_to_run": "default", "configuration": "Release"}
+# Verify runs with dynamic PGO off (regression.py VERIFY_PGO); the timing modes run the default.
+VERIFY_RUNTIME = dict(RUNTIME, tiered_pgo="0")
 COMMIT = "55ad50b07d69b83824b474239301ae9e544ac1bc"
 BASELINE_SOURCE = "v1.6.0 (55ad50b07d69)"
 
@@ -40,10 +42,84 @@ OPS = {"S1.100": 1000, "S4": 1, "A4": 1, "X1": 100}
 DEFINES = {"A4": ["NOPE_UNITASK"]}
 
 
+# H (Opus, #178): an unmarked scenario whose release reads 0 B; judged per framework (#182).
+H_MESSAGE = ("{}: not marked zero-allocation on net9.0, but v1.6.0 allocates 0 B in 64 calls there: the measurement or "
+             "the catalogue is wrong (a scenario the release holds at 0 B gets the mark, in baseline.json and "
+             "Catalogue/*.cs; on one framework only, a list of it)")
+
+
 def quiet(fn, *args):
     """fn(*args) without its output: an ::error line in a passing self-test would annotate the CI job."""
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         return fn(*args)
+
+
+REGISTRATION = re.compile(
+    r'(?:\bAdd|new ScenarioCase)\("(?P<id>[^"]*)", "(?:[^"\\]|\\.)*", [\w.]+, (?:\w+, )?'
+    r'(?P<mark>true|false|ZeroAllocation\.All|ZeroAllocation\.None|ZeroAllocation\.On\((?P<on>[^)]*)\)), ')
+
+
+def catalogue_source(folder):
+    """[(id, {zero_allocation, symbols})] of the registrations in folder's *.cs, in file and line order: the mark as
+    baseline.json spells it and the #if symbols around the registration. AssertionError for what it cannot read."""
+    found = []
+    for name in sorted(n for n in os.listdir(folder) if n.endswith(".cs")):
+        stack = []
+        with open(os.path.join(folder, name), encoding="utf-8") as fh:
+            for k, line in enumerate(fh, 1):
+                code = line.strip()
+                where = "{}:{}".format(name, k)
+                if code.startswith("#if "):
+                    symbol = code[4:].strip()
+                    assert re.fullmatch(r"[A-Z][A-Z0-9_]*", symbol), "{}: the self-test reads `#if SYMBOL` only".format(where)
+                    stack.append(symbol)
+                elif code.startswith("#endif"):
+                    assert stack, "{}: #endif without #if".format(where)
+                    stack.pop()
+                elif code.startswith(("#else", "#elif")):
+                    raise AssertionError("{}: the self-test reads `#if SYMBOL` and `#endif` only".format(where))
+                if not re.search(r'(?:\bAdd|new ScenarioCase)\("', code):
+                    continue
+                m = REGISTRATION.search(code)
+                assert m, "{}: cannot read the registration {!r}".format(where, code)
+                mark = m.group("mark")
+                if m.group("on") is not None:
+                    assert re.fullmatch(r'\s*"[^"\\]*"(?:\s*,\s*"[^"\\]*")*\s*', m.group("on")), (
+                        "{}: ZeroAllocation.On takes string literals here, which the self-test can read".format(where))
+                    mark = re.findall(r'"([^"]*)"', m.group("on"))
+                else:
+                    mark = mark in ("true", "ZeroAllocation.All")
+                found.append((m.group("id"), {"zero_allocation": mark, "symbols": list(stack), "file": name}))
+        assert not stack, "{}: #if without #endif".format(name)
+    return found
+
+
+def catalogue_mismatches(source, expected):
+    """How the registrations (catalogue_source) differ from baseline.json's catalogue: the ids, each mark, the #if
+    symbols (the scenario's defines, and NOPE_SINCE_X_Y_Z for a `since`), and the order of the registrations within each
+    file, which is the catalogue's order (#183 review, Neon 3: a `since` scenario runs apart until step 5, so the report
+    sees its place in the catalogue only then)."""
+    out = []
+    ids = [sid for sid, _ in source]
+    if sorted(ids) != sorted(expected):
+        out.append("the sources register {}, baseline.json lists {}".format(sorted(ids), sorted(expected)))
+    for sid, found in source:
+        e = expected.get(sid)
+        if e is None:
+            continue
+        if found["zero_allocation"] != e["zero_allocation"]:
+            out.append("{}: marked {} in the sources, {} in baseline.json".format(
+                sid, json.dumps(found["zero_allocation"]), json.dumps(e["zero_allocation"])))
+        symbols = set(e.get("defines", [])) | ({R.since_symbol(e["since"])} if "since" in e else set())
+        if set(found["symbols"]) != symbols:
+            out.append("{}: inside #if {} in the sources, but baseline.json says {}".format(
+                sid, sorted(found["symbols"]), sorted(symbols)))
+    for name in sorted({f["file"] for _, f in source}):
+        here = [sid for sid, f in source if f["file"] == name]
+        listed = [sid for sid in expected if sid in here]
+        if listed != here:
+            out.append("{}: registers {} in this order, baseline.json lists them as {}".format(name, here, listed))
+    return out
 
 
 def expected_catalogue():
@@ -72,7 +148,7 @@ def verify_file(role, variant, source, overrides=None, drop=()):
                "alloc_calls": 64, "alloc_b_op": nbytes / (64 * OPS[sid])}
         row.update((overrides or {}).get(sid, {}))
         rows.append(row)
-    return {"schema": 1, "mode": "verify", "runtime": RUNTIME, "role": role, "variant": variant, "source": source,
+    return {"schema": 1, "mode": "verify", "runtime": VERIFY_RUNTIME, "role": role, "variant": variant, "source": source,
             "rows": rows}
 
 
@@ -132,12 +208,18 @@ class Run:
                "candidate_changes": False, "release": "v1.6.0", "release_commit": COMMIT, "durations_s": {}, "github": {}}
         env.update(self.env)
         self.dump("environment.json", env)
+        # The candidate's scenarios that it runs apart (`since`) have a verify process of their own and no mixed rows.
+        apart = env.get("since_scenarios") or []
         for role, data in self.verify.items():
-            self.dump("verify-{}.json".format(role), data)
+            if role == "candidate" and apart:
+                self.dump("verify-candidate.json", dict(data, rows=[r for r in data["rows"] if r["id"] not in apart]))
+                self.dump(R.VERIFY_SINCE, dict(data, rows=[r for r in data["rows"] if r["id"] in apart]))
+            else:
+                self.dump("verify-{}.json".format(role), data)
         for (o, v, r, p) in self.cells():
             rows = []
             for row in self.verify[r]["rows"] + [{"id": "calibration", "kind": "sync", "checksum": 7}]:
-                if row["kind"] == "exceptional":
+                if row["kind"] == "exceptional" or row["id"] in apart:
                     continue
                 sid = row["id"]
                 ns = self.times.get((o, v, r, p), {}).get(sid, 10.0)
@@ -751,18 +833,13 @@ class AllocationCeilingTests(unittest.TestCase):
                       "candidate": verify_file("candidate", "Candidate", "working tree", zero)}
         a = analyse(self, run)
         for sid in ("S4", "A4", "X1"):
-            self.assertIn("{}: not marked zero-allocation, but v1.6.0 allocates 0 B in 64 calls on net9.0: the "
-                          "measurement or the catalogue is wrong (a scenario the release holds at 0 B gets the mark, in "
-                          "baseline.json and Catalogue/*.cs)".format(sid), a["blocking"])
+            self.assertIn(H_MESSAGE.format(sid), a["blocking"])
             self.assertEqual(by_id(a)[sid]["allocation"]["verdict"], "fail")
         self.assertEqual(len(a["blocking"]), 3, a["blocking"])  # S1.100 is marked: 0 B is what it should read
         # Only the baseline at 0 B: the candidate allocating more than it is not what blocks here.
         run = Run(self)
         run.verify["baseline"] = verify_file("baseline", "Baseline", BASELINE_SOURCE, {"S4": zero["S4"]})
-        self.assertEqual([b for b in analyse(self, run)["blocking"] if b.startswith("S4")], [
-            "S4: not marked zero-allocation, but v1.6.0 allocates 0 B in 64 calls on net9.0: the measurement or the "
-            "catalogue is wrong (a scenario the release holds at 0 B gets the mark, in baseline.json and "
-            "Catalogue/*.cs)"])
+        self.assertEqual([b for b in analyse(self, run)["blocking"] if b.startswith("S4")], [H_MESSAGE.format("S4")])
 
 
 class PullRequestTests(unittest.TestCase):
@@ -857,7 +934,7 @@ class IsolatedFailureTests(unittest.TestCase):
         out = tempfile.mkdtemp(prefix="regression-test-")
         self.addCleanup(shutil.rmtree, out)
 
-        def process(cmd, log, timeout=None):
+        def process(cmd, log, timeout=None, env=None):
             mode = cmd[2] if len(cmd) > 2 else "build"
             if mode == fail:
                 raise R.GateError("dotnet NOPE.Regression.dll {} exited with 1:\nNOPE.Regression {}: it broke".format(
@@ -943,19 +1020,52 @@ class BaselineJsonTests(unittest.TestCase):
     def problems(self, **extra):
         return R.validate_baseline(cfg(**extra))
 
-    def test_the_committed_file_is_valid(self):
-        self.assertEqual(R.validate_baseline(R.load_baseline()), [])
-        self.assertEqual(quiet(R.main, ["check-baseline"]), 0)
+    # No test here validates the committed baseline.json (#182 item 3): whether it is valid depends on the release it
+    # names (each `against`, each `since`, the marks against the records), and a release move changes that under an open
+    # pull request. This file runs before the scope step on every pull request, so it reads only what a release move
+    # cannot invalidate; the job checks the committed file when it measures (check-baseline, then report).
+    # StaleBranchTests reproduces the case.
 
     def test_the_committed_catalogue_is_the_catalogue_source(self):
-        # The C# sources add the scenarios; baseline.json lists what they must add (the report compares the two).
-        cat = os.path.join(R.SUITE, "Catalogue")
-        text = ""
-        for name in sorted(os.listdir(cat)):
-            with open(os.path.join(cat, name), encoding="utf-8") as fh:
-                text += fh.read()
-        ids = re.findall(r'(?:Add|new ScenarioCase)\("([A-Z][A-Za-z0-9.]*)"', text)
-        self.assertEqual(sorted(ids), sorted(R.load_baseline()["catalogue"]))
+        # The C# sources add the scenarios; baseline.json lists what they must add (the report compares the two, as
+        # the variants ran them). Here, without dotnet: the ids, each zero-allocation mark, and the #if around each
+        # registration, which is the scenario's `defines` plus NOPE_SINCE_X_Y_Z for a `since`. Step 5 of a release
+        # changes a mark and removes a `since` in both files in one commit, so a release move does not desynchronize them.
+        source = catalogue_source(os.path.join(R.SUITE, "Catalogue"))
+        self.assertEqual(catalogue_mismatches(source, R.load_baseline()["catalogue"]), [])
+
+    def test_the_catalogue_source_reader(self):
+        folder = tempfile.mkdtemp(prefix="regression-test-")
+        self.addCleanup(shutil.rmtree, folder)
+        with open(os.path.join(folder, "A.cs"), "w", encoding="utf-8") as fh:
+            fh.write('Add("S1", "a, \\"b\\"", Sync, true, Run);\n#if NOPE_SINCE_1_7_0\n'
+                     '            Add("N1", "new", Sync, ZeroAllocation.On("net9.0"), Run);\n#endif\n'
+                     '#if NOPE_UNITASK\nlist.Add(new ScenarioCase("A1", "x", Async, N, false, Run));\n#endif\n')
+        source = catalogue_source(folder)
+        self.assertEqual(source, [
+            ("S1", {"zero_allocation": True, "symbols": [], "file": "A.cs"}),
+            ("N1", {"zero_allocation": ["net9.0"], "symbols": ["NOPE_SINCE_1_7_0"], "file": "A.cs"}),
+            ("A1", {"zero_allocation": False, "symbols": ["NOPE_UNITASK"], "file": "A.cs"})])
+        expected = {"S1": {"zero_allocation": True}, "N1": {"zero_allocation": ["net9.0"], "since": "v1.7.0"},
+                    "A1": {"zero_allocation": False, "defines": ["NOPE_UNITASK"]}}
+        self.assertEqual(catalogue_mismatches(source, expected), [])
+        # A `since` scenario listed elsewhere than it is registered: the report would see it only at step 5.
+        moved = {sid: expected[sid] for sid in ("N1", "S1", "A1")}
+        self.assertEqual(catalogue_mismatches(source, moved), [
+            "A.cs: registers ['S1', 'N1', 'A1'] in this order, baseline.json lists them as ['N1', 'S1', 'A1']"])
+        wrong = dict(expected, N1={"zero_allocation": True, "since": "v1.8.0"})
+        self.assertEqual(catalogue_mismatches(source, wrong), [
+            'N1: marked ["net9.0"] in the sources, true in baseline.json',
+            "N1: inside #if ['NOPE_SINCE_1_7_0'] in the sources, but baseline.json says ['NOPE_SINCE_1_8_0']"])
+        for text in ('Add("S1", "a", Sync, IsZero(), Run);\n', '#if A && B\nAdd("S1", "a", Sync, true, Run);\n#endif\n',
+                     '#if A\n#else\n#endif\n', '#endif\n', '#if A\n',
+                     'Add("S1", "a", Sync, ZeroAllocation.On(Net9), Run);\n',
+                     'Add("S1", "a", Sync, ZeroAllocation.On("net9.0", Net8), Run);\n'):
+            with self.subTest(text=text):
+                with open(os.path.join(folder, "A.cs"), "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                with self.assertRaises(AssertionError):
+                    catalogue_source(folder)
 
     def test_the_fixture_is_valid(self):
         self.assertEqual(self.problems(declared=[WORST_CASE, TRADE]), [])
@@ -1136,6 +1246,13 @@ class ReadmeTests(unittest.TestCase):
             catalogue[sid] = {"kind": "sync", "ops": 1000, "zero_allocation": False}
         self.assertEqual(R.validate_baseline(cfg(catalogue=catalogue, allocation_increases=records,
                                                  allocation_ceilings=ceilings, declared=declared)), [])
+        # The file's own example, with a mark on one framework and a scenario for new API (#182).
+        full = [e for e in examples if "release" in e]
+        self.assertEqual(len(full), 1)
+        self.assertEqual(R.validate_baseline(full[0]), [])
+        marks = [e["zero_allocation"] for e in full[0]["catalogue"].values()]
+        self.assertIn(["net9.0"], marks)
+        self.assertTrue(any("since" in e for e in full[0]["catalogue"].values()))
 
 
 class ScopeTests(unittest.TestCase):
@@ -1187,10 +1304,633 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(conditions.count("steps.scope.outputs.run == 'false'"), 1)  # "Not measured" only
         self.assertGreaterEqual(conditions.count("steps.scope.outputs.run != 'false'"), 5)
 
+    def test_the_committed_baseline_is_checked_only_when_the_job_measures(self):
+        # #182 item 3: the self-test step runs before scope on every pull request and reads nothing a release move can
+        # invalidate; check-baseline, after scope and only when the job measures, judges the committed file.
+        steps = self.text.split("\n    steps:\n", 1)[1].split("\n      - ")
+        names = [next((line.split("name: ", 1)[1] for line in step.splitlines() if "name: " in line), "") for step in steps]
+        selftest = names.index("Self-tests of the suite's script")
+        scope = names.index("What the change touches")
+        check = names.index("baseline.json is well formed")
+        self.assertLess(selftest, scope)
+        self.assertLess(scope, check)
+        self.assertNotIn("check-baseline", steps[selftest])
+        self.assertIn("if: steps.scope.outputs.run != 'false'", steps[check])
+        self.assertIn("regression.py check-baseline", steps[check])
+
     def test_an_unfinished_run_fails_the_report_cleanly(self):
         empty = tempfile.mkdtemp(prefix="regression-test-")
         self.addCleanup(shutil.rmtree, empty)
         self.assertEqual(quiet(R.main, ["report", empty]), 1)
+
+
+def marked(mark, sid="S4"):
+    """cfg() and both variants' rows with sid's zero-allocation mark set to mark."""
+    catalogue = expected_catalogue()
+    catalogue[sid]["zero_allocation"] = mark
+    return catalogue
+
+
+class PerFrameworkMarkTests(unittest.TestCase):
+    """#182 item 1 (Opus N1): zero_allocation is true, false or the frameworks where it holds; H and the zero-allocation
+    gate are judged on the run's framework."""
+
+    def run_on(self, framework, mark, base_bytes, cand_bytes, sid="S4"):
+        run = Run(self)
+        run.env["framework"] = framework
+        run.verify = {
+            "baseline": verify_file("baseline", "Baseline", BASELINE_SOURCE, {sid: {
+                "zero_allocation": mark, "alloc_bytes": base_bytes, "alloc_bytes_again": base_bytes}}),
+            "candidate": verify_file("candidate", "Candidate", "working tree", {sid: {
+                "zero_allocation": mark, "alloc_bytes": cand_bytes, "alloc_bytes_again": cand_bytes}})}
+        return analyse(self, run, cfg(catalogue=marked(mark, sid)))
+
+    def test_the_marks_baseline_json_reads(self):
+        for mark in (True, False, ["net8.0"], ["net9.0"]):
+            with self.subTest(mark=mark):
+                self.assertEqual(R.validate_baseline(cfg(catalogue=marked(mark))), [])
+        for mark in ([], ["net8.0", "net9.0"], ["net9.0", "net8.0"], ["net9.0", "net9.0"], ["net7.0"], "net9.0", None,
+                     1, [1], [["net9.0"]], {"net9.0": True}):
+            with self.subTest(mark=mark):
+                found = R.validate_baseline(cfg(catalogue=marked(mark)))
+                self.assertTrue(any("catalogue.S4: 'zero_allocation' must be true, false, or the frameworks" in p
+                                    for p in found), found)
+
+    def test_a_scenario_at_0_bytes_on_one_framework_only_has_a_valid_state(self):
+        # The split of the issue: 0 B on net9.0 (a box on the stack), 160 B/op on net8.0, in the release and the PR.
+        alloc = 64 * 160
+        split = {"net8.0": alloc, "net9.0": 0}
+        for mark, verdicts in ((["net9.0"], {"net8.0": [], "net9.0": []}),
+                               (True, {"net8.0": ["S4: zero-allocation scenario allocates 160.000 B/op"],
+                                       "net9.0": []}),
+                               (False, {"net8.0": [], "net9.0": ["S4: not marked zero-allocation on net9.0"]})):
+            for framework, wanted in verdicts.items():
+                with self.subTest(mark=mark, framework=framework):
+                    a = self.run_on(framework, mark, split[framework], split[framework])
+                    found = [b for b in a["blocking"] if b.startswith("S4")]
+                    self.assertEqual(len(found), len(wanted), found)
+                    for text in wanted:
+                        self.assertTrue(any(b.startswith(text) for b in found), found)
+
+    def test_a_marked_framework_blocks_any_byte_and_the_other_one_does_not(self):
+        a = self.run_on("net8.0", ["net8.0"], 64 * 160, 64 * 160)
+        self.assertEqual(a["blocking"], ["S4: zero-allocation scenario allocates 160.000 B/op (10240 B in 64 calls) on "
+                                         "net8.0 (zero_allocation: [\"net8.0\"])"])
+        self.assertTrue(by_id(a)["S4"]["zero_allocation"])
+        a = self.run_on("net8.0", ["net8.0"], 64 * 160, 0)  # the release allocates there: the mark is wrong
+        self.assertEqual(a["blocking"], ["S4: marked zero-allocation on net8.0 (zero_allocation: [\"net8.0\"]), but the "
+                                         "baseline allocates 160.000 B/op: the catalogue is wrong on net8.0"])
+        a = self.run_on("net9.0", ["net8.0"], 64 * 160, 64 * 160)
+        self.assertEqual(a["blocking"], [])
+        s4 = by_id(a)["S4"]
+        self.assertFalse(s4["zero_allocation"])
+        self.assertEqual(s4["zero_allocation_mark"], ["net8.0"])
+        self.assertIn("| — (net8.0 only) |", R.markdown(a))
+        self.assertIn("| yes (net8.0 only) |", R.markdown(self.run_on("net8.0", ["net8.0"], 0, 0)))
+        # An increase on the framework that is not marked is judged as usual.
+        a = self.run_on("net9.0", ["net8.0"], 64 * 160, 64 * 170)
+        self.assertTrue(any(b.startswith("S4: allocates 170.000 B/op, 10.000 more than v1.6.0") for b in a["blocking"]))
+
+    def test_the_variants_must_run_the_mark_of_baseline_json(self):
+        run = Run(self)
+        for role in R.ROLES:
+            run.verify[role]["rows"][1]["zero_allocation"] = ["net9.0"]
+        b = analyse(self, run)["blocking"]
+        self.assertTrue(any("S4: 'zero_allocation' is [\"net9.0\"] in the baseline variant, but baseline.json's catalogue "
+                            "says false" in x for x in b), b)
+        run.verify["candidate"]["rows"][1]["zero_allocation"] = "net9.0"
+        with self.assertRaises(R.GateError):
+            analyse(self, run)
+
+    def test_a_record_or_ceiling_on_a_marked_framework_is_refused(self):
+        record = {"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 200, "reason": "r", "issue": 9}
+        ceiling = {"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 100, "issue": 9}
+        net8 = marked(["net8.0"])
+        self.assertEqual(R.validate_baseline(cfg(catalogue=net8, allocation_increases=[dict(record, framework="net9.0")],
+                                                 allocation_ceilings=[])), [])
+        self.assertEqual(R.validate_baseline(cfg(catalogue=net8, allocation_ceilings=[dict(ceiling, framework="net9.0")])),
+                         [])
+        for entries, text in (({"allocation_increases": [record]}, "nothing lets it allocate"),
+                              ({"allocation_increases": [dict(record, framework="net8.0")]}, "nothing lets it allocate"),
+                              ({"allocation_ceilings": [ceiling]}, "it may allocate nothing already")):
+            with self.subTest(entries=entries):
+                found = R.validate_baseline(cfg(catalogue=net8, **entries))
+                self.assertTrue(any("S4 is a zero-allocation scenario on net8.0; " + text in p for p in found), found)
+
+
+class DynamicPgoTests(unittest.TestCase):
+    """#182: verify measures with dynamic PGO off, so that a scenario's exact bytes do not depend on which scenarios ran
+    before it in the process (X1 read 568 B/op after S5 and 400 without it on net9.0 with PGO on, 568 either way with it
+    off); the timing modes run the default configuration."""
+
+    def test_run_sets_it_for_verify_only(self):
+        catalogue = expected_catalogue()
+        catalogue["S4"]["since"] = "v1.7.0"
+        out = tempfile.mkdtemp(prefix="regression-test-")
+        self.addCleanup(shutil.rmtree, out)
+        seen = []
+
+        def process(cmd, log, timeout=None, env=None):
+            seen.append((cmd[2], {k: v for k, v in (env or {}).items() if k in R.PGO_VARIABLES}, env is not None))
+            return 0.0
+
+        args = argparse.Namespace(framework="net9.0", out=out, passes=1, aa=False, quick=False, no_build=True,
+                                  skip_mixed=False, skip_isolated=False, scenarios=None)
+        # Whatever the caller's shell says, verify gets DOTNET_TieredPGO=0 and the timing modes get no setting at all.
+        with mock.patch.object(R, "run_process", process), \
+                mock.patch.object(R, "load_baseline", return_value=cfg(catalogue=catalogue)), \
+                mock.patch.dict(os.environ, {"DOTNET_TieredPGO": "1", "COMPlus_TieredPGO": "0"}):
+            quiet(R.run, args)
+        self.assertEqual(sorted({m for m, _, _ in seen}), ["isolated", "mixed", "verify"])
+        for mode, pgo, has_env in seen:
+            with self.subTest(mode=mode):
+                self.assertTrue(has_env)
+                self.assertEqual(pgo, {"DOTNET_TieredPGO": "0"} if mode == "verify" else {})
+        self.assertEqual(len([m for m, _, _ in seen if m == "verify"]), 3)  # both roles, and the since process
+
+    def test_the_report_requires_it(self):
+        run = Run(self)
+        run.verify["candidate"]["runtime"] = RUNTIME
+        b = analyse(self, run)["blocking"]
+        self.assertIn("the candidate role's verify process ran with tiered_pgo \"default\": verify measures with "
+                      "DOTNET_TieredPGO=0, so that a scenario's bytes do not depend on which scenarios ran before it in "
+                      "the process (README, \"Modes\"); run the suite with this script's run command", b)
+        self.assertFalse(any("baseline role's verify" in x for x in b))
+        run = Run(self)
+        run.write()
+        name = R.mixed_name(2, "reversed", "candidate-first", "baseline")
+        run.edit(name, lambda m: m["runtime"].update(tiered_pgo="0"))
+        self.assertIn(name + " ran with a dynamic-PGO setting: the timing modes run the default configuration (README, "
+                      "\"Modes\")", R.analyse(run.dir, cfg())["blocking"])
+        # The since process runs as the candidate's shared one does.
+        run, config = since_run(self)
+        run.write()
+        run.edit(R.VERIFY_SINCE, lambda d: d.update(runtime=RUNTIME))
+        with self.assertRaises(R.GateError) as caught:
+            R.analyse(run.dir, config)
+        self.assertIn("verify-candidate-since.json: 'runtime' is", str(caught.exception))
+
+
+def since_run(test, kind="sync", zero=True, nbytes=0, aa=False, framework="net9.0", baseline_runs_it=False):
+    """A run whose catalogue has N1, a scenario of API that arrives with v1.7.0 (`since`), after S1.100."""
+    catalogue = {}
+    for sid, e in expected_catalogue().items():
+        catalogue[sid] = e
+        if sid == "S1.100":
+            catalogue["N1"] = {"kind": kind, "ops": 1000, "zero_allocation": zero, "since": "v1.7.0"}
+    run = Run(test, aa=aa)
+    run.env["framework"] = framework
+    row = {"id": "N1", "name": "N1 scenario", "kind": kind, "ops": 1000, "zero_allocation": zero, "checksum": 4242,
+           "checksum_stable": True, "alloc_bytes": nbytes, "alloc_bytes_again": nbytes, "alloc_calls": 64}
+    for role in R.ROLES:
+        if role == "candidate" and not aa or baseline_runs_it:
+            run.verify[role]["rows"].insert(1, dict(row))
+    run.env["since_scenarios"] = [] if aa else ["N1"]
+    return run, cfg(catalogue=catalogue)
+
+
+class SinceTests(unittest.TestCase):
+    """#182 item 2 (Opus N2): a scenario of API newer than the release (`since`) runs in the candidate only."""
+
+    def test_since_is_a_later_release(self):
+        catalogue = expected_catalogue()
+        catalogue["S4"]["since"] = "v1.7.0"
+        self.assertEqual(R.validate_baseline(cfg(catalogue=catalogue)), [])
+        for since, text in (("1.7.0", "'since' must be the release tag"), ("v1.7", "'since' must be the release tag"),
+                            ("v1.7.0\n", "'since' must be the release tag"), (170, "'since' must be the release tag"),
+                            ("v1.6.0", "'since' is v1.6.0, but the baseline is v1.6.0 already: remove 'since' and the "
+                                       "scenario's #if NOPE_SINCE_1_6_0"),
+                            ("v1.5.9", "'since' is v1.5.9, but the baseline is v1.6.0 already")):
+            with self.subTest(since=since):
+                catalogue["S4"]["since"] = since
+                found = R.validate_baseline(cfg(catalogue=catalogue))
+                self.assertTrue(any(text in p for p in found), found)
+        catalogue["S4"]["since"] = "v1.7.0"
+        catalogue["S4"]["defines"] = ["NOPE_SINCE_1_7_0"]
+        self.assertTrue(any("comes from 'since'" in p for p in R.validate_baseline(cfg(catalogue=catalogue))))
+
+    def test_what_cannot_be_compared_with_the_release_is_refused(self):
+        catalogue = expected_catalogue()
+        catalogue["S4"]["since"] = "v1.7.0"
+        record = {"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 200, "reason": "r", "issue": 9}
+        ceiling = {"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 200, "issue": 9}
+        self.assertEqual(R.validate_baseline(cfg(catalogue=catalogue, allocation_ceilings=[ceiling])), [])
+        self.assertTrue(any("an increase compares with the release" in p
+                            for p in R.validate_baseline(cfg(catalogue=catalogue, allocation_increases=[record]))))
+        catalogue["A4"] = dict(catalogue["A4"], since="v1.7.0")
+        for declared in (dict(WORST_CASE), dict(WORST_CASE, scenario="S1.100", targets=["A4"])):
+            with self.subTest(declared=declared):
+                found = R.validate_baseline(cfg(catalogue=catalogue, declared=[declared]))
+                self.assertTrue(any("nothing to compare its time with" in p for p in found), found)
+
+    def test_the_symbols_the_candidate_defines(self):
+        catalogue = expected_catalogue()
+        catalogue["S4"]["since"] = "v1.10.0"
+        catalogue["A4"]["since"] = "v1.7.0"
+        catalogue["X1"]["since"] = "v1.7.0"
+        self.assertEqual(R.since_symbols(cfg(catalogue=catalogue)), ["NOPE_SINCE_1_7_0", "NOPE_SINCE_1_10_0"])
+        self.assertEqual(R.since_symbols(cfg()), [])
+        # run reads the file before anything validates it: what is not a tag is a GateError, not a traceback.
+        for since in ([], {}, ["v1.7.0"], None, 170, "1.7.0", "v1.7"):
+            with self.subTest(since=since):
+                catalogue["S4"]["since"] = since
+                with self.assertRaises(R.GateError) as caught:
+                    R.since_symbols(cfg(catalogue=catalogue))
+                self.assertIn("catalogue.S4: 'since' must be the release tag that brings the scenario's API, such as "
+                              "v1.7.0, not " + json.dumps(since), str(caught.exception))
+
+    def test_the_candidate_runs_it_alone_and_the_report_says_so(self):
+        run, config = since_run(self)
+        a = analyse(self, run, config)
+        self.assertEqual(a["blocking"], [])
+        n1 = by_id(a)["N1"]
+        self.assertEqual((n1["ran_in"], n1["since"], n1["allocation"]["verdict"]), (["candidate"], "v1.7.0", "ok"))
+        self.assertEqual(n1["checksum"], {"baseline": None, "candidate": 4242, "ok": True})
+        self.assertNotIn("mixed", n1)
+        self.assertEqual(by_id(a)["S4"]["ran_in"], ["baseline", "candidate"])
+        text = R.markdown(a)
+        self.assertIn("Ran in the candidate only, since v1.6.0 lacks their API (baseline.json `since`; judged on their "
+                      "own checksum, zero-allocation mark and ceiling, in a verify process of their own and timed in no "
+                      "mode, so that every other scenario follows the same scenarios in both roles): N1 (API of "
+                      "v1.7.0).", text)
+        self.assertIn("| N1 | N1 scenario | ok 4242 | yes | — (not in it) | 0 | ok |", text)
+
+    def test_the_baseline_must_not_run_it_and_the_candidate_must(self):
+        run, config = since_run(self, baseline_runs_it=True)
+        b = analyse(self, run, config)["blocking"]
+        self.assertTrue(any(x.startswith("the baseline variant ran N1, which baseline.json says arrives with a later "
+                                         "release") for x in b), b)
+        run, config = since_run(self)
+        run.verify["candidate"]["rows"] = [r for r in run.verify["candidate"]["rows"] if r["id"] != "N1"]
+        run.env["since_scenarios"] = []
+        b = analyse(self, run, config)["blocking"]
+        self.assertTrue(any("the candidate variant lacks N1" in x and "they need NOPE_SINCE_1_7_0, which `regression.py "
+                            "run` defines for the Candidate variant" in x for x in b), b)
+        # Order: the baseline's catalogue is baseline.json's without N1.
+        run, config = since_run(self)
+        rows = run.verify["baseline"]["rows"]
+        rows[0], rows[1] = rows[1], rows[0]
+        self.assertTrue(any("the baseline variant's catalogue order differs" in x
+                            for x in analyse(self, run, config)["blocking"]))
+
+    def test_its_checksum_and_allocation_are_judged_in_the_candidate(self):
+        run, config = since_run(self)
+        run.verify["candidate"]["rows"][1]["checksum_stable"] = False
+        self.assertTrue(any(x.startswith("N1: checksum mismatch (candidate only 4242")
+                            for x in analyse(self, run, config)["blocking"]))
+        run, config = since_run(self)
+        run.verify["candidate"]["rows"][1]["alloc_bytes"] = 64
+        self.assertTrue(any(x.startswith("N1: the candidate's two allocation measurements differ")
+                            for x in analyse(self, run, config)["blocking"]))
+        run, config = since_run(self, nbytes=64 * 1000 * 24)
+        self.assertIn("N1: zero-allocation scenario allocates 24.000 B/op (1536000 B in 64 calls)",
+                      analyse(self, run, config)["blocking"])
+
+    def test_an_allocating_one_needs_a_ceiling(self):
+        # Nothing compares it with a release until the release has its API: without a ceiling, a later pull request
+        # could raise its bytes unnoticed.
+        run, config = since_run(self, zero=False, nbytes=64 * 1000 * 24)
+        b = analyse(self, run, config)["blocking"]
+        self.assertTrue(any(x.startswith("N1: runs in the candidate only (its API arrives with v1.7.0; v1.6.0 lacks it) "
+                                         "and allocates 24.000 B/op on net9.0 with no ceiling") for x in b), b)
+        ceiling = {"scenario": "N1", "against": "v1.6.0", "bytes_per_op": 24, "issue": 101}
+        config["allocation_ceilings"] = [ceiling]
+        a = analyse(self, run, config)
+        self.assertEqual(a["blocking"], [])
+        self.assertFalse(any("locks nothing in" in n for n in a["notes"]))
+        config["allocation_ceilings"] = [dict(ceiling, bytes_per_op=20)]
+        self.assertTrue(any(x.startswith("N1: allocates 24.000 B/op, above the 20 B/op that #101 recorded")
+                            for x in analyse(self, run, config)["blocking"]))
+        # An exception path gets no ceiling (its bytes move with servicing updates): reported, not gated.
+        run, config = since_run(self, kind="exceptional", zero=False, nbytes=64 * 1000 * 500)
+        a = analyse(self, run, config)
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(any(n.startswith("N1: an exception path that runs in the candidate only") for n in a["notes"]))
+
+    def test_an_aa_run_runs_it_in_neither_role(self):
+        run, config = since_run(self, aa=True)
+        a = analyse(self, run, config)
+        self.assertEqual(a["blocking"], [])
+        self.assertNotIn("N1", by_id(a))
+        self.assertIn("N1: not run; it needs API that arrives with v1.7.0 (`since`), and both roles ran v1.6.0",
+                      a["notes"])
+
+    def test_run_defines_the_symbols_for_the_candidate(self):
+        catalogue = expected_catalogue()
+        catalogue["S4"]["since"] = "v1.7.0"
+        out = tempfile.mkdtemp(prefix="regression-test-")
+        self.addCleanup(shutil.rmtree, out)
+        commands = []
+
+        def process(cmd, log, timeout=None, env=None):
+            commands.append(cmd)
+            raise R.GateError("stop after the build")
+
+        args = argparse.Namespace(framework="net9.0", out=out, passes=1, aa=False, quick=False, no_build=False,
+                                  skip_mixed=False, skip_isolated=False, scenarios=None)
+        for config, wanted in ((cfg(catalogue=catalogue), ["-p:NopeSinceDefines=NOPE_SINCE_1_7_0"]), (cfg(), [])):
+            with self.subTest(wanted=wanted):
+                commands.clear()
+                with mock.patch.object(R, "run_process", process), \
+                        mock.patch.object(R, "load_baseline", return_value=config):
+                    with self.assertRaises(R.GateError):
+                        quiet(R.run, args)
+                self.assertEqual(commands[0][:3], ["dotnet", "build", R.HOST_PROJECT])
+                self.assertEqual([c for c in commands[0] if c.startswith("-p:")], wanted)
+                with open(os.path.join(out, "environment.json"), encoding="utf-8") as fh:
+                    self.assertEqual(json.load(fh)["since_defines"], [w.split("=")[1] for w in wanted])
+
+    def test_run_runs_it_apart_from_the_shared_scenarios(self):
+        # Seeded CI run (#182): with `since` on S5, the baseline no longer ran S5 before X1 (both use MapSafe), and X1
+        # read 424 B/op there and 640 in the candidate, which still ran S5 first: an increase that no change had made.
+        catalogue = expected_catalogue()
+        catalogue["S4"]["since"] = "v1.7.0"
+        catalogue["A4"]["since"] = "v1.8.0"
+        out = tempfile.mkdtemp(prefix="regression-test-")
+        self.addCleanup(shutil.rmtree, out)
+        commands = []
+
+        def process(cmd, log, timeout=None, env=None):
+            commands.append(cmd)
+            return 0.0
+
+        for aa in (False, True):
+            with self.subTest(aa=aa):
+                commands.clear()
+                args = argparse.Namespace(framework="net9.0", out=out, passes=1, aa=aa, quick=False, no_build=True,
+                                          skip_mixed=False, skip_isolated=True, scenarios=None)
+                with mock.patch.object(R, "run_process", process), \
+                        mock.patch.object(R, "load_baseline", return_value=cfg(catalogue=catalogue)):
+                    quiet(R.run, args)
+                with open(os.path.join(out, "environment.json"), encoding="utf-8") as fh:
+                    self.assertEqual(json.load(fh)["since_scenarios"], [] if aa else ["S4", "A4"])
+                def chosen(c):
+                    flags = [x for x in c if x in ("--except", "--scenarios")]
+                    return [flags[0], c[c.index(flags[0]) + 1]] if flags else []
+                selection = [(c[2], c[c.index("--role") + 1], os.path.basename(c[c.index("--out") + 1]), chosen(c))
+                             for c in commands]
+                verify = [x for x in selection if x[0] == "verify"]
+                if aa:
+                    self.assertEqual(verify, [("verify", "baseline", "verify-baseline.json", []),
+                                              ("verify", "candidate", "verify-candidate.json", [])])
+                    self.assertTrue(all(not x[3] for x in selection))
+                    continue
+                self.assertEqual(verify, [("verify", "baseline", "verify-baseline.json", []),
+                                          ("verify", "candidate", "verify-candidate.json", ["--except", "S4,A4"]),
+                                          ("verify", "candidate", R.VERIFY_SINCE, ["--scenarios", "S4,A4"])])
+                mixed = [x for x in selection if x[0] == "mixed"]
+                self.assertEqual(len(mixed), 8)
+                for _, role, _, chosen in mixed:
+                    self.assertEqual(chosen, ["--except", "S4,A4"] if role == "candidate" else [])
+
+    def test_a_run_that_did_not_run_it_apart_cannot_pass(self):
+        # The candidate ran N1 with the shared scenarios: their history differs from the baseline's.
+        run, config = since_run(self)
+        run.env["since_scenarios"] = []
+        b = analyse(self, run, config)["blocking"]
+        self.assertIn("the candidate ran nothing apart from the shared scenarios, but baseline.json's scenarios that only "
+                      "the candidate runs are N1: each runs in a verify process of its own and in no mixed process, so "
+                      "that every other scenario follows the same scenarios in both roles (run the suite again with "
+                      "this script's run command)", b)
+        # Its mixed rows: the candidate's mixed processes leave it out.
+        run, config = since_run(self)
+        run.write()
+        name = R.mixed_name(1, "catalogue", "baseline-first", "candidate")
+        run.edit(name, lambda m: m["rows"].insert(0, dict(m["rows"][0], id="N1")))
+        with self.assertRaises(R.GateError) as caught:
+            R.analyse(run.dir, config)
+        self.assertIn("{}: the process ran ['A4', 'N1', 'S1.100', 'S4', 'calibration'], but the candidate variant's timed "
+                      "scenarios and the calibration loop are ['A4', 'S1.100', 'S4', 'calibration']".format(name),
+                      str(caught.exception))
+        # Its verify process: the one the environment names, of the candidate, with nothing else.
+        for change, message in (
+                (lambda d: d["rows"].pop(), "verify-candidate-since.json: the process ran nothing, but environment.json "
+                                            "says the candidate runs N1 apart"),
+                (lambda d: d.update(variant="Baseline"), "verify-candidate-since.json: 'variant' is \"Baseline\", but "
+                                                         "verify-candidate.json's is \"Candidate\""),
+                (lambda d: d["rows"].append(dict(d["rows"][0], id="S4")), "the process ran N1, S4, but")):
+            with self.subTest(message=message):
+                run, config = since_run(self)
+                run.write()
+                run.edit(R.VERIFY_SINCE, change)
+                with self.assertRaises(R.GateError) as caught:
+                    R.analyse(run.dir, config)
+                self.assertIn(message, str(caught.exception))
+        run, config = since_run(self)
+        run.write()
+        os.remove(run.path(R.VERIFY_SINCE))
+        with self.assertRaises(R.GateError) as caught:
+            R.analyse(run.dir, config)
+        self.assertIn("no verify-candidate-since.json", str(caught.exception))
+        run = Run(self)
+        run.write()
+        run.dump(R.VERIFY_SINCE, run.verify["candidate"])
+        with self.assertRaises(R.GateError) as caught:
+            R.analyse(run.dir, cfg())
+        self.assertIn("verify-candidate-since.json: environment.json says the candidate ran no scenario apart",
+                      str(caught.exception))
+        # The shared process ran it too.
+        run, config = since_run(self)
+        run.write()
+        run.edit("verify-candidate.json", lambda d: d["rows"].insert(1, dict(run.verify["candidate"]["rows"][1])))
+        self.assertIn("the candidate variant's catalogue has N1 more than once", R.analyse(run.dir, config)["blocking"])
+
+    def test_the_variants_define_it_for_the_candidate_only(self):
+        variants = os.path.join(R.SUITE, "Variants")
+        with open(os.path.join(variants, "Variant.targets"), encoding="utf-8") as fh:
+            targets = fh.read()
+        self.assertIn("<DefineConstants Condition=\"'$(NopeVariantHasUnreleasedApi)' == 'true' and '$(NopeSinceDefines)' "
+                      "!= ''\">$(DefineConstants);$(NopeSinceDefines.Trim().Replace(' ', ';'))</DefineConstants>", targets)
+        for name, has in (("Candidate", True), ("Baseline", False)):
+            with open(os.path.join(variants, name, "NOPE.Regression.{}.csproj".format(name)), encoding="utf-8") as fh:
+                self.assertEqual("<NopeVariantHasUnreleasedApi>true</NopeVariantHasUnreleasedApi>" in fh.read(), has)
+
+NESTED = "NOPE_REGRESSION_NESTED"
+
+
+def nesting():
+    """How deep this run of the self-test is: 0 as the workflow runs it, 1 inside a ScratchSuite test, and so on."""
+    value = os.environ.get(NESTED, "")
+    return int(value) if value.isdigit() else 0
+
+
+def plain(mark):
+    """A scenario a test may change: sync, without `since` or defines, with the zero-allocation mark `mark`."""
+    return lambda e: e["kind"] == "sync" and e["zero_allocation"] is mark and "since" not in e and not e.get("defines")
+
+
+class ScratchSuite(unittest.TestCase):
+    """A scratch git repository with a copy of the suite and its workflow, where the self-test runs as the workflow runs
+    it. Its baseline.json is built structurally from the committed one: only the catalogue is kept (the copied C# sources
+    must match it), at release v1.6.0 with empty lists. So no test here depends on the committed file's lists, release
+    or text (#183 review, B1: a test that edited the committed text failed both required checks once any increase was
+    recorded). DEEPEST: the deepest nesting at which the class's tests run; each runs the self-test one level deeper."""
+
+    DEEPEST = 0
+
+    def setUp(self):
+        if nesting() > self.DEEPEST:
+            self.skipTest("the self-test inside a scratch suite (nesting {})".format(nesting()))
+        self.repo = tempfile.mkdtemp(prefix="regression-test-scratch-")
+        self.addCleanup(shutil.rmtree, self.repo)
+        suite = os.path.relpath(R.SUITE, R.REPO)
+        shutil.copytree(R.SUITE, os.path.join(self.repo, suite),
+                        ignore=shutil.ignore_patterns("obj", "bin", "__pycache__", "artifacts"))
+        workflow = os.path.join(".github", "workflows", "benchmark-regression.yml")
+        os.makedirs(os.path.join(self.repo, os.path.dirname(workflow)))
+        shutil.copy(os.path.join(R.REPO, workflow), os.path.join(self.repo, workflow))
+        self.baseline = os.path.join(self.repo, suite, "baseline.json")
+        self.tools = os.path.join(self.repo, suite, "tools")
+        self.sources = os.path.join(self.repo, suite, "Catalogue")
+        scratch = {"release": "v1.6.0", "commit": COMMIT, "catalogue": self.load()["catalogue"]}
+        scratch.update((key, []) for key in R.BASELINE_LISTS)
+        self.save(scratch)
+        self.git("init", "-q")
+        self.git("switch", "-q", "-c", "develop")
+        self.commit("develop, measured against v1.6.0")
+
+    def git(self, *args):
+        # No signing, no hooks: the developer's git setup must not block or hang the test.
+        return subprocess.run(["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                               "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"] + list(args),
+                              capture_output=True, text=True)
+
+    def commit(self, message):
+        self.git("add", "-A")
+        done = self.git("commit", "-q", "-m", message)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def load(self):
+        with open(self.baseline, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def save(self, config):
+        with open(self.baseline, "w", encoding="utf-8") as fh:
+            json.dump(config, fh, indent=2)
+            fh.write("\n")
+
+    def pick(self, count, test):
+        """`count` scenario ids of the scratch catalogue that pass test(entry), in catalogue order."""
+        found = [sid for sid, e in self.load()["catalogue"].items() if test(e)]
+        self.assertGreaterEqual(len(found), count, "the catalogue lacks the scenarios this test changes")
+        return found[:count]
+
+    def registration(self, sid, change):
+        """Replaces the C# line that registers sid with change(line, match of REGISTRATION)."""
+        for name in sorted(n for n in os.listdir(self.sources) if n.endswith(".cs")):
+            path = os.path.join(self.sources, name)
+            with open(path, encoding="utf-8") as fh:
+                lines = fh.readlines()
+            for k, line in enumerate(lines):
+                m = REGISTRATION.search(line)
+                if m and m.group("id") == sid:
+                    lines[k] = change(line, m)
+                    with open(path, "w", encoding="utf-8") as fh:
+                        fh.writelines(lines)
+                    return
+        self.fail("no registration of " + sid)
+
+    def script(self, *args, env=None):
+        return subprocess.run([sys.executable, "-B"] + list(args), cwd=self.repo, capture_output=True, text=True,
+                              env=dict(os.environ, **(env or {})))
+
+    def check_baseline(self):
+        return self.script(os.path.join(self.tools, "regression.py"), "check-baseline")
+
+    def self_test(self):
+        """The workflow's step "Self-tests of the suite's script", in the scratch repository, one level deeper."""
+        tests = self.script(os.path.join(self.tools, "test_regression.py"), "-v", env={NESTED: str(nesting() + 1)})
+        self.assertEqual(tests.returncode, 0, tests.stdout[-3000:] + tests.stderr[-3000:])
+        # One level down, StaleBranchTests runs on this scratch's committed file; it does not merely skip.
+        self.assertRegex(tests.stderr, r"test_a_pr_branched_before_the_move_merges_after_it \(.*StaleBranchTests.*\) "
+                                       r"\.\.\. ok")
+
+
+class StaleBranchTests(ScratchSuite):
+    """#182 item 3 (Opus N3, reproduced with git): a pull request branched before a release move adds an increase
+    against the release, the move lands on develop, and the pull request still merges cleanly (develop does not require
+    branches to be up to date). develop's baseline.json is then invalid. A pull request that touches nothing of the suite
+    must still pass both required checks; one that measures fails in check-baseline until the entry is re-pointed.
+
+    It also runs one level down, in the self-test that ScratchSuite tests start: there its scratch is built from the
+    outer scratch's committed file (stale, or with every list filled), which is what B1 of the #183 review was about."""
+
+    DEEPEST = 1
+
+    def test_a_pr_branched_before_the_move_merges_after_it(self):
+        (sid,) = self.pick(1, plain(False))
+        # 1. A pull request, branched before the move, records an increase against the release it was measured with.
+        self.git("switch", "-q", "-c", "pr")
+        config = self.load()
+        release = config["release"]
+        config["allocation_increases"].append({"scenario": sid, "against": release, "bytes_per_op": 120,
+                                               "reason": "a stale record", "issue": 182})
+        self.save(config)
+        check = self.check_baseline()
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)  # valid where it was made
+        self.commit("PR: an increase against " + release)
+        # 2. Step 5 moves develop past the release (and past every `since`): only the release and commit change.
+        self.git("switch", "-q", "develop")
+        config = self.load()
+        tags = [config["release"]] + [e["since"] for e in config["catalogue"].values() if "since" in e]
+        moved = "v{}.0.0".format(max(R.version_key(t)[0] for t in tags) + 1)
+        config.update(release=moved, commit="7" * 40)
+        self.save(config)
+        self.commit("Move the benchmark baseline to " + moved)
+        # 3. The pull request merges cleanly.
+        merged = self.git("merge", "-q", "--no-ff", "--no-edit", "pr")
+        self.assertEqual(merged.returncode, 0, merged.stdout + merged.stderr)
+        config = self.load()
+        self.assertEqual((config["release"], [e["against"] for e in config["allocation_increases"]]), (moved, [release]))
+
+        # 4. develop's file is invalid, and the job says so when it measures (check-baseline, then report).
+        check = self.check_baseline()
+        self.assertEqual(check.returncode, 1, check.stdout + check.stderr)
+        self.assertIn("allocation_increases[0]: 'against' must be the release of baseline.json ({})".format(moved),
+                      check.stdout)
+
+        # 5. A docs-only pull request on top: the self-test step passes, and the scope step does not measure, so both
+        # required checks pass without reading the file. One level down, the self-test runs this test again on this
+        # stale file, without going a level deeper.
+        with open(os.path.join(self.repo, "NOTES.md"), "w", encoding="utf-8") as fh:
+            fh.write("docs\n")
+        self.commit("docs only")
+        if nesting() == 0:
+            self.self_test()
+        output = os.path.join(self.repo, "github-output")
+        scope = self.script(os.path.join(self.tools, "regression.py"), "scope", "--base", "HEAD^1", "--event",
+                            "pull_request", "--github-output", output)
+        self.assertEqual(scope.returncode, 0, scope.stdout + scope.stderr)
+        with open(output, encoding="utf-8") as fh:
+            self.assertIn("run=false\n", fh.read())
+
+
+class FilledBaselineTests(ScratchSuite):
+    """#183 review, B1: the self-test step passes on a committed baseline.json with an entry in every list, a mark on
+    one framework and a scenario for new API (`since`). It runs the whole step, StaleBranchTests included."""
+
+    def test_the_self_test_step_passes_with_every_list_filled(self):
+        config = self.load()
+        marked, target = self.pick(2, plain(True))
+        since, increased = self.pick(2, plain(False))
+        # The C# sources say the same as the file: the self-test compares them.
+        config["catalogue"][marked]["zero_allocation"] = ["net9.0"]
+        self.registration(marked, lambda line, m: line[:m.start("mark")] + 'ZeroAllocation.On("net9.0")'
+                          + line[m.end("mark"):])
+        config["catalogue"][since]["since"] = "v1.7.0"
+        self.registration(since, lambda line, m: "#if NOPE_SINCE_1_7_0\n" + line + "#endif\n")
+        config["allocation_ceilings"] = [
+            {"scenario": since, "against": "v1.6.0", "bytes_per_op": 200, "issue": 182},
+            {"scenario": marked, "framework": "net8.0", "against": "v1.6.0", "bytes_per_op": 24, "issue": 182}]
+        config["allocation_increases"] = [{"scenario": increased, "against": "v1.6.0", "bytes_per_op": 400,
+                                           "reason": "a recorded cost", "issue": 182}]
+        config["declared"] = [dict(WORST_CASE, scenario=increased, targets=[target]), dict(TRADE, scenario=increased)]
+        self.save(config)
+        self.assertTrue(all(config[key] for key in R.BASELINE_LISTS))
+        check = self.check_baseline()
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        self.commit("every list filled")
+        self.self_test()
 
 
 if __name__ == "__main__":
