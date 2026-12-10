@@ -760,13 +760,13 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>)` | success | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>)` | failure | 88 | 88 | 0 | 0 | 0 | 0 | |
-| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 264 | 264 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 352 | 352 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 264 | 264 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | success, the predicate holds | 256 | 256 | 0 | 0 | 0 | 0 | |
@@ -796,13 +796,13 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.MapError(Awaitable<Result<T, E1>>, Func<E1, E2>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.MapError(Result<T, E1>, Func<E1, Awaitable<E2>>)` | success | 88 | 88 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.MapError(Result<T, E1>, Func<E1, Awaitable<E2>>)` | failure | 168 | 168 | 0 | 0 | 0 | 0 | |
-| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 256 | 256 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 336 | 336 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 168 | 168 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 248 | 248 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, Awaitable<TResult>>)` | success | 248 | 248 | 0 | 0 | 0 | 0 | |
