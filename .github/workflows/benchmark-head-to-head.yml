@@ -1,0 +1,139 @@
+# The head-to-head suite of #86 on CoreCLR (dotnet/benchmarks/HeadToHead/README.md): NOPE and CSharpFunctionalExtensions
+# on the same flows, each next to the hand-written code of the flow, measured by the regression suite's harness and host.
+# Not a required check, and no gate on NOPE: the job fails only when its run cannot be published (an unoptimized
+# assembly, a manifest that differs from the pins, a catalogue that differs from catalogue.json, a checksum that
+# differs within a family) or when the suite's own tests fail. The page (docs/benchmarks/head-to-head.md) publishes two
+# dispatched runs of this workflow per framework: headtohead.py publish RUN1 RUN2.
+name: Benchmark head-to-head
+
+on:
+  pull_request:
+    branches: [develop, main]
+    # The suite, and the regression suite's code it compiles or imports (the harness, the host's sources, the helpers
+    # of regression.py). The regression suite's own jobs stay as they are (benchmark-regression.yml).
+    paths:
+      - dotnet/benchmarks/HeadToHead/**
+      - dotnet/benchmarks/Regression/Harness/**
+      - dotnet/benchmarks/Regression/Host/**
+      - dotnet/benchmarks/Regression/tools/regression.py
+      - .github/workflows/benchmark-head-to-head.yml
+  # TEMPORARY, removed by the next commit: a push registers the new workflow, so that it can be dispatched on this branch
+  # before it reaches the default branch. Every job skips a push.
+  push:
+    branches: [kwan3854/nope-bench-86]
+  workflow_dispatch:
+    inputs:
+      passes:
+        description: Mixed-mode passes (each pass runs 4 processes per library)
+        type: number
+        default: 3
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-head-to-head-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  DOTNET_CLI_UI_LANGUAGE: en
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+  H2H_PASSES: ${{ inputs.passes || 3 }}
+  # A pull request's checkout is the merge commit; the tables also name the head the PR shows.
+  H2H_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: dotnet
+
+jobs:
+  self-tests:
+    name: Head-to-head, self-tests
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Self-tests of the suite's script
+        run: python3 -B -W error::ResourceWarning benchmarks/HeadToHead/tools/test_headtohead.py
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - name: Restore (locked)
+        run: |
+          dotnet restore benchmarks/HeadToHead/Tests/NOPE.HeadToHead.Tests.csproj --locked-mode
+          dotnet restore benchmarks/HeadToHead/Host/NOPE.HeadToHead.csproj --locked-mode
+      # dotnet format checks the documents of the project it is given, not of the projects it references: each of the
+      # suite's projects, limited to the suite's folder (the variants also compile NOPE's runtime, the host the
+      # regression host's sources, which their own checks format).
+      - name: Format of the suite's sources (dotnet format --verify-no-changes)
+        run: |
+          for project in Host/NOPE.HeadToHead.csproj Tests/NOPE.HeadToHead.Tests.csproj \
+            Variants/H2HNope/NOPE.Regression.H2HNope.csproj Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj; do
+            dotnet format "benchmarks/HeadToHead/$project" --verify-no-changes --no-restore \
+              --include benchmarks/HeadToHead/
+          done
+      - name: Self-tests of the scenarios (net8.0, net9.0)
+        run: |
+          for framework in net8.0 net9.0; do
+            dotnet test benchmarks/HeadToHead/Tests/NOPE.HeadToHead.Tests.csproj -c Release -f "$framework" --no-restore \
+              --logger "console;verbosity=minimal"
+          done
+
+  coreclr:
+    name: Head-to-head, CoreCLR (${{ matrix.framework }})
+    if: github.event_name != 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [net8.0, net9.0]
+    runs-on: ubuntu-latest
+    # About 25 minutes per framework (README, "CI").
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - name: Restore (locked)
+        run: dotnet restore benchmarks/HeadToHead/Host/NOPE.HeadToHead.csproj --locked-mode
+      - name: Run (inspect, probe, verify, mixed in the documented orders, isolated)
+        id: run
+        env:
+          FRAMEWORK: ${{ matrix.framework }}
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py run --framework "$FRAMEWORK"
+          --out artifacts/head-to-head/run --passes "$H2H_PASSES"
+      - name: Report and job summary
+        if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
+        env:
+          FRAMEWORK: ${{ matrix.framework }}
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py report artifacts/head-to-head/run
+          --summary "$GITHUB_STEP_SUMMARY" --tables "artifacts/head-to-head/tables-coreclr-$FRAMEWORK.json"
+          --markdown "artifacts/head-to-head/tables-coreclr-$FRAMEWORK.md"
+      - name: Upload the raw results and the tables
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # The attempt keeps a re-run from colliding with the first run's artifact.
+          name: head-to-head-coreclr-${{ matrix.framework }}-attempt${{ github.run_attempt }}
+          path: dotnet/artifacts/head-to-head/
+          if-no-files-found: warn
+          retention-days: 90

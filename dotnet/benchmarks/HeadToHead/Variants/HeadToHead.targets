@@ -1,0 +1,37 @@
+<Project>
+  <!--
+    What a variant of the head-to-head suite (#86) is: the scenarios of one library (../Scenarios/<Library>) and the
+    hand-written twins and data that every variant shares (../Scenarios/Common), compiled into one assembly,
+    NOPE.Regression.$(H2HVariant). The name follows the regression suite's (Regression/Variants/Variant.targets), whose
+    harness loads it (Variant.Load) and refuses a second variant in the same process (Variant.RequireAlone): one variant
+    per process, as B-4 requires, and the players will hold one each.
+
+    Inputs:
+      H2HVariant          The name: H2HNope or H2HCfe (assembly NOPE.Regression.<name>; the host's -variant).
+      H2HLibrary          The folder of the library's rows under ../Scenarios: Nope or Cfe.
+      H2HVariantSource    What the library is, for the environment line ("working tree", "CSharpFunctionalExtensions 3.7.0").
+
+    netstandard2.1, the profile Unity compiles against, and net8.0, which the CoreCLR host loads: CFE's net8.0 asset has
+    the ValueTask API (H2H_CFE_VALUETASK), its netstandard2.0 asset does not. C# 9, Release optimization from the
+    configuration, NOPE_UNITASK and no module defines, as in the regression variants.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.1;net8.0</TargetFrameworks>
+    <AssemblyName>NOPE.Regression.$(H2HVariant)</AssemblyName>
+    <RootNamespace>NOPE.HeadToHead</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../Scenarios/Common/**/*.cs" Link="Common/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Scenarios/$(H2HLibrary)/**/*.cs" Link="$(H2HLibrary)/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="NopeVariantSource" Value="$(H2HVariantSource)" />
+    <PackageReference Include="UniTask" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../../Regression/Harness/NOPE.Regression.Harness.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,105 @@
+extern alias cfe;
+extern alias nope;
+
+using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Threading.Tasks;
+using Cysharp.Threading.Tasks;
+using NOPE.Regression.Harness;
+using NUnit.Framework;
+using NopeDrive = nope::NOPE.HeadToHead.Drive;
+using NopeShop = nope::NOPE.HeadToHead.Shop;
+
+namespace NOPE.HeadToHead.Tests
+{
+    /// <summary>
+    /// What would make a number meaningless or a player hang: a driver that blocks on a flow (positioning.md 8.2, trap 3),
+    /// a probe that does not report, code compiled without optimization (P-13).
+    /// </summary>
+    public class DriverAndRefusalTests
+    {
+        private static readonly int[] OneId = NopeShop.AffordableIds.Take(1).ToArray();
+
+        [Test]
+        public void A_UniTask_flow_that_never_completes_fails_instead_of_blocking()
+        {
+            var never = new UniTaskCompletionSource<int>();
+            var e = Assert.Throws<InvalidOperationException>(() => NopeDrive.UniTask(_ => never.Task, OneId, true));
+            Assert.That(e.Message, Does.Contain("did not complete"));
+        }
+
+        [Test]
+        public void A_Task_flow_that_never_completes_fails_instead_of_blocking()
+        {
+            var never = new TaskCompletionSource<int>();
+            var e = Assert.Throws<InvalidOperationException>(() => NopeDrive.Task(_ => never.Task, OneId, true));
+            Assert.That(e.Message, Does.Contain("did not complete"));
+        }
+
+        [Test]
+        public void A_ValueTask_flow_that_never_completes_fails_instead_of_blocking()
+        {
+            var never = new TaskCompletionSource<int>();
+            var e = Assert.Throws<InvalidOperationException>(() => NopeDrive.ValueTask(_ => new ValueTask<int>(never.Task), OneId, true));
+            Assert.That(e.Message, Does.Contain("did not complete"));
+        }
+
+        [Test]
+        public void The_probes_of_both_variants_report_every_trial_and_share_the_hand_written_probes()
+        {
+            var n = nope::NOPE.HeadToHead.Probes.Run().Select(l => l.Split('\t')).ToList();
+            var c = cfe::NOPE.HeadToHead.Probes.Run().Select(l => l.Split('\t')).ToList();
+            foreach (var row in n.Concat(c))
+            {
+                Assert.That(row, Has.Length.EqualTo(5), string.Join("|", row));
+                Assert.That(int.Parse(row[4], System.Globalization.CultureInfo.InvariantCulture), Is.EqualTo(nope::NOPE.HeadToHead.Affinity.Trials));
+                Assert.That(int.Parse(row[3], System.Globalization.CultureInfo.InvariantCulture), Is.InRange(0, nope::NOPE.HeadToHead.Affinity.Trials));
+            }
+
+            Assert.That(n.Select(r => r[0]), Is.Unique);
+            Assert.That(c.Select(r => r[0]), Is.Unique);
+            Assert.That(n.Where(r => r[0].StartsWith("hand.", StringComparison.Ordinal)).Select(r => r[0] + " " + r[1]),
+                Is.EqualTo(c.Where(r => r[0].StartsWith("hand.", StringComparison.Ordinal)).Select(r => r[0] + " " + r[1])));
+            Assert.That(n.Select(r => r[0]), Has.Some.StartsWith("nope."));
+            Assert.That(c.Select(r => r[0]), Has.Some.StartsWith("cfe."));
+        }
+
+        [Test]
+        public void An_assembly_compiled_without_optimization_is_refused()
+        {
+            var assembly = Dynamic("H2HUnoptimized", DebuggableAttribute.DebuggingModes.Default | DebuggableAttribute.DebuggingModes.DisableOptimizations);
+            Assert.That(Variant.IsJitOptimizerDisabled(assembly), Is.True);
+            Assert.That(RawResult.Unoptimized(assembly), Does.Contain("compiled without optimization"));
+        }
+
+        [Test]
+        public void An_assembly_without_a_DebuggableAttribute_is_refused()
+        {
+            var assembly = Dynamic("H2HNoAttribute", null);
+            Assert.That(RawResult.DebuggingModes(assembly), Is.Null);
+            Assert.That(RawResult.Unoptimized(assembly), Does.Contain("carries no DebuggableAttribute"));
+        }
+
+        [Test]
+        public void An_optimized_assembly_is_measured()
+        {
+            var assembly = Dynamic("H2HOptimized", DebuggableAttribute.DebuggingModes.IgnoreSymbolStoreSequencePoints);
+            Assert.That(RawResult.Unoptimized(assembly), Is.Null);
+        }
+
+        private static Assembly Dynamic(string name, DebuggableAttribute.DebuggingModes? modes)
+        {
+            var builder = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(name), AssemblyBuilderAccess.Run);
+            if (modes.HasValue)
+            {
+                var ctor = typeof(DebuggableAttribute).GetConstructor(new[] { typeof(DebuggableAttribute.DebuggingModes) });
+                builder.SetCustomAttribute(new CustomAttributeBuilder(ctor, new object[] { modes.Value }));
+            }
+
+            return builder;
+        }
+    }
+}
