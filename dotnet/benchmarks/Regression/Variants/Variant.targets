@@ -15,9 +15,10 @@
 
     One kind of symbol differs, and it only selects scenarios of the catalogue, never NOPE code: NOPE_SINCE_X_Y_Z,
     for a scenario of API that the release named by baseline.json does not have yet (its catalogue entry says
-    "since": "vX.Y.Z"). tools/regression.py run passes them as NopeSinceDefines (space-separated), and only a variant
-    whose sources have every unreleased API, NopeVariantHasUnreleasedApi (the Candidate: the working tree), defines
-    them. A build without the property (dotnet build NOPE.sln) leaves those scenarios out of every variant.
+    "since": "vX.Y.Z"). tools/regression.py run passes them as NopeSinceDefines (space-separated), and so does
+    tools/players.py setup when it asks MSBuild what each player's variant compiles; only a variant whose sources have
+    every unreleased API, NopeVariantHasUnreleasedApi (the Candidate: the working tree), defines them. A build without
+    the property (dotnet build NOPE.sln) leaves those scenarios out of every variant.
 
     When NopeVariantRuntimeDir does not exist (the baseline before tools/regression.py fetch-baseline), the project
     compiles Missing.cs instead: the solution still builds, and running that variant fails with a message that

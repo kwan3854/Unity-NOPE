@@ -121,44 +121,14 @@ namespace NOPE.Regression
     }
 
     /// <summary>
-    /// The scenarios a verify or mixed process runs: the variant's catalogue, in its order, with --scenarios IDS (only
-    /// these) or --except IDS (all but these); IDS is a comma-separated list of ids the variant has. tools/regression.py
-    /// runs the scenarios that only the candidate has (baseline.json `since`, #182) in a verify process of their own and
-    /// in no mixed process: in the same process they would run before the shared scenarios' measurement, in the two
-    /// warm-up sweeps or between the rounds, and change what those measure in the candidate alone (a seeded CI run showed
-    /// X1's bytes go from 640 to 424 B/op when S5, which shares MapSafe, does not run before it).
+    /// The scenarios a verify or mixed process runs: --scenarios IDS (only these) or --except IDS (all but these), as
+    /// the Harness's <see cref="Harness.CaseSelection"/> selects them for the host and the players alike.
     /// </summary>
     internal static class CaseSelection
     {
         public static List<ScenarioCase> Of(Variant variant, Options options)
         {
-            var only = Ids(options, "scenarios", variant);
-            var except = Ids(options, "except", variant);
-            if (only != null && except != null) throw new InvalidOperationException("--scenarios and --except exclude each other");
-            var cases = new List<ScenarioCase>();
-            foreach (var c in variant.Cases)
-            {
-                if ((only == null || only.Contains(c.Id)) && (except == null || !except.Contains(c.Id))) cases.Add(c);
-            }
-
-            if (cases.Count == 0) throw new InvalidOperationException("the selection leaves no scenario of " + variant.Name + " to run");
-            return cases;
-        }
-
-        private static HashSet<string> Ids(Options options, string name, Variant variant)
-        {
-            var value = options.Find(name);
-            if (value == null) return null;
-            var ids = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var id in value.Split(','))
-            {
-                if (!ids.Add(id)) throw new InvalidOperationException("--" + name + " names " + id + " twice");
-                var known = false;
-                foreach (var c in variant.Cases) known |= c.Id == id;
-                if (!known) throw new InvalidOperationException("--" + name + " names " + id + ", which " + variant.Name + " does not have");
-            }
-
-            return ids;
+            return Harness.CaseSelection.Of(variant, options.Find("scenarios"), options.Find("except"), "--scenarios", "--except");
         }
     }
 

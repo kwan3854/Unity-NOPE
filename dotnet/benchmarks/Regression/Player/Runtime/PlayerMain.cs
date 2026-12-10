@@ -3,11 +3,20 @@
 // variant, and tools/players.py starts the players in the documented orders (B-4) and reads what they write.
 //
 //   <player> -batchmode -nographics -logFile <log> -regressionMode verify -regressionRole <role> -regressionOut <file>
+//            [-regressionScenarios IDS | -regressionExcept IDS]
 //   <player> -batchmode -nographics -logFile <log> -regressionMode mixed  -regressionRole <role> -regressionOut <file>
 //            -regressionOrder catalogue|reversed -regressionVariantOrder <order> -regressionPass <n> [-regressionQuick]
+//            [-regressionScenarios IDS | -regressionExcept IDS]
 //
-// A launch without -regressionMode does nothing. Every launch measures one variant, the one the player was built with
-// (a player holds exactly one), and writes one file in the raw format of the CoreCLR host (Harness/RawResult.cs).
+// -regressionScenarios runs only the scenarios IDS names, -regressionExcept all but those (a comma-separated list of ids
+// the variant has; Harness/CaseSelection.cs, which the CoreCLR host's --scenarios and --except use too). tools/players.py
+// runs the scenarios that only the candidate has (baseline.json `since`, #182) apart, as tools/regression.py does on
+// CoreCLR: in a verify process of their own (-regressionScenarios), and in no other process (-regressionExcept, #189).
+//
+// A launch without -regressionMode does nothing. An option that takes a value (all but -regressionQuick) given as the
+// last argument fails the launch (exit 1), so -regressionExcept with no ids does not run the whole catalogue. Every
+// launch measures one variant, the one the player was built with (a player holds exactly one), and writes one file
+// in the raw format of the CoreCLR host (Harness/RawResult.cs).
 //
 // Before anything is measured the player refuses to report (exit 3, a file of mode "refused") when what it runs is
 // not what the build says, or when the code under test was compiled without optimization (P-13: a Unity 7 player
@@ -26,6 +35,11 @@ namespace NOPE.Regression.Player
     {
         public const int ExitRefused = 3;
 
+        /// <summary>The selection of a verify or mixed process (tools/players.py passes them; Harness/CaseSelection.cs).</summary>
+        public const string ScenariosOption = "-regressionScenarios";
+
+        public const string ExceptOption = "-regressionExcept";
+
         /// <summary>The assembly that holds UniTask, whose code A1 to A4 run.</summary>
         private const string UniTaskAssembly = "UniTask";
 
@@ -35,12 +49,11 @@ namespace NOPE.Regression.Player
         private static void OnLoad()
         {
             var args = Environment.GetCommandLineArgs();
-            var mode = Arg(args, "-regressionMode");
-            if (mode == null) return; // a normal launch: nothing to do
-
             int code;
             try
             {
+                var mode = Arg(args, "-regressionMode");
+                if (mode == null) return; // a normal launch: nothing to do
                 code = Run(mode, args);
             }
             catch (Exception e)
@@ -108,7 +121,7 @@ namespace NOPE.Regression.Player
             switch (mode)
             {
                 case "verify":
-                    Save(output, Verify(variant, role, Runtime));
+                    Save(output, Verify(variant, role, Selection(variant, args), Runtime));
                     return 0;
                 case "mixed":
                     Save(output, Mixed(variant, role, args, Runtime));
@@ -124,9 +137,8 @@ namespace NOPE.Regression.Player
         private const int AllocOps = 256000;
         private const int AllocOpsExceptional = 6400;
 
-        private static string Verify(Variant variant, string role, Action<JsonWriter> runtime)
+        private static string Verify(Variant variant, string role, List<ScenarioCase> cases, Action<JsonWriter> runtime)
         {
-            var cases = variant.Cases;
             var checksums = new int[cases.Count];
             for (var i = 0; i < cases.Count; i++)
             {
@@ -138,7 +150,9 @@ namespace NOPE.Regression.Player
 
             var w = RawResult.Begin("verify", runtime);
             RawResult.Describe(w, role, variant);
-            RawResult.Catalogue(w, variant); // the variant's whole catalogue, as the CoreCLR host writes it (#186)
+            // The variant's whole catalogue, whatever the selection ran, as the CoreCLR host writes it (#186): the report
+            // compares it with baseline.json's, which also places the scenarios that run apart (`since`).
+            RawResult.Catalogue(w, variant);
             w.Value("allocation", "collection count and heap growth (GC.GetTotalMemory) over a fixed number of operations (B-6)");
             w.BeginArray("rows");
             for (var i = 0; i < cases.Count; i++)
@@ -204,7 +218,7 @@ namespace NOPE.Regression.Player
         {
             var order = Required(args, "-regressionOrder");
             var cases = new List<ScenarioCase>();
-            foreach (var c in variant.Cases)
+            foreach (var c in Selection(variant, args))
             {
                 if (c.Kind != ScenarioKind.Exceptional) cases.Add(c);
             }
@@ -233,6 +247,11 @@ namespace NOPE.Regression.Player
 
         // ---- helpers
 
+        private static List<ScenarioCase> Selection(Variant variant, string[] args)
+        {
+            return CaseSelection.Of(variant, Arg(args, ScenariosOption), Arg(args, ExceptOption), ScenariosOption, ExceptOption);
+        }
+
         private static Assembly Find(string name)
         {
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
@@ -250,11 +269,15 @@ namespace NOPE.Regression.Player
             File.WriteAllText(path, text);
         }
 
+        /// <summary>The value that follows the option <paramref name="name"/>, or null when the option is not given. An
+        /// option given as the last argument has no value, and fails the launch.</summary>
         internal static string Arg(string[] args, string name)
         {
-            for (var i = 0; i < args.Length - 1; i++)
+            for (var i = 0; i < args.Length; i++)
             {
-                if (args[i] == name) return args[i + 1];
+                if (args[i] != name) continue;
+                if (i == args.Length - 1) throw new InvalidOperationException(name + " requires a value");
+                return args[i + 1];
             }
 
             return null;

@@ -1774,6 +1774,38 @@ class SinceTests(unittest.TestCase):
         run.edit("verify-candidate.json", lambda d: d["rows"].insert(1, dict(run.verify["candidate"]["rows"][1])))
         self.assertIn("the candidate variant's catalogue has N1 more than once", R.analyse(run.dir, config)["blocking"])
 
+    def test_the_players_share_the_reader_of_the_process_apart_and_the_run_apart_rule(self):
+        # #189: players.py reads its verify files through read_verify's read_file, so the process apart is held to the
+        # same checks on CoreCLR and in the players, and both reports apply apart_problems.
+        run, config = since_run(self)
+        run.write()
+        env = R.read_environment(run.dir)
+        names = []
+
+        def reader(run_dir, name):
+            names.append(name)
+            return R.read_verify_file(run_dir, name)
+        self.assertEqual([r["id"] for r in R.read_verify(run.dir, "candidate", env, read_file=reader)["rows"]],
+                         ["S1.100", "S4", "A4", "X1", "N1"])
+        self.assertEqual(names, ["verify-candidate.json", R.VERIFY_SINCE])
+        verify = {role: R.read_verify(run.dir, role, env) for role in R.ROLES}
+        self.assertEqual(R.apart_problems(env, verify, config), [])
+        self.assertEqual(R.apart_problems(dict(env, since_scenarios=[]), verify, config), [
+            "the candidate ran nothing apart from the shared scenarios, but baseline.json's scenarios that only the "
+            "candidate runs are N1: each runs in a verify process of its own and in no mixed process, so that every "
+            "other scenario follows the same scenarios in both roles (run the suite again with this script's run "
+            "command)"])
+        # A candidate that runs the release (A/A) runs none of them apart.
+        aa = dict(verify, candidate=dict(verify["candidate"], variant="Baseline"))
+        self.assertEqual(R.apart_problems(dict(env, since_scenarios=[]), aa, config), [])
+        self.assertTrue(R.apart_problems(env, aa, config)[0].startswith(
+            "the candidate ran N1 apart from the shared scenarios, but baseline.json's scenarios that only the "
+            "candidate runs are none"))
+        # The message of a candidate without them names what defines their symbols on both runtimes.
+        self.assertTrue(any("`regression.py run` defines for the Candidate variant from baseline.json's `since`, and "
+                            "`players.py setup` for the Candidate player" in p
+                            for p in R.catalogue_problems(config["catalogue"], verify["baseline"]["rows"], "candidate")))
+
     def test_its_place_in_the_catalogue_is_checked_before_step_5(self):
         # #186, D2 (Opus, the delta review of #183): a scenario registered after A4 with `since` but listed after X1 in
         # baseline.json. It runs apart, after the others, so the rows alone match baseline.json; the order the variant
