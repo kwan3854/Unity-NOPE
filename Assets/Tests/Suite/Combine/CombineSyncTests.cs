@@ -288,6 +288,7 @@ namespace NOPE.Tests.Suite.Combine
         {
             // Select(...).ToArray() returns Array.Empty<T>() for an empty source, on CoreCLR and on Mono: every empty
             // call returns the same instance and allocates nothing.
+            // On IL2CPP, the old LINQ (Unity's unityaot System.Core) returned a new T[0] on every call instead.
             var ints = Result.CombineValues(Array.Empty<Result<int, string>>());
             Assert.That(ints.IsSuccess, Is.True);
             Assert.That(ints.Value, Is.SameAs(Array.Empty<int>()), "Result<int, string>");

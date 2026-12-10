@@ -9,7 +9,7 @@ Entries up to 1.4.1 were reconstructed from GitHub release notes and commit hist
 
 ## [Unreleased]
 ### Performance
-- `Result.CombineValues(params Result<T, E>[])` no longer uses LINQ: one pass over the array finds the first failure, a second copies the values into the result array. With six results and a failure every 61st call, a call allocates 139.3 B on CoreCLR instead of 182.7 B: what is left is the `params` array and the result array, which the signature requires. An empty array still returns `Array.Empty<T>()`, the first failure in argument order still wins, the values keep their order, and a `null` array still throws `NullReferenceException`. The runtime no longer uses `System.Linq` anywhere, and CI keeps it out (#100).
+- `Result.CombineValues(params Result<T, E>[])` no longer uses LINQ: one pass over the array finds the first failure, a second copies the values into the result array. With six results and a failure every 61st call, a call allocates 139.3 B on CoreCLR instead of 182.7 B: what is left is the `params` array and the result array, which the signature requires. An empty array returns `Array.Empty<T>()`, as before on CoreCLR and Mono; on IL2CPP it no longer allocates a new empty array on every call. The first failure in argument order still wins, the values keep their order, and a `null` array still throws `NullReferenceException`. The runtime no longer uses `System.Linq` anywhere, and CI keeps it out (#100).
 
 ## [1.6.0] - 2026-12-09
 ### Added
