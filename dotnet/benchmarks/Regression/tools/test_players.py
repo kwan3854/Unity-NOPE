@@ -50,8 +50,9 @@ def player_verify(role, variant, source, config, growth=0, collections=0, checks
                      "alloc_calls": max(1, 256000 // T.OPS[sid]),
                      "alloc_collections": 0 if zero else collections, "alloc_collections_again": 0 if zero else collections,
                      "alloc_heap_growth_bytes": 0 if zero else growth, "alloc_heap_growth_bytes_again": 0 if zero else growth})
+    # The variant's whole catalogue in its order, as Harness/RawResult.Catalogue writes it (#186).
     return {"schema": 1, "mode": "verify", "runtime": player_runtime(config, variant), "role": role, "variant": variant,
-            "source": source, "rows": rows}
+            "source": source, "catalogue": [r["id"] for r in rows], "rows": rows}
 
 
 class PlayerRun(T.Run):
@@ -236,6 +237,32 @@ class PlayerGateTests(unittest.TestCase):
         self.assertTrue(any("the players do not build or run `since` scenarios yet" in b and sid in b
                             for b in blocking), blocking)
         self.assertFalse(any("the baseline variant lacks" in b for b in blocking), blocking)
+
+    def test_a_player_verify_file_carries_its_variants_whole_catalogue(self):
+        # #187 (#186): a verify file records its variant's whole catalogue in its order; the players write it with the
+        # CoreCLR host's code (Harness/RawResult.Catalogue) and are read with its reader, which fails closed.
+        cases = [
+            (lambda d: d.pop("catalogue"), "verify-candidate.json: 'catalogue' must list the variant's scenarios"),
+            (lambda d: d.update(catalogue="S4"), "'catalogue' must list"),
+            (lambda d: d.update(catalogue=d["catalogue"] + [d["catalogue"][0]]), "each once"),
+            (lambda d: d.update(catalogue=[c for c in d["catalogue"] if c != "S4"]),
+             "the process ran S4, which its variant's catalogue does not have"),
+        ]
+        for change, text in cases:
+            with self.subTest(text=text):
+                run = PlayerRun(self)
+                change(run.verify["candidate"])
+                with self.assertRaisesRegex(R.GateError, re.escape(text)):
+                    analyse(self, run)
+
+    def test_a_player_whose_registered_order_differs_from_baseline_json_blocks(self):
+        run = PlayerRun(self)
+        registered = run.verify["candidate"]["catalogue"]
+        registered[0], registered[1] = registered[1], registered[0]
+        blocking = analyse(self, run)["blocking"]
+        self.assertTrue(any(b.startswith("the candidate variant registers its scenarios as {}, {}".format(
+            registered[0], registered[1])) for b in blocking), blocking)
+        self.assertEqual(analyse(self, PlayerRun(self))["blocking"], [])
 
     def test_a_checksum_that_differs_from_coreclr_blocks(self):
         run = PlayerRun(self)

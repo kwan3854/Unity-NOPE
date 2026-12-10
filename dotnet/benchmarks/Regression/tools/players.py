@@ -565,8 +565,7 @@ def read_player_verify(run_dir, role):
     if data["role"] != role:
         raise GateError("{}: the role is {}".format(name, data["role"]))
     check_runtime(data.get("runtime"), name)
-    for k, row in enumerate(data["rows"]):
-        rg.check_row(row, PLAYER_VERIFY_ROW, rg.where_row(name, k, row))
+    rg.read_catalogue(data, name, PLAYER_VERIFY_ROW)  # the variant's whole catalogue, as on CoreCLR (#186)
     return data
 
 
@@ -743,11 +742,13 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
     for role in rg.ROLES:
         # The role that runs the release (the Baseline variant) leaves out the `since` scenarios, as on CoreCLR.
         blocking += rg.catalogue_problems(expected, verify[role]["rows"], role,
-                                          release=verify[role]["variant"] == "Baseline")
+                                          release=verify[role]["variant"] == "Baseline",
+                                          registered=verify[role]["catalogue"])
     blocking += ["{} player: {}".format(config, p) for p in
                  runtime_problems(env, [("verify-" + r + ".json", verify[r]) for r in rg.ROLES]
                                   + [("mixed file", m) for m in mixed])]
-    # Not the dynamic-PGO setting: that is CoreCLR's (verify with DOTNET_TieredPGO=0), and a player has none.
+    # Not the dynamic-PGO setting: verify on CoreCLR runs with DOTNET_TieredPGO=0; Mono and IL2CPP have no dynamic PGO,
+    # and the Unity 7 CoreCLR player runs on its runtime's default (README, 'Players (phase 2)').
     blocking += rg.run_problems(env, verify, cfg, event, pgo=False)
     for role in rg.ROLES:
         if verify[role]["variant"] != env["builds"][role]["variant"]:

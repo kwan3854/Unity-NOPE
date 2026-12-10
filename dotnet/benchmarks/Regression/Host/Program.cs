@@ -178,6 +178,11 @@ namespace NOPE.Regression
             RawResult.Describe(w, role, variant);
         }
 
+        public static void Catalogue(JsonWriter w, Variant variant)
+        {
+            RawResult.Catalogue(w, variant);
+        }
+
         public static void Save(JsonWriter w, string path)
         {
             var text = RawResult.End(w);

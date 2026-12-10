@@ -138,6 +138,7 @@ namespace NOPE.Regression.Player
 
             var w = RawResult.Begin("verify", runtime);
             RawResult.Describe(w, role, variant);
+            RawResult.Catalogue(w, variant); // the variant's whole catalogue, as the CoreCLR host writes it (#186)
             w.Value("allocation", "collection count and heap growth (GC.GetTotalMemory) over a fixed number of operations (B-6)");
             w.BeginArray("rows");
             for (var i = 0; i < cases.Count; i++)

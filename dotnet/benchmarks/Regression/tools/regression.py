@@ -883,18 +883,25 @@ def read_verify_file(run_dir, name):
     rt = data.get("runtime")
     if not (isinstance(rt, dict) and all(is_text(rt.get(k)) for k in ("description", "os", "arch"))):
         raise GateError("{}: 'runtime' must describe the runtime (description, os, arch)".format(name))
-    # The variant's whole catalogue in its order, whatever the process ran (#186, D2): the host writes it.
+    read_catalogue(data, name, VERIFY_ROW)
+    return data
+
+
+def read_catalogue(data, name, row_keys):
+    """A verify file's 'catalogue', the variant's whole catalogue in its order whatever the process ran (#186, D2;
+    Harness/RawResult.Catalogue, which the CoreCLR host and the players write), with its rows checked against row_keys:
+    GateError when it is missing, repeats an id, or lacks a scenario the process ran. The players read it too."""
     registered = data.get("catalogue")
     if not (isinstance(registered, list) and all(is_text(s) for s in registered)
             and len(set(registered)) == len(registered)):
         raise GateError("{}: 'catalogue' must list the variant's scenarios in its order, each once: the file was not "
                         "written by this suite's host".format(name))
     for k, row in enumerate(data["rows"]):
-        check_row(row, VERIFY_ROW, where_row(name, k, row))
+        check_row(row, row_keys, where_row(name, k, row))
         if row["id"] not in registered:
             raise GateError("{}: the process ran {}, which its variant's catalogue does not have".format(
                 where_row(name, k, row), row["id"]))
-    return data
+    return registered
 
 
 def read_verify(run_dir, role, env=None):

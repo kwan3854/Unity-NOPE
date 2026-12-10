@@ -204,8 +204,10 @@ An allocation gate compares like with like, and the players the library targets 
 In those runs no scenario read fewer bytes with PGO off than with PGO on (X1's 568 against 400; the others the same),
 so the gate takes the larger figure. The library's zero-allocation claims are still checked with PGO on: the
 allocation suite of NOPE.Tests (#72, `Assets/Tests/Suite/Allocation`) runs on net8.0 and net9.0 in the default
-configuration, and what verify checks with PGO off is the catalogue's marks. A Unity 7 CoreCLR player
-([phase 2](#phase-2-the-players)) may run with dynamic PGO; phase 2 settles the setting its runs use.
+configuration, and what verify checks with PGO off is the catalogue's marks. The players are not held to this
+setting ([Players](#players-phase-2)): Mono and IL2CPP have no dynamic PGO, and the Unity 7 CoreCLR player runs on its
+runtime's default (`players.py` sets no `DOTNET_TieredPGO`), since allocation is advisory in the players (B-6) and
+checksums do not depend on the profile.
 Both roles still run the same set of shared scenarios (the `since` scenarios apart): adding or removing a shared
 scenario could move another's bytes through other process state, and then it moves them in both roles alike. The
 timing modes (mixed, isolated) run the default configuration, PGO on, as CoreCLR applications do.
@@ -642,12 +644,17 @@ checksums and allocation, and the B-4 time table with each row's bound (10%, or 
 whose name they use (`mono`, `il2cpp-release`, `il2cpp-master`, `unity7-coreclr`). `--tables` writes
 `players-<config>[-aa].json` and `.md`.
 
-Two rules of the CoreCLR suite (#182) work differently here. Verify on CoreCLR runs with `DOTNET_TieredPGO=0`; a
-player has no such switch, so its files are not held to it (the CoreCLR reference still is, since `regression.py
-run` makes it). A zero-allocation mark that holds on some CoreCLR frameworks only (`["net9.0"]`) is read and shown
+Two rules of the CoreCLR suite (#182) work differently here. Verify on CoreCLR runs with `DOTNET_TieredPGO=0`; the
+players are not held to it: Mono and IL2CPP have no dynamic PGO, and the Unity 7 CoreCLR player runs on its runtime's
+default (`players.py` sets no `DOTNET_TieredPGO`), which is enough while allocation is advisory here (B-6); the
+checksums do not depend on the profile. The CoreCLR reference still is held to it, since `regression.py run` makes
+it. A zero-allocation mark that holds on some CoreCLR frameworks only (`["net9.0"]`) is read and shown
 with its frameworks; allocation stays advisory in the players. The players do not build or run `since` scenarios
 yet (no `NopeSinceDefines`, no verify process apart): while `baseline.json` has one, the report blocks with that
-reason, and the nightly fails until the players learn them.
+reason, and the nightly fails until the players learn them. One rule is the same (#186): each player verify file
+records its variant's whole catalogue in registration order, written by the CoreCLR host's code
+(`Harness/RawResult.Catalogue`) and read by its reader, so a file without it cannot be judged and an order other than
+`baseline.json`'s blocks.
 
 ### The players' noise floor
 

@@ -30,6 +30,18 @@ namespace NOPE.Regression.Harness
             w.Value("role", role).Value("variant", variant.Name).Value("source", variant.Source);
         }
 
+        /// <summary>
+        /// The variant's whole catalogue, in its order, whatever the process ran (a verify file's "catalogue"):
+        /// tools/regression.py compares it with baseline.json's, which also places the scenarios that run apart
+        /// (`since`, #186), and refuses a verify file without it. The CoreCLR host and the players write it alike.
+        /// </summary>
+        public static void Catalogue(JsonWriter w, Variant variant)
+        {
+            w.BeginArray("catalogue");
+            foreach (var c in variant.Cases) w.Value(null, c.Id);
+            w.EndArray();
+        }
+
         /// <summary>The catalogue fields of a row.</summary>
         public static void Case(JsonWriter w, ScenarioCase c)
         {
