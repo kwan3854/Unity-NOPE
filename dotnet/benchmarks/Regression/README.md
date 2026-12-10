@@ -50,7 +50,8 @@ Variants/Variant.targets   one assembly per variant: NOPE sources + Catalogue â”
 Variants/Baseline      the release that baseline.json names (obj/source, from git archive of its tag)
 Variants/Candidate     the working tree's Packages/Unity-NOPE/Runtime
 Harness                ScenarioCase, the catalogue interface, the mixed-mode runner, the variant loader, the raw
-                       files' writer (RawResult); no NOPE, no CoreCLR-only API: the players compile it too
+                       files' writer (RawResult), the scenario selection (CaseSelection); no NOPE, no CoreCLR-only
+                       API: the players compile it too
 Host                   the CoreCLR process: verify | mixed | isolated, one variant per process
 Player/Runtime         the player's entry point: verify | mixed, one variant per player, refuses unoptimized code
 Player/Editor          builds one release player per variant for a player configuration
@@ -100,7 +101,8 @@ net9.0.
 the release does not have needs two things in one commit: its entry says `"since": "v1.7.0"` (the release that brings
 the API, newer than `release`), and its registration in `Catalogue/*.cs` sits inside `#if NOPE_SINCE_1_7_0`.
 `regression.py run` defines that symbol for the **Candidate** variant only (`NopeSinceDefines`,
-[`Variants/Variant.targets`](Variants/Variant.targets)), so the Baseline variant, the release, leaves the scenario out.
+[`Variants/Variant.targets`](Variants/Variant.targets)), so the Baseline variant, the release, leaves the scenario out;
+`players.py setup` does the same for the players ([Players](#players-phase-2)).
 The report judges it in the candidate alone, says so in the job summary ("Ran in the candidate only") and in the
 tables (`ran_in`), and fails a baseline that ran it anyway. That catches a missing or wrong `#if`, nothing more: the
 `#if` keeps any scenario out of the Baseline variant, so whether the scenario really needs new API is the reviewer's
@@ -114,6 +116,7 @@ allocating scenario must have (`allocation_ceilings`, at its measured bytes; an 
 reported). An increase record or a declared trade on it is refused: both compare with the release. Its time has no
 ratio. The candidate runs it **apart**: in a verify process of its own (`verify-candidate-since.json`) and in no mixed
 process (`--except`; `environment.json` lists it in `since_scenarios`, and the report fails a run that did otherwise).
+The players run it the same way (#189).
 In the processes that measure the shared scenarios it would run before they are measured, in the warm-up sweeps or
 between the rounds, and change what they measure in one role only: a seeded run with `since` on S5 (#182) moved X1's
 bytes from 640 to 424 B/op in the baseline, which no longer ran S5 before it (both use `MapSafe`), and reported an
@@ -570,12 +573,13 @@ tools/players.py setup               generates the Unity project (git-ignored, P
 ```
 
 `players.py setup` asks MSBuild what each variant project compiles (`dotnet msbuild -getItem:Compile
--getProperty:DefineConstants ...`, Release) and writes it as a Unity assembly: the same files (the release's or the
-working tree's `Runtime/**/*.cs` and `Catalogue/**/*.cs`), the same defines (`NOPE_UNITASK`, in a `csc.rsp`), C# 9,
-and the same `AssemblyMetadata` (`NopeVariantSource`, which names the release and its commit). The harness and the
-player's own two folders join them. So a variant is still one project file (`Variants/<Name>`), and there is no
-second list of sources to keep in step. The baseline's sources must be on disk first (`regression.py
-fetch-baseline`); a variant that compiles the stub `Missing.cs` is refused.
+-getProperty:DefineConstants ...`, Release, with the `NopeSinceDefines` that `regression.py run` passes to the CoreCLR
+build) and writes it as a Unity assembly: the same files (the release's or the working tree's `Runtime/**/*.cs` and
+`Catalogue/**/*.cs`), the same defines (`NOPE_UNITASK`, and in the Candidate the `NOPE_SINCE_*` symbols of
+`baseline.json`'s `since` scenarios, in a `csc.rsp`), C# 9, and the same `AssemblyMetadata` (`NopeVariantSource`,
+which names the release and its commit). The harness and the player's own two folders join them. So a variant is still
+one project file (`Variants/<Name>`), and there is no second list of sources to keep in step. The baseline's sources
+must be on disk first (`regression.py fetch-baseline`); a variant that compiles the stub `Missing.cs` is refused.
 
 Both variants live in one project. Each variant's asmdef has the define constraint
 `NOPE_REGRESSION_VARIANT_<NAME>`, and each build sets only its own (`BuildPlayerOptions.extraScriptingDefines`),
@@ -595,14 +599,22 @@ package through `UNITY_PACKAGES` in `players.py`; an unknown package fails the s
 
 The Editor method writes `build.txt` next to each player (configuration, variant, Unity version, backend, IL2CPP
 compiler configuration and code generation, stripping, the Editor's code optimization, additional compiler
-arguments and scripting defines, result, build time, size) and the same facts into the player's
-`StreamingAssets`, which the player checks against what it finds at run time.
+arguments and scripting defines, the variant's defines from its `csc.rsp`, result, build time, size) and the same
+facts into the player's `StreamingAssets`, which the player checks against what it finds at run time. The report
+checks the variant's defines too: the Candidate's `NOPE_SINCE_*` symbols must be `environment.json`'s
+`since_defines`, and the Baseline has none (otherwise setup read another `baseline.json` than run did, and the run
+cannot be judged); and `since_defines` must be the symbols that `baseline.json`'s `since` gives (a blocking line
+otherwise).
 
 ### What a player does
 
-`players.py run` starts each player the way `regression.py run` starts the host: verify for each role, then the
-24 mixed processes of B-4 (`regression.mixed_plan`, the same file names). Before it measures, a player refuses to
-report, exits with 3 and writes a `refused` file with its reasons, when:
+`players.py run` starts each player the way `regression.py run` starts the host: verify for each role, then the 24
+mixed processes of B-4 (`regression.mixed_plan`, the same file names). The candidate runs `baseline.json`'s `since`
+scenarios apart, as on CoreCLR: `-regressionExcept` leaves them out of its verify and mixed processes, and one more
+verify process runs them alone (`-regressionScenarios`, `verify-candidate-since.json`); `environment.json` records
+`since_defines` and `since_scenarios`. The selection is the CoreCLR host's code (`Harness/CaseSelection.cs`). An
+option that takes a value but is the last argument fails the launch with exit 1, so `-regressionExcept` without ids
+never runs the whole catalogue. Before it measures, a player refuses to report, exits with 3 and writes a `refused` file with its reasons, when:
 
 - the variant, the harness, the entry point or UniTask was compiled without optimization:
   `DebuggableAttribute.IsJITOptimizerDisabled`, failing closed when the attribute is missing (P-13);
@@ -638,7 +650,8 @@ python3 dotnet/benchmarks/Regression/tools/regression.py report /tmp/coreclr --p
 The first argument is the CoreCLR run of the same commit whose verify files hold the reference checksums. It must
 not be an A/A run, both of its roles must hold the same scenarios, and each checksum must have been stable;
 otherwise the run cannot be judged. The report has the phase 1 layout with the player's environment line (Unity version, backend, configuration and
-IL2CPP compiler configuration, code generation, stripping, GC mode, OS, CPU, runner, commits, passes), a table of
+IL2CPP compiler configuration, code generation, stripping, GC mode, OS, CPU, runner, commits and the candidate's
+`NOPE_SINCE_*` symbols, passes), a table of
 checksums and allocation, and the B-4 time table with each row's bound (10%, or a declared worst case's
 `player_bound`). Declared worst cases and cross-runtime trades in `baseline.json` are evaluated on the player
 whose name they use (`mono`, `il2cpp-release`, `il2cpp-master`, `unity7-coreclr`). `--tables` writes
@@ -649,12 +662,16 @@ players are not held to it: Mono and IL2CPP have no dynamic PGO, and the Unity 7
 default (`players.py` sets no `DOTNET_TieredPGO`), which is enough while allocation is advisory here (B-6); the
 checksums do not depend on the profile. The CoreCLR reference still is held to it, since `regression.py run` makes
 it. A zero-allocation mark that holds on some CoreCLR frameworks only (`["net9.0"]`) is read and shown
-with its frameworks; allocation stays advisory in the players. The players do not build or run `since` scenarios
-yet (no `NopeSinceDefines`, no verify process apart): while `baseline.json` has one, the report blocks with that
-reason, and the nightly fails until the players learn them (#189, which the API items of 1.7.0 wait for). One rule
-is the same (#186): each player verify file records its variant's whole catalogue in registration order, written by
-the CoreCLR host's code (`Harness/RawResult.Catalogue`) and read by its reader, so a file without it cannot be judged
-and an order other than `baseline.json`'s blocks.
+with its frameworks; allocation stays advisory in the players.
+
+Two rules are the same. Each player verify file records its variant's whole catalogue in registration order (#186),
+written by the CoreCLR host's code (`Harness/RawResult.Catalogue`) and read by its reader, so a file without it cannot
+be judged and an order other than `baseline.json`'s blocks. And a `since` scenario runs in the candidate only (#189):
+the report reads `verify-candidate-since.json` with the CoreCLR report's checks (`regression.read_verify`: the role,
+variant, source, runtime and catalogue of `verify-candidate.json`, exactly the `since_scenarios`), fails a run that did
+not run them apart or whose baseline ran one, and judges such a scenario by its checksum, which must equal the CoreCLR
+candidate's (the reference run has it from its own process apart). Its row says "â€” (not in it)" in the release's
+column and has no time.
 
 ### The players' noise floor
 
