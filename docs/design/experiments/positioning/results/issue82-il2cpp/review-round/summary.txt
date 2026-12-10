@@ -1,0 +1,15 @@
+u6-head  G4 sync             n=6  base min    41.3 med    46.4 | NOPE min    74.0 med    82.2 | ratio of mins 1.793; per-process ratio of mins median 1.804 [1.700-1.900]; of medians median 1.777 [1.742-1.789] | prototype ratio of mins median 1.370
+u6-head  G5 two suspensions  n=6  base min   273.2 med   293.9 | NOPE min   477.5 med   515.1 | ratio of mins 1.748; per-process ratio of mins median 1.781 [1.743-1.784]; of medians median 1.767 [1.721-1.806] | prototype ratio of mins median 1.769
+u6-v160  G4 sync             n=6  base min    47.2 med    51.6 | NOPE min   100.6 med   111.4 | ratio of mins 2.131; per-process ratio of mins median 2.176 [2.102-2.288]; of medians median 2.162 [2.124-2.170] | prototype ratio of mins median 1.426
+u6-v160  G5 two suspensions  n=6  base min   253.9 med   284.8 | NOPE min   456.3 med   498.5 | ratio of mins 1.797; per-process ratio of mins median 1.771 [1.743-1.797]; of medians median 1.748 [1.728-1.777] | prototype ratio of mins median 1.822
+u7-head  G4 sync             n=6  base min    37.2 med    40.6 | NOPE min    70.4 med    76.5 | ratio of mins 1.889; per-process ratio of mins median 1.951 [1.859-2.007]; of medians median 1.902 [1.870-1.939] | prototype ratio of mins median 1.488
+u7-head  G5 two suspensions  n=6  base min   204.2 med   214.5 | NOPE min   382.1 med   394.5 | ratio of mins 1.871; per-process ratio of mins median 1.860 [1.840-1.875]; of medians median 1.851 [1.824-2.143] | prototype ratio of mins median 1.859
+u7-v160  G4 sync             n=6  base min    40.4 med    44.7 | NOPE min    87.4 med    97.4 | ratio of mins 2.161; per-process ratio of mins median 2.167 [2.123-2.214]; of medians median 2.168 [2.110-2.220] | prototype ratio of mins median 1.501
+u7-v160  G5 two suspensions  n=6  base min   204.6 med   217.9 | NOPE min   363.5 med   384.1 | ratio of mins 1.777; per-process ratio of mins median 1.772 [1.759-1.794]; of medians median 1.762 [1.748-1.777] | prototype ratio of mins median 1.851
+
+u6 G4 sync             PR / v1.6.0: NOPE min 0.736, NOPE median 0.738; normalized by each process's baseline (ratio of mins) 0.841
+u6 G5 two suspensions  PR / v1.6.0: NOPE min 1.046, NOPE median 1.033; normalized by each process's baseline (ratio of mins) 0.973
+u7 G4 sync             PR / v1.6.0: NOPE min 0.805, NOPE median 0.785; normalized by each process's baseline (ratio of mins) 0.874
+u7 G5 two suspensions  PR / v1.6.0: NOPE min 1.051, NOPE median 1.027; normalized by each process's baseline (ratio of mins) 1.053
+
+load average (1 min) before each run: median 5.83, range 3.54-8.04; CPU idle before each run: median 76.0%, range 65-83%; runs 24

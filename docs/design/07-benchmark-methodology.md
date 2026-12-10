@@ -244,7 +244,8 @@ suite against v1.6.0 (B-4 statistic) gave A1 0.88–0.90 on net8.0 and 0.89–1.
 1.11–1.19: A1 does not win by more than A2 loses, so condition 3 fails, and A2 is above 15% in two of five
 configurations run. On Mono and IL2CPP A1 was 0.59–0.74 and A3 0.67–0.93. IL2CPP A2 meets the release row of the
 table above (slower by more than 10%) by the suite's statistic: 1.407 on *Release* (3ae486c) and 1.295 on *Master*
-(c37d38f). The reversed scenario order gave 1.033 and 1.027, and the per-pass minimums +2.0% and +1.9%; the statistic
+(c37d38f). The reversed scenario order gave 1.033 and 1.027. The per-pass minimum was +1.9% to +5.0% over four
+*Release* runs (+4.2% on a6a558f) and +1.9% on *Master*, so it moves by about 3 points from run to run. The statistic
 is inflated by a bimodal slow mode of the candidate process that S4, whose code #82 does not touch, shows on develop
 as well (1.20–1.33). IL2CPP A2 was accepted by its per-pass minimum, by coordinator decision on #82
 ([#199](https://github.com/kwan3854/Unity-NOPE/pull/199)). The fast path is therefore compiled only

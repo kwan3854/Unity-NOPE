@@ -1,0 +1,31 @@
+== u6-diag  (6 processes)
+row                  min ns med of meds  min/base med ratio  PR - row  checksum
+baseline               41.0        45.5     1.000     1.000      33.4  9769752
+PR                     74.5        80.6     1.815     1.779       0.0  9769752
+prototype              56.2        62.1     1.369     1.365      18.3  9769752
+proto unguarded        66.6        72.1     1.623     1.575       7.9  9769752
+proto Ensure           70.8        76.0     1.727     1.680       3.6  9769752
+proto Bind             62.3        67.4     1.519     1.481      12.2  9769752
+proto Map              64.2        69.6     1.564     1.534      10.3  9769752
+proto Match            73.8        78.6     1.800     1.725       0.6  9769752
+PR again               74.0        80.7     1.804     1.764       0.5  9769752
+prototype again        56.8        61.6     1.385     1.361      17.6  9769752
+baseline again         41.8        45.0     1.018     0.984      32.7  9769752
+gap PR - prototype (min): 18.3 ns
+
+== u7-diag  (6 processes)
+row                  min ns med of meds  min/base med ratio  PR - row  checksum
+baseline               36.8        39.2     1.000     1.000      30.5  9769752
+PR                     67.2        71.4     1.829     1.825       0.0  9769752
+prototype              52.7        58.1     1.433     1.477      14.6  9769752
+proto unguarded        47.7        53.4     1.296     1.367      19.6  9769752
+proto Ensure           65.2        69.0     1.774     1.769       2.0  9769752
+proto Bind             59.4        64.4     1.616     1.638       7.8  9769752
+proto Map              59.2        64.3     1.609     1.632       8.1  9769752
+proto Match            65.8        70.2     1.790     1.790       1.4  9769752
+PR again               67.5        71.9     1.834     1.834      -0.2  9769752
+prototype again        53.6        57.8     1.458     1.471      13.6  9769752
+baseline again         36.8        38.9     1.001     0.986      30.5  9769752
+gap PR - prototype (min): 14.6 ns
+
+load average (1 min) before each run: median 4.70, range 4.06-6.96; CPU idle before each run: median 81.0%, range 76-82%; runs 12

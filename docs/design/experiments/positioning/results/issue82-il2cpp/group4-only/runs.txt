@@ -1,0 +1,12 @@
+r1 u6-before rc=0 idle_before=82% load=[5.47 4.82 5.39] secs=33
+r1 u6-after rc=0 idle_before=84% load=[5.13 4.81 5.36] secs=33
+r1 u7-before rc=0 idle_before=84% load=[4.14 4.58 5.25] secs=30
+r1 u7-after rc=0 idle_before=83% load=[3.59 4.41 5.17] secs=29
+r2 u6-after rc=0 idle_before=83% load=[4.46 4.55 5.19] secs=32
+r2 u7-before rc=0 idle_before=83% load=[6.79 5.01 5.32] secs=30
+r2 u7-after rc=0 idle_before=80% load=[6.27 5.06 5.32] secs=30
+r2 u6-before rc=0 idle_before=77% load=[5.19 4.91 5.25] secs=33
+r3 u7-before rc=0 idle_before=80% load=[5.17 4.93 5.25] secs=29
+r3 u7-after rc=0 idle_before=79% load=[4.69 4.82 5.19] secs=29
+r3 u6-before rc=0 idle_before=75% load=[4.29 4.70 5.13] secs=34
+r3 u6-after rc=0 idle_before=77% load=[4.26 4.65 5.09] secs=33
