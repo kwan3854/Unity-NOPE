@@ -99,19 +99,37 @@
     "unity": "6000.0.85f2",
     "github_run": "48412652639",
     "github_attempt": "1"
+   },
+   {
+    "commit": "abb783668493",
+    "aa": false,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48434852762",
+    "github_attempt": "1"
+   },
+   {
+    "commit": "4c3562f82c6a",
+    "aa": false,
+    "runner": "GitHub-hosted ubuntu26 20261129.15.1",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "unity": "6000.0.85f2",
+    "github_run": "48440449303",
+    "github_attempt": "1"
    }
   ],
   "marked_slower": [],
   "mixed_range": [
-   0.9917,
-   1.0439
+   0.8371,
+   1.0965
   ],
-  "mixed_p90_deviation": 0.0161,
-  "mixed": "0.992 to 1.044 (largest S5), 90% of rows within \u00b11.6%",
-  "measured": "5 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1 (AMD EPYC 9V45 96-Core Processor, AMD EPYC 9V74 80-Core Processor, INTEL(R) XEON(R) PLATINUM 8573C)",
+  "mixed_p90_deviation": 0.0166,
+  "mixed": "0.837 to 1.097 (largest S3), 90% of rows within \u00b11.7%",
+  "measured": "7 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V45 96-Core Processor, AMD EPYC 9V74 80-Core Processor, INTEL(R) XEON(R) PLATINUM 8573C)",
   "time_gate": [
-   "blocking",
-   "the noise floor of il2cpp-release (largest deviation in runs of the same code 4.4%, 90% of rows within \u00b11.6%) allows it: three times the 90% figure is within the gate"
+   "advisory",
+   "the noise floor of il2cpp-release reaches 16.3% in runs of the same code, at or above the 10% gate"
   ]
  },
  "il2cpp-smaller": {

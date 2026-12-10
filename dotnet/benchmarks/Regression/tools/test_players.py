@@ -357,12 +357,26 @@ class PlayerGateTests(unittest.TestCase):
         self.assertEqual(P.time_gate("unity7-coreclr", FLOOR_QUIET)[0], "advisory")
         self.assertIn("workstation", P.time_gate("unity7-coreclr", FLOOR_QUIET)[1])
 
-    def test_the_committed_floor_blocks_a_two_times_slower_il2cpp_release(self):
+    def test_the_committed_floor_only_warns_on_a_slower_il2cpp_release_and_still_blocks_a_checksum(self):
+        # The maintainer's decision on #184: the floor's two EPYC 7763 runs (L1 0.837, S3 1.097) make IL2CPP Release's
+        # time gate advisory by the floor's rule; a sturdier statistic is #188. The checksums still block.
         run = PlayerRun(self)
         run.time("S4", "candidate", 20.0)
         a = analyse(self, run, floor=P.read_floor())
-        self.assertEqual(a["thresholds"]["timing"], "blocking")
-        self.assertTrue(any(b.startswith("S4: 2.000 in the il2cpp-release player") for b in a["blocking"]), a["blocking"])
+        self.assertEqual(a["thresholds"]["timing"], "advisory")
+        self.assertIn("16.3%", a["thresholds"]["timing_why"])
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(any(w.startswith("time (advisory") and "S4" in w for w in a["warnings"]), a["warnings"])
+        self.assertTrue(T.by_id(a)["S4"]["mixed"]["slower"])
+        run = PlayerRun(self)
+        run.time("S4", "candidate", 20.0)
+        for role in R.ROLES:
+            run.verify[role] = player_verify(role, run.verify[role]["variant"], run.verify[role]["source"], run.config,
+                                             checksums={"S4": 80175})
+        a = analyse(self, run, floor=P.read_floor())
+        self.assertTrue(any(b.startswith("S4: checksum mismatch in the il2cpp-release player") for b in a["blocking"]),
+                        a["blocking"])
+        self.assertFalse(any(b.startswith("S4: 2.000") for b in a["blocking"]), a["blocking"])
 
     def test_a_slower_scenario_blocks_on_a_quiet_floor(self):
         run = PlayerRun(self)
@@ -504,11 +518,14 @@ class FloorTests(unittest.TestCase):
             fh.write(data if isinstance(data, str) else json.dumps(data))
         return path
 
-    def test_the_committed_floor_reads_and_blocks_on_il2cpp_release_only(self):
+    def test_the_committed_floor_reads_and_no_player_time_gate_blocks(self):
+        # IL2CPP Release went advisory with runs 48434852762 and 48440449303 (#184; #188 for a sturdier statistic).
         f = P.read_floor()
         self.assertEqual({c: e["time_gate"][0] for c, e in f.items()},
-                         {"il2cpp-master": "advisory", "il2cpp-release": "blocking", "il2cpp-smaller": "informational",
+                         {"il2cpp-master": "advisory", "il2cpp-release": "advisory", "il2cpp-smaller": "informational",
                           "mono": "advisory"})
+        self.assertEqual(f["il2cpp-release"]["mixed_range"], [0.8371, 1.0965])
+        self.assertTrue({"48434852762", "48440449303"} <= {r["github_run"] for r in f["il2cpp-release"]["runs"]})
 
     def test_a_missing_empty_or_malformed_floor_cannot_be_read(self):
         quiet = FLOOR_QUIET["il2cpp-release"]
@@ -601,7 +618,7 @@ class CommittedResultsTests(unittest.TestCase):
 
     def test_the_committed_floor_comes_from_the_committed_samples(self):
         samples = P.read_samples()
-        self.assertEqual(len(samples), 15)
+        self.assertEqual(len(samples), 17)
         self.assertEqual(P.noise_floor(samples), R.load(P.PLAYER_NOISE_JSON))
 
     def test_every_sample_ran_the_same_code_and_agreed_with_coreclr(self):

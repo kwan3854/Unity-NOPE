@@ -545,8 +545,10 @@ files of the CoreCLR host, so one report reads both.
 What blocks, in every configuration: a checksum that differs from CoreCLR's for any scenario in any process (B-3),
 a player that refuses to report because code under test was compiled without optimization (P-13), and a run that
 cannot be judged (a file missing or malformed, a development player, a player whose backend, IL2CPP compiler
-configuration or Unity version is not its configuration's, a CoreCLR reference from another commit). The 10% time
-gate (7.3) blocks only where the committed noise floor allows it (below). Allocation is advisory (B-6).
+configuration or Unity version is not its configuration's, a player that holds another variant's assembly (the
+one-variant check, below), a CoreCLR reference from another commit). The 10% time gate (7.3) blocks only where the
+committed noise floor allows it (below), and **today it allows it nowhere**: a slower scenario is a warning in every
+configuration. Allocation is advisory (B-6).
 
 ### How a player is made
 
@@ -645,7 +647,8 @@ Measured on the pull request that added the players, on `ubuntu-latest` (4 cores
 and an Intel Xeon Platinum 8573C machine), with the settings of CI. Every run counts in which both roles ran the same
 code: three A/A runs (the v1.6.0 player in both roles: runs 48412666217, 48412672785, 48412679689) and the runs of
 the candidate against v1.6.0 while the working tree's runtime was v1.6.0's, which compare two players built
-separately from identical sources (nightly suite: 48408772368, 48412652639; pre-release suite: 48412658371).
+separately from identical sources (nightly suite: 48408772368, 48412652639, and for IL2CPP *Release* the later
+48434852762 and 48440449303; pre-release suite: 48412658371).
 Run 48408772368 failed one gate, a CoreCLR reference from another commit (the workflow then checked out the branch
 by name, fixed since); its player code was the final one, so its times count. On a perfect machine every ratio
 would be 1.00.
@@ -653,7 +656,7 @@ would be 1.00.
 | Configuration | Runs | Mixed, B-4 statistic | 90% of rows within | Time gate (7.3) |
 |---|---|---|---|---|
 | `mono` | 5 | 0.974 to **1.120** (S1.50) | ±3.1% | **advisory**: two separately built players of the same code differ by 12% |
-| `il2cpp-release` | 5 | 0.992 to 1.044 (S5) | ±1.6% | **blocking** |
+| `il2cpp-release` | 7 | **0.837** (L1) to 1.097 (S3) | ±1.7% | **advisory**: two runs of the same code on EPYC 7763 runners measured L1 16% apart (and S3 9.7%) |
 | `il2cpp-master` | 4 | 0.965 to **1.215** (S5) | ±2.0% | **advisory**: one A/A run measured S5 21% apart |
 | `il2cpp-smaller` | 1 | 0.995 to 1.149 (S5) | ±1.9% | informational (B-5) |
 
@@ -668,14 +671,24 @@ measured a change is refused, since it is not noise.
 
 The report decides from the floor, per configuration, and says why in the job summary: the time gate blocks when at
 least three runs are measured, their largest deviation is below the 10% gate, and three times the 90% figure fits
-within it (7.3: a threshold of about three times the floor). So on hosted runners **IL2CPP *Release* is gated on
-time**; Mono and IL2CPP *Master* report their time rows as warnings until a quieter runner, or more runs that show
-the outliers above were rare, are measured the same way. It fails closed: a missing, empty or malformed
+within it (7.3: a threshold of about three times the floor). So on hosted runners **no player time gate blocks
+today**: Mono, IL2CPP *Release* and IL2CPP *Master* report their time rows as warnings until a quieter runner, a
+sturdier statistic (#188), or more runs that show the outliers above were rare, are measured the same way. It
+fails closed: a missing, empty or malformed
 `noise-floor.json`, a configuration CI measures without an entry, or an entry whose recorded gate is not what its
 figures give, stops the report instead of turning a gate advisory. Only the Unity 7 CoreCLR player, measured on a
 workstation, is advisory without an entry. `noise-floor.json` is under the ratchet (`check_ratchet.py`): a time
 gate moved down (blocking to advisory), a wider floor or a removed entry needs the label `ratchet-loosening`. A new
 floor is a change to `noise-floor.json` and `samples.json` in one pull request, not an edit of the thresholds.
+
+IL2CPP *Release* blocked on its first five runs (0.992 to 1.044). Two later runs of the same code, both on AMD
+EPYC 7763 runners, measured L1 at **0.837** (run 48434852762, commit abb7836) and S3 at **1.097** (run 48440449303,
+commit 4c3562f), while 90% of the floor's rows stay within ±1.7%. One row past the gate in runs of the same code is
+what the rule above reads, so the gate became advisory: the floor was recomputed with the rule unchanged, and the
+maintainer approved the loosening (`ratchet-loosening` on #184). #188 looks for a statistic that one outlying row does
+not decide. Until then, what holds a release is the checksums, unoptimized builds (P-13), the one-variant check, a
+failed or missing full run of the released files, and an open tracking issue (below, "A release waits for the
+players"); read the time warnings in the run summaries before preparing a release.
 
 Mono's outliers are between two builds, not between two runs of one build: in its A/A runs no row passed 1.039,
 while two runs of separately built players gave S1.50 1.120 and 1.001 (S1.90 1.075 and 1.000). Comparing two
@@ -782,6 +795,11 @@ in a read-only job of its own. The check passes when:
   commits play no part: a change committed before a run and merged after it is a different tree, so that run
   does not count;
 - the tracking issue (the bot's) is closed.
+
+A run fails when a player's checksums differ from CoreCLR's, when a player was built without optimization (P-13),
+when a player holds another variant's assembly (the one-variant check), or when the run cannot be judged; so what
+holds a release is those, a failed or missing full run of the released files, and an open tracking issue. No player
+time gate blocks today (the noise floor above; #188): a slower scenario is a warning in the run's summary.
 
 A run older than 48 hours is a warning, not a block: its files are the release's, so it is still evidence, and a
 weekend cannot hold a correct release. A schedule that stopped shows up as "no full nightly run measured the files
