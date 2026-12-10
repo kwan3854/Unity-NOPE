@@ -44,17 +44,23 @@ namespace NOPE.Runtime.Core.Result
             Func<Result<T, E>, TOut> finalFunc)
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            TOut outcome = default;
             try
             {
                 if (asyncResult.Status == UniTaskStatus.Succeeded)
-                    return new UniTask<TOut>(asyncResult.GetAwaiter().GetResult().Finally(finalFunc));
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().Finally(finalFunc);
+                    completed = true;
+                }
             }
             catch (Exception ex)
             {
                 return UniTask.FromException<TOut>(ex);
             }
 
-            return FinallyCore(asyncResult, finalFunc);
+            if (!completed) return FinallyCore(asyncResult, finalFunc);
+            return new UniTask<TOut>(outcome);
         }
 
         private static async UniTask<TOut> FinallyCore<T, E, TOut>(

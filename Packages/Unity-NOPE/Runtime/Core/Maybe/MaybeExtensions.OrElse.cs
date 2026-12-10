@@ -47,17 +47,23 @@ namespace NOPE.Runtime.Core.Maybe
             Func<Maybe<T>> fallbackFunc)
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Maybe<T> outcome = default;
             try
             {
                 if (asyncMaybe.Status == UniTaskStatus.Succeeded)
-                    return new UniTask<Maybe<T>>(asyncMaybe.GetAwaiter().GetResult().OrElse(fallbackFunc));
+                {
+                    outcome = asyncMaybe.GetAwaiter().GetResult().OrElse(fallbackFunc);
+                    completed = true;
+                }
             }
             catch (Exception ex)
             {
                 return UniTask.FromException<Maybe<T>>(ex);
             }
 
-            return OrElseCore(asyncMaybe, fallbackFunc);
+            if (!completed) return OrElseCore(asyncMaybe, fallbackFunc);
+            return new UniTask<Maybe<T>>(outcome);
         }
 
         private static async UniTask<Maybe<T>> OrElseCore<T>(
@@ -103,17 +109,23 @@ namespace NOPE.Runtime.Core.Maybe
             Func<Result<T, E>> fallbackFunc)
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<T, E> outcome = default;
             try
             {
                 if (asyncMaybe.Status == UniTaskStatus.Succeeded)
-                    return new UniTask<Result<T, E>>(asyncMaybe.GetAwaiter().GetResult().OrElse(fallbackFunc));
+                {
+                    outcome = asyncMaybe.GetAwaiter().GetResult().OrElse(fallbackFunc);
+                    completed = true;
+                }
             }
             catch (Exception ex)
             {
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            return OrElseCore(asyncMaybe, fallbackFunc);
+            if (!completed) return OrElseCore(asyncMaybe, fallbackFunc);
+            return new UniTask<Result<T, E>>(outcome);
         }
 
         private static async UniTask<Result<T, E>> OrElseCore<T, E>(

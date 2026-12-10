@@ -50,17 +50,23 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TNew> selector)
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Maybe<TNew> outcome = default;
             try
             {
                 if (asyncMaybe.Status == UniTaskStatus.Succeeded)
-                    return new UniTask<Maybe<TNew>>(asyncMaybe.GetAwaiter().GetResult().Map(selector));
+                {
+                    outcome = asyncMaybe.GetAwaiter().GetResult().Map(selector);
+                    completed = true;
+                }
             }
             catch (Exception ex)
             {
                 return UniTask.FromException<Maybe<TNew>>(ex);
             }
 
-            return MapCore(asyncMaybe, selector);
+            if (!completed) return MapCore(asyncMaybe, selector);
+            return new UniTask<Maybe<TNew>>(outcome);
         }
 
         private static async UniTask<Maybe<TNew>> MapCore<T, TNew>(

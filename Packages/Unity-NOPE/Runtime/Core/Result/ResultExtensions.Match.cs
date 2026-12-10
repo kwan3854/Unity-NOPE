@@ -84,17 +84,23 @@ namespace NOPE.Runtime.Core.Result
             Func<E, TResult> onFailure)
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            TResult outcome = default;
             try
             {
                 if (asyncResult.Status == UniTaskStatus.Succeeded)
-                    return new UniTask<TResult>(asyncResult.GetAwaiter().GetResult().Match(onSuccess, onFailure));
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().Match(onSuccess, onFailure);
+                    completed = true;
+                }
             }
             catch (Exception ex)
             {
                 return UniTask.FromException<TResult>(ex);
             }
 
-            return MatchCore(asyncResult, onSuccess, onFailure);
+            if (!completed) return MatchCore(asyncResult, onSuccess, onFailure);
+            return new UniTask<TResult>(outcome);
         }
 
         private static async UniTask<TResult> MatchCore<T, E, TResult>(

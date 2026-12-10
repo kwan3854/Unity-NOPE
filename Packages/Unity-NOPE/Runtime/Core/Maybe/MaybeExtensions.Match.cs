@@ -83,17 +83,23 @@ namespace NOPE.Runtime.Core.Maybe
             Func<TResult> onNone)
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            TResult outcome = default;
             try
             {
                 if (asyncMaybe.Status == UniTaskStatus.Succeeded)
-                    return new UniTask<TResult>(asyncMaybe.GetAwaiter().GetResult().Match(onValue, onNone));
+                {
+                    outcome = asyncMaybe.GetAwaiter().GetResult().Match(onValue, onNone);
+                    completed = true;
+                }
             }
             catch (Exception ex)
             {
                 return UniTask.FromException<TResult>(ex);
             }
 
-            return MatchCore(asyncMaybe, onValue, onNone);
+            if (!completed) return MatchCore(asyncMaybe, onValue, onNone);
+            return new UniTask<TResult>(outcome);
         }
 
         private static async UniTask<TResult> MatchCore<T, TResult>(

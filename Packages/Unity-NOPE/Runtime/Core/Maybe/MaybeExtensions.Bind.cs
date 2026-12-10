@@ -52,17 +52,23 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Maybe<TNew>> binder)
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Maybe<TNew> outcome = default;
             try
             {
                 if (asyncMaybe.Status == UniTaskStatus.Succeeded)
-                    return new UniTask<Maybe<TNew>>(asyncMaybe.GetAwaiter().GetResult().Bind(binder));
+                {
+                    outcome = asyncMaybe.GetAwaiter().GetResult().Bind(binder);
+                    completed = true;
+                }
             }
             catch (Exception ex)
             {
                 return UniTask.FromException<Maybe<TNew>>(ex);
             }
 
-            return BindCore(asyncMaybe, binder);
+            if (!completed) return BindCore(asyncMaybe, binder);
+            return new UniTask<Maybe<TNew>>(outcome);
         }
 
         private static async UniTask<Maybe<TNew>> BindCore<T, TNew>(

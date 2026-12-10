@@ -34,17 +34,23 @@ namespace NOPE.Runtime.Core.Result
             Func<Result<T, E>> fallbackFunc)
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<T, E> outcome = default;
             try
             {
                 if (asyncResult.Status == UniTaskStatus.Succeeded)
-                    return new UniTask<Result<T, E>>(asyncResult.GetAwaiter().GetResult().OrElse(fallbackFunc));
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().OrElse(fallbackFunc);
+                    completed = true;
+                }
             }
             catch (Exception ex)
             {
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            return OrElseCore(asyncResult, fallbackFunc);
+            if (!completed) return OrElseCore(asyncResult, fallbackFunc);
+            return new UniTask<Result<T, E>>(outcome);
         }
 
         private static async UniTask<Result<T, E>> OrElseCore<T, E>(

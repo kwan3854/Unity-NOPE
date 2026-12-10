@@ -116,26 +116,37 @@ namespace NOPE.Runtime.Core.Result
             // FailedBeforeSuspension, as there; an exception that leaves it (the handler's, converted) faults the task
             // through the outer catch, as the builder of MapSafeCore faults it. A selector's task that is still pending
             // is awaited by AwaitSelected, where MapSafeCore would await it.
+            var completed = false;
+            Result<TNew, E> outcome = default;
             try
             {
                 if (asyncResult.Status == UniTaskStatus.Succeeded)
                 {
                     var result = asyncResult.GetAwaiter().GetResult();
-                    if (!result.IsSuccess) return new UniTask<Result<TNew, E>>(new Result<TNew, E>(default, false, result._error));
-
-                    UniTask<TNew> task;
-                    try
+                    if (!result.IsSuccess)
                     {
-                        task = asyncSelector(result._value);
-                        var awaiter = task.GetAwaiter();
-                        if (awaiter.IsCompleted) return new UniTask<Result<TNew, E>>(new Result<TNew, E>(awaiter.GetResult(), true, default));
+                        outcome = new Result<TNew, E>(default, false, result._error);
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        return new UniTask<Result<TNew, E>>(FailedBeforeSuspension<TNew, E>(ex, errorHandler));
+                        UniTask<TNew> task = default;
+                        var pending = false;
+                        try
+                        {
+                            task = asyncSelector(result._value);
+                            var awaiter = task.GetAwaiter();
+                            pending = !awaiter.IsCompleted;
+                            if (!pending) outcome = new Result<TNew, E>(awaiter.GetResult(), true, default);
+                        }
+                        catch (Exception ex)
+                        {
+                            outcome = FailedBeforeSuspension<TNew, E>(ex, errorHandler);
+                        }
+
+                        if (pending) return AwaitSelected(task, errorHandler);
                     }
 
-                    return AwaitSelected(task, errorHandler);
+                    completed = true;
                 }
             }
             catch (Exception ex)
@@ -143,7 +154,8 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            return MapSafeCore(asyncResult, asyncSelector, errorHandler);
+            if (!completed) return MapSafeCore(asyncResult, asyncSelector, errorHandler);
+            return new UniTask<Result<TNew, E>>(outcome);
         }
 
         private static async UniTask<Result<TNew, E>> MapSafeCore<TOriginal, TNew, E>(

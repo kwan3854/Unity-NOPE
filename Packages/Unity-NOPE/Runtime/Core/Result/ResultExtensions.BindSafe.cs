@@ -106,26 +106,37 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             // #82: as MapSafe(UniTask<Result>, async selector, errorHandler) in ResultExtensions.MapSafe.cs.
+            var completed = false;
+            Result<TNew, E> outcome = default;
             try
             {
                 if (asyncResult.Status == UniTaskStatus.Succeeded)
                 {
                     var result = asyncResult.GetAwaiter().GetResult();
-                    if (!result.IsSuccess) return new UniTask<Result<TNew, E>>(new Result<TNew, E>(default, false, result._error));
-
-                    UniTask<Result<TNew, E>> task;
-                    try
+                    if (!result.IsSuccess)
                     {
-                        task = asyncBinder(result._value);
-                        var awaiter = task.GetAwaiter();
-                        if (awaiter.IsCompleted) return new UniTask<Result<TNew, E>>(awaiter.GetResult());
+                        outcome = new Result<TNew, E>(default, false, result._error);
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        return new UniTask<Result<TNew, E>>(FailedBeforeSuspension<TNew, E>(ex, errorHandler));
+                        UniTask<Result<TNew, E>> task = default;
+                        var pending = false;
+                        try
+                        {
+                            task = asyncBinder(result._value);
+                            var awaiter = task.GetAwaiter();
+                            pending = !awaiter.IsCompleted;
+                            if (!pending) outcome = awaiter.GetResult();
+                        }
+                        catch (Exception ex)
+                        {
+                            outcome = FailedBeforeSuspension<TNew, E>(ex, errorHandler);
+                        }
+
+                        if (pending) return AwaitBound(task, errorHandler);
                     }
 
-                    return AwaitBound(task, errorHandler);
+                    completed = true;
                 }
             }
             catch (Exception ex)
@@ -133,7 +144,8 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            return BindSafeCore(asyncResult, asyncBinder, errorHandler);
+            if (!completed) return BindSafeCore(asyncResult, asyncBinder, errorHandler);
+            return new UniTask<Result<TNew, E>>(outcome);
         }
 
         private static async UniTask<Result<TNew, E>> BindSafeCore<TOriginal, TNew, E>(

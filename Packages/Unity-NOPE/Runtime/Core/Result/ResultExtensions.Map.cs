@@ -62,6 +62,10 @@ namespace NOPE.Runtime.Core.Result
             //   try, as the core's await reads it inside its method: a receiver that was already awaited faults the
             //   returned task, as before;
             // - the callback runs where it ran, the same number of times.
+            // The try only computes the outcome; the completed task is built after it. A task built and returned inside
+            // the try goes out through a local, and the C++ of IL2CPP copies that local with loads that span several
+            // smaller stores, which on Apple silicon cost the sync pipeline of docs/design/02-async-architecture.md
+            // (A-1) about 15 ns of 70.
             // The same shape is in every overload that has it; the entries that differ say how. The Awaitable overloads
             // have no fast path: an Awaitable has no allocation-free completed task to return, and in Unity whether one
             // has completed depends on the kind of thread that reads it (#82).
@@ -70,17 +74,23 @@ namespace NOPE.Runtime.Core.Result
             // included, the #else branch makes the entry the async method itself, as before #82: on CoreCLR the fast path
             // made a pending receiver about 10% slower and a completed one hardly faster, which section 7.3 of
             // docs/design/07-benchmark-methodology.md does not allow. Enabling it there needs numbers that pass 7.3.
+            var completed = false;
+            Result<TNew, E> outcome = default;
             try
             {
                 if (asyncResult.Status == UniTaskStatus.Succeeded)
-                    return new UniTask<Result<TNew, E>>(asyncResult.GetAwaiter().GetResult().Map(selector));
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().Map(selector);
+                    completed = true;
+                }
             }
             catch (Exception ex)
             {
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            return MapCore(asyncResult, selector);
+            if (!completed) return MapCore(asyncResult, selector);
+            return new UniTask<Result<TNew, E>>(outcome);
         }
 
         private static async UniTask<Result<TNew, E>> MapCore<TOriginal, TNew, E>(
