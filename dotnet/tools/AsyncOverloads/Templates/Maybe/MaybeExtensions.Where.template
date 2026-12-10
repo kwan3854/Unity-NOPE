@@ -1,0 +1,48 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.Where.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Returns this Maybe if the predicate is true; otherwise returns None.
+        /// (If the Maybe is already None, it just remains None.)
+        /// </summary>
+        public static async $Task<Maybe<T>> Where<T>(
+            this Maybe<T> maybe,
+            Func<T, $Task<bool>> predicate$Async)
+        {
+            if (!maybe._hasValue)
+                return maybe;
+
+            bool valid = await predicate$Async(maybe._value);
+            return valid ? maybe : default(Maybe<T>);
+        }
+
+        /// <summary>
+        /// Returns this Maybe if the predicate is true; otherwise returns None.
+        /// (If the Maybe is already None, it just remains None.)
+        /// </summary>
+        public static async $Task<Maybe<T>> Where<T>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, bool> predicate)
+        {
+            var maybe = await asyncMaybe;
+            if (!maybe._hasValue)
+                return maybe;
+
+            return predicate(maybe._value) ? maybe : default(Maybe<T>);
+        }
+
+        /// <summary>
+        /// Returns this Maybe if the predicate is true; otherwise returns None.
+        /// (If the Maybe is already None, it just remains None.)
+        /// </summary>
+        public static async $Task<Maybe<T>> Where<T>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, $Task<bool>> predicate$Async)
+        {
+            var maybe = await asyncMaybe;
+            if (!maybe._hasValue)
+                return maybe;
+
+            bool valid = await predicate$Async(maybe._value);
+            return valid ? maybe : default(Maybe<T>);
+        }

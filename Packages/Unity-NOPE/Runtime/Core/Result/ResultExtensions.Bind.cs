@@ -1,11 +1,11 @@
 using System;
 using System.Runtime.CompilerServices;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template
 using UnityEngine;
 #endif
 
@@ -32,7 +32,7 @@ namespace NOPE.Runtime.Core.Result
             return new Result<TNew, E>(default, false, error);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
@@ -145,7 +145,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>

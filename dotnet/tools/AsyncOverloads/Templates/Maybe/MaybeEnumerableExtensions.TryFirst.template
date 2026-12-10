@@ -1,0 +1,85 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeEnumerableExtensions.TryFirst.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Tries to get the first element of the sequence that satisfies a condition.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the sequence.</typeparam>
+        /// <param name="source">The sequence to search.</param>
+        /// <param name="predicate$Async">A function to test each element for a condition.</param>
+        /// <returns>A <see cref="Maybe{T}"/> containing the first element that satisfies the condition if found; otherwise, <see cref="Maybe{T}.None"/>.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the source sequence or predicate is null.</exception>
+        public static async $Task<Maybe<T>> TryFirst<T>(
+            this IEnumerable<T> source,
+            Func<T, $Task<bool>> predicate$Async)
+        {
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (predicate$Async == null) throw new ArgumentNullException(nameof(predicate$Async));
+
+            foreach (var item in source)
+            {
+                if (await predicate$Async(item))
+                    return Maybe<T>.From(item);
+            }
+            return default(Maybe<T>);
+        }
+@block
+        /// <summary>
+        /// Tries to get the first element of the sequence that satisfies a condition.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the sequence.</typeparam>
+        /// <param name="asyncSource">The sequence to search.</param>
+        /// <returns>A <see cref="Maybe{T}"/> containing the first element that satisfies the condition if found; otherwise, <see cref="Maybe{T}.None"/>.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the source sequence or predicate is null.</exception>
+        public static async $Task<Maybe<T>> TryFirst<T>(
+            this $Task<IEnumerable<T>> asyncSource)
+        {
+            var source = await asyncSource;
+            if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
+            using var e = source.GetEnumerator();
+            return e.MoveNext() ? Maybe<T>.From(e.Current) : default(Maybe<T>);
+        }
+
+        /// <summary>
+        /// Tries to get the first element of the sequence that satisfies a condition.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the sequence.</typeparam>
+        /// <param name="asyncSource">The sequence to search.</param>
+        /// <param name="predicate">A function to test each element for a condition.</param>
+        /// <returns>A <see cref="Maybe{T}"/> containing the first element that satisfies the condition if found; otherwise, <see cref="Maybe{T}.None"/>.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the source sequence or predicate is null.</exception>
+        public static async $Task<Maybe<T>> TryFirst<T>(
+            this $Task<IEnumerable<T>> asyncSource,
+            Func<T, bool> predicate)
+        {
+            var source = await asyncSource;
+            if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
+            if (predicate == null) throw new ArgumentNullException(nameof(predicate));
+
+            foreach (var item in source)
+                if (predicate(item))
+                    return Maybe<T>.From(item);
+            return default(Maybe<T>);
+        }
+
+        /// <summary>
+        /// Tries to get the first element of the sequence that satisfies a condition.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the sequence.</typeparam>
+        /// <param name="asyncSource">The sequence to search.</param>
+        /// <param name="predicate$Async">A function to test each element for a condition.</param>
+        /// <returns>A <see cref="Maybe{T}"/> containing the first element that satisfies the condition if found; otherwise, <see cref="Maybe{T}.None"/>.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the source sequence or predicate is null.</exception>
+        public static async $Task<Maybe<T>> TryFirst<T>(
+            this $Task<IEnumerable<T>> asyncSource,
+            Func<T, $Task<bool>> predicate$Async)
+        {
+            var source = await asyncSource;
+            if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
+            if (predicate$Async == null) throw new ArgumentNullException(nameof(predicate$Async));
+
+            foreach (var item in source)
+                if (await predicate$Async(item))
+                    return Maybe<T>.From(item);
+            return default(Maybe<T>);
+        }

@@ -61,6 +61,12 @@ jobs:
           python3 -B ../.github/scripts/test_check_analyzer_binary.py
           python3 -B ../.github/scripts/test_check_analyzer_probe.py
           python3 -B ../.github/scripts/check_analyzer_binary.py --no-build
+      - name: Generated async overloads equal their templates (#101)
+        # Every NOPE_UNITASK / NOPE_AWAITABLE block of Packages/Unity-NOPE/Runtime is written by
+        # tools/AsyncOverloads from dotnet/tools/AsyncOverloads/Templates. A hand edit inside a block, a block
+        # without its template, or a backend #if the tool does not own fails here; the fix is `generate`
+        # (see tools/AsyncOverloads/README.md and CONTRIBUTING.md, "Adding or changing an async overload").
+        run: dotnet run --no-build -c Release --project tools/AsyncOverloads -- check
       - name: Upload the rebuilt analyzer DLL (when the job fails)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

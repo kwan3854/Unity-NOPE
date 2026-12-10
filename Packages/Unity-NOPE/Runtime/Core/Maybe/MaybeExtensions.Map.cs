@@ -1,10 +1,10 @@
 using System;
 using System.Runtime.CompilerServices;
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Map.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Map.template
 using UnityEngine;
 #endif
 
@@ -25,7 +25,7 @@ namespace NOPE.Runtime.Core.Maybe
                 : default(Maybe<TNew>);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Map.template
         // ------------------- UniTask-based Async Methods (MAP) -------------------
 
         /// <summary>
@@ -98,9 +98,9 @@ namespace NOPE.Runtime.Core.Maybe
             var newValue = await asyncSelector(maybe._value);
             return Maybe<TNew>.From(newValue);
         }
-#endif // NOPE_UNITASK
+#endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Map.template
         // ------------------- Awaitable-based Async Methods (MAP) -------------------
 
         /// <summary>
@@ -144,7 +144,7 @@ namespace NOPE.Runtime.Core.Maybe
             var newValue = await asyncSelector(maybe._value);
             return Maybe<TNew>.From(newValue);
         }
-#endif // NOPE_AWAITABLE
+#endif
 
     }
 }

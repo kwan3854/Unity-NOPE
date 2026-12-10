@@ -1,0 +1,41 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Finally.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Executes a final function regardless of success or failure,
+        /// returning whatever finalFunc produces.
+        /// </summary>
+        public static async $Task<TOut> Finally<T, E, TOut>(
+            this Result<T, E> result,
+            Func<Result<T, E>, $Task<TOut>> finalFunc)
+        {
+            return await finalFunc(result);
+        }
+@// Drift between the hand-written backends, kept byte for byte until #203.
+@awaitable
+
+@end
+        /// <summary>
+        /// Executes a final function regardless of success or failure,
+        /// returning whatever finalFunc produces.
+        /// </summary>
+@fastpath
+        public static async $Task<TOut> Finally<T, E, TOut>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<Result<T, E>, TOut> finalFunc)
+        {
+            var result = await asyncResult;
+            return finalFunc(result);
+        }
+
+        /// <summary>
+        /// Executes a final function regardless of success or failure,
+        /// returning whatever finalFunc produces.
+        /// </summary>
+        public static async $Task<TOut> Finally<T, E, TOut>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<Result<T, E>, $Task<TOut>> finalFunc)
+        {
+            var result = await asyncResult;
+            return await finalFunc(result);
+        }
