@@ -20,9 +20,9 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, Result<TNew, E>> binder)
         {
-            return result.IsSuccess
-                ? binder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+            return result._isSuccess
+                ? binder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 
 #if NOPE_UNITASK
@@ -33,9 +33,9 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
         {
-            return result.IsSuccess
-                ? await asyncBinder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+            return result._isSuccess
+                ? await asyncBinder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 
         /// <summary>
@@ -46,9 +46,9 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, Result<TNew, E>> binder)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? binder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+            return result._isSuccess
+                ? binder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 
         /// <summary>
@@ -59,9 +59,9 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? await asyncBinder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+            return result._isSuccess
+                ? await asyncBinder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 #endif
 
@@ -73,9 +73,9 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, Awaitable<Result<TNew, E>>> asyncBinder)
         {
-            return result.IsSuccess
-                ? await asyncBinder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+            return result._isSuccess
+                ? await asyncBinder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 
         /// <summary>
@@ -86,9 +86,9 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, Result<TNew, E>> binder)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? binder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+            return result._isSuccess
+                ? binder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 
         /// <summary>
@@ -99,9 +99,9 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, Awaitable<Result<TNew, E>>> asyncBinder)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? await asyncBinder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+            return result._isSuccess
+                ? await asyncBinder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 #endif
     }

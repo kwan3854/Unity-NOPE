@@ -21,9 +21,9 @@ namespace NOPE.Runtime.Core.Result
             Func<T, bool> predicate,
             E error)
         {
-            if (result.IsSuccess && !predicate(result.Value))
+            if (result._isSuccess && !predicate(result._value))
             {
-                return Result<T, E>.Failure(error);
+                return new Result<T, E>(default, false, error);
             }
             return result;
         }
@@ -38,11 +38,11 @@ namespace NOPE.Runtime.Core.Result
             Func<T, UniTask<bool>> asyncPredicate,
             E error)
         {
-            if (result.IsSuccess)
+            if (result._isSuccess)
             {
-                bool valid = await asyncPredicate(result.Value);
+                bool valid = await asyncPredicate(result._value);
                 if (!valid)
-                    return Result<T, E>.Failure(error);
+                    return new Result<T, E>(default, false, error);
             }
             return result;
         }
@@ -57,9 +57,9 @@ namespace NOPE.Runtime.Core.Result
             E error)
         {
             var result = await asyncResult;
-            if (result.IsSuccess && !predicate(result.Value))
+            if (result._isSuccess && !predicate(result._value))
             {
-                return Result<T, E>.Failure(error);
+                return new Result<T, E>(default, false, error);
             }
             return result;
         }
@@ -74,11 +74,11 @@ namespace NOPE.Runtime.Core.Result
             E error)
         {
             var result = await asyncResult;
-            if (result.IsSuccess)
+            if (result._isSuccess)
             {
-                bool valid = await predicateAsync(result.Value);
+                bool valid = await predicateAsync(result._value);
                 if (!valid)
-                    return Result<T, E>.Failure(error);
+                    return new Result<T, E>(default, false, error);
             }
             return result;
         }
@@ -94,11 +94,11 @@ namespace NOPE.Runtime.Core.Result
             Func<T, Awaitable<bool>> asyncPredicate,
             E error)
         {
-            if (result.IsSuccess)
+            if (result._isSuccess)
             {
-                bool valid = await asyncPredicate(result.Value);
+                bool valid = await asyncPredicate(result._value);
                 if (!valid)
-                    return Result<T, E>.Failure(error);
+                    return new Result<T, E>(default, false, error);
             }
             return result;
         }
@@ -113,9 +113,9 @@ namespace NOPE.Runtime.Core.Result
             E error)
         {
             var result = await asyncResult;
-            if (result.IsSuccess && !predicate(result.Value))
+            if (result._isSuccess && !predicate(result._value))
             {
-                return Result<T, E>.Failure(error);
+                return new Result<T, E>(default, false, error);
             }
             return result;
         }
@@ -130,11 +130,11 @@ namespace NOPE.Runtime.Core.Result
             E error)
         {
             var result = await asyncResult;
-            if (result.IsSuccess)
+            if (result._isSuccess)
             {
-                bool valid = await predicateAwaitable(result.Value);
+                bool valid = await predicateAwaitable(result._value);
                 if (!valid)
-                    return Result<T, E>.Failure(error);
+                    return new Result<T, E>(default, false, error);
             }
             return result;
         }

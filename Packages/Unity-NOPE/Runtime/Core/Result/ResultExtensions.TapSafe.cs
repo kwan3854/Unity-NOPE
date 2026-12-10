@@ -20,13 +20,13 @@ namespace NOPE.Runtime.Core.Result
         {
             try
             {
-                if (result.IsSuccess)
-                    action(result.Value);
+                if (result._isSuccess)
+                    action(result._value);
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
@@ -38,13 +38,13 @@ namespace NOPE.Runtime.Core.Result
         {
             try
             {
-                if (result.IsSuccess)
+                if (result._isSuccess)
                     action();
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
@@ -56,13 +56,13 @@ namespace NOPE.Runtime.Core.Result
         {
             try
             {
-                if (result.IsSuccess)
-                    await asyncAction(result.Value);
+                if (result._isSuccess)
+                    await asyncAction(result._value);
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
@@ -74,13 +74,13 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result.IsSuccess)
-                    action(result.Value);
+                if (result._isSuccess)
+                    action(result._value);
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
@@ -92,13 +92,13 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result.IsSuccess)
-                    await asyncAction(result.Value);
+                if (result._isSuccess)
+                    await asyncAction(result._value);
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
@@ -109,13 +109,13 @@ namespace NOPE.Runtime.Core.Result
         {
             try
             {
-                if (result.IsSuccess)
+                if (result._isSuccess)
                     await asyncAction();
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
@@ -127,13 +127,13 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result.IsSuccess)
+                if (result._isSuccess)
                     action();
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
@@ -145,13 +145,13 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result.IsSuccess)
+                if (result._isSuccess)
                     await asyncAction();
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 #endif
@@ -164,13 +164,13 @@ namespace NOPE.Runtime.Core.Result
         {
             try
             {
-                if (result.IsSuccess)
-                    await asyncAction(result.Value);
+                if (result._isSuccess)
+                    await asyncAction(result._value);
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
@@ -182,13 +182,13 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result.IsSuccess)
-                    action(result.Value);
+                if (result._isSuccess)
+                    action(result._value);
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
@@ -200,13 +200,13 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result.IsSuccess)
-                    await asyncAction(result.Value);
+                if (result._isSuccess)
+                    await asyncAction(result._value);
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
@@ -217,13 +217,13 @@ namespace NOPE.Runtime.Core.Result
         {
             try
             {
-                if (result.IsSuccess)
+                if (result._isSuccess)
                     await asyncAction();
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
@@ -235,13 +235,13 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result.IsSuccess)
+                if (result._isSuccess)
                     action();
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
@@ -253,13 +253,13 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             try
             {
-                if (result.IsSuccess)
+                if (result._isSuccess)
                     await asyncAction();
                 return result;
             }
             catch (Exception e)
             {
-                return Result<T, E>.Failure(errorHandler(e));
+                return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 #endif

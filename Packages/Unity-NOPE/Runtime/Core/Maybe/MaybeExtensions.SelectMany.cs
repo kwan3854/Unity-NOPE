@@ -24,13 +24,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Maybe<TIntermediate>> binder,
             Func<T, TIntermediate, TResult> resultSelector)
         {
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = binder(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(resultSelector(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = binder(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(resultSelector(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 
 #if NOPE_UNITASK
@@ -42,13 +42,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, UniTask<Maybe<TIntermediate>>> binderAsync,
             Func<T, TIntermediate, TResult> resultSelector)
         {
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = await binderAsync(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(resultSelector(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = await binderAsync(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(resultSelector(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 
         /// <summary>
@@ -59,13 +59,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Maybe<TIntermediate>> binder,
             Func<T, TIntermediate, UniTask<TResult>> resultSelectorAsync)
         {
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = binder(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(await resultSelectorAsync(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = binder(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(await resultSelectorAsync(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 
         /// <summary>
@@ -76,13 +76,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, UniTask<Maybe<TIntermediate>>> binderAsync,
             Func<T, TIntermediate, UniTask<TResult>> resultSelectorAsync)
         {
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = await binderAsync(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(await resultSelectorAsync(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = await binderAsync(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(await resultSelectorAsync(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 #endif // NOPE_UNITASK
 
@@ -95,13 +95,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Awaitable<Maybe<TIntermediate>>> binderAwaitable,
             Func<T, TIntermediate, TResult> resultSelector)
         {
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = await binderAwaitable(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(resultSelector(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = await binderAwaitable(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(resultSelector(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 
         /// <summary>
@@ -112,13 +112,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Maybe<TIntermediate>> binder,
             Func<T, TIntermediate, Awaitable<TResult>> resultSelectorAwaitable)
         {
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = binder(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(await resultSelectorAwaitable(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = binder(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(await resultSelectorAwaitable(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 
         /// <summary>
@@ -129,13 +129,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Awaitable<Maybe<TIntermediate>>> binderAwaitable,
             Func<T, TIntermediate, Awaitable<TResult>> resultSelectorAwaitable)
         {
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = await binderAwaitable(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(await resultSelectorAwaitable(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = await binderAwaitable(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(await resultSelectorAwaitable(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 #endif // NOPE_AWAITABLE
 
@@ -152,13 +152,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TIntermediate, TResult> resultSelector)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = binder(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(resultSelector(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = binder(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(resultSelector(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 
         /// <summary>
@@ -170,13 +170,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TIntermediate, TResult> resultSelector)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = await binderAsync(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(resultSelector(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = await binderAsync(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(resultSelector(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 
         /// <summary>
@@ -188,13 +188,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TIntermediate, UniTask<TResult>> resultSelectorAsync)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = binder(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(await resultSelectorAsync(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = binder(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(await resultSelectorAsync(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 
         /// <summary>
@@ -206,13 +206,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TIntermediate, UniTask<TResult>> resultSelectorAsync)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = await binderAsync(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(await resultSelectorAsync(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = await binderAsync(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(await resultSelectorAsync(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 #endif // NOPE_UNITASK
 
@@ -226,13 +226,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TIntermediate, TResult> resultSelector)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = binder(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(resultSelector(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = binder(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(resultSelector(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 
         /// <summary>
@@ -244,13 +244,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TIntermediate, TResult> resultSelector)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = await binderAwaitable(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(resultSelector(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = await binderAwaitable(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(resultSelector(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 
         /// <summary>
@@ -262,13 +262,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TIntermediate, Awaitable<TResult>> resultSelectorAwaitable)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = binder(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(await resultSelectorAwaitable(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = binder(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(await resultSelectorAwaitable(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 
         /// <summary>
@@ -280,13 +280,13 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TIntermediate, Awaitable<TResult>> resultSelectorAwaitable)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasNoValue)
-                return Maybe<TResult>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
 
-            var intermediate = await binderAwaitable(maybe.Value);
-            return intermediate.HasValue
-                ? Maybe<TResult>.From(await resultSelectorAwaitable(maybe.Value, intermediate.Value))
-                : Maybe<TResult>.None;
+            var intermediate = await binderAwaitable(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(await resultSelectorAwaitable(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
         }
 #endif // NOPE_AWAITABLE
 

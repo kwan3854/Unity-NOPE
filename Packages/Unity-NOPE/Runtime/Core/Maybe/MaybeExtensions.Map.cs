@@ -18,9 +18,9 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<TOriginal> maybe,
             Func<TOriginal, TNew> selector)
         {
-            return maybe.HasValue
-                ? Maybe<TNew>.From(selector(maybe.Value))
-                : Maybe<TNew>.None;
+            return maybe._hasValue
+                ? Maybe<TNew>.From(selector(maybe._value))
+                : default(Maybe<TNew>);
         }
 
 #if NOPE_UNITASK
@@ -33,9 +33,9 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<T, UniTask<TNew>> asyncSelector)
         {
-            if (!maybe.HasValue)
-                return Maybe<TNew>.None;
-            var newValue = await asyncSelector(maybe.Value);
+            if (!maybe._hasValue)
+                return default(Maybe<TNew>);
+            var newValue = await asyncSelector(maybe._value);
             return Maybe<TNew>.From(newValue);
         }
 
@@ -47,9 +47,9 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TNew> selector)
         {
             var maybe = await asyncMaybe;
-            return maybe.HasValue
-                ? Maybe<TNew>.From(selector(maybe.Value))
-                : Maybe<TNew>.None;
+            return maybe._hasValue
+                ? Maybe<TNew>.From(selector(maybe._value))
+                : default(Maybe<TNew>);
         }
 
         /// <summary>
@@ -60,10 +60,10 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, UniTask<TNew>> asyncSelector)
         {
             var maybe = await asyncMaybe;
-            if (!maybe.HasValue)
-                return Maybe<TNew>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TNew>);
 
-            var newValue = await asyncSelector(maybe.Value);
+            var newValue = await asyncSelector(maybe._value);
             return Maybe<TNew>.From(newValue);
         }
 #endif // NOPE_UNITASK
@@ -78,10 +78,10 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<T, Awaitable<TNew>> asyncSelector)
         {
-            if (!maybe.HasValue)
-                return Maybe<TNew>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TNew>);
 
-            var newValue = await asyncSelector(maybe.Value);
+            var newValue = await asyncSelector(maybe._value);
             return Maybe<TNew>.From(newValue);
         }
 
@@ -93,9 +93,9 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TNew> selector)
         {
             var maybe = await asyncMaybe;
-            return maybe.HasValue
-                ? Maybe<TNew>.From(selector(maybe.Value))
-                : Maybe<TNew>.None;
+            return maybe._hasValue
+                ? Maybe<TNew>.From(selector(maybe._value))
+                : default(Maybe<TNew>);
         }
 
         /// <summary>
@@ -106,10 +106,10 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Awaitable<TNew>> asyncSelector)
         {
             var maybe = await asyncMaybe;
-            if (!maybe.HasValue)
-                return Maybe<TNew>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TNew>);
 
-            var newValue = await asyncSelector(maybe.Value);
+            var newValue = await asyncSelector(maybe._value);
             return Maybe<TNew>.From(newValue);
         }
 #endif // NOPE_AWAITABLE

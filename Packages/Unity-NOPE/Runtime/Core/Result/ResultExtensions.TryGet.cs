@@ -10,8 +10,8 @@ namespace NOPE.Runtime.Core.Result
         public static bool TryGetValue<T, E>(this Result<T, E> result, out T value)
         {
             value = default;
-            if (result.IsFailure) return false;
-            value = result.Value;
+            if (!result._isSuccess) return false;
+            value = result._value;
             return true;
         }
 
@@ -22,8 +22,8 @@ namespace NOPE.Runtime.Core.Result
         public static bool TryGetError<T, E>(this Result<T, E> result, out E error)
         {
             error = default;
-            if (result.IsSuccess) return false;
-            error = result.Error;
+            if (result._isSuccess) return false;
+            error = result._error;
             return true;
         }
     }

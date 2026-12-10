@@ -10,8 +10,8 @@ namespace NOPE.Runtime.Core.Maybe
         public static bool TryGetValue<T>(this Maybe<T> maybe, out T value)
         {
             value = default;
-            if (!maybe.HasValue) return false;
-            value = maybe.Value;
+            if (!maybe._hasValue) return false;
+            value = maybe._value;
             return true;
         }
     }

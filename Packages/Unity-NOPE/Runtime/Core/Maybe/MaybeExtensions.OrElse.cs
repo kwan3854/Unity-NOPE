@@ -20,7 +20,7 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<Maybe<T>> fallbackFunc)
         {
-            return maybe.HasValue ? maybe : fallbackFunc();
+            return maybe._hasValue ? maybe : fallbackFunc();
         }
 
         /// <summary>
@@ -30,8 +30,8 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<Result<T, E>> fallbackFunc)
         {
-            return maybe.HasValue
-                ? Result<T, E>.Success(maybe.Value)
+            return maybe._hasValue
+                ? new Result<T, E>(maybe._value, true, default)
                 : fallbackFunc();
         }
 
@@ -57,7 +57,7 @@ namespace NOPE.Runtime.Core.Maybe
             Func<UniTask<Maybe<T>>> asyncFallbackFunc)
         {
             var maybe = await asyncMaybe;
-            return maybe.HasValue ? maybe : await asyncFallbackFunc();
+            return maybe._hasValue ? maybe : await asyncFallbackFunc();
         }
 
         /// <summary>
@@ -67,7 +67,7 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<UniTask<Maybe<T>>> asyncFallbackFunc)
         {
-            return maybe.HasValue ? UniTask.FromResult(maybe) : asyncFallbackFunc();
+            return maybe._hasValue ? UniTask.FromResult(maybe) : asyncFallbackFunc();
         }
 
         /// <summary>
@@ -89,7 +89,7 @@ namespace NOPE.Runtime.Core.Maybe
             Func<UniTask<Result<T, E>>> asyncFallbackFunc)
         {
             var maybe = await asyncMaybe;
-            return maybe.HasValue ? Result<T, E>.Success(maybe.Value) : await asyncFallbackFunc();
+            return maybe._hasValue ? new Result<T, E>(maybe._value, true, default) : await asyncFallbackFunc();
         }
 
         /// <summary>
@@ -99,7 +99,7 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<UniTask<Result<T, E>>> asyncFallbackFunc)
         {
-            return maybe.HasValue ? UniTask.FromResult(Result<T, E>.Success(maybe.Value)) : asyncFallbackFunc();
+            return maybe._hasValue ? UniTask.FromResult(new Result<T, E>(maybe._value, true, default)) : asyncFallbackFunc();
         }
 #endif
 
@@ -125,7 +125,7 @@ namespace NOPE.Runtime.Core.Maybe
             Func<Awaitable<Maybe<T>>> asyncFallbackFunc)
         {
             var maybe = await asyncMaybe;
-            return maybe.HasValue ? maybe : await asyncFallbackFunc();
+            return maybe._hasValue ? maybe : await asyncFallbackFunc();
         }
 
         /// <summary>
@@ -135,7 +135,7 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<Awaitable<Maybe<T>>> asyncFallbackFunc)
         {
-            if (maybe.HasValue) return maybe;
+            if (maybe._hasValue) return maybe;
             return await asyncFallbackFunc();
         }
 
@@ -158,7 +158,7 @@ namespace NOPE.Runtime.Core.Maybe
             Func<Awaitable<Result<T, E>>> asyncFallbackFunc)
         {
             var maybe = await asyncMaybe;
-            return maybe.HasValue ? Result<T, E>.Success(maybe.Value) : await asyncFallbackFunc();
+            return maybe._hasValue ? new Result<T, E>(maybe._value, true, default) : await asyncFallbackFunc();
         }
 
         /// <summary>
@@ -168,7 +168,7 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<Awaitable<Result<T, E>>> asyncFallbackFunc)
         {
-            if (maybe.HasValue) return Result<T, E>.Success(maybe.Value);
+            if (maybe._hasValue) return new Result<T, E>(maybe._value, true, default);
             return await asyncFallbackFunc();
         }
 #endif

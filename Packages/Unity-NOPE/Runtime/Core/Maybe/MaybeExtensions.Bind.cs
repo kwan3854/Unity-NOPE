@@ -20,9 +20,9 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<TOriginal> maybe,
             Func<TOriginal, Maybe<TNew>> binder)
         {
-            return maybe.HasValue
-                ? binder(maybe.Value)
-                : Maybe<TNew>.None;
+            return maybe._hasValue
+                ? binder(maybe._value)
+                : default(Maybe<TNew>);
         }
 
 #if NOPE_UNITASK
@@ -36,10 +36,10 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<T, UniTask<Maybe<TNew>>> asyncBinder)
         {
-            if (!maybe.HasValue)
-                return Maybe<TNew>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TNew>);
 
-            return await asyncBinder(maybe.Value);
+            return await asyncBinder(maybe._value);
         }
 
         /// <summary>
@@ -51,7 +51,7 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Maybe<TNew>> binder)
         {
             var maybe = await asyncMaybe;
-            return maybe.HasValue ? binder(maybe.Value) : Maybe<TNew>.None;
+            return maybe._hasValue ? binder(maybe._value) : default(Maybe<TNew>);
         }
 
         /// <summary>
@@ -63,10 +63,10 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, UniTask<Maybe<TNew>>> asyncBinder)
         {
             var maybe = await asyncMaybe;
-            if (!maybe.HasValue)
-                return Maybe<TNew>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TNew>);
 
-            return await asyncBinder(maybe.Value);
+            return await asyncBinder(maybe._value);
         }
 #endif // NOPE_UNITASK
 
@@ -81,10 +81,10 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<T, Awaitable<Maybe<TNew>>> asyncBinder)
         {
-            if (!maybe.HasValue)
-                return Maybe<TNew>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TNew>);
 
-            return await asyncBinder(maybe.Value);
+            return await asyncBinder(maybe._value);
         }
 
         /// <summary>
@@ -96,7 +96,7 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Maybe<TNew>> binder)
         {
             var maybe = await asyncMaybe;
-            return maybe.HasValue ? binder(maybe.Value) : Maybe<TNew>.None;
+            return maybe._hasValue ? binder(maybe._value) : default(Maybe<TNew>);
         }
 
         /// <summary>
@@ -108,10 +108,10 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Awaitable<Maybe<TNew>>> asyncBinder)
         {
             var maybe = await asyncMaybe;
-            if (!maybe.HasValue)
-                return Maybe<TNew>.None;
+            if (!maybe._hasValue)
+                return default(Maybe<TNew>);
 
-            return await asyncBinder(maybe.Value);
+            return await asyncBinder(maybe._value);
         }
 #endif // NOPE_AWAITABLE
 

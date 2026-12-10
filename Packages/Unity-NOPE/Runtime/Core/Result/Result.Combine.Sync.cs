@@ -20,9 +20,9 @@ namespace NOPE.Runtime.Core.Result
             Result<T1, E> r1,
             Result<T2, E> r2)
         {
-            if (r1.IsFailure) return r1.Error;
-            if (r2.IsFailure) return r2.Error;
-            return (r1.Value, r2.Value);
+            if (!r1._isSuccess) return new Result<(T1, T2), E>(default, false, r1._error);
+            if (!r2._isSuccess) return new Result<(T1, T2), E>(default, false, r2._error);
+            return new Result<(T1, T2), E>((r1._value, r2._value), true, default);
         }
 
         /// <summary>
@@ -33,10 +33,10 @@ namespace NOPE.Runtime.Core.Result
             Result<T2, E> r2,
             Result<T3, E> r3)
         {
-            if (r1.IsFailure) return r1.Error;
-            if (r2.IsFailure) return r2.Error;
-            if (r3.IsFailure) return r3.Error;
-            return (r1.Value, r2.Value, r3.Value);
+            if (!r1._isSuccess) return new Result<(T1, T2, T3), E>(default, false, r1._error);
+            if (!r2._isSuccess) return new Result<(T1, T2, T3), E>(default, false, r2._error);
+            if (!r3._isSuccess) return new Result<(T1, T2, T3), E>(default, false, r3._error);
+            return new Result<(T1, T2, T3), E>((r1._value, r2._value, r3._value), true, default);
         }
 
         /// <summary>
@@ -48,11 +48,11 @@ namespace NOPE.Runtime.Core.Result
             Result<T3, E> r3,
             Result<T4, E> r4)
         {
-            if (r1.IsFailure) return r1.Error;
-            if (r2.IsFailure) return r2.Error;
-            if (r3.IsFailure) return r3.Error;
-            if (r4.IsFailure) return r4.Error;
-            return (r1.Value, r2.Value, r3.Value, r4.Value);
+            if (!r1._isSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, r1._error);
+            if (!r2._isSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, r2._error);
+            if (!r3._isSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, r3._error);
+            if (!r4._isSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, r4._error);
+            return new Result<(T1, T2, T3, T4), E>((r1._value, r2._value, r3._value, r4._value), true, default);
         }
 
         /// <summary>
@@ -65,12 +65,12 @@ namespace NOPE.Runtime.Core.Result
             Result<T4, E> r4,
             Result<T5, E> r5)
         {
-            if (r1.IsFailure) return r1.Error;
-            if (r2.IsFailure) return r2.Error;
-            if (r3.IsFailure) return r3.Error;
-            if (r4.IsFailure) return r4.Error;
-            if (r5.IsFailure) return r5.Error;
-            return (r1.Value, r2.Value, r3.Value, r4.Value, r5.Value);
+            if (!r1._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, r1._error);
+            if (!r2._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, r2._error);
+            if (!r3._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, r3._error);
+            if (!r4._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, r4._error);
+            if (!r5._isSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, r5._error);
+            return new Result<(T1, T2, T3, T4, T5), E>((r1._value, r2._value, r3._value, r4._value, r5._value), true, default);
         }
 
         /// <summary>
@@ -96,11 +96,11 @@ namespace NOPE.Runtime.Core.Result
         {
             foreach (var result in results)
             {
-                if (result.IsFailure)
-                    return Result<Unit, E>.Failure(result.Error);
+                if (!result._isSuccess)
+                    return new Result<Unit, E>(default, false, result._error);
             }
 
-            return Result<Unit, E>.Success(Unit.Value);
+            return new Result<Unit, E>(Unit.Value, true, default);
         }
 
         /// <summary>
@@ -110,9 +110,9 @@ namespace NOPE.Runtime.Core.Result
             Result<T1, E> r1,
             Result<T2, E> r2)
         {
-            if (r1.IsFailure) return r1.Error;
-            if (r2.IsFailure) return r2.Error;
-            return Result<Unit, E>.Success(Unit.Value);
+            if (!r1._isSuccess) return new Result<Unit, E>(default, false, r1._error);
+            if (!r2._isSuccess) return new Result<Unit, E>(default, false, r2._error);
+            return new Result<Unit, E>(Unit.Value, true, default);
         }
 
         /// <summary>
@@ -123,10 +123,10 @@ namespace NOPE.Runtime.Core.Result
             Result<T2, E> r2,
             Result<T3, E> r3)
         {
-            if (r1.IsFailure) return r1.Error;
-            if (r2.IsFailure) return r2.Error;
-            if (r3.IsFailure) return r3.Error;
-            return Result<Unit, E>.Success(Unit.Value);
+            if (!r1._isSuccess) return new Result<Unit, E>(default, false, r1._error);
+            if (!r2._isSuccess) return new Result<Unit, E>(default, false, r2._error);
+            if (!r3._isSuccess) return new Result<Unit, E>(default, false, r3._error);
+            return new Result<Unit, E>(Unit.Value, true, default);
         }
 
         /// <summary>
@@ -138,11 +138,11 @@ namespace NOPE.Runtime.Core.Result
             Result<T3, E> r3,
             Result<T4, E> r4)
         {
-            if (r1.IsFailure) return r1.Error;
-            if (r2.IsFailure) return r2.Error;
-            if (r3.IsFailure) return r3.Error;
-            if (r4.IsFailure) return r4.Error;
-            return Result<Unit, E>.Success(Unit.Value);
+            if (!r1._isSuccess) return new Result<Unit, E>(default, false, r1._error);
+            if (!r2._isSuccess) return new Result<Unit, E>(default, false, r2._error);
+            if (!r3._isSuccess) return new Result<Unit, E>(default, false, r3._error);
+            if (!r4._isSuccess) return new Result<Unit, E>(default, false, r4._error);
+            return new Result<Unit, E>(Unit.Value, true, default);
         }
 
         /// <summary>
@@ -155,12 +155,12 @@ namespace NOPE.Runtime.Core.Result
             Result<T4, E> r4,
             Result<T5, E> r5)
         {
-            if (r1.IsFailure) return r1.Error;
-            if (r2.IsFailure) return r2.Error;
-            if (r3.IsFailure) return r3.Error;
-            if (r4.IsFailure) return r4.Error;
-            if (r5.IsFailure) return r5.Error;
-            return Result<Unit, E>.Success(Unit.Value);
+            if (!r1._isSuccess) return new Result<Unit, E>(default, false, r1._error);
+            if (!r2._isSuccess) return new Result<Unit, E>(default, false, r2._error);
+            if (!r3._isSuccess) return new Result<Unit, E>(default, false, r3._error);
+            if (!r4._isSuccess) return new Result<Unit, E>(default, false, r4._error);
+            if (!r5._isSuccess) return new Result<Unit, E>(default, false, r5._error);
+            return new Result<Unit, E>(Unit.Value, true, default);
         }
     }
 }

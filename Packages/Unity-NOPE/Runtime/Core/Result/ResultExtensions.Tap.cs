@@ -20,8 +20,8 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Action<T> action)
         {
-            if (result.IsSuccess)
-                action(result.Value);
+            if (result._isSuccess)
+                action(result._value);
             return result;
         }
 
@@ -33,7 +33,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Action action)
         {
-            if (result.IsSuccess)
+            if (result._isSuccess)
                 action();
             return result;
         }
@@ -47,8 +47,8 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Func<T, UniTask> asyncAction)
         {
-            if (result.IsSuccess)
-                await asyncAction(result.Value);
+            if (result._isSuccess)
+                await asyncAction(result._value);
             return result;
         }
 
@@ -61,8 +61,8 @@ namespace NOPE.Runtime.Core.Result
             Action<T> action)
         {
             var result = await asyncResult;
-            if (result.IsSuccess)
-                action(result.Value);
+            if (result._isSuccess)
+                action(result._value);
             return result;
         }
 
@@ -75,8 +75,8 @@ namespace NOPE.Runtime.Core.Result
             Func<T, UniTask> asyncAction)
         {
             var result = await asyncResult;
-            if (result.IsSuccess)
-                await asyncAction(result.Value);
+            if (result._isSuccess)
+                await asyncAction(result._value);
             return result;
         }
 
@@ -88,7 +88,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Func<UniTask> asyncAction)
         {
-            if (result.IsSuccess)
+            if (result._isSuccess)
                 await asyncAction();
             return result;
         }
@@ -102,7 +102,7 @@ namespace NOPE.Runtime.Core.Result
             Action action)
         {
             var result = await asyncResult;
-            if (result.IsSuccess)
+            if (result._isSuccess)
                 action();
             return result;
         }
@@ -116,7 +116,7 @@ namespace NOPE.Runtime.Core.Result
             Func<UniTask> asyncAction)
         {
             var result = await asyncResult;
-            if (result.IsSuccess)
+            if (result._isSuccess)
                 await asyncAction();
             return result;
         }
@@ -131,8 +131,8 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Func<T, Awaitable> asyncAction)
         {
-            if (result.IsSuccess)
-                await asyncAction(result.Value);
+            if (result._isSuccess)
+                await asyncAction(result._value);
             return result;
         }
 
@@ -145,8 +145,8 @@ namespace NOPE.Runtime.Core.Result
             Action<T> action)
         {
             var result = await asyncResult;
-            if (result.IsSuccess)
-                action(result.Value);
+            if (result._isSuccess)
+                action(result._value);
             return result;
         }
 
@@ -159,8 +159,8 @@ namespace NOPE.Runtime.Core.Result
             Func<T, Awaitable> asyncAction)
         {
             var result = await asyncResult;
-            if (result.IsSuccess)
-                await asyncAction(result.Value);
+            if (result._isSuccess)
+                await asyncAction(result._value);
             return result;
         }
 
@@ -172,7 +172,7 @@ namespace NOPE.Runtime.Core.Result
             this Result<T, E> result,
             Func<Awaitable> asyncAction)
         {
-            if (result.IsSuccess)
+            if (result._isSuccess)
                 await asyncAction();
             return result;
         }
@@ -186,7 +186,7 @@ namespace NOPE.Runtime.Core.Result
             Action action)
         {
             var result = await asyncResult;
-            if (result.IsSuccess)
+            if (result._isSuccess)
                 action();
             return result;
         }
@@ -200,7 +200,7 @@ namespace NOPE.Runtime.Core.Result
             Func<Awaitable> asyncAction)
         {
             var result = await asyncResult;
-            if (result.IsSuccess)
+            if (result._isSuccess)
                 await asyncAction();
             return result;
         }

@@ -21,8 +21,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TResult> onValue,
             Func<TResult> onNone)
         {
-            return maybe.HasValue
-                ? onValue(maybe.Value)
+            return maybe._hasValue
+                ? onValue(maybe._value)
                 : onNone();
         }
 
@@ -36,8 +36,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TResult> onValue,
             Func<UniTask<TResult>> onNoneAsync)
         {
-            if (maybe.HasValue)
-                return onValue(maybe.Value);
+            if (maybe._hasValue)
+                return onValue(maybe._value);
             else
                 return await onNoneAsync();
         }
@@ -51,8 +51,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, UniTask<TResult>> onValueAsync,
             Func<TResult> onNone)
         {
-            if (maybe.HasValue)
-                return await onValueAsync(maybe.Value);
+            if (maybe._hasValue)
+                return await onValueAsync(maybe._value);
             else
                 return onNone();
         }
@@ -66,8 +66,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, UniTask<TResult>> onValueAsync,
             Func<UniTask<TResult>> onNoneAsync)
         {
-            if (maybe.HasValue)
-                return await onValueAsync(maybe.Value);
+            if (maybe._hasValue)
+                return await onValueAsync(maybe._value);
             else
                 return await onNoneAsync();
         }
@@ -82,8 +82,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<TResult> onNone)
         {
             var maybe = await asyncMaybe;
-            return maybe.HasValue
-                ? onValue(maybe.Value)
+            return maybe._hasValue
+                ? onValue(maybe._value)
                 : onNone();
         }
 
@@ -97,8 +97,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<UniTask<TResult>> onNoneAsync)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasValue)
-                return onValue(maybe.Value);
+            if (maybe._hasValue)
+                return onValue(maybe._value);
             else
                 return await onNoneAsync();
         }
@@ -113,8 +113,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<TResult> onNone)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasValue)
-                return await onValueAsync(maybe.Value);
+            if (maybe._hasValue)
+                return await onValueAsync(maybe._value);
             else
                 return onNone();
         }
@@ -129,8 +129,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<UniTask<TResult>> onNoneAsync)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasValue)
-                return await onValueAsync(maybe.Value);
+            if (maybe._hasValue)
+                return await onValueAsync(maybe._value);
             else
                 return await onNoneAsync();
         }
@@ -146,8 +146,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TResult> onValue,
             Func<Awaitable<TResult>> onNoneAsync)
         {
-            if (maybe.HasValue)
-                return onValue(maybe.Value);
+            if (maybe._hasValue)
+                return onValue(maybe._value);
             else
                 return await onNoneAsync();
         }
@@ -161,8 +161,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Awaitable<TResult>> onValueAsync,
             Func<TResult> onNone)
         {
-            if (maybe.HasValue)
-                return await onValueAsync(maybe.Value);
+            if (maybe._hasValue)
+                return await onValueAsync(maybe._value);
             else
                 return onNone();
         }
@@ -176,8 +176,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Awaitable<TResult>> onValueAsync,
             Func<Awaitable<TResult>> onNoneAsync)
         {
-            if (maybe.HasValue)
-                return await onValueAsync(maybe.Value);
+            if (maybe._hasValue)
+                return await onValueAsync(maybe._value);
             else
                 return await onNoneAsync();
         }
@@ -192,8 +192,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<TResult> onNone)
         {
             var maybe = await asyncMaybe;
-            return maybe.HasValue
-                ? onValue(maybe.Value)
+            return maybe._hasValue
+                ? onValue(maybe._value)
                 : onNone();
         }
 
@@ -207,8 +207,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<Awaitable<TResult>> onNoneAsync)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasValue)
-                return onValue(maybe.Value);
+            if (maybe._hasValue)
+                return onValue(maybe._value);
             else
                 return await onNoneAsync();
         }
@@ -223,8 +223,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<TResult> onNone)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasValue)
-                return await onValueAsync(maybe.Value);
+            if (maybe._hasValue)
+                return await onValueAsync(maybe._value);
             else
                 return onNone();
         }
@@ -239,8 +239,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<Awaitable<TResult>> onNoneAsync)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasValue)
-                return await onValueAsync(maybe.Value);
+            if (maybe._hasValue)
+                return await onValueAsync(maybe._value);
             else
                 return await onNoneAsync();
         }
