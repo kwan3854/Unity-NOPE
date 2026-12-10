@@ -176,12 +176,17 @@ jobs:
           customParameters: -releaseCodeOptimization -regressionConfig ${{ matrix.config }} -regressionVariants H2HNope,H2HCfe
           versioning: None
           allowDirtyBuild: true
+      - name: A virtual X display for the players
+        # A frame-sliced player runs frames, and a Linux player that runs frames needs an X display even with
+        # -nographics: without one it crashed with SIGSEGV in its main loop (run 48651046428). The regression players
+        # quit before their first frame.
+        run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
       - name: Run the players (the post-build check, then verify and mixed mode in the documented orders)
         id: run
         run: >-
           python3 -B benchmarks/HeadToHead/tools/headtohead.py players-run --config "$CONFIG"
           --builds benchmarks/HeadToHead/obj/Builds/StandaloneLinux64 --out artifacts/head-to-head/run
-          --passes "$H2H_PASSES"
+          --passes "$H2H_PASSES" --launcher "xvfb-run --auto-servernum"
       - name: Report and job summary
         if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
         run: >-
