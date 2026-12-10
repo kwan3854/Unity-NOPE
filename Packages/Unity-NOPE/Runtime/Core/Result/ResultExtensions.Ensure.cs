@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
@@ -16,14 +17,20 @@ namespace NOPE.Runtime.Core.Result
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
         /// Otherwise, returns the original Result.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Result<T, E> Ensure<T, E>(
             this Result<T, E> result,
             Func<T, bool> predicate,
             E error)
         {
-            if (result.IsSuccess && !predicate(result.Value))
+            if (result.IsSuccess)
             {
-                return Result<T, E>.Failure(error);
+                // A local copy, not the field itself, goes to the callback: .NET 9 on x64 compiles the field argument into slower code for a large struct value (#98, scenario S3).
+                T value = result._value;
+                if (!predicate(value))
+                {
+                    return new Result<T, E>(default, false, error);
+                }
             }
             return result;
         }
@@ -40,9 +47,9 @@ namespace NOPE.Runtime.Core.Result
         {
             if (result.IsSuccess)
             {
-                bool valid = await asyncPredicate(result.Value);
+                bool valid = await asyncPredicate(result._value);
                 if (!valid)
-                    return Result<T, E>.Failure(error);
+                    return new Result<T, E>(default, false, error);
             }
             return result;
         }
@@ -57,9 +64,9 @@ namespace NOPE.Runtime.Core.Result
             E error)
         {
             var result = await asyncResult;
-            if (result.IsSuccess && !predicate(result.Value))
+            if (result.IsSuccess && !predicate(result._value))
             {
-                return Result<T, E>.Failure(error);
+                return new Result<T, E>(default, false, error);
             }
             return result;
         }
@@ -76,9 +83,9 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             if (result.IsSuccess)
             {
-                bool valid = await predicateAsync(result.Value);
+                bool valid = await predicateAsync(result._value);
                 if (!valid)
-                    return Result<T, E>.Failure(error);
+                    return new Result<T, E>(default, false, error);
             }
             return result;
         }
@@ -96,9 +103,9 @@ namespace NOPE.Runtime.Core.Result
         {
             if (result.IsSuccess)
             {
-                bool valid = await asyncPredicate(result.Value);
+                bool valid = await asyncPredicate(result._value);
                 if (!valid)
-                    return Result<T, E>.Failure(error);
+                    return new Result<T, E>(default, false, error);
             }
             return result;
         }
@@ -113,9 +120,9 @@ namespace NOPE.Runtime.Core.Result
             E error)
         {
             var result = await asyncResult;
-            if (result.IsSuccess && !predicate(result.Value))
+            if (result.IsSuccess && !predicate(result._value))
             {
-                return Result<T, E>.Failure(error);
+                return new Result<T, E>(default, false, error);
             }
             return result;
         }
@@ -132,9 +139,9 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             if (result.IsSuccess)
             {
-                bool valid = await predicateAwaitable(result.Value);
+                bool valid = await predicateAwaitable(result._value);
                 if (!valid)
-                    return Result<T, E>.Failure(error);
+                    return new Result<T, E>(default, false, error);
             }
             return result;
         }

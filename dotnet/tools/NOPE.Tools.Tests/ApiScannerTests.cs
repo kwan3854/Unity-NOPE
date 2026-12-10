@@ -92,7 +92,7 @@ namespace NOPE.Tools.Tests
         }
 
         [TestCase("Unit::Value", "Unit.cs", "public static readonly Unit Value;", Description = "a field of a type without any code")]
-        [TestCase("Result`2::get_IsSuccess()", "Result.cs", "public bool IsSuccess { get; }", Description = "an auto-property has no sequence point")]
+        [TestCase("NopeError::get_Kind()", "NopeError.cs", "public NopeErrorKind Kind { get; }", Description = "an auto-property has no sequence point")]
         public void Scan_LocatesAMemberWithoutCodeByItsDeclaration(string name, string file, string declaration)
         {
             var member = Scan(NoNamespaces, NoNamespaces, true).Single(candidate => Short(candidate) == name);

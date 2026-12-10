@@ -29,7 +29,7 @@ namespace NOPE.Runtime.Core.Maybe
             if (dict == null) throw new ArgumentNullException(nameof(dict));
             return dict.TryGetValue(key, out var value)
                 ? Maybe<TValue>.From(value)
-                : Maybe<TValue>.None;
+                : default(Maybe<TValue>);
         }
 
 #if NOPE_UNITASK
@@ -51,7 +51,7 @@ namespace NOPE.Runtime.Core.Maybe
                 throw new ArgumentNullException(nameof(asyncDict), "The awaited dictionary was null.");
             return dict.TryGetValue(key, out var value)
                 ? Maybe<TValue>.From(value)
-                : Maybe<TValue>.None;
+                : default(Maybe<TValue>);
         }
 #endif
 
@@ -74,7 +74,7 @@ namespace NOPE.Runtime.Core.Maybe
                 throw new ArgumentNullException(nameof(asyncDict), "The awaited dictionary was null.");
             return dict.TryGetValue(key, out var value)
                 ? Maybe<TValue>.From(value)
-                : Maybe<TValue>.None;
+                : default(Maybe<TValue>);
         }
 #endif
     }

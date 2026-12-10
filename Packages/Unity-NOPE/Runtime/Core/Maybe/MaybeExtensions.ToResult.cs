@@ -19,9 +19,9 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             E error)
         {
-            return maybe.HasValue
-                ? Result<T, E>.Success(maybe.Value)
-                : Result<T, E>.Failure(error);
+            return maybe._hasValue
+                ? new Result<T, E>(maybe._value, true, default)
+                : new Result<T, E>(default, false, error);
         }
 
 #if NOPE_UNITASK

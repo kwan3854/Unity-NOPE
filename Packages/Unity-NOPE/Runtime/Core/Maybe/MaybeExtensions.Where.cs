@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
@@ -20,13 +21,14 @@ namespace NOPE.Runtime.Core.Maybe
         /// Returns this Maybe if the predicate is true; otherwise returns None.
         /// (If the Maybe is already None, it just remains None.)
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Maybe<T> Where<T>(
             this Maybe<T> maybe,
             Func<T, bool> predicate)
         {
-            if (!maybe.HasValue)
+            if (!maybe._hasValue)
                 return maybe;
-            return predicate(maybe.Value) ? maybe : Maybe<T>.None;
+            return predicate(maybe._value) ? maybe : default(Maybe<T>);
         }
 
 #if NOPE_UNITASK
@@ -38,11 +40,11 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<T, UniTask<bool>> predicateAsync)
         {
-            if (!maybe.HasValue)
+            if (!maybe._hasValue)
                 return maybe;
 
-            bool valid = await predicateAsync(maybe.Value);
-            return valid ? maybe : Maybe<T>.None;
+            bool valid = await predicateAsync(maybe._value);
+            return valid ? maybe : default(Maybe<T>);
         }
 
         /// <summary>
@@ -54,10 +56,10 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, bool> predicate)
         {
             var maybe = await asyncMaybe;
-            if (!maybe.HasValue)
+            if (!maybe._hasValue)
                 return maybe;
 
-            return predicate(maybe.Value) ? maybe : Maybe<T>.None;
+            return predicate(maybe._value) ? maybe : default(Maybe<T>);
         }
 
         /// <summary>
@@ -69,11 +71,11 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, UniTask<bool>> predicateAsync)
         {
             var maybe = await asyncMaybe;
-            if (!maybe.HasValue)
+            if (!maybe._hasValue)
                 return maybe;
 
-            bool valid = await predicateAsync(maybe.Value);
-            return valid ? maybe : Maybe<T>.None;
+            bool valid = await predicateAsync(maybe._value);
+            return valid ? maybe : default(Maybe<T>);
         }
 #endif // NOPE_UNITASK
 
@@ -86,11 +88,11 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<T, Awaitable<bool>> predicateAwaitable)
         {
-            if (!maybe.HasValue)
+            if (!maybe._hasValue)
                 return maybe;
 
-            bool valid = await predicateAwaitable(maybe.Value);
-            return valid ? maybe : Maybe<T>.None;
+            bool valid = await predicateAwaitable(maybe._value);
+            return valid ? maybe : default(Maybe<T>);
         }
 
         /// <summary>
@@ -102,10 +104,10 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, bool> predicate)
         {
             var maybe = await asyncMaybe;
-            if (!maybe.HasValue)
+            if (!maybe._hasValue)
                 return maybe;
 
-            return predicate(maybe.Value) ? maybe : Maybe<T>.None;
+            return predicate(maybe._value) ? maybe : default(Maybe<T>);
         }
 
         /// <summary>
@@ -117,11 +119,11 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Awaitable<bool>> predicateAwaitable)
         {
             var maybe = await asyncMaybe;
-            if (!maybe.HasValue)
+            if (!maybe._hasValue)
                 return maybe;
 
-            bool valid = await predicateAwaitable(maybe.Value);
-            return valid ? maybe : Maybe<T>.None;
+            bool valid = await predicateAwaitable(maybe._value);
+            return valid ? maybe : default(Maybe<T>);
         }
 #endif // NOPE_AWAITABLE
 

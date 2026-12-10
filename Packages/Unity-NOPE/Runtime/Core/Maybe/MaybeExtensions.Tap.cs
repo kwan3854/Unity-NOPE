@@ -19,9 +19,9 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Action<T> action)
         {
-            if (maybe.HasValue)
+            if (maybe._hasValue)
             {
-                action(maybe.Value);
+                action(maybe._value);
             }
             return maybe;
         }
@@ -37,8 +37,8 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<T, UniTask> asyncAction)
         {
-            if (maybe.HasValue)
-                await asyncAction(maybe.Value);
+            if (maybe._hasValue)
+                await asyncAction(maybe._value);
             return maybe;
         }
 
@@ -51,8 +51,8 @@ namespace NOPE.Runtime.Core.Maybe
             Action<T> action)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasValue)
-                action(maybe.Value);
+            if (maybe._hasValue)
+                action(maybe._value);
             return maybe;
         }
 
@@ -65,8 +65,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, UniTask> asyncAction)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasValue)
-                await asyncAction(maybe.Value);
+            if (maybe._hasValue)
+                await asyncAction(maybe._value);
             return maybe;
         }
 #endif // NOPE_UNITASK
@@ -82,8 +82,8 @@ namespace NOPE.Runtime.Core.Maybe
             this Maybe<T> maybe,
             Func<T, Awaitable> asyncAction)
         {
-            if (maybe.HasValue)
-                await asyncAction(maybe.Value);
+            if (maybe._hasValue)
+                await asyncAction(maybe._value);
             return maybe;
         }
 
@@ -96,8 +96,8 @@ namespace NOPE.Runtime.Core.Maybe
             Action<T> action)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasValue)
-                action(maybe.Value);
+            if (maybe._hasValue)
+                action(maybe._value);
             return maybe;
         }
 
@@ -110,8 +110,8 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, Awaitable> asyncAction)
         {
             var maybe = await asyncMaybe;
-            if (maybe.HasValue)
-                await asyncAction(maybe.Value);
+            if (maybe._hasValue)
+                await asyncAction(maybe._value);
             return maybe;
         }
 #endif // NOPE_AWAITABLE
