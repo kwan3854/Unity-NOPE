@@ -2,9 +2,10 @@
 
 Measures a change against the last release, from one scenario source, by the rules of
 [docs/design/07-benchmark-methodology.md](../../../docs/design/07-benchmark-methodology.md) (B-1 to B-8, 7.3).
-Phase 1, this folder, is CoreCLR (.NET 8 and 9). Phase 2 adds the Mono and IL2CPP players from the same source
-([below](#phase-2-the-players)). The CFE head-to-head (#86) and the README numbers (#92) reuse the catalogue,
-the harness and the tables.
+Phase 1 is CoreCLR (.NET 8 and 9), on every pull request. Phase 2 runs the same source in Unity players: Mono and
+IL2CPP nightly, IL2CPP *Master* and the Unity 7 CoreCLR player before a release ([Players](#players-phase-2)).
+The CFE head-to-head (#86) and the README numbers (#92) reuse the catalogue, the harness, the player runner and
+the tables.
 
 What blocks a pull request, from the first day, because it does not depend on the machine:
 
@@ -48,9 +49,13 @@ Catalogue/*.cs         the scenarios, written once                         ─�
 Variants/Variant.targets   one assembly per variant: NOPE sources + Catalogue ─┘ (netstandard2.1, C# 9, NOPE_UNITASK)
 Variants/Baseline      the release that baseline.json names (obj/source, from git archive of its tag)
 Variants/Candidate     the working tree's Packages/Unity-NOPE/Runtime
-Harness                ScenarioCase, the catalogue interface, the mixed-mode runner, the variant loader (no NOPE)
+Harness                ScenarioCase, the catalogue interface, the mixed-mode runner, the variant loader, the raw
+                       files' writer (RawResult); no NOPE, no CoreCLR-only API: the players compile it too
 Host                   the CoreCLR process: verify | mixed | isolated, one variant per process
+Player/Runtime         the player's entry point: verify | mixed, one variant per player, refuses unoptimized code
+Player/Editor          builds one release player per variant for a player configuration
 tools/regression.py    fetches the baseline, starts the processes in the documented orders, applies the gates
+tools/players.py       generates the players' Unity project, builds and runs the players, their report and CI
 ```
 
 ### The catalogue
@@ -199,8 +204,10 @@ An allocation gate compares like with like, and the players the library targets 
 In those runs no scenario read fewer bytes with PGO off than with PGO on (X1's 568 against 400; the others the same),
 so the gate takes the larger figure. The library's zero-allocation claims are still checked with PGO on: the
 allocation suite of NOPE.Tests (#72, `Assets/Tests/Suite/Allocation`) runs on net8.0 and net9.0 in the default
-configuration, and what verify checks with PGO off is the catalogue's marks. A Unity 7 CoreCLR player
-([phase 2](#phase-2-the-players)) may run with dynamic PGO; phase 2 settles the setting its runs use.
+configuration, and what verify checks with PGO off is the catalogue's marks. The players are not held to this
+setting ([Players](#players-phase-2)): Mono and IL2CPP have no dynamic PGO, and the Unity 7 CoreCLR player runs on its
+runtime's default (`players.py` sets no `DOTNET_TieredPGO`), since allocation is advisory in the players (B-6) and
+checksums do not depend on the profile.
 Both roles still run the same set of shared scenarios (the `since` scenarios apart): adding or removing a shared
 scenario could move another's bytes through other process state, and then it moves them in both roles alike. The
 timing modes (mixed, isolated) run the default configuration, PGO on, as CoreCLR applications do.
@@ -346,7 +353,8 @@ trade states itself and shows Mono and IL2CPP *Release* faster (ratio below 1.00
 each declaration against the run: the CoreCLR ratios (mixed statistic and isolated) within `1 + bound`, each
 target faster by more than the worst case loses (a target that is slower fails, even when the worst case is
 faster too), each player's ratio within its bound. M1.int and M2.class are judged by the mixed statistic only,
-as worst case or as target. Player entries stay "pending" until phase 2 measures them.
+as worst case or as target. A player's own run (`report --player`, [Players](#players-phase-2)) evaluates each
+declaration on that player with the B-4 statistic and shows the recorded `ratio` next to the measured one.
 
 **Under the ratchet.** `check_ratchet.py` judges every change to this file (CONTRIBUTING.md, "Test suite
 gates"); loosening it fails the check *Ratchet* unless the maintainer adds the label `ratchet-loosening`:
@@ -530,23 +538,300 @@ release), so it waits for the next change to the settings or to the timed scenar
 reason). The checksums in
 those tables are the old catalogue's too (the `Tap` fold changed them); the floor does not use checksums.
 
-## Phase 2: the players
+## Players (phase 2)
 
-Phase 2 runs the same `Catalogue/` in Mono and IL2CPP *Faster runtime* players (*Release* nightly, *Master*
-before a release) and a Unity 7 CoreCLR player before a release (B-5). What phase 1 already provides:
+The same `Catalogue/` and the same `Harness/` run in Unity players, one variant per player, in the orders of B-4
+(B-5: the configurations differ, and one runtime's numbers do not predict another's). The players write the raw
+files of the CoreCLR host, so one report reads both.
 
-- The catalogue is netstandard2.1 and C# 9 and uses no API outside NOPE, UniTask and the BCL.
-- [`Harness/`](Harness) has no dependency on BenchmarkDotNet or on the CoreCLR host: `MixedRunner` is the
-  portable interleaved runner (B-5), with the calibration loop, and `JsonWriter` writes the same raw format.
-  A player references a Harness build and one variant assembly per player (a player build cannot load two
-  NOPE copies side by side any more than a process should: one player per variant).
-- `Variant.IsJitOptimizerDisabled` is the check that refuses unoptimized scripts; the player's entry point calls
-  it on its assemblies (P-13: a Unity 7 player compiles C# in Debug unless told otherwise).
-- Every raw file carries a `runtime` object with a `configuration` field (`Release` on CoreCLR); a player
-  writes *Release* or *Master* there, which every environment line must carry (B-8).
-- `baseline.json`'s `players` entries and the report's player checks exist: the player job writes
-  `ratio` and `table` per player, and the report checks them against the bounds.
+| Configuration | Player | When | Time gate |
+|---|---|---|---|
+| `mono` | Mono, Unity 6000.0.85f2 | nightly; any branch on request | 10%, see [noise floor](#the-players-noise-floor) |
+| `il2cpp-release` | IL2CPP *Faster runtime*, compiler configuration *Release* | nightly; any branch | 10%, see noise floor |
+| `il2cpp-master` | IL2CPP *Faster runtime*, *Master* | before a release | 10%, see noise floor |
+| `il2cpp-smaller` | IL2CPP *Faster (smaller) builds*, *Release* | before a release | informational |
+| `unity7-coreclr` | Unity 7 (7000.0.0a23) CoreCLR | before a release, on a workstation | 10%, advisory (no CI floor) |
 
-Allocation in the players comes from collection counts and heap growth (B-6: the counter is not usable there),
-so the exact allocation gates stay on CoreCLR. Phase 2 adds a `--player` input to `regression.py report` that
-reads the players' raw files next to the CoreCLR ones.
+What blocks, in every configuration: a checksum that differs from CoreCLR's for any scenario in any process (B-3),
+a player that refuses to report because code under test was compiled without optimization (P-13), and a run that
+cannot be judged (a file missing or malformed, a development player, a player whose backend, IL2CPP compiler
+configuration or Unity version is not its configuration's, a player that holds another variant's assembly (the
+one-variant check, below), a CoreCLR reference from another commit). The 10% time gate (7.3) blocks only where the
+committed noise floor allows it (below), and **today it allows it nowhere**: a slower scenario is a warning in every
+configuration. Allocation is advisory (B-6).
+
+### How a player is made
+
+```
+Player/Runtime/PlayerMain.cs         -regressionMode verify|mixed: the entry point ([RuntimeInitializeOnLoadMethod])
+Player/Runtime/PlayerEnvironment.cs  the build facts and the `runtime` object of every raw file
+Player/Editor/RegressionPlayerBuild.cs  one release player per variant, for one configuration
+tools/players.py setup               generates the Unity project (git-ignored, Player/obj/Unity)
+```
+
+`players.py setup` asks MSBuild what each variant project compiles (`dotnet msbuild -getItem:Compile
+-getProperty:DefineConstants ...`, Release) and writes it as a Unity assembly: the same files (the release's or the
+working tree's `Runtime/**/*.cs` and `Catalogue/**/*.cs`), the same defines (`NOPE_UNITASK`, in a `csc.rsp`), C# 9,
+and the same `AssemblyMetadata` (`NopeVariantSource`, which names the release and its commit). The harness and the
+player's own two folders join them. So a variant is still one project file (`Variants/<Name>`), and there is no
+second list of sources to keep in step. The baseline's sources must be on disk first (`regression.py
+fetch-baseline`); a variant that compiles the stub `Missing.cs` is refused.
+
+Both variants live in one project. Each variant's asmdef has the define constraint
+`NOPE_REGRESSION_VARIANT_<NAME>`, and each build sets only its own (`BuildPlayerOptions.extraScriptingDefines`),
+so a player holds exactly one NOPE. `players.py run` checks that before it starts a player: the assemblies in the
+build's `Managed/` folders (`<product>_Data/Managed` for Mono and CoreCLR; for IL2CPP the ones it converted,
+`<product>_BackUpThisFolder_ButDontShipItWithYourGame/Managed`) must include `NOPE.Regression.<its variant>` and no
+other variant, and the variant must be the one `build.txt` names. Not `ScriptingAssemblies.json`: when one Editor
+session builds both players, the second player's list still names the first one's variant. It
+records what it found in `environment.json` (`builds.<role>.regression_assemblies`), the report refuses a run
+without that record, and `Variant.RequireAlone` checks the loaded assemblies again at run time. `link.xml` keeps
+the variants, the harness and the attributes read before measuring (IL2CPP strips with *Minimal*, Mono not at
+all).
+
+UniTask comes from the repository's `Packages/manifest.json` (2.5.11, OpenUPM); the CoreCLR host compiles against
+NuGet's 2.5.10, the newest there. The catalogue uses API common to both. A variant's NuGet package becomes a Unity
+package through `UNITY_PACKAGES` in `players.py`; an unknown package fails the setup.
+
+The Editor method writes `build.txt` next to each player (configuration, variant, Unity version, backend, IL2CPP
+compiler configuration and code generation, stripping, the Editor's code optimization, additional compiler
+arguments and scripting defines, result, build time, size) and the same facts into the player's
+`StreamingAssets`, which the player checks against what it finds at run time.
+
+### What a player does
+
+`players.py run` starts each player the way `regression.py run` starts the host: verify for each role, then the
+24 mixed processes of B-4 (`regression.mixed_plan`, the same file names). Before it measures, a player refuses to
+report, exits with 3 and writes a `refused` file with its reasons, when:
+
+- the variant, the harness, the entry point or UniTask was compiled without optimization:
+  `DebuggableAttribute.IsJITOptimizerDisabled`, failing closed when the attribute is missing (P-13);
+- it is a development player, or its backend or Unity version is not the one its build facts name.
+
+`players.py run` stops at a refusal, and the report fails with the reasons. The report checks P-13 again from the
+`runtime` object of every verify and mixed file: it must list exactly the measured assemblies, `NOPE.Regression.
+<the file's variant>` (the NOPE runtime and the catalogue, which `setup` compiles into one assembly, as MSBuild
+compiles them into one CoreCLR project), `NOPE.Regression.Harness`, `NOPE.Regression.Player` and `UniTask`
+(`MEASURED_ASSEMBLIES` in `players.py`), each with `DebuggableAttribute` modes that do not disable optimization.
+An empty list, a missing or extra assembly, or an empty mode blocks. Shown on Unity 7000.0.0a23: a CoreCLR
+player built in batch mode without `-releaseCodeOptimization` reports `Default, IgnoreSymbolStoreSequencePoints,
+EnableEditAndContinue, DisableOptimizations` for all four assemblies and refuses; with the flag it reports
+`IgnoreSymbolStoreSequencePoints` and measures. Unity 6 compiles a release player's scripts with optimization.
+
+Verify mode checks each checksum twice and measures allocation (B-6): after 16 warm-up calls and a full
+collection, `GC.CollectionCount(0)` and `GC.GetTotalMemory(false)` around 256,000 operations (6,400 for the
+exceptional scenario), twice. The players have no exact byte counter
+(`GC.GetAllocatedBytesForCurrentThread` aborts an IL2CPP player of 6000.0.85f2), so allocation is reported, never
+gated: exact B/op stays on CoreCLR. The runtimes differ: Mono collects (S4: about 430 collections), IL2CPP's
+incremental collector grows the heap instead (S4: 87 MB, no collection counted). The report notes, as advisories:
+a scenario that is zero-allocation on CoreCLR but shows a collection or more than 8 KB of heap growth (one heap
+block or allocation context) in a player; a candidate that allocates where the release did not; a candidate with
+more collections than the release (by 10% and at least 3).
+
+### The report
+
+```sh
+python3 dotnet/benchmarks/Regression/tools/regression.py run --framework net9.0 --out /tmp/coreclr --skip-mixed --skip-isolated
+python3 dotnet/benchmarks/Regression/tools/regression.py report /tmp/coreclr --player /tmp/players-mono [--player ...] --tables DIR
+```
+
+The first argument is the CoreCLR run of the same commit whose verify files hold the reference checksums. It must
+not be an A/A run, both of its roles must hold the same scenarios, and each checksum must have been stable;
+otherwise the run cannot be judged. The report has the phase 1 layout with the player's environment line (Unity version, backend, configuration and
+IL2CPP compiler configuration, code generation, stripping, GC mode, OS, CPU, runner, commits, passes), a table of
+checksums and allocation, and the B-4 time table with each row's bound (10%, or a declared worst case's
+`player_bound`). Declared worst cases and cross-runtime trades in `baseline.json` are evaluated on the player
+whose name they use (`mono`, `il2cpp-release`, `il2cpp-master`, `unity7-coreclr`). `--tables` writes
+`players-<config>[-aa].json` and `.md`.
+
+Two rules of the CoreCLR suite (#182) work differently here. Verify on CoreCLR runs with `DOTNET_TieredPGO=0`; the
+players are not held to it: Mono and IL2CPP have no dynamic PGO, and the Unity 7 CoreCLR player runs on its runtime's
+default (`players.py` sets no `DOTNET_TieredPGO`), which is enough while allocation is advisory here (B-6); the
+checksums do not depend on the profile. The CoreCLR reference still is held to it, since `regression.py run` makes
+it. A zero-allocation mark that holds on some CoreCLR frameworks only (`["net9.0"]`) is read and shown
+with its frameworks; allocation stays advisory in the players. The players do not build or run `since` scenarios
+yet (no `NopeSinceDefines`, no verify process apart): while `baseline.json` has one, the report blocks with that
+reason, and the nightly fails until the players learn them (#189, which the API items of 1.7.0 wait for). One rule
+is the same (#186): each player verify file records its variant's whole catalogue in registration order, written by
+the CoreCLR host's code (`Harness/RawResult.Catalogue`) and read by its reader, so a file without it cannot be judged
+and an order other than `baseline.json`'s blocks.
+
+### The players' noise floor
+
+Measured on the pull request that added the players, on `ubuntu-latest` (4 cores; AMD EPYC 7763, 9V45 and 9V74
+and an Intel Xeon Platinum 8573C machine), with the settings of CI. Every run counts in which both roles ran the same
+code: three A/A runs (the v1.6.0 player in both roles: runs 48412666217, 48412672785, 48412679689) and the runs of
+the candidate against v1.6.0 while the working tree's runtime was v1.6.0's, which compare two players built
+separately from identical sources (nightly suite: 48408772368, 48412652639, and for IL2CPP *Release* the later
+48434852762 and 48440449303; pre-release suite: 48412658371).
+Run 48408772368 failed one gate, a CoreCLR reference from another commit (the workflow then checked out the branch
+by name, fixed since); its player code was the final one, so its times count. On a perfect machine every ratio
+would be 1.00.
+
+| Configuration | Runs | Mixed, B-4 statistic | 90% of rows within | Time gate (7.3) |
+|---|---|---|---|---|
+| `mono` | 5 | 0.974 to **1.120** (S1.50) | ±3.1% | **advisory**: two separately built players of the same code differ by 12% |
+| `il2cpp-release` | 7 | **0.837** (L1) to 1.097 (S3) | ±1.7% | **advisory**: two runs of the same code on EPYC 7763 runners measured L1 16% apart (and S3 9.7%) |
+| `il2cpp-master` | 4 | 0.965 to **1.215** (S5) | ±2.0% | **advisory**: one A/A run measured S5 21% apart |
+| `il2cpp-smaller` | 1 | 0.995 to 1.149 (S5) | ±1.9% | informational (B-5) |
+
+[`results/players/noise-floor.json`](results/players/noise-floor.json) holds these figures, and
+[`results/players/samples.json`](results/players/samples.json) where they come from: one record per run (its run
+id, commits, runner, CPU, Unity version, checksums against CoreCLR, blocking lines and each scenario's mixed
+statistic). A test checks that the floor is computed from the samples. The full tables stay in each run's artifact
+and job summary; the samples keep what the floor needs (17 KB, where the tables took 548 KB). `players.py noise
+TABLE.json... --write results/players/noise-floor.json` adds runs: it takes a table only from an A/A run, or from a
+run whose two commits have the same `Packages/Unity-NOPE/Runtime` (a `git diff` it runs itself); a run that
+measured a change is refused, since it is not noise.
+
+The report decides from the floor, per configuration, and says why in the job summary: the time gate blocks when at
+least three runs are measured, their largest deviation is below the 10% gate, and three times the 90% figure fits
+within it (7.3: a threshold of about three times the floor). So on hosted runners **no player time gate blocks
+today**: Mono, IL2CPP *Release* and IL2CPP *Master* report their time rows as warnings until a quieter runner, a
+sturdier statistic (#188), or more runs that show the outliers above were rare, are measured the same way. It
+fails closed: a missing, empty or malformed
+`noise-floor.json`, a configuration CI measures without an entry, or an entry whose recorded gate is not what its
+figures give, stops the report instead of turning a gate advisory. Only the Unity 7 CoreCLR player, measured on a
+workstation, is advisory without an entry. `noise-floor.json` is under the ratchet (`check_ratchet.py`): a time
+gate moved down (blocking to advisory), a wider floor or a removed entry needs the label `ratchet-loosening`. A new
+floor is a change to `noise-floor.json` and `samples.json` in one pull request, not an edit of the thresholds.
+
+IL2CPP *Release* blocked on its first five runs (0.992 to 1.044). Two later runs of the same code, both on AMD
+EPYC 7763 runners, measured L1 at **0.837** (run 48434852762, commit abb7836) and S3 at **1.097** (run 48440449303,
+commit 4c3562f), while 90% of the floor's rows stay within ±1.7%. One row past the gate in runs of the same code is
+what the rule above reads, so the gate became advisory: the floor was recomputed with the rule unchanged, and the
+maintainer approved the loosening (`ratchet-loosening` on #184). #188 looks for a statistic that one outlying row does
+not decide. Until then, what holds a release is the checksums, unoptimized builds (P-13), the one-variant check, a
+failed or missing full run of the released files, and an open tracking issue (below, "A release waits for the
+players"); read the time warnings in the run summaries before preparing a release.
+
+Mono's outliers are between two builds, not between two runs of one build: in its A/A runs no row passed 1.039,
+while two runs of separately built players gave S1.50 1.120 and 1.001 (S1.90 1.075 and 1.000). Comparing two
+players is what the gate does, so those runs belong in the floor.
+
+### Running the players on a workstation
+
+From the repository root, with the .NET SDK and a Unity Editor (at most two Unity instances at once, and check the
+free disk first: each generated project's `Library/` is a few hundred MB, IL2CPP builds more):
+
+```sh
+python3 dotnet/benchmarks/Regression/tools/regression.py fetch-baseline
+python3 dotnet/benchmarks/Regression/tools/players.py setup
+python3 dotnet/benchmarks/Regression/tools/players.py build --unity /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/MacOS/Unity --config mono
+python3 dotnet/benchmarks/Regression/tools/players.py run --config mono --builds dotnet/benchmarks/Regression/Player/obj/Builds/mono --out /tmp/players-mono
+python3 dotnet/benchmarks/Regression/tools/regression.py run --framework net9.0 --out /tmp/coreclr --skip-mixed --skip-isolated
+python3 dotnet/benchmarks/Regression/tools/regression.py report /tmp/coreclr --player /tmp/players-mono
+rm -rf dotnet/benchmarks/Regression/Player/obj      # the project, its Library/ and the players
+```
+
+`build` passes `-releaseCodeOptimization` to every Editor, as the CI builder step does, and builds for the workstation's platform
+(`--target linux64|macos|windows64` for another). `run --quick` tries the pipeline in about a minute; `run --aa`
+runs the baseline player in both roles. Local times are not evidence: other work on the machine moves them.
+
+**Unity 7 CoreCLR player** (before a release, while Unity 7 is in alpha and has no CI image): the same commands
+with a project of its own, so that the Unity 6 project is not upgraded.
+
+```sh
+python3 dotnet/benchmarks/Regression/tools/players.py setup --project dotnet/benchmarks/Regression/Player/obj/Unity7 --unity-version 7000.0.0a23
+python3 dotnet/benchmarks/Regression/tools/players.py build --unity /Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/MacOS/Unity \
+  --config unity7-coreclr --project dotnet/benchmarks/Regression/Player/obj/Unity7
+python3 dotnet/benchmarks/Regression/tools/players.py run --config unity7-coreclr --builds dotnet/benchmarks/Regression/Player/obj/Builds/unity7-coreclr --out /tmp/players-unity7
+python3 dotnet/benchmarks/Regression/tools/regression.py report /tmp/coreclr --player /tmp/players-unity7 --tables /tmp/players-unity7-tables
+```
+
+It writes the same files as the CI players. `-releaseCodeOptimization` matters here (P-13), and the player refuses
+to report without it. Run it on a quiet machine, attach `players-unity7-coreclr.md` to the release PR, and say
+which machine it was; its time gate is advisory, as no CI floor exists for it.
+
+### CI
+
+[`.github/workflows/benchmark-players.yml`](../../../.github/workflows/benchmark-players.yml), on `ubuntu-latest`;
+no job of it is a pull request check:
+
+- **Nightly** (`schedule`, 18:17 UTC): `mono` and `il2cpp-release`, `develop` against the release `baseline.json`
+  names. A scheduled run starts on the default branch (`main`), so the schedule begins once the workflow file
+  reaches `main` with a release; until then, dispatch the nightly suite on `develop`. On a failure, the job
+  *Tracking issue* opens the issue "Nightly player benchmarks fail on develop (#97)" (labels `performance`,
+  `area:ci`), or comments on it if it is open: one issue, never one per night. It does so whatever failed, the plan
+  or the CoreCLR job with no artifact included. A passing nightly comments on an open issue and leaves closing it to
+  a person. The issue is the one `github-actions[bot]` opened (by its title, or by a mark in its body if it was
+  renamed); an issue somebody else opens with that title is not it.
+- **Pre-release** (`workflow_dispatch`, suite `pre-release`, on `develop`): `il2cpp-master` and
+  `il2cpp-smaller` (informational). The Unity 7 CoreCLR player runs on a workstation (above).
+- **Any branch** (`workflow_dispatch`): Actions → *Benchmark players* → *Run workflow*, pick the branch, or
+  `gh workflow run benchmark-players.yml --ref <branch> -f suite=nightly`. Inputs: `suite`, `configs`
+  (a comma-separated list instead of the suite's), `aa` (A/A), `passes`.
+- Jobs: *Plan* (the script's tests, the configurations, the mode), *CoreCLR checksums (net9.0), <mode> run of
+  <configs> at <commit>* (verify mode of both variants: the reference), one *Player (<config>), <mode> run at
+  <commit>* per configuration (generate the project, build both players with
+  [game-ci/unity-builder](https://github.com/game-ci/unity-builder) in the `unityci/editor` IL2CPP image, run them,
+  report into the job summary), and *Tracking issue* (scheduled runs only, the one job with `issues: write`) or
+  *Tracking issue (dry run)* (dispatched runs: read-only, prints what the nightly would do). The plan job resolves
+  the measured commit once (`develop`'s head for the nightly, the dispatched commit otherwise), and every job checks
+  out that commit. The mode is `full` (no A/A, 3 passes), `A/A` or `<n> passes`; the job names are what the release
+  check reads (below), so they say what a run measured.
+  The Unity license secrets go to the builder step only. No `Library/` cache: the project is small, and the
+  repository's cache budget belongs to the test jobs.
+- Artifacts: `benchmark-players-<config>[-aa]-attempt<n>` (the raw files, the players' logs, the tables, each
+  build's `build.txt`) and `benchmark-players-coreclr-attempt<n>`, for 90 days.
+
+Cost, measured in the runs above (GitHub-hosted `ubuntu-latest`; this repository is public, so the minutes are
+free; a private copy would pay for the Linux minutes):
+
+| Run | Wall time | Jobs (runner minutes) |
+|---|---|---|
+| Nightly (`mono`, `il2cpp-release`) | about 18 min | Mono 8.6 (build 2.9, run 5.4), IL2CPP *Release* 16.7 (build 10.9, run 5.5), CoreCLR checksums 0.6, plan and issue 0.2: about 26 |
+| Pre-release (`il2cpp-master`, `il2cpp-smaller`) | about 40 min | IL2CPP *Master* 38.5 (build 32.6: *Master* links slowly), IL2CPP *Faster (smaller) builds* 15.0 (build 8.9, run 5.8), the rest 1: about 55 |
+| A/A of `mono`, `il2cpp-release`, `il2cpp-master` | about 18 min | 9.2, 13.2 and 18.4 (one player each), the rest 1: about 42 |
+
+The build step includes pulling the `unityci/editor` image (about two minutes) and two players; the run step is
+verify (2 processes: 12 s on Mono, 33 s on IL2CPP) and 24 mixed processes (about 300 s, the same settings as
+CoreCLR). The job timeout is 120 minutes.
+
+### A release waits for the players
+
+`players.py release-check --against <release head>` is the one implementation (CONTRIBUTING.md, release step 0).
+The gate is the required check *Release rules (CHANGELOG / version)* of the release PR (`release/v*` into `main`,
+`package-gate.yml`): it runs the check on the PR merged into `main`, what the merge will release, and no other PR
+runs it. `release.py prepare` runs it too, on `develop`'s head, as early feedback, and so does *Prepare release*
+in a read-only job of its own. The check passes when:
+
+- for the nightly suite and, separately, the pre-release suite, the newest **full** run of this workflow
+  (started by `schedule` or `workflow_dispatch`, not A/A, the default 3 passes, every configuration of the suite)
+  whose measured commit has the release's files **passed**. The files are `MEASURED_PATHS` in `players.py`:
+  `Packages/Unity-NOPE/Runtime`, this folder (its Markdown, its committed results but `noise-floor.json`, and its
+  self-tests aside), `Packages/manifest.json` (the players' UniTask), what MSBuild reads for the variants and the
+  CoreCLR reference (`dotnet/Directory.*.props`, `global.json`, `NuGet.config`, `dotnet/build/`) and the test
+  kit's `AllocAssert.cs`, compared with `git diff` at the commit the run measured (from its job names); and this
+  workflow file, compared at the commit the run took it from (a scheduled run takes `main`'s). A newer full run of
+  the same files that failed holds the release even if an older one passed; a cancelled one proves nothing either
+  way. A run on another branch or commit counts when, and only when, its files are the release's; a dispatched
+  run must name its own head commit as measured, and a scheduled run must be on `main`. The dates of
+  commits play no part: a change committed before a run and merged after it is a different tree, so that run
+  does not count;
+- the tracking issue (the bot's) is closed.
+
+A run fails when a player's checksums differ from CoreCLR's, when a player was built without optimization (P-13),
+when a player holds another variant's assembly (the one-variant check), or when the run cannot be judged; so what
+holds a release is those, a failed or missing full run of the released files, and an open tracking issue. No player
+time gate blocks today (the noise floor above; #188): a slower scenario is a warning in the run's summary.
+
+A run older than 48 hours is a warning, not a block: its files are the release's, so it is still evidence, and a
+weekend cannot hold a correct release. A schedule that stopped shows up as "no full nightly run measured the files
+this release has". Every API failure, rate limit, missing field or unreadable answer fails the check with its
+reason. It reads the Actions API and the issue list read-only (`actions: read`, `issues: read`), of the repository
+that `--repo` names, else `GITHUB_REPOSITORY` (GitHub Actions), else the GitHub URL of the remote `origin` (a
+workstation, `release.py prepare`); with none of them, or an `origin` that is not on GitHub, it stops and asks for
+`--repo`.
+
+### How #86 plugs in
+
+The head-to-head with CSharpFunctionalExtensions is a third variant: a project under `Variants/` whose sources
+are the scenarios written against CFE, with a `[assembly: ScenarioCatalogue]`. `players.py setup --variants
+Baseline,Candidate,CFE` puts it into the players' project as one more asmdef with its own define constraint, and
+the build script builds it like the others (`-regressionVariants`); `players.py run --variants Candidate,CFE`
+gives it a role. CFE comes as a package: its NuGet name goes into `UNITY_PACKAGES` with its Unity package and
+asmdef, and the package into the repository's `Packages/manifest.json` (whose OpenUPM registry already has the
+`ext.csharpfunctionalextensions.unitask` scope). The raw files, the runner, the refusal and the environment line
+are the same; only the report that compares NOPE with CFE is #86's own (`regression.py report` judges a
+candidate against the release).

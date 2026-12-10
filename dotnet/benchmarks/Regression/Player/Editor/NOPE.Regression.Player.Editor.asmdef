@@ -1,0 +1,14 @@
+{
+    "name": "NOPE.Regression.Player.Editor",
+    "rootNamespace": "NOPE.Regression.Player.Editor",
+    "references": [],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,0 +1,268 @@
+// The entry point of the regression benchmark players (#97, phase 2): the Unity counterpart of ../Host, the CoreCLR
+// host. tools/players.py generates the Unity project around it, the Editor script (../Editor) builds one player per
+// variant, and tools/players.py starts the players in the documented orders (B-4) and reads what they write.
+//
+//   <player> -batchmode -nographics -logFile <log> -regressionMode verify -regressionRole <role> -regressionOut <file>
+//   <player> -batchmode -nographics -logFile <log> -regressionMode mixed  -regressionRole <role> -regressionOut <file>
+//            -regressionOrder catalogue|reversed -regressionVariantOrder <order> -regressionPass <n> [-regressionQuick]
+//
+// A launch without -regressionMode does nothing. Every launch measures one variant, the one the player was built with
+// (a player holds exactly one), and writes one file in the raw format of the CoreCLR host (Harness/RawResult.cs).
+//
+// Before anything is measured the player refuses to report (exit 3, a file of mode "refused") when what it runs is
+// not what the build says, or when the code under test was compiled without optimization (P-13: a Unity 7 player
+// built from a batch-mode Editor without -releaseCodeOptimization ran these scenarios 3-19x slower).
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using NOPE.Regression.Harness;
+using UnityEngine;
+
+namespace NOPE.Regression.Player
+{
+    public static class PlayerMain
+    {
+        public const int ExitRefused = 3;
+
+        /// <summary>The assembly that holds UniTask, whose code A1 to A4 run.</summary>
+        private const string UniTaskAssembly = "UniTask";
+
+        private static int s_sink;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void OnLoad()
+        {
+            var args = Environment.GetCommandLineArgs();
+            var mode = Arg(args, "-regressionMode");
+            if (mode == null) return; // a normal launch: nothing to do
+
+            int code;
+            try
+            {
+                code = Run(mode, args);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("NOPE.Regression.Player: " + e);
+                Console.Error.WriteLine("NOPE.Regression.Player: " + e.Message);
+                code = 1;
+            }
+
+            Application.Quit(code);
+        }
+
+        private static int Run(string mode, string[] args)
+        {
+            var output = Required(args, "-regressionOut");
+            var role = Required(args, "-regressionRole");
+            var build = BuildFacts.Read();
+            var variantName = build.Get("variant");
+            var refusals = new List<string>(build.Problems());
+
+            Variant variant = null;
+            Assembly variantAssembly = null;
+            try
+            {
+                // Variant.Load refuses an unoptimized variant or harness itself; the checks below say which one, and also
+                // look at this assembly and UniTask.
+                variantAssembly = Assembly.Load(new AssemblyName(Variant.AssemblyPrefix + variantName));
+            }
+            catch (Exception e)
+            {
+                refusals.Add("the variant " + variantName + " of this build cannot be loaded: " + e.Message);
+            }
+
+            var measured = new List<Assembly> { typeof(Variant).Assembly, typeof(PlayerMain).Assembly };
+            if (variantAssembly != null) measured.Insert(0, variantAssembly);
+            var uniTask = Find(UniTaskAssembly);
+            if (uniTask == null) refusals.Add("the player has no " + UniTaskAssembly + " assembly (A1 to A4 run its code)");
+            else measured.Add(uniTask);
+            foreach (var assembly in measured)
+            {
+                var why = RawResult.Unoptimized(assembly);
+                if (why != null) refusals.Add(why + " (P-13: its numbers would describe the compiler setting, not the library)");
+            }
+
+            if (refusals.Count == 0)
+            {
+                variant = Variant.Load(variantName);
+            }
+
+            void Runtime(JsonWriter w) => PlayerEnvironment.Write(w, build, measured);
+
+            if (refusals.Count > 0)
+            {
+                var w = RawResult.Begin("refused", Runtime);
+                w.Value("role", role).Value("variant", variantName);
+                w.BeginArray("reasons");
+                foreach (var r in refusals) w.Value(null, r);
+                w.EndArray();
+                Save(output, RawResult.End(w));
+                foreach (var r in refusals) Console.Error.WriteLine("NOPE.Regression.Player refuses to report: " + r);
+                Debug.LogError("NOPE.Regression.Player refuses to report: " + string.Join("; ", refusals));
+                return ExitRefused;
+            }
+
+            switch (mode)
+            {
+                case "verify":
+                    Save(output, Verify(variant, role, Runtime));
+                    return 0;
+                case "mixed":
+                    Save(output, Mixed(variant, role, args, Runtime));
+                    return 0;
+                default:
+                    throw new InvalidOperationException("-regressionMode is verify or mixed, not " + mode);
+            }
+        }
+
+        // ---- verify: checksums, and allocation from collection counts and heap growth (B-6)
+
+        /// <summary>Pipeline executions per allocation measurement (exceptional scenarios: fewer, a throw costs microseconds).</summary>
+        private const int AllocOps = 256000;
+        private const int AllocOpsExceptional = 6400;
+
+        private static string Verify(Variant variant, string role, Action<JsonWriter> runtime)
+        {
+            var cases = variant.Cases;
+            var checksums = new int[cases.Count];
+            for (var i = 0; i < cases.Count; i++)
+            {
+                checksums[i] = cases[i].Run();
+                Spin(cases[i], 100);
+            }
+
+            for (var i = 0; i < cases.Count; i++) Spin(cases[i], 50);
+
+            var w = RawResult.Begin("verify", runtime);
+            RawResult.Describe(w, role, variant);
+            RawResult.Catalogue(w, variant); // the variant's whole catalogue, as the CoreCLR host writes it (#186)
+            w.Value("allocation", "collection count and heap growth (GC.GetTotalMemory) over a fixed number of operations (B-6)");
+            w.BeginArray("rows");
+            for (var i = 0; i < cases.Count; i++)
+            {
+                var c = cases[i];
+                var calls = Math.Max(1, (c.Kind == ScenarioKind.Exceptional ? AllocOpsExceptional : AllocOps) / c.OpsPerInvoke);
+                Allocation(c, calls, out var collections, out var growth);
+                Allocation(c, calls, out var collectionsAgain, out var growthAgain);
+                var after = c.Run();
+
+                w.BeginObject();
+                RawResult.Case(w, c);
+                w.Value("checksum", checksums[i])
+                    .Value("checksum_stable", after == checksums[i])
+                    .Value("alloc_calls", calls)
+                    .Value("alloc_collections", collections)
+                    .Value("alloc_heap_growth_bytes", growth)
+                    .Value("alloc_collections_again", collectionsAgain)
+                    .Value("alloc_heap_growth_bytes_again", growthAgain)
+                    .EndObject();
+                Console.WriteLine(role + "\t" + c.Id + "\tchecksum " + checksums[i] + "\tcollections " + collections
+                                  + "\theap growth " + growth.ToString(CultureInfo.InvariantCulture) + " B");
+            }
+
+            w.EndArray();
+            variant.RequireAlone();
+            return RawResult.End(w);
+        }
+
+        /// <summary>
+        /// Unity's Boehm collector has no usable per-thread allocation counter (B-6: it reads 0 in players, and aborts an
+        /// IL2CPP player on 6000.0.85f2), so allocation shows as collections and heap growth over <paramref name="calls"/>
+        /// calls, after a full collection. Heap growth comes in blocks: a figure of a few KB over 256,000 operations is a
+        /// block the runtime itself took, not an allocation per operation. Advisory: the exact gates stay on CoreCLR.
+        /// </summary>
+        private static void Allocation(ScenarioCase c, int calls, out int collections, out long growth)
+        {
+            for (var k = 0; k < 16; k++) s_sink = c.Run();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            var collections0 = GC.CollectionCount(0);
+            var heap0 = GC.GetTotalMemory(false);
+            for (var k = 0; k < calls; k++) s_sink = c.Run();
+            var heap1 = GC.GetTotalMemory(false);
+            collections = GC.CollectionCount(0) - collections0;
+            growth = heap1 - heap0;
+        }
+
+        private static void Spin(ScenarioCase c, int milliseconds)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            do
+            {
+                s_sink = c.Run();
+            }
+            while (sw.ElapsedMilliseconds < milliseconds);
+        }
+
+        // ---- mixed: B-4, the same runner and settings as on CoreCLR
+
+        private static string Mixed(Variant variant, string role, string[] args, Action<JsonWriter> runtime)
+        {
+            var order = Required(args, "-regressionOrder");
+            var cases = new List<ScenarioCase>();
+            foreach (var c in variant.Cases)
+            {
+                if (c.Kind != ScenarioKind.Exceptional) cases.Add(c);
+            }
+
+            if (order == "reversed") cases.Reverse();
+            else if (order != "catalogue") throw new InvalidOperationException("-regressionOrder is catalogue or reversed, not " + order);
+
+            var settings = new MixedSettings();
+            if (Array.IndexOf(args, "-regressionQuick") >= 0)
+            {
+                settings.WarmupMs = 60;
+                settings.Rounds = 7;
+                settings.RoundTargetMs = 4;
+            }
+
+            var timings = MixedRunner.Run(cases, settings);
+            variant.RequireAlone();
+
+            var pass = int.Parse(Arg(args, "-regressionPass") ?? "1", CultureInfo.InvariantCulture);
+            var w = RawResult.Begin("mixed", runtime);
+            RawResult.Describe(w, role, variant);
+            RawResult.Mixed(w, order, Arg(args, "-regressionVariantOrder") ?? "", pass, settings, timings);
+            Console.WriteLine(role + " " + order + ": " + timings.Count + " cases measured");
+            return RawResult.End(w);
+        }
+
+        // ---- helpers
+
+        private static Assembly Find(string name)
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (assembly.GetName().Name == name) return assembly;
+            }
+
+            return null;
+        }
+
+        private static void Save(string path, string text)
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(path, text);
+        }
+
+        internal static string Arg(string[] args, string name)
+        {
+            for (var i = 0; i < args.Length - 1; i++)
+            {
+                if (args[i] == name) return args[i + 1];
+            }
+
+            return null;
+        }
+
+        private static string Required(string[] args, string name)
+        {
+            return Arg(args, name) ?? throw new InvalidOperationException(name + " is required");
+        }
+    }
+}

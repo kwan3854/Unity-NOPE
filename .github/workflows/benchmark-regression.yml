@@ -66,6 +66,8 @@ jobs:
       # checked below, when the job measures (check-baseline, then report).
       - name: Self-tests of the suite's script
         run: python3 -B benchmarks/Regression/tools/test_regression.py
+      - name: Self-tests of the players' script (benchmark-players.yml)
+        run: python3 -B benchmarks/Regression/tools/test_players.py
       - name: What the change touches
         id: scope
         run: >-

@@ -42,6 +42,11 @@ A loosening is:
     digits, an `ops` that is not a whole number above 0, a `zero_allocation` that is not true, false or a list of
     some frameworks, or a `since` that is not vX.Y.Z cannot be read. What depends on the release (an `against`, a
     `since` not newer than `release`) is regression.py's to refuse: a release move can leave develop's file so;
+  - dotnet/benchmarks/Regression/results/players/noise-floor.json (the players' time gates, #97 phase 2): a player
+    configuration's entry removed, its recorded time gate moved down (blocking to advisory or informational, advisory
+    to informational), its floor widened (a lower low or a higher high of `mixed_range`, a higher
+    `mixed_p90_deviation`); the file deleted (a new file is compared with an empty one). Read strictly, as above; an
+    entry without those three fields, or with a range that is not two finite numbers, the lower first, cannot be read;
   - the switches of the banned-API analyzer (gate 7), in any tracked .editorconfig or *.globalconfig (the root one
     and any other, which check_suite_sources.py shape fails anyway): any change to the lines that name RS0030 or
     dotnet_analyzer_diagnostic, or set root, is_global or generated_code, or to the sections that hold them; in any
@@ -85,6 +90,10 @@ FLOORS = "dotnet/tests/test-floors.json"
 BANNED = "dotnet/build/BannedSymbols.txt"
 REGRESSION = "dotnet/benchmarks/Regression/baseline.json"
 REGRESSION_NAME = "Regression/baseline.json"
+PLAYER_FLOOR = "dotnet/benchmarks/Regression/results/players/noise-floor.json"
+PLAYER_FLOOR_NAME = "players/noise-floor.json"
+# A player configuration's time gate (players.py time_gate), from the strictest down.
+PLAYER_GATES = {"blocking": 2, "advisory": 1, "informational": 0}
 FRAMEWORKS = ("net8.0", "net9.0")
 # regression.py PLAYER_CEILING: what a declared worst case without player_bound may lose on a player.
 PLAYER_BOUND = 0.10
@@ -579,6 +588,51 @@ def regression_loosened(before, after):
     return flags
 
 
+def player_floor(floor, config, where):
+    """(low, high, p90, gate) of a configuration's entry in the players' noise floor; CannotRead for another shape."""
+    e = floor[config]
+    if not isinstance(e, dict):
+        raise CannotRead("{}: the entry of {} is not an object".format(where, config))
+    rng, p90, gate = e.get("mixed_range"), e.get("mixed_p90_deviation"), e.get("time_gate")
+    if not (isinstance(rng, list) and len(rng) == 2 and all(finite(v) for v in rng) and rng[0] <= rng[1]):
+        raise CannotRead("{}: the mixed_range of {} is not two finite numbers, the lower first: {!r}".format(
+            where, config, rng))
+    if not (finite(p90) and p90 >= 0):
+        raise CannotRead("{}: the mixed_p90_deviation of {} is not a finite number, 0 or more: {!r}".format(
+            where, config, p90))
+    if not (isinstance(gate, list) and len(gate) == 2 and gate[0] in PLAYER_GATES):
+        raise CannotRead("{}: the time_gate of {} is not [{}, why]: {!r}".format(where, config, " | ".join(PLAYER_GATES),
+                                                                                  gate))
+    return rng[0], rng[1], p90, gate[0]
+
+
+def player_floor_loosened(before, after):
+    """What a change to the players' noise floor loosens (#97 phase 2; the regression README, "The players' noise
+    floor"): the floor decides whether a configuration's time gate blocks, so a gate moved down, a floor widened or an
+    entry removed is a loosening. `before` is {} when the base has no such file."""
+    old_where, new_where = "the base's " + PLAYER_FLOOR, PLAYER_FLOOR
+    for where, floor in ((old_where, before), (new_where, after)):
+        if not isinstance(floor, dict):
+            raise CannotRead("{} is not a JSON object".format(where))
+    for config in after:
+        player_floor(after, config, new_where)
+    flags = []
+    for config in sorted(before):
+        low, high, p90, gate = player_floor(before, config, old_where)
+        if config not in after:
+            flags.append("{}: the floor of {} was removed (its time gate was {})".format(PLAYER_FLOOR_NAME, config, gate))
+            continue
+        new_low, new_high, new_p90, new_gate = player_floor(after, config, new_where)
+        if PLAYER_GATES[new_gate] < PLAYER_GATES[gate]:
+            flags.append("{}: the time gate of {} went from {} to {}".format(PLAYER_FLOOR_NAME, config, gate, new_gate))
+        if new_low < low or new_high > high:
+            flags.append("{}: the floor of {} widened: {:g} to {:g}, was {:g} to {:g}".format(
+                PLAYER_FLOOR_NAME, config, new_low, new_high, low, high))
+        if new_p90 > p90:
+            flags.append("{}: the 90% deviation of {} rose to {:g} from {:g}".format(PLAYER_FLOOR_NAME, config, new_p90, p90))
+    return flags
+
+
 def loosened(root, sha):
     """What the working tree loosens compared with the commit sha, one line each."""
     flags = []
@@ -639,6 +693,16 @@ def loosened(root, sha):
                                          else {}, parse_json(new, REGRESSION, strict=True))
         except (AttributeError, TypeError, ValueError) as e:
             raise CannotRead("{} does not have the shape of the benchmark baseline: {!r}".format(REGRESSION, e))
+
+    old, new = pair(PLAYER_FLOOR)
+    if old is not None and new is None:
+        flags.append("{} was deleted".format(PLAYER_FLOOR))
+    elif new is not None:
+        try:
+            flags += player_floor_loosened(parse_json(old, "the base's " + PLAYER_FLOOR, strict=True) if old is not None
+                                           else {}, parse_json(new, PLAYER_FLOOR, strict=True))
+        except (AttributeError, TypeError, ValueError) as e:
+            raise CannotRead("{} does not have the shape of the players' noise floor: {!r}".format(PLAYER_FLOOR, e))
 
     for path in sorted(p for p in tracked(root, sha) | tracked(root) if is_config(p) or is_msbuild(p)):
         flags += analyzer_loosened(path, *pair(path))
