@@ -69,12 +69,16 @@ class PlayerRun(T.Run):
     def write(self):
         build = {"config": self.config, "result": "Succeeded", "build_seconds": "60"}
         variants = {role: self.verify[role]["variant"] for role in R.ROLES}
+        # What RegressionPlayerBuild records from each variant's csc.rsp: the Candidate defines since_defines (#189).
+        since = self.env.get("since_defines") or []
+        compiled = {v: ";".join(["NOPE_UNITASK"] + ([] if v == "Baseline" else since)) for v in variants.values()}
         env = {"schema": 1, "kind": "player", "config": self.config, "aa": self.aa, "passes": self.passes,
                "quick": False, "event": "local", "modes": {"verify": "done", "mixed": "done"},
                "machine": {"cpu": "Test CPU", "cores": 4, "os": "Linux", "host": "local", "ci": False},
                "launcher": None, "candidate_commit": "c" * 40, "candidate_describe": "c test", "candidate_head": None,
                "candidate_changes": False, "release": "v1.6.0", "release_commit": T.COMMIT,
-               "builds": {role: dict(build, variant=v, regression_assemblies=[v]) for role, v in variants.items()},
+               "builds": {role: dict(build, variant=v, regression_assemblies=[v], variant_defines=compiled[v])
+                          for role, v in variants.items()},
                "refused": None, "durations_s": {}, "github": {}}
         env.update(self.env)
         self.dump("environment.json", env)
@@ -111,14 +115,17 @@ def read(path):
 N1_CHECKSUM = 4242  # T.since_run's N1 on CoreCLR
 
 
-def since_player_run(test, config="il2cpp-release", aa=False, baseline_runs_it=False, checksum=N1_CHECKSUM):
+def since_player_run(test, config="il2cpp-release", aa=False, baseline_runs_it=False, checksum=N1_CHECKSUM, zero=True,
+                     collections=0, growth=0):
     """A player run whose catalogue has N1, a scenario of API that arrives with v1.7.0 (`since`), after S1.100, as
-    players.py run writes it (#189): the candidate runs it apart (verify-candidate-since.json, no mixed process)."""
-    _, cfg = T.since_run(test)
+    players.py run writes it (#189): the candidate runs it apart (verify-candidate-since.json, no mixed process).
+    zero: N1's zero_allocation in baseline.json and in the rows; collections and growth: what the player saw."""
+    _, cfg = T.since_run(test, zero=zero)
     run = PlayerRun(test, config=config, aa=aa)
-    row = {"id": "N1", "name": "N1 scenario", "kind": "sync", "ops": 1000, "zero_allocation": True, "checksum": checksum,
-           "checksum_stable": True, "alloc_calls": 256, "alloc_collections": 0, "alloc_collections_again": 0,
-           "alloc_heap_growth_bytes": 0, "alloc_heap_growth_bytes_again": 0}
+    row = {"id": "N1", "name": "N1 scenario", "kind": "sync", "ops": 1000, "zero_allocation": zero, "checksum": checksum,
+           "checksum_stable": True, "alloc_calls": 256, "alloc_collections": collections,
+           "alloc_collections_again": collections, "alloc_heap_growth_bytes": growth,
+           "alloc_heap_growth_bytes_again": growth}
     for role in R.ROLES:
         if role == "candidate" and not aa or baseline_runs_it:
             run.verify[role]["rows"].insert(1, dict(row))
@@ -663,6 +670,81 @@ class SinceTests(unittest.TestCase):
         self.assertIn("N1: not run; it needs API that arrives with v1.7.0 (`since`), and both roles ran v1.6.0",
                       a["notes"])
 
+    def test_only_a_since_scenario_runs_in_the_candidate_only(self):
+        # PR #198 review (Opus 1): a scenario without `since` that the baseline player lacks (a wrong #if, a define the
+        # Baseline was built without) is not judged or printed as the candidate's alone: the catalogue check blocks.
+        run, config = since_player_run(self)
+        run.verify["baseline"]["rows"] = [r for r in run.verify["baseline"]["rows"] if r["id"] != "S4"]
+        run.verify["baseline"]["catalogue"] = [r["id"] for r in run.verify["baseline"]["rows"]]
+        a = self.analyse(run, config)
+        self.assertEqual([s["id"] for s in a["scenarios"] if s["ran_in"] == ["candidate"]], ["N1"])
+        self.assertNotIn("S4", [s["id"] for s in a["scenarios"]])
+        paragraph = [line for line in P.markdown(a).splitlines() if line.startswith("Ran in the candidate only")]
+        self.assertEqual(len(paragraph), 1)
+        self.assertTrue(paragraph[0].endswith("roles): N1 (API of v1.7.0)."), paragraph[0])
+        self.assertIn("the baseline variant lacks S4 of baseline.json's catalogue: a scenario leaves the catalogue only "
+                      "with a change to baseline.json, which the ratchet judges", a["blocking"])
+        # Nor a `since` scenario when the baseline role did not run the release (the variants given the wrong way
+        # round): no role ran the release, so no role lacks N1 for that reason; the run blocks.
+        run, config = since_player_run(self)
+        run.verify["baseline"].update(variant="Candidate", source="working tree",
+                                      runtime=player_runtime(run.config, "Candidate"))
+        a = self.analyse(run, config)
+        self.assertNotIn("N1", [s["id"] for s in a["scenarios"]])
+        self.assertIn("the baseline role ran the variant Candidate, not Baseline", a["blocking"])
+
+    def test_an_allocating_since_scenario_has_no_release_figure(self):
+        # PR #198 review (Neon 2): N1 is not zero-allocation, and the candidate player sees collections and heap
+        # growth. Its allocation is advisory and has nothing of the release to compare with: no note, no block.
+        run, config = since_player_run(self, zero=False, collections=4, growth=1 << 20)
+        a = self.analyse(run, config)
+        self.assertEqual(a["blocking"], [])
+        n1 = next(s for s in a["scenarios"] if s["id"] == "N1")
+        self.assertIsNone(n1["allocation"]["baseline"])
+        self.assertEqual((n1["allocation"]["candidate"]["verdict"], n1["allocation"]["candidate"]["collections"]),
+                         ("allocates", 4))
+        self.assertEqual([n for n in a["notes"] if n.startswith("N1")], [])
+        self.assertIn("| N1 | N1 scenario | = CoreCLR 4242 |  | — (not in it) | 4 collection(s) |", P.markdown(a))
+
+    def test_the_table_names_the_since_defines_and_each_build_was_compiled_with_them(self):
+        # PR #198 review (Neon 3, Opus 3): the environment says what the candidate was compiled with, as regression.py
+        # environment does; and the players were built with it (build.txt's variant_defines, from each csc.rsp).
+        run, config = since_player_run(self)
+        a = self.analyse(run, config)
+        self.assertEqual(a["environment"]["since_defines"], ["NOPE_SINCE_1_7_0"])
+        self.assertIn("candidate working tree, cccccccccccc, with NOPE_SINCE_1_7_0; baseline", a["environment"]["line"])
+        self.assertIn("cccccccccccc, with NOPE_SINCE_1_7_0; baseline", P.markdown(a))
+        plain = analyse(self, PlayerRun(self))
+        self.assertNotIn(", with", plain["environment"]["line"])
+        self.assertIsNone(plain["environment"]["since_defines"])
+        editor = read(os.path.join(P.PLAYER_SRC, "Editor", "RegressionPlayerBuild.cs"))
+        self.assertIn('Fact("variant_defines", string.Join(";", VariantDefines(variant)));', editor)
+        for role, value, text in (
+                ("candidate", "NOPE_UNITASK", "the candidate player's variant, Candidate, was compiled with no "
+                                              "NOPE_SINCE_ symbol, but baseline.json's `since` gives it NOPE_SINCE_1_7_0"),
+                ("candidate", "NOPE_UNITASK;NOPE_SINCE_1_7_0;NOPE_SINCE_1_8_0",
+                 "was compiled with NOPE_SINCE_1_7_0 NOPE_SINCE_1_8_0, but"),
+                ("baseline", "NOPE_UNITASK;NOPE_SINCE_1_7_0", "the baseline player's variant, Baseline, was compiled "
+                                                              "with NOPE_SINCE_1_7_0, but baseline.json's `since` gives "
+                                                              "it none"),
+                ("candidate", None, "the build facts of the candidate player do not say what its variant was compiled "
+                                    "with (variant_defines), so NOPE_SINCE_1_7_0 cannot be checked"),
+                ("baseline", 5, "the baseline player's variant_defines must be text, not 5")):
+            with self.subTest(role=role, value=value):
+                run, config = since_player_run(self)
+                run.write()
+                run.edit("environment.json", lambda e: e["builds"][role].update(variant_defines=value))
+                with self.assertRaisesRegex(R.GateError, re.escape(text)):
+                    P.read_player_environment(run.dir)
+        # Build facts from before #189 say nothing of the defines: enough while baseline.json has no `since`.
+        run = PlayerRun(self)
+        run.write()
+        run.edit("environment.json", lambda e: [b.pop("variant_defines") for b in e["builds"].values()])
+        self.assertEqual(P.read_player_environment(run.dir)["config"], "il2cpp-release")
+        # A/A: both roles run the Baseline, which defines no NOPE_SINCE_ symbol, whatever since_defines says.
+        run, config = since_player_run(self, aa=True)
+        self.assertEqual(self.analyse(run, config)["blocking"], [])
+
     def test_setup_evaluates_the_variants_with_the_since_defines(self):
         # The Candidate's csc.rsp gets NOPE_SINCE_1_7_0 from MSBuild's evaluation, as regression.py run builds it; the
         # Baseline's evaluation gets the property too and leaves it out (Variants/Variant.targets).
@@ -766,6 +848,13 @@ class SinceTests(unittest.TestCase):
         # Both modes select, through the Harness's CaseSelection, which the CoreCLR host uses too.
         self.assertEqual(src.count("Selection(variant, args)"), 2)
         self.assertIn("CaseSelection.Of(variant, Arg(args, ScenariosOption), Arg(args, ExceptOption)", src)
+        # An option given last, with no value, fails the launch (PR #198 review): -regressionExcept with no ids does not
+        # run the whole catalogue, and a trailing -regressionMode is logged and exits 1 like every other failure.
+        arg = src[src.index("internal static string Arg("):src.index("private static string Required(")]
+        self.assertIn("for (var i = 0; i < args.Length; i++)", arg)  # it reaches the last argument
+        self.assertIn('throw new InvalidOperationException(name + " requires a value")', arg)
+        on_load = src[src.index("private static void OnLoad()"):src.index("private static int Run(")]
+        self.assertLess(on_load.index("try"), on_load.index('Arg(args, "-regressionMode")'))
         host = read(os.path.join(R.SUITE, "Host", "Program.cs"))
         self.assertIn('Harness.CaseSelection.Of(variant, options.Find("scenarios"), options.Find("except")', host)
 

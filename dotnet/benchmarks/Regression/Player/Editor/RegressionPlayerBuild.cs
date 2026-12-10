@@ -30,6 +30,7 @@ namespace NOPE.Regression.Player.Editor
         public const string VariantDefinePrefix = "NOPE_REGRESSION_VARIANT_";
         private const string ScenePath = "Assets/Scenes/Regression.unity";
         private const string FactsPath = "Assets/StreamingAssets/regression-build.txt";
+        private const string VariantsPath = "Assets/Regression/Variants"; // tools/players.py setup: one folder per variant
 
         private sealed class Config
         {
@@ -117,6 +118,7 @@ namespace NOPE.Regression.Player.Editor
                 Fact("editor_code_optimization", CompilationPipeline.codeOptimization.ToString());
                 Fact("additional_compiler_arguments", compilerArguments);
                 Fact("scripting_defines", defines);
+                Fact("variant_defines", string.Join(";", VariantDefines(variant)));
                 Fact("target", target.ToString());
                 Directory.CreateDirectory(Path.GetDirectoryName(FactsPath));
                 File.WriteAllText(FactsPath, facts.ToString());
@@ -144,6 +146,27 @@ namespace NOPE.Regression.Player.Editor
                     throw new InvalidOperationException("the " + variant + " player of " + config.Name + " did not build: " + report.summary.result);
                 }
             }
+        }
+
+        /// <summary>The symbols the variant's assembly is compiled with: the -define: lines of the csc.rsp that
+        /// tools/players.py setup writes next to its asmdef (NOPE_UNITASK, and the Candidate's NOPE_SINCE_* symbols,
+        /// #189). tools/players.py run checks them against baseline.json's `since`.</summary>
+        private static List<string> VariantDefines(string variant)
+        {
+            var defines = new List<string>();
+            var rsp = Path.Combine(VariantsPath, variant, "csc.rsp");
+            if (!File.Exists(rsp)) return defines;
+            foreach (var line in File.ReadAllLines(rsp))
+            {
+                const string option = "-define:";
+                var text = line.Trim();
+                if (text.StartsWith(option, StringComparison.Ordinal))
+                {
+                    defines.AddRange(text.Substring(option.Length).Split(';'));
+                }
+            }
+
+            return defines;
         }
 
         private static BuildTarget Target(string name)

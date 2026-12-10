@@ -13,8 +13,10 @@
 // runs the scenarios that only the candidate has (baseline.json `since`, #182) apart, as tools/regression.py does on
 // CoreCLR: in a verify process of their own (-regressionScenarios), and in no other process (-regressionExcept, #189).
 //
-// A launch without -regressionMode does nothing. Every launch measures one variant, the one the player was built with
-// (a player holds exactly one), and writes one file in the raw format of the CoreCLR host (Harness/RawResult.cs).
+// A launch without -regressionMode does nothing. An option that takes a value (all but -regressionQuick) given as the
+// last argument fails the launch (exit 1), so -regressionExcept with no ids does not run the whole catalogue. Every
+// launch measures one variant, the one the player was built with (a player holds exactly one), and writes one file
+// in the raw format of the CoreCLR host (Harness/RawResult.cs).
 //
 // Before anything is measured the player refuses to report (exit 3, a file of mode "refused") when what it runs is
 // not what the build says, or when the code under test was compiled without optimization (P-13: a Unity 7 player
@@ -47,12 +49,11 @@ namespace NOPE.Regression.Player
         private static void OnLoad()
         {
             var args = Environment.GetCommandLineArgs();
-            var mode = Arg(args, "-regressionMode");
-            if (mode == null) return; // a normal launch: nothing to do
-
             int code;
             try
             {
+                var mode = Arg(args, "-regressionMode");
+                if (mode == null) return; // a normal launch: nothing to do
                 code = Run(mode, args);
             }
             catch (Exception e)
@@ -268,11 +269,15 @@ namespace NOPE.Regression.Player
             File.WriteAllText(path, text);
         }
 
+        /// <summary>The value that follows the option <paramref name="name"/>, or null when the option is not given. An
+        /// option given as the last argument has no value, and fails the launch.</summary>
         internal static string Arg(string[] args, string name)
         {
-            for (var i = 0; i < args.Length - 1; i++)
+            for (var i = 0; i < args.Length; i++)
             {
-                if (args[i] == name) return args[i + 1];
+                if (args[i] != name) continue;
+                if (i == args.Length - 1) throw new InvalidOperationException(name + " requires a value");
+                return args[i + 1];
             }
 
             return null;

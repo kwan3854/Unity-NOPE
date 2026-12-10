@@ -585,6 +585,28 @@ def read_player_environment(run_dir):
         if not rg.is_text(b.get("variant")) or b.get("regression_assemblies") != [b["variant"]]:
             raise GateError("{}: the {} player must hold exactly the assembly of its variant ({}), as players.py run "
                             "checks; recorded: {!r}".format(path, role, b.get("variant"), b.get("regression_assemblies")))
+    # What each variant was compiled with: RegressionPlayerBuild records the -define: lines of the csc.rsp that setup
+    # wrote (variant_defines, #189). The Candidate's NOPE_SINCE_* symbols are since_defines, from the baseline.json that
+    # run read; the Baseline, the release, has none. Otherwise setup read another baseline.json than run did.
+    since = sorted(env.get("since_defines") or [])
+    for role in rg.ROLES:
+        b = env["builds"][role]
+        if b.get("variant_defines") is None:
+            if since:
+                raise GateError("{}: the build facts of the {} player do not say what its variant was compiled with "
+                                "(variant_defines), so {} cannot be checked: build the players again".format(
+                                    path, role, " ".join(since)))
+            continue
+        if not isinstance(b["variant_defines"], str):
+            raise GateError("{}: the {} player's variant_defines must be text, not {!r}".format(
+                path, role, b["variant_defines"]))
+        compiled = sorted(d for d in b["variant_defines"].split(";") if d.startswith("NOPE_SINCE_"))
+        want = [] if b["variant"] == "Baseline" else since
+        if compiled != want:
+            raise GateError("{}: the {} player's variant, {}, was compiled with {}, but baseline.json's `since` gives it "
+                            "{} (since_defines): run players.py setup, build and run again".format(
+                                path, role, b["variant"], " ".join(compiled) or "no NOPE_SINCE_ symbol",
+                                " ".join(want) or "none"))
     if env.get("refused"):
         raise GateError("the {} player refused to report: {}".format(env["config"], env["refused"]))
     for mode in PLAYER_MODES:
@@ -917,6 +939,8 @@ def player_environment(env, verify, cfg, reference):
         commit += " (merge of head {})".format(env["candidate_head"][:12])
     if env.get("candidate_changes"):
         commit += " with uncommitted changes"
+    if env.get("since_defines"):  # as regression.py environment says it (#189)
+        commit += ", with {}".format(" ".join(env["since_defines"]))
     il2cpp = ""
     if rt.get("il2cpp_compiler_configuration"):
         il2cpp = ", IL2CPP compiler configuration {}, code generation {}".format(rt["il2cpp_compiler_configuration"],
@@ -930,6 +954,7 @@ def player_environment(env, verify, cfg, reference):
     return {"line": line, "config": env["config"], "runtime": rt, "machine": m, "event": env.get("event"),
             "candidate_commit": env["candidate_commit"], "candidate_head": env.get("candidate_head"),
             "candidate_changes": env.get("candidate_changes"), "candidate_source": verify["candidate"]["source"],
+            "since_defines": env.get("since_defines"),
             "baseline_source": verify["baseline"]["source"], "baseline_commit": cfg.get("commit"),
             "builds": env["builds"], "passes": env["passes"], "quick": env["quick"], "modes": env["modes"],
             "launcher": env.get("launcher"), "durations_s": env.get("durations_s"), "github": env.get("github"),

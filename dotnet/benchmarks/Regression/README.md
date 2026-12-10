@@ -599,8 +599,11 @@ package through `UNITY_PACKAGES` in `players.py`; an unknown package fails the s
 
 The Editor method writes `build.txt` next to each player (configuration, variant, Unity version, backend, IL2CPP
 compiler configuration and code generation, stripping, the Editor's code optimization, additional compiler
-arguments and scripting defines, result, build time, size) and the same facts into the player's
-`StreamingAssets`, which the player checks against what it finds at run time.
+arguments and scripting defines, the variant's defines from its `csc.rsp`, result, build time, size) and the same
+facts into the player's `StreamingAssets`, which the player checks against what it finds at run time. The report
+checks the variant's defines too: the Candidate's `NOPE_SINCE_*` symbols must be `environment.json`'s
+`since_defines`, and the Baseline has none (otherwise setup read another `baseline.json` than run did, and the run
+cannot be judged).
 
 ### What a player does
 
@@ -608,8 +611,9 @@ arguments and scripting defines, result, build time, size) and the same facts in
 mixed processes of B-4 (`regression.mixed_plan`, the same file names). The candidate runs `baseline.json`'s `since`
 scenarios apart, as on CoreCLR: `-regressionExcept` leaves them out of its verify and mixed processes, and one more
 verify process runs them alone (`-regressionScenarios`, `verify-candidate-since.json`); `environment.json` records
-`since_defines` and `since_scenarios`. The selection is the CoreCLR host's code (`Harness/CaseSelection.cs`). Before
-it measures, a player refuses to report, exits with 3 and writes a `refused` file with its reasons, when:
+`since_defines` and `since_scenarios`. The selection is the CoreCLR host's code (`Harness/CaseSelection.cs`). An
+option that takes a value but is the last argument fails the launch with exit 1, so `-regressionExcept` without ids
+never runs the whole catalogue. Before it measures, a player refuses to report, exits with 3 and writes a `refused` file with its reasons, when:
 
 - the variant, the harness, the entry point or UniTask was compiled without optimization:
   `DebuggableAttribute.IsJITOptimizerDisabled`, failing closed when the attribute is missing (P-13);
@@ -645,7 +649,8 @@ python3 dotnet/benchmarks/Regression/tools/regression.py report /tmp/coreclr --p
 The first argument is the CoreCLR run of the same commit whose verify files hold the reference checksums. It must
 not be an A/A run, both of its roles must hold the same scenarios, and each checksum must have been stable;
 otherwise the run cannot be judged. The report has the phase 1 layout with the player's environment line (Unity version, backend, configuration and
-IL2CPP compiler configuration, code generation, stripping, GC mode, OS, CPU, runner, commits, passes), a table of
+IL2CPP compiler configuration, code generation, stripping, GC mode, OS, CPU, runner, commits and the candidate's
+`NOPE_SINCE_*` symbols, passes), a table of
 checksums and allocation, and the B-4 time table with each row's bound (10%, or a declared worst case's
 `player_bound`). Declared worst cases and cross-runtime trades in `baseline.json` are evaluated on the player
 whose name they use (`mono`, `il2cpp-release`, `il2cpp-master`, `unity7-coreclr`). `--tables` writes
