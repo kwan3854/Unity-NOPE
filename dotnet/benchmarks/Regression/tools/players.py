@@ -6,13 +6,17 @@
       exactly the files, defines and assembly metadata that MSBuild evaluates for its CoreCLR project
       (Variants/<Name>/NOPE.Regression.<Name>.csproj), so a variant is still one project file; the harness, the
       player's entry point (../Player/Runtime) and its Editor build script (../Player/Editor) join them. The baseline's
-      sources must be on disk first (regression.py fetch-baseline).
+      sources must be on disk first (regression.py fetch-baseline). MSBuild evaluates every variant with
+      NopeSinceDefines from baseline.json's `since` scenarios, as regression.py run builds them: the Candidate defines
+      the NOPE_SINCE_* symbols, the Baseline (the release) does not (Variants/Variant.targets, #189).
   players.py build --unity EDITOR --config CONFIG [--project DIR] [--builds DIR] [--variants ...] [--target macos]
       Builds one release player per variant on this machine (CI builds them with game-ci/unity-builder and the same
       Editor method). Logs go next to the players.
   players.py run --config CONFIG --builds DIR --out DIR [--passes 3] [--aa] [--quick] [--variants Baseline,Candidate]
       Starts the players in the documented orders: verify for each role, then B-4's mixed plan (the processes and
-      file names of regression.py run). A player that refuses to report (P-13) stops the run.
+      file names of regression.py run). The candidate runs baseline.json's `since` scenarios apart, as on CoreCLR: in
+      a verify process of their own (verify-candidate-since.json) and in no other process (#189). A player that refuses
+      to report (P-13) stops the run.
   players.py noise [TABLE.json...] [--samples results/players/samples.json] [--write results/players/noise-floor.json]
       The players' noise floor, per player configuration, from results/players/samples.json and the given tables of A/A
       runs or runs whose two variants have the same runtime (git diff of the commits; anything else is refused). With
@@ -96,6 +100,10 @@ HEAP_BLOCK = 8192
 PLAYER_MODES = ("verify", "mixed")
 PLAYER_MODE_STATES = ("pending", "done", "failed", "refused", "skipped")
 PROCESS_TIMEOUT_S = 900
+# The selection of a player process (Player/Runtime/PlayerMain.cs, Harness/CaseSelection.cs): only these scenarios, or
+# all but these (regression.py run passes the CoreCLR host's --scenarios and --except the same way).
+SCENARIOS_OPTION = "-regressionScenarios"
+EXCEPT_OPTION = "-regressionExcept"
 
 # NuGet packages of a variant's CoreCLR project and their Unity counterparts: (UPM package, the asmdef to reference).
 # A variant that needs another package (#86: CSharpFunctionalExtensions) adds it here; an unknown one fails the setup.
@@ -112,9 +120,10 @@ SDK_DEFINE = re.compile(r"^(TRACE|DEBUG|RELEASE|NET|NETSTANDARD|NETCOREAPP|NETFR
 
 # ---------------------------------------------------------------------------------------------------- setup
 
-def evaluate(project):
-    """What MSBuild compiles for project (Release): its Compile items, the defines it adds, its assembly metadata."""
-    cmd = ["dotnet", "msbuild", project, "-nologo", "-p:Configuration=Release",
+def evaluate(project, properties=()):
+    """What MSBuild compiles for project (Release, with the global properties given as "Name=Value"): its Compile items,
+    the defines it adds, its assembly metadata."""
+    cmd = ["dotnet", "msbuild", project, "-nologo", "-p:Configuration=Release"] + ["-p:" + p for p in properties] + [
            "-getProperty:AssemblyName", "-getProperty:DefineConstants", "-getProperty:LangVersion",
            "-getItem:Compile", "-getItem:AssemblyMetadata", "-getItem:PackageReference", "-getItem:ProjectReference"]
     r = subprocess.run(cmd, capture_output=True, text=True, cwd=rg.DOTNET,
@@ -169,6 +178,14 @@ def describe_project(project, data):
 
 def variant_project(variant):
     return os.path.join(rg.SUITE, "Variants", variant, "NOPE.Regression.{}.csproj".format(variant))
+
+
+def variant_properties(cfg):
+    """The global properties of the variants' evaluation: NopeSinceDefines, the NOPE_SINCE_* symbols of baseline.json's
+    `since` scenarios, as regression.py run passes them to the CoreCLR build. Only a variant with every unreleased API
+    (the Candidate) defines them (Variants/Variant.targets); the Baseline, the release, leaves those scenarios out."""
+    symbols = rg.since_symbols(cfg)
+    return ["NopeSinceDefines=" + " ".join(symbols)] if symbols else []
 
 
 def asmdef(name, references, define_constraints=(), editor=False, no_engine=False):
@@ -251,7 +268,8 @@ def setup(args):
     project = os.path.abspath(args.project)
     variants = [v for v in args.variants.split(",") if v]
     harness = evaluate(HARNESS_PROJECT)
-    units = [evaluate(variant_project(v)) for v in variants]
+    properties = variant_properties(rg.load_baseline())
+    units = [evaluate(variant_project(v), properties) for v in variants]
     for v, unit in zip(variants, units):
         if unit["name"] != "NOPE.Regression." + v:
             raise GateError("the project of {} builds {}, not NOPE.Regression.{}".format(v, unit["name"], v))
@@ -421,6 +439,9 @@ def run(args):
     log = os.path.join(out, "run.log")
     open(log, "w", encoding="utf-8").close()
     launcher = shlex.split(args.launcher) if args.launcher else []
+    # The scenarios the candidate runs apart, as regression.py run does (#182, #189); an A/A run has none, since the
+    # release lacks them.
+    apart = [] if args.aa else rg.since_scenarios(cfg)
     env = {
         "schema": 1,
         "kind": "player",
@@ -438,6 +459,10 @@ def run(args):
         "candidate_changes": rg.git("status", "--porcelain", "--", rg.RUNTIME_PATH, os.path.relpath(rg.SUITE, rg.REPO)) != "",
         "release": cfg["release"],
         "release_commit": cfg.get("commit"),
+        # The NOPE_SINCE_* symbols that players.py setup passes to the variants' evaluation (the Candidate defines them),
+        # and the `since` scenarios the candidate runs apart: in verify-candidate-since.json, and in no other process.
+        "since_defines": rg.since_symbols(cfg),
+        "since_scenarios": apart,
         "builds": facts,
         "refused": None,
         "durations_s": {},
@@ -471,14 +496,25 @@ def run(args):
         env["modes"][mode] = "done"
         save_environment()
 
+    def shared(role):
+        """The candidate leaves out the scenarios it runs apart; the baseline does not have them."""
+        return [EXCEPT_OPTION, ",".join(apart)] if role == "candidate" and apart else []
+
+    def verify():
+        seconds = sum(launch(role, "verify-{}.json".format(role), ["-regressionMode", "verify"] + shared(role))
+                      for role in rg.ROLES)
+        if apart:
+            seconds += launch("candidate", rg.VERIFY_SINCE,
+                              ["-regressionMode", "verify", SCENARIOS_OPTION, ",".join(apart)])
+        return seconds
+
     quick = ["-regressionQuick"] if args.quick else []
     save_environment()
-    phase("verify", lambda: sum(launch(role, "verify-{}.json".format(role), ["-regressionMode", "verify"])
-                                for role in rg.ROLES))
+    phase("verify", verify)
     phase("mixed", lambda: sum(
         launch(role, rg.mixed_name(p, order, vorder, role),
                ["-regressionMode", "mixed", "-regressionOrder", order, "-regressionVariantOrder", vorder,
-                "-regressionPass", str(p)] + quick)
+                "-regressionPass", str(p)] + shared(role) + quick)
         for p, order, vorder, role in rg.mixed_plan(args.passes)))
     print("durations (s): " + ", ".join("{} {:.0f}".format(k, v) for k, v in env["durations_s"].items()))
     return 0
@@ -536,6 +572,10 @@ def read_player_environment(run_dir):
         ("refused", lambda v: isinstance(v, str), "text"),
         ("durations_s", lambda v: isinstance(v, dict), "an object"),
         ("github", lambda v: isinstance(v, dict), "an object"),
+        # As in regression.py read_environment (#189).
+        ("since_defines", lambda v: isinstance(v, list) and all(rg.is_text(s) for s in v), "a list of compile symbols"),
+        ("since_scenarios", lambda v: isinstance(v, list) and all(rg.is_text(s) for s in v) and len(set(v)) == len(v),
+         "a list of scenario ids, each once"),
     )
     for key, test, what in optional:
         if env.get(key) is not None and not test(env[key]):
@@ -554,8 +594,14 @@ def read_player_environment(run_dir):
     return env
 
 
-def read_player_verify(run_dir, role):
-    name = "verify-{}.json".format(role)
+def read_player_verify(run_dir, role, env=None):
+    """A role's verify rows, read as regression.read_verify reads the CoreCLR host's: the candidate's `since` scenarios
+    come from their own process, verify-candidate-since.json, held to the same checks (its role, variant, source, runtime
+    and catalogue are verify-candidate.json's; it ran exactly the since_scenarios of environment.json), #189."""
+    return rg.read_verify(run_dir, role, env, read_file=lambda d, name: read_player_verify_file(d, name, role))
+
+
+def read_player_verify_file(run_dir, name, role):
     if not os.path.exists(os.path.join(run_dir, name)):
         raise GateError("the player run lacks {} (see run.log)".format(name))
     data = rg.read_result(run_dir, name, "verify")
@@ -624,9 +670,13 @@ def read_reference(run_dir):
                         "candidate".format(run_dir))
     verify = {role: rg.read_verify(run_dir, role, env) for role in rg.ROLES}
     ids = {role: [r["id"] for r in verify[role]["rows"]] for role in rg.ROLES}
-    if not ids["baseline"] or sorted(ids["baseline"]) != sorted(ids["candidate"]):
+    # The candidate's `since` scenarios, which it ran apart (#182), have the candidate's checksum only (#189).
+    apart = env.get("since_scenarios") or []
+    shared = [i for i in ids["candidate"] if i not in apart]
+    if not ids["baseline"] or sorted(ids["baseline"]) != sorted(shared):
         raise GateError("the CoreCLR reference run {} does not hold the same scenarios in both roles (baseline {}, "
-                        "candidate {})".format(run_dir, len(ids["baseline"]), len(ids["candidate"])))
+                        "candidate {}{})".format(run_dir, len(ids["baseline"]), len(shared),
+                                                 " and {} apart".format(", ".join(apart)) if apart else ""))
     unstable = sorted({r["id"] for role in rg.ROLES for r in verify[role]["rows"] if r["checksum_stable"] is not True})
     if unstable:
         raise GateError("the CoreCLR reference run {} returned two checksums for {}: its own checksums are not a "
@@ -726,24 +776,21 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
     expected = cfg["catalogue"]
     env = read_player_environment(run_dir)
     config = env["config"]
-    verify = {role: read_player_verify(run_dir, role) for role in rg.ROLES}
-    mixed = rg.read_mixed(run_dir, env, verify)
+    verify = {role: read_player_verify(run_dir, role, env) for role in rg.ROLES}
+    mixed = rg.read_mixed(run_dir, env, verify)  # the candidate's mixed processes leave out its `since` scenarios
     for m in mixed:
         check_runtime(m.get("runtime"), "a mixed file")
 
     blocking, notes, warnings = ["baseline.json: " + p for p in problems], [], []
-    # The players run no scenario apart: one of API newer than the release (`since`, #182) is not built into the
-    # candidate player yet (players.py setup passes no NopeSinceDefines), so a catalogue with one cannot be judged here.
-    later = rg.since_scenarios(cfg)
-    if later and not env["aa"]:
-        blocking.append("baseline.json has scenarios of API newer than its release ({}): the players do not build or run "
-                        "`since` scenarios yet (#189), so the candidate player cannot be judged on them".format(
-                            ", ".join(later)))
+    # As on CoreCLR (#182, #189): the role that runs the release (the Baseline variant) leaves out the scenarios of API
+    # newer than the release (`since`); the candidate runs them apart, in verify-candidate-since.json, after the others.
+    runs_release = {role: verify[role]["variant"] == "Baseline" for role in rg.ROLES}
+    apart = env.get("since_scenarios") or []
     for role in rg.ROLES:
-        # The role that runs the release (the Baseline variant) leaves out the `since` scenarios, as on CoreCLR.
-        blocking += rg.catalogue_problems(expected, verify[role]["rows"], role,
-                                          release=verify[role]["variant"] == "Baseline",
+        blocking += rg.catalogue_problems(expected, verify[role]["rows"], role, release=runs_release[role],
+                                          apart=apart if role == "candidate" else (),
                                           registered=verify[role]["catalogue"])
+    blocking += rg.apart_problems(env, verify, cfg)
     blocking += ["{} player: {}".format(config, p) for p in
                  runtime_problems(env, [("verify-" + r + ".json", verify[r]) for r in rg.ROLES]
                                   + [("mixed file", m) for m in mixed])]
@@ -773,34 +820,48 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
     scenarios = []
     for sid in expected:
         base, cand = rows["baseline"].get(sid), rows["candidate"].get(sid)
-        if base is None or cand is None:
+        since = expected[sid].get("since")
+        # Candidate only: a scenario of API newer than the release, which the baseline role leaves out (#182, #189).
+        candidate_only = base is None and cand is not None and since is not None and runs_release["baseline"]
+        if since is not None and runs_release["candidate"]:
+            notes.append("{}: not run; it needs API that arrives with {} (`since`), and both roles ran {}".format(
+                sid, since, cfg.get("release")))
+        if cand is None or (base is None and not candidate_only):
             continue
-        s = {"id": sid, "name": cand["name"], "kind": cand["kind"], "ops": cand["ops"], "zero_allocation": cand["zero_allocation"]}
+        judged = [("candidate", cand)] if candidate_only else [("baseline", base), ("candidate", cand)]
+        s = {"id": sid, "name": cand["name"], "kind": cand["kind"], "ops": cand["ops"], "zero_allocation": cand["zero_allocation"],
+             "ran_in": [role for role, _ in judged]}
+        if since is not None:
+            s["since"] = since
         want = reference["checksums"].get(sid)
-        seen = {base["checksum"], cand["checksum"]} | mixed_sums.get(sid, set())
-        ok = want is not None and seen == {want} and base["checksum_stable"] and cand["checksum_stable"]
-        s["checksum"] = {"coreclr": want, "baseline": base["checksum"], "candidate": cand["checksum"], "ok": ok}
+        seen = {r["checksum"] for _, r in judged} | mixed_sums.get(sid, set())
+        stable = all(r["checksum_stable"] for _, r in judged)
+        ok = want is not None and seen == {want} and stable
+        s["checksum"] = {"coreclr": want, "baseline": base["checksum"] if base else None, "candidate": cand["checksum"],
+                         "ok": ok}
         if want is None:
             blocking.append("{}: the CoreCLR reference run has no checksum for it".format(sid))
         elif not ok:
-            blocking.append("{}: checksum mismatch in the {} player (CoreCLR {}, the player's values {}{})".format(
-                sid, config, want, sorted(seen),
-                "" if base["checksum_stable"] and cand["checksum_stable"] else "; a variant returned two values"))
+            blocking.append("{}: checksum mismatch in the {} player (CoreCLR {}, the player's values {}{}{})".format(
+                sid, config, want, sorted(seen), "" if stable else "; a variant returned two values",
+                "; it runs in the candidate only (`since`)" if candidate_only else ""))
 
-        alloc = {"baseline": allocation(base), "candidate": allocation(cand)}
+        # A scenario that runs in the candidate only has no release figure to compare with (advisory anyway, B-6).
+        alloc = {"baseline": allocation(base) if base else None, "candidate": allocation(cand)}
         s["allocation"] = alloc
         if cand["zero_allocation"] is not False:
-            for role in rg.ROLES:
+            for role, _ in judged:
                 if alloc[role]["verdict"] != "0 B":
                     notes.append("{}: zero-allocation on CoreCLR{}, but the {} player saw {} in the {} role (B-6, advisory)"
                                  .format(sid, zero_where(cand["zero_allocation"]), config, alloc_text(alloc[role]), role))
-        elif alloc["candidate"]["verdict"] != "0 B" and alloc["baseline"]["verdict"] == "0 B":
-            notes.append("{}: the candidate allocates in the {} player ({}), {} did not (B-6, advisory)".format(
-                sid, config, alloc_text(alloc["candidate"]), cfg.get("release")))
-        elif more_collections(alloc["baseline"]["collections"], alloc["candidate"]["collections"]):
-            notes.append("{}: {} collections in the candidate against {} in {} over the same calls in the {} player "
-                         "(B-6, advisory)".format(sid, alloc["candidate"]["collections"], alloc["baseline"]["collections"],
-                                                  cfg.get("release"), config))
+        elif not candidate_only:
+            if alloc["candidate"]["verdict"] != "0 B" and alloc["baseline"]["verdict"] == "0 B":
+                notes.append("{}: the candidate allocates in the {} player ({}), {} did not (B-6, advisory)".format(
+                    sid, config, alloc_text(alloc["candidate"]), cfg.get("release")))
+            elif more_collections(alloc["baseline"]["collections"], alloc["candidate"]["collections"]):
+                notes.append("{}: {} collections in the candidate against {} in {} over the same calls in the {} player "
+                             "(B-6, advisory)".format(sid, alloc["candidate"]["collections"],
+                                                      alloc["baseline"]["collections"], cfg.get("release"), config))
 
         if sid in cells:
             stat = rg.b4(cells[sid])
@@ -938,14 +999,22 @@ def markdown(a, floor_entry=None):
     w("Checksums must equal the CoreCLR run's (blocking). Allocation is advisory (B-6): collections and heap growth over "
       "256,000 operations after a full collection; heap growth comes in blocks, so up to {} B counts as 0.".format(HEAP_BLOCK))
     w("")
+    only = [s for s in a["scenarios"] if s.get("ran_in") == ["candidate"]]
+    if only:
+        w("Ran in the candidate only, since {} lacks their API (baseline.json `since`; judged on their checksum against "
+          "the CoreCLR candidate's, in a verify process of their own and timed in no process, so that every other "
+          "scenario follows the same scenarios in both roles): {}.".format(a["release"], ", ".join(
+              "{} (API of {})".format(s["id"], s["since"]) for s in only)))
+        w("")
     w("| Scenario | | Checksum | Zero-alloc (CoreCLR) | {} | Candidate |".format(a["release"]))
     w("|---|---|---|:---:|---:|---:|")
     for s in a["scenarios"]:
         c = s["checksum"]
+        base = s["allocation"]["baseline"]
         w("| {} | {} | {} | {} | {} | {} |".format(
             s["id"], s["name"], ("= CoreCLR " + str(c["coreclr"])) if c["ok"] else "**mismatch**",
             "yes" + zero_where(s["zero_allocation"]) if s["zero_allocation"] is not False else "",
-            alloc_text(s["allocation"]["baseline"]),
+            alloc_text(base) if base else "— (not in it)",
             alloc_text(s["allocation"]["candidate"])))
     w("")
     gate = a["thresholds"]

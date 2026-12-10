@@ -904,10 +904,12 @@ def read_catalogue(data, name, row_keys):
     return registered
 
 
-def read_verify(run_dir, role, env=None):
+def read_verify(run_dir, role, env=None, read_file=None):
     """A role's verify rows. The candidate's scenarios that it runs apart (since_scenarios) come from their own
-    process, VERIFY_SINCE, and follow the shared ones."""
-    data = read_verify_file(run_dir, "verify-{}.json".format(role))
+    process, VERIFY_SINCE, and follow the shared ones. read_file(run_dir, name) reads and checks one verify file
+    (read_verify_file; the players' report passes its own, #189), so both reports hold that process to the same rules."""
+    read_file = read_file or read_verify_file
+    data = read_file(run_dir, "verify-{}.json".format(role))
     apart = (env or {}).get("since_scenarios") or []
     if role != "candidate":
         return data
@@ -915,7 +917,7 @@ def read_verify(run_dir, role, env=None):
         if os.path.exists(os.path.join(run_dir, VERIFY_SINCE)):
             raise GateError("{}: environment.json says the candidate ran no scenario apart".format(VERIFY_SINCE))
         return data
-    since = read_verify_file(run_dir, VERIFY_SINCE)
+    since = read_file(run_dir, VERIFY_SINCE)
     for key in ("role", "variant", "source", "runtime", "catalogue"):
         if since.get(key) != data.get(key):
             raise GateError("{}: '{}' is {}, but verify-candidate.json's is {}: both are the candidate's".format(
@@ -1034,7 +1036,8 @@ def catalogue_problems(expected, rows, role, release=False, apart=(), registered
                             " (they need {}, which Variants/Variant.targets defines)".format(", ".join(needs)) if needs
                             else "",
                             " (API newer than the release: they need {}, which `regression.py run` defines for the "
-                            "Candidate variant from baseline.json's `since`)".format(", ".join(since)) if since else ""))
+                            "Candidate variant from baseline.json's `since`, and `players.py setup` for the Candidate "
+                            "player)".format(", ".join(since)) if since else ""))
     early = [i for i in dict.fromkeys(ids) if i in later]
     if early:
         problems.append("the {} variant ran {}, which baseline.json says {} with a later release (`since`): a scenario "
@@ -1064,6 +1067,20 @@ def catalogue_problems(expected, rows, role, release=False, apart=(), registered
                 problems.append("{}: '{}' is {} in the {} variant, but baseline.json's catalogue says {}".format(
                     sid, key, json.dumps(r[key]), role, json.dumps(e[key])))
     return problems
+
+
+def apart_problems(env, verify, cfg):
+    """A run whose candidate did not run baseline.json's `since` scenarios apart (since_scenarios): each in a verify
+    process of its own and in no mixed process, or the shared scenarios' history differs between the roles (#182). A
+    candidate that runs the release (an A/A run) runs none of them. The CoreCLR report and the players' (#189) apply it."""
+    apart = env.get("since_scenarios") or []
+    want = [] if verify["candidate"]["variant"] == "Baseline" else since_scenarios(cfg)
+    if apart == want:
+        return []
+    return ["the candidate ran {} apart from the shared scenarios, but baseline.json's scenarios that only the candidate "
+            "runs are {}: each runs in a verify process of its own and in no mixed process, so that every other scenario "
+            "follows the same scenarios in both roles (run the suite again with this script's run command)".format(
+                ", ".join(apart) or "nothing", ", ".join(want) or "none")]
 
 
 def run_problems(env, verify, cfg, event, mixed=(), pgo=True):
@@ -1137,13 +1154,7 @@ def analyse(run_dir, cfg, event=None):
                                        apart=apart if role == "candidate" else (),
                                        registered=verify[role]["catalogue"])
     # Run apart, or the shared scenarios' history differs between the roles (since_scenarios).
-    want_apart = [] if runs_release["candidate"] else since_scenarios(cfg)
-    if apart != want_apart:
-        blocking.append("the candidate ran {} apart from the shared scenarios, but baseline.json's scenarios that only "
-                        "the candidate runs are {}: each runs in a verify process of its own and in no mixed process, "
-                        "so that every other scenario follows the same scenarios in both roles (run the suite again "
-                        "with this script's run command)".format(", ".join(apart) or "nothing",
-                                                                   ", ".join(want_apart) or "none"))
+    blocking += apart_problems(env, verify, cfg)
     blocking += run_problems(env, verify, cfg, event, mixed)
     if isolated_warning:
         warnings.append(isolated_warning)

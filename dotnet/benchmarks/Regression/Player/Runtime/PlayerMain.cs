@@ -3,8 +3,15 @@
 // variant, and tools/players.py starts the players in the documented orders (B-4) and reads what they write.
 //
 //   <player> -batchmode -nographics -logFile <log> -regressionMode verify -regressionRole <role> -regressionOut <file>
+//            [-regressionScenarios IDS | -regressionExcept IDS]
 //   <player> -batchmode -nographics -logFile <log> -regressionMode mixed  -regressionRole <role> -regressionOut <file>
 //            -regressionOrder catalogue|reversed -regressionVariantOrder <order> -regressionPass <n> [-regressionQuick]
+//            [-regressionScenarios IDS | -regressionExcept IDS]
+//
+// -regressionScenarios runs only the scenarios IDS names, -regressionExcept all but those (a comma-separated list of ids
+// the variant has; Harness/CaseSelection.cs, which the CoreCLR host's --scenarios and --except use too). tools/players.py
+// runs the scenarios that only the candidate has (baseline.json `since`, #182) apart, as tools/regression.py does on
+// CoreCLR: in a verify process of their own (-regressionScenarios), and in no other process (-regressionExcept, #189).
 //
 // A launch without -regressionMode does nothing. Every launch measures one variant, the one the player was built with
 // (a player holds exactly one), and writes one file in the raw format of the CoreCLR host (Harness/RawResult.cs).
@@ -25,6 +32,11 @@ namespace NOPE.Regression.Player
     public static class PlayerMain
     {
         public const int ExitRefused = 3;
+
+        /// <summary>The selection of a verify or mixed process (tools/players.py passes them; Harness/CaseSelection.cs).</summary>
+        public const string ScenariosOption = "-regressionScenarios";
+
+        public const string ExceptOption = "-regressionExcept";
 
         /// <summary>The assembly that holds UniTask, whose code A1 to A4 run.</summary>
         private const string UniTaskAssembly = "UniTask";
@@ -108,7 +120,7 @@ namespace NOPE.Regression.Player
             switch (mode)
             {
                 case "verify":
-                    Save(output, Verify(variant, role, Runtime));
+                    Save(output, Verify(variant, role, Selection(variant, args), Runtime));
                     return 0;
                 case "mixed":
                     Save(output, Mixed(variant, role, args, Runtime));
@@ -124,9 +136,8 @@ namespace NOPE.Regression.Player
         private const int AllocOps = 256000;
         private const int AllocOpsExceptional = 6400;
 
-        private static string Verify(Variant variant, string role, Action<JsonWriter> runtime)
+        private static string Verify(Variant variant, string role, List<ScenarioCase> cases, Action<JsonWriter> runtime)
         {
-            var cases = variant.Cases;
             var checksums = new int[cases.Count];
             for (var i = 0; i < cases.Count; i++)
             {
@@ -138,7 +149,9 @@ namespace NOPE.Regression.Player
 
             var w = RawResult.Begin("verify", runtime);
             RawResult.Describe(w, role, variant);
-            RawResult.Catalogue(w, variant); // the variant's whole catalogue, as the CoreCLR host writes it (#186)
+            // The variant's whole catalogue, whatever the selection ran, as the CoreCLR host writes it (#186): the report
+            // compares it with baseline.json's, which also places the scenarios that run apart (`since`).
+            RawResult.Catalogue(w, variant);
             w.Value("allocation", "collection count and heap growth (GC.GetTotalMemory) over a fixed number of operations (B-6)");
             w.BeginArray("rows");
             for (var i = 0; i < cases.Count; i++)
@@ -204,7 +217,7 @@ namespace NOPE.Regression.Player
         {
             var order = Required(args, "-regressionOrder");
             var cases = new List<ScenarioCase>();
-            foreach (var c in variant.Cases)
+            foreach (var c in Selection(variant, args))
             {
                 if (c.Kind != ScenarioKind.Exceptional) cases.Add(c);
             }
@@ -232,6 +245,11 @@ namespace NOPE.Regression.Player
         }
 
         // ---- helpers
+
+        private static List<ScenarioCase> Selection(Variant variant, string[] args)
+        {
+            return CaseSelection.Of(variant, Arg(args, ScenariosOption), Arg(args, ExceptOption), ScenariosOption, ExceptOption);
+        }
 
         private static Assembly Find(string name)
         {
