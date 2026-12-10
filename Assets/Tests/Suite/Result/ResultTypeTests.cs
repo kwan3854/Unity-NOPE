@@ -371,6 +371,16 @@ namespace NOPE.Tests.Suite.Results
         }
 
         [Test]
+        public void Unit_Equals_OfTheDefaultLiteral_IsFalse_BecauseTheLiteralBecomesANullObject()
+        {
+            // Equals(object) is the only Equals that takes one argument, so the literal default is a null object.
+            // A public Equals(Unit) would bind this call to itself and return true, so #102 implements
+            // IEquatable<Unit>.Equals explicitly instead.
+            Assert.That(Unit.Value.Equals(default), Is.False, "Unit.Value.Equals(default)");
+            Assert.That(default(Unit).Equals(default), Is.False, "default(Unit).Equals(default)");
+        }
+
+        [Test]
         public void Unit_GetHashCode_IsOneValueForEveryUnit_BoxedOrNot_AndForEveryCall()
         {
             var hash = Unit.Value.GetHashCode();
