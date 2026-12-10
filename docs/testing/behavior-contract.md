@@ -24,7 +24,7 @@ The `sync ≡ async` matrix described in [test-architecture.md](test-architectur
 | canceled | The call returns a task; awaiting the task throws `OperationCanceledException` |
 | completes synchronously | The returned task is already completed when the call returns |
 
-Public surface: 88 members without defines (84 until #102 gave `Unit` four equality members), plus 122 members per flavor (59 on `Result`, 63 on `Maybe`). The 122 signatures of the two flavors are identical after replacing the task type; only parameter names differ (see §9). The Unity adapters (#147, §12) add 12 members without a flavor define (`NopeError` 9, `NopeJson` 2, `ToResult`) and 3 per flavor, plus the enum `NopeErrorKind`.
+Public surface: 93 members without defines (84 until #102 gave `Unit` four equality members; 88 until #90 gave `Result`, `Maybe` and `Unit` a `ToString()` and `Result` and `Maybe` a `Deconstruct`), plus 122 members per flavor (59 on `Result`, 63 on `Maybe`). The 122 signatures of the two flavors are identical after replacing the task type; only parameter names differ (see §9). The Unity adapters (#147, §12) add 12 members without a flavor define (`NopeError` 9, `NopeJson` 2, `ToResult`) and 3 per flavor, plus the enum `NopeErrorKind`.
 
 ## 2. Types
 
@@ -41,7 +41,9 @@ Public surface: 88 members without defines (84 until #102 gave `Unit` four equal
 | `Equals(Result)`, `==`, `!=` | Equal when both are in the same state and the payloads are equal by `EqualityComparer<T>.Default` (so arrays compare by reference). `Success(x)` never equals `Failure(x)`. |
 | `Equals(object)` | `true` only for a boxed `Result<T,E>` of the same closed type that is equal. |
 | `GetHashCode()` | The hash code of the payload of the current state; `0` for a `null` payload. `Success(x)` and `Failure(x)` have the same hash code and are not equal. |
-| `ToString()` | Not overridden (prints the type name). |
+| `Deconstruct(out isSuccess, out value, out error)` | The state, the value and the error; the absent side is `default` (the value of a failure, the error of a success). Never throws. `var (isSuccess, value, error) = result;` and positional patterns (`case (true, var value, _):`, `result is (false, _, var error)`) compile at C# 9; a `switch` expression over `(true, …)` and `(false, …)` is exhaustive. One shape only (#90): a second method with three `out` parameters would make every deconstruction ambiguous. An instance method, so it needs no `using`, and it takes precedence over an extension `Deconstruct` of a user's own with three `out` parameters: such a call binds to this one from 1.7.0 on. |
+| `ToString()` | `Success(value)` or `Failure(error)`: only the payload of the current state, as `null` for a null reference (also a `Nullable<T>` without a value), by `ToString(null, CultureInfo.InvariantCulture)` for an `IFormattable`, otherwise by its own `ToString()`, which prints nothing when it returns `null`. No quotes: `Success("")` prints `Success()`. `default` prints `Failure(null)` for a reference-type error and `Failure(0)` for `int`. An exception of the payload's `ToString()` passes through unchanged. Allocates the text, and a box for a value-type payload. Until 1.6.0 it was not overridden and printed the type name, in another format on CoreCLR than on Mono and IL2CPP (#90). |
+| `[DebuggerDisplay]` | `{ToString(),nq}`: a debugger shows the text of `ToString()` without quotes. No effect at run time. |
 
 ### `Maybe<T>` (readonly struct)
 
@@ -54,7 +56,9 @@ Public surface: 88 members without defines (84 until #102 gave `Unit` four equal
 | `Value` | The value; on `None` throws `InvalidOperationException("No value in Maybe.")`. |
 | `Equals(Maybe)`, `==`, `!=` | Two `None` are equal; a value equals a value when `EqualityComparer<T>.Default` says so; a value never equals `None`. |
 | `GetHashCode()` | The hash code of the value; `0` for `None` (so `From(0)` and `None` collide and are not equal). |
-| `ToString()` | Not overridden. |
+| `Deconstruct(out hasValue, out value)` | The state and the value; the value of `None` is `default`. Never throws. `var (hasValue, value) = maybe;` and `maybe is (true, var value)` compile at C# 9. An instance method, as in `Result` (#90): it takes precedence over an extension `Deconstruct` of a user's own with two `out` parameters. |
+| `ToString()` | `Some(value)` or `None`, the value printed as in `Result`. `default` prints `None`; `From("None")` prints `Some(None)`, so a value is never mistaken for `None`. An exception of the value's `ToString()` passes through unchanged. Until 1.6.0 not overridden (#90). |
+| `[DebuggerDisplay]` | `{ToString(),nq}`, as in `Result`. |
 
 ### `Unit` (readonly struct, `IEquatable<Unit>`)
 
@@ -67,13 +71,15 @@ An empty struct: no instance field, one static field `Unit.Value` (`default`). U
 | `IEquatable<Unit>.Equals(Unit)` | `true`. Implemented **explicitly**, so it is not a public member and `unit.Equals(x)` never binds to it (below). |
 | `Equals(object)` | `true` for a boxed `Unit` (also a `Unit?` with a value); `false` for `null`, a `Unit?` without a value and anything that is not a `Unit`. The same answers as `ValueType.Equals`, which it was until 1.6.0. `unit.Equals(default)` is `false`: the literal is a `null` object. |
 | `GetHashCode()` | `0`, so `Result<Unit, E>.Success(Unit.Value)` and `Maybe<Unit>.From(Unit.Value)` hash to `0` as well, and none of them boxes. Until 1.6.0 it was `ValueType.GetHashCode()`: one non-zero value per process that differed between runtimes and runs, and it boxed the `Unit` (24 B on CoreCLR). `GetHashCode` promises nothing across processes or versions; the maintainer accepted the change on #102 ([sign-off](https://github.com/kwan3854/Unity-NOPE/issues/102#issuecomment-7586228657)). |
-| `ToString()` | Not overridden: `NOPE.Runtime.Core.Unit` on every runtime (#90). |
+| `ToString()` | `()` (#90), so `Result<Unit, E>.Success(Unit.Value)` prints `Success(())`. Allocates nothing. Until 1.6.0 it was not overridden and printed `NOPE.Runtime.Core.Unit` on every runtime. `[DebuggerDisplay("()")]`. |
 | `EqualityComparer<Unit>.Default` | `GenericEqualityComparer<Unit>` on CoreCLR, Mono and IL2CPP, the comparer of `int`; until 1.6.0 `ObjectEqualityComparer<Unit>`, which boxes. So `Equals`, `==`, `!=` and `GetHashCode` of `Result<Unit, E>` and `Maybe<Unit>` allocate nothing. |
 | Size and layout | 1 byte, sequential, not `[Serializable]`, no instance field to serialize. `readonly` changed neither the size nor how a `Unit` is passed, nor the size of a `Result` or `Maybe` that holds one. |
 
 **A deliberate departure from the sketch in #102.** The issue proposed a public `Equals(Unit)`. With it, a call compiled again would bind differently and answer differently: `unit.Equals(default)` and `unit.Equals(new())` would pick `Equals(Unit)` and return `true`, where 1.6.0 binds them to `Equals(object)` with a `null` or a new `object` and returns `false`. A 1.x member must not make an existing call rebind silently, so `IEquatable<Unit>.Equals` is explicit: every call that compiled against 1.6.0 binds as before and gets the same answer, and the comparer, which calls through the interface, still does not box.
 
 What compiles now that did not: `unit == x` and `unit != x` (in 1.6.0 error CS0019); `unit == null` compiles and is always `false` (`unit != null` always `true`). The compiler warns with CS8073, a warning of warning wave 5, only at warning level 5 or higher; the .NET SDK projects of this repository compile at 8 (`net8.0`) and 9 (`net9.0`) and get it, while Unity compiles at csc's default level 4 unless a `csc.rsp` raises it, and gives no warning. It is not CS0472, the warning of `int == null`, so suppressing CS0472 does not silence it. Generic code constrained to `IEquatable<T>` accepts `Unit`; where an overload without the constraint took a `Unit` before, the compiler may now pick the constrained one, and both say that two `Unit`s are equal. No member of NOPE has such a constraint, so no call of NOPE's API binds differently, in either flavor or with both defines (#167).
+
+`ToString()`, `[DebuggerDisplay]` and `Deconstruct` of the three types are verified by [`Suite/Result/DisplayTests.cs`](../../Assets/Tests/Suite/Result/DisplayTests.cs); its Unity-only `DebugLog_PrintsTheText` checks what `Debug.Log` prints in the editor and in the players.
 
 Verified by the `Unit_*` tests of [`Suite/Result/ResultTypeTests.cs`](../../Assets/Tests/Suite/Result/ResultTypeTests.cs) (the comparer probe runs on .NET and in every Unity job), the sizes in [`ResultLayoutTests.cs`](../../Assets/Tests/Suite/Result/ResultLayoutTests.cs) (`Unsafe.SizeOf` on .NET, `UnsafeUtility.SizeOf` on Mono and IL2CPP), and the allocation suite (`Unit.*`, and the `Result<Unit, E>` and `Maybe<Unit>` paths of `Equals`, `GetHashCode`, `==` and `!=`).
 

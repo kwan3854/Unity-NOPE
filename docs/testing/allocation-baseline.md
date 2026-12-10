@@ -85,10 +85,12 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Synchronous API
 
-88 members, 199 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
+93 members, 208 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `Maybe<T>.Deconstruct(out bool, out T)` | value | 0 | 0 | – | – | – | – | |
+| `Maybe<T>.Deconstruct(out bool, out T)` | none | 0 | 0 | – | – | – | – | |
 | `Maybe<T>.Equals(Maybe<T>)` | value and value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(Maybe<T>)` | value and none | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(Maybe<T>)` | none and none | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -112,6 +114,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Maybe<T>.HasValue` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.HasValue` | none | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.None` | read | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Maybe<T>.ToString()` | value | 64 | 64 | – | – | – | – | the text it returns, and the box of the value-type payload |
+| `Maybe<T>.ToString()` | none | 0 | 0 | – | – | – | – | |
 | `Maybe<T>.Value` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Value` | none | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -215,6 +219,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.SuccessIf(Func<bool>, T, E)` | false | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.SuccessIf(bool, T, E)` | true | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.SuccessIf(bool, T, E)` | false | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Result<T, E>.Deconstruct(out bool, out T, out E)` | success | 0 | 0 | – | – | – | – | |
+| `Result<T, E>.Deconstruct(out bool, out T, out E)` | failure | 0 | 0 | – | – | – | – | |
 | `Result<T, E>.Equals(Result<T, E>)` | success and success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Equals(Result<T, E>)` | failure and failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Equals(Result<T, E>)` | success and failure | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -234,6 +240,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result<T, E>.IsSuccess` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.IsSuccess` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Success(T)` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Result<T, E>.ToString()` | success | 72 | 72 | – | – | – | – | the text it returns, and the box of the value-type payload |
+| `Result<T, E>.ToString()` | failure | 48 | 48 | – | – | – | – | the text it returns |
 | `Result<T, E>.Value` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Value` | failure | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `Result<T, E>.op_Equality(Result<T, E>, Result<T, E>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -285,6 +293,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Unit.Equals(object)` | another type | 0 | 0 | – | – | – | – | |
 | `Unit.Equals(object)` | null | 0 | 0 | – | – | – | – | |
 | `Unit.GetHashCode()` | a Unit | 0 | 0 | – | – | – | – | |
+| `Unit.ToString()` | a Unit | 0 | 0 | – | – | – | – | |
 | `Unit.Value` | read | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Unit.op_Equality(Unit, Unit)` | two Units | 0 | 0 | – | – | – | – | |
 | `Unit.op_Inequality(Unit, Unit)` | two Units | 0 | 0 | – | – | – | – | |

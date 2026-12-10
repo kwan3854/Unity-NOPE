@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 namespace NOPE.Runtime.Core.Result
@@ -8,6 +9,7 @@ namespace NOPE.Runtime.Core.Result
     /// Represents the outcome of an operation that can either succeed (with a value T)
     /// or fail (with an error E).
     /// </summary>
+    [DebuggerDisplay("{ToString(),nq}")]
     public readonly struct Result<T, E> : IEquatable<Result<T, E>>
     {
         // Declared value, state, error: Mono and IL2CPP lay a struct out in declaration order, and the bool then
@@ -129,6 +131,30 @@ namespace NOPE.Runtime.Core.Result
         public static bool operator !=(Result<T, E> left, Result<T, E> right)
         {
             return !left.Equals(right);
+        }
+
+        /// <summary>
+        /// Splits the result into its state, its value and its error, for deconstruction and positional patterns:
+        /// <c>var (isSuccess, value, error) = result;</c> or <c>case (false, _, var error):</c>. Never throws; the side
+        /// that is absent is <c>default</c>.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Deconstruct(out bool isSuccess, out T value, out E error)
+        {
+            isSuccess = IsSuccess;
+            value = _value;
+            error = _error;
+        }
+
+        /// <summary>
+        /// <c>Success(value)</c> or <c>Failure(error)</c>: <c>null</c> for a null payload, an
+        /// <see cref="IFormattable"/> payload in the invariant culture, any other by its own <c>ToString()</c>, no quotes.
+        /// <c>default</c> is a failure and prints <c>Failure(null)</c> for a reference-type error. An exception of the
+        /// payload's <c>ToString()</c> passes through.
+        /// </summary>
+        public override string ToString()
+        {
+            return IsSuccess ? Display.Success(_value) : Display.Failure(_error);
         }
     }
 }

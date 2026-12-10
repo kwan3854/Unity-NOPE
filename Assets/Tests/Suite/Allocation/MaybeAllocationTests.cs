@@ -62,7 +62,13 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)")
                     .Zero("equal", () => Keep(None != OtherNone))
                     .Zero("different", () => Keep(Some != None))
-                    .Zero("Maybe<Unit>, equal", () => Keep(UnitSome != UnitSomeAgain)));
+                    .Zero("Maybe<Unit>, equal", () => Keep(UnitSome != UnitSomeAgain)),
+                Member("Maybe<T>.Deconstruct(out bool, out T)")
+                    .Zero("value", () => { var (hasValue, value) = Some; Keep(hasValue); Keep(value); })
+                    .Zero("none", () => { var (hasValue, value) = None; Keep(hasValue); Keep(value); }),
+                Member("Maybe<T>.ToString()")
+                    .Bytes(64, "value", () => Keep(Some.ToString())).Note(PrintedBoxedText)
+                    .Zero("none", () => Keep(None.ToString())));
         }
 
         [Test]
