@@ -651,8 +651,11 @@ measurements (after 16 warm-up frames and a full collection, across the sliced f
 pause and rounds with each round's time summed over its slices, never over the frames between them. UniTask returns
 its pooled runners at the end of a frame (positioning.md 8.2, trap 2), so a UniTask scenario run in one frame on IL2CPP
 measures a pool that never refills; #202 records what A2 and A3 show in each mode. The raw files and
-`environment.json` record `frame_slice_ops`, and the report says when a run used it and refuses a run whose processes
-did not all run the same way. The head-to-head players always run frame-sliced. A Linux player that runs frames
+`environment.json` record `frame_slice_ops` (`null` in the tight loop). The report blocks a run any of whose processes
+did not run the mode `environment.json` records, the candidate's `since` process (`verify-candidate-since.json`)
+included, and notes a frame-sliced run; its tables carry `frame_slice_ops` only then, and `noise` refuses such a table,
+as the noise floor and its samples are the nightly's tight loop until the nightly switches modes (#202). The
+head-to-head players always run frame-sliced. A Linux player that runs frames
 needs an X display, even with `-nographics`: without one both head-to-head players crashed in their first frame
 (SIGSEGV, run 48651046428), so a frame-sliced run on Linux goes under `xvfb-run` (`run --launcher "xvfb-run
 --auto-servernum"`). The default mode quits before the first frame and needs none.

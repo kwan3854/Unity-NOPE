@@ -112,7 +112,7 @@ namespace NOPE.Regression.Player
                 {
                     var other = Load(name, out var why);
                     if (other == null) refusals.Add("the variant " + variantName + " measures " + name + ", which this player cannot load: " + why);
-                    else measured.Add(other);
+                    else if (!measured.Contains(other)) measured.Add(other);
                 }
             }
 

@@ -241,7 +241,9 @@ namespace NOPE.Regression.Player
             {
                 var spin = Checked(cases[i], checksums[i], perSlice[i], settings.WarmupMs / 2, timed);
                 while (spin.MoveNext()) yield return spin.Current;
-                slicesPerRound[i] = Math.Max(1, (int)(settings.RoundTargetMs / (timed[1] / timed[0])));
+                // timed[1] can be 0 on a coarse clock: one slice per round then, not a division by zero.
+                var sliceMs = timed[1] / timed[0];
+                slicesPerRound[i] = sliceMs > 0 ? Math.Max(1, (int)Math.Min(int.MaxValue, settings.RoundTargetMs / sliceMs)) : 1;
             }
 
             pause = Pause(settings.PauseMs);

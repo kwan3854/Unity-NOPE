@@ -111,6 +111,8 @@ REPRODUCED = "reproduced"
 MOVED = "moved"
 SIDE = "side"
 WITHHELD = "withheld"
+# A player ratio withheld whatever its statistics say, until a later run explains the rows (players' HELD_FAMILIES).
+HELD = "withheld until explained"
 NOT_REPRODUCED = {MOVED: "moved more than 10%", SIDE: "on the other side of 1", WITHHELD: "withheld in run 2"}
 TASK_TYPES = {"sync": "", "unitask": "UniTask", "task": "Task", "valuetask": "ValueTask"}
 RUN1, RUN2, UNUSED = "run1", "run2", "not used"  # the roles of the runs dispatched on a published commit
@@ -936,6 +938,8 @@ def fmt_ratio(entry, rep=None, extra=""):
         return "{} ({}; {})".format(WITHIN_TWINS, fmt_x(entry["ratio"]), twins)
     if entry["status"] == DISAGREE:
         return "{}: raw {}; {}".format(DISAGREE, fmt_x(entry["ratio"]), twins)
+    if entry["status"] == HELD:
+        return "{}: raw {}{}".format(HELD, fmt_x(entry["ratio"]), "; " + twins if twins else "")
     if twins:
         return "{}: raw {}; {}".format(withheld_reason(entry), fmt_x(entry["ratio"]), twins)
     return MARKED
@@ -1094,8 +1098,17 @@ def confirmed(entry, rep):
     return entry is not None and entry["status"] == PUBLISHED and (rep or {}).get("status") == REPRODUCED
 
 
+def require_coreclr(tables, where):
+    """compare and publish read the CoreCLR runs' tables. A player run's tables (players-report) have no framework, and
+    no players publish step applies reproduction to them yet (#86 phase 2)."""
+    if not isinstance(tables, dict) or tables.get("runtime") == "player" or "framework" not in tables:
+        raise GateError("{} is not a CoreCLR run's tables (report --tables): a player run's tables (players-report) are "
+                        "one run, not reproduced, and no step compares or publishes them yet".format(where))
+    return tables
+
+
 def compare(args):
-    a, b = load(args.a), load(args.b)
+    a, b = require_coreclr(load(args.a), args.a), require_coreclr(load(args.b), args.b)
     rep = reproduction(a, b)
     counts = {k: sum(1 for v in rep.values() if v["status"] == k) for k in (REPRODUCED, MOVED, SIDE, WITHHELD)}
     lines = ["{} of {} published ratios reproduce (published again, on the same side of 1, within {:.0%}); not "
@@ -1413,6 +1426,30 @@ def added_range(diffs):
     return "from {} ns less to {} ns more".format(fmt_ns(max(less)), fmt_ns(max(more)))
 
 
+def task_floor_splits(tables, modes=TIMED):
+    """Every async comparison of one run's tables against CFE on Task, split into its floors (the hand-written UniTask
+    twin of NOPE's process over the hand-written Task twin of CFE's) and its combinators (NOPE's row over its UniTask
+    twin, over CFE's row over its Task twin), which multiply back to the comparison; in ns, u and t are the twins, nt
+    and kt the two rows. async_floor_lines and the players' tables (player_markdown) print them."""
+    rows = {r["id"]: r for f in tables["families"] for r in f["rows"]}
+    for f in tables["families"]:
+        if f.get("kind") != "async":
+            continue
+        hand = {r["backend"]: r for r in f["rows"] if r["library"] == "hand"}
+        for c in f["comparisons"]:
+            n, k = rows[c["nope"]], rows[c["cfe"]]
+            if k["backend"] != "task":
+                continue
+            for mode in modes:
+                e = c.get(mode)
+                if e is None:
+                    continue
+                u, t = hand["unitask"][mode]["nope"]["median_ns"], hand["task"][mode]["cfe"]["median_ns"]
+                nt, kt = n[mode]["nope"]["median_ns"], k[mode]["cfe"]["median_ns"]
+                yield {"family": f, "comparison": c, "mode": mode, "entry": e, "nope": n, "cfe": k,
+                       "u": u, "t": t, "nt": nt, "kt": kt, "floors": u / t, "combinators": (nt / u) / (kt / t)}
+
+
 def async_floor_lines(runs):
     """For each async comparison against CFE on Task, two ways to split it. By ratio: the floors (the hand-written
     UniTask twin of NOPE's process over the hand-written Task twin of CFE's) times the combinators (NOPE's row over its
@@ -1426,43 +1463,30 @@ def async_floor_lines(runs):
     leads, families, larger_multiple, adds_less, disagree, total_rows = [], {}, 0, 0, 0, 0
     for fw, (a, b) in sorted(runs.items()):
         rep = reproduction(a, b)
-        rows = {r["id"]: r for f in a["families"] for r in f["rows"]}
-        for f in a["families"]:
-            if f.get("kind") != "async":
-                continue
-            hand = {r["backend"]: r for r in f["rows"] if r["library"] == "hand"}
-            for c in f["comparisons"]:
-                n, k = rows[c["nope"]], rows[c["cfe"]]
-                if k["backend"] != "task":
-                    continue
-                for mode in TIMED:
-                    e = c.get(mode)
-                    if e is None:
-                        continue
-                    u, t = hand["unitask"][mode]["nope"]["median_ns"], hand["task"][mode]["cfe"]["median_ns"]
-                    nt, kt = n[mode]["nope"]["median_ns"], k[mode]["cfe"]["median_ns"]
-                    floors, combinators = u / t, (nt / u) / (kt / t)
-                    key = "{}|{}|{}".format(mode, c["nope"], c["cfe"])
-                    lines.append("| {} | {} | {} | {} | {} | {} | {} | {}; {} | {}; {} |".format(
-                        fw, f["id"], mode, n["lambdas"], fmt_ratio(e, rep.get(key)) if e["status"] == PUBLISHED
-                        else fmt_ratio(e), fmt_x(floors), fmt_x(combinators), fmt_ns(u), fmt_ns(t),
-                        fmt_ns(nt - u), fmt_ns(kt - t)))
-                    total_rows += 1
-                    fam = families.setdefault(f["id"], [0, 0, []])
-                    fam[1] += 1
-                    fam[2].append((nt - u) - (kt - t))
-                    larger_multiple += combinators >= 1
-                    if nt - u < kt - t:
-                        adds_less += 1
-                        fam[0] += 1
-                    disagree += (nt - u < kt - t) == (combinators >= 1)
-                    if confirmed(e, rep.get(key)) and e["ratio"] < 1:
-                        lead, floor_ns = kt - nt, t - u
-                        leads.append({"where": "{} {} {}, {} lambdas".format(fw, f["id"], mode, n["lambdas"]),
-                                      "lead": lead, "floor": floor_ns, "combinators": lead - floor_ns,
-                                      "ns_floor": floor_ns > lead - floor_ns,
-                                      "ratio_floor": floors < 1 and (combinators >= 1
-                                                                     or deviation(floors) > deviation(combinators))})
+        for x in task_floor_splits(a):
+            f, c, mode, e, n = x["family"], x["comparison"], x["mode"], x["entry"], x["nope"]
+            u, t, nt, kt, floors, combinators = x["u"], x["t"], x["nt"], x["kt"], x["floors"], x["combinators"]
+            key = "{}|{}|{}".format(mode, c["nope"], c["cfe"])
+            lines.append("| {} | {} | {} | {} | {} | {} | {} | {}; {} | {}; {} |".format(
+                fw, f["id"], mode, n["lambdas"], fmt_ratio(e, rep.get(key)) if e["status"] == PUBLISHED
+                else fmt_ratio(e), fmt_x(floors), fmt_x(combinators), fmt_ns(u), fmt_ns(t),
+                fmt_ns(nt - u), fmt_ns(kt - t)))
+            total_rows += 1
+            fam = families.setdefault(f["id"], [0, 0, []])
+            fam[1] += 1
+            fam[2].append((nt - u) - (kt - t))
+            larger_multiple += combinators >= 1
+            if nt - u < kt - t:
+                adds_less += 1
+                fam[0] += 1
+            disagree += (nt - u < kt - t) == (combinators >= 1)
+            if confirmed(e, rep.get(key)) and e["ratio"] < 1:
+                lead, floor_ns = kt - nt, t - u
+                leads.append({"where": "{} {} {}, {} lambdas".format(fw, f["id"], mode, n["lambdas"]),
+                              "lead": lead, "floor": floor_ns, "combinators": lead - floor_ns,
+                              "ns_floor": floor_ns > lead - floor_ns,
+                              "ratio_floor": floors < 1 and (combinators >= 1
+                                                             or deviation(floors) > deviation(combinators))})
     if leads:
         parts = ["{}: a {} ns lead, {} ns ({:.0%}) from the floors and {} ns ({:.0%}) from the combinators".format(
             x["where"], fmt_ns(x["lead"]), fmt_ns(x["floor"]), x["floor"] / x["lead"], fmt_ns(x["combinators"]),
@@ -1702,7 +1726,7 @@ def page(args, data_dir=DATA, page_path=PAGE):
 
 def publish(args, data_dir=DATA, page_path=PAGE):
     cfg = load_catalogue()
-    a, b = load(args.run1), load(args.run2)
+    a, b = require_coreclr(load(args.run1), args.run1), require_coreclr(load(args.run2), args.run2)
     check_publishable(a, b, cfg)
     record = runs_record(a, b, [load(path) for path in getattr(args, "also", None) or []])
     check_selection(a, b, record)
@@ -1786,9 +1810,28 @@ PLAYER_CFE_ASSET = "netstandard2.0"
 PLAYER_FRAMES = 4096
 PLAYER_PROJECT = os.path.join(SUITE, "obj", "Unity")
 PLAYER_KIND = "head-to-head player"
-# What the players do not measure yet (#86 phase 2b), as the page says so: it never implies they were measured.
+# What the players do not measure yet (#86 phase 2b, and beyond it), as the page says so: it never implies they were
+# measured.
 PHASE_2B = ("Phase 2b, not yet measured: rows on Unity's Awaitable (with a hand-written Awaitable twin), the code size "
-            "of each library per IL2CPP stripping level, and thread affinity on a player's main thread.")
+            "of each library per IL2CPP stripping level, thread affinity on a player's main thread, and IL2CPP's "
+            "A.suspended at 1,024 against 4,096 operations per frame from one build. Nor do the players measure yet: "
+            "bytes per operation (their allocation is heap growth), desktop arm64 or any system but Linux x64, IL2CPP's "
+            "Master configuration or smaller builds, and CFE's ValueTask rows (its netstandard2.0 asset has none).")
+# Every player ratio comes from one run: players-report applies the rules of a run (spread, orders, twins), not
+# reproduction, the pairing of CPU models or the run list, so none is published (README, "Players").
+PLAYER_ONE_RUN = "One run; not reproduced: no ratio here is published."
+# Families a backend's tables withhold whatever their statistics say, until a run explains them. IL2CPP's A.suspended:
+# its UniTask rows are out of line with Mono's on the same suite (PR #205 review), and IL2CPP returns UniTask's pooled
+# runners in the player loop, untimed; a run at 1,024 and at 4,096 operations per frame from one IL2CPP build comes
+# first (phase 2b).
+HELD_FAMILIES = {("IL2CPP", "A.suspended"): (
+    "Withheld on IL2CPP whatever the statistics say: IL2CPP returns UniTask's pooled runners in the player loop, "
+    "between the timed slices, and these UniTask rows are out of line with Mono's. A run at 1,024 and at 4,096 "
+    "operations per frame from one IL2CPP build must explain them first (phase 2b).")}
+HEAP_GROWTH = ("Heap growth is 0 B, or B/op when no collection ran while it was measured, or else the number of "
+               "collections. Collection counts follow each process's heap policy (the collector also runs between "
+               "slices) and are not comparable across processes, not even for the same twin: only 0 B against "
+               "allocating means something.")
 # The NuGet packages of the variants that have a Unity package (players.py UNITY_PACKAGES): the players' manifest.json.
 PLAYER_PACKAGES = ("UniTask",)
 # What a builder may add to that manifest.json: game-ci adds Unity's Linux build toolchain (no code of the players).
@@ -2079,9 +2122,10 @@ def read_player_run(run_dir, cfg):
         ("commit", is_text, "a commit"),
         ("date", is_text, "a date"),
         ("nope_version", is_text, "NOPE's package version"),
-        ("cfe", lambda v: isinstance(v, dict) and all(is_text(v.get(k)) for k in
-                                                      ("version", "content_hash", "asset", "dll_sha256"))
-         and isinstance(v.get("player_dll_sha256"), list), "CFE's pin and the DLL the players hold"),
+        ("cfe", lambda v: isinstance(v, dict) and all(is_text(v.get(k)) for k in ("version", "content_hash", "asset"))
+         and is_sha256(v.get("dll_sha256")) and isinstance(v.get("player_dll_sha256"), list)
+         and v["player_dll_sha256"] and all(is_sha256(x) for x in v["player_dll_sha256"]),
+         "CFE's pin and the DLL the players hold (SHA-256, in hex)"),
         ("unity_packages", lambda v: isinstance(v, dict) and all(is_text(x) for x in v.values()),
          "the Unity packages the project resolved"),
         ("builds", lambda v: isinstance(v, dict) and set(v) == set(ROLES) and all(isinstance(b, dict) for b in v.values()),
@@ -2104,10 +2148,24 @@ def read_player_run(run_dir, cfg):
     return env
 
 
+def is_sha256(v):
+    return isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) is not None
+
+
 def player_pin_problems(cfg, env):
-    """CFE in the players against catalogue.json: the version and the netstandard2.0 DLL's SHA-256."""
+    """CFE in the players against catalogue.json: the version and the netstandard2.0 DLL's SHA-256, which a Mono player
+    holds as it is (players-run checked it after the build; the report checks the record again), and the Unity packages
+    against the manifest players-setup writes."""
     pin, got = cfg["cfe"], env["cfe"]
     out = []
+    if P.CONFIGS[env["config"]]["backend"] == "Mono" and got["player_dll_sha256"] != [pin["dll_sha256"].get(
+            PLAYER_CFE_ASSET)]:
+        out.append("the Mono player held CFE's DLL with SHA-256 {}, but catalogue.json pins {}: a Mono player holds it "
+                   "as it is".format(", ".join(got["player_dll_sha256"]), pin["dll_sha256"].get(PLAYER_CFE_ASSET)))
+    want = P.unity_manifest(list(PLAYER_PACKAGES))["dependencies"]
+    if env["unity_packages"] != want:
+        out.append("the players resolved the Unity packages {}, but players-setup asks for {}".format(
+            json.dumps(env["unity_packages"], sort_keys=True), json.dumps(want, sort_keys=True)))
     if got["version"] != pin["version"] or got["content_hash"] != pin["content_hash"]:
         out.append("the players were set up with CFE {} (content hash {}), but catalogue.json pins {} ({})".format(
             got["version"], got["content_hash"], pin["version"], pin["content_hash"]))
@@ -2194,8 +2252,14 @@ def analyse_player(run_dir, cfg):
         for c in comparisons(f):
             comps.append(dict(c, mixed=versus(stats[("nope", c["nope"])], stats[("cfe", c["cfe"])],
                                               {h: (stats[("nope", h)], stats[("cfe", h)]) for h in c["controls"]})))
+        held = HELD_FAMILIES.get((verify["nope"]["runtime"]["scripting_backend"], f["id"]))
+        if held:
+            for entry in [c["mixed"] for c in comps] + [r["vs_hand"]["mixed"] for r in rows if r.get("vs_hand")]:
+                if entry is not None and entry["status"] == PUBLISHED:
+                    entry["status"] = HELD
         families.append({"id": f["id"], "kind": f["kind"], "title": f["title"], "flow": f["flow"],
-                         "outcomes": f["outcomes"], "note": f.get("note"), "rows": rows, "comparisons": comps})
+                         "outcomes": f["outcomes"], "note": f.get("note"), "withheld": held, "rows": rows,
+                         "comparisons": comps})
     rt = verify["nope"]["runtime"]
     b = env["builds"]["nope"]
     return dict(head, problems=[], warnings=[], environment={
@@ -2235,7 +2299,8 @@ def player_markdown(tables, heading="##"):
     if backend == "IL2CPP":
         backend += " ({}, {}, stripping {})".format(rt["il2cpp_compiler_configuration"], rt["il2cpp_code_generation"],
                                                     rt["managed_stripping"])
-    lines = ["{} Unity {} {} player ({})".format(heading, rt["unity_version"], backend, tables["config"]), ""]
+    lines = ["{} Unity {} {} player ({})".format(heading, rt["unity_version"], backend, tables["config"]), "",
+             PLAYER_ONE_RUN, ""]
     lines.append("{}; {} {}, {}; {}. Frame-sliced: at most {} operations per frame, the player loop running between "
                  "slices. CFE {}, its {} asset (SHA-256 {}, as catalogue.json pins); {}. {} pass(es), {} mixed processes."
                  .format(run_link(tables), rt["cpu"], rt["arch"], e["machine"]["host"], rt["os"], e["frame_slice_ops"],
@@ -2253,8 +2318,30 @@ def player_markdown(tables, heading="##"):
         for c in f["comparisons"]:
             lines.append("| {} | {} | {} | {} |".format(f["id"], labels[c["nope"]], labels[c["cfe"]], fmt_ratio(c["mixed"])))
     lines.append("")
+    splits = list(task_floor_splits(tables, ("mixed",)))
+    if splits:
+        lines += ["{}# Async: the task types' floors".format(heading), "",
+                  "Each comparison with CFE on Task above, split as the page splits it: the floors (the hand-written "
+                  "UniTask twin in NOPE's process over the hand-written Task twin in CFE's) times the combinators (NOPE "
+                  "over its twin, over CFE over its twin).", ""]
+        for x in splits:
+            if x["family"].get("withheld"):
+                lines.append("- {}, {} lambdas: {}; not split, as {} is withheld here (below).".format(
+                    x["family"]["id"], x["nope"]["lambdas"], fmt_ratio(x["entry"]), x["family"]["id"]))
+                continue
+            lines.append("- {}, {} lambdas: {} = floors {} ({} ns UniTask twin / {} ns Task twin) × combinators {} "
+                         "(NOPE {} its twin / CFE {} its twin); added over its own twin: NOPE {} ns, CFE {} ns.".format(
+                             x["family"]["id"], x["nope"]["lambdas"], fmt_ratio(x["entry"]), fmt_x(x["floors"]),
+                             fmt_ns(x["u"]), fmt_ns(x["t"]), fmt_x(x["combinators"]), fmt_x(x["nt"] / x["u"]),
+                             fmt_x(x["kt"] / x["t"]), fmt_ns(x["nt"] - x["u"]), fmt_ns(x["kt"] - x["t"])))
+        lines.append("")
+    lines += [HEAP_GROWTH, ""]
     for f in tables["families"]:
         lines += ["{}# {}: {}".format(heading, f["id"], f["title"]), "", f["flow"][0].upper() + f["flow"][1:] + "."]
+        if f.get("note"):
+            lines += ["", f["note"]]
+        if f.get("withheld"):
+            lines += ["", f["withheld"]]
         lines += ["", "| Row | Process | Heap growth | Mixed ns/op | × hand |", "|---|---|---|---|---|"]
         for r in f["rows"]:
             for role in r["variants"]:

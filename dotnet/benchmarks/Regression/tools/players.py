@@ -108,6 +108,10 @@ PROCESS_TIMEOUT_S = 900
 # all but these (regression.py run passes the CoreCLR host's --scenarios and --except the same way).
 SCENARIOS_OPTION = "-regressionScenarios"
 EXCEPT_OPTION = "-regressionExcept"
+# The frame-sliced mode (PlayerMain.FramesOption, #202), and the metadata key with which a variant names a library
+# it measures (PlayerMain.MeasuredAssemblyKey, P-13; #86).
+FRAMES_OPTION = "-regressionFrames"
+MEASURED_ASSEMBLY_KEY = "NopeMeasuredAssembly"
 
 # NuGet packages of a variant's CoreCLR project and their Unity counterparts: (UPM package, the asmdef to reference).
 # A package with no Unity counterpart reaches a player as a DLL plugin, which the caller of generate() names
@@ -557,7 +561,7 @@ def run(args, frames=None):
         with open(os.path.join(out, "environment.json"), "w", encoding="utf-8") as fh:
             rg.dump(env, fh)
 
-    sliced = ["-regressionFrames", str(frames)] if frames else []
+    sliced = [FRAMES_OPTION, str(frames)] if frames is not None else []
 
     def launch(role, name, extra):
         out_file = os.path.join(out, name)
@@ -920,13 +924,18 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
             reference["commit"][:12], env["candidate_commit"][:12]))
     if env["quick"]:
         notes.append("quick settings: the times are not numbers")
-    # The frame-sliced mode (#202): every process of the run ran it, at the operations per frame the run recorded.
+    # The frame-sliced mode (#202): every process of the run ran it, at the operations per frame the run recorded. That
+    # includes the candidate's `since` process, whose rows read_player_verify merged into verify-candidate.json.
     frames = env.get("frame_slice_ops")
-    for name, data in [("verify-" + r + ".json", verify[r]) for r in rg.ROLES] + [("a mixed file", m) for m in mixed]:
+    processes = [("verify-" + r + ".json", verify[r]) for r in rg.ROLES]
+    if apart:
+        processes.append((rg.VERIFY_SINCE, rg.load(os.path.join(run_dir, rg.VERIFY_SINCE))))
+    processes += [(rg.mixed_name(m["pass"], m["order"], m["variant_order"], m["role"]), m) for m in mixed]
+    for name, data in processes:
         if data.get("frame_slice_ops") != frames:
             blocking.append("{} ran {}, but environment.json records {}: every process of a run runs the same mode".format(
                 name, frame_mode(data.get("frame_slice_ops")), frame_mode(frames)))
-    if frames:
+    if frames is not None:
         notes.append("frame-sliced: every process ran at most {} operations per frame, the player loop running between "
                      "slices (Player/Runtime/FrameSliced.cs, #202); the nightly runs each pass in one frame".format(frames))
 
@@ -1032,7 +1041,7 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
 
 
 def frame_mode(ops):
-    return "frame-sliced ({} operations per frame)".format(ops) if ops else "the tight loop (one frame)"
+    return "frame-sliced ({} operations per frame)".format(ops) if ops is not None else "the tight loop (one frame)"
 
 
 def player_environment(env, verify, cfg, reference):
@@ -1056,9 +1065,9 @@ def player_environment(env, verify, cfg, reference):
         rt.get("gc"), rt["os"], rt["arch"], rt["cpu"], rt.get("processors"), m["host"], verify["candidate"]["source"],
         commit, verify["baseline"]["source"], env["passes"], reference["runtime"], reference["framework"],
         ", A/A (the baseline in both roles)" if env["aa"] else "", ", quick settings (not for numbers)" if env["quick"] else "")
-    if env.get("frame_slice_ops"):
+    if env.get("frame_slice_ops") is not None:
         line += ", " + frame_mode(env["frame_slice_ops"])
-    return {"line": line, "config": env["config"], "runtime": rt, "machine": m, "event": env.get("event"),
+    out = {"line": line, "config": env["config"], "runtime": rt, "machine": m, "event": env.get("event"),
             "candidate_commit": env["candidate_commit"], "candidate_head": env.get("candidate_head"),
             "candidate_changes": env.get("candidate_changes"), "candidate_source": verify["candidate"]["source"],
             "since_defines": env.get("since_defines"),
@@ -1066,6 +1075,10 @@ def player_environment(env, verify, cfg, reference):
             "builds": env["builds"], "passes": env["passes"], "quick": env["quick"], "modes": env["modes"],
             "launcher": env.get("launcher"), "durations_s": env.get("durations_s"), "github": env.get("github"),
             "build_seconds": build.get("build_seconds")}
+    # Only when set, so the nightly's tables stay as they were; sample() refuses a table that has it (#202).
+    if env.get("frame_slice_ops") is not None:
+        out["frame_slice_ops"] = env["frame_slice_ops"]
+    return out
 
 
 def evaluate_declared(e, scenarios, config):
@@ -1320,6 +1333,11 @@ def sample(table, where):
     if not isinstance(table, dict) or table.get("config") not in CONFIGS or not isinstance(table.get("scenarios"), list):
         raise GateError("{} is not a player table (report --player --tables)".format(where))
     env = table["environment"]
+    if env.get("frame_slice_ops") is not None:
+        # The noise floor and the samples are the nightly's, which runs each pass in one frame; a frame-sliced run
+        # measures something else (#202) until the nightly switches modes.
+        raise GateError("{} ran frame-sliced ({} operations per frame): the noise floor is the nightly's, which runs each "
+                        "pass in one frame (#202)".format(where, env["frame_slice_ops"]))
     gh_ = env.get("github") or {}
     base, cand = env.get("baseline_commit"), env.get("candidate_commit")
     if table["aa"]:

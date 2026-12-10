@@ -8,6 +8,7 @@ Standard library only; nothing here starts dotnet. The runs are synthetic, built
 import argparse
 import contextlib
 import copy
+import glob
 import io
 import json
 import os
@@ -1165,6 +1166,164 @@ class PlayerBuildTests(unittest.TestCase):
         args.frames = 0
         with self.assertRaisesRegex(H.GateError, "--frames takes a number of operations per frame"):
             H.players_run(args)
+
+
+
+class PlayerReviewTests(unittest.TestCase):
+    """PR #205's reviews: the launcher, the post-build check's refusals, the tables' single-run status, notes, floors and
+    heap growth, IL2CPP's A.suspended, and the records the report trusts."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-players-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.build = PlayerBuildTests("test_the_post_build_check")
+        self.build.tmp, self.build.cfg = self.tmp, player_cfg()
+        self.unitask = P.unity_manifest(list(H.PLAYER_PACKAGES))["dependencies"]["com.cysharp.unitask"]
+
+    def players_run(self, launcher):
+        project, builds = self.build.project(resolved=self.unitask), self.build.builds()
+        commands = []
+
+        def process(cmd, log, out_file, timeout=None):
+            commands.append(cmd)
+            return 0.0
+
+        out = os.path.join(self.tmp, "run")
+        args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1,
+                                  frames=H.PLAYER_FRAMES, quick=False, launcher=launcher)
+        with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
+                                                                                return_value=self.build.cfg):
+            self.assertEqual(quiet(H.players_run, args), 0)
+        return commands, read(os.path.join(out, "environment.json")), builds
+
+    def test_players_run_prefixes_every_process_with_the_launcher(self):
+        commands, env, builds = self.players_run("xvfb-run --auto-servernum")
+        self.assertEqual(len(commands), 2 + 8)
+        for cmd in commands:
+            self.assertEqual(cmd[:2], ["xvfb-run", "--auto-servernum"])
+            self.assertTrue(cmd[2].startswith(builds) and cmd[2].endswith("regression.x86_64"), cmd[2])
+            self.assertEqual(cmd[3], "-batchmode")
+        self.assertEqual(env["launcher"], "xvfb-run --auto-servernum")
+        commands, env, builds = self.players_run(None)
+        self.assertTrue(all(cmd[0].startswith(builds) for cmd in commands))
+        self.assertIsNone(env["launcher"])
+
+    def builds_without(self, role, name):
+        builds = self.build.builds()
+        for path in glob.glob(os.path.join(builds, CFG["variants"][role], "**", name + ".dll"), recursive=True):
+            os.remove(path)
+        return self.build.dirs(builds)
+
+    def test_the_post_build_check_refuses_a_player_without_what_it_measures(self):
+        project = self.build.project(resolved=self.unitask)
+        with self.assertRaisesRegex(H.GateError, "the cfe player does not hold CSharpFunctionalExtensions"):
+            H.player_manifest(self.build.cfg, "mono", project, self.builds_without("cfe", H.CFE_ASSEMBLY))
+        for name in ("UniTask", "NOPE.Regression.Harness"):
+            for role in H.ROLES:
+                with self.subTest(name=name, role=role):
+                    with self.assertRaisesRegex(H.GateError, "{} is missing from the {} player".format(name, role)):
+                        H.player_manifest(self.build.cfg, "mono", project, self.builds_without(role, name))
+        self.assertIn("UniTask", P.MEASURED_ASSEMBLIES)
+        self.assertIn("NOPE.Regression.Harness", P.MEASURED_ASSEMBLIES)
+        os.remove(os.path.join(project, "Packages", "packages-lock.json"))
+        with self.assertRaisesRegex(H.GateError, "resolved com.cysharp.unitask None, but its manifest.json asks for"):
+            H.player_manifest(self.build.cfg, "mono", project, self.build.dirs(self.build.builds()))
+
+    def tables(self, mono=False):
+        run = PlayerRun(os.path.join(self.tmp, "tables"))
+        if mono:
+            run.env["config"] = "mono"
+            run.env["cfe"]["player_dll_sha256"] = [sha(CFE_DLL)]
+            for role in H.ROLES:
+                run.env["builds"][role]["config"] = "mono"
+            runtime = dict(PLAYER_RUNTIME, name="Mono", framework="Unity 6000.0.85f2 Mono player", scripting_backend="Mono",
+                           player_config="mono", il2cpp_compiler_configuration=None, il2cpp_code_generation=None)
+            run.runtime = lambda role: dict(runtime, assemblies=run.assemblies[role])
+        t = H.analyse_player(run.write(), run.cfg)
+        self.assertEqual(t["problems"], [])
+        return t
+
+    def test_every_table_says_it_is_one_run_with_notes_floors_and_heap_growth(self):
+        for mono in (False, True):
+            with self.subTest(mono=mono):
+                t = self.tables(mono)
+                text = H.player_markdown(t)
+                lines = text.splitlines()
+                self.assertEqual(lines[2], H.PLAYER_ONE_RUN)
+                self.assertEqual(H.PLAYER_ONE_RUN, "One run; not reproduced: no ratio here is published.")
+                self.assertIn(H.HEAP_GROWTH, lines)
+                self.assertIn("not comparable across processes", H.HEAP_GROWTH)
+                for f in CFG["families"]:
+                    if f.get("note"):
+                        self.assertIn(f["note"], lines)
+                self.assertTrue([f for f in CFG["families"] if f.get("note")])
+                self.assertIn("Nor do the players measure yet: bytes per operation", text)
+                self.assertIn("IL2CPP's A.suspended at 1,024 against 4,096 operations per frame", text)
+                # One floors line per async comparison with CFE on Task, as the page splits it.
+                async_task = [(f["id"], c) for f in t["families"] if f["kind"] == "async" for c in f["comparisons"]
+                              if H.row_of(CFG)[c["cfe"]]["backend"] == "task"]
+                floors = [x for x in lines if x.startswith("- A.")]
+                self.assertEqual(len(floors), len(async_task))
+                split = [x for x in floors if x.startswith("- A.completed, static lambdas: ")][0]
+                # Synthetic times: twins 10 ns, NOPE 20, CFE on Task 60.
+                self.assertEqual(split, "- A.completed, static lambdas: 0.33× (twins Task 1.00×, UniTask 1.00×) = floors "
+                                        "1.00× (10.0 ns UniTask twin / 10.0 ns Task twin) × combinators 0.33× (NOPE 2.00× "
+                                        "its twin / CFE 6.00× its twin); added over its own twin: NOPE 10.0 ns, CFE 50.0 "
+                                        "ns.")
+
+    def test_il2cpps_suspended_family_is_withheld_whatever_its_statistics(self):
+        il2cpp, mono = self.tables(), self.tables(mono=True)
+        for t, held in ((il2cpp, True), (mono, False)):
+            fam = {f["id"]: f for f in t["families"]}
+            entries = [c["mixed"] for c in fam["A.suspended"]["comparisons"]] + [
+                r["vs_hand"]["mixed"] for r in fam["A.suspended"]["rows"] if r.get("vs_hand")]
+            completed = [c["mixed"]["status"] for c in fam["A.completed"]["comparisons"]]
+            self.assertIn(H.PUBLISHED, completed)
+            if held:
+                self.assertEqual(fam["A.suspended"]["withheld"], H.HELD_FAMILIES[("IL2CPP", "A.suspended")])
+                self.assertNotIn(H.PUBLISHED, [e["status"] for e in entries])
+                self.assertIn(H.HELD, [e["status"] for e in entries])
+                text = H.player_markdown(t)
+                self.assertIn(fam["A.suspended"]["withheld"], text.splitlines())
+                self.assertIn("not split, as A.suspended is withheld here (below)", text)
+                self.assertIn("withheld until explained: raw ", text)
+            else:
+                self.assertIsNone(fam["A.suspended"]["withheld"])
+                self.assertIn(H.PUBLISHED, [e["status"] for e in entries])
+
+    def test_the_report_rechecks_the_records_it_trusts(self):
+        run = PlayerRun(os.path.join(self.tmp, "records"))
+        for bad in ([], ["F" * 64], ["f" * 63], "f" * 64, [None]):
+            with self.subTest(player_dll_sha256=bad):
+                run.env["cfe"]["player_dll_sha256"] = bad
+                with self.assertRaisesRegex(H.GateError, "'cfe' must be CFE's pin and the DLL the players hold"):
+                    H.analyse_player(run.write(), run.cfg)
+        run.env["cfe"]["player_dll_sha256"] = ["f" * 64]
+        run.env["cfe"]["dll_sha256"] = "not a hash"
+        with self.assertRaisesRegex(H.GateError, "'cfe' must be CFE's pin"):
+            H.analyse_player(run.write(), run.cfg)
+        cfg, env = player_cfg(), copy.deepcopy(PlayerRun(self.tmp).env)
+        self.assertEqual(H.player_pin_problems(cfg, env), [])  # IL2CPP holds the linker's copy
+        env["config"] = "mono"
+        self.assertEqual(H.player_pin_problems(cfg, env), [
+            "the Mono player held CFE's DLL with SHA-256 {}, but catalogue.json pins {}: a Mono player holds it as it "
+            "is".format("f" * 64, sha(CFE_DLL))])
+        env["cfe"]["player_dll_sha256"] = [sha(CFE_DLL)]
+        self.assertEqual(H.player_pin_problems(cfg, env), [])
+        env["unity_packages"] = {"com.cysharp.unitask": "0.0.1"}
+        self.assertEqual(len(H.player_pin_problems(cfg, env)), 1)
+        self.assertIn("the players resolved the Unity packages", H.player_pin_problems(cfg, env)[0])
+
+    def test_compare_and_publish_refuse_a_player_runs_tables(self):
+        path = os.path.join(self.tmp, "tables-player-mono.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(self.tables(mono=True), fh)
+        with self.assertRaisesRegex(H.GateError, "is not a CoreCLR run's tables"):
+            H.compare(argparse.Namespace(a=path, b=path, out=None))
+        with self.assertRaisesRegex(H.GateError, "is not a CoreCLR run's tables"):
+            H.publish(argparse.Namespace(run1=path, run2=path, also=None), os.path.join(self.tmp, "data"),
+                      os.path.join(self.tmp, "page.md"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "data")))
 
 
 if __name__ == "__main__":

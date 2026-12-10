@@ -90,6 +90,25 @@ namespace NOPE.HeadToHead.Tests
             Assert.That(RawResult.Unoptimized(assembly), Is.Null);
         }
 
+        [Test]
+        public void Only_CFEs_variant_names_CFE_as_an_assembly_the_players_measure()
+        {
+            // Regression/Player/Runtime/PlayerMain.cs (MeasuredAssemblyKey) loads every assembly a variant names this way and
+            // refuses to measure it unoptimized (P-13), as it does the variant: CFE in the cfe player, nothing in the nope one.
+            var cfeVariant = typeof(cfe::NOPE.HeadToHead.Shop).Assembly;
+            var nopeVariant = typeof(NopeShop).Assembly;
+            Assert.That(cfeVariant.GetName().Name, Is.EqualTo("NOPE.Regression.H2HCfe"));
+            Assert.That(nopeVariant.GetName().Name, Is.EqualTo("NOPE.Regression.H2HNope"));
+            Assert.That(Measured(cfeVariant), Is.EqualTo(new[] { "CSharpFunctionalExtensions" }));
+            Assert.That(Measured(nopeVariant), Is.Empty);
+        }
+
+        private static string[] Measured(Assembly variant) =>
+            variant.GetCustomAttributes<AssemblyMetadataAttribute>()
+                .Where(m => m.Key == "NopeMeasuredAssembly")
+                .Select(m => m.Value)
+                .ToArray();
+
         private static Assembly Dynamic(string name, DebuggableAttribute.DebuggingModes? modes)
         {
             var builder = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(name), AssemblyBuilderAccess.Run);

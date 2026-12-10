@@ -198,6 +198,12 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   - Rows that allocate read 20 to 55% slower than in one frame, at either slice size. In one frame IL2CPP's incremental
     collector never gets to run (the heap grows instead); between slices it does, and the timed slices probably pay
     for its marking while it runs. Not isolated yet. Neither mode times the collector's own work between frames.
+  - Neither mode times what UniTask does at the end of a frame either. On IL2CPP a suspending UniTask row's runners
+    go back to their pools in the player loop (`LastPostLateUpdate`), between the timed slices; on Mono they go back
+    inline, inside them. In run 48654174209 IL2CPP's `A.suspended` UniTask rows were out of line with Mono's (the
+    hand-written twin took about 2.2 times Mono's time, where locally, at 1,024 per frame, IL2CPP was the faster: #202's
+    A2, #82's twin). So the players' tables withhold IL2CPP's `A.suspended` whatever its statistics say, until a run
+    at 1,024 and at 4,096 operations per frame from one IL2CPP build explains it (phase 2b).
   - A Linux player that runs frames needs an X display, even with `-nographics`: without one both players crashed
     in their first frame (SIGSEGV, run 48651046428). The job runs them under `xvfb-run` (`players-run --launcher`).
 - **The report.** `players-report` checks P-13 again from every raw file (each lists exactly the variant, the harness,
@@ -205,16 +211,26 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   that every process ran frame-sliced as the run did, the pinned CFE, the catalogue (`catalogue.json`'s, less the rows
   the build left out) and the checksums of every family in both players and both modes. Its tables are mixed mode's,
   as there is no isolated mode in a player: each row over its hand-written twin in its own process, and NOPE's time
-  over CFE's with the twins as the control, by the rules of "What the page publishes". NOPE on UniTask over the
-  hand-written UniTask twin in `A.completed` is the CI counterpart of the reference pipeline of #82. Allocation is the
-  players' heap growth (the regression suite's B-6): `0 B`, about so many B/op when no collection happened, or the
-  number of collections; it is reported, not judged.
+  over CFE's with the twins as the control. They apply the rules of one run from "What the page publishes" (spread,
+  orders, twins), not reproduction, the pairing of CPU models or the run list: every table says "One run; not
+  reproduced: no ratio here is published", and no player ratio is publishable until a players publish step applies
+  those three; `compare` and `publish` refuse a player run's tables. Under the comparisons, each async one against CFE
+  on Task is split into the task types' floors and the combinators, as the page splits it, so that a ratio such as
+  `0.04×` never stands without the floor that makes most of it. NOPE on UniTask over the hand-written UniTask twin in
+  `A.completed` is the CI counterpart of the reference pipeline of #82. Allocation is the players' heap growth (the
+  regression suite's B-6): `0 B`, about so many B/op when no collection happened, or the number of collections; it is
+  reported, not judged. Collection counts follow each process's heap policy (the collector also runs between slices)
+  and are not comparable across processes, not even for the same twin: only `0 B` against allocating means something.
+  B/op in players is not measured yet.
 - **Not on the page yet.** The page publishes CoreCLR only; the players' tables are in the job summary and the
   artifact.
 - **Phase 2b, not yet measured.** Rows on Unity's `Awaitable` with a hand-written `Awaitable` twin (they exist only in
   players, as the API does not compile on CoreCLR), the code size of each library per IL2CPP stripping level (Minimal,
-  High; the variants' `link.xml` keeps them whole, so this needs the package's own layout), and thread affinity on a
-  player's main thread (a probe mode in the player). The page and the players' tables say so.
+  High; the variants' `link.xml` keeps them whole, so this needs the package's own layout), thread affinity on a
+  player's main thread (a probe mode in the player), and IL2CPP's `A.suspended` at 1,024 against 4,096 operations per
+  frame from one build. Beyond phase 2b, the players do not measure yet: B/op (their allocation is heap growth), desktop
+  arm64 or any system but Linux x64, IL2CPP's Master configuration or smaller builds, and CFE's ValueTask rows. The
+  page and the players' tables say so.
 
 ## CI
 
@@ -258,7 +274,8 @@ the build facts.
 4. Commit. `test_headtohead.py` checks that the committed page is what the committed tables give
    (`headtohead.py page --check`, which applies the refusals of step 3 to the committed tables and run lists as
    well). The list of runs is what `publish` was given; GitHub's list of the workflow's runs on the commit audits
-   it.
+   it. A dispatch with `coreclr=false` (the players only) is on GitHub's list but is not a CoreCLR run: it has no
+   `tables-coreclr-<fw>.json`, and is neither given to `publish` nor missing from its list.
 
 ### A new CFE version
 
