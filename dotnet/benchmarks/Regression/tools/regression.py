@@ -883,18 +883,25 @@ def read_verify_file(run_dir, name):
     rt = data.get("runtime")
     if not (isinstance(rt, dict) and all(is_text(rt.get(k)) for k in ("description", "os", "arch"))):
         raise GateError("{}: 'runtime' must describe the runtime (description, os, arch)".format(name))
-    # The variant's whole catalogue in its order, whatever the process ran (#186, D2): the host writes it.
+    read_catalogue(data, name, VERIFY_ROW)
+    return data
+
+
+def read_catalogue(data, name, row_keys):
+    """A verify file's 'catalogue', the variant's whole catalogue in its order whatever the process ran (#186, D2;
+    Harness/RawResult.Catalogue, which the CoreCLR host and the players write), with its rows checked against row_keys:
+    GateError when it is missing, repeats an id, or lacks a scenario the process ran. The players read it too."""
     registered = data.get("catalogue")
     if not (isinstance(registered, list) and all(is_text(s) for s in registered)
             and len(set(registered)) == len(registered)):
         raise GateError("{}: 'catalogue' must list the variant's scenarios in its order, each once: the file was not "
                         "written by this suite's host".format(name))
     for k, row in enumerate(data["rows"]):
-        check_row(row, VERIFY_ROW, where_row(name, k, row))
+        check_row(row, row_keys, where_row(name, k, row))
         if row["id"] not in registered:
             raise GateError("{}: the process ran {}, which its variant's catalogue does not have".format(
                 where_row(name, k, row), row["id"]))
-    return data
+    return registered
 
 
 def read_verify(run_dir, role, env=None):
@@ -1059,18 +1066,19 @@ def catalogue_problems(expected, rows, role, release=False, apart=(), registered
     return problems
 
 
-def run_problems(env, verify, cfg, event, mixed=()):
+def run_problems(env, verify, cfg, event, mixed=(), pgo=True):
     """What makes the run itself unfit: the wrong baseline, the wrong variants, a mode on the wrong configuration, or a
-    pull request not fully measured."""
+    pull request not fully measured. pgo: check the processes' dynamic-PGO setting, which is CoreCLR's (the Unity
+    players of tools/players.py have none)."""
     out = []
     base, cand = verify["baseline"], verify["candidate"]
-    for role in ROLES:
-        pgo = verify[role]["runtime"].get("tiered_pgo")
-        if pgo != VERIFY_PGO:
+    for role in ROLES if pgo else ():
+        setting = verify[role]["runtime"].get("tiered_pgo")
+        if setting != VERIFY_PGO:
             out.append("the {} role's verify process ran with tiered_pgo {}: verify measures with DOTNET_TieredPGO={}, "
                        "so that a scenario's bytes do not depend on which scenarios ran before it in the process "
                        "(README, \"Modes\"); run the suite with this script's run command".format(
-                           role, json.dumps(pgo), VERIFY_PGO))
+                           role, json.dumps(setting), VERIFY_PGO))
     off = [mixed_name(m["pass"], m["order"], m["variant_order"], m["role"]) for m in mixed
            if not (isinstance(m.get("runtime"), dict) and m["runtime"].get("tiered_pgo") == "default")]
     if off:
@@ -1543,6 +1551,10 @@ def read_noise(framework):
 
 
 def report(args):
+    if args.player:
+        # The Unity players (#97, phase 2): RUN is the CoreCLR run their checksums are compared with (players.py).
+        import players
+        return players.report(args)
     try:
         cfg = load_baseline()
         a = analyse(args.run, cfg, event=os.environ.get("GITHUB_EVENT_NAME") or None)
@@ -1663,6 +1675,8 @@ def main(argv=None):
     g.add_argument("run")
     g.add_argument("--summary")
     g.add_argument("--tables")
+    g.add_argument("--player", action="append", default=[],
+                   help="a player run (players.py run) to report, RUN being the CoreCLR run of its checksums")
     sub.add_parser("check-baseline")
     n = sub.add_parser("noise")
     n.add_argument("tables", nargs="+", help="regression-<framework>[-aa].json of report --tables")

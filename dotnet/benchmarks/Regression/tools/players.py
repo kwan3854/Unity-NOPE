@@ -1,0 +1,1682 @@
+#!/usr/bin/env python3
+"""The Unity players of the regression benchmark suite (#97, phase 2): Mono, IL2CPP and the Unity 7 CoreCLR player.
+
+  players.py setup [--project DIR] [--variants Baseline,Candidate]
+      Generates (or refreshes) the Unity project of the players. Each variant becomes one assembly compiled from
+      exactly the files, defines and assembly metadata that MSBuild evaluates for its CoreCLR project
+      (Variants/<Name>/NOPE.Regression.<Name>.csproj), so a variant is still one project file; the harness, the
+      player's entry point (../Player/Runtime) and its Editor build script (../Player/Editor) join them. The baseline's
+      sources must be on disk first (regression.py fetch-baseline).
+  players.py build --unity EDITOR --config CONFIG [--project DIR] [--builds DIR] [--variants ...] [--target macos]
+      Builds one release player per variant on this machine (CI builds them with game-ci/unity-builder and the same
+      Editor method). Logs go next to the players.
+  players.py run --config CONFIG --builds DIR --out DIR [--passes 3] [--aa] [--quick] [--variants Baseline,Candidate]
+      Starts the players in the documented orders: verify for each role, then B-4's mixed plan (the processes and
+      file names of regression.py run). A player that refuses to report (P-13) stops the run.
+  players.py noise [TABLE.json...] [--samples results/players/samples.json] [--write results/players/noise-floor.json]
+      The players' noise floor, per player configuration, from results/players/samples.json and the given tables of A/A
+      runs or runs whose two variants have the same runtime (git diff of the commits; anything else is refused). With
+      --write, the tables join the samples and the floor is written.
+  players.py tracking-issue --tables DIR --status failed|passed --run-url URL [--repo OWNER/NAME]
+      The nightly's one tracking issue: opened when the nightly fails, commented on when it fails again or passes.
+  players.py release-check [--against HEAD] [--repo OWNER/NAME] [--max-age-hours 48]
+      Whether the players allow a release whose head is --against (CONTRIBUTING.md, release step 0): for the nightly
+      and the pre-release suite, the newest full run whose measured commit has the release's files (MEASURED_PATHS,
+      and the workflow file) passed, and no tracking issue is open. An old run only warns. The Release rules check of
+      a release PR into main runs it (release.py gate), and so does release.py prepare.
+  players.py plan --suite nightly|pre-release [--configs a,b] [--aa true|false] [--passes 3]
+      The configurations of a workflow run (a job matrix) and the mode its job names carry.
+
+The report is regression.py's: `regression.py report CORECLR_RUN --player PLAYER_RUN [--player ...]` calls report()
+below. Checksums must equal the CoreCLR run's (blocking); the time gate is the 10% of 07-benchmark-methodology.md 7.3,
+with the bounds of baseline.json's declarations, and blocks only where the measured noise floor allows it;
+allocation is advisory (B-6). Standard library only.
+"""
+import argparse
+import datetime
+import glob
+import json
+import math
+import os
+import re
+import shlex
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import regression as rg  # noqa: E402
+from regression import GateError  # noqa: E402
+
+PLAYER_SRC = os.path.join(rg.SUITE, "Player")
+DEFAULT_PROJECT = os.path.join(PLAYER_SRC, "obj", "Unity")
+DEFAULT_BUILDS = os.path.join(PLAYER_SRC, "obj", "Builds")
+HARNESS_PROJECT = os.path.join(rg.SUITE, "Harness", "NOPE.Regression.Harness.csproj")
+PLAYER_NOISE_JSON = os.path.join(rg.SUITE, "results", "players", "noise-floor.json")
+PLAYER_SAMPLES_JSON = os.path.join(rg.SUITE, "results", "players", "samples.json")
+REPO_MANIFEST = os.path.join(rg.REPO, "Packages", "manifest.json")
+UNITY_VERSION = "6000.0.85f2"  # the LTS of CI (unity-tests.yml)
+BUILD_METHOD = "NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build"
+VARIANT_DEFINE_PREFIX = "NOPE_REGRESSION_VARIANT_"
+PRODUCT = "regression"
+EXIT_REFUSED = 3
+WORKFLOW = "benchmark-players.yml"
+TRACKING_TITLE = "Nightly player benchmarks fail on develop (#97)"
+# The tracking issue is the bot's issue with this title or this mark in its body (a renamed issue keeps the mark); an
+# issue somebody else opens with the same title is not it, and does not hold a release.
+TRACKING_MARK = "<!-- benchmark-players: tracking issue (#97) -->"
+TRACKING_AUTHOR = "github-actions[bot]"
+
+# The player configurations (07-benchmark-methodology.md, B-5). `player` is the name baseline.json's declarations use
+# (regression.PLAYERS); `gated` says whether the 10% time gate applies (IL2CPP Faster (smaller) builds is informational);
+# `ci` says whether CI measures it, and so whether results/players/noise-floor.json must hold its floor (the Unity 7
+# CoreCLR player runs on a workstation, where its gate is advisory: no committed floor describes that machine).
+CONFIGS = {
+    "mono": {"backend": "Mono", "configuration": "Release", "il2cpp": None, "codegen": None,
+             "player": "mono", "gated": True, "ci": True, "label": "Mono"},
+    "il2cpp-release": {"backend": "IL2CPP", "configuration": "Release", "il2cpp": "Release", "codegen": "OptimizeSpeed",
+                       "player": "il2cpp-release", "gated": True, "ci": True, "label": "IL2CPP Faster runtime, Release"},
+    "il2cpp-master": {"backend": "IL2CPP", "configuration": "Master", "il2cpp": "Master", "codegen": "OptimizeSpeed",
+                      "player": "il2cpp-master", "gated": True, "ci": True, "label": "IL2CPP Faster runtime, Master"},
+    "il2cpp-smaller": {"backend": "IL2CPP", "configuration": "Release", "il2cpp": "Release", "codegen": "OptimizeSize",
+                       "player": None, "gated": False, "ci": True, "label": "IL2CPP Faster (smaller) builds, Release"},
+    "unity7-coreclr": {"backend": "CoreCLR", "configuration": "Release", "il2cpp": None, "codegen": None,
+                       "player": "unity7-coreclr", "gated": True, "ci": False, "label": "Unity 7 CoreCLR"},
+}
+SUITES = {"nightly": ["mono", "il2cpp-release"], "pre-release": ["il2cpp-master", "il2cpp-smaller"]}
+
+# The Mono / IL2CPP time gate (7.3): slower by more than 10% in any scenario. A worst case declared in baseline.json may
+# set a tighter player_bound for its scenario (regression.PLAYER_CEILING is the ceiling of any bound).
+PLAYER_TIME_RATIO = 1.0 + rg.PLAYER_CEILING
+# Heap growth comes in blocks: 4 KB of the Boehm heap (Mono, IL2CPP), an 8 KB allocation context on CoreCLR (Unity 7).
+# Up to one of them over 256,000 operations (0.03 B/op) is the runtime, not the scenario.
+HEAP_BLOCK = 8192
+PLAYER_MODES = ("verify", "mixed")
+PLAYER_MODE_STATES = ("pending", "done", "failed", "refused", "skipped")
+PROCESS_TIMEOUT_S = 900
+
+# NuGet packages of a variant's CoreCLR project and their Unity counterparts: (UPM package, the asmdef to reference).
+# A variant that needs another package (#86: CSharpFunctionalExtensions) adds it here; an unknown one fails the setup.
+UNITY_PACKAGES = {"UniTask": ("com.cysharp.unitask", "UniTask")}
+# The assemblies a player measures besides its variant's (P-13; Player/Runtime/PlayerMain.cs). A variant's assembly,
+# NOPE.Regression.<Variant>, holds both the NOPE runtime and the catalogue: setup compiles them into one asmdef, as
+# MSBuild compiles them into one CoreCLR project. Every verify and mixed file must list exactly these, all optimized.
+MEASURED_ASSEMBLIES = ("NOPE.Regression.Harness", "NOPE.Regression.Player") + tuple(
+    asmdef for _, asmdef in UNITY_PACKAGES.values())
+VARIANT_ASSEMBLY = re.compile(r"^NOPE\.Regression\.(?!Harness$|Player$|Player\.Editor$)([A-Za-z0-9_]+)$")
+NOT_CODE_PACKAGES = {"Microsoft.CodeAnalysis.NetAnalyzers"}
+SDK_DEFINE = re.compile(r"^(TRACE|DEBUG|RELEASE|NET|NETSTANDARD|NETCOREAPP|NETFRAMEWORK)(\d[\d_]*)?$|_OR_GREATER$")
+
+
+# ---------------------------------------------------------------------------------------------------- setup
+
+def evaluate(project):
+    """What MSBuild compiles for project (Release): its Compile items, the defines it adds, its assembly metadata."""
+    cmd = ["dotnet", "msbuild", project, "-nologo", "-p:Configuration=Release",
+           "-getProperty:AssemblyName", "-getProperty:DefineConstants", "-getProperty:LangVersion",
+           "-getItem:Compile", "-getItem:AssemblyMetadata", "-getItem:PackageReference", "-getItem:ProjectReference"]
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=rg.DOTNET,
+                       env=dict(os.environ, DOTNET_CLI_UI_LANGUAGE="en"))
+    if r.returncode != 0:
+        raise GateError("MSBuild could not evaluate {}: {}".format(os.path.relpath(project, rg.REPO),
+                                                                    (r.stdout + r.stderr).strip()[-2000:]))
+    try:
+        data = json.loads(r.stdout)
+    except ValueError as e:
+        raise GateError("MSBuild's evaluation of {} is not JSON ({}); the .NET SDK must be 8.0.100 or newer "
+                        "(-getItem)".format(os.path.relpath(project, rg.REPO), e))
+    return describe_project(project, data)
+
+
+def describe_project(project, data):
+    """The Unity assembly of an evaluated project: {name, files: [(source, path in the assembly)], defines, metadata,
+    packages, references}. GateError for what a player cannot compile the same way."""
+    props, items = data.get("Properties", {}), data.get("Items", {})
+    name = props.get("AssemblyName")
+    if not rg.is_text(name):
+        raise GateError("{}: no AssemblyName".format(project))
+    project_dir = os.path.dirname(os.path.abspath(project))
+    files = []
+    for item in items.get("Compile", []):
+        source = item.get("FullPath") or os.path.join(project_dir, item["Identity"])
+        link = item.get("Link") or os.path.relpath(source, project_dir)
+        if link.startswith(".."):
+            link = os.path.basename(source)
+        files.append((source, link.replace("\\", "/")))
+    if not files:
+        raise GateError("{}: compiles no file".format(name))
+    if any(os.path.basename(s) == "Missing.cs" for s, _ in files):
+        raise GateError("{} compiles the stub Variants/Missing.cs: its NOPE sources are not on disk; run "
+                        "`regression.py fetch-baseline` first".format(name))
+    defines = [d for d in (props.get("DefineConstants") or "").split(";") if d and not SDK_DEFINE.search(d)]
+    packages, references = [], []
+    for p in items.get("PackageReference", []):
+        if p["Identity"] in NOT_CODE_PACKAGES:
+            continue
+        if p["Identity"] not in UNITY_PACKAGES:
+            raise GateError("{} references the NuGet package {}, which players.py's UNITY_PACKAGES does not map to a "
+                            "Unity package".format(name, p["Identity"]))
+        packages.append(p["Identity"])
+        references.append(UNITY_PACKAGES[p["Identity"]][1])
+    for p in items.get("ProjectReference", []):
+        references.append(os.path.splitext(os.path.basename(p["Identity"].replace("\\", "/")))[0])
+    metadata = [(m["Identity"], m.get("Value", "")) for m in items.get("AssemblyMetadata", [])]
+    return {"name": name, "files": files, "defines": defines, "lang_version": props.get("LangVersion") or None,
+            "metadata": metadata, "packages": packages, "references": references}
+
+
+def variant_project(variant):
+    return os.path.join(rg.SUITE, "Variants", variant, "NOPE.Regression.{}.csproj".format(variant))
+
+
+def asmdef(name, references, define_constraints=(), editor=False, no_engine=False):
+    return {"name": name, "rootNamespace": "", "references": list(references),
+            "includePlatforms": ["Editor"] if editor else [], "excludePlatforms": [], "allowUnsafeCode": False,
+            "overrideReferences": False, "precompiledReferences": [], "autoReferenced": False,
+            "defineConstraints": list(define_constraints), "versionDefines": [], "noEngineReferences": no_engine}
+
+
+def csharp_string(text):
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def write_assembly(folder, unit, define_constraints=(), no_engine=False):
+    """Writes one evaluated project as a Unity assembly: its files, an asmdef, its defines and metadata (csc.rsp,
+    AssemblyInfo.cs), so that it compiles in Unity as MSBuild compiles it."""
+    os.makedirs(folder)
+    for source, link in unit["files"]:
+        target = os.path.join(folder, link)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(source, target)
+    write_json(os.path.join(folder, unit["name"] + ".asmdef"),
+               asmdef(unit["name"], unit["references"], define_constraints, no_engine=no_engine))
+    rsp = ["-define:" + d for d in unit["defines"]]
+    if unit.get("lang_version"):
+        rsp.append("-langversion:" + unit["lang_version"])
+    if rsp:
+        with open(os.path.join(folder, "csc.rsp"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(rsp) + "\n")
+    if unit["metadata"]:
+        with open(os.path.join(folder, "AssemblyInfo.Regression.cs"), "w", encoding="utf-8") as fh:
+            fh.write("// Generated by tools/players.py from MSBuild's AssemblyMetadata items.\n")
+            for key, value in unit["metadata"]:
+                fh.write("[assembly: System.Reflection.AssemblyMetadata({}, {})]\n".format(csharp_string(key),
+                                                                                           csharp_string(value)))
+
+
+def write_json(path, data):
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")
+
+
+def unity_manifest(packages):
+    """Packages/manifest.json of the players' project: the Unity packages the variants need, at the versions and from
+    the registries of the repository's own Unity project (Packages/manifest.json)."""
+    repo = rg.load(REPO_MANIFEST, "Packages/manifest.json")
+    deps, scopes = {}, set()
+    for p in packages:
+        upm = UNITY_PACKAGES[p][0]
+        if upm not in repo.get("dependencies", {}):
+            raise GateError("Packages/manifest.json does not list {}, which the players need for {}".format(upm, p))
+        deps[upm] = repo["dependencies"][upm]
+        scopes.add(upm)
+    registries = []
+    for r in repo.get("scopedRegistries", []):
+        mine = sorted(s for s in r.get("scopes", []) if s in scopes)
+        if mine:
+            registries.append({"name": r["name"], "url": r["url"], "scopes": mine})
+    return {"dependencies": deps, "scopedRegistries": registries}
+
+
+def link_xml(variants):
+    lines = ["<!-- Generated by tools/players.py. Managed code stripping (IL2CPP, Minimal) keeps what the players reach",
+             "     by reflection: the variant (Variant.Load, its [assembly: ScenarioCatalogue] type), the harness, the entry",
+             "     point, and the attributes read before measuring. Without DebuggableAttribute every IL2CPP player would",
+             "     refuse to report (RawResult.Unoptimized fails closed). -->",
+             "<linker>",
+             '  <assembly fullname="NOPE.Regression.Harness" preserve="all" />',
+             '  <assembly fullname="NOPE.Regression.Player" preserve="all" />']
+    lines += ['  <assembly fullname="NOPE.Regression.{}" preserve="all" ignoreIfMissing="1" />'.format(v) for v in variants]
+    lines += ['  <assembly fullname="mscorlib">',
+              '    <type fullname="System.Diagnostics.DebuggableAttribute" preserve="all" />',
+              '    <type fullname="System.Reflection.AssemblyMetadataAttribute" preserve="all" />',
+              "  </assembly>", "</linker>", ""]
+    return "\n".join(lines)
+
+
+def setup(args):
+    project = os.path.abspath(args.project)
+    variants = [v for v in args.variants.split(",") if v]
+    harness = evaluate(HARNESS_PROJECT)
+    units = [evaluate(variant_project(v)) for v in variants]
+    for v, unit in zip(variants, units):
+        if unit["name"] != "NOPE.Regression." + v:
+            raise GateError("the project of {} builds {}, not NOPE.Regression.{}".format(v, unit["name"], v))
+    assets = os.path.join(project, "Assets")
+    root = os.path.join(assets, "Regression")
+    if os.path.exists(root):
+        shutil.rmtree(root)
+    for stale in (root + ".meta", os.path.join(assets, "link.xml"), os.path.join(assets, "link.xml.meta")):
+        if os.path.exists(stale):
+            os.remove(stale)
+    os.makedirs(os.path.join(project, "Packages"), exist_ok=True)
+    # Unity's defaults every time: the build script sets what a configuration needs and records the rest, so a
+    # setting left by an earlier build (a seed's -optimize-, say) must not survive into the next one.
+    settings = os.path.join(project, "ProjectSettings")
+    if os.path.exists(settings):
+        shutil.rmtree(settings)
+    os.makedirs(settings)
+    with open(os.path.join(settings, "ProjectVersion.txt"), "w", encoding="utf-8") as fh:
+        fh.write("m_EditorVersion: {}\n".format(args.unity_version))
+    write_assembly(os.path.join(root, "Harness"), harness, no_engine=True)
+    for v, unit in zip(variants, units):
+        write_assembly(os.path.join(root, "Variants", v), unit, define_constraints=[VARIANT_DEFINE_PREFIX + v.upper()])
+    for part in ("Runtime", "Editor"):
+        shutil.copytree(os.path.join(PLAYER_SRC, part), os.path.join(root, "Player", part))
+    with open(os.path.join(assets, "link.xml"), "w", encoding="utf-8") as fh:
+        fh.write(link_xml(variants))
+    write_json(os.path.join(project, "Packages", "manifest.json"),
+               unity_manifest(sorted({p for u in units + [harness] for p in u["packages"]})))
+    for v, unit in zip(variants, units):
+        print("{}: {} files, defines {}, {}".format(unit["name"], len(unit["files"]), ",".join(unit["defines"]) or "none",
+                                                    dict(unit["metadata"]).get("NopeVariantSource", "")))
+    print("Unity project of the players: {}".format(os.path.relpath(project, rg.REPO)))
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- build (local)
+
+def build(args):
+    if args.config not in CONFIGS:
+        raise GateError("unknown configuration {}".format(args.config))
+    out = os.path.abspath(os.path.join(args.builds, args.config))
+    os.makedirs(out, exist_ok=True)
+    log = os.path.join(out, "unity-build.log")
+    cmd = [args.unity, "-batchmode", "-nographics", "-quit", "-projectPath", os.path.abspath(args.project),
+           # P-13: a Unity 7 Editor compiles a player's C# the way it compiles its own, Debug in batch mode by default.
+           "-releaseCodeOptimization", "-logFile", log, "-executeMethod", BUILD_METHOD,
+           "-regressionConfig", args.config, "-regressionVariants", args.variants, "-regressionOut", out]
+    if args.target:
+        cmd += ["-regressionTarget", args.target]
+    print("$ " + " ".join(shlex.quote(c) for c in cmd), flush=True)
+    start = time.time()
+    r = subprocess.run(cmd)
+    print("build of {} took {:.0f} s, exit {} (log: {})".format(args.config, time.time() - start, r.returncode,
+                                                                 os.path.relpath(log, rg.REPO)))
+    return r.returncode
+
+
+# ---------------------------------------------------------------------------------------------------- run
+
+def read_build(variant_dir):
+    path = os.path.join(variant_dir, "build.txt")
+    if not os.path.exists(path):
+        raise GateError("{} is missing: the player was not built by RegressionPlayerBuild".format(path))
+    facts = {}
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            key, eq, value = line.rstrip("\n").partition("=")
+            if eq:
+                facts[key] = value
+    return facts
+
+
+def player_assemblies(variant_dir):
+    """The names of the assemblies a built player holds: the DLLs of every Managed folder in its build directory.
+    Mono and CoreCLR load them from <product>_Data/Managed (on macOS inside the .app); IL2CPP converted the ones in
+    <product>_BackUpThisFolder_ButDontShipItWithYourGame/Managed. Not ScriptingAssemblies.json: when one Editor
+    session builds two players with different extraScriptingDefines, the second player's list still names the
+    first one's variant (run 48433162746 of benchmark-players.yml), while its Managed folder holds its own.
+    GateError when there is no assembly at all."""
+    names = {os.path.basename(d)[:-4] for d in glob.glob(os.path.join(glob.escape(variant_dir), "**", "Managed", "*.dll"),
+                                                         recursive=True)}
+    if not names:
+        raise GateError("{} has no Managed folder with assemblies (<product>_Data/Managed, or IL2CPP's "
+                        "<product>_BackUpThisFolder_ButDontShipItWithYourGame/Managed): which variant the player holds "
+                        "cannot be checked".format(variant_dir))
+    return names
+
+
+def check_variant(variant_dir, role, variant):
+    """Exactly one variant per player (the define constraints of setup, and Variant.RequireAlone at run time): a player
+    that also holds another variant, or holds the wrong one, is not run. Returns the variants found ([variant])."""
+    found = variant_assemblies(player_assemblies(variant_dir))
+    if found != [variant]:
+        raise GateError("{}: the {} player must hold the assembly of its variant only (NOPE.Regression.{}), but holds "
+                        "{}".format(variant_dir, role, variant, ", ".join("NOPE.Regression." + v for v in found) or "none"))
+    return found
+
+
+def variant_assemblies(names):
+    """The variants among a player's assemblies: NOPE.Regression.<Variant> (the harness and the player are not ones)."""
+    return sorted(m.group(1) for m in map(VARIANT_ASSEMBLY.match, names) if m)
+
+
+def executable(variant_dir, facts):
+    if facts.get("target") == "StandaloneOSX":
+        return os.path.join(variant_dir, facts["executable"], "Contents", "MacOS", PRODUCT)
+    return os.path.join(variant_dir, facts["executable"])
+
+
+class Refused(Exception):
+    pass
+
+
+def player_process(cmd, log, out_file, timeout=PROCESS_TIMEOUT_S):
+    start = time.time()
+    print("$ " + " ".join(cmd), flush=True)
+    with open(log, "a", encoding="utf-8") as fh:
+        fh.write("$ " + " ".join(cmd) + "\n")
+        fh.flush()
+        try:
+            r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise GateError("{} did not finish within {} s".format(os.path.basename(out_file), timeout))
+    if r.returncode == EXIT_REFUSED and os.path.exists(out_file):
+        data = rg.load(out_file)
+        reasons = data.get("reasons") if isinstance(data, dict) else None
+        raise Refused("; ".join(reasons) if isinstance(reasons, list) and reasons else "no reason given")
+    if r.returncode != 0:
+        with open(log, encoding="utf-8") as fh:
+            tail = fh.read()[-3000:]
+        raise GateError("the player exited with {} writing {}:\n{}".format(r.returncode, os.path.basename(out_file), tail))
+    if not os.path.exists(out_file):
+        raise GateError("the player exited with 0 but wrote no {} (see its log)".format(os.path.basename(out_file)))
+    return time.time() - start
+
+
+def run(args):
+    if args.config not in CONFIGS:
+        raise GateError("unknown configuration {}".format(args.config))
+    if args.passes < 1:
+        raise GateError("--passes must be at least 1")
+    cfg = rg.load_baseline()
+    builds = os.path.abspath(args.builds)
+    names = [v for v in args.variants.split(",") if v]
+    if len(names) != 2:
+        raise GateError("--variants names two variants: the baseline role's and the candidate role's")
+    variants = {"baseline": names[0], "candidate": names[0] if args.aa else names[1]}
+    facts, exes = {}, {}
+    for role, variant in variants.items():
+        d = os.path.join(builds, variant)
+        facts[role] = read_build(d)
+        if facts[role].get("result") != "Succeeded":
+            raise GateError("{}: the build of the {} player did not succeed ({})".format(d, variant, facts[role].get("result")))
+        if facts[role].get("config") != args.config:
+            raise GateError("{} holds a {} player, not {}".format(d, facts[role].get("config"), args.config))
+        if facts[role].get("variant") != variant:
+            raise GateError("{} holds a player of the variant {}, not {}".format(d, facts[role].get("variant"), variant))
+        exes[role] = executable(d, facts[role])
+        if not os.path.exists(exes[role]):
+            raise GateError("{} is missing".format(exes[role]))
+        facts[role]["regression_assemblies"] = check_variant(d, role, variant)
+    out = os.path.abspath(args.out)
+    logs = os.path.join(out, "logs")
+    os.makedirs(logs, exist_ok=True)
+    for old in glob.glob(os.path.join(out, "*.json")):
+        os.remove(old)
+    log = os.path.join(out, "run.log")
+    open(log, "w", encoding="utf-8").close()
+    launcher = shlex.split(args.launcher) if args.launcher else []
+    env = {
+        "schema": 1,
+        "kind": "player",
+        "config": args.config,
+        "aa": args.aa,
+        "passes": args.passes,
+        "quick": args.quick,
+        "event": os.environ.get("GITHUB_EVENT_NAME") or "local",
+        "modes": {"verify": "pending", "mixed": "pending"},
+        "machine": rg.machine(),
+        "launcher": " ".join(launcher) or None,
+        "candidate_commit": rg.git("rev-parse", "HEAD"),
+        "candidate_describe": rg.git("log", "-1", "--format=%h %s"),
+        "candidate_head": os.environ.get("REGRESSION_HEAD_SHA") or None,
+        "candidate_changes": rg.git("status", "--porcelain", "--", rg.RUNTIME_PATH, os.path.relpath(rg.SUITE, rg.REPO)) != "",
+        "release": cfg["release"],
+        "release_commit": cfg.get("commit"),
+        "builds": facts,
+        "refused": None,
+        "durations_s": {},
+        "github": {k: os.environ.get(v) for k, v in (("repository", "GITHUB_REPOSITORY"), ("run_id", "GITHUB_RUN_ID"),
+                                                       ("run_attempt", "GITHUB_RUN_ATTEMPT"), ("sha", "GITHUB_SHA"),
+                                                       ("ref", "GITHUB_REF"))},
+    }
+
+    def save_environment():
+        with open(os.path.join(out, "environment.json"), "w", encoding="utf-8") as fh:
+            rg.dump(env, fh)
+
+    def launch(role, name, extra):
+        out_file = os.path.join(out, name)
+        cmd = launcher + [exes[role], "-batchmode", "-nographics", "-logFile", os.path.join(logs, name[:-5] + ".log"),
+                          "-regressionRole", role, "-regressionOut", out_file] + extra
+        return player_process(cmd, log, out_file)
+
+    def phase(mode, work):
+        try:
+            env["durations_s"][mode] = round(work(), 1)
+        except Refused as e:
+            env["modes"][mode] = "refused"
+            env["refused"] = str(e)
+            save_environment()
+            raise GateError("the {} player refused to report (P-13 and the build checks): {}".format(args.config, e))
+        except GateError:
+            env["modes"][mode] = "failed"
+            save_environment()
+            raise
+        env["modes"][mode] = "done"
+        save_environment()
+
+    quick = ["-regressionQuick"] if args.quick else []
+    save_environment()
+    phase("verify", lambda: sum(launch(role, "verify-{}.json".format(role), ["-regressionMode", "verify"])
+                                for role in rg.ROLES))
+    phase("mixed", lambda: sum(
+        launch(role, rg.mixed_name(p, order, vorder, role),
+               ["-regressionMode", "mixed", "-regressionOrder", order, "-regressionVariantOrder", vorder,
+                "-regressionPass", str(p)] + quick)
+        for p, order, vorder, role in rg.mixed_plan(args.passes)))
+    print("durations (s): " + ", ".join("{} {:.0f}".format(k, v) for k, v in env["durations_s"].items()))
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- the run's files
+
+PLAYER_VERIFY_ROW = (
+    ("id", rg.is_text, "a scenario id"),
+    ("name", lambda v: isinstance(v, str), "text"),
+    ("kind", lambda v: v in rg.KINDS, "sync, async or exceptional"),
+    ("ops", lambda v: rg.is_int(v) and v > 0, "a positive integer"),
+    ("zero_allocation", rg.is_mark, "true, false or the CoreCLR frameworks where it holds (#182)"),
+    ("checksum", rg.is_int, "an integer"),
+    ("checksum_stable", lambda v: isinstance(v, bool), "true or false"),
+    ("alloc_calls", lambda v: rg.is_int(v) and v > 0, "a positive number of calls"),
+    ("alloc_collections", lambda v: rg.is_int(v) and v >= 0, "a number of collections (0 or more)"),
+    ("alloc_collections_again", lambda v: rg.is_int(v) and v >= 0, "a number of collections (0 or more)"),
+    ("alloc_heap_growth_bytes", rg.is_int, "a number of bytes"),
+    ("alloc_heap_growth_bytes_again", rg.is_int, "a number of bytes"),
+)
+RUNTIME_KEYS = ("name", "description", "os", "arch", "cpu", "configuration", "unity_version", "scripting_backend",
+                "player_config")
+
+
+def read_player_environment(run_dir):
+    path = os.path.join(run_dir, "environment.json")
+    if not os.path.exists(path):
+        raise GateError("the player run in {} did not get far enough to be judged: no environment.json (see its "
+                        "run.log)".format(run_dir))
+    env = rg.load(path)
+    if not isinstance(env, dict) or env.get("kind") != "player":
+        raise GateError("{}: not the environment of a player run (players.py run)".format(path))
+    checks = (
+        ("config", lambda v: v in CONFIGS, "one of " + ", ".join(CONFIGS)),
+        ("aa", lambda v: isinstance(v, bool), "true or false"),
+        ("quick", lambda v: isinstance(v, bool), "true or false"),
+        ("passes", lambda v: rg.is_int(v) and v >= 1, "a number of passes (1 or more)"),
+        ("modes", lambda v: isinstance(v, dict) and set(v) == set(PLAYER_MODES)
+         and all(s in PLAYER_MODE_STATES for s in v.values()), "verify and mixed, each " + ", ".join(PLAYER_MODE_STATES)),
+        ("machine", lambda v: isinstance(v, dict) and rg.is_text(v.get("cpu")) and rg.is_text(v.get("host")),
+         "the machine (cpu, host)"),
+        ("candidate_commit", rg.is_text, "a commit"),
+        ("builds", lambda v: isinstance(v, dict) and set(v) == set(rg.ROLES) and all(isinstance(b, dict) for b in v.values()),
+         "the build facts of both roles"),
+    )
+    for key, test, what in checks:
+        if key not in env or not test(env[key]):
+            raise GateError("{}: '{}' must be {}, not {!r}".format(path, key, what, env.get(key)))
+    optional = (
+        ("event", lambda v: isinstance(v, str), "text"),
+        ("candidate_head", rg.is_text, "a commit"),
+        ("candidate_changes", lambda v: isinstance(v, bool), "true or false"),
+        ("launcher", lambda v: isinstance(v, str), "text"),
+        ("refused", lambda v: isinstance(v, str), "text"),
+        ("durations_s", lambda v: isinstance(v, dict), "an object"),
+        ("github", lambda v: isinstance(v, dict), "an object"),
+    )
+    for key, test, what in optional:
+        if env.get(key) is not None and not test(env[key]):
+            raise GateError("{}: '{}' must be null or {}, not {!r}".format(path, key, what, env[key]))
+    for role in rg.ROLES:
+        b = env["builds"][role]
+        if not rg.is_text(b.get("variant")) or b.get("regression_assemblies") != [b["variant"]]:
+            raise GateError("{}: the {} player must hold exactly the assembly of its variant ({}), as players.py run "
+                            "checks; recorded: {!r}".format(path, role, b.get("variant"), b.get("regression_assemblies")))
+    if env.get("refused"):
+        raise GateError("the {} player refused to report: {}".format(env["config"], env["refused"]))
+    for mode in PLAYER_MODES:
+        if env["modes"][mode] != "done":
+            raise GateError("{} mode of the {} player run did not finish ({}): see its run.log".format(
+                mode, env["config"], env["modes"][mode]))
+    return env
+
+
+def read_player_verify(run_dir, role):
+    name = "verify-{}.json".format(role)
+    if not os.path.exists(os.path.join(run_dir, name)):
+        raise GateError("the player run lacks {} (see run.log)".format(name))
+    data = rg.read_result(run_dir, name, "verify")
+    for key in ("variant", "source", "role"):
+        if not rg.is_text(data.get(key)):
+            raise GateError("{}: '{}' is missing".format(name, key))
+    if data["role"] != role:
+        raise GateError("{}: the role is {}".format(name, data["role"]))
+    check_runtime(data.get("runtime"), name)
+    rg.read_catalogue(data, name, PLAYER_VERIFY_ROW)  # the variant's whole catalogue, as on CoreCLR (#186)
+    return data
+
+
+def check_runtime(rt, where):
+    if not (isinstance(rt, dict) and all(rg.is_text(rt.get(k)) for k in RUNTIME_KEYS)
+            and isinstance(rt.get("development_build"), bool) and isinstance(rt.get("assemblies"), dict)):
+        raise GateError("{}: 'runtime' must describe the player ({}, development_build, assemblies)".format(
+            where, ", ".join(RUNTIME_KEYS)))
+
+
+def runtime_problems(env, files):
+    """What makes the players unfit to compare: a file whose runtime is not the configuration's, two Unity versions, a
+    development player, an assembly whose optimization the player could not confirm (P-13, checked again here: every
+    file lists exactly its variant's assembly and MEASURED_ASSEMBLIES, each optimized)."""
+    config = CONFIGS[env["config"]]
+    out, versions = [], set()
+    for name, data in files:
+        rt = data.get("runtime") or {}
+        versions.add(rt.get("unity_version"))
+        want = {"player_config": env["config"], "scripting_backend": config["backend"],
+                "configuration": config["configuration"]}
+        if config["il2cpp"]:
+            want["il2cpp_compiler_configuration"] = config["il2cpp"]
+            want["il2cpp_code_generation"] = config["codegen"]
+        for key, value in want.items():
+            if rt.get(key) != value:
+                out.append("{}: {} is {!r}, but the {} configuration is {!r}".format(name, key, rt.get(key), env["config"],
+                                                                                  value))
+        if rt.get("development_build") is not False:
+            out.append("{}: a development player; the measured configuration is a release player".format(name))
+        assemblies = rt.get("assemblies") if isinstance(rt.get("assemblies"), dict) else {}
+        variant = data.get("variant")
+        want = set(MEASURED_ASSEMBLIES) | ({"NOPE.Regression." + variant} if rg.is_text(variant) else set())
+        if not rg.is_text(variant):
+            out.append("{}: no variant is named, so its measured assemblies cannot be checked (P-13)".format(name))
+        for assembly in sorted(want - set(assemblies)):
+            out.append("{}: {} is not listed, so its optimization is not confirmed (P-13)".format(name, assembly))
+        for assembly in sorted(set(assemblies) - want):
+            out.append("{}: {} is listed but is not one of the measured assemblies ({}): another variant, or a player "
+                       "this script does not know (P-13)".format(name, assembly, ", ".join(sorted(want))))
+        for assembly, modes in sorted(assemblies.items()):
+            if (not rg.is_text(modes) or "DisableOptimizations" in modes or "no DebuggableAttribute" in modes):
+                out.append("{}: {} is not known to be optimized ({!r}): P-13".format(name, assembly, modes))
+    if len(versions) > 1:
+        out.append("the players ran {} Unity versions: {}".format(len(versions), ", ".join(sorted(map(str, versions)))))
+    return sorted(set(out))
+
+
+# ---------------------------------------------------------------------------------------------------- the CoreCLR reference
+
+def read_reference(run_dir):
+    """The CoreCLR run the players' checksums are compared with: its verify files (regression.py run, any mode)."""
+    env = rg.read_environment(run_dir)
+    if env["aa"]:
+        raise GateError("the CoreCLR reference run {} is an A/A run: the candidate's checksums must come from the "
+                        "candidate".format(run_dir))
+    verify = {role: rg.read_verify(run_dir, role, env) for role in rg.ROLES}
+    ids = {role: [r["id"] for r in verify[role]["rows"]] for role in rg.ROLES}
+    if not ids["baseline"] or sorted(ids["baseline"]) != sorted(ids["candidate"]):
+        raise GateError("the CoreCLR reference run {} does not hold the same scenarios in both roles (baseline {}, "
+                        "candidate {})".format(run_dir, len(ids["baseline"]), len(ids["candidate"])))
+    unstable = sorted({r["id"] for role in rg.ROLES for r in verify[role]["rows"] if r["checksum_stable"] is not True})
+    if unstable:
+        raise GateError("the CoreCLR reference run {} returned two checksums for {}: its own checksums are not a "
+                        "reference".format(run_dir, ", ".join(unstable)))
+    sums = {}
+    for role in rg.ROLES:
+        for r in verify[role]["rows"]:
+            sums.setdefault(r["id"], set()).add(r["checksum"])
+    split = sorted(sid for sid, s in sums.items() if len(s) > 1)
+    if split:
+        raise GateError("the CoreCLR reference run {} disagrees with itself on {}: its own checksums are not a "
+                        "reference".format(run_dir, ", ".join(split)))
+    return {"checksums": {sid: next(iter(s)) for sid, s in sums.items()}, "commit": env["candidate_commit"],
+            "framework": env["framework"], "runtime": verify["baseline"]["runtime"].get("description"),
+            "ids": [r["id"] for r in verify["baseline"]["rows"]]}
+
+
+# ---------------------------------------------------------------------------------------------------- analysis
+
+def zero_where(mark):
+    """'' for a mark that holds on every CoreCLR framework, ' (net9.0)' for one that holds on some (#182)."""
+    return " ({})".format(", ".join(mark)) if isinstance(mark, list) else ""
+
+
+def allocation(row):
+    """B-6, advisory: what the player saw while the scenario ran (collections, heap growth), in both measurements."""
+    collections = max(row["alloc_collections"], row["alloc_collections_again"])
+    growth = max(row["alloc_heap_growth_bytes"], row["alloc_heap_growth_bytes_again"])
+    ops = row["alloc_calls"] * row["ops"]
+    if collections == 0 and growth <= HEAP_BLOCK:
+        return {"verdict": "0 B", "collections": 0, "heap_growth_bytes": growth, "ops": ops, "b_op": 0.0}
+    return {"verdict": "allocates", "collections": collections, "heap_growth_bytes": growth, "ops": ops,
+            "b_op": round(growth / ops, 3) if collections == 0 else None}
+
+
+def more_collections(baseline, candidate):
+    """More collections over the same calls: more allocated bytes. A collection's timing is the heap's, so a few more
+    than the baseline's (10%, and at least 3) are not a signal."""
+    return candidate > baseline * 1.1 and candidate - baseline >= 3
+
+
+def alloc_text(a):
+    if a["verdict"] == "0 B":
+        return "0 B"
+    if a["b_op"] is not None:
+        return "~{:g} B/op".format(a["b_op"])
+    return "{} collection(s)".format(a["collections"])
+
+
+def time_gate(config, floor):
+    """('blocking' | 'advisory' | 'informational', why) for a configuration's 10% time gate (7.3: a gate blocks only on
+    a runner whose measured noise floor is below it; the threshold wants about three times the floor). floor is
+    read_floor()'s: a configuration CI measures must have an entry (GateError otherwise: a missing floor never turns a
+    blocking gate advisory); the Unity 7 CoreCLR player, measured on a workstation, is advisory without one."""
+    if not CONFIGS[config]["gated"]:
+        return "informational", "{} is informational (B-5)".format(CONFIGS[config]["label"])
+    if not isinstance(floor, dict):
+        raise GateError("no noise floor was read ({}): the time gates cannot be set".format(
+            os.path.relpath(PLAYER_NOISE_JSON, rg.REPO)))
+    f = floor.get(config)
+    if f is None and not CONFIGS[config]["ci"]:
+        return "advisory", ("{} is measured on a workstation, and no committed noise floor describes that machine"
+                            .format(CONFIGS[config]["label"]))
+    if not isinstance(f, dict):
+        raise GateError("{} has no floor for {}: its time gate cannot be set, and a missing floor never makes it "
+                        "advisory (measure it: README, 'The players' noise floor')".format(
+                            os.path.relpath(PLAYER_NOISE_JSON, rg.REPO), config))
+    low, high = f["mixed_range"]
+    worst = max(high - 1, 1 - low)
+    runs = len(f.get("runs", []))
+    if runs < 3:
+        return "advisory", "the noise floor of {} rests on {} run(s), fewer than three".format(config, runs)
+    if worst >= rg.PLAYER_CEILING:
+        return "advisory", ("the noise floor of {} reaches {:.1%} in runs of the same code, at or above the {:.0%} "
+                            "gate".format(config, worst, rg.PLAYER_CEILING))
+    if 3 * f["mixed_p90_deviation"] > rg.PLAYER_CEILING:
+        return "advisory", ("three times the noise floor of {} (90% of rows within ±{:.1%}) is above the {:.0%} gate "
+                            "(7.3)".format(config, f["mixed_p90_deviation"], rg.PLAYER_CEILING))
+    return "blocking", ("the noise floor of {} (largest deviation in runs of the same code {:.1%}, 90% of rows within "
+                        "±{:.1%}) allows it: three times the 90% figure is within the gate".format(
+                            config, worst, f["mixed_p90_deviation"]))
+
+
+def bounds(cfg, config):
+    """Per scenario, the time bound on this player: 10%, or a declared worst case's tighter player_bound."""
+    out = {}
+    for e in cfg.get("declared", []):
+        if e.get("kind") == "worst-case" and isinstance(e.get("player_bound"), (int, float)):
+            out[e["scenario"]] = min(e["player_bound"], rg.PLAYER_CEILING)
+    return out
+
+
+def analyse(run_dir, cfg, reference, event=None, floor=None):
+    """Everything the players' report shows, as one JSON-able dict (also the table #86 and the README reuse).
+    GateError when the run cannot be judged; every other failure is a line of `blocking`."""
+    problems = rg.validate_baseline(cfg)
+    expected = cfg["catalogue"]
+    env = read_player_environment(run_dir)
+    config = env["config"]
+    verify = {role: read_player_verify(run_dir, role) for role in rg.ROLES}
+    mixed = rg.read_mixed(run_dir, env, verify)
+    for m in mixed:
+        check_runtime(m.get("runtime"), "a mixed file")
+
+    blocking, notes, warnings = ["baseline.json: " + p for p in problems], [], []
+    # The players run no scenario apart: one of API newer than the release (`since`, #182) is not built into the
+    # candidate player yet (players.py setup passes no NopeSinceDefines), so a catalogue with one cannot be judged here.
+    later = rg.since_scenarios(cfg)
+    if later and not env["aa"]:
+        blocking.append("baseline.json has scenarios of API newer than its release ({}): the players do not build or run "
+                        "`since` scenarios yet (#189), so the candidate player cannot be judged on them".format(
+                            ", ".join(later)))
+    for role in rg.ROLES:
+        # The role that runs the release (the Baseline variant) leaves out the `since` scenarios, as on CoreCLR.
+        blocking += rg.catalogue_problems(expected, verify[role]["rows"], role,
+                                          release=verify[role]["variant"] == "Baseline",
+                                          registered=verify[role]["catalogue"])
+    blocking += ["{} player: {}".format(config, p) for p in
+                 runtime_problems(env, [("verify-" + r + ".json", verify[r]) for r in rg.ROLES]
+                                  + [("mixed file", m) for m in mixed])]
+    # Not the dynamic-PGO setting: verify on CoreCLR runs with DOTNET_TieredPGO=0; Mono and IL2CPP have no dynamic PGO,
+    # and the Unity 7 CoreCLR player runs on its runtime's default (README, 'Players (phase 2)').
+    blocking += rg.run_problems(env, verify, cfg, event, pgo=False)
+    for role in rg.ROLES:
+        if verify[role]["variant"] != env["builds"][role]["variant"]:
+            blocking.append("verify-{}.json names the variant {}, but its player was built for {}".format(
+                role, verify[role]["variant"], env["builds"][role]["variant"]))
+    if reference["commit"] != env["candidate_commit"]:
+        blocking.append("the CoreCLR reference ran {}, the players {}: the checksums must come from one commit".format(
+            reference["commit"][:12], env["candidate_commit"][:12]))
+    if env["quick"]:
+        notes.append("quick settings: the times are not numbers")
+
+    gate, gate_why = time_gate(config, floor)
+    bound = bounds(cfg, config)
+    rows = {role: {r["id"]: r for r in verify[role]["rows"]} for role in rg.ROLES}
+    samples, mixed_sums = {}, {}
+    for m in mixed:
+        for r in m["rows"]:
+            samples.setdefault(r["id"], {}).setdefault((m["order"], m["variant_order"], m["role"]), []).append(r["median_ns"])
+            mixed_sums.setdefault(r["id"], set()).add(r["checksum"])
+    cells = {sid: {k: statistics.median(v) for k, v in per.items()} for sid, per in samples.items()}
+
+    scenarios = []
+    for sid in expected:
+        base, cand = rows["baseline"].get(sid), rows["candidate"].get(sid)
+        if base is None or cand is None:
+            continue
+        s = {"id": sid, "name": cand["name"], "kind": cand["kind"], "ops": cand["ops"], "zero_allocation": cand["zero_allocation"]}
+        want = reference["checksums"].get(sid)
+        seen = {base["checksum"], cand["checksum"]} | mixed_sums.get(sid, set())
+        ok = want is not None and seen == {want} and base["checksum_stable"] and cand["checksum_stable"]
+        s["checksum"] = {"coreclr": want, "baseline": base["checksum"], "candidate": cand["checksum"], "ok": ok}
+        if want is None:
+            blocking.append("{}: the CoreCLR reference run has no checksum for it".format(sid))
+        elif not ok:
+            blocking.append("{}: checksum mismatch in the {} player (CoreCLR {}, the player's values {}{})".format(
+                sid, config, want, sorted(seen),
+                "" if base["checksum_stable"] and cand["checksum_stable"] else "; a variant returned two values"))
+
+        alloc = {"baseline": allocation(base), "candidate": allocation(cand)}
+        s["allocation"] = alloc
+        if cand["zero_allocation"] is not False:
+            for role in rg.ROLES:
+                if alloc[role]["verdict"] != "0 B":
+                    notes.append("{}: zero-allocation on CoreCLR{}, but the {} player saw {} in the {} role (B-6, advisory)"
+                                 .format(sid, zero_where(cand["zero_allocation"]), config, alloc_text(alloc[role]), role))
+        elif alloc["candidate"]["verdict"] != "0 B" and alloc["baseline"]["verdict"] == "0 B":
+            notes.append("{}: the candidate allocates in the {} player ({}), {} did not (B-6, advisory)".format(
+                sid, config, alloc_text(alloc["candidate"]), cfg.get("release")))
+        elif more_collections(alloc["baseline"]["collections"], alloc["candidate"]["collections"]):
+            notes.append("{}: {} collections in the candidate against {} in {} over the same calls in the {} player "
+                         "(B-6, advisory)".format(sid, alloc["candidate"]["collections"], alloc["baseline"]["collections"],
+                                                  cfg.get("release"), config))
+
+        if sid in cells:
+            stat = rg.b4(cells[sid])
+            if stat:
+                limit = 1 + bound.get(sid, rg.PLAYER_CEILING)
+                stat["bound"] = round(limit, 4)
+                stat["slower"] = stat["statistic"] > limit
+                s["mixed"] = stat
+        scenarios.append(s)
+
+    by_id = {s["id"]: s for s in scenarios}
+    slow = [s for s in scenarios if s.get("mixed", {}).get("slower")]
+    declared = [] if problems else [evaluate_declared(e, by_id, config) for e in cfg.get("declared", [])]
+    failed_declared = ["{} {} on {}: {}".format(d["kind"], d["scenario"], config, what)
+                       for d in declared for name, what, ok in d["checks"] if ok is False]
+    time_failures = ["{}: {:.3f} in the {} player, above its bound {:.2f} (worse scenario order: {}, {:+.2f} ns)".format(
+        s["id"], s["mixed"]["statistic"], config, s["mixed"]["bound"], s["mixed"]["worse_order"], s["mixed"]["delta_ns"])
+        for s in slow] + failed_declared
+    if gate == "blocking":
+        blocking += time_failures
+    elif time_failures:
+        warnings += ["time ({} on {}: {}): {}".format(gate, config, gate_why, t) for t in time_failures]
+    calibration = rg.b4(cells[rg.MIXED_CALIBRATION]) if rg.MIXED_CALIBRATION in cells else None
+    if calibration and any(abs(math.log(o["ratio"])) > math.log(rg.TIME_RATIO) for o in calibration["orders"].values()):
+        notes.append("the calibration loop differs by more than {:.0%} between the roles' processes ({}): the machine was "
+                     "disturbed and the time table is not to be trusted".format(
+                         rg.TIME_RATIO - 1, ", ".join("{} {:.3f}".format(k, o["ratio"])
+                                                      for k, o in calibration["orders"].items())))
+    return {
+        "schema": 1,
+        "suite": "NOPE regression benchmarks (#97), Unity players",
+        "config": config,
+        "player": CONFIGS[config]["player"],
+        "environment": player_environment(env, verify, cfg, reference),
+        "aa": env["aa"],
+        "release": cfg.get("release"),
+        "thresholds": {"ratio": PLAYER_TIME_RATIO, "bounds": bound, "timing": gate, "timing_why": gate_why},
+        "scenarios": scenarios,
+        "calibration": calibration,
+        "declared": declared,
+        "blocking": blocking,
+        "warnings": warnings,
+        "notes": notes,
+    }
+
+
+def player_environment(env, verify, cfg, reference):
+    rt = verify["candidate"]["runtime"]
+    m = env["machine"]
+    build = env["builds"]["candidate"]
+    commit = env["candidate_commit"][:12]
+    if env.get("candidate_head"):
+        commit += " (merge of head {})".format(env["candidate_head"][:12])
+    if env.get("candidate_changes"):
+        commit += " with uncommitted changes"
+    il2cpp = ""
+    if rt.get("il2cpp_compiler_configuration"):
+        il2cpp = ", IL2CPP compiler configuration {}, code generation {}".format(rt["il2cpp_compiler_configuration"],
+                                                                                rt.get("il2cpp_code_generation"))
+    line = ("Unity {} {} player ({}{}), stripping {}, {} GC; {} {}; {} ({} cores), {}; candidate {}, {}; baseline {}; "
+            "{} passes; checksums against CoreCLR {} ({}){}{}").format(
+        rt["unity_version"], rt["scripting_backend"], CONFIGS[env["config"]]["label"], il2cpp, rt.get("managed_stripping"),
+        rt.get("gc"), rt["os"], rt["arch"], rt["cpu"], rt.get("processors"), m["host"], verify["candidate"]["source"],
+        commit, verify["baseline"]["source"], env["passes"], reference["runtime"], reference["framework"],
+        ", A/A (the baseline in both roles)" if env["aa"] else "", ", quick settings (not for numbers)" if env["quick"] else "")
+    return {"line": line, "config": env["config"], "runtime": rt, "machine": m, "event": env.get("event"),
+            "candidate_commit": env["candidate_commit"], "candidate_head": env.get("candidate_head"),
+            "candidate_changes": env.get("candidate_changes"), "candidate_source": verify["candidate"]["source"],
+            "baseline_source": verify["baseline"]["source"], "baseline_commit": cfg.get("commit"),
+            "builds": env["builds"], "passes": env["passes"], "quick": env["quick"], "modes": env["modes"],
+            "launcher": env.get("launcher"), "durations_s": env.get("durations_s"), "github": env.get("github"),
+            "build_seconds": build.get("build_seconds")}
+
+
+def evaluate_declared(e, scenarios, config):
+    """A declared worst case or trade on this player (7.3): the worst case within its player bound and every target
+    faster by more than it loses; a trade faster on Mono and IL2CPP Release. The recorded ratio is shown next to the
+    measured one."""
+    out = {"kind": e["kind"], "scenario": e["scenario"], "issue": e.get("issue"), "checks": []}
+    player = CONFIGS[config]["player"]
+    recorded = (e.get("players") or {}).get(player) or {}
+    r = scenarios.get(e["scenario"], {}).get("mixed", {}).get("statistic")
+    note = " (recorded {})".format(recorded["ratio"]) if "ratio" in recorded else ""
+    if r is None:
+        out["checks"].append((config, "not measured", None))
+        return out
+    if e["kind"] == "worst-case":
+        limit = 1 + min(e.get("player_bound", rg.PLAYER_CEILING), rg.PLAYER_CEILING)
+        out["checks"].append((config, "{:.3f} <= {:.3f}{}".format(r, limit, note), r <= limit))
+        loss = max(0.0, r - 1)
+        for t in e.get("targets", []):
+            rt = scenarios.get(t, {}).get("mixed", {}).get("statistic")
+            if rt is not None:
+                out["checks"].append(("target " + t, "faster by {:.1%}, the worst case loses {:.1%}".format(1 - rt, loss),
+                                      rt < 1.0 and (1 - rt) > loss))
+    elif player in ("mono", "il2cpp-release"):
+        out["checks"].append((config, "{:.3f} < 1.00{}".format(r, note), r < 1.0))
+    else:
+        out["checks"].append((config, "{:.3f}{} (a trade is judged on Mono and IL2CPP Release)".format(r, note), None))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------- report
+
+def markdown(a, floor_entry=None):
+    lines = []
+    w = lines.append
+    env = a["environment"]
+    w("## Benchmark regression, Unity {} {} player ({}){}".format(env["runtime"]["unity_version"],
+                                                                 env["runtime"]["scripting_backend"], a["config"],
+                                                                 " — A/A run" if a["aa"] else ""))
+    w("")
+    w("`" + env["line"] + "`")
+    w("")
+    if a["blocking"]:
+        w("### Blocking gates: **failed**")
+        w("")
+        for b in a["blocking"]:
+            w("- " + b)
+    else:
+        w("### Blocking gates: passed")
+        w("")
+        w("Both players ran baseline.json's catalogue, built as the {} configuration with optimized code; every checksum "
+          "of every process equals CoreCLR's.{}".format(
+              a["config"], " The time gate passed too." if a["thresholds"]["timing"] == "blocking" else ""))
+    w("")
+    for n in a["warnings"]:
+        w("- **warning:** " + n)
+    for n in a["notes"]:
+        w("- note: " + n)
+    if a["warnings"] or a["notes"]:
+        w("")
+    w("### Checksums and allocation")
+    w("")
+    w("Checksums must equal the CoreCLR run's (blocking). Allocation is advisory (B-6): collections and heap growth over "
+      "256,000 operations after a full collection; heap growth comes in blocks, so up to {} B counts as 0.".format(HEAP_BLOCK))
+    w("")
+    w("| Scenario | | Checksum | Zero-alloc (CoreCLR) | {} | Candidate |".format(a["release"]))
+    w("|---|---|---|:---:|---:|---:|")
+    for s in a["scenarios"]:
+        c = s["checksum"]
+        w("| {} | {} | {} | {} | {} | {} |".format(
+            s["id"], s["name"], ("= CoreCLR " + str(c["coreclr"])) if c["ok"] else "**mismatch**",
+            "yes" + zero_where(s["zero_allocation"]) if s["zero_allocation"] is not False else "",
+            alloc_text(s["allocation"]["baseline"]),
+            alloc_text(s["allocation"]["candidate"])))
+    w("")
+    gate = a["thresholds"]
+    w("### Time ({})".format(gate["timing"]))
+    w("")
+    floor = ""
+    if floor_entry:
+        floor = " The noise floor (results/players/noise-floor.json, {}): {}.".format(
+            floor_entry.get("measured", "?"), floor_entry.get("mixed", "?"))
+    w("Candidate/baseline time per pipeline, B-4's statistic: each ratio is the geometric mean over the two variant orders; "
+      "the statistic is the worse of the two scenario orders. A row is marked when it is slower than its bound ({:.0%}, "
+      "or a declared worst case's player_bound). The gate is {}: {}.{}".format(
+          rg.PLAYER_CEILING, gate["timing"], gate["timing_why"], floor))
+    w("")
+    w("| Scenario | Baseline ns | Candidate ns | Catalogue order | Reversed order | Statistic | Bound | Δ ns |")
+    w("|---|---:|---:|---:|---:|---:|---:|---:|")
+    for s in a["scenarios"]:
+        m = s.get("mixed")
+        if s["kind"] == "exceptional":
+            continue
+        w("| {} | {} | {} | {} | {} | {} | {} | {} |".format(
+            s["id"], rg.fmt(m and m["baseline_ns"]), rg.fmt(m and m["candidate_ns"]),
+            rg.fmt(m and m["orders"]["catalogue"]["ratio"], "{:.3f}"), rg.fmt(m and m["orders"]["reversed"]["ratio"], "{:.3f}"),
+            (("**{:.3f}**" if m["slower"] else "{:.3f}").format(m["statistic"])) if m else "—",
+            rg.fmt(m and m["bound"], "{:.2f}"), rg.fmt(m and m["delta_ns"], "{:+.2f}")))
+    c = a.get("calibration")
+    if c:
+        w("| calibration (no library code) | {} | {} | {} | {} | {} | | {} |".format(
+            rg.fmt(c["baseline_ns"]), rg.fmt(c["candidate_ns"]), rg.fmt(c["orders"]["catalogue"]["ratio"], "{:.3f}"),
+            rg.fmt(c["orders"]["reversed"]["ratio"], "{:.3f}"), rg.fmt(c["statistic"], "{:.3f}"), rg.fmt(c["delta_ns"], "{:+.2f}")))
+    w("")
+    marked = [s["id"] for s in a["scenarios"] if s.get("mixed", {}).get("slower")]
+    w("Marked slower: " + (", ".join(marked) if marked else "none") + ". X1 (exceptional) has a checksum and no time in "
+      "the players: its cost is the exception's (B-1).")
+    w("")
+    if a["declared"]:
+        w("### Declared trades and worst cases (baseline.json)")
+        w("")
+        for d in a["declared"]:
+            w("- **{}** {} (#{}):".format(d["kind"], d["scenario"], d["issue"]))
+            for name, what, ok in d["checks"]:
+                w("  - {}: {} {}".format(name, what, "" if ok is None else ("✓" if ok else "✗")))
+        w("")
+    return "\n".join(lines) + "\n"
+
+
+FLOOR_ENTRY = (
+    ("runs", lambda v: isinstance(v, list) and len(v) > 0 and all(isinstance(r, dict) for r in v),
+     "the list of its runs (one or more)"),
+    ("mixed_range", lambda v: isinstance(v, list) and len(v) == 2 and all(rg.is_number(x) and x > 0 for x in v)
+     and v[0] <= v[1], "[lowest, highest] statistic: two positive numbers, the lowest first"),
+    ("mixed_p90_deviation", lambda v: rg.is_number(v) and v >= 0, "a number, 0 or more"),
+    ("time_gate", lambda v: isinstance(v, list) and len(v) == 2 and v[0] in ("blocking", "advisory", "informational")
+     and isinstance(v[1], str), "[blocking | advisory | informational, why]"),
+)
+
+
+def read_floor(path=None):
+    """results/players/noise-floor.json, checked: GateError when it is missing, empty or malformed, when a configuration
+    CI measures has no entry, or when an entry's recorded time gate is not what its figures give (the ratchet compares
+    the recorded gates, check_ratchet.py)."""
+    path = path or PLAYER_NOISE_JSON
+    what = os.path.relpath(path, rg.REPO)
+    if not os.path.exists(path):
+        raise GateError("{} is missing: the time gates cannot be set, and a missing floor never makes a gate advisory "
+                        "(players.py noise writes it)".format(what))
+    floor = rg.load(path, what)
+    if not isinstance(floor, dict) or not floor:
+        raise GateError("{}: must be an object with an entry per player configuration".format(what))
+    for config, entry in floor.items():
+        if config not in CONFIGS:
+            raise GateError("{}: {} is not a player configuration ({})".format(what, config, ", ".join(CONFIGS)))
+        if not isinstance(entry, dict):
+            raise GateError("{}: the entry of {} must be an object".format(what, config))
+        for key, test, desc in FLOOR_ENTRY:
+            if key not in entry or not test(entry[key]):
+                raise GateError("{}: {}.{} must be {}, not {!r}".format(what, config, key, desc, entry.get(key)))
+    missing = [c for c, v in CONFIGS.items() if v["ci"] and v["gated"] and c not in floor]
+    if missing:
+        raise GateError("{}: no floor for {}: the time gate of a configuration CI measures cannot be set without one"
+                        .format(what, ", ".join(missing)))
+    for config, entry in floor.items():
+        gate = time_gate(config, floor)[0]
+        if gate != entry["time_gate"][0]:
+            raise GateError("{}: the time gate of {} is recorded as {}, but its figures make it {}".format(
+                what, config, entry["time_gate"][0], gate))
+    return floor
+
+
+def report(args):
+    """regression.py report RUN --player DIR...: one report per player run, RUN being the CoreCLR checksum reference."""
+    cfg = rg.load_baseline()
+    event = os.environ.get("GITHUB_EVENT_NAME") or None
+    code = 0
+    try:
+        reference = read_reference(args.run)
+        floor = read_floor()
+    except GateError as e:
+        write_summary(args.summary, "## Benchmark regression, players\n\n### Blocking gates: **failed**\n\nThe run cannot "
+                                    "be judged: {}\n\n".format(e))
+        raise
+    for d in args.player:
+        try:
+            a = analyse(d, cfg, reference, event=event, floor=floor)
+        except GateError as e:
+            write_summary(args.summary, "## Benchmark regression, players ({})\n\n### Blocking gates: **failed**\n\nThe run "
+                                        "cannot be judged: {}\n\n".format(os.path.basename(os.path.normpath(d)), e))
+            print("::error title=Benchmark players::" + str(e).splitlines()[0])
+            print(str(e), file=sys.stderr)
+            code = 1
+            continue
+        text = markdown(a, (floor or {}).get(a["config"]))
+        print(text)
+        write_summary(args.summary, text)
+        if args.tables:
+            os.makedirs(args.tables, exist_ok=True)
+            stem = "players-{}{}".format(a["config"], "-aa" if a["aa"] else "")
+            with open(os.path.join(args.tables, stem + ".json"), "w", encoding="utf-8") as fh:
+                rg.dump(a, fh)
+            with open(os.path.join(args.tables, stem + ".md"), "w", encoding="utf-8") as fh:
+                fh.write(text)
+        for n in a["warnings"]:
+            print("::warning title=Benchmark players ({})::{}".format(a["config"], n))
+        for b in a["blocking"]:
+            print("::error title=Benchmark players gate ({})::{}".format(a["config"], b))
+        if a["blocking"]:
+            code = 1
+    return code
+
+
+def write_summary(path, text):
+    if path:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(text)
+
+
+# ---------------------------------------------------------------------------------------------------- noise floor
+
+SAMPLE = (
+    ("config", lambda v: v in CONFIGS, "a player configuration"),
+    ("aa", lambda v: isinstance(v, bool), "true or false"),
+    ("same_code", rg.is_text, "why both roles ran the same code"),
+    ("github_run", rg.is_text, "the run id"),
+    ("github_attempt", rg.is_text, "the run attempt"),
+    ("candidate_commit", lambda v: isinstance(v, str) and re.match(r"^[0-9a-f]{40}$", v), "a commit"),
+    ("baseline_commit", lambda v: isinstance(v, str) and re.match(r"^[0-9a-f]{40}$", v), "a commit"),
+    ("runner", rg.is_text, "the runner"),
+    ("cpu", rg.is_text, "the CPU"),
+    ("unity", rg.is_text, "the Unity version"),
+    ("checksums", lambda v: isinstance(v, dict) and rg.is_int(v.get("ok")) and rg.is_int(v.get("scenarios")),
+     "{ok, scenarios}"),
+    ("blocking", lambda v: isinstance(v, list) and all(isinstance(b, str) for b in v), "the report's blocking lines"),
+    ("statistics", lambda v: isinstance(v, dict) and len(v) > 0 and all(rg.is_number(x) and x > 0 for x in v.values()),
+     "the mixed statistic of each scenario"),
+)
+
+
+def runtime_identical(baseline_commit, candidate_commit):
+    """Whether the two commits have the same NOPE runtime: then a run's two variants compiled the same code (both take
+    the catalogue and the harness from the measured commit; README, 'How a player is made')."""
+    r = subprocess.run(["git", "-C", rg.REPO, "diff", "--quiet", baseline_commit, candidate_commit, "--", rg.RUNTIME_PATH],
+                       capture_output=True, text=True)
+    if r.returncode not in (0, 1):
+        raise GateError("git diff {} {} failed: {}".format(baseline_commit[:12], candidate_commit[:12], r.stderr.strip()))
+    return r.returncode == 0
+
+
+def sample(table, where):
+    """What the noise floor keeps of a run's table (players-<config>[-aa].json): its mixed statistics and where they
+    come from. The tables stay in the run's artifact and job summary; results/players/samples.json keeps these."""
+    if not isinstance(table, dict) or table.get("config") not in CONFIGS or not isinstance(table.get("scenarios"), list):
+        raise GateError("{} is not a player table (report --player --tables)".format(where))
+    env = table["environment"]
+    gh_ = env.get("github") or {}
+    base, cand = env.get("baseline_commit"), env.get("candidate_commit")
+    if table["aa"]:
+        same = "A/A: the baseline in both roles"
+    elif rg.is_text(base) and rg.is_text(cand) and runtime_identical(base, cand):
+        same = "{} and {} have the same {}".format(base[:12], cand[:12], rg.RUNTIME_PATH)
+    else:
+        raise GateError("{} is neither an A/A run nor a run whose two variants have the same runtime ({} and {}): it "
+                        "measured a change, not the noise".format(where, (base or "?")[:12], (cand or "?")[:12]))
+    out = {"config": table["config"], "aa": table["aa"], "same_code": same,
+           "github_run": str(gh_.get("run_id") or ""), "github_attempt": str(gh_.get("run_attempt") or ""),
+           "candidate_commit": cand, "baseline_commit": base, "runner": env["machine"]["host"],
+           "cpu": env["machine"]["cpu"], "unity": env["runtime"]["unity_version"],
+           "checksums": {"ok": sum(1 for s in table["scenarios"] if s["checksum"]["ok"]),
+                         "scenarios": len(table["scenarios"])},
+           "blocking": list(table.get("blocking") or []),
+           "statistics": {s["id"]: s["mixed"]["statistic"] for s in table["scenarios"] if s.get("mixed")}}
+    check_sample(out, where)
+    return out
+
+
+def check_sample(s, where):
+    if not isinstance(s, dict):
+        raise GateError("{}: a sample must be an object".format(where))
+    for key, test, what in SAMPLE:
+        if key not in s or not test(s[key]):
+            raise GateError("{}: '{}' must be {}, not {!r}".format(where, key, what, s.get(key)))
+    return s
+
+
+def read_samples(path=None):
+    path = path or PLAYER_SAMPLES_JSON
+    what = os.path.relpath(path, rg.REPO)
+    data = rg.load(path, what)
+    if not (isinstance(data, dict) and data.get("schema") == 1 and isinstance(data.get("runs"), list)):
+        raise GateError("{}: must be {{\"schema\": 1, \"runs\": [...]}}".format(what))
+    return [check_sample(s, "{} run {}".format(what, k)) for k, s in enumerate(data["runs"])]
+
+
+def noise_floor(samples):
+    """The players' noise floor, per configuration, from the samples of runs whose roles ran the same code."""
+    out = {}
+    for t in samples:
+        f = out.setdefault(t["config"], {"runs": [], "mixed": [], "marked": set()})
+        f["runs"].append({"commit": t["candidate_commit"][:12], "aa": t["aa"], "runner": t["runner"], "cpu": t["cpu"],
+                          "unity": t["unity"], "github_run": t["github_run"], "github_attempt": t["github_attempt"]})
+        for sid, statistic in sorted(t["statistics"].items()):
+            f["mixed"].append((statistic, sid))
+            if statistic > PLAYER_TIME_RATIO:
+                f["marked"].add(sid)
+    result = {}
+    for config, f in sorted(out.items()):
+        values = sorted(f["mixed"])
+        if not values:
+            continue
+        devs = sorted(abs(v - 1) for v, _ in values)
+        p90 = devs[min(len(devs) - 1, int(math.ceil(0.9 * len(devs))) - 1)]
+        result[config] = {
+            "runs": f["runs"],
+            "marked_slower": sorted(f["marked"]),
+            "mixed_range": [round(values[0][0], 4), round(values[-1][0], 4)],
+            "mixed_p90_deviation": round(p90, 4),
+            "mixed": "{:.3f} to {:.3f} (largest {}), 90% of rows within ±{:.1%}".format(values[0][0], values[-1][0],
+                                                                                       values[-1][1], p90),
+            "measured": "{} run(s) of the same code in both roles on {} ({})".format(
+                len(f["runs"]), ", ".join(sorted({r["runner"] for r in f["runs"]})),
+                ", ".join(sorted({r["cpu"] for r in f["runs"]}))),
+        }
+        result[config]["time_gate"] = list(time_gate(config, result))
+    return result
+
+
+def noise(args):
+    """Adds the tables of runs of the same code to the samples, and writes the floor computed from all of them."""
+    samples = read_samples(args.samples) if os.path.exists(args.samples) else []
+    seen = {(s["github_run"], s["github_attempt"], s["config"]) for s in samples}
+    for path in args.tables:
+        s = sample(rg.load(path), path)
+        key = (s["github_run"], s["github_attempt"], s["config"])
+        if key in seen:
+            print("{}: run {} attempt {} of {} is already a sample".format(path, *key))
+            continue
+        seen.add(key)
+        samples.append(s)
+    result = noise_floor(samples)
+    for config, e in result.items():
+        print("{}: {}; mixed {}; marked slower: {}; time gate {}".format(
+            config, e["measured"], e["mixed"], ", ".join(e["marked_slower"]) or "none", e["time_gate"][0]))
+    if args.write:
+        for path, data in ((args.samples, {"schema": 1, "runs": samples}), (args.write, result)):
+            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                rg.dump(data, fh)
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- GitHub
+
+def gh(*args, stdin=None):
+    try:
+        r = subprocess.run(["gh"] + list(args), input=stdin, capture_output=True, text=True)
+    except OSError as e:
+        raise GateError("gh (the GitHub CLI) cannot be started: {}".format(e))
+    if r.returncode != 0:
+        raise GateError("gh {} failed: {}".format(" ".join(args[:3]), (r.stderr or r.stdout).strip()))
+    return r.stdout
+
+
+def gh_json(what, *args):
+    """gh's JSON output; GateError (fails closed) for an empty or malformed answer."""
+    out = gh(*args)
+    values = []
+    try:
+        dec, pos = json.JSONDecoder(), 0
+        while pos < len(out):
+            while pos < len(out) and out[pos].isspace():
+                pos += 1
+            if pos == len(out):
+                break
+            value, pos = dec.raw_decode(out, pos)
+            values.append(value)
+    except ValueError as e:
+        raise GateError("{}: gh answered with something that is not JSON ({}): {!r}".format(what, e, out[:200]))
+    if not values:
+        raise GateError("{}: gh answered with nothing".format(what))
+    return values
+
+
+def require(item, fields, what):
+    """item's fields, each of the given type; GateError for a missing or malformed one (fails closed)."""
+    if not isinstance(item, dict):
+        raise GateError("{}: not an object: {!r}".format(what, item))
+    for key, kind in fields.items():
+        if key not in item or not isinstance(item[key], kind) or isinstance(item[key], bool) and kind is not bool:
+            raise GateError("{}: the field '{}' is missing or not {}: {!r}".format(what, key, kind.__name__,
+                                                                                 item.get(key)))
+    return item
+
+
+# ---------------------------------------------------------------------------------------------------- the nightly's issue
+
+def tracking_issues(repo):
+    """The open tracking issues: the bot's open issues with TRACKING_TITLE, or with TRACKING_MARK in their body (renamed).
+    An issue anybody else opens with that title is not one (it neither holds a release nor gets the nightly's comments).
+    Returns ([numbers], [numbers of look-alikes by others])."""
+    pages = gh_json("the open issues of " + repo, "api", "--paginate", "repos/{}/issues?state=open&per_page=100".format(repo))
+    mine, others = [], []
+    for page in pages:
+        if not isinstance(page, list):
+            raise GateError("the open issues of {}: expected a list, got {!r}".format(repo, page)[:300])
+        for item in page:
+            require(item, {"number": int, "title": str, "user": dict}, "an open issue of " + repo)
+            if "pull_request" in item:
+                continue
+            ours = item["title"] == TRACKING_TITLE or TRACKING_MARK in (item.get("body") or "")
+            if not ours:
+                continue
+            login = require(item["user"], {"login": str}, "the author of issue #{}".format(item["number"]))["login"]
+            (mine if login == TRACKING_AUTHOR else others).append(item["number"])
+    return sorted(mine), sorted(others)
+
+
+def open_tracking_issue(repo):
+    mine, _ = tracking_issues(repo)
+    return mine[0] if mine else None
+
+
+def tracking_body(status, tables_dir, run_url, sha):
+    lines = []
+    if status == "failed":
+        lines.append("The nightly player benchmarks failed on `develop` at {} ([run]({})).".format(sha[:12], run_url))
+        lines.append("")
+        found = False
+        # The tables of every player job (the artifacts, downloaded together); a missing folder has none.
+        for path in sorted(glob.glob(os.path.join(tables_dir, "**", "players-*.json"), recursive=True)
+                           if tables_dir else []):
+            t = rg.load(path)
+            if t.get("blocking"):
+                found = True
+                lines.append("**{}**:".format(t.get("config")))
+                lines += ["- " + b for b in t["blocking"][:20]]
+                lines.append("")
+        if not found:
+            lines.append("No table names a failed gate: the plan, the CoreCLR reference, a build or a player run failed "
+                         "before the gates (see the run's log).")
+            lines.append("")
+        lines.append("A release waits until this issue is closed (CONTRIBUTING.md, release steps; "
+                     "`players.py release-check`). Close it once the cause is fixed and a nightly has passed again.")
+    else:
+        lines.append("The nightly player benchmarks passed again on `develop` at {} ([run]({})). Close this issue when the "
+                     "cause of the failure above is understood.".format(sha[:12], run_url))
+    return "\n".join(lines) + "\n"
+
+
+def tracking_issue(args):
+    repo = args.repo or os.environ.get("GITHUB_REPOSITORY")
+    if not repo:
+        raise GateError("--repo is required outside GitHub Actions")
+    sha = args.sha or rg.git("rev-parse", "HEAD")
+    number = open_tracking_issue(repo)
+    body = tracking_body(args.status, args.tables, args.run_url, sha)
+    if args.status == "failed":
+        action = "comment on #{}".format(number) if number else "open the issue '{}'".format(TRACKING_TITLE)
+    else:
+        action = "comment on #{} (passed again)".format(number) if number else None
+    if action is None:
+        print("the nightly passed; no tracking issue is open")
+        return 0
+    if args.dry_run:
+        print("dry run (not the nightly): the nightly would {}, with this text:\n\n{}".format(action, body))
+        return 0
+    if number:
+        gh("issue", "comment", str(number), "--repo", repo, "--body-file", "-", stdin=body)
+    else:
+        print(gh("issue", "create", "--repo", repo, "--title", TRACKING_TITLE, "--label", "performance",
+                 "--label", "area:ci", "--body-file", "-", stdin=TRACKING_MARK + "\n" + body).strip())
+    print("did: " + action)
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- release check
+
+# What a player run's result depends on. A run is evidence for a release only when the release has the same files here
+# as the commit the run measured (tree equality: a change committed before a run and merged after it is not measured by
+# it, whatever the dates say). Compared at the measured commit:
+MEASURED_PATHS = (
+    rg.RUNTIME_PATH,                        # the code measured
+    "dotnet/benchmarks/Regression",         # catalogue, harness, variants, player, baseline.json, tools, noise floor
+    "Packages/manifest.json",               # the players' UniTask (players.py unity_manifest)
+    "dotnet/Directory.Build.props",         # what MSBuild evaluates for the variants (players.py evaluate) and for
+    "dotnet/Directory.Packages.props",      # the CoreCLR reference ...
+    "dotnet/global.json",
+    "dotnet/NuGet.config",
+    "dotnet/build",
+    "Assets/Tests/TestKit/AllocAssert.cs",  # ... whose host links the test kit's allocation measurement
+)
+# Compared at the commit the run took its workflow from (a scheduled run takes main's, and measures develop):
+WORKFLOW_PATHS = (".github/workflows/" + WORKFLOW,)
+# Inside those paths, what no run depends on: documentation, the committed results (except the noise floor, which
+# decides whether a time gate blocks) and the self-tests.
+NOT_MEASURED = re.compile(r"\.md$|^dotnet/benchmarks/Regression/results/(?!players/noise-floor\.json$)|"
+                          r"^dotnet/benchmarks/Regression/tools/test_[^/]*\.py$")
+FULL = "full"
+# The job names of benchmark-players.yml, which say what a run measured (a scheduled run's headSha is main's, so the
+# measured commit is read from here): the CoreCLR job names the mode, the configurations and the commit; each player
+# job its configuration, the mode and the commit. players.py plan writes the mode.
+CORECLR_JOB = re.compile(r"^CoreCLR checksums \(net9\.0\), (?P<mode>full|A/A|\d+ passes) run of "
+                         r"(?P<configs>[a-z0-9-]+(?:,[a-z0-9-]+)*) at (?P<sha>[0-9a-f]{40})$")
+PLAYER_JOB = re.compile(r"^Player \((?P<config>[a-z0-9-]+)\), (?P<mode>full|A/A|\d+ passes) run at "
+                        r"(?P<sha>[0-9a-f]{40})$")
+RUN_FIELDS = {"databaseId": int, "url": str, "event": str, "status": str, "conclusion": str, "createdAt": str,
+              "headSha": str, "headBranch": str}
+# Schedules run only on the default branch, with its workflow file; a scheduled run elsewhere is not one GitHub made.
+DEFAULT_BRANCH = "main"
+REPO_NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+# A GitHub remote: https://github.com/OWNER/NAME[.git] (credentials before the host allowed), git@github.com:OWNER/NAME
+# or ssh://git@github.com[:port]/OWNER/NAME.
+GITHUB_REMOTE = re.compile(r"^(?:https://(?:[^@/]+@)?github\.com/|git@github\.com:|ssh://git@github\.com(?::\d+)?/)"
+                           r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+
+
+def repository(given):
+    """OWNER/NAME of the repository whose runs release-check reads: --repo, else GITHUB_REPOSITORY (GitHub Actions),
+    else the GitHub URL of this clone's remote `origin` (a workstation, release.py prepare; the review of #184).
+    GateError when none names a GitHub repository: a missing remote or another host never guesses one."""
+    repo = given or os.environ.get("GITHUB_REPOSITORY")
+    if repo:
+        if not REPO_NAME.match(repo):
+            raise GateError("the repository must be OWNER/NAME, not {!r}".format(repo))
+        return repo
+    r = subprocess.run(["git", "-C", rg.REPO, "remote", "get-url", "origin"], capture_output=True, text=True)
+    url = r.stdout.strip()
+    if r.returncode != 0 or not url:
+        raise GateError("no repository to read: pass --repo OWNER/NAME (GITHUB_REPOSITORY is not set, and this clone "
+                        "has no remote 'origin')")
+    m = GITHUB_REMOTE.match(url)
+    if not m:
+        raise GateError("no repository to read: pass --repo OWNER/NAME (GITHUB_REPOSITORY is not set, and the remote "
+                        "'origin', {}, is not a GitHub repository)".format(re.sub(r"//[^@/]+@", "//", url)))
+    return m.group("repo")
+
+
+def run_mode(aa, passes):
+    """How a run is named by what it measured: only a full run (no A/A, the default 3 passes) is evidence for a release."""
+    if aa:
+        return "A/A"
+    return FULL if passes == 3 else "{} passes".format(passes)
+
+
+def changed_paths(a, b, paths, repo=None):
+    """The files under paths that differ between commits a and b, without NOT_MEASURED; None when a commit is not here."""
+    repo = repo or rg.REPO
+    for sha in (a, b):
+        if not has_commit(sha, repo):
+            return None
+    r = subprocess.run(["git", "-C", repo, "diff", "--name-only", "--no-renames", a, b, "--"] + list(paths),
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise GateError("git diff {} {} failed: {}".format(a[:12], b[:12], r.stderr.strip()))
+    return [f for f in r.stdout.splitlines() if f and not NOT_MEASURED.search(f)]
+
+
+def has_commit(sha, repo=None):
+    """Whether the commit is here, fetching it from origin when it is not (a run on a branch this checkout lacks)."""
+    repo = repo or rg.REPO
+
+    def present():
+        return subprocess.run(["git", "-C", repo, "cat-file", "-e", sha + "^{commit}"], capture_output=True).returncode == 0
+    if present():
+        return True
+    subprocess.run(["git", "-C", repo, "fetch", "-q", "--no-tags", "origin", sha], capture_output=True)
+    return present()
+
+
+def measured(jobs):
+    """What a run measured, from its job names: {sha, mode, configs, players: {config: conclusion}}; None when it
+    measured nothing (its plan failed before the CoreCLR job had a name) or when its jobs contradict one another."""
+    core = [m for m in (CORECLR_JOB.match(j["name"]) for j in jobs) if m]
+    if len(core) != 1:
+        return None
+    m = core[0]
+    out = {"sha": m["sha"], "mode": m["mode"], "configs": m["configs"].split(","), "players": {}}
+    for j in jobs:
+        p = PLAYER_JOB.match(j["name"])
+        if p:
+            if p["sha"] != out["sha"] or p["mode"] != out["mode"] or p["config"] in out["players"]:
+                return None
+            out["players"][p["config"]] = j["conclusion"]
+    return out
+
+
+def release_problems(runs, jobs_of, against, differs, now, max_age_hours):
+    """Whether the player benchmarks allow a release whose head is `against` (pure, for the tests): (problems, warnings,
+    notes). runs: benchmark-players.yml's runs, newest first; jobs_of(run): its jobs; differs(measured_sha, workflow_sha):
+    the measured files that differ from the release's (None: a commit is not available).
+
+    Per suite, the newest full run (no A/A, every configuration of the suite, the default passes) started by schedule or
+    workflow_dispatch whose measured commit has the release's files (MEASURED_PATHS; its workflow file at the commit
+    the run took it from) decides: it must have passed. No such run holds the release; so does a failed one, even when
+    an older run of the same files passed. A run on another branch or another commit counts when its files match, and
+    only then (a scheduled run only on the default branch); how old it is only warns."""
+    problems, warnings, notes, used = [], [], [], {}
+    for suite, configs in SUITES.items():
+        decided = None
+        for r in runs:
+            if r["event"] not in ("schedule", "workflow_dispatch") or r["status"] != "completed":
+                continue
+            if r["event"] == "schedule" and r["headBranch"] != DEFAULT_BRANCH:
+                notes.append("{}: a scheduled run on {}, but schedules run only on {}; not counted".format(
+                    r["url"], r["headBranch"], DEFAULT_BRANCH))
+                continue
+            m = measured(jobs_of(r))
+            if m is None:
+                notes.append("{}: measured nothing that can be read (its plan failed, or its job names are not this "
+                             "script's)".format(r["url"]))
+                continue
+            if m["mode"] != FULL or not set(configs) <= set(m["configs"]):
+                continue
+            if r["event"] == "workflow_dispatch" and m["sha"] != r["headSha"]:
+                notes.append("{}: dispatched on {} but names {} as measured; not counted".format(
+                    r["url"], r["headSha"][:12], m["sha"][:12]))
+                continue
+            diff = differs(m["sha"], r["headSha"])
+            if diff is None:
+                notes.append("{}: its commits ({} measured, workflow {}) are not available here; not counted".format(
+                    r["url"], m["sha"][:12], r["headSha"][:12]))
+                continue
+            if diff:
+                notes.append("{} ({} on {}) measured {}, which differs from the release in {}{}".format(
+                    r["url"], suite, r["headBranch"], m["sha"][:12], ", ".join(diff[:5]),
+                    " and {} more".format(len(diff) - 5) if len(diff) > 5 else ""))
+                continue
+            if r["conclusion"] == "cancelled":
+                notes.append("{}: cancelled; not counted".format(r["url"]))
+                continue
+            missing = [c for c in configs if m["players"].get(c) != "success"]
+            if r["conclusion"] == "success" and not missing:
+                decided = r
+                used[suite] = r
+                age = (now - parse_time(r["createdAt"])).total_seconds() / 3600
+                if age > max_age_hours:
+                    warnings.append("the {} run that measured this release ({}) is {:.0f} hours old: its files are the "
+                                    "release's, so it counts, but is the schedule still running?".format(suite, r["url"], age))
+                break
+            problems.append("the newest full {} run that measured this release's files failed: {} ({}{}); fix it and run "
+                            "it again".format(suite, r["url"], r["conclusion"], "; not passed: " + ", ".join(
+                                "{} {}".format(c, m["players"].get(c) or "missing") for c in missing) if missing else ""))
+            decided = r
+            break
+        if decided is None:
+            problems.append("no full {} run of {} measured the files this release has ({}): dispatch one on the release's "
+                            "commit, or on develop when it has the same files: gh workflow run {} --ref <branch> -f "
+                            "suite={}".format(suite, WORKFLOW, against[:12], WORKFLOW, suite))
+    return problems, warnings, list(dict.fromkeys(notes)), used
+
+
+def parse_time(text):
+    try:
+        return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    except (TypeError, ValueError):
+        raise GateError("a run's createdAt is not a time: {!r}".format(text))
+
+
+def list_runs(repo, limit):
+    pages = gh_json("the runs of " + WORKFLOW, "run", "list", "--repo", repo, "--workflow", WORKFLOW, "--limit",
+                    str(limit), "--json", ",".join(RUN_FIELDS))
+    if len(pages) != 1 or not isinstance(pages[0], list):
+        raise GateError("the runs of {}: expected one list, got {!r}".format(WORKFLOW, pages)[:300])
+    runs = [require(r, RUN_FIELDS, "a run of " + WORKFLOW) for r in pages[0]]
+    for r in runs:
+        if not re.fullmatch(r"[0-9a-f]{40}", r["headSha"]) or not r["headBranch"]:
+            raise GateError("{}: the head commit {!r} or the branch {!r} is not one".format(
+                r["url"], r["headSha"], r["headBranch"]))
+    return sorted(runs, key=lambda r: (r["createdAt"], r["databaseId"]), reverse=True)
+
+
+def list_jobs(repo, run):
+    pages = gh_json("the jobs of " + run["url"], "api", "repos/{}/actions/runs/{}/jobs?per_page=100".format(
+        repo, run["databaseId"]))
+    data = require(pages[0], {"total_count": int, "jobs": list}, "the jobs of " + run["url"])
+    if data["total_count"] > len(data["jobs"]):
+        raise GateError("the jobs of {}: {} of {} listed".format(run["url"], len(data["jobs"]), data["total_count"]))
+    for j in data["jobs"]:
+        require(j, {"name": str}, "a job of " + run["url"])
+        if not isinstance(j.get("conclusion"), (str, type(None))):
+            raise GateError("a job of {}: the conclusion is {!r}".format(run["url"], j.get("conclusion")))
+    return data["jobs"]
+
+
+def release_check(args):
+    repo = repository(args.repo)
+    try:
+        against = rg.git("rev-parse", "--verify", "--quiet", args.against + "^{commit}")
+    except GateError:
+        against = ""
+    if not against:
+        raise GateError("--against {} is not a commit here".format(args.against))
+    runs = list_runs(repo, args.limit)
+    cache = {}
+
+    def jobs_of(r):
+        if r["databaseId"] not in cache:
+            cache[r["databaseId"]] = list_jobs(repo, r)
+        return cache[r["databaseId"]]
+
+    def differs(measured_sha, workflow_sha):
+        code = changed_paths(measured_sha, against, MEASURED_PATHS)
+        flow = changed_paths(workflow_sha, against, WORKFLOW_PATHS)
+        return None if code is None or flow is None else code + flow
+
+    problems, warnings, notes, used = release_problems(runs, jobs_of, against, differs,
+                                                       datetime.datetime.now(datetime.timezone.utc), args.max_age_hours)
+    mine, others = tracking_issues(repo)
+    if mine:
+        problems.append("the tracking issue of the nightly player benchmarks is open: {} (close it once the cause is "
+                        "fixed and a nightly has passed again)".format(", ".join("#{}".format(n) for n in mine)))
+    for n in others:
+        notes.append("#{} has the tracking issue's title or mark but was not opened by {}; it does not hold a release"
+                     .format(n, TRACKING_AUTHOR))
+    print("player benchmarks for a release at {} (the files of {} and {}):".format(
+        against[:12], ", ".join(MEASURED_PATHS), ", ".join(WORKFLOW_PATHS)))
+    for suite, r in sorted(used.items()):
+        print("  {}: {} ({}, {}, on {})".format(suite, r["url"], r["conclusion"], r["createdAt"], r["headBranch"]))
+    for n in notes[:20]:
+        print("  note: " + n)
+    for w in warnings:
+        print("::warning title=Player benchmarks::" + w)
+    for p in problems:
+        print("::error title=Player benchmarks::" + p)
+    print("player benchmarks: {}".format("a release may go ahead" if not problems else
+                                         "{} problem(s); CONTRIBUTING.md, release step 0".format(len(problems))))
+    return 1 if problems else 0
+
+
+# ---------------------------------------------------------------------------------------------------- plan (CI)
+
+def plan(args):
+    """The configurations a workflow run measures, as JSON for a job matrix (benchmark-players.yml)."""
+    configs = [c.strip() for c in (args.configs or "").split(",") if c.strip()] or SUITES[args.suite]
+    unknown = [c for c in configs if c not in CONFIGS]
+    if unknown:
+        raise GateError("unknown configuration(s) {}: {}".format(", ".join(unknown), ", ".join(CONFIGS)))
+    local = [c for c in configs if not CONFIGS[c]["ci"]]
+    if local:
+        raise GateError("{} runs on a workstation only (README, 'Unity 7 CoreCLR player')".format(", ".join(local)))
+    if len(set(configs)) != len(configs):
+        raise GateError("a configuration is named twice: {}".format(",".join(configs)))
+    if args.aa not in ("true", "false") or args.passes < 1:
+        raise GateError("--aa is true or false and --passes at least 1 (got {!r}, {})".format(args.aa, args.passes))
+    # The job names carry these (release_check reads what a run measured from them).
+    outputs = {"configs": json.dumps(configs), "configs_text": ",".join(configs),
+               "mode": run_mode(args.aa == "true", args.passes)}
+    for key, value in outputs.items():
+        print("{}={}".format(key, value))
+    if args.github_output:
+        with open(args.github_output, "a", encoding="utf-8") as fh:
+            fh.write("".join("{}={}\n".format(k, v) for k, v in outputs.items()))
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- main
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("setup")
+    s.add_argument("--project", default=DEFAULT_PROJECT)
+    s.add_argument("--variants", default="Baseline,Candidate")
+    s.add_argument("--unity-version", default=UNITY_VERSION, help="ProjectSettings/ProjectVersion.txt of a new project")
+    b = sub.add_parser("build")
+    b.add_argument("--unity", required=True, help="the Unity Editor executable")
+    b.add_argument("--config", required=True, choices=sorted(CONFIGS))
+    b.add_argument("--project", default=DEFAULT_PROJECT)
+    b.add_argument("--builds", default=DEFAULT_BUILDS)
+    b.add_argument("--variants", default="Baseline,Candidate")
+    b.add_argument("--target", choices=("linux64", "macos", "windows64"))
+    r = sub.add_parser("run")
+    r.add_argument("--config", required=True, choices=sorted(CONFIGS))
+    r.add_argument("--builds", required=True, help="the folder that holds <Variant>/build.txt and the player")
+    r.add_argument("--out", required=True)
+    r.add_argument("--passes", type=int, default=3)
+    r.add_argument("--aa", action="store_true", help="the baseline player in both roles (A/A, the noise floor)")
+    r.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
+    r.add_argument("--variants", default="Baseline,Candidate",
+                   help="the variants of the baseline and candidate roles (a third variant, #86, takes one of them)")
+    r.add_argument("--launcher", help="a command prefix that runs each player, e.g. 'docker run --rm -v ... IMAGE'")
+    n = sub.add_parser("noise")
+    n.add_argument("tables", nargs="*", help="players-<config>[-aa].json of report --player --tables (A/A runs, or "
+                                             "runs whose two variants have the same runtime)")
+    n.add_argument("--samples", default=PLAYER_SAMPLES_JSON, help="the samples so far (results/players/samples.json)")
+    n.add_argument("--write", help="results/players/noise-floor.json; the samples go back to --samples")
+    t = sub.add_parser("tracking-issue")
+    t.add_argument("--status", required=True, choices=("failed", "passed"))
+    t.add_argument("--tables")
+    t.add_argument("--run-url", required=True)
+    t.add_argument("--repo")
+    t.add_argument("--sha")
+    t.add_argument("--dry-run", action="store_true", help="say what the nightly would do, write nothing")
+    pl = sub.add_parser("plan")
+    pl.add_argument("--suite", required=True, choices=sorted(SUITES))
+    pl.add_argument("--configs", help="comma-separated configurations instead of the suite's")
+    pl.add_argument("--aa", default="false", help="true for an A/A run")
+    pl.add_argument("--passes", type=int, default=3)
+    pl.add_argument("--github-output")
+    c = sub.add_parser("release-check")
+    c.add_argument("--repo")
+    c.add_argument("--against", default="HEAD", help="the release's head: its files must be the ones the runs measured")
+    c.add_argument("--max-age-hours", type=float, default=48, help="a run older than this is a warning, not a block")
+    c.add_argument("--limit", type=int, default=100, help="how many of the workflow's newest runs to look at")
+    args = p.parse_args(argv)
+    try:
+        return {"setup": setup, "build": build, "run": run, "noise": noise, "tracking-issue": tracking_issue,
+                "release-check": release_check, "plan": plan}[args.command](args)
+    except GateError as e:
+        print("::error title=Benchmark players::" + str(e).splitlines()[0])
+        print(str(e), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

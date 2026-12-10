@@ -162,37 +162,38 @@ namespace NOPE.Regression
         }
     }
 
-    /// <summary>The head of every result file: what ran, where, and on which runtime.</summary>
+    /// <summary>
+    /// The head of every result file: what ran, where, and on which runtime. The format is the harness's
+    /// (<see cref="RawResult"/>), which the Unity players write too.
+    /// </summary>
     internal static class ResultFile
     {
-        public const int Schema = 1;
-
         public static JsonWriter Begin(string mode)
         {
-            var w = new JsonWriter().BeginObject();
-            w.Value("schema", Schema).Value("mode", mode);
-            RuntimeEnvironment.Write(w);
-            return w;
+            return RawResult.Begin(mode, RuntimeEnvironment.Write);
         }
 
         public static void Describe(JsonWriter w, string role, Variant variant)
         {
-            w.Value("role", role).Value("variant", variant.Name).Value("source", variant.Source);
+            RawResult.Describe(w, role, variant);
+        }
+
+        public static void Catalogue(JsonWriter w, Variant variant)
+        {
+            RawResult.Catalogue(w, variant);
         }
 
         public static void Save(JsonWriter w, string path)
         {
-            w.EndObject();
+            var text = RawResult.End(w);
             var dir = Path.GetDirectoryName(Path.GetFullPath(path));
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllText(path, w + "\n");
+            File.WriteAllText(path, text);
         }
 
         public static void Case(JsonWriter w, ScenarioCase c)
         {
-            w.Value("id", c.Id).Value("name", c.Name).Value("kind", c.Kind.ToString().ToLowerInvariant())
-                .Value("ops", c.OpsPerInvoke);
-            c.ZeroAllocation.WriteTo(w, "zero_allocation");
+            RawResult.Case(w, c);
         }
     }
 }

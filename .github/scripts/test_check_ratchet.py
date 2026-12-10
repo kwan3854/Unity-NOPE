@@ -50,6 +50,16 @@ REGRESSION = {
                   "players": {"mono": {"ratio": 0.8, "table": "t"}, "il2cpp-release": {"ratio": 0.9, "table": "t"}}}],
 }
 REGRESSION_PATH = "dotnet/benchmarks/Regression/baseline.json"
+# The players' noise floor (#97 phase 2): one blocking, one advisory, one informational configuration.
+PLAYER_FLOOR = {
+    "il2cpp-release": {"runs": [{}, {}, {}], "mixed_range": [0.99, 1.04], "mixed_p90_deviation": 0.016,
+                       "time_gate": ["blocking", "why"]},
+    "mono": {"runs": [{}, {}, {}], "mixed_range": [0.97, 1.12], "mixed_p90_deviation": 0.03,
+             "time_gate": ["advisory", "why"]},
+    "il2cpp-smaller": {"runs": [{}], "mixed_range": [0.99, 1.15], "mixed_p90_deviation": 0.02,
+                       "time_gate": ["informational", "why"]},
+}
+PLAYER_FLOOR_PATH = "dotnet/benchmarks/Regression/results/players/noise-floor.json"
 FILES = {
     "docs/testing/baseline.json": json.dumps(BASE),
     "docs/testing/not-yet-referenced.unitask.txt": "// header\nA::B()  #64 File.cs\n",
@@ -62,6 +72,7 @@ FILES = {
     "dotnet/build/BannedSymbols.txt": "T:System.Diagnostics.Stopwatch;no clocks\nT:System.Random;use Rng\n",
     ".editorconfig": EDITORCONFIG,
     REGRESSION_PATH: json.dumps(REGRESSION),
+    PLAYER_FLOOR_PATH: json.dumps(PLAYER_FLOOR),
 }
 
 
@@ -595,6 +606,69 @@ class RegressionBaselineTests(Repo):
         moved["allocation_ceilings"] = []
         self.write(REGRESSION_PATH, moved)
         self.assertEqual(self.flags(), [])
+
+
+class PlayerFloorTests(Repo):
+    """results/players/noise-floor.json (#97 phase 2): what turns a player's time gate down, and what does not."""
+
+    def flags_after(self, change):
+        floor = copy.deepcopy(PLAYER_FLOOR)
+        change(floor)
+        self.write(PLAYER_FLOOR_PATH, floor)
+        return self.flags()
+
+    def test_a_gate_moved_down_is_a_loosening(self):
+        def advisory(f):
+            f["il2cpp-release"]["time_gate"] = ["advisory", "a noisier floor"]
+            f["il2cpp-release"]["mixed_range"] = [0.95, 1.12]
+        self.assertEqual(self.flags_after(advisory), [
+            "players/noise-floor.json: the time gate of il2cpp-release went from blocking to advisory",
+            "players/noise-floor.json: the floor of il2cpp-release widened: 0.95 to 1.12, was 0.99 to 1.04"])
+
+        def informational(f):
+            f["mono"]["time_gate"] = ["informational", "x"]
+        self.assertEqual(self.flags_after(informational),
+                         ["players/noise-floor.json: the time gate of mono went from advisory to informational"])
+
+    def test_a_wider_floor_or_a_removed_entry_is_a_loosening(self):
+        def wider(f):
+            f["il2cpp-release"]["mixed_range"] = [0.99, 1.05]
+            f["il2cpp-release"]["mixed_p90_deviation"] = 0.02
+        self.assertEqual(self.flags_after(wider), [
+            "players/noise-floor.json: the floor of il2cpp-release widened: 0.99 to 1.05, was 0.99 to 1.04",
+            "players/noise-floor.json: the 90% deviation of il2cpp-release rose to 0.02 from 0.016"])
+        self.assertEqual(self.flags_after(lambda f: f.pop("il2cpp-release")), [
+            "players/noise-floor.json: the floor of il2cpp-release was removed (its time gate was blocking)"])
+        self.remove(PLAYER_FLOOR_PATH)
+        self.assertEqual(self.flags(), [PLAYER_FLOOR_PATH + " was deleted"])
+
+    def test_a_tighter_floor_or_a_new_entry_is_not(self):
+        def tighter(f):
+            f["mono"]["mixed_range"] = [0.98, 1.08]
+            f["mono"]["mixed_p90_deviation"] = 0.02
+            f["mono"]["time_gate"] = ["blocking", "quieter"]
+            f["il2cpp-master"] = {"runs": [{}], "mixed_range": [0.9, 1.3], "mixed_p90_deviation": 0.1,
+                                  "time_gate": ["advisory", "new"]}
+        self.assertEqual(self.flags_after(tighter), [])
+
+    def test_a_new_file_is_compared_with_an_empty_one(self):
+        self.remove(PLAYER_FLOOR_PATH)
+        git(self.root, "commit", "-qam", "no floor")
+        self.write(PLAYER_FLOOR_PATH, PLAYER_FLOOR)
+        self.assertEqual(self.flags(), [])
+
+    def test_a_floor_that_cannot_be_read_fails_closed(self):
+        for content in ("{ not json", '{"mono": {"mixed_range": [1, NaN], "mixed_p90_deviation": 0, '
+                                      '"time_gate": ["advisory", "x"]}}',
+                        dict(PLAYER_FLOOR, mono=dict(PLAYER_FLOOR["mono"], mixed_range=[1.1, 0.9])),
+                        dict(PLAYER_FLOOR, mono=dict(PLAYER_FLOOR["mono"], mixed_range=["0.9", 1.1])),
+                        dict(PLAYER_FLOOR, mono={"time_gate": ["advisory", "x"]}),
+                        dict(PLAYER_FLOOR, mono=dict(PLAYER_FLOOR["mono"], time_gate=["off", "x"])), []):
+            with self.subTest(content=content):
+                self.write(PLAYER_FLOOR_PATH, content)
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 2, out)
+                self.assertIn("noise-floor.json", out)
 
 
 class RegressionMarkAndSinceTests(Repo):

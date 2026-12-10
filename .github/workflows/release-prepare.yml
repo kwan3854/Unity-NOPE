@@ -26,7 +26,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  players:
+    # The player benchmarks allow a release of develop's commit (#97; CONTRIBUTING.md, release step 0): the same
+    # players.py release-check as the Release rules check of the release PR, which is the gate; this is early feedback.
+    # A read-only job, so the benchmark tooling never runs next to the write token of the job below.
+    name: Player benchmarks allow a release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read          # the runs and jobs of benchmark-players.yml
+      issues: read           # the nightly's tracking issue
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          fetch-depth: 0
+      - name: The commit to release
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: players.py release-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B dotnet/benchmarks/Regression/tools/players.py release-check --against HEAD
+
   prepare:
+    needs: players
+    # A real run waits for the player benchmarks. A dry run previews the diff and notes even while they hold the
+    # release, and its summary says so (the review of #184); it pushes nothing.
+    if: ${{ !cancelled() && (needs.players.result == 'success' || inputs.dry_run) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -36,6 +66,7 @@ jobs:
       DRY_RUN: ${{ inputs.dry_run }}
       VERSION_INPUT: ${{ inputs.version }}
       ALLOW_RELEASED_EDITS: ${{ inputs.allow_released_edits }}
+      PLAYERS: ${{ needs.players.result }}
       # PRs opened with GITHUB_TOKEN do not trigger pull_request workflows. Set the RELEASE_TOKEN secret
       # (fine-grained PAT: contents + pull requests read/write) so CI runs on the release PR automatically.
       GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
@@ -43,14 +74,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: develop
+          # The commit the job above checked, even if develop moves in between (develop's head if that job failed
+          # before naming it, which only a dry run gets past).
+          ref: ${{ needs.players.outputs.sha || 'develop' }}
           fetch-depth: 0
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
       - name: Validate and apply version bump
         id: prep
         run: |
-          args=(--version "$VERSION_INPUT" --write --github-output "$GITHUB_OUTPUT")
+          # The job above ran the player check on this commit (--skip-player-benchmarks: not twice, and not here).
+          args=(--version "$VERSION_INPUT" --write --skip-player-benchmarks --github-output "$GITHUB_OUTPUT")
           if [ "$ALLOW_RELEASED_EDITS" = "true" ]; then args+=(--allow-released-edits); fi
           python3 .github/scripts/release.py prepare "${args[@]}"
 
@@ -65,6 +99,10 @@ jobs:
           {
             echo "## Release v$VERSION $( [ "$DRY_RUN" = "true" ] && echo '(dry run, nothing pushed)' )"
             echo
+            if [ "$PLAYERS" != "success" ]; then
+              echo "**The player benchmarks do not allow this release yet** (job *Player benchmarks allow a release*: $PLAYERS; CONTRIBUTING.md, release step 0). Only a dry run gets this far."
+              echo
+            fi
             echo '```diff'
             git diff
             echo '```'
