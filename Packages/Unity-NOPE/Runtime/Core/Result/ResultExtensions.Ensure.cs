@@ -23,9 +23,14 @@ namespace NOPE.Runtime.Core.Result
             Func<T, bool> predicate,
             E error)
         {
-            if (result._isSuccess && !predicate(result._value))
+            if (result._isSuccess)
             {
-                return new Result<T, E>(default, false, error);
+                // A local copy, not the field itself, goes to the callback: .NET 9 on x64 compiles the field argument into slower code for a large struct value (#98, scenario S3).
+                T value = result._value;
+                if (!predicate(value))
+                {
+                    return new Result<T, E>(default, false, error);
+                }
             }
             return result;
         }

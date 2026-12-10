@@ -20,9 +20,14 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, TNew> selector)
         {
-            return result._isSuccess
-                ? new Result<TNew, E>(selector(result._value), true, default)
-                : new Result<TNew, E>(default, false, result._error);
+            if (result._isSuccess)
+            {
+                // A local copy, not the field itself, goes to the callback: .NET 9 on x64 compiles the field argument into slower code for a large struct value (#98, scenario S3).
+                TOriginal value = result._value;
+                return new Result<TNew, E>(selector(value), true, default);
+            }
+            E error = result._error;
+            return new Result<TNew, E>(default, false, error);
         }
 
 #if NOPE_UNITASK
