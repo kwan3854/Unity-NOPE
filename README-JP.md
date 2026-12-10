@@ -513,7 +513,7 @@ Debug.Log(Maybe<int>.None);                                // None
 Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
 ```
 
-`default(Result<T, E>)`は失敗なので、参照型のエラーでは`Failure(null)`と出力されます。数値などの`IFormattable`な値はインバリアントカルチャで出力され（どのマシンでも`Success(1.5)`）、文字列は引用符なしで出力されます。失敗したResultの`Value`を読むと、エラーを含む`InvalidOperationException`がスローされます: `Attempted to access Value of a failed Result. Error: NotFound`。
+`default(Result<T, E>)`は失敗なので、参照型のエラーでは`Failure(null)`と出力されます。数値などの`IFormattable`な値はインバリアントカルチャで出力され（どのマシンでも`Success(1.5)`）、文字列は引用符なしで出力されます。
 
 `Deconstruct`はResultを`(isSuccess, value, error)`に、Maybeを`(hasValue, value)`に分解します。存在しない側は`default`で、例外はスローされません。位置パターンを使えば、デリゲートなしでResultを処理できます（C# 9、Unity 2022.3以降）:
 

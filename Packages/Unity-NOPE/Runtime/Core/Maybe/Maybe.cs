@@ -128,6 +128,9 @@ namespace NOPE.Runtime.Core.Maybe
         /// by its own <c>ToString()</c>, no quotes. <c>default</c> is <c>None</c>. An exception of the value's
         /// <c>ToString()</c> passes through.
         /// </summary>
+        // Never inlined: IL2CPP keeps this override for every closed type a build uses (it is virtual), and an
+        // inlined body would be copied into that type's adjustor thunk too (#90, docs/design/experiments/issue90).
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public override string ToString()
         {
             return _hasValue ? Display.Some(_value) : "None";

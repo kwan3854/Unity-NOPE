@@ -513,7 +513,7 @@ Debug.Log(Maybe<int>.None);                                // None
 Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
 ```
 
-`default(Result<T, E>)`是失败，因此对引用类型的错误会输出`Failure(null)`。数字等`IFormattable`值按固定区域性（invariant culture）输出（在任何机器上都是`Success(1.5)`），字符串不带引号输出。读取失败结果的`Value`会抛出包含错误的`InvalidOperationException`：`Attempted to access Value of a failed Result. Error: NotFound`。
+`default(Result<T, E>)`是失败，因此对引用类型的错误会输出`Failure(null)`。数字等`IFormattable`值按固定区域性（invariant culture）输出（在任何机器上都是`Success(1.5)`），字符串不带引号输出。
 
 `Deconstruct`把Result分解为`(isSuccess, value, error)`，把Maybe分解为`(hasValue, value)`。不存在的一侧为`default`，并且不会抛出异常。使用位置模式可以不借助委托来处理Result（C# 9，Unity 2022.3及以上）：
 

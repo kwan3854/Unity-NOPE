@@ -45,15 +45,14 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>
-        /// The value of the result if it is successful; otherwise throws an <see cref="InvalidOperationException"/>
-        /// whose message names the error ("Attempted to access Value of a failed Result. Error: NotFound").
+        /// The value of the result if it is successful; otherwise throws an exception.
         /// </summary>
         public T Value
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get
             {
-                if (!IsSuccess) ThrowHelper.ValueOfAFailedResult(_error);
+                if (!IsSuccess) ThrowHelper.ValueOfAFailedResult();
                 return _value;
             }
         }
@@ -153,6 +152,9 @@ namespace NOPE.Runtime.Core.Result
         /// <c>default</c> is a failure and prints <c>Failure(null)</c> for a reference-type error. An exception of the
         /// payload's <c>ToString()</c> passes through.
         /// </summary>
+        // Never inlined: IL2CPP keeps this override for every closed type a build uses (it is virtual), and an
+        // inlined body would be copied into that type's adjustor thunk too (#90, docs/design/experiments/issue90).
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public override string ToString()
         {
             return IsSuccess ? Display.Success(_value) : Display.Failure(_error);

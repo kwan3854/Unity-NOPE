@@ -515,7 +515,7 @@ Debug.Log(Maybe<int>.None);                                // None
 Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
 ```
 
-`default(Result<T, E>)` is a failure, so it prints `Failure(null)` for a reference-type error. Numbers and other `IFormattable` payloads print in the invariant culture (`Success(1.5)` on every machine), and strings print without quotes. Reading `Value` of a failure throws an `InvalidOperationException` that names the error: `Attempted to access Value of a failed Result. Error: NotFound`.
+`default(Result<T, E>)` is a failure, so it prints `Failure(null)` for a reference-type error. Numbers and other `IFormattable` payloads print in the invariant culture (`Success(1.5)` on every machine), and strings print without quotes.
 
 `Deconstruct` splits a result into `(isSuccess, value, error)` and a maybe into `(hasValue, value)`. The absent side is `default`, and it never throws. Positional patterns consume a result without a delegate (C# 9, Unity 2022.3 and later):
 

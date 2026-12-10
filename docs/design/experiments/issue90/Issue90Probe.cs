@@ -84,7 +84,7 @@ namespace PositioningBench
                 {
                     message = e.Message;
                 }
-                Line(report, "Result<int, Code>.Failure(Code.NotFound).Value throws", message, "Attempted to access Value of a failed Result. Error: NotFound");
+                Line(report, "Result<int, Code>.Failure(Code.NotFound).Value throws", message, "Attempted to access Value of a failed Result.");
 
                 var (isSuccess, value, error) = Result<int, string>.Failure("x");
                 Line(report, "var (isSuccess, value, error) = Failure(\"x\")", isSuccess + ", " + value + ", " + error, "False, 0, x");

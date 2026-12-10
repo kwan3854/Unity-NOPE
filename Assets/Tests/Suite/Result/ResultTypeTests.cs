@@ -171,9 +171,8 @@ namespace NOPE.Tests.Suite.Results
         {
             var thrown = Assert.Throws<InvalidOperationException>(() => { var _ = Result<int, string>.Failure("e1").Value; });
 
-            // The message names the error as Failure(...) prints it (#90); DisplayTests has the other payloads.
-            Assert.That(thrown.Message, Is.EqualTo(ValueMessage + " Error: e1"));
-            Assert.That(Reading(() => default(Result<int, string>).Value), Is.EqualTo("System.InvalidOperationException: " + ValueMessage + " Error: null"), "default");
+            Assert.That(thrown.Message, Is.EqualTo(ValueMessage));
+            Assert.That(Reading(() => default(Result<int, string>).Value), Is.EqualTo("System.InvalidOperationException: " + ValueMessage), "default");
             Assert.That(Result<int, string>.Success(3).Value, Is.EqualTo(3), "on a success");
         }
 

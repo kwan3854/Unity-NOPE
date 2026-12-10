@@ -36,7 +36,7 @@ Public surface: 93 members without defines (84 until #102 gave `Unit` four equal
 | implicit `T → Result`, `E → Result` | Same as `Success` / `Failure`. When `T` and `E` are the same type the conversion does not compile (CS0457); use the factory methods. |
 | `default(Result<T,E>)` | A **failure** whose `Error` is `default(E)`. Equal to `Failure(default)`. |
 | `IsSuccess`, `IsFailure` | Complementary. |
-| `Value` | The value; on a failure throws `InvalidOperationException("Attempted to access Value of a failed Result. Error: <error>")`, where `<error>` is the error as `ToString()` prints it inside `Failure(...)`: `Error: NotFound`, `Error: null` for `default(Result<int, string>)`. When the error's own `ToString()` throws, the message is the one of 1.6.0, `"Attempted to access Value of a failed Result."`; the exception type is always `InvalidOperationException`. The text is built in the throw helper, so a success pays nothing for it. Until 1.6.0 the message did not name the error (#90). |
+| `Value` | The value; on a failure throws `InvalidOperationException("Attempted to access Value of a failed Result.")`. |
 | `Error` | The error; on a success throws `InvalidOperationException("Attempted to access Error of a successful Result.")`. |
 | `Equals(Result)`, `==`, `!=` | Equal when both are in the same state and the payloads are equal by `EqualityComparer<T>.Default` (so arrays compare by reference). `Success(x)` never equals `Failure(x)`. |
 | `Equals(object)` | `true` only for a boxed `Result<T,E>` of the same closed type that is equal. |

@@ -973,13 +973,13 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 |---|---|---|
 | `default(Result<T, E>)` | success with `default(T)` | failure with `default(E)` |
 | Failure with a `null` or empty-string error | throws | allowed |
-| Reading `Value` of a failure | throws `ResultFailureException<E>`, whose message contains the error | throws `InvalidOperationException`; since 1.7.0 its message names the error too (`... Error: NotFound`, #90) |
+| Reading `Value` of a failure | throws `ResultFailureException<E>`, whose message contains the error | throws `InvalidOperationException("Attempted to access Value of a failed Result.")`, without the error: naming it would box it in the getter, which Burst does not compile (#90) |
 | Continuation after real async work | thread pool by default (`ConfigureAwait(false)`); the main thread with `DefaultConfigureAwait = true`, whatever thread completed the source | where the source completed: the main thread for `AsUniTask()` (measured) and Unity player-loop sources (inferred from UniTask's design); a worker thread for a `UniTaskCompletionSource` completed there or after `SwitchToThreadPool()` |
 | `result.ToString()` | `Success(42)` / `Failure(error)` | the same since 1.7.0 (#90); before, the type name |
 | `ToString()` of a number, a date or another `IFormattable` payload | current culture: `Success(1,5)` on a German system | invariant culture: `Success(1.5)` everywhere (#90) |
 | `ToString()` of a null payload; of `default` | `Success()`; `default` is a success, `Success(0)` | `Success(null)`; `default` is a failure, `Failure(null)` (#90) |
 | `maybe.ToString()` | the bare value, or `No value` | `Some(value)` or `None`, so a maybe is not mistaken for its value (#90) |
-| `var (isSuccess, isFailure, value) = result;` | the state twice, then the value | compiles only where its types fit NOPE's `(isSuccess, value, error)`: with `var` and a `Result<bool, E>`, `isFailure` silently receives the value. Rewrite as `var (isSuccess, value, _) = result;` (#90) |
+| `var (isSuccess, isFailure, value) = result;` | the state twice, then the value | with `var` it always compiles, as NOPE's `(isSuccess, value, error)`: `isFailure` receives the value and `value` the error. Nothing warns where the types still fit: `if (isFailure)` with a `Result<bool, E>`, or `Use(value)` with a `Result<string, string>` (also `var (isSuccess, _, value) = result;`), which uses the error, `null` on a success. Rewrite as `var (isSuccess, value, _) = result;` (#90) |
 | `Maybe<T>.From(destroyedUnityObject)` | has a value | has a value (both wrong for Unity; section 4.7) |
 
 ### 9.3 Interop helpers without a dependency on CFE

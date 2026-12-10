@@ -75,6 +75,28 @@ namespace NOPE.Tests.Suite.Results
             public override string ToString() => null;
         }
 
+        /// <summary>
+        /// An IFormattable whose ToString(format, provider) throws the given exception, or returns null when there is none.
+        /// Its ToString() prints a text, so a test sees that the IFormattable branch was taken.
+        /// </summary>
+        private sealed class FailingFormattable : IFormattable
+        {
+            private readonly Exception _exception;
+
+            public FailingFormattable(Exception exception)
+            {
+                _exception = exception;
+            }
+
+            public string ToString(string format, IFormatProvider formatProvider)
+            {
+                if (_exception != null) throw _exception;
+                return null;
+            }
+
+            public override string ToString() => "ToString()";
+        }
+
         /// <summary>A culture whose decimal separator is a comma, built without culture data (IL2CPP has little).</summary>
         private static CultureInfo CommaCulture()
         {
@@ -184,39 +206,19 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(typeof(Result<int, string>).GetMethod(nameof(ToString), Type.EmptyTypes).DeclaringType, Is.EqualTo(typeof(Result<int, string>)), "Result's own override");
         }
 
-        // ---- the message of Value on a failure --------------------------------------------------
-
-        private const string ValueMessage = "Attempted to access Value of a failed Result.";
-
-        private static InvalidOperationException ReadingValue<T, E>(Result<T, E> failure)
-        {
-            return Assert.Throws<InvalidOperationException>(() => { var _ = failure.Value; });
-        }
-
         [Test]
-        public void Result_Value_OnAFailure_TheMessageNamesTheErrorAsFailurePrintsIt()
+        public void Result_And_Maybe_ToString_AFormattablePayloadThatThrowsOrPrintsNull_IsHandledAsAnyOtherPayload()
         {
-            Assert.That(ReadingValue(Result<int, Code>.Failure(Code.NotFound)).Message, Is.EqualTo(ValueMessage + " Error: NotFound"));
-            Assert.That(ReadingValue(Result<int, string>.Failure("not enough gold")).Message, Is.EqualTo(ValueMessage + " Error: not enough gold"));
-            Assert.That(ReadingValue(Result<string, int>.Failure(404)).Message, Is.EqualTo(ValueMessage + " Error: 404"), "a value-type error");
-            Assert.That(ReadingValue(default(Result<int, string>)).Message, Is.EqualTo(ValueMessage + " Error: null"), "default");
-            Assert.That(ReadingValue(default(Result<int, Code>)).Message, Is.EqualTo(ValueMessage + " Error: None"), "default of an enum error");
-            Assert.That(ReadingValue(Result<int, Point>.Failure(new Point(1, 2))).Message, Is.EqualTo(ValueMessage + " Error: <1;2>"));
-            Assert.That(ReadingValue(Result<int, NullText>.Failure(new NullText())).Message, Is.EqualTo(ValueMessage + " Error: "), "a ToString() that returns null");
-            Assert.That(ReadingValue(Result<int, Result<int, string>>.Failure(Result<int, string>.Failure("x"))).Message, Is.EqualTo(ValueMessage + " Error: Failure(x)"));
-            Assert.That(ReadingValue(Result<int, Formattable>.Failure(new Formattable())).Message, Is.EqualTo(ValueMessage + " Error: format null, invariant"));
-            InCulture(CommaCulture(), () =>
-                Assert.That(ReadingValue(Result<int, double>.Failure(1.5)).Message, Is.EqualTo(ValueMessage + " Error: 1.5"), "the invariant culture"));
-        }
+            var thrown = new FormatException("the payload cannot format itself");
+            var failing = new FailingFormattable(thrown);
+            var nullText = new FailingFormattable(null);
 
-        [Test]
-        public void Result_Value_OnAFailure_AnErrorThatCannotPrintItself_KeepsTheMessageWithoutTheError()
-        {
-            var thrown = ReadingValue(Result<int, Throwing>.Failure(new Throwing(new FormatException("the error cannot print itself"))));
-
-            Assert.That(thrown.GetType(), Is.EqualTo(typeof(InvalidOperationException)), "always this exception type");
-            Assert.That(thrown.Message, Is.EqualTo(ValueMessage), "the message of 1.6.0, without the error");
-            Assert.That(thrown.InnerException, Is.Null);
+            Assert.That(Assert.Throws<FormatException>(() => Result<FailingFormattable, string>.Success(failing).ToString()), Is.SameAs(thrown), "the value");
+            Assert.That(Assert.Throws<FormatException>(() => Result<int, FailingFormattable>.Failure(failing).ToString()), Is.SameAs(thrown), "the error");
+            Assert.That(Assert.Throws<FormatException>(() => Maybe<FailingFormattable>.From(failing).ToString()), Is.SameAs(thrown), "a Maybe");
+            Assert.That(Result<FailingFormattable, string>.Success(nullText).ToString(), Is.EqualTo("Success()"), "a null text prints nothing");
+            Assert.That(Result<int, FailingFormattable>.Failure(nullText).ToString(), Is.EqualTo("Failure()"));
+            Assert.That(Maybe<FailingFormattable>.From(nullText).ToString(), Is.EqualTo("Some()"));
         }
 
         // ---- Maybe<T>.ToString() ------------------------------------------------------------------

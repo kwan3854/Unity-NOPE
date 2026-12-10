@@ -120,8 +120,10 @@ time instead.
 
 ## U-3. `ToString` and the debugger
 
-**Resolved in 1.7.0 by #90**: `Success(42)` / `Failure(NotFound)`, `Some(42)` / `None`, `()`, `[DebuggerDisplay]`, the error in
-the message of `Value`, and `Deconstruct`; the text is in [behavior-contract.md](../testing/behavior-contract.md), section 2.
+**Resolved in 1.7.0 by #90**: `Success(42)` / `Failure(NotFound)`, `Some(42)` / `None`, `()`, `[DebuggerDisplay]` and
+`Deconstruct`; the text is in [behavior-contract.md](../testing/behavior-contract.md), section 2. The message of `Value` on a
+failure stays as it was: naming the error means boxing it in the getter, and Burst does not compile a getter that boxes
+(`BC1020`), so every Burst job that reads `Value` of a `Result` with an unmanaged error would stop compiling.
 The audit's finding below describes 1.6.0.
 
 **Mechanism.** Neither `Result<T, E>`, `Maybe<T>` nor `Unit` overrides `ToString()`.

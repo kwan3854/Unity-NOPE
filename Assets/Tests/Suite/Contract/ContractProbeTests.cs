@@ -43,7 +43,7 @@ namespace NOPE.Tests.Suite.Contract
             var e = Assert.Throws<InvalidOperationException>(() => { var _ = Result<int, string>.Success(1).Error; });
             var m = Assert.Throws<InvalidOperationException>(() => { var _ = Maybe<int>.None.Value; });
             var g = Assert.Throws<InvalidOperationException>(() => Maybe<int>.None.GetValueOrThrow());
-            Assert.That(v.Message, Is.EqualTo("Attempted to access Value of a failed Result. Error: e"), "names the error (#90)");
+            Assert.That(v.Message, Is.EqualTo("Attempted to access Value of a failed Result."));
             Assert.That(e.Message, Is.EqualTo("Attempted to access Error of a successful Result."));
             Assert.That(m.Message, Is.EqualTo("No value in Maybe."));
             Assert.That(g.Message, Is.EqualTo("No value present in Maybe."));
