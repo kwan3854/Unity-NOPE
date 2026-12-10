@@ -3,18 +3,21 @@
 // Compiled into both variants (the hand-written twins run in both processes).
 //
 // A leaf operation (load the item, reserve the slot) is an async method. When Gates.Pending is false it completes
-// synchronously (a cache hit); when it is true it awaits its gate, and the driver releases the gate: two real
-// suspensions per purchase. Nothing waits for a player loop or another thread, so what is measured is the async
-// machinery and the library, not scheduling latency.
+// synchronously (a cache hit); when it is true it awaits its gate, and the driver releases the gate on the same
+// thread: two real suspensions for a purchase that reaches the inventory, one for a purchase that fails before it.
+// The gates are a pooled AutoResetUniTaskCompletionSource (UniTask), a new TaskCompletionSource<bool> (Task; it
+// allocates) and four reusable IValueTaskSource objects (ValueTask). Nothing waits for a player loop or another
+// thread, so what is measured is the async machinery and the library, not scheduling latency.
 //
 // Two traps of positioning.md, section 8.2, are handled here:
 // - trap 3: no driver blocks. After releasing the gates, a flow that has not completed fails the scenario
 //   (FlowBlocked) instead of waiting on it, which in a Unity player would deadlock the main thread whose
 //   SynchronizationContext the continuation was posted to. The Task and ValueTask drivers also remove the
 //   SynchronizationContext while they run, so that continuations run inline: the best case for Task, and the page says
-//   so.
-// - trap 2 (UniTask returns its pooled runners from the player loop on IL2CPP) is the players' to handle: they slice the
-//   calls across frames. On CoreCLR the runners return to the pool at once.
+//   so ("How to read the tables").
+// - trap 2 (UniTask returns its pooled runners from the player loop on IL2CPP) is the players' to handle: they must
+//   slice the calls across frames, which the regression players do not do yet (#86 phase 2). On CoreCLR the runners
+//   return to the pool at once.
 using System;
 using System.Threading;
 using System.Threading.Tasks;

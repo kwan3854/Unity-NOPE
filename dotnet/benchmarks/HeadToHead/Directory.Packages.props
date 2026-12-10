@@ -1,14 +1,15 @@
 <Project>
   <!--
     The head-to-head suite (#86) pins CSharpFunctionalExtensions here and nowhere else: a benchmark-only package of this
-    folder, never of the Unity package, never of Packages/manifest.json, never of NOPE.sln. Everything else comes from
-    dotnet/Directory.Packages.props, which this file imports (MSBuild reads only the nearest Directory.Packages.props).
+    folder's projects, never of the Unity package, of Packages/manifest.json or of any other project in NOPE.sln.
+    Everything else comes from dotnet/Directory.Packages.props, which this file imports (MSBuild reads only the nearest
+    Directory.Packages.props).
 
     Keeping the pin out of dotnet/Directory.Packages.props keeps it out of what the regression suite (#97) measures:
     a CFE bump does not start the required regression jobs, nor does it change the files the players' release check
     compares (Regression/tools/players.py MEASURED_PATHS).
 
-    Updated at each NOPE release (README.md, "The CFE version"): set CfeVersion to the newest stable on NuGet
+    Updated at each NOPE release (README.md, "A new CFE version"): set CfeVersion to the newest stable on NuGet
     (`python3 tools/headtohead.py cfe-latest`), restore to update every packages.lock.json of this folder, and run the
     suite again. tools/headtohead.py reads CfeVersion from this file and refuses a run that loaded another version.
   -->

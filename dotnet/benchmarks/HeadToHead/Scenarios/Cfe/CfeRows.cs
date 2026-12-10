@@ -150,7 +150,7 @@ namespace NOPE.HeadToHead
                     .Ensure(item => item.Price <= player.Gold, Messages.InsufficientGold)
                     .Bind(item => ReserveS(w, item))
                     .Map(r => r.Paid + r.Slot)
-                    .Match(v => v, e => -e.Length);
+                    .Match(v => v, e => Fold.Error(e));
             }
 
             return sum;
@@ -167,7 +167,7 @@ namespace NOPE.HeadToHead
                     .Ensure(static item => item.Price <= Shop.World.Player.Gold, Messages.InsufficientGold)
                     .Bind(static item => ReserveS(Shop.World, item))
                     .Map(static r => r.Paid + r.Slot)
-                    .Match(static v => v, static e => -e.Length);
+                    .Match(static v => v, static e => Fold.Error(e));
             }
 
             return sum;
@@ -202,7 +202,7 @@ namespace NOPE.HeadToHead
                     .Ensure(item => item.Price <= player.Gold, new ErrorInfo(GameError.InsufficientGold, id))
                     .Bind(item => ReserveI(w, item))
                     .Map(r => r.Paid + r.Slot)
-                    .Match(v => v, e => -(int)e.Code);
+                    .Match(v => v, e => Fold.Error(e));
             }
 
             return sum;
@@ -220,7 +220,7 @@ namespace NOPE.HeadToHead
                     .Ensure(static item => item.Price <= Shop.World.Player.Gold, new ErrorInfo(GameError.InsufficientGold, id))
                     .Bind(static item => ReserveI(Shop.World, item))
                     .Map(static r => r.Paid + r.Slot)
-                    .Match(static v => v, static e => -(int)e.Code);
+                    .Match(static v => v, static e => Fold.Error(e));
             }
 
             return sum;
@@ -255,7 +255,7 @@ namespace NOPE.HeadToHead
                     .Ensure(item => item.Price <= player.Gold, new ErrorInfoEq(GameError.InsufficientGold, id))
                     .Bind(item => ReserveQ(w, item))
                     .Map(r => r.Paid + r.Slot)
-                    .Match(v => v, e => -(int)e.Code);
+                    .Match(v => v, e => Fold.Error(e));
             }
 
             return sum;
@@ -273,13 +273,17 @@ namespace NOPE.HeadToHead
                     .Ensure(static item => item.Price <= Shop.World.Player.Gold, new ErrorInfoEq(GameError.InsufficientGold, id))
                     .Bind(static item => ReserveQ(Shop.World, item))
                     .Map(static r => r.Paid + r.Slot)
-                    .Match(static v => v, static e => -(int)e.Code);
+                    .Match(static v => v, static e => Fold.Error(e));
             }
 
             return sum;
         }
 
         // ---- Maybe: find the item, keep it when it is cheap, take its price, default -1
+        //
+        // CFE also has a fused GetValueOrDefault(selector, defaultValue), which would skip the Maybe<int> that Map builds.
+        // The rows keep Map(...).GetValueOrDefault(-1), the four steps of the flow, so that both libraries run the same
+        // operators (NOPE has no fused overload).
 
         public static int LookupCapturing(int[] ids)
         {

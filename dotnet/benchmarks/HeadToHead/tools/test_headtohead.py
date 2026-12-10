@@ -70,12 +70,12 @@ class Run:
                        "sha": "a" * 40, "ref": "refs/heads/b"},
         }
         self.inspect = {role: self.inspect_file(role) for role in H.ROLES}
+        probe = lambda pid, off: {"id": pid, "source": "a source", "code": "code", "off_main": off, "trials": 20}
         self.probe = {role: {"schema": 1, "mode": "probe", "runtime": RUNTIME, "role": role,
                              "variant": CFG["variants"][role], "source": "x",
-                             "rows": [{"id": "hand.task.run", "source": "Task.Run(...)", "code": "hand-written async Task",
-                                       "off_main": 0, "trials": 20},
-                                      {"id": role + ".task.run", "source": "Task.Run(...)", "code": role, "off_main": 20,
-                                       "trials": 20}]}
+                             "rows": [probe("hand.task.run", 0), probe("hand.unitask.source", 20)]
+                             + ([probe("nope.unitask.source", 20)] if role == "nope" else
+                                [probe("cfe.task.source.context", 0), probe("cfe.valuetask.source", 1)])}
                       for role in H.ROLES}
         self.verify = {role: self.verify_file(role) for role in H.ROLES}
         # times[(role, id)] = list of (median, min) per mixed process, in plan order
@@ -143,13 +143,13 @@ class Run:
                   "source": self.verify[role]["source"], "order": order, "variant_order": vorder, "pass": p,
                   "warmup_ms": 300, "pause_ms": 250, "rounds": 15, "round_ms": 10, "rows": rows})
         if self.env["modes"]["isolated"] == "done":
-            for role in H.ROLES:
+            for family, role in H.isolated_plan(CFG):
                 rows = [{"role": role, "variant": CFG["variants"][role], "id": sid, "name": "", "kind": "sync",
                          "ops": 1024, "zero_allocation": False, "median_ns": sorted(v)[1], "launch_medians_ns": v,
                          "median_all_ns": sorted(v)[1], "min_ns": min(v) * 0.98, "mean_ns": sorted(v)[1],
                          "ci_lower_ns": min(v), "ci_upper_ns": max(v), "iterations": 30, "alloc_b_op": 0}
-                        for sid, v in self.isolated[role].items()]
-                save("isolated-{}.json".format(role),
+                        for sid, v in self.isolated[role].items() if H.family_of(CFG)[sid]["id"] == family]
+                save(H.isolated_name(family, role),
                      {"schema": 1, "mode": "isolated", "runtime": RUNTIME, "bdn_job": "ci", "sources": [], "rows": rows})
         return self.dir
 
@@ -227,6 +227,14 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan[:4], [(1, "catalogue", "nope-first", "nope"), (1, "catalogue", "nope-first", "cfe"),
                                     (1, "catalogue", "cfe-first", "cfe"), (1, "catalogue", "cfe-first", "nope")])
         self.assertEqual(sum(1 for p in plan if p[3] == "nope"), 8)
+
+    def test_the_isolated_plan_alternates_which_variant_goes_first(self):
+        plan = list(H.isolated_plan(CFG))
+        ids = [f["id"] for f in CFG["families"]]
+        self.assertEqual(len(plan), 2 * len(ids))
+        self.assertEqual(plan[:4], [(ids[0], "nope"), (ids[0], "cfe"), (ids[1], "cfe"), (ids[1], "nope")])
+        # each family's two invocations follow each other
+        self.assertEqual([f for f, _ in plan], [i for i in ids for _ in H.ROLES])
 
 
 class GoodRunTests(Base):
@@ -314,6 +322,10 @@ class RefusalTests(Base):
         self.run_.inspect["nope"]["assemblies"][3]["informational_version"] = "2.5.0+x"
         self.assertProblem("UniTask 2.5.0")
 
+    def test_a_unitask_whose_version_only_starts_with_the_pin_is_refused(self):
+        self.run_.inspect["nope"]["assemblies"][3]["informational_version"] = "2.5.100+x"
+        self.assertProblem("UniTask 2.5.100")
+
     # ---- the catalogue and the checksums
     def test_a_catalogue_that_differs_from_catalogue_json_is_refused(self):
         v = self.run_.verify["cfe"]
@@ -341,6 +353,43 @@ class RefusalTests(Base):
         with open(name, "w", encoding="utf-8") as fh:
             json.dump(data, fh)
         self.assertTrue(any("in mixed mode" in p for p in H.analyse(path, CFG)["problems"]))
+
+    def test_a_row_that_catalogue_json_does_not_list_is_refused_without_a_crash(self):
+        v = self.run_.verify["nope"]
+        extra = dict(v["rows"][0], id="P.enum.mixed.unknown")
+        v["rows"].append(extra)
+        v["catalogue"].append(extra["id"])
+        self.run_.times[("nope", extra["id"])] = list(self.run_.times[("nope", v["rows"][0]["id"])])
+        self.assertProblem("not in catalogue.json P.enum.mixed.unknown")
+
+    def test_an_allocation_count_that_changes_between_its_two_counts_is_refused(self):
+        row = next(r for r in self.run_.verify["cfe"]["rows"] if r["id"] == "P.enum.ok.hand")
+        row["alloc_bytes_again"] += 64
+        self.assertProblem(r"verify-cfe\.json: P\.enum\.ok\.hand allocated .* its B/op is not stable")
+
+    def test_a_missing_isolated_invocation_stops_the_report(self):
+        path = self.run_.write()
+        os.remove(os.path.join(path, H.isolated_name("M.mixed", "cfe")))
+        with self.assertRaisesRegex(H.GateError, "isolated-M.mixed-cfe.json is missing"):
+            H.analyse(path, CFG)
+
+    def test_an_isolated_file_outside_the_plan_stops_the_report(self):
+        path = self.run_.write()
+        shutil.copy(os.path.join(path, H.isolated_name("M.mixed", "cfe")), os.path.join(path, "isolated-cfe.json"))
+        with self.assertRaisesRegex(H.GateError, "isolated-cfe.json: not an invocation of the documented isolated plan"):
+            H.analyse(path, CFG)
+
+    def test_an_isolated_invocation_that_ran_other_rows_stops_the_report(self):
+        # one row short: an invocation runs every row of its family that the variant registers
+        self.run_.isolated["nope"].pop("P.enum.fail.nope.static")
+        with self.assertRaisesRegex(H.GateError, "isolated-P.enum.fail-nope.json: ran .* but the nope variant's rows"):
+            self.analyse()
+
+    def test_outcomes_that_do_not_add_up_to_the_operations_are_refused(self):
+        cfg = copy.deepcopy(CFG)
+        cfg["families"][0]["outcomes"]["ok"] += 1
+        self.assertTrue(any("P.enum.mixed: 'outcomes'" in p for p in H.catalogue_shape(cfg)))
+        self.assertEqual(H.catalogue_shape(CFG), [])
 
     def test_verify_with_dynamic_pgo_on_is_refused(self):
         self.run_.verify["nope"]["runtime"] = dict(RUNTIME)
@@ -372,8 +421,12 @@ class PublicationRuleTests(Base):
         t = self.analyse()
         c = self.comparison(t, "P.string.mixed.nope.capturing", "P.string.mixed.cfe.capturing")
         self.assertEqual(c["mixed"]["status"], H.DISAGREE)
-        self.assertAlmostEqual(c["mixed"]["twins"]["P.string.mixed.hand"]["ratio"], 1.2)
-        self.assertEqual(H.fmt_ratio(c["mixed"]), "not comparable (processes disagree): twins 1.20×")
+        # NOPE's process over CFE's, as the comparison itself and the legend: the nope twin is faster, so below 1
+        nope_twin = self.row(t, "P.string.mixed.hand")["mixed"]["nope"]["median_ns"]
+        cfe_twin = self.row(t, "P.string.mixed.hand")["mixed"]["cfe"]["median_ns"]
+        self.assertAlmostEqual(c["mixed"]["twins"]["P.string.mixed.hand"]["ratio"], nope_twin / cfe_twin)
+        self.assertAlmostEqual(c["mixed"]["twins"]["P.string.mixed.hand"]["ratio"], 10 / 12)
+        self.assertEqual(H.fmt_ratio(c["mixed"]), "not comparable (processes disagree): raw 0.67×; twins 0.83×")
         # in-process ratios stand: each library against the floor of its own process
         self.assertEqual(self.row(t, "P.string.mixed.cfe.capturing")["vs_hand"]["mixed"]["status"], H.PUBLISHED)
         self.assertNotIn("P.string.mixed|", " ".join(H.published_ratios(t)))
@@ -384,7 +437,7 @@ class PublicationRuleTests(Base):
         t = self.analyse()
         c = self.comparison(t, "P.structeq.mixed.nope.static", "P.structeq.mixed.cfe.static")
         self.assertEqual(c["mixed"]["status"], H.MARKED)
-        self.assertEqual(H.fmt_ratio(c["mixed"]), "marked (twin)")
+        self.assertEqual(H.fmt_ratio(c["mixed"]), "marked (twin): raw 0.67×; twins 1.00×")
 
     def test_twins_that_agree_within_their_spread_allow_the_comparison(self):
         self.run_.set_time("nope", "P.enum.ok.hand", [9.5, 10.0, 10.5, 10.0])
@@ -393,6 +446,29 @@ class PublicationRuleTests(Base):
         c = self.comparison(t, "P.enum.ok.nope.capturing", "P.enum.ok.cfe.capturing")
         self.assertEqual(c["mixed"]["twins"]["P.enum.ok.hand"]["status"], H.WITHIN)
         self.assertEqual(c["mixed"]["status"], H.PUBLISHED)
+
+    def test_a_ratio_within_the_spread_plus_the_twins_is_not_published(self):
+        # twins 10 / 10.2 = 0.98 (within their spread); rows 20 / 20.8 = 0.96: 4% from 1, beyond the rows' spread (3%)
+        # but not beyond it plus the twins' 2%
+        self.run_.set_time("nope", "P.enum.ok.hand", [9.5, 10.0, 10.5, 10.0])
+        self.run_.set_time("cfe", "P.enum.ok.hand", [10.2] * 4)
+        self.run_.set_time("cfe", "P.enum.ok.cfe.capturing", [20.8] * 4)
+        t = self.analyse()
+        c = self.comparison(t, "P.enum.ok.nope.capturing", "P.enum.ok.cfe.capturing")
+        self.assertEqual(c["mixed"]["twins"]["P.enum.ok.hand"]["status"], H.WITHIN)
+        self.assertGreater(H.deviation(c["mixed"]["ratio"]), c["mixed"]["spread"])
+        self.assertEqual(c["mixed"]["status"], H.WITHIN_TWINS)
+        self.assertEqual(H.fmt_ratio(c["mixed"]), "within spread and twins (0.96×; twins 0.98×)")
+        self.assertNotIn("mixed|P.enum.ok.nope.capturing|P.enum.ok.cfe.capturing", H.published_ratios(t))
+
+    def test_a_ratio_and_its_inverse_get_the_same_status(self):
+        def stats(median, spread):
+            return {"median_ns": median, "spread": spread, "mark": None}
+        for spread in (0.19, 0.25, 0.26):
+            a, b = H.ratio(stats(10.0, spread), stats(8.0, spread)), H.ratio(stats(8.0, spread), stats(10.0, spread))
+            self.assertEqual(a["status"], b["status"], spread)
+        self.assertEqual(H.ratio(stats(8.0, 0.24), stats(10.0, 0.24))["status"], H.PUBLISHED)  # 0.80: 25% from 1
+        self.assertEqual(H.ratio(stats(8.0, 0.25), stats(10.0, 0.25))["status"], H.WITHIN)
 
     def test_a_difference_within_the_spread_is_not_published(self):
         self.run_.set_time("cfe", "P.enum.fail.cfe.static", [19.0, 21.0, 20.5, 19.5])
@@ -409,6 +485,9 @@ class PublicationRuleTests(Base):
         self.assertAlmostEqual(H.row_stats([10.0, 10.2, 16.0], 9.9)["spread"], 6 / 20.4)
         self.assertIsNone(s["mark"])
         self.assertEqual(H.row_stats([10.0], 7.9)["mark"], "wide")
+        # one slow process: half the range is 30% of the median, though the median is close to the minimum
+        self.assertEqual(H.row_stats([10.0, 10.0, 16.0], 9.9)["mark"], "wide")
+        self.assertIsNone(H.row_stats([10.0, 10.0, 14.0], 9.9)["mark"])
 
 
 class CompareTests(Base):
@@ -417,31 +496,81 @@ class CompareTests(Base):
         run.set_time("cfe", "P.enum.mixed.cfe.static", [30.0 * scale] * 4)
         return H.analyse(run.write(), CFG)
 
+    KEY = "mixed|P.enum.mixed.nope.static|P.enum.mixed.cfe.static"
+
     def test_ratios_within_ten_percent_reproduce(self):
         rep = H.reproduction(self.tables(), self.tables(1.05))
-        self.assertEqual(rep["mixed|P.enum.mixed.nope.static|P.enum.mixed.cfe.static"], H.REPRODUCED)
-        self.assertEqual(rep["mixed|P.enum.mixed.cfe.static"], H.REPRODUCED)
+        self.assertEqual(rep[self.KEY]["status"], H.REPRODUCED)
+        self.assertEqual(rep["mixed|P.enum.mixed.cfe.static"]["status"], H.REPRODUCED)
 
     def test_ratios_beyond_ten_percent_do_not(self):
-        rep = H.reproduction(self.tables(), self.tables(1.2))
-        self.assertEqual(rep["mixed|P.enum.mixed.nope.static|P.enum.mixed.cfe.static"], H.NOT_REPRODUCED)
-        self.assertEqual(rep["mixed|P.enum.mixed.nope.capturing|P.enum.mixed.cfe.capturing"], H.REPRODUCED)
+        a = self.tables()
+        rep = H.reproduction(a, self.tables(1.2))
+        self.assertEqual(rep[self.KEY]["status"], H.MOVED)
+        self.assertEqual(rep["mixed|P.enum.mixed.nope.capturing|P.enum.mixed.cfe.capturing"]["status"], H.REPRODUCED)
+        # printed as a status with both runs' ratios, not as a number
+        entry = self.comparison(a, "P.enum.mixed.nope.static", "P.enum.mixed.cfe.static")["mixed"]
+        self.assertEqual(H.fmt_ratio(entry, rep[self.KEY]), "not reproduced (moved more than 10%): 0.67× / 0.56×")
 
-    def test_a_ratio_the_second_run_does_not_publish_is_not_reproduced(self):
+    def test_a_ratio_the_second_run_does_not_publish_is_withheld_in_run_2(self):
         b = Run(os.path.join(self.tmp, "b"))
         b.set_time("cfe", "P.enum.mixed.hand", [12.0] * 4)
-        rep = H.reproduction(self.tables(), H.analyse(b.write(), CFG))
-        self.assertEqual(rep["mixed|P.enum.mixed.nope.static|P.enum.mixed.cfe.static"], H.NOT_REPRODUCED)
+        a = self.tables()
+        rep = H.reproduction(a, H.analyse(b.write(), CFG))
+        self.assertEqual(rep[self.KEY]["status"], H.WITHHELD)
+        self.assertEqual(rep[self.KEY]["status2"], "processes disagree")
+        entry = self.comparison(a, "P.enum.mixed.nope.static", "P.enum.mixed.cfe.static")["mixed"]
+        self.assertEqual(H.fmt_ratio(entry, rep[self.KEY]),
+                         "not reproduced (withheld in run 2: processes disagree): 0.67× / 0.67×")
+
+    def test_a_ratio_on_the_other_side_of_1_is_not_reproduced_even_within_ten_percent(self):
+        # 20/19 = 1.05 in run 1, 20/21 = 0.95 in run 2: 9.5% apart, but CFE faster in one and NOPE in the other
+        a, b = Run(os.path.join(self.tmp, "a")), Run(os.path.join(self.tmp, "b"))
+        a.set_time("cfe", "P.enum.mixed.cfe.static", [19.0] * 4)
+        b.set_time("cfe", "P.enum.mixed.cfe.static", [21.0] * 4)
+        ta, tb = H.analyse(a.write(), CFG), H.analyse(b.write(), CFG)
+        self.assertEqual(self.comparison(tb, "P.enum.mixed.nope.static", "P.enum.mixed.cfe.static")["mixed"]["status"],
+                         H.PUBLISHED)
+        rep = H.reproduction(ta, tb)
+        self.assertEqual(rep[self.KEY]["status"], H.SIDE)
+        self.assertLess(abs(rep[self.KEY]["ratio2"] / (20 / 19) - 1), H.REPRODUCE)
+
+    def test_compare_names_each_case(self):
+        a, b = os.path.join(self.tmp, "a.json"), os.path.join(self.tmp, "b.json")
+        for path, t in ((a, self.tables()), (b, self.tables(1.2))):
+            with open(path, "w", encoding="utf-8") as fh:
+                H.dump(t, fh)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            H.compare(argparse.Namespace(a=a, b=b, out=None))
+        self.assertIn("2 moved more than 10%, 0 on the other side of 1, 0 withheld in run 2", out.getvalue())
+        self.assertIn(self.KEY + ": moved more than 10% (0.67× / 0.56×)", out.getvalue())
 
 
 class PageTests(Base):
-    def publishable(self, run_id, scale=1.0):
+    def publishable(self, run_id, scale=1.0, tweak=None):
         run = Run(os.path.join(self.tmp, "p" + run_id))
         run.env["github"]["run_id"] = run_id
         run.set_time("cfe", "P.enum.mixed.cfe.static", [30.0 * scale] * 4)
         # CFE faster than NOPE in one comparison, so that "as good or better" has a line
         run.set_time("cfe", "M.mixed.cfe.capturing", [15.0] * 4)
+        if tweak:
+            tweak(run)
         return H.analyse(run.write(), CFG)
+
+    def page_of(self, a, b):
+        data, page = os.path.join(self.tmp, "data"), os.path.join(self.tmp, "head-to-head.md")
+        self.write_tables(data, a, b)
+        quiet(H.page, argparse.Namespace(check=False), data, page)
+        return read(page, False)
+
+    def cfe_section(self, text):
+        return text.split("## Where CFE is as good or better")[1].split("## Async")[0]
+
+    def cfe_line(self, text, family, rows):
+        lines = [l for l in self.cfe_section(text).splitlines() if "| {} | {} |".format(family, rows) in l]
+        self.assertEqual(len(lines), 1, "no line of {} / {} in the section".format(family, rows))
+        return lines[0]
 
     def write_tables(self, data, a, b):
         os.makedirs(data, exist_ok=True)
@@ -454,11 +583,15 @@ class PageTests(Base):
         self.write_tables(data, self.publishable("1"), self.publishable("2", 1.05))
         quiet(H.page, argparse.Namespace(check=False), data, page)
         text = read(page, False)
-        for want in ("First publication with 1.7.0", "CSharpFunctionalExtensions (CFE) 3.7.0 by Vladimir Khorikov, MIT",
+        for want in ("in runs of 2026-12-11", "CSharpFunctionalExtensions (CFE) 3.7.0 by Vladimir Khorikov, MIT",
+                     "`CSharpFunctionalExtensions.dll` SHA-256 `{}`".format(CFG["cfe"]["dll_sha256"]["net8.0"]),
                      "7000.0.0a23, an alpha", "nothing here is a claim about Android", "[run 1](https://github.com/o/r/actions/runs/1)",
-                     "(reproduced)", "## Where CFE is as good or better", "CFE faster: NOPE takes 1.33× CFE's time",
-                     "Not measured by this suite", "## Thread affinity"):
+                     "(twins 1.00×; reproduced)", "## Where CFE is as good or better",
+                     "**CFE faster**: NOPE takes 1.33× CFE's time (twins 1.00×)", "Not measured by this suite",
+                     "`ToString()`", "## Async: the task types' floors", "## Thread affinity"):
             self.assertIn(want, text)
+        # the header derives what it says: no release named in advance
+        self.assertNotIn("1.7.0", text)
         self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
         with open(page, "a", encoding="utf-8") as fh:
             fh.write("edited by hand\n")
@@ -466,6 +599,71 @@ class PageTests(Base):
             quiet(H.page, argparse.Namespace(check=True), data, page)
         csv_text = read(os.path.join(data, H.SAMPLES_CSV), False)
         self.assertTrue(csv_text.startswith("framework,run,github_run,mode,process,row,sample,time_ns\n"))
+
+    def test_a_withheld_comparison_that_leans_to_cfe_is_listed_with_its_reason_and_raw_ratio(self):
+        def tweak(run):
+            # P.enum.ok static: CFE's row is wide (median 15, minimum 11) and 1.33 times as fast: marked, raw 1.33x
+            run.set_time("cfe", "P.enum.ok.cfe.static", [15.0] * 4, [11.0] * 4)
+            # P.string.mixed capturing: CFE faster (raw 1.33x), but the twins disagree (10 against 12)
+            run.set_time("cfe", "P.string.mixed.hand", [12.0] * 4)
+            run.set_time("cfe", "P.string.mixed.cfe.capturing", [15.0] * 4)
+            # P.enum.fail: CFE allocates more, NOPE faster: no cell leans to CFE, so the comparison is not listed
+            for r in run.verify["cfe"]["rows"]:
+                if r["id"] == "P.enum.fail.cfe.static":
+                    r["alloc_b_op"], r["alloc_bytes"], r["alloc_bytes_again"] = 16, 64 * 1024 * 16, 64 * 1024 * 16
+        text = self.page_of(self.publishable("1", tweak=tweak), self.publishable("2", tweak=tweak))
+        line = self.cfe_line(text, "P.enum.ok", "CFE, static lambdas against NOPE, static lambdas")
+        # "withheld" and "NOPE faster" read differently: the isolated cell is a published, reproduced NOPE lead
+        self.assertIn("| withheld (marked), raw 1.33× | NOPE faster (0.67×) | the same: 8 each |", line)
+        line = self.cfe_line(text, "P.string.mixed", "CFE Result<T>, capturing lambdas against NOPE Result<T, string>, "
+                                                     "capturing lambdas")
+        self.assertIn("| withheld (processes disagree; twins 0.83×), raw 1.33× |", line)
+        self.assertNotIn("| P.enum.fail | CFE, static lambdas", self.cfe_section(text))
+        self.assertIn("| P.enum.fail | CFE, capturing lambdas", self.cfe_section(text))  # same B/op: listed
+        # the affinity probes give a line of their own
+        self.assertIn("CFE on Task resumed on the main thread in 20 of 20 trials", self.cfe_section(text))
+        self.assertIn("NOPE on UniTask resumed off the main thread in 20 of 20 trials", self.cfe_section(text))
+
+    def test_a_ratio_that_did_not_reproduce_is_shown_as_such_and_quoted_nowhere(self):
+        text = self.page_of(self.publishable("1"), self.publishable("2", 1.2))
+        tables = text.split("### NOPE's time over CFE's")[1]
+        self.assertIn("| NOPE, static lambdas | CFE, static lambdas | not reproduced (moved more than 10%): 0.67× / 0.56× |",
+                      tables)
+        # in the CFE section it is withheld, not "NOPE faster"
+        line = self.cfe_line(text, "P.enum.mixed", "CFE, static lambdas against NOPE, static lambdas")
+        self.assertIn("| withheld (not reproduced: 0.67× / 0.56×), raw 0.67× |", line)
+
+    def test_the_async_summary_says_where_the_lead_comes_from(self):
+        def floor(run):
+            # UniTask's floor 4 ns, Task's 10: NOPE 20 ns is 5 times its floor, CFE 60 ns 6 times its own
+            for role in H.ROLES:
+                for fam in ("A.completed", "A.suspended"):
+                    run.set_time(role, fam + ".unitask.hand", [4.0] * 4)
+                    run.isolated[role][fam + ".unitask.hand"] = [4.0] * 3
+        text = self.page_of(self.publishable("1", tweak=floor), self.publishable("2", tweak=floor))
+        self.assertIn("| net9.0 | A.completed | mixed | capturing | 0.33× (twins Task 1.00×, UniTask 1.00×; reproduced) "
+                      "| 0.40× | 0.83× | 5.00× | 6.00× |", text)
+        self.assertIn("Of the 8 published, reproduced comparisons in which NOPE on UniTask is faster than CFE on Task, "
+                      "the lead comes mostly from UniTask's lower floor in 8", text)
+        text = self.page_of(self.publishable("1"), self.publishable("2"))
+        self.assertIn("mostly from UniTask's lower floor in 0 (", text)
+        self.assertIn("and mostly from NOPE's combinators in 8.", text)
+
+    def test_page_check_refuses_committed_tables_of_two_cpu_models(self):
+        data, page = os.path.join(self.tmp, "data"), os.path.join(self.tmp, "head-to-head.md")
+        a, b = self.publishable("1"), self.publishable("2")
+        self.write_tables(data, a, b)
+        quiet(H.page, argparse.Namespace(check=False), data, page)
+        b["environment"]["machine"]["cpu"] = "AMD EPYC 9V74 80-Core Processor"
+        self.write_tables(data, a, b)  # committed by hand, past publish
+        with self.assertRaisesRegex(H.GateError, "different CPUs"):
+            quiet(H.page, argparse.Namespace(check=True), data, page)
+
+    def test_two_numbers_of_passes_are_not_a_reproduction(self):
+        a, b = self.publishable("1"), self.publishable("2")
+        b["environment"]["passes"] = 2
+        with self.assertRaisesRegex(H.GateError, "number of passes"):
+            H.check_publishable(a, b, CFG)
 
     def test_a_local_run_is_not_published(self):
         a, b = self.publishable("1"), self.publishable("2")
@@ -482,6 +680,12 @@ class PageTests(Base):
     def test_the_reproduction_must_be_another_run(self):
         with self.assertRaisesRegex(H.GateError, "another run"):
             H.check_publishable(self.publishable("1"), self.publishable("1"), CFG)
+
+    def test_another_attempt_of_the_same_run_is_not_a_reproduction(self):
+        a, b = self.publishable("1"), self.publishable("1")
+        b["environment"]["github"]["run_attempt"] = "2"
+        with self.assertRaisesRegex(H.GateError, "not another attempt of it"):
+            H.check_publishable(a, b, CFG)
 
     def test_two_commits_are_not_a_reproduction(self):
         a, b = self.publishable("1"), self.publishable("2")

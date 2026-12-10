@@ -1,7 +1,8 @@
 // The data of the head-to-head suite (#86; docs/design/positioning.md, section 8): a small shop. Shared by every
 // variant (Variants/HeadToHead.targets), with no library in it, so that NOPE, CFE and the hand-written code run over
-// the same items. From docs/design/experiments/positioning/Scenarios/Domain.cs, unchanged in substance, so that the
-// numbers stay comparable with the positioning experiment. C# 9 and netstandard2.1: a Unity player compiles it too.
+// the same items. It started from docs/design/experiments/positioning/Scenarios/Domain.cs; this suite replaces that
+// experiment, and its data differs where the experiment's could not tell two flows apart (the inventory check never
+// failed, and two error messages had the same length). C# 9 and netstandard2.1: a Unity player compiles it too.
 using System;
 using System.Collections.Generic;
 
@@ -92,9 +93,9 @@ namespace NOPE.HeadToHead
     }
 
     /// <summary>
-    /// A small shop of 256 items. Some purchases fail on the level or the gold, so that the 70/30 mix runs both outcomes
-    /// and the failure of the lookup, level and gold steps. The capacity check never fails (nothing adds to the load);
-    /// it stays, as in the positioning experiment, so that every flow keeps its steps. catalogue.json gives the counts.
+    /// A small shop of 256 items. Purchases fail on every step: the lookup (no such item), the level, the gold and the
+    /// inventory (the player's bag is nearly full, so an item heavier than 16 does not fit), and the mix runs both
+    /// outcomes. catalogue.json gives each family's counts; Tests/ counts them again.
     /// </summary>
     public sealed class World
     {
@@ -104,7 +105,10 @@ namespace NOPE.HeadToHead
         public const int CheapLimit = 3000;
 
         public readonly Dictionary<int, Item> Items = new Dictionary<int, Item>(ItemCount);
-        public readonly Player Player = new Player { Level = 40, Gold = 5000, Capacity = 1000, Load = 0 };
+        /// <summary>The bag's load, which leaves room for an item of weight 16 at most: 112 mixed purchases fail on it.</summary>
+        public const int BagLoad = 984;
+
+        public readonly Player Player = new Player { Level = 40, Gold = 5000, Capacity = 1000, Load = BagLoad };
 
         /// <summary>The next inventory slot; every scenario call starts it at 0 (<see cref="Shop.Begin"/>).</summary>
         public int NextSlot;
@@ -127,14 +131,15 @@ namespace NOPE.HeadToHead
             }
         }
 
-        /// <summary>The ids of items the player can always buy (level and gold suffice).</summary>
+        /// <summary>The ids of items the player can always buy (level, gold and room in the bag suffice).</summary>
         public int[] AffordableIds()
         {
             var ok = new List<int>();
             for (var i = 0; i < ItemCount; i++)
             {
                 var item = Items[i];
-                if (item.RequiredLevel <= Player.Level && item.Price <= Player.Gold) ok.Add(i);
+                if (item.RequiredLevel <= Player.Level && item.Price <= Player.Gold
+                    && Player.Load + item.Weight <= Player.Capacity) ok.Add(i);
             }
 
             return ok.ToArray();
@@ -153,7 +158,11 @@ namespace NOPE.HeadToHead
 
         public static readonly World World = new World();
 
-        /// <summary>The 70/30 mix: 724 of the 1024 purchases succeed; 116 fail on the level, 120 on the gold, 64 (1 id in 16) find no item.</summary>
+        /// <summary>
+        /// The mix: of the 1024 purchases 612 succeed; 116 fail on the level, 120 on the gold, 112 on the inventory and 64
+        /// (1 id in 16) find no item. The async flow has no gold step: 708 succeed, 116 fail on the level, 136 on the
+        /// inventory, 64 find no item.
+        /// </summary>
         public static readonly int[] MixedIds = BuildMixed();
 
         /// <summary>Every purchase succeeds.</summary>
@@ -193,6 +202,36 @@ namespace NOPE.HeadToHead
             var ids = new int[Ops];
             for (var i = 0; i < Ops; i++) ids[i] = source[i % source.Length];
             return ids;
+        }
+    }
+
+    /// <summary>
+    /// What a failed purchase adds to the checksum, the same in every row: the error's code, and a struct error's context
+    /// too. A row that confuses two errors, skips a step or loses the context computes another checksum.
+    /// </summary>
+    public static class Fold
+    {
+        /// <summary>Room for a context (an id below 1256) under each code.</summary>
+        public const int CodeScale = 4096;
+
+        public static int Error(GameError error)
+        {
+            return -(int)error;
+        }
+
+        public static int Error(string message)
+        {
+            return -(int)Messages.Code(message);
+        }
+
+        public static int Error(ErrorInfo error)
+        {
+            return -((int)error.Code * CodeScale + error.Context);
+        }
+
+        public static int Error(ErrorInfoEq error)
+        {
+            return -((int)error.Code * CodeScale + error.Context);
         }
     }
 }

@@ -23,7 +23,14 @@
    "id": "P.enum.mixed",
    "kind": "sync",
    "title": "Purchase, enum error, mixed outcomes",
-   "flow": "find the item, check the level, check the gold, check the inventory, reserve a slot, fold the receipt; the error is an enum. Of the 1024 purchases 724 succeed, 116 fail on the level, 120 on the gold and 64 on an id that does not exist (the inventory check never fails)",
+   "flow": "find the item, check the level, check the gold, check the inventory, reserve a slot, fold the receipt; the error is an enum. Of the 1024 purchases 612 succeed, 116 fail on the level, 120 on the gold, 112 on the inventory and 64 on an id that does not exist",
+   "outcomes": {
+    "ok": 612,
+    "level": 116,
+    "gold": 120,
+    "inventory": 112,
+    "missing": 64
+   },
    "rows": [
     {
      "id": "P.enum.mixed.hand",
@@ -83,6 +90,9 @@
    "kind": "sync",
    "title": "Purchase, enum error, every purchase succeeds",
    "flow": "the same flow over items the player can buy: all 1024 purchases succeed",
+   "outcomes": {
+    "ok": 1024
+   },
    "rows": [
     {
      "id": "P.enum.ok.hand",
@@ -142,6 +152,9 @@
    "kind": "sync",
    "title": "Purchase, enum error, every purchase fails at the first step",
    "flow": "the same flow over ids that do not exist: all 1024 purchases fail at the first step",
+   "outcomes": {
+    "missing": 1024
+   },
    "rows": [
     {
      "id": "P.enum.fail.hand",
@@ -200,7 +213,14 @@
    "id": "P.string.mixed",
    "kind": "sync",
    "title": "Purchase, string error, mixed outcomes",
-   "flow": "the P.enum.mixed flow and outcomes with a string error message, CFE's default error type (Result<T>)",
+   "flow": "the P.enum.mixed flow and outcomes with a string error message, CFE's default error type (Result<T>); the checksum folds each message's code, not its length",
+   "outcomes": {
+    "ok": 612,
+    "level": 116,
+    "gold": 120,
+    "inventory": 112,
+    "missing": 64
+   },
    "rows": [
     {
      "id": "P.string.mixed.hand",
@@ -259,7 +279,15 @@
    "id": "P.struct.mixed",
    "kind": "sync",
    "title": "Purchase, struct error without IEquatable, mixed outcomes",
-   "flow": "the P.enum.mixed flow and outcomes with a struct error (code and context) as most users write it: no IEquatable, no overrides",
+   "flow": "the P.enum.mixed flow and outcomes with a struct error (code and context) as most users write it: no IEquatable, no overrides; the checksum folds the code and the context",
+   "outcomes": {
+    "ok": 612,
+    "level": 116,
+    "gold": 120,
+    "inventory": 112,
+    "missing": 64
+   },
+   "note": "CFE's `Result<T, E>` checks a successful result's error against `default(E)` with `EqualityComparer<E>.Default` (`ResultCommonLogic.ErrorStateGuard` in CFE 3.7.0). For a struct that does not implement `IEquatable<E>` that comparer boxes it, so CFE allocates on each successful step of this family where NOPE does not; P.structeq.mixed is the same flow with `IEquatable<E>`.",
    "rows": [
     {
      "id": "P.struct.mixed.hand",
@@ -318,7 +346,14 @@
    "id": "P.structeq.mixed",
    "kind": "sync",
    "title": "Purchase, struct error with IEquatable, mixed outcomes",
-   "flow": "the P.enum.mixed flow and outcomes with the same struct error implementing IEquatable",
+   "flow": "the P.enum.mixed flow and outcomes with the same struct error implementing IEquatable; the checksum folds the code and the context",
+   "outcomes": {
+    "ok": 612,
+    "level": 116,
+    "gold": 120,
+    "inventory": 112,
+    "missing": 64
+   },
    "rows": [
     {
      "id": "P.structeq.mixed.hand",
@@ -378,6 +413,12 @@
    "kind": "sync",
    "title": "Optional lookup (Maybe), mixed outcomes",
    "flow": "look the item up, keep it if its price is below 3000, read the price, else -1: of the 1024 lookups 508 keep the item, 452 drop it and 64 find nothing",
+   "outcomes": {
+    "keep": 508,
+    "drop": 452,
+    "missing": 64
+   },
+   "note": "Both rows run the same four operators: `TryFind`, `Where`, `Map` and `GetValueOrDefault(-1)`. CFE also has `GetValueOrDefault(selector, defaultValue)`, which reads the price without `Map`'s intermediate `Maybe<int>`; NOPE has no such overload, so the rows do not use it, and CFE code written with it skips one step this row measures.",
    "rows": [
     {
      "id": "M.mixed.hand",
@@ -436,7 +477,13 @@
    "id": "A.completed",
    "kind": "async",
    "title": "Async purchase, every step completes at once",
-   "flow": "load the item (async), check the level, reserve a slot (async), fold the receipt; every awaited step has already completed. Of the 1024 purchases 844 succeed, 116 fail on the level and 64 on an id that does not exist",
+   "flow": "load the item (async), check the level, reserve a slot after checking the inventory (async), fold the receipt; every awaited step has already completed. Of the 1024 purchases 708 succeed, 116 fail on the level, 136 on the inventory and 64 on an id that does not exist",
+   "outcomes": {
+    "ok": 708,
+    "level": 116,
+    "inventory": 136,
+    "missing": 64
+   },
    "rows": [
     {
      "id": "A.completed.unitask.hand",
@@ -539,7 +586,13 @@
    "id": "A.suspended",
    "kind": "async",
    "title": "Async purchase, every step suspends",
-   "flow": "the same async flow over items the player can buy (all 1024 succeed); every awaited step suspends, and the driver resumes it from the same thread",
+   "flow": "the A.completed flow and outcomes, but every awaited step suspends and the driver resumes it from the same thread: two suspensions for a purchase that reaches the inventory, one for the others",
+   "outcomes": {
+    "ok": 708,
+    "level": 116,
+    "inventory": 136,
+    "missing": 64
+   },
    "rows": [
     {
      "id": "A.suspended.unitask.hand",

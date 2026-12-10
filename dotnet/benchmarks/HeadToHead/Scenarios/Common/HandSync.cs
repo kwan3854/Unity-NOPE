@@ -60,7 +60,7 @@ namespace NOPE.HeadToHead
                 return r.Paid + r.Slot;
             }
 
-            return -(int)error;
+            return Fold.Error(error);
         }
 
         private static int PurchaseString(World w, int id)
@@ -76,7 +76,7 @@ namespace NOPE.HeadToHead
                 return r.Paid + r.Slot;
             }
 
-            return -error.Length;
+            return Fold.Error(error);
         }
 
         private static int PurchaseStruct(World w, int id)
@@ -92,7 +92,7 @@ namespace NOPE.HeadToHead
                 return r.Paid + r.Slot;
             }
 
-            return -(int)error.Code;
+            return Fold.Error(error);
         }
 
         private static int PurchaseStructEq(World w, int id)
@@ -108,7 +108,7 @@ namespace NOPE.HeadToHead
                 return r.Paid + r.Slot;
             }
 
-            return -(int)error.Code;
+            return Fold.Error(error);
         }
 
         // ---- the Maybe lookup: find the item, keep it when it is cheap, take its price, default -1
@@ -121,12 +121,22 @@ namespace NOPE.HeadToHead
         }
     }
 
-    /// <summary>The string errors, shared by every variant, so that their lengths (the checksum) agree.</summary>
+    /// <summary>The string errors, shared by every variant; the checksum folds each one's code (<see cref="Fold"/>).</summary>
     public static class Messages
     {
         public const string ItemNotFound = "Item not found";
         public const string LevelTooLow = "Level too low";
         public const string InsufficientGold = "Insufficient gold";
         public const string InventoryFull = "Inventory full";
+
+        /// <summary>The code of a message: two messages of one length still fold differently.</summary>
+        public static GameError Code(string message)
+        {
+            if (message == ItemNotFound) return GameError.ItemNotFound;
+            if (message == LevelTooLow) return GameError.LevelTooLow;
+            if (message == InsufficientGold) return GameError.InsufficientGold;
+            if (message == InventoryFull) return GameError.InventoryFull;
+            return GameError.InvalidState;
+        }
     }
 }

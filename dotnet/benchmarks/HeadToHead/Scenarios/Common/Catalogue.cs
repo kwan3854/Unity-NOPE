@@ -35,14 +35,13 @@ namespace NOPE.HeadToHead
             EnumMixed, EnumOk, EnumFail, StringMixed, StructMixed, StructEqMixed, Maybe, AsyncCompleted, AsyncSuspended,
         };
 
-        /// <summary>The ids each sync family runs over.</summary>
+        /// <summary>The ids each family runs over: the mix, except for the two families that isolate one outcome.</summary>
         public static int[] Ids(string family)
         {
             switch (family)
             {
                 case EnumOk: return Shop.AffordableIds;
                 case EnumFail: return Shop.MissingIds;
-                case AsyncSuspended: return Shop.AffordableIds;
                 default: return Shop.MixedIds;
             }
         }

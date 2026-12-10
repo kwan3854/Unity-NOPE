@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,9 +25,16 @@ namespace NOPE.HeadToHead
         /// <summary>How long the background work takes: long enough that the pipeline is built before it ends.</summary>
         public const int WorkMs = 15;
 
+        /// <summary>
+        /// The longest one trial may take, hundreds of times <see cref="WorkMs"/>. The probes run inside the required .NET
+        /// CI job (Tests/), so a pipeline whose continuation never runs fails the probe loudly instead of hanging the job.
+        /// </summary>
+        public const int DeadlineMs = 10000;
+
         public const string TaskRun = "Task.Run(...)";
         public const string TaskRunAsUniTask = "Task.Run(...).AsUniTask()";
         public const string TaskSource = "TaskCompletionSource.TrySetResult on a pool thread";
+        public const string TaskSourceAsValueTask = "TaskCompletionSource.TrySetResult on a pool thread, awaited as a ValueTask";
         public const string UniTaskSource = "UniTaskCompletionSource.TrySetResult on a pool thread";
         public const string SwitchToThreadPool = "a step that awaits UniTask.SwitchToThreadPool()";
 
@@ -36,6 +44,12 @@ namespace NOPE.HeadToHead
         /// line.
         /// </summary>
         public static string Probe(string id, string source, string code, Func<Action<int>, Task> start)
+        {
+            return Probe(id, source, code, start, DeadlineMs);
+        }
+
+        /// <summary><see cref="Probe(string, string, string, Func{Action{int}, Task})"/> with another deadline per trial.</summary>
+        public static string Probe(string id, string source, string code, Func<Action<int>, Task> start, int deadlineMs)
         {
             var previous = SynchronizationContext.Current;
             var context = new MainThreadContext();
@@ -48,7 +62,7 @@ namespace NOPE.HeadToHead
                 {
                     var thread = -1;
                     var chain = start(t => thread = t);
-                    context.PumpUntil(() => chain.IsCompleted);
+                    context.PumpUntil(() => chain.IsCompleted, id, deadlineMs);
                     chain.GetAwaiter().GetResult();
                     if (thread != main) offMain++;
                 }
@@ -127,10 +141,17 @@ namespace NOPE.HeadToHead
                 _queue.Add(new KeyValuePair<SendOrPostCallback, object>(d, state));
             }
 
-            public void PumpUntil(Func<bool> done)
+            public void PumpUntil(Func<bool> done, string probe, int deadlineMs)
             {
+                var clock = Stopwatch.StartNew();
                 while (!done())
                 {
+                    if (clock.ElapsedMilliseconds > deadlineMs)
+                    {
+                        throw new TimeoutException("the probe " + probe + " did not complete within " + deadlineMs
+                            + " ms: its pipeline never resumed, so the probe fails instead of waiting for ever");
+                    }
+
                     if (_queue.TryTake(out var work, 20)) work.Key(work.Value);
                 }
             }

@@ -2,7 +2,8 @@
 # on the same flows, each next to the hand-written code of the flow, measured by the regression suite's harness and host.
 # Not a required check, and no gate on NOPE: the job fails only when its run cannot be published (an unoptimized
 # assembly, a manifest that differs from the pins, a catalogue that differs from catalogue.json, a checksum that
-# differs within a family) or when the script's own tests fail. The page (docs/benchmarks/head-to-head.md) publishes two
+# differs within a family, an allocation count that differs between its two counts, a process of the plan missing) or
+# when the script's own tests fail. The page (docs/benchmarks/head-to-head.md) publishes two
 # dispatched runs of this workflow per framework: headtohead.py publish RUN1 RUN2.
 name: Benchmark head-to-head
 

@@ -1,8 +1,12 @@
-// CFE's thread-affinity probes (Common/Affinity.cs): CFE awaits with
-// ConfigureAwait(Result.Configuration.DefaultConfigureAwait), false by default; each probe runs with both settings.
+// CFE's thread-affinity probes (Common/Affinity.cs): CFE's Task extensions await with
+// ConfigureAwait(Result.Configuration.DefaultConfigureAwait), false by default; each Task probe runs with both settings.
+// Its ValueTask extensions (the net8.0 asset only, H2H_CFE_VALUETASK) are probed once, with the default setting.
 using System;
 using System.Threading.Tasks;
 using CSharpFunctionalExtensions;
+#if H2H_CFE_VALUETASK
+using CSharpFunctionalExtensions.ValueTasks;
+#endif
 
 namespace NOPE.HeadToHead
 {
@@ -22,6 +26,11 @@ namespace NOPE.HeadToHead
                 Result.Configuration.DefaultConfigureAwait = true;
                 lines.Add(Affinity.Probe("cfe.task.run.context", Affinity.TaskRun, Context, OverTaskRun));
                 lines.Add(Affinity.Probe("cfe.task.source.context", Affinity.TaskSource, Context, OverTaskSource));
+#if H2H_CFE_VALUETASK
+                Result.Configuration.DefaultConfigureAwait = false;
+                lines.Add(Affinity.Probe("cfe.valuetask.source", Affinity.TaskSourceAsValueTask,
+                    "CFE on ValueTask, DefaultConfigureAwait = false (the default)", OverValueTaskSource));
+#endif
             }
             finally
             {
@@ -46,5 +55,17 @@ namespace NOPE.HeadToHead
                 .Map(static v => v + 1)
                 .Tap(v => record(Environment.CurrentManagedThreadId));
         }
+#if H2H_CFE_VALUETASK
+
+        private static Task OverValueTaskSource(Action<int> record)
+        {
+            var source = new TaskCompletionSource<Result<int, GameError>>();
+            Affinity.OnPoolThread(v => source.TrySetResult(Result.Success<int, GameError>(v)));
+            return new ValueTask<Result<int, GameError>>(source.Task)
+                .Map(static v => v + 1)
+                .Tap(v => record(Environment.CurrentManagedThreadId))
+                .AsTask();
+        }
+#endif
     }
 }
