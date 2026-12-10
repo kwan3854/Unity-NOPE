@@ -49,8 +49,26 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
         /// </summary>
-        public static async UniTask<Result<T, E2>> MapError<T, E1, E2>(
+        public static UniTask<Result<T, E2>> MapError<T, E1, E2>(
             this UniTask<Result<T, E1>> asyncResult,
+            Func<E1, E2> errorSelector)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                    return new UniTask<Result<T, E2>>(asyncResult.GetAwaiter().GetResult().MapError(errorSelector));
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E2>>(ex);
+            }
+
+            return MapErrorCore(asyncResult, errorSelector);
+        }
+
+        private static async UniTask<Result<T, E2>> MapErrorCore<T, E1, E2>(
+            UniTask<Result<T, E1>> asyncResult,
             Func<E1, E2> errorSelector)
         {
             var r = await asyncResult;

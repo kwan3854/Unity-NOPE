@@ -58,8 +58,27 @@ namespace NOPE.Runtime.Core.Result
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
         /// Otherwise, returns the original Result.
         /// </summary>
-        public static async UniTask<Result<T, E>> Ensure<T, E>(
+        public static UniTask<Result<T, E>> Ensure<T, E>(
             this UniTask<Result<T, E>> asyncResult,
+            Func<T, bool> predicate,
+            E error)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                    return new UniTask<Result<T, E>>(asyncResult.GetAwaiter().GetResult().Ensure(predicate, error));
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            return EnsureCore(asyncResult, predicate, error);
+        }
+
+        private static async UniTask<Result<T, E>> EnsureCore<T, E>(
+            UniTask<Result<T, E>> asyncResult,
             Func<T, bool> predicate,
             E error)
         {

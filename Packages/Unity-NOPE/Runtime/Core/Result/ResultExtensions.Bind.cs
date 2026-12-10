@@ -48,8 +48,26 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
-        public static async UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
+        public static UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, Result<TNew, E>> binder)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                    return new UniTask<Result<TNew, E>>(asyncResult.GetAwaiter().GetResult().Bind(binder));
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<TNew, E>>(ex);
+            }
+
+            return BindCore(asyncResult, binder);
+        }
+
+        private static async UniTask<Result<TNew, E>> BindCore<TOriginal, TNew, E>(
+            UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, Result<TNew, E>> binder)
         {
             var result = await asyncResult;
@@ -61,8 +79,35 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
-        public static async UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
+        public static UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs. A binder's
+            // task that is still pending is returned as it is: the caller awaits it, where the async method would await
+            // it and pass on what it gives. One that has completed is read here, as that await would read it.
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    var result = asyncResult.GetAwaiter().GetResult();
+                    if (!result.IsSuccess) return new UniTask<Result<TNew, E>>(new Result<TNew, E>(default, false, result._error));
+
+                    var bound = asyncBinder(result._value);
+                    if (bound.Status == UniTaskStatus.Pending) return bound;
+                    return new UniTask<Result<TNew, E>>(bound.GetAwaiter().GetResult());
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<TNew, E>>(ex);
+            }
+
+            return BindCore(asyncResult, asyncBinder);
+        }
+
+        private static async UniTask<Result<TNew, E>> BindCore<TOriginal, TNew, E>(
+            UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
         {
             var result = await asyncResult;

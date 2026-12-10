@@ -46,8 +46,26 @@ namespace NOPE.Runtime.Core.Maybe
         /// Executes the given action if there is a value; otherwise does nothing.
         /// Returns the original maybe unmodified.
         /// </summary>
-        public static async UniTask<Maybe<T>> Tap<T>(
+        public static UniTask<Maybe<T>> Tap<T>(
             this UniTask<Maybe<T>> asyncMaybe,
+            Action<T> action)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            try
+            {
+                if (asyncMaybe.Status == UniTaskStatus.Succeeded)
+                    return new UniTask<Maybe<T>>(asyncMaybe.GetAwaiter().GetResult().Tap(action));
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Maybe<T>>(ex);
+            }
+
+            return TapCore(asyncMaybe, action);
+        }
+
+        private static async UniTask<Maybe<T>> TapCore<T>(
+            UniTask<Maybe<T>> asyncMaybe,
             Action<T> action)
         {
             var maybe = await asyncMaybe;

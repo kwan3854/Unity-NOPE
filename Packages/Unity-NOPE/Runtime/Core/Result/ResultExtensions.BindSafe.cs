@@ -99,8 +99,44 @@ namespace NOPE.Runtime.Core.Result
         /// safely handling exceptions that may occur during the binding process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
-        public static async UniTask<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+        public static UniTask<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder,
+            Func<Exception, E> errorHandler)
+        {
+            // #82: as MapSafe(UniTask<Result>, async selector, errorHandler) in ResultExtensions.MapSafe.cs.
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    var result = asyncResult.GetAwaiter().GetResult();
+                    if (!result.IsSuccess) return new UniTask<Result<TNew, E>>(new Result<TNew, E>(default, false, result._error));
+
+                    UniTask<Result<TNew, E>> task;
+                    try
+                    {
+                        task = asyncBinder(result._value);
+                        var awaiter = task.GetAwaiter();
+                        if (awaiter.IsCompleted) return new UniTask<Result<TNew, E>>(awaiter.GetResult());
+                    }
+                    catch (Exception ex)
+                    {
+                        return new UniTask<Result<TNew, E>>(FailedBeforeSuspension<TNew, E>(ex, errorHandler));
+                    }
+
+                    return AwaitBound(task, errorHandler);
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<TNew, E>>(ex);
+            }
+
+            return BindSafeCore(asyncResult, asyncBinder, errorHandler);
+        }
+
+        private static async UniTask<Result<TNew, E>> BindSafeCore<TOriginal, TNew, E>(
+            UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder,
             Func<Exception, E> errorHandler)
         {

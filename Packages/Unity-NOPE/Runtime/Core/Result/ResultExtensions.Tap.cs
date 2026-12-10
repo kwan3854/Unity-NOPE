@@ -59,8 +59,26 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
-        public static async UniTask<Result<T, E>> Tap<T, E>(
+        public static UniTask<Result<T, E>> Tap<T, E>(
             this UniTask<Result<T, E>> asyncResult,
+            Action<T> action)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                    return new UniTask<Result<T, E>>(asyncResult.GetAwaiter().GetResult().Tap(action));
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            return TapCore(asyncResult, action);
+        }
+
+        private static async UniTask<Result<T, E>> TapCore<T, E>(
+            UniTask<Result<T, E>> asyncResult,
             Action<T> action)
         {
             var result = await asyncResult;
@@ -100,8 +118,26 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
-        public static async UniTask<Result<T, E>> Tap<T, E>(
+        public static UniTask<Result<T, E>> Tap<T, E>(
             this UniTask<Result<T, E>> asyncResult,
+            Action action)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                    return new UniTask<Result<T, E>>(asyncResult.GetAwaiter().GetResult().Tap(action));
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            return TapCore(asyncResult, action);
+        }
+
+        private static async UniTask<Result<T, E>> TapCore<T, E>(
+            UniTask<Result<T, E>> asyncResult,
             Action action)
         {
             var result = await asyncResult;

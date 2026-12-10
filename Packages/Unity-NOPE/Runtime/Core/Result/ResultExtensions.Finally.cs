@@ -38,8 +38,26 @@ namespace NOPE.Runtime.Core.Result
         /// Executes a final function regardless of success or failure,
         /// returning whatever finalFunc produces.
         /// </summary>
-        public static async UniTask<TOut> Finally<T, E, TOut>(
+        public static UniTask<TOut> Finally<T, E, TOut>(
             this UniTask<Result<T, E>> asyncResult,
+            Func<Result<T, E>, TOut> finalFunc)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                    return new UniTask<TOut>(asyncResult.GetAwaiter().GetResult().Finally(finalFunc));
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<TOut>(ex);
+            }
+
+            return FinallyCore(asyncResult, finalFunc);
+        }
+
+        private static async UniTask<TOut> FinallyCore<T, E, TOut>(
+            UniTask<Result<T, E>> asyncResult,
             Func<Result<T, E>, TOut> finalFunc)
         {
             var result = await asyncResult;

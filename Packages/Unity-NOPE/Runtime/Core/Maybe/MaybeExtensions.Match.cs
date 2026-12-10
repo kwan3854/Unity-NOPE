@@ -76,8 +76,27 @@ namespace NOPE.Runtime.Core.Maybe
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
         /// </summary>
-        public static async UniTask<TResult> Match<T, TResult>(
+        public static UniTask<TResult> Match<T, TResult>(
             this UniTask<Maybe<T>> asyncMaybe,
+            Func<T, TResult> onValue,
+            Func<TResult> onNone)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            try
+            {
+                if (asyncMaybe.Status == UniTaskStatus.Succeeded)
+                    return new UniTask<TResult>(asyncMaybe.GetAwaiter().GetResult().Match(onValue, onNone));
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<TResult>(ex);
+            }
+
+            return MatchCore(asyncMaybe, onValue, onNone);
+        }
+
+        private static async UniTask<TResult> MatchCore<T, TResult>(
+            UniTask<Maybe<T>> asyncMaybe,
             Func<T, TResult> onValue,
             Func<TResult> onNone)
         {

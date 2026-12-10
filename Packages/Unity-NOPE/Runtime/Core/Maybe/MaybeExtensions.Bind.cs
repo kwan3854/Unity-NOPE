@@ -46,8 +46,26 @@ namespace NOPE.Runtime.Core.Maybe
         /// Converts the inner value into another Maybe if present; otherwise returns None.
         /// (similar to Bind/flatMap)
         /// </summary>
-        public static async UniTask<Maybe<TNew>> Bind<T, TNew>(
+        public static UniTask<Maybe<TNew>> Bind<T, TNew>(
             this UniTask<Maybe<T>> asyncMaybe,
+            Func<T, Maybe<TNew>> binder)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            try
+            {
+                if (asyncMaybe.Status == UniTaskStatus.Succeeded)
+                    return new UniTask<Maybe<TNew>>(asyncMaybe.GetAwaiter().GetResult().Bind(binder));
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Maybe<TNew>>(ex);
+            }
+
+            return BindCore(asyncMaybe, binder);
+        }
+
+        private static async UniTask<Maybe<TNew>> BindCore<T, TNew>(
+            UniTask<Maybe<T>> asyncMaybe,
             Func<T, Maybe<TNew>> binder)
         {
             var maybe = await asyncMaybe;

@@ -41,8 +41,26 @@ namespace NOPE.Runtime.Core.Maybe
         /// <summary>
         /// Asynchronously returns the maybe if it has a value, otherwise executes the synchronous fallback function.
         /// </summary>
-        public static async UniTask<Maybe<T>> OrElse<T>(
+        public static UniTask<Maybe<T>> OrElse<T>(
             this UniTask<Maybe<T>> asyncMaybe,
+            Func<Maybe<T>> fallbackFunc)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            try
+            {
+                if (asyncMaybe.Status == UniTaskStatus.Succeeded)
+                    return new UniTask<Maybe<T>>(asyncMaybe.GetAwaiter().GetResult().OrElse(fallbackFunc));
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Maybe<T>>(ex);
+            }
+
+            return OrElseCore(asyncMaybe, fallbackFunc);
+        }
+
+        private static async UniTask<Maybe<T>> OrElseCore<T>(
+            UniTask<Maybe<T>> asyncMaybe,
             Func<Maybe<T>> fallbackFunc)
         {
             var maybe = await asyncMaybe;
@@ -73,8 +91,26 @@ namespace NOPE.Runtime.Core.Maybe
         /// <summary>
         /// Asynchronously converts the maybe to a Result, or executes the synchronous fallback function if it has no value.
         /// </summary>
-        public static async UniTask<Result<T, E>> OrElse<T, E>(
+        public static UniTask<Result<T, E>> OrElse<T, E>(
             this UniTask<Maybe<T>> asyncMaybe,
+            Func<Result<T, E>> fallbackFunc)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            try
+            {
+                if (asyncMaybe.Status == UniTaskStatus.Succeeded)
+                    return new UniTask<Result<T, E>>(asyncMaybe.GetAwaiter().GetResult().OrElse(fallbackFunc));
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            return OrElseCore(asyncMaybe, fallbackFunc);
+        }
+
+        private static async UniTask<Result<T, E>> OrElseCore<T, E>(
+            UniTask<Maybe<T>> asyncMaybe,
             Func<Result<T, E>> fallbackFunc)
         {
             var maybe = await asyncMaybe;

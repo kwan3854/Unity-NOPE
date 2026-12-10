@@ -44,8 +44,41 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>Maps the value of a successful Result into a new form.</summary>
-        public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(
+        public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, TNew> selector)
+        {
+            // #82, the synchronous fast path of the UniTask task-receiver overloads. When the receiver has already
+            // succeeded, the entry takes its result and runs the synchronous operator; otherwise it returns the async
+            // method it was until 1.6.0 (MapCore). What an async method would do is kept:
+            // - an exception of the callback faults the returned task and is never thrown at the call.
+            //   UniTask.FromException is what UniTask's method builder returns for an async method that ends with an
+            //   exception before it suspends, and it gives an OperationCanceledException as a new instance with the
+            //   same token (X7, #78);
+            // - only a receiver that succeeded takes the fast path: a pending, faulted or canceled one is awaited by
+            //   the core, so its exceptions and its cancellation are what they were;
+            // - the receiver is consumed once, by GetResult here or by the core's await. The status check is inside the
+            //   try, as the core's await reads it inside its method: a receiver that was already awaited faults the
+            //   returned task, as before;
+            // - the callback runs where it ran, the same number of times.
+            // The same shape is in every overload that has it; the entries that differ say how. The Awaitable overloads
+            // have no fast path: an Awaitable has no allocation-free completed task to return, and in Unity whether one
+            // has completed depends on the kind of thread that reads it (#82).
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                    return new UniTask<Result<TNew, E>>(asyncResult.GetAwaiter().GetResult().Map(selector));
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<TNew, E>>(ex);
+            }
+
+            return MapCore(asyncResult, selector);
+        }
+
+        private static async UniTask<Result<TNew, E>> MapCore<TOriginal, TNew, E>(
+            UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, TNew> selector)
         {
             var result = await asyncResult;
