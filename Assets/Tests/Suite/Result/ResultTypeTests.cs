@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using NOPE.Runtime.Core;
+using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
 using NUnit.Framework;
 
@@ -319,6 +321,133 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(type.GetMethod("ToString", Type.EmptyTypes).DeclaringType, Is.EqualTo(typeof(ValueType)), "ToString is ValueType.ToString");
             Assert.That(Unit.Value.Equals((object)default(Unit)), Is.True, "ValueType.Equals: two Units are equal");
             Assert.That(Unit.Value.Equals(null), Is.False);
+        }
+
+        // Unit's equality and hash code as callers see them (#102). These hold for the plain struct of 1.6.0 and
+        // must hold for the readonly IEquatable<Unit> struct: every Unit equals every other, boxed or not, and
+        // nothing else; one hash code for all of them.
+
+        /// <summary>TypeAttributes.Serializable, the flag [Serializable] sets; .NET 8 marks the name obsolete (SYSLIB0050).</summary>
+        private const int SerializableFlag = 0x2000;
+
+        /// <summary>A struct without IEquatable, like Unit before #102: the control of the comparer probe.</summary>
+        private struct NotEquatable
+        {
+        }
+
+        [Test]
+        public void Unit_Equals_EveryUnitEqualsEveryOther_BoxedOrNot()
+        {
+            var made = new Unit();
+            object boxed = Unit.Value;
+            object otherBox = default(Unit);
+            Unit? some = Unit.Value;
+
+            Assert.That(default(Unit).Equals(Unit.Value), Is.True, "default(Unit).Equals(Unit.Value)");
+            Assert.That(Unit.Value.Equals(made), Is.True, "Unit.Value.Equals(new Unit())");
+            Assert.That(made.Equals(default(Unit)), Is.True, "new Unit().Equals(default(Unit))");
+            Assert.That(Unit.Value.Equals(boxed), Is.True, "a Unit equals a boxed Unit");
+            Assert.That(boxed.Equals(otherBox), Is.True, "two boxed Units are equal");
+            Assert.That(Equals(boxed, otherBox), Is.True, "object.Equals(boxed, boxed)");
+            Assert.That(ReferenceEquals(boxed, otherBox), Is.False, "two boxes are two objects");
+            Assert.That(Unit.Value.Equals(some), Is.True, "a Unit? with a value, boxed as a Unit");
+            Assert.That(EqualityComparer<Unit>.Default.Equals(Unit.Value, made), Is.True, "EqualityComparer<Unit>.Default");
+            Assert.That(boxed, Is.EqualTo(Unit.Value), "NUnit's equality");
+        }
+
+        [Test]
+        public void Unit_Equals_IsFalseForNullAndForAnythingThatIsNotAUnit()
+        {
+            Unit? none = null;
+            object boxedResult = Result<Unit, string>.Success(Unit.Value);
+
+            Assert.That(Unit.Value.Equals(null), Is.False, "null");
+            Assert.That(Unit.Value.Equals(none), Is.False, "a Unit? without a value");
+            Assert.That(Unit.Value.Equals((object)0), Is.False, "a boxed int");
+            Assert.That(Unit.Value.Equals(string.Empty), Is.False, "a string");
+            Assert.That(Unit.Value.Equals((object)default(NotEquatable)), Is.False, "another empty struct");
+            Assert.That(Unit.Value.Equals(boxedResult), Is.False, "a boxed Result<Unit, string>");
+            Assert.That(((object)Unit.Value).Equals(null), Is.False, "a boxed Unit and null");
+        }
+
+        [Test]
+        public void Unit_GetHashCode_IsOneValueForEveryUnit_BoxedOrNot_AndForEveryCall()
+        {
+            var hash = Unit.Value.GetHashCode();
+            object boxed = default(Unit);
+
+            Assert.That(Unit.Value.GetHashCode(), Is.EqualTo(hash), "a second call");
+            Assert.That(default(Unit).GetHashCode(), Is.EqualTo(hash), "default(Unit)");
+            Assert.That(new Unit().GetHashCode(), Is.EqualTo(hash), "new Unit()");
+            Assert.That(boxed.GetHashCode(), Is.EqualTo(hash), "a boxed Unit");
+            Assert.That(EqualityComparer<Unit>.Default.GetHashCode(default(Unit)), Is.EqualTo(hash), "EqualityComparer<Unit>.Default");
+            Assert.That(new HashSet<Unit> { Unit.Value, default(Unit), new Unit() }.Count, Is.EqualTo(1), "a HashSet<Unit> holds one Unit");
+            var byUnit = new Dictionary<Unit, string> { [Unit.Value] = "first" };
+            byUnit[default(Unit)] = "second";
+            Assert.That(byUnit.Count, Is.EqualTo(1), "a Dictionary<Unit, string> has one key");
+            Assert.That(byUnit[new Unit()], Is.EqualTo("second"));
+        }
+
+        [Test]
+        public void Unit_AsAPayload_ComparesAndHashesLikeAnyOtherPayload()
+        {
+            var ok = Result<Unit, string>.Success(Unit.Value);
+            var okAgain = Result<Unit, string>.Success(default);
+            var err = Result<Unit, string>.Failure("e1");
+
+            Assert.That(ok == okAgain, Is.True, "Success == Success");
+            Assert.That(ok != okAgain, Is.False, "Success != Success");
+            Assert.That(ok.Equals(okAgain), Is.True, "Success.Equals(Success)");
+            Assert.That(ok.Equals((object)okAgain), Is.True, "Success.Equals(boxed Success)");
+            Assert.That(ok == err, Is.False, "Success == Failure");
+            Assert.That(ok != err, Is.True, "Success != Failure");
+            Assert.That(err == Result<Unit, string>.Failure("e1"), Is.True, "Failure == Failure, same error");
+            Assert.That(err == Result<Unit, string>.Failure("e2"), Is.False, "Failure == Failure, another error");
+            Assert.That(default(Result<Unit, string>) == Result<Unit, string>.Failure(null), Is.True, "default is Failure(default)");
+            Assert.That(Result.Combine(ok, okAgain) == ok, Is.True, "Combine of two successes");
+            Assert.That(EqualityComparer<Result<Unit, string>>.Default.Equals(ok, okAgain), Is.True, "the comparer of Result<Unit, string>");
+            Assert.That(ok.GetHashCode(), Is.EqualTo(Unit.Value.GetHashCode()), "the hash code of a success is Unit's");
+            Assert.That(ok.GetHashCode(), Is.EqualTo(okAgain.GetHashCode()), "equal results, equal hash codes");
+
+            var some = Maybe<Unit>.From(Unit.Value);
+            Assert.That(some == Maybe<Unit>.From(default), Is.True, "From(Unit) == From(Unit)");
+            Assert.That(some == Maybe<Unit>.None, Is.False, "From(Unit) == None");
+            Assert.That(some.Equals((object)Maybe<Unit>.From(default)), Is.True, "From(Unit).Equals(boxed From(Unit))");
+            Assert.That(some.GetHashCode(), Is.EqualTo(Unit.Value.GetHashCode()), "the hash code of a value is Unit's");
+        }
+
+        [Test]
+        public void Unit_ToString_PrintsTheFullNameOfTheType()
+        {
+            // ValueType.ToString; Unit is not generic, so CoreCLR, Mono and IL2CPP print the same name (#90 owns it).
+            Assert.That(Unit.Value.ToString(), Is.EqualTo("NOPE.Runtime.Core.Unit"));
+            Assert.That(((object)default(Unit)).ToString(), Is.EqualTo("NOPE.Runtime.Core.Unit"), "boxed");
+            Assert.That(string.Format("{0}", Unit.Value), Is.EqualTo("NOPE.Runtime.Core.Unit"), "formatted");
+        }
+
+        [Test]
+        public void Unit_Metadata_ASealedSequentialStructWithoutInstanceFields_NotSerializable()
+        {
+            // What a serializer sees: no instance field to write (JsonUtility writes {}), no [Serializable], and
+            // the one static field Value. The layout is sequential, the C# default for a struct.
+            var type = typeof(Unit);
+
+            Assert.That(type.IsValueType, Is.True, "a struct");
+            Assert.That(type.IsSealed, Is.True, "sealed, as every struct");
+            Assert.That(type.IsLayoutSequential, Is.True, "sequential layout");
+            Assert.That((int)type.Attributes & SerializableFlag, Is.EqualTo(0), "no [Serializable]");
+            Assert.That(type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance), Is.Empty, "no instance fields");
+            Assert.That(type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static).Select(f => f.Name), Is.EqualTo(new[] { "Value" }), "one static field");
+        }
+
+        [Test]
+        public void Unit_DefaultEqualityComparer_IsTheObjectComparer_LikeAnyStructWithoutIEquatable()
+        {
+            // The probe of docs/design/01-runtime-performance.md, P-7: the comparer every runtime picks for Unit.
+            // The control is a struct without IEquatable, which gets ObjectEqualityComparer (it boxes) everywhere.
+            Assert.That(EqualityComparer<NotEquatable>.Default.GetType().Name, Is.EqualTo("ObjectEqualityComparer`1"), "the control");
+            Assert.That(EqualityComparer<int>.Default.GetType().Name, Is.EqualTo("GenericEqualityComparer`1"), "an IEquatable<T> struct");
+            Assert.That(EqualityComparer<Unit>.Default.GetType().Name, Is.EqualTo("ObjectEqualityComparer`1"), "Unit");
         }
     }
 }
