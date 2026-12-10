@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
@@ -14,6 +15,7 @@ namespace NOPE.Runtime.Core.Result
     public static partial class ResultExtensions
     {
         /// <summary>Maps the value of a successful Result into a new form.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Result<TNew, E> Map<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
             Func<TOriginal, TNew> selector)

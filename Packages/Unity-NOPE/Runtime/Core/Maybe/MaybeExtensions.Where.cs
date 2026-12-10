@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
@@ -20,6 +21,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// Returns this Maybe if the predicate is true; otherwise returns None.
         /// (If the Maybe is already None, it just remains None.)
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Maybe<T> Where<T>(
             this Maybe<T> maybe,
             Func<T, bool> predicate)

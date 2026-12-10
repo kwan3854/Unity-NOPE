@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
 #endif
@@ -14,6 +15,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// <summary>
         /// Projects the inner value to a new form if present; otherwise returns None.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Maybe<TNew> Map<TOriginal, TNew>(
             this Maybe<TOriginal> maybe,
             Func<TOriginal, TNew> selector)

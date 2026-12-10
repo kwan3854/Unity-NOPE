@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
@@ -16,6 +17,7 @@ namespace NOPE.Runtime.Core.Result
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
         /// Otherwise, returns the original Result.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Result<T, E> Ensure<T, E>(
             this Result<T, E> result,
             Func<T, bool> predicate,

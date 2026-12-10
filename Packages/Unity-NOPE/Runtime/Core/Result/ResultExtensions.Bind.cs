@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
@@ -16,6 +17,7 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Result<TNew, E> Bind<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
             Func<TOriginal, Result<TNew, E>> binder)

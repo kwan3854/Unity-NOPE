@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
@@ -34,6 +35,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// <summary>
         /// Returns the inner value if present; otherwise returns the specified default value.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static T GetValueOrDefault<T>(
             this Maybe<T> maybe,
             T defaultValue = default)

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
@@ -16,6 +17,7 @@ namespace NOPE.Runtime.Core.Result
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static TResult Match<T, E, TResult>(
             this Result<T, E> result,
             Func<T, TResult> onSuccess,

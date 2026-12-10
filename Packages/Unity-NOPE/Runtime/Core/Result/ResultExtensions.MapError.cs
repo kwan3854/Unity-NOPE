@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
@@ -15,6 +16,7 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Result<T, E2> MapError<T, E1, E2>(
             this Result<T, E1> result,
             Func<E1, E2> errorSelector)
