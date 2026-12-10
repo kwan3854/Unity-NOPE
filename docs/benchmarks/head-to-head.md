@@ -9,7 +9,7 @@ Measured by the head-to-head suite of #86 ([dotnet/benchmarks/HeadToHead](../../
 - UniTask 2.5.10 (NOPE's async rows and the hand-written UniTask twins).
 - Runtimes in this edition: CoreCLR net8.0 (.NET 8.0.34), net9.0 (.NET 9.0.23). The Unity 6 players (Mono, IL2CPP) and Unity 7 (7000.0.0a23, an alpha; CoreCLR and IL2CPP) are later phases of #86 and are not measured here.
 - Machines: net8.0: AMD EPYC 7763 64-Core Processor X64, 4 cores, Ubuntu 26.04.1 LTS, GitHub-hosted ubuntu26 20261129.15.1; net9.0: AMD EPYC 9V74 80-Core Processor X64, 4 cores, Ubuntu 26.04.1 LTS, GitHub-hosted ubuntu26 20261129.15.1.
-- Runs: net8.0: [run 48620094227](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620094227) published on 2026-12-10, [run 48620128833](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620128833) as the reproduction; net9.0: [run 48620111424](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620111424) published on 2026-12-10, [run 48620128833](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620128833) as the reproduction.
+- Runs: every run dispatched on the commit, in dispatch order, with its CPU model. Each framework publishes the first CPU model to reach two runs: the first as run 1, the second as the reproduction. net8.0: [run 48620094227](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620094227) (AMD EPYC 7763), run 1, published on 2026-12-10, [run 48620111424](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620111424) (Intel Xeon 6975P-C), not used, [run 48620128833](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620128833) (AMD EPYC 7763), the reproduction, [run 48620145829](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620145829) (Intel Xeon Platinum 8573C), not used; net9.0: [run 48620094227](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620094227) (AMD EPYC 7763), not used, [run 48620111424](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620111424) (AMD EPYC 9V74), run 1, published on 2026-12-10, [run 48620128833](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620128833) (AMD EPYC 9V74), the reproduction, [run 48620145829](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620145829) (AMD EPYC 9V45), not used.
 - Desktop CoreCLR only: nothing here is a claim about Android, iOS or WebGL.
 
 ## How to read the tables
@@ -22,8 +22,9 @@ Measured by the head-to-head suite of #86 ([dotnet/benchmarks/HeadToHead](../../
   runs next to the others, as in a game.
 - **Isolated** mode is BenchmarkDotNet, one process per row (three launches, the median of their medians; "min" is
   BenchmarkDotNet's smallest iteration): each combinator sees one call site, the JIT's best case. One invocation per
-  family and library, the libraries alternating which goes first (ABBA), so a family's two libraries run a minute
-  apart at most. Both modes are shown; neither is the summary of the other.
+  family and library, the libraries alternating which goes first from one family to the next (NOPE first for the
+  first family, CFE first for the second, and so on), so a family's two libraries run a minute apart at most. Both
+  modes are shown; neither is the summary of the other.
 - **B/op** is exact: allocated bytes over 64 calls, counted twice (a run whose two counts differ is not published),
   dynamic PGO off (as in the regression suite). The checksums of the timing processes are checked in mixed mode;
   BenchmarkDotNet reports none.
@@ -51,51 +52,54 @@ Measured by the head-to-head suite of #86 ([dotnet/benchmarks/HeadToHead](../../
   publishes it too, on the same side of 1 and within 10%: "(reproduced)". Otherwise the cell reads "not reproduced"
   with both runs' values and why (moved more than 10%, on the other side of 1, or withheld in run 2), and no summary
   on this page quotes it. The tables show the first run.
+- The header lists every run dispatched on the commit. Where a run not used puts a published comparison on the other
+  side of 1, the cell names the CPU model of runs 1 and 2 and lists what each run not used measured, with its CPU
+  model ("in the runs not used"): there the side of 1 depends on the run and the machine it drew.
 
 ## Where CFE is as good or better
 
-As measured: every comparison with at least one cell where CFE is as good or better. A time cell leans to CFE when CFE is faster in a published, reproduced ratio (**CFE faster**), when the difference is within the spread, or when the rules withhold the ratio and its raw value is 1 or more or within the spread ("withheld", with the reason and the raw value). A B/op cell leans to CFE when CFE allocates no more than NOPE. The other cells of a listed comparison say what they are: "NOPE faster" is a published, reproduced ratio below 1; "withheld" with a raw value below 1 is NOPE ahead but not published.
+As measured: every comparison with at least one cell where CFE is as good or better. A time cell leans to CFE when CFE is faster in a published, reproduced ratio (**CFE faster**); when the difference is within the spread ("no difference beyond the spread"); when the rules withhold the ratio ("withheld", with the reason and the raw value) and its raw value is 1 or more, or below 1 but within its own spread ("within its spread: no lead either way"); or when run 2 measured 1 or more where run 1's ratio did not reproduce. A B/op cell leans to CFE when CFE allocates no more than NOPE. The other cells of a listed comparison say what they are: "NOPE faster" is a published, reproduced ratio below 1, and "withheld" with a raw value below 1 and no spread note is NOPE ahead beyond the spread but not published. "In the runs not used" follows a published comparison that one of the other runs dispatched on the commit puts on the other side of 1.
 
 | Runtime | Family | Rows | Mixed time | Isolated time | B/op |
 |---|---|---|---|---|---|
-| net8.0 | P.enum.mixed | CFE, capturing lambdas against NOPE, capturing lambdas | withheld (marked), raw 0.74× | NOPE faster (0.84×) | the same: 152.094 each |
-| net8.0 | P.enum.mixed | CFE, static lambdas against NOPE, static lambdas | withheld (not reproduced: 0.61× / 0.63×), raw 0.61× | NOPE faster (0.62×) | the same: 0 each |
-| net8.0 | P.enum.ok | CFE, capturing lambdas against NOPE, capturing lambdas | withheld (marked), raw 0.68× | NOPE faster (0.74×) | the same: 152.094 each |
+| net8.0 | P.enum.mixed | CFE, capturing lambdas against NOPE, capturing lambdas | withheld (marked), raw 0.74×, within its ±56% spread: no lead either way | NOPE faster (0.84×) | the same: 152.094 each |
+| net8.0 | P.enum.mixed | CFE, static lambdas against NOPE, static lambdas | withheld (not reproduced, withheld in run 2: marked: 0.61× / 0.63×), raw 0.61× | NOPE faster (0.62×) | the same: 0 each |
+| net8.0 | P.enum.ok | CFE, capturing lambdas against NOPE, capturing lambdas | withheld (marked), raw 0.68×, within its ±62% spread: no lead either way | NOPE faster (0.74×) | the same: 152.094 each |
 | net8.0 | P.enum.ok | CFE, static lambdas against NOPE, static lambdas | withheld (marked), raw 0.61× | NOPE faster (0.56×) | the same: 0 each |
 | net8.0 | P.enum.fail | CFE, capturing lambdas against NOPE, capturing lambdas | NOPE faster (0.78×) | NOPE faster (0.81×) | the same: 152.094 each |
 | net8.0 | P.enum.fail | CFE, static lambdas against NOPE, static lambdas | NOPE faster (0.57×) | NOPE faster (0.50×) | the same: 0 each |
 | net8.0 | P.string.mixed | CFE Result<T>, capturing lambdas against NOPE Result<T, string>, capturing lambdas | withheld (marked), raw 0.84× | NOPE faster (0.77×) | the same: 152.094 each |
 | net8.0 | P.string.mixed | CFE Result<T>, static lambdas against NOPE Result<T, string>, static lambdas | withheld (marked), raw 0.68× | NOPE faster (0.66×) | the same: 0 each |
-| net8.0 | P.structeq.mixed | CFE, capturing lambdas against NOPE, capturing lambdas | withheld (marked), raw 0.81× | NOPE faster (0.80×) | the same: 152.094 each |
+| net8.0 | P.structeq.mixed | CFE, capturing lambdas against NOPE, capturing lambdas | withheld (marked), raw 0.81×, within its ±52% spread: no lead either way | NOPE faster (0.80×) | the same: 152.094 each |
 | net8.0 | P.structeq.mixed | CFE, static lambdas against NOPE, static lambdas | withheld (marked), raw 0.65× | NOPE faster (0.57×) | the same: 0 each |
 | net8.0 | M.mixed | CFE, capturing lambdas against NOPE, capturing lambdas | no difference beyond the spread and twins (0.88×) | NOPE faster (0.89×) | the same: 88 each |
 | net8.0 | M.mixed | CFE, static lambdas against NOPE, static lambdas | withheld (marked), raw 0.70× | NOPE faster (0.69×) | the same: 0 each |
-| net8.0 | A.completed | CFE on Task, capturing lambdas against NOPE on UniTask, capturing lambdas | withheld (a twin is marked), raw 1.25× | **CFE faster**: NOPE takes 1.20× CFE's time (twins Task 1.02×, UniTask 0.99×) | NOPE less: NOPE 160, CFE 643.5 |
-| net8.0 | A.completed | CFE on ValueTask, capturing lambdas against NOPE on UniTask, capturing lambdas | withheld (a twin is marked), raw 0.90× | NOPE faster (0.83×) | the same: 160 each |
-| net8.0 | A.completed | CFE on Task, static lambdas against NOPE on UniTask, static lambdas | withheld (a twin is marked), raw 1.36× | **CFE faster**: NOPE takes 1.15× CFE's time (twins Task 1.02×, UniTask 0.99×) | NOPE less: NOPE 0, CFE 483.5 |
-| net8.0 | A.completed | CFE on ValueTask, static lambdas against NOPE on UniTask, static lambdas | withheld (a twin is marked), raw 0.97× | NOPE faster (0.83×) | the same: 0 each |
-| net8.0 | A.suspended | CFE on Task, capturing lambdas against NOPE on UniTask, capturing lambdas | no difference beyond the spread and twins (0.89×) | withheld (not reproduced: 0.87× / 0.92×), raw 0.87× | NOPE less: NOPE 160, CFE 1104.094 |
+| net8.0 | A.completed | CFE on Task, capturing lambdas against NOPE on UniTask, capturing lambdas | withheld (a twin is marked), raw 1.25× | **CFE faster**: NOPE takes 1.20× CFE's time (twins Task 1.02×, UniTask 0.99×; runs 1 and 2 on AMD EPYC 7763; in the runs not used: Intel Xeon 6975P-C 0.97× (within spread), Intel Xeon Platinum 8573C 0.89× (published in that run)) | NOPE less: NOPE 160, CFE 643.5 |
+| net8.0 | A.completed | CFE on ValueTask, capturing lambdas against NOPE on UniTask, capturing lambdas | withheld (a twin is marked), raw 0.90×, within its ±14% spread: no lead either way | NOPE faster (0.83×) | the same: 160 each |
+| net8.0 | A.completed | CFE on Task, static lambdas against NOPE on UniTask, static lambdas | withheld (a twin is marked), raw 1.36× | **CFE faster**: NOPE takes 1.15× CFE's time (twins Task 1.02×, UniTask 0.99×; runs 1 and 2 on AMD EPYC 7763; in the runs not used: Intel Xeon 6975P-C 1.04× (published in that run), Intel Xeon Platinum 8573C 0.98× (within spread)) | NOPE less: NOPE 0, CFE 483.5 |
+| net8.0 | A.completed | CFE on ValueTask, static lambdas against NOPE on UniTask, static lambdas | withheld (a twin is marked), raw 0.97×, within its ±14% spread: no lead either way | NOPE faster (0.83×) | the same: 0 each |
+| net8.0 | A.suspended | CFE on Task, capturing lambdas against NOPE on UniTask, capturing lambdas | no difference beyond the spread and twins (0.89×) | withheld (not reproduced, withheld in run 2: within spread and twins: 0.87× / 0.92×), raw 0.87× | NOPE less: NOPE 160, CFE 1104.094 |
 | net8.0 | A.suspended | CFE on Task, static lambdas against NOPE on UniTask, static lambdas | no difference beyond the spread and twins (0.91×) | no difference beyond the spread (0.88×) | NOPE less: NOPE 0, CFE 944.094 |
-| net9.0 | P.enum.mixed | CFE, capturing lambdas against NOPE, capturing lambdas | withheld (marked), raw 0.84× | no difference beyond the spread and twins (0.93×) | the same: 152.094 each |
-| net9.0 | P.enum.mixed | CFE, static lambdas against NOPE, static lambdas | NOPE faster (0.65×) | withheld (not reproduced: 0.67× / 0.58×), raw 0.67× | the same: 0 each |
-| net9.0 | P.enum.ok | CFE, capturing lambdas against NOPE, capturing lambdas | withheld (marked), raw 0.86× | no difference beyond the spread (0.98×) | the same: 152.094 each |
+| net9.0 | P.enum.mixed | CFE, capturing lambdas against NOPE, capturing lambdas | withheld (marked), raw 0.84×, within its ±19% spread: no lead either way | no difference beyond the spread and twins (0.93×) | the same: 152.094 each |
+| net9.0 | P.enum.mixed | CFE, static lambdas against NOPE, static lambdas | NOPE faster (0.65×) | withheld (not reproduced, moved more than 10%: 0.67× / 0.58×), raw 0.67× | the same: 0 each |
+| net9.0 | P.enum.ok | CFE, capturing lambdas against NOPE, capturing lambdas | withheld (marked), raw 0.86×, within its ±23% spread: no lead either way | no difference beyond the spread (0.98×) | the same: 152.094 each |
 | net9.0 | P.enum.ok | CFE, static lambdas against NOPE, static lambdas | NOPE faster (0.78×) | NOPE faster (0.67×) | the same: 0 each |
 | net9.0 | P.enum.fail | CFE, capturing lambdas against NOPE, capturing lambdas | NOPE faster (0.85×) | NOPE faster (0.79×) | the same: 152.094 each |
 | net9.0 | P.enum.fail | CFE, static lambdas against NOPE, static lambdas | withheld (marked), raw 0.61× | NOPE faster (0.46×) | the same: 0 each |
-| net9.0 | P.string.mixed | CFE Result<T>, capturing lambdas against NOPE Result<T, string>, capturing lambdas | withheld (marked), raw 0.88× | withheld (not reproduced: 0.90× / 0.93×), raw 0.90× | the same: 152.094 each |
+| net9.0 | P.string.mixed | CFE Result<T>, capturing lambdas against NOPE Result<T, string>, capturing lambdas | withheld (marked), raw 0.88×, within its ±19% spread: no lead either way | withheld (not reproduced, withheld in run 2: within spread: 0.90× / 0.93×), raw 0.90× | the same: 152.094 each |
 | net9.0 | P.string.mixed | CFE Result<T>, static lambdas against NOPE Result<T, string>, static lambdas | withheld (marked), raw 0.70× | NOPE faster (0.72×) | the same: 0 each |
 | net9.0 | P.structeq.mixed | CFE, capturing lambdas against NOPE, capturing lambdas | no difference beyond the spread (0.89×) | NOPE faster (0.86×) | the same: 152.094 each |
 | net9.0 | P.structeq.mixed | CFE, static lambdas against NOPE, static lambdas | withheld (marked), raw 0.62× | NOPE faster (0.53×) | the same: 0 each |
-| net9.0 | M.mixed | CFE, capturing lambdas against NOPE, capturing lambdas | no difference beyond the spread (0.89×) | withheld (not reproduced: 0.91× / 0.94×), raw 0.91× | the same: 88 each |
+| net9.0 | M.mixed | CFE, capturing lambdas against NOPE, capturing lambdas | no difference beyond the spread (0.89×) | withheld (not reproduced, withheld in run 2: within spread: 0.91× / 0.94×), raw 0.91× | the same: 88 each |
 | net9.0 | M.mixed | CFE, static lambdas against NOPE, static lambdas | withheld (marked), raw 0.69× | NOPE faster (0.61×) | the same: 0 each |
-| net9.0 | A.completed | CFE on Task, capturing lambdas against NOPE on UniTask, capturing lambdas | withheld (marked), raw 1.10× | withheld (not reproduced: 0.96× / 0.85×), raw 0.96× | NOPE less: NOPE 160, CFE 643.5 |
-| net9.0 | A.completed | CFE on ValueTask, capturing lambdas against NOPE on UniTask, capturing lambdas | withheld (marked), raw 0.80× | withheld (not reproduced: 0.66× / 0.65×), raw 0.66× | the same: 160 each |
+| net9.0 | A.completed | CFE on Task, capturing lambdas against NOPE on UniTask, capturing lambdas | withheld (marked), raw 1.10× | withheld (not reproduced, moved more than 10%: 0.96× / 0.85×), raw 0.96× | NOPE less: NOPE 160, CFE 643.5 |
+| net9.0 | A.completed | CFE on ValueTask, capturing lambdas against NOPE on UniTask, capturing lambdas | withheld (marked), raw 0.80× | withheld (not reproduced, withheld in run 2: marked (twin): 0.66× / 0.65×), raw 0.66× | the same: 160 each |
 | net9.0 | A.completed | CFE on Task, static lambdas against NOPE on UniTask, static lambdas | withheld (marked), raw 1.23× | no difference beyond the spread (1.04×) | NOPE less: NOPE 0, CFE 483.5 |
-| net9.0 | A.completed | CFE on ValueTask, static lambdas against NOPE on UniTask, static lambdas | withheld (marked), raw 0.82× | withheld (not reproduced: 0.66× / 0.64×), raw 0.66× | the same: 0 each |
+| net9.0 | A.completed | CFE on ValueTask, static lambdas against NOPE on UniTask, static lambdas | withheld (marked), raw 0.82× | withheld (not reproduced, withheld in run 2: marked (twin): 0.66× / 0.64×), raw 0.66× | the same: 0 each |
 | net9.0 | A.suspended | CFE on Task, static lambdas against NOPE on UniTask, static lambdas | NOPE faster (0.75×) | no difference beyond the spread and twins (0.79×) | NOPE less: NOPE 0, CFE 944.094 |
 
 - Thread affinity (net8.0, measured once; section "Thread affinity"): with `DefaultConfigureAwait = true`, CFE on Task resumed on the main thread in 20 of 20 trials after a `TaskCompletionSource` completed on a pool thread (`cfe.task.source.context`). NOPE on UniTask resumed off the main thread in 20 of 20 trials after a `UniTaskCompletionSource` completed on a pool thread (`nope.unitask.source`), as hand-written UniTask code did (20 of 20, `hand.unitask.source`).
-- CFE on ValueTask, with the default `DefaultConfigureAwait = false`, resumed on the main thread in 20 of 20 trials after the same completion (`cfe.valuetask.source`).
+- CFE on ValueTask resumed on the main thread in 20 of 20 trials after the same completion (`cfe.valuetask.source`). The probe ran with `DefaultConfigureAwait = false`, but CFE 3.7.0's ValueTask extensions await without `ConfigureAwait`: they ignore the setting and return to the captured context.
 
 Not measured by this suite:
 
@@ -114,28 +118,28 @@ Not measured by this suite:
 
 ## Async: the task types' floors
 
-Each async comparison with CFE on Task, split into two factors that multiply back to it: the floors of the two task types (the hand-written UniTask twin of NOPE's process over the hand-written Task twin of CFE's process) and the combinators (what NOPE takes over its UniTask twin, over what CFE takes over its Task twin). The factors are raw medians, for reading the comparison; the comparison itself follows the rules above.
+Each async comparison with CFE on Task, split two ways. By ratio, into two factors that multiply back to it: the floors of the two task types (the hand-written UniTask twin of NOPE's process over the hand-written Task twin of CFE's process) and the combinators (what NOPE takes over its UniTask twin, over what CFE takes over its Task twin). In ns, into two differences that add up to CFE's time minus NOPE's: the twins' times, and what each library adds over its own twin. The two views can disagree, because the same added time is a larger multiple of a lower floor. All of these are raw medians, for reading the comparison; the comparison itself follows the rules above.
 
-| Runtime | Family | Mode | Lambdas | NOPE / CFE on Task | Floors: UniTask twin / Task twin | Combinators: NOPE × its twin / CFE × its twin | NOPE × its UniTask twin | CFE × its Task twin |
+| Runtime | Family | Mode | Lambdas | NOPE / CFE on Task | Floors: UniTask twin / Task twin | Combinators: NOPE × its twin / CFE × its twin | Twins, ns: UniTask; Task | Added over its own twin, ns: NOPE; CFE |
 |---|---|---|---|---|---|---|---|---|
-| net8.0 | A.completed | mixed | capturing | marked (twin): raw 1.25×; twins Task 1.03×, UniTask 1.01× | 1.13× | 1.10× | 2.97× | 2.70× |
-| net8.0 | A.completed | isolated | capturing | 1.20× (twins Task 1.02×, UniTask 0.99×; reproduced) | 1.07× | 1.12× | 3.12× | 2.77× |
-| net8.0 | A.completed | mixed | static | marked (twin): raw 1.36×; twins Task 1.03×, UniTask 1.01× | 1.13× | 1.20× | 2.93× | 2.45× |
-| net8.0 | A.completed | isolated | static | 1.15× (twins Task 1.02×, UniTask 0.99×; reproduced) | 1.07× | 1.08× | 3.00× | 2.79× |
-| net8.0 | A.suspended | mixed | capturing | within spread and twins (0.89×; twins Task 1.01×, UniTask 1.06×) | 0.85× | 1.04× | 2.41× | 2.32× |
-| net8.0 | A.suspended | isolated | capturing | not reproduced (withheld in run 2: within spread and twins): 0.87× / 0.92× | 0.79× | 1.10× | 2.55× | 2.33× |
-| net8.0 | A.suspended | mixed | static | within spread and twins (0.91×; twins Task 1.01×, UniTask 1.06×) | 0.85× | 1.06× | 2.38× | 2.25× |
-| net8.0 | A.suspended | isolated | static | within spread (0.88×) | 0.79× | 1.11× | 2.48× | 2.24× |
-| net9.0 | A.completed | mixed | capturing | marked: raw 1.10×; twins Task 1.01×, UniTask 0.99× | 0.87× | 1.26× | 3.42× | 2.71× |
-| net9.0 | A.completed | isolated | capturing | not reproduced (moved more than 10%): 0.96× / 0.85× | 0.70× | 1.37× | 3.64× | 2.66× |
-| net9.0 | A.completed | mixed | static | marked: raw 1.23×; twins Task 1.01×, UniTask 0.99× | 0.87× | 1.41× | 3.32× | 2.35× |
-| net9.0 | A.completed | isolated | static | within spread (1.04×) | 0.70× | 1.48× | 3.39× | 2.30× |
-| net9.0 | A.suspended | mixed | capturing | 0.77× (twins Task 1.01×, UniTask 0.98×; reproduced) | 0.70× | 1.10× | 2.41× | 2.19× |
-| net9.0 | A.suspended | isolated | capturing | not reproduced (withheld in run 2: processes disagree): 0.78× / 0.74× | 0.65× | 1.19× | 2.56× | 2.14× |
-| net9.0 | A.suspended | mixed | static | 0.75× (twins Task 1.01×, UniTask 0.98×; reproduced) | 0.70× | 1.08× | 2.29× | 2.13× |
-| net9.0 | A.suspended | isolated | static | within spread and twins (0.79×; twins Task 1.01×, UniTask 0.99×) | 0.65× | 1.22× | 2.48× | 2.04× |
+| net8.0 | A.completed | mixed | capturing | marked (twin): raw 1.25×; twins Task 1.03×, UniTask 1.01× | 1.13× | 1.10× | 93.0; 82.1 | 183; 139 |
+| net8.0 | A.completed | isolated | capturing | 1.20× (twins Task 1.02×, UniTask 0.99×; reproduced) | 1.07× | 1.12× | 79.3; 74.0 | 168; 131 |
+| net8.0 | A.completed | mixed | static | marked (twin): raw 1.36×; twins Task 1.03×, UniTask 1.01× | 1.13× | 1.20× | 93.0; 82.1 | 180; 119 |
+| net8.0 | A.completed | isolated | static | 1.15× (twins Task 1.02×, UniTask 0.99×; reproduced) | 1.07× | 1.08× | 79.3; 74.0 | 159; 132 |
+| net8.0 | A.suspended | mixed | capturing | within spread and twins (0.89×; twins Task 1.01×, UniTask 1.06×) | 0.85× | 1.04× | 357; 419 | 504; 554 |
+| net8.0 | A.suspended | isolated | capturing | not reproduced (withheld in run 2: within spread and twins): 0.87× / 0.92× | 0.79× | 1.10× | 315; 398 | 489; 530 |
+| net8.0 | A.suspended | mixed | static | within spread and twins (0.91×; twins Task 1.01×, UniTask 1.06×) | 0.85× | 1.06× | 357; 419 | 494; 522 |
+| net8.0 | A.suspended | isolated | static | within spread (0.88×) | 0.79× | 1.11× | 315; 398 | 466; 493 |
+| net9.0 | A.completed | mixed | capturing | marked: raw 1.10×; twins Task 1.01×, UniTask 0.99× | 0.87× | 1.26× | 60.4; 69.2 | 146; 119 |
+| net9.0 | A.completed | isolated | capturing | not reproduced (moved more than 10%): 0.96× / 0.85× | 0.70× | 1.37× | 44.5; 63.5 | 118; 105 |
+| net9.0 | A.completed | mixed | static | marked: raw 1.23×; twins Task 1.01×, UniTask 0.99× | 0.87× | 1.41× | 60.4; 69.2 | 140; 93.7 |
+| net9.0 | A.completed | isolated | static | within spread (1.04×) | 0.70× | 1.48× | 44.5; 63.5 | 106; 82.3 |
+| net9.0 | A.suspended | mixed | capturing | 0.77× (twins Task 1.01×, UniTask 0.98×; reproduced) | 0.70× | 1.10× | 270; 388 | 381; 463 |
+| net9.0 | A.suspended | isolated | capturing | not reproduced (withheld in run 2: processes disagree): 0.78× / 0.74× | 0.65× | 1.19× | 236; 362 | 367; 412 |
+| net9.0 | A.suspended | mixed | static | 0.75× (twins Task 1.01×, UniTask 0.98×; reproduced) | 0.70× | 1.08× | 270; 388 | 349; 438 |
+| net9.0 | A.suspended | isolated | static | within spread and twins (0.79×; twins Task 1.01×, UniTask 0.99×) | 0.65× | 1.22× | 236; 362 | 349; 375 |
 
-Of the 2 published, reproduced comparisons in which NOPE on UniTask is faster than CFE on Task, the lead comes mostly from UniTask's lower floor in 2 and mostly from NOPE's combinators in 0: from the floor when the floors' factor is further below 1 than the combinators', or the combinators' factor is 1 or more. In 16 of the 16 rows of the table, published or not, the combinators' factor is 1 or more: NOPE takes at least as many times its UniTask twin's time as CFE takes of its Task twin's.
+Of the 2 published, reproduced comparisons in which NOPE on UniTask is faster than CFE on Task, the lead comes mostly from UniTask's lower floor in 2 when it is split in ns, and in 2 when it is split by ratio (the floors' factor further below 1 than the combinators', or the combinators' factor 1 or more). In ns: net9.0 A.suspended mixed, capturing lambdas: a 199 ns lead, 117 ns (59%) from the floors and 82.2 ns (41%) from the combinators; net9.0 A.suspended mixed, static lambdas: a 206 ns lead, 117 ns (57%) from the floors and 88.9 ns (43%) from the combinators. Over all 16 rows of the table, published or not: in ns, NOPE's combinators add less time over UniTask's floor than CFE's add over Task's in 8 rows (0 of 8 A.completed rows, where NOPE's add 12.4 to 60.7 ns more; 8 of 8 A.suspended rows, where NOPE's add 25.9 to 88.9 ns less); by ratio, NOPE takes a larger multiple of its own floor than CFE takes of its own in 16 rows. The two views disagree in 8 rows, because the same added time is a larger multiple of a lower floor.
 
 ## Thread affinity
 
@@ -182,9 +186,9 @@ Where the code after an awaited step resumes, when the step completes on a threa
 | P.structeq.mixed | NOPE, static lambdas | CFE, static lambdas | marked: raw 0.65×; twins 1.00× | 0.57× (twins 1.00×; reproduced) |
 | M.mixed | NOPE, capturing lambdas | CFE, capturing lambdas | within spread and twins (0.88×; twins 0.97×) | 0.89× (twins 1.00×; reproduced) |
 | M.mixed | NOPE, static lambdas | CFE, static lambdas | marked: raw 0.70×; twins 0.97× | 0.69× (twins 1.00×; reproduced) |
-| A.completed | NOPE on UniTask, capturing lambdas | CFE on Task, capturing lambdas | marked (twin): raw 1.25×; twins Task 1.03×, UniTask 1.01× | 1.20× (twins Task 1.02×, UniTask 0.99×; reproduced) |
+| A.completed | NOPE on UniTask, capturing lambdas | CFE on Task, capturing lambdas | marked (twin): raw 1.25×; twins Task 1.03×, UniTask 1.01× | 1.20× (twins Task 1.02×, UniTask 0.99×; reproduced; runs 1 and 2 on AMD EPYC 7763; in the runs not used: Intel Xeon 6975P-C 0.97× (within spread), Intel Xeon Platinum 8573C 0.89× (published in that run)) |
 | A.completed | NOPE on UniTask, capturing lambdas | CFE on ValueTask, capturing lambdas | marked (twin): raw 0.90×; twins UniTask 1.01×, ValueTask 1.01× | 0.83× (twins UniTask 0.99×, ValueTask 1.01×; reproduced) |
-| A.completed | NOPE on UniTask, static lambdas | CFE on Task, static lambdas | marked (twin): raw 1.36×; twins Task 1.03×, UniTask 1.01× | 1.15× (twins Task 1.02×, UniTask 0.99×; reproduced) |
+| A.completed | NOPE on UniTask, static lambdas | CFE on Task, static lambdas | marked (twin): raw 1.36×; twins Task 1.03×, UniTask 1.01× | 1.15× (twins Task 1.02×, UniTask 0.99×; reproduced; runs 1 and 2 on AMD EPYC 7763; in the runs not used: Intel Xeon 6975P-C 1.04× (published in that run), Intel Xeon Platinum 8573C 0.98× (within spread)) |
 | A.completed | NOPE on UniTask, static lambdas | CFE on ValueTask, static lambdas | marked (twin): raw 0.97×; twins UniTask 1.01×, ValueTask 1.01× | 0.83× (twins UniTask 0.99×, ValueTask 1.01×; reproduced) |
 | A.suspended | NOPE on UniTask, capturing lambdas | CFE on Task, capturing lambdas | within spread and twins (0.89×; twins Task 1.01×, UniTask 1.06×) | not reproduced (withheld in run 2: within spread and twins): 0.87× / 0.92× |
 | A.suspended | NOPE on UniTask, capturing lambdas | CFE on ValueTask, capturing lambdas | 0.75× (twins UniTask 1.06×, ValueTask 0.97×; reproduced) | 0.73× (twins UniTask 0.99×, ValueTask 1.03×; reproduced) |

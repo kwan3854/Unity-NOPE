@@ -391,6 +391,17 @@ class RefusalTests(Base):
         self.assertTrue(any("P.enum.mixed: 'outcomes'" in p for p in H.catalogue_shape(cfg)))
         self.assertEqual(H.catalogue_shape(CFG), [])
 
+    def test_isolated_mode_on_another_runtime_than_verify_is_refused(self):
+        path = self.run_.write()
+        name = os.path.join(path, H.isolated_name("M.mixed", "cfe"))
+        data = read(name)
+        data["runtime"] = dict(data["runtime"], description=".NET 9.0.1")
+        with open(name, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        problems = H.analyse(path, CFG)["problems"]
+        self.assertTrue(any(re.search(r"isolated-M\.mixed-cfe\.json ran on \.NET 9\.0\.1, the verify processes on "
+                                      r"\.NET 9\.0\.0", p) for p in problems), problems)
+
     def test_verify_with_dynamic_pgo_on_is_refused(self):
         self.run_.verify["nope"]["runtime"] = dict(RUNTIME)
         self.assertProblem("verify measures with DOTNET_TieredPGO=0")
@@ -535,6 +546,15 @@ class CompareTests(Base):
         self.assertEqual(rep[self.KEY]["status"], H.SIDE)
         self.assertLess(abs(rep[self.KEY]["ratio2"] / (20 / 19) - 1), H.REPRODUCE)
 
+    def test_ten_percent_counts_the_same_both_ways(self):
+        # 0.80 in run 1, 0.725 in run 2: 9.4% below as a fraction of run 1, but 10.3% away as a ratio and its inverse
+        a, b = Run(os.path.join(self.tmp, "a")), Run(os.path.join(self.tmp, "b"))
+        a.set_time("cfe", "P.enum.mixed.cfe.static", [25.0] * 4)
+        b.set_time("cfe", "P.enum.mixed.cfe.static", [27.6] * 4)
+        ta, tb = H.analyse(a.write(), CFG), H.analyse(b.write(), CFG)
+        self.assertEqual(H.reproduction(ta, tb)[self.KEY]["status"], H.MOVED)
+        self.assertEqual(H.reproduction(tb, ta)[self.KEY]["status"], H.MOVED)
+
     def test_compare_names_each_case(self):
         a, b = os.path.join(self.tmp, "a.json"), os.path.join(self.tmp, "b.json")
         for path, t in ((a, self.tables()), (b, self.tables(1.2))):
@@ -548,9 +568,11 @@ class CompareTests(Base):
 
 
 class PageTests(Base):
-    def publishable(self, run_id, scale=1.0, tweak=None):
+    def publishable(self, run_id, scale=1.0, tweak=None, cpu=None):
         run = Run(os.path.join(self.tmp, "p" + run_id))
         run.env["github"]["run_id"] = run_id
+        if cpu:
+            run.env["machine"]["cpu"] = cpu
         run.set_time("cfe", "P.enum.mixed.cfe.static", [30.0 * scale] * 4)
         # CFE faster than NOPE in one comparison, so that "as good or better" has a line
         run.set_time("cfe", "M.mixed.cfe.capturing", [15.0] * 4)
@@ -558,9 +580,9 @@ class PageTests(Base):
             tweak(run)
         return H.analyse(run.write(), CFG)
 
-    def page_of(self, a, b):
+    def page_of(self, a, b, others=()):
         data, page = os.path.join(self.tmp, "data"), os.path.join(self.tmp, "head-to-head.md")
-        self.write_tables(data, a, b)
+        self.write_tables(data, a, b, others)
         quiet(H.page, argparse.Namespace(check=False), data, page)
         return read(page, False)
 
@@ -572,10 +594,10 @@ class PageTests(Base):
         self.assertEqual(len(lines), 1, "no line of {} / {} in the section".format(family, rows))
         return lines[0]
 
-    def write_tables(self, data, a, b):
+    def write_tables(self, data, a, b, others=(), record=None):
         os.makedirs(data, exist_ok=True)
-        for k, t in ((1, a), (2, b)):
-            with open(os.path.join(data, "coreclr-{}-run{}.json".format(t["framework"], k)), "w") as fh:
+        for name, t in (("run1", a), ("run2", b), ("runs", record or H.runs_record(a, b, list(others)))):
+            with open(os.path.join(data, "coreclr-{}-{}.json".format(a["framework"], name)), "w") as fh:
                 H.dump(t, fh)
 
     def test_the_page_is_generated_from_the_tables_and_checked(self):
@@ -602,19 +624,27 @@ class PageTests(Base):
 
     def test_a_withheld_comparison_that_leans_to_cfe_is_listed_with_its_reason_and_raw_ratio(self):
         def tweak(run):
-            # P.enum.ok static: CFE's row is wide (median 15, minimum 11) and 1.33 times as fast: marked, raw 1.33x
+            # P.enum.ok static: CFE's row is wide (median 15, minimum 11) and 1.33 times as fast: marked, raw 1.33x,
+            # beyond its 27% spread. CFE allocates more, so only the raw ratio of 1 or more lists the comparison.
             run.set_time("cfe", "P.enum.ok.cfe.static", [15.0] * 4, [11.0] * 4)
+            # P.enum.mixed capturing: CFE's row is wide (median 24, minimum 17, a 29% spread); raw 0.83x is within it.
+            # CFE allocates more, so only "within its spread" lists the comparison.
+            run.set_time("cfe", "P.enum.mixed.cfe.capturing", [24.0] * 4, [17.0] * 4)
             # P.string.mixed capturing: CFE faster (raw 1.33x), but the twins disagree (10 against 12)
             run.set_time("cfe", "P.string.mixed.hand", [12.0] * 4)
             run.set_time("cfe", "P.string.mixed.cfe.capturing", [15.0] * 4)
             # P.enum.fail: CFE allocates more, NOPE faster: no cell leans to CFE, so the comparison is not listed
             for r in run.verify["cfe"]["rows"]:
-                if r["id"] == "P.enum.fail.cfe.static":
+                if r["id"] in ("P.enum.fail.cfe.static", "P.enum.ok.cfe.static", "P.enum.mixed.cfe.capturing"):
                     r["alloc_b_op"], r["alloc_bytes"], r["alloc_bytes_again"] = 16, 64 * 1024 * 16, 64 * 1024 * 16
         text = self.page_of(self.publishable("1", tweak=tweak), self.publishable("2", tweak=tweak))
         line = self.cfe_line(text, "P.enum.ok", "CFE, static lambdas against NOPE, static lambdas")
         # "withheld" and "NOPE faster" read differently: the isolated cell is a published, reproduced NOPE lead
-        self.assertIn("| withheld (marked), raw 1.33× | NOPE faster (0.67×) | the same: 8 each |", line)
+        self.assertIn("| withheld (marked), raw 1.33× | NOPE faster (0.67×) | NOPE less: NOPE 8, CFE 16 |", line)
+        # a raw ratio below 1 within its own spread is not "NOPE ahead": it says so
+        line = self.cfe_line(text, "P.enum.mixed", "CFE, capturing lambdas against NOPE, capturing lambdas")
+        self.assertIn("| withheld (marked), raw 0.83×, within its ±29% spread: no lead either way | NOPE faster (0.67×) "
+                      "| NOPE less: NOPE 8, CFE 16 |", line)
         line = self.cfe_line(text, "P.string.mixed", "CFE Result<T>, capturing lambdas against NOPE Result<T, string>, "
                                                      "capturing lambdas")
         self.assertIn("| withheld (processes disagree; twins 0.83×), raw 1.33× |", line)
@@ -631,7 +661,7 @@ class PageTests(Base):
                       tables)
         # in the CFE section it is withheld, not "NOPE faster"
         line = self.cfe_line(text, "P.enum.mixed", "CFE, static lambdas against NOPE, static lambdas")
-        self.assertIn("| withheld (not reproduced: 0.67× / 0.56×), raw 0.67× |", line)
+        self.assertIn("| withheld (not reproduced, moved more than 10%: 0.67× / 0.56×), raw 0.67× |", line)
 
     def test_the_async_summary_says_where_the_lead_comes_from(self):
         def floor(run):
@@ -642,12 +672,25 @@ class PageTests(Base):
                     run.isolated[role][fam + ".unitask.hand"] = [4.0] * 3
         text = self.page_of(self.publishable("1", tweak=floor), self.publishable("2", tweak=floor))
         self.assertIn("| net9.0 | A.completed | mixed | capturing | 0.33× (twins Task 1.00×, UniTask 1.00×; reproduced) "
-                      "| 0.40× | 0.83× | 5.00× | 6.00× |", text)
+                      "| 0.40× | 0.83× | 4.00; 10.0 | 16.0; 50.0 |", text)
+        # By ratio the floor makes most of the lead (0.40 against 0.83); in ns it makes 6 of 40 ns: the views disagree
         self.assertIn("Of the 8 published, reproduced comparisons in which NOPE on UniTask is faster than CFE on Task, "
-                      "the lead comes mostly from UniTask's lower floor in 8 and mostly from NOPE's combinators in 0", text)
-        self.assertIn("In 0 of the 8 rows of the table, published or not, the combinators' factor is 1 or more", text)
+                      "the lead comes mostly from UniTask's lower floor in 0 when it is split in ns, and in 8 when it is "
+                      "split by ratio", text)
+        self.assertIn("net9.0 A.completed mixed, capturing lambdas: a 40.0 ns lead, 6.00 ns (15%) from the floors and "
+                      "34.0 ns (85%) from the combinators", text)
+        self.assertIn("Over all 8 rows of the table, published or not: in ns, NOPE's combinators add less time over "
+                      "UniTask's floor than CFE's add over Task's in 8 rows (4 of 4 A.completed rows, where NOPE's add "
+                      "34.0 ns less; 4 of 4 A.suspended rows, where NOPE's add 34.0 ns less); by ratio, NOPE takes a larger multiple of its own floor than CFE takes of its own in 0 rows. "
+                      "The two views disagree in 0 rows", text)
         text = self.page_of(self.publishable("1"), self.publishable("2"))
-        self.assertIn("mostly from UniTask's lower floor in 0 and mostly from NOPE's combinators in 8:", text)
+        self.assertIn("mostly from UniTask's lower floor in 0 when it is split in ns, and in 0 when it is split by ratio",
+                      text)
+
+    def test_what_nope_adds_over_its_floor_is_said_both_ways(self):
+        self.assertEqual(H.added_range([-26.0, -89.0, -41.0]), "26.0 to 89.0 ns less")
+        self.assertEqual(H.added_range([13.0, 61.0]), "13.0 to 61.0 ns more")
+        self.assertEqual(H.added_range([-5.0, 20.0, 3.0]), "from 5.00 ns less to 20.0 ns more")
 
     def test_page_check_refuses_committed_tables_of_two_cpu_models(self):
         data, page = os.path.join(self.tmp, "data"), os.path.join(self.tmp, "head-to-head.md")
@@ -658,6 +701,78 @@ class PageTests(Base):
         self.write_tables(data, a, b)  # committed by hand, past publish
         with self.assertRaisesRegex(H.GateError, "different CPUs"):
             quiet(H.page, argparse.Namespace(check=True), data, page)
+
+    def test_run_1_must_be_the_earlier_run(self):
+        with self.assertRaisesRegex(H.GateError, "run 1 must be the earlier run, dispatched before run 2"):
+            H.check_publishable(self.publishable("2"), self.publishable("1"), CFG)
+        H.check_publishable(self.publishable("1"), self.publishable("2"), CFG)
+
+    def test_the_pair_is_the_first_cpu_model_to_reach_two_runs(self):
+        epyc, xeon = "AMD EPYC 7763 64-Core Processor", "INTEL(R) XEON(R) PLATINUM 8573C"
+        r1, r2, r3, r4 = (self.publishable(str(i), cpu=c) for i, c in ((1, epyc), (2, xeon), (3, xeon), (4, epyc)))
+        H.check_selection(r2, r3, H.runs_record(r2, r3, [r1, r4]))
+        # the EPYC pair is also a pair of one model, but the Xeon reached two runs first
+        with self.assertRaisesRegex(H.GateError, "the rule picks runs 2 and 3 .*, not runs 1 and 4"):
+            H.check_selection(r1, r4, H.runs_record(r1, r4, [r2, r3]))
+        # a run with problems does not count
+        bad = Run(os.path.join(self.tmp, "bad"))
+        bad.env["github"]["run_id"] = "2"
+        bad.env["machine"]["cpu"] = xeon
+        bad.inspect["cfe"]["assemblies"][-1]["sha256"] = "f" * 64
+        H.check_selection(r1, r4, H.runs_record(r1, r4, [H.analyse(bad.write(), CFG), r3]))
+        # a run of another commit is not a run of this experiment
+        other = self.publishable("5", cpu=xeon)
+        other["environment"]["commit"] = "b" * 40
+        with self.assertRaisesRegex(H.GateError, "run 5 .* is not a run dispatched on the published commit"):
+            H.check_selection(r2, r3, H.runs_record(r2, r3, [r1, r4, other]))
+
+    def test_publish_lists_every_run_and_what_other_cpu_models_say(self):
+        epyc, xeon = "AMD EPYC 7763 64-Core Processor", "INTEL(R) XEON(R) PLATINUM 8573C"
+        paths = {}
+        for i, cpu, m in ((1, epyc, 15.0), (2, xeon, 25.0), (3, epyc, 15.0), (4, epyc, 15.0)):
+            # M.mixed capturing: CFE at 15 ns on the EPYC (NOPE takes 1.33x), at 25 ns on the Xeon (0.80x)
+            t = self.publishable(str(i), cpu=cpu, tweak=lambda run, m=m: run.set_time("cfe", "M.mixed.cfe.capturing",
+                                                                                      [m] * 4))
+            paths[i] = os.path.join(self.tmp, "t{}.json".format(i))
+            with open(paths[i], "w", encoding="utf-8") as fh:
+                H.dump(t, fh)
+        data, page = os.path.join(self.tmp, "data"), os.path.join(self.tmp, "head-to-head.md")
+        with self.assertRaisesRegex(H.GateError, "the rule picks runs 1 and 3 .*, not runs 1 and 4"):
+            quiet(H.publish, argparse.Namespace(run1=paths[1], run2=paths[4], also=[paths[2], paths[3]]), data, page)
+        quiet(H.publish, argparse.Namespace(run1=paths[1], run2=paths[3], also=[paths[2], paths[4]]), data, page)
+        text = read(page, False)
+        self.assertIn("[run 2](https://github.com/o/r/actions/runs/2) (Intel Xeon Platinum 8573C), not used", text)
+        self.assertIn("[run 1](https://github.com/o/r/actions/runs/1) (AMD EPYC 7763), run 1, published on 2026-12-11",
+                      text)
+        others = ("runs 1 and 2 on AMD EPYC 7763; in the runs not used: Intel Xeon Platinum 8573C 0.80× (published in that run), AMD EPYC 7763 1.33× "
+                  "(published in that run))")
+        self.assertIn("| M.mixed | NOPE, capturing lambdas | CFE, capturing lambdas | 1.33× (twins 1.00×; reproduced; "
+                      + others + " |", text)
+        self.assertIn("**CFE faster**: NOPE takes 1.33× CFE's time (twins 1.00×; " + others, self.cfe_section(text))
+        # a comparison that every run puts on the same side of 1 says nothing of them
+        self.assertNotIn("0.67× (twins 1.00×; reproduced; in the runs", text)
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
+        # a list of runs edited by hand is refused
+        record = read(os.path.join(data, "coreclr-net9.0-runs.json"))
+        record["runs"] = [r for r in record["runs"] if r["run_id"] != "2"] + [dict(record["runs"][1], run_id="0")]
+        with open(os.path.join(data, "coreclr-net9.0-runs.json"), "w", encoding="utf-8") as fh:
+            H.dump(record, fh)
+        with self.assertRaises(H.GateError):
+            quiet(H.page, argparse.Namespace(check=True), data, page)
+
+    def test_a_ratio_that_run_2_puts_on_the_other_side_of_1_leans_to_cfe(self):
+        def tweak(cfe_ns):
+            def t(run):
+                # P.enum.ok capturing: NOPE 20 ns; CFE 21 ns in run 1 (0.95x, published), 19 ns in run 2 (1.05x)
+                run.set_time("cfe", "P.enum.ok.cfe.capturing", [cfe_ns] * 4)
+                for r in run.verify["cfe"]["rows"]:  # CFE allocates more: only run 2's ratio can list it
+                    if r["id"] == "P.enum.ok.cfe.capturing":
+                        r["alloc_b_op"], r["alloc_bytes"], r["alloc_bytes_again"] = 16, 64 * 1024 * 16, 64 * 1024 * 16
+            return t
+        text = self.page_of(self.publishable("1", tweak=tweak(21.0)), self.publishable("2", tweak=tweak(19.0)))
+        line = self.cfe_line(text, "P.enum.ok", "CFE, capturing lambdas against NOPE, capturing lambdas")
+        self.assertIn("| withheld (not reproduced, on the other side of 1: 0.95× / 1.05×), raw 0.95× | NOPE faster (0.67×) "
+                      "| NOPE less: NOPE 8, CFE 16 |", line)
 
     def test_two_numbers_of_passes_are_not_a_reproduction(self):
         a, b = self.publishable("1"), self.publishable("2")

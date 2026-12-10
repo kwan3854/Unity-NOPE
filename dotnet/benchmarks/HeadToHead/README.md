@@ -124,11 +124,20 @@ traps (trap 2, frame slicing, among them) belong to phase 2 and #97's players.
   run publishes it too, on the same side of 1 and within 10% (`headtohead.py compare`): "reproduced". Otherwise the
   cell reads "not reproduced" with both runs' ratios and the reason (moved more than 10%, on the other side of 1,
   withheld in run 2), and no summary on the page quotes it. The tables show the first run.
+- The header lists every run dispatched on the commit, in dispatch order, with its CPU model and whether it is run 1,
+  the reproduction or not used. A published, reproduced comparison that a run not used puts on the other side of 1
+  says so in its cell ("in the runs not used: …", with every such run's CPU model and ratio), in the comparison table
+  and in "Where CFE is as good or better".
 - "Where CFE is as good or better" lists every comparison with a cell that leans to CFE: a published, reproduced ratio
-  above 1, a difference within the spread, a withheld ratio whose raw value is 1 or more or within its spread (with
-  its reason), or CFE allocating no more than NOPE; then the thread-affinity probes and `not-measured.md`.
+  above 1, a difference within the spread or within the spread and twins, a withheld ratio whose raw value is 1 or
+  more or which is within its own spread ("within its ±S% spread: no lead either way"), a ratio run 2 did not
+  reproduce when either run puts it at 1 or more (each with its reason), or CFE allocating no more than NOPE; then
+  the thread-affinity probes and `not-measured.md`.
 - "Async: the task types' floors" splits each comparison with CFE on `Task` into the floors of the two task types
-  and what the two libraries add to them, and says from which the published, reproduced leads mostly come.
+  and what the two libraries add to them, two ways that can disagree: in ns (NOPE's lead = the floors' difference +
+  the difference between what each library adds over its own floor) and by ratio (the floors' ratio × the ratio of
+  each library's multiple of its own floor). It says from which the published, reproduced leads mostly come in each
+  view, and in how many rows each library adds less in ns and takes the smaller multiple of its floor.
 - B/op is exact (verify mode, counted twice). No claim is made about Android, iOS or WebGL.
 
 `headtohead.py report` exits 1, and nothing is published, when: a measured assembly was compiled without
@@ -157,16 +166,23 @@ is not a required check. Jobs: the script's self-tests, and a run with its repor
    so that the second is an independent sample. A pull request's run measures the merge commit, which is not
    published. The hosted runners differ in CPU model (eight runs on one day drew AMD EPYC 7763, 9V45 and 9V74, Intel
    Xeon Platinum 8370C and 8573C, Xeon 6973P-C and 6975P-C), and the two runs of a framework must share one: dispatch
-   again until each framework has two runs on one model. Publish the first two runs of that model in the order they
-   were dispatched, not the pair that agrees best. The two frameworks may use different pairs.
-2. Download both runs' artifacts (before any re-run: a re-run hides the earlier attempt's artifacts).
-3. For each framework: `headtohead.py publish RUN1/tables-coreclr-<fw>.json RUN2/tables-coreclr-<fw>.json`. It
-   refuses a run with problems, a local run, a pull request's run, the same run twice (two attempts of one run
-   included), two runs of different commits, runtimes, passes or mixed-mode settings, or two runs on different CPU
-   models, copies the tables to
-   `docs/benchmarks/head-to-head/`, and regenerates the page and `samples.csv`.
+   again until each framework has two runs on one model. The tie-breaker, when more than one model ends with two
+   runs: per framework, go through the runs without problems in the order they were dispatched (run id), and stop at
+   the first CPU model to reach two runs. Its first run is run 1, its second the reproduction. Not the pair that
+   agrees best, nor the model with the most runs. The two frameworks may use different pairs.
+2. Download every run's artifacts (before any re-run: a re-run hides the earlier attempt's artifacts).
+3. For each framework: `headtohead.py publish RUN1/tables-coreclr-<fw>.json RUN2/tables-coreclr-<fw>.json --also
+   <the tables of every other run dispatched on the commit>`. It refuses a run with problems, a local run, a pull
+   request's run, the same run twice (two attempts of one run included), run 1 dispatched after run 2, two runs of
+   different commits, runtimes, passes or mixed-mode settings, two runs on different CPU models, a run in `--also`
+   of another framework or commit, and a pair other than the one the tie-breaker of step 1 picks among all the runs
+   given. It copies the two runs' tables to `docs/benchmarks/head-to-head/`, writes `coreclr-<fw>-runs.json` (every
+   run given: its id, date, CPU model, commit, role, problems, and for the runs not used their comparisons), and
+   regenerates the page and `samples.csv`.
 4. Commit. `test_headtohead.py` checks that the committed page is what the committed tables give
-   (`headtohead.py page --check`, which applies the refusals of step 3 to the committed tables as well).
+   (`headtohead.py page --check`, which applies the refusals of step 3 to the committed tables and run lists as
+   well). The list of runs is what `publish` was given; GitHub's list of the workflow's runs on the commit audits
+   it.
 
 ### A new CFE version
 

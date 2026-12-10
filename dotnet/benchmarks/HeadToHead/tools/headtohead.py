@@ -17,9 +17,12 @@ of each flow as the floor, measured by the regression suite's harness and host (
   headtohead.py compare A B [--out FILE]
       Whether run B reproduces the ratios run A publishes: published again, on the same side of 1 and within 10%;
       else not reproduced, saying whether run B withheld it, put it on the other side of 1 or moved it further.
-  headtohead.py publish RUN1 RUN2
+  headtohead.py publish RUN1 RUN2 [--also TABLES ...]
       Copies the tables of two full CI runs of one framework into docs/benchmarks/head-to-head/ (RUN1 is published,
-      RUN2 is the reproduction) and regenerates the page.
+      RUN2 is the reproduction) and regenerates the page. --also takes the tables of every other run dispatched on the
+      commit: the pair must be the first two runs of the first CPU model to reach two, in dispatch order, and the page
+      lists every run with its CPU model and what the others say where they put a published comparison on the other
+      side of 1.
   headtohead.py page [--check]
       Regenerates docs/benchmarks/head-to-head.md and head-to-head/samples.csv from the committed tables; --check
       fails when the committed files differ from what the tables give.
@@ -107,6 +110,7 @@ SIDE = "side"
 WITHHELD = "withheld"
 NOT_REPRODUCED = {MOVED: "moved more than 10%", SIDE: "on the other side of 1", WITHHELD: "withheld in run 2"}
 TASK_TYPES = {"sync": "", "unitask": "UniTask", "task": "Task", "valuetask": "ValueTask"}
+RUN1, RUN2, UNUSED = "run1", "run2", "not used"  # the roles of the runs dispatched on a published commit
 
 GateError = R.GateError
 load = R.load
@@ -906,7 +910,7 @@ def withheld_reason(entry):
     return entry["status"]
 
 
-def fmt_ratio(entry, rep=None):
+def fmt_ratio(entry, rep=None, extra=""):
     """A ratio as the page shows it. Published: the number (with the twins for a comparison), and with run 2 whether it
     reproduced; a ratio that did not reproduce shows both runs' values and no single number. Not published: the status,
     and for a comparison of two processes the raw ratio and the twins."""
@@ -917,7 +921,7 @@ def fmt_ratio(entry, rep=None):
         if rep is None:
             return fmt_x(entry["ratio"]) + (" ({})".format(twins) if twins else "")
         if rep["status"] == REPRODUCED:
-            return "{} ({}{})".format(fmt_x(entry["ratio"]), twins + "; " if twins else "", REPRODUCED)
+            return "{} ({}{}{})".format(fmt_x(entry["ratio"]), twins + "; " if twins else "", REPRODUCED, extra)
         second = fmt_x(rep["ratio2"]) if rep.get("ratio2") is not None else "none"
         detail = NOT_REPRODUCED[rep["status"]]
         if rep["status"] == WITHHELD:
@@ -963,7 +967,7 @@ def run_link(tables):
     return "local run"
 
 
-def markdown(tables, reproduction=None, heading="##"):
+def markdown(tables, reproduction=None, heading="##", record=None):
     """One run's tables: the comparisons first, then every family's rows, allocations and probes."""
     if tables.get("problems"):
         return "{} Head-to-head, CoreCLR {}\n\nNot publishable:\n\n{}\n".format(
@@ -982,7 +986,7 @@ def markdown(tables, reproduction=None, heading="##"):
     def cell(entry, key):
         if rep is None or entry is None or entry["status"] != PUBLISHED:
             return fmt_ratio(entry)
-        return fmt_ratio(entry, rep[key])
+        return fmt_ratio(entry, rep[key], other_cpus(record, key, entry))
 
     lines += ["{}# NOPE's time over CFE's".format(heading), "",
               "| Family | NOPE row | CFE row | Shared-process mixed | Isolated (BenchmarkDotNet) |",
@@ -1075,7 +1079,7 @@ def reproduction(a, b):
                         "status2": withheld_reason(y) if y else "not measured"}
         elif (x["ratio"] - 1) * (y["ratio"] - 1) <= 0:
             out[key] = {"status": SIDE, "ratio2": y["ratio"]}
-        elif abs(y["ratio"] / x["ratio"] - 1) > REPRODUCE:
+        elif deviation(y["ratio"] / x["ratio"]) > REPRODUCE:
             out[key] = {"status": MOVED, "ratio2": y["ratio"]}
         else:
             out[key] = {"status": REPRODUCED, "ratio2": y["ratio"]}
@@ -1150,6 +1154,18 @@ def data_runs(data_dir=DATA):
     return out
 
 
+def data_records(runs, data_dir=DATA):
+    """{framework: the list of runs dispatched on its commit} (publish writes it next to the tables)."""
+    out = {}
+    for fw in runs:
+        path = os.path.join(data_dir, "coreclr-{}-runs.json".format(fw))
+        if not os.path.exists(path):
+            raise GateError("docs/benchmarks/head-to-head: CoreCLR {} needs its list of runs (coreclr-{}-runs.json), "
+                            "which publish writes".format(fw, fw))
+        out[fw] = load(path)
+    return out
+
+
 def check_publishable(a, b, cfg):
     for t in (a, b):
         if t.get("problems"):
@@ -1163,6 +1179,10 @@ def check_publishable(a, b, cfg):
     if a["environment"]["github"]["run_id"] == b["environment"]["github"]["run_id"]:
         # Two attempts of one run are a re-run, not an independent sample (README, "Publishing").
         raise GateError("the reproduction must be another run than the publication, not another attempt of it")
+    if run_number(a) > run_number(b):
+        # The page shows run 1's numbers: the earlier run, so that nobody picks the one that looks better.
+        raise GateError("run 1 must be the earlier run, dispatched before run 2 (run {} came after run {})".format(
+            run_number(a), run_number(b)))
     same_experiment(a, b)
     cpus = [t["environment"]["machine"]["cpu"] for t in (a, b)]
     if cpus[0] != cpus[1]:
@@ -1172,46 +1192,159 @@ def check_publishable(a, b, cfg):
                         "again until a framework has them".format(*cpus))
 
 
+def run_number(tables):
+    """The run's id: GitHub numbers the runs of a repository in the order they were created (dispatched)."""
+    return int(tables["environment"]["github"]["run_id"])
+
+
+def short_cpu(cpu):
+    """A CPU model as the page names it: without (R), (TM), the core count and "Processor"."""
+    s = re.sub(r"\((R|TM)\)", "", cpu or "?", flags=re.I)
+    s = re.sub(r"\b\d+-Core\b|\bProcessor\b|\bCPU\b", "", s, flags=re.I)
+    for word in ("Intel", "Xeon", "Platinum", "Gold", "Silver"):
+        s = re.sub(r"\b{}\b".format(word), word, s, flags=re.I)
+    return " ".join(s.split())
+
+
+def comparison_entries(tables):
+    """{key: entry} of the NOPE/CFE comparisons of a run (no × hand ratio)."""
+    return {"{}|{}|{}".format(mode, c["nope"], c["cfe"]): c[mode]
+            for f in tables["families"] for c in f["comparisons"] for mode in TIMED if c.get(mode)}
+
+
+def run_record(tables, role):
+    """What the page keeps of a run dispatched on the published commit: where and when it ran, its role, and for a run
+    not used, its comparisons (ratio and status), so that the page can say where another CPU model disagrees."""
+    e = tables["environment"]
+    g = e.get("github") or {}
+    rec = {"run_id": g.get("run_id"), "attempt": g.get("run_attempt"), "date": e.get("date"),
+           "cpu": (e.get("machine") or {}).get("cpu"), "commit": measured_commit(tables), "event": e.get("event"),
+           "role": role, "problems": list(tables.get("problems") or [])}
+    if role == UNUSED and not rec["problems"]:
+        rec["comparisons"] = {k: {"ratio": v["ratio"], "status": v["status"], "marked_by": v.get("marked_by")}
+                              for k, v in sorted(comparison_entries(tables).items())}
+    return rec
+
+
+def runs_record(a, b, others):
+    """The list of every run dispatched on the commit, for one framework, in dispatch order."""
+    for t in others:
+        if (t.get("framework") or t["environment"].get("framework")) != a["framework"]:
+            raise GateError("--also: a run of {} is not a run of {}".format(
+                t.get("framework") or t["environment"].get("framework"), a["framework"]))
+    runs = [run_record(a, RUN1), run_record(b, RUN2)] + [run_record(t, UNUSED) for t in others]
+    return {"schema": 1, "framework": a["framework"], "runs": sorted(runs, key=lambda r: int(r["run_id"] or 0))}
+
+
+def pick_pair(runs):
+    """The two runs the page publishes: the first CPU model to reach two runs without problems, in dispatch order, and
+    its first two runs (README, "Publishing")."""
+    seen = {}
+    for r in sorted(runs, key=lambda r: int(r["run_id"])):
+        if r["problems"]:
+            continue
+        seen.setdefault(r["cpu"], []).append(r)
+        if len(seen[r["cpu"]]) == 2:
+            return seen[r["cpu"]]
+    return None
+
+
+def check_selection(a, b, record):
+    """GateError unless the list of runs is the commit's dispatched runs and the published pair is the one the rule
+    picks among them. The list is what publish was given; GitHub's run list of the commit is there to audit it."""
+    runs = record["runs"]
+    ids = [r["run_id"] for r in runs]
+    if record.get("framework") != a["framework"] or len(set(ids)) != len(ids) or not all(ids):
+        raise GateError("the list of runs of {} names a run twice, a run without an id or another framework".format(
+            a["framework"]))
+    roles = [r["role"] for r in runs]
+    if roles.count(RUN1) != 1 or roles.count(RUN2) != 1:
+        raise GateError("the list of runs of {} must name one run 1 and one run 2".format(a["framework"]))
+    named = {r["role"]: r["run_id"] for r in runs if r["role"] in (RUN1, RUN2)}
+    if (named[RUN1], named[RUN2]) != (a["environment"]["github"]["run_id"], b["environment"]["github"]["run_id"]):
+        raise GateError("the list of runs of {} names runs {} and {}, the tables {} and {}".format(
+            a["framework"], named[RUN1], named[RUN2], a["environment"]["github"]["run_id"],
+            b["environment"]["github"]["run_id"]))
+    for r in runs:
+        if r["event"] != "workflow_dispatch" or r["commit"] != measured_commit(a):
+            raise GateError("run {} ({}, commit {}) is not a run dispatched on the published commit {}".format(
+                r["run_id"], r["event"], (r["commit"] or "?")[:12], measured_commit(a)[:12]))
+    pair = pick_pair(runs)
+    if pair is None or [p["run_id"] for p in pair] != [named[RUN1], named[RUN2]]:
+        raise GateError("of the runs dispatched on the commit, the rule picks {} (the first CPU model to reach two "
+                        "runs, in dispatch order), not runs {} and {}".format(
+                            "runs {} and {}".format(pair[0]["run_id"], pair[1]["run_id"]) if pair else "no pair",
+                            named[RUN1], named[RUN2]))
+
+
+def other_cpus(record, key, entry):
+    """For a published comparison that a run not used puts on the other side of 1: what every run not used says, with
+    its CPU model, as "; runs 1 and 2 on <CPU>; in the runs not used: ...". Empty when they all agree on the side, or when there is none."""
+    if record is None or entry is None or entry["status"] != PUBLISHED:
+        return ""
+    others = [(r, r["comparisons"][key]) for r in record["runs"]
+              if r["role"] == UNUSED and key in (r.get("comparisons") or {})]
+    if not any((o["ratio"] - 1) * (entry["ratio"] - 1) <= 0 for _, o in others):
+        return ""
+    pair_cpu = next(short_cpu(r["cpu"]) for r in record["runs"] if r["role"] == RUN1)
+    return "; runs 1 and 2 on {}; in the runs not used: ".format(pair_cpu) + ", ".join(
+        "{} {} ({})".format(short_cpu(r["cpu"]), fmt_x(o["ratio"]),
+                            "published in that run" if o["status"] == PUBLISHED else withheld_reason(o))
+        for r, o in others)
+
+
 def leans_to_cfe(entry):
     """Whether a time cell's raw ratio says CFE is as good or better: 1 or more, or no further from 1 than the spread."""
     return entry is not None and (entry["ratio"] >= 1 or deviation(entry["ratio"]) <= entry["spread"])
 
 
-def cfe_cell(entry, rep):
-    """A time cell of "Where CFE is as good or better": (text, leans to CFE)."""
+def cfe_cell(entry, rep, extra=""):
+    """A time cell of "Where CFE is as good or better": (text, leans to CFE). A cell the rules withhold leans to CFE when
+    its raw ratio is 1 or more, when it is within its own spread (no lead either way: the cell says so), or, for a ratio
+    run 2 did not reproduce, when run 2 put it at 1 or more."""
     if entry is None:
         return "–", False
     if confirmed(entry, rep):
         if entry["ratio"] > 1:
-            return "**CFE faster**: NOPE takes {} CFE's time ({})".format(fmt_x(entry["ratio"]), fmt_twins(entry)), True
-        return "NOPE faster ({})".format(fmt_x(entry["ratio"])), False
+            return "**CFE faster**: NOPE takes {} CFE's time ({}{})".format(
+                fmt_x(entry["ratio"]), fmt_twins(entry), extra), True
+        return "NOPE faster ({}{})".format(fmt_x(entry["ratio"]), extra), False
     if entry["status"] in (WITHIN, WITHIN_TWINS):
         return "no difference beyond the {} ({})".format(
             "spread" if entry["status"] == WITHIN else "spread and twins", fmt_x(entry["ratio"])), True
+    leans = leans_to_cfe(entry)
     if entry["status"] == PUBLISHED:
-        reason = "not reproduced: {} / {}".format(fmt_x(entry["ratio"]),
-                                                  fmt_x(rep["ratio2"]) if rep.get("ratio2") is not None else "none")
+        second = rep.get("ratio2")
+        reason = "not reproduced, {}: {} / {}".format(
+            NOT_REPRODUCED[rep["status"]] + (": " + rep["status2"] if rep["status"] == WITHHELD else ""),
+            fmt_x(entry["ratio"]), fmt_x(second) if second is not None else "none")
+        leans = leans or rep["status"] == SIDE or (second is not None and second >= 1)
     elif entry.get("marked_by") == "twin":
         reason = "a twin is marked"
     else:
         reason = withheld_reason(entry) + ("; " + fmt_twins(entry) if entry["status"] == DISAGREE else "")
-    return "withheld ({}), raw {}".format(reason, fmt_x(entry["ratio"])), leans_to_cfe(entry)
+    text = "withheld ({}), raw {}".format(reason, fmt_x(entry["ratio"]))
+    if entry["ratio"] < 1 and deviation(entry["ratio"]) <= entry["spread"]:
+        text += ", within its ±{:.0%} spread: no lead either way".format(entry["spread"])
+    return text, leans
 
 
-def better_for_cfe(runs):
+def better_for_cfe(runs, records=None):
     """Where CFE is as good as NOPE or better, as measured: one table row per comparison with at least one cell that
     leans to CFE. Time: a published, reproduced ratio in CFE's favour, a difference within the spread, or a ratio the
     rules withhold whose raw value is 1 or more or within its spread; B/op: CFE allocates no more than NOPE."""
     lines = []
     for fw, (a, b) in sorted(runs.items()):
         rep = reproduction(a, b)
+        record = (records or {}).get(fw)
         labels = {r["id"]: r["label"] for f in a["families"] for r in f["rows"]}
         alloc = {r["id"]: r["alloc_b_op"] for f in a["families"] for r in f["rows"]}
         for f in a["families"]:
             for c in f["comparisons"]:
                 cells, lean = [], False
                 for mode in TIMED:
-                    text, leans = cfe_cell(c.get(mode), rep.get("{}|{}|{}".format(mode, c["nope"], c["cfe"])))
+                    key = "{}|{}|{}".format(mode, c["nope"], c["cfe"])
+                    text, leans = cfe_cell(c.get(mode), rep.get(key), other_cpus(record, key, c.get(mode)))
                     cells.append(text)
                     lean = lean or leans
                 n, cb = alloc[c["nope"]]["nope"], alloc[c["cfe"]]["cfe"]
@@ -1233,7 +1366,9 @@ def better_for_cfe(runs):
 def affinity_lines(runs):
     """The thread-affinity results that favour CFE in a Unity game (positioning.md 4.8, item 7), from the probes."""
     fw = sorted(runs)[0]
-    probes = {p["id"]: p for p in runs[fw][0]["probes"]}
+    probes = {}
+    for p in runs[fw][0]["probes"]:  # the nope process's rows come first: its hand-written row is the one quoted
+        probes.setdefault(p["id"], p)
 
     def on_main(pid):
         p = probes[pid]
@@ -1253,20 +1388,39 @@ def affinity_lines(runs):
                        fw, on_main("cfe.task.source.context"), off_main("nope.unitask.source"),
                        off_main("hand.unitask.source") if "hand.unitask.source" in probes else "not probed"))
     if "cfe.valuetask.source" in probes:
-        out.append("- CFE on ValueTask, with the default `DefaultConfigureAwait = false`, resumed on the main thread in {} "
-                   "trials after the same completion (`cfe.valuetask.source`).".format(on_main("cfe.valuetask.source")))
+        out.append("- CFE on ValueTask resumed on the main thread in {} trials after the same completion "
+                   "(`cfe.valuetask.source`). The probe ran with `DefaultConfigureAwait = false`, but CFE 3.7.0's "
+                   "ValueTask extensions await without `ConfigureAwait`: they ignore the setting and return to the "
+                   "captured context.".format(on_main("cfe.valuetask.source")))
     return out
 
 
+def added_range(diffs):
+    """What NOPE's combinators add over their floor compared with CFE's, over some rows, in words: diffs are NOPE's
+    added ns minus CFE's."""
+    less, more = [-d for d in diffs if d < 0], [d for d in diffs if d >= 0]
+
+    def span(xs):
+        lo, hi = fmt_ns(min(xs)), fmt_ns(max(xs))
+        return lo if lo == hi else "{} to {}".format(lo, hi)
+    if not more:
+        return span(less) + " ns less"
+    if not less:
+        return span(more) + " ns more"
+    return "from {} ns less to {} ns more".format(fmt_ns(max(less)), fmt_ns(max(more)))
+
+
 def async_floor_lines(runs):
-    """For each async comparison against CFE on Task, the comparison split into two factors that multiply back to it:
-    the floors (the hand-written UniTask twin of NOPE's process over the hand-written Task twin of CFE's) and the
-    combinators (NOPE's row over its UniTask twin, over CFE's row over its Task twin). A lead comes mostly from the
-    floors when their factor is further below 1 than the combinators' (or the combinators' is 1 or more)."""
+    """For each async comparison against CFE on Task, two ways to split it. By ratio: the floors (the hand-written
+    UniTask twin of NOPE's process over the hand-written Task twin of CFE's) times the combinators (NOPE's row over its
+    UniTask twin, over CFE's row over its Task twin), which multiply back to the comparison. In ns: CFE's time minus
+    NOPE's is the floors' difference (Task twin minus UniTask twin) plus the combinators' (what CFE adds over its twin
+    minus what NOPE adds over its own). The two can disagree: the same added time is a larger multiple of a lower
+    floor. The summary gives both, the reproduced leads first."""
     lines = ["| Runtime | Family | Mode | Lambdas | NOPE / CFE on Task | Floors: UniTask twin / Task twin | Combinators: "
-             "NOPE × its twin / CFE × its twin | NOPE × its UniTask twin | CFE × its Task twin |",
+             "NOPE × its twin / CFE × its twin | Twins, ns: UniTask; Task | Added over its own twin, ns: NOPE; CFE |",
              "|---|---|---|---|---|---|---|---|---|"]
-    floor_leads, nope_leads, rows_seen, nope_adds_more = 0, 0, 0, 0
+    leads, families, larger_multiple, adds_less, disagree, total_rows = [], {}, 0, 0, 0, 0
     for fw, (a, b) in sorted(runs.items()):
         rep = reproduction(a, b)
         rows = {r["id"]: r for f in a["families"] for r in f["rows"]}
@@ -1282,30 +1436,49 @@ def async_floor_lines(runs):
                     e = c.get(mode)
                     if e is None:
                         continue
-                    floors = hand["unitask"][mode]["nope"]["median_ns"] / hand["task"][mode]["cfe"]["median_ns"]
-                    nx, kx = n["vs_hand"][mode]["ratio"], k["vs_hand"][mode]["ratio"]
+                    u, t = hand["unitask"][mode]["nope"]["median_ns"], hand["task"][mode]["cfe"]["median_ns"]
+                    nt, kt = n[mode]["nope"]["median_ns"], k[mode]["cfe"]["median_ns"]
+                    floors, combinators = u / t, (nt / u) / (kt / t)
                     key = "{}|{}|{}".format(mode, c["nope"], c["cfe"])
-                    lines.append("| {} | {} | {} | {} | {} | {} | {} | {} | {} |".format(
+                    lines.append("| {} | {} | {} | {} | {} | {} | {} | {}; {} | {}; {} |".format(
                         fw, f["id"], mode, n["lambdas"], fmt_ratio(e, rep.get(key)) if e["status"] == PUBLISHED
-                        else fmt_ratio(e), fmt_x(floors), fmt_x(nx / kx), fmt_x(nx), fmt_x(kx)))
-                    rows_seen += 1
-                    nope_adds_more += nx / kx >= 1
+                        else fmt_ratio(e), fmt_x(floors), fmt_x(combinators), fmt_ns(u), fmt_ns(t),
+                        fmt_ns(nt - u), fmt_ns(kt - t)))
+                    total_rows += 1
+                    fam = families.setdefault(f["id"], [0, 0, []])
+                    fam[1] += 1
+                    fam[2].append((nt - u) - (kt - t))
+                    larger_multiple += combinators >= 1
+                    if nt - u < kt - t:
+                        adds_less += 1
+                        fam[0] += 1
+                    disagree += (nt - u < kt - t) == (combinators >= 1)
                     if confirmed(e, rep.get(key)) and e["ratio"] < 1:
-                        if floors < 1 and (nx / kx >= 1 or deviation(floors) > deviation(nx / kx)):
-                            floor_leads += 1
-                        else:
-                            nope_leads += 1
-    total = floor_leads + nope_leads
-    if total == 0:
-        summary = "No comparison with CFE on Task is published and reproduced in NOPE's favour in these runs."
-    else:
+                        lead, floor_ns = kt - nt, t - u
+                        leads.append({"where": "{} {} {}, {} lambdas".format(fw, f["id"], mode, n["lambdas"]),
+                                      "lead": lead, "floor": floor_ns, "combinators": lead - floor_ns,
+                                      "ns_floor": floor_ns > lead - floor_ns,
+                                      "ratio_floor": floors < 1 and (combinators >= 1
+                                                                     or deviation(floors) > deviation(combinators))})
+    if leads:
+        parts = ["{}: a {} ns lead, {} ns ({:.0%}) from the floors and {} ns ({:.0%}) from the combinators".format(
+            x["where"], fmt_ns(x["lead"]), fmt_ns(x["floor"]), x["floor"] / x["lead"], fmt_ns(x["combinators"]),
+            x["combinators"] / x["lead"]) for x in leads]
         summary = ("Of the {} published, reproduced comparisons in which NOPE on UniTask is faster than CFE on Task, the "
-                   "lead comes mostly from UniTask's lower floor in {} and mostly from NOPE's combinators in {}: from "
-                   "the floor when the floors' factor is further below 1 than the combinators', or the combinators' "
-                   "factor is 1 or more.".format(total, floor_leads, nope_leads))
-    summary += (" In {} of the {} rows of the table, published or not, the combinators' factor is 1 or more: NOPE takes "
-                "at least as many times its UniTask twin's time as CFE takes of its Task twin's.".format(
-                    nope_adds_more, rows_seen))
+                   "lead comes mostly from UniTask's lower floor in {} when it is split in ns, and in {} when it is "
+                   "split by ratio ({}). In ns: {}.".format(
+                       len(leads), sum(x["ns_floor"] for x in leads), sum(x["ratio_floor"] for x in leads),
+                       "the floors' factor further below 1 than the combinators', or the combinators' factor 1 or more",
+                       "; ".join(parts)))
+    else:
+        summary = "No comparison with CFE on Task is published and reproduced in NOPE's favour in these runs."
+    summary += (" Over all {} rows of the table, published or not: in ns, NOPE's combinators add less time over "
+                "UniTask's floor than CFE's add over Task's in {} rows ({}); by ratio, NOPE takes a larger multiple of "
+                "its own floor than CFE takes of its own in {} rows. The two views disagree in {} rows, because the "
+                "same added time is a larger multiple of a lower floor.".format(
+                    total_rows, adds_less, "; ".join("{} of {} {} rows, where NOPE's add {}".format(
+                        v[0], v[1], k, added_range(v[2])) for k, v in sorted(families.items())),
+                    larger_multiple, disagree))
     return lines, summary
 
 
@@ -1319,7 +1492,7 @@ def probe_table(runs):
     return lines
 
 
-def header(runs, cfg):
+def header(runs, cfg, records=None):
     cfe = cfg["cfe"]
     first = runs[sorted(runs)[0]][0]["environment"]
     dates = sorted({t["environment"]["date"] for pair in runs.values() for t in pair})
@@ -1351,12 +1524,29 @@ def header(runs, cfg):
                                                  runs[fw][0]["environment"]["machine"]["cores"],
                                                  runs[fw][0]["environment"]["runtime"]["os"],
                                                  runs[fw][0]["environment"]["machine"]["host"]) for fw in sorted(runs))),
-        "- Runs: {}.".format("; ".join("{}: {} published on {}, {} as the reproduction".format(
-            fw, run_link(runs[fw][0]), runs[fw][0]["environment"]["date"], run_link(runs[fw][1])) for fw in sorted(runs))),
+        "- Runs: every run dispatched on the commit, in dispatch order, with its CPU model. Each framework publishes "
+        "the first CPU model to reach two runs: the first as run 1, the second as the reproduction. {}.".format(
+            "; ".join("{}: {}".format(fw, run_list(runs[fw], (records or {}).get(fw))) for fw in sorted(runs))),
         "- Desktop CoreCLR only: nothing here is a claim about Android, iOS or WebGL.",
         "",
     ]
     return lines
+
+
+def run_list(pair, record):
+    """The runs of one framework for the header: each with its CPU model and its role."""
+    def link(r):
+        g = pair[0]["environment"].get("github") or {}
+        return "[run {}]({}/{}/actions/runs/{})".format(r["run_id"], g.get("server_url"), g.get("repository"),
+                                                       r["run_id"])
+    role = {RUN1: "run 1, published on {}", RUN2: "the reproduction", UNUSED: "not used"}
+    out = []
+    for r in record["runs"] if record else [run_record(pair[0], RUN1), run_record(pair[1], RUN2)]:
+        text = "{} ({}), {}".format(link(r), short_cpu(r["cpu"]), role[r["role"]].format(r["date"]))
+        if r["problems"]:
+            text += " (not publishable: {})".format(r["problems"][0].splitlines()[0])
+        out.append(text)
+    return ", ".join(out)
 
 
 RULES = """## How to read the tables
@@ -1369,8 +1559,9 @@ RULES = """## How to read the tables
   runs next to the others, as in a game.
 - **Isolated** mode is BenchmarkDotNet, one process per row (three launches, the median of their medians; "min" is
   BenchmarkDotNet's smallest iteration): each combinator sees one call site, the JIT's best case. One invocation per
-  family and library, the libraries alternating which goes first (ABBA), so a family's two libraries run a minute
-  apart at most. Both modes are shown; neither is the summary of the other.
+  family and library, the libraries alternating which goes first from one family to the next (NOPE first for the
+  first family, CFE first for the second, and so on), so a family's two libraries run a minute apart at most. Both
+  modes are shown; neither is the summary of the other.
 - **B/op** is exact: allocated bytes over 64 calls, counted twice (a run whose two counts differ is not published),
   dynamic PGO off (as in the regression suite). The checksums of the timing processes are checked in mixed mode;
   BenchmarkDotNet reports none.
@@ -1398,32 +1589,41 @@ RULES = """## How to read the tables
   publishes it too, on the same side of 1 and within 10%: "(reproduced)". Otherwise the cell reads "not reproduced"
   with both runs' values and why (moved more than 10%, on the other side of 1, or withheld in run 2), and no summary
   on this page quotes it. The tables show the first run.
+- The header lists every run dispatched on the commit. Where a run not used puts a published comparison on the other
+  side of 1, the cell names the CPU model of runs 1 and 2 and lists what each run not used measured, with its CPU
+  model ("in the runs not used"): there the side of 1 depends on the run and the machine it drew.
 """
 
 
-def page_text(runs, cfg, not_measured):
+def page_text(runs, cfg, not_measured, records=None):
     if not runs:
         raise GateError("docs/benchmarks/head-to-head has no tables yet (publish RUN1 RUN2)")
     first = runs[sorted(runs)[0]][0]["environment"]
-    lines = header(runs, cfg)
+    lines = header(runs, cfg, records)
     lines.append(RULES.format(passes=first["passes"], procs=4 * first["passes"]))
     lines += ["## Where CFE is as good or better", "",
               "As measured: every comparison with at least one cell where CFE is as good or better. A time cell leans to "
-              "CFE when CFE is faster in a published, reproduced ratio (**CFE faster**), when the difference is within "
-              "the spread, or when the rules withhold the ratio and its raw value is 1 or more or within the spread "
-              "(\"withheld\", with the reason and the raw value). A B/op cell leans to CFE when CFE allocates no more "
-              "than NOPE. The other cells of a listed comparison say what they are: \"NOPE faster\" is a published, "
-              "reproduced ratio below 1; \"withheld\" with a raw value below 1 is NOPE ahead but not published.", ""]
-    lines += better_for_cfe(runs) or ["Nowhere in these runs."]
+              "CFE when CFE is faster in a published, reproduced ratio (**CFE faster**); when the difference is within "
+              "the spread (\"no difference beyond the spread\"); when the rules withhold the ratio (\"withheld\", with "
+              "the reason and the raw value) and its raw value is 1 or more, or below 1 but within its own spread "
+              "(\"within its spread: no lead either way\"); or when run 2 measured 1 or more where run 1's ratio did "
+              "not reproduce. A B/op cell leans to CFE when CFE allocates no more than NOPE. The other cells of a "
+              "listed comparison say what they are: \"NOPE faster\" is a published, reproduced ratio below 1, and "
+              "\"withheld\" with a raw value below 1 and no spread note is NOPE ahead beyond the spread but not "
+              "published. \"In the runs not used\" follows a published comparison that one of the other runs dispatched "
+              "on the commit puts on the other side of 1.", ""]
+    lines += better_for_cfe(runs, records) or ["Nowhere in these runs."]
     lines += [""] + affinity_lines(runs)
     lines += ["", "Not measured by this suite:", "", not_measured.strip(), ""]
     floors, summary = async_floor_lines(runs)
     lines += ["## Async: the task types' floors", "",
-              "Each async comparison with CFE on Task, split into two factors that multiply back to it: the floors "
-              "of the two task types (the hand-written UniTask twin of NOPE's process over the hand-written Task twin "
-              "of CFE's process) and the combinators (what NOPE takes over its UniTask twin, over what CFE takes over "
-              "its Task twin). The factors are raw medians, for reading the comparison; the comparison itself follows "
-              "the rules above.", ""]
+              "Each async comparison with CFE on Task, split two ways. By ratio, into two factors that multiply back "
+              "to it: the floors of the two task types (the hand-written UniTask twin of NOPE's process over the "
+              "hand-written Task twin of CFE's process) and the combinators (what NOPE takes over its UniTask twin, "
+              "over what CFE takes over its Task twin). In ns, into two differences that add up to CFE's time minus "
+              "NOPE's: the twins' times, and what each library adds over its own twin. The two views can disagree, "
+              "because the same added time is a larger multiple of a lower floor. All of these are raw medians, for "
+              "reading the comparison; the comparison itself follows the rules above.", ""]
     lines += floors + ["", summary, ""]
     lines += ["## Thread affinity", "",
               "Where the code after an awaited step resumes, when the step completes on a thread-pool thread and the "
@@ -1435,7 +1635,7 @@ def page_text(runs, cfg, not_measured):
     lines += probe_table(runs) + [""]
     for fw in sorted(runs):
         a, b = runs[fw]
-        lines.append(markdown(a, reproduction(a, b)))
+        lines.append(markdown(a, reproduction(a, b), record=(records or {}).get(fw)))
     lines += ["## Data", "",
               "The tables of each run (`head-to-head/coreclr-<framework>-run1.json`, the reproduction `run2`) and every "
               "process's time (`head-to-head/samples.csv`).", ""]
@@ -1466,9 +1666,11 @@ def read_not_measured(path=NOT_MEASURED):
 def page(args, data_dir=DATA, page_path=PAGE):
     cfg = load_catalogue()
     runs = data_runs(data_dir)
+    records = data_records(runs, data_dir)
     for fw, (a, b) in runs.items():
         check_publishable(a, b, cfg)
-    want = {page_path: page_text(runs, cfg, read_not_measured()),
+        check_selection(a, b, records[fw])
+    want = {page_path: page_text(runs, cfg, read_not_measured(), records),
             os.path.join(data_dir, SAMPLES_CSV): samples_csv(runs)}
     if args.check:
         stale = []
@@ -1497,11 +1699,13 @@ def publish(args, data_dir=DATA, page_path=PAGE):
     cfg = load_catalogue()
     a, b = load(args.run1), load(args.run2)
     check_publishable(a, b, cfg)
+    record = runs_record(a, b, [load(path) for path in getattr(args, "also", None) or []])
+    check_selection(a, b, record)
     os.makedirs(data_dir, exist_ok=True)
-    for k, t in ((1, a), (2, b)):
-        with open(os.path.join(data_dir, "coreclr-{}-run{}.json".format(a["framework"], k)), "w", encoding="utf-8",
+    for name, data in (("run1", a), ("run2", b), ("runs", record)):
+        with open(os.path.join(data_dir, "coreclr-{}-{}.json".format(a["framework"], name)), "w", encoding="utf-8",
                   newline="\n") as fh:
-            dump(t, fh)
+            dump(data, fh)
     return page(argparse.Namespace(check=False), data_dir, page_path)
 
 
@@ -1582,6 +1786,8 @@ def main(argv=None):
     u = sub.add_parser("publish")
     u.add_argument("run1")
     u.add_argument("run2")
+    u.add_argument("--also", nargs="*", default=[], metavar="TABLES",
+                   help="the tables of every other run dispatched on the commit, for this framework")
     pg = sub.add_parser("page")
     pg.add_argument("--check", action="store_true")
     sub.add_parser("cfe-latest")
