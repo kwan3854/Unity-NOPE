@@ -76,6 +76,9 @@ namespace NOPE.Regression.Catalogue
             AddAsync(list);
 #endif
             Add("X1", "MapSafe, every call throws (reported separately)", ScenarioKind.Exceptional, false, MapSafeThrows, ThrowingOps);
+#if NOPE_SINCE_1_7_0
+            Add("N1", "SEED of #189: S1's pipeline, 1 in 7 fails, as a scenario of v1.7.0 API", Sync, true, () => SmallStruct(7));
+#endif
             return list;
         }
 
