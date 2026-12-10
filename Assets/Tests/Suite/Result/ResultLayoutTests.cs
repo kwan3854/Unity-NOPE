@@ -82,8 +82,9 @@ namespace NOPE.Tests.Suite.Results
 
         /// <summary>
         /// One shape: a success with <paramref name="value"/> and a failure with <paramref name="error"/>, built every
-        /// way the package builds them, read every way it reads them. T and E are different types, so both implicit
-        /// conversions compile.
+        /// way the package builds them, read every way it reads them. The method is generic, so its two implicit
+        /// conversions bind once, to the operator from T and the operator from E, and both compile even when T and E
+        /// are one type.
         /// </summary>
         private static void AssertShape<T, E>(T value, E error, T otherValue, E otherError, string shape)
         {
