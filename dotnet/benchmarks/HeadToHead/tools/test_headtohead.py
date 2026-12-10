@@ -644,10 +644,10 @@ class PageTests(Base):
         self.assertIn("| net9.0 | A.completed | mixed | capturing | 0.33× (twins Task 1.00×, UniTask 1.00×; reproduced) "
                       "| 0.40× | 0.83× | 5.00× | 6.00× |", text)
         self.assertIn("Of the 8 published, reproduced comparisons in which NOPE on UniTask is faster than CFE on Task, "
-                      "the lead comes mostly from UniTask's lower floor in 8", text)
+                      "the lead comes mostly from UniTask's lower floor in 8 and mostly from NOPE's combinators in 0", text)
+        self.assertIn("In 0 of the 8 rows of the table, published or not, the combinators' factor is 1 or more", text)
         text = self.page_of(self.publishable("1"), self.publishable("2"))
-        self.assertIn("mostly from UniTask's lower floor in 0 (", text)
-        self.assertIn("and mostly from NOPE's combinators in 8.", text)
+        self.assertIn("mostly from UniTask's lower floor in 0 and mostly from NOPE's combinators in 8:", text)
 
     def test_page_check_refuses_committed_tables_of_two_cpu_models(self):
         data, page = os.path.join(self.tmp, "data"), os.path.join(self.tmp, "head-to-head.md")

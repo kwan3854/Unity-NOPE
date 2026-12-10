@@ -1191,6 +1191,8 @@ def cfe_cell(entry, rep):
     if entry["status"] == PUBLISHED:
         reason = "not reproduced: {} / {}".format(fmt_x(entry["ratio"]),
                                                   fmt_x(rep["ratio2"]) if rep.get("ratio2") is not None else "none")
+    elif entry.get("marked_by") == "twin":
+        reason = "a twin is marked"
     else:
         reason = withheld_reason(entry) + ("; " + fmt_twins(entry) if entry["status"] == DISAGREE else "")
     return "withheld ({}), raw {}".format(reason, fmt_x(entry["ratio"])), leans_to_cfe(entry)
@@ -1264,7 +1266,7 @@ def async_floor_lines(runs):
     lines = ["| Runtime | Family | Mode | Lambdas | NOPE / CFE on Task | Floors: UniTask twin / Task twin | Combinators: "
              "NOPE × its twin / CFE × its twin | NOPE × its UniTask twin | CFE × its Task twin |",
              "|---|---|---|---|---|---|---|---|---|"]
-    floor_leads, nope_leads = 0, 0
+    floor_leads, nope_leads, rows_seen, nope_adds_more = 0, 0, 0, 0
     for fw, (a, b) in sorted(runs.items()):
         rep = reproduction(a, b)
         rows = {r["id"]: r for f in a["families"] for r in f["rows"]}
@@ -1286,6 +1288,8 @@ def async_floor_lines(runs):
                     lines.append("| {} | {} | {} | {} | {} | {} | {} | {} | {} |".format(
                         fw, f["id"], mode, n["lambdas"], fmt_ratio(e, rep.get(key)) if e["status"] == PUBLISHED
                         else fmt_ratio(e), fmt_x(floors), fmt_x(nx / kx), fmt_x(nx), fmt_x(kx)))
+                    rows_seen += 1
+                    nope_adds_more += nx / kx >= 1
                     if confirmed(e, rep.get(key)) and e["ratio"] < 1:
                         if floors < 1 and (nx / kx >= 1 or deviation(floors) > deviation(nx / kx)):
                             floor_leads += 1
@@ -1296,9 +1300,12 @@ def async_floor_lines(runs):
         summary = "No comparison with CFE on Task is published and reproduced in NOPE's favour in these runs."
     else:
         summary = ("Of the {} published, reproduced comparisons in which NOPE on UniTask is faster than CFE on Task, the "
-                   "lead comes mostly from UniTask's lower floor in {} (the floors' factor is further below 1 than the "
-                   "combinators', or NOPE adds as much to its floor as CFE adds to its own), and mostly from NOPE's "
-                   "combinators in {}.".format(total, floor_leads, nope_leads))
+                   "lead comes mostly from UniTask's lower floor in {} and mostly from NOPE's combinators in {}: from "
+                   "the floor when the floors' factor is further below 1 than the combinators', or the combinators' "
+                   "factor is 1 or more.".format(total, floor_leads, nope_leads))
+    summary += (" In {} of the {} rows of the table, published or not, the combinators' factor is 1 or more: NOPE takes "
+                "at least as many times its UniTask twin's time as CFE takes of its Task twin's.".format(
+                    nope_adds_more, rows_seen))
     return lines, summary
 
 

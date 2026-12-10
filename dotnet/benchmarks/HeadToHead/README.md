@@ -20,8 +20,8 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py run --framework net9.0 --ou
 python3 -B benchmarks/HeadToHead/tools/headtohead.py report artifacts/head-to-head/run --tables artifacts/head-to-head/tables.json
 ```
 
-A run takes about 17 minutes on a hosted runner (mixed mode about 8, isolated mode about 7). `--passes 1` and `--skip-isolated` make it
-shorter; `--quick` tries the pipeline in two minutes, and the report refuses its numbers. On a workstation the numbers
+A run takes about 21 minutes on a hosted runner (mixed mode about 8½, isolated mode 10 to 12: its 18 invocations each build BenchmarkDotNet's project once). `--passes 1` and `--skip-isolated` make it
+shorter; `--quick` tries the pipeline in about four minutes, and the report refuses its numbers. On a workstation the numbers
 are only as quiet as the machine: the environment records the load average at the start and at the end.
 
 The self-tests:
@@ -145,7 +145,7 @@ dynamic PGO on; the run used `--quick`.
 (`docs/benchmarks/head-to-head.md`, `docs/benchmarks/head-to-head/`) or the regression code it compiles or imports
 (`Regression/Harness`, `Regression/Host`, `Regression/tools/regression.py`), and by dispatch. It
 is not a required check. Jobs: the script's self-tests, and a run with its report per framework (net8.0, net9.0) on
-`ubuntu-latest`, about 17 minutes each. The suite's C# projects are in `NOPE.sln`, as the regression suite's are:
+`ubuntu-latest`, about 21 minutes each. The suite's C# projects are in `NOPE.sln`, as the regression suite's are:
 .NET CI builds and formats them, and runs `Tests/` on every pull request, with a floor in
 `dotnet/tests/test-floors.json`. The artifact
 `head-to-head-coreclr-<framework>-attempt<N>` holds the raw files and `tables-coreclr-<framework>.json`.
@@ -155,9 +155,10 @@ is not a required check. Jobs: the script's self-tests, and a run with its repor
 1. Dispatch the workflow on the branch to publish (`gh workflow run benchmark-head-to-head.yml --ref <branch>`), at
    least twice, and without pushing in between, so that every run measures one commit: separate runs, not re-runs,
    so that the second is an independent sample. A pull request's run measures the merge commit, which is not
-   published. The hosted runners differ in CPU model (four runs on one day drew AMD EPYC 7763, 9V45 and 9V74, Intel
-   Xeon Platinum 8370C and Xeon 6973P-C), and the two runs of a framework must share one: dispatch again until each
-   framework has two runs on one model. The two frameworks may use different pairs.
+   published. The hosted runners differ in CPU model (eight runs on one day drew AMD EPYC 7763, 9V45 and 9V74, Intel
+   Xeon Platinum 8370C and 8573C, Xeon 6973P-C and 6975P-C), and the two runs of a framework must share one: dispatch
+   again until each framework has two runs on one model. Publish the first two runs of that model in the order they
+   were dispatched, not the pair that agrees best. The two frameworks may use different pairs.
 2. Download both runs' artifacts (before any re-run: a re-run hides the earlier attempt's artifacts).
 3. For each framework: `headtohead.py publish RUN1/tables-coreclr-<fw>.json RUN2/tables-coreclr-<fw>.json`. It
    refuses a run with problems, a local run, a pull request's run, the same run twice (two attempts of one run

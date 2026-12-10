@@ -73,7 +73,7 @@ jobs:
       matrix:
         framework: [net8.0, net9.0]
     runs-on: ubuntu-latest
-    # About 17 minutes per framework (README, "CI").
+    # About 21 minutes per framework (README, "CI").
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
