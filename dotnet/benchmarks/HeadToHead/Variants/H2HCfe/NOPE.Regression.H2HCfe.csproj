@@ -14,5 +14,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="CSharpFunctionalExtensions" />
+    <!-- CFE's code runs in this variant's processes: a player checks its optimization as it checks the variant's
+         (Regression/Player/Runtime/PlayerMain.cs, NopeMeasuredAssembly). -->
+    <AssemblyMetadata Include="NopeMeasuredAssembly" Value="CSharpFunctionalExtensions" />
   </ItemGroup>
 </Project>

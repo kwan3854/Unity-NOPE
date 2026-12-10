@@ -6,8 +6,8 @@ Khorikov, MIT license) on the same flows, each next to the hand-written code of 
 [docs/benchmarks/head-to-head.md](../../../docs/benchmarks/head-to-head.md); it is generated, never edited by hand,
 and the README does not link it yet (#92).
 
-This edition measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono, IL2CPP) and Unity 7 (7000.0.0a23, an
-alpha; CoreCLR and IL2CPP) are the later phases of #86.
+The page measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono and IL2CPP Release) run by dispatch and are not
+on the page yet ("Players"); Unity 7 (7000.0.0a23, an alpha; CoreCLR and IL2CPP) is a later phase of #86.
 
 ## Running it
 
@@ -148,16 +148,77 @@ or host differing between the two processes, CFE loaded into NOPE's process); a 
 differ; a mixed process or an isolated invocation of the plan is missing, or one ran other rows; verify ran with
 dynamic PGO on; the run used `--quick`.
 
+## Players
+
+The suite in Unity 6 (6000.0.85f2) players, Mono and IL2CPP Release: the regression suite's players
+([../Regression/README.md](../Regression/README.md), "Players") with this suite's two variants. A player holds one
+variant, so a run has two players, the nope player (`NOPE.Regression.H2HNope`: NOPE's working tree and NOPE's rows) and
+the cfe player (`NOPE.Regression.H2HCfe`); the hand-written twins run in both, as on CoreCLR. From `dotnet/`, with the
+.NET SDK and the Unity Editor (at most two Unity instances at once; check the free disk first):
+
+```sh
+dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
+python3 -B benchmarks/HeadToHead/tools/headtohead.py players-setup
+python3 -B benchmarks/Regression/tools/players.py build --unity <Editor 6000.0.85f2> --config il2cpp-release \
+  --project benchmarks/HeadToHead/obj/Unity --variants H2HNope,H2HCfe --builds benchmarks/HeadToHead/obj/Builds
+python3 -B benchmarks/HeadToHead/tools/headtohead.py players-run --config il2cpp-release \
+  --builds benchmarks/HeadToHead/obj/Builds/il2cpp-release --out artifacts/head-to-head/players-il2cpp
+python3 -B benchmarks/HeadToHead/tools/headtohead.py players-report artifacts/head-to-head/players-il2cpp
+rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the players
+```
+
+- **The variants.** `players-setup` evaluates the two variant projects for `netstandard2.1`, Unity's profile, and writes
+  them into the project with `players.py`'s `generate()`, as the regression suite's setup writes its own. The rows of
+  CFE on ValueTask need `H2H_CFE_VALUETASK`, CFE's ValueTask API, which only its net8.0 asset has: the players do not
+  build them, and their tables say so. The hand-written ValueTask twin runs.
+- **CFE.** No CFE binary is committed. `players-setup` takes the `netstandard2.0` DLL of the locked package from the
+  NuGet cache, where the locked restore above puts it, after checking the lock file, the cache's content hash and the
+  DLL's SHA-256 against `catalogue.json`. It becomes a plugin of the project that only the cfe player holds (the
+  plugin's define constraint is the cfe variant's), and the cfe variant names it as a measured assembly
+  (`NopeMeasuredAssembly`), so the player checks its optimization as it checks the variant's (P-13).
+- **The post-build check.** Before it starts a player, `players-run` checks what the two builds hold, as inspect mode
+  checks the CoreCLR processes: the project's CFE DLL has the pinned SHA-256; the cfe player holds CFE and the nope
+  player does not; a Mono player, which is not stripped, holds the DLL unchanged (an IL2CPP player holds the linker's
+  copy); both players hold the harness, the player and UniTask; the project resolved the UniTask version its
+  `manifest.json` asks for. `environment.json` records the SHA-256 of every DLL of both players. Unlike the CoreCLR
+  processes, the two players cannot be required to hold the same harness file: each build compiles every assembly
+  with its own variant's define, so the files differ although their sources do not.
+- **Frame-sliced.** Every player process runs frame-sliced (`-regressionFrames 1024`;
+  `Regression/Player/Runtime/FrameSliced.cs`): at most 1,024 operations per frame, the player loop running between
+  slices, as positioning's player runner does. UniTask returns its pooled runners at the end of a frame
+  (positioning.md 8.2, trap 2; #202), so a pass run in one frame measures a pool that never refills, and an IL2CPP
+  player then shows heap growth in every UniTask row, hand-written or not. Mixed mode times the slices, not the
+  frames between them.
+- **The report.** `players-report` checks P-13 again from every raw file (each lists exactly the variant, the harness,
+  the player, UniTask, and CFE in the cfe player, each optimized), the configuration and Unity version of every file,
+  that every process ran frame-sliced as the run did, the pinned CFE, the catalogue (`catalogue.json`'s, less the rows
+  the build left out) and the checksums of every family in both players and both modes. Its tables are mixed mode's,
+  as there is no isolated mode in a player: each row over its hand-written twin in its own process, and NOPE's time
+  over CFE's with the twins as the control, by the rules of "What the page publishes". NOPE on UniTask over the
+  hand-written UniTask twin in `A.completed` is the CI counterpart of the reference pipeline of #82. Allocation is the
+  players' heap growth (the regression suite's B-6): `0 B`, about so many B/op when no collection happened, or the
+  number of collections; it is reported, not judged.
+- **Not on the page yet.** The page publishes CoreCLR only; the players' tables are in the job summary and the
+  artifact.
+
 ## CI
 
 `.github/workflows/benchmark-head-to-head.yml` runs on pull requests that touch this folder, the page and its tables
 (`docs/benchmarks/head-to-head.md`, `docs/benchmarks/head-to-head/`) or the regression code it compiles or imports
-(`Regression/Harness`, `Regression/Host`, `Regression/tools/regression.py`), and by dispatch. It
+(`Regression/Harness`, `Regression/Host`, `Regression/Player`, `Regression/tools/regression.py` and `players.py`), and
+by dispatch. It
 is not a required check. Jobs: the script's self-tests, and a run with its report per framework (net8.0, net9.0) on
 `ubuntu-latest`, about 21 minutes each. The suite's C# projects are in `NOPE.sln`, as the regression suite's are:
 .NET CI builds and formats them, and runs `Tests/` on every pull request, with a floor in
 `dotnet/tests/test-floors.json`. The artifact
 `head-to-head-coreclr-<framework>-attempt<N>` holds the raw files and `tables-coreclr-<framework>.json`.
+
+Dispatched with `players` (`gh workflow run benchmark-head-to-head.yml --ref <branch> -f players=true`), on any
+branch, the workflow also runs the players ("Players"): a job per configuration (Mono, IL2CPP Release) that generates
+the project, builds the two players with game-ci and the repository's Unity secrets as `benchmark-players.yml` does,
+and runs and reports them; `-f coreclr=false` leaves out the CoreCLR jobs. Pull requests do not run the players. The
+artifact `head-to-head-player-<config>-attempt<N>` holds the raw files, `tables-player-<config>.json` and `.md`, and
+the build facts.
 
 ### Publishing
 
@@ -205,4 +266,5 @@ self-tests; publish new runs. The page always names the version it measured.
 | `Variants/` | the two variant projects and their shared `HeadToHead.targets` |
 | `Host/` | the host: the regression host's sources, linked, and `HeadToHeadProgram.cs` |
 | `Tests/` | C# self-tests (catalogue, checksums, outcomes, error folding, twins, drivers, probes and their deadline, refusal of unoptimized code) |
-| `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page; their tests |
+| `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page, the players (setup, run, report); their tests |
+| `obj/Unity`, `obj/Builds` | the players' Unity project and builds (generated, git-ignored) |

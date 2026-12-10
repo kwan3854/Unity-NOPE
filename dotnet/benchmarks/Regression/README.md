@@ -567,6 +567,7 @@ configuration. Allocation is advisory (B-6).
 
 ```
 Player/Runtime/PlayerMain.cs         -regressionMode verify|mixed: the entry point ([RuntimeInitializeOnLoadMethod])
+Player/Runtime/FrameSliced.cs        the frame-sliced mode (-regressionFrames), off unless asked for
 Player/Runtime/PlayerEnvironment.cs  the build facts and the `runtime` object of every raw file
 Player/Editor/RegressionPlayerBuild.cs  one release player per variant, for one configuration
 tools/players.py setup               generates the Unity project (git-ignored, Player/obj/Unity)
@@ -625,7 +626,9 @@ never runs the whole catalogue. Before it measures, a player refuses to report, 
 <the file's variant>` (the NOPE runtime and the catalogue, which `setup` compiles into one assembly, as MSBuild
 compiles them into one CoreCLR project), `NOPE.Regression.Harness`, `NOPE.Regression.Player` and `UniTask`
 (`MEASURED_ASSEMBLIES` in `players.py`), each with `DebuggableAttribute` modes that do not disable optimization.
-An empty list, a missing or extra assembly, or an empty mode blocks. Shown on Unity 7000.0.0a23: a CoreCLR
+An empty list, a missing or extra assembly, or an empty mode blocks. A variant whose code calls another assembly
+names it with `[assembly: AssemblyMetadata("NopeMeasuredAssembly", "<name>")]`, and the player checks that one too
+(#86's CFE variant does; the regression variants name none). Shown on Unity 7000.0.0a23: a CoreCLR
 player built in batch mode without `-releaseCodeOptimization` reports `Default, IgnoreSymbolStoreSequencePoints,
 EnableEditAndContinue, DisableOptimizations` for all four assemblies and refuses; with the flag it reports
 `IgnoreSymbolStoreSequencePoints` and measures. Unity 6 compiles a release player's scripts with optimization.
@@ -639,6 +642,17 @@ incremental collector grows the heap instead (S4: 87 MB, no collection counted).
 a scenario that is zero-allocation on CoreCLR but shows a collection or more than 8 KB of heap growth (one heap
 block or allocation context) in a player; a candidate that allocates where the release did not; a candidate with
 more collections than the release (by 10% and at least 3).
+
+**Frame-sliced mode** (#86 phase 2, #202). By default a player runs each verify measurement and each mixed round in one
+frame, as the CoreCLR host does; the nightly runs and the players' noise floor were measured that way. With
+`players.py run --frames N` (`-regressionFrames N`; `Player/Runtime/FrameSliced.cs`), every process runs at most N
+operations per frame and lets the player loop run between slices: the same checksums, the same two allocation
+measurements (after 16 warm-up frames and a full collection, across the sliced frames), and mixed mode's warm-up,
+pause and rounds with each round's time summed over its slices, never over the frames between them. UniTask returns
+its pooled runners at the end of a frame (positioning.md 8.2, trap 2), so a UniTask scenario run in one frame on IL2CPP
+measures a pool that never refills; #202 records what A2 and A3 show in each mode. The raw files and
+`environment.json` record `frame_slice_ops`, and the report says when a run used it and refuses a run whose processes
+did not all run the same way. The head-to-head players always run frame-sliced.
 
 ### The report
 
@@ -743,7 +757,7 @@ rm -rf dotnet/benchmarks/Regression/Player/obj      # the project, its Library/ 
 
 `build` passes `-releaseCodeOptimization` to every Editor, as the CI builder step does, and builds for the workstation's platform
 (`--target linux64|macos|windows64` for another). `run --quick` tries the pipeline in about a minute; `run --aa`
-runs the baseline player in both roles. Local times are not evidence: other work on the machine moves them.
+runs the baseline player in both roles; `run --frames 1024` runs frame-sliced. Local times are not evidence: other work on the machine moves them.
 
 **Unity 7 CoreCLR player** (before a release, while Unity 7 is in alpha and has no CI image): the same commands
 with a project of its own, so that the Unity 6 project is not upgraded.
@@ -843,12 +857,13 @@ workstation, `release.py prepare`); with none of them, or an `origin` that is no
 
 ### How #86 plugs in
 
-The head-to-head with CSharpFunctionalExtensions is a third variant: a project under `Variants/` whose sources
-are the scenarios written against CFE, with a `[assembly: ScenarioCatalogue]`. `players.py setup --variants
-Baseline,Candidate,CFE` puts it into the players' project as one more asmdef with its own define constraint, and
-the build script builds it like the others (`-regressionVariants`); `players.py run --variants Candidate,CFE`
-gives it a role. CFE comes as a package: its NuGet name goes into `UNITY_PACKAGES` with its Unity package and
-asmdef, and the package into the repository's `Packages/manifest.json` (whose OpenUPM registry already has the
-`ext.csharpfunctionalextensions.unitask` scope). The raw files, the runner, the refusal and the environment line
-are the same; only the report that compares NOPE with CFE is #86's own (`regression.py report` judges a
-candidate against the release).
+The head-to-head with CSharpFunctionalExtensions (`../HeadToHead/README.md`, "Players") uses these players with its
+own two variants: `headtohead.py players-setup` evaluates them and calls `players.py`'s `generate()`, which writes the
+project as `setup` does (the harness, one asmdef per variant with its define constraint, the player, `link.xml`,
+`manifest.json`). A NuGet package without a Unity package reaches a player as a DLL plugin instead: CFE's
+`netstandard2.0` DLL from the locked package in the NuGet cache, never committed, which `generate()` copies under
+`Assets/Regression/Plugins/` with the define constraint of the variants that reference it. `players.py build` and the
+CI builder build the two players (`-regressionVariants H2HNope,H2HCfe`); `headtohead.py players-run` checks the builds
+and runs them frame-sliced in its own plan, with this script's `player_process`, `read_build` and `check_variant`;
+`headtohead.py players-report` reads the raw files with this script's readers. The regression suite's own runs and
+reports are unchanged.

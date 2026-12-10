@@ -49,10 +49,12 @@ within 10%. Standard library only; reuses regression.py's helpers unchanged.
 import argparse
 import csv
 import glob
+import hashlib
 import io
 import json
 import os
 import re
+import shlex
 import statistics
 import subprocess
 import sys
@@ -63,6 +65,7 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 SUITE = os.path.dirname(TOOLS)
 sys.path.insert(0, os.path.join(os.path.dirname(SUITE), "Regression", "tools"))
 import regression as R  # noqa: E402
+import players as P  # noqa: E402
 
 DOTNET = R.DOTNET
 REPO = R.REPO
@@ -1762,6 +1765,513 @@ def cfe_latest(args):
     return 0 if newest == pinned else 1
 
 
+# ---------------------------------------------------------------------------------------------------- the players
+
+# The Unity players of the head-to-head (#86 phase 2): the regression suite's players (../Regression/Player, #97) with
+# this suite's two variants. players.py generates the project, builds and launches them; this script gives them the
+# variants, CFE and the plan, and reads what they measured.
+PLAYER_CONFIGS = ("mono", "il2cpp-release")
+# The variants as Unity compiles them: netstandard2.1, Unity's profile (Variants/HeadToHead.targets), which resolves
+# CFE's netstandard2.0 asset: it has no ValueTask API, so the rows that need H2H_CFE_VALUETASK are not built.
+PLAYER_FRAMEWORK = "netstandard2.1"
+PLAYER_CFE_ASSET = "netstandard2.0"
+# Operations per frame of the frame-sliced mode (Regression/Player/Runtime/FrameSliced.cs): positioning's PlayerRunner
+# slice. UniTask returns its pooled runners at the end of a frame (#202), so a player that runs a pass in one frame
+# measures a pool that never refills; the players of this suite always run frame-sliced.
+PLAYER_FRAMES = 1024
+PLAYER_PROJECT = os.path.join(SUITE, "obj", "Unity")
+PLAYER_KIND = "head-to-head player"
+# The NuGet packages of the variants that have a Unity package (players.py UNITY_PACKAGES): the players' manifest.json.
+PLAYER_PACKAGES = ("UniTask",)
+
+
+def variant_project(variant):
+    return os.path.join(SUITE, "Variants", variant, "NOPE.Regression.{}.csproj".format(variant))
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def player_cfe_dll(cfg):
+    """The DLL CFE's players load: the netstandard2.0 asset of the locked package in the NuGet cache, checked against
+    catalogue.json (the version, the package's content hash, the DLL's SHA-256). No CFE binary is committed: a locked
+    restore of the variants puts the package in the cache (README, "Players")."""
+    pin = cfg["cfe"]
+    lock = lock_package(pin["package"])
+    if lock["version"] != pin["version"] or props_cfe_version() != pin["version"]:
+        raise GateError("the lock file resolves CFE {} and Directory.Packages.props pins {}, but catalogue.json pins {}"
+                        .format(lock["version"], props_cfe_version(), pin["version"]))
+    if lock["content_hash"] != pin["content_hash"]:
+        raise GateError("the lock file's content hash of CFE {} is {}, but catalogue.json pins {}".format(
+            pin["version"], lock["content_hash"], pin["content_hash"]))
+    folder = os.path.join(nuget_cache(), pin["package"].lower(), pin["version"])
+    metadata = os.path.join(folder, ".nupkg.metadata")
+    if not os.path.exists(metadata):
+        raise GateError("CFE {} is not in the NuGet cache ({}): restore the CFE variant with --locked-mode first "
+                        "(README, \"Players\")".format(pin["version"], folder))
+    if load(metadata, "the cache's .nupkg.metadata").get("contentHash") != pin["content_hash"]:
+        raise GateError("the NuGet cache holds CFE {} with another content hash than catalogue.json pins ({})".format(
+            pin["version"], pin["content_hash"]))
+    dll = os.path.join(folder, "lib", PLAYER_CFE_ASSET, pin["package"] + ".dll")
+    want = pin["dll_sha256"].get(PLAYER_CFE_ASSET)
+    got = sha256_file(dll) if os.path.exists(dll) else None
+    if got != want:
+        raise GateError("{}: SHA-256 {}, but catalogue.json pins {} for the {} asset".format(dll, got, want,
+                                                                                         PLAYER_CFE_ASSET))
+    return dll
+
+
+def player_catalogue(cfg, defines):
+    """catalogue.json as the players build it: a row that needs a define (CFE's ValueTask rows: H2H_CFE_VALUETASK) is
+    left out unless the players' variants were compiled with it."""
+    out = dict(cfg)
+    out["families"] = [dict(f, rows=[r for r in f["rows"] if r.get("define") is None or r["define"] in defines])
+                       for f in cfg["families"]]
+    return out
+
+
+def players_setup(args):
+    cfg = load_catalogue()
+    package = cfg["cfe"]["package"]
+    dll = player_cfe_dll(cfg)
+    harness = P.evaluate(P.HARNESS_PROJECT)
+    variants = []
+    for role in ROLES:
+        name = cfg["variants"][role]
+        unit = P.evaluate(variant_project(name), ["TargetFramework=" + PLAYER_FRAMEWORK], plugins=(package,))
+        if unit["name"] != "NOPE.Regression." + name:
+            raise GateError("the project of {} builds {}, not NOPE.Regression.{}".format(name, unit["name"], name))
+        if unit["plugins"] != ([package] if role == "cfe" else []):
+            raise GateError("{} references {} as plugins: only CFE's variant references CFE".format(
+                unit["name"], unit["plugins"] or "nothing"))
+        variants.append((name, unit))
+    packages = sorted({p for u in [harness] + [u for _, u in variants] for p in u["packages"]})
+    if packages != sorted(PLAYER_PACKAGES):
+        raise GateError("the variants reference the Unity packages {}, but headtohead.py PLAYER_PACKAGES lists {}: the "
+                        "post-build check reads those".format(", ".join(packages), ", ".join(PLAYER_PACKAGES)))
+    P.generate(args.project, args.unity_version, harness, variants, plugins={package: dll})
+    for name, unit in variants:
+        print("{}: {} files, defines {}, {}".format(unit["name"], len(unit["files"]), ",".join(unit["defines"]) or "none",
+                                                    dict(unit["metadata"]).get("NopeVariantSource", "")))
+    print("{} {}: the {} asset from the NuGet cache (SHA-256 {}), a plugin of the {} player only".format(
+        package, cfg["cfe"]["version"], PLAYER_CFE_ASSET, sha256_file(dll)[:12], cfg["variants"]["cfe"]))
+    print("Unity project of the head-to-head players: {}".format(os.path.relpath(os.path.abspath(args.project), REPO)))
+    return 0
+
+
+def managed_files(variant_dir):
+    """{path under the build directory: SHA-256} of the DLLs in a player's Managed folders (players.py
+    player_assemblies: <product>_Data/Managed, IL2CPP's <product>_BackUpThisFolder_ButDontShipItWithYourGame/Managed)."""
+    out = {}
+    for path in glob.glob(os.path.join(glob.escape(variant_dir), "**", "Managed", "*.dll"), recursive=True):
+        out[os.path.relpath(path, variant_dir).replace(os.sep, "/")] = sha256_file(path)
+    return dict(sorted(out.items()))
+
+
+def by_assembly(files):
+    """{assembly name: set of SHA-256} of managed_files()."""
+    out = {}
+    for path, sha in files.items():
+        out.setdefault(os.path.basename(path)[:-4], set()).add(sha)
+    return out
+
+
+def player_manifest(cfg, config, project, dirs):
+    """The post-build check of what the two players hold (#86 phase 2), as inspect mode checks the CoreCLR processes:
+    CFE's DLL in the project is the pinned netstandard2.0 asset, the cfe player holds it and the nope player does not,
+    a Mono player (no stripping) holds it unchanged, both players hold the harness, the player and UniTask, and the
+    project resolved the Unity packages that setup's manifest.json asks for. GateError when one does not hold; else
+    the record environment.json keeps, with the SHA-256 of every DLL of both players. Unlike the CoreCLR processes,
+    which load one build, the two players cannot be required to hold the same harness file: each build compiles every
+    assembly with its own variant's define (players.py setup), so the files differ although their sources do not, and
+    an IL2CPP player holds the linker's copies (CFE's too)."""
+    pin = cfg["cfe"]
+    package = pin["package"]
+    plugin = os.path.join(project, "Assets", "Regression", "Plugins", package, package + ".dll")
+    if not os.path.exists(plugin):
+        raise GateError("{} is missing: the project was not generated by players-setup".format(plugin))
+    plugin_sha = sha256_file(plugin)
+    if plugin_sha != pin["dll_sha256"].get(PLAYER_CFE_ASSET):
+        raise GateError("the project's {}.dll has SHA-256 {}, but catalogue.json pins {} for CFE {}'s {} asset".format(
+            package, plugin_sha, pin["dll_sha256"].get(PLAYER_CFE_ASSET), pin["version"], PLAYER_CFE_ASSET))
+    files = {role: managed_files(d) for role, d in dirs.items()}
+    held = {role: by_assembly(f) for role, f in files.items()}
+    if CFE_ASSEMBLY in held["nope"]:
+        raise GateError("the nope player holds {}: the plugin's define constraint must keep it out".format(CFE_ASSEMBLY))
+    if CFE_ASSEMBLY not in held["cfe"]:
+        raise GateError("the cfe player does not hold {}".format(CFE_ASSEMBLY))
+    in_player = held["cfe"][CFE_ASSEMBLY]
+    if P.CONFIGS[config]["backend"] == "Mono" and in_player != {plugin_sha}:
+        raise GateError("the Mono player's {}.dll differs from the project's (SHA-256 {}): a Mono player is built "
+                        "without stripping and holds the DLL as it is".format(package, ", ".join(sorted(in_player))))
+    for name in P.MEASURED_ASSEMBLIES:
+        missing = [role for role in ROLES if name not in held[role]]
+        if missing:
+            raise GateError("{} is missing from the {} player".format(name, " and ".join(missing)))
+    manifest = load(os.path.join(project, "Packages", "manifest.json"), "the players' Packages/manifest.json")
+    if manifest != P.unity_manifest(list(PLAYER_PACKAGES)):
+        raise GateError("the players' Packages/manifest.json is not the one players-setup writes: the build changed "
+                        "it, or the project was generated by another script")
+    lock_path = os.path.join(project, "Packages", "packages-lock.json")
+    resolved = (load(lock_path, "the players' Packages/packages-lock.json").get("dependencies") or {}) \
+        if os.path.exists(lock_path) else {}
+    unity_packages = {}
+    for name, version in sorted(manifest["dependencies"].items()):
+        got = (resolved.get(name) or {}).get("version")
+        if got != version:
+            raise GateError("the players' project resolved {} {}, but its manifest.json asks for {}".format(
+                name, got, version))
+        unity_packages[name] = got
+    return {
+        "cfe": {"version": pin["version"], "content_hash": pin["content_hash"], "asset": PLAYER_CFE_ASSET,
+                "dll_sha256": plugin_sha, "player_dll_sha256": sorted(in_player)},
+        "unity_packages": unity_packages,
+        "managed": files,
+    }
+
+
+def players_run(args):
+    cfg = load_catalogue()
+    if args.config not in PLAYER_CONFIGS:
+        raise GateError("--config is one of {}".format(", ".join(PLAYER_CONFIGS)))
+    if args.passes < 1:
+        raise GateError("--passes must be at least 1")
+    if args.frames < 1:
+        raise GateError("--frames takes a number of operations per frame, 1 or more")
+    project, builds = os.path.abspath(args.project), os.path.abspath(args.builds)
+    facts, exes, dirs = {}, {}, {}
+    for role in ROLES:
+        variant = cfg["variants"][role]
+        d = os.path.join(builds, variant)
+        f = P.read_build(d)
+        if f.get("result") != "Succeeded":
+            raise GateError("{}: the build of the {} player did not succeed ({})".format(d, variant, f.get("result")))
+        if f.get("config") != args.config:
+            raise GateError("{} holds a {} player, not {}".format(d, f.get("config"), args.config))
+        if f.get("variant") != variant:
+            raise GateError("{} holds a player of the variant {}, not {}".format(d, f.get("variant"), variant))
+        exes[role] = P.executable(d, f)
+        if not os.path.exists(exes[role]):
+            raise GateError("{} is missing".format(exes[role]))
+        f["regression_assemblies"] = P.check_variant(d, role, variant)
+        facts[role], dirs[role] = f, d
+    manifest = player_manifest(cfg, args.config, project, dirs)
+    out = os.path.abspath(args.out)
+    logs = os.path.join(out, "logs")
+    os.makedirs(logs, exist_ok=True)
+    for old in glob.glob(os.path.join(out, "*.json")):
+        os.remove(old)
+    log = os.path.join(out, "run.log")
+    open(log, "w", encoding="utf-8").close()
+    launcher = shlex.split(args.launcher) if args.launcher else []
+    with open(PACKAGE_JSON, encoding="utf-8") as fh:
+        nope_version = json.load(fh)["version"]
+    env = {
+        "schema": 1,
+        "suite": "head-to-head",
+        "kind": PLAYER_KIND,
+        "config": args.config,
+        "passes": args.passes,
+        "quick": args.quick,
+        "frame_slice_ops": args.frames,
+        "event": os.environ.get("GITHUB_EVENT_NAME") or "local",
+        "date": time.strftime("%Y-%m-%d", time.gmtime()),
+        "modes": {m: "pending" for m in P.PLAYER_MODES},
+        "machine": R.machine(),
+        "launcher": " ".join(launcher) or None,
+        "commit": R.git("rev-parse", "HEAD"),
+        "describe": R.git("log", "-1", "--format=%h %s"),
+        "head": os.environ.get("H2H_HEAD_SHA") or None,
+        "changes": R.git("status", "--porcelain", "--", R.RUNTIME_PATH, os.path.relpath(SUITE, REPO),
+                         os.path.relpath(P.PLAYER_SRC, REPO)) != "",
+        "nope_version": nope_version,
+        "cfe": manifest["cfe"],
+        "unity_packages": manifest["unity_packages"],
+        "managed": manifest["managed"],
+        "builds": facts,
+        "refused": None,
+        "durations_s": {},
+        "github": {k: os.environ.get(v) for k, v in (("server_url", "GITHUB_SERVER_URL"), ("repository", "GITHUB_REPOSITORY"),
+                                                       ("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"),
+                                                       ("sha", "GITHUB_SHA"), ("ref", "GITHUB_REF"))},
+    }
+
+    def save():
+        with open(os.path.join(out, "environment.json"), "w", encoding="utf-8") as fh:
+            dump(env, fh)
+
+    def launch(role, name, extra):
+        out_file = os.path.join(out, name)
+        cmd = launcher + [exes[role], "-batchmode", "-nographics", "-logFile", os.path.join(logs, name[:-5] + ".log"),
+                          "-regressionRole", role, "-regressionOut", out_file,
+                          "-regressionFrames", str(args.frames)] + extra
+        return P.player_process(cmd, log, out_file)
+
+    def phase(mode, work):
+        try:
+            env["durations_s"][mode] = round(work(), 1)
+        except P.Refused as e:
+            env["modes"][mode] = "refused"
+            env["refused"] = str(e)
+            save()
+            raise GateError("the {} player refused to report (P-13): {}".format(args.config, e))
+        except GateError:
+            env["modes"][mode] = "failed"
+            save()
+            raise
+        env["modes"][mode] = "done"
+        save()
+
+    quick = ["-regressionQuick"] if args.quick else []
+    save()
+    phase("verify", lambda: sum(launch(role, "verify-{}.json".format(role), ["-regressionMode", "verify"])
+                                for role in ROLES))
+    phase("mixed", lambda: sum(
+        launch(role, mixed_name(p, order, vorder, role),
+               ["-regressionMode", "mixed", "-regressionOrder", order, "-regressionVariantOrder", vorder,
+                "-regressionPass", str(p)] + quick)
+        for p, order, vorder, role in mixed_plan(args.passes)))
+    print("durations (s): " + ", ".join("{} {:.0f}".format(k, v) for k, v in env["durations_s"].items()))
+    return 0
+
+
+def read_player_run(run_dir, cfg):
+    path = os.path.join(run_dir, "environment.json")
+    if not os.path.exists(path):
+        raise GateError("the player run in {} did not get far enough to be judged: no environment.json (see its run.log)"
+                        .format(run_dir))
+    env = load(path)
+    if not isinstance(env, dict) or env.get("kind") != PLAYER_KIND:
+        raise GateError("{}: not the environment of a head-to-head player run (players-run)".format(path))
+    checks = (
+        ("schema", lambda v: v == 1, "1"),
+        ("suite", lambda v: v == "head-to-head", "head-to-head"),
+        ("config", lambda v: v in PLAYER_CONFIGS, "one of " + ", ".join(PLAYER_CONFIGS)),
+        ("passes", lambda v: is_int(v) and v >= 1, "a number of passes"),
+        ("quick", lambda v: isinstance(v, bool), "true or false"),
+        ("frame_slice_ops", lambda v: is_int(v) and v >= 1, "a number of operations per frame"),
+        ("modes", lambda v: isinstance(v, dict) and set(v) == set(P.PLAYER_MODES)
+         and all(s in P.PLAYER_MODE_STATES for s in v.values()), "verify and mixed, each with its state"),
+        ("machine", lambda v: isinstance(v, dict) and is_text(v.get("cpu")) and is_text(v.get("host")),
+         "the machine (cpu, host)"),
+        ("commit", is_text, "a commit"),
+        ("date", is_text, "a date"),
+        ("nope_version", is_text, "NOPE's package version"),
+        ("cfe", lambda v: isinstance(v, dict) and all(is_text(v.get(k)) for k in
+                                                      ("version", "content_hash", "asset", "dll_sha256"))
+         and isinstance(v.get("player_dll_sha256"), list), "CFE's pin and the DLL the players hold"),
+        ("unity_packages", lambda v: isinstance(v, dict) and all(is_text(x) for x in v.values()),
+         "the Unity packages the project resolved"),
+        ("builds", lambda v: isinstance(v, dict) and set(v) == set(ROLES) and all(isinstance(b, dict) for b in v.values()),
+         "the build facts of both roles"),
+    )
+    for key, test, what in checks:
+        if key not in env or not test(env[key]):
+            raise GateError("{}: '{}' must be {}, not {!r}".format(path, key, what, env.get(key)))
+    for role in ROLES:
+        b = env["builds"][role]
+        if b.get("variant") != cfg["variants"][role] or b.get("regression_assemblies") != [cfg["variants"][role]]:
+            raise GateError("{}: the {} player must hold exactly catalogue.json's {} variant ({}); recorded: {!r}".format(
+                path, role, role, cfg["variants"][role], b.get("regression_assemblies")))
+    if env.get("refused"):
+        raise GateError("the {} player refused to report: {}".format(env["config"], env["refused"]))
+    for mode in P.PLAYER_MODES:
+        if env["modes"][mode] != "done":
+            raise GateError("{} mode of the {} player run did not finish ({}): see its run.log".format(
+                mode, env["config"], env["modes"][mode]))
+    return env
+
+
+def player_pin_problems(cfg, env):
+    """CFE in the players against catalogue.json: the version and the netstandard2.0 DLL's SHA-256."""
+    pin, got = cfg["cfe"], env["cfe"]
+    out = []
+    if got["version"] != pin["version"] or got["content_hash"] != pin["content_hash"]:
+        out.append("the players were set up with CFE {} (content hash {}), but catalogue.json pins {} ({})".format(
+            got["version"], got["content_hash"], pin["version"], pin["content_hash"]))
+    if got["asset"] != PLAYER_CFE_ASSET or got["dll_sha256"] != pin["dll_sha256"].get(PLAYER_CFE_ASSET):
+        out.append("the players' CFE DLL is the {} asset with SHA-256 {}, but catalogue.json pins {} for {}".format(
+            got["asset"], got["dll_sha256"], pin["dll_sha256"].get(PLAYER_CFE_ASSET), PLAYER_CFE_ASSET))
+    return out
+
+
+def player_runtime_problems(env, verify, mixed):
+    """What makes the two players unfit to compare, as players.py runtime_problems checks the regression players: a file
+    whose runtime is not the configuration's, two Unity versions, a development player, an assembly whose optimization
+    the player could not confirm (P-13: every file lists exactly its variant's assembly, the players' measured
+    assemblies, and CFE in CFE's processes, each optimized), a process that did not run frame-sliced as the run did."""
+    config = P.CONFIGS[env["config"]]
+    out, versions = [], set()
+    files = [("verify-{}.json".format(role), verify[role]) for role in ROLES] + [
+        (mixed_name(m["pass"], m["order"], m["variant_order"], m["role"]), m) for m in mixed]
+    for name, data in files:
+        rt = data.get("runtime")
+        P.check_runtime(rt, name)
+        versions.add(rt.get("unity_version"))
+        want = {"player_config": env["config"], "scripting_backend": config["backend"],
+                "configuration": config["configuration"]}
+        if config["il2cpp"]:
+            want["il2cpp_compiler_configuration"] = config["il2cpp"]
+            want["il2cpp_code_generation"] = config["codegen"]
+        for key, value in want.items():
+            if rt.get(key) != value:
+                out.append("{}: {} is {!r}, but the {} configuration is {!r}".format(name, key, rt.get(key), env["config"],
+                                                                                  value))
+        if rt.get("development_build") is not False:
+            out.append("{}: a development player; the measured configuration is a release player".format(name))
+        measured = set(P.MEASURED_ASSEMBLIES) | {"NOPE.Regression." + data["variant"]} | (
+            {CFE_ASSEMBLY} if data["role"] == "cfe" else set())
+        for assembly in sorted(measured - set(rt["assemblies"])):
+            out.append("{}: {} is not listed, so its optimization is not confirmed (P-13)".format(name, assembly))
+        for assembly in sorted(set(rt["assemblies"]) - measured):
+            out.append("{}: {} is listed but the {} process does not measure it".format(name, assembly, data["role"]))
+        for assembly, modes in sorted(rt["assemblies"].items()):
+            if not is_text(modes) or "DisableOptimizations" in modes or "no DebuggableAttribute" in modes:
+                out.append("{}: {} is not known to be optimized ({!r}): P-13".format(name, assembly, modes))
+        if data.get("frame_slice_ops") != env["frame_slice_ops"]:
+            out.append("{}: ran with frame_slice_ops {!r}, the run with {}".format(name, data.get("frame_slice_ops"),
+                                                                              env["frame_slice_ops"]))
+    if len(versions) > 1:
+        out.append("the players ran {} Unity versions: {}".format(len(versions), ", ".join(sorted(map(str, versions)))))
+    return sorted(set(out))
+
+
+def analyse_player(run_dir, cfg):
+    env = read_player_run(run_dir, cfg)
+    defined = {d for b in env["builds"].values() for d in (b.get("variant_defines") or "").split(";") if d}
+    pcfg = player_catalogue(cfg, defined)
+    verify = {role: P.read_player_verify_file(run_dir, "verify-{}.json".format(role), role) for role in ROLES}
+    for role in ROLES:
+        if verify[role]["variant"] != cfg["variants"][role]:
+            raise GateError("verify-{}.json: ran {}, but catalogue.json's {} variant is {}".format(
+                role, verify[role]["variant"], role, cfg["variants"][role]))
+    mixed = read_mixed(run_dir, env, verify)
+    problems = (player_pin_problems(cfg, env) + catalogue_problems(pcfg, verify)
+                + player_runtime_problems(env, verify, mixed) + checksum_problems(pcfg, verify, mixed))
+    if env["quick"]:
+        problems.append("the run used --quick settings, which are for trying the pipeline, not for numbers")
+    head = {"schema": 1, "suite": "head-to-head", "runtime": "player", "config": env["config"]}
+    if problems:
+        return dict(head, problems=problems, warnings=[], environment=env)
+    verify_rows = {role: {r["id"]: r for r in verify[role]["rows"]} for role in ROLES}
+    families = []
+    for f in pcfg["families"]:
+        rows, stats = [], {}
+        for r in f["rows"]:
+            row = {k: r[k] for k in ("id", "library", "backend", "lambdas", "label", "variants")}
+            row["alloc"] = {role: P.allocation(verify_rows[role][r["id"]]) for role in r["variants"]}
+            row["mixed"] = {role: mixed_stats(mixed, role, r["id"]) for role in r["variants"]}
+            for role in r["variants"]:
+                stats[(role, r["id"])] = row["mixed"][role]
+            rows.append(row)
+        for row, r in zip(rows, f["rows"]):
+            if r["library"] != "hand":
+                row["hand"] = hand_of(f, r)
+                row["vs_hand"] = {"mixed": ratio(stats[(r["library"], r["id"])], stats[(r["library"], row["hand"])])}
+        comps = []
+        for c in comparisons(f):
+            comps.append(dict(c, mixed=versus(stats[("nope", c["nope"])], stats[("cfe", c["cfe"])],
+                                              {h: (stats[("nope", h)], stats[("cfe", h)]) for h in c["controls"]})))
+        families.append({"id": f["id"], "kind": f["kind"], "title": f["title"], "flow": f["flow"],
+                         "outcomes": f["outcomes"], "note": f.get("note"), "rows": rows, "comparisons": comps})
+    rt = verify["nope"]["runtime"]
+    b = env["builds"]["nope"]
+    return dict(head, problems=[], warnings=[], environment={
+        "date": env["date"],
+        "event": env.get("event"),
+        "machine": env["machine"],
+        "runtime": {k: rt.get(k) for k in ("description", "framework", "os", "arch", "cpu", "processors", "gc",
+                                           "unity_version", "scripting_backend", "configuration",
+                                           "il2cpp_compiler_configuration", "il2cpp_code_generation",
+                                           "managed_stripping")},
+        "target": b.get("target"),
+        "frame_slice_ops": env["frame_slice_ops"],
+        "commit": env["commit"],
+        "head": env.get("head"),
+        "describe": env.get("describe"),
+        "changes": env.get("changes"),
+        "nope_version": env["nope_version"],
+        "nope_source": verify["nope"]["source"],
+        "cfe": env["cfe"],
+        "unity_packages": env["unity_packages"],
+        "left_out": [r["id"] for f in cfg["families"] for r in f["rows"] if r.get("define") and r["define"] not in defined],
+        "passes": env["passes"],
+        "mixed_settings": {k: mixed[0].get(k) for k in ("warmup_ms", "pause_ms", "rounds", "round_ms")},
+        "github": env.get("github") or {},
+        "durations_s": env.get("durations_s"),
+    }, families=families, calibration={role: mixed_stats(mixed, role, CALIBRATION) for role in ROLES})
+
+
+def player_markdown(tables, heading="##"):
+    """One player run's tables: NOPE's time over CFE's, then every family's rows with their heap growth."""
+    e = tables["environment"]
+    if tables.get("problems"):
+        return "{} Head-to-head, Unity player ({})\n\nNot publishable:\n\n{}\n".format(
+            heading, tables["config"], "\n".join("- " + p for p in tables["problems"]))
+    rt = e["runtime"]
+    backend = rt["scripting_backend"]
+    if backend == "IL2CPP":
+        backend += " ({}, {}, stripping {})".format(rt["il2cpp_compiler_configuration"], rt["il2cpp_code_generation"],
+                                                    rt["managed_stripping"])
+    lines = ["{} Unity {} {} player ({})".format(heading, rt["unity_version"], backend, tables["config"]), ""]
+    lines.append("{}; {} {}, {}; {}. Frame-sliced: at most {} operations per frame, the player loop running between "
+                 "slices. CFE {}, its {} asset (SHA-256 {}, as catalogue.json pins); {}. {} pass(es), {} mixed processes."
+                 .format(run_link(tables), rt["cpu"], rt["arch"], e["machine"]["host"], rt["os"], e["frame_slice_ops"],
+                         e["cfe"]["version"], e["cfe"]["asset"], e["cfe"]["dll_sha256"][:12],
+                         ", ".join("{} {}".format(k, v) for k, v in e["unity_packages"].items()), e["passes"],
+                         8 * e["passes"]))
+    if e["left_out"]:
+        lines += ["", "Not in the players: {} (CFE's ValueTask API is in its net8.0 asset only).".format(
+            ", ".join(e["left_out"]))]
+    lines += ["", "{}# NOPE's time over CFE's".format(heading), "",
+              "| Family | NOPE row | CFE row | Shared-process mixed |", "|---|---|---|---|"]
+    labels = {r["id"]: r["label"] for f in tables["families"] for r in f["rows"]}
+    for f in tables["families"]:
+        for c in f["comparisons"]:
+            lines.append("| {} | {} | {} | {} |".format(f["id"], labels[c["nope"]], labels[c["cfe"]], fmt_ratio(c["mixed"])))
+    lines.append("")
+    for f in tables["families"]:
+        lines += ["{}# {}: {}".format(heading, f["id"], f["title"]), "", f["flow"][0].upper() + f["flow"][1:] + "."]
+        lines += ["", "| Row | Process | Heap growth | Mixed ns/op | × hand |", "|---|---|---|---|---|"]
+        for r in f["rows"]:
+            for role in r["variants"]:
+                lines.append("| {} | {} | {} | {} | {} |".format(
+                    r["label"], role, P.alloc_text(r["alloc"][role]), fmt_stats(r["mixed"][role]),
+                    fmt_ratio(r["vs_hand"]["mixed"]) if r.get("vs_hand") else "the floor"))
+        lines.append("")
+    cal = tables["calibration"]
+    lines += ["Calibration (the harness's xorshift loop, no library code, in every mixed process): {} ns per step in "
+              "the nope processes, {} ns in the cfe processes.".format(
+                  fmt_ns(cal["nope"]["median_ns"]), fmt_ns(cal["cfe"]["median_ns"])), ""]
+    return "\n".join(lines)
+
+
+def players_report(args):
+    cfg = load_catalogue()
+    tables = analyse_player(args.run, cfg)
+    if args.tables:
+        os.makedirs(os.path.dirname(os.path.abspath(args.tables)), exist_ok=True)
+        with open(args.tables, "w", encoding="utf-8") as fh:
+            dump(tables, fh)
+    text = player_markdown(tables)
+    for path in (args.markdown, args.summary):
+        if path:
+            with open(path, "a" if path == args.summary else "w", encoding="utf-8") as fh:
+                fh.write(text + "\n")
+    if tables.get("problems"):
+        for p in tables["problems"]:
+            print("::error title=Head-to-head players::" + p.splitlines()[0])
+        print("\n".join(tables["problems"]), file=sys.stderr)
+        return 1
+    print(text)
+    return 0
+
+
 # ---------------------------------------------------------------------------------------------------- main
 
 def main(argv=None):
@@ -1792,10 +2302,28 @@ def main(argv=None):
     pg.add_argument("--check", action="store_true")
     sub.add_parser("cfe-latest")
     sub.add_parser("cfe-pin")
+    ps = sub.add_parser("players-setup")
+    ps.add_argument("--project", default=PLAYER_PROJECT)
+    ps.add_argument("--unity-version", default=P.UNITY_VERSION, help="ProjectSettings/ProjectVersion.txt")
+    pr = sub.add_parser("players-run")
+    pr.add_argument("--config", required=True, choices=PLAYER_CONFIGS)
+    pr.add_argument("--project", default=PLAYER_PROJECT)
+    pr.add_argument("--builds", required=True, help="the folder that holds one folder per variant (players.py build)")
+    pr.add_argument("--out", required=True)
+    pr.add_argument("--passes", type=int, default=3)
+    pr.add_argument("--frames", type=int, default=PLAYER_FRAMES, help="operations per frame (frame-sliced mode)")
+    pr.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
+    pr.add_argument("--launcher", help="a command prefix that runs each player")
+    pp = sub.add_parser("players-report")
+    pp.add_argument("run")
+    pp.add_argument("--tables")
+    pp.add_argument("--markdown")
+    pp.add_argument("--summary")
     args = p.parse_args(argv)
     try:
         return {"run": run, "report": report, "compare": compare, "publish": publish, "page": page,
-                "cfe-latest": cfe_latest, "cfe-pin": cfe_pin}[args.command](args)
+                "cfe-latest": cfe_latest, "cfe-pin": cfe_pin, "players-setup": players_setup,
+                "players-run": players_run, "players-report": players_report}[args.command](args)
     except GateError as e:
         print("::error title=Head-to-head::" + str(e).splitlines()[0])
         print(str(e), file=sys.stderr)

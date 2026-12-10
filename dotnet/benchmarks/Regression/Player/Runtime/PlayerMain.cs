@@ -7,6 +7,8 @@
 //   <player> -batchmode -nographics -logFile <log> -regressionMode mixed  -regressionRole <role> -regressionOut <file>
 //            -regressionOrder catalogue|reversed -regressionVariantOrder <order> -regressionPass <n> [-regressionQuick]
 //            [-regressionScenarios IDS | -regressionExcept IDS]
+//   either one also takes [-regressionFrames <operations per frame>]: the frame-sliced mode (FrameSliced.cs, #202),
+//   in which the player loop runs between slices of work, as in a game; without it every pass runs in one frame.
 //
 // -regressionScenarios runs only the scenarios IDS names, -regressionExcept all but those (a comma-separated list of ids
 // the variant has; Harness/CaseSelection.cs, which the CoreCLR host's --scenarios and --except use too). tools/players.py
@@ -20,7 +22,10 @@
 //
 // Before anything is measured the player refuses to report (exit 3, a file of mode "refused") when what it runs is
 // not what the build says, or when the code under test was compiled without optimization (P-13: a Unity 7 player
-// built from a batch-mode Editor without -releaseCodeOptimization ran these scenarios 3-19x slower).
+// built from a batch-mode Editor without -releaseCodeOptimization ran these scenarios 3-19x slower). The code under
+// test is the variant, the harness, this assembly, UniTask, and every assembly the variant names in an
+// [assembly: AssemblyMetadata("NopeMeasuredAssembly", name)] (#86: a library the variant runs, such as
+// CSharpFunctionalExtensions); the regression suite's variants name none.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -39,6 +44,15 @@ namespace NOPE.Regression.Player
         public const string ScenariosOption = "-regressionScenarios";
 
         public const string ExceptOption = "-regressionExcept";
+
+        /// <summary>The frame-sliced mode: at most this many operations per frame (FrameSliced.cs).</summary>
+        public const string FramesOption = "-regressionFrames";
+
+        /// <summary>The key of the variant's AssemblyMetadata that names another assembly it measures.</summary>
+        public const string MeasuredAssemblyKey = "NopeMeasuredAssembly";
+
+        /// <summary>Run's code for a frame-sliced pass, which quits the player itself when its last frame is done.</summary>
+        private const int Deferred = int.MinValue;
 
         /// <summary>The assembly that holds UniTask, whose code A1 to A4 run.</summary>
         private const string UniTaskAssembly = "UniTask";
@@ -63,7 +77,7 @@ namespace NOPE.Regression.Player
                 code = 1;
             }
 
-            Application.Quit(code);
+            if (code != Deferred) Application.Quit(code);
         }
 
         private static int Run(string mode, string[] args)
@@ -92,6 +106,16 @@ namespace NOPE.Regression.Player
             var uniTask = Find(UniTaskAssembly);
             if (uniTask == null) refusals.Add("the player has no " + UniTaskAssembly + " assembly (A1 to A4 run its code)");
             else measured.Add(uniTask);
+            if (variantAssembly != null)
+            {
+                foreach (var name in MeasuredByVariant(variantAssembly))
+                {
+                    var other = Load(name, out var why);
+                    if (other == null) refusals.Add("the variant " + variantName + " measures " + name + ", which this player cannot load: " + why);
+                    else measured.Add(other);
+                }
+            }
+
             foreach (var assembly in measured)
             {
                 var why = RawResult.Unoptimized(assembly);
@@ -118,16 +142,75 @@ namespace NOPE.Regression.Player
                 return ExitRefused;
             }
 
+            var frames = Frames(args);
             switch (mode)
             {
                 case "verify":
-                    Save(output, Verify(variant, role, Selection(variant, args), Runtime));
+                    var selected = Selection(variant, args);
+                    if (frames > 0)
+                    {
+                        var verified = new FrameSliced.VerifyResult();
+                        FrameSliced.Start(FrameSliced.Verify(variant, role, selected, Runtime, frames, AllocOps,
+                            AllocOpsExceptional, verified), () => verified.Text, text => Save(output, text));
+                        return Deferred;
+                    }
+
+                    Save(output, Verify(variant, role, selected, Runtime));
                     return 0;
+                case "mixed" when frames > 0:
+                    var cases = MixedCases(variant, args);
+                    var settings = Settings(args);
+                    var timed = new FrameSliced.MixedResult();
+                    FrameSliced.Start(FrameSliced.Mixed(cases, settings, frames, timed),
+                        () => MixedText(variant, role, args, Runtime, settings, timed.Timings, frames),
+                        text => Save(output, text));
+                    return Deferred;
                 case "mixed":
                     Save(output, Mixed(variant, role, args, Runtime));
                     return 0;
                 default:
                     throw new InvalidOperationException("-regressionMode is verify or mixed, not " + mode);
+            }
+        }
+
+        /// <summary>The operations per frame of -regressionFrames, or 0 when the option is not given.</summary>
+        private static int Frames(string[] args)
+        {
+            var text = Arg(args, FramesOption);
+            if (text == null) return 0;
+            if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var ops) || ops < 1)
+            {
+                throw new InvalidOperationException(FramesOption + " takes a number of operations per frame (1 or more), not " + text);
+            }
+
+            return ops;
+        }
+
+        /// <summary>The assemblies the variant names in its AssemblyMetadata(NopeMeasuredAssembly, name).</summary>
+        private static List<string> MeasuredByVariant(Assembly variantAssembly)
+        {
+            var names = new List<string>();
+            foreach (var m in variantAssembly.GetCustomAttributes<AssemblyMetadataAttribute>())
+            {
+                if (m.Key == MeasuredAssemblyKey && !string.IsNullOrEmpty(m.Value) && !names.Contains(m.Value)) names.Add(m.Value);
+            }
+
+            return names;
+        }
+
+        private static Assembly Load(string name, out string why)
+        {
+            why = null;
+            var loaded = Find(name);
+            if (loaded != null) return loaded;
+            try
+            {
+                return Assembly.Load(new AssemblyName(name));
+            }
+            catch (Exception e)
+            {
+                why = e.Message;
+                return null;
             }
         }
 
@@ -216,6 +299,15 @@ namespace NOPE.Regression.Player
 
         private static string Mixed(Variant variant, string role, string[] args, Action<JsonWriter> runtime)
         {
+            var cases = MixedCases(variant, args);
+            var settings = Settings(args);
+            var timings = MixedRunner.Run(cases, settings);
+            return MixedText(variant, role, args, runtime, settings, timings, 0);
+        }
+
+        /// <summary>The timed cases of a mixed process in the run's order (exceptional scenarios have no time, B-1).</summary>
+        private static List<ScenarioCase> MixedCases(Variant variant, string[] args)
+        {
             var order = Required(args, "-regressionOrder");
             var cases = new List<ScenarioCase>();
             foreach (var c in Selection(variant, args))
@@ -225,7 +317,11 @@ namespace NOPE.Regression.Player
 
             if (order == "reversed") cases.Reverse();
             else if (order != "catalogue") throw new InvalidOperationException("-regressionOrder is catalogue or reversed, not " + order);
+            return cases;
+        }
 
+        private static MixedSettings Settings(string[] args)
+        {
             var settings = new MixedSettings();
             if (Array.IndexOf(args, "-regressionQuick") >= 0)
             {
@@ -234,14 +330,21 @@ namespace NOPE.Regression.Player
                 settings.RoundTargetMs = 4;
             }
 
-            var timings = MixedRunner.Run(cases, settings);
-            variant.RequireAlone();
+            return settings;
+        }
 
+        /// <summary>The mixed file; frames: the operations per frame of a frame-sliced process, 0 for the tight loop.</summary>
+        private static string MixedText(Variant variant, string role, string[] args, Action<JsonWriter> runtime,
+            MixedSettings settings, List<Timing> timings, int frames)
+        {
+            variant.RequireAlone();
+            var order = Required(args, "-regressionOrder");
             var pass = int.Parse(Arg(args, "-regressionPass") ?? "1", CultureInfo.InvariantCulture);
             var w = RawResult.Begin("mixed", runtime);
             RawResult.Describe(w, role, variant);
             RawResult.Mixed(w, order, Arg(args, "-regressionVariantOrder") ?? "", pass, settings, timings);
-            Console.WriteLine(role + " " + order + ": " + timings.Count + " cases measured");
+            if (frames > 0) w.Value("frame_slice_ops", frames);
+            Console.WriteLine(role + " " + order + ": " + timings.Count + " cases measured" + (frames > 0 ? " (frame-sliced)" : ""));
             return RawResult.End(w);
         }
 
