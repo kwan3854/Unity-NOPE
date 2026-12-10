@@ -27,15 +27,15 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, TNew> selector,
             Func<Exception, E> errorHandler)
         {
-            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
 
             try
             {
-                return Result<TNew, E>.Success(selector(result.Value));
+                return new Result<TNew, E>(selector(result._value), true, default);
             }
             catch (Exception ex)
             {
-                return Result<TNew, E>.Failure(errorHandler(ex));
+                return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
 
@@ -50,14 +50,14 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, UniTask<TNew>> asyncSelector,
             Func<Exception, E> errorHandler)
         {
-            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
 
             UniTask<TNew> task;
             try
             {
-                task = asyncSelector(result.Value);
+                task = asyncSelector(result._value);
                 var awaiter = task.GetAwaiter();
-                if (awaiter.IsCompleted) return Result<TNew, E>.Success(awaiter.GetResult());
+                if (awaiter.IsCompleted) return new Result<TNew, E>(awaiter.GetResult(), true, default);
             }
             catch (Exception ex)
             {
@@ -66,11 +66,11 @@ namespace NOPE.Runtime.Core.Result
 
             try
             {
-                return Result<TNew, E>.Success(await task);
+                return new Result<TNew, E>(await task, true, default);
             }
             catch (Exception ex)
             {
-                return Result<TNew, E>.Failure(errorHandler(ex));
+                return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
 
@@ -85,15 +85,15 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             var result = await asyncResult;
-            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
 
             try
             {
-                return Result<TNew, E>.Success(selector(result.Value));
+                return new Result<TNew, E>(selector(result._value), true, default);
             }
             catch (Exception ex)
             {
-                return Result<TNew, E>.Failure(errorHandler(ex));
+                return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
 
@@ -108,14 +108,14 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             var result = await asyncResult;
-            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
 
             UniTask<TNew> task;
             try
             {
-                task = asyncSelector(result.Value);
+                task = asyncSelector(result._value);
                 var awaiter = task.GetAwaiter();
-                if (awaiter.IsCompleted) return Result<TNew, E>.Success(awaiter.GetResult());
+                if (awaiter.IsCompleted) return new Result<TNew, E>(awaiter.GetResult(), true, default);
             }
             catch (Exception ex)
             {
@@ -124,11 +124,11 @@ namespace NOPE.Runtime.Core.Result
 
             try
             {
-                return Result<TNew, E>.Success(await task);
+                return new Result<TNew, E>(await task, true, default);
             }
             catch (Exception ex)
             {
-                return Result<TNew, E>.Failure(errorHandler(ex));
+                return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
 
@@ -155,7 +155,7 @@ namespace NOPE.Runtime.Core.Result
 
             try
             {
-                return Result<TNew, E>.Failure(errorHandler(exception));
+                return new Result<TNew, E>(default, false, errorHandler(exception));
             }
             catch (Exception handlerException)
             {
@@ -175,15 +175,15 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, Awaitable<TNew>> asyncSelector,
             Func<Exception, E> errorHandler)
         {
-            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
 
             try
             {
-                return Result<TNew, E>.Success(await AwaitWhereStarted(asyncSelector, result.Value));
+                return new Result<TNew, E>(await AwaitWhereStarted(asyncSelector, result._value), true, default);
             }
             catch (Exception ex)
             {
-                return Result<TNew, E>.Failure(errorHandler(ex));
+                return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
 
@@ -198,15 +198,15 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             var result = await asyncResult;
-            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
 
             try
             {
-                return Result<TNew, E>.Success(selector(result.Value));
+                return new Result<TNew, E>(selector(result._value), true, default);
             }
             catch (Exception ex)
             {
-                return Result<TNew, E>.Failure(errorHandler(ex));
+                return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
 
@@ -221,15 +221,15 @@ namespace NOPE.Runtime.Core.Result
             Func<Exception, E> errorHandler)
         {
             var result = await asyncResult;
-            if (!result.IsSuccess) return Result<TNew, E>.Failure(result.Error);
+            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
 
             try
             {
-                return Result<TNew, E>.Success(await AwaitWhereStarted(asyncSelector, result.Value));
+                return new Result<TNew, E>(await AwaitWhereStarted(asyncSelector, result._value), true, default);
             }
             catch (Exception ex)
             {
-                return Result<TNew, E>.Failure(errorHandler(ex));
+                return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
 
