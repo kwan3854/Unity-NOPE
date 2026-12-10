@@ -198,6 +198,8 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   - Rows that allocate read 20 to 55% slower than in one frame, at either slice size. In one frame IL2CPP's incremental
     collector never gets to run (the heap grows instead); between slices it does, and the timed slices probably pay
     for its marking while it runs. Not isolated yet. Neither mode times the collector's own work between frames.
+  - A Linux player that runs frames needs an X display, even with `-nographics`: without one both players crashed
+    in their first frame (SIGSEGV, run 48651046428). The job runs them under `xvfb-run` (`players-run --launcher`).
 - **The report.** `players-report` checks P-13 again from every raw file (each lists exactly the variant, the harness,
   the player, UniTask, and CFE in the cfe player, each optimized), the configuration and Unity version of every file,
   that every process ran frame-sliced as the run did, the pinned CFE, the catalogue (`catalogue.json`'s, less the rows
