@@ -112,16 +112,16 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.UniTask,
                 Member("ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Done(Ok.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(440).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Done(Err.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(128).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Done(Ok.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(248)
+                    .Zero("failure", () => Keep(Done(Err.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(88)
                     .NotMeasured("the selector throws", Throws),
                 Member("ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Done(Completed(Ok).MapSafe(x => x + 1, e => e.Message)))).OnDouble(280).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Done(Completed(Err).MapSafe(x => x + 1, e => e.Message)))).OnDouble(216).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Done(Completed(Ok).MapSafe(x => x + 1, e => e.Message)))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).MapSafe(x => x + 1, e => e.Message)))).OnDouble(176)
                     .NotMeasured("the selector throws", Throws),
                 Member("ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Done(Completed(Ok).MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(528).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Done(Completed(Err).MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(216).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Done(Completed(Ok).MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(336)
+                    .Zero("failure", () => Keep(Done(Completed(Err).MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(176)
                     .NotMeasured("the selector throws", Throws));
         }
 
@@ -160,16 +160,16 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.UniTask,
                 Member("ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Done(Ok.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(560).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Done(Err.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(128).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Done(Ok.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(264)
+                    .Zero("failure", () => Keep(Done(Err.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(88)
                     .NotMeasured("the binder throws", Throws),
                 Member("ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Done(Completed(Ok).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))).OnDouble(280).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Done(Completed(Err).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))).OnDouble(216).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Done(Completed(Ok).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))).OnDouble(176)
                     .NotMeasured("the binder throws", Throws),
                 Member("ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Done(Completed(Ok).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(648).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Done(Completed(Err).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(216).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Done(Completed(Ok).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(352)
+                    .Zero("failure", () => Keep(Done(Completed(Err).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(176)
                     .NotMeasured("the binder throws", Throws));
         }
 

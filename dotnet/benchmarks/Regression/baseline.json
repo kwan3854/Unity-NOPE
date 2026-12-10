@@ -24,7 +24,9 @@
     "X1": {"kind": "exceptional", "ops": 100, "zero_allocation": false}
   },
   "allocation_ceilings": [
-    {"scenario": "S6.params", "against": "v1.6.0", "bytes_per_op": 139.344, "issue": 100}
+    {"scenario": "S5", "against": "v1.6.0", "bytes_per_op": 0, "issue": 99},
+    {"scenario": "S6.params", "against": "v1.6.0", "bytes_per_op": 139.344, "issue": 100},
+    {"scenario": "A4", "against": "v1.6.0", "bytes_per_op": 0, "issue": 99}
   ],
   "allocation_increases": [],
   "declared": []

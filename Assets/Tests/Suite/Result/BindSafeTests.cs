@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
 #endif
@@ -314,6 +315,224 @@ namespace NOPE.Tests.Suite.Results
             Expect.Equal(UniTaskProbe.Observe(() => Completed(Err).BindSafe(binder, typeName)).Outcome, offPath, "BindSafe(UniTask<Result>, binder), failure");
             Expect.Equal(UniTaskProbe.Observe(() => Completed(Err).BindSafe(asyncBinder, typeName)).Outcome, offPath, "BindSafe(UniTask<Result>, async binder), failure");
         }
+
+        // ---- UniTask: every exception path of every overload, pinned before #99 removed the async lambda ------
+
+        /// <summary>
+        /// Every way through the three UniTask overloads in which the binder fails with <paramref name="thrown"/>: a value receiver
+        /// with an async binder (3 cases), a completed or pending receiver task with a synchronous binder (2), and with an
+        /// async binder (6). Each call creates its own sources.
+        /// </summary>
+        private static List<SafeCase<UniTask<Result<int, string>>>> UniTaskCases(Exception thrown)
+        {
+            var cases = new List<SafeCase<UniTask<Result<int, string>>>>();
+            Func<int, Result<int, string>> throws = x => throw thrown;
+            var asyncFailures = new[] { CallbackFailure.ThrowsBeforeItsTask, CallbackFailure.CompletedTaskFails, CallbackFailure.PendingTaskFails };
+
+            foreach (var failure in asyncFailures)
+            {
+                var binder = FailingBinder_UniTask(failure, thrown, out var releaseBinder);
+                cases.Add(new SafeCase<UniTask<Result<int, string>>>(
+                    "BindSafe(Result, async binder " + FailureText(failure) + ")", false, failure, h => Ok.BindSafe(binder, h), releaseBinder));
+            }
+
+            cases.Add(new SafeCase<UniTask<Result<int, string>>>(
+                "BindSafe(completed UniTask<Result>, binder that throws)", false, CallbackFailure.Throws, h => Completed(Ok).BindSafe(throws, h), null));
+            var receiver = new ManualUniTask<Result<int, string>>();
+            cases.Add(new SafeCase<UniTask<Result<int, string>>>(
+                "BindSafe(pending UniTask<Result>, binder that throws)", true, CallbackFailure.Throws, h => receiver.Task.BindSafe(throws, h), () => receiver.SetResult(Ok)));
+
+            foreach (var failure in asyncFailures)
+            {
+                var completedBinder = FailingBinder_UniTask(failure, thrown, out var releaseCompleted);
+                cases.Add(new SafeCase<UniTask<Result<int, string>>>(
+                    "BindSafe(completed UniTask<Result>, async binder " + FailureText(failure) + ")", false, failure,
+                    h => Completed(Ok).BindSafe(completedBinder, h), releaseCompleted));
+
+                var pendingReceiver = new ManualUniTask<Result<int, string>>();
+                var pendingBinder = FailingBinder_UniTask(failure, thrown, out var releasePending);
+                cases.Add(new SafeCase<UniTask<Result<int, string>>>(
+                    "BindSafe(pending UniTask<Result>, async binder " + FailureText(failure) + ")", true, failure,
+                    h => pendingReceiver.Task.BindSafe(pendingBinder, h),
+                    () =>
+                    {
+                        pendingReceiver.SetResult(Ok);
+                        if (releasePending != null) releasePending();
+                    }));
+            }
+
+            return cases;
+        }
+
+        /// <summary>An async binder that fails with <paramref name="thrown"/> in the given way; <paramref name="release"/> fails its pending task.</summary>
+        private static Func<int, UniTask<Result<int, string>>> FailingBinder_UniTask(CallbackFailure failure, Exception thrown, out Action release)
+        {
+            release = null;
+            if (failure == CallbackFailure.ThrowsBeforeItsTask) return x => throw thrown;
+            if (failure == CallbackFailure.CompletedTaskFails) return x => ManualUniTask<Result<int, string>>.Faulted(thrown);
+
+            var task = new ManualUniTask<Result<int, string>>();
+            release = () => task.SetException(thrown);
+            return x => task.Task;
+        }
+
+        [Test]
+        public void BindSafe_UniTask_Safe_TheHandlerReceivesTheThrownInstance_InEveryOverloadAndInputState_Issue99()
+        {
+            var boom = new InvalidOperationException("boom");
+
+            foreach (var c in UniTaskCases(boom))
+            {
+                Assert.That(UniTaskRules.SeenByTheHandler(c.Name, c.Call, c.Release), Is.SameAs(boom), c.Name);
+            }
+        }
+
+        [Test]
+        public void BindSafe_UniTask_X7_WhatTheHandlerReceivesForACancellation_InEveryOverloadAndInputState_Issue78()
+        {
+            // A cancellation that ends the async binder's part of the call before anything was pending reaches the handler as a
+            // new instance with the same token (X7, #78): one the binder throws before it returns its task, and one carried by a
+            // task that had already failed when the binder returned it. A synchronous binder, and a task that was pending when
+            // it was awaited: the thrown instance.
+            var thrown = UniTaskRules.Cancellation("BindSafe X7 matrix token");
+
+            foreach (var c in UniTaskCases(thrown))
+            {
+                var seen = UniTaskRules.SeenByTheHandler(c.Name, c.Call, c.Release);
+                if (c.CallbackIsAsync && !c.CallbackPending) UniTaskRules.IsANewInstanceWithTheSameToken(seen, thrown, c.Name);
+                else Assert.That(seen, Is.SameAs(thrown), c.Name + ": expected the thrown instance (X7, #78)");
+            }
+        }
+
+        [Test]
+        public void BindSafe_UniTask_Safe_AHandlerThatThrows_FaultsTheTaskWithItsInstance_InEveryOverloadAndInputState_Issue99()
+        {
+            var handlerBoom = new ArgumentException("handler");
+
+            foreach (var c in UniTaskCases(new InvalidOperationException("binder")))
+            {
+                Expect.Equal(UniTaskRules.WithAThrowingHandler(c.Name, c.Call, handlerBoom, c.Release), Outcome<Result<int, string>>.Faulted(handlerBoom), c.Name);
+            }
+        }
+
+        [Test]
+        public void BindSafe_UniTask_X7_AHandlerThatThrowsACancellation_CancelsTheTask_InEveryOverloadAndInputState_Issue78()
+        {
+            // The handler's cancellation leaves the method that called the handler. When that method had not suspended, UniTask
+            // replaces the instance (X7, #78). Before #99 that method is Result.Of for an async binder, so the receiver task
+            // does not count: only whether the binder's task was pending.
+            var thrownByTheHandler = UniTaskRules.Cancellation("BindSafe X7 handler token");
+
+            foreach (var c in UniTaskCases(new InvalidOperationException("binder")))
+            {
+                var outcome = UniTaskRules.WithAThrowingHandler(c.Name, c.Call, thrownByTheHandler, c.Release);
+
+                Expect.Equal(outcome, Outcome<Result<int, string>>.Canceled(thrownByTheHandler.CancellationToken), c.Name);
+                var suspended = c.CallbackIsAsync ? c.CallbackPending : c.ReceiverPending;
+                if (suspended) Assert.That(outcome.Exception, Is.SameAs(thrownByTheHandler), c.Name + ": expected the thrown instance (X7, #78)");
+                else UniTaskRules.IsANewInstanceWithTheSameToken(outcome.Exception, thrownByTheHandler, c.Name);
+            }
+        }
+
+        [Test]
+        public void BindSafe_UniTask_S3_AFailedReceiver_RunsNeitherCallback_AndKeepsItsError_InEveryOverloadAndInputState_Issue99()
+        {
+            foreach (var receiver in new[] { Err, default(Result<int, string>) })
+            {
+                var trace = new Trace();
+                Func<int, Result<int, string>> binder = x =>
+                {
+                    trace.Add("binder", x);
+                    return Result<int, string>.Success(x);
+                };
+                Func<int, UniTask<Result<int, string>>> asyncBinder = x =>
+                {
+                    trace.Add("async binder", x);
+                    return ManualUniTask<Result<int, string>>.Completed(Result<int, string>.Success(x));
+                };
+                Func<Exception, string> handler = e =>
+                {
+                    trace.Add("handler", e);
+                    return Handled;
+                };
+                var expected = Outcome<Result<int, string>>.OfValue(Result<int, string>.Failure(receiver.Error));
+                var text = ", receiver " + Describe.Value(receiver);
+                var pending = new ManualUniTask<Result<int, string>>();
+                var pending2 = new ManualUniTask<Result<int, string>>();
+
+                Expect.Equal(UniTaskProbe.Observe(() => receiver.BindSafe(asyncBinder, handler)).Outcome, expected, "BindSafe(Result, async binder)" + text);
+                Expect.Equal(UniTaskProbe.Observe(() => Completed(receiver).BindSafe(binder, handler)).Outcome, expected, "BindSafe(completed UniTask<Result>, binder)" + text);
+                Expect.Equal(UniTaskProbe.Observe(() => Completed(receiver).BindSafe(asyncBinder, handler)).Outcome, expected, "BindSafe(completed UniTask<Result>, async binder)" + text);
+
+                var probe = UniTaskProbe.Observe(() => pending.Task.BindSafe(binder, handler));
+                pending.SetResult(receiver);
+                Expect.Equal(probe.Outcome, expected, "BindSafe(pending UniTask<Result>, binder)" + text);
+
+                var probe2 = UniTaskProbe.Observe(() => pending2.Task.BindSafe(asyncBinder, handler));
+                pending2.SetResult(receiver);
+                Expect.Equal(probe2.Outcome, expected, "BindSafe(pending UniTask<Result>, async binder)" + text);
+
+                Assert.That(trace.Count, Is.EqualTo(0), "a callback ran off-path" + text + ": " + trace);
+            }
+        }
+
+        [Test]
+        public void BindSafe_UniTask_Safe_AFailureFromTheBinder_IsReturnedAsItIs_InEveryOverloadAndInputState_Issue99()
+        {
+            // The error is a string of its own, so "as it is" can be checked by reference: nothing wraps or rebuilds it.
+            var error = new string('b', 3);
+            var fromBinder = Result<int, string>.Failure(error);
+            var trace = new Trace();
+            Func<int, Result<int, string>> binder = x =>
+            {
+                trace.Add("binder", x);
+                return fromBinder;
+            };
+            Func<int, UniTask<Result<int, string>>> completedBinder = x =>
+            {
+                trace.Add("binder", x);
+                return ManualUniTask<Result<int, string>>.Completed(fromBinder);
+            };
+            Func<Exception, string> handler = e =>
+            {
+                trace.Add("handler", e);
+                return Handled;
+            };
+
+            void Returned(string overload, Func<UniTask<Result<int, string>>> call, params Action[] release)
+            {
+                var probe = UniTaskProbe.Observe(call);
+                foreach (var step in release)
+                {
+                    Assert.That(probe.IsPending, Is.True, overload + ": completed before its pending input");
+                    step();
+                }
+
+                Expect.Equal(probe.Outcome, Outcome<Result<int, string>>.OfValue(fromBinder), overload);
+                Assert.That(probe.Outcome.Value.Error, Is.SameAs(error), overload + ": the binder's error was replaced");
+            }
+
+            var t1 = new ManualUniTask<Result<int, string>>();
+            Returned("BindSafe(Result, async binder whose completed task returns a failure)", () => Ok.BindSafe(completedBinder, handler));
+            Returned("BindSafe(Result, async binder whose pending task returns a failure)", () => Ok.BindSafe(x => t1.Task, handler), () => t1.SetResult(fromBinder));
+
+            Returned("BindSafe(completed UniTask<Result>, binder that returns a failure)", () => Completed(Ok).BindSafe(binder, handler));
+            Returned("BindSafe(completed UniTask<Result>, async binder whose completed task returns a failure)", () => Completed(Ok).BindSafe(completedBinder, handler));
+            var t2 = new ManualUniTask<Result<int, string>>();
+            Returned("BindSafe(completed UniTask<Result>, async binder whose pending task returns a failure)", () => Completed(Ok).BindSafe(x => t2.Task, handler), () => t2.SetResult(fromBinder));
+
+            var r1 = new ManualUniTask<Result<int, string>>();
+            Returned("BindSafe(pending UniTask<Result>, binder that returns a failure)", () => r1.Task.BindSafe(binder, handler), () => r1.SetResult(Ok));
+            var r2 = new ManualUniTask<Result<int, string>>();
+            Returned("BindSafe(pending UniTask<Result>, async binder whose completed task returns a failure)", () => r2.Task.BindSafe(completedBinder, handler), () => r2.SetResult(Ok));
+            var r3 = new ManualUniTask<Result<int, string>>();
+            var t3 = new ManualUniTask<Result<int, string>>();
+            Returned("BindSafe(pending UniTask<Result>, async binder whose pending task returns a failure)", () => r3.Task.BindSafe(x => t3.Task, handler),
+                () => r3.SetResult(Ok), () => t3.SetResult(fromBinder));
+
+            Assert.That(trace.CountOf("handler"), Is.EqualTo(0), "the handler ran: " + trace);
+            Assert.That(trace.CountOf("binder"), Is.EqualTo(5), "invocations of the binders that trace: " + trace);
+        }
 #endif
 
 #if NOPE_AWAITABLE
@@ -464,6 +683,215 @@ namespace NOPE.Tests.Suite.Results
             Expect.Equal(AwaitableProbe.Observe(() => Err.BindSafe(asyncBinder, typeName)).Outcome, offPath, "BindSafe(Result, async binder), failure");
             Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Err).BindSafe(binder, typeName)).Outcome, offPath, "BindSafe(Awaitable<Result>, binder), failure");
             Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Err).BindSafe(asyncBinder, typeName)).Outcome, offPath, "BindSafe(Awaitable<Result>, async binder), failure");
+        }
+
+        // ---- Awaitable: every exception path of every overload, pinned before #99 removed the async lambda ------
+
+        /// <summary>
+        /// Every way through the three Awaitable overloads in which the binder fails with <paramref name="thrown"/>: a value receiver
+        /// with an async binder (3 cases), a completed or pending receiver task with a synchronous binder (2), and with an
+        /// async binder (6). Each call creates its own sources.
+        /// </summary>
+        private static List<SafeCase<Awaitable<Result<int, string>>>> AwaitableCases(Exception thrown)
+        {
+            var cases = new List<SafeCase<Awaitable<Result<int, string>>>>();
+            Func<int, Result<int, string>> throws = x => throw thrown;
+            var asyncFailures = new[] { CallbackFailure.ThrowsBeforeItsTask, CallbackFailure.CompletedTaskFails, CallbackFailure.PendingTaskFails };
+
+            foreach (var failure in asyncFailures)
+            {
+                var binder = FailingBinder_Awaitable(failure, thrown, out var releaseBinder);
+                cases.Add(new SafeCase<Awaitable<Result<int, string>>>(
+                    "BindSafe(Result, async binder " + FailureText(failure) + ")", false, failure, h => Ok.BindSafe(binder, h), releaseBinder));
+            }
+
+            cases.Add(new SafeCase<Awaitable<Result<int, string>>>(
+                "BindSafe(completed Awaitable<Result>, binder that throws)", false, CallbackFailure.Throws, h => AwaitableRules.Completed(Ok).BindSafe(throws, h), null));
+            var receiver = new ManualAwaitable<Result<int, string>>();
+            cases.Add(new SafeCase<Awaitable<Result<int, string>>>(
+                "BindSafe(pending Awaitable<Result>, binder that throws)", true, CallbackFailure.Throws, h => receiver.Task.BindSafe(throws, h), () => receiver.SetResult(Ok)));
+
+            foreach (var failure in asyncFailures)
+            {
+                var completedBinder = FailingBinder_Awaitable(failure, thrown, out var releaseCompleted);
+                cases.Add(new SafeCase<Awaitable<Result<int, string>>>(
+                    "BindSafe(completed Awaitable<Result>, async binder " + FailureText(failure) + ")", false, failure,
+                    h => AwaitableRules.Completed(Ok).BindSafe(completedBinder, h), releaseCompleted));
+
+                var pendingReceiver = new ManualAwaitable<Result<int, string>>();
+                var pendingBinder = FailingBinder_Awaitable(failure, thrown, out var releasePending);
+                cases.Add(new SafeCase<Awaitable<Result<int, string>>>(
+                    "BindSafe(pending Awaitable<Result>, async binder " + FailureText(failure) + ")", true, failure,
+                    h => pendingReceiver.Task.BindSafe(pendingBinder, h),
+                    () =>
+                    {
+                        pendingReceiver.SetResult(Ok);
+                        if (releasePending != null) releasePending();
+                    }));
+            }
+
+            return cases;
+        }
+
+        /// <summary>An async binder that fails with <paramref name="thrown"/> in the given way; <paramref name="release"/> fails its pending task.</summary>
+        private static Func<int, Awaitable<Result<int, string>>> FailingBinder_Awaitable(CallbackFailure failure, Exception thrown, out Action release)
+        {
+            release = null;
+            if (failure == CallbackFailure.ThrowsBeforeItsTask) return x => throw thrown;
+            if (failure == CallbackFailure.CompletedTaskFails) return x => ManualAwaitable<Result<int, string>>.Faulted(thrown);
+
+            var task = new ManualAwaitable<Result<int, string>>();
+            release = () => task.SetException(thrown);
+            return x => task.Task;
+        }
+
+        [Test]
+        public void BindSafe_Awaitable_Safe_TheHandlerReceivesTheThrownInstance_InEveryOverloadAndInputState_Issue99()
+        {
+            var boom = new InvalidOperationException("boom");
+
+            foreach (var c in AwaitableCases(boom))
+            {
+                Assert.That(AwaitableRules.SeenByTheHandler(c.Name, c.Call, c.Release), Is.SameAs(boom), c.Name);
+            }
+        }
+
+        [Test]
+        public void BindSafe_Awaitable_X7_WhatTheHandlerReceivesForACancellation_InEveryOverloadAndInputState_Issue78()
+        {
+            // X7 does not apply to Awaitable: the handler receives the thrown instance in every case (#78).
+            var thrown = AwaitableRules.Cancellation("BindSafe X7 matrix token");
+
+            foreach (var c in AwaitableCases(thrown))
+            {
+                Assert.That(AwaitableRules.SeenByTheHandler(c.Name, c.Call, c.Release), Is.SameAs(thrown), c.Name + ": expected the thrown instance (#78)");
+            }
+        }
+
+        [Test]
+        public void BindSafe_Awaitable_Safe_AHandlerThatThrows_FaultsTheTaskWithItsInstance_InEveryOverloadAndInputState_Issue99()
+        {
+            var handlerBoom = new ArgumentException("handler");
+
+            foreach (var c in AwaitableCases(new InvalidOperationException("binder")))
+            {
+                Expect.Equal(AwaitableRules.WithAThrowingHandler(c.Name, c.Call, handlerBoom, c.Release), Outcome<Result<int, string>>.Faulted(handlerBoom), c.Name);
+            }
+        }
+
+        [Test]
+        public void BindSafe_Awaitable_X7_AHandlerThatThrowsACancellation_CancelsTheTask_InEveryOverloadAndInputState_Issue78()
+        {
+            // X7 does not apply to Awaitable: the handler's cancellation leaves the call as the thrown instance in every case (#78).
+            var thrownByTheHandler = AwaitableRules.Cancellation("BindSafe X7 handler token");
+
+            foreach (var c in AwaitableCases(new InvalidOperationException("binder")))
+            {
+                var outcome = AwaitableRules.WithAThrowingHandler(c.Name, c.Call, thrownByTheHandler, c.Release);
+
+                Expect.Equal(outcome, Outcome<Result<int, string>>.Canceled(thrownByTheHandler.CancellationToken), c.Name);
+                Assert.That(outcome.Exception, Is.SameAs(thrownByTheHandler), c.Name + ": expected the thrown instance (#78)");
+            }
+        }
+
+        [Test]
+        public void BindSafe_Awaitable_S3_AFailedReceiver_RunsNeitherCallback_AndKeepsItsError_InEveryOverloadAndInputState_Issue99()
+        {
+            foreach (var receiver in new[] { Err, default(Result<int, string>) })
+            {
+                var trace = new Trace();
+                Func<int, Result<int, string>> binder = x =>
+                {
+                    trace.Add("binder", x);
+                    return Result<int, string>.Success(x);
+                };
+                Func<int, Awaitable<Result<int, string>>> asyncBinder = x =>
+                {
+                    trace.Add("async binder", x);
+                    return ManualAwaitable<Result<int, string>>.Completed(Result<int, string>.Success(x));
+                };
+                Func<Exception, string> handler = e =>
+                {
+                    trace.Add("handler", e);
+                    return Handled;
+                };
+                var expected = Outcome<Result<int, string>>.OfValue(Result<int, string>.Failure(receiver.Error));
+                var text = ", receiver " + Describe.Value(receiver);
+                var pending = new ManualAwaitable<Result<int, string>>();
+                var pending2 = new ManualAwaitable<Result<int, string>>();
+
+                Expect.Equal(AwaitableProbe.Observe(() => receiver.BindSafe(asyncBinder, handler)).Outcome, expected, "BindSafe(Result, async binder)" + text);
+                Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(receiver).BindSafe(binder, handler)).Outcome, expected, "BindSafe(completed Awaitable<Result>, binder)" + text);
+                Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(receiver).BindSafe(asyncBinder, handler)).Outcome, expected, "BindSafe(completed Awaitable<Result>, async binder)" + text);
+
+                var probe = AwaitableProbe.Observe(() => pending.Task.BindSafe(binder, handler));
+                pending.SetResult(receiver);
+                Expect.Equal(probe.Outcome, expected, "BindSafe(pending Awaitable<Result>, binder)" + text);
+
+                var probe2 = AwaitableProbe.Observe(() => pending2.Task.BindSafe(asyncBinder, handler));
+                pending2.SetResult(receiver);
+                Expect.Equal(probe2.Outcome, expected, "BindSafe(pending Awaitable<Result>, async binder)" + text);
+
+                Assert.That(trace.Count, Is.EqualTo(0), "a callback ran off-path" + text + ": " + trace);
+            }
+        }
+
+        [Test]
+        public void BindSafe_Awaitable_Safe_AFailureFromTheBinder_IsReturnedAsItIs_InEveryOverloadAndInputState_Issue99()
+        {
+            // The error is a string of its own, so "as it is" can be checked by reference: nothing wraps or rebuilds it.
+            var error = new string('b', 3);
+            var fromBinder = Result<int, string>.Failure(error);
+            var trace = new Trace();
+            Func<int, Result<int, string>> binder = x =>
+            {
+                trace.Add("binder", x);
+                return fromBinder;
+            };
+            Func<int, Awaitable<Result<int, string>>> completedBinder = x =>
+            {
+                trace.Add("binder", x);
+                return ManualAwaitable<Result<int, string>>.Completed(fromBinder);
+            };
+            Func<Exception, string> handler = e =>
+            {
+                trace.Add("handler", e);
+                return Handled;
+            };
+
+            void Returned(string overload, Func<Awaitable<Result<int, string>>> call, params Action[] release)
+            {
+                var probe = AwaitableProbe.Observe(call);
+                foreach (var step in release)
+                {
+                    Assert.That(probe.IsPending, Is.True, overload + ": completed before its pending input");
+                    step();
+                }
+
+                Expect.Equal(probe.Outcome, Outcome<Result<int, string>>.OfValue(fromBinder), overload);
+                Assert.That(probe.Outcome.Value.Error, Is.SameAs(error), overload + ": the binder's error was replaced");
+            }
+
+            var t1 = new ManualAwaitable<Result<int, string>>();
+            Returned("BindSafe(Result, async binder whose completed task returns a failure)", () => Ok.BindSafe(completedBinder, handler));
+            Returned("BindSafe(Result, async binder whose pending task returns a failure)", () => Ok.BindSafe(x => t1.Task, handler), () => t1.SetResult(fromBinder));
+
+            Returned("BindSafe(completed Awaitable<Result>, binder that returns a failure)", () => AwaitableRules.Completed(Ok).BindSafe(binder, handler));
+            Returned("BindSafe(completed Awaitable<Result>, async binder whose completed task returns a failure)", () => AwaitableRules.Completed(Ok).BindSafe(completedBinder, handler));
+            var t2 = new ManualAwaitable<Result<int, string>>();
+            Returned("BindSafe(completed Awaitable<Result>, async binder whose pending task returns a failure)", () => AwaitableRules.Completed(Ok).BindSafe(x => t2.Task, handler), () => t2.SetResult(fromBinder));
+
+            var r1 = new ManualAwaitable<Result<int, string>>();
+            Returned("BindSafe(pending Awaitable<Result>, binder that returns a failure)", () => r1.Task.BindSafe(binder, handler), () => r1.SetResult(Ok));
+            var r2 = new ManualAwaitable<Result<int, string>>();
+            Returned("BindSafe(pending Awaitable<Result>, async binder whose completed task returns a failure)", () => r2.Task.BindSafe(completedBinder, handler), () => r2.SetResult(Ok));
+            var r3 = new ManualAwaitable<Result<int, string>>();
+            var t3 = new ManualAwaitable<Result<int, string>>();
+            Returned("BindSafe(pending Awaitable<Result>, async binder whose pending task returns a failure)", () => r3.Task.BindSafe(x => t3.Task, handler),
+                () => r3.SetResult(Ok), () => t3.SetResult(fromBinder));
+
+            Assert.That(trace.CountOf("handler"), Is.EqualTo(0), "the handler ran: " + trace);
+            Assert.That(trace.CountOf("binder"), Is.EqualTo(5), "invocations of the binders that trace: " + trace);
         }
 #endif
     }

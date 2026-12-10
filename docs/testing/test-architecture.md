@@ -87,7 +87,7 @@ Rules for test code (enforced by the banned-API gate, §10):
 - Only NUnit API that Unity's NUnit 3.5 has (`Assert.That`, `Assert.Throws`, `CollectionAssert`). Unity compiling the same files is the check.
 - C# 9 (the language level of Unity 2022.3 / 6000.0).
 
-One deliberate exception: a small **Unity smoke set** (`Assets/Tests/Suite/UnitySmoke/`, at most ten `[UnityTest]`s per flavor, compiled only in Unity, category `UnityOnly`; NUnit 3.5 of Unity rejects a `-` in a category name). The deterministic suite completes every source inline on the test thread, which is the one situation where rule A6 of the contract ("no scheduling") cannot fail. The smoke set covers the rest. #63 builds it; its minimum per flavor is:
+One deliberate exception: a small **Unity smoke set** (`Assets/Tests/Suite/UnitySmoke/`, at most ten `[UnityTest]`s per flavor, plus one for Awaitable that pins the thread on which `MapSafe` and `BindSafe` call the error handler (#99), compiled only in Unity, category `UnityOnly`; NUnit 3.5 of Unity rejects a `-` in a category name). The deterministic suite completes every source inline on the test thread, which is the one situation where rule A6 of the contract ("no scheduling") cannot fail. The smoke set covers the rest. #63 builds it; its minimum per flavor is:
 
 | Smoke test | UniTask | `Awaitable` |
 |---|---|---|
@@ -316,14 +316,14 @@ The prototype's law tests run under IL2CPP unchanged (§11).
 
 ```csharp
 AllocAssert.Zero(() => _sink = Ok.Map(x => x + 1), "Result.Map (success)");
-AllocAssert.Bytes(104, () => _sink = Ok.MapSafe(x => x + 1, e => e.Message), "Result.MapSafe (success)");   // exact where the runtime counts bytes
-AllocAssert.Allocates(() => _sink = Ok.MapSafe(x => x + 1, e => e.Message), "Result.MapSafe (closure + delegate)");
+AllocAssert.Bytes(40, () => _sink = Result.CombineValues(Oks), "Result.CombineValues (an existing array)");   // exact where the runtime counts bytes
+AllocAssert.Allocates(() => _sink = Result.CombineValues(Oks), "Result.CombineValues (the array of the values)");
 AllocMeasurement measured = AllocAssert.Measured(() => …);   // for recording: allocated or not, and the bytes where they are counted
 ```
 
 | Runtime | Measurement | Resolution |
 |---|---|---|
-| .NET (CoreCLR), and Unity 7 on CoreCLR | `GC.GetAllocatedBytesForCurrentThread()` delta | bytes of the calling thread, exact: zero and exact numbers (`MapSafe`, synchronous: 104 B per call today) |
+| .NET (CoreCLR), and Unity 7 on CoreCLR | `GC.GetAllocatedBytesForCurrentThread()` delta | bytes of the calling thread, exact: zero and exact numbers (`CombineValues` of an existing array of three successes: 40 B per call today) |
 | Unity Mono, IL2CPP | A `ProfilerRecorder` on the marker `GC.Alloc`, created with `CollectOnlyOnCurrentThread`: one sample per allocation of the calling thread. For the size the profiler counter "GC Allocated In Frame" | allocates / does not allocate, exact for the calling thread; the bytes are those of every thread, so the number of calls that allocate is the smallest of 3 measurements |
 
 **One measurement, on every runtime.** 16 warm-up calls that are not measured (JIT, static lambda caches, pools), then **N = 64 measured calls in a row**, counted by a counter of the calling thread. That is the whole window: there is no second window, no repeat and no tolerance (retry limit: 0), and every measured call counts, so one allocation anywhere in the 64 calls is "allocated". `Zero` and `Allocates` make exactly these 80 calls. Only for the byte number that `Measured` reports on Mono and IL2CPP, calls that allocate are measured two more times (64 calls each), because the byte counter counts every thread; that never changes whether the calls allocate.

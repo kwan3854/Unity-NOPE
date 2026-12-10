@@ -111,13 +111,13 @@ scripts/test-il2cpp --editor 7000.0.0a23 --backend CoreCLR [--awaitable]   # Uni
 
 ```csharp
 [Test]
-public void MapSafe_Allocation()
+public void CombineValues_Allocation()
 {
     Check(Sections.Sync,
-        Member("ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)")
-            .Bytes(104, "success", () => Keep(Ok.MapSafe(x => x + 1, e => e.Message))).Note(SafeClosure)
-            .Bytes(40, "failure", () => Keep(Err.MapSafe(x => x + 1, e => e.Message))).Note(SafeClosureOnFailure)
-            .NotMeasured("the selector throws", Throws));
+        Member("Result.CombineValues(Result<T, E>[])")
+            .Bytes(40, "all success, an existing array", () => Keep(Result.CombineValues(Oks))).Note("the array of the values, which the signature requires (#100)")
+            .Zero("a failure, an existing array", () => Keep(Result.CombineValues(OksAndAnErr)))
+            .Zero("empty, an existing array", () => Keep(Result.CombineValues(NoResults))));
 }
 ```
 
@@ -142,7 +142,7 @@ What keeps the suite complete and honest:
 - The one run that is unoptimized on purpose says so with the define `NOPE_DEBUG_CODE`: the debug job of CI, and the scripts with `--debug-code`. There the allocation cases report themselves as skipped ("This run compiles C# without optimizations on purpose …"), naming #162 as gate 8 requires, they count as skipped in the executed-test gate, and `Measurement_RunsOnTheCodeTheRunDeclares` fails if the code is optimized after all. The define never makes an optimized run skip anything.
 - `MaybeAliveAllocationTests` (#148) stands beside the catalogue: it asserts `AllocAssert.Zero` directly for the liveness helpers (`FromAlive`, `WhereAlive`, `TryGetAlive`) on Unity objects, alive and destroyed, which .NET does not have. The three members have catalogue cases as every member has (`Alive_Allocation`, `WhereAlive_UniTask_Allocation`), with the payloads that exist on .NET. In Unity the helpers allocate nothing with or without optimizations, which #148 made sure of for Mono in Debug mode, so these four tests are the only allocation assertions that also run in the debug job, and they must pass there. (A Debug build on .NET is another matter: there `FromAlive` of a value type boxes in `value == null`, and the suite is not run that way.)
 - The Unity adapters (#147) have tables of their own (`AdapterAllocationTests`, `AdapterUniTaskAllocationTests` and its `Awaitable` twin): `NopeError` in every build, `NopeJson` and `ToResult` with the module defines, and the requests per flavor. `NopeErrorKind` is an enum and has no row. On .NET, `JsonUtility` and `UnityWebRequest` are doubles, and rows in parentheses make the same calls without NOPE, so that a member with their number visibly adds nothing. A request finishes in a later frame, which the suite does not wait for in Unity: `ToResult_Allocation` and the two request tests are skipped there, naming #164; `NopeError` and `NopeJson` are measured on every runtime.
-- Nine seeded allocation regressions (`AL01` to `AL09` in [behavior-mutants.json](behavior-mutants.json): a capturing lambda in `Map`, boxing in `Equals` and `GetHashCode`, a `params` array in `Combine`, LINQ in `TryFirst`, `AsTask()` on a completed input, …) must each fail a case: `BehaviorMutants --tests alloc`.
+- Eleven seeded allocation regressions (`AL01` to `AL11` in [behavior-mutants.json](behavior-mutants.json): a capturing lambda in `Map`, boxing in `Equals` and `GetHashCode`, a `params` array in `Combine`, LINQ in `TryFirst`, `AsTask()` on a completed input, the closure of `MapSafe` and the `async` lambda of `BindSafe` back (#99), …) must each fail a case: `BehaviorMutants --tests alloc`.
 
 The runner configuration that allocation tests need (agreed on #43, measured in [test-architecture.md §8](test-architecture.md#8-allocation-assertions)); the scripts and CI apply it, and nothing of it reaches a build of the package:
 
