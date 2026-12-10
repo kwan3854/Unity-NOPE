@@ -52,6 +52,13 @@
         "net9.0"
       ],
       "minPassed": 208
+    },
+    "NOPE.HeadToHead.Tests": {
+      "frameworks": [
+        "net8.0",
+        "net9.0"
+      ],
+      "minPassed": 13
     }
   },
   "unity": {

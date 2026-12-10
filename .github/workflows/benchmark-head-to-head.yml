@@ -2,7 +2,7 @@
 # on the same flows, each next to the hand-written code of the flow, measured by the regression suite's harness and host.
 # Not a required check, and no gate on NOPE: the job fails only when its run cannot be published (an unoptimized
 # assembly, a manifest that differs from the pins, a catalogue that differs from catalogue.json, a checksum that
-# differs within a family) or when the suite's own tests fail. The page (docs/benchmarks/head-to-head.md) publishes two
+# differs within a family) or when the script's own tests fail. The page (docs/benchmarks/head-to-head.md) publishes two
 # dispatched runs of this workflow per framework: headtohead.py publish RUN1 RUN2.
 name: Benchmark head-to-head
 
@@ -49,43 +49,18 @@ defaults:
     working-directory: dotnet
 
 jobs:
+  # The suite's C# projects are in NOPE.sln: .NET CI builds them, formats them and runs NOPE.HeadToHead.Tests on every
+  # pull request (its floor is in dotnet/tests/test-floors.json). This job runs the script's own tests.
   self-tests:
     name: Head-to-head, self-tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
       - name: Self-tests of the suite's script
         run: python3 -B -W error::ResourceWarning benchmarks/HeadToHead/tools/test_headtohead.py
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: |
-            8.0.x
-            9.0.x
-          cache: true
-          cache-dependency-path: dotnet/**/packages.lock.json
-      - name: Restore (locked)
-        run: |
-          dotnet restore benchmarks/HeadToHead/Tests/NOPE.HeadToHead.Tests.csproj --locked-mode
-          dotnet restore benchmarks/HeadToHead/Host/NOPE.HeadToHead.csproj --locked-mode
-      # dotnet format checks the documents of the project it is given, not of the projects it references: each of the
-      # suite's projects, limited to the suite's folder (the variants also compile NOPE's runtime, the host the
-      # regression host's sources, which their own checks format).
-      - name: Format of the suite's sources (dotnet format --verify-no-changes)
-        run: |
-          for project in Host/NOPE.HeadToHead.csproj Tests/NOPE.HeadToHead.Tests.csproj \
-            Variants/H2HNope/NOPE.Regression.H2HNope.csproj Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj; do
-            dotnet format "benchmarks/HeadToHead/$project" --verify-no-changes --no-restore \
-              --include benchmarks/HeadToHead/
-          done
-      - name: Self-tests of the scenarios (net8.0, net9.0)
-        run: |
-          for framework in net8.0 net9.0; do
-            dotnet test benchmarks/HeadToHead/Tests/NOPE.HeadToHead.Tests.csproj -c Release -f "$framework" --no-restore \
-              --logger "console;verbosity=minimal"
-          done
 
   coreclr:
     name: Head-to-head, CoreCLR (${{ matrix.framework }})
@@ -94,7 +69,7 @@ jobs:
       matrix:
         framework: [net8.0, net9.0]
     runs-on: ubuntu-latest
-    # About 25 minutes per framework (README, "CI").
+    # About 17 minutes per framework (README, "CI").
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

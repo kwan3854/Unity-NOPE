@@ -819,7 +819,12 @@ def fmt_stats(s):
     if s is None:
         return "–"
     text = "{} (min {}, ±{:.0%})".format(fmt_ns(s["median_ns"]), fmt_ns(s["min_ns"]), s["spread"])
-    return text + (" **{}**".format(s["mark"]) if s["mark"] else "")
+    if not s["mark"]:
+        return text
+    orders = s.get("orders_ns") or {}
+    detail = "; catalogue order {}, reversed {}".format(fmt_ns(orders["catalogue"]), fmt_ns(orders["reversed"])) \
+        if len(orders) == 2 else ""
+    return text + " **{}**{}".format(s["mark"], detail)
 
 
 def measured_commit(tables):
@@ -909,12 +914,21 @@ def published_ratios(tables):
     return out
 
 
+def same_experiment(a, b):
+    """GateError unless the two runs measured the same framework and the same commit (NOPE, the scenarios, the pins)."""
+    if a["framework"] != b["framework"]:
+        raise GateError("the two runs measured {} and {}".format(a["framework"], b["framework"]))
+    commits = [measured_commit(t) for t in (a, b)]
+    if commits[0] != commits[1]:
+        raise GateError("the two runs measured different commits ({} and {}): a reproduction repeats one experiment; "
+                        "dispatch both on one commit".format(commits[0][:12], commits[1][:12]))
+
+
 def reproduction(a, b):
     """{key: reproduced | not reproduced} for every ratio run a publishes, judged by run b."""
     if a.get("problems") or b.get("problems"):
         raise GateError("a run with problems cannot be compared")
-    if a["framework"] != b["framework"]:
-        raise GateError("the two runs measured {} and {}".format(a["framework"], b["framework"]))
+    same_experiment(a, b)
     pa, pb = published_ratios(a), published_ratios(b)
     out = {}
     for key, ra in pa.items():
@@ -928,6 +942,9 @@ def compare(args):
     rep = reproduction(a, b)
     lines = ["{} of {} published ratios reproduce within {:.0%}".format(
         sum(1 for v in rep.values() if v == REPRODUCED), len(rep), REPRODUCE)]
+    cpus = [t["environment"]["machine"]["cpu"] for t in (a, b)]
+    if cpus[0] != cpus[1]:
+        lines.append("  (the runs ran on different CPUs, {} and {}: publish refuses the pair)".format(*cpus))
     lines += ["  {}: {}".format(k, v) for k, v in sorted(rep.items()) if v != REPRODUCED]
     print("\n".join(lines))
     if args.out:
@@ -989,8 +1006,13 @@ def check_publishable(a, b, cfg):
     if (a["environment"]["github"]["run_id"], a["environment"]["github"].get("run_attempt")) == \
             (b["environment"]["github"]["run_id"], b["environment"]["github"].get("run_attempt")):
         raise GateError("the reproduction must be another run than the publication")
-    if a["framework"] != b["framework"]:
-        raise GateError("the two runs measured {} and {}".format(a["framework"], b["framework"]))
+    same_experiment(a, b)
+    cpus = [t["environment"]["machine"]["cpu"] for t in (a, b)]
+    if cpus[0] != cpus[1]:
+        # The hosted runners differ (EPYC 7763, 9V45 and 9V74 were seen on one day): a ratio that moves between two
+        # CPU models measures the hardware, not the noise the reproduction is there to catch.
+        raise GateError("the two runs ran on different CPUs ({} and {}): publish two runs of one CPU model, dispatching "
+                        "again until a framework has them".format(*cpus))
 
 
 def better_for_cfe(runs):
@@ -1083,7 +1105,8 @@ RULES = """## How to read the tables
   BenchmarkDotNet's smallest iteration): each combinator sees one call site, the JIT's best case.
 - **B/op** is exact: allocated bytes over 64 calls, counted twice, dynamic PGO off (as in the regression suite).
 - A row is **marked** (no ratio) when its median is more than 1.25 times its minimum ("wide") or, in mixed mode, when
-  its two scenario orders' medians differ by more than 25% ("orders").
+  its two scenario orders' medians differ by more than 25% ("orders"). A marked mixed row also shows the median of
+  each scenario order: a row that a process runs late can take longer than the same row run early.
 - **× hand** is a row's time over the hand-written twin of the same task type in the same process. A ratio is shown
   only when it differs from 1 by more than the larger spread of its two rows; else it reads "within spread".
 - **NOPE's time over CFE's** compares two processes. Both run the same hand-written twins, and the ratio is shown only
@@ -1091,8 +1114,8 @@ RULES = """## How to read the tables
   (processes disagree)" with the twins' ratio, or "marked (twin)" when a twin is marked itself. Below 1 NOPE is
   faster, above 1 CFE is faster. Async rows compare each library on the task type it is built for: NOPE on UniTask,
   CFE on Task and on ValueTask.
-- Each published ratio was measured in two CI runs: "(reproduced)" when the second run's ratio is within 10% of the
-  first's, "(not reproduced)" otherwise. The tables show the first run.
+- Each published ratio was measured in two CI runs on the same CPU model: "(reproduced)" when the second run's ratio
+  is within 10% of the first's, "(not reproduced)" otherwise. The tables show the first run.
 """
 
 

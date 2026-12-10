@@ -483,6 +483,25 @@ class PageTests(Base):
         with self.assertRaisesRegex(H.GateError, "another run"):
             H.check_publishable(self.publishable("1"), self.publishable("1"), CFG)
 
+    def test_two_commits_are_not_a_reproduction(self):
+        a, b = self.publishable("1"), self.publishable("2")
+        b["environment"]["commit"] = "b" * 40
+        with self.assertRaisesRegex(H.GateError, "different commits"):
+            H.check_publishable(a, b, CFG)
+        with self.assertRaisesRegex(H.GateError, "different commits"):
+            H.reproduction(a, b)
+
+    def test_a_pull_request_s_head_is_the_measured_commit(self):
+        a = self.publishable("1")
+        a["environment"]["head"] = "c" * 40
+        self.assertEqual(H.measured_commit(a), "c" * 40)
+
+    def test_two_cpu_models_are_not_published_as_a_reproduction(self):
+        a, b = self.publishable("1"), self.publishable("2")
+        b["environment"]["machine"]["cpu"] = "AMD EPYC 9V74 80-Core Processor"
+        with self.assertRaisesRegex(H.GateError, "different CPUs"):
+            H.check_publishable(a, b, CFG)
+
     def test_a_run_with_problems_is_not_published(self):
         run = Run(os.path.join(self.tmp, "bad"))
         run.inspect["cfe"]["assemblies"][-1]["sha256"] = "f" * 64

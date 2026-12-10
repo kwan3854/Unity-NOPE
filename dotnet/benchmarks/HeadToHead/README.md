@@ -20,7 +20,7 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py run --framework net9.0 --ou
 python3 -B benchmarks/HeadToHead/tools/headtohead.py report artifacts/head-to-head/run --tables artifacts/head-to-head/tables.json
 ```
 
-A run takes about 25 minutes (mixed mode about 8, isolated mode about 15). `--passes 1` and `--skip-isolated` make it
+A run takes about 17 minutes on a hosted runner (mixed mode about 8, isolated mode about 7). `--passes 1` and `--skip-isolated` make it
 shorter; `--quick` tries the pipeline in two minutes, and the report refuses its numbers. On a workstation the numbers
 are only as quiet as the machine: the environment records the load average at the start and at the end.
 
@@ -71,8 +71,9 @@ The suite is the regression suite's harness and host (`../Regression`, #97) with
 
 Both compile `Scenarios/Common` (the data, the twins, the drivers, the probes); each adds its library's folder. The
 host (`Host/`) links the regression host's sources (`../Regression/Host/*.cs`) rather than copying them, and adds two
-commands of its own in `HeadToHeadProgram.cs`. Nothing under `../Regression` changes for this suite: its lock files,
-its projects and the required checks build what they built before.
+commands of its own in `HeadToHeadProgram.cs`. Nothing under `../Regression` changes for this suite: its lock files
+and its projects stay as they are. The suite's four projects are in `NOPE.sln`, which must hold every project under
+`dotnet/`.
 
 One library per process, as the harness requires (`Variant.RequireAlone`). The hand-written twins run in both
 processes, which makes them the control: a NOPE/CFE ratio compares two processes, and it is published only when the
@@ -107,8 +108,8 @@ phase 2.
   between the two processes within their spread; else "not comparable (processes disagree)", with the twins' ratio,
   or "marked (twin)" when a twin is marked itself and so cannot tell.
 - A ratio is published only when it differs from 1 by more than the larger spread of its two rows; else "within spread".
-- Every published ratio is measured in two CI runs: "reproduced" when the second run's ratio is within 10% of the
-  first's (`headtohead.py compare`), "not reproduced" otherwise. The tables show the first run.
+- Every published ratio is measured in two CI runs on the same CPU model: "reproduced" when the second run's ratio is
+  within 10% of the first's (`headtohead.py compare`), "not reproduced" otherwise. The tables show the first run.
 - B/op is exact (verify mode). No claim is made about Android, iOS or WebGL.
 
 `headtohead.py report` exits 1, and nothing is published, when: a measured assembly was compiled without
@@ -122,18 +123,23 @@ missing; verify ran with dynamic PGO on; the run used `--quick`.
 
 `.github/workflows/benchmark-head-to-head.yml` runs on pull requests that touch this folder or the regression code it
 compiles or imports (`Regression/Harness`, `Regression/Host`, `Regression/tools/regression.py`), and by dispatch. It
-is not a required check. Jobs: the self-tests (Python, C#, `dotnet format` of the suite's files), and a run with its
-report per framework (net8.0, net9.0) on `ubuntu-latest`, about 25 minutes each. The artifact
+is not a required check. Jobs: the script's self-tests, and a run with its report per framework (net8.0, net9.0) on
+`ubuntu-latest`, about 17 minutes each. The suite's C# projects are in `NOPE.sln`, as the regression suite's are:
+.NET CI builds and formats them, and runs `Tests/` on every pull request, with a floor in
+`dotnet/tests/test-floors.json`. The artifact
 `head-to-head-coreclr-<framework>-attempt<N>` holds the raw files and `tables-coreclr-<framework>.json`.
 
 ### Publishing
 
-1. Dispatch the workflow twice on the branch to publish (`gh workflow run benchmark-head-to-head.yml --ref <branch>`):
-   two separate runs, not a re-run, so that the second is an independent sample. A pull request's run measures the
-   merge commit, which is not published.
+1. Dispatch the workflow on the branch to publish (`gh workflow run benchmark-head-to-head.yml --ref <branch>`), at
+   least twice, and without pushing in between, so that every run measures one commit: separate runs, not re-runs,
+   so that the second is an independent sample. A pull request's run measures the merge commit, which is not
+   published. The hosted runners differ in CPU model (EPYC 7763, 9V45 and 9V74 on one day), and the two runs of a
+   framework must share one: dispatch again until each framework has two runs on one model.
 2. Download both runs' artifacts (before any re-run: a re-run hides the earlier attempt's artifacts).
 3. For each framework: `headtohead.py publish RUN1/tables-coreclr-<fw>.json RUN2/tables-coreclr-<fw>.json`. It
-   refuses a run with problems, a local run, a pull request's run, or the same run twice, copies the tables to
+   refuses a run with problems, a local run, a pull request's run, the same run twice, two runs of different commits
+   or two runs on different CPU models, copies the tables to
    `docs/benchmarks/head-to-head/`, and regenerates the page and `samples.csv`.
 4. Commit. `test_headtohead.py` checks that the committed page is what the committed tables give
    (`headtohead.py page --check`).

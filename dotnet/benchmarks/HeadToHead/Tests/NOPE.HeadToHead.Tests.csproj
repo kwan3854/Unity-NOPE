@@ -3,8 +3,8 @@
     Self-tests of the head-to-head suite (#86): the catalogue against catalogue.json, every row of a family against its
     hand-written twin, the twins of the two variants against each other, the drivers that must never block, the probes,
     and the refusal of unoptimized code. Both variants are referenced, each under an extern alias (their types share
-    names). Not in NOPE.sln: benchmark-head-to-head.yml runs it, as benchmark-regression.yml runs the regression
-    suite's checks.
+    names). In NOPE.sln, as every project under dotnet/ is: .NET CI runs it on every pull request, with its floor in
+    dotnet/tests/test-floors.json.
   -->
   <PropertyGroup>
     <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
