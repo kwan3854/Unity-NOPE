@@ -120,6 +120,10 @@ time instead.
 
 ## U-3. `ToString` and the debugger
 
+**Resolved in 1.7.0 by #90**: `Success(42)` / `Failure(NotFound)`, `Some(42)` / `None`, `()`, `[DebuggerDisplay]`, the error in
+the message of `Value`, and `Deconstruct`; the text is in [behavior-contract.md](../testing/behavior-contract.md), section 2.
+The audit's finding below describes 1.6.0.
+
 **Mechanism.** Neither `Result<T, E>`, `Maybe<T>` nor `Unit` overrides `ToString()`.
 
 **Evidence.** In the Editor, a Mono player and an IL2CPP player alike, `Result<int, string>.Success(1).ToString()` returns

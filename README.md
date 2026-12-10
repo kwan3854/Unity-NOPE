@@ -44,6 +44,7 @@ Focuses on **explicitly handling success/failure** without throwing exceptions a
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
+    - [Printing and deconstructing](#5-printing-and-deconstructing)
 8. [Maybe\<T\> Usage](#maybet-usage)
     - [Creating a Maybe](#1-creating-a-maybe)
     - [Key Maybe Methods](#2-key-maybe-methods)
@@ -500,6 +501,35 @@ Assert.AreEqual("Attempted to divide by zero. Added info", r3.Error);
   ```
 
 > All these methods have **sync → async** or **async → async** variants if `NOPE_UNITASK`/`NOPE_AWAITABLE` is set.
+
+### 5) Printing and deconstructing
+
+`ToString()` names the state and the payload, so `Debug.Log(result)` and string interpolation print something readable, and debuggers show the same text (`[DebuggerDisplay]`).
+
+```csharp
+Debug.Log(Result<int, string>.Success(42));                // Success(42)
+Debug.Log(Result<int, string>.Failure("not enough gold")); // Failure(not enough gold)
+Debug.Log(default(Result<int, string>));                   // Failure(null)
+Debug.Log(Maybe<int>.From(42));                            // Some(42)
+Debug.Log(Maybe<int>.None);                                // None
+Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
+```
+
+`default(Result<T, E>)` is a failure, so it prints `Failure(null)` for a reference-type error. Numbers and other `IFormattable` payloads print in the invariant culture (`Success(1.5)` on every machine), and strings print without quotes. Reading `Value` of a failure throws an `InvalidOperationException` that names the error: `Attempted to access Value of a failed Result. Error: NotFound`.
+
+`Deconstruct` splits a result into `(isSuccess, value, error)` and a maybe into `(hasValue, value)`. The absent side is `default`, and it never throws. Positional patterns consume a result without a delegate (C# 9, Unity 2022.3 and later):
+
+```csharp
+var (ok, value, error) = LoadConfig();
+
+switch (LoadConfig())
+{
+    case (true, var config, _): Apply(config); break;
+    case (false, _, var reason): Report(reason); break;
+}
+
+if (FindPlayer() is (true, var player)) Follow(player);
+```
 
 ---
 

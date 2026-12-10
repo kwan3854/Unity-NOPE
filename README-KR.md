@@ -43,6 +43,7 @@
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
+    - [출력과 분해](#5-출력과-분해)
 8. [Maybe\<T\> 사용법](#maybet-사용법)
     - [Maybe 생성하기](#1-maybe-생성하기)
     - [주요 Maybe 메서드](#2-주요-maybe-메서드)
@@ -498,6 +499,35 @@ Assert.AreEqual("Attempted to divide by zero. Added info", r3.Error);
   ```
 
 > 이러한 모든 메서드는 `NOPE_UNITASK`/`NOPE_AWAITABLE`이 설정된 경우 **동기 → 비동기** 또는 **비동기 → 비동기** 변형을 갖습니다.
+
+### 5) 출력과 분해
+
+`ToString()`은 상태와 값을 함께 보여 주므로 `Debug.Log(result)`와 문자열 보간이 읽을 수 있는 텍스트를 출력하고, 디버거도 같은 텍스트를 보여 줍니다(`[DebuggerDisplay]`).
+
+```csharp
+Debug.Log(Result<int, string>.Success(42));                // Success(42)
+Debug.Log(Result<int, string>.Failure("not enough gold")); // Failure(not enough gold)
+Debug.Log(default(Result<int, string>));                   // Failure(null)
+Debug.Log(Maybe<int>.From(42));                            // Some(42)
+Debug.Log(Maybe<int>.None);                                // None
+Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
+```
+
+`default(Result<T, E>)`는 실패이므로 참조 형식 에러라면 `Failure(null)`을 출력합니다. 숫자와 그 밖의 `IFormattable` 값은 고정 문화권(invariant culture)으로 출력되고(어느 기기에서나 `Success(1.5)`), 문자열은 따옴표 없이 출력됩니다. 실패한 결과의 `Value`를 읽으면 에러를 포함한 `InvalidOperationException`이 발생합니다: `Attempted to access Value of a failed Result. Error: NotFound`.
+
+`Deconstruct`는 Result를 `(isSuccess, value, error)`로, Maybe를 `(hasValue, value)`로 분해합니다. 없는 쪽은 `default`이며 예외를 던지지 않습니다. 위치 패턴을 쓰면 델리게이트 없이 Result를 처리할 수 있습니다(C# 9, Unity 2022.3 이상):
+
+```csharp
+var (ok, value, error) = LoadConfig();
+
+switch (LoadConfig())
+{
+    case (true, var config, _): Apply(config); break;
+    case (false, _, var reason): Report(reason); break;
+}
+
+if (FindPlayer() is (true, var player)) Follow(player);
+```
 
 ---
 

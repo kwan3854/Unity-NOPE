@@ -956,10 +956,13 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 | `Compensate`, `OnFailureCompensate` | `OrElse` | `Or(fallbackResult)` for an eager fallback |
 | `Result.Combine` | `Result.Combine`, `Result.CombineValues` | |
 | `TryGetValue`, `TryGetError` | same names | |
-| `TapError`, `Check`, `Deconstruct`, `ToString`, `GetValueOrDefault` (on `Result`) | not yet | Parity list, section 7.1 |
+| `TapError`, `Check`, `GetValueOrDefault` (on `Result`) | not yet | Parity list, section 7.1 |
+| `ToString()` (on `Result`) | same name, since 1.7.0 (#90) | Same text: `Success(42)` / `Failure(error)`. Differences in section 9.2 |
+| `Deconstruct` (on `Result`): `(isSuccess, isFailure)`, `(isSuccess, isFailure, value)`, `(isSuccess, isFailure, value, error)` | `var (isSuccess, value, error) = result;`, since 1.7.0 (#90) | One shape. Replace `isFailure` with `!isSuccess`; section 9.2 lists the trap of the three-element form |
 | `BindIf`, `MapIf`, `TapIf`, `CheckIf`, `TapErrorIf`, `BindZip`, `EnsureNotNull`, LINQ on `Result` | none | Skipped or deferred, section 7.2 |
 | `Maybe`: `Bind`, `Map`, `Match`, `Where`, `Select`, `SelectMany`, `Tap`, `Or`, `GetValueOrDefault`, `GetValueOrThrow`, `Execute`, `ExecuteNoValue`, `ToResult`, `TryFind`, `TryFirst`, `TryLast`, `Choose` | same names | NOPE adds `OrElse`, `Finally` |
-| `Maybe`: `TapNoValue`, `AsNullable`, `Flatten`, `ToList`, `ToInvertedResult`, `ToUnitResult`, `AsMaybe`, `Deconstruct` | not yet | Parity list, section 7.1 |
+| `Maybe`: `TapNoValue`, `AsNullable`, `Flatten`, `ToList`, `ToInvertedResult`, `ToUnitResult`, `AsMaybe` | not yet | Parity list, section 7.1 |
+| `Maybe`: `Deconstruct` (`(hasValue, value)`), `ToString()` | same names, since 1.7.0 (#90) | The same `Deconstruct` shape. `ToString()` prints `Some(value)` / `None`, not the bare value / `No value` (section 9.2) |
 | `Task<Result<T, E>>` chains, `ValueTask` chains | `UniTask<Result<T, E>>` or `Awaitable<Result<T, E>>` chains | Bridge existing tasks with `task.AsUniTask()` |
 | `Result.Configuration.DefaultConfigureAwait` | nothing to configure, and nothing that changes threads | A NOPE pipeline continues where its source completes: on the main thread for `task.AsUniTask()` (measured, because `AsUniTask()` captures the context) and for Unity's player-loop UniTask sources (inferred from UniTask's design, not measured in the console harness); on a worker thread when the source completes there (section 4.5) |
 | `ValueObject`, `Entity`, `WithTransactionScope`, JSON converters | none | Out of scope by policy |
@@ -970,9 +973,13 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 |---|---|---|
 | `default(Result<T, E>)` | success with `default(T)` | failure with `default(E)` |
 | Failure with a `null` or empty-string error | throws | allowed |
-| Reading `Value` of a failure | throws `ResultFailureException<E>` | throws `InvalidOperationException` |
+| Reading `Value` of a failure | throws `ResultFailureException<E>`, whose message contains the error | throws `InvalidOperationException`; since 1.7.0 its message names the error too (`... Error: NotFound`, #90) |
 | Continuation after real async work | thread pool by default (`ConfigureAwait(false)`); the main thread with `DefaultConfigureAwait = true`, whatever thread completed the source | where the source completed: the main thread for `AsUniTask()` (measured) and Unity player-loop sources (inferred from UniTask's design); a worker thread for a `UniTaskCompletionSource` completed there or after `SwitchToThreadPool()` |
-| `result.ToString()` | `Success(42)` / `Failure(error)` | type name, until #90 lands |
+| `result.ToString()` | `Success(42)` / `Failure(error)` | the same since 1.7.0 (#90); before, the type name |
+| `ToString()` of a number, a date or another `IFormattable` payload | current culture: `Success(1,5)` on a German system | invariant culture: `Success(1.5)` everywhere (#90) |
+| `ToString()` of a null payload; of `default` | `Success()`; `default` is a success, `Success(0)` | `Success(null)`; `default` is a failure, `Failure(null)` (#90) |
+| `maybe.ToString()` | the bare value, or `No value` | `Some(value)` or `None`, so a maybe is not mistaken for its value (#90) |
+| `var (isSuccess, isFailure, value) = result;` | the state twice, then the value | compiles only where its types fit NOPE's `(isSuccess, value, error)`: with `var` and a `Result<bool, E>`, `isFailure` silently receives the value. Rewrite as `var (isSuccess, value, _) = result;` (#90) |
 | `Maybe<T>.From(destroyedUnityObject)` | has a value | has a value (both wrong for Unity; section 4.7) |
 
 ### 9.3 Interop helpers without a dependency on CFE
