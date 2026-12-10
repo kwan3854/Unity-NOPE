@@ -9,8 +9,8 @@ the drift later). [`prove.sh`](prove.sh) shows that it is, in two ways:
    trailing white space on a directive line. Every other file (`.meta`, `.asmdef`, …) is equal byte for byte.
 2. **IL.** `NOPE.Runtime.dll`, built from each side's runtime with the same build files, is equal byte for byte in 15
    define combinations. The build is deterministic and writes no PDB (`-p:DebugType=none`), so a comment cannot
-   change a byte. A control build, with one condition of the head side changed, gives another DLL: the builds read
-   the runtime they are given.
+   change a byte. Two control builds, with one condition of the head side changed in the UniTask block and in the
+   Awaitable block, give other DLLs: the builds read the runtime they are given.
 
 The combinations cover what Unity and the .NET build compile:
 - no backend, with and without Unity's built-in modules;
@@ -31,7 +31,7 @@ docs/design/experiments/issue101/prove.sh <base> <head>    # any two commits
 
 It reads both sides with `git archive` into a temporary folder and builds there, so the working tree, its `obj/`
 folders and its lock files are not touched. The exit code is 0 only when the text check passes, every DLL is equal
-and the control differs. The table shows the first 16 hex digits of each SHA-256; the script compares whole files.
+and both controls differ. The table shows the first 16 hex digits of each SHA-256; the script compares whole files.
 
 ## Output
 
@@ -39,8 +39,8 @@ macOS 26.4.1 arm64, .NET SDK 9.0.202, 2026-12-10:
 
 ```text
 $ docs/design/experiments/issue101/prove.sh
-base a8a2ba4b3d87dd5dc28375086c21edeccf962a21
-head f0ca5442b0e0559c7267a7cf013caad43566d4e6
+base a9df9466c8077dd1f8d0f507fe022d79468408d1
+head 72b80494f5ec637dc9b7146d742bd134bf085337
 build files of the runtime (dotnet/src, build, api, Directory.*.props, global.json): equal on both sides
 
 == 1. Text
@@ -67,14 +67,16 @@ head, directive comments removed: marker on an #if line 132, comment after #endi
 15  UNITASK + AWAITABLE + ENABLE_IL2CPP      b2150ed53e7a4f04 b2150ed53e7a4f04 yes
 15 of 15 combinations equal byte for byte; 9 distinct DLLs among the 15 combinations
 
-== Control: head's runtime with one condition changed must give another DLL
+== Control: head's runtime with one condition changed per backend must give other DLLs
 UNITASK + SYNC_FAST_PATH, 'if (result.IsSuccess)' -> 'if (!result.IsFailure)' in one Tap overload: 6989cfe65eea6fd4 (differs from #4)
+AWAITABLE (stub), the same change in the Awaitable block: 8e20e3e298bafa48 (differs from #8)
 
 PROVED: the text is equal up to directive comments, and all 15 DLLs are equal byte for byte.
 ```
 
-- Base `a8a2ba4` is `develop` where #101's branch started; head `f0ca544` is the branch with the tool, the templates,
-  the markers and the CI step. The later commits of the branch change no file under `Packages/Unity-NOPE/Runtime`.
+- Base `a9df946` is `develop` after #201, merged into the branch; it has the same runtime as `a8a2ba4`, where the
+  branch started, and the first run (base `a8a2ba4`, head `f0ca544`) gave the same 15 hashes. Head `72b8049` is the
+  branch with the tool, the templates, the markers, the CI step and the review fixes.
 - 9 distinct DLLs among 15: the three fast-path symbols select the same code, and so do the fast-path symbols in a
   build without UniTask. The stub and the double give different DLLs because the assembly references differ.
 - The text counts are the whole runtime diff: 132 markers added, 22 `#endif` comments removed, one trailing space
