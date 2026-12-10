@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- NOPE's side of the head-to-head: the working tree's package sources (Packages/Unity-NOPE/Runtime) and NOPE's rows. -->
+  <PropertyGroup>
+    <H2HVariant>H2HNope</H2HVariant>
+    <H2HLibrary>Nope</H2HLibrary>
+    <H2HVariantSource>working tree</H2HVariantSource>
+  </PropertyGroup>
+  <Import Project="../HeadToHead.targets" />
+  <ItemGroup>
+    <Compile Include="$(NopeRuntimeDir)**/*.cs" Link="Runtime/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

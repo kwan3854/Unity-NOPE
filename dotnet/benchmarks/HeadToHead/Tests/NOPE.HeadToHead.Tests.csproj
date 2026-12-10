@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Self-tests of the head-to-head suite (#86): the catalogue against catalogue.json, every row of a family against its
+    hand-written twin, the twins of the two variants against each other, the drivers that must never block, the probes,
+    and the refusal of unoptimized code. Both variants are referenced, each under an extern alias (their types share
+    names). In NOPE.sln, as every project under dotnet/ is: .NET CI runs it on every pull request, with its floor in
+    dotnet/tests/test-floors.json.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>NOPE.HeadToHead.Tests</RootNamespace>
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA2007;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../Regression/Harness/NOPE.Regression.Harness.csproj" />
+    <ProjectReference Include="../Variants/H2HNope/NOPE.Regression.H2HNope.csproj" Aliases="nope" />
+    <ProjectReference Include="../Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj" Aliases="cfe" />
+    <PackageReference Include="UniTask" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+</Project>

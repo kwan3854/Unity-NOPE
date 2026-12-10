@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    CSharpFunctionalExtensions' side of the head-to-head: the package pinned in ../../Directory.Packages.props (CfeVersion)
+    and CFE's rows. A benchmark-only reference: nothing outside dotnet/benchmarks/HeadToHead references CFE.
+  -->
+  <PropertyGroup>
+    <H2HVariant>H2HCfe</H2HVariant>
+    <H2HLibrary>Cfe</H2HLibrary>
+    <H2HVariantSource>CSharpFunctionalExtensions $(CfeVersion)</H2HVariantSource>
+  </PropertyGroup>
+  <Import Project="../HeadToHead.targets" />
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <DefineConstants>$(DefineConstants);H2H_CFE_VALUETASK</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CSharpFunctionalExtensions" />
+  </ItemGroup>
+</Project>

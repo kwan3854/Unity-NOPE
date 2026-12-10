@@ -1,0 +1,490 @@
+{
+ "schema": 1,
+ "framework": "net9.0",
+ "runs": [
+  {
+   "run_id": "48620094227",
+   "attempt": "1",
+   "date": "2026-12-10",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "commit": "d5c204b2c84cbd13957f426c2a5e03b45cb2a79e",
+   "event": "workflow_dispatch",
+   "role": "not used",
+   "problems": [],
+   "comparisons": {
+    "isolated|A.completed.unitask.nope.capturing|A.completed.task.cfe.capturing": {
+     "ratio": 0.9168941214589436,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|A.completed.unitask.nope.capturing|A.completed.valuetask.cfe.capturing": {
+     "ratio": 0.6733647012292324,
+     "status": "not comparable (processes disagree)",
+     "marked_by": null
+    },
+    "isolated|A.completed.unitask.nope.static|A.completed.task.cfe.static": {
+     "ratio": 1.0424318969724562,
+     "status": "within spread",
+     "marked_by": null
+    },
+    "isolated|A.completed.unitask.nope.static|A.completed.valuetask.cfe.static": {
+     "ratio": 0.7244654478590087,
+     "status": "not comparable (processes disagree)",
+     "marked_by": null
+    },
+    "isolated|A.suspended.unitask.nope.capturing|A.suspended.task.cfe.capturing": {
+     "ratio": 0.7815652149901449,
+     "status": "not comparable (processes disagree)",
+     "marked_by": null
+    },
+    "isolated|A.suspended.unitask.nope.capturing|A.suspended.valuetask.cfe.capturing": {
+     "ratio": 0.6653669775558841,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|A.suspended.unitask.nope.static|A.suspended.task.cfe.static": {
+     "ratio": 0.47408716771075715,
+     "status": "marked",
+     "marked_by": null
+    },
+    "isolated|A.suspended.unitask.nope.static|A.suspended.valuetask.cfe.static": {
+     "ratio": 0.6359273580509445,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|M.mixed.nope.capturing|M.mixed.cfe.capturing": {
+     "ratio": 0.9230229557908177,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|M.mixed.nope.static|M.mixed.cfe.static": {
+     "ratio": 0.6425814891529489,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.enum.fail.nope.capturing|P.enum.fail.cfe.capturing": {
+     "ratio": 0.8027134478739802,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.enum.fail.nope.static|P.enum.fail.cfe.static": {
+     "ratio": 0.3978199205318681,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.enum.mixed.nope.capturing|P.enum.mixed.cfe.capturing": {
+     "ratio": 0.8141546237702205,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.enum.mixed.nope.static|P.enum.mixed.cfe.static": {
+     "ratio": 0.5596521908092879,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.enum.ok.nope.capturing|P.enum.ok.cfe.capturing": {
+     "ratio": 0.7984130383378171,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.enum.ok.nope.static|P.enum.ok.cfe.static": {
+     "ratio": 0.6664113414618833,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.string.mixed.nope.capturing|P.string.mixed.cfe.capturing": {
+     "ratio": 0.7701709377071864,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.string.mixed.nope.static|P.string.mixed.cfe.static": {
+     "ratio": 0.607591177820371,
+     "status": "marked",
+     "marked_by": null
+    },
+    "isolated|P.struct.mixed.nope.capturing|P.struct.mixed.cfe.capturing": {
+     "ratio": 0.3981871556743334,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.struct.mixed.nope.static|P.struct.mixed.cfe.static": {
+     "ratio": 0.150593208203616,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.structeq.mixed.nope.capturing|P.structeq.mixed.cfe.capturing": {
+     "ratio": 0.7342045778940395,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.structeq.mixed.nope.static|P.structeq.mixed.cfe.static": {
+     "ratio": 0.4435375910504625,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.capturing|A.completed.task.cfe.capturing": {
+     "ratio": 0.9872040920960068,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.capturing|A.completed.valuetask.cfe.capturing": {
+     "ratio": 0.8096234669670639,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.static|A.completed.task.cfe.static": {
+     "ratio": 1.0687622539587798,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.static|A.completed.valuetask.cfe.static": {
+     "ratio": 0.8353926696585633,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.capturing|A.suspended.task.cfe.capturing": {
+     "ratio": 0.7578730727464105,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.capturing|A.suspended.valuetask.cfe.capturing": {
+     "ratio": 0.640894597284596,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.static|A.suspended.task.cfe.static": {
+     "ratio": 0.7492095785776606,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.static|A.suspended.valuetask.cfe.static": {
+     "ratio": 0.6302529019020857,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|M.mixed.nope.capturing|M.mixed.cfe.capturing": {
+     "ratio": 0.9060790282893383,
+     "status": "within spread",
+     "marked_by": null
+    },
+    "mixed|M.mixed.nope.static|M.mixed.cfe.static": {
+     "ratio": 0.6974682067436706,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.fail.nope.capturing|P.enum.fail.cfe.capturing": {
+     "ratio": 0.8466517225717817,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|P.enum.fail.nope.static|P.enum.fail.cfe.static": {
+     "ratio": 0.5742551936481074,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.mixed.nope.capturing|P.enum.mixed.cfe.capturing": {
+     "ratio": 0.7937895712153189,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.mixed.nope.static|P.enum.mixed.cfe.static": {
+     "ratio": 0.5957585905908759,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|P.enum.ok.nope.capturing|P.enum.ok.cfe.capturing": {
+     "ratio": 0.8078571320503509,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.ok.nope.static|P.enum.ok.cfe.static": {
+     "ratio": 0.6662183375084741,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|P.string.mixed.nope.capturing|P.string.mixed.cfe.capturing": {
+     "ratio": 0.8918647726869613,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.string.mixed.nope.static|P.string.mixed.cfe.static": {
+     "ratio": 0.6400452921194654,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.struct.mixed.nope.capturing|P.struct.mixed.cfe.capturing": {
+     "ratio": 0.4285206036560655,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.struct.mixed.nope.static|P.struct.mixed.cfe.static": {
+     "ratio": 0.18861477863636592,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.structeq.mixed.nope.capturing|P.structeq.mixed.cfe.capturing": {
+     "ratio": 0.7669511438162708,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.structeq.mixed.nope.static|P.structeq.mixed.cfe.static": {
+     "ratio": 0.5329375354138126,
+     "status": "marked",
+     "marked_by": null
+    }
+   }
+  },
+  {
+   "run_id": "48620111424",
+   "attempt": "1",
+   "date": "2026-12-10",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "commit": "d5c204b2c84cbd13957f426c2a5e03b45cb2a79e",
+   "event": "workflow_dispatch",
+   "role": "run1",
+   "problems": []
+  },
+  {
+   "run_id": "48620128833",
+   "attempt": "1",
+   "date": "2026-12-10",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "commit": "d5c204b2c84cbd13957f426c2a5e03b45cb2a79e",
+   "event": "workflow_dispatch",
+   "role": "run2",
+   "problems": []
+  },
+  {
+   "run_id": "48620145829",
+   "attempt": "1",
+   "date": "2026-12-10",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "commit": "d5c204b2c84cbd13957f426c2a5e03b45cb2a79e",
+   "event": "workflow_dispatch",
+   "role": "not used",
+   "problems": [],
+   "comparisons": {
+    "isolated|A.completed.unitask.nope.capturing|A.completed.task.cfe.capturing": {
+     "ratio": 0.9816350092520836,
+     "status": "within spread",
+     "marked_by": null
+    },
+    "isolated|A.completed.unitask.nope.capturing|A.completed.valuetask.cfe.capturing": {
+     "ratio": 0.7218422691019158,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|A.completed.unitask.nope.static|A.completed.task.cfe.static": {
+     "ratio": 0.9755507810730187,
+     "status": "within spread",
+     "marked_by": null
+    },
+    "isolated|A.completed.unitask.nope.static|A.completed.valuetask.cfe.static": {
+     "ratio": 0.702185651661981,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|A.suspended.unitask.nope.capturing|A.suspended.task.cfe.capturing": {
+     "ratio": 0.8774246562587613,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|A.suspended.unitask.nope.capturing|A.suspended.valuetask.cfe.capturing": {
+     "ratio": 0.7744820394585518,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|A.suspended.unitask.nope.static|A.suspended.task.cfe.static": {
+     "ratio": 0.8330458738290577,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|A.suspended.unitask.nope.static|A.suspended.valuetask.cfe.static": {
+     "ratio": 0.7564257269066065,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|M.mixed.nope.capturing|M.mixed.cfe.capturing": {
+     "ratio": 0.9748401145164947,
+     "status": "within spread",
+     "marked_by": null
+    },
+    "isolated|M.mixed.nope.static|M.mixed.cfe.static": {
+     "ratio": 0.6859353419955214,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.enum.fail.nope.capturing|P.enum.fail.cfe.capturing": {
+     "ratio": 0.8036515608839732,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.enum.fail.nope.static|P.enum.fail.cfe.static": {
+     "ratio": 0.46436465508378744,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.enum.mixed.nope.capturing|P.enum.mixed.cfe.capturing": {
+     "ratio": 0.8876318437023335,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.enum.mixed.nope.static|P.enum.mixed.cfe.static": {
+     "ratio": 0.6988521269412559,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.enum.ok.nope.capturing|P.enum.ok.cfe.capturing": {
+     "ratio": 0.9262867693983304,
+     "status": "not comparable (processes disagree)",
+     "marked_by": null
+    },
+    "isolated|P.enum.ok.nope.static|P.enum.ok.cfe.static": {
+     "ratio": 0.7006225518486229,
+     "status": "not comparable (processes disagree)",
+     "marked_by": null
+    },
+    "isolated|P.string.mixed.nope.capturing|P.string.mixed.cfe.capturing": {
+     "ratio": 0.9221436384468326,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.string.mixed.nope.static|P.string.mixed.cfe.static": {
+     "ratio": 0.7602530759227768,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.struct.mixed.nope.capturing|P.struct.mixed.cfe.capturing": {
+     "ratio": 0.4641951527591379,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.struct.mixed.nope.static|P.struct.mixed.cfe.static": {
+     "ratio": 0.13581332295343812,
+     "status": "published",
+     "marked_by": null
+    },
+    "isolated|P.structeq.mixed.nope.capturing|P.structeq.mixed.cfe.capturing": {
+     "ratio": 0.8856427542872103,
+     "status": "not comparable (processes disagree)",
+     "marked_by": null
+    },
+    "isolated|P.structeq.mixed.nope.static|P.structeq.mixed.cfe.static": {
+     "ratio": 0.48404988431049895,
+     "status": "not comparable (processes disagree)",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.capturing|A.completed.task.cfe.capturing": {
+     "ratio": 1.0202007413139784,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.capturing|A.completed.valuetask.cfe.capturing": {
+     "ratio": 0.8368024059207012,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.static|A.completed.task.cfe.static": {
+     "ratio": 1.0508832118690614,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.static|A.completed.valuetask.cfe.static": {
+     "ratio": 0.8328735348184845,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.capturing|A.suspended.task.cfe.capturing": {
+     "ratio": 0.757713907743183,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.capturing|A.suspended.valuetask.cfe.capturing": {
+     "ratio": 0.6810738236687615,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.static|A.suspended.task.cfe.static": {
+     "ratio": 0.7651168005689795,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.static|A.suspended.valuetask.cfe.static": {
+     "ratio": 0.6879820310484929,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|M.mixed.nope.capturing|M.mixed.cfe.capturing": {
+     "ratio": 0.903666582225502,
+     "status": "within spread",
+     "marked_by": null
+    },
+    "mixed|M.mixed.nope.static|M.mixed.cfe.static": {
+     "ratio": 0.7259644325636918,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.fail.nope.capturing|P.enum.fail.cfe.capturing": {
+     "ratio": 0.8802967128866479,
+     "status": "within spread and twins",
+     "marked_by": null
+    },
+    "mixed|P.enum.fail.nope.static|P.enum.fail.cfe.static": {
+     "ratio": 0.5453750273343538,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.mixed.nope.capturing|P.enum.mixed.cfe.capturing": {
+     "ratio": 0.8758800683046127,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.mixed.nope.static|P.enum.mixed.cfe.static": {
+     "ratio": 0.5158555948457456,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.ok.nope.capturing|P.enum.ok.cfe.capturing": {
+     "ratio": 0.9106922560644315,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.ok.nope.static|P.enum.ok.cfe.static": {
+     "ratio": 0.6027382877991003,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.string.mixed.nope.capturing|P.string.mixed.cfe.capturing": {
+     "ratio": 0.9030380851137585,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.string.mixed.nope.static|P.string.mixed.cfe.static": {
+     "ratio": 0.7233137110146528,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.struct.mixed.nope.capturing|P.struct.mixed.cfe.capturing": {
+     "ratio": 0.4641285952114203,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|P.struct.mixed.nope.static|P.struct.mixed.cfe.static": {
+     "ratio": 0.20587694283539687,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.structeq.mixed.nope.capturing|P.structeq.mixed.cfe.capturing": {
+     "ratio": 0.8808927775636333,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|P.structeq.mixed.nope.static|P.structeq.mixed.cfe.static": {
+     "ratio": 0.6225860033220597,
+     "status": "marked",
+     "marked_by": null
+    }
+   }
+  }
+ ]
+}

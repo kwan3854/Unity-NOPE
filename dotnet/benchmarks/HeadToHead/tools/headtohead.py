@@ -1,0 +1,1806 @@
+#!/usr/bin/env python3
+"""The head-to-head suite of #86: NOPE and CSharpFunctionalExtensions (CFE) on the same flows, with the hand-written code
+of each flow as the floor, measured by the regression suite's harness and host (../../Regression, #97).
+
+  headtohead.py run --framework net8.0 --out DIR [--passes 3] [--quick] [--no-build] [--skip-isolated]
+      Builds the host and runs every process in a fixed order: inspect and probe (each variant), verify (each variant,
+      dynamic PGO off as in the regression suite), mixed (passes x scenario orders x variant orders, a process per
+      variant), isolated (BenchmarkDotNet, an invocation per family and variant, the variants alternating which goes
+      first: ABBA; a process per case). A failure stops the run, except in isolated mode, which is recorded and
+      reported.
+  headtohead.py report DIR [--tables FILE] [--markdown FILE] [--summary FILE]
+      Checks the run and computes its tables. Exit 1 when the run cannot be published: a measured assembly compiled
+      without optimization or without a DebuggableAttribute, a manifest that differs from the pins (CFE's version, its
+      DLL's hash, its package's content hash, the processes' shared binaries), a catalogue that differs from
+      catalogue.json, a checksum that differs within a family or between modes, an allocation count that differs
+      between its two counts, a mixed or isolated process missing from the plan.
+  headtohead.py compare A B [--out FILE]
+      Whether run B reproduces the ratios run A publishes: published again, on the same side of 1 and within 10%;
+      else not reproduced, saying whether run B withheld it, put it on the other side of 1 or moved it further.
+  headtohead.py publish RUN1 RUN2 [--also TABLES ...]
+      Copies the tables of two full CI runs of one framework into docs/benchmarks/head-to-head/ (RUN1 is published,
+      RUN2 is the reproduction) and regenerates the page. --also takes the tables of every other run dispatched on the
+      commit: the pair must be the first two runs of the first CPU model to reach two, in dispatch order, and the page
+      lists every run with its CPU model and what the others say where they put a published comparison on the other
+      side of 1.
+  headtohead.py page [--check]
+      Regenerates docs/benchmarks/head-to-head.md and head-to-head/samples.csv from the committed tables; --check
+      fails when the committed files differ from what the tables give.
+  headtohead.py cfe-latest
+      The newest CFE version on NuGet against the pin (catalogue.json and Directory.Packages.props).
+  headtohead.py cfe-pin
+      Writes the pinned package's hashes into catalogue.json from the NuGet cache, after a locked restore (README).
+
+Publication rules (README, "What the page publishes"). A row's time in a mode is the median of its processes' medians
+(mixed: each process's median over its rounds; isolated: each BenchmarkDotNet launch's median), its minimum the
+smallest time any process saw, and its spread the larger of the distance from the median to the minimum and half the
+range of the processes' medians, both relative to the median (positioning.md 8.3, rule 4, and the processes). A row
+is marked, and no ratio of it is published, when its median is more than 1.25 times its minimum or half the range of
+its processes' medians is more than 25% of its median ("wide"), or, in mixed mode, when the medians of the two
+scenario orders differ by more than 25% ("orders"). How far a ratio is from 1 is the same for a ratio and its inverse
+(0.8 and 1.25 are both 25% away). A ratio is published only when it is further from 1 than the larger spread of its two
+rows; else it reads "within spread". NOPE's time over CFE's, which compares two processes, is published only when the
+hand-written twins that both processes run (the twins of the two task types compared, NOPE's process over CFE's)
+agree within their spread, and when it is further from 1 than that spread plus the twins' own distance from 1; else
+it reads "not comparable (processes disagree)", "marked (twin)" or "within spread and twins", with the raw ratio and
+the twins. A ratio of the page is published only when the reproduction publishes it too, on the same side of 1 and
+within 10%. Standard library only; reuses regression.py's helpers unchanged.
+"""
+import argparse
+import csv
+import glob
+import io
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+import time
+import urllib.request
+
+TOOLS = os.path.dirname(os.path.abspath(__file__))
+SUITE = os.path.dirname(TOOLS)
+sys.path.insert(0, os.path.join(os.path.dirname(SUITE), "Regression", "tools"))
+import regression as R  # noqa: E402
+
+DOTNET = R.DOTNET
+REPO = R.REPO
+HOST_PROJECT = os.path.join(SUITE, "Host", "NOPE.HeadToHead.csproj")
+CATALOGUE_JSON = os.path.join(SUITE, "catalogue.json")
+PACKAGES_PROPS = os.path.join(SUITE, "Directory.Packages.props")
+CFE_LOCK = os.path.join(SUITE, "Variants", "H2HCfe", "packages.lock.json")
+NOT_MEASURED = os.path.join(SUITE, "not-measured.md")
+PACKAGE_JSON = os.path.join(REPO, "Packages", "Unity-NOPE", "package.json")
+PAGE = os.path.join(REPO, "docs", "benchmarks", "head-to-head.md")
+DATA = os.path.join(REPO, "docs", "benchmarks", "head-to-head")
+SAMPLES_CSV = "samples.csv"
+
+ROLES = ("nope", "cfe")
+SCENARIO_ORDERS = R.SCENARIO_ORDERS
+VARIANT_ORDERS = ("nope-first", "cfe-first")
+FRAMEWORKS = R.FRAMEWORKS
+MODES = ("inspect", "probe", "verify", "mixed", "isolated")
+TIMED = ("mixed", "isolated")
+CALIBRATION = R.MIXED_CALIBRATION
+LIBRARIES = ("hand", "nope", "cfe")
+BACKENDS = ("sync", "unitask", "task", "valuetask")
+LAMBDAS = ("capturing", "static")
+# The CFE asset the CoreCLR host loads: the variants are built for net8.0 (Variants/HeadToHead.targets).
+CFE_ASSET = {"net8.0": "net8.0", "net9.0": "net8.0"}
+# The assemblies whose code every process measures, besides the variant itself (inspect, HeadToHeadProgram.cs).
+SHARED_ASSEMBLIES = ("NOPE.Regression.Harness", "NOPE.HeadToHead", "UniTask")
+CFE_ASSEMBLY = "CSharpFunctionalExtensions"
+EXIT_REFUSED = 3
+
+WIDE = 1.25
+SPREAD_LIMIT = 0.25
+ORDER_SPLIT = 0.25
+REPRODUCE = 0.10
+UNITY7 = "7000.0.0a23"
+WITHIN = "within spread"
+WITHIN_TWINS = "within spread and twins"
+DISAGREE = "not comparable (processes disagree)"
+MARKED = "marked"
+PUBLISHED = "published"
+# A published ratio's reproduction (run 2 against run 1).
+REPRODUCED = "reproduced"
+MOVED = "moved"
+SIDE = "side"
+WITHHELD = "withheld"
+NOT_REPRODUCED = {MOVED: "moved more than 10%", SIDE: "on the other side of 1", WITHHELD: "withheld in run 2"}
+TASK_TYPES = {"sync": "", "unitask": "UniTask", "task": "Task", "valuetask": "ValueTask"}
+RUN1, RUN2, UNUSED = "run1", "run2", "not used"  # the roles of the runs dispatched on a published commit
+
+GateError = R.GateError
+load = R.load
+dump = R.dump
+is_text = R.is_text
+is_number = R.is_number
+is_int = R.is_int
+
+
+# ---------------------------------------------------------------------------------------------------- catalogue.json
+
+def load_catalogue(path=CATALOGUE_JSON):
+    cfg = load(path, "catalogue.json")
+    problems = catalogue_shape(cfg)
+    if problems:
+        raise GateError("catalogue.json: " + "; ".join(problems))
+    return cfg
+
+
+def catalogue_shape(cfg):
+    """What is wrong with catalogue.json's shape ([] when nothing)."""
+    out = []
+    if not isinstance(cfg, dict) or cfg.get("schema") != 1:
+        return ["must be an object with schema 1"]
+    if not (is_int(cfg.get("ops")) and cfg["ops"] > 0):
+        out.append("'ops' must be a positive integer")
+    variants = cfg.get("variants")
+    if not (isinstance(variants, dict) and sorted(variants) == sorted(ROLES)
+            and all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_]+", v) for v in variants.values())):
+        out.append("'variants' must name the nope and cfe variants (letters, digits, _)")
+    cfe = cfg.get("cfe")
+    if not (isinstance(cfe, dict) and all(is_text(cfe.get(k)) for k in
+                                          ("package", "version", "author", "license", "url", "content_hash"))
+            and isinstance(cfe.get("dll_sha256"), dict)
+            and all(re.fullmatch(r"[0-9a-f]{64}", str(v)) for v in cfe["dll_sha256"].values())):
+        out.append("'cfe' must pin the package (package, version, author, license, url, content_hash, dll_sha256)")
+    families = cfg.get("families")
+    if not (isinstance(families, list) and families):
+        return out + ["'families' must list the families"]
+    seen = set()
+    for f in families:
+        if not (isinstance(f, dict) and is_text(f.get("id")) and f.get("kind") in ("sync", "async")
+                and is_text(f.get("title")) and is_text(f.get("flow")) and isinstance(f.get("rows"), list) and f["rows"]):
+            out.append("a family must have id, kind (sync or async), title, flow and rows: {!r}".format(
+                f.get("id") if isinstance(f, dict) else f))
+            continue
+        outcomes = f.get("outcomes")
+        if not (isinstance(outcomes, dict) and outcomes
+                and all(is_text(k) and is_int(v) and v > 0 for k, v in outcomes.items())
+                and (not is_int(cfg.get("ops")) or sum(outcomes.values()) == cfg["ops"])):
+            out.append("{}: 'outcomes' must count the family's results by name, {} in all".format(f["id"], cfg.get("ops")))
+        if "note" in f and not is_text(f["note"]):
+            out.append("{}: a 'note' is text".format(f["id"]))
+        hands = {}
+        for r in f["rows"]:
+            where = "{} {}".format(f["id"], r.get("id") if isinstance(r, dict) else r)
+            if not (isinstance(r, dict) and is_text(r.get("id")) and r.get("library") in LIBRARIES
+                    and r.get("backend") in BACKENDS and is_text(r.get("label"))
+                    and isinstance(r.get("variants"), list) and r["variants"]
+                    and all(v in ROLES for v in r["variants"])):
+                out.append(where + ": a row has id, library, backend, label and variants")
+                continue
+            if not r["id"].startswith(f["id"] + "."):
+                out.append(where + ": a row's id starts with its family's")
+            if r["id"] in seen:
+                out.append(where + ": the id appears twice")
+            seen.add(r["id"])
+            if (f["kind"] == "sync") != (r["backend"] == "sync"):
+                out.append(where + ": a sync family's rows are sync, an async family's are not")
+            if r["library"] == "hand":
+                if r.get("lambdas") is not None or sorted(r["variants"]) != sorted(ROLES):
+                    out.append(where + ": a hand-written twin has no lambdas and runs in both variants")
+                if r["backend"] in hands:
+                    out.append(where + ": two hand-written twins of one task type")
+                hands[r["backend"]] = r["id"]
+            elif r.get("lambdas") not in LAMBDAS or r["variants"] != [r["library"]]:
+                out.append(where + ": a library row has capturing or static lambdas and runs in its library's variant")
+        for r in f["rows"]:
+            if isinstance(r, dict) and r.get("library") in ("nope", "cfe") and r.get("backend") not in hands:
+                out.append("{} {}: no hand-written twin of its task type".format(f["id"], r.get("id")))
+    return out
+
+
+def expected_ids(cfg, role):
+    """The ids the role's variant registers, in catalogue order. On CoreCLR every row is built (the CFE ValueTask rows'
+    define, H2H_CFE_VALUETASK, holds for the net8.0 asset the host loads)."""
+    return [r["id"] for f in cfg["families"] for r in f["rows"] if role in r["variants"]]
+
+
+def family_of(cfg):
+    return {r["id"]: f for f in cfg["families"] for r in f["rows"]}
+
+
+def row_of(cfg):
+    return {r["id"]: r for f in cfg["families"] for r in f["rows"]}
+
+
+def hand_of(family, row):
+    """The hand-written twin of a library row: its family's twin of the same task type."""
+    return next(r["id"] for r in family["rows"] if r["library"] == "hand" and r["backend"] == row["backend"])
+
+
+def comparisons(family):
+    """NOPE's rows against CFE's of the same lambda style, with the hand-written twins that control the two processes:
+    the twins of both task types compared (sync: the one twin; async: NOPE's UniTask and CFE's Task or ValueTask)."""
+    out = []
+    for n in (r for r in family["rows"] if r["library"] == "nope"):
+        for c in (r for r in family["rows"] if r["library"] == "cfe" and r["lambdas"] == n["lambdas"]):
+            controls = list(dict.fromkeys([hand_of(family, n), hand_of(family, c)]))
+            out.append({"nope": n["id"], "cfe": c["id"], "controls": controls})
+    return out
+
+
+def props_cfe_version(path=PACKAGES_PROPS):
+    with open(path, encoding="utf-8") as fh:
+        m = re.search(r"<CfeVersion>([^<]+)</CfeVersion>", fh.read())
+    if not m:
+        raise GateError("{}: no <CfeVersion>".format(os.path.relpath(path, REPO)))
+    return m.group(1).strip()
+
+
+def lock_package(name, path=CFE_LOCK):
+    """{resolved, contentHash} of a direct dependency in a lock file; the same in every framework or GateError."""
+    data = load(path, os.path.relpath(path, REPO))
+    found = {}
+    for fw, deps in (data.get("dependencies") or {}).items():
+        if name in deps:
+            found[fw] = (deps[name].get("resolved"), deps[name].get("contentHash"))
+    if not found or len(set(found.values())) != 1:
+        raise GateError("{}: {} must be resolved once, the same in every framework: {}".format(
+            os.path.relpath(path, REPO), name, found or "missing"))
+    resolved, content = next(iter(found.values()))
+    return {"version": resolved, "content_hash": content}
+
+
+# ---------------------------------------------------------------------------------------------------- run
+
+def mixed_plan(passes):
+    """The mixed processes in the documented order: (pass, scenario order, variant order, role)."""
+    for p in range(1, passes + 1):
+        for order in SCENARIO_ORDERS:
+            for vorder in VARIANT_ORDERS:
+                for role in (ROLES if vorder == "nope-first" else tuple(reversed(ROLES))):
+                    yield p, order, vorder, role
+
+
+def mixed_name(p, order, vorder, role):
+    return "mixed-{}-{}-p{}-{}.json".format(order, vorder, p, role)
+
+
+def isolated_plan(cfg):
+    """The isolated invocations in the documented order: (family, role). One BenchmarkDotNet invocation per family and
+    variant, the variants alternating which goes first (nope then cfe for the 1st family, cfe then nope for the 2nd:
+    ABBA), so that a family's two processes run a minute apart at most and a drift of the machine during the run does
+    not always favour one library."""
+    for k, f in enumerate(cfg["families"]):
+        for role in (ROLES if k % 2 == 0 else tuple(reversed(ROLES))):
+            yield f["id"], role
+
+
+def isolated_name(family, role):
+    return "isolated-{}-{}.json".format(family, role)
+
+
+def isolated_ids(cfg, family, role):
+    f = next(f for f in cfg["families"] if f["id"] == family)
+    return [r["id"] for r in f["rows"] if role in r["variants"]]
+
+
+def load_average():
+    try:
+        return [round(x, 2) for x in os.getloadavg()]
+    except OSError:
+        return None
+
+
+def run(args):
+    if args.passes < 1:
+        raise GateError("--passes must be at least 1")
+    cfg = load_catalogue()
+    out = os.path.abspath(args.out)
+    os.makedirs(out, exist_ok=True)
+    for old in glob.glob(os.path.join(out, "*.json")):
+        os.remove(old)
+    log = os.path.join(out, "run.log")
+    open(log, "w", encoding="utf-8").close()
+    with open(PACKAGE_JSON, encoding="utf-8") as fh:
+        nope_version = json.load(fh)["version"]
+    env = {
+        "schema": 1,
+        "suite": "head-to-head",
+        "framework": args.framework,
+        "passes": args.passes,
+        "quick": args.quick,
+        "event": os.environ.get("GITHUB_EVENT_NAME") or "local",
+        "date": time.strftime("%Y-%m-%d", time.gmtime()),
+        "modes": {m: "pending" for m in MODES},
+        "machine": R.machine(),
+        "load_average": {"start": load_average()},
+        "commit": R.git("rev-parse", "HEAD"),
+        "describe": R.git("log", "-1", "--format=%h %s"),
+        "head": os.environ.get("H2H_HEAD_SHA") or None,
+        "changes": R.git("status", "--porcelain", "--", R.RUNTIME_PATH, os.path.relpath(SUITE, REPO)) != "",
+        "nope_version": nope_version,
+        "cfe": dict(lock_package(cfg["cfe"]["package"]), pinned=props_cfe_version()),
+        "unitask": lock_package("UniTask"),
+        "durations_s": {},
+        "github": {k: os.environ.get(v) for k, v in (("server_url", "GITHUB_SERVER_URL"), ("repository", "GITHUB_REPOSITORY"),
+                                                       ("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"),
+                                                       ("sha", "GITHUB_SHA"), ("ref", "GITHUB_REF"))},
+    }
+    if args.skip_isolated:
+        env["modes"]["isolated"] = "skipped"
+    durations = env["durations_s"]
+
+    def save():
+        with open(os.path.join(out, "environment.json"), "w", encoding="utf-8") as fh:
+            dump(env, fh)
+
+    def phase(mode, work):
+        try:
+            seconds = work()
+        except GateError:
+            env["modes"][mode] = "failed"
+            save()
+            raise
+        env["modes"][mode] = "done"
+        durations[mode] = round(seconds, 1)
+        save()
+
+    save()
+    if not args.no_build:
+        durations["build"] = round(R.run_process(["dotnet", "build", HOST_PROJECT, "-c", "Release", "-f", args.framework,
+                                                  "--nologo", "-v", "q"], log), 1)
+    host = ["dotnet", os.path.join(SUITE, "Host", "bin", "Release", args.framework, "NOPE.HeadToHead.dll")]
+    variants = cfg["variants"]
+    quick = ["--quick"] if args.quick else []
+    verify_env, timing_env = R.process_env(R.VERIFY_PGO), R.process_env()
+
+    def each(command, environment=None):
+        return lambda: sum(R.run_process(host + [command, "--variant", variants[role], "--role", role,
+                                                 "--out", os.path.join(out, "{}-{}.json".format(command, role))], log,
+                                         env=environment)
+                           for role in ROLES)
+
+    def mixed():
+        return sum(R.run_process(host + ["mixed", "--variant", variants[role], "--role", role, "--order", order,
+                                         "--variant-order", vorder, "--pass", str(p),
+                                         "--out", os.path.join(out, mixed_name(p, order, vorder, role))] + quick,
+                                 log, env=timing_env)
+                   for p, order, vorder, role in mixed_plan(args.passes))
+
+    phase("inspect", each("inspect", timing_env))
+    phase("probe", each("probe", timing_env))
+    phase("verify", each("verify", verify_env))
+    phase("mixed", mixed)
+    if not args.skip_isolated:
+        # One invocation per family and variant, in ABBA order (isolated_plan): the host takes its catalogue from the
+        # first --case (IsolatedCommand.cs), and the two variants' ids differ. Each case runs in processes of its own.
+        try:
+            durations["isolated"] = round(sum(R.run_process(
+                host + ["isolated", "--case", "{}={}".format(role, variants[role]),
+                        "--scenarios", ",".join(isolated_ids(cfg, family, role)),
+                        "--out", os.path.join(out, isolated_name(family, role)),
+                        "--artifacts", os.path.join(out, "bdn-{}-{}".format(family, role))] + quick,
+                log, timeout=R.ISOLATED_TIMEOUT_S, env=timing_env) for family, role in isolated_plan(cfg)), 1)
+            env["modes"]["isolated"] = "done"
+        except GateError as e:
+            env["modes"]["isolated"] = "failed"
+            env["isolated_error"] = R.isolated_failure(e)
+            print("::warning title=Head-to-head::isolated mode failed ({}); the report publishes mixed mode and says "
+                  "so".format(env["isolated_error"]))
+    env["load_average"]["end"] = load_average()
+    save()
+    print("durations (s): " + ", ".join("{} {:.0f}".format(k, v) for k, v in durations.items()))
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- reading a run
+
+def read_environment(run_dir):
+    path = os.path.join(run_dir, "environment.json")
+    if not os.path.exists(path):
+        raise GateError("the run in {} did not get far enough to be judged: no environment.json (see its run.log)"
+                        .format(run_dir))
+    env = load(path)
+    checks = (
+        ("schema", lambda v: v == 1, "1"),
+        ("suite", lambda v: v == "head-to-head", "head-to-head"),
+        ("framework", lambda v: v in FRAMEWORKS, "net8.0 or net9.0"),
+        ("passes", lambda v: is_int(v) and v >= 1, "a number of passes"),
+        ("quick", lambda v: isinstance(v, bool), "true or false"),
+        ("modes", lambda v: isinstance(v, dict) and set(v) == set(MODES)
+         and all(s in R.MODE_STATES for s in v.values()), "each mode pending, done, failed or skipped"),
+        ("machine", lambda v: isinstance(v, dict) and is_text(v.get("cpu")) and is_text(v.get("host")),
+         "the machine (cpu, host)"),
+        ("commit", is_text, "a commit"),
+        ("date", is_text, "a date"),
+        ("nope_version", is_text, "NOPE's package version"),
+        ("cfe", lambda v: isinstance(v, dict) and all(is_text(v.get(k)) for k in ("version", "content_hash", "pinned")),
+         "CFE's version and content hash in the lock file, and the pin"),
+        ("unitask", lambda v: isinstance(v, dict) and is_text(v.get("version")), "UniTask's version in the lock file"),
+    )
+    if not isinstance(env, dict):
+        raise GateError("environment.json must be an object")
+    for key, test, what in checks:
+        if key not in env or not test(env[key]):
+            raise GateError("environment.json: '{}' must be {}, not {!r}: the run was not written by this script's run "
+                            "command".format(key, what, env.get(key)))
+    for mode in ("inspect", "probe", "verify", "mixed"):
+        if env["modes"][mode] != "done":
+            raise GateError("{} mode did not finish ({}): the run cannot be published (see run.log)".format(
+                mode, env["modes"][mode]))
+    return env
+
+
+def read_file(run_dir, name, mode):
+    if not os.path.exists(os.path.join(run_dir, name)):
+        raise GateError("{} is missing, although environment.json says {} mode finished".format(name, mode))
+    data = load(os.path.join(run_dir, name))
+    if not isinstance(data, dict) or data.get("mode") != mode:
+        raise GateError("{}: not a result file of {} mode".format(name, mode))
+    return data
+
+
+def read_inspect(run_dir, role):
+    name = "inspect-{}.json".format(role)
+    data = read_file(run_dir, name, "inspect")
+    rows = data.get("assemblies")
+    if not (isinstance(rows, list) and rows and all(
+            isinstance(a, dict) and is_text(a.get("name")) and isinstance(a.get("sha256"), str)
+            and isinstance(a.get("debuggable"), str) and isinstance(a.get("optimized"), bool)
+            and isinstance(a.get("informational_version"), str) for a in rows)):
+        raise GateError("{}: 'assemblies' must describe each measured assembly (name, versions, sha256, debuggable, "
+                        "optimized)".format(name))
+    if not isinstance(data.get("refusals"), list):
+        raise GateError("{}: 'refusals' must be a list".format(name))
+    return data
+
+
+def read_probe(run_dir, role):
+    name = "probe-{}.json".format(role)
+    data = read_file(run_dir, name, "probe")
+    for k, row in enumerate(data.get("rows") or []):
+        R.check_row(row, (("id", is_text, "a probe id"), ("source", is_text, "text"), ("code", is_text, "text"),
+                          ("off_main", lambda v: is_int(v) and v >= 0, "a count"),
+                          ("trials", lambda v: is_int(v) and v > 0, "a positive count")), R.where_row(name, k, row))
+        if row["off_main"] > row["trials"]:
+            raise GateError("{}: more continuations off the main thread than trials".format(R.where_row(name, k, row)))
+    if not data.get("rows"):
+        raise GateError("{}: no probe rows".format(name))
+    return data
+
+
+def read_mixed(run_dir, env, verify):
+    files, names = [], set()
+    for p, order, vorder, role in mixed_plan(env["passes"]):
+        name = mixed_name(p, order, vorder, role)
+        names.add(name)
+        if not os.path.exists(os.path.join(run_dir, name)):
+            raise GateError("{} is missing: environment.json says {} pass(es), so mixed mode ran {} processes".format(
+                name, env["passes"], 8 * env["passes"]))
+        m = R.read_result(run_dir, name, "mixed")
+        for key, want in (("role", role), ("order", order), ("variant_order", vorder), ("pass", p),
+                          ("variant", verify[role]["variant"]), ("source", verify[role]["source"])):
+            if m.get(key) != want:
+                raise GateError("{}: '{}' is {!r}, but this process of the plan is {!r}".format(name, key, m.get(key), want))
+        for k, row in enumerate(m["rows"]):
+            R.check_row(row, R.MIXED_ROW + (("min_ns", lambda v: is_number(v) and v > 0, R.TIME),),
+                        R.where_row(name, k, row))
+        files.append(m)
+    stray = sorted({os.path.basename(p) for p in glob.glob(os.path.join(run_dir, "mixed-*.json"))} - names)
+    if stray:
+        raise GateError("{}: not a process of the documented plan for {} pass(es)".format(", ".join(stray), env["passes"]))
+    return files
+
+
+ISOLATED_ROW = (
+    ("id", is_text, "a scenario id"),
+    ("role", lambda v: v in ROLES, "nope or cfe"),
+    ("variant", is_text, "a variant name"),
+    ("median_ns", lambda v: is_number(v) and v > 0, R.TIME),
+    ("min_ns", lambda v: is_number(v) and v > 0, R.TIME),
+    ("launch_medians_ns", lambda v: isinstance(v, list) and v and all(is_number(x) and x > 0 for x in v),
+     "a list of the launches' times in ns (finite numbers above 0)"),
+)
+
+
+def read_isolated(run_dir, env, verify, cfg):
+    """{role: rows by id}, warnings, {file name: its data}. Isolated mode is published when it finished; when it failed
+    the page says so."""
+    state = env["modes"]["isolated"]
+    if state == "skipped":
+        return None, ["isolated mode was skipped: the tables have mixed mode only"], None
+    if state == "failed":
+        return None, ["isolated mode failed ({}): the tables have mixed mode only".format(
+            env.get("isolated_error") or "see run.log")], None
+    if state != "done":
+        raise GateError("isolated mode did not finish ({})".format(state))
+    out, files = {role: {} for role in ROLES}, {}
+    for family, role in isolated_plan(cfg):
+        name = isolated_name(family, role)
+        if not os.path.exists(os.path.join(run_dir, name)):
+            raise GateError("{} is missing: isolated mode runs one invocation per family and variant".format(name))
+        data = R.read_result(run_dir, name, "isolated")
+        files[name] = data
+        rows = out[role]
+        for k, row in enumerate(data["rows"]):
+            where = R.where_row(name, k, row)
+            R.check_row(row, ISOLATED_ROW, where)
+            if row["role"] != role or row["variant"] != verify[role]["variant"]:
+                raise GateError("{}: ran {} as {}, but this file is the {} variant's ({})".format(
+                    where, row["variant"], row["role"], role, verify[role]["variant"]))
+            if row["id"] in rows:
+                raise GateError("{}: {} appears twice".format(where, row["id"]))
+            rows[row["id"]] = row
+        # run() asks for catalogue.json's rows of the family; the variant runs those it registers. A variant whose
+        # catalogue differs from catalogue.json is catalogue_problems' to report, not this file's.
+        registered = {r["id"] for r in verify[role]["rows"]}
+        wanted = sorted(i for i in isolated_ids(cfg, family, role) if i in registered)
+        ran = sorted(r["id"] for r in data["rows"])
+        if ran != wanted:
+            raise GateError("{}: ran {}, but the {} variant's rows of {} are {}".format(name, ran, role, family, wanted))
+    stray = sorted({os.path.basename(p) for p in glob.glob(os.path.join(run_dir, "isolated-*.json"))} - set(files))
+    if stray:
+        raise GateError("{}: not an invocation of the documented isolated plan".format(", ".join(stray)))
+    return out, [], files
+
+
+# ---------------------------------------------------------------------------------------------------- checks
+
+def inspect_problems(cfg, env, inspect):
+    """The manifest: what each process measured, against the pins. [] when it holds."""
+    out = []
+    expected = {"nope": [cfg["variants"]["nope"]], "cfe": [cfg["variants"]["cfe"]]}
+    pin = cfg["cfe"]
+    asset = CFE_ASSET[env["framework"]]
+    shared = {}
+    for role in ROLES:
+        data = inspect[role]
+        name = "inspect-{}.json".format(role)
+        for r in data["refusals"]:
+            out.append("{}: the process refused to report: {}".format(name, r))
+        if data.get("variant") != cfg["variants"][role]:
+            out.append("{}: ran the variant {!r}, but catalogue.json's {} variant is {!r}".format(
+                name, data.get("variant"), role, cfg["variants"][role]))
+        by_name = {a["name"]: a for a in data["assemblies"]}
+        want = ["NOPE.Regression." + v for v in expected[role]] + list(SHARED_ASSEMBLIES) + (
+            [CFE_ASSEMBLY] if role == "cfe" else [])
+        if sorted(by_name) != sorted(want):
+            out.append("{}: measured {}, but the {} process measures {}".format(
+                name, ", ".join(sorted(by_name)), role, ", ".join(sorted(want))))
+        for a in data["assemblies"]:
+            if not a["debuggable"]:
+                out.append("{}: {} carries no DebuggableAttribute, so whether it was optimized cannot be seen".format(
+                    name, a["name"]))
+            elif not a["optimized"]:
+                out.append("{}: {} was compiled without optimization (DebuggableAttribute: {})".format(
+                    name, a["name"], a["debuggable"]))
+            if not re.fullmatch(r"[0-9a-f]{64}", a["sha256"]):
+                out.append("{}: {} has no SHA-256 of its file".format(name, a["name"]))
+        for n in SHARED_ASSEMBLIES:
+            if n in by_name:
+                shared.setdefault(n, {})[role] = by_name[n]["sha256"]
+        if data.get("expected_cfe_version") != pin["version"]:
+            out.append("{}: the host was built for CFE {!r}, but catalogue.json pins {}".format(
+                name, data.get("expected_cfe_version"), pin["version"]))
+        if "UniTask" in by_name and by_name["UniTask"]["informational_version"].split("+")[0] != env["unitask"]["version"]:
+            out.append("{}: UniTask {} was loaded, but the lock file resolves {}".format(
+                name, by_name["UniTask"]["informational_version"], env["unitask"]["version"]))
+        cfe = by_name.get(CFE_ASSEMBLY)
+        if cfe is not None:
+            version = cfe["informational_version"].split("+")[0]
+            if version != pin["version"]:
+                out.append("{}: CFE {} was loaded, but catalogue.json pins {}".format(name, version, pin["version"]))
+            if cfe["sha256"] != pin["dll_sha256"].get(asset):
+                out.append("{}: the loaded {} ({} asset) has SHA-256 {}, but catalogue.json pins {}".format(
+                    name, cfe["file"] if "file" in cfe else CFE_ASSEMBLY, asset, cfe["sha256"],
+                    pin["dll_sha256"].get(asset)))
+    for n, hashes in shared.items():
+        if len(set(hashes.values())) != 1:
+            out.append("{} differs between the two processes ({}): both must run the same build".format(
+                n, ", ".join("{} {}".format(r, h[:12]) for r, h in sorted(hashes.items()))))
+    if env["cfe"]["version"] != pin["version"] or env["cfe"]["pinned"] != pin["version"]:
+        out.append("the lock file resolves CFE {} and Directory.Packages.props pins {}, but catalogue.json pins {}".format(
+            env["cfe"]["version"], env["cfe"]["pinned"], pin["version"]))
+    if env["cfe"]["content_hash"] != pin["content_hash"]:
+        out.append("the lock file's content hash of CFE {} is {}, but catalogue.json pins {}".format(
+            env["cfe"]["version"], env["cfe"]["content_hash"], pin["content_hash"]))
+    return out
+
+
+def catalogue_problems(cfg, verify):
+    out = []
+    for role in ROLES:
+        want = expected_ids(cfg, role)
+        got = verify[role].get("catalogue")
+        if got != want:
+            missing = [i for i in want if i not in got]
+            extra = [i for i in got if i not in want]
+            out.append("the {} variant registers {}, but catalogue.json lists {} for it{}{}".format(
+                role, len(got), len(want), "; missing " + ", ".join(missing) if missing else "",
+                "; not in catalogue.json " + ", ".join(extra) if extra else "") if missing or extra else
+                "the {} variant registers catalogue.json's rows in another order".format(role))
+        ran = [r["id"] for r in verify[role]["rows"]]
+        if ran != got:
+            out.append("verify-{}.json ran {}, not the variant's whole catalogue".format(role, ", ".join(ran)))
+    return out
+
+
+def runtime_problems(verify, mixed, isolated_files):
+    out = []
+    for role in ROLES:
+        setting = verify[role]["runtime"].get("tiered_pgo")
+        if setting != R.VERIFY_PGO:
+            out.append("verify-{}.json ran with tiered_pgo {}: verify measures with DOTNET_TieredPGO={}".format(
+                role, json.dumps(setting), R.VERIFY_PGO))
+    for m in mixed:
+        if not (isinstance(m.get("runtime"), dict) and m["runtime"].get("tiered_pgo") == "default"):
+            out.append("a mixed process of the {} variant ran with tiered_pgo {}: the timing modes run the default".format(
+                m["role"], json.dumps((m.get("runtime") or {}).get("tiered_pgo"))))
+            break
+    for name, data in sorted((isolated_files or {}).items()):
+        if not (isinstance(data.get("runtime"), dict) and data["runtime"].get("tiered_pgo") == "default"):
+            out.append("{} ran with tiered_pgo {}: the timing modes run the default".format(
+                name, json.dumps((data.get("runtime") or {}).get("tiered_pgo"))))
+    for name, data in sorted((isolated_files or {}).items()):
+        if (data.get("runtime") or {}).get("description") != verify["nope"]["runtime"].get("description"):
+            out.append("{} ran on {}, the verify processes on {}".format(
+                name, (data.get("runtime") or {}).get("description"), verify["nope"]["runtime"].get("description")))
+            break
+    descriptions = {v["runtime"].get("description") for v in verify.values()}
+    if len(descriptions) != 1:
+        out.append("the two variants ran on different runtimes: {}".format(", ".join(sorted(map(str, descriptions)))))
+    return out
+
+
+def checksum_problems(cfg, verify, mixed):
+    """Every row of a family computes its family's checksum, in both processes and every mode."""
+    out = []
+    fam = family_of(cfg)
+    first = {}
+    for role in ROLES:
+        for row in verify[role]["rows"]:
+            if not row["checksum_stable"]:
+                out.append("verify-{}.json: {} returned another checksum on its second call".format(role, row["id"]))
+            if row["id"] not in fam:
+                continue  # catalogue_problems reports it
+            f = fam[row["id"]]["id"]
+            if f not in first:
+                first[f] = (row["checksum"], role, row["id"])
+            elif row["checksum"] != first[f][0]:
+                out.append("{} ({}) computes {}, but {} ({}) computes {}: every row of {} must compute the same".format(
+                    row["id"], role, row["checksum"], first[f][2], first[f][1], first[f][0], f))
+    by = {role: {r["id"]: r["checksum"] for r in verify[role]["rows"]} for role in ROLES}
+    for m in mixed:
+        for row in m["rows"]:
+            if row["id"] == CALIBRATION:
+                continue
+            if row["id"] not in by[m["role"]]:
+                out.append("a mixed process of the {} variant ran {}, which its verify process did not".format(
+                    m["role"], row["id"]))
+            elif row["checksum"] != by[m["role"]][row["id"]]:
+                out.append("{} ({}) computed {} in mixed mode (pass {}, {}, {}) and {} in verify mode".format(
+                    row["id"], m["role"], row["checksum"], m["pass"], m["order"], m["variant_order"],
+                    by[m["role"]][row["id"]]))
+    for m in mixed:
+        ids = sorted(r["id"] for r in m["rows"])
+        want = sorted(list(by[m["role"]]) + [CALIBRATION])
+        if ids != want:
+            out.append("a mixed process of the {} variant (pass {}, {}, {}) ran {} rows, not its catalogue and the "
+                       "calibration loop ({})".format(m["role"], m["pass"], m["order"], m["variant_order"], len(ids),
+                                                      len(want)))
+    return out
+
+
+def alloc_problems(verify):
+    """B/op is published only when both counts of a row agree (as regression.py requires)."""
+    out = []
+    for role in ROLES:
+        for row in verify[role]["rows"]:
+            if row["alloc_bytes"] != row["alloc_bytes_again"]:
+                out.append("verify-{}.json: {} allocated {} bytes in {} calls, then {}: its B/op is not stable".format(
+                    role, row["id"], row["alloc_bytes"], row["alloc_calls"], row["alloc_bytes_again"]))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------- statistics
+
+def row_stats(samples, minimum, orders=None):
+    """The published statistics of one row in one mode (see the module's docstring)."""
+    median = statistics.median(samples)
+    stats = {
+        "median_ns": median,
+        "min_ns": minimum,
+        "spread": max(1 - minimum / median, (max(samples) - min(samples)) / (2 * median)),
+        "samples_ns": list(samples),
+        "mark": None,
+    }
+    if orders:
+        stats["orders_ns"] = orders
+        lo, hi = min(orders.values()), max(orders.values())
+        if hi > lo * (1 + ORDER_SPLIT):
+            stats["mark"] = "orders"
+    if median > WIDE * minimum or (max(samples) - min(samples)) / (2 * median) > SPREAD_LIMIT:
+        stats["mark"] = "wide"
+    return stats
+
+
+def mixed_stats(mixed, role, sid):
+    samples, mins, by_order = [], [], {o: [] for o in SCENARIO_ORDERS}
+    for m in mixed:
+        if m["role"] != role:
+            continue
+        row = next(r for r in m["rows"] if r["id"] == sid)
+        samples.append(row["median_ns"])
+        mins.append(row["min_ns"])
+        by_order[m["order"]].append(row["median_ns"])
+    return row_stats(samples, min(mins), {o: statistics.median(v) for o, v in by_order.items() if v})
+
+
+def isolated_stats(rows):
+    return row_stats(rows["launch_medians_ns"], rows["min_ns"])
+
+
+def deviation(r):
+    """How far a ratio is from 1, the same for a ratio and its inverse: 0.8 and 1.25 are both 0.25 away."""
+    return max(r, 1 / r) - 1
+
+
+def ratio(a, b):
+    """a's time over b's, with its status: marked, within spread or published, and the larger spread of the two."""
+    if a is None or b is None:
+        return None
+    r = a["median_ns"] / b["median_ns"]
+    spread = max(a["spread"], b["spread"])
+    if a["mark"] or b["mark"]:
+        status = MARKED
+    elif deviation(r) <= spread:
+        status = WITHIN
+    else:
+        status = PUBLISHED
+    return {"ratio": r, "status": status, "spread": spread}
+
+
+def versus(nope, cfe, twins):
+    """NOPE's time over CFE's (two processes), controlled by the twins both processes ran: {control: (nope, cfe)}. A
+    twin's ratio is NOPE's process over CFE's, as the comparison's. The comparison is published only when every twin
+    agrees within its spread and the ratio is further from 1 than its rows' spread plus the twins' distance from 1:
+    a bias of the processes that the twins show cannot make a ratio."""
+    out = ratio(nope, cfe)
+    if out is None:
+        return None
+    out["twins"] = {}
+    for h, (tn, tc) in twins.items():
+        t = ratio(tn, tc)
+        out["twins"][h] = {"ratio": t["ratio"], "status": t["status"]}
+    statuses = [t["status"] for t in out["twins"].values()]
+    out["margin"] = out["spread"] + max(deviation(t["ratio"]) for t in out["twins"].values())
+    if out["status"] == MARKED:
+        return out
+    if MARKED in statuses:
+        # A marked twin is too unsteady to say whether the processes agree: the comparison is marked with it.
+        out["status"], out["marked_by"] = MARKED, "twin"
+    elif PUBLISHED in statuses:
+        out["status"] = DISAGREE
+    elif out["status"] == PUBLISHED and deviation(out["ratio"]) <= out["margin"]:
+        out["status"] = WITHIN_TWINS
+    return out
+
+
+def analyse(run_dir, cfg):
+    env = read_environment(run_dir)
+    inspect = {role: read_inspect(run_dir, role) for role in ROLES}
+    probes = {role: read_probe(run_dir, role) for role in ROLES}
+    verify = {role: R.read_verify_file(run_dir, "verify-{}.json".format(role)) for role in ROLES}
+    for role in ROLES:
+        if verify[role].get("role") != role or verify[role]["variant"] != cfg["variants"][role]:
+            raise GateError("verify-{}.json: ran {} as {}, but catalogue.json's {} variant is {}".format(
+                role, verify[role]["variant"], verify[role].get("role"), role, cfg["variants"][role]))
+    mixed = read_mixed(run_dir, env, verify)
+    isolated, warnings, isolated_files = read_isolated(run_dir, env, verify, cfg)
+
+    problems = (inspect_problems(cfg, env, inspect) + catalogue_problems(cfg, verify)
+                + runtime_problems(verify, mixed, isolated_files) + checksum_problems(cfg, verify, mixed)
+                + alloc_problems(verify))
+    if env["quick"]:
+        problems.append("the run used --quick settings, which are for trying the pipeline, not for numbers")
+    if problems:
+        return {"problems": problems, "warnings": warnings, "environment": env}
+
+    verify_rows = {role: {r["id"]: r for r in verify[role]["rows"]} for role in ROLES}
+    families = []
+    for f in cfg["families"]:
+        rows = []
+        stats = {}
+        for r in f["rows"]:
+            row = {k: r[k] for k in ("id", "library", "backend", "lambdas", "label", "variants")}
+            row["alloc_b_op"] = {role: verify_rows[role][r["id"]]["alloc_b_op"] for role in r["variants"]}
+            row["alloc_stable"] = {role: verify_rows[role][r["id"]]["alloc_bytes"]
+                                   == verify_rows[role][r["id"]]["alloc_bytes_again"] for role in r["variants"]}
+            row["mixed"] = {role: mixed_stats(mixed, role, r["id"]) for role in r["variants"]}
+            row["isolated"] = ({role: isolated_stats(isolated[role][r["id"]]) for role in r["variants"]}
+                               if isolated else None)
+            for mode in TIMED:
+                for role in r["variants"]:
+                    stats[(mode, role, r["id"])] = row[mode][role] if row[mode] else None
+            rows.append(row)
+        for row, r in zip(rows, f["rows"]):
+            if r["library"] == "hand":
+                continue
+            role = r["library"]
+            h = hand_of(f, r)
+            row["hand"] = h
+            row["vs_hand"] = {mode: ratio(stats[(mode, role, r["id"])], stats[(mode, role, h)]) for mode in TIMED}
+        comps = []
+        for c in comparisons(f):
+            entry = dict(c)
+            for mode in TIMED:
+                entry[mode] = versus(stats[(mode, "nope", c["nope"])], stats[(mode, "cfe", c["cfe"])],
+                                     {h: (stats[(mode, "nope", h)], stats[(mode, "cfe", h)]) for h in c["controls"]})
+            comps.append(entry)
+        families.append({"id": f["id"], "kind": f["kind"], "title": f["title"], "flow": f["flow"],
+                         "outcomes": f["outcomes"], "note": f.get("note"), "rows": rows, "comparisons": comps})
+
+    calibration = {role: mixed_stats(mixed, role, CALIBRATION) for role in ROLES}
+    rt = verify["nope"]["runtime"]
+    return {
+        "schema": 1,
+        "suite": "head-to-head",
+        "runtime": "coreclr",
+        "framework": env["framework"],
+        "problems": [],
+        "warnings": warnings,
+        "environment": {
+            "date": env["date"],
+            "event": env.get("event"),
+            "machine": env["machine"],
+            "load_average": env.get("load_average"),
+            "runtime": {k: rt.get(k) for k in ("description", "os", "arch", "processors", "gc", "tiered_compilation")},
+            "tiered_pgo": {"verify": rt.get("tiered_pgo"), "timing": "default"},
+            "commit": env["commit"],
+            "head": env.get("head"),
+            "describe": env.get("describe"),
+            "changes": env.get("changes"),
+            "nope_version": env["nope_version"],
+            "nope_source": verify["nope"]["source"],
+            "cfe": {"version": env["cfe"]["version"], "content_hash": env["cfe"]["content_hash"],
+                    "asset": CFE_ASSET[env["framework"]],
+                    "dll_sha256": next(a["sha256"] for a in inspect["cfe"]["assemblies"] if a["name"] == CFE_ASSEMBLY)},
+            "unitask": env["unitask"]["version"],
+            "passes": env["passes"],
+            "mixed_settings": {k: mixed[0].get(k) for k in ("warmup_ms", "pause_ms", "rounds", "round_ms")},
+            "isolated_order": [list(x) for x in isolated_plan(cfg)] if isolated else None,
+            "github": env.get("github") or {},
+            "durations_s": env.get("durations_s"),
+        },
+        "inspect": {role: inspect[role]["assemblies"] for role in ROLES},
+        "families": families,
+        "calibration": calibration,
+        "probes": [dict(p, role=role) for role in ROLES for p in probes[role]["rows"]],
+    }
+
+
+# ---------------------------------------------------------------------------------------------------- formatting
+
+def fmt_ns(v):
+    if v is None:
+        return "–"
+    return "{:.0f}".format(v) if v >= 100 else "{:.1f}".format(v) if v >= 10 else "{:.2f}".format(v)
+
+
+def fmt_bytes(v):
+    text = "{:.3f}".format(v).rstrip("0").rstrip(".")
+    return text if text else "0"
+
+
+def fmt_x(r):
+    return "{:.2f}×".format(r)
+
+
+def fmt_twins(entry):
+    """The twins of a comparison, NOPE's process over CFE's: "twins 1.01×", or per task type for an async family."""
+    twins = entry.get("twins") or {}
+    if len(twins) == 1:
+        return "twins " + fmt_x(next(iter(twins.values()))["ratio"])
+    return "twins " + ", ".join("{} {}".format(TASK_TYPES[h.split(".")[-2]], fmt_x(t["ratio"]))
+                                for h, t in sorted(twins.items()))
+
+
+def withheld_reason(entry):
+    """Why a comparison or ratio is not published, in a few words."""
+    if entry["status"] == MARKED:
+        return MARKED + (" (twin)" if entry.get("marked_by") == "twin" else "")
+    if entry["status"] == DISAGREE:
+        return "processes disagree"
+    return entry["status"]
+
+
+def fmt_ratio(entry, rep=None, extra=""):
+    """A ratio as the page shows it. Published: the number (with the twins for a comparison), and with run 2 whether it
+    reproduced; a ratio that did not reproduce shows both runs' values and no single number. Not published: the status,
+    and for a comparison of two processes the raw ratio and the twins."""
+    if entry is None:
+        return "–"
+    twins = fmt_twins(entry) if "twins" in entry else None
+    if entry["status"] == PUBLISHED:
+        if rep is None:
+            return fmt_x(entry["ratio"]) + (" ({})".format(twins) if twins else "")
+        if rep["status"] == REPRODUCED:
+            return "{} ({}{}{})".format(fmt_x(entry["ratio"]), twins + "; " if twins else "", REPRODUCED, extra)
+        second = fmt_x(rep["ratio2"]) if rep.get("ratio2") is not None else "none"
+        detail = NOT_REPRODUCED[rep["status"]]
+        if rep["status"] == WITHHELD:
+            detail += ": " + rep["status2"]
+        return "not reproduced ({}): {} / {}".format(detail, fmt_x(entry["ratio"]), second)
+    if entry["status"] == WITHIN:
+        return "{} ({})".format(WITHIN, fmt_x(entry["ratio"]))
+    if entry["status"] == WITHIN_TWINS:
+        return "{} ({}; {})".format(WITHIN_TWINS, fmt_x(entry["ratio"]), twins)
+    if entry["status"] == DISAGREE:
+        return "{}: raw {}; {}".format(DISAGREE, fmt_x(entry["ratio"]), twins)
+    if twins:
+        return "{}: raw {}; {}".format(withheld_reason(entry), fmt_x(entry["ratio"]), twins)
+    return MARKED
+
+
+def fmt_stats(s):
+    if s is None:
+        return "–"
+    text = "{} (min {}, ±{:.0%})".format(fmt_ns(s["median_ns"]), fmt_ns(s["min_ns"]), s["spread"])
+    if not s["mark"]:
+        return text
+    orders = s.get("orders_ns") or {}
+    detail = "; catalogue order {}, reversed {}".format(fmt_ns(orders["catalogue"]), fmt_ns(orders["reversed"])) \
+        if len(orders) == 2 else ""
+    return text + " **{}**{}".format(s["mark"], detail)
+
+
+def measured_commit(tables):
+    """The commit a run measured: the pull request's head when the CI checkout was its merge commit."""
+    e = tables["environment"]
+    return e.get("head") or e["commit"]
+
+
+def run_link(tables):
+    g = tables["environment"].get("github") or {}
+    if g.get("server_url") and g.get("repository") and g.get("run_id"):
+        url = "{}/{}/actions/runs/{}".format(g["server_url"], g["repository"], g["run_id"])
+        attempt = g.get("run_attempt")
+        if attempt and attempt != "1":
+            url += "/attempts/" + attempt
+        return "[run {}]({})".format(g["run_id"], url)
+    return "local run"
+
+
+def markdown(tables, reproduction=None, heading="##", record=None):
+    """One run's tables: the comparisons first, then every family's rows, allocations and probes."""
+    if tables.get("problems"):
+        return "{} Head-to-head, CoreCLR {}\n\nNot publishable:\n\n{}\n".format(
+            heading, tables["environment"].get("framework", ""), "\n".join("- " + p for p in tables["problems"]))
+    fw = tables["framework"]
+    e = tables["environment"]
+    lines = ["{} CoreCLR {} ({})".format(heading, fw, e["runtime"]["description"]), ""]
+    lines.append("{}; {} {}, {} cores, {}; {}. Load average at the start {}, at the end {}.".format(
+        run_link(tables), e["machine"]["cpu"], e["runtime"]["arch"], e["machine"]["cores"], e["machine"]["host"],
+        e["runtime"]["os"], (e.get("load_average") or {}).get("start"), (e.get("load_average") or {}).get("end")))
+    lines.append("")
+    for w in tables.get("warnings") or []:
+        lines += ["> " + w, ""]
+    rep = reproduction  # None: one run, nothing to say about reproduction
+
+    def cell(entry, key):
+        if rep is None or entry is None or entry["status"] != PUBLISHED:
+            return fmt_ratio(entry)
+        return fmt_ratio(entry, rep[key], other_cpus(record, key, entry))
+
+    lines += ["{}# NOPE's time over CFE's".format(heading), "",
+              "| Family | NOPE row | CFE row | Shared-process mixed | Isolated (BenchmarkDotNet) |",
+              "|---|---|---|---|---|"]
+    labels = {r["id"]: r["label"] for f in tables["families"] for r in f["rows"]}
+    for f in tables["families"]:
+        for c in f["comparisons"]:
+            cells = [cell(c.get(mode), "{}|{}|{}".format(mode, c["nope"], c["cfe"])) for mode in TIMED]
+            lines.append("| {} | {} | {} | {} | {} |".format(f["id"], labels[c["nope"]], labels[c["cfe"]], *cells))
+    lines.append("")
+    for f in tables["families"]:
+        lines += ["{}# {}: {}".format(heading, f["id"], f["title"]), "", f["flow"][0].upper() + f["flow"][1:] + "."]
+        if f.get("note"):
+            lines += ["", f["note"]]
+        lines += ["", "| Row | Process | B/op | Mixed ns/op | × hand | Isolated ns/op | × hand |",
+                  "|---|---|---|---|---|---|---|"]
+        for r in f["rows"]:
+            for role in r["variants"]:
+                vh = r.get("vs_hand") or {}
+                cells = [r["label"], role,
+                         fmt_bytes(r["alloc_b_op"][role]) + ("" if r["alloc_stable"][role] else " (unstable)"),
+                         fmt_stats(r["mixed"][role]),
+                         cell(vh.get("mixed"), "mixed|{}".format(r["id"])) if vh else "the floor",
+                         fmt_stats(r["isolated"][role]) if r["isolated"] else "–",
+                         cell(vh.get("isolated"), "isolated|{}".format(r["id"])) if vh else "the floor"]
+                lines.append("| " + " | ".join(cells) + " |")
+        lines.append("")
+    cal = tables["calibration"]
+    lines += ["Calibration (the harness's xorshift loop, no library code, in every mixed process): {} ns per step in "
+              "the nope processes, {} ns in the cfe processes.".format(
+        fmt_ns(cal["nope"]["median_ns"]), fmt_ns(cal["cfe"]["median_ns"])), ""]
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------------------------------- compare
+
+def all_ratios(tables):
+    """{key: entry} of every ratio of a run, published or not: each row over its twin, NOPE over CFE."""
+    out = {}
+    for f in tables["families"]:
+        for r in f["rows"]:
+            for mode, entry in (r.get("vs_hand") or {}).items():
+                if entry:
+                    out["{}|{}".format(mode, r["id"])] = entry
+        for c in f["comparisons"]:
+            for mode in TIMED:
+                entry = c.get(mode)
+                if entry:
+                    out["{}|{}|{}".format(mode, c["nope"], c["cfe"])] = entry
+    return out
+
+
+def published_ratios(tables):
+    """{key: ratio} of every ratio the run publishes."""
+    return {k: e["ratio"] for k, e in all_ratios(tables).items() if e["status"] == PUBLISHED}
+
+
+def same_experiment(a, b):
+    """GateError unless the two runs repeat one experiment: the same framework, runtime, commit (NOPE, the scenarios,
+    the pins), passes and mixed-mode settings."""
+    if a["framework"] != b["framework"]:
+        raise GateError("the two runs measured {} and {}".format(a["framework"], b["framework"]))
+    commits = [measured_commit(t) for t in (a, b)]
+    if commits[0] != commits[1]:
+        raise GateError("the two runs measured different commits ({} and {}): a reproduction repeats one experiment; "
+                        "dispatch both on one commit".format(commits[0][:12], commits[1][:12]))
+    for what, get in (("runtime", lambda t: t["environment"]["runtime"].get("description")),
+                      ("number of passes", lambda t: t["environment"]["passes"]),
+                      ("mixed-mode settings", lambda t: t["environment"].get("mixed_settings"))):
+        if get(a) != get(b):
+            raise GateError("the two runs differ in their {} ({} and {}): a reproduction repeats one experiment".format(
+                what, get(a), get(b)))
+
+
+def reproduction(a, b):
+    """{key: {status, ratio2, status2}} for every ratio run a publishes, judged by run b: reproduced when run b publishes
+    it too, on the same side of 1 and within 10%; else moved (more than 10%), side (the other side of 1) or withheld
+    (run b does not publish it; status2 says why)."""
+    if a.get("problems") or b.get("problems"):
+        raise GateError("a run with problems cannot be compared")
+    same_experiment(a, b)
+    ea, eb = all_ratios(a), all_ratios(b)
+    out = {}
+    for key, x in ea.items():
+        if x["status"] != PUBLISHED:
+            continue
+        y = eb.get(key)
+        if y is None or y["status"] != PUBLISHED:
+            out[key] = {"status": WITHHELD, "ratio2": y["ratio"] if y else None,
+                        "status2": withheld_reason(y) if y else "not measured"}
+        elif (x["ratio"] - 1) * (y["ratio"] - 1) <= 0:
+            out[key] = {"status": SIDE, "ratio2": y["ratio"]}
+        elif deviation(y["ratio"] / x["ratio"]) > REPRODUCE:
+            out[key] = {"status": MOVED, "ratio2": y["ratio"]}
+        else:
+            out[key] = {"status": REPRODUCED, "ratio2": y["ratio"]}
+    return out
+
+
+def confirmed(entry, rep):
+    """Published in run 1 and reproduced by run 2: the only ratios a summary may quote."""
+    return entry is not None and entry["status"] == PUBLISHED and (rep or {}).get("status") == REPRODUCED
+
+
+def compare(args):
+    a, b = load(args.a), load(args.b)
+    rep = reproduction(a, b)
+    counts = {k: sum(1 for v in rep.values() if v["status"] == k) for k in (REPRODUCED, MOVED, SIDE, WITHHELD)}
+    lines = ["{} of {} published ratios reproduce (published again, on the same side of 1, within {:.0%}); not "
+             "reproduced: {} moved more than 10%, {} on the other side of 1, {} withheld in run 2".format(
+                 counts[REPRODUCED], len(rep), REPRODUCE, counts[MOVED], counts[SIDE], counts[WITHHELD])]
+    cpus = [t["environment"]["machine"]["cpu"] for t in (a, b)]
+    if cpus[0] != cpus[1]:
+        lines.append("  (the runs ran on different CPUs, {} and {}: publish refuses the pair)".format(*cpus))
+    ea = all_ratios(a)
+    for k, v in sorted(rep.items()):
+        if v["status"] != REPRODUCED:
+            lines.append("  {}: {} ({} / {})".format(
+                k, NOT_REPRODUCED[v["status"]] + (": " + v["status2"] if v["status"] == WITHHELD else ""),
+                fmt_x(ea[k]["ratio"]), fmt_x(v["ratio2"]) if v.get("ratio2") is not None else "none"))
+    print("\n".join(lines))
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            dump(rep, fh)
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- report
+
+def report(args):
+    cfg = load_catalogue()
+    tables = analyse(args.run, cfg)
+    if args.tables:
+        os.makedirs(os.path.dirname(os.path.abspath(args.tables)), exist_ok=True)
+        with open(args.tables, "w", encoding="utf-8") as fh:
+            dump(tables, fh)
+    text = markdown(tables)
+    for path in (args.markdown, args.summary):
+        if path:
+            with open(path, "a" if path == args.summary else "w", encoding="utf-8") as fh:
+                fh.write(text + "\n")
+    if tables.get("problems"):
+        for p in tables["problems"]:
+            print("::error title=Head-to-head::" + p.splitlines()[0])
+        print("\n".join(tables["problems"]), file=sys.stderr)
+        return 1
+    for w in tables.get("warnings") or []:
+        print("::warning title=Head-to-head::" + w)
+    print(text)
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- the page
+
+def data_runs(data_dir=DATA):
+    """{framework: (run1, run2)} of the committed tables."""
+    out = {}
+    for fw in FRAMEWORKS:
+        paths = [os.path.join(data_dir, "coreclr-{}-run{}.json".format(fw, k)) for k in (1, 2)]
+        present = [os.path.exists(p) for p in paths]
+        if any(present) and not all(present):
+            raise GateError("docs/benchmarks/head-to-head: CoreCLR {} needs both runs (run1 and run2)".format(fw))
+        if all(present):
+            out[fw] = tuple(load(p) for p in paths)
+    return out
+
+
+def data_records(runs, data_dir=DATA):
+    """{framework: the list of runs dispatched on its commit} (publish writes it next to the tables)."""
+    out = {}
+    for fw in runs:
+        path = os.path.join(data_dir, "coreclr-{}-runs.json".format(fw))
+        if not os.path.exists(path):
+            raise GateError("docs/benchmarks/head-to-head: CoreCLR {} needs its list of runs (coreclr-{}-runs.json), "
+                            "which publish writes".format(fw, fw))
+        out[fw] = load(path)
+    return out
+
+
+def check_publishable(a, b, cfg):
+    for t in (a, b):
+        if t.get("problems"):
+            raise GateError("a run with problems is not published: " + "; ".join(t["problems"]))
+        if t["environment"].get("event") != "workflow_dispatch" or not (t["environment"].get("github") or {}).get("run_id"):
+            raise GateError("the page publishes runs of the CI workflow (benchmark-head-to-head.yml) dispatched on a "
+                            "branch, which measure the branch's commit: not local runs, not a pull request's merge commit")
+        if t["environment"]["cfe"]["version"] != cfg["cfe"]["version"]:
+            raise GateError("a run measured CFE {}, but catalogue.json pins {}".format(
+                t["environment"]["cfe"]["version"], cfg["cfe"]["version"]))
+    if a["environment"]["github"]["run_id"] == b["environment"]["github"]["run_id"]:
+        # Two attempts of one run are a re-run, not an independent sample (README, "Publishing").
+        raise GateError("the reproduction must be another run than the publication, not another attempt of it")
+    if run_number(a) > run_number(b):
+        # The page shows run 1's numbers: the earlier run, so that nobody picks the one that looks better.
+        raise GateError("run 1 must be the earlier run, dispatched before run 2 (run {} came after run {})".format(
+            run_number(a), run_number(b)))
+    same_experiment(a, b)
+    cpus = [t["environment"]["machine"]["cpu"] for t in (a, b)]
+    if cpus[0] != cpus[1]:
+        # The hosted runners differ (EPYC 7763, 9V45 and 9V74 were seen on one day): a ratio that moves between two
+        # CPU models measures the hardware, not the noise the reproduction is there to catch.
+        raise GateError("the two runs ran on different CPUs ({} and {}): publish two runs of one CPU model, dispatching "
+                        "again until a framework has them".format(*cpus))
+
+
+def run_number(tables):
+    """The run's id: GitHub numbers the runs of a repository in the order they were created (dispatched)."""
+    return int(tables["environment"]["github"]["run_id"])
+
+
+def short_cpu(cpu):
+    """A CPU model as the page names it: without (R), (TM), the core count and "Processor"."""
+    s = re.sub(r"\((R|TM)\)", "", cpu or "?", flags=re.I)
+    s = re.sub(r"\b\d+-Core\b|\bProcessor\b|\bCPU\b", "", s, flags=re.I)
+    for word in ("Intel", "Xeon", "Platinum", "Gold", "Silver"):
+        s = re.sub(r"\b{}\b".format(word), word, s, flags=re.I)
+    return " ".join(s.split())
+
+
+def comparison_entries(tables):
+    """{key: entry} of the NOPE/CFE comparisons of a run (no × hand ratio)."""
+    return {"{}|{}|{}".format(mode, c["nope"], c["cfe"]): c[mode]
+            for f in tables["families"] for c in f["comparisons"] for mode in TIMED if c.get(mode)}
+
+
+def run_record(tables, role):
+    """What the page keeps of a run dispatched on the published commit: where and when it ran, its role, and for a run
+    not used, its comparisons (ratio and status), so that the page can say where another CPU model disagrees."""
+    e = tables["environment"]
+    g = e.get("github") or {}
+    rec = {"run_id": g.get("run_id"), "attempt": g.get("run_attempt"), "date": e.get("date"),
+           "cpu": (e.get("machine") or {}).get("cpu"), "commit": measured_commit(tables), "event": e.get("event"),
+           "role": role, "problems": list(tables.get("problems") or [])}
+    if role == UNUSED and not rec["problems"]:
+        rec["comparisons"] = {k: {"ratio": v["ratio"], "status": v["status"], "marked_by": v.get("marked_by")}
+                              for k, v in sorted(comparison_entries(tables).items())}
+    return rec
+
+
+def runs_record(a, b, others):
+    """The list of every run dispatched on the commit, for one framework, in dispatch order."""
+    for t in others:
+        if (t.get("framework") or t["environment"].get("framework")) != a["framework"]:
+            raise GateError("--also: a run of {} is not a run of {}".format(
+                t.get("framework") or t["environment"].get("framework"), a["framework"]))
+    runs = [run_record(a, RUN1), run_record(b, RUN2)] + [run_record(t, UNUSED) for t in others]
+    return {"schema": 1, "framework": a["framework"], "runs": sorted(runs, key=lambda r: int(r["run_id"] or 0))}
+
+
+def pick_pair(runs):
+    """The two runs the page publishes: the first CPU model to reach two runs without problems, in dispatch order, and
+    its first two runs (README, "Publishing")."""
+    seen = {}
+    for r in sorted(runs, key=lambda r: int(r["run_id"])):
+        if r["problems"]:
+            continue
+        seen.setdefault(r["cpu"], []).append(r)
+        if len(seen[r["cpu"]]) == 2:
+            return seen[r["cpu"]]
+    return None
+
+
+def check_selection(a, b, record):
+    """GateError unless the list of runs is the commit's dispatched runs and the published pair is the one the rule
+    picks among them. The list is what publish was given; GitHub's run list of the commit is there to audit it."""
+    runs = record["runs"]
+    ids = [r["run_id"] for r in runs]
+    if record.get("framework") != a["framework"] or len(set(ids)) != len(ids) or not all(ids):
+        raise GateError("the list of runs of {} names a run twice, a run without an id or another framework".format(
+            a["framework"]))
+    roles = [r["role"] for r in runs]
+    if roles.count(RUN1) != 1 or roles.count(RUN2) != 1:
+        raise GateError("the list of runs of {} must name one run 1 and one run 2".format(a["framework"]))
+    named = {r["role"]: r["run_id"] for r in runs if r["role"] in (RUN1, RUN2)}
+    if (named[RUN1], named[RUN2]) != (a["environment"]["github"]["run_id"], b["environment"]["github"]["run_id"]):
+        raise GateError("the list of runs of {} names runs {} and {}, the tables {} and {}".format(
+            a["framework"], named[RUN1], named[RUN2], a["environment"]["github"]["run_id"],
+            b["environment"]["github"]["run_id"]))
+    for r in runs:
+        if r["event"] != "workflow_dispatch" or r["commit"] != measured_commit(a):
+            raise GateError("run {} ({}, commit {}) is not a run dispatched on the published commit {}".format(
+                r["run_id"], r["event"], (r["commit"] or "?")[:12], measured_commit(a)[:12]))
+    pair = pick_pair(runs)
+    if pair is None or [p["run_id"] for p in pair] != [named[RUN1], named[RUN2]]:
+        raise GateError("of the runs dispatched on the commit, the rule picks {} (the first CPU model to reach two "
+                        "runs, in dispatch order), not runs {} and {}".format(
+                            "runs {} and {}".format(pair[0]["run_id"], pair[1]["run_id"]) if pair else "no pair",
+                            named[RUN1], named[RUN2]))
+
+
+def other_cpus(record, key, entry):
+    """For a published comparison that a run not used puts on the other side of 1: what every run not used says, with
+    its CPU model, as "; runs 1 and 2 on <CPU>; in the runs not used: ...". Empty when they all agree on the side, or when there is none."""
+    if record is None or entry is None or entry["status"] != PUBLISHED:
+        return ""
+    others = [(r, r["comparisons"][key]) for r in record["runs"]
+              if r["role"] == UNUSED and key in (r.get("comparisons") or {})]
+    if not any((o["ratio"] - 1) * (entry["ratio"] - 1) <= 0 for _, o in others):
+        return ""
+    pair_cpu = next(short_cpu(r["cpu"]) for r in record["runs"] if r["role"] == RUN1)
+    return "; runs 1 and 2 on {}; in the runs not used: ".format(pair_cpu) + ", ".join(
+        "{} {} ({})".format(short_cpu(r["cpu"]), fmt_x(o["ratio"]),
+                            "published in that run" if o["status"] == PUBLISHED else withheld_reason(o))
+        for r, o in others)
+
+
+def leans_to_cfe(entry):
+    """Whether a time cell's raw ratio says CFE is as good or better: 1 or more, or no further from 1 than the spread."""
+    return entry is not None and (entry["ratio"] >= 1 or deviation(entry["ratio"]) <= entry["spread"])
+
+
+def cfe_cell(entry, rep, extra=""):
+    """A time cell of "Where CFE is as good or better": (text, leans to CFE). A cell the rules withhold leans to CFE when
+    its raw ratio is 1 or more, when it is within its own spread (no lead either way: the cell says so), or, for a ratio
+    run 2 did not reproduce, when run 2 put it at 1 or more."""
+    if entry is None:
+        return "–", False
+    if confirmed(entry, rep):
+        if entry["ratio"] > 1:
+            return "**CFE faster**: NOPE takes {} CFE's time ({}{})".format(
+                fmt_x(entry["ratio"]), fmt_twins(entry), extra), True
+        return "NOPE faster ({}{})".format(fmt_x(entry["ratio"]), extra), False
+    if entry["status"] in (WITHIN, WITHIN_TWINS):
+        return "no difference beyond the {} ({})".format(
+            "spread" if entry["status"] == WITHIN else "spread and twins", fmt_x(entry["ratio"])), True
+    leans = leans_to_cfe(entry)
+    if entry["status"] == PUBLISHED:
+        second = rep.get("ratio2")
+        reason = "not reproduced, {}: {} / {}".format(
+            NOT_REPRODUCED[rep["status"]] + (": " + rep["status2"] if rep["status"] == WITHHELD else ""),
+            fmt_x(entry["ratio"]), fmt_x(second) if second is not None else "none")
+        leans = leans or rep["status"] == SIDE or (second is not None and second >= 1)
+    elif entry.get("marked_by") == "twin":
+        reason = "a twin is marked"
+    else:
+        reason = withheld_reason(entry) + ("; " + fmt_twins(entry) if entry["status"] == DISAGREE else "")
+    text = "withheld ({}), raw {}".format(reason, fmt_x(entry["ratio"]))
+    if entry["ratio"] < 1 and deviation(entry["ratio"]) <= entry["spread"]:
+        text += ", within its ±{:.0%} spread: no lead either way".format(entry["spread"])
+    return text, leans
+
+
+def better_for_cfe(runs, records=None):
+    """Where CFE is as good as NOPE or better, as measured: one table row per comparison with at least one cell that
+    leans to CFE. Time: a published, reproduced ratio in CFE's favour, a difference within the spread, or a ratio the
+    rules withhold whose raw value is 1 or more or within its spread; B/op: CFE allocates no more than NOPE."""
+    lines = []
+    for fw, (a, b) in sorted(runs.items()):
+        rep = reproduction(a, b)
+        record = (records or {}).get(fw)
+        labels = {r["id"]: r["label"] for f in a["families"] for r in f["rows"]}
+        alloc = {r["id"]: r["alloc_b_op"] for f in a["families"] for r in f["rows"]}
+        for f in a["families"]:
+            for c in f["comparisons"]:
+                cells, lean = [], False
+                for mode in TIMED:
+                    key = "{}|{}|{}".format(mode, c["nope"], c["cfe"])
+                    text, leans = cfe_cell(c.get(mode), rep.get(key), other_cpus(record, key, c.get(mode)))
+                    cells.append(text)
+                    lean = lean or leans
+                n, cb = alloc[c["nope"]]["nope"], alloc[c["cfe"]]["cfe"]
+                if cb == n:
+                    cells.append("the same: {} each".format(fmt_bytes(n)))
+                elif cb < n:
+                    cells.append("**CFE less**: CFE {}, NOPE {}".format(fmt_bytes(cb), fmt_bytes(n)))
+                else:
+                    cells.append("NOPE less: NOPE {}, CFE {}".format(fmt_bytes(n), fmt_bytes(cb)))
+                lean = lean or cb <= n
+                if lean:
+                    lines.append("| {} | {} | {} against {} | {} |".format(
+                        fw, f["id"], labels[c["cfe"]], labels[c["nope"]], " | ".join(cells)))
+    if not lines:
+        return []
+    return ["| Runtime | Family | Rows | Mixed time | Isolated time | B/op |", "|---|---|---|---|---|---|"] + lines
+
+
+def affinity_lines(runs):
+    """The thread-affinity results that favour CFE in a Unity game (positioning.md 4.8, item 7), from the probes."""
+    fw = sorted(runs)[0]
+    probes = {}
+    for p in runs[fw][0]["probes"]:  # the nope process's rows come first: its hand-written row is the one quoted
+        probes.setdefault(p["id"], p)
+
+    def on_main(pid):
+        p = probes[pid]
+        return "{} of {}".format(p["trials"] - p["off_main"], p["trials"])
+
+    def off_main(pid):
+        p = probes[pid]
+        return "{} of {}".format(p["off_main"], p["trials"])
+
+    out = []
+    if "cfe.task.source.context" in probes and "nope.unitask.source" in probes:
+        out.append("- Thread affinity ({}, measured once; section \"Thread affinity\"): with `DefaultConfigureAwait = "
+                   "true`, CFE on Task resumed on the main thread in {} trials after a `TaskCompletionSource` completed "
+                   "on a pool thread (`cfe.task.source.context`). NOPE on UniTask resumed off the main thread in {} "
+                   "trials after a `UniTaskCompletionSource` completed on a pool thread (`nope.unitask.source`), as "
+                   "hand-written UniTask code did ({}, `hand.unitask.source`).".format(
+                       fw, on_main("cfe.task.source.context"), off_main("nope.unitask.source"),
+                       off_main("hand.unitask.source") if "hand.unitask.source" in probes else "not probed"))
+    if "cfe.valuetask.source" in probes:
+        out.append("- CFE on ValueTask resumed on the main thread in {} trials after the same completion "
+                   "(`cfe.valuetask.source`). The probe ran with `DefaultConfigureAwait = false`, but CFE 3.7.0's "
+                   "ValueTask extensions await without `ConfigureAwait`: they ignore the setting and return to the "
+                   "captured context.".format(on_main("cfe.valuetask.source")))
+    return out
+
+
+def added_range(diffs):
+    """What NOPE's combinators add over their floor compared with CFE's, over some rows, in words: diffs are NOPE's
+    added ns minus CFE's."""
+    less, more = [-d for d in diffs if d < 0], [d for d in diffs if d >= 0]
+
+    def span(xs):
+        lo, hi = fmt_ns(min(xs)), fmt_ns(max(xs))
+        return lo if lo == hi else "{} to {}".format(lo, hi)
+    if not more:
+        return span(less) + " ns less"
+    if not less:
+        return span(more) + " ns more"
+    return "from {} ns less to {} ns more".format(fmt_ns(max(less)), fmt_ns(max(more)))
+
+
+def async_floor_lines(runs):
+    """For each async comparison against CFE on Task, two ways to split it. By ratio: the floors (the hand-written
+    UniTask twin of NOPE's process over the hand-written Task twin of CFE's) times the combinators (NOPE's row over its
+    UniTask twin, over CFE's row over its Task twin), which multiply back to the comparison. In ns: CFE's time minus
+    NOPE's is the floors' difference (Task twin minus UniTask twin) plus the combinators' (what CFE adds over its twin
+    minus what NOPE adds over its own). The two can disagree: the same added time is a larger multiple of a lower
+    floor. The summary gives both, the reproduced leads first."""
+    lines = ["| Runtime | Family | Mode | Lambdas | NOPE / CFE on Task | Floors: UniTask twin / Task twin | Combinators: "
+             "NOPE × its twin / CFE × its twin | Twins, ns: UniTask; Task | Added over its own twin, ns: NOPE; CFE |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    leads, families, larger_multiple, adds_less, disagree, total_rows = [], {}, 0, 0, 0, 0
+    for fw, (a, b) in sorted(runs.items()):
+        rep = reproduction(a, b)
+        rows = {r["id"]: r for f in a["families"] for r in f["rows"]}
+        for f in a["families"]:
+            if f.get("kind") != "async":
+                continue
+            hand = {r["backend"]: r for r in f["rows"] if r["library"] == "hand"}
+            for c in f["comparisons"]:
+                n, k = rows[c["nope"]], rows[c["cfe"]]
+                if k["backend"] != "task":
+                    continue
+                for mode in TIMED:
+                    e = c.get(mode)
+                    if e is None:
+                        continue
+                    u, t = hand["unitask"][mode]["nope"]["median_ns"], hand["task"][mode]["cfe"]["median_ns"]
+                    nt, kt = n[mode]["nope"]["median_ns"], k[mode]["cfe"]["median_ns"]
+                    floors, combinators = u / t, (nt / u) / (kt / t)
+                    key = "{}|{}|{}".format(mode, c["nope"], c["cfe"])
+                    lines.append("| {} | {} | {} | {} | {} | {} | {} | {}; {} | {}; {} |".format(
+                        fw, f["id"], mode, n["lambdas"], fmt_ratio(e, rep.get(key)) if e["status"] == PUBLISHED
+                        else fmt_ratio(e), fmt_x(floors), fmt_x(combinators), fmt_ns(u), fmt_ns(t),
+                        fmt_ns(nt - u), fmt_ns(kt - t)))
+                    total_rows += 1
+                    fam = families.setdefault(f["id"], [0, 0, []])
+                    fam[1] += 1
+                    fam[2].append((nt - u) - (kt - t))
+                    larger_multiple += combinators >= 1
+                    if nt - u < kt - t:
+                        adds_less += 1
+                        fam[0] += 1
+                    disagree += (nt - u < kt - t) == (combinators >= 1)
+                    if confirmed(e, rep.get(key)) and e["ratio"] < 1:
+                        lead, floor_ns = kt - nt, t - u
+                        leads.append({"where": "{} {} {}, {} lambdas".format(fw, f["id"], mode, n["lambdas"]),
+                                      "lead": lead, "floor": floor_ns, "combinators": lead - floor_ns,
+                                      "ns_floor": floor_ns > lead - floor_ns,
+                                      "ratio_floor": floors < 1 and (combinators >= 1
+                                                                     or deviation(floors) > deviation(combinators))})
+    if leads:
+        parts = ["{}: a {} ns lead, {} ns ({:.0%}) from the floors and {} ns ({:.0%}) from the combinators".format(
+            x["where"], fmt_ns(x["lead"]), fmt_ns(x["floor"]), x["floor"] / x["lead"], fmt_ns(x["combinators"]),
+            x["combinators"] / x["lead"]) for x in leads]
+        summary = ("Of the {} published, reproduced comparisons in which NOPE on UniTask is faster than CFE on Task, the "
+                   "lead comes mostly from UniTask's lower floor in {} when it is split in ns, and in {} when it is "
+                   "split by ratio ({}). In ns: {}.".format(
+                       len(leads), sum(x["ns_floor"] for x in leads), sum(x["ratio_floor"] for x in leads),
+                       "the floors' factor further below 1 than the combinators', or the combinators' factor 1 or more",
+                       "; ".join(parts)))
+    else:
+        summary = "No comparison with CFE on Task is published and reproduced in NOPE's favour in these runs."
+    summary += (" Over all {} rows of the table, published or not: in ns, NOPE's combinators add less time over "
+                "UniTask's floor than CFE's add over Task's in {} rows ({}); by ratio, NOPE takes a larger multiple of "
+                "its own floor than CFE takes of its own in {} rows. The two views disagree in {} rows, because the "
+                "same added time is a larger multiple of a lower floor.".format(
+                    total_rows, adds_less, "; ".join("{} of {} {} rows, where NOPE's add {}".format(
+                        v[0], v[1], k, added_range(v[2])) for k, v in sorted(families.items())),
+                    larger_multiple, disagree))
+    return lines, summary
+
+
+def probe_table(runs):
+    fw = sorted(runs)[0]
+    a = runs[fw][0]
+    lines = ["| Probe | Continuation resumes after | Code | Off the main thread | Process |", "|---|---|---|---|---|"]
+    for p in a["probes"]:
+        lines.append("| {} | {} | {} | {} of {} | {} |".format(p["id"], p["source"], p["code"], p["off_main"], p["trials"],
+                                                               p["role"]))
+    return lines
+
+
+def header(runs, cfg, records=None):
+    cfe = cfg["cfe"]
+    first = runs[sorted(runs)[0]][0]["environment"]
+    dates = sorted({t["environment"]["date"] for pair in runs.values() for t in pair})
+    lines = [
+        "# NOPE and CSharpFunctionalExtensions, head to head",
+        "",
+        "<!-- Generated by dotnet/benchmarks/HeadToHead/tools/headtohead.py page from the tables in head-to-head/. "
+        "Do not edit by hand. -->",
+        "",
+        "Measured by the head-to-head suite of #86 "
+        "([dotnet/benchmarks/HeadToHead](../../dotnet/benchmarks/HeadToHead/README.md)) in runs of {}.".format(
+            " and ".join(dates)),
+        "",
+        "- NOPE: the sources ({}) of commit {} (package version {}), which also holds the suite.".format(
+            first["nope_source"], ", ".join(sorted({measured_commit(runs[fw][0])[:12] for fw in runs})),
+            first["nope_version"]),
+        "- CSharpFunctionalExtensions (CFE) {} by {}, {} license, <{}>; the {} asset of the NuGet package (content hash "
+        "`{}`; `CSharpFunctionalExtensions.dll` SHA-256 `{}`).".format(
+            cfe["version"], cfe["author"], cfe["license"], cfe["url"], first["cfe"]["asset"], cfe["content_hash"],
+            first["cfe"]["dll_sha256"]),
+        "- UniTask {} (NOPE's async rows and the hand-written UniTask twins).".format(first["unitask"]),
+        "- Runtimes in this edition: CoreCLR {}. The Unity 6 players (Mono, IL2CPP) and Unity 7 ({}, an alpha; "
+        "CoreCLR and IL2CPP) are later phases of #86 and are not measured here.".format(
+            ", ".join("{} ({})".format(fw, runs[fw][0]["environment"]["runtime"]["description"]) for fw in sorted(runs)),
+            UNITY7),
+        "- Machines: {}.".format("; ".join(
+            "{}: {} {}, {} cores, {}, {}".format(fw, runs[fw][0]["environment"]["machine"]["cpu"],
+                                                 runs[fw][0]["environment"]["runtime"]["arch"],
+                                                 runs[fw][0]["environment"]["machine"]["cores"],
+                                                 runs[fw][0]["environment"]["runtime"]["os"],
+                                                 runs[fw][0]["environment"]["machine"]["host"]) for fw in sorted(runs))),
+        "- Runs: every run dispatched on the commit, in dispatch order, with its CPU model. Each framework publishes "
+        "the first CPU model to reach two runs: the first as run 1, the second as the reproduction. {}.".format(
+            "; ".join("{}: {}".format(fw, run_list(runs[fw], (records or {}).get(fw))) for fw in sorted(runs))),
+        "- Desktop CoreCLR only: nothing here is a claim about Android, iOS or WebGL.",
+        "",
+    ]
+    return lines
+
+
+def run_list(pair, record):
+    """The runs of one framework for the header: each with its CPU model and its role."""
+    def link(r):
+        g = pair[0]["environment"].get("github") or {}
+        return "[run {}]({}/{}/actions/runs/{})".format(r["run_id"], g.get("server_url"), g.get("repository"),
+                                                       r["run_id"])
+    role = {RUN1: "run 1, published on {}", RUN2: "the reproduction", UNUSED: "not used"}
+    out = []
+    for r in record["runs"] if record else [run_record(pair[0], RUN1), run_record(pair[1], RUN2)]:
+        text = "{} ({}), {}".format(link(r), short_cpu(r["cpu"]), role[r["role"]].format(r["date"]))
+        if r["problems"]:
+            text += " (not publishable: {})".format(r["problems"][0].splitlines()[0])
+        out.append(text)
+    return ", ".join(out)
+
+
+RULES = """## How to read the tables
+
+- Every number is a time per operation (one purchase or one lookup; a call runs 1024) or bytes per operation.
+- **Shared-process mixed** mode runs every row of one library in one process: two scenario orders, the two libraries
+  alternating which goes first, {passes} pass(es), so {procs} processes per library. A row's time is the median of its
+  processes' medians; "min" is the smallest time any process saw; "±" is the spread, the larger of the distance from
+  the median to the minimum and half the range of the processes' medians, relative to the median. Every call site
+  runs next to the others, as in a game.
+- **Isolated** mode is BenchmarkDotNet, one process per row (three launches, the median of their medians; "min" is
+  BenchmarkDotNet's smallest iteration): each combinator sees one call site, the JIT's best case. One invocation per
+  family and library, the libraries alternating which goes first from one family to the next (NOPE first for the
+  first family, CFE first for the second, and so on), so a family's two libraries run a minute apart at most. Both
+  modes are shown; neither is the summary of the other.
+- **B/op** is exact: allocated bytes over 64 calls, counted twice (a run whose two counts differ is not published),
+  dynamic PGO off (as in the regression suite). The checksums of the timing processes are checked in mixed mode;
+  BenchmarkDotNet reports none.
+- A row is **marked** (no ratio) when its median is more than 1.25 times its minimum or half the range of its
+  processes' medians is more than 25% of its median ("wide"), or, in mixed mode, when its two scenario orders' medians
+  differ by more than 25% ("orders"). A marked mixed row also shows the median of each scenario order: a row that a
+  process runs late can take longer than the same row run early.
+- How far a ratio is from 1 counts the same both ways: 0.80× and 1.25× are both 25% away.
+- **× hand** is a row's time over the hand-written twin of the same task type in the same process. A ratio is shown
+  only when it is further from 1 than the larger spread of its two rows; else it reads "within spread".
+- **NOPE's time over CFE's** compares two processes. Both run the same hand-written twins, and the twins' ratio
+  (NOPE's process over CFE's) is shown next to every comparison. The ratio is shown only when the twins agree within
+  their spread and the ratio is further from 1 than the rows' spread plus the twins' own distance from 1, so that a
+  bias of one process cannot make a ratio. Else the cell reads "not comparable (processes disagree)", "marked (twin)"
+  (a twin is marked itself), "marked" or "within spread and twins", with the raw ratio. Below 1 NOPE is faster, above
+  1 CFE is faster.
+- **Async rows** compare whole stacks: each library on the task type it is built for, NOPE on UniTask, CFE on Task and
+  on ValueTask (CFE cannot run on UniTask). The Task and ValueTask drivers remove the `SynchronizationContext` while
+  they run (positioning.md 8.2, trap 3), so continuations run inline: the best case for Task. A leaf step that
+  suspends awaits a pooled `AutoResetUniTaskCompletionSource` (UniTask), a new `TaskCompletionSource<bool>` (Task; it
+  allocates) or one of four reusable `IValueTaskSource` objects (ValueTask; no allocation), and the driver completes
+  it on the same thread. The hand-written twins of each task type use the same leaves, so part of a gap between NOPE
+  on UniTask and CFE on Task is the task types' own floors; section "Async: the task types' floors" separates the two.
+- Each published ratio was measured in two CI runs on the same CPU model. It is published only when the second run
+  publishes it too, on the same side of 1 and within 10%: "(reproduced)". Otherwise the cell reads "not reproduced"
+  with both runs' values and why (moved more than 10%, on the other side of 1, or withheld in run 2), and no summary
+  on this page quotes it. The tables show the first run.
+- The header lists every run dispatched on the commit. Where a run not used puts a published comparison on the other
+  side of 1, the cell names the CPU model of runs 1 and 2 and lists what each run not used measured, with its CPU
+  model ("in the runs not used"): there the side of 1 depends on the run and the machine it drew.
+"""
+
+
+def page_text(runs, cfg, not_measured, records=None):
+    if not runs:
+        raise GateError("docs/benchmarks/head-to-head has no tables yet (publish RUN1 RUN2)")
+    first = runs[sorted(runs)[0]][0]["environment"]
+    lines = header(runs, cfg, records)
+    lines.append(RULES.format(passes=first["passes"], procs=4 * first["passes"]))
+    lines += ["## Where CFE is as good or better", "",
+              "As measured: every comparison with at least one cell where CFE is as good or better. A time cell leans to "
+              "CFE when CFE is faster in a published, reproduced ratio (**CFE faster**); when the difference is within "
+              "the spread (\"no difference beyond the spread\"); when the rules withhold the ratio (\"withheld\", with "
+              "the reason and the raw value) and its raw value is 1 or more, or below 1 but within its own spread "
+              "(\"within its spread: no lead either way\"); or when run 2 measured 1 or more where run 1's ratio did "
+              "not reproduce. A B/op cell leans to CFE when CFE allocates no more than NOPE. The other cells of a "
+              "listed comparison say what they are: \"NOPE faster\" is a published, reproduced ratio below 1, and "
+              "\"withheld\" with a raw value below 1 and no spread note is NOPE ahead beyond the spread but not "
+              "published. \"In the runs not used\" follows a published comparison that one of the other runs dispatched "
+              "on the commit puts on the other side of 1.", ""]
+    lines += better_for_cfe(runs, records) or ["Nowhere in these runs."]
+    lines += [""] + affinity_lines(runs)
+    lines += ["", "Not measured by this suite:", "", not_measured.strip(), ""]
+    floors, summary = async_floor_lines(runs)
+    lines += ["## Async: the task types' floors", "",
+              "Each async comparison with CFE on Task, split two ways. By ratio, into two factors that multiply back "
+              "to it: the floors of the two task types (the hand-written UniTask twin of NOPE's process over the "
+              "hand-written Task twin of CFE's process) and the combinators (what NOPE takes over its UniTask twin, "
+              "over what CFE takes over its Task twin). In ns, into two differences that add up to CFE's time minus "
+              "NOPE's: the twins' times, and what each library adds over its own twin. The two views can disagree, "
+              "because the same added time is a larger multiple of a lower floor. All of these are raw medians, for "
+              "reading the comparison; the comparison itself follows the rules above.", ""]
+    lines += floors + ["", summary, ""]
+    lines += ["## Thread affinity", "",
+              "Where the code after an awaited step resumes, when the step completes on a thread-pool thread and the "
+              "caller ran on a single-threaded main-thread context (as in Unity). {} trials each; measured once, on "
+              "CoreCLR {}. The hand-written rows show what the task type does by itself; where a library's row differs "
+              "from the hand-written row of its task type, the library made the difference.".format(
+                  " or ".join(str(n) for n in sorted({p["trials"] for p in runs[sorted(runs)[0]][0]["probes"]})),
+                  sorted(runs)[0]), ""]
+    lines += probe_table(runs) + [""]
+    for fw in sorted(runs):
+        a, b = runs[fw]
+        lines.append(markdown(a, reproduction(a, b), record=(records or {}).get(fw)))
+    lines += ["## Data", "",
+              "The tables of each run (`head-to-head/coreclr-<framework>-run1.json`, the reproduction `run2`) and every "
+              "process's time (`head-to-head/samples.csv`).", ""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def samples_csv(runs):
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["framework", "run", "github_run", "mode", "process", "row", "sample", "time_ns"])
+    for fw in sorted(runs):
+        for k, t in enumerate(runs[fw], 1):
+            run_id = (t["environment"].get("github") or {}).get("run_id") or ""
+            for f in t["families"]:
+                for r in f["rows"]:
+                    for mode in TIMED:
+                        for role, s in (r[mode] or {}).items():
+                            for j, v in enumerate(s["samples_ns"], 1):
+                                w.writerow([fw, k, run_id, mode, role, r["id"], j, repr(v)])
+    return buf.getvalue()
+
+
+def read_not_measured(path=NOT_MEASURED):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def page(args, data_dir=DATA, page_path=PAGE):
+    cfg = load_catalogue()
+    runs = data_runs(data_dir)
+    records = data_records(runs, data_dir)
+    for fw, (a, b) in runs.items():
+        check_publishable(a, b, cfg)
+        check_selection(a, b, records[fw])
+    want = {page_path: page_text(runs, cfg, read_not_measured(), records),
+            os.path.join(data_dir, SAMPLES_CSV): samples_csv(runs)}
+    if args.check:
+        stale = []
+        for path, text in want.items():
+            try:
+                with open(path, encoding="utf-8", newline="") as fh:
+                    have = fh.read().replace("\r\n", "\n")
+            except OSError:
+                have = None
+            if have != text:
+                stale.append(os.path.relpath(path, REPO))
+        if stale:
+            raise GateError("{} differ from what the committed tables give: run headtohead.py page".format(
+                ", ".join(stale)))
+        print("the page and samples.csv match the committed tables")
+        return 0
+    for path, text in want.items():
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        print("wrote " + os.path.relpath(path, REPO))
+    return 0
+
+
+def publish(args, data_dir=DATA, page_path=PAGE):
+    cfg = load_catalogue()
+    a, b = load(args.run1), load(args.run2)
+    check_publishable(a, b, cfg)
+    record = runs_record(a, b, [load(path) for path in getattr(args, "also", None) or []])
+    check_selection(a, b, record)
+    os.makedirs(data_dir, exist_ok=True)
+    for name, data in (("run1", a), ("run2", b), ("runs", record)):
+        with open(os.path.join(data_dir, "coreclr-{}-{}.json".format(a["framework"], name)), "w", encoding="utf-8",
+                  newline="\n") as fh:
+            dump(data, fh)
+    return page(argparse.Namespace(check=False), data_dir, page_path)
+
+
+# ---------------------------------------------------------------------------------------------------- CFE's pin
+
+def nuget_cache():
+    root = os.environ.get("NUGET_PACKAGES")
+    if root:
+        return root
+    r = subprocess.run(["dotnet", "nuget", "locals", "global-packages", "--list"], capture_output=True, text=True,
+                       env=dict(os.environ, DOTNET_CLI_UI_LANGUAGE="en"))
+    m = re.search(r"global-packages:\s*(\S.*)$", r.stdout.strip())
+    if r.returncode != 0 or not m:
+        raise GateError("cannot find the NuGet cache (dotnet nuget locals global-packages --list)")
+    return m.group(1).strip()
+
+
+def cfe_pin(args):
+    """Writes the pinned package's content hash (the lock file's, which the cache must agree with) and the SHA-256 of
+    its DLLs into catalogue.json."""
+    import hashlib
+    cfg = load_catalogue()
+    pin = props_cfe_version()
+    lock = lock_package(cfg["cfe"]["package"])
+    if lock["version"] != pin:
+        raise GateError("the lock file resolves CFE {}, Directory.Packages.props pins {}: restore first".format(
+            lock["version"], pin))
+    folder = os.path.join(nuget_cache(), cfg["cfe"]["package"].lower(), pin)
+    meta = load(os.path.join(folder, ".nupkg.metadata"), "the cache's .nupkg.metadata")
+    if meta.get("contentHash") != lock["content_hash"]:
+        raise GateError("the NuGet cache holds CFE {} with content hash {}, the lock file {}".format(
+            pin, meta.get("contentHash"), lock["content_hash"]))
+    hashes = {}
+    for asset in sorted(set(CFE_ASSET.values()) | {"netstandard2.0"}):
+        with open(os.path.join(folder, "lib", asset, cfg["cfe"]["package"] + ".dll"), "rb") as fh:
+            hashes[asset] = hashlib.sha256(fh.read()).hexdigest()
+    cfg["cfe"].update(version=pin, content_hash=lock["content_hash"], dll_sha256=hashes)
+    with open(CATALOGUE_JSON, "w", encoding="utf-8", newline="\n") as fh:
+        dump(cfg, fh)
+    print("catalogue.json pins CFE {}: {}".format(pin, ", ".join("{} {}".format(a, h[:12]) for a, h in hashes.items())))
+    return 0
+
+
+def cfe_latest(args):
+    cfg = load_catalogue()
+    url = "https://api.nuget.org/v3-flatcontainer/{}/index.json".format(cfg["cfe"]["package"].lower())
+    with urllib.request.urlopen(url, timeout=30) as r:
+        versions = json.load(r)["versions"]
+    stable = [v for v in versions if "-" not in v]
+    newest = max(stable, key=lambda v: tuple(int(x) for x in v.split(".")))
+    pinned = cfg["cfe"]["version"]
+    print("CFE on NuGet: {}; pinned: {}{}".format(
+        newest, pinned, "" if newest == pinned else " (update Directory.Packages.props, restore, then cfe-pin)"))
+    return 0 if newest == pinned else 1
+
+
+# ---------------------------------------------------------------------------------------------------- main
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="command", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--framework", required=True, choices=FRAMEWORKS)
+    r.add_argument("--out", required=True)
+    r.add_argument("--passes", type=int, default=3)
+    r.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
+    r.add_argument("--no-build", action="store_true")
+    r.add_argument("--skip-isolated", action="store_true")
+    g = sub.add_parser("report")
+    g.add_argument("run")
+    g.add_argument("--tables")
+    g.add_argument("--markdown")
+    g.add_argument("--summary")
+    c = sub.add_parser("compare")
+    c.add_argument("a")
+    c.add_argument("b")
+    c.add_argument("--out")
+    u = sub.add_parser("publish")
+    u.add_argument("run1")
+    u.add_argument("run2")
+    u.add_argument("--also", nargs="*", default=[], metavar="TABLES",
+                   help="the tables of every other run dispatched on the commit, for this framework")
+    pg = sub.add_parser("page")
+    pg.add_argument("--check", action="store_true")
+    sub.add_parser("cfe-latest")
+    sub.add_parser("cfe-pin")
+    args = p.parse_args(argv)
+    try:
+        return {"run": run, "report": report, "compare": compare, "publish": publish, "page": page,
+                "cfe-latest": cfe_latest, "cfe-pin": cfe_pin}[args.command](args)
+    except GateError as e:
+        print("::error title=Head-to-head::" + str(e).splitlines()[0])
+        print(str(e), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
