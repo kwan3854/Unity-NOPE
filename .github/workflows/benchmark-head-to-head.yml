@@ -17,10 +17,6 @@ on:
       - dotnet/benchmarks/Regression/Host/**
       - dotnet/benchmarks/Regression/tools/regression.py
       - .github/workflows/benchmark-head-to-head.yml
-  # TEMPORARY, removed by the next commit: a push registers the new workflow, so that it can be dispatched on this branch
-  # before it reaches the default branch. Every job skips a push.
-  push:
-    branches: [kwan3854/nope-bench-86]
   workflow_dispatch:
     inputs:
       passes:
@@ -53,7 +49,6 @@ defaults:
 jobs:
   self-tests:
     name: Head-to-head, self-tests
-    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -92,7 +87,6 @@ jobs:
 
   coreclr:
     name: Head-to-head, CoreCLR (${{ matrix.framework }})
-    if: github.event_name != 'push'
     strategy:
       fail-fast: false
       matrix:
