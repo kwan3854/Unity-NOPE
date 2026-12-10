@@ -16,6 +16,7 @@ namespace NOPE.Tests.Suite.Allocation
         private static readonly Result<Unit, string>[] UnitOksAndAnErr = { UnitOk, UnitErr, UnitOk };
         private static readonly Result<int, string>[] Oks = { Ok, Ok, Ok };
         private static readonly Result<int, string>[] OksAndAnErr = { Ok, Err, Ok };
+        private static readonly Result<int, string>[] NoResults = { };
 
         [Test]
         public void ResultType_Allocation()
@@ -122,8 +123,9 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("all success", () => Keep(Result.CombineValues(Ok, Ok, Ok, Ok, Ok)))
                     .Zero("a failure", () => Keep(Result.CombineValues(Ok, Ok, Ok, Ok, Err))),
                 Member("Result.CombineValues(Result<T, E>[])")
-                    .Bytes(88, "all success, an existing array", () => Keep(Result.CombineValues(Oks))).Note("the array of the values, built with LINQ (#100)")
-                    .Zero("a failure, an existing array", () => Keep(Result.CombineValues(OksAndAnErr))));
+                    .Bytes(40, "all success, an existing array", () => Keep(Result.CombineValues(Oks))).Note("the array of the values, which the signature requires (#100)")
+                    .Zero("a failure, an existing array", () => Keep(Result.CombineValues(OksAndAnErr)))
+                    .Zero("empty, an existing array", () => Keep(Result.CombineValues(NoResults))));
         }
 
         [Test]

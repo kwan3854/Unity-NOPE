@@ -229,6 +229,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B ../.github/scripts/check_suite_sources.py exclusions --root ..
+      - name: No System.Linq in the runtime (#100)
+        if: ${{ !cancelled() }}
+        run: python3 -B ../.github/scripts/check_suite_sources.py linq --root ..
       - name: Gate 14, .meta files under Assets/Tests
         if: ${{ !cancelled() }}
         run: python3 -B ../.github/scripts/check_suite_sources.py meta --root ..

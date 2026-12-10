@@ -68,7 +68,7 @@
     {"file": "NOPE.Analyzers/SwallowedCancellationAnalyzer.cs", "region": "none", "mutants": 131, "killed": 131, "lines": 165, "linesCovered": 165, "branches": 208, "branchesCovered": 208, "members": 0, "unreferenced": 0},
     {"file": "Result/Result.Combine.Async.cs", "region": "NOPE_UNITASK", "mutants": 36, "killed": 36, "lines": 100, "linesCovered": 100, "branches": 124, "branchesCovered": 124, "members": 10, "unreferenced": 0},
     {"file": "Result/Result.Combine.Async.cs", "region": "NOPE_AWAITABLE", "mutants": 36, "killed": 36, "lines": 100, "linesCovered": 100, "branches": 124, "branchesCovered": 124, "members": 10, "unreferenced": 0},
-    {"file": "Result/Result.Combine.Sync.cs", "region": "none", "mutants": 30, "killed": 30, "lines": 69, "linesCovered": 69, "branches": 66, "branchesCovered": 66, "members": 10, "unreferenced": 0},
+    {"file": "Result/Result.Combine.Sync.cs", "region": "none", "mutants": 38, "killed": 38, "lines": 75, "linesCovered": 75, "branches": 68, "branchesCovered": 68, "members": 10, "unreferenced": 0},
     {"file": "Result/Result.ResultFactory.cs", "region": "none", "mutants": 10, "killed": 10, "lines": 28, "linesCovered": 28, "branches": 8, "branchesCovered": 8, "members": 5, "unreferenced": 0},
     {"file": "Result/Result.ResultFactory.cs", "region": "NOPE_UNITASK", "mutants": 6, "killed": 6, "lines": 20, "linesCovered": 20, "branches": 10, "branchesCovered": 10, "members": 3, "unreferenced": 0},
     {"file": "Result/Result.ResultFactory.cs", "region": "NOPE_AWAITABLE", "mutants": 6, "killed": 6, "lines": 20, "linesCovered": 20, "branches": 10, "branchesCovered": 10, "members": 3, "unreferenced": 0},
