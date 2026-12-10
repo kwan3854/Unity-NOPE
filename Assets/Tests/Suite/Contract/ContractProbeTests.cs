@@ -78,10 +78,12 @@ namespace NOPE.Tests.Suite.Contract
         }
 
         [Test]
-        public void Unit_HasNoEqualityMembersOfItsOwn()
+        public void Unit_IsEquatable_AndEveryUnitIsEqual()
         {
-            Assert.That(typeof(IEquatable<Unit>).IsAssignableFrom(typeof(Unit)), Is.False);
-            Assert.That(default(Unit).Equals(Unit.Value), Is.True, "ValueType.Equals");
+            Assert.That(typeof(IEquatable<Unit>).IsAssignableFrom(typeof(Unit)), Is.True, "IEquatable<Unit> (#102)");
+            Assert.That(default(Unit).Equals(Unit.Value), Is.True, "Equals(object)");
+            Assert.That(Unit.Value == default, Is.True, "==");
+            Assert.That(Unit.Value.Equals(default), Is.False, "the literal default is a null object: no public Equals(Unit)");
             Assert.That(Result<Unit, string>.Success(Unit.Value) == Result<Unit, string>.Success(default), Is.True);
         }
 

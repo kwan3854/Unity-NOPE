@@ -24,7 +24,7 @@ The `sync ≡ async` matrix described in [test-architecture.md](test-architectur
 | canceled | The call returns a task; awaiting the task throws `OperationCanceledException` |
 | completes synchronously | The returned task is already completed when the call returns |
 
-Public surface: 84 members without defines, plus 122 members per flavor (59 on `Result`, 63 on `Maybe`). The 122 signatures of the two flavors are identical after replacing the task type; only parameter names differ (see §9). The Unity adapters (#147, §12) add 12 members without a flavor define (`NopeError` 9, `NopeJson` 2, `ToResult`) and 3 per flavor, plus the enum `NopeErrorKind`.
+Public surface: 88 members without defines (84 until #102 gave `Unit` four equality members), plus 122 members per flavor (59 on `Result`, 63 on `Maybe`). The 122 signatures of the two flavors are identical after replacing the task type; only parameter names differ (see §9). The Unity adapters (#147, §12) add 12 members without a flavor define (`NopeError` 9, `NopeJson` 2, `ToResult`) and 3 per flavor, plus the enum `NopeErrorKind`.
 
 ## 2. Types
 
@@ -56,9 +56,26 @@ Public surface: 84 members without defines, plus 122 members per flavor (59 on `
 | `GetHashCode()` | The hash code of the value; `0` for `None` (so `From(0)` and `None` collide and are not equal). |
 | `ToString()` | Not overridden. |
 
-### `Unit`
+### `Unit` (readonly struct, `IEquatable<Unit>`)
 
-A mutable (non-`readonly`) empty struct with one member, `Unit.Value` (`default`). It has no `IEquatable<Unit>`, no operators and no `ToString`; equality is `ValueType.Equals`.
+An empty struct: no instance field, one static field `Unit.Value` (`default`). Until 1.6.0 it was a mutable (non-`readonly`) struct without `IEquatable<Unit>`, operators or equality members of its own (item 12 of #62); #102 made it a `readonly struct` that implements `IEquatable<Unit>`.
+
+| Member | Behavior |
+|---|---|
+| `Value`, `default(Unit)`, `new Unit()` | One value. |
+| `==`, `!=` | Every `Unit` equals every other: `==` returns `true`, `!=` returns `false`. `Unit.Value == default` is `true`. |
+| `IEquatable<Unit>.Equals(Unit)` | `true`. Implemented **explicitly**, so it is not a public member and `unit.Equals(x)` never binds to it (below). |
+| `Equals(object)` | `true` for a boxed `Unit` (also a `Unit?` with a value); `false` for `null`, a `Unit?` without a value and anything that is not a `Unit`. The same answers as `ValueType.Equals`, which it was until 1.6.0. `unit.Equals(default)` is `false`: the literal is a `null` object. |
+| `GetHashCode()` | 1.6.0's value: `ValueType.GetHashCode()` through `base.GetHashCode()`, one non-zero value per process that differs between runtimes and runs. The override is there because the operators require it (CS0661). It boxes the `Unit`, so hashing a `Unit`, a `Result<Unit, E>` success or a `Maybe<Unit>` with a value still allocates (24 B on CoreCLR), as in 1.6.0. |
+| `ToString()` | Not overridden: `NOPE.Runtime.Core.Unit` on every runtime (#90). |
+| `EqualityComparer<Unit>.Default` | `GenericEqualityComparer<Unit>` on CoreCLR, Mono and IL2CPP, the comparer of `int`; until 1.6.0 `ObjectEqualityComparer<Unit>`, which boxes. So `Equals`, `==` and `!=` of `Result<Unit, E>` and `Maybe<Unit>` allocate nothing. |
+| Size and layout | 1 byte, sequential, not `[Serializable]`, no instance field to serialize. `readonly` changed neither the size nor how a `Unit` is passed, nor the size of a `Result` or `Maybe` that holds one. |
+
+**A deliberate departure from the sketch in #102.** The issue proposed a public `Equals(Unit)`. With it, a call compiled again would bind differently and answer differently: `unit.Equals(default)` and `unit.Equals(new())` would pick `Equals(Unit)` and return `true`, where 1.6.0 binds them to `Equals(object)` with a `null` or a new `object` and returns `false`. A 1.x member must not make an existing call rebind silently, so `IEquatable<Unit>.Equals` is explicit: every call that compiled against 1.6.0 binds as before and gets the same answer, and the comparer, which calls through the interface, still does not box.
+
+What compiles now that did not: `unit == x` and `unit != x` (in 1.6.0 error CS0019); `unit == null` compiles with warning CS0472 and is `false`. Generic code constrained to `IEquatable<T>` accepts `Unit`; where an overload without the constraint took a `Unit` before, the compiler may now pick the constrained one, and both say that two `Unit`s are equal. No member of NOPE has such a constraint, so no call of NOPE's API binds differently, in either flavor or with both defines (#167).
+
+Verified by the `Unit_*` tests of [`Suite/Result/ResultTypeTests.cs`](../../Assets/Tests/Suite/Result/ResultTypeTests.cs) (the comparer probe runs on .NET and in every Unity job), the sizes in [`ResultLayoutTests.cs`](../../Assets/Tests/Suite/Result/ResultLayoutTests.cs) (`Unsafe.SizeOf` on .NET, `UnsafeUtility.SizeOf` on Mono and IL2CPP), and the allocation suite (`Unit.*`, and the `Result<Unit, E>` and `Maybe<Unit>` paths of `Equals`, `GetHashCode`, `==` and `!=`).
 
 ## 3. Rules shared by every extension method
 

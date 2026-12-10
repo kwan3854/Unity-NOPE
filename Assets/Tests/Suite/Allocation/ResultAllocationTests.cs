@@ -12,6 +12,10 @@ namespace NOPE.Tests.Suite.Allocation
     {
         private static readonly object BoxedOk = Result<int, string>.Success(1);
         private static readonly object NotAResult = "text";
+        private static readonly Result<Unit, string> UnitOkAgain = Result<Unit, string>.Success(default);
+        private static readonly object BoxedUnitOk = Result<Unit, string>.Success(default);
+        private static readonly Unit OtherUnit = default;
+        private static readonly object BoxedUnit = default(Unit);
         private static readonly Result<Unit, string>[] UnitOks = { UnitOk, UnitOk, UnitOk };
         private static readonly Result<Unit, string>[] UnitOksAndAnErr = { UnitOk, UnitErr, UnitOk };
         private static readonly Result<int, string>[] Oks = { Ok, Ok, Ok };
@@ -45,22 +49,37 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Result<T, E>.Equals(Result<T, E>)")
                     .Zero("success and success", () => Keep(Ok.Equals(OkAgain)))
                     .Zero("failure and failure", () => Keep(Err.Equals(ErrAgain)))
-                    .Zero("success and failure", () => Keep(Ok.Equals(Err))),
+                    .Zero("success and failure", () => Keep(Ok.Equals(Err)))
+                    .Zero("Result<Unit, E>, success and success", () => Keep(UnitOk.Equals(UnitOkAgain))),
                 Member("Result<T, E>.Equals(object)")
                     .Zero("a boxed Result", () => Keep(Ok.Equals(BoxedOk)))
                     .Zero("another type", () => Keep(Ok.Equals(NotAResult)))
-                    .Zero("null", () => Keep(Ok.Equals((object)null))),
+                    .Zero("null", () => Keep(Ok.Equals((object)null)))
+                    .Zero("Result<Unit, E>, a boxed Result", () => Keep(UnitOk.Equals(BoxedUnitOk))),
                 Member("Result<T, E>.GetHashCode()")
                     .Zero("success", () => Keep(Ok.GetHashCode()))
-                    .Zero("failure", () => Keep(Err.GetHashCode())),
+                    .Zero("failure", () => Keep(Err.GetHashCode()))
+                    .Bytes(24, "Result<Unit, E>, success", () => Keep(UnitOk.GetHashCode())).Note("1.6.0's hash code: base.GetHashCode() boxes the Unit (ValueType.GetHashCode, #102)"),
                 Member("Result<T, E>.op_Equality(Result<T, E>, Result<T, E>)")
                     .Zero("equal", () => Keep(Ok == OkAgain))
-                    .Zero("different", () => Keep(Ok == Err)),
+                    .Zero("different", () => Keep(Ok == Err))
+                    .Zero("Result<Unit, E>, equal", () => Keep(UnitOk == UnitOkAgain)),
                 Member("Result<T, E>.op_Inequality(Result<T, E>, Result<T, E>)")
                     .Zero("equal", () => Keep(Err != ErrAgain))
-                    .Zero("different", () => Keep(Ok != Err)),
+                    .Zero("different", () => Keep(Ok != Err))
+                    .Zero("Result<Unit, E>, equal", () => Keep(UnitOk != UnitOkAgain)),
                 Member("Unit.Value")
-                    .Zero("read", () => Keep(Unit.Value)));
+                    .Zero("read", () => Keep(Unit.Value)),
+                Member("Unit.Equals(object)")
+                    .Zero("a boxed Unit", () => Keep(Unit.Value.Equals(BoxedUnit)))
+                    .Zero("another type", () => Keep(Unit.Value.Equals(NotAResult)))
+                    .Zero("null", () => Keep(Unit.Value.Equals((object)null))),
+                Member("Unit.GetHashCode()")
+                    .Bytes(24, "a Unit", () => Keep(Unit.Value.GetHashCode())).Note("1.6.0's hash code: base.GetHashCode() boxes the Unit (ValueType.GetHashCode, #102)"),
+                Member("Unit.op_Equality(Unit, Unit)")
+                    .Zero("two Units", () => Keep(Unit.Value == OtherUnit)),
+                Member("Unit.op_Inequality(Unit, Unit)")
+                    .Zero("two Units", () => Keep(Unit.Value != OtherUnit)));
         }
 
         [Test]

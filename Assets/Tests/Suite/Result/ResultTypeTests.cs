@@ -292,14 +292,17 @@ namespace NOPE.Tests.Suite.Results
         // ---- Unit --------------------------------------------------------------------------------
 
         [Test]
-        public void Unit_Value_IsTheDefault_AndItsOnlyMember()
+        public void Unit_Value_IsTheDefault_AndItsOnlyField_NextToTheEqualityMembers()
         {
             var members = typeof(Unit).GetMembers(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                 .Select(m => m.Name)
+                .OrderBy(name => name, StringComparer.Ordinal)
                 .ToArray();
             var field = typeof(Unit).GetField("Value", BindingFlags.Public | BindingFlags.Static);
 
-            Assert.That(members, Is.EqualTo(new[] { "Value" }));
+            // 1.6.0 had Value alone; #102 added Equals(object), GetHashCode and the two operators. IEquatable<Unit>.Equals
+            // is implemented explicitly, so it is not a public member.
+            Assert.That(members, Is.EqualTo(new[] { "Equals", "GetHashCode", "Value", "op_Equality", "op_Inequality" }));
             Assert.That(field.FieldType, Is.EqualTo(typeof(Unit)));
             Assert.That(field.IsInitOnly, Is.True, "static readonly");
             Assert.That(Unit.Value.Equals(default(Unit)), Is.True);
@@ -307,20 +310,66 @@ namespace NOPE.Tests.Suite.Results
         }
 
         [Test]
-        public void Unit_IsAMutableEmptyStruct_WithoutEqualityMembersOperatorsOrToStringOfItsOwn()
+        public void Unit_IsAReadonlyEmptyStruct_WithIEquatableAndOperators_AndTheToStringOfValueType()
         {
             var type = typeof(Unit);
 
             Assert.That(type.IsValueType, Is.True);
-            Assert.That(type.GetCustomAttributes(false).Select(a => a.GetType().Name).Contains("IsReadOnlyAttribute"), Is.False, "not a readonly struct");
+            Assert.That(type.GetCustomAttributes(false).Select(a => a.GetType().Name).Contains("IsReadOnlyAttribute"), Is.True, "a readonly struct (#102)");
             Assert.That(type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance), Is.Empty, "no instance fields");
-            Assert.That(typeof(IEquatable<Unit>).IsAssignableFrom(type), Is.False, "no IEquatable<Unit>");
-            Assert.That(type.GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.Name.StartsWith("op_", StringComparison.Ordinal)), Is.Empty, "no operators");
-            Assert.That(type.GetMethod("Equals", new[] { typeof(object) }).DeclaringType, Is.EqualTo(typeof(ValueType)), "Equals is ValueType.Equals");
-            Assert.That(type.GetMethod("GetHashCode", Type.EmptyTypes).DeclaringType, Is.EqualTo(typeof(ValueType)), "GetHashCode is ValueType.GetHashCode");
-            Assert.That(type.GetMethod("ToString", Type.EmptyTypes).DeclaringType, Is.EqualTo(typeof(ValueType)), "ToString is ValueType.ToString");
-            Assert.That(Unit.Value.Equals((object)default(Unit)), Is.True, "ValueType.Equals: two Units are equal");
+            Assert.That(typeof(IEquatable<Unit>).IsAssignableFrom(type), Is.True, "IEquatable<Unit> (#102)");
+            Assert.That(type.GetInterfaces(), Is.EqualTo(new[] { typeof(IEquatable<Unit>) }), "no other interface");
+            Assert.That(type.GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.Name.StartsWith("op_", StringComparison.Ordinal)).Select(m => m.Name).OrderBy(name => name, StringComparer.Ordinal),
+                Is.EqualTo(new[] { "op_Equality", "op_Inequality" }), "== and != (#102)");
+            Assert.That(type.GetMethods(BindingFlags.Public | BindingFlags.Instance).Where(m => m.Name == "Equals").Select(m => m.GetParameters().Single().ParameterType),
+                Is.EqualTo(new[] { typeof(object) }), "no public Equals(Unit): IEquatable<Unit>.Equals is explicit (#102)");
+            Assert.That(type.GetMethod("Equals", new[] { typeof(object) }).DeclaringType, Is.EqualTo(type), "Equals(object) is Unit's own (#102)");
+            Assert.That(type.GetMethod("GetHashCode", Type.EmptyTypes).DeclaringType, Is.EqualTo(type), "GetHashCode is Unit's own (#102)");
+            Assert.That(type.GetMethod("ToString", Type.EmptyTypes).DeclaringType, Is.EqualTo(typeof(ValueType)), "ToString is ValueType.ToString (#90)");
+            Assert.That(Unit.Value.Equals((object)default(Unit)), Is.True, "two Units are equal");
             Assert.That(Unit.Value.Equals(null), Is.False);
+        }
+
+        [Test]
+        public void Unit_EqualityMembers_EveryUnitIsEqual()
+        {
+            var made = new Unit();
+            var left = Unit.Value;
+            var right = default(Unit);
+            object boxed = made;
+            IEquatable<Unit> equatable = left;
+
+            Assert.That(Unit.Value == default, Is.True, "Unit.Value == default");
+            Assert.That(left == right, Is.True, "==");
+            Assert.That(left != right, Is.False, "!=");
+            Assert.That(equatable.Equals(made), Is.True, "IEquatable<Unit>.Equals");
+            Assert.That(equatable.Equals(default), Is.True, "IEquatable<Unit>.Equals(default): the parameter is a Unit");
+            Assert.That(left.Equals(boxed), Is.True, "Equals(object), a boxed Unit");
+            Assert.That(left.Equals((object)null), Is.False, "Equals(object), null");
+        }
+
+        /// <summary>Generic code that needs IEquatable&lt;T&gt;, as MemoryExtensions.SequenceEqual does.</summary>
+        private static bool EqualsByIEquatable<T>(T left, T right)
+            where T : IEquatable<T>
+        {
+            return left.Equals(right);
+        }
+
+        private static bool EqualsByComparer<T>(T left, T right)
+        {
+            return EqualityComparer<T>.Default.Equals(left, right);
+        }
+
+        [Test]
+        public void Unit_GenericCodeConstrainedToIEquatable_AcceptsUnit_AndAgreesWithTheComparerAndObjectEquals()
+        {
+            // Code constrained to IEquatable<T> did not compile with Unit before #102; where an overload without
+            // the constraint took the call, the call may now bind to the constrained one, and they agree.
+            Assert.That(EqualsByIEquatable(Unit.Value, default(Unit)), Is.True, "where T : IEquatable<T>");
+            Assert.That(EqualsByComparer(Unit.Value, default(Unit)), Is.True, "EqualityComparer<T>.Default");
+            Assert.That(((object)Unit.Value).Equals(default(Unit)), Is.True, "object.Equals");
+            Assert.That(new[] { Unit.Value, default(Unit) }.Contains(new Unit()), Is.True, "Enumerable.Contains");
+            Assert.That(Array.IndexOf(new[] { Unit.Value, default(Unit) }, new Unit()), Is.EqualTo(0), "Array.IndexOf");
         }
 
         // Unit's equality and hash code as callers see them (#102). These hold for the plain struct of 1.6.0 and
@@ -375,7 +424,7 @@ namespace NOPE.Tests.Suite.Results
         {
             // Equals(object) is the only Equals that takes one argument, so the literal default is a null object.
             // A public Equals(Unit) would bind this call to itself and return true, so #102 implements
-            // IEquatable<Unit>.Equals explicitly instead.
+            // IEquatable<Unit>.Equals explicitly instead, and the call keeps binding to Equals(object).
             Assert.That(Unit.Value.Equals(default), Is.False, "Unit.Value.Equals(default)");
             Assert.That(default(Unit).Equals(default), Is.False, "default(Unit).Equals(default)");
         }
@@ -451,13 +500,16 @@ namespace NOPE.Tests.Suite.Results
         }
 
         [Test]
-        public void Unit_DefaultEqualityComparer_IsTheObjectComparer_LikeAnyStructWithoutIEquatable()
+        public void Unit_DefaultEqualityComparer_IsTheGenericComparer_NotTheObjectComparerThatBoxes()
         {
             // The probe of docs/design/01-runtime-performance.md, P-7: the comparer every runtime picks for Unit.
             // The control is a struct without IEquatable, which gets ObjectEqualityComparer (it boxes) everywhere.
+            // Before #102 Unit got that one too; with IEquatable<Unit> it gets the comparer of int. This test runs on
+            // .NET (CoreCLR) and in every Unity job (Mono, IL2CPP).
             Assert.That(EqualityComparer<NotEquatable>.Default.GetType().Name, Is.EqualTo("ObjectEqualityComparer`1"), "the control");
             Assert.That(EqualityComparer<int>.Default.GetType().Name, Is.EqualTo("GenericEqualityComparer`1"), "an IEquatable<T> struct");
-            Assert.That(EqualityComparer<Unit>.Default.GetType().Name, Is.EqualTo("ObjectEqualityComparer`1"), "Unit");
+            Assert.That(EqualityComparer<Unit>.Default.GetType().Name, Is.EqualTo("GenericEqualityComparer`1"), "Unit (#102)");
+            Assert.That(EqualityComparer<Unit>.Default.GetType().Name, Is.Not.EqualTo("ObjectEqualityComparer`1"), "Unit, not the comparer that boxes");
         }
     }
 }

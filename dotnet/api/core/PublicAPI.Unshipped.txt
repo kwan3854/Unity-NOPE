@@ -1,0 +1,4 @@
+override NOPE.Runtime.Core.Unit.Equals(object obj) -> bool
+override NOPE.Runtime.Core.Unit.GetHashCode() -> int
+static NOPE.Runtime.Core.Unit.operator !=(NOPE.Runtime.Core.Unit left, NOPE.Runtime.Core.Unit right) -> bool
+static NOPE.Runtime.Core.Unit.operator ==(NOPE.Runtime.Core.Unit left, NOPE.Runtime.Core.Unit right) -> bool
