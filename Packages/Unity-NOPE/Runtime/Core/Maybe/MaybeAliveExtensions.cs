@@ -37,8 +37,8 @@ namespace NOPE.Runtime.UnityKit
         public static Maybe<T> WhereAlive<T>(this Maybe<T> maybe)
         {
 #if UNITY_5_3_OR_NEWER
-            if (maybe.HasValue && IsDestroyedUnityObject(maybe.Value))
-                return Maybe<T>.None;
+            if (maybe._hasValue && IsDestroyedUnityObject(maybe._value))
+                return default(Maybe<T>);
 #endif
             return maybe;
         }
@@ -63,13 +63,13 @@ namespace NOPE.Runtime.UnityKit
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryGetAlive<T>(this Maybe<T> maybe, out T value)
         {
-            if (!maybe.HasValue)
+            if (!maybe._hasValue)
             {
                 value = default;
                 return false;
             }
 
-            var candidate = maybe.Value;
+            var candidate = maybe._value;
 #if UNITY_5_3_OR_NEWER
             if (IsDestroyedUnityObject(candidate))
             {
