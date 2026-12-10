@@ -202,6 +202,41 @@ class PlayerGateTests(unittest.TestCase):
         self.assertIn("IL2CPP compiler configuration Release", a["environment"]["line"])
         self.assertEqual(a["thresholds"]["timing"], "advisory")
 
+    def test_a_player_is_not_held_to_coreclrs_dynamic_pgo_setting(self):
+        # #182 verifies on CoreCLR with DOTNET_TieredPGO=0; a Mono or IL2CPP player has no such switch.
+        run = PlayerRun(self)
+        a = analyse(self, run)
+        self.assertFalse(any("tiered_pgo" in b for b in a["blocking"]), a["blocking"])
+        verify = {role: P.read_player_verify(run.dir, role) for role in R.ROLES}
+        env = P.read_player_environment(run.dir)
+        self.assertTrue(any("tiered_pgo" in p for p in R.run_problems(env, verify, T.cfg(), None)))
+        self.assertFalse(any("tiered_pgo" in p for p in R.run_problems(env, verify, T.cfg(), None, pgo=False)))
+
+    def test_a_mark_that_holds_on_some_coreclr_frameworks_is_read_and_shown(self):
+        # #182: zero_allocation may list the CoreCLR frameworks where it holds; the players report it, advisory.
+        cfg = T.cfg()
+        sid = next(s for s, e in cfg["catalogue"].items() if e["zero_allocation"] is True)
+        cfg["catalogue"][sid]["zero_allocation"] = ["net9.0"]
+        run = PlayerRun(self)
+        for role in R.ROLES:
+            for row in run.verify[role]["rows"]:
+                if row["id"] == sid:
+                    row["zero_allocation"] = ["net9.0"]
+        a = analyse(self, run, config=cfg)
+        self.assertEqual(a["blocking"], [])
+        self.assertEqual(next(s for s in a["scenarios"] if s["id"] == sid)["zero_allocation"], ["net9.0"])
+        self.assertIn("| yes (net9.0) |", P.markdown(a))
+
+    def test_a_since_scenario_cannot_be_judged_in_the_players_yet(self):
+        # A scenario of API newer than the release (#182) is built into no player yet: the report refuses, closed.
+        cfg = T.cfg()
+        sid = next(iter(cfg["catalogue"]))
+        cfg["catalogue"][sid]["since"] = "v9.0.0"
+        blocking = analyse(self, PlayerRun(self), config=cfg)["blocking"]
+        self.assertTrue(any("the players do not build or run `since` scenarios yet" in b and sid in b
+                            for b in blocking), blocking)
+        self.assertFalse(any("the baseline variant lacks" in b for b in blocking), blocking)
+
     def test_a_checksum_that_differs_from_coreclr_blocks(self):
         run = PlayerRun(self)
         for role in R.ROLES:
@@ -570,11 +605,15 @@ class CommittedResultsTests(unittest.TestCase):
         self.assertEqual(P.noise_floor(samples), R.load(P.PLAYER_NOISE_JSON))
 
     def test_every_sample_ran_the_same_code_and_agreed_with_coreclr(self):
-        for s in P.read_samples():
+        # The samples are a record of past runs: this reads nothing that a change to baseline.json (a new scenario, a
+        # release move) can invalidate (#182), so a pull request that does not touch the players cannot fail here.
+        samples = P.read_samples()
+        scenarios = sorted(samples[0]["statistics"])
+        self.assertTrue(scenarios)
+        for s in samples:
             self.assertEqual(s["checksums"], {"ok": 20, "scenarios": 20}, s["github_run"])
-            # every scenario but the exceptional ones, which have no mixed mode
-            self.assertEqual(sorted(s["statistics"]), sorted(sid for sid, c in R.load_baseline()["catalogue"].items()
-                                                             if c["kind"] != "exceptional"), s["github_run"])
+            # the same scenarios in every run: all but the exceptional ones, which have no mixed mode
+            self.assertEqual(sorted(s["statistics"]), scenarios, s["github_run"])
             self.assertTrue(s["aa"] or "have the same Packages/Unity-NOPE/Runtime" in s["same_code"], s)
 
 

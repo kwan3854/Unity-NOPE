@@ -34,7 +34,8 @@ namespace NOPE.Regression.Harness
         public static void Case(JsonWriter w, ScenarioCase c)
         {
             w.Value("id", c.Id).Value("name", c.Name).Value("kind", c.Kind.ToString().ToLowerInvariant())
-                .Value("ops", c.OpsPerInvoke).Value("zero_allocation", c.ZeroAllocation);
+                .Value("ops", c.OpsPerInvoke);
+            c.ZeroAllocation.WriteTo(w, "zero_allocation");
         }
 
         /// <summary>The body of a mixed-mode file (B-4): the process's place in the documented plan, the settings, a row per case.</summary>

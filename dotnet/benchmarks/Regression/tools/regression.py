@@ -18,7 +18,13 @@
       missing or malformed, a mode that did not finish, a pull request's run that is not a real measurement).
       Timing is advisory.
   regression.py check-baseline
-      Validates baseline.json alone.
+      Validates baseline.json alone. The job runs it when it measures; whether the committed file is valid depends on
+      the release it names, so the self-tests, which every pull request runs, do not judge it (#182).
+
+A zero-allocation mark (baseline.json's zero_allocation) is true, false or the frameworks where it holds; the gates
+judge it on the run's framework. A scenario of API newer than the release has "since": "vX.Y.Z": run defines
+NOPE_SINCE_X_Y_Z for the Candidate variant only, runs the scenario apart (a verify process of its own, no mixed
+process: since_scenarios), and the report judges it in the candidate alone (#182).
   regression.py noise TABLE.json... [--identical] [--write results/noise-floor.json]
       The noise floor from the tables of A/A runs (or, with --identical, of runs whose variants compiled the same
       sources): how far the time statistics stray from 1.00 when nothing changed.
@@ -69,6 +75,14 @@ KINDS = ("sync", "async", "exceptional")
 MODES = ("verify", "mixed", "isolated")
 MODE_STATES = ("pending", "done", "failed", "skipped")
 MIXED_CALIBRATION = "calibration"
+# The verify process of the scenarios that only the candidate runs (`since`, #182; since_scenarios).
+VERIFY_SINCE = "verify-candidate-since.json"
+# Verify mode measures with dynamic PGO off (#182; README, "Modes"). With it on, a scenario's exact bytes depend on
+# which scenarios ran before it in the process: X1 (MapSafe, every call throws) read 568 B/op after S5 (MapSafe, no
+# throw) and 400 without it on net9.0, 640 and 424 on net8.0; with DOTNET_TieredPGO=0 it reads 568 either way, and
+# every other scenario reads the bytes it reads with PGO on. The timing modes run the default configuration.
+PGO_VARIABLES = ("DOTNET_TieredPGO", "COMPlus_TieredPGO")
+VERIFY_PGO = "0"
 BASELINE_LISTS = ("allocation_ceilings", "allocation_increases", "declared")
 
 # The CoreCLR time gate (07-benchmark-methodology.md, 7.3): slower by more than 5% and by more than 0.5 ns per pipeline.
@@ -226,8 +240,53 @@ def fetch_baseline(args=None, repo=REPO, source_dir=SOURCE_DIR, cfg=None):
 
 
 def version_key(tag):
-    m = re.match(r"^v(\d+)\.(\d+)\.(\d+)$", tag) if isinstance(tag, str) else None
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag) if isinstance(tag, str) else None
     return tuple(int(x) for x in m.groups()) if m else None
+
+
+def since_symbol(tag):
+    """The compile symbol of a scenario whose API arrives with the release `tag` (v1.7.0: NOPE_SINCE_1_7_0)."""
+    return "NOPE_SINCE_{}_{}_{}".format(*version_key(tag))
+
+
+def since_symbols(cfg):
+    """The NOPE_SINCE_* symbols that the Candidate variant defines: one per `since` of baseline.json's catalogue.
+    GateError for a `since` that is not a release tag: run reads the file before anything validates it."""
+    tags = set()
+    for sid, e in cfg["catalogue"].items():
+        if isinstance(e, dict) and "since" in e:
+            if not version_key(e["since"]):
+                raise GateError("baseline.json: catalogue.{}: 'since' must be the release tag that brings the scenario's "
+                                "API, such as v1.7.0, not {}".format(sid, json.dumps(e["since"])))
+            tags.add(e["since"])
+    return sorted((since_symbol(t) for t in tags), key=lambda s: tuple(int(x) for x in s.split("_")[2:]))
+
+
+def since_scenarios(cfg):
+    """The scenarios that only the candidate runs (baseline.json `since`), in catalogue order. The candidate runs them
+    apart (#182): in a verify process of their own, and in no mixed process. In the processes that measure the shared
+    scenarios they would run before those are measured (the warm-up sweeps, the rounds) and change what they measure in
+    one role only: a seeded CI run with `since` on S5 moved X1's bytes from 640 to 424 B/op in the baseline, which no
+    longer ran S5 (it shares MapSafe), and reported an increase that no change had made."""
+    return [sid for sid, e in cfg["catalogue"].items() if isinstance(e, dict) and "since" in e]
+
+
+def is_mark(v):
+    """A zero-allocation mark as baseline.json writes it: true (every framework), false (none), or the frameworks where
+    it holds, a list of some but not all of FRAMEWORKS, each once, in that order (every one of them is written true)."""
+    if isinstance(v, bool):
+        return True
+    return (isinstance(v, list) and 0 < len(v) < len(FRAMEWORKS) and all(isinstance(f, str) for f in v)
+            and v == [f for f in FRAMEWORKS if f in v])
+
+
+def zero_on(mark, framework):
+    """Whether the mark holds on framework: the zero-allocation gate and H are judged per framework (#182)."""
+    return mark is True or (isinstance(mark, list) and framework in mark)
+
+
+def mark_text(mark):
+    return json.dumps(mark) if isinstance(mark, list) else str(bool(mark)).lower()
 
 
 def newer_releases(tag, repo=REPO):
@@ -294,14 +353,25 @@ def machine():
     }
 
 
-def run_process(cmd, log, timeout=PROCESS_TIMEOUT_S):
+def process_env(pgo=None):
+    """The environment of a host process: this one's without the dynamic-PGO switches, then DOTNET_TieredPGO=pgo when
+    given (verify mode, VERIFY_PGO); the timing modes run the default."""
+    env = {k: v for k, v in os.environ.items() if k not in PGO_VARIABLES}
+    if pgo is not None:
+        env["DOTNET_TieredPGO"] = pgo
+    return env
+
+
+def run_process(cmd, log, timeout=PROCESS_TIMEOUT_S, env=None):
     start = time.time()
-    print("$ " + " ".join(cmd), flush=True)
+    shown = ("DOTNET_TieredPGO={} ".format(env["DOTNET_TieredPGO"]) if env and "DOTNET_TieredPGO" in env else "") + \
+        " ".join(cmd)
+    print("$ " + shown, flush=True)
     with open(log, "a", encoding="utf-8") as fh:
-        fh.write("$ " + " ".join(cmd) + "\n")
+        fh.write("$ " + shown + "\n")
         fh.flush()
         try:
-            result = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, cwd=DOTNET, timeout=timeout)
+            result = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, cwd=DOTNET, timeout=timeout, env=env)
         except subprocess.TimeoutExpired:
             raise GateError("{} did not finish within {} s (see run.log)".format(" ".join(cmd[:4]), timeout))
     if result.returncode != 0:
@@ -361,6 +431,11 @@ def run(args):
         "candidate_changes": git("status", "--porcelain", "--", RUNTIME_PATH, os.path.relpath(SUITE, REPO)) != "",
         "release": cfg["release"],
         "release_commit": cfg.get("commit"),
+        # The scenarios of API newer than the release (baseline.json `since`): the Candidate variant defines their
+        # NOPE_SINCE_* symbols, the Baseline variant does not (Variants/Variant.targets).
+        "since_defines": since_symbols(cfg),
+        # The scenarios the candidate runs apart (since_scenarios); an A/A run has none, since the release lacks them.
+        "since_scenarios": [] if args.aa else since_scenarios(cfg),
         "durations_s": {},
         "github": {k: os.environ.get(v) for k, v in (("repository", "GITHUB_REPOSITORY"), ("run_id", "GITHUB_RUN_ID"),
                                                        ("run_attempt", "GITHUB_RUN_ATTEMPT"), ("sha", "GITHUB_SHA"),
@@ -386,21 +461,38 @@ def run(args):
     save_environment()
     durations = env["durations_s"]
     if not args.no_build:
+        since = ["-p:NopeSinceDefines=" + " ".join(env["since_defines"])] if env["since_defines"] else []
         durations["build"] = round(run_process(["dotnet", "build", HOST_PROJECT, "-c", "Release", "-f", args.framework,
-                                                "--nologo", "-v", "q"], log), 1)
+                                                "--nologo", "-v", "q"] + since, log), 1)
     dll = os.path.join(SUITE, "Host", "bin", "Release", args.framework, "NOPE.Regression.dll")
     host = ["dotnet", dll]
     variants = {"baseline": "Baseline", "candidate": "Baseline" if args.aa else "Candidate"}
     quick = ["--quick"] if args.quick else []
 
+    apart = env["since_scenarios"]
+
+    def shared(role):
+        """The candidate leaves out the scenarios it runs apart; the baseline does not have them."""
+        return ["--except", ",".join(apart)] if role == "candidate" and apart else []
+
+    verify_env, timing_env = process_env(VERIFY_PGO), process_env()
+
     def verify():
-        return sum(run_process(host + ["verify", "--variant", variants[role], "--role", role,
-                                       "--out", os.path.join(out, "verify-{}.json".format(role))], log) for role in ROLES)
+        seconds = sum(run_process(host + ["verify", "--variant", variants[role], "--role", role,
+                                          "--out", os.path.join(out, "verify-{}.json".format(role))] + shared(role), log,
+                                  env=verify_env)
+                      for role in ROLES)
+        if apart:
+            seconds += run_process(host + ["verify", "--variant", variants["candidate"], "--role", "candidate",
+                                           "--scenarios", ",".join(apart), "--out", os.path.join(out, VERIFY_SINCE)], log,
+                                   env=verify_env)
+        return seconds
 
     def mixed():
         return sum(run_process(host + ["mixed", "--variant", variants[role], "--role", role, "--order", order,
                                        "--variant-order", vorder, "--pass", str(p),
-                                       "--out", os.path.join(out, mixed_name(p, order, vorder, role))] + quick, log)
+                                       "--out", os.path.join(out, mixed_name(p, order, vorder, role))]
+                               + shared(role) + quick, log, env=timing_env)
                    for p, order, vorder, role in mixed_plan(args.passes))
 
     phase("verify", verify)
@@ -415,7 +507,7 @@ def run(args):
                         "--case", "candidate=" + variants["candidate"],
                         "--out", os.path.join(out, "isolated.json"), "--artifacts", os.path.join(out, "bdn")]
                 + (["--scenarios", args.scenarios] if args.scenarios else []) + quick, log,
-                timeout=ISOLATED_TIMEOUT_S), 1)
+                timeout=ISOLATED_TIMEOUT_S, env=timing_env), 1)
             env["modes"]["isolated"] = "done"
         except GateError as e:
             env["modes"]["isolated"] = "failed"
@@ -472,20 +564,41 @@ def validate_baseline(cfg):
     catalogue = cfg["catalogue"]
     if not catalogue:
         problems.append("baseline.json: 'catalogue' is empty: the suite would measure nothing")
+    entry_keys = {"kind", "ops", "zero_allocation", "defines", "since"}
     for sid, e in catalogue.items():
         where = "catalogue.{}".format(sid)
         if not re.fullmatch(r"[A-Z][A-Za-z0-9.]*", sid):
             problems.append("{}: an id is a capital letter followed by letters, digits and dots".format(where))
-        if set(e) - {"kind", "ops", "zero_allocation", "defines"}:
-            problems.append("{}: unknown keys {}".format(where, ", ".join(sorted(set(e) - {"kind", "ops", "zero_allocation",
-                                                                                          "defines"}))))
+        if set(e) - entry_keys:
+            problems.append("{}: unknown keys {}".format(where, ", ".join(sorted(set(e) - entry_keys))))
         need(e, where, "kind", lambda v: v in KINDS, "sync, async or exceptional")
         need(e, where, "ops", lambda v: is_int(v) and v > 0, "the pipeline executions per call (a positive integer)")
-        need(e, where, "zero_allocation", lambda v: isinstance(v, bool), "true or false")
+        need(e, where, "zero_allocation", is_mark,
+             "true, false, or the frameworks where the scenario is 0 B when it is not 0 B on both (a list of some of {}, "
+             "in that order; all of them is true)".format(", ".join(FRAMEWORKS)))
         if "defines" in e and not (isinstance(e["defines"], list) and e["defines"]
                                    and all(isinstance(d, str) and re.fullmatch(r"[A-Z][A-Z0-9_]*", d) for d in e["defines"])):
             problems.append("{}: 'defines' must list the compile symbols the scenario needs, e.g. [\"NOPE_UNITASK\"]"
                             .format(where))
+        elif any(d.startswith("NOPE_SINCE_") for d in e.get("defines", [])):
+            problems.append("{}: 'defines' lists a NOPE_SINCE_ symbol, which comes from 'since' (and only the Candidate "
+                            "variant defines it)".format(where))
+        if "since" in e:
+            since = e["since"]
+            if not version_key(since):
+                problems.append("{}: 'since' must be the release tag that brings the scenario's API, such as v1.7.0"
+                                .format(where))
+            elif version_key(release) and version_key(since) <= version_key(release):
+                # The tooling refuses a stale `since` instead of reading it as absent: the release may not have the API
+                # (a pull request merged after the cut went into the next release), so the maintainer decides
+                # (CONTRIBUTING.md, release step 5).
+                problems.append("{}: 'since' is {}, but the baseline is {} already: remove 'since' and the scenario's "
+                                "#if {} when {} has its API (the scenario then counts for both variants), or raise 'since' "
+                                "to the release that will have it (README, \"When a release ships\")".format(
+                                    where, since, release, since_symbol(since), release))
+
+    def frameworks_of(e):
+        return [e["framework"]] if e.get("framework") in FRAMEWORKS else list(FRAMEWORKS)
 
     # Allocation ceilings (gains locked in) and increases (records): one entry per scenario and framework.
     covered = {}
@@ -498,9 +611,17 @@ def validate_baseline(cfg):
                 problems.append("{}: unknown keys {}".format(where, ", ".join(sorted(set(e) - allowed))))
             if need(e, where, "scenario", lambda v: isinstance(v, str) and v in catalogue,
                     "a scenario of baseline.json's catalogue"):
-                if catalogue[e["scenario"]].get("zero_allocation"):
-                    problems.append("{}: {} is a zero-allocation scenario; {}".format(
-                        where, e["scenario"], "nothing lets it allocate" if increase else "it may allocate nothing already"))
+                scenario = catalogue[e["scenario"]]
+                marked = [fw for fw in frameworks_of(e) if zero_on(scenario.get("zero_allocation"), fw)]
+                if marked:
+                    problems.append("{}: {} is a zero-allocation scenario{}; {}".format(
+                        where, e["scenario"],
+                        " on {}".format(", ".join(marked)) if isinstance(scenario.get("zero_allocation"), list) else "",
+                        "nothing lets it allocate" if increase else "it may allocate nothing already"))
+                if increase and "since" in scenario:
+                    problems.append("{}: {} runs in the candidate only until {} (since): an increase compares with the "
+                                    "release, which lacks it; an allocation ceiling locks its bytes in".format(
+                                        where, e["scenario"], scenario["since"]))
             need(e, where, "against", lambda v: v == release, "the release of baseline.json ({}): an entry is against "
                  "the last release and goes when the release changes".format(release))
             need(e, where, "bytes_per_op", lambda v: is_number(v) and v >= 0,
@@ -543,6 +664,11 @@ def validate_baseline(cfg):
             if (kind, e["scenario"]) in declared_keys:
                 problems.append("{}: a second {} entry for {}: one per kind and scenario".format(where, kind, e["scenario"]))
             declared_keys.add((kind, e["scenario"]))
+        # A declaration compares times with the release: a scenario the release cannot run has none.
+        for sid in [e.get("scenario")] + (e.get("targets") if isinstance(e.get("targets"), list) else []):
+            if isinstance(sid, str) and "since" in catalogue.get(sid, {}):
+                problems.append("{}: {} runs in the candidate only until {} (since): nothing to compare its time "
+                                "with".format(where, sid, catalogue[sid]["since"]))
         need(e, where, "against", lambda v: v == release, "the release of baseline.json ({})".format(release))
         need(e, where, "issue", lambda v: is_int(v) and v > 0, "the issue number")
         players = e.get("players", {})
@@ -660,7 +786,8 @@ VERIFY_ROW = (
     ("name", lambda v: isinstance(v, str), "text"),
     ("kind", lambda v: v in KINDS, "sync, async or exceptional"),
     ("ops", lambda v: is_int(v) and v > 0, "a positive integer"),
-    ("zero_allocation", lambda v: isinstance(v, bool), "true or false"),
+    ("zero_allocation", lambda v: isinstance(v, bool) or (isinstance(v, list) and v and all(is_text(f) for f in v)),
+     "true, false or a list of frameworks"),
     ("checksum", is_int, "an integer"),
     ("checksum_stable", lambda v: isinstance(v, bool), "true or false"),
     ("alloc_bytes", byte_count, BYTES),
@@ -719,6 +846,9 @@ def read_environment(run_dir):
         ("isolated_error", lambda v: isinstance(v, str), "text"),
         ("isolated_scenarios", lambda v: isinstance(v, list) and all(is_text(s) for s in v), "a list of scenario ids"),
         ("candidate_changes", lambda v: isinstance(v, bool), "true or false"),
+        ("since_defines", lambda v: isinstance(v, list) and all(is_text(s) for s in v), "a list of compile symbols"),
+        ("since_scenarios", lambda v: isinstance(v, list) and all(is_text(s) for s in v) and len(set(v)) == len(v),
+         "a list of scenario ids, each once"),
         ("durations_s", lambda v: isinstance(v, dict), "an object"),
         ("github", lambda v: isinstance(v, dict), "an object"),
     )
@@ -743,8 +873,7 @@ def read_result(run_dir, name, mode):
     return data
 
 
-def read_verify(run_dir, role):
-    name = "verify-{}.json".format(role)
+def read_verify_file(run_dir, name):
     if not os.path.exists(os.path.join(run_dir, name)):
         raise GateError("the run did not get far enough to be judged: no {} (see run.log)".format(name))
     data = read_result(run_dir, name, "verify")
@@ -759,6 +888,29 @@ def read_verify(run_dir, role):
     return data
 
 
+def read_verify(run_dir, role, env=None):
+    """A role's verify rows. The candidate's scenarios that it runs apart (since_scenarios) come from their own
+    process, VERIFY_SINCE, and follow the shared ones."""
+    data = read_verify_file(run_dir, "verify-{}.json".format(role))
+    apart = (env or {}).get("since_scenarios") or []
+    if role != "candidate":
+        return data
+    if not apart:
+        if os.path.exists(os.path.join(run_dir, VERIFY_SINCE)):
+            raise GateError("{}: environment.json says the candidate ran no scenario apart".format(VERIFY_SINCE))
+        return data
+    since = read_verify_file(run_dir, VERIFY_SINCE)
+    for key in ("role", "variant", "source", "runtime"):
+        if since.get(key) != data.get(key):
+            raise GateError("{}: '{}' is {}, but verify-candidate.json's is {}: both are the candidate's".format(
+                VERIFY_SINCE, key, json.dumps(since.get(key)), json.dumps(data.get(key))))
+    ran = [r["id"] for r in since["rows"]]
+    if ran != apart:
+        raise GateError("{}: the process ran {}, but environment.json says the candidate runs {} apart".format(
+            VERIFY_SINCE, ", ".join(ran) or "nothing", ", ".join(apart)))
+    return dict(data, rows=data["rows"] + since["rows"])
+
+
 def read_mixed(run_dir, env, verify):
     """The mixed files of every process of the documented plan, checked; [] when mixed mode was skipped."""
     state = env["modes"]["mixed"]
@@ -767,8 +919,9 @@ def read_mixed(run_dir, env, verify):
     if state != "done":
         raise GateError("mixed mode did not finish ({}): its processes carry checksums, so the run cannot be judged (see "
                         "run.log)".format(state))
-    timed = {role: sorted([r["id"] for r in verify[role]["rows"] if r["kind"] != "exceptional"] + [MIXED_CALIBRATION])
-             for role in ROLES}
+    apart = env.get("since_scenarios") or []
+    timed = {role: sorted([r["id"] for r in verify[role]["rows"] if r["kind"] != "exceptional" and r["id"] not in apart]
+                          + [MIXED_CALIBRATION]) for role in ROLES}
     files, names = [], set()
     for p, order, vorder, role in mixed_plan(env["passes"]):
         name = mixed_name(p, order, vorder, role)
@@ -836,28 +989,43 @@ def read_isolated(run_dir, env, verify):
     return data, None
 
 
-def catalogue_problems(expected, rows, role):
-    """How a variant's measured catalogue differs from baseline.json's (ids in order, kinds, ops, zero-allocation)."""
+def catalogue_problems(expected, rows, role, release=False, apart=()):
+    """How a variant's measured catalogue differs from baseline.json's (ids in order, kinds, ops, zero-allocation).
+
+    release: the variant is the release that baseline.json names (the Baseline), which leaves out every scenario whose
+    API arrives later (`since`, #182); another variant runs the whole catalogue. apart: the scenarios that variant ran
+    in a process of their own (since_scenarios), whose rows follow the others."""
     problems = []
     ids = [r["id"] for r in rows]
+    later = {sid for sid, e in expected.items() if release and "since" in e}
+    wanted = ([sid for sid in expected if sid not in later and sid not in apart]
+              + [sid for sid in expected if sid in apart and sid not in later])
     if not ids:
         problems.append("the {} variant's catalogue is empty".format(role))
     repeated = sorted({i for i in ids if ids.count(i) > 1})
     if repeated:
         problems.append("the {} variant's catalogue has {} more than once".format(role, ", ".join(repeated)))
-    missing = [i for i in expected if i not in ids]
+    missing = [i for i in wanted if i not in ids]
     if missing:
         needs = sorted({d for i in missing for d in expected[i].get("defines") or []})
-        problems.append("the {} variant lacks {} of baseline.json's catalogue{}: a scenario leaves the catalogue only "
+        since = sorted({since_symbol(expected[i]["since"]) for i in missing if version_key(expected[i].get("since"))})
+        problems.append("the {} variant lacks {} of baseline.json's catalogue{}{}: a scenario leaves the catalogue only "
                         "with a change to baseline.json, which the ratchet judges".format(
                             role, ", ".join(missing),
                             " (they need {}, which Variants/Variant.targets defines)".format(", ".join(needs)) if needs
-                            else ""))
+                            else "",
+                            " (API newer than the release: they need {}, which `regression.py run` defines for the "
+                            "Candidate variant from baseline.json's `since`)".format(", ".join(since)) if since else ""))
+    early = [i for i in dict.fromkeys(ids) if i in later]
+    if early:
+        problems.append("the {} variant ran {}, which baseline.json says {} with a later release (`since`): a scenario "
+                        "that compiles against the release has no `since`, and one for new API sits inside its "
+                        "#if NOPE_SINCE_X_Y_Z".format(role, ", ".join(early), "arrives" if len(early) == 1 else "arrive"))
     extra = [i for i in dict.fromkeys(ids) if i not in expected]
     if extra:
         problems.append("the {} variant has {}, which baseline.json's catalogue does not list: a new scenario comes with "
                         "its entry in `catalogue`, in the same pull request".format(role, ", ".join(extra)))
-    if not (missing or extra or repeated) and ids != list(expected):
+    if not (missing or extra or repeated or early) and ids != wanted:
         problems.append("the {} variant's catalogue order differs from baseline.json's (mixed mode runs it in this "
                         "order): {}".format(role, ", ".join(ids)))
     first = {}
@@ -874,10 +1042,24 @@ def catalogue_problems(expected, rows, role):
     return problems
 
 
-def run_problems(env, verify, cfg, event):
-    """What makes the run itself unfit: the wrong baseline, the wrong variants, or a pull request not fully measured."""
+def run_problems(env, verify, cfg, event, mixed=(), pgo=True):
+    """What makes the run itself unfit: the wrong baseline, the wrong variants, a mode on the wrong configuration, or a
+    pull request not fully measured. pgo: check the processes' dynamic-PGO setting, which is CoreCLR's (the Unity
+    players of tools/players.py have none)."""
     out = []
     base, cand = verify["baseline"], verify["candidate"]
+    for role in ROLES if pgo else ():
+        pgo = verify[role]["runtime"].get("tiered_pgo")
+        if pgo != VERIFY_PGO:
+            out.append("the {} role's verify process ran with tiered_pgo {}: verify measures with DOTNET_TieredPGO={}, "
+                       "so that a scenario's bytes do not depend on which scenarios ran before it in the process "
+                       "(README, \"Modes\"); run the suite with this script's run command".format(
+                           role, json.dumps(pgo), VERIFY_PGO))
+    off = [mixed_name(m["pass"], m["order"], m["variant_order"], m["role"]) for m in mixed
+           if not (isinstance(m.get("runtime"), dict) and m["runtime"].get("tiered_pgo") == "default")]
+    if off:
+        out.append("{} ran with a dynamic-PGO setting: the timing modes run the default configuration (README, "
+                   "\"Modes\")".format(", ".join(off)))
     pinned = cfg.get("commit") if isinstance(cfg.get("commit"), str) else ""
     if base["source"] != "{} ({})".format(cfg.get("release"), pinned[:12]):
         out.append("the baseline was built from '{}', but baseline.json names {} ({}): run fetch-baseline again".format(
@@ -911,7 +1093,7 @@ def analyse(run_dir, cfg, event=None):
     problems = validate_baseline(cfg)
     expected = cfg["catalogue"]
     env = read_environment(run_dir)
-    verify = {role: read_verify(run_dir, role) for role in ROLES}
+    verify = {role: read_verify(run_dir, role, env) for role in ROLES}
     mixed = read_mixed(run_dir, env, verify)
     isolated, isolated_warning = read_isolated(run_dir, env, verify)
 
@@ -922,9 +1104,22 @@ def analyse(run_dir, cfg, event=None):
             rows[role].setdefault(r["id"], r)
     blocking, notes, warnings = [], [], []
     blocking += ["baseline.json: " + p for p in problems]
+    # A role that runs the release (the Baseline variant; both roles in an A/A run) leaves out the scenarios of API
+    # that arrives later (`since`); the candidate's working tree runs them, and only the candidate is judged on them.
+    runs_release = {role: verify[role]["variant"] == "Baseline" for role in ROLES}
+    apart = env.get("since_scenarios") or []
     for role in ROLES:
-        blocking += catalogue_problems(expected, verify[role]["rows"], role)
-    blocking += run_problems(env, verify, cfg, event)
+        blocking += catalogue_problems(expected, verify[role]["rows"], role, release=runs_release[role],
+                                       apart=apart if role == "candidate" else ())
+    # Run apart, or the shared scenarios' history differs between the roles (since_scenarios).
+    want_apart = [] if runs_release["candidate"] else since_scenarios(cfg)
+    if apart != want_apart:
+        blocking.append("the candidate ran {} apart from the shared scenarios, but baseline.json's scenarios that only "
+                        "the candidate runs are {}: each runs in a verify process of its own and in no mixed process, "
+                        "so that every other scenario follows the same scenarios in both roles (run the suite again "
+                        "with this script's run command)".format(", ".join(apart) or "nothing",
+                                                                   ", ".join(want_apart) or "none"))
+    blocking += run_problems(env, verify, cfg, event, mixed)
     if isolated_warning:
         warnings.append(isolated_warning)
     elif env["modes"]["isolated"] == "skipped":
@@ -966,55 +1161,93 @@ def analyse(run_dir, cfg, event=None):
     scenarios = []
     for sid in expected:
         base, cand = rows["baseline"].get(sid), rows["candidate"].get(sid)
-        if base is None or cand is None:
+        since = expected[sid].get("since")
+        # Candidate only: a scenario of API newer than the release, which the baseline role leaves out (#182).
+        candidate_only = base is None and cand is not None and since is not None and runs_release["baseline"]
+        if since is not None and runs_release["candidate"]:
+            notes.append("{}: not run; it needs API that arrives with {} (`since`), and both roles ran {}".format(
+                sid, since, release))
+        if cand is None or (base is None and not candidate_only):
             continue
-        s = {"id": sid, "name": cand["name"], "kind": cand["kind"], "ops": cand["ops"],
-             "zero_allocation": cand["zero_allocation"]}
+        mark = cand["zero_allocation"]
+        zero = zero_on(mark, framework)
+        s = {"id": sid, "name": cand["name"], "kind": cand["kind"], "ops": cand["ops"], "zero_allocation": zero,
+             "zero_allocation_mark": mark, "ran_in": ["candidate"] if candidate_only else list(ROLES)}
+        if since is not None:
+            s["since"] = since
+        judged = [("candidate", cand)] if candidate_only else [("baseline", base), ("candidate", cand)]
 
-        # Checksums: every process of every mode must agree with the baseline's verify run.
-        sums = {base["checksum"], cand["checksum"]} | mixed_checksums.get(sid, set())
-        ok = len(sums) == 1 and base["checksum_stable"] and cand["checksum_stable"]
-        s["checksum"] = {"baseline": base["checksum"], "candidate": cand["checksum"], "ok": ok}
+        # Checksums: every process of every mode must agree with the baseline's verify run (a scenario that only the
+        # candidate runs: with the candidate's).
+        sums = {r["checksum"] for _, r in judged} | mixed_checksums.get(sid, set())
+        stable = all(r["checksum_stable"] for _, r in judged)
+        ok = len(sums) == 1 and stable
+        s["checksum"] = {"baseline": base["checksum"] if base else None, "candidate": cand["checksum"], "ok": ok}
         if not ok:
-            blocking.append("{}: checksum mismatch (baseline {}, candidate {}, all values seen {}{})".format(
-                sid, base["checksum"], cand["checksum"], sorted(sums),
-                "" if base["checksum_stable"] and cand["checksum_stable"] else "; a variant returned two values"))
+            blocking.append("{}: checksum mismatch ({}, all values seen {}{})".format(
+                sid, "candidate only {}".format(cand["checksum"]) if candidate_only
+                else "baseline {}, candidate {}".format(base["checksum"], cand["checksum"]), sorted(sums),
+                "" if stable else "; a variant returned two values"))
 
         # Allocation: exact bytes of 64 calls, measured twice per variant; the two must agree.
-        unstable = [(role, r) for role, r in (("baseline", base), ("candidate", cand))
-                    if r["alloc_bytes"] != r["alloc_bytes_again"]]
-        b_op = min(base["alloc_bytes"], base["alloc_bytes_again"]) / (base["alloc_calls"] * base["ops"])
+        unstable = [(role, r) for role, r in judged if r["alloc_bytes"] != r["alloc_bytes_again"]]
+        b_op = None if candidate_only else (
+            min(base["alloc_bytes"], base["alloc_bytes_again"]) / (base["alloc_calls"] * base["ops"]))
         c_bytes = max(cand["alloc_bytes"], cand["alloc_bytes_again"])
         c_op = c_bytes / (cand["alloc_calls"] * cand["ops"])
-        alloc = {"baseline_b_op": round(b_op, 3), "candidate_b_op": round(c_op, 3), "stable": not unstable}
+        alloc = {"baseline_b_op": None if b_op is None else round(b_op, 3), "candidate_b_op": round(c_op, 3),
+                 "stable": not unstable}
         ceiling = ceilings.get(sid)
         if ceiling:
             alloc["ceiling_b_op"] = ceiling["bytes_per_op"]
             alloc["ceiling_issue"] = ceiling["issue"]
+        where = " on {} (zero_allocation: {})".format(framework, mark_text(mark)) if isinstance(mark, list) else ""
         if unstable:
             alloc["verdict"] = "fail"
             for role, r in unstable:
                 blocking.append("{}: the {}'s two allocation measurements differ ({} and {} B in {} calls): a scenario "
                                 "allocates the same bytes every time, so this one cannot be judged".format(
                                     sid, role, r["alloc_bytes"], r["alloc_bytes_again"], r["alloc_calls"]))
-        elif cand["zero_allocation"]:
+        elif zero:
             if c_bytes > 0:
                 alloc["verdict"] = "fail"
-                blocking.append("{}: zero-allocation scenario allocates {:.3f} B/op ({} B in {} calls)".format(
-                    sid, c_op, c_bytes, cand["alloc_calls"]))
-            elif b_op > 0:
+                blocking.append("{}: zero-allocation scenario allocates {:.3f} B/op ({} B in {} calls){}".format(
+                    sid, c_op, c_bytes, cand["alloc_calls"], where))
+            elif b_op is not None and b_op > 0:
                 alloc["verdict"] = "fail"
-                blocking.append("{}: marked zero-allocation, but the baseline allocates {:.3f} B/op: the catalogue is "
-                                "wrong on {}".format(sid, b_op, framework))
+                blocking.append("{}: marked zero-allocation{}, but the baseline allocates {:.3f} B/op: the catalogue is "
+                                "wrong on {}".format(sid, where, b_op, framework))
             else:
                 alloc["verdict"] = "ok"
+        elif candidate_only:
+            # Nothing to compare with until the release has the API: the mark and a ceiling are the only gates, so an
+            # allocating scenario needs a ceiling, or a later pull request could raise its bytes unnoticed. An exception
+            # path gets none (its bytes move with the runtime's servicing updates, README "baseline.json").
+            if ceiling and c_op > ceiling["bytes_per_op"] + 1e-9:
+                alloc["verdict"] = "fail"
+                blocking.append("{}: allocates {:.3f} B/op, above the {:g} B/op that #{} recorded (allocation_ceilings; "
+                                "the scenario runs in the candidate only until {})".format(
+                                    sid, c_op, ceiling["bytes_per_op"], ceiling["issue"], since))
+            elif c_bytes > 0 and not ceiling and cand["kind"] != "exceptional":
+                alloc["verdict"] = "fail"
+                blocking.append("{}: runs in the candidate only (its API arrives with {}; {} lacks it) and allocates "
+                                "{:.3f} B/op on {} with no ceiling: nothing compares it with a release until then, so "
+                                "record its bytes as an allocation ceiling (allocation_ceilings; with \"framework\": "
+                                "\"{}\" when the other framework differs)".format(sid, since, release, c_op, framework,
+                                                                                 framework))
+            else:
+                alloc["verdict"] = "ok"
+                if c_bytes > 0 and not ceiling:
+                    notes.append("{}: an exception path that runs in the candidate only (until {}): its {:.3f} B/op on "
+                                 "{} are reported, not gated".format(sid, since, c_op, framework))
         elif base["alloc_bytes"] == 0:
             # The release's bytes never change, so this cannot flake: either the catalogue lacks a mark the release
             # earned, or the measurement (built from the PR's tree) reads 0 and every allocation gate would pass.
             alloc["verdict"] = "fail"
-            blocking.append("{}: not marked zero-allocation, but {} allocates 0 B in {} calls on {}: the measurement or "
-                            "the catalogue is wrong (a scenario the release holds at 0 B gets the mark, in baseline.json "
-                            "and Catalogue/*.cs)".format(sid, release, base["alloc_calls"], framework))
+            blocking.append("{}: not marked zero-allocation on {}, but {} allocates 0 B in {} calls there: the "
+                            "measurement or the catalogue is wrong (a scenario the release holds at 0 B gets the mark, in "
+                            "baseline.json and Catalogue/*.cs; on one framework only, a list of it)".format(
+                                sid, framework, release, base["alloc_calls"]))
         elif ceiling and c_op > ceiling["bytes_per_op"] + 1e-9:
             alloc["verdict"] = "fail"
             blocking.append("{}: allocates {:.3f} B/op, above the {:g} B/op that #{} reached (allocation_ceilings): a gain "
@@ -1033,7 +1266,7 @@ def analyse(run_dir, cfg, event=None):
                     else "; record the reason in baseline.json (allocation_increases)"))
         else:
             alloc["verdict"] = "less" if c_op < b_op - 1e-9 else "ok"
-        if ceiling and ceiling["bytes_per_op"] >= b_op - 1e-9:
+        if ceiling and b_op is not None and ceiling["bytes_per_op"] >= b_op - 1e-9:
             notes.append("{}: the ceiling of {:g} B/op is not below {}'s {:.3f} B/op on {}: it locks nothing in".format(
                 sid, ceiling["bytes_per_op"], release, b_op, framework))
         s["allocation"] = alloc
@@ -1091,6 +1324,8 @@ def environment(env, verify, isolated, cfg):
         commit += " (merge of head {})".format(env["candidate_head"][:12])
     if env.get("candidate_changes"):
         commit += " with uncommitted changes"
+    if env.get("since_defines"):
+        commit += ", with {}".format(" ".join(env["since_defines"]))
     line = "{} ({}), {} {}, {} ({} cores), {}; candidate {}, {}; baseline {}; {} passes{}{}".format(
         rt["description"], env["framework"], rt["os"].split(":")[0], rt["arch"], m["cpu"], m.get("cores"), m["host"],
         verify["candidate"]["source"], commit, verify["baseline"]["source"], env["passes"],
@@ -1098,6 +1333,7 @@ def environment(env, verify, isolated, cfg):
     return {"line": line, "framework": env["framework"], "runtime": rt, "machine": m, "event": env.get("event"),
             "candidate_commit": env["candidate_commit"], "candidate_head": env.get("candidate_head"),
             "candidate_changes": env.get("candidate_changes"), "candidate_source": verify["candidate"]["source"],
+            "since_defines": env.get("since_defines"),
             "baseline_source": verify["baseline"]["source"], "baseline_commit": cfg.get("commit"),
             "passes": env["passes"], "quick": env["quick"], "modes": env["modes"],
             "bdn_job": isolated.get("bdn_job") if isolated else None, "durations_s": env.get("durations_s"), "github": env.get("github")}
@@ -1189,14 +1425,25 @@ def markdown(a, noise=None):
 
     w("### Checksums and allocation (exact, B/op)")
     w("")
+    only = [s for s in a["scenarios"] if s.get("ran_in") == ["candidate"]]
+    if only:
+        w("Ran in the candidate only, since {} lacks their API (baseline.json `since`; judged on their own checksum, "
+          "zero-allocation mark and ceiling, in a verify process of their own and timed in no mode, so that every other "
+          "scenario follows the same scenarios in both roles): {}.".format(a["release"], ", ".join(
+              "{} (API of {})".format(s["id"], s["since"]) for s in only)))
+        w("")
     w("| Scenario | | Checksum | Zero-alloc | {} B/op | Candidate B/op | Verdict |".format(a["release"]))
     w("|---|---|---|:---:|---:|---:|---|")
     for s in a["scenarios"]:
         al = s["allocation"]
+        mark = s.get("zero_allocation_mark", s["zero_allocation"])
+        zero = "yes" if s["zero_allocation"] else ""
+        if isinstance(mark, list):
+            zero = "{} ({} only)".format(zero or "—", ", ".join(mark))
         w("| {} | {} | {} | {} | {} | {} | {} |".format(
             s["id"], s["name"], ("ok " + str(s["checksum"]["candidate"])) if s["checksum"]["ok"] else "**mismatch**",
-            "yes" if s["zero_allocation"] else "", fmt(al["baseline_b_op"], "{:g}"), fmt(al["candidate_b_op"], "{:g}"),
-            verdict_text(al)))
+            zero, "— (not in it)" if s.get("ran_in") == ["candidate"] else fmt(al["baseline_b_op"], "{:g}"),
+            fmt(al["candidate_b_op"], "{:g}"), verdict_text(al)))
     w("")
 
     w("### Time (advisory)")

@@ -327,6 +327,30 @@ class RegressionBaselineTests(Repo):
         self.assertEqual(self.flags_after(widen), [
             "Regression/baseline.json: an allocation increase of A4 (net9.0, 120 B/op) was added"])
 
+    def test_an_entry_re_pointed_without_a_move(self):
+        # #183 review, N4: a stale increase or declaration that a pull request merged after a release move is fixed by
+        # re-pointing its `against`; like the move, that approves it again, so it needs the label.
+        def repoint(cfg):
+            cfg["allocation_increases"][0]["against"] = "v1.7.0"
+            for e in cfg["declared"]:
+                e["against"] = "v1.7.0"
+        self.assertEqual(self.flags_after(repoint), [
+            "Regression/baseline.json: the allocation increase of A4 (net8.0) was re-pointed from \"v1.6.0\" to "
+            "\"v1.7.0\": an entry approved against one release is approved again for another",
+            "Regression/baseline.json: the cross-runtime-trade declaration for A4 was re-pointed from \"v1.6.0\" to "
+            "\"v1.7.0\": an entry approved against one release is approved again for another",
+            "Regression/baseline.json: the worst-case declaration for S4 was re-pointed from \"v1.6.0\" to \"v1.7.0\": "
+            "an entry approved against one release is approved again for another"])
+
+        def unchanged(cfg):  # the same entries, rewritten: nothing to approve
+            cfg["allocation_increases"][0] = dict(reversed(list(cfg["allocation_increases"][0].items())))
+            cfg["declared"].reverse()
+        self.assertEqual(self.flags_after(unchanged), [])
+
+        def ceiling(cfg):  # a ceiling bounds; re-pointing it loosens nothing
+            cfg["allocation_ceilings"][0]["against"] = "v1.7.0"
+        self.assertEqual(self.flags_after(ceiling), [])
+
     def test_a_raised_or_removed_allocation_ceiling(self):
         def raise_(cfg):
             cfg["allocation_ceilings"][0]["bytes_per_op"] = 97.6
@@ -646,6 +670,140 @@ class PlayerFloorTests(Repo):
                 self.assertEqual(code, 2, out)
                 self.assertIn("noise-floor.json", out)
 
+
+class RegressionMarkAndSinceTests(Repo):
+    """#182: the per-framework zero-allocation mark (item 1) and `since` (item 2), read as strictly as regression.py
+    reads them; and a stale file after a release move (item 3) that the ratchet still reads."""
+
+    def flags_after(self, change, base_change=None):
+        if base_change:
+            base = copy.deepcopy(REGRESSION)
+            base_change(base)
+            self.write(REGRESSION_PATH, base)
+            git(self.root, "commit", "-q", "-am", "the base")
+        cfg = json.loads(subprocess.run(["git", "-C", self.root, "show", "HEAD:" + REGRESSION_PATH], check=True,
+                                        capture_output=True, text=True).stdout)  # each change starts from the base
+        change(cfg)
+        self.write(REGRESSION_PATH, cfg)
+        return self.flags()
+
+    def cannot_read(self, content, message):
+        self.write(REGRESSION_PATH, content)
+        code, out = self.run_main("--base-ref", "HEAD")
+        self.assertEqual(code, 2, out)
+        self.assertIn(message, out)
+
+    def test_a_framework_that_leaves_the_mark_clears_it_there(self):
+        def mark(sid, value):
+            return lambda cfg: cfg["catalogue"][sid].update(zero_allocation=value)
+        self.assertEqual(self.flags_after(mark("S1.100", ["net9.0"])), [
+            "Regression/baseline.json: the zero-allocation mark of S1.100 was cleared on net8.0"])
+        self.assertEqual(self.flags_after(mark("S1.100", False)), [
+            "Regression/baseline.json: the zero-allocation mark of S1.100 was cleared"])
+        self.assertEqual(self.flags_after(mark("S4", False), base_change=mark("S4", ["net9.0"])), [
+            "Regression/baseline.json: the zero-allocation mark of S4 was cleared on net9.0"])
+        self.assertEqual(self.flags_after(mark("S4", ["net8.0"])), [
+            "Regression/baseline.json: the zero-allocation mark of S4 was cleared on net9.0"])
+
+    def test_a_mark_that_widens_tightens(self):
+        def widen(cfg):
+            cfg["catalogue"]["S5"]["zero_allocation"] = ["net9.0"]       # false to one framework
+            cfg["catalogue"]["S4"]["zero_allocation"] = True             # one framework to both
+        self.assertEqual(self.flags_after(widen, base_change=lambda cfg: cfg["catalogue"]["S4"].update(
+            zero_allocation=["net8.0"])), [])
+
+    def test_a_mark_regression_py_refuses_cannot_be_read(self):
+        for mark in ([], ["net8.0", "net9.0"], ["net9.0", "net8.0"], ["net9.0", "net9.0"], ["net7.0"], "net9.0", None, 1,
+                     [1], {"net9.0": True}):
+            with self.subTest(mark=mark):
+                cfg = copy.deepcopy(REGRESSION)
+                cfg["catalogue"]["S4"]["zero_allocation"] = mark
+                self.cannot_read(cfg, "the zero_allocation of S4 is not true, false or a list of some of net8.0, net9.0")
+        cfg = copy.deepcopy(REGRESSION)
+        del cfg["catalogue"]["S4"]["zero_allocation"]
+        self.cannot_read(cfg, "the zero_allocation of S4 is not true, false")
+
+    def test_since_removed_or_raised_or_added_loosens(self):
+        with_since = lambda cfg: cfg["catalogue"]["S5"].update(since="v1.7.0")  # noqa: E731
+        self.assertEqual(self.flags_after(lambda cfg: cfg["catalogue"]["S5"].pop("since"), base_change=with_since), [
+            "Regression/baseline.json: the since of S5 (v1.7.0) was removed while the release is v1.6.0, which lacks its "
+            "API"])
+        self.assertEqual(self.flags_after(lambda cfg: cfg["catalogue"]["S5"].update(since="v1.8.0")), [
+            "Regression/baseline.json: the since of S5 was raised from v1.7.0 to v1.8.0: the baseline role skips it "
+            "longer"])
+        self.assertEqual(self.flags_after(lambda cfg: cfg["catalogue"]["S4"].update(since="v1.7.0")), [
+            "Regression/baseline.json: since v1.7.0 was added to S4, which the baseline role ran: it no longer does"])
+
+    def test_since_that_tightens_or_comes_with_a_new_scenario(self):
+        with_since = lambda cfg: cfg["catalogue"]["S5"].update(since="v1.8.0")  # noqa: E731
+
+        def tighten(cfg):
+            cfg["catalogue"]["S5"]["since"] = "v1.7.0"                    # lowered: the baseline role runs it sooner
+            cfg["catalogue"]["N1"] = {"kind": "sync", "ops": 1000, "zero_allocation": True, "since": "v1.7.0"}
+        self.assertEqual(self.flags_after(tighten, base_change=with_since), [])
+
+    def test_the_release_move_that_reaches_since_removes_it_without_a_label(self):
+        def base(cfg):
+            cfg["catalogue"]["S5"]["since"] = "v1.7.0"
+            cfg["catalogue"]["A4"]["since"] = "v1.8.0"
+
+        def move(cfg):  # step 5: the move to v1.7.0 removes the `since` it reaches, and keeps the later one
+            cfg.update(release="v1.7.0", commit="7" * 40, allocation_ceilings=[], allocation_increases=[], declared=[])
+            del cfg["catalogue"]["S5"]["since"]
+        self.assertEqual(self.flags_after(move, base_change=base), [])
+
+        def too_far(cfg):  # the same move removing A4's `since` too: v1.7.0 does not have A4's API
+            move(cfg)
+            del cfg["catalogue"]["A4"]["since"]
+        self.assertEqual(self.flags_after(too_far), [
+            "Regression/baseline.json: the since of A4 (v1.8.0) was removed while the release is v1.7.0, which lacks its "
+            "API"])
+
+    def test_a_since_that_is_not_a_release_tag_cannot_be_read(self):
+        for since in ("1.7.0", "v1.7", "v1.7.0-preview.1", "v1.7.0\n", 170, None):
+            with self.subTest(since=since):
+                cfg = copy.deepcopy(REGRESSION)
+                cfg["catalogue"]["S4"]["since"] = since
+                self.cannot_read(cfg, "the since of S4 is not a release tag such as v1.7.0")
+
+    def test_a_stale_file_after_a_release_move_is_still_read(self):
+        # Item 3: a PR branched before the move merges after it. develop's file then has an increase against the last
+        # release and a `since` the release reached; regression.py refuses both when the job measures. The ratchet must
+        # still read it, or it would fail on every PR into develop until someone fixes the file.
+        def stale(cfg):
+            cfg.update(release="v1.7.0", commit="7" * 40)
+            cfg["catalogue"]["S5"]["since"] = "v1.7.0"
+        self.flags_after(lambda cfg: None, base_change=stale)
+        self.assertEqual(self.flags_after(lambda cfg: None), [])
+        code, out = self.run_main("--base-ref", "HEAD")
+        self.assertEqual(code, 0, out)
+
+    def test_it_refuses_what_regression_py_refuses(self):
+        # "As strictly as regression.py": every mark and `since` that regression.py cannot use is unreadable here, and
+        # every one it reads is read here. (A `since` that is not newer than the release is valid JSON for both: only
+        # regression.py refuses it, when the job measures; see test_a_stale_file_after_a_release_move_is_still_read.)
+        tools = str(Path(__file__).resolve().parents[2] / "dotnet" / "benchmarks" / "Regression" / "tools")
+        sys.path.insert(0, tools)
+        try:
+            import regression
+        finally:
+            sys.path.remove(tools)
+        values = {"zero_allocation": [True, False, ["net8.0"], ["net9.0"], [], ["net8.0", "net9.0"], ["net9.0", "net8.0"],
+                                      ["net9.0", "net9.0"], ["net7.0"], "net9.0", None, 0, 1, [1], {"net9.0": True}],
+                  "since": ["v1.7.0", "v10.0.0", "1.7.0", "v1.7", "v1.7.0-preview.1", "v1.7.0\n", " v1.7.0", 170, None]}
+        for key, cases in values.items():
+            for value in cases:
+                with self.subTest(key=key, value=value):
+                    cfg = copy.deepcopy(REGRESSION)
+                    cfg["catalogue"]["S4"][key] = value
+                    refused = any(p.startswith("catalogue.S4: '{}'".format(key))
+                                  for p in regression.validate_baseline(cfg))
+                    try:
+                        cr.catalogue(cfg, "x")
+                        unreadable = False
+                    except cr.CannotRead:
+                        unreadable = True
+                    self.assertEqual(unreadable, refused)
 
 class FailClosedTests(Repo):
     def test_a_base_that_does_not_resolve(self):

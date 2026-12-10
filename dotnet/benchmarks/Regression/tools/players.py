@@ -491,7 +491,7 @@ PLAYER_VERIFY_ROW = (
     ("name", lambda v: isinstance(v, str), "text"),
     ("kind", lambda v: v in rg.KINDS, "sync, async or exceptional"),
     ("ops", lambda v: rg.is_int(v) and v > 0, "a positive integer"),
-    ("zero_allocation", lambda v: isinstance(v, bool), "true or false"),
+    ("zero_allocation", rg.is_mark, "true, false or the CoreCLR frameworks where it holds (#182)"),
     ("checksum", rg.is_int, "an integer"),
     ("checksum_stable", lambda v: isinstance(v, bool), "true or false"),
     ("alloc_calls", lambda v: rg.is_int(v) and v > 0, "a positive number of calls"),
@@ -623,7 +623,7 @@ def read_reference(run_dir):
     if env["aa"]:
         raise GateError("the CoreCLR reference run {} is an A/A run: the candidate's checksums must come from the "
                         "candidate".format(run_dir))
-    verify = {role: rg.read_verify(run_dir, role) for role in rg.ROLES}
+    verify = {role: rg.read_verify(run_dir, role, env) for role in rg.ROLES}
     ids = {role: [r["id"] for r in verify[role]["rows"]] for role in rg.ROLES}
     if not ids["baseline"] or sorted(ids["baseline"]) != sorted(ids["candidate"]):
         raise GateError("the CoreCLR reference run {} does not hold the same scenarios in both roles (baseline {}, "
@@ -646,6 +646,11 @@ def read_reference(run_dir):
 
 
 # ---------------------------------------------------------------------------------------------------- analysis
+
+def zero_where(mark):
+    """'' for a mark that holds on every CoreCLR framework, ' (net9.0)' for one that holds on some (#182)."""
+    return " ({})".format(", ".join(mark)) if isinstance(mark, list) else ""
+
 
 def allocation(row):
     """B-6, advisory: what the player saw while the scenario ran (collections, heap growth), in both measurements."""
@@ -728,12 +733,22 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
         check_runtime(m.get("runtime"), "a mixed file")
 
     blocking, notes, warnings = ["baseline.json: " + p for p in problems], [], []
+    # The players run no scenario apart: one of API newer than the release (`since`, #182) is not built into the
+    # candidate player yet (players.py setup passes no NopeSinceDefines), so a catalogue with one cannot be judged here.
+    later = rg.since_scenarios(cfg)
+    if later and not env["aa"]:
+        blocking.append("baseline.json has scenarios of API newer than its release ({}): the players do not build or run "
+                        "`since` scenarios yet (#182), so the candidate player cannot be judged on them".format(
+                            ", ".join(later)))
     for role in rg.ROLES:
-        blocking += rg.catalogue_problems(expected, verify[role]["rows"], role)
+        # The role that runs the release (the Baseline variant) leaves out the `since` scenarios, as on CoreCLR.
+        blocking += rg.catalogue_problems(expected, verify[role]["rows"], role,
+                                          release=verify[role]["variant"] == "Baseline")
     blocking += ["{} player: {}".format(config, p) for p in
                  runtime_problems(env, [("verify-" + r + ".json", verify[r]) for r in rg.ROLES]
                                   + [("mixed file", m) for m in mixed])]
-    blocking += rg.run_problems(env, verify, cfg, event)
+    # Not the dynamic-PGO setting: that is CoreCLR's (verify with DOTNET_TieredPGO=0), and a player has none.
+    blocking += rg.run_problems(env, verify, cfg, event, pgo=False)
     for role in rg.ROLES:
         if verify[role]["variant"] != env["builds"][role]["variant"]:
             blocking.append("verify-{}.json names the variant {}, but its player was built for {}".format(
@@ -773,11 +788,11 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
 
         alloc = {"baseline": allocation(base), "candidate": allocation(cand)}
         s["allocation"] = alloc
-        if cand["zero_allocation"]:
+        if cand["zero_allocation"] is not False:
             for role in rg.ROLES:
                 if alloc[role]["verdict"] != "0 B":
-                    notes.append("{}: zero-allocation on CoreCLR, but the {} player saw {} in the {} role (B-6, advisory)"
-                                 .format(sid, config, alloc_text(alloc[role]), role))
+                    notes.append("{}: zero-allocation on CoreCLR{}, but the {} player saw {} in the {} role (B-6, advisory)"
+                                 .format(sid, zero_where(cand["zero_allocation"]), config, alloc_text(alloc[role]), role))
         elif alloc["candidate"]["verdict"] != "0 B" and alloc["baseline"]["verdict"] == "0 B":
             notes.append("{}: the candidate allocates in the {} player ({}), {} did not (B-6, advisory)".format(
                 sid, config, alloc_text(alloc["candidate"]), cfg.get("release")))
@@ -928,7 +943,8 @@ def markdown(a, floor_entry=None):
         c = s["checksum"]
         w("| {} | {} | {} | {} | {} | {} |".format(
             s["id"], s["name"], ("= CoreCLR " + str(c["coreclr"])) if c["ok"] else "**mismatch**",
-            "yes" if s["zero_allocation"] else "", alloc_text(s["allocation"]["baseline"]),
+            "yes" + zero_where(s["zero_allocation"]) if s["zero_allocation"] is not False else "",
+            alloc_text(s["allocation"]["baseline"]),
             alloc_text(s["allocation"]["candidate"])))
     w("")
     gate = a["thresholds"]

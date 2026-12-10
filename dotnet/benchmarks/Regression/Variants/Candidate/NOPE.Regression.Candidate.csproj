@@ -4,6 +4,8 @@
     <NopeVariant>Candidate</NopeVariant>
     <NopeVariantRuntimeDir>$(NopeRuntimeDir)</NopeVariantRuntimeDir>
     <NopeVariantSource>working tree</NopeVariantSource>
+    <!-- The working tree has every API of the catalogue's `since` scenarios (NopeSinceDefines; ../Variant.targets). -->
+    <NopeVariantHasUnreleasedApi>true</NopeVariantHasUnreleasedApi>
   </PropertyGroup>
   <Import Project="../Variant.targets" />
 </Project>

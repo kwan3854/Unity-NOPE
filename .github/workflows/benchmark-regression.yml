@@ -61,6 +61,9 @@ jobs:
           # HEAD^1 is the base branch of a pull request (the checkout is the merge commit). The baseline's tag is
           # fetched by fetch-baseline, so the shallow checkout is enough.
           fetch-depth: 2
+      # The script's tests read nothing of the committed data that a release move can invalidate (#182): a stale
+      # baseline.json on develop must not fail a pull request that does not touch the suite. The committed file is
+      # checked below, when the job measures (check-baseline, then report).
       - name: Self-tests of the suite's script
         run: python3 -B benchmarks/Regression/tools/test_regression.py
       - name: Self-tests of the players' script (benchmark-players.yml)

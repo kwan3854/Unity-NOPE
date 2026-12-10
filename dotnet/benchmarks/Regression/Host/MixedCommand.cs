@@ -18,7 +18,7 @@ namespace NOPE.Regression
             var order = options.Get("order");
 
             var cases = new List<ScenarioCase>();
-            foreach (var c in variant.Cases)
+            foreach (var c in CaseSelection.Of(variant, options))
             {
                 if (c.Kind != ScenarioKind.Exceptional) cases.Add(c);
             }
