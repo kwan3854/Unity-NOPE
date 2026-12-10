@@ -255,10 +255,18 @@ namespace NOPE.Tools.AsyncOverloads
             var e = expected.Split('\n');
             var i = 0;
             while (i < a.Length && i < e.Length && a[i] == e[i]) i++;
-            var found = i < a.Length ? a[i] : "(end of file)";
-            var wanted = i < e.Length ? e[i] : "(end of file)";
-            return name + "(" + (i + 1) + "): differs from what Templates/" + templatePath + " generates. A generated block is not edited by hand:"
-                + " change the template and run `generate`.\n    file:      " + found.Trim() + "\n    generated: " + wanted.Trim();
+            var found = i < a.Length ? a[i] : null;
+            var wanted = i < e.Length ? e[i] : null;
+            var whitespace = found != null && wanted != null && found.Trim() == wanted.Trim() ? " (the lines differ in whitespace only)" : string.Empty;
+            return name + "(" + (i + 1) + "): differs from what Templates/" + templatePath + " generates: the template changed without `generate`,"
+                + " or the block was edited by hand. Change the template, then run `generate`." + whitespace
+                + "\n    file:      " + Shown(found) + "\n    generated: " + Shown(wanted);
+        }
+
+        private static string Shown(string line)
+        {
+            if (line == null) return "(end of file)";
+            return line.Trim().Length == 0 ? "(blank line)" : line.Trim();
         }
 
         private static string Relative(string directory, string file)

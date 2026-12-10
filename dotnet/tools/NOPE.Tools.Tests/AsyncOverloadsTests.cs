@@ -237,8 +237,31 @@ namespace NOPE.Tools.Tests
             repository.WriteRuntime(repository.ReadRuntime().Replace("return default;", "return default; // edited", StringComparison.Ordinal));
 
             Assert.That(repository.Run(write: false), Is.EqualTo(1));
-            Assert.That(repository.Errors, Does.Contain("differs from what Templates/" + TemplatePath + " generates. A generated block is not edited by hand"));
-            Assert.That(repository.Errors, Does.Contain("file:      return default; // edited"));
+            Assert.That(repository.Errors, Does.Contain("Sample.cs(23): differs from what Templates/" + TemplatePath + " generates: the template changed without `generate`, or the block was edited by hand."));
+            Assert.That(repository.Errors, Does.Contain("file:      return default; // edited\n    generated: return default;"));
+        }
+
+        [Test]
+        public void Check_RefusesATemplateChangedWithoutGenerate()
+        {
+            using var repository = SampleRepository.Generated();
+            repository.WriteTemplate(SampleRepository.TemplateText + "\n        public static int Added() => 0;\n");
+
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("generates: the template changed without `generate`"));
+            Assert.That(repository.Errors, Does.Contain("file:      #endif\n    generated: (blank line)"));
+            Assert.That(repository.Run(write: true), Is.EqualTo(0), repository.Errors);
+            Assert.That(repository.Run(write: false), Is.EqualTo(0), repository.Errors);
+        }
+
+        [Test]
+        public void Check_NamesADifferenceInWhitespaceOnly()
+        {
+            using var repository = SampleRepository.Generated();
+            repository.WriteRuntime(repository.ReadRuntime().Replace("            return default;", "          return default;", StringComparison.Ordinal));
+
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("(the lines differ in whitespace only)\n    file:      return default;\n    generated: return default;"));
         }
 
         [Test]
