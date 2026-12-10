@@ -12,10 +12,12 @@ namespace NOPE.Runtime.Core.Result
 {
     public static partial class ResultExtensions
     {
-        // MapSafe and BindSafe call the callback inside a try of their own (#99): no closure, no delegate, no nested async
-        // method. Before #99 they passed a lambda to Result.Of, and the asynchronous overloads ran the callback in an async
-        // lambda; the UniTask overloads keep what that lambda did to a failure that ended it before anything was pending
-        // (FailedBeforeSuspension below, X7 of docs/testing/behavior-contract.md, #78).
+        // MapSafe and BindSafe call the callback inside a try of their own (#99): no closure, no delegate, and one
+        // nested async method only, AwaitWhereStarted below, which an async callback of the Awaitable flavor goes
+        // through to keep 1.6.0's thread rule for the handler. Before #99 they passed a lambda to Result.Of, and the
+        // asynchronous overloads ran the callback in an async lambda; the UniTask overloads keep what that lambda did
+        // to a failure that ended it before anything was pending (FailedBeforeSuspension below, X7 of
+        // docs/testing/behavior-contract.md, #78).
 
         /// <summary>
         /// Maps the value of a successful Result into a new form.
@@ -235,13 +237,16 @@ namespace NOPE.Runtime.Core.Result
 
         /// <summary>
         /// Calls the async callback of MapSafe or BindSafe and awaits it in an async method of its own, so that the
-        /// error handler runs on the kind of thread that started the call, as in 1.6.0, whichever thread completes the
-        /// callback's Awaitable. Unity posts the continuation of an async Awaitable method back to the kind of thread
-        /// (main or background) that started it, and an Awaitable of an AwaitableCompletionSource has no such rule: its
-        /// continuation runs on the thread that completes it. Until 1.6.0 the callback ran in an async lambda that
-        /// Result.Of awaited; this method keeps that boundary without the closure, the delegate and Result.Of (#99,
-        /// review of #194). An async Awaitable method keeps the exception it ends with, so the handler receives the
-        /// instance the callback threw, as before (X7 does not apply to Awaitable, #78).
+        /// error handler runs on the kind of thread that called the callback, as in 1.6.0, whichever thread completes
+        /// the callback's Awaitable. With a Result receiver, or an Awaitable&lt;Result&gt; receiver that has already
+        /// completed, that is the kind of thread that started the call; with a pending Awaitable&lt;Result&gt; receiver
+        /// it is the kind of thread on which the receiver resumed the call. Unity posts the continuation of an async
+        /// Awaitable method back to the kind of thread (main or background) that started it, and an Awaitable of an
+        /// AwaitableCompletionSource has no such rule: its continuation runs on the thread that completes it. Until
+        /// 1.6.0 the callback ran in an async lambda that Result.Of awaited; this method keeps that boundary without
+        /// the closure, the delegate and Result.Of (#99, review of #194). An async Awaitable method keeps the exception
+        /// it ends with, so the handler receives the instance the callback threw, as before (X7 does not apply to
+        /// Awaitable, #78).
         /// </summary>
         private static async Awaitable<T> AwaitWhereStarted<TArg, T>(Func<TArg, Awaitable<T>> callback, TArg value)
         {
