@@ -18,16 +18,21 @@ namespace NOPE.Regression
                 .Value("arch", RuntimeInformation.ProcessArchitecture.ToString())
                 .Value("processors", Environment.ProcessorCount)
                 .Value("gc", (GCSettings.IsServerGC ? "server" : "workstation") + ", " + GCSettings.LatencyMode)
-                .Value("tiered_compilation", Setting("DOTNET_TieredCompilation"))
-                .Value("tiered_pgo", Setting("DOTNET_TieredPGO"))
-                .Value("ready_to_run", Setting("DOTNET_ReadyToRun"))
+                .Value("tiered_compilation", Setting("TieredCompilation"))
+                .Value("tiered_pgo", Setting("TieredPGO"))
+                .Value("ready_to_run", Setting("ReadyToRun"))
                 .Value("configuration", "Release")
                 .EndObject();
         }
 
-        private static string Setting(string variable)
+        /// <summary>
+        /// The runtime setting <paramref name="name"/> as the environment gives it: DOTNET_name, which the runtime reads
+        /// first, else the older COMPlus_name (#186); "default" when neither is set.
+        /// </summary>
+        private static string Setting(string name)
         {
-            var value = Environment.GetEnvironmentVariable(variable);
+            var value = Environment.GetEnvironmentVariable("DOTNET_" + name);
+            if (string.IsNullOrEmpty(value)) value = Environment.GetEnvironmentVariable("COMPlus_" + name);
             return string.IsNullOrEmpty(value) ? "default" : value;
         }
     }

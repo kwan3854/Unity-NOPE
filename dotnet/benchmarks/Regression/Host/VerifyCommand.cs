@@ -43,6 +43,13 @@ namespace NOPE.Regression
 
             var w = ResultFile.Begin("verify");
             ResultFile.Describe(w, role, variant);
+
+            // The variant's whole catalogue, in its order, whatever --scenarios or --except chose: tools/regression.py
+            // compares it with baseline.json's, which also places the scenarios that run apart (`since`, #186).
+            w.BeginArray("catalogue");
+            foreach (var c in variant.Cases) w.Value(null, c.Id);
+            w.EndArray();
+
             w.BeginArray("rows");
             for (var i = 0; i < cases.Count; i++)
             {
