@@ -129,11 +129,24 @@ namespace NOPE.Tests.Suite.UnitySmoke
             starter.Wait();
 
             source.SetException(new System.InvalidOperationException("failed on the main thread"));
-            // The handler runs on a thread-pool thread (Unity schedules it with Task.Run); a frame in batch mode can be far
-            // shorter than that hop, so the wait counts no frames. [Timeout] bounds it.
-            var backgroundAwaiter = backgroundCall.GetAwaiter();
-            while (!backgroundAwaiter.IsCompleted) yield return null;
-            Expect.Equal(backgroundAwaiter.GetResult(), Result<int, string>.Failure("failed on the main thread"));
+
+            // Unity resumes the call on a thread-pool thread (Task.Run), and its Awaitable reports IsCompleted only on a
+            // thread of the kind that started it: polled from the main thread it would never complete. So a background
+            // thread observes it, for at most 20 s, inside the test's [Timeout].
+            var backgroundCompleted = false;
+            var backgroundResult = default(Result<int, string>);
+            var observer = Task.Run(() =>
+            {
+                var backgroundAwaiter = backgroundCall.GetAwaiter();
+                var waited = System.Diagnostics.Stopwatch.StartNew();
+                while (!backgroundAwaiter.IsCompleted && waited.ElapsedMilliseconds < 20000) Thread.Sleep(1);
+                backgroundCompleted = backgroundAwaiter.IsCompleted;
+                if (backgroundCompleted) backgroundResult = backgroundAwaiter.GetResult();
+            });
+            while (!observer.IsCompleted) yield return null;
+            observer.Wait();
+            Assert.That(backgroundCompleted, Is.True, "the call started on a background thread completed, seen from a background thread");
+            Expect.Equal(backgroundResult, Result<int, string>.Failure("failed on the main thread"));
             Assert.That(startingThread, Is.Not.EqualTo(main), "the call started on a background thread");
             Assert.That(backgroundHandlerThread, Is.Not.EqualTo(0).And.Not.EqualTo(main),
                 "the handler ran on a background thread, where the call started, not on the main thread that failed the callback");
