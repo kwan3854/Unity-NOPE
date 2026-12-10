@@ -102,9 +102,9 @@ namespace NOPE.Tests.Suite.UnitySmoke
                 while (!completer.IsCompleted) yield return null;
                 completer.Wait();
 
+                // The handler runs when the main thread next runs the posted continuation; [Timeout] bounds the wait.
                 var awaiter = call.GetAwaiter();
-                for (var frame = 0; frame < 300 && !awaiter.IsCompleted; frame++) yield return null;
-                Assert.That(awaiter.IsCompleted, Is.True, name + ": the call completed");
+                while (!awaiter.IsCompleted) yield return null;
                 Expect.Equal(awaiter.GetResult(), Result<int, string>.Failure("failed on a worker"));
                 Assert.That(completingThread, Is.Not.EqualTo(main), name + ": the callback's Awaitable failed on a worker");
                 Assert.That(handlerThread, Is.EqualTo(main), name + ": the handler ran on the main thread, where the call started");
@@ -129,9 +129,10 @@ namespace NOPE.Tests.Suite.UnitySmoke
             starter.Wait();
 
             source.SetException(new System.InvalidOperationException("failed on the main thread"));
+            // The handler runs on a thread-pool thread (Unity schedules it with Task.Run); a frame in batch mode can be far
+            // shorter than that hop, so the wait counts no frames. [Timeout] bounds it.
             var backgroundAwaiter = backgroundCall.GetAwaiter();
-            for (var frame = 0; frame < 300 && !backgroundAwaiter.IsCompleted; frame++) yield return null;
-            Assert.That(backgroundAwaiter.IsCompleted, Is.True, "the call started on a background thread completed");
+            while (!backgroundAwaiter.IsCompleted) yield return null;
             Expect.Equal(backgroundAwaiter.GetResult(), Result<int, string>.Failure("failed on the main thread"));
             Assert.That(startingThread, Is.Not.EqualTo(main), "the call started on a background thread");
             Assert.That(backgroundHandlerThread, Is.Not.EqualTo(0).And.Not.EqualTo(main),
