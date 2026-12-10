@@ -71,10 +71,16 @@ Rules that keep the behavior identical to today's `async` methods:
    awaits them as before.
 3. **The source is consumed exactly once**, by `GetResult()` on the fast path or by `await` in the core.
 4. When the delegate itself returns a `UniTask`, `Bind` returns that task directly instead of awaiting it.
+   As implemented (#82): only while that task is pending. A task that has already completed is read inside the
+   `try`, as the core's `await` would read it: returning a canceled one directly would hand the caller the
+   thrown `OperationCanceledException`, where the `async` method gives a new instance (X7, #78).
 
-One difference remains, and it is not a supported input: a `UniTask` that was already awaited. `Status` validates
-the token and throws at the call site, where today the exception lands in the returned task. The behavior
-contract in #52 should list "source already consumed" as undefined.
+One difference remained in this sketch, for an input that is not supported: a `UniTask` that was already awaited.
+`Status` validates the token and throws at the call site, where the `async` method puts the exception in the
+returned task. The implementation (#82, 1.7.0) reads `Status` inside the `try` of the entry, so that exception
+faults the returned task as before, and the difference is gone. `MapSafe` and `BindSafe` with an asynchronous
+callback (A-2) do on the fast path what their core does after its `await`, with `FailedBeforeSuspension`, and
+await a callback's task that is still pending in a small private `async` method.
 
 **Breaking?** No.
 **Issue:** #82.
