@@ -85,16 +85,18 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Synchronous API
 
-84 members, 183 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
+88 members, 199 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | `Maybe<T>.Equals(Maybe<T>)` | value and value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(Maybe<T>)` | value and none | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(Maybe<T>)` | none and none | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Maybe<T>.Equals(Maybe<T>)` | Maybe<Unit>, value and value | 0 | 0 | – | – | – | – | |
 | `Maybe<T>.Equals(object)` | a boxed Maybe | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(object)` | another type | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(object)` | null | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Maybe<T>.Equals(object)` | Maybe<Unit>, a boxed Maybe | 0 | 0 | – | – | – | – | |
 | `Maybe<T>.From(T)` | a value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.From(T)` | a null reference | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.FromAlive(T)` | a value | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -104,6 +106,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Maybe<T>.FromAlive(T)` | a null reference | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.GetHashCode()` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.GetHashCode()` | none | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Maybe<T>.GetHashCode()` | Maybe<Unit>, value | 0 | 0 | – | – | – | – | |
 | `Maybe<T>.HasNoValue` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.HasNoValue` | none | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.HasValue` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -113,9 +116,11 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Maybe<T>.Value` | none | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)` | different | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)` | Maybe<Unit>, equal | 0 | 0 | – | – | – | – | |
 | `Maybe<T>.op_Implicit(T)` | a value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)` | different | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)` | Maybe<Unit>, equal | 0 | 0 | – | – | – | – | |
 | `MaybeAliveExtensions.TryGetAlive(Maybe<T>, out T)` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeAliveExtensions.TryGetAlive(Maybe<T>, out T)` | a reference | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeAliveExtensions.TryGetAlive(Maybe<T>, out T)` | none | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -213,14 +218,17 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result<T, E>.Equals(Result<T, E>)` | success and success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Equals(Result<T, E>)` | failure and failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Equals(Result<T, E>)` | success and failure | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Result<T, E>.Equals(Result<T, E>)` | Result<Unit, E>, success and success | 0 | 0 | – | – | – | – | |
 | `Result<T, E>.Equals(object)` | a boxed Result | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Equals(object)` | another type | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Equals(object)` | null | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Result<T, E>.Equals(object)` | Result<Unit, E>, a boxed Result | 0 | 0 | – | – | – | – | |
 | `Result<T, E>.Error` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Error` | success | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `Result<T, E>.Failure(E)` | error | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.GetHashCode()` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.GetHashCode()` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Result<T, E>.GetHashCode()` | Result<Unit, E>, success | 0 | 0 | – | – | – | – | |
 | `Result<T, E>.IsFailure` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.IsFailure` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.IsSuccess` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -230,10 +238,12 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result<T, E>.Value` | failure | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `Result<T, E>.op_Equality(Result<T, E>, Result<T, E>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.op_Equality(Result<T, E>, Result<T, E>)` | different | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Result<T, E>.op_Equality(Result<T, E>, Result<T, E>)` | Result<Unit, E>, equal | 0 | 0 | – | – | – | – | |
 | `Result<T, E>.op_Implicit(E)` | error | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.op_Implicit(T)` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.op_Inequality(Result<T, E>, Result<T, E>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.op_Inequality(Result<T, E>, Result<T, E>)` | different | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Result<T, E>.op_Inequality(Result<T, E>, Result<T, E>)` | Result<Unit, E>, equal | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
@@ -271,7 +281,13 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.TryGetError(Result<T, E>, out E)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TryGetValue(Result<T, E>, out T)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TryGetValue(Result<T, E>, out T)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Unit.Equals(object)` | a boxed Unit | 0 | 0 | – | – | – | – | |
+| `Unit.Equals(object)` | another type | 0 | 0 | – | – | – | – | |
+| `Unit.Equals(object)` | null | 0 | 0 | – | – | – | – | |
+| `Unit.GetHashCode()` | a Unit | 0 | 0 | – | – | – | – | |
 | `Unit.Value` | read | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Unit.op_Equality(Unit, Unit)` | two Units | 0 | 0 | – | – | – | – | |
+| `Unit.op_Inequality(Unit, Unit)` | two Units | 0 | 0 | – | – | – | – | |
 
 ## UniTask API, completed inputs
 
