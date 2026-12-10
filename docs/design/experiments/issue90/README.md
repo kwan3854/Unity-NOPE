@@ -1,12 +1,12 @@
 # #90 in players and in code size
 
-#90 gives `Result<T, E>`, `Maybe<T>` and `Unit` a `ToString()` of their own, `[DebuggerDisplay]`, and
-`Deconstruct`, and the message of `Value` on a failure now names the error. This folder checks two of the issue's
-acceptance points that the test suites cannot reach:
+#90 gives `Result<T, E>`, `Maybe<T>` and `Unit` a `ToString()` of their own and `[DebuggerDisplay]`, and gives
+`Result<T, E>` and `Maybe<T>` a `Deconstruct`. This folder checks two of the issue's acceptance points that the test
+suites cannot reach, and records one change that was tried and dropped (section 3):
 
 1. **Players.** What `Debug.Log` prints in a player built with Managed Stripping Level High, on Unity 6 Mono, on
-   Unity 6 and Unity 7 IL2CPP (the issue's list) and on Unity 7 CoreCLR, and that `Value`'s message, `Deconstruct` and
-   positional patterns work there.
+   Unity 6 and Unity 7 IL2CPP (the issue's list) and on Unity 7 CoreCLR, that `Deconstruct` and positional patterns
+   work there, and that the message of `Value` on a failure is still 1.6.0's.
    [`Issue90Probe.cs`](Issue90Probe.cs) and [`run-probe.sh`](run-probe.sh).
 2. **Code size.** How many bytes #90 adds to the IL2CPP reference scenario of
    [`../positioning/unity`](../positioning/unity) and where they go. [`symbol-sizes.sh`](symbol-sizes.sh) and
@@ -26,7 +26,7 @@ docs/design/experiments/issue90/run-probe.sh <output folder>                    
 docs/design/experiments/issue90/run-probe.sh <output folder> 7000.0.0a23 "il2cpp coreclr"   # Unity 7
 ```
 
-macOS 26.4.1 arm64, runtime of `kwan3854/nope-api-90` at `838b337`, 2026-12-11. The four reports are identical
+macOS 26.4.1 arm64, runtime of `kwan3854/nope-api-90` at `45bc8dc`, 2026-12-11. The four reports are identical
 except for their first line:
 
 ```text
@@ -45,7 +45,7 @@ ok   Debug.Log(Maybe<string>.From("x")) => Some(x)
 ok   Debug.Log(Maybe<Maybe<int>>.From(Maybe<int>.None)) => Some(None)
 ok   Debug.Log(Unit.Value) => ()
 ok   Debug.Log(Result<double, string>.Success(1.5), current culture with a comma (1.5 prints as 1,5)) => Success(1.5)
-ok   Result<int, Code>.Failure(Code.NotFound).Value throws => Attempted to access Value of a failed Result. Error: NotFound
+ok   Result<int, Code>.Failure(Code.NotFound).Value throws => Attempted to access Value of a failed Result.
 ok   var (isSuccess, value, error) = Failure("x") => False, 0, x
 ok   switch (true, var v, _) / (false, _, var e) on Success(3) => value 3
 ok   Maybe<int>.From(4) is (true, var v) => value 4
@@ -56,15 +56,16 @@ ok   Maybe<int>.From(4) is (true, var v) => value 4
 Unity 6000.0.85f2 IL2CPP, Release, macOS arm64, the UniTask backend only, built by `../positioning/unity/build.sh`
 and measured by its `sizes.sh` (byte-exact `size -m` sections; the dylib file moves in 16 kB pages). "base" is the
 project without NOPE, so the scenario's NOPE footprint is nope − base. develop is `7c0e3d8`; #90 is the same
-project with the runtime of `838b337`.
+project with the runtime of this branch after the reviews (section 3).
 
 | Stripping | NOPE footprint on develop (sections / code) | #90 adds (sections / code) | Share of the footprint | #90's budget (1 %) |
 |---|---:|---:|---:|---|
-| Minimal | 2,024,525 / 1,428,652 | +12,972 / +10,816 | 0.64 % | met (20,245 B) |
-| High | 289,441 / 221,556 | **+7,520** / +6,540 | **2.60 %** | **not met** (2,894 B) |
+| Minimal | 2,024,525 / 1,428,652 | +10,112 / +8,072 | 0.50 % | met (20,245 B) |
+| High | 289,441 / 221,556 | **+4,668** / +3,788 | **1.61 %** | **not met** (2,894 B) |
 
-`global-metadata.dat` grows by 732 B at Minimal and 516 B at High. Builds are reproducible: develop at High,
-rebuilt for the symbol listing below, gave the same 10,983,825 / 8,619,812 bytes.
+`global-metadata.dat` grows by 656 B at Minimal and 440 B at High. Builds are reproducible: develop at High,
+rebuilt for the symbol listing below, gave the same 10,983,825 / 8,619,812 bytes, and two High builds of the same
+runtime give the same bytes.
 
 ### Where the High bytes go
 
@@ -72,35 +73,53 @@ rebuilt for the symbol listing below, gave the same 10,983,825 / 8,619,812 bytes
 `symbol-diff.py <develop.tsv> <90.tsv>` groups the difference:
 
 ```text
-   +3384  Result<T, E>.ToString: bodies and adjustor thunks (26 symbols)
-    +924  Maybe<T>.ToString: bodies and adjustor thunks (6 symbols)
+   +2624  Result<T, E>.ToString: bodies and adjustor thunks (26 symbols)
+    +668  Maybe<T>.ToString: bodies and adjustor thunks (6 symbols)
     +680  Display (the shared text helpers) (4 symbols)
-   +1584  Result<T, E>.Value: getter copies (the failing branch boxes the error) (26 symbols)
-    +152  ThrowHelper.ValueOfAFailedResult (2 symbols)
+      +0  Result<T, E>.Value: getter copies (the failing branch boxes the error) (0 symbols)
+      +0  ThrowHelper.ValueOfAFailedResult (0 symbols)
     +704  generic method, method spec and adjustor thunk tables (4 symbols)
-     +52  exception tables (renumbered; net only) (67 symbols)
-    -288  everything else (58 symbols)
-   +7192  total
+     -12  exception tables (renumbered; net only) (66 symbols)
+    -296  everything else (58 symbols)
+   +4368  total
 ```
 
-(The listing totals 7,192 B against the 7,520 B of `sizes.sh`; the rest is alignment between functions.)
+(The listing totals 4,368 B against the 4,668 B of `sizes.sh`; the rest is alignment between functions.)
 
-- **`ToString()`, about 5.7 kB.** The scenario uses 13 closed `Result<T, E>` and 3 closed `Maybe<T>` types. An
-  override is virtual and `object.ToString()` is always reachable, so High stripping keeps one body and one adjustor
-  thunk for every closed type, plus their entries in the generic method tables. A body is 84 to 572 B; its thunk is
-  an 8 B jump to it or, for 8 of the 16 types, a second copy with the body inlined (84 to 172 B). That is about
-  270 B per closed type on average, plus about 45 B of table entries. The text itself is built once, in the
-  non-generic `Display` helpers; what is left in the body (read the state, box `T` or `E`, call a helper) needs the
-  closed type, so any override that prints both payloads pays about this much.
-- **`Value`'s message, about 1.7 kB.** The getter's failing branch now boxes the error for
-  `ThrowHelper.ValueOfAFailedResult(object)`. Each closed type has two getter copies (the getter and its adjustor
-  thunk): 18 copies grow by 60 B (a value-type error, which is boxed), 6 by 4 B (a reference-type error: no box),
-  and the fully shared copy and its twin by 240 B each. The success path is unchanged. No call site lost its
-  inlining, and the getter has no method-initialisation check, on develop or with #90.
+- **`ToString()`: all of it.** The scenario uses 13 closed `Result<T, E>` and 3 closed `Maybe<T>` types. An override
+  is virtual and `object.ToString()` is always reachable, so High stripping keeps one body and one adjustor thunk for
+  every closed type that a build uses, printed or not, plus their entries in the generic method tables. A body is
+  84 to 572 B; its thunk is an 8 B jump to it, because the overrides are `NoInlining` (section 3). That is about
+  205 B per closed type on average, plus about 45 B of table entries: about 250 B per closed type, and the
+  `Display` helpers once. What is left in a body (read the state, box `T` or `E`, call a helper) needs the closed
+  type, so any override that prints both payloads pays about this much.
 - **`[DebuggerDisplay]`, 0 B at High.** UnityLinker removes the attribute: neither the generated C++ nor
   `global-metadata.dat` of the High build contains `{ToString(),nq}`. At Minimal the metadata keeps the two strings.
 - **`Deconstruct`, 0 B.** It is not virtual, so High stripping removes it unless it is called.
+- **`Value`, 0 B.** Its getter and message are 1.6.0's (section 3).
 
 The 1 % budget was set from the first-round positioning build before any implementation, and #90 says it must be
-re-measured before a gate enforces it. The cost scales with the number of closed value-type instantiations an
-application prints or reads `Value` from, not with its size.
+re-measured before a gate enforces it. The cost grows with the number of closed value-type `Result` and `Maybe`
+types a build uses, about 250 B each, not with the size of the application.
+
+## 3. Tried and dropped
+
+Measured the same way, at High, as the change of sections against develop:
+
+| Runtime | High sections | Burst (`../positioning/unity/burst-check.sh`) |
+|---|---:|---|
+| First version (`838b337`): `ToString()` inlined into the thunks, `Value`'s message names the error | +7,520 B | candidates 1–3 fail: `BC1020: Boxing a valuetype` in `get_Value` |
+| + `[MethodImpl(NoInlining)]` on both `ToString()` overrides | +6,496 B | as above |
+| + the error boxed in a generic `NoInlining` thrower instead of the getter | +8,012 B | the same `BC1020`, in the thrower |
+| **Final: `NoInlining` kept, `Value`'s message dropped** | **+4,668 B** | candidates 1–3 compile, as on develop |
+
+- **`Value`'s message naming the error** (`Attempted to access Value of a failed Result. Error: NotFound`) needs the
+  error as an `object`, so the getter boxed it in its failing branch. Burst does not compile a method that boxes,
+  so every Burst job that reads `Value` of a `Result` with an unmanaged error would have stopped compiling, and in
+  the check the other Burst methods of the same assembly failed with it. `positioning.md` (section 4.7) promises that
+  the types compile under Burst, so the message stays 1.6.0's. It also cost about 1.7 kB at High: about 120 B per
+  closed `Result` type with a value-type error, more in every caller the getter is inlined into.
+- **A generic thrower** (`ValueOfAFailedResult<E>(E error)`, boxing inside) was meant to keep the box out of the
+  getter. It is larger: in shared generic code the call needs a method lookup, larger than the box it replaces, and
+  every error type gets a thrower of its own. Burst compiles callees too and rejects it the same way.
+- **`NoInlining` on `ToString()`** is kept: clang had copied the body into 8 of the 16 adjustor thunks.
