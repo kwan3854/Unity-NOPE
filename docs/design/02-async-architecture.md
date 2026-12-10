@@ -114,16 +114,16 @@ and Unity 7 IL2CPP players). Local players of the positioning harness, not CI ev
 *Release* C++, Minimal stripping, macOS arm64), once with this change and once with v1.6.0's runtime, for 6000.0.85f2
 and 7000.0.0a23; the four players ran in six interleaved rounds of 5 passes × 15 iterations (`-benchFilter "Async
 pipeline"`), each run after the CPU was at least 50% idle (load average 3.5–8.0 from other agents). NOPE's time ÷ the
-hand-written row of the same process, by the minimum over all passes of a player (the median of the six processes'
-ratios in brackets):
+hand-written row of the same process, by the minimum over all passes of a player (in brackets, the median over the
+six processes of each process's ratio of medians):
 
 | IL2CPP player | Sync pipeline (group 4) | v1.6.0 | Two suspensions (group 5) | v1.6.0 |
 |---|---:|---:|---:|---:|
-| Unity 6000.0.85f2 | 1.79 (1.80) | 2.13 (2.18) | 1.75 (1.78) | 1.80 (1.77) |
-| Unity 7000.0.0a23 | 1.89 (1.95) | 2.16 (2.17) | 1.87 (1.86) | 1.78 (1.77) |
+| Unity 6000.0.85f2 | 1.79 (1.78) | 2.13 (2.16) | 1.75 (1.77) | 1.80 (1.75) |
+| Unity 7000.0.0a23 | 1.89 (1.90) | 2.16 (2.17) | 1.87 (1.85) | 1.78 (1.76) |
 
 The fast path takes 26% (Unity 6) and 20% (Unity 7) off NOPE's own time in the sync pipeline, but the ratio stays
-above 1.7 on both players. The issue's prototype, in the same processes, gives 1.37 and 1.49. With two suspensions no
+above 1.7 on both players. The issue's prototype, in the same processes, gives 1.36 and 1.46. With two suspensions no
 step completes synchronously, and the ratio is that of v1.6.0. Whether 1.79 and 1.89 are accepted is decided on #82. A
 CI twin of the hand-written pipeline, which would give the nightly players this ratio, belongs to #86.
 
