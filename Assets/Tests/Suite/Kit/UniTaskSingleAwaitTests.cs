@@ -37,6 +37,19 @@ namespace NOPE.Tests.Suite.Kit
             Assert.AreEqual(1, pending.AwaitCount, "an await counts from the moment it subscribes");
             pending.SetResult(1);
             Assert.AreEqual(1, pending.AwaitCount);
+
+            // The reads of the status, which tell the fast path of #82 from an await: UniTask.Status and IsCompleted count,
+            // GetResult and UnsafeGetStatus do not.
+            Assert.AreEqual(1, completed.StatusReads, "the probe's await read it once");
+            Assert.AreEqual(1, pending.StatusReads);
+            Assert.AreEqual(UniTaskStatus.Succeeded, completed.Task.Status);
+            completed.UnsafeGetStatus();
+            Assert.AreEqual(2, completed.StatusReads);
+            var plain = new ManualUniTask();
+            Assert.AreEqual(UniTaskStatus.Pending, plain.Task.Status);
+            Assert.IsFalse(plain.Task.GetAwaiter().IsCompleted);
+            plain.UnsafeGetStatus();
+            Assert.AreEqual(2, plain.StatusReads);
         }
 
         [Test]

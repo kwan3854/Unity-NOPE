@@ -41,9 +41,39 @@ namespace NOPE.Runtime.Core.Maybe
         /// <summary>
         /// Asynchronously returns the maybe if it has a value, otherwise executes the synchronous fallback function.
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Maybe<T>> OrElse<T>(
+            this UniTask<Maybe<T>> asyncMaybe,
+            Func<Maybe<T>> fallbackFunc)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Maybe<T> outcome = default;
+            try
+            {
+                if (asyncMaybe.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncMaybe.GetAwaiter().GetResult().OrElse(fallbackFunc);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Maybe<T>>(ex);
+            }
+
+            if (!completed) return OrElseCore(asyncMaybe, fallbackFunc);
+            return new UniTask<Maybe<T>>(outcome);
+        }
+
+        private static async UniTask<Maybe<T>> OrElseCore<T>(
+            UniTask<Maybe<T>> asyncMaybe,
+            Func<Maybe<T>> fallbackFunc)
+#else
         public static async UniTask<Maybe<T>> OrElse<T>(
             this UniTask<Maybe<T>> asyncMaybe,
             Func<Maybe<T>> fallbackFunc)
+#endif
         {
             var maybe = await asyncMaybe;
             return maybe.OrElse(fallbackFunc);
@@ -73,9 +103,39 @@ namespace NOPE.Runtime.Core.Maybe
         /// <summary>
         /// Asynchronously converts the maybe to a Result, or executes the synchronous fallback function if it has no value.
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<T, E>> OrElse<T, E>(
+            this UniTask<Maybe<T>> asyncMaybe,
+            Func<Result<T, E>> fallbackFunc)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<T, E> outcome = default;
+            try
+            {
+                if (asyncMaybe.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncMaybe.GetAwaiter().GetResult().OrElse(fallbackFunc);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            if (!completed) return OrElseCore(asyncMaybe, fallbackFunc);
+            return new UniTask<Result<T, E>>(outcome);
+        }
+
+        private static async UniTask<Result<T, E>> OrElseCore<T, E>(
+            UniTask<Maybe<T>> asyncMaybe,
+            Func<Result<T, E>> fallbackFunc)
+#else
         public static async UniTask<Result<T, E>> OrElse<T, E>(
             this UniTask<Maybe<T>> asyncMaybe,
             Func<Result<T, E>> fallbackFunc)
+#endif
         {
             var maybe = await asyncMaybe;
             return maybe.OrElse(fallbackFunc);

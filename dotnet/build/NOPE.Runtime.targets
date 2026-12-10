@@ -4,7 +4,10 @@
     netstandard2.1 / C# 9 library, the same language level Unity uses.
 
     Each project under src/ is one define combination of the same sources:
-      NOPE.Runtime            NOPE_UNITASK   (UniTask 2.5.10 from NuGet). Tested and benchmarked.
+      NOPE.Runtime            NOPE_UNITASK   (UniTask 2.5.10 from NuGet) and NOPE_SYNC_FAST_PATH (#82's fast path, as
+                                    Unity's Mono and IL2CPP compile it). Tested; coverage and mutation testing measure it.
+      NOPE.Runtime.NoFastPath       NOPE_UNITASK only: the UniTask overloads as CoreCLR compiles them. Tested and
+                                    benchmarked (benchmarks/NOPE.Benchmarks).
       NOPE.Runtime.Awaitable        NOPE_AWAITABLE (compile-only UnityEngine.Awaitable stub). Public API gate.
       NOPE.Runtime.AwaitableDouble  NOPE_AWAITABLE (behavioral Awaitable double). Tested.
       NOPE.Runtime.Plain            no defines. Tested.

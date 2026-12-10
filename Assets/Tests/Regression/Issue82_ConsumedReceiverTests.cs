@@ -1,0 +1,95 @@
+#if NOPE_UNITASK
+using System;
+using Cysharp.Threading.Tasks;
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Core.Result;
+using NUnit.Framework;
+
+namespace NOPE.Tests.Regression
+{
+    /// <summary>
+    /// #82: a receiver UniTask that was already awaited is undefined input, and the synchronous fast path keeps what the
+    /// async methods of 1.6.0 do with it. A pooled source of UniTask throws InvalidOperationException when the status of
+    /// a task whose result it has already given is read. The fast path reads that status inside its try, as the async
+    /// method's await reads it inside the method, so the exception faults the returned task instead of being thrown at the
+    /// call, and no callback runs. Each receiver comes from AutoResetUniTaskCompletionSource, a pooled source, and is
+    /// awaited once before the call.
+    /// The test runs against the fast path (tests/NOPE.Tests; Unity's Mono and IL2CPP) and against the async methods as
+    /// CoreCLR compiles them (tests/NOPE.Tests.NoFastPath): both give this outcome. Every faulted task is observed.
+    /// </summary>
+    public class Issue82_ConsumedReceiverTests
+    {
+        private sealed class Calls
+        {
+            public int Count;
+
+            public T Return<T>(T value)
+            {
+                Count++;
+                return value;
+            }
+
+            public void Act() => Count++;
+        }
+
+        private static UniTask<T> Consumed<T>(T value)
+        {
+            var source = AutoResetUniTaskCompletionSource<T>.Create();
+            var task = source.Task;
+            source.TrySetResult(value);
+            task.GetAwaiter().GetResult();
+            return task;
+        }
+
+        private static void FaultsWithoutCallingBack<T>(string overload, Calls calls, Func<UniTask<T>> call)
+        {
+            UniTask<T> task;
+            try
+            {
+                task = call();
+            }
+            catch (Exception e)
+            {
+                Assert.Fail(overload + ": threw at the call (A1, #58): " + e);
+                return;
+            }
+
+            Assert.That(task.Status, Is.EqualTo(UniTaskStatus.Faulted), overload);
+            Assert.Throws<InvalidOperationException>(() => task.GetAwaiter().GetResult(), overload);
+            Assert.That(calls.Count, Is.Zero, overload + ": called back");
+        }
+
+        [Test]
+        public void AReceiverThatWasAlreadyAwaited_FaultsTheReturnedTask_WithoutCallingBack_ForEveryFastPathOverload()
+        {
+            var c = new Calls();
+            var success = Result<int, string>.Success(3);
+            var value = Maybe<int>.From(3);
+
+            FaultsWithoutCallingBack("Result.Map", c, () => Consumed(success).Map(x => c.Return(x + 1)));
+            FaultsWithoutCallingBack("Result.Bind", c, () => Consumed(success).Bind(x => c.Return(Result<int, string>.Success(x))));
+            FaultsWithoutCallingBack("Result.Ensure", c, () => Consumed(success).Ensure(x => c.Return(x > 0), "ensured"));
+            FaultsWithoutCallingBack("Result.Tap(Action<T>)", c, () => Consumed(success).Tap(x => c.Act()));
+            FaultsWithoutCallingBack("Result.Tap(Action)", c, () => Consumed(success).Tap(() => c.Act()));
+            FaultsWithoutCallingBack("Result.MapError", c, () => Consumed(success).MapError(e => c.Return(e.Length)));
+            FaultsWithoutCallingBack("Result.Match", c, () => Consumed(success).Match(x => c.Return(x), e => c.Return(-1)));
+            FaultsWithoutCallingBack("Result.OrElse", c, () => Consumed(success).OrElse(() => c.Return(Result<int, string>.Success(7))));
+            FaultsWithoutCallingBack("Result.Finally", c, () => Consumed(success).Finally(r => c.Return(r.IsSuccess)));
+            FaultsWithoutCallingBack("Result.Bind with an async binder", c,
+                () => Consumed(success).Bind(x => c.Return(UniTask.FromResult(Result<int, string>.Success(x)))));
+            FaultsWithoutCallingBack("Result.MapSafe with an async selector", c,
+                () => Consumed(success).MapSafe(x => c.Return(UniTask.FromResult(x)), e => c.Return("handled")));
+            FaultsWithoutCallingBack("Result.BindSafe with an async binder", c,
+                () => Consumed(success).BindSafe(x => c.Return(UniTask.FromResult(Result<int, string>.Success(x))), e => c.Return("handled")));
+
+            FaultsWithoutCallingBack("Maybe.Map", c, () => Consumed(value).Map(x => c.Return(x + 1)));
+            FaultsWithoutCallingBack("Maybe.Bind", c, () => Consumed(value).Bind(x => c.Return(Maybe<int>.From(x))));
+            FaultsWithoutCallingBack("Maybe.Tap", c, () => Consumed(value).Tap(x => c.Act()));
+            FaultsWithoutCallingBack("Maybe.Match", c, () => Consumed(value).Match(x => c.Return(x), () => c.Return(-1)));
+            FaultsWithoutCallingBack("Maybe.OrElse(Func<Maybe>)", c, () => Consumed(value).OrElse(() => c.Return(Maybe<int>.From(7))));
+            FaultsWithoutCallingBack("Maybe.OrElse(Func<Result>)", c, () => Consumed(value).OrElse(() => c.Return(Result<int, string>.Failure("none"))));
+            FaultsWithoutCallingBack("Maybe.Finally", c, () => Consumed(value).Finally(m => c.Act()));
+        }
+    }
+}
+#endif

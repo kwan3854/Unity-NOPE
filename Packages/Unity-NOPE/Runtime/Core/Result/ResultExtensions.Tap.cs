@@ -59,9 +59,39 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<T, E>> Tap<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Action<T> action)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<T, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().Tap(action);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            if (!completed) return TapCore(asyncResult, action);
+            return new UniTask<Result<T, E>>(outcome);
+        }
+
+        private static async UniTask<Result<T, E>> TapCore<T, E>(
+            UniTask<Result<T, E>> asyncResult,
+            Action<T> action)
+#else
         public static async UniTask<Result<T, E>> Tap<T, E>(
             this UniTask<Result<T, E>> asyncResult,
             Action<T> action)
+#endif
         {
             var result = await asyncResult;
             if (result.IsSuccess)
@@ -100,9 +130,39 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<T, E>> Tap<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Action action)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<T, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().Tap(action);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            if (!completed) return TapCore(asyncResult, action);
+            return new UniTask<Result<T, E>>(outcome);
+        }
+
+        private static async UniTask<Result<T, E>> TapCore<T, E>(
+            UniTask<Result<T, E>> asyncResult,
+            Action action)
+#else
         public static async UniTask<Result<T, E>> Tap<T, E>(
             this UniTask<Result<T, E>> asyncResult,
             Action action)
+#endif
         {
             var result = await asyncResult;
             if (result.IsSuccess)

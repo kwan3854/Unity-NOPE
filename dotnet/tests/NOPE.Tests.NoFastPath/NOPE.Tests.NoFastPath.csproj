@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The suite (Assets/Tests/TestKit, Assets/Tests/Suite) with NOPE_UNITASK, against the runtime without #82's
+    synchronous fast path (src/NOPE.Runtime.NoFastPath): the UniTask overloads as CoreCLR compiles them.
+    tests/NOPE.Tests runs the same suite against the fast path, which Unity's Mono and IL2CPP compile and which
+    coverage and mutation testing measure. Both shapes must pass the same contract.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK;NOPE_WEBREQUEST_SUPPORT;NOPE_JSONSERIALIZE_SUPPORT</DefineConstants>
+  </PropertyGroup>
+
+  <Import Project="../../build/NOPE.SuiteTests.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime.NoFastPath/NOPE.Runtime.NoFastPath.csproj" />
+    <PackageReference Include="UniTask" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- #82's pin of a receiver that was already awaited (Assets/Tests/Regression; tests/NOPE.Tests runs it against the
+         fast path), against this shape as well. It uses nothing of Unity, so it compiles as it is. -->
+    <Compile Include="$(NopeTestsDir)Regression/Issue82_ConsumedReceiverTests.cs" Link="Regression/Issue82_ConsumedReceiverTests.cs" />
+  </ItemGroup>
+
+  <Import Project="../../build/NOPE.Suite.targets" />
+</Project>

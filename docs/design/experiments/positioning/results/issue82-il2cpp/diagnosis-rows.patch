@@ -1,0 +1,62 @@
+--- a/docs/design/experiments/positioning/Scenarios/AsyncNope.cs
++++ b/docs/design/experiments/positioning/Scenarios/AsyncNope.cs
+@@ -84,6 +84,43 @@
+                 .MatchFast(v => v, e => -(int)e);
+         }
+ 
++        // ---- #82 diagnosis (throwaway): one prototype operator at a time in the PR's pipeline ----
++        public static UniTask<int> Flow_D_ProtoEnsure(int id)
++        {
++            return LoadAsync(Session.World, id)
++                .EnsureFast(item => item.RequiredLevel <= Session.World.Player.Level, GameError.LevelTooLow)
++                .Bind(item => ReserveAsync(Session.World, item))
++                .Map(r => r.Paid + r.Slot)
++                .Match(v => v, e => -(int)e);
++        }
++
++        public static UniTask<int> Flow_D_ProtoBind(int id)
++        {
++            return LoadAsync(Session.World, id)
++                .Ensure(item => item.RequiredLevel <= Session.World.Player.Level, GameError.LevelTooLow)
++                .BindFast(item => ReserveAsync(Session.World, item))
++                .Map(r => r.Paid + r.Slot)
++                .Match(v => v, e => -(int)e);
++        }
++
++        public static UniTask<int> Flow_D_ProtoMap(int id)
++        {
++            return LoadAsync(Session.World, id)
++                .Ensure(item => item.RequiredLevel <= Session.World.Player.Level, GameError.LevelTooLow)
++                .Bind(item => ReserveAsync(Session.World, item))
++                .MapFast(r => r.Paid + r.Slot)
++                .Match(v => v, e => -(int)e);
++        }
++
++        public static UniTask<int> Flow_D_ProtoMatch(int id)
++        {
++            return LoadAsync(Session.World, id)
++                .Ensure(item => item.RequiredLevel <= Session.World.Player.Level, GameError.LevelTooLow)
++                .Bind(item => ReserveAsync(Session.World, item))
++                .Map(r => r.Paid + r.Slot)
++                .MatchFast(v => v, e => -(int)e);
++        }
++
+         /// <summary>The same without the exception guard (see NopeFastPathUnguarded): an upper bound, not a candidate.</summary>
+         public static UniTask<int> Flow_NopeFastPathUnguarded(int id)
+         {
+--- a/docs/design/experiments/positioning/Scenarios/BenchList.cs
++++ b/docs/design/experiments/positioning/Scenarios/BenchList.cs
+@@ -124,6 +124,13 @@
+ #if BENCH_NOPE && BENCH_PROTO
+             list.Add(new Bench(g4, "mixed 70/30", "NOPE prototype, sync fast path on UniTask", n => { AsyncNope.Pending = false; return AsyncNope.Drive(AsyncNope.Flow_NopeFastPath, mixedIds, n); }));
+             list.Add(new Bench(g4, "mixed 70/30", "NOPE prototype, fast path without the exception guard", n => { AsyncNope.Pending = false; return AsyncNope.Drive(AsyncNope.Flow_NopeFastPathUnguarded, mixedIds, n); }));
++            list.Add(new Bench(g4, "mixed 70/30", "D: prototype Ensure, PR rest", n => { AsyncNope.Pending = false; return AsyncNope.Drive(AsyncNope.Flow_D_ProtoEnsure, mixedIds, n); }));
++            list.Add(new Bench(g4, "mixed 70/30", "D: prototype Bind, PR rest", n => { AsyncNope.Pending = false; return AsyncNope.Drive(AsyncNope.Flow_D_ProtoBind, mixedIds, n); }));
++            list.Add(new Bench(g4, "mixed 70/30", "D: prototype Map, PR rest", n => { AsyncNope.Pending = false; return AsyncNope.Drive(AsyncNope.Flow_D_ProtoMap, mixedIds, n); }));
++            list.Add(new Bench(g4, "mixed 70/30", "D: prototype Match, PR rest", n => { AsyncNope.Pending = false; return AsyncNope.Drive(AsyncNope.Flow_D_ProtoMatch, mixedIds, n); }));
++            list.Add(new Bench(g4, "mixed 70/30", "D: PR again (after the prototype)", n => { AsyncNope.Pending = false; return AsyncNope.Drive(AsyncNope.Flow_Nope, mixedIds, n); }));
++            list.Add(new Bench(g4, "mixed 70/30", "D: prototype again", n => { AsyncNope.Pending = false; return AsyncNope.Drive(AsyncNope.Flow_NopeFastPath, mixedIds, n); }));
++            list.Add(new Bench(g4, "mixed 70/30", "D: baseline again", n => { AsyncNope.Pending = false; return AsyncNope.Drive(AsyncNope.Flow_Baseline, mixedIds, n); }));
+ #endif
+ #if BENCH_NOPE && BENCH_AWAITABLE
+             list.Add(new Bench(g4, "mixed 70/30", "baseline: hand-written async Awaitable", n => { AsyncNopeAwaitable.Pending = false; return AsyncNopeAwaitable.Drive(AsyncNopeAwaitable.Flow_Baseline, mixedIds, n); }));
