@@ -745,6 +745,41 @@ class SinceTests(unittest.TestCase):
         run, config = since_player_run(self, aa=True)
         self.assertEqual(self.analyse(run, config)["blocking"], [])
 
+    def test_a_run_without_the_since_defines_of_baseline_json_blocks(self):
+        # PR #198 delta review (Neon 1): baseline.json has N1 (`since` v1.7.0), but environment.json has no
+        # since_defines and build.txt no variant_defines (players built and run from another baseline.json, or before
+        # #189): the builds' check has nothing to hold them to, so the report holds since_defines to baseline.json.
+        for drop in (False, True):
+            with self.subTest(since_defines="absent" if drop else "[]"):
+                run, config = since_player_run(self)
+                run.env["since_defines"] = []
+                run.write()
+
+                def stale(e):
+                    for b in e["builds"].values():
+                        del b["variant_defines"]
+                    if drop:
+                        del e["since_defines"]
+                run.edit("environment.json", stale)
+                a = P.analyse(run.dir, config, since_reference(self), floor=FLOOR_NOISY)
+                self.assertEqual(a["blocking"], [
+                    "environment.json's since_defines are none, but baseline.json's `since` gives NOPE_SINCE_1_7_0: "
+                    "players.py setup and run read another baseline.json than this report; run them again"])
+
+    def test_a_stale_since_symbol_in_the_run_and_its_build_blocks(self):
+        # PR #198 delta review (Neon 1): environment.json and the Candidate's build.txt both carry NOPE_SINCE_9_9_9, which
+        # baseline.json's `since` does not give: they agree with each other, not with baseline.json.
+        run, config = since_player_run(self)
+        run.env["since_defines"] = ["NOPE_SINCE_1_7_0", "NOPE_SINCE_9_9_9"]
+        a = self.analyse(run, config)
+        self.assertEqual(P.read_player_environment(run.dir)["builds"]["candidate"]["variant_defines"],
+                         "NOPE_UNITASK;NOPE_SINCE_1_7_0;NOPE_SINCE_9_9_9")
+        self.assertEqual(a["blocking"], [
+            "environment.json's since_defines are NOPE_SINCE_1_7_0 NOPE_SINCE_9_9_9, but baseline.json's `since` gives "
+            "NOPE_SINCE_1_7_0: players.py setup and run read another baseline.json than this report; run them again"])
+        # Today's tree: no `since`, no symbol on either side.
+        self.assertEqual(analyse(self, PlayerRun(self))["blocking"], [])
+
     def test_setup_evaluates_the_variants_with_the_since_defines(self):
         # The Candidate's csc.rsp gets NOPE_SINCE_1_7_0 from MSBuild's evaluation, as regression.py run builds it; the
         # Baseline's evaluation gets the property too and leaves it out (Variants/Variant.targets).

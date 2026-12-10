@@ -150,7 +150,8 @@ namespace NOPE.Regression.Player.Editor
 
         /// <summary>The symbols the variant's assembly is compiled with: the -define: lines of the csc.rsp that
         /// tools/players.py setup writes next to its asmdef (NOPE_UNITASK, and the Candidate's NOPE_SINCE_* symbols,
-        /// #189). tools/players.py run checks them against baseline.json's `since`.</summary>
+        /// #189). The report (tools/players.py read_player_environment) checks them against environment.json's
+        /// since_defines, and analyse those against baseline.json's `since`.</summary>
         private static List<string> VariantDefines(string variant)
         {
             var defines = new List<string>();

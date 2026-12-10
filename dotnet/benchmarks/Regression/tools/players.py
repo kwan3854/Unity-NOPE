@@ -813,6 +813,13 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
                                           apart=apart if role == "candidate" else (),
                                           registered=verify[role]["catalogue"])
     blocking += rg.apart_problems(env, verify, cfg)
+    # read_player_environment holds each build's NOPE_SINCE_* symbols to since_defines; these hold since_defines to the
+    # baseline.json this report reads (PR #198 review), so neither can come from another baseline.json.
+    run_since = sorted(env.get("since_defines") or [])
+    if not problems and run_since != sorted(rg.since_symbols(cfg)):
+        blocking.append("environment.json's since_defines are {}, but baseline.json's `since` gives {}: players.py setup "
+                        "and run read another baseline.json than this report; run them again".format(
+                            " ".join(run_since) or "none", " ".join(sorted(rg.since_symbols(cfg))) or "none"))
     blocking += ["{} player: {}".format(config, p) for p in
                  runtime_problems(env, [("verify-" + r + ".json", verify[r]) for r in rg.ROLES]
                                   + [("mixed file", m) for m in mixed])]

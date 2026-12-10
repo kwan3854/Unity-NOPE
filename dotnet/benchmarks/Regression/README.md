@@ -603,7 +603,8 @@ arguments and scripting defines, the variant's defines from its `csc.rsp`, resul
 facts into the player's `StreamingAssets`, which the player checks against what it finds at run time. The report
 checks the variant's defines too: the Candidate's `NOPE_SINCE_*` symbols must be `environment.json`'s
 `since_defines`, and the Baseline has none (otherwise setup read another `baseline.json` than run did, and the run
-cannot be judged).
+cannot be judged); and `since_defines` must be the symbols that `baseline.json`'s `since` gives (a blocking line
+otherwise).
 
 ### What a player does
 
