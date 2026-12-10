@@ -942,6 +942,57 @@ class GitHubTests(unittest.TestCase):
         with mock.patch.object(P, "gh", side_effect=R.GateError("gh run list failed: HTTP 403: rate limit")):
             self.assertEqual(T.quiet(P.main, ["release-check", "--repo", "o/r"]), 1)
 
+    def test_the_repository_comes_from_repo_then_actions_then_origin(self):
+        # The delta reviews of #184 (Neon 1, Opus D1): on a workstation neither --repo nor GITHUB_REPOSITORY is set, and
+        # release.py prepare and CONTRIBUTING's self-check failed every time. origin's GitHub URL names the repository.
+        def remote(url, code=0):
+            return mock.patch.object(P.subprocess, "run", return_value=subprocess.CompletedProcess(
+                ["git"], code, stdout=url + "\n" if url else "", stderr="error: No such remote 'origin'" if code else ""))
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GITHUB_REPOSITORY", None)
+            for url in ("https://github.com/kwan3854/Unity-NOPE.git", "https://github.com/kwan3854/Unity-NOPE",
+                        "https://x-access-token:secret@github.com/kwan3854/Unity-NOPE.git",
+                        "git@github.com:kwan3854/Unity-NOPE.git", "ssh://git@github.com/kwan3854/Unity-NOPE.git",
+                        "ssh://git@github.com:22/kwan3854/Unity-NOPE", "https://github.com/kwan3854/Unity-NOPE/"):
+                with self.subTest(url=url), remote(url):
+                    self.assertEqual(P.repository(None), "kwan3854/Unity-NOPE")
+            with remote("git@github.com:kwan3854/Unity-NOPE.git"):
+                self.assertEqual(P.repository("o/r"), "o/r")  # --repo wins
+                with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "a/b"}):
+                    self.assertEqual(P.repository(None), "a/b")  # then GitHub Actions
+            for url, code, text in (("", 2, "has no remote 'origin'"),
+                                    ("https://gitlab.com/kwan3854/Unity-NOPE.git", 0, "is not a GitHub repository"),
+                                    ("/srv/git/nope.git", 0, "is not a GitHub repository"),
+                                    ("https://github.com/kwan3854", 0, "is not a GitHub repository"),
+                                    ("https://github.com.evil.example/kwan3854/Unity-NOPE", 0, "is not a GitHub")):
+                with self.subTest(url=url), remote(url, code):
+                    with self.assertRaisesRegex(R.GateError, re.escape(text)):
+                        P.repository(None)
+            # a credential in origin's URL is never printed
+            with remote("https://user:secret@gitlab.com/o/r.git"):
+                with self.assertRaises(R.GateError) as caught:
+                    P.repository(None)
+                self.assertNotIn("secret", str(caught.exception))
+            with self.assertRaisesRegex(R.GateError, "must be OWNER/NAME"):
+                P.repository("not a repo")
+
+    def test_release_check_without_repo_reads_origin(self):
+        # The command of CONTRIBUTING step 0, with gh mocked: no --repo, no GITHUB_REPOSITORY.
+        seen = []
+
+        def fake(*args, stdin=None):
+            seen.append(args)
+            raise R.GateError("stop here")
+        url = subprocess.CompletedProcess(["git"], 0, stdout="git@github.com:o/r.git\n", stderr="")
+        real = subprocess.run
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(P, "gh", side_effect=fake), \
+                mock.patch.object(P.subprocess, "run",
+                                  side_effect=lambda cmd, **kw: url if cmd[-3:] == ["remote", "get-url", "origin"]
+                                  else real(cmd, **kw)):
+            os.environ.pop("GITHUB_REPOSITORY", None)
+            self.assertEqual(T.quiet(P.main, ["release-check", "--against", "HEAD"]), 1)
+        self.assertIn("o/r", seen[0])
+
 
 class TrackingIssueTests(unittest.TestCase):
 

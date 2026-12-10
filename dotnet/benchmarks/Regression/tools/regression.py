@@ -1073,12 +1073,12 @@ def run_problems(env, verify, cfg, event, mixed=(), pgo=True):
     out = []
     base, cand = verify["baseline"], verify["candidate"]
     for role in ROLES if pgo else ():
-        pgo = verify[role]["runtime"].get("tiered_pgo")
-        if pgo != VERIFY_PGO:
+        setting = verify[role]["runtime"].get("tiered_pgo")
+        if setting != VERIFY_PGO:
             out.append("the {} role's verify process ran with tiered_pgo {}: verify measures with DOTNET_TieredPGO={}, "
                        "so that a scenario's bytes do not depend on which scenarios ran before it in the process "
                        "(README, \"Modes\"); run the suite with this script's run command".format(
-                           role, json.dumps(pgo), VERIFY_PGO))
+                           role, json.dumps(setting), VERIFY_PGO))
     off = [mixed_name(m["pass"], m["order"], m["variant_order"], m["role"]) for m in mixed
            if not (isinstance(m.get("runtime"), dict) and m["runtime"].get("tiered_pgo") == "default")]
     if off:

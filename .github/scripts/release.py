@@ -1051,14 +1051,16 @@ def check_released_sections(log, main_ref, allow_edits=False):
         raise GateError(problems[0] + " Otherwise fix it with a PR into develop, then prepare again.")
 
 
-def player_benchmarks(against="HEAD"):
+def player_benchmarks(against="HEAD", repo=None):
     """None when the player benchmarks allow a release whose head is `against`, otherwise why not. One implementation:
-    players.py release-check (GitHub API through gh; it prints what it found). Fails closed: a missing tool or a gh
-    error is a reason not to release."""
+    players.py release-check (GitHub API through gh; it prints what it found). `repo` (OWNER/NAME) goes through as
+    --repo; without it players.py takes GITHUB_REPOSITORY, else origin's GitHub URL, and fails closed on neither.
+    Fails closed: a missing tool or a gh error is a reason not to release."""
     if not os.path.exists(PLAYERS_TOOL):
         return "{} is missing".format(PLAYERS_TOOL)
     sys.stdout.flush()
-    r = subprocess.run([sys.executable, "-B", PLAYERS_TOOL, "release-check", "--against", against])
+    r = subprocess.run([sys.executable, "-B", PLAYERS_TOOL, "release-check", "--against", against]
+                       + (["--repo", repo] if repo else []))
     if r.returncode != 0:
         return "{} release-check --against {} failed (exit {}; see its lines above)".format(PLAYERS_TOOL, against,
                                                                                          r.returncode)
@@ -1117,7 +1119,7 @@ def cmd_prepare(args):
         print("the player benchmarks were not checked (--skip-player-benchmarks); the Release rules check of the "
               "release PR checks them (CONTRIBUTING.md, release step 0)")
     else:
-        problem = player_benchmarks("HEAD")
+        problem = player_benchmarks("HEAD", args.repo)
         if problem:
             raise GateError("the player benchmarks do not allow this release: {}. CONTRIBUTING.md, release step 0, says "
                             "what to run; --skip-player-benchmarks only moves the check to the release PR".format(problem))
@@ -1284,10 +1286,11 @@ def gate_commands(check, subject, args):
         cmd += ["--skip-changelog"] if "skip-changelog" in labels else []
         cmd += ["--allow-released-edits"] if "released-changelog-edit" in labels else []
         cmd += ["--no-remote"] if args.no_remote else []
-        if subject["base"] == "main" and RELEASE_BRANCH_RE.match(subject["head_ref"]):
+        if subject["base"] == "main" and RELEASE_BRANCH_RE.match(subject["head_ref"]) and not subject["fork"]:
             # A release PR: the player benchmarks must have measured the files it releases (CONTRIBUTING.md, release
-            # step 0). HEAD is the PR merged into main's tip, what the merge will put on main. No other PR runs it.
-            return [cmd, [py, PLAYERS_TOOL, "release-check", "--against", "HEAD"]]
+            # step 0). HEAD is the PR merged into main's tip, what the merge will put on main. No other PR runs it; a
+            # fork's release/v* PR fails pr-check --from-fork already.
+            return [cmd, [py, "-B", PLAYERS_TOOL, "release-check", "--against", "HEAD"]]
         return [cmd]
     if check == "package":
         cmd = [py, tool, "package-check"]
@@ -1362,7 +1365,8 @@ def cmd_gate(args):
                 for cmd in gate_commands(args.check, subject, args):
                     sys.stdout.flush()
                     if subprocess.run(cmd).returncode != 0:
-                        problems.append("{} failed".format(" ".join(cmd[1:3] if cmd[0] == sys.executable else cmd)))
+                        problems.append("{} failed".format(" ".join([a for a in cmd[1:] if a != "-B"][:2]
+                                                                     if cmd[0] == sys.executable else cmd)))
                 if args.check == "tooling" and not args.skip_dry_run and not gate_dry_run(title):
                     problems.append("the dry run failed")
             print("::endgroup::")
@@ -1420,6 +1424,8 @@ def main(argv=None):
     s.add_argument("--no-remote", action="store_true")
     s.add_argument("--skip-player-benchmarks", action="store_true",
                    help="do not run players.py release-check here (the dry run; the release PR's Release rules run it)")
+    s.add_argument("--repo", help="OWNER/NAME whose player benchmark runs release-check reads (default: "
+                                  "GITHUB_REPOSITORY, else the GitHub URL of the remote origin)")
     s.add_argument("--github-output")
     s.set_defaults(func=cmd_prepare)
 

@@ -651,10 +651,10 @@ checksums do not depend on the profile. The CoreCLR reference still is held to i
 it. A zero-allocation mark that holds on some CoreCLR frameworks only (`["net9.0"]`) is read and shown
 with its frameworks; allocation stays advisory in the players. The players do not build or run `since` scenarios
 yet (no `NopeSinceDefines`, no verify process apart): while `baseline.json` has one, the report blocks with that
-reason, and the nightly fails until the players learn them. One rule is the same (#186): each player verify file
-records its variant's whole catalogue in registration order, written by the CoreCLR host's code
-(`Harness/RawResult.Catalogue`) and read by its reader, so a file without it cannot be judged and an order other than
-`baseline.json`'s blocks.
+reason, and the nightly fails until the players learn them (#189, which the API items of 1.7.0 wait for). One rule
+is the same (#186): each player verify file records its variant's whole catalogue in registration order, written by
+the CoreCLR host's code (`Harness/RawResult.Catalogue`) and read by its reader, so a file without it cannot be judged
+and an order other than `baseline.json`'s blocks.
 
 ### The players' noise floor
 
@@ -819,7 +819,10 @@ time gate blocks today (the noise floor above; #188): a slower scenario is a war
 A run older than 48 hours is a warning, not a block: its files are the release's, so it is still evidence, and a
 weekend cannot hold a correct release. A schedule that stopped shows up as "no full nightly run measured the files
 this release has". Every API failure, rate limit, missing field or unreadable answer fails the check with its
-reason. It reads the Actions API and the issue list read-only (`actions: read`, `issues: read`).
+reason. It reads the Actions API and the issue list read-only (`actions: read`, `issues: read`), of the repository
+that `--repo` names, else `GITHUB_REPOSITORY` (GitHub Actions), else the GitHub URL of the remote `origin` (a
+workstation, `release.py prepare`); with none of them, or an `origin` that is not on GitHub, it stops and asks for
+`--repo`.
 
 ### How #86 plugs in
 

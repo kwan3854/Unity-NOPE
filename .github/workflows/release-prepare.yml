@@ -54,6 +54,9 @@ jobs:
 
   prepare:
     needs: players
+    # A real run waits for the player benchmarks. A dry run previews the diff and notes even while they hold the
+    # release, and its summary says so (the review of #184); it pushes nothing.
+    if: ${{ !cancelled() && (needs.players.result == 'success' || inputs.dry_run) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -63,6 +66,7 @@ jobs:
       DRY_RUN: ${{ inputs.dry_run }}
       VERSION_INPUT: ${{ inputs.version }}
       ALLOW_RELEASED_EDITS: ${{ inputs.allow_released_edits }}
+      PLAYERS: ${{ needs.players.result }}
       # PRs opened with GITHUB_TOKEN do not trigger pull_request workflows. Set the RELEASE_TOKEN secret
       # (fine-grained PAT: contents + pull requests read/write) so CI runs on the release PR automatically.
       GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
@@ -70,8 +74,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The commit the job above checked, even if develop moves in between.
-          ref: ${{ needs.players.outputs.sha }}
+          # The commit the job above checked, even if develop moves in between (develop's head if that job failed
+          # before naming it, which only a dry run gets past).
+          ref: ${{ needs.players.outputs.sha || 'develop' }}
           fetch-depth: 0
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
@@ -94,6 +99,10 @@ jobs:
           {
             echo "## Release v$VERSION $( [ "$DRY_RUN" = "true" ] && echo '(dry run, nothing pushed)' )"
             echo
+            if [ "$PLAYERS" != "success" ]; then
+              echo "**The player benchmarks do not allow this release yet** (job *Player benchmarks allow a release*: $PLAYERS; CONTRIBUTING.md, release step 0). Only a dry run gets this far."
+              echo
+            fi
             echo '```diff'
             git diff
             echo '```'

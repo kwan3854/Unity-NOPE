@@ -22,7 +22,7 @@ r.today = lambda: datetime.date(2026, 12, 24)
 # prepare asks players.py release-check (GitHub API) whether the player benchmarks allow a release. These tests never
 # call the API: the check passes here, and PlayerBenchmarkTests below test it with the subprocess mocked.
 REAL_PLAYER_BENCHMARKS = r.player_benchmarks
-r.player_benchmarks = lambda against="HEAD": None
+r.player_benchmarks = lambda against="HEAD", repo=None: None
 
 CHANGELOG_TMPL = """# Changelog
 
@@ -1967,13 +1967,18 @@ class PlayerBenchmarkTests(unittest.TestCase):
                     problem = REAL_PLAYER_BENCHMARKS("abc123")
                 self.assertTrue(problem is None if want is None else want in problem, problem)
             self.assertEqual(calls[0][-4:], [r.PLAYERS_TOOL, "release-check", "--against", "abc123"])
+            # --repo goes through when prepare has one; without it players.py finds the repository itself.
+            fake_run.code = 0
+            with mock.patch.object(r.subprocess, "run", side_effect=fake_run):
+                REAL_PLAYER_BENCHMARKS("abc123", "o/r")
+            self.assertEqual(calls[-1][-6:], [r.PLAYERS_TOOL, "release-check", "--against", "abc123", "--repo", "o/r"])
             os.remove(r.PLAYERS_TOOL)
             self.assertIn("is missing", REAL_PLAYER_BENCHMARKS("HEAD"))
 
     def test_prepare_stops_when_the_player_benchmarks_do_not_allow_a_release(self):
         asked = []
 
-        def refuse(against="HEAD"):
+        def refuse(against="HEAD", repo=None):
             asked.append(against)
             return "no full nightly run measured the files this release has"
         with TempRepo(unreleased="\n### Added\n- New API.\n") as repo:
@@ -1989,14 +1994,25 @@ class PlayerBenchmarkTests(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertIn("the player benchmarks were not checked (--skip-player-benchmarks)", out)
 
+    def test_prepare_passes_its_repo_through(self):
+        seen = []
+        with TempRepo(unreleased="\n### Added\n- New API.\n") as repo:
+            sh("git", "branch", "main", cwd=repo.root)
+            for argv, want in (([], None), (["--repo", "o/r"], "o/r")):
+                with mock.patch.object(r, "player_benchmarks", side_effect=lambda a="HEAD", repo=None: seen.append(repo)):
+                    code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"] + argv)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(seen[-1], want)
+
     def test_only_a_release_pr_into_main_runs_the_player_check(self):
         args = argparse.Namespace(no_remote=True, skip_npm=True)
-        tool = [sys.executable, r.PLAYERS_TOOL, "release-check", "--against", "HEAD"]
+        tool = [sys.executable, "-B", r.PLAYERS_TOOL, "release-check", "--against", "HEAD"]
         release = r.gate_commands("rules", gate_pr(1, "main", "release/v1.7.0"), args)
         self.assertEqual(release[-1], tool)
         self.assertEqual(release[0][2], "pr-check")
+        # A fork's release/v* PR into main fails pr-check --from-fork; it does not ask the API about the players.
         for pr in (gate_pr(1), gate_pr(2, "develop", "release/v1.7.0"), gate_pr(3, "main", "feature"),
-                   gate_pr(4, "develop", "back-merge/v1.6.0")):
+                   gate_pr(4, "develop", "back-merge/v1.6.0"), gate_pr(5, "main", "release/v1.7.0", fork=True)):
             with self.subTest(pr=pr):
                 cmds = r.gate_commands("rules", pr, args)
                 self.assertEqual(len(cmds), 1)

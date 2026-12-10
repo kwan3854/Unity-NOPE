@@ -737,7 +737,7 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
     later = rg.since_scenarios(cfg)
     if later and not env["aa"]:
         blocking.append("baseline.json has scenarios of API newer than its release ({}): the players do not build or run "
-                        "`since` scenarios yet (#182), so the candidate player cannot be judged on them".format(
+                        "`since` scenarios yet (#189), so the candidate player cannot be judged on them".format(
                             ", ".join(later)))
     for role in rg.ROLES:
         # The role that runs the release (the Baseline variant) leaves out the `since` scenarios, as on CoreCLR.
@@ -1373,7 +1373,32 @@ RUN_FIELDS = {"databaseId": int, "url": str, "event": str, "status": str, "concl
               "headSha": str, "headBranch": str}
 # Schedules run only on the default branch, with its workflow file; a scheduled run elsewhere is not one GitHub made.
 DEFAULT_BRANCH = "main"
-FAILED = ("failure", "timed_out", "startup_failure", "action_required", "stale", "neutral")
+REPO_NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+# A GitHub remote: https://github.com/OWNER/NAME[.git] (credentials before the host allowed), git@github.com:OWNER/NAME
+# or ssh://git@github.com[:port]/OWNER/NAME.
+GITHUB_REMOTE = re.compile(r"^(?:https://(?:[^@/]+@)?github\.com/|git@github\.com:|ssh://git@github\.com(?::\d+)?/)"
+                           r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+
+
+def repository(given):
+    """OWNER/NAME of the repository whose runs release-check reads: --repo, else GITHUB_REPOSITORY (GitHub Actions),
+    else the GitHub URL of this clone's remote `origin` (a workstation, release.py prepare; the review of #184).
+    GateError when none names a GitHub repository: a missing remote or another host never guesses one."""
+    repo = given or os.environ.get("GITHUB_REPOSITORY")
+    if repo:
+        if not REPO_NAME.match(repo):
+            raise GateError("the repository must be OWNER/NAME, not {!r}".format(repo))
+        return repo
+    r = subprocess.run(["git", "-C", rg.REPO, "remote", "get-url", "origin"], capture_output=True, text=True)
+    url = r.stdout.strip()
+    if r.returncode != 0 or not url:
+        raise GateError("no repository to read: pass --repo OWNER/NAME (GITHUB_REPOSITORY is not set, and this clone "
+                        "has no remote 'origin')")
+    m = GITHUB_REMOTE.match(url)
+    if not m:
+        raise GateError("no repository to read: pass --repo OWNER/NAME (GITHUB_REPOSITORY is not set, and the remote "
+                        "'origin', {}, is not a GitHub repository)".format(re.sub(r"//[^@/]+@", "//", url)))
+    return m.group("repo")
 
 
 def run_mode(aa, passes):
@@ -1524,9 +1549,7 @@ def list_jobs(repo, run):
 
 
 def release_check(args):
-    repo = args.repo or os.environ.get("GITHUB_REPOSITORY")
-    if not repo:
-        raise GateError("--repo is required outside GitHub Actions")
+    repo = repository(args.repo)
     try:
         against = rg.git("rev-parse", "--verify", "--quiet", args.against + "^{commit}")
     except GateError:
