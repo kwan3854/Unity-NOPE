@@ -291,6 +291,7 @@ namespace NOPE.Tests.Suite.Results
         }
 #else
         [Test]
+        [Category("DotnetOnly")]
         public void Result_SizeOnDotNet_PinsTheOrderValueStateError()
         {
             // CoreCLR lays out a struct without references in declaration order (one with references automatically),
