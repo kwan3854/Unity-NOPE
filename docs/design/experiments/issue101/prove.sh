@@ -7,8 +7,8 @@
 #      "// NOPE_AWAITABLE" after #endif, trailing white space on a directive line). Every other file is equal byte
 #      for byte.
 #   2. IL: NOPE.Runtime.dll, built from each side's runtime with the same build files (head's dotnet/), is equal byte
-#      for byte in 15 define combinations (deterministic build, no PDB). A control build with one changed condition
-#      shows that the build reads the runtime it is given.
+#      for byte in 15 define combinations (deterministic build, no PDB). Two control builds, with one condition
+#      changed in each backend's block, show that the builds read the runtime they are given.
 # Exit 0 when both hold, 1 otherwise. Needs git, python3 and the .NET SDK of dotnet/global.json; a few minutes.
 set -euo pipefail
 export DOTNET_CLI_UI_LANGUAGE=en DOTNET_NOLOGO=true DOTNET_CLI_TELEMETRY_OPTOUT=true
@@ -50,7 +50,7 @@ def normalised(text, side):
     out = []
     for line in text.split("\n"):
         if line.lstrip().startswith("#"):
-            stripped = line.rstrip()
+            stripped = line.rstrip(" \t") # not "\r": a line-end difference must stay visible
             if stripped != line: counts[side][KINDS[2]] += 1
             m = MARKER.match(stripped)
             if m:
@@ -123,7 +123,7 @@ build() { # <runtime dir> <project> <defines> <extra> <output dll>
   fi
   cp "$WORK/build/dotnet/src/$2/bin/Release/netstandard2.1/NOPE.Runtime.dll" "$5"
 }
-sha() { shasum -a 256 "$1" | cut -c1-16; }
+sha() { if command -v shasum > /dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -c1-16; }
 mkdir -p "$WORK/out"
 equal=0; n=0
 printf '%-3s %-40s %-16s %-16s %s\n' "#" "defines" "base sha256" "head sha256" "equal"
@@ -140,19 +140,25 @@ distinct=$(for f in "$WORK"/out/*-head.dll; do sha "$f"; done | sort -u | wc -l 
 echo "$equal of $n combinations equal byte for byte; $distinct distinct DLLs among the $n combinations"
 
 echo
-echo "== Control: head's runtime with one condition changed must give another DLL"
+echo "== Control: head's runtime with one condition changed per backend must give other DLLs"
 cp -R "$WORK/head" "$WORK/control"
 python3 -I - "$WORK/control/Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Tap.cs" <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p, encoding="utf-8").read()
-start = s.index("#if NOPE_UNITASK // generated from", s.index("namespace "))
-i = s.index("if (result.IsSuccess)", start)
-open(p, "w", encoding="utf-8").write(s[:i] + "if (!result.IsFailure)" + s[i + len("if (result.IsSuccess)"):])
+for backend in ("NOPE_UNITASK", "NOPE_AWAITABLE"):
+    start = s.index("#if " + backend + " // generated from", s.index("namespace "))
+    i = s.index("if (result.IsSuccess)", start)
+    s = s[:i] + "if (!result.IsFailure)" + s[i + len("if (result.IsSuccess)"):]
+open(p, "w", encoding="utf-8").write(s)
 PY
-build "$WORK/control/Packages/Unity-NOPE/Runtime" NOPE.Runtime "NOPE_UNITASK%3BNOPE_SYNC_FAST_PATH" "" "$WORK/out/control.dll"
-control=differs; cmp -s "$WORK/out/control.dll" "$WORK/out/4-head.dll" && control=EQUAL
-echo "UNITASK + SYNC_FAST_PATH, 'if (result.IsSuccess)' -> 'if (!result.IsFailure)' in one Tap overload: $(sha "$WORK/out/control.dll") ($control from #4)"
+control=differs
+build "$WORK/control/Packages/Unity-NOPE/Runtime" NOPE.Runtime "NOPE_UNITASK%3BNOPE_SYNC_FAST_PATH" "" "$WORK/out/control-unitask.dll"
+cmp -s "$WORK/out/control-unitask.dll" "$WORK/out/4-head.dll" && control=EQUAL
+echo "UNITASK + SYNC_FAST_PATH, 'if (result.IsSuccess)' -> 'if (!result.IsFailure)' in one Tap overload: $(sha "$WORK/out/control-unitask.dll") ($(cmp -s "$WORK/out/control-unitask.dll" "$WORK/out/4-head.dll" && echo EQUAL || echo differs) from #4)"
+build "$WORK/control/Packages/Unity-NOPE/Runtime" NOPE.Runtime.Awaitable "NOPE_AWAITABLE" "" "$WORK/out/control-awaitable.dll"
+cmp -s "$WORK/out/control-awaitable.dll" "$WORK/out/8-head.dll" && control=EQUAL
+echo "AWAITABLE (stub), the same change in the Awaitable block: $(sha "$WORK/out/control-awaitable.dll") ($(cmp -s "$WORK/out/control-awaitable.dll" "$WORK/out/8-head.dll" && echo EQUAL || echo differs) from #8)"
 
 echo
 if [ "$text_ok" = 0 ] && [ "$equal" = "$n" ] && [ "$control" = differs ]; then

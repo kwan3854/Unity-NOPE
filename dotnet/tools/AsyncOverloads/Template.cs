@@ -13,6 +13,9 @@ namespace NOPE.Tools.AsyncOverloads
     {
         private static readonly Regex Token = new Regex(@"\$(?<name>[A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
 
+        /// <summary>A backend's task type written out: on a line both backends share, it would reach the other backend's block.</summary>
+        private static readonly Regex BackendName = new Regex(@"(?<![\w$])(UniTask|Awaitable)\b", RegexOptions.Compiled);
+
         private readonly List<List<Node>> _blocks;
 
         private Template(string name, List<List<Node>> blocks)
@@ -59,14 +62,16 @@ namespace NOPE.Tools.AsyncOverloads
             FastPathNode fastPath = null; // a @fastpath whose signature has not started yet
             List<string> sub = null; // the lines of an open @comment or @entry
             string subName = null;
+            var blockLine = 0;
             for (var i = 0; i < count; i++)
             {
                 var line = lines[i];
                 var number = i + 1;
                 if (sub != null)
                 {
-                    if (line == "@end")
+                    if (line.TrimEnd() == "@end")
                     {
+                        if (sub.TrueForAll(l => l.Trim().Length == 0)) throw new TemplateException(name, number, subName + " is empty: remove it, or write its lines");
                         sub = null;
                         subName = null;
                     }
@@ -93,7 +98,9 @@ namespace NOPE.Tools.AsyncOverloads
                         case "@block":
                             if (section != Section.None) throw new TemplateException(name, number, "@block inside " + Describe(section) + " (opened on line " + sectionLine + ")");
                             if (fastPath != null) throw new TemplateException(name, number, "@block after the @fastpath of line " + fastPath.Line + ", before its method");
+                            CheckNotEmpty(block, name, blockLine);
                             block = new List<Node>();
+                            blockLine = number;
                             blocks.Add(block);
                             break;
                         case "@uniTask":
@@ -154,6 +161,15 @@ namespace NOPE.Tools.AsyncOverloads
 
                 CheckTokens(line, name, number);
                 var only = section == Section.UniTask || section == Section.FastPathOnly ? Backend.UniTask : section == Section.Awaitable ? Backend.Awaitable : null;
+                var backendName = only == null ? BackendName.Match(line) : Match.Empty;
+                if (backendName.Success)
+                {
+                    throw new TemplateException(
+                        name,
+                        number,
+                        "'" + backendName.Value + "' on a line both backends share: write $Task, or put the line in @uniTask / @awaitable");
+                }
+
                 block.Add(new Node(NodeKind.Text, line, number, only));
                 fastPath = null;
             }
@@ -162,6 +178,7 @@ namespace NOPE.Tools.AsyncOverloads
             if (section != Section.None) throw new TemplateException(name, count, Describe(section) + " of line " + sectionLine + " is not closed with @end");
             if (fastPath != null) throw new TemplateException(name, fastPath.Line, "@fastpath without a method after it");
             if (blocks.Count == 0) throw new TemplateException(name, 1, "no @block");
+            CheckNotEmpty(block, name, blockLine);
             return new Template(name, blocks);
         }
 
@@ -210,6 +227,14 @@ namespace NOPE.Tools.AsyncOverloads
                 {
                     throw new TemplateException(name, number, "unknown token '$" + token + "': the tokens are $Task and $Async, and a token ends where an identifier would (write $Task<, not $TaskStatus)");
                 }
+            }
+        }
+
+        private static void CheckNotEmpty(List<Node> block, string name, int line)
+        {
+            if (block != null && !block.Exists(n => n.Kind != NodeKind.Text || n.Text.Trim().Length != 0))
+            {
+                throw new TemplateException(name, line, "@block without lines: its pair of generated blocks would be empty");
             }
         }
 

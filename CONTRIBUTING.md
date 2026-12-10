@@ -240,7 +240,7 @@ It exits with 1. The same message names a hand edit inside a generated block, wi
 **5. The rest of the PR**, as for any new public API:
 
 - the `.meta` file of a new runtime file (see [Coding standards](#coding-standards));
-- the new symbols in `dotnet/api/{unitask,awaitable}/PublicAPI.Unshipped.txt` (`RS0016`, see [Public API gate](#public-api-gate));
+- the new symbols in `PublicAPI.Unshipped.txt` (`RS0016`, see [Public API gate](#public-api-gate)): the async overloads in `dotnet/api/unitask/` and `dotnet/api/awaitable/`, a new synchronous method in `dotnet/api/core/`;
 - tests for both flavors: gate 6 wants an `_Awaitable_` twin of every `_UniTask_` suite test ([Test suite gates](#test-suite-gates));
 - for each new `@fastpath`, one more in `FastPathOverloads` (`Assets/Tests/Suite/Contract/ReceiverStateTests.cs`); a test of the tool fails until the two counts agree;
 - a CHANGELOG entry.

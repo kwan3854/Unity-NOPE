@@ -73,7 +73,7 @@ namespace NOPE.Tools.AsyncOverloads
             var name = header.Groups["name"].Value;
             var generics = header.Groups["generics"].Value;
             var taskPrefix = backend.TaskType + "<";
-            if (!ret.StartsWith(taskPrefix, StringComparison.Ordinal) || !ret.EndsWith('>'))
+            if (!IsTask(ret, taskPrefix))
             {
                 throw Refused(template, node, "the method must return $Task<T>; it returns '" + ret + "'");
             }
@@ -90,7 +90,7 @@ namespace NOPE.Tools.AsyncOverloads
                 }
 
                 var isThis = parameter.Groups["this"].Success;
-                if (p == 1 && (!isThis || !parameter.Groups["type"].Value.StartsWith(taskPrefix, StringComparison.Ordinal)))
+                if (p == 1 && (!isThis || !IsTask(parameter.Groups["type"].Value, taskPrefix)))
                 {
                     throw Refused(template, node, "#82's fast path applies only to an async-source extension method, whose first parameter is 'this $Task<...>'; found '" + signature[p].Trim() + "'");
                 }
@@ -155,6 +155,29 @@ namespace NOPE.Tools.AsyncOverloads
             output.Add("#endif");
             output.Add(Template.Substitute(nodes[brace].Text, backend));
             return brace;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="type"/> is one task type, <paramref name="prefix"/> (<c>UniTask&lt;</c>) up to the
+        /// <c>&gt;</c> that closes it at the last character: not an array, a nullable or another type around it.
+        /// </summary>
+        private static bool IsTask(string type, string prefix)
+        {
+            if (!type.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            var depth = 0;
+            for (var i = prefix.Length - 1; i < type.Length; i++)
+            {
+                if (type[i] == '<')
+                {
+                    depth++;
+                }
+                else if (type[i] == '>' && --depth == 0)
+                {
+                    return i == type.Length - 1;
+                }
+            }
+
+            return false;
         }
 
         private static int TopLevelCommas(string type)

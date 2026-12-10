@@ -177,10 +177,51 @@ namespace NOPE.Tools.Tests
         [TestCase("@awaitable\n@fastpath\n        x\n@end", "@fastpath inside @awaitable")]
         [TestCase("@fastpathOnly\n@fastpath\n        x\n@end", "@fastpath inside @fastpathOnly")]
         [TestCase("@fastpath", "@fastpath without a method")]
+        [TestCase("        public static async UniTask<int> F(", "'UniTask' on a line both backends share")]
+        [TestCase("        /// <summary>Awaits the Awaitable.</summary>", "'Awaitable' on a line both backends share")]
+        [TestCase("        Func<T, Cysharp.Threading.Tasks.UniTask> f;", "'UniTask' on a line both backends share")]
+        [TestCase("", "@block without lines")]
         public void Parse_RefusesWithTheLine(string body, string expected)
         {
             var e = Assert.Throws<TemplateException>(() => Template.Parse("@block\n" + body + "\n", "T.template"));
             Assert.That(e.Message, Does.StartWith("T.template(").And.Contain(expected));
+        }
+
+        [Test]
+        public void Parse_AcceptsABackendNameWhereOnlyThatBackendReadsIt()
+        {
+            var template = Template.Parse("@block\n@uniTask\n        UniTask<int> a;\n@end\n@awaitable\n        Awaitable<int> b;\n@end\n        $Task<int> c;\n", "T.template");
+
+            Assert.That(template.Expand(0, Backend.UniTask), Is.EqualTo(new[] { "        UniTask<int> a;", "        UniTask<int> c;" }));
+            Assert.That(template.Expand(0, Backend.Awaitable), Is.EqualTo(new[] { "        Awaitable<int> b;", "        Awaitable<int> c;" }));
+        }
+
+        [TestCase("@comment\n@end", "T.template(5): @comment (line 4) is empty")]
+        [TestCase("@entry\n   \n@end", "T.template(6): @entry (line 4) is empty")]
+        [TestCase("@comment\n        // x\n@end\n@entry\n@end", "T.template(8): @entry (line 7) is empty")]
+        public void Parse_RefusesAnEmptyCommentOrEntry(string sections, string expected)
+        {
+            var lines = new List<string>(WithFastPath);
+            lines.InsertRange(2, sections.Split('\n'));
+
+            var e = Assert.Throws<TemplateException>(() => Parse(lines.ToArray()));
+            Assert.That(e.Message, Does.Contain(expected));
+        }
+
+        [Test]
+        public void Parse_ClosesACommentOrEntryWithAnEndThatHasTrailingWhiteSpace()
+        {
+            var lines = new List<string>(WithFastPath);
+            lines.InsertRange(2, new[] { "@entry", "                    outcome = default;", "@end  " });
+
+            Assert.That(Parse(lines.ToArray()).Expand(0, Backend.UniTask), Does.Contain("                    outcome = default;"));
+        }
+
+        [Test]
+        public void Parse_RefusesAnEmptyBlockBetweenOthers()
+        {
+            var e = Assert.Throws<TemplateException>(() => Template.Parse("@block\n        a\n@block\n\n@block\n        b\n", "T.template"));
+            Assert.That(e.Message, Does.Contain("T.template(3): @block without lines"));
         }
 
         [Test]
@@ -194,6 +235,9 @@ namespace NOPE.Tools.Tests
         [TestCase("            $Task<Result<T, E>> asyncResult,", "only to an async-source extension method")]
         [TestCase("            this $Task<Result<T, E>> asyncResult, Func<T, TNew> other,", "one parameter per line")]
         [TestCase("            this $Task<Result<T, E>> asyncResult = default,", "one parameter per line")]
+        [TestCase("            this $Task<Result<T, E>>[] asyncResults,", "only to an async-source extension method")]
+        [TestCase("            this $Task<Result<T, E>>? asyncResult,", "only to an async-source extension method")]
+        [TestCase("            this $Task<Result<T, E>>.Awaiter awaiter,", "only to an async-source extension method")]
         public void FastPath_IsRefusedOnAnythingButAnAsyncSourceExtension(string receiver, string expected)
         {
             var lines = (string[])WithFastPath.Clone();
@@ -212,6 +256,10 @@ namespace NOPE.Tools.Tests
 
             lines = (string[])WithFastPath.Clone();
             lines[2] = "        public static async Result<TNew, E> Map<T, TNew, E>(";
+            Assert.That(Assert.Throws<TemplateException>(() => Parse(lines).Expand(0, Backend.UniTask)).Message, Does.Contain("must return $Task<T>"));
+
+            lines = (string[])WithFastPath.Clone();
+            lines[2] = "        public static async $Task<Result<TNew, E>>[] Map<T, TNew, E>(";
             Assert.That(Assert.Throws<TemplateException>(() => Parse(lines).Expand(0, Backend.UniTask)).Message, Does.Contain("must return $Task<T>"));
         }
 
@@ -362,6 +410,62 @@ namespace NOPE.Tools.Tests
             Assert.That(repository.Errors, Does.Contain("has 1 hand-written '#if NOPE_UNITASK', the list says 2"));
         }
 
+        [TestCase("# if NOPE_UNITASK\nclass H { }\n# endif\n", "Hand.cs(1): a hand-written '#if NOPE_UNITASK'")]
+        [TestCase("#if(NOPE_UNITASK)\nclass H { }\n#endif//x\n", "Hand.cs(1): a hand-written '#if (NOPE_UNITASK)'")]
+        [TestCase("#if!NOPE_AWAITABLE\nclass H { }\n#endif\n", "Hand.cs(1): a hand-written '#if !NOPE_AWAITABLE'")]
+        [TestCase("#if UNITY_5_3_OR_NEWER\n#elif(NOPE_UNITASK)\nclass H { }\n#endif\n", "Hand.cs(2): a hand-written '#if (NOPE_UNITASK)'")]
+        [TestCase("  #  if   NOPE_AWAITABLE // a comment\nclass H { }\n#endif\n", "Hand.cs(1): a hand-written '#if NOPE_AWAITABLE'")]
+        public void Check_RefusesAHandWrittenBackendIf_InEveryFormCSharpReads(string source, string expected)
+        {
+            using var repository = SampleRepository.Generated();
+            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/Hand.cs", source);
+
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain(expected));
+        }
+
+        [Test]
+        public void Check_NamesTheTemplateAMarkedFileNeeds_AndRefusesAMarkerOutsideCore()
+        {
+            using var repository = SampleRepository.Generated();
+            var marked = "#if NOPE_UNITASK " + RuntimeFile.Marker("Result/Other.template") + "\n#endif\n";
+            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/Other.cs", marked);
+            Directory.CreateDirectory(Path.Combine(repository.Root, "Packages", "Unity-NOPE", "Runtime", "Editor"));
+            repository.WriteFile("Packages/Unity-NOPE/Runtime/Editor/Outside.cs", marked);
+
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("Other.cs(1): a generated block in a file without a template: add Templates/Result/Other.template, or remove the marker"));
+            Assert.That(repository.Errors, Does.Contain("Outside.cs(1): a generated block outside Runtime/Core/, where no file has a template: remove the marker"));
+        }
+
+        [Test]
+        public void Check_ReportsAnUnreadableTemplateOnce_NotAgainOnTheBlocksOfItsFile()
+        {
+            using var repository = SampleRepository.Generated();
+            repository.WriteTemplate("@block\n@blok\n");
+
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("Sample.template(2): unknown directive '@blok'"));
+            Assert.That(repository.Errors, Does.Not.Contain("without a template"));
+            Assert.That(repository.Errors, Does.Not.Contain("no runtime file"));
+        }
+
+        [TestCase("        #endif", "an #endif without #if")]
+        [TestCase("#if X\n        int a;", "a marker inside another #if")]
+        [TestCase("#if NOPE_AWAITABLE\n        int a;\n#endif", "an #if that names a backend inside a generated block")]
+        public void Generate_WritesNothing_WhenTheTemplateBreaksTheLayout(string text, string expected)
+        {
+            using var repository = SampleRepository.Generated();
+            var before = repository.ReadRuntime();
+            repository.WriteTemplate(SampleRepository.TemplateText + text + "\n");
+
+            Assert.That(repository.Run(write: true), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("Templates/" + TemplatePath + ": what it generates for Packages/Unity-NOPE/Runtime/Core/Result/Sample.cs is not a valid layout"));
+            Assert.That(repository.Errors, Does.Contain(expected));
+            Assert.That(repository.ReadRuntime(), Is.EqualTo(before));
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+        }
+
         [Test]
         public void Check_RefusesAFileWithATemplateButNoGeneratedBlocks()
         {
@@ -482,6 +586,8 @@ namespace NOPE.Tools.Tests
             }
 
             public string Errors => _errors.ToString();
+
+            public string Root => _root;
 
             public string TemplateFile => Path.Combine(_root, "dotnet", "tools", "AsyncOverloads", "Templates", "Result", "Sample.template");
 

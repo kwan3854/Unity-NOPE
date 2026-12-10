@@ -135,7 +135,7 @@ Write a line in `@uniTask` / `@awaitable` only where the backends really differ,
 The Awaitable block gets the plain `async` method. An `Awaitable` has no allocation-free completed task to return, so it gets no fast path (#82).
 
 The tool refuses a `@fastpath` in each of these cases:
-- the method is not a `public static async $Task<T>` extension whose first parameter is `this $Task<…>`;
+- the method is not a `public static async $Task<T>` extension whose first parameter is `this $Task<…>` (the whole type: not `$Task<…>[]` or `$Task<…>?`);
 - the parameters are not one per line;
 - a parameter has a default value.
 
@@ -161,9 +161,11 @@ Each of these is a failure, with the file and the line:
 - **A template that cannot be read:**
   - an unknown directive or token;
   - an unclosed section, or nested sections;
-  - a misplaced `@fastpath`, `@comment` or `@entry`;
-  - text before the first `@block`.
-- **A hand-written `#if` that names a backend** (`NOPE_UNITASK`, `NOPE_AWAITABLE`) anywhere in `Packages/Unity-NOPE/Runtime`, outside a generated block.
+  - a misplaced `@fastpath`, `@comment` or `@entry`, or an empty `@comment`, `@entry` or `@block`;
+  - text before the first `@block`;
+  - `UniTask` or `Awaitable` written out on a line both backends share (write `$Task`, or use a section).
+- **A template whose output breaks the layout of its file**, such as an unbalanced `#if` or `#endif`, or an `#if` that names a backend inside a block. `generate` writes nothing then, and names the template.
+- **A hand-written `#if` that names a backend** (`NOPE_UNITASK`, `NOPE_AWAITABLE`) anywhere in `Packages/Unity-NOPE/Runtime`, outside a generated block. Directives are read as C# reads them: `# if`, `#if(…)`, `#if!…` and `#elif` count too.
   - Async overloads belong in a template.
   - The exceptions are listed, each with its reason, in `HandWritten.cs`.
   - An entry there that no longer matches the file fails too.

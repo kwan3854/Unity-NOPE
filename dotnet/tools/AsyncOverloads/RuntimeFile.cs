@@ -22,14 +22,22 @@ namespace NOPE.Tools.AsyncOverloads
 
         private static readonly Regex BackendSymbol = new Regex(@"\b(NOPE_UNITASK|NOPE_AWAITABLE)\b", RegexOptions.Compiled);
 
+        /// <summary>
+        /// A conditional directive as C# reads it (on a trimmed line): white space may follow the '#', and the keyword
+        /// ends where an identifier would, so '#if(A)', '#if!A' and '#endif// x' are directives too.
+        /// </summary>
+        private static readonly Regex Directive = new Regex(@"^#\s*(?<keyword>if|elif|endif)(?![A-Za-z0-9_])(?<rest>.*)$", RegexOptions.Compiled);
+
         /// <summary>The marker comment of the blocks generated from the template at <paramref name="templatePath"/> (relative to Templates/).</summary>
         public static string Marker(string templatePath) => MarkerPrefix + templatePath;
 
         /// <summary>
         /// Reads the generated blocks and the hand-written backend <c>#if</c>s of a file (text with LF line ends).
         /// <paramref name="templatePath"/> is the template the markers must name, or null for a file without a template.
+        /// <paramref name="expectedTemplatePath"/> is the template such a file would have (null outside Runtime/Core/),
+        /// and <paramref name="templateUnreadable"/> says that it exists but could not be read, which is reported on its own.
         /// </summary>
-        public static Layout Read(string text, string name, string templatePath)
+        public static Layout Read(string text, string name, string templatePath, string expectedTemplatePath = null, bool templateUnreadable = false)
         {
             var lines = text.Split('\n');
             var layout = new Layout(lines);
@@ -37,11 +45,13 @@ namespace NOPE.Tools.AsyncOverloads
             var blockStart = -1;
             for (var i = 0; i < lines.Length; i++)
             {
-                var line = lines[i].Trim();
-                if (IsDirective(line, "#if") || IsDirective(line, "#elif"))
+                var directive = Directive.Match(lines[i].Trim());
+                if (!directive.Success) continue;
+                var keyword = directive.Groups["keyword"].Value;
+                if (keyword != "endif")
                 {
-                    var isIf = IsDirective(line, "#if");
-                    var rest = line.Substring(isIf ? 3 : 5);
+                    var isIf = keyword == "if";
+                    var rest = directive.Groups["rest"].Value;
                     var comment = rest.IndexOf("//", StringComparison.Ordinal);
                     var condition = (comment < 0 ? rest : rest.Substring(0, comment)).Trim();
                     var trailing = comment < 0 ? string.Empty : rest.Substring(comment).Trim();
@@ -58,7 +68,16 @@ namespace NOPE.Tools.AsyncOverloads
                         }
                         else if (templatePath == null)
                         {
-                            layout.Problems.Add(At(name, i, "a generated block in a file without a template: add Templates/" + TemplatePathOf(name) + ", or remove the marker"));
+                            // A template that exists but could not be read is reported with its own line, not here.
+                            if (!templateUnreadable)
+                            {
+                                layout.Problems.Add(At(
+                                    name,
+                                    i,
+                                    expectedTemplatePath == null
+                                        ? "a generated block outside Runtime/Core/, where no file has a template: remove the marker"
+                                        : "a generated block in a file without a template: add Templates/" + expectedTemplatePath + ", or remove the marker"));
+                            }
                         }
                         else if (trailing.Substring(MarkerPrefix.Length) != templatePath)
                         {
@@ -74,10 +93,21 @@ namespace NOPE.Tools.AsyncOverloads
                         continue;
                     }
 
-                    if (!inGenerated && BackendSymbol.IsMatch(condition)) layout.HandWritten.Add(new HandWrittenIf(i + 1, condition));
+                    if (BackendSymbol.IsMatch(condition))
+                    {
+                        if (!inGenerated)
+                        {
+                            layout.HandWritten.Add(new HandWrittenIf(i + 1, condition));
+                        }
+                        else
+                        {
+                            layout.Problems.Add(At(name, i, "an #if that names a backend inside a generated block: the block's own #if selects the backend (use @uniTask / @awaitable in the template)"));
+                        }
+                    }
+
                     if (isIf) stack.Push(false);
                 }
-                else if (IsDirective(line, "#endif"))
+                else
                 {
                     if (stack.Count == 0)
                     {
@@ -165,11 +195,6 @@ namespace NOPE.Tools.AsyncOverloads
         public static string TemplatePathOf(string coreRelativePath)
         {
             return coreRelativePath.Substring(0, coreRelativePath.Length - ".cs".Length) + ".template";
-        }
-
-        private static bool IsDirective(string line, string directive)
-        {
-            return line.StartsWith(directive, StringComparison.Ordinal) && (line.Length == directive.Length || char.IsWhiteSpace(line[directive.Length]));
         }
 
         private static string At(string name, int index, string message) => name + "(" + (index + 1) + "): " + message;

@@ -50,7 +50,8 @@ namespace NOPE.Tools.AsyncOverloads
         {
             handWritten ??= HandWritten.Entries;
             var problems = new List<string>();
-            var templates = ReadTemplates(root, problems);
+            var unreadable = new HashSet<string>(StringComparer.Ordinal);
+            var templates = ReadTemplates(root, problems, unreadable);
             var runtime = Path.Combine(root, "Packages", "Unity-NOPE", "Runtime");
             var core = Path.Combine(runtime, "Core");
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -63,13 +64,14 @@ namespace NOPE.Tools.AsyncOverloads
                 var original = File.ReadAllText(file);
                 var text = original.Replace("\r\n", "\n", StringComparison.Ordinal);
                 string templatePath = null;
+                string candidate = null;
                 if (runtimePath.StartsWith("Core/", StringComparison.Ordinal))
                 {
-                    var candidate = RuntimeFile.TemplatePathOf(Relative(core, file));
+                    candidate = RuntimeFile.TemplatePathOf(Relative(core, file));
                     if (templates.ContainsKey(candidate)) templatePath = candidate;
                 }
 
-                var layout = RuntimeFile.Read(text, name, templatePath);
+                var layout = RuntimeFile.Read(text, name, templatePath, candidate, candidate != null && unreadable.Contains(candidate));
                 problems.AddRange(layout.Problems);
                 foreach (var hand in layout.HandWritten)
                 {
@@ -103,6 +105,17 @@ namespace NOPE.Tools.AsyncOverloads
                 }
 
                 if (generated == null || generated == text) continue;
+                var readBack = RuntimeFile.Read(generated, name, templatePath);
+                if (readBack.Problems.Count > 0 || readBack.Pairs.Count != layout.Pairs.Count)
+                {
+                    // The template's own text broke the layout (an unbalanced #if or #endif, a marker, a backend #if): blame
+                    // the template, and write nothing.
+                    var why = readBack.Problems.Count > 0 ? readBack.Problems[0] : readBack.Pairs.Count + " pair(s) instead of " + layout.Pairs.Count;
+                    problems.Add("dotnet/tools/AsyncOverloads/Templates/" + templatePath + ": what it generates for " + name + " is not a valid layout, so nothing was"
+                        + " written or compared. Check the template's #if and #endif lines. In the generated text: " + why);
+                    continue;
+                }
+
                 if (write)
                 {
                     var crlf = original.Contains("\r\n", StringComparison.Ordinal);
@@ -202,8 +215,11 @@ namespace NOPE.Tools.AsyncOverloads
             return 0;
         }
 
-        /// <summary>The templates, keyed by their path relative to Templates/ (with '/').</summary>
-        internal static SortedDictionary<string, Template> ReadTemplates(string root, List<string> problems)
+        /// <summary>
+        /// The templates, keyed by their path relative to Templates/ (with '/'). A template that cannot be read is a
+        /// problem, and its path goes into <paramref name="unreadable"/> when given.
+        /// </summary>
+        internal static SortedDictionary<string, Template> ReadTemplates(string root, List<string> problems, ISet<string> unreadable = null)
         {
             var directory = Path.Combine(root, "dotnet", "tools", "AsyncOverloads", "Templates");
             var templates = new SortedDictionary<string, Template>(StringComparer.Ordinal);
@@ -229,6 +245,7 @@ namespace NOPE.Tools.AsyncOverloads
                 catch (TemplateException e)
                 {
                     problems.Add(e.Message);
+                    unreadable?.Add(path);
                 }
             }
 
