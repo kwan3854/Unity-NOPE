@@ -1,11 +1,11 @@
 using System;
 using System.Runtime.CompilerServices;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Ensure.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Ensure.template
 using UnityEngine;
 #endif
 
@@ -35,7 +35,7 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Ensure.template
         /// <summary>
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
         /// Otherwise, returns the original Result.
@@ -123,7 +123,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Ensure.template
         /// <summary>
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
         /// Otherwise, returns the original Result.

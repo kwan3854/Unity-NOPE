@@ -1,0 +1,14 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.ToResult.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Converts an asynchronous Maybe ($Task&lt;Maybe&lt;T&gt;&gt;) to a Result.
+        /// It awaits the Maybe and then converts it to a Result.
+        /// </summary>
+        public static async $Task<Result<T, E>> ToResult<T, E>(
+            this $Task<Maybe<T>> asyncMaybe,
+            E error)
+        {
+            var maybe = await asyncMaybe;
+            return maybe.ToResult(error);
+        }

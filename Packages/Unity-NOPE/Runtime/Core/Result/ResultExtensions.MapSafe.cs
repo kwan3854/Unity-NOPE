@@ -1,10 +1,10 @@
 using System;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapSafe.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapSafe.template
 using UnityEngine;
 #endif
 
@@ -41,7 +41,7 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapSafe.template
         /// <summary>
         /// Maps the value of a successful Result into a new form.
         /// safely handling exceptions that may occur during the mapping process.
@@ -262,7 +262,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapSafe.template
         /// <summary>
         /// Maps the value of a successful Result into a new form.
         /// safely handling exceptions that may occur during the mapping process.

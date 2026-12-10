@@ -1,8 +1,8 @@
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.Combine.Async.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.Combine.Async.template
 using UnityEngine;
 #endif
 
@@ -10,7 +10,7 @@ namespace NOPE.Runtime.Core.Result
 {
     public readonly partial struct Result
     {
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.Combine.Async.template
         /// <summary>
         /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
         /// </summary>
@@ -218,9 +218,9 @@ namespace NOPE.Runtime.Core.Result
 
             return new Result<Unit, E>(Unit.Value, true, default);
         }
-#endif // NOPE_UNITASK
+#endif
 
-#if NOPE_AWAITABLE 
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.Combine.Async.template
         /// <summary>
         /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
         /// </summary>
@@ -428,6 +428,6 @@ namespace NOPE.Runtime.Core.Result
 
             return new Result<Unit, E>(Unit.Value, true, default);
         }
-#endif // NOPE_AWAITABLE
+#endif
     }
 }

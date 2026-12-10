@@ -1,0 +1,102 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeUtilExtensions.Execute.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Executes an action if the <see cref="Maybe{T}"/> has a value.
+        /// </summary>
+        /// <typeparam name="T">The type of the value.</typeparam>
+        /// <param name="maybe">The <see cref="Maybe{T}"/> instance.</param>
+        /// <param name="action$Async">The action to execute if the value is present.</param>
+        /// <returns>The original <see cref="Maybe{T}"/> instance.</returns>
+        public static async $Task<Maybe<T>> Execute<T>(
+            this Maybe<T> maybe,
+            Func<T, $Task> action$Async)
+        {
+            if (maybe._hasValue)
+                await action$Async(maybe._value);
+            return maybe;
+        }
+
+        /// <summary>
+        /// Executes an action if the <see cref="Maybe{T}"/> has no value.
+        /// </summary>
+        /// <typeparam name="T">The type of the value.</typeparam>
+        /// <param name="maybe">The <see cref="Maybe{T}"/> instance.</param>
+        /// <param name="action$Async">The action to execute if the value is not present.</param>
+        /// <returns>The original <see cref="Maybe{T}"/> instance.</returns>
+        public static async $Task<Maybe<T>> ExecuteNoValue<T>(
+            this Maybe<T> maybe,
+            Func<$Task> action$Async)
+        {
+            if (!maybe._hasValue)
+                await action$Async();
+            return maybe;
+        }
+
+        /// <summary>
+        /// Executes an action if the <see cref="Maybe{T}"/> has a value.
+        /// </summary>
+        /// <typeparam name="T">The type of the value.</typeparam>
+        /// <param name="asyncMaybe">The <see cref="Maybe{T}"/> instance.</param>
+        /// <param name="action">The action to execute if the value is present.</param>
+        /// <returns>The original <see cref="Maybe{T}"/> instance.</returns>
+        public static async $Task<Maybe<T>> Execute<T>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Action<T> action)
+        {
+            var m = await asyncMaybe;
+            if (m._hasValue)
+                action(m._value);
+            return m;
+        }
+
+        /// <summary>
+        /// Executes an action if the <see cref="Maybe{T}"/> has no value.
+        /// </summary>
+        /// <typeparam name="T">The type of the value.</typeparam>
+        /// <param name="asyncMaybe">The <see cref="Maybe{T}"/> instance.</param>
+        /// <param name="action">The action to execute if the value is not present.</param>
+        /// <returns>The original <see cref="Maybe{T}"/> instance.</returns>
+        public static async $Task<Maybe<T>> ExecuteNoValue<T>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Action action)
+        {
+            var m = await asyncMaybe;
+            if (!m._hasValue)
+                action();
+            return m;
+        }
+
+        /// <summary>
+        /// Executes an action if the <see cref="Maybe{T}"/> has a value.
+        /// </summary>
+        /// <typeparam name="T">The type of the value.</typeparam>
+        /// <param name="asyncMaybe">The <see cref="Maybe{T}"/> instance.</param>
+        /// <param name="action$Async">The action to execute if the value is present.</param>
+        /// <returns>The original <see cref="Maybe{T}"/> instance.</returns>
+        public static async $Task<Maybe<T>> Execute<T>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, $Task> action$Async)
+        {
+            var m = await asyncMaybe;
+            if (m._hasValue)
+                await action$Async(m._value);
+            return m;
+        }
+
+        /// <summary>
+        /// Executes an action if the <see cref="Maybe{T}"/> has no value.
+        /// </summary>
+        /// <typeparam name="T">The type of the value.</typeparam>
+        /// <param name="asyncMaybe">The <see cref="Maybe{T}"/> instance.</param>
+        /// <param name="action$Async">The action to execute if the value is not present.</param>
+        /// <returns>The original <see cref="Maybe{T}"/> instance.</returns>
+        public static async $Task<Maybe<T>> ExecuteNoValue<T>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<$Task> action$Async)
+        {
+            var m = await asyncMaybe;
+            if (!m._hasValue)
+                await action$Async();
+            return m;
+        }

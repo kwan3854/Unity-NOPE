@@ -1,0 +1,219 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/Result.Combine.Async.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
+        /// </summary>
+        public static async $Task<Result<T[], E>> CombineValues<T, E>(
+            params $Task<Result<T, E>>[] results)
+        {
+            var values = new T[results.Length];
+            for (int i = 0; i < results.Length; i++)
+            {
+@// Drift between the hand-written backends, kept byte for byte until #203.
+@uniTask
+                var r = await results[i];
+                if (!r.IsSuccess)
+                    return new Result<T[], E>(default, false, r._error);
+                values[i] = r._value;
+@end
+@awaitable
+                var rr = await results[i];
+                if (!rr.IsSuccess)
+                    return new Result<T[], E>(default, false, rr._error);
+                values[i] = rr._value;
+@end
+            }
+            return new Result<T[], E>(values, true, default);
+        }
+
+        /// <summary>
+        /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
+        /// </summary>
+        public static async $Task<Result<(T1, T2), E>> CombineValues<T1, T2, E>(
+            $Task<Result<T1, E>> r1,
+            $Task<Result<T2, E>> r2)
+        {
+            var rr1 = await r1;
+            if (!rr1.IsSuccess) return new Result<(T1, T2), E>(default, false, rr1._error);
+
+            var rr2 = await r2;
+            if (!rr2.IsSuccess) return new Result<(T1, T2), E>(default, false, rr2._error);
+
+            return new Result<(T1, T2), E>((rr1._value, rr2._value), true, default);
+        }
+
+        /// <summary>
+        /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
+        /// </summary>
+        public static async $Task<Result<(T1, T2, T3), E>> CombineValues<T1, T2, T3, E>(
+            $Task<Result<T1, E>> r1,
+            $Task<Result<T2, E>> r2,
+            $Task<Result<T3, E>> r3)
+        {
+            var rr1 = await r1;
+            if (!rr1.IsSuccess) return new Result<(T1, T2, T3), E>(default, false, rr1._error);
+
+            var rr2 = await r2;
+            if (!rr2.IsSuccess) return new Result<(T1, T2, T3), E>(default, false, rr2._error);
+
+            var rr3 = await r3;
+            if (!rr3.IsSuccess) return new Result<(T1, T2, T3), E>(default, false, rr3._error);
+
+            return new Result<(T1, T2, T3), E>((rr1._value, rr2._value, rr3._value), true, default);
+        }
+
+        /// <summary>
+        /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
+        /// </summary>
+        public static async $Task<Result<(T1, T2, T3, T4), E>> CombineValues<T1, T2, T3, T4, E>(
+            $Task<Result<T1, E>> r1,
+            $Task<Result<T2, E>> r2,
+            $Task<Result<T3, E>> r3,
+            $Task<Result<T4, E>> r4)
+        {
+            var rr1 = await r1;
+            if (!rr1.IsSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr1._error);
+
+            var rr2 = await r2;
+            if (!rr2.IsSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr2._error);
+
+            var rr3 = await r3;
+            if (!rr3.IsSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr3._error);
+
+            var rr4 = await r4;
+            if (!rr4.IsSuccess) return new Result<(T1, T2, T3, T4), E>(default, false, rr4._error);
+
+            return new Result<(T1, T2, T3, T4), E>((rr1._value, rr2._value, rr3._value, rr4._value), true, default);
+        }
+
+        /// <summary>
+        /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
+        /// </summary>
+        public static async $Task<Result<(T1, T2, T3, T4, T5), E>> CombineValues<T1, T2, T3, T4, T5, E>(
+            $Task<Result<T1, E>> r1,
+            $Task<Result<T2, E>> r2,
+            $Task<Result<T3, E>> r3,
+            $Task<Result<T4, E>> r4,
+            $Task<Result<T5, E>> r5)
+        {
+            var rr1 = await r1;
+            if (!rr1.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr1._error);
+
+            var rr2 = await r2;
+            if (!rr2.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr2._error);
+
+            var rr3 = await r3;
+            if (!rr3.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr3._error);
+
+            var rr4 = await r4;
+            if (!rr4.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr4._error);
+
+            var rr5 = await r5;
+            if (!rr5.IsSuccess) return new Result<(T1, T2, T3, T4, T5), E>(default, false, rr5._error);
+
+            return new Result<(T1, T2, T3, T4, T5), E>((rr1._value, rr2._value, rr3._value, rr4._value, rr5._value), true, default);
+        }
+
+        /// <summary>
+        /// Combines multiple Results into a single Unit Result. If any of the input Results are failures, the first failure is returned.
+        /// </summary>
+        public static async $Task<Result<Unit, E>> Combine<E>(
+            params $Task<Result<Unit, E>>[] results)
+        {
+            for (int i = 0; i < results.Length; i++)
+            {
+                var rr = await results[i];
+                if (!rr.IsSuccess)
+                    return new Result<Unit, E>(default, false, rr._error);
+            }
+            return new Result<Unit, E>(Unit.Value, true, default);
+        }
+
+        /// <summary>
+        /// Combines multiple Results into a single Unit Result. If any of the input Results are failures, the first failure is returned.
+        /// </summary>
+        public static async $Task<Result<Unit, E>> Combine<E, T1, T2>(
+            $Task<Result<T1, E>> r1,
+            $Task<Result<T2, E>> r2)
+        {
+            var rr1 = await r1;
+            if (!rr1.IsSuccess) return new Result<Unit, E>(default, false, rr1._error);
+
+            var rr2 = await r2;
+            if (!rr2.IsSuccess) return new Result<Unit, E>(default, false, rr2._error);
+
+            return new Result<Unit, E>(Unit.Value, true, default);
+        }
+
+        /// <summary>
+        /// Combines multiple Results into a single Unit Result. If any of the input Results are failures, the first failure is returned.
+        /// </summary>
+        public static async $Task<Result<Unit, E>> Combine<E, T1, T2, T3>(
+            $Task<Result<T1, E>> r1,
+            $Task<Result<T2, E>> r2,
+            $Task<Result<T3, E>> r3)
+        {
+            var rr1 = await r1;
+            if (!rr1.IsSuccess) return new Result<Unit, E>(default, false, rr1._error);
+
+            var rr2 = await r2;
+            if (!rr2.IsSuccess) return new Result<Unit, E>(default, false, rr2._error);
+
+            var rr3 = await r3;
+            if (!rr3.IsSuccess) return new Result<Unit, E>(default, false, rr3._error);
+
+            return new Result<Unit, E>(Unit.Value, true, default);
+        }
+
+        /// <summary>
+        /// Combines multiple Results into a single Unit Result. If any of the input Results are failures, the first failure is returned.
+        /// </summary>
+        public static async $Task<Result<Unit, E>> Combine<E, T1, T2, T3, T4>(
+            $Task<Result<T1, E>> r1,
+            $Task<Result<T2, E>> r2,
+            $Task<Result<T3, E>> r3,
+            $Task<Result<T4, E>> r4)
+        {
+            var rr1 = await r1;
+            if (!rr1.IsSuccess) return new Result<Unit, E>(default, false, rr1._error);
+
+            var rr2 = await r2;
+            if (!rr2.IsSuccess) return new Result<Unit, E>(default, false, rr2._error);
+
+            var rr3 = await r3;
+            if (!rr3.IsSuccess) return new Result<Unit, E>(default, false, rr3._error);
+
+            var rr4 = await r4;
+            if (!rr4.IsSuccess) return new Result<Unit, E>(default, false, rr4._error);
+
+            return new Result<Unit, E>(Unit.Value, true, default);
+        }
+
+        /// <summary>
+        /// Combines multiple Results into a single Unit Result. If any of the input Results are failures, the first failure is returned.
+        /// </summary>
+        public static async $Task<Result<Unit, E>> Combine<E, T1, T2, T3, T4, T5>(
+            $Task<Result<T1, E>> r1,
+            $Task<Result<T2, E>> r2,
+            $Task<Result<T3, E>> r3,
+            $Task<Result<T4, E>> r4,
+            $Task<Result<T5, E>> r5)
+        {
+            var rr1 = await r1;
+            if (!rr1.IsSuccess) return new Result<Unit, E>(default, false, rr1._error);
+
+            var rr2 = await r2;
+            if (!rr2.IsSuccess) return new Result<Unit, E>(default, false, rr2._error);
+
+            var rr3 = await r3;
+            if (!rr3.IsSuccess) return new Result<Unit, E>(default, false, rr3._error);
+
+            var rr4 = await r4;
+            if (!rr4.IsSuccess) return new Result<Unit, E>(default, false, rr4._error);
+
+            var rr5 = await r5;
+            if (!rr5.IsSuccess) return new Result<Unit, E>(default, false, rr5._error);
+
+            return new Result<Unit, E>(Unit.Value, true, default);
+        }

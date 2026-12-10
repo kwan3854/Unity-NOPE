@@ -1,0 +1,108 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapSafe.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        public static async $Task<Result<T, E>> TapSafe<T, E>(
+            this Result<T, E> result,
+            Func<T, $Task> asyncAction,
+            Func<Exception, E> errorHandler)
+        {
+            try
+            {
+                if (result.IsSuccess)
+                    await asyncAction(result._value);
+                return result;
+            }
+            catch (Exception e)
+            {
+                return new Result<T, E>(default, false, errorHandler(e));
+            }
+        }
+
+        public static async $Task<Result<T, E>> TapSafe<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Action<T> action,
+            Func<Exception, E> errorHandler)
+        {
+            var result = await asyncResult;
+            try
+            {
+                if (result.IsSuccess)
+                    action(result._value);
+                return result;
+            }
+            catch (Exception e)
+            {
+                return new Result<T, E>(default, false, errorHandler(e));
+            }
+        }
+
+        public static async $Task<Result<T, E>> TapSafe<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<T, $Task> asyncAction,
+            Func<Exception, E> errorHandler)
+        {
+            var result = await asyncResult;
+            try
+            {
+                if (result.IsSuccess)
+                    await asyncAction(result._value);
+                return result;
+            }
+            catch (Exception e)
+            {
+                return new Result<T, E>(default, false, errorHandler(e));
+            }
+        }
+
+        public static async $Task<Result<T, E>> TapSafe<T, E>(
+            this Result<T, E> result,
+            Func<$Task> asyncAction,
+            Func<Exception, E> errorHandler)
+        {
+            try
+            {
+                if (result.IsSuccess)
+                    await asyncAction();
+                return result;
+            }
+            catch (Exception e)
+            {
+                return new Result<T, E>(default, false, errorHandler(e));
+            }
+        }
+
+        public static async $Task<Result<T, E>> TapSafe<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Action action,
+            Func<Exception, E> errorHandler)
+        {
+            var result = await asyncResult;
+            try
+            {
+                if (result.IsSuccess)
+                    action();
+                return result;
+            }
+            catch (Exception e)
+            {
+                return new Result<T, E>(default, false, errorHandler(e));
+            }
+        }
+
+        public static async $Task<Result<T, E>> TapSafe<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<$Task> asyncAction,
+            Func<Exception, E> errorHandler)
+        {
+            var result = await asyncResult;
+            try
+            {
+                if (result.IsSuccess)
+                    await asyncAction();
+                return result;
+            }
+            catch (Exception e)
+            {
+                return new Result<T, E>(default, false, errorHandler(e));
+            }
+        }

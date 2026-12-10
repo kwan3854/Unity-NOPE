@@ -1,0 +1,125 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.SelectMany.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
+        /// </summary>
+        public static async $Task<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+            this Maybe<T> maybe,
+            Func<T, $Task<Maybe<TIntermediate>>> binder$Async,
+            Func<T, TIntermediate, TResult> resultSelector)
+        {
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
+
+            var intermediate = await binder$Async(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(resultSelector(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
+        }
+
+        /// <summary>
+        /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
+        /// </summary>
+        public static async $Task<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+            this Maybe<T> maybe,
+            Func<T, Maybe<TIntermediate>> binder,
+            Func<T, TIntermediate, $Task<TResult>> resultSelector$Async)
+        {
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
+
+            var intermediate = binder(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(await resultSelector$Async(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
+        }
+
+        /// <summary>
+        /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
+        /// </summary>
+        public static async $Task<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+            this Maybe<T> maybe,
+            Func<T, $Task<Maybe<TIntermediate>>> binder$Async,
+            Func<T, TIntermediate, $Task<TResult>> resultSelector$Async)
+        {
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
+
+            var intermediate = await binder$Async(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(await resultSelector$Async(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
+        }
+@block
+        /// <summary>
+        /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
+        /// </summary>
+        public static async $Task<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, Maybe<TIntermediate>> binder,
+            Func<T, TIntermediate, TResult> resultSelector)
+        {
+            var maybe = await asyncMaybe;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
+
+            var intermediate = binder(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(resultSelector(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
+        }
+
+        /// <summary>
+        /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
+        /// </summary>
+        public static async $Task<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, $Task<Maybe<TIntermediate>>> binder$Async,
+            Func<T, TIntermediate, TResult> resultSelector)
+        {
+            var maybe = await asyncMaybe;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
+
+            var intermediate = await binder$Async(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(resultSelector(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
+        }
+
+        /// <summary>
+        /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
+        /// </summary>
+        public static async $Task<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, Maybe<TIntermediate>> binder,
+            Func<T, TIntermediate, $Task<TResult>> resultSelector$Async)
+        {
+            var maybe = await asyncMaybe;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
+
+            var intermediate = binder(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(await resultSelector$Async(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
+        }
+
+        /// <summary>
+        /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
+        /// </summary>
+        public static async $Task<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, $Task<Maybe<TIntermediate>>> binder$Async,
+            Func<T, TIntermediate, $Task<TResult>> resultSelector$Async)
+        {
+            var maybe = await asyncMaybe;
+            if (!maybe._hasValue)
+                return default(Maybe<TResult>);
+
+            var intermediate = await binder$Async(maybe._value);
+            return intermediate._hasValue
+                ? Maybe<TResult>.From(await resultSelector$Async(maybe._value, intermediate._value))
+                : default(Maybe<TResult>);
+        }

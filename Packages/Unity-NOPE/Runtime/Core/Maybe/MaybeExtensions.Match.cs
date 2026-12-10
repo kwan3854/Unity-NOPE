@@ -1,10 +1,10 @@
 using System;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Match.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Match.template
 using UnityEngine;
 #endif
 
@@ -26,7 +26,7 @@ namespace NOPE.Runtime.Core.Maybe
                 : onNone();
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Match.template
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
@@ -166,9 +166,9 @@ namespace NOPE.Runtime.Core.Maybe
             else
                 return await onNoneAsync();
         }
-#endif // NOPE_UNITASK
+#endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Match.template
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
@@ -276,7 +276,7 @@ namespace NOPE.Runtime.Core.Maybe
             else
                 return await onNoneAsync();
         }
-#endif // NOPE_AWAITABLE
+#endif
 
     }
 }

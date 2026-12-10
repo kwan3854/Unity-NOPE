@@ -1,11 +1,11 @@
 using System;
 using System.Runtime.CompilerServices;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Where.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Where.template
 using UnityEngine;
 #endif
 
@@ -31,7 +31,7 @@ namespace NOPE.Runtime.Core.Maybe
             return predicate(maybe._value) ? maybe : default(Maybe<T>);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Where.template
         /// <summary>
         /// Returns this Maybe if the predicate is true; otherwise returns None.
         /// (If the Maybe is already None, it just remains None.)
@@ -77,9 +77,9 @@ namespace NOPE.Runtime.Core.Maybe
             bool valid = await predicateAsync(maybe._value);
             return valid ? maybe : default(Maybe<T>);
         }
-#endif // NOPE_UNITASK
+#endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Where.template
         /// <summary>
         /// Returns this Maybe if the predicate is true; otherwise returns None.
         /// (If the Maybe is already None, it just remains None.)
@@ -125,7 +125,7 @@ namespace NOPE.Runtime.Core.Maybe
             bool valid = await predicateAwaitable(maybe._value);
             return valid ? maybe : default(Maybe<T>);
         }
-#endif // NOPE_AWAITABLE
+#endif
 
     }
 }

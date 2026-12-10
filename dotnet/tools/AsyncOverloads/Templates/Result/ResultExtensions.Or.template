@@ -1,0 +1,42 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Or.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+@// Drift between the hand-written backends, kept byte for byte until #203.
+@uniTask
+        // --- UniTask --
+@end
+@awaitable
+        // --- Awaitable ---
+@end
+
+        /// <summary>
+        /// Returns the result if it is `Success`; otherwise returns the provided `fallbackResult`.
+        /// </summary>
+        public static async $Task<Result<T, E>> Or<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Result<T, E> fallbackResult)
+        {
+            var result = await asyncResult;
+            return result.Or(fallbackResult);
+        }
+
+        /// <summary>
+        /// Returns the result if it is `Success`; otherwise returns the provided `fallbackResult`.
+        /// </summary>
+        public static async $Task<Result<T, E>> Or<T, E>(
+            this Result<T, E> result,
+            $Task<Result<T, E>> asyncFallbackResult)
+        {
+            return result.IsSuccess ? result : await asyncFallbackResult;
+        }
+
+        /// <summary>
+        /// Returns the result if it is `Success`; otherwise returns the provided `fallbackResult`.
+        /// </summary>
+        public static async $Task<Result<T, E>> Or<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            $Task<Result<T, E>> asyncFallbackResult)
+        {
+            var result = await asyncResult;
+            return result.IsSuccess ? result : await asyncFallbackResult;
+        }

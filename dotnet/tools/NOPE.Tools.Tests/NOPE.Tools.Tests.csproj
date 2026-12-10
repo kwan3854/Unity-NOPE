@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../ApiCoverage/ApiCoverage.csproj" />
+    <ProjectReference Include="../AsyncOverloads/AsyncOverloads.csproj" />
     <ProjectReference Include="../BehaviorMutants/BehaviorMutants.csproj" />
     <ProjectReference Include="../FlavorTwins/FlavorTwins.csproj" />
     <ProjectReference Include="../Measure/Measure.csproj" />

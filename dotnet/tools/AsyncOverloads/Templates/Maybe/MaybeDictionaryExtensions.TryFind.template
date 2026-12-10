@@ -1,0 +1,23 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeDictionaryExtensions.TryFind.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Tries to find a value in the dictionary by the specified key.
+        /// </summary>
+        /// <typeparam name="TKey">The type of the keys in the dictionary.</typeparam>
+        /// <typeparam name="TValue">The type of the values in the dictionary.</typeparam>
+        /// <param name="asyncDict">The dictionary to search.</param>
+        /// <param name="key">The key to locate in the dictionary.</param>
+        /// <returns>A <see cref="Maybe{T}"/> containing the value if found; otherwise, <see cref="Maybe{T}.None"/>.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the dictionary is null.</exception>
+        public static async $Task<Maybe<TValue>> TryFind<TKey, TValue>(
+            this $Task<IDictionary<TKey, TValue>> asyncDict,
+            TKey key)
+        {
+            var dict = await asyncDict;
+            if (dict == null)
+                throw new ArgumentNullException(nameof(asyncDict), "The awaited dictionary was null.");
+            return dict.TryGetValue(key, out var value)
+                ? Maybe<TValue>.From(value)
+                : default(Maybe<TValue>);
+        }

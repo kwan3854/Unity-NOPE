@@ -1,10 +1,10 @@
 using System;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template
 using UnityEngine;
 #endif
 
@@ -33,7 +33,7 @@ namespace NOPE.Runtime.Core.Maybe
                 : default(Maybe<TResult>);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
@@ -84,9 +84,9 @@ namespace NOPE.Runtime.Core.Maybe
                 ? Maybe<TResult>.From(await resultSelectorAsync(maybe._value, intermediate._value))
                 : default(Maybe<TResult>);
         }
-#endif // NOPE_UNITASK
+#endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
@@ -137,12 +137,12 @@ namespace NOPE.Runtime.Core.Maybe
                 ? Maybe<TResult>.From(await resultSelectorAwaitable(maybe._value, intermediate._value))
                 : default(Maybe<TResult>);
         }
-#endif // NOPE_AWAITABLE
+#endif
 
         // ========================
         // 2) this UniTask<Maybe<T>>
         // ========================
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
@@ -214,9 +214,9 @@ namespace NOPE.Runtime.Core.Maybe
                 ? Maybe<TResult>.From(await resultSelectorAsync(maybe._value, intermediate._value))
                 : default(Maybe<TResult>);
         }
-#endif // NOPE_UNITASK
+#endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
@@ -288,7 +288,7 @@ namespace NOPE.Runtime.Core.Maybe
                 ? Maybe<TResult>.From(await resultSelectorAwaitable(maybe._value, intermediate._value))
                 : default(Maybe<TResult>);
         }
-#endif // NOPE_AWAITABLE
+#endif
 
     }
 }

@@ -1,11 +1,11 @@
 using System;
 using System.Runtime.CompilerServices;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
 using UnityEngine;
 #endif
 
@@ -30,7 +30,7 @@ namespace NOPE.Runtime.Core.Result
             return new Result<TNew, E>(default, false, error);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
         /// <summary>Maps the value of a successful Result into a new form.</summary>
         public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
@@ -122,7 +122,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
         /// <summary>Maps the value of a successful Result into a new form.</summary>
         public static async Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,

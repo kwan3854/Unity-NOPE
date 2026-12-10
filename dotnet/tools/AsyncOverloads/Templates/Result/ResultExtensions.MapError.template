@@ -1,0 +1,50 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.MapError.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
+        /// </summary>
+        public static async $Task<Result<T, E2>> MapError<T, E1, E2>(
+            this Result<T, E1> result,
+            Func<E1, $Task<E2>> errorSelector$Async)
+        {
+            if (!result.IsSuccess)
+            {
+                var newErr = await errorSelector$Async(result._error);
+                return new Result<T, E2>(default, false, newErr);
+            }
+            return new Result<T, E2>(result._value, true, default);
+        }
+
+        /// <summary>
+        /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
+        /// </summary>
+@fastpath
+        public static async $Task<Result<T, E2>> MapError<T, E1, E2>(
+            this $Task<Result<T, E1>> asyncResult,
+            Func<E1, E2> errorSelector)
+        {
+            var r = await asyncResult;
+            if (!r.IsSuccess)
+            {
+                var newErr = errorSelector(r._error);
+                return new Result<T, E2>(default, false, newErr);
+            }
+            return new Result<T, E2>(r._value, true, default);
+        }
+
+        /// <summary>
+        /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
+        /// </summary>
+        public static async $Task<Result<T, E2>> MapError<T, E1, E2>(
+            this $Task<Result<T, E1>> asyncResult,
+            Func<E1, $Task<E2>> errorSelector$Async)
+        {
+            var r = await asyncResult;
+            if (!r.IsSuccess)
+            {
+                var newErr = await errorSelector$Async(r._error);
+                return new Result<T, E2>(default, false, newErr);
+            }
+            return new Result<T, E2>(r._value, true, default);
+        }

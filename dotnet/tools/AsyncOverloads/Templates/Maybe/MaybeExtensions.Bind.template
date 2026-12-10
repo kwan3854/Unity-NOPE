@@ -1,0 +1,46 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.Bind.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        // ------------------- $Task-based Async Methods (BIND) -------------------
+
+        /// <summary>
+        /// Converts the inner value into another Maybe if present; otherwise returns None.
+        /// (similar to Bind/flatMap)
+        /// </summary>
+        public static async $Task<Maybe<TNew>> Bind<T, TNew>(
+            this Maybe<T> maybe,
+            Func<T, $Task<Maybe<TNew>>> asyncBinder)
+        {
+            if (!maybe._hasValue)
+                return default(Maybe<TNew>);
+
+            return await asyncBinder(maybe._value);
+        }
+
+        /// <summary>
+        /// Converts the inner value into another Maybe if present; otherwise returns None.
+        /// (similar to Bind/flatMap)
+        /// </summary>
+@fastpath
+        public static async $Task<Maybe<TNew>> Bind<T, TNew>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, Maybe<TNew>> binder)
+        {
+            var maybe = await asyncMaybe;
+            return maybe._hasValue ? binder(maybe._value) : default(Maybe<TNew>);
+        }
+
+        /// <summary>
+        /// Converts the inner value into another Maybe if present; otherwise returns None.
+        /// (similar to Bind/flatMap)
+        /// </summary>
+        public static async $Task<Maybe<TNew>> Bind<T, TNew>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, $Task<Maybe<TNew>>> asyncBinder)
+        {
+            var maybe = await asyncMaybe;
+            if (!maybe._hasValue)
+                return default(Maybe<TNew>);
+
+            return await asyncBinder(maybe._value);
+        }
