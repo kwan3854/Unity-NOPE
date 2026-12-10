@@ -12,7 +12,8 @@ namespace NOPE.Tools.AsyncOverloads
     /// hand-written synchronous code; README.md describes the templates. Run in the repository:
     ///
     ///   check      exit code 1 when a generated block differs from its template, a file and its template no longer
-    ///              match, or a backend #if is hand-written outside HandWritten; nothing is written
+    ///              match, a backend #if is hand-written outside HandWritten, a hand-written twin is not its UniTask
+    ///              file with the backend names swapped, or a file holds a merge conflict marker; nothing is written
     ///   generate   rewrites the generated blocks from the templates (and reports the same problems)
     ///   list       every generated overload: file, backend, signature, shape, fast path
     /// </summary>
@@ -79,9 +80,16 @@ namespace NOPE.Tools.AsyncOverloads
                     handWrittenFound[key] = handWrittenFound.TryGetValue(key, out var count) ? count + 1 : 1;
                     if (!handWritten.Any(e => e.Path == runtimePath && e.Condition == hand.Condition))
                     {
-                        problems.Add(name + "(" + hand.Line + "): a hand-written '#if " + hand.Condition + "'. Async overloads are generated: add them to the template"
+                        problems.Add(name + "(" + hand.Line + "): a hand-written '#" + hand.Keyword + " " + hand.Condition + "'. Async overloads are generated: add them to the template"
                             + " of their operation (dotnet/tools/AsyncOverloads/README.md). Code that cannot be generated is listed, with its reason, in dotnet/tools/AsyncOverloads/HandWritten.cs.");
                     }
+                }
+
+                var conflict = RuntimeFile.ConflictMarkers(layout);
+                if (conflict.Outside >= 0)
+                {
+                    problems.Add(name + "(" + (conflict.Outside + 1) + "): a merge conflict marker in hand-written lines: resolve it in this file (`generate` keeps hand-written"
+                        + " lines as they are). A conflict in a generated block is resolved in its template, then `generate` (CONTRIBUTING.md, \"Merge conflicts\").");
                 }
 
                 if (templatePath == null) continue;
@@ -123,6 +131,12 @@ namespace NOPE.Tools.AsyncOverloads
                     output.WriteLine("generated " + name);
                     written++;
                 }
+                else if (conflict.InBlock >= 0)
+                {
+                    // generate rewrites the block, conflict and all: say so instead of showing the first differing line.
+                    problems.Add(name + "(" + (conflict.InBlock + 1) + "): a merge conflict marker in a generated block. Resolve the conflict in Templates/" + templatePath
+                        + " only, then run `generate`: it rewrites the block. Never merge a generated block by hand (CONTRIBUTING.md, \"Merge conflicts\").");
+                }
                 else
                 {
                     problems.Add(Difference(name, templatePath, text, generated));
@@ -147,6 +161,8 @@ namespace NOPE.Tools.AsyncOverloads
                         + entry.Condition + "', the list says " + entry.Count + ". Update or remove the entry.");
                 }
             }
+
+            CheckTwins(runtime, handWritten, problems);
 
             foreach (var problem in problems) error.WriteLine(problem);
             if (problems.Count > 0)
@@ -276,11 +292,40 @@ namespace NOPE.Tools.AsyncOverloads
             var wanted = i < e.Length ? e[i] : null;
             var whitespace = found != null && wanted != null && found.Trim() == wanted.Trim() ? " (the lines differ in whitespace only)" : string.Empty;
             return name + "(" + (i + 1) + "): differs from what Templates/" + templatePath + " generates: the template changed without `generate`,"
-                + " or the block was edited by hand. Change the template, then run `generate`." + whitespace
+                + " the block was edited by hand, or a pair of blocks was moved (pairs are matched by position: move the @block in the template instead)."
+                + " Change the template, then run `generate`." + whitespace
                 + "\n    file:      " + Shown(found) + "\n    generated: " + Shown(wanted);
         }
 
-        private static string Shown(string line)
+        /// <summary>Compares each hand-written twin (<see cref="HandWritten.Entry.TwinOf"/>) with its UniTask file.</summary>
+        private static void CheckTwins(string runtime, IReadOnlyList<HandWritten.Entry> handWritten, List<string> problems)
+        {
+            foreach (var twin in handWritten.Where(e => e.TwinOf != null))
+            {
+                var source = handWritten.FirstOrDefault(e => e.Path == twin.TwinOf);
+                if (source == null)
+                {
+                    problems.Add("dotnet/tools/AsyncOverloads/HandWritten.cs: " + twin.Path + " is the twin of " + twin.TwinOf + ", which has no entry.");
+                    continue;
+                }
+
+                var twinFile = Path.Combine(runtime, twin.Path);
+                var sourceFile = Path.Combine(runtime, source.Path);
+
+                // A missing file is reported by its entry's count.
+                if (!File.Exists(twinFile) || !File.Exists(sourceFile)) continue;
+                var problem = Twin.Compare(
+                    "Packages/Unity-NOPE/Runtime/" + twin.Path,
+                    File.ReadAllText(twinFile).Replace("\r\n", "\n", StringComparison.Ordinal),
+                    "Packages/Unity-NOPE/Runtime/" + source.Path,
+                    File.ReadAllText(sourceFile).Replace("\r\n", "\n", StringComparison.Ordinal),
+                    source.Condition,
+                    twin.Condition);
+                if (problem != null) problems.Add(problem);
+            }
+        }
+
+        internal static string Shown(string line)
         {
             if (line == null) return "(end of file)";
             return line.Trim().Length == 0 ? "(blank line)" : line.Trim();

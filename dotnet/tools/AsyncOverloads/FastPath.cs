@@ -62,6 +62,13 @@ namespace NOPE.Tools.AsyncOverloads
                 throw Refused(template, node, "it must be followed by a method whose signature spans several lines (one parameter per line) and whose body opens with '{' on a line of its own");
             }
 
+            var constraint = signature.Find(l => l.TrimStart().StartsWith("where ", StringComparison.Ordinal));
+            if (constraint != null)
+            {
+                throw Refused(template, node, "a type constraint is not supported with @fastpath: the entry, the core and the #else signature would each need it,"
+                    + " and FastPath.cs does not copy it yet; found '" + constraint.Trim() + "'");
+            }
+
             var header = Header.Match(signature[0]);
             if (!header.Success)
             {

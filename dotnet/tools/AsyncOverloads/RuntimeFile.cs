@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -20,7 +21,14 @@ namespace NOPE.Tools.AsyncOverloads
         /// <summary>A comment that names the tool: a marker, or a damaged one.</summary>
         private const string ToolName = "dotnet/tools/AsyncOverloads";
 
-        private static readonly Regex BackendSymbol = new Regex(@"\b(NOPE_UNITASK|NOPE_AWAITABLE)\b", RegexOptions.Compiled);
+        /// <summary>A symbol of a backend's condition (<see cref="Backend.AllSymbols"/>).</summary>
+        private static readonly Regex BackendSymbol = new Regex(@"\b(" + string.Join("|", Backend.AllSymbols.Select(Regex.Escape)) + @")\b", RegexOptions.Compiled);
+
+        /// <summary>A '#define' or '#undef' and the symbol it names.</summary>
+        private static readonly Regex Definition = new Regex(@"^#\s*(?<keyword>define|undef)(?![A-Za-z0-9_])\s*(?<symbol>[A-Za-z0-9_]*)", RegexOptions.Compiled);
+
+        /// <summary>A line git writes into a file with a merge conflict (at column 0).</summary>
+        private static readonly Regex ConflictMarker = new Regex(@"^(<{7}|\|{7}|>{7})( |$)|^={7}$", RegexOptions.Compiled);
 
         /// <summary>
         /// A conditional directive as C# reads it (on a trimmed line): white space may follow the '#', and the keyword
@@ -45,6 +53,14 @@ namespace NOPE.Tools.AsyncOverloads
             var blockStart = -1;
             for (var i = 0; i < lines.Length; i++)
             {
+                var definition = Definition.Match(lines[i].Trim());
+                if (definition.Success && Backend.AllSymbols.Contains(definition.Groups["symbol"].Value))
+                {
+                    layout.Problems.Add(At(name, i, "a '#" + definition.Groups["keyword"].Value + " " + definition.Groups["symbol"].Value
+                        + "': the backends are selected by the asmdef and the project's defines, never by a runtime file"));
+                    continue;
+                }
+
                 var directive = Directive.Match(lines[i].Trim());
                 if (!directive.Success) continue;
                 var keyword = directive.Groups["keyword"].Value;
@@ -97,7 +113,7 @@ namespace NOPE.Tools.AsyncOverloads
                     {
                         if (!inGenerated)
                         {
-                            layout.HandWritten.Add(new HandWrittenIf(i + 1, condition));
+                            layout.HandWritten.Add(new HandWrittenIf(i + 1, keyword, condition));
                         }
                         else
                         {
@@ -191,6 +207,26 @@ namespace NOPE.Tools.AsyncOverloads
             return output.ToString();
         }
 
+        /// <summary>
+        /// The first merge conflict marker (a line git writes at column 0: '&lt;&lt;&lt;&lt;&lt;&lt;&lt; ', '|||||||', '=======',
+        /// '&gt;&gt;&gt;&gt;&gt;&gt;&gt; ') inside a generated block, and the first one outside: -1 for none. When the
+        /// layout could not be read, every marker counts as outside.
+        /// </summary>
+        public static (int InBlock, int Outside) ConflictMarkers(Layout layout)
+        {
+            var inBlock = -1;
+            var outside = -1;
+            for (var i = 0; i < layout.Lines.Length; i++)
+            {
+                if (!ConflictMarker.IsMatch(layout.Lines[i])) continue;
+                var isInBlock = layout.Problems.Count == 0 && layout.Blocks.Any(b => b.Start < i && i < b.End);
+                if (isInBlock && inBlock < 0) inBlock = i;
+                if (!isInBlock && outside < 0) outside = i;
+            }
+
+            return (inBlock, outside);
+        }
+
         /// <summary>The template of a runtime file: its path relative to Runtime/Core/, with .template for .cs.</summary>
         public static string TemplatePathOf(string coreRelativePath)
         {
@@ -216,13 +252,17 @@ namespace NOPE.Tools.AsyncOverloads
         /// <summary>A hand-written <c>#if</c> or <c>#elif</c> whose condition names a backend.</summary>
         internal readonly struct HandWrittenIf
         {
-            public HandWrittenIf(int line, string condition)
+            public HandWrittenIf(int line, string keyword, string condition)
             {
                 Line = line;
+                Keyword = keyword;
                 Condition = condition;
             }
 
             public int Line { get; }
+
+            /// <summary>'if' or 'elif'.</summary>
+            public string Keyword { get; }
 
             public string Condition { get; }
         }

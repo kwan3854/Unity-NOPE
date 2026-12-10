@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using NOPE.Tools.ApiCoverage;
 using NOPE.Tools.AsyncOverloads;
@@ -180,6 +181,9 @@ namespace NOPE.Tools.Tests
         [TestCase("        public static async UniTask<int> F(", "'UniTask' on a line both backends share")]
         [TestCase("        /// <summary>Awaits the Awaitable.</summary>", "'Awaitable' on a line both backends share")]
         [TestCase("        Func<T, Cysharp.Threading.Tasks.UniTask> f;", "'UniTask' on a line both backends share")]
+        [TestCase("        if (task.Status == UniTaskStatus.Succeeded) { }", "'UniTaskStatus' on a line both backends share")]
+        [TestCase("        var source = new UniTaskCompletionSource<int>();", "'UniTaskCompletionSource' on a line both backends share")]
+        [TestCase("        var source = new AwaitableCompletionSource<int>();", "'AwaitableCompletionSource' on a line both backends share")]
         [TestCase("", "@block without lines")]
         public void Parse_RefusesWithTheLine(string body, string expected)
         {
@@ -248,6 +252,16 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
+        public void FastPath_RefusesATypeConstraint_AndSaysSo()
+        {
+            var lines = new List<string>(WithFastPath);
+            lines.Insert(5, "            where T : class");
+
+            var e = Assert.Throws<TemplateException>(() => Parse(lines.ToArray()).Expand(0, Backend.UniTask));
+            Assert.That(e.Message, Does.Contain("a type constraint is not supported with @fastpath").And.Contain("found 'where T : class'"));
+        }
+
+        [Test]
         public void FastPath_IsRefusedOnAMethodThatIsNotAsyncOrDoesNotReturnTheTask()
         {
             var lines = (string[])WithFastPath.Clone();
@@ -285,7 +299,8 @@ namespace NOPE.Tools.Tests
             repository.WriteRuntime(repository.ReadRuntime().Replace("return default;", "return default; // edited", StringComparison.Ordinal));
 
             Assert.That(repository.Run(write: false), Is.EqualTo(1));
-            Assert.That(repository.Errors, Does.Contain("Sample.cs(23): differs from what Templates/" + TemplatePath + " generates: the template changed without `generate`, or the block was edited by hand."));
+            Assert.That(repository.Errors, Does.Contain("Sample.cs(23): differs from what Templates/" + TemplatePath + " generates: the template changed without `generate`,"
+                + " the block was edited by hand, or a pair of blocks was moved (pairs are matched by position: move the @block in the template instead)."));
             Assert.That(repository.Errors, Does.Contain("file:      return default; // edited\n    generated: return default;"));
         }
 
@@ -396,7 +411,7 @@ namespace NOPE.Tools.Tests
 
             Assert.That(repository.Run(write: false), Is.EqualTo(1));
             Assert.That(repository.Errors, Does.Contain("Hand.cs(1): a hand-written '#if NOPE_WEBREQUEST_SUPPORT && NOPE_AWAITABLE'"));
-            Assert.That(repository.Errors, Does.Contain("Hand.cs(5): a hand-written '#if NOPE_UNITASK'"));
+            Assert.That(repository.Errors, Does.Contain("Hand.cs(5): a hand-written '#elif NOPE_UNITASK'"));
 
             var listed = new[]
             {
@@ -413,7 +428,7 @@ namespace NOPE.Tools.Tests
         [TestCase("# if NOPE_UNITASK\nclass H { }\n# endif\n", "Hand.cs(1): a hand-written '#if NOPE_UNITASK'")]
         [TestCase("#if(NOPE_UNITASK)\nclass H { }\n#endif//x\n", "Hand.cs(1): a hand-written '#if (NOPE_UNITASK)'")]
         [TestCase("#if!NOPE_AWAITABLE\nclass H { }\n#endif\n", "Hand.cs(1): a hand-written '#if !NOPE_AWAITABLE'")]
-        [TestCase("#if UNITY_5_3_OR_NEWER\n#elif(NOPE_UNITASK)\nclass H { }\n#endif\n", "Hand.cs(2): a hand-written '#if (NOPE_UNITASK)'")]
+        [TestCase("#if UNITY_5_3_OR_NEWER\n#elif(NOPE_UNITASK)\nclass H { }\n#endif\n", "Hand.cs(2): a hand-written '#elif (NOPE_UNITASK)'")]
         [TestCase("  #  if   NOPE_AWAITABLE // a comment\nclass H { }\n#endif\n", "Hand.cs(1): a hand-written '#if NOPE_AWAITABLE'")]
         public void Check_RefusesAHandWrittenBackendIf_InEveryFormCSharpReads(string source, string expected)
         {
@@ -422,6 +437,133 @@ namespace NOPE.Tools.Tests
 
             Assert.That(repository.Run(write: false), Is.EqualTo(1));
             Assert.That(repository.Errors, Does.Contain(expected));
+        }
+
+        [Test]
+        public void Check_RefusesEverySymbolOfTheBackendConditions_InAHandWrittenIf_ADefine_OrAnUndef()
+        {
+            // The refused symbols are read from Backend.cs, so a symbol #104 adds there (NOPE_UNITASK_INSTALLED) is refused too.
+            using var repository = SampleRepository.Generated();
+            Assert.That(Backend.AllSymbols, Is.SupersetOf(new[] { "NOPE_UNITASK", "NOPE_AWAITABLE" }));
+            foreach (var backend in Backend.All)
+            {
+                foreach (var symbol in Backend.SymbolsOf(backend.Condition))
+                {
+                    foreach (var source in new[] { "#if X || " + symbol + "\n#endif\n", "#define " + symbol + "\n", "#undef " + symbol + "\n" })
+                    {
+                        repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/Hand.cs", source);
+
+                        Assert.That(repository.Run(write: false), Is.EqualTo(1), source);
+                        Assert.That(repository.Errors, Does.Contain("Hand.cs(1): a ").And.Contain(symbol), source);
+                    }
+                }
+            }
+
+            Assert.That(repository.Errors, Does.Contain("Hand.cs(1): a '#undef NOPE_AWAITABLE': the backends are selected by the asmdef and the project's defines, never by a runtime file"));
+            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/Hand.cs", "#define NOPE_UNITASK_X\n#if NOPE_UNITASK_X\n#endif\n");
+            Assert.That(repository.Run(write: false), Is.EqualTo(0), repository.Errors);
+        }
+
+        [Test]
+        public void Backend_ReadsTheSymbolsOfItsCondition_AndPutsACompoundOneInParenthesesAfterAModule()
+        {
+            var guarded = new Backend("UniTask", "!NOPE_DISABLE_UNITASK && (NOPE_UNITASK || (NOPE_UNITASK_INSTALLED && !NOPE_AWAITABLE))", "Cysharp.Threading.Tasks", "UniTask", "Async");
+
+            Assert.That(guarded.Symbols, Is.EqualTo(new[] { "NOPE_DISABLE_UNITASK", "NOPE_UNITASK", "NOPE_UNITASK_INSTALLED", "NOPE_AWAITABLE" }));
+            Assert.That(guarded.Within("NOPE_WEBREQUEST_SUPPORT"), Is.EqualTo("NOPE_WEBREQUEST_SUPPORT && (" + guarded.Condition + ")"));
+            Assert.That(Backend.UniTask.Within("NOPE_WEBREQUEST_SUPPORT"), Is.EqualTo("NOPE_WEBREQUEST_SUPPORT && " + Backend.UniTask.Condition));
+            Assert.That(Backend.AllSymbols, Is.EquivalentTo(new HashSet<string>(Backend.SymbolsOf(Backend.UniTask.Condition + " " + Backend.Awaitable.Condition))));
+        }
+
+        [Test]
+        public void Check_FailsOnAHandWrittenFile_WhoseBackendConditionWasNotChangedWithBackendCs()
+        {
+            // #104 changes Backend.UniTask's condition. The entries of HandWritten.cs are built from it, so the web-request
+            // adapter, which still opens with the old condition, fails check until it is changed too.
+            using var repository = SampleRepository.Generated();
+            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/Adapter.UniTask.cs", "#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK\nclass A { }\n#endif\n");
+            var guarded = new Backend("UniTask", "!NOPE_DISABLE_UNITASK && NOPE_UNITASK", "Cysharp.Threading.Tasks", "UniTask", "Async");
+
+            Assert.That(repository.Run(write: false, new[] { HandWritten.Entry.For("Core/Result/Adapter.UniTask.cs", Backend.UniTask, "NOPE_WEBREQUEST_SUPPORT", 1, "test") }), Is.EqualTo(0), repository.Errors);
+            Assert.That(repository.Run(write: false, new[] { HandWritten.Entry.For("Core/Result/Adapter.UniTask.cs", guarded, "NOPE_WEBREQUEST_SUPPORT", 1, "test") }), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("Adapter.UniTask.cs(1): a hand-written '#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK'"));
+            Assert.That(repository.Errors, Does.Contain("has 0 hand-written '#if NOPE_WEBREQUEST_SUPPORT && (!NOPE_DISABLE_UNITASK && NOPE_UNITASK)', the list says 1"));
+        }
+
+        [Test]
+        public void Check_ComparesAHandWrittenTwin_WithItsUniTaskFile_TheBackendNamesSwapped()
+        {
+            using var repository = SampleRepository.Generated();
+            const string uniTask = "#if M && NOPE_UNITASK\nusing System;\nusing Cysharp.Threading.Tasks;\nusing NOPE.Runtime;\n\nclass A\n{\n    public static async UniTask<int> GetUniTask() => await F();\n}\n#endif\n";
+            const string awaitable = "#if M && NOPE_AWAITABLE\nusing System;\nusing NOPE.Runtime;\nusing UnityEngine;\n\nclass A\n{\n    public static async Awaitable<int> GetAwaitable() => await F();\n}\n#endif\n";
+            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/A.UniTask.cs", uniTask);
+            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/A.Awaitable.cs", awaitable.Replace("\n", "\r\n", StringComparison.Ordinal));
+            var entries = new[]
+            {
+                new HandWritten.Entry("Core/Result/A.UniTask.cs", "M && NOPE_UNITASK", 1, "test"),
+                new HandWritten.Entry("Core/Result/A.Awaitable.cs", "M && NOPE_AWAITABLE", 1, "test", twinOf: "Core/Result/A.UniTask.cs"),
+            };
+
+            // The using of the task type's namespace sorts to another line in each file; that does not count.
+            Assert.That(repository.Run(write: false, entries), Is.EqualTo(0), repository.Errors);
+
+            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/A.Awaitable.cs", awaitable.Replace("await F()", "await G()", StringComparison.Ordinal));
+            Assert.That(repository.Run(write: false, entries), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain(
+                "Packages/Unity-NOPE/Runtime/Core/Result/A.Awaitable.cs(8): differs from Packages/Unity-NOPE/Runtime/Core/Result/A.UniTask.cs with the backend names swapped."));
+            Assert.That(repository.Errors, Does.Contain(
+                "file:      public static async Awaitable<int> GetAwaitable() => await G();\n    expected:  public static async Awaitable<int> GetAwaitable() => await F();"));
+
+            Assert.That(repository.Run(write: true, entries), Is.EqualTo(1), "generate reports it too");
+
+            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/A.Awaitable.cs", awaitable);
+            entries[1] = new HandWritten.Entry("Core/Result/A.Awaitable.cs", "M && NOPE_AWAITABLE", 1, "test", twinOf: "Core/Result/Gone.cs");
+            Assert.That(repository.Run(write: false, entries), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("HandWritten.cs: Core/Result/A.Awaitable.cs is the twin of Core/Result/Gone.cs, which has no entry."));
+        }
+
+        [Test]
+        public void Check_PointsAConflictInAGeneratedBlockToTheTemplate_AndGenerateResolvesIt()
+        {
+            using var repository = SampleRepository.Generated();
+            var generated = repository.ReadRuntime();
+            var first = generated.IndexOf("        /// <summary>Maps.</summary>\n", StringComparison.Ordinal);
+            var conflicted = generated.Substring(0, first)
+                + "<<<<<<< HEAD\n        /// <summary>Maps.</summary>\n=======\n        /// <summary>Maps, theirs.</summary>\n>>>>>>> other\n"
+                + generated.Substring(first + "        /// <summary>Maps.</summary>\n".Length);
+            repository.WriteRuntime(conflicted);
+
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("Sample.cs(18): a merge conflict marker in a generated block. Resolve the conflict in Templates/" + TemplatePath
+                + " only, then run `generate`: it rewrites the block. Never merge a generated block by hand"));
+            Assert.That(repository.Errors, Does.Not.Contain("differs from"));
+
+            Assert.That(repository.Run(write: true), Is.EqualTo(0), repository.Errors);
+            Assert.That(repository.ReadRuntime(), Is.EqualTo(generated));
+            Assert.That(repository.Run(write: false), Is.EqualTo(0), repository.Errors);
+        }
+
+        [Test]
+        public void Check_ReportsAConflictInHandWrittenLines_WhichGenerateKeeps()
+        {
+            using var repository = SampleRepository.Generated();
+            var conflicted = repository.ReadRuntime().Replace(
+                "        public static int Sync() => 0;\n",
+                "<<<<<<< HEAD\n        public static int Sync() => 0;\n||||||| base\n=======\n        public static int Sync() => 1;\n>>>>>>> other\n",
+                StringComparison.Ordinal);
+            repository.WriteRuntime(conflicted);
+
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("Sample.cs(15): a merge conflict marker in hand-written lines: resolve it in this file"));
+            Assert.That(repository.Run(write: true), Is.EqualTo(1));
+            Assert.That(repository.ReadRuntime(), Is.EqualTo(conflicted));
+
+            // A conflict in a block before it does not hide it: generate resolves the block and still reports the other.
+            var both = conflicted.Replace("        /// <summary>Maps.</summary>\n", "<<<<<<< HEAD\n=======\n        /// <summary>Maps.</summary>\n>>>>>>> other\n", StringComparison.Ordinal);
+            repository.WriteRuntime(both);
+            Assert.That(repository.Run(write: true), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("Sample.cs(15): a merge conflict marker in hand-written lines"));
+            Assert.That(repository.ReadRuntime(), Is.EqualTo(conflicted));
         }
 
         [Test]
@@ -508,6 +650,8 @@ namespace NOPE.Tools.Tests
 
             Assert.That(problems, Is.Empty);
             Assert.That(constant.Success, Is.True, "FastPathOverloads in ReceiverStateTests.cs");
+            Assert.That(source, Does.Contain("foreach (var type in typeof(ResultExtensions).Assembly.GetTypes())"),
+                "the contract test counts the cores of every class of NOPE.Runtime, as this count takes the @fastpath lines of every template");
             Assert.That(count, Is.EqualTo(int.Parse(constant.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)), "@fastpath lines in the templates");
         }
 
@@ -531,6 +675,24 @@ namespace NOPE.Tools.Tests
             Assert.That(BuildRegions.Conditions[Backend.UniTask.Condition], Is.EqualTo(BuildRegions.UniTask));
             Assert.That(BuildRegions.Conditions[Backend.Awaitable.Condition], Is.EqualTo(BuildRegions.Awaitable));
             Assert.That(Backend.FastPathCondition, Is.EqualTo(BuildRegions.SyncFastPath));
+
+            // The hand-written conditions are built from Backend.cs and are BuildRegions keys of their backend's region; and
+            // every BuildRegions key that names a backend symbol is one of those conditions, so none is left behind (#104).
+            var region = new Dictionary<Backend, string> { [Backend.UniTask] = BuildRegions.UniTask, [Backend.Awaitable] = BuildRegions.Awaitable };
+            var known = new HashSet<string> { Backend.UniTask.Condition, Backend.Awaitable.Condition };
+            foreach (var entry in HandWritten.Entries)
+            {
+                Assert.That(entry.Backend, Is.Not.Null, entry.Path + ": build the condition with HandWritten.Entry.For");
+                Assert.That(BuildRegions.Conditions.TryGetValue(entry.Condition, out var actual), Is.True, entry.Path + ": BuildRegions.Conditions has no '" + entry.Condition + "'");
+                Assert.That(actual, Is.EqualTo(region[entry.Backend]), entry.Path);
+                known.Add(entry.Condition);
+            }
+
+            foreach (var key in BuildRegions.Conditions.Keys)
+            {
+                if (!Backend.SymbolsOf(key).Any(Backend.AllSymbols.Contains)) continue;
+                Assert.That(known, Does.Contain(key), "BuildRegions.Conditions names a backend in '" + key + "', which is neither a Backend condition nor a HandWritten one");
+            }
         }
 
         [Test]

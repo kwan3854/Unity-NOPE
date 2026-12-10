@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace NOPE.Tools.AsyncOverloads
@@ -13,8 +14,13 @@ namespace NOPE.Tools.AsyncOverloads
     {
         private static readonly Regex Token = new Regex(@"\$(?<name>[A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
 
-        /// <summary>A backend's task type written out: on a line both backends share, it would reach the other backend's block.</summary>
-        private static readonly Regex BackendName = new Regex(@"(?<![\w$])(UniTask|Awaitable)\b", RegexOptions.Compiled);
+        /// <summary>
+        /// A name that starts with a backend's task type (<c>UniTask</c>, <c>UniTaskStatus</c>, <c>AwaitableCompletionSource</c>):
+        /// on a line both backends share, it would reach the other backend's block.
+        /// </summary>
+        private static readonly Regex BackendName = new Regex(
+            @"(?<![\w$])(" + string.Join("|", Backend.All.Select(b => Regex.Escape(b.TaskType))) + @")\w*",
+            RegexOptions.Compiled);
 
         private readonly List<List<Node>> _blocks;
 
@@ -167,7 +173,7 @@ namespace NOPE.Tools.AsyncOverloads
                     throw new TemplateException(
                         name,
                         number,
-                        "'" + backendName.Value + "' on a line both backends share: write $Task, or put the line in @uniTask / @awaitable");
+                        "'" + backendName.Value + "' on a line both backends share: it names one backend. Write $Task for the task type, or put the line in @uniTask / @awaitable");
                 }
 
                 block.Add(new Node(NodeKind.Text, line, number, only));
