@@ -1,0 +1,22 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeAliveExtensions.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Awaits an async Maybe and returns it if it has a live value (in Unity, not a destroyed
+        /// <c>UnityEngine.Object</c>); otherwise returns <see cref="Maybe{T}.None"/>.
+        /// Faults and <see cref="System.OperationCanceledException"/> propagate unchanged.
+        /// </summary>
+        /// <remarks>
+        /// This method does not switch threads: it checks liveness on whichever thread completes
+        /// <paramref name="asyncMaybe"/>. When holding a <c>UnityEngine.Object</c>, ensure the
+        /// source completes on the Unity main thread (or switch back to the main thread before calling
+        /// <c>WhereAlive</c>), because Unity's <c>== null</c> check throws
+        /// <see cref="System.InvalidOperationException"/> off the main thread in the Unity Editor
+        /// (seen on 6000.0 and 6000.3) for destroyed non-script objects such as <c>GameObject</c>
+        /// or <c>Transform</c>.
+        /// </remarks>
+        public static async $Task<Maybe<T>> WhereAlive<T>(this $Task<Maybe<T>> asyncMaybe)
+        {
+            var maybe = await asyncMaybe;
+            return maybe.WhereAlive();
+        }

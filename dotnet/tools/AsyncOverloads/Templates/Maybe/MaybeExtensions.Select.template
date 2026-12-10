@@ -1,0 +1,32 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.Select.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// For LINQ comprehension: same as Map().
+        /// </summary>
+        public static async $Task<Maybe<TResult>> Select<T, TResult>(
+            this Maybe<T> maybe,
+            Func<T, $Task<TResult>> selector$Async)
+        {
+            return await maybe.Map(selector$Async);
+        }
+
+        /// <summary>
+        /// For LINQ comprehension: same as Map().
+        /// </summary>
+        public static async $Task<Maybe<TResult>> Select<T, TResult>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, TResult> selector)
+        {
+            return await asyncMaybe.Map(selector);
+        }
+
+        /// <summary>
+        /// For LINQ comprehension: same as Map().
+        /// </summary>
+        public static async $Task<Maybe<TResult>> Select<T, TResult>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, $Task<TResult>> selector$Async)
+        {
+            return await asyncMaybe.Map(selector$Async);
+        }

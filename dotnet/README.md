@@ -43,6 +43,7 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `tests/NOPE.Analyzers.Tests`, `.Roslyn43`, `.Roslyn56` | The analyzer tests. The same sources and the same analyzer DLL on Roslyn 3.8.0 (the API the analyzer is built against), 4.3.1 (the compiler of Unity 2022.3 and 6000.0) and 5.6.0 (Unity 7); net9.0 |
 | `tests/test-floors.json` | Minimum number of passed tests per test project and target framework (see below) |
 | `tools/FlavorTwins` | Writes the Awaitable twin of a UniTask test source and checks that the two have not drifted apart (`dotnet run -c Release --project tools/FlavorTwins -- check`) |
+| `tools/AsyncOverloads` | Writes the `NOPE_UNITASK` and `NOPE_AWAITABLE` blocks of `Packages/Unity-NOPE/Runtime` from one template per file (`tools/AsyncOverloads/Templates`), with #82's fast path where a template asks for it (#101). `generate` writes them, `check` fails on a stale or hand-edited block (a step of the build job), `list` prints every overload with its shape (see its README and CONTRIBUTING.md, "Adding or changing an async overload") |
 | `benchmarks/NOPE.Benchmarks` | BenchmarkDotNet seed scenarios (see its README) |
 | `benchmarks/Regression` | The regression suite of #97: the scenario catalogue compiled once per variant (the last release from its tag, and the working tree), checksum and exact-allocation gates, mixed (B-4) and isolated timing; workflow *Benchmark regression* (see its README) |
 

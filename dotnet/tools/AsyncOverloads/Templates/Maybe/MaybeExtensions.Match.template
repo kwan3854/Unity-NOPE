@@ -1,0 +1,111 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.Match.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Converts a Maybe to a single value by providing two functions:
+        /// one for when there is a value, and one for when there is not.
+        /// </summary>
+        public static async $Task<TResult> Match<T, TResult>(
+            this Maybe<T> maybe,
+            Func<T, TResult> onValue,
+            Func<$Task<TResult>> onNoneAsync)
+        {
+            if (maybe._hasValue)
+                return onValue(maybe._value);
+            else
+                return await onNoneAsync();
+        }
+
+        /// <summary>
+        /// Converts a Maybe to a single value by providing two functions:
+        /// one for when there is a value, and one for when there is not.
+        /// </summary>
+        public static async $Task<TResult> Match<T, TResult>(
+            this Maybe<T> maybe,
+            Func<T, $Task<TResult>> onValueAsync,
+            Func<TResult> onNone)
+        {
+            if (maybe._hasValue)
+                return await onValueAsync(maybe._value);
+            else
+                return onNone();
+        }
+
+        /// <summary>
+        /// Converts a Maybe to a single value by providing two functions:
+        /// one for when there is a value, and one for when there is not.
+        /// </summary>
+        public static async $Task<TResult> Match<T, TResult>(
+            this Maybe<T> maybe,
+            Func<T, $Task<TResult>> onValueAsync,
+            Func<$Task<TResult>> onNoneAsync)
+        {
+            if (maybe._hasValue)
+                return await onValueAsync(maybe._value);
+            else
+                return await onNoneAsync();
+        }
+
+        /// <summary>
+        /// Converts a Maybe to a single value by providing two functions:
+        /// one for when there is a value, and one for when there is not.
+        /// </summary>
+@fastpath
+        public static async $Task<TResult> Match<T, TResult>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, TResult> onValue,
+            Func<TResult> onNone)
+        {
+            var maybe = await asyncMaybe;
+            return maybe._hasValue
+                ? onValue(maybe._value)
+                : onNone();
+        }
+
+        /// <summary>
+        /// Converts a Maybe to a single value by providing two functions:
+        /// one for when there is a value, and one for when there is not.
+        /// </summary>
+        public static async $Task<TResult> Match<T, TResult>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, TResult> onValue,
+            Func<$Task<TResult>> onNoneAsync)
+        {
+            var maybe = await asyncMaybe;
+            if (maybe._hasValue)
+                return onValue(maybe._value);
+            else
+                return await onNoneAsync();
+        }
+
+        /// <summary>
+        /// Converts a Maybe to a single value by providing two functions:
+        /// one for when there is a value, and one for when there is not.
+        /// </summary>
+        public static async $Task<TResult> Match<T, TResult>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, $Task<TResult>> onValueAsync,
+            Func<TResult> onNone)
+        {
+            var maybe = await asyncMaybe;
+            if (maybe._hasValue)
+                return await onValueAsync(maybe._value);
+            else
+                return onNone();
+        }
+
+        /// <summary>
+        /// Converts a Maybe to a single value by providing two functions:
+        /// one for when there is a value, and one for when there is not.
+        /// </summary>
+        public static async $Task<TResult> Match<T, TResult>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, $Task<TResult>> onValueAsync,
+            Func<$Task<TResult>> onNoneAsync)
+        {
+            var maybe = await asyncMaybe;
+            if (maybe._hasValue)
+                return await onValueAsync(maybe._value);
+            else
+                return await onNoneAsync();
+        }

@@ -1,0 +1,86 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Tap.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Executes the given action if the Result is successful, then returns the original Result as-is.
+        /// (side-effect only)
+        /// </summary>
+        public static async $Task<Result<T, E>> Tap<T, E>(
+            this Result<T, E> result,
+            Func<T, $Task> asyncAction)
+        {
+            if (result.IsSuccess)
+                await asyncAction(result._value);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result is successful, then returns the original Result as-is.
+        /// (side-effect only)
+        /// </summary>
+@fastpath
+        public static async $Task<Result<T, E>> Tap<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Action<T> action)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+                action(result._value);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result is successful, then returns the original Result as-is.
+        /// (side-effect only)
+        /// </summary>
+        public static async $Task<Result<T, E>> Tap<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<T, $Task> asyncAction)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+                await asyncAction(result._value);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result is successful, then returns the original Result as-is.
+        /// (side-effect only)
+        /// </summary>
+        public static async $Task<Result<T, E>> Tap<T, E>(
+            this Result<T, E> result,
+            Func<$Task> asyncAction)
+        {
+            if (result.IsSuccess)
+                await asyncAction();
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result is successful, then returns the original Result as-is.
+        /// (side-effect only)
+        /// </summary>
+@fastpath
+        public static async $Task<Result<T, E>> Tap<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Action action)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+                action();
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result is successful, then returns the original Result as-is.
+        /// (side-effect only)
+        /// </summary>
+        public static async $Task<Result<T, E>> Tap<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<$Task> asyncAction)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+                await asyncAction();
+            return result;
+        }

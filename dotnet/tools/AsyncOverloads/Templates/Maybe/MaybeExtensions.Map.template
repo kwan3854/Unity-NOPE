@@ -1,0 +1,50 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.Map.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        // ------------------- $Task-based Async Methods (MAP) -------------------
+
+        /// <summary>
+        /// Projects the inner value to a new form if present; otherwise returns None.
+        /// </summary>
+        public static async $Task<Maybe<TNew>> Map<T, TNew>(
+            this Maybe<T> maybe,
+            Func<T, $Task<TNew>> asyncSelector)
+        {
+            if (!maybe._hasValue)
+                return default(Maybe<TNew>);
+@// Drift between the hand-written backends, kept byte for byte until #203.
+@awaitable
+
+@end
+            var newValue = await asyncSelector(maybe._value);
+            return Maybe<TNew>.From(newValue);
+        }
+
+        /// <summary>
+        /// Projects the inner value to a new form if present; otherwise returns None.
+        /// </summary>
+@fastpath
+        public static async $Task<Maybe<TNew>> Map<T, TNew>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, TNew> selector)
+        {
+            var maybe = await asyncMaybe;
+            return maybe._hasValue
+                ? Maybe<TNew>.From(selector(maybe._value))
+                : default(Maybe<TNew>);
+        }
+
+        /// <summary>
+        /// Projects the inner value to a new form if present; otherwise returns None.
+        /// </summary>
+        public static async $Task<Maybe<TNew>> Map<T, TNew>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, $Task<TNew>> asyncSelector)
+        {
+            var maybe = await asyncMaybe;
+            if (!maybe._hasValue)
+                return default(Maybe<TNew>);
+
+            var newValue = await asyncSelector(maybe._value);
+            return Maybe<TNew>.From(newValue);
+        }

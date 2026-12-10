@@ -1,11 +1,11 @@
 using System.Runtime.CompilerServices;
 using NOPE.Runtime.Core.Maybe;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template
 using UnityEngine;
 #endif
 
@@ -133,7 +133,7 @@ namespace NOPE.Runtime.UnityKit
         }
 #endif
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template
         /// <summary>
         /// Awaits an async Maybe and returns it if it has a live value (in Unity, not a destroyed
         /// <c>UnityEngine.Object</c>); otherwise returns <see cref="Maybe{T}.None"/>.
@@ -155,7 +155,7 @@ namespace NOPE.Runtime.UnityKit
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template
         /// <summary>
         /// Awaits an async Maybe and returns it if it has a live value (in Unity, not a destroyed
         /// <c>UnityEngine.Object</c>); otherwise returns <see cref="Maybe{T}.None"/>.

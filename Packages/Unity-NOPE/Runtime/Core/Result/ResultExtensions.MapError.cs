@@ -1,11 +1,11 @@
 using System;
 using System.Runtime.CompilerServices;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapError.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapError.template
 using UnityEngine;
 #endif
 
@@ -30,7 +30,7 @@ namespace NOPE.Runtime.Core.Result
             return new Result<T, E2>(result._value, true, default);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapError.template
         /// <summary>
         /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
         /// </summary>
@@ -107,9 +107,9 @@ namespace NOPE.Runtime.Core.Result
             }
             return new Result<T, E2>(r._value, true, default);
         }
-#endif // NOPE_UNITASK
+#endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapError.template
         /// <summary>
         /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
         /// </summary>
@@ -156,6 +156,6 @@ namespace NOPE.Runtime.Core.Result
             }
             return new Result<T, E2>(r._value, true, default);
         }
-#endif // NOPE_AWAITABLE
+#endif
     }
 }

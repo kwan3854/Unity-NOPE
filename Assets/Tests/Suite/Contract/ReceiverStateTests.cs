@@ -69,17 +69,19 @@ namespace NOPE.Tests.Suite.Contract
 
 #if NOPE_UNITASK || NOPE_AWAITABLE
         /// <summary>
-        /// The private ...Core methods of ResultExtensions and MaybeExtensions whose receiver is a task of the given type
-        /// (UniTask&lt;&gt; or Awaitable&lt;&gt;). Where the fast path is compiled, each overload that has one is a
-        /// non-async entry and a core that holds the async method as it was before #82; elsewhere the overload is that
-        /// async method and has no core.
+        /// The private ...Core methods whose receiver is a task of the given type (UniTask&lt;&gt; or Awaitable&lt;&gt;), in
+        /// every static class of NOPE.Runtime: the generator counts @fastpath in every template, whatever class its file
+        /// declares (MaybeWhereExtensions, MaybeUtilExtensions...), and a tool test keeps FastPathOverloads equal to that
+        /// count. Where the fast path is compiled, each overload that has one is a non-async entry and a core that holds
+        /// the async method as it was before #82; elsewhere the overload is that async method and has no core.
         /// </summary>
         private static int CoresWithReceiver(Type openTaskType)
         {
             var count = 0;
-            foreach (var type in new[] { typeof(ResultExtensions), typeof(MaybeExtensions) })
+            foreach (var type in typeof(ResultExtensions).Assembly.GetTypes())
             {
-                foreach (var method in type.GetMethods(BindingFlags.NonPublic | BindingFlags.Static))
+                if (!type.IsAbstract || !type.IsSealed) continue; // static classes only
+                foreach (var method in type.GetMethods(BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly))
                 {
                     if (!method.Name.EndsWith("Core", StringComparison.Ordinal)) continue;
                     var parameters = method.GetParameters();
@@ -202,7 +204,10 @@ namespace NOPE.Tests.Suite.Contract
             Expect.Equal(probe.Outcome, Outcome<T>.Faulted(thrown), overload);
         }
 
-        /// <summary>The overloads with a fast path: those of the two ReceiverStates_UniTask tests above.</summary>
+        /// <summary>
+        /// The overloads with a fast path: those of the two ReceiverStates_UniTask tests above, and the @fastpath lines of
+        /// dotnet/tools/AsyncOverloads/Templates (a tool test compares the two).
+        /// </summary>
         private const int FastPathOverloads = 19;
 
         /// <summary>

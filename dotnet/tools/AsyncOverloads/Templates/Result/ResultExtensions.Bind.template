@@ -1,0 +1,61 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Bind.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Flat-maps (binds) the value of a successful Result into another Result.
+        /// </summary>
+        public static async $Task<Result<TNew, E>> Bind<TOriginal, TNew, E>(
+            this Result<TOriginal, E> result,
+            Func<TOriginal, $Task<Result<TNew, E>>> asyncBinder)
+        {
+            return result.IsSuccess
+                ? await asyncBinder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
+        }
+
+        /// <summary>
+        /// Flat-maps (binds) the value of a successful Result into another Result.
+        /// </summary>
+@fastpath
+        public static async $Task<Result<TNew, E>> Bind<TOriginal, TNew, E>(
+            this $Task<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, Result<TNew, E>> binder)
+        {
+            var result = await asyncResult;
+            return result.IsSuccess
+                ? binder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
+        }
+
+        /// <summary>
+        /// Flat-maps (binds) the value of a successful Result into another Result.
+        /// </summary>
+@fastpath
+@comment
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs. A binder's
+            // task that is still pending is returned as it is: the caller awaits it, where the async method would await
+            // it and pass on what it gives. One that has completed is read here, as that await would read it.
+@end
+@entry
+                    var result = asyncResult.GetAwaiter().GetResult();
+                    if (!result.IsSuccess)
+                    {
+                        outcome = new Result<TNew, E>(default, false, result._error);
+                    }
+                    else
+                    {
+                        var bound = asyncBinder(result._value);
+                        if (bound.Status == UniTaskStatus.Pending) return bound;
+                        outcome = bound.GetAwaiter().GetResult();
+                    }
+
+@end
+        public static async $Task<Result<TNew, E>> Bind<TOriginal, TNew, E>(
+            this $Task<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, $Task<Result<TNew, E>>> asyncBinder)
+        {
+            var result = await asyncResult;
+            return result.IsSuccess
+                ? await asyncBinder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
+        }

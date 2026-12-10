@@ -1,0 +1,111 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeEnumerableExtensions.Choose.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Filters a sequence of <see cref="Maybe{T}"/> values, projects each value into a new form, and returns only those that have a value.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the source sequence.</typeparam>
+        /// <typeparam name="TResult">The type of the value returned by the selector.</typeparam>
+        /// <param name="source">The sequence of <see cref="Maybe{T}"/> values.</param>
+        /// <param name="selector$Async">A transform function to apply to each value.</param>
+        /// <returns>An <see cref="IEnumerable{TResult}"/> containing the transformed values that are present.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the source sequence or selector is null.</exception>
+        public static async $Task<IEnumerable<TResult>> Choose<T, TResult>(
+            this IEnumerable<Maybe<T>> source,
+            Func<T, $Task<TResult>> selector$Async)
+        {
+            if (source == null)
+                throw new ArgumentNullException(nameof(source));
+            if (selector$Async == null)
+                throw new ArgumentNullException(nameof(selector$Async));
+
+            var results = new List<TResult>();
+            foreach (var maybe in source)
+            {
+                if (maybe._hasValue)
+                {
+                    var transformed = await selector$Async(maybe._value);
+                    results.Add(transformed);
+                }
+            }
+            return results;
+        }
+@block
+        /// <summary>
+        /// Filters a sequence of <see cref="Maybe{T}"/> values and returns only those that have a value.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the sequence.</typeparam>
+        /// <param name="asyncSource">The sequence of <see cref="Maybe{T}"/> values.</param>
+        /// <returns>An <see cref="IEnumerable{T}"/> containing the values that are present.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the source sequence is null.</exception>
+        public static async $Task<IEnumerable<T>> Choose<T>(
+            this $Task<IEnumerable<Maybe<T>>> asyncSource)
+        {
+            var source = await asyncSource;
+            if (source == null)
+                throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
+
+            var results = new List<T>();
+            foreach (var maybe in source)
+                if (maybe._hasValue)
+                    results.Add(maybe._value);
+
+            return results;
+        }
+
+        /// <summary>
+        /// Filters a sequence of <see cref="Maybe{T}"/> values, projects each value into a new form, and returns only those that have a value.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the source sequence.</typeparam>
+        /// <typeparam name="TResult">The type of the value returned by the selector.</typeparam>
+        /// <param name="asyncSource">The sequence of <see cref="Maybe{T}"/> values.</param>
+        /// <param name="selector">A transform function to apply to each value.</param>
+        /// <returns>An <see cref="IEnumerable{TResult}"/> containing the transformed values that are present.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the source sequence or selector is null.</exception>
+        public static async $Task<IEnumerable<TResult>> Choose<T, TResult>(
+            this $Task<IEnumerable<Maybe<T>>> asyncSource,
+            Func<T, TResult> selector)
+        {
+            var source = await asyncSource;
+            if (source == null)
+                throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
+            if (selector == null)
+                throw new ArgumentNullException(nameof(selector));
+
+            var results = new List<TResult>();
+            foreach (var maybe in source)
+                if (maybe._hasValue)
+                    results.Add(selector(maybe._value));
+            return results;
+        }
+
+        /// <summary>
+        /// Filters a sequence of <see cref="Maybe{T}"/> values, projects each value into a new form, and returns only those that have a value.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the source sequence.</typeparam>
+        /// <typeparam name="TResult">The type of the value returned by the selector.</typeparam>
+        /// <param name="asyncSource">The sequence of <see cref="Maybe{T}"/> values.</param>
+        /// <param name="selector$Async">A transform function to apply to each value.</param>
+        /// <returns>An <see cref="IEnumerable{TResult}"/> containing the transformed values that are present.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the source sequence or selector is null.</exception>
+        public static async $Task<IEnumerable<TResult>> Choose<T, TResult>(
+            this $Task<IEnumerable<Maybe<T>>> asyncSource,
+            Func<T, $Task<TResult>> selector$Async)
+        {
+            var source = await asyncSource;
+            if (source == null)
+                throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
+            if (selector$Async == null)
+                throw new ArgumentNullException(nameof(selector$Async));
+
+            var results = new List<TResult>();
+            foreach (var maybe in source)
+            {
+                if (maybe._hasValue)
+                {
+                    var transformed = await selector$Async(maybe._value);
+                    results.Add(transformed);
+                }
+            }
+            return results;
+        }

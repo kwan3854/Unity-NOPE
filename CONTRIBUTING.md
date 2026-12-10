@@ -6,6 +6,7 @@ NOPE (`com.kwanjoong.nope`) is a Unity package that provides `Result<T, E>` and 
 - [Branches and pull requests](#branches-and-pull-requests)
 - [Backward compatibility and breaking changes](#backward-compatibility-and-breaking-changes)
 - [Coding standards](#coding-standards)
+- [Adding or changing an async overload](#adding-or-changing-an-async-overload)
 - [Running the checks locally](#running-the-checks-locally)
 - [CHANGELOG](#changelog)
 - [Versioning and releases](#versioning-and-releases)
@@ -61,12 +62,205 @@ Breaking changes are **never implemented first**. The process:
 ## Coding standards
 
 - **Language level: C# 9**, the level Unity 2022.3 / 6000.x compile with. The `dotnet/` build enforces it (`LangVersion 9.0`), so newer syntax fails CI.
-- The runtime must compile **without UnityEngine** unless `NOPE_AWAITABLE` is defined. Put `using UnityEngine;` and any Unity API inside `#if NOPE_AWAITABLE`. UniTask code goes inside `#if NOPE_UNITASK`.
+- The runtime must compile **without UnityEngine** unless `NOPE_AWAITABLE` is defined. Put `using UnityEngine;` and any Unity API inside `#if NOPE_AWAITABLE`. UniTask code goes inside `#if NOPE_UNITASK`. The `NOPE_UNITASK` and `NOPE_AWAITABLE` blocks of `Packages/Unity-NOPE/Runtime` are generated from one template (next section); do not write them by hand.
 - Formatting and style come from [`.editorconfig`](.editorconfig) (Allman braces, 4 spaces, LF, no trailing whitespace, no unused usings). `dotnet format --verify-no-changes` enforces it in CI.
 - Analyzers: .NET analyzers (`AnalysisMode` *Recommended*) run with **warnings as errors** on the runtime. Fix the finding; if a rule really doesn't fit, turn it down in `dotnet/build/NOPE.Runtime.globalconfig` with a written reason, in the same PR.
 - Any new file or folder under `Packages/Unity-NOPE/` needs its Unity `.meta` file, with a fresh GUID, committed. Unity ignores assets without one in an immutable (registry) package.
 - The analyzers the package ships (`Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll`) are built from `dotnet/src/NOPE.Analyzers`, and the DLL is committed. After any change to those sources, run `python3 .github/scripts/check_analyzer_binary.py --write` and commit the DLL in the same PR: CI rebuilds it on Linux and Windows and fails when the bytes differ. The same check fails on any other binary in the package, and on any other `.meta` that imports a plugin or carries the `RoslynAnalyzer` label. `NOPE001` is a `Warning` by default and `NOPE002` is off (the maintainer's decision in #146). A rule that is a warning by default fails the build of a project that treats warnings as errors wherever it reports, so a new rule at `Warning`, a rule turned on by default, a raised severity, and a rule that reports more than before all need the maintainer's approval and a CHANGELOG entry that says so ([dotnet/README.md](dotnet/README.md#the-analyzers-of-the-package)).
 - Performance work: do not trade real-game performance for micro-benchmark wins. Include BenchmarkDotNet numbers (`dotnet/benchmarks`) with the environment header, before and after. Pull requests are measured on CoreCLR; to measure a branch in the Mono and IL2CPP players as well, run Actions → *Benchmark players* → *Run workflow* on the branch (or `gh workflow run benchmark-players.yml --ref <branch> -f suite=nightly`; `suite=pre-release` for IL2CPP *Master*). No pull request check runs the players; the nightly does ([`dotnet/benchmarks/Regression/README.md`](dotnet/benchmarks/Regression/README.md#players-phase-2)). No pull request check compiles `dotnet/benchmarks/Regression/Player/` or the catalogue's Unity-only code (`#if UNITY_5_3_OR_NEWER`) either: when you change them, dispatch the players on your branch before you ask for review, and link the run.
+
+## Adding or changing an async overload
+
+Every async overload exists twice, once per backend: UniTask behind `NOPE_UNITASK` and `UnityEngine.Awaitable` behind `NOPE_AWAITABLE`. Both copies are generated from one template by `dotnet/tools/AsyncOverloads` (#101, [its README](dotnet/tools/AsyncOverloads/README.md) has the syntax). You write the synchronous code by hand, and each async overload once, in the template of its file. CI runs `check` in *Build, analyzers, API gate, tests* and fails when a generated block differs from its template.
+
+The first users are #81, #91 and #105: any async overload they add goes through a template. The example below adds the async overloads of #91's `TapError`. It shows the steps; the operation itself is #91's to add.
+
+**1. Write the synchronous method by hand, and mark where the overloads go.** In a new file, `Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs`, the first marked pair holds the `using` of each backend; each further pair holds one `@block` of the template. Leave the pairs empty; `generate` fills them. The marker names the template, and the pairs are UniTask, one blank line, Awaitable:
+
+```csharp
+using System;
+using System.Runtime.CompilerServices;
+
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
+#endif
+
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
+#endif
+
+namespace NOPE.Runtime.Core.Result
+{
+    public static partial class ResultExtensions
+    {
+        /// <summary>
+        /// Executes the given action if the Result failed, then returns the original Result as-is.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<T, E> TapError<T, E>(
+            this Result<T, E> result,
+            Action<E> action)
+        {
+            if (result.IsFailure)
+                action(result._error);
+            return result;
+        }
+
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
+#endif
+
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
+#endif
+    }
+}
+```
+
+In an existing file, the pairs are already there: add your overloads to the template's `@block` for that place.
+
+**2. Write the template**, `dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template` (the path of the runtime file under `Runtime/Core`). It holds the three shapes once: `$Task` is `UniTask` or `Awaitable`, and `@fastpath` gives the async-source overload with a synchronous delegate #82's fast path in the UniTask block:
+
+```text
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Executes the given action if the Result failed, then returns the original Result as-is.
+        /// </summary>
+        public static async $Task<Result<T, E>> TapError<T, E>(
+            this Result<T, E> result,
+            Func<E, $Task> asyncAction)
+        {
+            if (result.IsFailure)
+                await asyncAction(result._error);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result failed, then returns the original Result as-is.
+        /// </summary>
+@fastpath
+        public static async $Task<Result<T, E>> TapError<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Action<E> action)
+        {
+            var result = await asyncResult;
+            if (result.IsFailure)
+                action(result._error);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result failed, then returns the original Result as-is.
+        /// </summary>
+        public static async $Task<Result<T, E>> TapError<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<E, $Task> asyncAction)
+        {
+            var result = await asyncResult;
+            if (result.IsFailure)
+                await asyncAction(result._error);
+            return result;
+        }
+```
+
+**3. Run `generate`** in `dotnet/`:
+
+```text
+$ dotnet run -c Release --project tools/AsyncOverloads -- generate
+generated Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs
+generated blocks are up to date (1 file(s) written, 32 template(s))
+```
+
+The file now has `using Cysharp.Threading.Tasks;` and `using UnityEngine;` in the first pair, and both backends' overloads in the second. The UniTask overload marked `@fastpath` comes out in #82's shape:
+
+```csharp
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<T, E>> TapError<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Action<E> action)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<T, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().TapError(action);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            if (!completed) return TapErrorCore(asyncResult, action);
+            return new UniTask<Result<T, E>>(outcome);
+        }
+
+        private static async UniTask<Result<T, E>> TapErrorCore<T, E>(
+            UniTask<Result<T, E>> asyncResult,
+            Action<E> action)
+#else
+        public static async UniTask<Result<T, E>> TapError<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Action<E> action)
+#endif
+        {
+            var result = await asyncResult;
+            if (result.IsFailure)
+                action(result._error);
+            return result;
+        }
+```
+
+`list` shows what you added, one row per overload and backend (file, backend, method, shape, fast path; tab-separated, aligned here):
+
+```text
+$ dotnet run -c Release --project tools/AsyncOverloads -- list | grep TapError
+Result/ResultExtensions.TapError.cs  UniTask    TapError(this Result<T, E> result, Func<E, UniTask> asyncAction)                  sync source, async delegate
+Result/ResultExtensions.TapError.cs  UniTask    TapError(this UniTask<Result<T, E>> asyncResult, Action<E> action)                async source, sync arguments  yes
+Result/ResultExtensions.TapError.cs  UniTask    TapError(this UniTask<Result<T, E>> asyncResult, Func<E, UniTask> asyncAction)    async source, async delegate
+Result/ResultExtensions.TapError.cs  Awaitable  TapError(this Result<T, E> result, Func<E, Awaitable> asyncAction)                sync source, async delegate
+Result/ResultExtensions.TapError.cs  Awaitable  TapError(this Awaitable<Result<T, E>> asyncResult, Action<E> action)              async source, sync arguments
+Result/ResultExtensions.TapError.cs  Awaitable  TapError(this Awaitable<Result<T, E>> asyncResult, Func<E, Awaitable> asyncAction)  async source, async delegate
+```
+
+**4. Forgetting `generate` fails CI.** Add a fourth overload to the template and push without running `generate`, and `check` (the CI step, or `dotnet test`) says:
+
+```text
+$ dotnet run -c Release --project tools/AsyncOverloads -- check
+Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs(97): differs from what Templates/Result/ResultExtensions.TapError.template generates: the template changed without `generate`, the block was edited by hand, or a pair of blocks was moved (pairs are matched by position: move the @block in the template instead). Change the template, then run `generate`.
+    file:      #endif
+    generated: (blank line)
+1 problem(s). Fix the template or the file, then run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+```
+
+It exits with 1. The same message names a hand edit inside a generated block, with the line that differs (`file:      await asyncAction(result._error).ConfigureAwait(false);` / `generated: await asyncAction(result._error);`): change the template instead, and run `generate`. A hand-written `#if NOPE_UNITASK` without the marker fails too (`a hand-written '#if NOPE_UNITASK'. Async overloads are generated: …`); the few files that cannot be generated are listed, with the reason, in `dotnet/tools/AsyncOverloads/HandWritten.cs`.
+
+**5. The rest of the PR**, as for any new public API:
+
+- the `.meta` file of a new runtime file (see [Coding standards](#coding-standards));
+- the new symbols in `PublicAPI.Unshipped.txt` (`RS0016`, see [Public API gate](#public-api-gate)): the async overloads in `dotnet/api/unitask/` and `dotnet/api/awaitable/`, a new synchronous method in `dotnet/api/core/`;
+- tests for both flavors: gate 6 wants an `_Awaitable_` twin of every `_UniTask_` suite test ([Test suite gates](#test-suite-gates));
+- for each new `@fastpath`, one more in `FastPathOverloads` (`Assets/Tests/Suite/Contract/ReceiverStateTests.cs`); a test of the tool fails until the two counts agree;
+- a CHANGELOG entry.
+
+**Changing an overload** that exists already works the same way: edit the template, run `generate`, and commit both. Commit the template and the generated text in the same commit, so `check` passes on every commit. A difference that exists in one backend only goes into an `@uniTask` or `@awaitable` section, with an `@//` line that says why ([README](dotnet/tools/AsyncOverloads/README.md#template-syntax)).
+
+**Two traps:**
+
+- `generate` replaces everything inside a generated block, so whatever you type there is lost. Type it into the template.
+- `dotnet format` in fix mode (without `--verify-no-changes`) can rewrite a generated block, and `check` then reports a hand edit. Put the change into the template and run `generate`.
+
+**Merge conflicts.** Two branches that add overloads to the same template conflict twice when merged: in the template, and in the generated blocks of its file.
+
+- Resolve the template only, then run `generate`. It rewrites every generated block from the resolved template, conflict markers included.
+- Never merge a generated block by hand.
+- `check` tells the two cases apart:
+  - "a merge conflict marker in a generated block": resolve the template, then run `generate`;
+  - "a merge conflict marker in hand-written lines": resolve it in the file. `generate` keeps those lines as they are.
+
+Some develop changes break a branch without a text conflict: a change to the tool (`dotnet/tools/AsyncOverloads`, including `Backend.cs` and `FastPath.cs`) since your branch started. Your blocks were generated by the old tool. Merge develop, run `generate` and `check`, and push before the PR is merged.
 
 ## Running the checks locally
 
@@ -76,6 +270,7 @@ You need the .NET SDK 9.x; the net8.0 tests also need the .NET 8 runtime. From `
 dotnet build NOPE.sln -c Release            # all define variants, analyzers as errors, public API gate
 dotnet test  NOPE.sln -c Release            # Assets/Tests on CoreCLR (net8.0 + net9.0)
 dotnet format NOPE.sln --verify-no-changes  # style gate; run without the flag to fix
+dotnet run -c Release --project tools/AsyncOverloads -- check   # the generated async overloads equal their templates
 dotnet run -c Release --project benchmarks/NOPE.Benchmarks -f net8.0 -- --filter '*' --job dry
 # the executed-test gate, as CI runs it (TestResults is emptied first so old results never count):
 rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-directory TestResults \

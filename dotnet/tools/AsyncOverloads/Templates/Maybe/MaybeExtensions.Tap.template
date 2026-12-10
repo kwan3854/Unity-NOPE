@@ -1,0 +1,46 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.Tap.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        // ------------------- $Task-based Async Methods (TAP) -------------------
+
+        /// <summary>
+        /// Executes the given action if there is a value; otherwise does nothing.
+        /// Returns the original maybe unmodified.
+        /// </summary>
+        public static async $Task<Maybe<T>> Tap<T>(
+            this Maybe<T> maybe,
+            Func<T, $Task> asyncAction)
+        {
+            if (maybe._hasValue)
+                await asyncAction(maybe._value);
+            return maybe;
+        }
+
+        /// <summary>
+        /// Executes the given action if there is a value; otherwise does nothing.
+        /// Returns the original maybe unmodified.
+        /// </summary>
+@fastpath
+        public static async $Task<Maybe<T>> Tap<T>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Action<T> action)
+        {
+            var maybe = await asyncMaybe;
+            if (maybe._hasValue)
+                action(maybe._value);
+            return maybe;
+        }
+
+        /// <summary>
+        /// Executes the given action if there is a value; otherwise does nothing.
+        /// Returns the original maybe unmodified.
+        /// </summary>
+        public static async $Task<Maybe<T>> Tap<T>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<T, $Task> asyncAction)
+        {
+            var maybe = await asyncMaybe;
+            if (maybe._hasValue)
+                await asyncAction(maybe._value);
+            return maybe;
+        }

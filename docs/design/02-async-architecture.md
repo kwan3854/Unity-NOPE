@@ -420,6 +420,26 @@ approved.
 from #42 verifies that.
 **Issue:** #101.
 
+**Done in 1.7.0 (#101).** `dotnet/tools/AsyncOverloads` writes both backends' blocks from one template per runtime
+file (`dotnet/tools/AsyncOverloads/Templates`), in place: each generated `#if` line names its template, so the files,
+their `.meta` and the file × region entries of `docs/testing/baseline.json` stay where they were. `@fastpath` emits
+the shape of A-1's "For #101's generator", and `Backend.cs` is the one place for the `#if` conditions (K-1). The
+first output reproduces the hand-written code, drift included: the runtime diff is comments on directive lines,
+and the runtime DLLs of 15 define combinations are byte-identical before and after
+(`docs/design/experiments/issue101/`). The 16 places where the two copies had drifted apart are kept as
+`@uniTask` / `@awaitable` sections until #203 unifies them. CI runs `check` in the build job; CONTRIBUTING.md,
+"Adding or changing an async overload", shows how to add one.
+
+Only the backend dimension is generated: each async shape of an operation is still written out in the template,
+because the bodies differ per shape. A Roslyn source generator was rejected for three reasons:
+
+- Unity applies a `RoslynAnalyzer` DLL to every assembly that references `NOPE.Runtime`.
+- The package would stop shipping the source users read and step into.
+- The gates that read the runtime text would see none of it: `BuildRegions`, ApiCoverage, `baseline.json` and
+  Stryker.
+
+The web-request adapter is the one async code still written by hand; `check` compares its two files (#206).
+
 ### A-10. Code size of async overloads on IL2CPP
 
 **Mechanism.** An `async` method is a state machine struct, its `MoveNext`, and instantiations of the builder's

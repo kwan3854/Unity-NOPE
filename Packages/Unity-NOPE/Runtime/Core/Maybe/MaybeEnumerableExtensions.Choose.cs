@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.Choose.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.Choose.template
 using UnityEngine;
 #endif
 
@@ -68,7 +68,7 @@ namespace NOPE.Runtime.Core.Maybe
                     yield return selector(maybe._value);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.Choose.template
         /// <summary>
         /// Filters a sequence of <see cref="Maybe{T}"/> values, projects each value into a new form, and returns only those that have a value.
         /// </summary>
@@ -100,7 +100,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.Choose.template
         /// <summary>
         /// Filters a sequence of <see cref="Maybe{T}"/> values, projects each value into a new form, and returns only those that have a value.
         /// </summary>
@@ -132,7 +132,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.Choose.template
         /// <summary>
         /// Filters a sequence of <see cref="Maybe{T}"/> values and returns only those that have a value.
         /// </summary>
@@ -213,7 +213,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.Choose.template
         /// <summary>
         /// Filters a sequence of <see cref="Maybe{T}"/> values and returns only those that have a value.
         /// </summary>

@@ -1,11 +1,11 @@
 using System;
 using System.Runtime.CompilerServices;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template
 using UnityEngine;
 #endif
 
@@ -64,7 +64,7 @@ namespace NOPE.Runtime.Core.Maybe
             return maybe._hasValue ? maybe : Maybe<T>.From(fallbackValue);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template
 
         /// <summary>
         /// Awaits an async Maybe and returns its value, or throws an exception if it has no value.
@@ -117,7 +117,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template
 
         /// <summary>
         /// Awaits an async Maybe (Awaitable) and returns its value, or throws if no value.

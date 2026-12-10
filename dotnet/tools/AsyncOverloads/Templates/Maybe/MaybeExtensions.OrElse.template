@@ -1,0 +1,94 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.OrElse.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        // --- $Task-based Async Methods (OrElse) ---
+
+        /// <summary>
+        /// Asynchronously returns the maybe if it has a value, otherwise executes the synchronous fallback function.
+        /// </summary>
+@fastpath
+        public static async $Task<Maybe<T>> OrElse<T>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<Maybe<T>> fallbackFunc)
+        {
+            var maybe = await asyncMaybe;
+            return maybe.OrElse(fallbackFunc);
+        }
+
+        /// <summary>
+        /// Asynchronously returns the maybe if it has a value, otherwise executes the asynchronous fallback function.
+        /// </summary>
+        public static async $Task<Maybe<T>> OrElse<T>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<$Task<Maybe<T>>> asyncFallbackFunc)
+        {
+            var maybe = await asyncMaybe;
+            return maybe._hasValue ? maybe : await asyncFallbackFunc();
+        }
+
+        /// <summary>
+        /// Returns the maybe if it has a value, otherwise executes the asynchronous fallback function.
+        /// </summary>
+@// #58: the UniTask overload returns the fallback's task as it is, without a state machine; the Awaitable one is an async method.
+@uniTask
+        public static UniTask<Maybe<T>> OrElse<T>(
+            this Maybe<T> maybe,
+            Func<UniTask<Maybe<T>>> asyncFallbackFunc)
+        {
+            return maybe._hasValue ? UniTask.FromResult(maybe) : asyncFallbackFunc();
+        }
+@end
+@awaitable
+        public static async Awaitable<Maybe<T>> OrElse<T>(
+            this Maybe<T> maybe,
+            Func<Awaitable<Maybe<T>>> asyncFallbackFunc)
+        {
+            if (maybe._hasValue) return maybe;
+            return await asyncFallbackFunc();
+        }
+@end
+
+        /// <summary>
+        /// Asynchronously converts the maybe to a Result, or executes the synchronous fallback function if it has no value.
+        /// </summary>
+@fastpath
+        public static async $Task<Result<T, E>> OrElse<T, E>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<Result<T, E>> fallbackFunc)
+        {
+            var maybe = await asyncMaybe;
+            return maybe.OrElse(fallbackFunc);
+        }
+
+        /// <summary>
+        /// Asynchronously converts the maybe to a Result, or executes the asynchronous fallback function if it has no value.
+        /// </summary>
+        public static async $Task<Result<T, E>> OrElse<T, E>(
+            this $Task<Maybe<T>> asyncMaybe,
+            Func<$Task<Result<T, E>>> asyncFallbackFunc)
+        {
+            var maybe = await asyncMaybe;
+            return maybe._hasValue ? new Result<T, E>(maybe._value, true, default) : await asyncFallbackFunc();
+        }
+
+        /// <summary>
+        /// Converts the maybe to a Result, or executes the asynchronous fallback function if it has no value.
+        /// </summary>
+@// #58: the UniTask overload returns the fallback's task as it is, without a state machine; the Awaitable one is an async method.
+@uniTask
+        public static UniTask<Result<T, E>> OrElse<T, E>(
+            this Maybe<T> maybe,
+            Func<UniTask<Result<T, E>>> asyncFallbackFunc)
+        {
+            return maybe._hasValue ? UniTask.FromResult(new Result<T, E>(maybe._value, true, default)) : asyncFallbackFunc();
+        }
+@end
+@awaitable
+        public static async Awaitable<Result<T, E>> OrElse<T, E>(
+            this Maybe<T> maybe,
+            Func<Awaitable<Result<T, E>>> asyncFallbackFunc)
+        {
+            if (maybe._hasValue) return new Result<T, E>(maybe._value, true, default);
+            return await asyncFallbackFunc();
+        }
+@end

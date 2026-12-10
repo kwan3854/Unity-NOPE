@@ -1,10 +1,10 @@
 using System;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Select.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Select.template
 using UnityEngine;
 #endif
 
@@ -26,7 +26,7 @@ namespace NOPE.Runtime.Core.Maybe
             return maybe.Map(selector);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Select.template
         /// <summary>
         /// For LINQ comprehension: same as Map().
         /// </summary>
@@ -56,9 +56,9 @@ namespace NOPE.Runtime.Core.Maybe
         {
             return await asyncMaybe.Map(selectorAsync);
         }
-#endif // NOPE_UNITASK
+#endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Select.template
         /// <summary>
         /// For LINQ comprehension: same as Map().
         /// </summary>
@@ -88,7 +88,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             return await asyncMaybe.Map(selectorAwaitable);
         }
-#endif // NOPE_AWAITABLE
+#endif
 
     }
 }

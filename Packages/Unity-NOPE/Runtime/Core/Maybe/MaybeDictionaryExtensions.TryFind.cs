@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeDictionaryExtensions.TryFind.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeDictionaryExtensions.TryFind.template
 using UnityEngine;
 #endif
 
@@ -32,7 +32,7 @@ namespace NOPE.Runtime.Core.Maybe
                 : default(Maybe<TValue>);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeDictionaryExtensions.TryFind.template
         /// <summary>
         /// Tries to find a value in the dictionary by the specified key.
         /// </summary>
@@ -55,7 +55,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeDictionaryExtensions.TryFind.template
         /// <summary>
         /// Tries to find a value in the dictionary by the specified key.
         /// </summary>
