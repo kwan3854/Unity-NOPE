@@ -958,9 +958,10 @@ class PlayerTablesTests(unittest.TestCase):
         text = H.player_markdown(t)
         self.assertIn("## Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player (il2cpp-release)",
                       text)
-        self.assertIn("at most 1024 operations per frame", text)
+        self.assertIn("at most {} operations per frame".format(H.PLAYER_FRAMES), text)
         self.assertIn("[run 200](https://github.com/o/r/actions/runs/200)", text)
         self.assertIn("Not in the players: " + ", ".join(valuetask), text)
+        self.assertIn("Phase 2b, not yet measured: rows on Unity's Awaitable", text)
         self.assertIn("| hand-written async UniTask | nope | 0 B |", text.replace(rows["A.completed.unitask.hand"]["label"],
                                                                                  "hand-written async UniTask"))
         self.assertIn("~4 B/op", text)
@@ -972,7 +973,8 @@ class PlayerTablesTests(unittest.TestCase):
 
     def test_every_process_runs_frame_sliced_as_the_run(self):
         self.run_.frames[("cfe", H.mixed_name(1, "reversed", "cfe-first", "cfe"))] = None
-        self.assertProblem(r"mixed-reversed-cfe-first-p1-cfe.json: ran with frame_slice_ops None, the run with 1024")
+        self.assertProblem(r"mixed-reversed-cfe-first-p1-cfe.json: ran with frame_slice_ops None, the run with "
+                           + str(H.PLAYER_FRAMES))
         self.run_.frames = {("nope", "verify"): 64}
         self.assertProblem(r"verify-nope.json: ran with frame_slice_ops 64")
 
@@ -1111,6 +1113,26 @@ class PlayerBuildTests(unittest.TestCase):
         with self.assertRaisesRegex(H.GateError, "is not the one players-setup writes"):
             H.player_manifest(self.cfg, "mono", project, builds)
 
+    def test_the_build_toolchain_a_builder_adds_is_recorded(self):
+        # game-ci adds Unity's Linux toolchain to manifest.json (run 48649304149); nothing else may change.
+        builds = self.dirs(self.builds())
+        manifest = P.unity_manifest(list(H.PLAYER_PACKAGES))
+        unitask = manifest["dependencies"]["com.cysharp.unitask"]
+        project = self.project(resolved=unitask)
+        for extra, ok in (("com.unity.toolchain.linux-x86_64", True), ("com.unity.ai.navigation", False)):
+            with self.subTest(extra=extra):
+                changed = dict(manifest, dependencies=dict(manifest["dependencies"], **{extra: "2.0.11"}))
+                self.write(os.path.join(project, "Packages", "manifest.json"), changed)
+                self.write(os.path.join(project, "Packages", "packages-lock.json"), {"dependencies": {
+                    "com.cysharp.unitask": {"version": unitask}, extra: {"version": "2.0.11"}}})
+                if ok:
+                    m = H.player_manifest(self.cfg, "mono", project, builds)
+                    self.assertEqual(m["build_toolchain"], [extra])
+                    self.assertEqual(m["unity_packages"][extra], "2.0.11")
+                else:
+                    with self.assertRaisesRegex(H.GateError, "is not the one players-setup writes"):
+                        H.player_manifest(self.cfg, "mono", project, builds)
+
     def test_players_run_runs_the_documented_plan_frame_sliced(self):
         unitask = P.unity_manifest(list(H.PLAYER_PACKAGES))["dependencies"]["com.cysharp.unitask"]
         project, builds = self.project(resolved=unitask), self.builds()
@@ -1139,6 +1161,7 @@ class PlayerBuildTests(unittest.TestCase):
                                                                                {"verify": "done", "mixed": "done"}))
         self.assertEqual(env["cfe"]["dll_sha256"], sha(CFE_DLL))
         self.assertEqual(env["builds"]["cfe"]["regression_assemblies"], ["H2HCfe"])
+        self.assertEqual((env["unity_packages"], env["build_toolchain"]), ({"com.cysharp.unitask": unitask}, {}))
         args.frames = 0
         with self.assertRaisesRegex(H.GateError, "--frames takes a number of operations per frame"):
             H.players_run(args)

@@ -1517,10 +1517,11 @@ def header(runs, cfg, records=None):
             cfe["version"], cfe["author"], cfe["license"], cfe["url"], first["cfe"]["asset"], cfe["content_hash"],
             first["cfe"]["dll_sha256"]),
         "- UniTask {} (NOPE's async rows and the hand-written UniTask twins).".format(first["unitask"]),
-        "- Runtimes in this edition: CoreCLR {}. The Unity 6 players (Mono, IL2CPP) and Unity 7 ({}, an alpha; "
-        "CoreCLR and IL2CPP) are later phases of #86 and are not measured here.".format(
+        "- Runtimes in this edition: CoreCLR {}. The Unity 6 players (Mono, IL2CPP Release) run the suite by dispatch "
+        "(#86 phase 2) and are not published here yet. {} Unity 7 ({}, an alpha; CoreCLR and IL2CPP) is a later phase "
+        "of #86 and is not measured here.".format(
             ", ".join("{} ({})".format(fw, runs[fw][0]["environment"]["runtime"]["description"]) for fw in sorted(runs)),
-            UNITY7),
+            PHASE_2B, UNITY7),
         "- Machines: {}.".format("; ".join(
             "{}: {} {}, {} cores, {}, {}".format(fw, runs[fw][0]["environment"]["machine"]["cpu"],
                                                  runs[fw][0]["environment"]["runtime"]["arch"],
@@ -1632,7 +1633,8 @@ def page_text(runs, cfg, not_measured, records=None):
               "Where the code after an awaited step resumes, when the step completes on a thread-pool thread and the "
               "caller ran on a single-threaded main-thread context (as in Unity). {} trials each; measured once, on "
               "CoreCLR {}. The hand-written rows show what the task type does by itself; where a library's row differs "
-              "from the hand-written row of its task type, the library made the difference.".format(
+              "from the hand-written row of its task type, the library made the difference. On a Unity player's own "
+              "main thread: phase 2b, not yet measured.".format(
                   " or ".join(str(n) for n in sorted({p["trials"] for p in runs[sorted(runs)[0]][0]["probes"]})),
                   sorted(runs)[0]), ""]
     lines += probe_table(runs) + [""]
@@ -1775,14 +1777,22 @@ PLAYER_CONFIGS = ("mono", "il2cpp-release")
 # CFE's netstandard2.0 asset: it has no ValueTask API, so the rows that need H2H_CFE_VALUETASK are not built.
 PLAYER_FRAMEWORK = "netstandard2.1"
 PLAYER_CFE_ASSET = "netstandard2.0"
-# Operations per frame of the frame-sliced mode (Regression/Player/Runtime/FrameSliced.cs): positioning's PlayerRunner
-# slice. UniTask returns its pooled runners at the end of a frame (#202), so a player that runs a pass in one frame
-# measures a pool that never refills; the players of this suite always run frame-sliced.
-PLAYER_FRAMES = 1024
+# Operations per frame of the frame-sliced mode (Regression/Player/Runtime/FrameSliced.cs). UniTask returns its pooled
+# runners at the end of a frame (#202), so a player that runs a pass in one frame measures a pool that never refills;
+# the players of this suite always run frame-sliced. 4096 rather than positioning's 1024 (its PlayerRunner): the first
+# work after a frame boundary runs slower (the player loop between slices evicts what the row had warmed), and a slice
+# of one 1024-operation call felt it (README, "Players"); four calls per slice make that cost a quarter as large, and
+# the pools still refill every frame.
+PLAYER_FRAMES = 4096
 PLAYER_PROJECT = os.path.join(SUITE, "obj", "Unity")
 PLAYER_KIND = "head-to-head player"
+# What the players do not measure yet (#86 phase 2b), as the page says so: it never implies they were measured.
+PHASE_2B = ("Phase 2b, not yet measured: rows on Unity's Awaitable (with a hand-written Awaitable twin), the code size "
+            "of each library per IL2CPP stripping level, and thread affinity on a player's main thread.")
 # The NuGet packages of the variants that have a Unity package (players.py UNITY_PACKAGES): the players' manifest.json.
 PLAYER_PACKAGES = ("UniTask",)
+# What a builder may add to that manifest.json: game-ci adds Unity's Linux build toolchain (no code of the players).
+BUILD_TOOLCHAIN = re.compile(r"^com\.unity\.toolchain\.")
 
 
 def variant_project(variant):
@@ -1885,7 +1895,8 @@ def player_manifest(cfg, config, project, dirs):
     """The post-build check of what the two players hold (#86 phase 2), as inspect mode checks the CoreCLR processes:
     CFE's DLL in the project is the pinned netstandard2.0 asset, the cfe player holds it and the nope player does not,
     a Mono player (no stripping) holds it unchanged, both players hold the harness, the player and UniTask, and the
-    project resolved the Unity packages that setup's manifest.json asks for. GateError when one does not hold; else
+    project's manifest.json is setup's, but for the build toolchain a builder adds (game-ci on Linux:
+    com.unity.toolchain.linux-x86_64), and resolved the versions it asks for. GateError when one does not hold; else
     the record environment.json keeps, with the SHA-256 of every DLL of both players. Unlike the CoreCLR processes,
     which load one build, the two players cannot be required to hold the same harness file: each build compiles every
     assembly with its own variant's define (players.py setup), so the files differ although their sources do not, and
@@ -1914,9 +1925,13 @@ def player_manifest(cfg, config, project, dirs):
         if missing:
             raise GateError("{} is missing from the {} player".format(name, " and ".join(missing)))
     manifest = load(os.path.join(project, "Packages", "manifest.json"), "the players' Packages/manifest.json")
-    if manifest != P.unity_manifest(list(PLAYER_PACKAGES)):
-        raise GateError("the players' Packages/manifest.json is not the one players-setup writes: the build changed "
-                        "it, or the project was generated by another script")
+    deps = manifest.get("dependencies") if isinstance(manifest.get("dependencies"), dict) else {}
+    toolchain = {k: v for k, v in deps.items() if BUILD_TOOLCHAIN.match(k)}
+    if dict(manifest, dependencies={k: v for k, v in deps.items() if k not in toolchain}) != \
+            P.unity_manifest(list(PLAYER_PACKAGES)):
+        raise GateError("the players' Packages/manifest.json is not the one players-setup writes (but for a build "
+                        "toolchain, com.unity.toolchain.*): the build changed it, or another script generated the "
+                        "project")
     lock_path = os.path.join(project, "Packages", "packages-lock.json")
     resolved = (load(lock_path, "the players' Packages/packages-lock.json").get("dependencies") or {}) \
         if os.path.exists(lock_path) else {}
@@ -1931,6 +1946,7 @@ def player_manifest(cfg, config, project, dirs):
         "cfe": {"version": pin["version"], "content_hash": pin["content_hash"], "asset": PLAYER_CFE_ASSET,
                 "dll_sha256": plugin_sha, "player_dll_sha256": sorted(in_player)},
         "unity_packages": unity_packages,
+        "build_toolchain": sorted(toolchain),
         "managed": files,
     }
 
@@ -1991,7 +2007,8 @@ def players_run(args):
                          os.path.relpath(P.PLAYER_SRC, REPO)) != "",
         "nope_version": nope_version,
         "cfe": manifest["cfe"],
-        "unity_packages": manifest["unity_packages"],
+        "unity_packages": {k: v for k, v in manifest["unity_packages"].items() if k not in manifest["build_toolchain"]},
+        "build_toolchain": {k: manifest["unity_packages"][k] for k in manifest["build_toolchain"]},
         "managed": manifest["managed"],
         "builds": facts,
         "refused": None,
@@ -2228,6 +2245,7 @@ def player_markdown(tables, heading="##"):
     if e["left_out"]:
         lines += ["", "Not in the players: {} (CFE's ValueTask API is in its net8.0 asset only).".format(
             ", ".join(e["left_out"]))]
+    lines += ["", PHASE_2B]
     lines += ["", "{}# NOPE's time over CFE's".format(heading), "",
               "| Family | NOPE row | CFE row | Shared-process mixed |", "|---|---|---|---|"]
     labels = {r["id"]: r["label"] for f in tables["families"] for r in f["rows"]}

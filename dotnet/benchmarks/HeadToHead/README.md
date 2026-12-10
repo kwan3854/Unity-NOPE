@@ -183,12 +183,21 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   `manifest.json` asks for. `environment.json` records the SHA-256 of every DLL of both players. Unlike the CoreCLR
   processes, the two players cannot be required to hold the same harness file: each build compiles every assembly
   with its own variant's define, so the files differ although their sources do not.
-- **Frame-sliced.** Every player process runs frame-sliced (`-regressionFrames 1024`;
-  `Regression/Player/Runtime/FrameSliced.cs`): at most 1,024 operations per frame, the player loop running between
-  slices, as positioning's player runner does. UniTask returns its pooled runners at the end of a frame
-  (positioning.md 8.2, trap 2; #202), so a pass run in one frame measures a pool that never refills, and an IL2CPP
-  player then shows heap growth in every UniTask row, hand-written or not. Mixed mode times the slices, not the
-  frames between them.
+- **Frame-sliced.** Every player process runs frame-sliced (`-regressionFrames 4096`;
+  `Regression/Player/Runtime/FrameSliced.cs`): at most 4,096 operations per frame, four calls of 1,024, the player loop
+  running between slices. UniTask returns its pooled runners at the end of a frame (positioning.md 8.2, trap 2; #202),
+  so a pass run in one frame measures a pool that never refills, and an IL2CPP player then shows heap growth in every
+  UniTask row that suspends, hand-written or not, and about twice its time. Mixed mode times the slices, not the
+  frames between them. Two other effects of slicing, measured on a local IL2CPP player against the same rows run in
+  one frame (#202):
+  - The first work after a frame boundary runs slower, as the player loop evicts what the row had warmed. With
+    positioning's 1,024 operations per frame (one call per slice) the rows that allocate nothing read a median 18%
+    slower than in one frame, and the calibration loop about 30%; with 4,096, 5%. Rows that do the same work per call
+    share the cost, and it weighs most on the shortest rows, the hand-written floors. The UniTask rows still grow the
+    heap by 0 B at 4,096.
+  - Rows that allocate read 20 to 55% slower than in one frame, at either slice size. In one frame IL2CPP's incremental
+    collector never gets to run (the heap grows instead); between slices it does, and the timed slices probably pay
+    for its marking while it runs. Not isolated yet. Neither mode times the collector's own work between frames.
 - **The report.** `players-report` checks P-13 again from every raw file (each lists exactly the variant, the harness,
   the player, UniTask, and CFE in the cfe player, each optimized), the configuration and Unity version of every file,
   that every process ran frame-sliced as the run did, the pinned CFE, the catalogue (`catalogue.json`'s, less the rows
@@ -200,6 +209,10 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   number of collections; it is reported, not judged.
 - **Not on the page yet.** The page publishes CoreCLR only; the players' tables are in the job summary and the
   artifact.
+- **Phase 2b, not yet measured.** Rows on Unity's `Awaitable` with a hand-written `Awaitable` twin (they exist only in
+  players, as the API does not compile on CoreCLR), the code size of each library per IL2CPP stripping level (Minimal,
+  High; the variants' `link.xml` keeps them whole, so this needs the package's own layout), and thread affinity on a
+  player's main thread (a probe mode in the player). The page and the players' tables say so.
 
 ## CI
 

@@ -757,7 +757,7 @@ rm -rf dotnet/benchmarks/Regression/Player/obj      # the project, its Library/ 
 
 `build` passes `-releaseCodeOptimization` to every Editor, as the CI builder step does, and builds for the workstation's platform
 (`--target linux64|macos|windows64` for another). `run --quick` tries the pipeline in about a minute; `run --aa`
-runs the baseline player in both roles; `run --frames 1024` runs frame-sliced. Local times are not evidence: other work on the machine moves them.
+runs the baseline player in both roles; `run --frames N` runs frame-sliced, at most N operations per frame. Local times are not evidence: other work on the machine moves them.
 
 **Unity 7 CoreCLR player** (before a release, while Unity 7 is in alpha and has no CI image): the same commands
 with a project of its own, so that the Unity 6 project is not upgraded.
