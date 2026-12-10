@@ -281,6 +281,88 @@ namespace NOPE.Tests.Suite.Combine
             Assert.That(withValueTypeError.Error, Is.EqualTo(0));
         }
 
+        // What CombineValues (params) did when it built its array with LINQ, pinned before #100 replaced it.
+
+        [Test]
+        public void CombineValues_Params_Empty_ReturnsTheSharedEmptyArray()
+        {
+            // Select(...).ToArray() returns Array.Empty<T>() for an empty source, on CoreCLR and on Mono: every empty
+            // call returns the same instance and allocates nothing.
+            // On IL2CPP, the old LINQ (Unity's unityaot System.Core) returned a new T[0] on every call instead.
+            var ints = Result.CombineValues(Array.Empty<Result<int, string>>());
+            Assert.That(ints.IsSuccess, Is.True);
+            Assert.That(ints.Value, Is.SameAs(Array.Empty<int>()), "Result<int, string>");
+
+            var strings = Result.CombineValues(new Result<string, string>[0]);
+            Assert.That(strings.IsSuccess, Is.True);
+            Assert.That(strings.Value, Is.SameAs(Array.Empty<string>()), "Result<string, string>");
+        }
+
+        [Test]
+        public void CombineValues_Params_Success_ReturnsANewArrayPerCall_AndLeavesTheInputAlone()
+        {
+            var input = new[] { Ok(1), Ok(2), Ok(3) };
+            var before = (Result<int, string>[])input.Clone();
+
+            var first = Result.CombineValues(input).Value;
+            var second = Result.CombineValues(input).Value;
+            Assert.That(second, Is.Not.SameAs(first), "each call returns an array of its own");
+
+            first[0] = 99;
+            CollectionAssert.AreEqual(new[] { 1, 2, 3 }, second, "writing into one call's array changes no other call's");
+            CollectionAssert.AreEqual(new[] { 1, 2, 3 }, Result.CombineValues(input).Value, "nor a later call's");
+            CollectionAssert.AreEqual(before, input, "the input array is not changed");
+        }
+
+        [Test]
+        public void CombineValues_Params_ReferenceAndStructValues_AreCopiedExactly()
+        {
+            var a = new object();
+            var b = new object();
+            var references = Result.CombineValues(new[] { Ok(a), Ok<object>(null), Ok(b), Ok(a) });
+            Assert.That(references.IsSuccess, Is.True, "a success with a null value is a success");
+            Assert.That(references.Value.Length, Is.EqualTo(4));
+            Assert.That(references.Value[0], Is.SameAs(a));
+            Assert.That(references.Value[1], Is.Null);
+            Assert.That(references.Value[2], Is.SameAs(b));
+            Assert.That(references.Value[3], Is.SameAs(a));
+
+            // A value larger than a machine word, with a reference inside it.
+            var structs = Result.CombineValues(new[] { Ok((long.MinValue, "x", 1L)), Ok((2L, (string)null, long.MaxValue)) });
+            Assert.That(structs.IsSuccess, Is.True);
+            CollectionAssert.AreEqual(new[] { (long.MinValue, "x", 1L), (2L, (string)null, long.MaxValue) }, structs.Value);
+        }
+
+        [Test]
+        public void CombineValues_Params_LongArray_ValuesInOrder_AndFirstFailureWinsAtEveryPosition()
+        {
+            // The laws (Laws/CombineLawTests.cs) draw up to 8 results; this goes past them.
+            const int length = 40;
+            var values = new int[length];
+            var results = new Result<int, string>[length];
+            for (var i = 0; i < length; i++)
+            {
+                values[i] = (i * 37) - 500;
+                results[i] = Ok(values[i]);
+            }
+
+            var all = Result.CombineValues(results);
+            Assert.That(all.IsSuccess, Is.True);
+            CollectionAssert.AreEqual(values, all.Value, "every value, in argument order");
+
+            for (var first = 0; first < length; first++)
+            {
+                var failing = (Result<int, string>[])results.Clone();
+                failing[first] = Fail<int>("first at " + first);
+                for (var later = first + 1; later < length; later += 7)
+                {
+                    failing[later] = Fail<int>("later at " + later);
+                }
+
+                Expect.Equal(Result.CombineValues(failing), Result<int[], string>.Failure("first at " + first), "first failure at " + first);
+            }
+        }
+
         [Test]
         public void CombineValues_FixedArity_DefaultElement_IsFailureWithDefaultError()
         {
