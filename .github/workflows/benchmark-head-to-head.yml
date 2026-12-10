@@ -27,8 +27,10 @@ on:
 permissions:
   contents: read
 
+# A pull request's newer push cancels its older run. Dispatched runs are samples of their own (the page publishes two
+# per framework), so none waits for or replaces another.
 concurrency:
-  group: benchmark-head-to-head-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  group: benchmark-head-to-head-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
