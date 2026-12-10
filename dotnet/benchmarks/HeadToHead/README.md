@@ -1,0 +1,208 @@
+# Head-to-head benchmarks (#86)
+
+NOPE and [CSharpFunctionalExtensions](https://github.com/vkhorikov/CSharpFunctionalExtensions) (CFE, by Vladimir
+Khorikov, MIT license) on the same flows, each next to the hand-written code of the flow, with the method of
+[docs/design/positioning.md](../../../docs/design/positioning.md), section 8. The page it publishes is
+[docs/benchmarks/head-to-head.md](../../../docs/benchmarks/head-to-head.md); it is generated, never edited by hand,
+and the README does not link it yet (#92).
+
+This edition measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono, IL2CPP) and Unity 7 (7000.0.0a23, an
+alpha; CoreCLR and IL2CPP) are the later phases of #86.
+
+## Running it
+
+Requirements: the .NET SDK of the framework you measure (CI installs 8.0 and 9.0) and Python 3 (standard library only).
+From the repository root:
+
+```sh
+cd dotnet
+python3 -B benchmarks/HeadToHead/tools/headtohead.py run --framework net9.0 --out artifacts/head-to-head/run
+python3 -B benchmarks/HeadToHead/tools/headtohead.py report artifacts/head-to-head/run --tables artifacts/head-to-head/tables.json
+```
+
+A run takes about 21 minutes on a hosted runner (mixed mode about 8½, isolated mode 10 to 12: its 18 invocations each build BenchmarkDotNet's project once). `--passes 1` and `--skip-isolated` make it
+shorter; `--quick` tries the pipeline in about four minutes, and the report refuses its numbers. On a workstation the numbers
+are only as quiet as the machine: the environment records the load average at the start and at the end.
+
+The self-tests:
+
+```sh
+python3 -B dotnet/benchmarks/HeadToHead/tools/test_headtohead.py
+dotnet test dotnet/benchmarks/HeadToHead/Tests -c Release -f net9.0
+```
+
+## What is measured
+
+`catalogue.json` lists every row, in order, with its library, task type, lambda style and label, and every family's
+outcomes (how many of the 1024 operations succeed, and how many fail at each step); the C# catalogue
+(`Scenarios/Common/Catalogue.cs`) registers the same rows, and both self-tests compare the two. `Tests/DataTests.cs`
+checks the outcomes against the data (`Scenarios/Common/Domain.cs`): every step of a mixed family fails somewhere.
+
+| Family | Flow |
+|---|---|
+| `P.enum.mixed`, `P.enum.ok`, `P.enum.fail` | A purchase (find the item, check the level, the gold and the inventory, reserve a slot, fold the receipt) with an enum error, over a mix of outcomes, over successes only, over failures at the first step |
+| `P.string.mixed` | The purchase with a string error, CFE's default error type (`Result<T>`) |
+| `P.struct.mixed`, `P.structeq.mixed` | The purchase with a struct error, without and with `IEquatable` |
+| `M.mixed` | An optional lookup (`Maybe`): find, filter, map, default |
+| `A.completed`, `A.suspended` | An async purchase whose awaited steps have already completed, or all suspend |
+
+Every family has rows of three kinds:
+
+- **hand-written**: the flow with `if` and `return`, no library. The async twins are written three times, on
+  UniTask, `Task` and `ValueTask`, with a hand-written result struct (`Outcome<T>`); #82's prototype twin used NOPE's
+  `Result` for its leaves, this one uses no library at all.
+- **NOPE**: the flow in NOPE's idiomatic style; async on UniTask, the task type NOPE's async API is built on.
+- **CFE**: the flow in CFE's idiomatic style; async on `Task` and on `ValueTask` (CFE's
+  `CSharpFunctionalExtensions.ValueTasks`, which its net6.0 and net8.0 assets have).
+
+Library rows come in both lambda styles: capturing (what most code looks like) and static (captures nothing). A call
+runs 1024 operations and returns a checksum that folds each operation's result: the receipt or price of a success,
+and of a failure an index of its error (the enum's value, the code of a string message, a struct's code and context),
+so that two different errors never fold alike (`Fold` in `Domain.cs`). Every row of a family must return its
+hand-written twin's checksum, in the verify process and in every mixed process, or the run is not published;
+BenchmarkDotNet reports no checksum, so isolated mode is not checked.
+
+`not-measured.md` lists what CFE offers that no number here shows; the page prints it under "Where CFE is as good or
+better", after the rows the data puts there.
+
+## How it is measured
+
+The suite is the regression suite's harness and host (`../Regression`, #97) with two variants of its own:
+
+- `Variants/H2HNope` (`NOPE.Regression.H2HNope`): the hand-written twins and NOPE's rows, compiled with NOPE's sources
+  from the working tree.
+- `Variants/H2HCfe` (`NOPE.Regression.H2HCfe`): the same twins and CFE's rows, with CFE from NuGet at the version
+  `Directory.Packages.props` pins (`CfeVersion`).
+
+Both compile `Scenarios/Common` (the data, the twins, the drivers, the probes); each adds its library's folder. The
+host (`Host/`) links the regression host's sources (`../Regression/Host/*.cs`) rather than copying them, and adds two
+commands of its own in `HeadToHeadProgram.cs`. Nothing under `../Regression` changes for this suite: its lock files
+and its projects stay as they are. The suite's four projects are in `NOPE.sln`, which must hold every project under
+`dotnet/`.
+
+One library per process, as the harness requires (`Variant.RequireAlone`). The hand-written twins run in both
+processes, which makes them the control: a NOPE/CFE ratio compares two processes, and it is published only when the
+two processes' twins agree.
+
+`headtohead.py run` starts, in this order:
+
+| Mode | Processes | What it writes |
+|---|---|---|
+| inspect | one per library | every measured assembly (the variant, the harness, the host, UniTask, CFE): name, versions, SHA-256 of the file, `DebuggableAttribute`. A process refuses (exit 3) when one of them was compiled without optimization or carries no attribute |
+| probe | one per library | the thread-affinity probes: where the code after an awaited step resumes when the step completes on a pool thread and the caller ran on a single-threaded main-thread context |
+| verify | one per library | checksums, twice, and exact bytes per operation over 64 calls, twice, with dynamic PGO off (the regression suite's reason: `regression.py`, `VERIFY_PGO`) |
+| mixed | 3 passes x 2 scenario orders x 2 library orders x 2 libraries = 24 | every row of the library in one process (warm-up sweep, pause, sweep, pause, 15 rounds), the shared-process time |
+| isolated | one BenchmarkDotNet invocation per family and library, three processes per row; the libraries alternate which goes first (NOPE then CFE for the first family, CFE then NOPE for the second: ABBA) | each row alone in its processes, the JIT's best case, with `MemoryDiagnoser`; a family's two invocations run a minute apart at most |
+
+The traps of positioning.md 8.2 that apply to CoreCLR are handled as in the regression suite: tiering (warm-up rounds
+with pauses longer than the tiering delay), unoptimized code (refused), and drivers that never block: a flow that has
+not completed after its gates are released fails the scenario (`Drive.FlowBlocked`) instead of waiting, and the `Task`
+and `ValueTask` drivers run without a synchronization context (trap 3), the best case for `Task`. A leaf that suspends
+awaits a pooled `AutoResetUniTaskCompletionSource` (UniTask), a new `TaskCompletionSource<bool>` (`Task`) or one of four
+reusable `IValueTaskSource` objects (`ValueTask`), and the driver completes it on the same thread. A probe whose
+pipeline never resumes fails at a deadline (`Affinity.DeadlineMs`) instead of hanging the .NET CI job. The players'
+traps (trap 2, frame slicing, among them) belong to phase 2 and #97's players.
+
+## What the page publishes
+
+- A row's time in a mode is the median of its processes' medians (mixed: each process's median over its rounds;
+  isolated: each launch's median); its minimum is the smallest time any process saw; its spread is the larger of the
+  distance from the median to the minimum and half the range of the processes' medians, relative to the median.
+- A row is marked, and no ratio of it is published, when its median is more than 1.25 times its minimum or half the
+  range of its processes' medians is more than 25% of its median ("wide"), or, in mixed mode, when the medians of the
+  two scenario orders differ by more than 25% ("orders").
+- How far a ratio is from 1 counts the same both ways: max(r, 1/r) − 1, so 0.80 and 1.25 are both 25% away.
+- **× hand**: a library row's time over the hand-written twin of the same task type in the same process; published
+  only when it is further from 1 than the larger spread of its two rows, else "within spread".
+- **NOPE's time over CFE's**: NOPE's row over CFE's row of the same lambda style, sync with sync, NOPE on UniTask with
+  CFE on `Task` and on `ValueTask`. The twins' ratio (NOPE's process over CFE's, as the comparison) is shown next to
+  every comparison. Published only when every twin of the task types compared agrees between the two processes
+  within its spread, and the ratio is further from 1 than the rows' spread plus the twins' distance from 1; else "not
+  comparable (processes disagree)", "marked (twin)" (a twin is marked itself and so cannot tell), "marked" or "within
+  spread and twins", each with the raw ratio.
+- Every published ratio is measured in two CI runs on the same CPU model, and stays published only when the second
+  run publishes it too, on the same side of 1 and within 10% (`headtohead.py compare`): "reproduced". Otherwise the
+  cell reads "not reproduced" with both runs' ratios and the reason (moved more than 10%, on the other side of 1,
+  withheld in run 2), and no summary on the page quotes it. The tables show the first run.
+- The header lists every run dispatched on the commit, in dispatch order, with its CPU model and whether it is run 1,
+  the reproduction or not used. A published, reproduced comparison that a run not used puts on the other side of 1
+  says so in its cell ("in the runs not used: …", with every such run's CPU model and ratio), in the comparison table
+  and in "Where CFE is as good or better".
+- "Where CFE is as good or better" lists every comparison with a cell that leans to CFE: a published, reproduced ratio
+  above 1, a difference within the spread or within the spread and twins, a withheld ratio whose raw value is 1 or
+  more or which is within its own spread ("within its ±S% spread: no lead either way"), a ratio run 2 did not
+  reproduce when either run puts it at 1 or more (each with its reason), or CFE allocating no more than NOPE; then
+  the thread-affinity probes and `not-measured.md`.
+- "Async: the task types' floors" splits each comparison with CFE on `Task` into the floors of the two task types
+  and what the two libraries add to them, two ways that can disagree: in ns (NOPE's lead = the floors' difference +
+  the difference between what each library adds over its own floor) and by ratio (the floors' ratio × the ratio of
+  each library's multiple of its own floor). It says from which the published, reproduced leads mostly come in each
+  view, and in how many rows each library adds less in ns and takes the smaller multiple of its floor.
+- B/op is exact (verify mode, counted twice). No claim is made about Android, iOS or WebGL.
+
+`headtohead.py report` exits 1, and nothing is published, when: a measured assembly was compiled without
+optimization or carries no `DebuggableAttribute`; the manifest differs from the pins (CFE's version, the SHA-256 of
+its DLL, the content hash of its package in the lock file, a host built for another CFE, another UniTask, the harness
+or host differing between the two processes, CFE loaded into NOPE's process); a catalogue differs from
+`catalogue.json`; a checksum differs within a family, between calls or between modes; a row's two allocation counts
+differ; a mixed process or an isolated invocation of the plan is missing, or one ran other rows; verify ran with
+dynamic PGO on; the run used `--quick`.
+
+## CI
+
+`.github/workflows/benchmark-head-to-head.yml` runs on pull requests that touch this folder, the page and its tables
+(`docs/benchmarks/head-to-head.md`, `docs/benchmarks/head-to-head/`) or the regression code it compiles or imports
+(`Regression/Harness`, `Regression/Host`, `Regression/tools/regression.py`), and by dispatch. It
+is not a required check. Jobs: the script's self-tests, and a run with its report per framework (net8.0, net9.0) on
+`ubuntu-latest`, about 21 minutes each. The suite's C# projects are in `NOPE.sln`, as the regression suite's are:
+.NET CI builds and formats them, and runs `Tests/` on every pull request, with a floor in
+`dotnet/tests/test-floors.json`. The artifact
+`head-to-head-coreclr-<framework>-attempt<N>` holds the raw files and `tables-coreclr-<framework>.json`.
+
+### Publishing
+
+1. Dispatch the workflow on the branch to publish (`gh workflow run benchmark-head-to-head.yml --ref <branch>`), at
+   least twice, and without pushing in between, so that every run measures one commit: separate runs, not re-runs,
+   so that the second is an independent sample. A pull request's run measures the merge commit, which is not
+   published. The hosted runners differ in CPU model (eight runs on one day drew AMD EPYC 7763, 9V45 and 9V74, Intel
+   Xeon Platinum 8370C and 8573C, Xeon 6973P-C and 6975P-C), and the two runs of a framework must share one: dispatch
+   again until each framework has two runs on one model. The tie-breaker, when more than one model ends with two
+   runs: per framework, go through the runs without problems in the order they were dispatched (run id), and stop at
+   the first CPU model to reach two runs. Its first run is run 1, its second the reproduction. Not the pair that
+   agrees best, nor the model with the most runs. The two frameworks may use different pairs.
+2. Download every run's artifacts (before any re-run: a re-run hides the earlier attempt's artifacts).
+3. For each framework: `headtohead.py publish RUN1/tables-coreclr-<fw>.json RUN2/tables-coreclr-<fw>.json --also
+   <the tables of every other run dispatched on the commit>`. It refuses a run with problems, a local run, a pull
+   request's run, the same run twice (two attempts of one run included), run 1 dispatched after run 2, two runs of
+   different commits, runtimes, passes or mixed-mode settings, two runs on different CPU models, a run in `--also`
+   of another framework or commit, and a pair other than the one the tie-breaker of step 1 picks among all the runs
+   given. It copies the two runs' tables to `docs/benchmarks/head-to-head/`, writes `coreclr-<fw>-runs.json` (every
+   run given: its id, date, CPU model, commit, role, problems, and for the runs not used their comparisons), and
+   regenerates the page and `samples.csv`.
+4. Commit. `test_headtohead.py` checks that the committed page is what the committed tables give
+   (`headtohead.py page --check`, which applies the refusals of step 3 to the committed tables and run lists as
+   well). The list of runs is what `publish` was given; GitHub's list of the workflow's runs on the commit audits
+   it.
+
+### A new CFE version
+
+`headtohead.py cfe-latest` compares the pin with NuGet (exit 1 when a newer stable version exists). To move the pin:
+set `CfeVersion` in `Directory.Packages.props`; from `dotnet/`, `dotnet restore --force-evaluate` of
+`benchmarks/HeadToHead/Host/NOPE.HeadToHead.csproj` and `benchmarks/HeadToHead/Tests/NOPE.HeadToHead.Tests.csproj`
+(updates the lock files); `headtohead.py cfe-pin` (writes the package's
+content hash and its DLLs' SHA-256 into `catalogue.json`, after checking the NuGet cache against the lock file); run the
+self-tests; publish new runs. The page always names the version it measured.
+
+## Files
+
+| Path | What |
+|---|---|
+| `catalogue.json` | the rows, the variants, the pinned CFE (version, author, license, content hash, DLL hashes) |
+| `not-measured.md` | what CFE offers that the suite does not measure; printed on the page |
+| `Directory.Packages.props` | `CfeVersion`, on top of the repository's central package versions |
+| `Scenarios/Common` | data, hand-written twins, drivers, catalogue builder, affinity probes (both variants) |
+| `Scenarios/Nope`, `Scenarios/Cfe` | each library's rows and probes |
+| `Variants/` | the two variant projects and their shared `HeadToHead.targets` |
+| `Host/` | the host: the regression host's sources, linked, and `HeadToHeadProgram.cs` |
+| `Tests/` | C# self-tests (catalogue, checksums, outcomes, error folding, twins, drivers, probes and their deadline, refusal of unoptimized code) |
+| `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page; their tests |
