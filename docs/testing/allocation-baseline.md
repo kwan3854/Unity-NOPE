@@ -105,7 +105,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Maybe<T>.FromAlive(T)` | a null reference | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.GetHashCode()` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.GetHashCode()` | none | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `Maybe<T>.GetHashCode()` | Maybe<Unit>, value | 24 | 24 | – | – | – | – | 1.6.0's hash code: base.GetHashCode() boxes the Unit (ValueType.GetHashCode, #102) |
+| `Maybe<T>.GetHashCode()` | Maybe<Unit>, value | 0 | 0 | – | – | – | – | |
 | `Maybe<T>.HasNoValue` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.HasNoValue` | none | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.HasValue` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -226,7 +226,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result<T, E>.Failure(E)` | error | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.GetHashCode()` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.GetHashCode()` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `Result<T, E>.GetHashCode()` | Result<Unit, E>, success | 24 | 24 | – | – | – | – | 1.6.0's hash code: base.GetHashCode() boxes the Unit (ValueType.GetHashCode, #102) |
+| `Result<T, E>.GetHashCode()` | Result<Unit, E>, success | 0 | 0 | – | – | – | – | |
 | `Result<T, E>.IsFailure` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.IsFailure` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.IsSuccess` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -282,7 +282,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Unit.Equals(object)` | a boxed Unit | 0 | 0 | – | – | – | – | |
 | `Unit.Equals(object)` | another type | 0 | 0 | – | – | – | – | |
 | `Unit.Equals(object)` | null | 0 | 0 | – | – | – | – | |
-| `Unit.GetHashCode()` | a Unit | 24 | 24 | – | – | – | – | 1.6.0's hash code: base.GetHashCode() boxes the Unit (ValueType.GetHashCode, #102) |
+| `Unit.GetHashCode()` | a Unit | 0 | 0 | – | – | – | – | |
 | `Unit.Value` | read | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Unit.op_Equality(Unit, Unit)` | two Units | 0 | 0 | – | – | – | – | |
 | `Unit.op_Inequality(Unit, Unit)` | two Units | 0 | 0 | – | – | – | – | |

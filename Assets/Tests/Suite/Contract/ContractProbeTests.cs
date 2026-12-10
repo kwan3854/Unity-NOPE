@@ -84,6 +84,7 @@ namespace NOPE.Tests.Suite.Contract
             Assert.That(default(Unit).Equals(Unit.Value), Is.True, "Equals(object)");
             Assert.That(Unit.Value == default, Is.True, "==");
             Assert.That(Unit.Value.Equals(default), Is.False, "the literal default is a null object: no public Equals(Unit)");
+            Assert.That(Unit.Value.GetHashCode(), Is.EqualTo(0), "GetHashCode");
             Assert.That(Result<Unit, string>.Success(Unit.Value) == Result<Unit, string>.Success(default), Is.True);
         }
 

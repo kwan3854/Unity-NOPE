@@ -59,7 +59,7 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Result<T, E>.GetHashCode()")
                     .Zero("success", () => Keep(Ok.GetHashCode()))
                     .Zero("failure", () => Keep(Err.GetHashCode()))
-                    .Bytes(24, "Result<Unit, E>, success", () => Keep(UnitOk.GetHashCode())).Note("1.6.0's hash code: base.GetHashCode() boxes the Unit (ValueType.GetHashCode, #102)"),
+                    .Zero("Result<Unit, E>, success", () => Keep(UnitOk.GetHashCode())),
                 Member("Result<T, E>.op_Equality(Result<T, E>, Result<T, E>)")
                     .Zero("equal", () => Keep(Ok == OkAgain))
                     .Zero("different", () => Keep(Ok == Err))
@@ -75,7 +75,7 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("another type", () => Keep(Unit.Value.Equals(NotAResult)))
                     .Zero("null", () => Keep(Unit.Value.Equals((object)null))),
                 Member("Unit.GetHashCode()")
-                    .Bytes(24, "a Unit", () => Keep(Unit.Value.GetHashCode())).Note("1.6.0's hash code: base.GetHashCode() boxes the Unit (ValueType.GetHashCode, #102)"),
+                    .Zero("a Unit", () => Keep(Unit.Value.GetHashCode())),
                 Member("Unit.op_Equality(Unit, Unit)")
                     .Zero("two Units", () => Keep(Unit.Value == OtherUnit)),
                 Member("Unit.op_Inequality(Unit, Unit)")

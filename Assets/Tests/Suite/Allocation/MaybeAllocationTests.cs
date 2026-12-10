@@ -52,7 +52,7 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Maybe<T>.GetHashCode()")
                     .Zero("value", () => Keep(Some.GetHashCode()))
                     .Zero("none", () => Keep(None.GetHashCode()))
-                    .Bytes(24, "Maybe<Unit>, value", () => Keep(UnitSome.GetHashCode())).Note("1.6.0's hash code: base.GetHashCode() boxes the Unit (ValueType.GetHashCode, #102)"),
+                    .Zero("Maybe<Unit>, value", () => Keep(UnitSome.GetHashCode())),
                 Member("Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)")
                     .Zero("equal", () => Keep(Some == SomeAgain))
                     .Zero("different", () => Keep(Some == None))

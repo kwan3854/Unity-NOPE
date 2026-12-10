@@ -28,7 +28,7 @@ namespace NOPE.Runtime.Core
         /// <summary><c>true</c> when <paramref name="obj"/> is a (boxed) <see cref="Unit"/>, as in 1.6.0.</summary>
         public override bool Equals(object obj) => obj is Unit;
 
-        /// <summary>The hash code of 1.6.0, <c>ValueType.GetHashCode()</c>: the same for every <see cref="Unit"/>.</summary>
-        public override int GetHashCode() => base.GetHashCode();
+        /// <summary>Always <c>0</c>: every <see cref="Unit"/> has the same hash code.</summary>
+        public override int GetHashCode() => 0;
     }
 }

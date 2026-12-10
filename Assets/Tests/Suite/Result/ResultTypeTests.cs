@@ -348,6 +348,20 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(left.Equals((object)null), Is.False, "Equals(object), null");
         }
 
+        [Test]
+        public void Unit_GetHashCode_IsZero_AndSoIsTheHashCodeOfAResultOrMaybeThatHoldsOne()
+        {
+            // 1.6.0 returned ValueType.GetHashCode(), a non-zero value per process; 0 needs no box (#102).
+            object boxed = default(Unit);
+
+            Assert.That(Unit.Value.GetHashCode(), Is.EqualTo(0), "Unit.Value");
+            Assert.That(new Unit().GetHashCode(), Is.EqualTo(0), "new Unit()");
+            Assert.That(boxed.GetHashCode(), Is.EqualTo(0), "a boxed Unit");
+            Assert.That(EqualityComparer<Unit>.Default.GetHashCode(Unit.Value), Is.EqualTo(0), "EqualityComparer<Unit>.Default");
+            Assert.That(Result<Unit, string>.Success(Unit.Value).GetHashCode(), Is.EqualTo(0), "Result<Unit, E>.Success(Unit.Value)");
+            Assert.That(Maybe<Unit>.From(Unit.Value).GetHashCode(), Is.EqualTo(0), "Maybe<Unit>.From(Unit.Value)");
+        }
+
         /// <summary>Generic code that needs IEquatable&lt;T&gt;, as MemoryExtensions.SequenceEqual does.</summary>
         private static bool EqualsByIEquatable<T>(T left, T right)
             where T : IEquatable<T>
