@@ -78,7 +78,8 @@ Rules that keep the behavior identical to today's `async` methods:
 One difference remained in this sketch, for an input that is not supported: a `UniTask` that was already awaited.
 `Status` validates the token and throws at the call site, where the `async` method puts the exception in the
 returned task. The implementation (#82, 1.7.0) reads `Status` inside the `try` of the entry, so that exception
-faults the returned task as before, and the difference is gone. `MapSafe` and `BindSafe` with an asynchronous
+faults the returned task as before, and the difference is gone. Unlike the sketch, it computes the outcome inside
+the `try` and builds the completed task after it (see *Gap to the prototype* below). `MapSafe` and `BindSafe` with an asynchronous
 callback (A-2) do on the fast path what their core does after its `await`, with `FailedBeforeSuspension`, and
 await a callback's task that is still pending in a small private `async` method.
 
@@ -109,23 +110,72 @@ against the CoreCLR shape; `SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSel
 build has, and fails in a Unity before Unity 7 that defines neither `ENABLE_MONO` nor `ENABLE_IL2CPP`.
 
 **Against hand-written `async UniTask`** (#82's first item: at most 1.7 times the hand-written pipeline on the Unity 6
-and Unity 7 IL2CPP players). Local players of the positioning harness, not CI evidence (review round of #199):
+and Unity 7 IL2CPP players). Local players of the positioning harness, not CI evidence:
 `docs/design/experiments/positioning/unity/setup.sh <version>` and `build.sh both il2cpp minimal <version>` (IL2CPP,
-*Release* C++, Minimal stripping, macOS arm64), once with this change and once with v1.6.0's runtime, for 6000.0.85f2
-and 7000.0.0a23; the four players ran in six interleaved rounds of 5 passes × 15 iterations (`-benchFilter "Async
-pipeline"`), each run after the CPU was at least 50% idle (load average 3.5–8.0 from other agents). NOPE's time ÷ the
-hand-written row of the same process, by the minimum over all passes of a player (in brackets, the median over the
-six processes of each process's ratio of medians):
+*Release* C++, Minimal stripping, macOS arm64) for 6000.0.85f2 and 7000.0.0a23. Each run started after the CPU was at
+least 50% idle, with a load average of 3.3–8.0 from other agents. The table gives NOPE's time ÷ the hand-written row
+of the same process. The statistic is the minimum over all passes of a player; in brackets, the median over the
+processes of each process's ratio of medians.
 
-| IL2CPP player | Sync pipeline (group 4) | v1.6.0 | Two suspensions (group 5) | v1.6.0 |
+| IL2CPP player, sync pipeline (group 4) | v1.6.0 | Fast path, task built in the `try` (cc4341e) | Fast path, task built after the `try` | Issue's prototype (group 4 only) |
 |---|---:|---:|---:|---:|
-| Unity 6000.0.85f2 | 1.79 (1.78) | 2.13 (2.16) | 1.75 (1.77) | 1.80 (1.75) |
-| Unity 7000.0.0a23 | 1.89 (1.90) | 2.16 (2.17) | 1.87 (1.85) | 1.78 (1.76) |
+| Unity 6000.0.85f2 | 2.13 (2.16) | 1.76 (1.72) | **1.48** (1.47) | 1.35 |
+| Unity 7000.0.0a23 | 2.16 (2.17) | 1.87 (1.86) | **1.60** (1.65) | 1.45 |
 
-The fast path takes 26% (Unity 6) and 20% (Unity 7) off NOPE's own time in the sync pipeline, but the ratio stays
-above 1.7 on both players. The issue's prototype, in the same processes, gives 1.36 and 1.46. With two suspensions no
-step completes synchronously, and the ratio is that of v1.6.0. Whether 1.79 and 1.89 are accepted is decided on #82. A
-CI twin of the hand-written pipeline, which would give the nightly players this ratio, belongs to #86.
+- **v1.6.0 column:** the review round of #199, four players (this change at cc4341e and v1.6.0's runtime), six
+  interleaved rounds of 5 passes × 15 iterations, `-benchFilter "Async pipeline"`. In that series cc4341e gave 1.79
+  (1.78) and 1.89 (1.90).
+- **The two fast-path columns:** the diagnosis of #199 below. Before and after the change, for both Unity versions,
+  in six interleaved rounds of the same size. Every process ratio of the change is below 1.7: 1.47–1.52 on Unity 6
+  and 1.57–1.64 on Unity 7.
+- **Prototype column:** a group-4-only series of three rounds of the same four players, in which the change gave 1.47 and
+  1.59. With group 5 interleaved, the prototype on Unity 6
+  measured 1.78, because rows that use its `BindFast` slowed down; NOPE's rows did not change.
+- **NOPE's own time in the sync pipeline:** 73.5 → 62.3 ns on Unity 6 and 68.5 → 58.6 ns on Unity 7.
+- **Two suspensions (group 5):** 1.91 → 1.89 and 1.87 → 1.89. No step completes synchronously there, and the ratio
+  is that of v1.6.0 (1.80 and 1.78 in the review round).
+- **Acceptance:** whether these ratios meet the 1.7 bound is decided on #82. A CI twin of the hand-written pipeline,
+  which would give the nightly players this ratio, belongs to #86.
+
+**Gap to the prototype (#82 diagnosis).** The prototype keeps the same contract as NOPE, its exception guard
+included, and calls the same build's public synchronous operators. To find the gap, each of its four operators was put
+in turn into NOPE's pipeline, in a throwaway copy of the scenarios and in the same processes. The first two numeric
+columns give NOPE's minimum minus that hybrid's, in ns, on Unity 6 / Unity 7 (group 4 only, six processes each). The
+last column gives the same after the change (group 4 only, three processes each). The C++ comes from
+`il2cppOutput`; the machine code comes from the players with their dSYM:
+
+| Difference: NOPE's entry vs the prototype's | Where | Before | Class | After |
+|---|---|---:|---|---:|
+| The completed task was built inside the `try` and returned from it. IL2CPP returns from a `try` through a local, and clang copies that local with 16- and 32-byte loads over narrower stores, which defeats store-to-load forwarding. The prototype builds it after the `try`, in the return slot. | every entry whose task result exceeds 16 bytes; measured on Ensure and Map | Ensure 3.6 / 2.0, Map 10.3 / 8.1 | (i): changed | Ensure 0.2 / 0.0, Map 2.4 / −1.0 |
+| The same in `Match`, whose `UniTask<int>` comes back in registers | Match | 0.6 / 1.4 | (i): same change | 0.3 / −0.9 |
+| `Status` is read inside the `try` | every entry | within the rows above: the same instructions, with the `try` starting earlier | (ii): read outside, a consumed receiver would throw at the call | — |
+| `Bind` with an async binder reads a completed binder task (`Status`, `GetAwaiter`, `GetResult`, a new task), where the prototype returns it as it is | Bind | 12.2 / 7.8, with the first row's copy | (ii): returning it would hand the caller a canceled task's thrown exception (X7) and a source-backed task that can be awaited only once | 4.9 / 4.2 |
+| The failure branch of `Bind` uses the fields and the internal constructor, where the prototype uses checked accessors and `Result.Failure` | Bind | in NOPE's favour | — | — |
+| Reading the result (`GetAwaiter().GetResult()`), the delegate call (`Func.Invoke`), generic sharing, the call into the entry, the synchronous operators and the runtime | every entry | 0: the same calls in the C++ | — | — |
+| Row order | — | NOPE again after the prototype: −0.2 to +0.5 | — | — |
+
+Notes on the table:
+- **Generic sharing:** both sides are `_gshared`, with references shared as objects and enums as `Int32Enum`; neither
+  is fully shared.
+- **The call into the entry:** neither entry is inlined into the flow.
+- **The hybrids do not add up:** on Unity 6 their savings sum to 26.7 ns against a gap of 18.3 ns, so each is an upper
+  bound of its operator's share.
+- **The change:** every entry computes its outcome inside the `try` and builds the completed task after it. The status
+  read, every callback, `GetResult` and `FailedBeforeSuspension` stay inside the `try`, and the core is still called
+  outside it, so the behaviour is unchanged.
+- **After the change:** Ensure, Map and Match match the prototype's machine code except for RGCTX slot offsets and
+  branch layout. The gap left, about 5 ns or 0.12–0.13× on both players, is the completed binder task of `Bind`, which is
+  class (ii).
+
+**For #101's generator.** The per-backend hook for these overloads is on #101. Its rules:
+- The `///` doc comment goes before the `#if`, so that it serves both branches.
+- The entry is public, non-`async`, and the only method with `this`. The core is `private`, named `<name>Core`, and
+  takes the receiver as its first parameter.
+- `SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt_Issue82` counts exactly those cores, so its
+  `FastPathOverloads = 19` must follow the generated set.
+- The `#else` branch holds the public `async` signature and nothing else; `BuildRegions` refuses code there.
+- `AwaitSelected` and `AwaitBound` sit in their own fast-path `#if`, without an `#else`.
+- The completed task is built after the `try`, as described above.
 
 **Breaking?** No.
 **Issue:** #82.

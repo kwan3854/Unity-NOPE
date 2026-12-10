@@ -64,8 +64,8 @@ namespace NOPE.Runtime.Core.Result
             // - the callback runs where it ran, the same number of times.
             // The try only computes the outcome; the completed task is built after it. A task built and returned inside
             // the try goes out through a local, and the C++ of IL2CPP copies that local with loads that span several
-            // smaller stores, which on Apple silicon cost the sync pipeline of docs/design/02-async-architecture.md
-            // (A-1) about 15 ns of 70.
+            // smaller stores: on the Unity 6 and Unity 7 IL2CPP players that cost the sync pipeline of
+            // docs/design/02-async-architecture.md (A-1) about 10 ns of 70.
             // The same shape is in every overload that has it; the entries that differ say how. The Awaitable overloads
             // have no fast path: an Awaitable has no allocation-free completed task to return, and in Unity whether one
             // has completed depends on the kind of thread that reads it (#82).
