@@ -31,6 +31,22 @@ namespace NOPE.Runtime.Core.Maybe
             return predicate(maybe._value) ? maybe : default(Maybe<T>);
         }
 
+        /// <summary>
+        /// Returns this Maybe if the predicate is true; otherwise returns None.
+        /// (If the Maybe is already None, it just remains None.) The predicate gets <paramref name="state"/> as its
+        /// second argument, so a static lambda can use it without capturing it (#81).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Maybe<T> Where<T, TState>(
+            this Maybe<T> maybe,
+            TState state,
+            Func<T, TState, bool> predicate)
+        {
+            if (!maybe._hasValue)
+                return maybe;
+            return predicate(maybe._value, state) ? maybe : default(Maybe<T>);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Where.template
         /// <summary>
         /// Returns this Maybe if the predicate is true; otherwise returns None.

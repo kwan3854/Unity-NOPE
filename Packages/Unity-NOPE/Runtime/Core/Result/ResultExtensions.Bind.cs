@@ -32,6 +32,26 @@ namespace NOPE.Runtime.Core.Result
             return new Result<TNew, E>(default, false, error);
         }
 
+        /// <summary>
+        /// Flat-maps (binds) the value of a successful Result into another Result. The binder gets
+        /// <paramref name="state"/> as its second argument, so a static lambda can use it without capturing it (#81).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<TNew, E> Bind<TOriginal, TNew, E, TState>(
+            this Result<TOriginal, E> result,
+            TState state,
+            Func<TOriginal, TState, Result<TNew, E>> binder)
+        {
+            if (result.IsSuccess)
+            {
+                // A local copy, not the field itself, goes to the callback, as in the overload above (#98).
+                TOriginal value = result._value;
+                return binder(value, state);
+            }
+            E error = result._error;
+            return new Result<TNew, E>(default, false, error);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.

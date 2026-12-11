@@ -14,8 +14,8 @@ namespace NOPE.Tests.Suite.Contract
 {
     /// <summary>
     /// Overload pins (#91, positioning.md §7.3 rule 7): no overload may let an error argument compete with a delegate in
-    /// the same position, so Ensure with an error factory is EnsureWith, and ToResult, SuccessIf and FailureIf have no
-    /// factory overload yet (#81 decides its name). Each call is wrapped in Pin&lt;T&gt; with the return type of the
+    /// the same position, so Ensure with an error factory is EnsureWith, the factory of ToResult is ToResultWith (#81),
+    /// and SuccessIf and FailureIf have no factory overload. Each call is wrapped in Pin&lt;T&gt; with the return type of the
     /// overload it must bind to, so this file stops compiling when a later overload takes a call over, and the
     /// assertions check that the error is the argument itself: null, default, an enum, a struct, or a delegate that is
     /// stored and never invoked. A factory overload with the same name as the error overload would win for an error
@@ -171,6 +171,59 @@ namespace NOPE.Tests.Suite.Contract
             Expect.Equal(Pin<Maybe<int>>(resultOfMaybe.GetValueOrDefault()), Maybe<int>.From(3));
             Expect.Equal(Pin<Result<int, string>>(maybeOfResult.GetValueOrDefault()), Result<int, string>.Success(3));
             Expect.Equal(Pin<Maybe<int>>(Result<Maybe<int>, string>.Failure("e").GetValueOrDefault()), Maybe<int>.None);
+        }
+
+        // ---- the state-passing overloads (#81): the state, the callbacks and the error each stay in their place ------
+
+        [Test]
+        public void EnsureState_NullDefaultEnumStructAndDelegateErrors_AreTheError_NeverTheStateOrAFactory()
+        {
+            var invoked = 0;
+            Func<string> error = () =>
+            {
+                invoked++;
+                return "built";
+            };
+            var ok = Result<int, string>.Success(1);
+
+            Expect.Equal(Pin<Result<int, string>>(ok.Ensure("state", (x, s) => false, null)), Result<int, string>.Failure(null));
+            Expect.Equal(Pin<Result<int, string>>(ok.Ensure("state", (x, s) => false, default)), Result<int, string>.Failure(null));
+            Expect.Equal(Pin<Result<int, string>>(ok.Ensure("state", (x, s) => false, "error")), Result<int, string>.Failure("error"));
+            Expect.Equal(Pin<Result<int, Code>>(Result<int, Code>.Success(1).Ensure(Code.NotFound, (x, s) => false, default)), Result<int, Code>.Failure(Code.None));
+            Expect.Equal(Pin<Result<int, Problem>>(Result<int, Problem>.Success(1).Ensure(new Problem(1), (x, s) => false, default)), Result<int, Problem>.Failure(default));
+            Assert.That(Pin<Result<int, Func<string>>>(Result<int, Func<string>>.Success(1).Ensure(error, (x, s) => false, error)).Error, Is.SameAs(error));
+            Assert.That(invoked, Is.EqualTo(0), "Ensure invoked an error or a state that is a delegate");
+        }
+
+        [Test]
+        public void StateOverloads_ADelegateOrATokenState_IsPassedToTheCallback_NeverInvoked()
+        {
+            var invoked = 0;
+            Func<int, int> twice = x =>
+            {
+                invoked++;
+                return x * 2;
+            };
+            var ok = Result<int, string>.Success(3);
+            var token = CancelTokens.Create("state");
+
+            Expect.Equal(Pin<Result<Func<int, int>, string>>(ok.Map(twice, (x, f) => f)), Result<Func<int, int>, string>.Success(twice));
+            Assert.That(invoked, Is.EqualTo(0), "Map invoked a state that is a delegate");
+            Expect.Equal(Pin<Result<int, string>>(ok.Map(twice, (x, f) => f(x))), Result<int, string>.Success(6));
+            Expect.Equal(Pin<Result<bool, string>>(ok.Map(token, (x, t) => t == token)), Result<bool, string>.Success(true));
+            Expect.Equal(Pin<Maybe<bool>>(Maybe<int>.From(3).Map(token, (x, t) => t == token)), Maybe<bool>.From(true));
+        }
+
+        [Test]
+        public void ToResultWith_AStateOfTheErrorType_IsTheFactorysArgument_AndToResultKeepsItsCalls()
+        {
+            var none = Maybe<int>.None;
+            Func<string> error = () => "built";
+
+            Expect.Equal(Pin<Result<int, string>>(none.ToResultWith("state", s => s + "!")), Result<int, string>.Failure("state!"));
+            Expect.Equal(Pin<Result<int, string>>(none.ToResultWith<int, string, string>(null, s => "factory")), Result<int, string>.Failure("factory"));
+            Assert.That(Pin<Result<int, Func<string>>>(none.ToResult(error)).Error, Is.SameAs(error));
+            Expect.Equal(Pin<Result<int, string>>(none.ToResult("error")), Result<int, string>.Failure("error"));
         }
 
 #if NOPE_UNITASK

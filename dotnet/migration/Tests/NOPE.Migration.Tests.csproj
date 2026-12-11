@@ -9,6 +9,7 @@
       BehaviourTableTests           each row of the guide's table of behaviour differences, both libraries side by side
       ContinuationThreadTests       the thread a pipeline continues on after work on another thread
       StatePassingBlockTests        the state-passing rows say "not yet (#81)" exactly while NOPE has no such overload
+      StatePassingRowTests          each filled state-passing row, both libraries side by side
       MigrationDiffTests            the experiment's CFE scenarios, migrated in Migrated/: every changed line names a row
       MigratedScenarioChecksumTests the migrated scenarios give the checksums of the CFE originals
       InteropRoundTripTests         the sample's conversions, both ways

@@ -22,6 +22,18 @@ namespace NOPE.Runtime.Core.Result
             return result.IsSuccess ? result : fallbackFunc();
         }
 
+        /// <summary>
+        /// Returns the result if it is `Success`; otherwise calls the `fallbackFunc` with <paramref name="state"/> and
+        /// returns its result. A static lambda can use the state without capturing it (#81).
+        /// </summary>
+        public static Result<T, E> OrElse<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<TState, Result<T, E>> fallbackFunc)
+        {
+            return result.IsSuccess ? result : fallbackFunc(state);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.OrElse.template
         // --- UniTask-based Async Methods (OrElse) ---
 

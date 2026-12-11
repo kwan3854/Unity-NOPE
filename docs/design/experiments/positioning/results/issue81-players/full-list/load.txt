@@ -1,0 +1,32 @@
+== 2026-12-11 22:56:01 before u6-il2cpp full list
+22:56  up 242 days,  4:57, 2 users, load averages: 6.20 8.16 10.10
+ %CPU COMM
+133.2 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 98.3 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 49.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 45.7 /Applications/Tally.app/Contents/MacOS/Tally
+  9.8 ~/.local/bin/agy
+== 2026-12-11 22:57:26 before u7-il2cpp full list
+22:57  up 242 days,  4:58, 2 users, load averages: 5.73 7.45 9.64
+ %CPU COMM
+139.6 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 96.0 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 21.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.9 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  7.2 /System/Library/Audio/Plug-Ins/usbaudio.bundle/Contents/MacOS/usbaudiod
+== 2026-12-11 22:59:53 before u6-mono full list
+22:59  up 242 days,  5:01, 2 users, load averages: 5.47 6.65 8.96
+ %CPU COMM
+145.7 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+100.0 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 26.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.0 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  7.3 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+== 2026-12-11 23:01:34 before u7-coreclr full list
+23:01  up 242 days,  5:03, 2 users, load averages: 7.51 7.17 8.91
+ %CPU COMM
+ 96.9 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 88.8 /System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged
+ 22.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.5 /System/Library/Audio/Plug-Ins/usbaudio.bundle/Contents/MacOS/usbaudiod
+  6.4 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE

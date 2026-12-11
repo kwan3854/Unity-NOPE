@@ -30,6 +30,26 @@ namespace NOPE.Runtime.Core.Result
             return new Result<TNew, E>(default, false, error);
         }
 
+        /// <summary>
+        /// Maps the value of a successful Result into a new form. The selector gets <paramref name="state"/> as its
+        /// second argument, so a static lambda can use it without capturing it (#81).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<TNew, E> Map<TOriginal, TNew, E, TState>(
+            this Result<TOriginal, E> result,
+            TState state,
+            Func<TOriginal, TState, TNew> selector)
+        {
+            if (result.IsSuccess)
+            {
+                // A local copy, not the field itself, goes to the callback, as in the overload above (#98).
+                TOriginal value = result._value;
+                return new Result<TNew, E>(selector(value, state), true, default);
+            }
+            E error = result._error;
+            return new Result<TNew, E>(default, false, error);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
         /// <summary>Maps the value of a successful Result into a new form.</summary>
         public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(
@@ -120,6 +140,22 @@ namespace NOPE.Runtime.Core.Result
             var newVal = await asyncSelector(result._value);
             return new Result<TNew, E>(newVal, true, default);
         }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it a selector that returns a task would bind the synchronous Map(state, selector)
+        /// and carry the task as its new value; with it that call is CS0619, and #105 can replace this method without
+        /// changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+            this Result<TOriginal, E> result,
+            TState state,
+            Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+        }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
@@ -157,6 +193,22 @@ namespace NOPE.Runtime.Core.Result
 
             var newVal = await asyncSelector(result._value);
             return new Result<TNew, E>(newVal, true, default);
+        }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it a selector that returns a task would bind the synchronous Map(state, selector)
+        /// and carry the task as its new value; with it that call is CS0619, and #105 can replace this method without
+        /// changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+            this Result<TOriginal, E> result,
+            TState state,
+            Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
         }
 #endif
     }

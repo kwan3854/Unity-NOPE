@@ -45,6 +45,7 @@
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
     - [输出与解构](#5-输出与解构)
+    - [需要上下文的管道](#6-需要上下文的管道)
 9. [Maybe\<T\>使用指南](#maybet使用指南)
     - [创建Maybe](#1-创建maybe)
     - [核心Maybe方法](#2-核心maybe方法)
@@ -554,6 +555,51 @@ switch (LoadConfig())
 if (FindPlayer() is (true, var player)) Follow(player);
 ```
 
+### 6) 需要上下文的管道
+
+读取局部变量或参数的 lambda 会捕获它们。这样一来，C# 在构建管道的方法**每次被调用时**都会分配一个闭包对象和新的委托。像下面这样的购买管道，每次调用在 .NET 9 上分配 224 B，在 Unity 6 和 Unity 7 的 IL2CPP 上分配 486 B；用 CSharpFunctionalExtensions 写同样的代码，分配也一样多。
+
+状态传递（state-passing）重载把这个上下文作为参数接收。在回调之前以 `state` 传入，每个回调都会把它作为最后一个参数收到。给 lambda 加上 `static`，意外捕获时编译器就会拒绝（C# 9，Unity 2022.3 及以上）。
+
+```csharp
+// 捕获 player 和 shop：每次调用一个闭包对象和三个委托。
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(item => item.RequiredLevel <= player.Level, GameError.LevelTooLow)
+        .Ensure(item => item.Price <= player.Gold, GameError.InsufficientGold)
+        .Bind(item => shop.Reserve(item))
+        .Map(receipt => receipt.Paid);
+
+// 同一管道改用 state：没有捕获，也没有分配。
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(player, static (item, p) => item.RequiredLevel <= p.Level, GameError.LevelTooLow)
+        .Ensure(player, static (item, p) => item.Price <= p.Gold, GameError.InsufficientGold)
+        .Bind(shop, static (item, s) => s.Reserve(item))
+        .Map(static receipt => receipt.Paid);
+```
+
+某一步需要多个值时，传一个元组：`.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`。元组只会被复制，不会被分配，任何结构体状态都是如此；但它每次调用时都会被复制，传给回调时还会再复制一次，所以对于较大的结构体，请传一个类，或者一个只包含几个引用的小元组。请把方法组包在 `static` lambda 中：写 `.Map(ctx, static (x, c) => Add(x, c))`，而不是 `.Map(ctx, Add)`。在 C# 11 之前（Unity 使用 C# 9 编译），方法组每次调用都会创建一个新的委托，在 .NET 9 上为 64 B。
+
+| 类型 | 接收 state 的方法 |
+|---|---|
+| `Result<T, E>` | `Map`, `Bind`, `Tap`, `Ensure(state, predicate, error)`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
+| `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
+
+每个方法的行为都与捕获了 state 的无 state 方法相同：回调在同一路径上运行、次数相同，异常原样传出。`ToResultWith` 只在 `None` 时运行工厂。
+
+用定位测试工具（`docs/design/experiments/positioning`，70 % 成功的购买管道）测得的每次调用耗时中位数和每次调用分配的字节数：
+
+| 运行时 | 捕获的 lambda | `static` lambda，类的 state | `static` lambda，元组 state |
+|---|---:|---:|---:|
+| .NET 9 | 26.5 ns, 224 B | 10.6 ns, 0 B | 10.5 ns, 0 B |
+
+说明：
+
+- **目前仅限同步。** 这些重载位于 `Result<T, E>` 和 `Maybe<T>` 上，不在 `UniTask<…>` 或 `Awaitable<…>` 接收者上，并且接收同步回调。返回任务的回调无论是否带 `async`，与状态一起使用时都无法编译：`Map(state, static (x, s) => LoadAsync(x, s))` 和 `Tap(state, async (x, s) => await SaveAsync(x, s))` 会报错误 CS0619“Reserved for #105”（同时定义两个后端时，`async` lambda 报 CS0121）。这些形式是为 #105 的异步状态传递重载预留的，这样它们以后加入时，今天能编译的任何调用都不会悄悄绑定到另一个方法。不过届时，今天能编译的少数调用会像不带状态的形式现在一样报 CS0121：与状态一起传给 `Ensure`、`OrElse` 或 `Where` 的无类型 `null`、`default` 或只抛出异常的 lambda（`Bind` 和 `Check` 仅在显式写出类型参数时）。请传入带类型的委托。传给 `Tap` 或 `TapError` 的只抛出异常的 lambda 也会报 CS0619：请带类型声明这个动作（`Action<T, TState>`）。有一种形式没有预留：接收返回无结果任务的回调的 `Finally(state, …)` 会像不带状态的 `Finally` 一样返回该任务。在异步代码中，请继续用捕获的 lambda 配合异步重载，或者先 `await` 再同步继续。任务接收者上的状态传递重载计划在 #212 中提供，接收异步回调的状态传递重载计划在 #105 中提供。
+- **IL2CPP 代码体积。** 引用类型的 state 在每个方法上共享一份编译后的方法体。值类型的 state（包括元组）可能在它用到的每个方法上都有自己的一份副本。在上面的购买管道中，向已有类版本的构建再加入元组版本，只增加了 312 B（Unity 6000.0.85f2，IL2CPP，Minimal）。
+- state 位于回调之前，是第一个参数（与 R3 的 `Select(state, …)` 顺序相同）。`TState` 是最后一个类型参数，因此显式写出类型参数时，仍保持无 state 方法的顺序。
+
 ---
 
 ## Maybe\<T\>使用指南
@@ -1052,12 +1098,14 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
+- 接收状态的重载：**Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[需要上下文的管道](#6-需要上下文的管道)）
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 用于同步→异步桥接的重载
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
-- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow**, **GetValueOrDefault**
+- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**, **GetValueOrDefault**
+- 接收状态的重载：**Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith**（[需要上下文的管道](#6-需要上下文的管道)）
 - 集合操作: **TryFind**, **TryFirst**, **TryLast**, **Choose**
 - LINQ操作符: **Select**, **SelectMany**, **Where**
 

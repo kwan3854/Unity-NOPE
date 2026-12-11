@@ -147,3 +147,20 @@
             return await onFailureAwaitable(result._error);
 @end
         }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it a callback that returns a task would bind the synchronous
+        /// Match(state, onSuccess, onFailure) and return the task without awaiting it; with it that call is CS0619, and
+        /// #105 can replace this method without changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static $Task<TResult> Match<T, E, TResult, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, $Task<TResult>> onSuccess$Async,
+            Func<E, TState, $Task<TResult>> onFailure$Async)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+        }

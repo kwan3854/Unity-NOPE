@@ -117,6 +117,21 @@ namespace NOPE.Tests.Suite.Allocation
         protected static readonly Maybe<int>[] Maybes = { Maybe<int>.From(1), Maybe<int>.None, Maybe<int>.From(3) };
         protected static readonly IEnumerable<Maybe<int>> MaybeSequence = Maybes;
 
+        /// <summary>
+        /// The states of the state-passing cases (#81): a reference and a ValueTuple with a reference inside. A state is
+        /// passed by value to the callback, so neither allocates; a lambda that reads it captures nothing.
+        /// </summary>
+        protected static readonly CaseState RefState = new CaseState(2);
+        protected static readonly (int Bonus, string Label) TupleState = (2, "t");
+
+        /// <summary>A reference-type state of the state-passing cases (#81).</summary>
+        protected sealed class CaseState
+        {
+            public CaseState(int bonus) => Bonus = bonus;
+
+            public int Bonus { get; }
+        }
+
         protected static MemberCases Member(string member)
         {
             return new MemberCases(member);
