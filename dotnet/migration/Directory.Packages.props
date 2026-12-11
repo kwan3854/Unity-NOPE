@@ -1,0 +1,26 @@
+<Project>
+  <!--
+    The migration guide from CSharpFunctionalExtensions and its interop sample (#87) are written against one CFE version,
+    pinned here for this folder's projects only: never for the Unity package, Packages/manifest.json or any other project
+    in NOPE.sln. dotnet/benchmarks/HeadToHead pins CFE for the head-to-head suite on its own (#86). The two pins are
+    separate because moving this one is a revision of the guide; move both in the same release:
+
+      1. Set CfeVersion and restore with force-evaluate (from dotnet/, `dotnet restore` of migration/Sample,
+         migration/Sample.Plain and migration/Tests with the option force-evaluate) to update the lock files.
+      2. Run migration/Tests. FamilyInventoryTests lists the method families that the new version added or removed, and
+         its GuideVersion test fails until the guide's first line (and the sample's README) names the version.
+      3. Give every new family a row in the guide (Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md).
+
+    Everything else comes from dotnet/Directory.Packages.props, which this file imports (MSBuild reads only the nearest
+    Directory.Packages.props).
+  -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <CfeVersion>3.7.0</CfeVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="CSharpFunctionalExtensions" Version="$(CfeVersion)" />
+  </ItemGroup>
+</Project>
