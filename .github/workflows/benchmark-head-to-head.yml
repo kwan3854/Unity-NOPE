@@ -42,6 +42,10 @@ on:
         description: "Unity 6 players: Mono and IL2CPP Release, frame-sliced (not published on the page yet)"
         type: boolean
         default: false
+      frames_compare:
+        description: "With players: run each build again at 1,024 operations per frame, compared with 4,096"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -188,11 +192,32 @@ jobs:
           --builds benchmarks/HeadToHead/obj/Builds/StandaloneLinux64 --out artifacts/head-to-head/run
           --passes "$H2H_PASSES" --launcher "xvfb-run --auto-servernum"
       - name: Report and job summary
+        id: report
         if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
         run: >-
           python3 -B benchmarks/HeadToHead/tools/headtohead.py players-report artifacts/head-to-head/run
           --summary "$GITHUB_STEP_SUMMARY" --tables "artifacts/head-to-head/tables-player-$CONFIG.json"
           --markdown "artifacts/head-to-head/tables-player-$CONFIG.md"
+      - name: Run the same players at 1,024 operations per frame (frames_compare)
+        # #86 phase 2b: IL2CPP's A.suspended at 1,024 against 4,096 operations per frame from one build (README,
+        # "Players"); the Mono leg runs it too, as the control. After the 4,096 run, on the same runner and builds,
+        # and only when the 4,096 run was judged: players-frames would refuse it anyway.
+        id: run1024
+        if: ${{ !cancelled() && inputs.frames_compare && steps.run.outcome == 'success' && steps.report.outcome == 'success' }}
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py players-run --config "$CONFIG"
+          --builds benchmarks/HeadToHead/obj/Builds/StandaloneLinux64 --out artifacts/head-to-head/run-1024
+          --passes "$H2H_PASSES" --frames 1024 --launcher "xvfb-run --auto-servernum"
+      - name: Report the 1,024 run, and both runs side by side
+        if: ${{ !cancelled() && (steps.run1024.outcome == 'success' || steps.run1024.outcome == 'failure') }}
+        run: |
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py players-report artifacts/head-to-head/run-1024 \
+            --tables "artifacts/head-to-head/tables-player-$CONFIG-1024.json" \
+            --markdown "artifacts/head-to-head/tables-player-$CONFIG-1024.md"
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py players-frames artifacts/head-to-head/run-1024 \
+            artifacts/head-to-head/run --summary "$GITHUB_STEP_SUMMARY" \
+            --tables "artifacts/head-to-head/frames-player-$CONFIG.json" \
+            --markdown "artifacts/head-to-head/frames-player-$CONFIG.md"
       - name: Keep the build facts
         if: always()
         run: |

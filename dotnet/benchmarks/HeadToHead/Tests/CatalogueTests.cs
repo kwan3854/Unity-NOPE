@@ -13,10 +13,17 @@ namespace NOPE.HeadToHead.Tests
 {
     /// <summary>
     /// The catalogue of each variant against ../catalogue.json, which tools/headtohead.py reads: the same rows, in the
-    /// same order, with the same labels and kinds; and every row against its family's hand-written twin.
+    /// same order, with the same labels and kinds; and every row against its family's hand-written twin. The rows of
+    /// catalogue.json that only the Unity players build are not here (PlayersOnly).
     /// </summary>
     public class CatalogueTests
     {
+        /// <summary>
+        /// The defines of catalogue.json's rows that the CoreCLR builds never have: H2H_AWAITABLE, Unity's Awaitable,
+        /// which only the players compile (headtohead.py ROW_DEFINES; Variants/HeadToHead.targets, H2HPlayer).
+        /// </summary>
+        private static readonly string[] PlayersOnly = { "H2H_AWAITABLE" };
+
         internal static IReadOnlyList<ScenarioCase> Nope()
         {
             return new nope::NOPE.HeadToHead.NopeCatalogue().Create();
@@ -49,9 +56,16 @@ namespace NOPE.HeadToHead.Tests
             public string Library;
             public string Label;
             public string[] Variants;
+            public string Define;
         }
 
+        /// <summary>catalogue.json's rows as the CoreCLR builds compile them: not those only the players build.</summary>
         private static List<Row> CatalogueJson()
+        {
+            return AllOfCatalogueJson().Where(r => !PlayersOnly.Contains(r.Define)).ToList();
+        }
+
+        private static List<Row> AllOfCatalogueJson()
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(Suite(), "catalogue.json")));
             var rows = new List<Row>();
@@ -67,6 +81,7 @@ namespace NOPE.HeadToHead.Tests
                         Library = row.GetProperty("library").GetString(),
                         Label = row.GetProperty("label").GetString(),
                         Variants = row.GetProperty("variants").EnumerateArray().Select(v => v.GetString()).ToArray(),
+                        Define = row.TryGetProperty("define", out var define) ? define.GetString() : null,
                     });
                 }
             }
@@ -152,6 +167,16 @@ namespace NOPE.HeadToHead.Tests
             Assert.That(Cfe().Select(c => c.Id), Has.None.Contains(".nope."));
             Assert.That(typeof(nope::NOPE.HeadToHead.Shop).Assembly.GetReferencedAssemblies().Select(a => a.Name),
                 Has.None.EqualTo("CSharpFunctionalExtensions"));
+        }
+
+        [Test]
+        public void The_rows_only_the_players_build_are_not_in_a_CoreCLR_build()
+        {
+            var playersOnly = AllOfCatalogueJson().Where(r => PlayersOnly.Contains(r.Define)).Select(r => r.Id).ToList();
+            Assert.That(playersOnly, Is.Not.Empty, "catalogue.json lists the players' rows on Awaitable");
+            Assert.That(Nope().Select(c => c.Id).Concat(Cfe().Select(c => c.Id)).Intersect(playersOnly), Is.Empty);
+            Assert.That(typeof(nope::NOPE.HeadToHead.Shop).Assembly.GetReferencedAssemblies().Select(a => a.Name),
+                Has.None.StartsWith("UnityEngine"), "a CoreCLR build never compiles the rows on Awaitable");
         }
     }
 }

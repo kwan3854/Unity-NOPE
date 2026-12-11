@@ -10,6 +10,9 @@
       H2HVariant          The name: H2HNope or H2HCfe (assembly NOPE.Regression.<name>; the host's -variant).
       H2HLibrary          The folder of the library's rows under ../Scenarios: Nope or Cfe.
       H2HVariantSource    What the library is, for the environment line ("working tree", "CSharpFunctionalExtensions 3.7.0").
+      H2HPlayer           true only when tools/headtohead.py players-setup evaluates the variant for the Unity players: it
+                          adds H2H_AWAITABLE, the rows on Unity's Awaitable, which compile only against UnityEngine (#86
+                          phase 2b). Nothing else sets it, so CoreCLR builds, runs and tests never have those rows.
 
     netstandard2.1, the profile Unity compiles against, and net8.0, which the CoreCLR host loads: CFE's net8.0 asset has
     the ValueTask API (H2H_CFE_VALUETASK), its netstandard2.0 asset does not. C# 9, Release optimization from the
@@ -22,6 +25,10 @@
     <IsPackable>false</IsPackable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(H2HPlayer)' == 'true'">
+    <DefineConstants>$(DefineConstants);H2H_AWAITABLE</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
