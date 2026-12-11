@@ -754,7 +754,7 @@ class PageTests(Base):
         with open(frames, "w", encoding="utf-8") as fh:
             H.dump({"schema": 1, "suite": "head-to-head", "kind": "frames", "config": "il2cpp-release",
                     "frame_slice_ops": [1024, 4096], "families": []}, fh)
-        with self.assertRaisesRegex(H.GateError, re.escape(frames) + " is not a CoreCLR run's tables"):
+        with self.assertRaisesRegex(H.GateError, re.escape(frames) + " is not a CoreCLR or player run's tables"):
             quiet(H.publish, argparse.Namespace(run1=paths[1], run2=paths[3], also=[paths[2], frames]),
                   os.path.join(self.tmp, "refused"), page)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "refused")))
@@ -1438,13 +1438,14 @@ class PlayerReviewTests(unittest.TestCase):
         self.assertEqual(len(H.player_pin_problems(cfg, env)), 1)
         self.assertIn("the players resolved the Unity packages", H.player_pin_problems(cfg, env)[0])
 
-    def test_compare_and_publish_refuse_a_player_runs_tables(self):
+    def test_compare_reads_a_player_series_and_publish_refuses_one_run_twice(self):
+        # #86 phase 3: a player run's tables are a series of their own, which compare and publish read.
         path = os.path.join(self.tmp, "tables-player-mono.json")
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(self.tables(mono=True), fh)
-        with self.assertRaisesRegex(H.GateError, "is not a CoreCLR run's tables"):
-            H.compare(argparse.Namespace(a=path, b=path, out=None))
-        with self.assertRaisesRegex(H.GateError, "is not a CoreCLR run's tables"):
+        self.assertEqual(H.series(self.tables(mono=True)), "player-6000.0.85f2-mono-standalonelinux64")
+        self.assertEqual(quiet(H.compare, argparse.Namespace(a=path, b=path, out=None)), 0)
+        with self.assertRaisesRegex(H.GateError, "probes did not run|another run than the publication"):
             H.publish(argparse.Namespace(run1=path, run2=path, also=None), os.path.join(self.tmp, "data"),
                       os.path.join(self.tmp, "page.md"))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "data")))
@@ -1484,10 +1485,14 @@ class PlayerReviewTests(unittest.TestCase):
         # Neither a CoreCLR run's tables nor a player run's: no framework, or one that is not a CoreCLR framework.
         unknown = self.write_json("unknown.json", {"schema": 1, "families": []})
         unity = self.write_json("unity.json", {"schema": 1, "environment": {"framework": "Unity 6000.0.85f2 Mono player"}})
-        for other in (player, unknown, unity):
+        for other in (unknown, unity):
             for first, second in ((coreclr, other), (other, coreclr)):
                 with self.subTest(first=os.path.basename(first), second=os.path.basename(second)):
-                    self.refused_by_both(first, second, re.escape(other) + " is not a CoreCLR run's tables")
+                    self.refused_by_both(first, second, re.escape(other) + " is not a CoreCLR or player run's tables")
+        # A CoreCLR run and a player run are two series (#86 phase 3): never one experiment, in either position.
+        series = H.series(self.tables())
+        self.refused_by_both(coreclr, player, "the two runs measured net9.0 and {}: ".format(re.escape(series)))
+        self.refused_by_both(player, coreclr, "the two runs measured {} and net9.0: ".format(re.escape(series)))
 
     def test_an_awaitable_family_splits_by_its_own_twin(self):
         # Phase 2b pairs NOPE on Awaitable with CFE on Task: the floors divide by the hand-written Awaitable twin, not
@@ -2705,11 +2710,11 @@ class SizeTests(unittest.TestCase):
                                                                   summary=None)), 1)
 
     def test_compare_and_publish_refuse_the_size_tables(self):
-        # #210 delta review (Opus, nit): refused as a size run's tables, not under a player run's name only.
+        # #210 delta review (Opus, nit): refused as a size run's tables, not under a player run's name only; #86 phase
+        # 3: sizes-publish publishes them, with a rule of its own.
         records = [self.record(c, (1000, 1000)) for c in H.SIZE_CONFIGS]
         path = self.write(os.path.join(self.tmp, "tables-sizes.json"), H.size_tables(H.read_sizes(self.files(records))))
-        why = ("is not a CoreCLR run's tables \\(report --tables\\): a player or size run's tables \\(players-report, "
-               "sizes-report\\) are one run, not reproduced")
+        why = "tables-sizes.json is a size run's tables \\(sizes-report\\): sizes-publish publishes them, not compare or publish"
         with self.assertRaisesRegex(H.GateError, why):
             H.compare(argparse.Namespace(a=path, b=path, out=None))
         with self.assertRaisesRegex(H.GateError, why):
@@ -2793,6 +2798,324 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(H.SIZE_CONFIGS["both"]["defines"], ("NOPE_UNITASK", "NOPE_AWAITABLE"))
         self.assertTrue(all(c["defines"] == ("NOPE_UNITASK",) for k, c in H.SIZE_CONFIGS.items() if k != "both"))
 
+
+    # ---- #86 phase 3: sizes-publish
+
+    def size_run(self, run_id, high=(500, 800, 750, 800), tweak=None):
+        """The tables of one size run (sizes-report --tables), dispatched as run run_id; high: the High sections of base,
+        nope, cfe and both (Minimal: 1000, 3000, 5000, 3500)."""
+        records = [self.record(c, (m, h)) for c, m, h in zip(H.SIZE_CONFIGS, (1000, 3000, 5000, 3500), high)]
+        for r in records:
+            r["event"] = "workflow_dispatch"
+            r["github"] = dict(r["github"], run_id=str(run_id))
+        if tweak:
+            tweak(records)
+        return self.write(os.path.join(self.tmp, "sizes-{}.json".format(run_id)),
+                          H.size_tables(H.read_sizes(self.files(records))))
+
+    def coreclr_data(self, data):
+        os.makedirs(data, exist_ok=True)
+        runs = []
+        for run_id in ("1", "2"):
+            run = Run(os.path.join(self.tmp, "c" + run_id))
+            run.env["github"]["run_id"] = run_id
+            run.env["commit"] = "c" * 40
+            runs.append(H.analyse(run.write(), CFG))
+        for name, t in (("run1", runs[0]), ("run2", runs[1]), ("runs", H.runs_record(runs[0], runs[1], []))):
+            with open(os.path.join(data, "coreclr-net9.0-{}.json".format(name)), "w") as fh:
+                H.dump(t, fh)
+
+    def sizes_publish(self, run1, run2, also=()):
+        data, page = os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        quiet(H.sizes_publish, argparse.Namespace(run1=run1, run2=run2, also=list(also)), data, page)
+        return data, page
+
+    def test_sizes_publish_puts_two_runs_that_built_the_same_bytes_on_the_page(self):
+        data = os.path.join(self.tmp, "data")
+        self.coreclr_data(data)
+        bad = self.size_run(23, tweak=lambda rs: rs[0]["problems"].append("the smoke run of base crashed"))
+        data, page = self.sizes_publish(self.size_run(20), self.size_run(21), [self.size_run(22), bad])
+        self.assertEqual(sorted(n for n in os.listdir(data) if n.startswith("sizes-")),
+                         ["sizes-run1.json", "sizes-run2.json", "sizes-runs.json"])
+        text = read(page, False)
+        for want in ("code size: IL2CPP players of Unity 6000.0.85f2 at Managed Stripping Level Minimal and High, Linux "
+                     "(ELF64) (section \"Code size\")",
+                     "- Code size runs: every size run dispatched on the commit, in dispatch order; the first two without "
+                     "problems are run 1 and run 2, and every run without problems built the same bytes: "
+                     "[run 20](https://github.com/o/r/actions/runs/20), run 1, published on 2026-12-11, "
+                     "[run 21](https://github.com/o/r/actions/runs/21), run 2, [run 22](https://github.com/o/r/actions/runs/22), "
+                     "not used, [run 23](https://github.com/o/r/actions/runs/23), not used (not publishable: base: the "
+                     "smoke run of base crashed).",
+                     "- Desktop only (CoreCLR): nothing here is a claim about Android, iOS or WebGL (#214).",
+                     "## Code size: what each library adds to an IL2CPP player",
+                     "Built again by [run 21](https://github.com/o/r/actions/runs/21) to the same bytes, as was every "
+                     "size run without problems dispatched on the commit (the header lists them).",
+                     # High: CFE adds 250 B of sections over base, NOPE 300 B: CFE as good or better; Minimal: NOPE less.
+                     "- Code size (IL2CPP, Unity 6000.0.85f2, Linux (ELF64), Managed Stripping Level High; section \"Code "
+                     "size\"): over the same player without a library, CFE adds 250 B of sections (125 B of code), NOPE "
+                     "300 B (150 B of code).",
+                     "The sizes: `head-to-head/sizes-run1.json`, `sizes-run2.json` and the list of size runs, "
+                     "`sizes-runs.json`."):
+            self.assertIn(want, text)
+        self.assertNotIn("Managed Stripping Level Minimal; section", text)
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
+        # The committed files are checked as publish checked them: a run 2 edited by hand is refused.
+        run2 = read(os.path.join(data, "sizes-run2.json"))
+        run2["levels"]["high"]["rows"]["cfe"]["code"] += 1
+        self.write(os.path.join(data, "sizes-run2.json"), run2)
+        with self.assertRaisesRegex(H.GateError, "did not build the same bytes, so no size of the commit is published: "
+                                                 "high cfe rows code: 375 / 376"):
+            quiet(H.page, argparse.Namespace(check=True), data, page)
+        os.remove(os.path.join(data, "sizes-run2.json"))
+        with self.assertRaisesRegex(H.GateError, "the sizes need run 1, run 2 and their list of runs"):
+            quiet(H.page, argparse.Namespace(check=True), data, page)
+
+    def test_sizes_publish_refuses_what_is_not_two_runs_of_the_same_bytes(self):
+        def env(key, value):
+            return lambda rs: [r.__setitem__(key, value) for r in rs]
+        cases = (
+            ((20, None), (21, lambda rs: rs[2]["levels"]["minimal"]["binary"].__setitem__("sections", 5001)), (),
+             "the two size runs did not build the same bytes, so no size of the commit is published: minimal cfe "
+             "rows sections: 5000 / 5001$"),
+            ((20, None), (21, lambda rs: rs[1]["problems"].append("broken")), (), "a size run with problems"),
+            ((20, None), (21, env("changes", True)), (), "uncommitted changes"),
+            ((20, None), (21, env("event", "local")), (), "dispatched on a branch"),
+            ((20, None), (20, None), (), "another run than the first, not another attempt"),
+            ((21, None), (20, None), (), "run 1 must be the earlier run"),
+            ((20, None), (21, env("commit", "d" * 40)), (), "built different commits"),
+            ((20, None), (21, None), ((22, lambda rs: rs[3]["levels"]["high"].__setitem__("metadata_bytes", 81)),),
+             "size run 22 did not build the same bytes as runs 20 and 21: the builds of the commit are not reproducible"),
+            ((20, None), (21, None), ((19, None),),
+             "must be the first two size runs without problems dispatched on the commit \\(19, 20\\), not runs 20 and 21"),
+            ((20, None), (21, lambda rs: [lv["build"].__setitem__("unity_version", "6000.0.86f1")
+                                          for r in rs for lv in r["levels"].values()]), (),
+             'the two size runs differ in their unity_version: "6000.0.85f2" and "6000.0.86f1"'),
+            ((20, None), (21, None), ((22, env("commit", "d" * 40)),),
+             "size run 22 \\(workflow_dispatch, commit dddddddddddd\\) is not a run dispatched on the published commit "
+             "cccccccccccc"),
+            ((20, None), (21, None), ((22, env("event", "pull_request")),),
+             "size run 22 \\(pull_request, commit cccccccccccc\\) is not a run dispatched on the published commit"),
+        )
+        for k, ((i, ti), (j, tj), also, why) in enumerate(cases):
+            with self.subTest(case=k):
+                run1, run2 = self.size_run(i, tweak=ti), self.size_run(j, tweak=tj)
+                others = [self.size_run(x, tweak=t) for x, t in also]
+                with self.assertRaisesRegex(H.GateError, why):
+                    self.sizes_publish(run1, run2, others)
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "data")))
+        coreclr = self.write(os.path.join(self.tmp, "coreclr.json"), H.analyse(Run(os.path.join(self.tmp, "c")).write(), CFG))
+        with self.assertRaisesRegex(H.GateError, "coreclr.json is not a size run's tables"):
+            self.sizes_publish(coreclr, self.size_run(21))
+
+
+class PlayerPublishTests(unittest.TestCase):
+    """#86 phase 3: a player series on the page, published by the rules of the CoreCLR runs."""
+
+    SERIES = "player-6000.0.85f2-il2cpp-release-standalonelinux64"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-3a-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.data, self.page = os.path.join(self.tmp, "data"), os.path.join(self.tmp, "head-to-head.md")
+
+    def player(self, run_id, cpu="AMD EPYC 7763", tweak=None, edit=None):
+        """The tables of one player run (players-report --tables), dispatched as run run_id, with its probes and its
+        GC-off measurement; tweak changes the run before it is read, edit the tables after."""
+        self.made = getattr(self, "made", 0) + 1  # every call its own files: cases may reuse a run id
+        run = PlayerRun(os.path.join(self.tmp, "p{}-{}".format(run_id, self.made)))
+        run.env["github"]["run_id"] = run_id
+        run.env["machine"]["cpu"] = cpu
+        run.gc_off = {}
+        run.probe = "done"
+        if tweak:
+            tweak(run)
+        t = H.analyse_player(run.write(), run.cfg)
+        if "probes" in t and t["probes"]["state"] == "done":
+            t["probes"]["rows"] += [{"id": "nope.unitask.source", "source": "s", "code": "NOPE", "off_main": 20,
+                                     "trials": 20, "role": "nope"},
+                                    {"id": "cfe.task.source.context", "source": "s", "code": "CFE", "off_main": 0,
+                                     "trials": 20, "role": "cfe"}]
+        if edit:
+            edit(t)
+        path = os.path.join(self.tmp, "player-{}-{}.json".format(run_id, self.made))
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(t, fh)
+        return path
+
+    def coreclr(self):
+        os.makedirs(self.data, exist_ok=True)
+        runs = []
+        for run_id in ("1", "2"):
+            run = Run(os.path.join(self.tmp, "c" + run_id))
+            run.env["github"]["run_id"] = run_id
+            runs.append(H.analyse(run.write(), CFG))
+        for name, t in (("run1", runs[0]), ("run2", runs[1]), ("runs", H.runs_record(runs[0], runs[1], []))):
+            with open(os.path.join(self.data, "coreclr-net9.0-{}.json".format(name)), "w") as fh:
+                H.dump(t, fh)
+
+    def publish(self, run1, run2, also=()):
+        return quiet(H.publish, argparse.Namespace(run1=run1, run2=run2, also=list(also)), self.data, self.page)
+
+    def test_a_player_series_is_published_next_to_coreclr_by_the_same_rules(self):
+        self.coreclr()
+        self.publish(self.player("11"), self.player("13"), [self.player("12", cpu="Intel Xeon 6975P-C")])
+        self.assertEqual(sorted(n for n in os.listdir(self.data) if n.startswith("player-")),
+                         [self.SERIES + "-run1.json", self.SERIES + "-run2.json", self.SERIES + "-runs.json"])
+        self.assertEqual(read(os.path.join(self.data, self.SERIES + "-runs.json"))["series"], self.SERIES)
+        text = read(self.page, False)
+        section = text.split("## Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player "
+                             "(il2cpp-release), Linux x64\n")[1].split("\n## ")[0]
+        for want in (H.PLAYER_TWO_RUNS, "; reproduced)", "### Thread affinity on the player's main thread",
+                     "### Async: the task types' floors"):
+            self.assertIn(want, section)
+        self.assertNotIn(H.PHASE_2B, section)
+        self.assertNotIn(H.PLAYER_ONE_RUN, text)
+        for want in ("; Unity players: Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player, "
+                     "Linux x64. ",
+                     "in the Unity players its netstandard2.0 asset (SHA-256 `{}`)".format(sha(CFE_DLL)),
+                     "; in the Unity players 2.5.11, the version their project resolved.",
+                     "Not published here: each player build run at 1,024 operations per frame as well",
+                     "Unity 6000.0.85f2 IL2CPP, Linux x64: [run 11](https://github.com/o/r/actions/runs/11) (AMD EPYC "
+                     "7763), run 1, published on 2026-12-11, [run 12](https://github.com/o/r/actions/runs/12) (Intel "
+                     "Xeon 6975P-C), not used, [run 13](https://github.com/o/r/actions/runs/13) (AMD EPYC 7763), the "
+                     "reproduction",
+                     "- Desktop only (CoreCLR, and Unity players on Linux x64): nothing here is a claim about Android, "
+                     "iOS or WebGL (#214).",
+                     "- **Unity players** (#86 phase 3) run every row of one library in one player process",
+                     "- Not listed: A.suspended on Unity 6000.0.85f2 IL2CPP, Linux x64. Withheld on IL2CPP whatever",
+                     "- Thread affinity (Unity 6000.0.85f2 IL2CPP, Linux x64, on the player's main thread, run 1; "
+                     "section \"Thread affinity\"): with `DefaultConfigureAwait = true`, CFE on Task resumed on the "
+                     "main thread in 20 of 20 trials",
+                     "each player's section ends with its run 1's.",
+                     "Each player series has its own (`head-to-head/<series>-run1.json`, `run2`"):
+            self.assertIn(want, text)
+        # Every comparison allocates the same with collection off (48 B/op each): listed, without an isolated time.
+        lines = [l for l in text.split("## Where CFE is as good or better")[1].split("## Async")[0].splitlines()
+                 if l.startswith("| Unity 6000.0.85f2 IL2CPP, Linux x64 | ")]
+        self.assertTrue(lines)
+        self.assertTrue(all(l.endswith(" | – | heap B/op, GC off: the same: 48 B each |") for l in lines), lines)
+        self.assertFalse([l for l in lines if "| A.suspended |" in l])
+        csv_rows = read(os.path.join(self.data, H.SAMPLES_CSV), False).splitlines()
+        self.assertTrue(any(l.startswith(self.SERIES + ",1,11,mixed,nope,") for l in csv_rows))
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), self.data, self.page), 0)
+        # The committed player runs are checked as publish checked them: the list of runs of another series,
+        runs_path = os.path.join(self.data, self.SERIES + "-runs.json")
+        committed = read(runs_path, False)
+        with open(runs_path, "w") as fh:
+            json.dump(dict(json.loads(committed), series="player-6000.0.85f2-mono-standalonelinux64"), fh)
+        with self.assertRaisesRegex(H.GateError, "the list of runs of {} names a run twice, a run without an id, or is "
+                                                 "the list of another series".format(self.SERIES)):
+            quiet(H.page, argparse.Namespace(check=True), self.data, self.page)
+        with open(runs_path, "w") as fh:
+            fh.write(committed)
+        # a run 2 of another CPU,
+        run2 = read(os.path.join(self.data, self.SERIES + "-run2.json"))
+        run2["environment"]["machine"]["cpu"] = "AMD EPYC 9V74"
+        with open(os.path.join(self.data, self.SERIES + "-run2.json"), "w") as fh:
+            json.dump(run2, fh)
+        with self.assertRaisesRegex(H.GateError, "different CPUs"):
+            quiet(H.page, argparse.Namespace(check=True), self.data, self.page)
+        # and a run 1 of another series.
+        mono = read(os.path.join(self.data, self.SERIES + "-run1.json"))
+        mono["config"] = "mono"
+        with open(os.path.join(self.data, self.SERIES + "-run1.json"), "w") as fh:
+            json.dump(mono, fh)
+        with self.assertRaisesRegex(H.GateError, "-run1.json: not a run of " + self.SERIES):
+            quiet(H.page, argparse.Namespace(check=True), self.data, self.page)
+
+    def test_publish_refuses_a_player_run_that_is_not_one_experiment_with_run_1(self):
+        def stripping(t):
+            t["environment"]["runtime"]["managed_stripping"] = "High"
+
+        def asset(t):
+            t["environment"]["cfe"]["dll_sha256"] = "e" * 64
+
+        def mono(t):
+            t["config"] = "mono"
+
+        def local(run):
+            run.env["event"] = "local"
+
+        def unprobed(run):
+            run.probe = None
+
+        def probe_failed(run):
+            run.probe = "failed"
+
+        def no_gc_off(run):
+            run.gc_off = None
+
+        def packages(t):
+            t["environment"]["unity_packages"] = dict(t["environment"]["unity_packages"], **{"com.cysharp.unitask": "2.5.10"})
+
+        def left_out(t):
+            t["environment"]["left_out"] = ["A.valuetask"]
+
+        def debug(t):
+            t["config"] = "il2cpp-debug"
+        cases = (
+            (self.player("12", tweak=lambda run: (setattr(run, "frame_ops", 1024),
+                                                  run.env.__setitem__("frame_slice_ops", 1024))), (),
+             "differ in their operations per frame \\(4096 and 1024\\)"),
+            (self.player("12", edit=stripping), (), "differ in their Unity runtime"),
+            (self.player("12", edit=asset), (), "differ in their CFE"),
+            (self.player("12", edit=packages), (), "differ in their Unity packages"),
+            (self.player("12", edit=left_out), (), "differ in their rows left out"),
+            (self.player("12", edit=debug), (), "player-12-\\d+.json is not a CoreCLR or player run's tables"),
+            (self.player("12", cpu="AMD EPYC 9V74"), (), "different CPUs"),
+            (self.player("12", tweak=local), (), "runs of the CI workflow"),
+            (self.player("12", tweak=unprobed), (), "whose thread-affinity probes did not run is not published"),
+            (self.player("12", tweak=probe_failed), (), "whose thread-affinity probes ended failed is not published"),
+            (self.player("12", tweak=no_gc_off), (), "without its heap B/op with automatic collection off"),
+            (self.player("12", edit=mono), (), "the two runs measured {} and player-6000.0.85f2-mono-standalonelinux64"
+             .format(self.SERIES)),
+            (self.player("12"), (self.player("13", edit=mono),),
+             "--also: a run of player-6000.0.85f2-mono-standalonelinux64 is not a run of " + self.SERIES),
+            # the first CPU model to reach two runs, in dispatch order: 9 and 11, not 11 and 12
+            (self.player("12"), (self.player("9"),), "the rule picks runs 9 and 11"),
+        )
+        run1 = self.player("11")
+        for k, (run2, also, why) in enumerate(cases):
+            with self.subTest(case=k):
+                with self.assertRaisesRegex(H.GateError, why):
+                    self.publish(run1, run2, also)
+                self.assertFalse(os.path.exists(self.data))
+        # compare and publish refuse two series before they read the runs (timed_pair); the reproduction itself refuses
+        # them too, as two runs differing only in their build target would otherwise pass for one experiment.
+        def macos(t):
+            t["environment"]["target"] = "StandaloneOSX"
+        with self.assertRaisesRegex(H.GateError, "the two runs measured {} and player-6000.0.85f2-il2cpp-release-"
+                                                 "standaloneosx$".format(self.SERIES)):
+            H.reproduction(read(run1), read(self.player("12", edit=macos)))
+
+    def test_a_ratio_run_2_does_not_reproduce_says_so_in_the_players_tables(self):
+        a, b = read(self.player("11")), read(self.player("12"))
+        published = [(f, c) for f in a["families"] for c in f["comparisons"] if c["mixed"]["status"] == H.PUBLISHED]
+        self.assertTrue(published)
+        f, c = published[0]
+        other = [x for g in b["families"] for x in g["comparisons"] if (x["nope"], x["cfe"]) == (c["nope"], c["cfe"])][0]
+        other["mixed"]["ratio"] = c["mixed"]["ratio"] * 1.2
+        rep = H.reproduction(a, b)
+        self.assertEqual(rep["mixed|{}|{}".format(c["nope"], c["cfe"])]["status"], H.MOVED)
+        md = H.player_markdown(a, "##", rep, None)
+        self.assertIn("not reproduced (moved more than 10%): {} / {}".format(
+            H.fmt_x(c["mixed"]["ratio"]), H.fmt_x(c["mixed"]["ratio"] * 1.2)), md)
+
+    def test_a_players_bytes_cell_uses_the_gc_off_reading_only_when_both_are_calibrated(self):
+        def row(verdict, b_op):
+            return {"alloc": {role: {"verdict": verdict} for role in H.ROLES},
+                    "gc_off": {role: {"b_op": b_op} for role in H.ROLES}}
+        calibrated = {"gc_off": {role: {"calibrated": True} for role in H.ROLES}}
+        self.assertEqual(H.player_alloc_cell(calibrated, row("allocates", 48.2), row("allocates", 56.0)),
+                         ("heap B/op, GC off: NOPE less: NOPE 48 B, CFE 56 B", False))
+        self.assertEqual(H.player_alloc_cell(calibrated, row("allocates", 486.4), row("allocates", 486.0)),
+                         ("heap B/op, GC off: the same: 486 B each", True))
+        missed = {"gc_off": {"nope": {"calibrated": True}, "cfe": {"calibrated": False}}}
+        self.assertEqual(H.player_alloc_cell(missed, row("allocates", 48.0), row("0 B", None)),
+                         ("heap growth: **CFE less**: CFE 0 B, NOPE allocates", True))
+        self.assertEqual(H.player_alloc_cell(missed, row("allocates", 48.0), row("allocates", 56.0)),
+                         ("heap growth: both allocate (no B/op: GC-off reading withheld)", False))
+        self.assertEqual(H.player_alloc_cell({}, row("0 B", None), row("0 B", None)), ("heap growth: 0 B each", True))
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

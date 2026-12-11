@@ -6,8 +6,10 @@ Khorikov, MIT license) on the same flows, each next to the hand-written code of 
 [docs/benchmarks/head-to-head.md](../../../docs/benchmarks/head-to-head.md); it is generated, never edited by hand,
 and the README does not link it yet (#92).
 
-The page measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono and IL2CPP Release) run by dispatch and are not
-on the page yet ("Players"); Unity 7 (7000.0.0a23, an alpha; CoreCLR and IL2CPP) is a later phase of #86.
+The page measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono and IL2CPP Release) and the code sizes run by
+dispatch; since #86 phase 3, `publish` and `sizes-publish` put them on the page as well, once two runs reproduce them
+("Publishing"). Until they are published, the page shows CoreCLR only. Unity 7 (7000.0.0a23, an alpha; CoreCLR and
+IL2CPP) is a later phase of #86.
 
 ## Running it
 
@@ -141,7 +143,15 @@ traps (trap 2, frame slicing, among them) belong to phase 2 and #97's players.
   the difference between what each library adds over its own floor) and by ratio (the floors' ratio × the ratio of
   each library's multiple of its own floor). It says from which the published, reproduced leads mostly come in each
   view, and in how many rows each library adds less in ns and takes the smaller multiple of its floor.
-- B/op is exact (verify mode, counted twice). No claim is made about Android, iOS or WebGL.
+- B/op is exact (verify mode, counted twice). No claim is made about Android, iOS or WebGL (#214).
+- A Unity player series (#86 phase 3; "Players") follows the same rules in mixed mode, its only mode: two runs
+  dispatched on one commit, on one CPU model, picked by the same tie-breaker, and a ratio published only when run 2
+  reproduces it. Its section on the page is run 1's player tables with each published ratio marked "(reproduced)"
+  or "not reproduced". A series is one Unity version, configuration and build target
+  (`player-<Unity version>-<configuration>-<target>`); no time or ratio is compared across series. In "Where CFE is
+  as good or better" a player's B/op cell is the heap B/op with collection off when both processes are calibrated,
+  else whether each heap grew, and a family the players withhold whatever its statistics say (IL2CPP's
+  `A.suspended`) is not listed: it claims nothing either way.
 
 `headtohead.py report` exits 1, and nothing is published, when: a measured assembly was compiled without
 optimization or carries no `DebuggableAttribute`; the manifest differs from the pins (CFE's version, the SHA-256 of
@@ -234,15 +244,15 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   as there is no isolated mode in a player: each row over its hand-written twin in its own process, and NOPE's time
   over CFE's with the twins as the control. They apply the rules of one run from "What the page publishes" (spread,
   orders, twins), not reproduction, the pairing of CPU models or the run list: every table says "One run; not
-  reproduced: no ratio here is published", and no player ratio is publishable until a players publish step applies
-  those three; `compare` and `publish` refuse a player run's tables. Under the comparisons, each async one against CFE
-  on Task is split into the task types' floors and the combinators, as the page splits it, so that a ratio such as
-  `0.04×` never stands without the floor that makes most of it. NOPE on UniTask over the hand-written UniTask twin in
-  `A.completed` is the CI counterpart of the reference pipeline of #82. Allocation is the players' heap growth (the
-  regression suite's B-6): `0 B`, about so many B/op when no collection happened, or the number of collections; it is
-  reported, not judged. Collection counts follow each process's heap policy (the collector also runs between slices)
-  and are not comparable across processes, not even for the same twin: only `0 B` against allocating means something.
-  B/op is the next bullet's.
+  reproduced: no ratio here is published". `compare` and `publish` apply those three (#86 phase 3, "Publishing"):
+  the page's player sections are run 1's tables with run 2's verdict on each published ratio. Under the comparisons,
+  each async one against CFE on Task is split into the task types' floors and the combinators, as the page splits it,
+  so that a ratio such as `0.04×` never stands without the floor that makes most of it. NOPE on UniTask over the
+  hand-written UniTask twin in `A.completed` is the CI counterpart of the reference pipeline of #82. Allocation is the
+  players' heap growth (the regression suite's B-6): `0 B`, about so many B/op when no collection happened, or the
+  number of collections; it is reported, not judged. Collection counts follow each process's heap policy (the
+  collector also runs between slices) and are not comparable across processes, not even for the same twin: only `0 B`
+  against allocating means something. B/op is the next bullet's.
 - **Heap B/op, GC off** (#86 phase 2b). The players cannot count allocated bytes:
   - Unity's class libraries have no `GC.GetTotalAllocatedBytes`.
   - IL2CPP does not implement `GC.GetAllocatedBytesForCurrentThread`.
@@ -292,8 +302,12 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   run whose record lacks the SHA-256 of each player's DLLs, which `players-run` writes after its post-build check.
   Each size is one run, not reproduced, and the table lifts no hold. The 1,024 run follows the 4,096 run on the same
   runner, so a drift of the runner between the two is not separated from the frame size.
-- **Not on the page yet.** The page publishes CoreCLR only; the players' tables are in the job summary and the
-  artifact.
+- **On the page** (#86 phase 3). `publish` puts a player series on the page from two dispatched runs ("Publishing").
+  It refuses a run whose probes did not run or did not finish, and a run without the heap B/op with collection off:
+  the page shows both. Two runs of a series must also share the runtime as the build made it (Unity version,
+  backend, configuration, IL2CPP settings, stripping, architecture), the frame size, CFE as the players held it, the
+  Unity packages and the rows the build left out. Runs at 1,024 operations per frame (`players-frames`) are not
+  published.
 - **Not measured yet.** The players do not cover:
   - desktop arm64, or any system but Linux x64;
   - IL2CPP's Master configuration, or code generation for size;
@@ -364,7 +378,8 @@ stripping level and reads it back. The configuration's project defines come from
   (a dependency of NOPE's package would be counted as NOPE's). The lock is recorded in full. `cfe`'s project must hold
   the DLL that `catalogue.json` pins. It also refuses build facts that are not the configuration's (level, defines,
   backend, optimization), and a player that lacks its library or holds another.
-- **The numbers to quote come from CI's Linux x64**, from a dispatch with `sizes` ("CI"). The page publishes none.
+- **The numbers to quote come from CI's Linux x64**, from a dispatch with `sizes` ("CI"), once `sizes-publish` has
+  put them on the page ("Publishing").
   - `sizes-report` puts the four size files side by side. For each level it gives what `nope`, `cfe` and `both` add
     over `base`, and `both` over `nope`.
   - It refuses files of different commits, Unity versions, targets, binary formats or architectures, Unity packages
@@ -444,11 +459,29 @@ Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size pla
    given. It copies the two runs' tables to `docs/benchmarks/head-to-head/`, writes `coreclr-<fw>-runs.json` (every
    run given: its id, date, CPU model, commit, role, problems, and for the runs not used their comparisons), and
    regenerates the page and `samples.csv`.
-4. Commit. `test_headtohead.py` checks that the committed page is what the committed tables give
-   (`headtohead.py page --check`, which applies the refusals of step 3 to the committed tables and run lists as
+4. For each player configuration (#86 phase 3): the same, with `-f players=true` on the dispatches of step 1 and the
+   tables of step 2's `head-to-head-player-<config>-attempt<N>` artifacts: `headtohead.py publish
+   RUN1/tables-player-<config>.json RUN2/tables-player-<config>.json --also <every other run's>`. A player job draws
+   its own runner, so its CPU model is its own, and the tie-breaker runs per configuration. Besides step 3's
+   refusals, it refuses a run of another series (another configuration, Unity version or build target, in either
+   position or in `--also`), a run whose probes did not finish or that has no heap B/op with collection off, and two
+   runs that differ in the frame size, the runtime as the build made it, CFE as the players held it, the Unity
+   packages or the rows left out. It writes `player-<Unity version>-<config>-<target>-run1.json`, `run2` and `runs`.
+5. The sizes: dispatch with `-f sizes=true` at least twice on the commit, and run `headtohead.py sizes-publish
+   RUN1/tables-sizes.json RUN2/tables-sizes.json --also <every other size run's>` with the `head-to-head-sizes-report`
+   artifacts. A size has no spread, so the rule is not the timings': run 1 and run 2 are the first two size runs
+   without problems in dispatch order, and every size run without problems must have built the same bytes (each
+   configuration's sections, dynamic tables, code, file and metadata, the generated C++ and the libraries' IL, at
+   both levels), or nothing is published: a build that is not reproducible has no size to quote. It also refuses a
+   local build, one from a tree with uncommitted changes, the same run twice, run 1 dispatched after run 2, and two
+   runs of different commits, Unity versions, targets, formats, Unity packages or toolchains. It writes
+   `sizes-run1.json`, `sizes-run2.json` and `sizes-runs.json` (every size run given, with a digest of its numbers).
+6. Commit. `test_headtohead.py` checks that the committed page is what the committed tables give
+   (`headtohead.py page --check`, which applies the refusals of steps 3 to 5 to the committed tables and run lists as
    well). The list of runs is what `publish` was given; GitHub's list of the workflow's runs on the commit audits
    it. A dispatch with `coreclr=false` (the players only) is on GitHub's list but is not a CoreCLR run: it has no
-   `tables-coreclr-<fw>.json`, and is neither given to `publish` nor missing from its list.
+   `tables-coreclr-<fw>.json`, and is neither given to `publish` for a framework nor missing from its list; likewise
+   a dispatch without `players` for a player series and without `sizes` for the sizes.
 
 ### A new CFE version
 
