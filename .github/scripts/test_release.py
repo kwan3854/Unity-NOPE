@@ -470,6 +470,79 @@ class ZeroDependencyTests(unittest.TestCase):
             self.assertEqual(code, 1, out)
             self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/NOPE.Runtime.asmdef'", out)
 
+    def test_unitask_by_guid_any_case_of_extension_and_assembly_definition_references(self):
+        with TempRepo() as repo:
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF, references=[
+                "GUID:" + r.UNITASK_ASMDEF_GUID]), "1" * 32)
+            # An assembly definition reference adds its folder's sources to one of the package's assemblies.
+            repo.write("Packages/Unity-NOPE/Runtime/Extra.meta", META.format("4" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra/Extra.asmref", json.dumps({"reference": "NOPE.Runtime"}))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra/Extra.asmref.meta", META.format("5" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra2.meta", META.format("6" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra2/Extra2.asmref", json.dumps({"reference": "GUID:" + "1" * 32}))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra2/Extra2.asmref.meta", META.format("7" * 32))
+            # Under Samples~ it is the game's own once imported, as an asmdef there is.
+            repo.write("Packages/Unity-NOPE/Samples~/Interop/Interop.asmref", json.dumps({"reference": "Game"}))
+            repo.commit("UniTask by GUID, and references to the package's own assembly")
+            code, out = self.check()
+            self.assertEqual(code, 0, out)
+
+            # Unity reads extensions in any case, and so does the check.
+            repo.write("Packages/Unity-NOPE/Editor.meta", META.format("2" * 32))
+            self.asmdef(repo, "Editor/NOPE.Editor.ASMDEF", {"name": "NOPE.Editor", "references": [
+                "Unity.Collections"]}, "3" * 32)
+            repo.write("Packages/Unity-NOPE/Runtime/Extra/Extra.asmref", json.dumps({"reference": "Unity.Collections"}))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra2/Extra2.asmref", json.dumps({"reference": "GUID:" + "9" * 32}))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra3.meta", META.format("8" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra3/Extra3.AsmRef", json.dumps({"references": "NOPE.Runtime"}))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra3/Extra3.AsmRef.meta", META.format("a" * 31 + "b"))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra4.meta", META.format("c" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra4/Extra4.asmref", "{ not json")
+            repo.write("Packages/Unity-NOPE/Runtime/Extra4/Extra4.asmref.meta", META.format("d" * 32))
+            repo.commit("foreign references, in any case of extension")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn('Editor/NOPE.Editor.ASMDEF\' references ["Unity.Collections"]', out)
+            self.assertIn('Runtime/Extra/Extra.asmref\' adds its folder to "Unity.Collections"', out)
+            self.assertIn('Runtime/Extra2/Extra2.asmref\' adds its folder to "GUID:{}"'.format("9" * 32), out)
+            self.assertIn("Runtime/Extra3/Extra3.AsmRef' adds its folder to null", out)
+            self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/Extra4/Extra4.asmref'", out)
+            self.assertNotIn("Samples~", out)
+
+    def test_references_and_precompiled_references_that_are_not_lists(self):
+        with TempRepo() as repo:
+            for precompiled in ("", None, {}, 0, "Newtonsoft.Json.dll"):
+                self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF,
+                                                                      precompiledReferences=precompiled), "1" * 32)
+                repo.commit("precompiledReferences {!r}".format(precompiled))
+                code, out = self.check()
+                self.assertEqual(code, 1, out)
+                self.assertIn("Runtime/NOPE.Runtime.asmdef' has precompiledReferences {}".format(
+                    json.dumps(precompiled)), out)
+            for refs in ("UniTask", None, {"UniTask": True}, 0):
+                self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF, references=refs), "1" * 32)
+                repo.commit("references {!r}".format(refs))
+                code, out = self.check()
+                self.assertEqual(code, 1, out)
+                self.assertIn("Runtime/NOPE.Runtime.asmdef' has references {}, not a list".format(json.dumps(refs)), out)
+
+    def test_no_compiler_response_file_and_no_symbolic_link(self):
+        with TempRepo() as repo:
+            for rel in ("Runtime/csc.rsp", "Editor/mcs.rsp", "Samples~/Interop/CSC.RSP", "Tests/Runtime/Mcs.Rsp"):
+                repo.write("Packages/Unity-NOPE/" + rel, "-define:NOPE_SECRET\n")
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/Linked.cs").symlink_to("../../../outside.cs")
+            Path(repo.root, "Packages/Unity-NOPE/Samples~").joinpath("Linked").symlink_to("../Runtime")
+            repo.write("outside.cs", "[UnityEngine.Scripting.Preserve] class Outside {}\n")
+            repo.commit("response files and links")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            for rel in ("Runtime/csc.rsp", "Editor/mcs.rsp", "Samples~/Interop/CSC.RSP", "Tests/Runtime/Mcs.Rsp"):
+                self.assertIn("'Packages/Unity-NOPE/{}' must not be in the package (compiler response file".format(
+                    rel), out)
+            for rel in ("Runtime/Linked.cs", "Samples~/Linked"):
+                self.assertIn("'Packages/Unity-NOPE/{}' is a symbolic link".format(rel), out)
+            self.assertEqual(out.count("is a symbolic link"), 2, out)
+
     def test_no_linker_file_and_no_linker_attribute(self):
         with TempRepo() as repo:
             repo.write("Packages/Unity-NOPE/Runtime/A.cs",
@@ -487,6 +560,11 @@ class ZeroDependencyTests(unittest.TestCase):
                 "H": "class H { [UnityEngine.Scripting.RequiredMember] int x; }\n",
                 "I": "[UnityEngine.Scripting.RequireAttributeUsages] class I : System.Attribute {}\n",
                 "J": "class J { string s = $\"{nameof(Preserve)}\"; }\n",
+                "K": "[UnityEngine.Scripting.RequiredInterface(typeof(System.IDisposable))] class K {}\n",
+                "L": "class L { void M([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute(0)] "
+                     "System.Type t) {} }\n",
+                "N": "class N { [UnityEngine.RuntimeInitializeOnLoadMethod] static void Init() {} }\n",
+                "O": "class O : UnityEditor.Build.IUnityLinkerProcessor { }\n",
             }
             for name, text in seeded.items():
                 repo.write("Packages/Unity-NOPE/Runtime/{}.cs".format(name), text)
@@ -498,11 +576,27 @@ class ZeroDependencyTests(unittest.TestCase):
             self.assertEqual(code, 1, out)
             for name, attribute in (("B", "Preserve"), ("C", "PreserveAttribute"), ("D", "AlwaysLinkAssembly"),
                                     ("E", "DynamicDependency"), ("G", "RequireDerived"), ("G", "RequireImplementors"),
-                                    ("H", "RequiredMember"), ("I", "RequireAttributeUsages"), ("J", "Preserve")):
+                                    ("H", "RequiredMember"), ("I", "RequireAttributeUsages"), ("J", "Preserve"),
+                                    ("K", "RequiredInterface"), ("L", "DynamicallyAccessedMembersAttribute"),
+                                    ("N", "RuntimeInitializeOnLoadMethod"), ("O", "IUnityLinkerProcessor")):
                 self.assertIn("Runtime/{}.cs' line ".format(name), out)
                 self.assertIn("names {}: NOPE needs no linker root".format(attribute), out)
             self.assertIn("'Packages/Unity-NOPE/Runtime/link.xml' must not be in the package (linker file", out)
             self.assertNotIn("Runtime/A.cs' line", out)
+
+    def test_samples_and_any_case_of_extension_are_read_for_linker_roots(self):
+        # An imported sample is the game's own code: a root there keeps NOPE's code in the game's player all the same.
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Samples~/Interop/Interop.cs", "[UnityEngine.Scripting.Preserve] class S {}\n")
+            repo.write("Packages/Unity-NOPE/Runtime/Upper.CS", "[UnityEngine.Scripting.Preserve] class U {}\n")
+            repo.write("Packages/Unity-NOPE/Runtime/Upper.CS.meta", META.format("e" * 32))
+            repo.write("Packages/Unity-NOPE/Documentation~/LINK.XML", "<linker />\n")
+            repo.commit("roots in a sample, an upper-case source and an upper-case link.xml")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn("'Packages/Unity-NOPE/Samples~/Interop/Interop.cs' line 1 names Preserve", out)
+            self.assertIn("'Packages/Unity-NOPE/Runtime/Upper.CS' line 1 names Preserve", out)
+            self.assertIn("'Packages/Unity-NOPE/Documentation~/LINK.XML' must not be in the package (linker file", out)
 
     def test_a_source_the_lexer_cannot_read_is_reported(self):
         with TempRepo() as repo:
