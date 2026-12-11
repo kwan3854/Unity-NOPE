@@ -973,7 +973,7 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 |---|---|---|
 | `default(Result<T, E>)` | success with `default(T)` | failure with `default(E)` |
 | Failure with a `null` or empty-string error | throws | allowed |
-| Reading `Value` of a failure | throws `ResultFailureException<E>`, whose message contains the error | throws `InvalidOperationException("Attempted to access Value of a failed Result.")`, without the error: naming it would box it in the getter, which Burst does not compile (#90) |
+| Reading `Value` of a failure | throws `ResultFailureException<E>`, whose message contains the error | throws `InvalidOperationException("Attempted to access Value of a failed Result.")`, without the error: naming it would box it on the getter's call path, which Burst does not compile (`BC1020`, #90) |
 | Continuation after real async work | thread pool by default (`ConfigureAwait(false)`); the main thread with `DefaultConfigureAwait = true`, whatever thread completed the source | where the source completed: the main thread for `AsUniTask()` (measured) and Unity player-loop sources (inferred from UniTask's design); a worker thread for a `UniTaskCompletionSource` completed there or after `SwitchToThreadPool()` |
 | `result.ToString()` | `Success(42)` / `Failure(error)` | the same since 1.7.0 (#90); before, the type name |
 | `ToString()` of a number, a date or another `IFormattable` payload | current culture: `Success(1,5)` on a German system | invariant culture: `Success(1.5)` everywhere (#90) |
