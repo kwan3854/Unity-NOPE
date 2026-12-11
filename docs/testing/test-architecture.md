@@ -402,6 +402,7 @@ All gates run in the .NET job of #42 unless the last column says otherwise. "Bas
 | 12 | Allocation suite | none | passes on .NET (bytes) and on Unity with optimized C# (editor: `-releaseCodeOptimization`; players: `-optimize+`, §8) | .NET + Unity jobs |
 | 13 | Behavior mutants (the audit's 72 plus those added per area) | 38 / 72 killed | all killed | .NET, nightly and on PRs that touch `Assets/Tests/TestKit` |
 | 14 | Every file and folder under `Assets/Tests` has a `.meta`, and no `.meta` is orphaned | – | 0 violations | .NET (script) |
+| 15 | Stripped players and code size (#83): NOPE as a game installs it (its package; a `link.xml` that never names it), every head-to-head scenario, through NOPE's synchronous and UniTask APIs, in Unity 6000.0.85f2 players (Mono at managed stripping Disabled, Minimal and High; IL2CPP at Minimal and High), and what NOPE adds to an IL2CPP player (sections and code, with the UniTask backend and with both backends, at Minimal and High) against `docs/testing/code-size-budget.json`. The package has no dependencies, no linker file and no linker-root attribute (`release.py package-check`) | the budget, recorded from #83's own run | every player passes with each family's checksum; no delta more than 10% above its reference, and no reference more than 2% above its delta | `.github/workflows/code-size.yml` (the check *Code size and stripped players*; dotnet/benchmarks/HeadToHead/README.md, "The code-size gate") |
 
 Notes on the thresholds:
 
