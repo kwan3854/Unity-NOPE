@@ -296,6 +296,15 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
+        public void GetValueOrDefault_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.GetValueOrDefault(Result<T, E>, T)")
+                    .Zero("success", () => Keep(Ok.GetValueOrDefault(5)))
+                    .Zero("failure", () => Keep(Err.GetValueOrDefault(5))));
+        }
+
+        [Test]
         public void TryGet_Allocation()
         {
             Check(Sections.Sync,

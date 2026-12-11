@@ -85,7 +85,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Synchronous API
 
-91 members, 207 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
+92 members, 209 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -260,6 +260,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.EnsureWith(Result<T, E>, Func<T, bool>, Func<T, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.Finally(Result<T, E>, Func<Result<T, E>, TOut>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Finally(Result<T, E>, Func<Result<T, E>, TOut>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.GetValueOrDefault(Result<T, E>, T)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.GetValueOrDefault(Result<T, E>, T)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.Map(Result<TOriginal, E>, Func<TOriginal, TNew>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Map(Result<TOriginal, E>, Func<TOriginal, TNew>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.MapError(Result<T, E1>, Func<E1, E2>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |

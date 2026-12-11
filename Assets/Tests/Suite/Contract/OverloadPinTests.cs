@@ -158,7 +158,19 @@ namespace NOPE.Tests.Suite.Contract
             Expect.Equal(Pin<Result<int, string>>(err.TapError(e => seen = e)), err);
             Expect.Equal(Pin<Result<int, string>>(ok.Check(x => Result<string, string>.Failure("rejected"))), Result<int, string>.Failure("rejected"));
             Expect.Equal(Pin<Result<int, string>>(ok.EnsureWith(x => false, x => "e" + x)), Result<int, string>.Failure("e1"));
+            Assert.That(Pin<int>(ok.GetValueOrDefault()), Is.EqualTo(1));
             Assert.That(seen, Is.EqualTo("e1"));
+        }
+
+        [Test]
+        public void GetValueOrDefault_OfAResultOfAMaybe_AndOfAMaybeOfAResult_EachTakeTheirReceiversOwn()
+        {
+            var resultOfMaybe = Result<Maybe<int>, string>.Success(Maybe<int>.From(3));
+            var maybeOfResult = Maybe<Result<int, string>>.From(Result<int, string>.Success(3));
+
+            Expect.Equal(Pin<Maybe<int>>(resultOfMaybe.GetValueOrDefault()), Maybe<int>.From(3));
+            Expect.Equal(Pin<Result<int, string>>(maybeOfResult.GetValueOrDefault()), Result<int, string>.Success(3));
+            Expect.Equal(Pin<Maybe<int>>(Result<Maybe<int>, string>.Failure("e").GetValueOrDefault()), Maybe<int>.None);
         }
 
 #if NOPE_UNITASK

@@ -114,6 +114,16 @@ namespace NOPE.Tests.Suite.Laws
                     r.Bind(x => p.Invoke(x) ? Result<int, string>.Success(x) : Result<int, string>.Failure("e" + g.Invoke(x)))))
                 .AssertInputs(0xE03EE203D82C3456UL);
         }
+
+        /// <summary>GetValueOrDefault(d) == Match(x => x, _ => d) (#91).</summary>
+        [Test]
+        public void Derived_ResultGetValueOrDefault_IsMatchWithTheArgumentOnAFailure()
+        {
+            Property.Check(LawInputs.ResultIntStr, Gens.Int, (r, d) =>
+                Expect.Equal(r.GetValueOrDefault(d), r.Match(x => x, _ => d)))
+                .AssertInputs(0x357477C4CA494554UL);
+        }
+
         /// <summary>Tap(a) == m, and a ran once, on the value, exactly when m has one.</summary>
         [Test]
         public void Derived_MaybeTap_ReturnsTheReceiver_AndRunsTheActionOnceOnAValue()
