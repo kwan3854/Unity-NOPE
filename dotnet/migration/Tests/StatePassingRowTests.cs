@@ -15,11 +15,12 @@ namespace NOPE.Migration.Tests
     /// One test per filled row of the guide's block "Passing state without a closure", named after the row. Its
     /// local functions InCfe and InNope hold the row's code as the guide prints it: CFE's call of the first column, with
     /// the context after the function, and NOPE's call of the third, with the state first and a static lambda (and
-    /// NOPE's calls in the notes). So the guide's code compiles, in the argument order it shows, and runs: on a value
-    /// and on a failure or None, both give the same outcome. <see cref="EveryFilledRow_IsTheCodeOfItsOwnTest"/> checks
-    /// that each piece of the row's code is in the test of that row. The names func, onValue, onNone and makeError are
-    /// the guide's placeholders, hence lower case. Both namespaces are imported for their extension methods; every type
-    /// is named through an alias.
+    /// NOPE's calls in the notes, in InNope and InNopeHeld). So the guide's code compiles, in the argument order it shows,
+    /// and runs: on a value and on a failure or None, both give the same outcome.
+    /// <see cref="EveryFilledRow_IsTheCodeOfItsOwnTest"/> checks that CFE's call is the body of InCfe, NOPE's call the
+    /// body of InNope, and each call of the notes the body of an InNope… function, in the test of that row. The names
+    /// func, onValue, onNone and makeError are the guide's placeholders, hence lower case. Both namespaces are imported
+    /// for their extension methods; every type is named through an alias.
     /// </summary>
     public class StatePassingRowTests
     {
@@ -51,19 +52,24 @@ namespace NOPE.Migration.Tests
                 var method = typeof(StatePassingRowTests).GetMethod(name);
                 Assert.That(method != null && method.IsDefined(typeof(TestAttribute), false), Is.True, row.Id + ": no test " + name);
 
-                var body = TestSource(source, name);
-                foreach (var code in RowCode(row))
-                    Assert.That(body, Does.Contain(code), row.Id + ": the guide's code is not the code of " + name);
+                var bodies = LocalFunctionBodies(TestSource(source, name));
+                Assert.That(bodies.TryGetValue("InCfe", out var cfe), Is.True, name + " has no InCfe");
+                Assert.That(cfe, Is.EqualTo(row.Name), row.Id + ": CFE's call is not the body of InCfe in " + name);
+
+                var nope = CodeSpan.Matches(row.Cell(2)).Select(m => m.Groups[1].Value).ToList();
+                Assert.That(nope, Has.Count.EqualTo(1), row.Id + ": the NOPE column has one call");
+                Assert.That(bodies.TryGetValue("InNope", out var nopeBody), Is.True, name + " has no InNope");
+                Assert.That(nopeBody, Is.EqualTo(nope[0]), row.Id + ": NOPE's call is not the body of InNope in " + name);
+
+                var nopeBodies = bodies.Where(b => b.Key.StartsWith("InNope", StringComparison.Ordinal)).Select(b => b.Value).ToList();
+                foreach (var code in NotesCode(row))
+                    Assert.That(nopeBodies, Does.Contain(code), row.Id + ": a call of the notes is not the body of an InNope function in " + name);
             }
         }
 
-        /// <summary>CFE's call of the row, NOPE's call, and the calls of NOPE in the notes.</summary>
-        private static IEnumerable<string> RowCode(GuideRow row)
+        /// <summary>The calls of NOPE in the notes of a row.</summary>
+        private static IEnumerable<string> NotesCode(GuideRow row)
         {
-            yield return row.Name;
-            var nope = CodeSpan.Matches(row.Cell(2)).Select(m => m.Groups[1].Value).ToList();
-            Assert.That(nope, Is.Not.Empty, row.Id + ": no NOPE code");
-            foreach (var code in nope) yield return code;
             foreach (Match match in CodeSpan.Matches(row.Cell(3)))
             {
                 var code = match.Groups[1].Value;
@@ -79,6 +85,29 @@ namespace NOPE.Migration.Tests
             var end = source.IndexOf("[Test]", start, StringComparison.Ordinal);
             return end < 0 ? source.Substring(start) : source.Substring(start, end - start);
         }
+
+        /// <summary>
+        /// The InCfe and InNope… local functions of a test, each with the expression it returns (after "=>" or "return",
+        /// up to the ";"), on one line: <c>static T InNope(A a, B b) =&gt; result.Map(context, …);</c> gives
+        /// "result.Map(context, …)".
+        /// </summary>
+        private static Dictionary<string, string> LocalFunctionBodies(string test)
+        {
+            var bodies = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (Match match in LocalFunction.Matches(test))
+            {
+                var name = match.Groups[1].Value;
+                Assert.That(bodies.ContainsKey(name), Is.False, "two local functions " + name);
+                bodies[name] = Regex.Replace(match.Groups[2].Value, @"\s+", " ").Trim();
+            }
+
+            return bodies;
+        }
+
+        // static <type> InCfe|InNope…(<parameters without parentheses>) then "=>" or "{ return", the expression, ";".
+        private static readonly Regex LocalFunction = new Regex(
+            @"static [^\n(]*?\b(InCfe|InNope[A-Za-z]*)\([^)]*\)\s*(?:=>|\{\s*return)\s*(.+?);",
+            RegexOptions.CultureInvariant | RegexOptions.Singleline);
 
         [Test]
         public void ResultMap()

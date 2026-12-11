@@ -133,6 +133,51 @@ namespace Game
             Assert.That(methods.Last().ReturnType.ToDisplayString(), Is.EqualTo("Cysharp.Threading.Tasks.UniTask"));
         }
 
+        // Two forms choose the synchronous overload for a callback that returns a task, as without a state: named
+        // arguments with the synchronous parameter names (the reserved overloads carry #105's names: asyncSelector,
+        // asyncAction, ...; Finally's finalFunc is the same, so its named form is CS0619), and explicit type arguments,
+        // which put the task inside the reserved overload's task. Not for Tap and TapError: their callback returns a
+        // task without a type argument, so the reserved overload still applies and fits better. These calls pin the
+        // reserved overloads' parameter names: if #105 named a callback as the synchronous overload does, the named
+        // call would move to it. behavior-contract.md, section 10.
+        [Test]
+        public void NamedArgumentsAndExplicitTypeArguments_ChooseTheSynchronousOverload_ExceptTypeArgumentsForTapAndTapError()
+        {
+            var compilation = Compile(Header + @"
+            var v01 = r.Map(ct, selector: static (x, c) => LoadAsync(x, c));
+            var v02 = r.Tap(ct, action: static (x, c) => SaveAsync(x, c));
+            var v03 = r.Match(ct, onSuccess: static (x, c) => LoadAsync(x, c), onFailure: static (e, c) => LoadAsync(0, c));
+            var v04 = r.MapError(ct, errorSelector: static (e, c) => ErrorAsync(c));
+            var v05 = r.TapError(ct, action: static (e, c) => SaveAsync(0, c));
+            var v06 = m.Map(ct, selector: static (x, c) => LoadAsync(x, c));
+            var v07 = m.Tap(ct, action: static (x, c) => SaveAsync(x, c));
+            var v08 = m.Match(ct, onValue: static (x, c) => LoadAsync(x, c), onNone: static c => LoadAsync(0, c));
+            var v09 = m.ToResultWith(ct, errorFactory: static c => ErrorAsync(c));
+            var v10 = r.Map<int, UniTask<int>, string, CancellationToken>(ct, static (x, c) => LoadAsync(x, c));
+            var v11 = r.Match<int, string, UniTask<int>, CancellationToken>(ct, static (x, c) => LoadAsync(x, c), static (e, c) => LoadAsync(0, c));
+            var v12 = r.MapError<int, string, UniTask<string>, CancellationToken>(ct, static (e, c) => ErrorAsync(c));
+            var v13 = r.Finally<int, string, UniTask<int>, CancellationToken>(ct, static (res, c) => DescribeAsync(res, c));
+            var v14 = m.Map<int, UniTask<int>, CancellationToken>(ct, static (x, c) => LoadAsync(x, c));
+            var v15 = m.Match<int, UniTask<int>, CancellationToken>(ct, static (x, c) => LoadAsync(x, c), static c => LoadAsync(0, c));
+            var v16 = m.ToResultWith<int, UniTask<string>, CancellationToken>(ct, static c => ErrorAsync(c));
+            _ = r.Finally(ct, finalFunc: static (res, c) => DescribeAsync(res, c)); // expect CS0619
+            _ = r.Tap<int, string, CancellationToken>(ct, static (x, c) => SaveAsync(x, c)); // expect CS0619
+            _ = r.TapError<int, string, CancellationToken>(ct, static (e, c) => SaveAsync(0, c)); // expect CS0619
+            _ = m.Tap<int, CancellationToken>(ct, static (x, c) => SaveAsync(x, c)); // expect CS0619
+" + Footer);
+
+            Assert.That(Expected(compilation), Has.Count.EqualTo(4));
+            Assert.That(Errors(compilation), Is.EqualTo(Expected(compilation)));
+            var methods = BoundMethods(compilation, Reserved);
+            Assert.That(methods, Has.Count.EqualTo(20));
+            var synchronous = methods.Take(16).ToList();
+            Assert.That(synchronous.Count(IsReserved), Is.Zero, "named arguments and explicit type arguments bind the synchronous overloads");
+            Assert.That(synchronous.Select(method => Definition(method).Parameters[1].Type.Name), Is.All.EqualTo("TState"), "each is a state overload");
+            Assert.That(synchronous[0].ReturnType.ToDisplayString(),
+                Is.EqualTo("NOPE.Runtime.Core.Result.Result<Cysharp.Threading.Tasks.UniTask<int>, string>"), "the task is Map's value");
+            Assert.That(methods.Skip(16).Count(IsReserved), Is.EqualTo(4), "Finally's named form and the type arguments of Tap and TapError");
+        }
+
         // A user's own helper that passes a token to a callback that returns a task, as a project wrote it before NOPE
         // took a state. Where a synchronous helper of the same shape loses the call to NOPE's synchronous overload
         // without a diagnostic (StateOverloadBindingTests), this one meets the reserved overload: the call is CS0619,
@@ -230,10 +275,61 @@ namespace Game
 
             Assert.That(Expected(insideTheBlock), Has.Count.EqualTo(4));
             Assert.That(Errors(insideTheBlock), Is.EqualTo(Expected(insideTheBlock)), "NOPE imported inside the caller's block");
+            var message = insideTheBlock.GetDiagnostics().First(diagnostic => diagnostic.Id == "CS0619").GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.That(message, Does.Contain("If the call is meant for an extension method of your own, call it with its own parameter names, rename it, or call it as a static method."),
+                "the message names the remedies that keep the helper");
             var inside = BoundMethods(insideTheBlock, "Tap", "Map");
             Assert.That(inside.Select(method => method == null ? "(nothing)" : IsReserved(method) ? "reserved" : method.ContainingType.Name),
                 Is.EqualTo(new[] { "reserved", "reserved", "TokenHelpers", "TokenHelpers", "reserved", "reserved" }),
                 "the reserved overload, found first, takes every positional call; its own parameter names and a static call keep the helper");
+
+            // The third layout: a helper that takes the receiver as this in, at the same level. With a concrete state
+            // type and an argument of exactly that type it keeps the call (its state parameter is more specific than
+            // TState), as in the fourth layout; an argument that needs a conversion, or a generic state, is CS0619.
+            var inReceiver = Compile(@"
+using System;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using Helpers;
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Core.Result;
+
+namespace Helpers
+{
+    public class Ctx { }
+
+    public class DerivedCtx : Ctx { }
+
+    public static class InHelpers
+    {
+        public static Result<T, E> Tap<T, E>(this in Result<T, E> result, CancellationToken token, Func<T, CancellationToken, UniTask> action) => result;
+        public static Result<T, E> TapError<T, E>(this in Result<T, E> result, Ctx ctx, Func<E, Ctx, UniTask> action) => result;
+        public static Maybe<T> Tap<T, TState>(this in Maybe<T> maybe, TState state, Func<T, TState, UniTask> action) => maybe;
+    }
+}
+
+namespace Game
+{
+    public static class Calls
+    {
+        static UniTask SaveAsync(int x, CancellationToken ct) => UniTask.CompletedTask;
+
+        public static void Use(Result<int, string> r, Maybe<int> m, CancellationToken ct, Ctx ctx, DerivedCtx derived)
+        {
+            _ = r.Tap(ct, static (x, c) => SaveAsync(x, c));
+            _ = r.TapError(ctx, static (e, c) => SaveAsync(0, default));
+            _ = r.TapError(derived, static (e, c) => SaveAsync(0, default)); // expect CS0619
+            _ = m.Tap(ct, static (x, c) => SaveAsync(x, c)); // expect CS0619
+        }
+    }
+}
+");
+
+            Assert.That(Expected(inReceiver), Has.Count.EqualTo(2));
+            Assert.That(Errors(inReceiver), Is.EqualTo(Expected(inReceiver)), "the helper takes the receiver as this in");
+            Assert.That(BoundMethods(inReceiver, "Tap", "TapError").Select(method => method == null ? "(nothing)" : IsReserved(method) ? "reserved" : method.ContainingType.Name),
+                Is.EqualTo(new[] { "InHelpers", "InHelpers", "reserved", "reserved" }),
+                "an exact concrete state keeps the this-in helper; a conversion or a generic state meets the reserved overload");
 
             Assert.That(Expected(sameLevel), Has.Count.EqualTo(2));
             Assert.That(Errors(sameLevel), Is.EqualTo(Expected(sameLevel)), "both imported at the top of the file");
