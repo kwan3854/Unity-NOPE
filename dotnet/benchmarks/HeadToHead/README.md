@@ -9,7 +9,8 @@ and the README does not link it yet (#92).
 The page measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono and IL2CPP Release) and the code sizes run by
 dispatch; since #86 phase 3, `publish` and `sizes-publish` put them on the page as well, once two runs reproduce them
 ("Publishing"). Until they are published, the page shows CoreCLR only. Unity 7 (7000.0.0a23, an alpha; CoreCLR and
-IL2CPP) is a later phase of #86.
+IL2CPP) runs on a workstation, with Unity 6 on the same machine ("Players on a workstation"); the rules that publish
+a workstation's runs come next in #86 phase 3.
 
 ## Running it
 
@@ -308,12 +309,61 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   backend, configuration, IL2CPP settings, stripping, architecture), the frame size, CFE as the players held it, the
   Unity packages and the rows the build left out. Runs at 1,024 operations per frame (`players-frames`) are not
   published.
-- **Not measured yet.** The players do not cover:
-  - desktop arm64, or any system but Linux x64;
+- **Not measured yet.** CI's players do not cover:
+  - desktop arm64, or any system but Linux x64 (a workstation's players do: "Players on a workstation");
   - IL2CPP's Master configuration, or code generation for size;
-  - CFE's ValueTask rows.
+  - CFE's ValueTask rows (Unity 7's players build them: "Players on a workstation").
 
   The page and the players' tables say so. Code size has its own builds ("Code size").
+
+## Players on a workstation
+
+Unity 7 (7000.0.0a23, an alpha) has no CI image, so its players run on a workstation (#86 phase 3b): CoreCLR
+(`unity7-coreclr`) and IL2CPP Release (`il2cpp-release`). Unity 6's Mono and IL2CPP players run on the same machine
+too, so that Unity 6 and Unity 7 can be compared on one machine. From `dotnet/`, one configuration at a time, with no
+other Unity instance, build or benchmark on the machine:
+
+```sh
+dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
+U7=/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/MacOS/Unity
+U6=/Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/MacOS/Unity
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --unity "$U7" --config unity7-coreclr
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --unity "$U7" --config il2cpp-release
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --unity "$U6" --config mono
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --unity "$U6" --config il2cpp-release
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --clean   # every local project and build
+```
+
+- **What `local` does.** It runs `players-setup` into `obj/Local/<Unity version>/Unity`, `players-build`,
+  `players-run` and `players-report`, into `artifacts/head-to-head/local/<Unity version>-<config>/<UTC start>/`.
+  - Each Unity version has its own project, so no Unity 6 Library is upgraded.
+  - A configuration already built for the commit from a clean tree (`local-build.json` next to its players) is run
+    again on that build, so that two runs of it measure one build. `--rebuild` builds again.
+  - `players-build` takes the Editor's version from its bundle and refuses an Editor that is not the project's.
+- **Unity 7's players.**
+  - **CFE's net8.0 asset.** Unity 7 compiles against .NET, not .NET Standard 2.1. `players-setup` evaluates the
+    variants for `net8.0` and copies CFE's net8.0 asset, as round 1 did. With it, the players build CFE's ValueTask
+    rows (`H2H_CFE_VALUETASK`). Unity 6's players load the netstandard2.0 asset and do not.
+  - **One Editor session per player.** Unity 7 checks a plugin's define constraint against the defines the Editor
+    started with, not against the build's (`BuildPlayerOptions.extraScriptingDefines`, as Unity 6 does), nor
+    against defines set during the session. Built in one session, the cfe player would lack CFE (CS0246).
+    `players-build` builds Unity 7's players in a session each:
+    - the nope player's session keeps the constraint, which keeps CFE out;
+    - the cfe player's session builds that player alone, with the constraint lifted, then restores the meta.
+
+    The post-build check still refuses a nope player that holds CFE.
+  - **No GC-off reading on CoreCLR.** The CoreCLR player cannot set `GarbageCollector.GCMode`: it throws "not
+    supported on this platform". `FrameSliced.cs` records the mode as not applied and measures nothing, so the heap
+    B/op column is withheld and heap growth stands in. IL2CPP sets it, and its calibration reads the known sizes.
+  - **No stripping.** The CoreCLR player is not stripped, and holds CFE's DLL byte for byte, as a Mono player does.
+- **The Mac players** are built for both architectures (Unity's default). On Apple silicon they run the arm64 code,
+  and their runtime records `Arm64`.
+- **A quiet machine.** A workstation shares its cores with whatever else runs on it.
+  - `players-run` records when a run started and ended (UTC), and the machine's 1-minute load average every 10 s.
+  - `local` does not start a timed run while the load average is above 4.0. A `--quick` run, for trying the
+    pipeline, starts anyway.
+  - The rules by which a workstation's runs are published come next in #86 phase 3. Until then the page publishes
+    CI's runs only.
 
 ## Code size
 

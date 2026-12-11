@@ -48,12 +48,14 @@ on the same side of 1 and within 10%. Standard library only; reuses regression.p
 """
 import argparse
 import collections
+import contextlib
 import csv
 import glob
 import hashlib
 import io
 import json
 import os
+import plistlib
 import re
 import shlex
 import shutil
@@ -61,6 +63,7 @@ import statistics
 import struct
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -2125,7 +2128,7 @@ def cfe_latest(args):
 # The Unity players of the head-to-head (#86 phase 2): the regression suite's players (../Regression/Player, #97) with
 # this suite's two variants. players.py generates the project, builds and launches them; this script gives them the
 # variants, CFE and the plan, and reads what they measured.
-PLAYER_CONFIGS = ("mono", "il2cpp-release")
+PLAYER_CONFIGS = ("mono", "il2cpp-release", "unity7-coreclr")
 # The variants as Unity compiles them: netstandard2.1, Unity's profile (Variants/HeadToHead.targets), which resolves
 # CFE's netstandard2.0 asset: it has no ValueTask API, so the rows that need H2H_CFE_VALUETASK are not built.
 PLAYER_FRAMEWORK = "netstandard2.1"
@@ -2133,6 +2136,15 @@ PLAYER_FRAMEWORK = "netstandard2.1"
 # the rows on Unity's Awaitable, which compile only against UnityEngine (ROW_DEFINES).
 PLAYER_PROPERTIES = ("TargetFramework=" + PLAYER_FRAMEWORK, "H2HPlayer=true")
 PLAYER_CFE_ASSET = "netstandard2.0"
+# Unity 7 (7000.x, an alpha) compiles a player's C# against .NET, not .NET Standard 2.1, and loads CFE's net8.0 asset,
+# which has the ValueTask API: its players build CFE's ValueTask rows, as round 1 did
+# (docs/design/experiments/positioning/unity/_common.sh). The variants are evaluated for net8.0 there, which also sets
+# H2H_CFE_VALUETASK (Variants/H2HCfe).
+UNITY7_MAJOR = 7000
+UNITY7_FRAMEWORK = "net8.0"
+# The backends whose players are built without stripping (RegressionPlayerBuild.cs: Disabled but for IL2CPP), so they
+# hold CFE's DLL byte for byte.
+UNSTRIPPED = ("Mono", "CoreCLR")
 # Operations per frame of the frame-sliced mode (Regression/Player/Runtime/FrameSliced.cs). UniTask returns its pooled
 # runners at the end of a frame (#202), so a player that runs a pass in one frame measures a pool that never refills;
 # the players of this suite always run frame-sliced. 4096 rather than positioning's 1024 (its PlayerRunner): the first
@@ -2191,6 +2203,26 @@ PLAYER_PACKAGES = ("UniTask",)
 BUILD_TOOLCHAIN = re.compile(r"^com\.unity\.toolchain\.")
 
 
+def unity_major(version):
+    """The major version of a Unity version ("6000.0.85f2": 6000); GateError for anything else."""
+    m = re.match(r"(\d+)\.\d+\.\d+", version or "")
+    if not m:
+        raise GateError("{!r} is not a Unity version".format(version))
+    return int(m.group(1))
+
+
+def player_cfe_asset(unity_version):
+    """The CFE asset the players of a Unity version load: net8.0 on Unity 7, netstandard2.0 before."""
+    return UNITY7_FRAMEWORK if unity_major(unity_version) >= UNITY7_MAJOR else PLAYER_CFE_ASSET
+
+
+def player_properties(unity_version):
+    """The global properties of the variants' evaluation for the players of a Unity version (PLAYER_PROPERTIES)."""
+    if unity_major(unity_version) < UNITY7_MAJOR:
+        return list(PLAYER_PROPERTIES)
+    return ["TargetFramework=" + UNITY7_FRAMEWORK] + [p for p in PLAYER_PROPERTIES if not p.startswith("TargetFramework=")]
+
+
 def variant_project(variant):
     return os.path.join(SUITE, "Variants", variant, "NOPE.Regression.{}.csproj".format(variant))
 
@@ -2203,9 +2235,9 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def player_cfe_dll(cfg):
-    """The DLL CFE's players load: the netstandard2.0 asset of the locked package in the NuGet cache, checked against
-    catalogue.json (the version, the package's content hash, the DLL's SHA-256). No CFE binary is committed: a locked
+def player_cfe_dll(cfg, asset=PLAYER_CFE_ASSET):
+    """The DLL CFE's players load: the asset of the locked package in the NuGet cache (player_cfe_asset: netstandard2.0,
+    net8.0 on Unity 7), checked against catalogue.json (the version, the package's content hash, the DLL's SHA-256). No CFE binary is committed: a locked
     restore of the variants puts the package in the cache (README, "Players")."""
     pin = cfg["cfe"]
     lock = lock_package(pin["package"])
@@ -2223,24 +2255,24 @@ def player_cfe_dll(cfg):
     if load(metadata, "the cache's .nupkg.metadata").get("contentHash") != pin["content_hash"]:
         raise GateError("the NuGet cache holds CFE {} with another content hash than catalogue.json pins ({})".format(
             pin["version"], pin["content_hash"]))
-    dll = os.path.join(folder, "lib", PLAYER_CFE_ASSET, pin["package"] + ".dll")
-    want = pin["dll_sha256"].get(PLAYER_CFE_ASSET)
+    dll = os.path.join(folder, "lib", asset, pin["package"] + ".dll")
+    want = pin["dll_sha256"].get(asset)
     got = sha256_file(dll) if os.path.exists(dll) else None
     if got != want:
-        raise GateError("{}: SHA-256 {}, but catalogue.json pins {} for the {} asset".format(dll, got, want,
-                                                                                         PLAYER_CFE_ASSET))
+        raise GateError("{}: SHA-256 {}, but catalogue.json pins {} for the {} asset".format(dll, got, want, asset))
     return dll
 
 
 def players_setup(args):
     cfg = load_catalogue()
     package = cfg["cfe"]["package"]
-    dll = player_cfe_dll(cfg)
+    asset = player_cfe_asset(args.unity_version)
+    dll = player_cfe_dll(cfg, asset)
     harness = P.evaluate(P.HARNESS_PROJECT)
     variants = []
     for role in ROLES:
         name = cfg["variants"][role]
-        unit = P.evaluate(variant_project(name), list(PLAYER_PROPERTIES), plugins=(package,))
+        unit = P.evaluate(variant_project(name), player_properties(args.unity_version), plugins=(package,))
         if unit["name"] != "NOPE.Regression." + name:
             raise GateError("the project of {} builds {}, not NOPE.Regression.{}".format(name, unit["name"], name))
         if unit["plugins"] != ([package] if role == "cfe" else []):
@@ -2257,8 +2289,87 @@ def players_setup(args):
         print("{}: {} files, defines {}, {}".format(unit["name"], len(unit["files"]), ",".join(unit["defines"]) or "none",
                                                     dict(unit["metadata"]).get("NopeVariantSource", "")))
     print("{} {}: the {} asset from the NuGet cache (SHA-256 {}), a plugin of the {} player only".format(
-        package, cfg["cfe"]["version"], PLAYER_CFE_ASSET, sha256_file(dll)[:12], cfg["variants"]["cfe"]))
+        package, cfg["cfe"]["version"], asset, sha256_file(dll)[:12], cfg["variants"]["cfe"]))
     print("Unity project of the head-to-head players: {}".format(os.path.relpath(os.path.abspath(args.project), REPO)))
+    return 0
+
+
+def project_unity_version(project):
+    """The Unity version of a generated project (ProjectSettings/ProjectVersion.txt, which players.py generate writes)."""
+    path = os.path.join(project, "ProjectSettings", "ProjectVersion.txt")
+    if not os.path.exists(path):
+        raise GateError("{} is missing: generate the project first (players-setup)".format(path))
+    with open(path, encoding="utf-8") as fh:
+        m = re.search(r"^m_EditorVersion:\s*(\S+)", fh.read(), re.M)
+    if not m:
+        raise GateError("{} names no m_EditorVersion".format(path))
+    unity_major(m.group(1))
+    return m.group(1)
+
+
+def editor_version(unity):
+    """The version of a Unity Editor executable, from its macOS bundle (Unity.app/Contents/Info.plist); None elsewhere."""
+    parts = os.path.abspath(unity).split(os.sep)
+    apps = [k for k, part in enumerate(parts) if part.endswith(".app")]
+    if not apps:
+        return None
+    plist = os.sep.join(parts[:apps[-1] + 1] + ["Contents", "Info.plist"])
+    if not os.path.exists(plist):
+        return None
+    with open(plist, "rb") as fh:
+        return plistlib.load(fh).get("CFBundleVersion")
+
+
+@contextlib.contextmanager
+def plugin_unconstrained(project, package):
+    """CFE's plugin without its define constraint, for one Editor session, then as generate wrote it. Unity 7
+    (7000.0.0a23) checks a plugin's define constraint against the project's defines when the Editor starts, not
+    against the build's extraScriptingDefines (as Unity 6 does) nor defines set during the session: the cfe player
+    would be compiled without CFE (CS0246). A session that builds the cfe player alone needs no constraint; the nope
+    player's session keeps it, which keeps CFE out (#86 phase 3b)."""
+    meta = os.path.join(project, "Assets", "Regression", "Plugins", package, package + ".dll.meta")
+    with open(meta, encoding="utf-8") as fh:
+        original = fh.read()
+    opened, n = re.subn(r"^  defineConstraints:\n(?:  - .*\n)+", "  defineConstraints: []\n", original, flags=re.M)
+    if n != 1:
+        raise GateError("{}: no define constraint to lift (not a meta players-setup wrote)".format(meta))
+    with open(meta, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(opened)
+    try:
+        yield
+    finally:
+        with open(meta, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(original)
+
+
+def players_build(args):
+    """The two players of one configuration, built on this machine (#86 phase 3b) as players.py build builds them: one
+    Editor session for both on Unity 6; on Unity 7 one session per player, the cfe player's with CFE's plugin
+    unconstrained (plugin_unconstrained). Each session's log is kept as unity-build-<variants>.log."""
+    cfg = load_catalogue()
+    project, builds = os.path.abspath(args.project), os.path.abspath(args.builds)
+    version = project_unity_version(project)
+    editor = editor_version(args.unity)
+    if editor is not None and editor != version:
+        raise GateError("{} is Unity {}, but the project is {}'s (players-setup --unity-version)".format(
+            args.unity, editor, version))
+    if args.config == "unity7-coreclr" and unity_major(version) < UNITY7_MAJOR:
+        raise GateError("unity7-coreclr is a Unity 7 configuration; the project is Unity {}'s".format(version))
+    if P.CONFIGS[args.config]["backend"] == "Mono" and unity_major(version) >= UNITY7_MAJOR:
+        raise GateError("Unity 7 has no Mono backend")
+    nope, cfe = cfg["variants"]["nope"], cfg["variants"]["cfe"]
+    sessions = [([nope, cfe], False)] if unity_major(version) < UNITY7_MAJOR else [([nope], False), ([cfe], True)]
+    out = os.path.join(builds, args.config)
+    for variants, unconstrained in sessions:
+        with plugin_unconstrained(project, cfg["cfe"]["package"]) if unconstrained else contextlib.nullcontext():
+            code = P.build(argparse.Namespace(unity=args.unity, config=args.config, project=project,
+                                              variants=",".join(variants), builds=builds, target=None))
+        log, kept = os.path.join(out, "unity-build.log"), os.path.join(out, "unity-build-{}.log".format("-".join(variants)))
+        if os.path.exists(log):
+            os.replace(log, kept)
+            print("the log of that session is kept as {}".format(os.path.relpath(kept, REPO)))
+        if code != 0:
+            raise GateError("the build of {} ({}) failed: see {}".format(args.config, ", ".join(variants), kept))
     return 0
 
 
@@ -2279,10 +2390,10 @@ def by_assembly(files):
     return out
 
 
-def player_manifest(cfg, config, project, dirs):
+def player_manifest(cfg, config, project, dirs, asset=PLAYER_CFE_ASSET):
     """The post-build check of what the two players hold (#86 phase 2), as inspect mode checks the CoreCLR processes:
-    CFE's DLL in the project is the pinned netstandard2.0 asset, the cfe player holds it and the nope player does not,
-    a Mono player (no stripping) holds it unchanged, both players hold the harness, the player and UniTask, and the
+    CFE's DLL in the project is the pinned asset of the players' Unity version (player_cfe_asset), the cfe player holds
+    it and the nope player does not, a Mono or Unity 7 CoreCLR player (no stripping) holds it unchanged, both players hold the harness, the player and UniTask, and the
     project's manifest.json is setup's, but for the build toolchain a builder adds (game-ci on Linux:
     com.unity.toolchain.linux-x86_64), and resolved the versions it asks for. GateError when one does not hold; else
     the record environment.json keeps, with the SHA-256 of every DLL of both players. Unlike the CoreCLR processes,
@@ -2295,9 +2406,9 @@ def player_manifest(cfg, config, project, dirs):
     if not os.path.exists(plugin):
         raise GateError("{} is missing: the project was not generated by players-setup".format(plugin))
     plugin_sha = sha256_file(plugin)
-    if plugin_sha != pin["dll_sha256"].get(PLAYER_CFE_ASSET):
+    if plugin_sha != pin["dll_sha256"].get(asset):
         raise GateError("the project's {}.dll has SHA-256 {}, but catalogue.json pins {} for CFE {}'s {} asset".format(
-            package, plugin_sha, pin["dll_sha256"].get(PLAYER_CFE_ASSET), pin["version"], PLAYER_CFE_ASSET))
+            package, plugin_sha, pin["dll_sha256"].get(asset), pin["version"], asset))
     files = {role: managed_files(d) for role, d in dirs.items()}
     held = {role: by_assembly(f) for role, f in files.items()}
     if CFE_ASSEMBLY in held["nope"]:
@@ -2305,9 +2416,11 @@ def player_manifest(cfg, config, project, dirs):
     if CFE_ASSEMBLY not in held["cfe"]:
         raise GateError("the cfe player does not hold {}".format(CFE_ASSEMBLY))
     in_player = held["cfe"][CFE_ASSEMBLY]
-    if P.CONFIGS[config]["backend"] == "Mono" and in_player != {plugin_sha}:
-        raise GateError("the Mono player's {}.dll differs from the project's (SHA-256 {}): a Mono player is built "
-                        "without stripping and holds the DLL as it is".format(package, ", ".join(sorted(in_player))))
+    backend = P.CONFIGS[config]["backend"]
+    if backend in UNSTRIPPED and in_player != {plugin_sha}:
+        raise GateError("the {} player's {}.dll differs from the project's (SHA-256 {}): a {} player is built without "
+                        "stripping and holds the DLL as it is".format(backend, package, ", ".join(sorted(in_player)),
+                                                                      backend))
     for name in P.MEASURED_ASSEMBLIES:
         missing = [role for role in ROLES if name not in held[role]]
         if missing:
@@ -2331,12 +2444,54 @@ def player_manifest(cfg, config, project, dirs):
                 name, got, version))
         unity_packages[name] = got
     return {
-        "cfe": {"version": pin["version"], "content_hash": pin["content_hash"], "asset": PLAYER_CFE_ASSET,
+        "cfe": {"version": pin["version"], "content_hash": pin["content_hash"], "asset": asset,
                 "dll_sha256": plugin_sha, "player_dll_sha256": sorted(in_player)},
         "unity_packages": unity_packages,
         "build_toolchain": sorted(toolchain),
         "managed": files,
     }
+
+
+# The machine's 1-minute load average, sampled every LOAD_INTERVAL_S seconds while a player run lasts (#86 phase 3b).
+LOAD_INTERVAL_S = 10
+
+
+def utc_now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+class LoadSampler:
+    """The machine's 1-minute load average every interval seconds while a run lasts, and once at its start and end:
+    [[seconds since the start, load], ...] (#86 phase 3b). A workstation shares its cores with whatever else runs on it;
+    the record says how busy it was, and the page publishes a workstation's run only when it stayed quiet."""
+
+    def __init__(self, interval=LOAD_INTERVAL_S):
+        self.interval, self.t0, self.samples = interval, time.time(), []
+        self._stop, self._lock = threading.Event(), threading.Lock()
+        self._thread = threading.Thread(target=self._run, name="load-sampler", daemon=True)
+
+    def _sample(self):
+        with self._lock:
+            self.samples.append([round(time.time() - self.t0), round(os.getloadavg()[0], 2)])
+
+    def _run(self):
+        while not self._stop.wait(self.interval):
+            self._sample()
+
+    def __enter__(self):
+        self._sample()
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join()
+        self._sample()
+        return False
+
+    def record(self):
+        with self._lock:
+            return {"interval_s": self.interval, "samples": [list(x) for x in self.samples]}
 
 
 def players_run(args):
@@ -2364,7 +2519,11 @@ def players_run(args):
             raise GateError("{} is missing".format(exes[role]))
         f["regression_assemblies"] = P.check_variant(d, role, variant)
         facts[role], dirs[role] = f, d
-    manifest = player_manifest(cfg, args.config, project, dirs)
+    versions = {f.get("unity_version") for f in facts.values()}
+    if len(versions) != 1:
+        raise GateError("the two players were built by Unity {}: one Editor builds both".format(
+            " and ".join(sorted(map(str, versions)))))
+    manifest = player_manifest(cfg, args.config, project, dirs, player_cfe_asset(versions.pop()))
     out = os.path.abspath(args.out)
     logs = os.path.join(out, "logs")
     os.makedirs(logs, exist_ok=True)
@@ -2405,9 +2564,15 @@ def players_run(args):
         "github": {k: os.environ.get(v) for k, v in (("server_url", "GITHUB_SERVER_URL"), ("repository", "GITHUB_REPOSITORY"),
                                                        ("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"),
                                                        ("sha", "GITHUB_SHA"), ("ref", "GITHUB_REF"))},
+        # #86 phase 3b: when the run started and ended (UTC), and the machine's load average meanwhile.
+        "started": utc_now(),
+        "finished": None,
+        "load": None,
     }
+    sampler = LoadSampler()
 
     def save():
+        env["load"] = sampler.record()
         with open(os.path.join(out, "environment.json"), "w", encoding="utf-8") as fh:
             dump(env, fh)
 
@@ -2441,26 +2606,30 @@ def players_run(args):
         return P.player_process(cmd, log, out_file)
 
     quick = ["-regressionQuick"] if args.quick else []
-    save()
-    phase("verify", lambda: sum(launch(role, "verify-{}.json".format(role), ["-regressionMode", "verify"])
-                                for role in ROLES))
-    phase("mixed", lambda: sum(
-        launch(role, mixed_name(p, order, vorder, role),
-               ["-regressionMode", "mixed", "-regressionOrder", order, "-regressionVariantOrder", vorder,
-                "-regressionPass", str(p)] + quick)
-        for p, order, vorder, role in mixed_plan(args.passes)))
-    # The thread-affinity probes on the players' main thread (#86 phase 2b), last: a probe that fails leaves the
-    # timings of verify and mixed mode whole, and the report says the probe failed.
     try:
-        env["durations_s"]["probe"] = round(sum(probe(role) for role in ROLES), 1)
-        env["probe"] = "done"
-    except P.Refused as e:
-        env["probe"] = "refused"
-        env["probe_error"] = str(e)
-    except GateError as e:
-        env["probe"] = "failed"
-        env["probe_error"] = str(e)
-    save()
+        with sampler:
+            save()
+            phase("verify", lambda: sum(launch(role, "verify-{}.json".format(role), ["-regressionMode", "verify"])
+                                        for role in ROLES))
+            phase("mixed", lambda: sum(
+                launch(role, mixed_name(p, order, vorder, role),
+                       ["-regressionMode", "mixed", "-regressionOrder", order, "-regressionVariantOrder", vorder,
+                        "-regressionPass", str(p)] + quick)
+                for p, order, vorder, role in mixed_plan(args.passes)))
+            # The thread-affinity probes on the players' main thread (#86 phase 2b), last: a probe that fails leaves
+            # the timings of verify and mixed mode whole, and the report says the probe failed.
+            try:
+                env["durations_s"]["probe"] = round(sum(probe(role) for role in ROLES), 1)
+                env["probe"] = "done"
+            except P.Refused as e:
+                env["probe"] = "refused"
+                env["probe_error"] = str(e)
+            except GateError as e:
+                env["probe"] = "failed"
+                env["probe_error"] = str(e)
+    finally:
+        env["finished"] = utc_now()
+        save()
     print("durations (s): " + ", ".join("{} {:.0f}".format(k, v) for k, v in env["durations_s"].items()))
     if env["probe"] != "done":
         raise GateError("the probe of the {} players {}: {}".format(args.config, env["probe"], env["probe_error"]))
@@ -2531,16 +2700,20 @@ def is_sha256(v):
     return isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) is not None
 
 
-def player_pin_problems(cfg, env):
-    """CFE in the players against catalogue.json: the version and the netstandard2.0 DLL's SHA-256, which a Mono player
-    holds as it is (players-run checked it after the build; the report checks the record again), and the Unity packages
-    against the manifest players-setup writes."""
+def player_pin_problems(cfg, env, unity_version):
+    """CFE in the players against catalogue.json: the version and the SHA-256 of the asset of the players' Unity version
+    (player_cfe_asset; the nope player's runtime names it, and player_runtime_problems that both name one), which a Mono or CoreCLR player holds as it is (players-run checked it after the build; the
+    report checks the record again), and the Unity packages against the manifest players-setup writes."""
     pin, got = cfg["cfe"], env["cfe"]
     out = []
-    if P.CONFIGS[env["config"]]["backend"] == "Mono" and got["player_dll_sha256"] != [pin["dll_sha256"].get(
-            PLAYER_CFE_ASSET)]:
-        out.append("the Mono player held CFE's DLL with SHA-256 {}, but catalogue.json pins {}: a Mono player holds it "
-                   "as it is".format(", ".join(got["player_dll_sha256"]), pin["dll_sha256"].get(PLAYER_CFE_ASSET)))
+    if not (is_text(unity_version) and re.match(r"\d+\.\d+\.\d+", unity_version)):
+        return ["the nope player's runtime names no Unity version ({!r}): which CFE asset it loads is not known".format(
+            unity_version)]
+    asset = player_cfe_asset(unity_version)
+    backend = P.CONFIGS[env["config"]]["backend"]
+    if backend in UNSTRIPPED and got["player_dll_sha256"] != [pin["dll_sha256"].get(asset)]:
+        out.append("the {} player held CFE's DLL with SHA-256 {}, but catalogue.json pins {}: a {} player holds it as it "
+                   "is".format(backend, ", ".join(got["player_dll_sha256"]), pin["dll_sha256"].get(asset), backend))
     want = P.unity_manifest(list(PLAYER_PACKAGES))["dependencies"]
     if env["unity_packages"] != want:
         out.append("the players resolved the Unity packages {}, but players-setup asks for {}".format(
@@ -2548,9 +2721,9 @@ def player_pin_problems(cfg, env):
     if got["version"] != pin["version"] or got["content_hash"] != pin["content_hash"]:
         out.append("the players were set up with CFE {} (content hash {}), but catalogue.json pins {} ({})".format(
             got["version"], got["content_hash"], pin["version"], pin["content_hash"]))
-    if got["asset"] != PLAYER_CFE_ASSET or got["dll_sha256"] != pin["dll_sha256"].get(PLAYER_CFE_ASSET):
+    if got["asset"] != asset or got["dll_sha256"] != pin["dll_sha256"].get(asset):
         out.append("the players' CFE DLL is the {} asset with SHA-256 {}, but catalogue.json pins {} for {}".format(
-            got["asset"], got["dll_sha256"], pin["dll_sha256"].get(PLAYER_CFE_ASSET), PLAYER_CFE_ASSET))
+            got["asset"], got["dll_sha256"], pin["dll_sha256"].get(asset), asset))
     return out
 
 
@@ -2735,7 +2908,8 @@ def analyse_player(run_dir, cfg):
     mixed = read_mixed(run_dir, env, verify)
     probes = player_probes(run_dir, env, verify["nope"]["runtime"].get("unity_version"))
     gc_off = player_gc_off(verify)
-    problems = (player_pin_problems(cfg, env) + catalogue_problems(pcfg, verify)
+    problems = (player_pin_problems(cfg, env, verify["nope"]["runtime"].get("unity_version"))
+                + catalogue_problems(pcfg, verify)
                 + player_runtime_problems(env, verify, mixed) + checksum_problems(pcfg, verify, mixed)
                 + probes["problems"])
     if env["quick"]:
@@ -2800,6 +2974,8 @@ def analyse_player(run_dir, cfg):
         "mixed_settings": {k: mixed[0].get(k) for k in ("warmup_ms", "pause_ms", "rounds", "round_ms")},
         "github": env.get("github") or {},
         "durations_s": env.get("durations_s"),
+        # #86 phase 3b: when the run started and ended, and the machine's load average meanwhile.
+        **{k: env[k] for k in ("started", "finished", "load") if env.get(k) is not None},
     }, families=families, calibration={role: mixed_stats(mixed, role, CALIBRATION) for role in ROLES},
         # #86 phase 2b; a run from before it has neither key.
         **({"probes": {k: v for k, v in probes.items() if k != "problems"}} if probes["state"] != "not run" else {}),
@@ -3006,6 +3182,76 @@ def players_report(args):
         print("::error title=Head-to-head players::" + unfinished)
         return 1
     return 0
+
+
+# ---------------------------------------------------------------------------------------------------- local
+
+# The players on a workstation (#86 phase 3b): Unity 7, which CI does not have, and Unity 6 on the same machine. Each
+# Unity version has its own project and builds under obj/Local/<version>, so no Unity 6 Library is upgraded. The
+# second run of a configuration reuses the first one's build (LOCAL_STAMP), so that both measure one build.
+LOCAL_ROOT = os.path.join(SUITE, "obj", "Local")
+LOCAL_OUT = os.path.join(REPO, "dotnet", "artifacts", "head-to-head", "local")
+LOCAL_STAMP = "local-build.json"
+# A workstation shares its cores with whatever else runs on it. A timed run starts only when the machine's 1-minute
+# load average is at or below this, and the page publishes it only when every sample stayed there (LoadSampler): a
+# player keeps about one core busy, and a second benchmark, build or test run on the machine pushes the load past it.
+LOCAL_LOAD_LIMIT = 4.0
+
+
+def tree_changes():
+    """Whether NOPE's runtime, this suite or the players' sources differ from the commit (players-run's "changes")."""
+    return R.git("status", "--porcelain", "--", R.RUNTIME_PATH, os.path.relpath(SUITE, REPO),
+                 os.path.relpath(P.PLAYER_SRC, REPO)) != ""
+
+
+def local(args):
+    """One configuration's players on this machine (#86 phase 3b): players-setup and players-build when the
+    configuration has no build of this commit yet, then players-run and players-report, into
+    <out>/<Unity version>-<config>/<UTC start>/."""
+    if args.clean:
+        shutil.rmtree(LOCAL_ROOT, True)
+        print("removed {}".format(os.path.relpath(LOCAL_ROOT, REPO)))
+        return 0
+    if not args.unity or not args.config:
+        raise GateError("local takes --unity and --config (or --clean)")
+    version = editor_version(args.unity) or args.unity_version
+    if not version:
+        raise GateError("{} is not inside a Unity.app bundle, so its version is not known: pass --unity-version".format(
+            args.unity))
+    unity_major(version)
+    root = os.path.join(LOCAL_ROOT, version)
+    project, builds = os.path.join(root, "Unity"), os.path.join(root, "Builds")
+    commit, changes = R.git("rev-parse", "HEAD"), tree_changes()
+    stamp_path = os.path.join(builds, args.config, LOCAL_STAMP)
+    stamp = load(stamp_path) if os.path.exists(stamp_path) else None
+    if args.rebuild or changes or stamp != {"commit": commit, "unity_version": version, "config": args.config,
+                                            "changes": False, "built": (stamp or {}).get("built")}:
+        players_setup(argparse.Namespace(project=project, unity_version=version))
+        players_build(argparse.Namespace(unity=args.unity, config=args.config, project=project, builds=builds))
+        with open(stamp_path, "w", encoding="utf-8") as fh:
+            dump({"commit": commit, "unity_version": version, "config": args.config, "changes": changes,
+                  "built": utc_now()}, fh)
+    else:
+        print("the {} players of Unity {} built on {} for this commit are run again".format(args.config, version,
+                                                                                            stamp["built"]))
+    if not args.quick:
+        load1 = os.getloadavg()[0]
+        if load1 > LOCAL_LOAD_LIMIT:
+            raise GateError("the machine's 1-minute load average is {:.2f}, above {}: a timed run starts only on a quiet "
+                            "machine (README, \"Players on a workstation\")".format(load1, LOCAL_LOAD_LIMIT))
+    out = os.path.join(os.path.abspath(args.out), "{}-{}".format(version, args.config),
+                       time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+    run_dir = os.path.join(out, "run")
+    try:
+        players_run(argparse.Namespace(config=args.config, project=project, builds=os.path.join(builds, args.config),
+                                       out=run_dir, passes=args.passes, frames=PLAYER_FRAMES, quick=args.quick,
+                                       launcher=None))
+    finally:
+        code = players_report(argparse.Namespace(
+            run=run_dir, tables=os.path.join(out, "tables-player-{}.json".format(args.config)),
+            markdown=os.path.join(out, "tables-player-{}.md".format(args.config)), summary=None))
+        print("the run and its tables: {}".format(out))
+    return code
 
 
 # ---------------------------------------------------------------------------------------------------- players-frames
@@ -4002,6 +4248,20 @@ def main(argv=None):
     ps = sub.add_parser("players-setup")
     ps.add_argument("--project", default=PLAYER_PROJECT)
     ps.add_argument("--unity-version", default=P.UNITY_VERSION, help="ProjectSettings/ProjectVersion.txt")
+    pb = sub.add_parser("players-build", help="build one configuration's two players on this machine (#86 phase 3b)")
+    pb.add_argument("--unity", required=True, help="the Unity Editor executable (Unity.app/Contents/MacOS/Unity)")
+    pb.add_argument("--config", required=True, choices=PLAYER_CONFIGS)
+    pb.add_argument("--project", default=PLAYER_PROJECT)
+    pb.add_argument("--builds", required=True, help="players.py build's --builds: <builds>/<config>/<variant>")
+    lc = sub.add_parser("local", help="one configuration's players on this machine: setup, build, run, report")
+    lc.add_argument("--unity", help="the Unity Editor executable (Unity.app/Contents/MacOS/Unity)")
+    lc.add_argument("--unity-version", help="the Editor's version, when it is not in a Unity.app bundle")
+    lc.add_argument("--config", choices=PLAYER_CONFIGS)
+    lc.add_argument("--passes", type=int, default=3)
+    lc.add_argument("--out", default=LOCAL_OUT)
+    lc.add_argument("--rebuild", action="store_true", help="build again even when this commit's build exists")
+    lc.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
+    lc.add_argument("--clean", action="store_true", help="remove obj/Local (every local project and build) and stop")
     pr = sub.add_parser("players-run")
     pr.add_argument("--config", required=True, choices=PLAYER_CONFIGS)
     pr.add_argument("--project", default=PLAYER_PROJECT)
@@ -4046,6 +4306,7 @@ def main(argv=None):
     try:
         return {"run": run, "report": report, "compare": compare, "publish": publish, "page": page,
                 "cfe-latest": cfe_latest, "cfe-pin": cfe_pin, "players-setup": players_setup,
+                "players-build": players_build, "local": local,
                 "players-run": players_run, "players-report": players_report,
                 "players-frames": players_frames, "sizes-setup": sizes_setup, "sizes-measure": sizes_measure,
                 "sizes-report": sizes_report, "sizes-publish": sizes_publish}[args.command](args)
