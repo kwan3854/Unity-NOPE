@@ -572,7 +572,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
         .Map(static receipt => receipt.Paid);
 ```
 
-某一步需要多个值时，传一个元组：`.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`。元组只会被复制，不会被分配。
+某一步需要多个值时，传一个元组：`.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`。元组只会被复制，不会被分配，任何结构体状态都是如此；但它每次调用时都会被复制，传给回调时还会再复制一次，所以对于较大的结构体，请传一个类，或者一个只包含几个引用的小元组。请把方法组包在 `static` lambda 中：写 `.Map(ctx, static (x, c) => Add(x, c))`，而不是 `.Map(ctx, Add)`。在 C# 11 之前（Unity 使用 C# 9 编译），方法组每次调用都会创建一个新的委托，在 .NET 9 上为 64 B。
 
 | 类型 | 接收 state 的方法 |
 |---|---|
@@ -589,7 +589,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 说明：
 
-- **目前仅限同步。** 这些重载位于 `Result<T, E>` 和 `Maybe<T>` 上，不在 `UniTask<…>` 或 `Awaitable<…>` 接收者上，并且接收同步回调。返回任务的回调无论是否带 `async` 也都能编译，但行为不是你想要的：`Map(state, async (x, s) => …)` 返回 `Result<Task<T>, E>`，`Map(state, static (x, s) => LoadAsync(x, s))` 返回 `Result<UniTask<T>, E>`；`Match`、`MapError`、`Finally` 和 `ToResultWith` 同样不会等待任务，而是返回任务本身或包含它的 `Result`。`Tap(state, async (x, s) => …)`（以及 `TapError`）运行一个没有人等待的 `async void` 动作，`Tap(state, static (x, s) => SaveAsync(x, s))` 则会不加警告地丢弃返回的任务。在异步代码中，请继续用捕获的 lambda 配合异步重载，或者先 `await` 再同步继续。任务接收者上的状态传递重载计划在 #212 中提供，接收异步回调的状态传递重载计划在 #105 中提供。
+- **目前仅限同步。** 这些重载位于 `Result<T, E>` 和 `Maybe<T>` 上，不在 `UniTask<…>` 或 `Awaitable<…>` 接收者上，并且接收同步回调。返回任务的回调无论是否带 `async`，与状态一起使用时都无法编译：`Map(state, static (x, s) => LoadAsync(x, s))` 和 `Tap(state, async (x, s) => await SaveAsync(x, s))` 会报错误 CS0619“Reserved for #105”（同时定义两个后端时，`async` lambda 报 CS0121）。这些形式是为 #105 的异步状态传递重载预留的，这样它们以后加入时，今天能编译的任何调用的行为都不会改变。传给 `Tap` 或 `TapError` 的只抛出异常的 lambda 也会报 CS0619：请带类型声明这个动作（`Action<T, TState>`）。有一种形式没有预留：接收返回无结果任务的回调的 `Finally(state, …)` 会像不带状态的 `Finally` 一样返回该任务。在异步代码中，请继续用捕获的 lambda 配合异步重载，或者先 `await` 再同步继续。任务接收者上的状态传递重载计划在 #212 中提供，接收异步回调的状态传递重载计划在 #105 中提供。
 - **IL2CPP 代码体积。** 引用类型的 state 在每个方法上共享一份编译后的方法体。值类型的 state（包括元组）可能在它用到的每个方法上都有自己的一份副本。在上面的购买管道中，向已有类版本的构建再加入元组版本，只增加了 312 B（Unity 6000.0.85f2，IL2CPP，Minimal）。
 - state 位于回调之前，是第一个参数（与 R3 的 `Select(state, …)` 顺序相同）。`TState` 是最后一个类型参数，因此显式写出类型参数时，仍保持无 state 方法的顺序。
 

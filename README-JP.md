@@ -572,7 +572,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
         .Map(static receipt => receipt.Paid);
 ```
 
-1つのステップに複数の値が必要なら、タプルを渡します: `.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`。タプルはコピーされるだけで、割り当てられません。
+1つのステップに複数の値が必要なら、タプルを渡します: `.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`。タプルはコピーされるだけで割り当てられず、構造体のステートはどれも同じです。ただし呼び出しごとに、さらにコールバックへもコピーされるので、大きな構造体ならクラスか、参照をいくつか持つ小さなタプルを渡してください。メソッドグループは`static`ラムダで包んでください: `.Map(ctx, Add)`ではなく`.Map(ctx, static (x, c) => Add(x, c))`です。C# 11より前（UnityはC# 9でコンパイルします）では、メソッドグループは呼び出しごとに新しいデリゲートを作り、.NET 9で64 Bです。
 
 | 型 | stateを受け取るメソッド |
 |---|---|
@@ -589,7 +589,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 注意:
 
-- **今は同期のみです。** これらのオーバーロードは`Result<T, E>`と`Maybe<T>`にあり、`UniTask<…>`や`Awaitable<…>`のレシーバーにはなく、同期コールバックを受け取ります。タスクを返すコールバックも、`async`の有無にかかわらずコンパイルは通りますが、意図どおりには動きません: `Map(state, async (x, s) => …)`は`Result<Task<T>, E>`を、`Map(state, static (x, s) => LoadAsync(x, s))`は`Result<UniTask<T>, E>`を返します。`Match`、`MapError`、`Finally`、`ToResultWith`も同様に、タスクを待たずにタスクそのもの、またはそれを持つ`Result`を返します。`Tap(state, async (x, s) => …)`（と`TapError`）は誰も待たない`async void`アクションを実行し、`Tap(state, static (x, s) => SaveAsync(x, s))`は返されたタスクを警告なしに捨てます。非同期コードでは、キャプチャするラムダで非同期オーバーロードを使い続けるか、先に`await`してから同期で続けてください。タスクのレシーバーのステート渡しオーバーロードは#212で、非同期コールバックを受け取るステート渡しオーバーロードは#105で計画されています。
+- **今は同期のみです。** これらのオーバーロードは`Result<T, E>`と`Maybe<T>`にあり、`UniTask<…>`や`Awaitable<…>`のレシーバーにはなく、同期コールバックを受け取ります。タスクを返すコールバックは、`async`の有無にかかわらず、ステートと一緒にはコンパイルできません: `Map(state, static (x, s) => LoadAsync(x, s))`や`Tap(state, async (x, s) => await SaveAsync(x, s))`はエラーCS0619「Reserved for #105」になります（両方のバックエンドを定義すると、`async`ラムダはCS0121）。これらの形は#105の非同期ステート渡しオーバーロードのために予約されており、後から追加されても、今コンパイルできる呼び出しの動作は何も変わりません。`Tap`や`TapError`に渡す、例外を投げるだけのラムダもCS0619です: アクションを型付きで宣言してください（`Action<T, TState>`）。予約されていない形が1つあります: 結果のないタスクを返すコールバックを受け取る`Finally(state, …)`は、ステートなしの`Finally`と同じく、そのタスクを返します。非同期コードでは、キャプチャするラムダで非同期オーバーロードを使い続けるか、先に`await`してから同期で続けてください。タスクのレシーバーのステート渡しオーバーロードは#212で、非同期コールバックを受け取るステート渡しオーバーロードは#105で計画されています。
 - **IL2CPPのコードサイズ。** 参照型のstateは、メソッドごとにコンパイル済みの本体を1つ共有します。値型のstateは、タプルも含めて、使うメソッドごとに専用のコピーを持つことがあります。上の購入パイプラインでは、クラス版のあるビルドにタプル版を加えても、増えたのは312 Bでした（Unity 6000.0.85f2、IL2CPP、Minimal）。
 - stateはコールバックより前、最初の引数です（R3の`Select(state, …)`と同じ順序）。`TState`は最後の型パラメーターなので、型引数を明示しても、stateなしのメソッドの順序がそのまま保たれます。
 

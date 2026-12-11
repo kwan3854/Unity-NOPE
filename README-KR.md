@@ -572,7 +572,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
         .Map(static receipt => receipt.Paid);
 ```
 
-한 단계에 값이 여러 개 필요하면 튜플을 넘기세요: `.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`. 튜플은 복사될 뿐 할당되지 않습니다.
+한 단계에 값이 여러 개 필요하면 튜플을 넘기세요: `.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`. 튜플은 복사될 뿐 할당되지 않으며, 구조체 상태는 모두 그렇습니다. 다만 호출마다, 그리고 콜백에 다시 복사되므로 큰 구조체라면 클래스나 참조 몇 개로 된 작은 튜플을 넘기세요. 메서드 그룹은 `static` 람다로 감싸세요: `.Map(ctx, Add)`가 아니라 `.Map(ctx, static (x, c) => Add(x, c))`입니다. C# 11 이전(Unity는 C# 9로 컴파일합니다)에는 메서드 그룹이 호출마다 새 델리게이트를 만들며, .NET 9에서 64 B입니다.
 
 | 타입 | state를 받는 메서드 |
 |---|---|
@@ -589,7 +589,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 참고:
 
-- **지금은 동기 전용입니다.** 이 오버로드는 `Result<T, E>`와 `Maybe<T>`에 있고 `UniTask<…>`나 `Awaitable<…>` 수신자에는 없으며, 동기 콜백을 받습니다. 태스크를 반환하는 콜백도 `async`가 있든 없든 컴파일은 되지만 의도대로 동작하지 않습니다: `Map(state, async (x, s) => …)`는 `Result<Task<T>, E>`를, `Map(state, static (x, s) => LoadAsync(x, s))`는 `Result<UniTask<T>, E>`를 반환합니다. `Match`, `MapError`, `Finally`, `ToResultWith`도 마찬가지로 태스크를 기다리지 않고 태스크 자체나 그것을 담은 `Result`를 반환합니다. `Tap(state, async (x, s) => …)`(그리고 `TapError`)는 아무도 기다리지 않는 `async void` 액션을 실행하고, `Tap(state, static (x, s) => SaveAsync(x, s))`는 반환된 태스크를 경고 없이 버립니다. 비동기 코드에서는 캡처하는 람다와 비동기 오버로드를 그대로 쓰거나, 먼저 `await`한 뒤 동기로 이어가세요. 태스크 수신자의 상태 전달 오버로드는 #212에서, 비동기 콜백을 받는 상태 전달 오버로드는 #105에서 계획되어 있습니다.
+- **지금은 동기 전용입니다.** 이 오버로드는 `Result<T, E>`와 `Maybe<T>`에 있고 `UniTask<…>`나 `Awaitable<…>` 수신자에는 없으며, 동기 콜백을 받습니다. 태스크를 반환하는 콜백은 `async`가 있든 없든 상태와 함께 컴파일되지 않습니다: `Map(state, static (x, s) => LoadAsync(x, s))`와 `Tap(state, async (x, s) => await SaveAsync(x, s))`는 오류 CS0619 "Reserved for #105"입니다(두 백엔드를 모두 정의하면 `async` 람다는 CS0121). 이 형태들은 #105의 비동기 상태 전달 오버로드를 위해 예약되어 있어서, 나중에 추가되어도 지금 컴파일되는 어떤 호출의 동작도 바뀌지 않습니다. `Tap`이나 `TapError`에 넘긴, 예외만 던지는 람다도 CS0619입니다: 액션을 타입과 함께 선언하세요(`Action<T, TState>`). 예약되지 않은 형태가 하나 있습니다: 결과 없는 태스크를 반환하는 콜백을 받은 `Finally(state, …)`는 상태 없는 `Finally`처럼 그 태스크를 반환합니다. 비동기 코드에서는 캡처하는 람다와 비동기 오버로드를 그대로 쓰거나, 먼저 `await`한 뒤 동기로 이어가세요. 태스크 수신자의 상태 전달 오버로드는 #212에서, 비동기 콜백을 받는 상태 전달 오버로드는 #105에서 계획되어 있습니다.
 - **IL2CPP 코드 크기.** 참조 타입 state는 메서드마다 컴파일된 본문 하나를 공유합니다. 값 타입 state는 튜플을 포함해 사용하는 메서드마다 자기 사본을 가질 수 있습니다. 위의 구매 파이프라인에서는 클래스 버전이 있는 빌드에 튜플 버전을 더해도 312 B만 늘었습니다(Unity 6000.0.85f2, IL2CPP, Minimal).
 - state는 콜백보다 앞, 첫 번째 인자입니다 (R3의 `Select(state, …)`와 같은 순서). `TState`는 마지막 타입 매개변수이므로, 타입 인자를 명시해도 state 없는 메서드의 순서가 유지됩니다.
 

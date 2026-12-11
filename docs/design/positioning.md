@@ -873,9 +873,15 @@ Status (1.7.0, #81): the state-passing overloads are in for 17 operators, with t
 `Result`, `Map`, `Bind`, `Tap`, `Where` and `Match` on `Maybe`, and `Maybe`'s error factory as
 `ToResultWith(state, errorFactory)`, a name of its own by rule 7 of section 7.3. The state comes before the
 callbacks and `TState` is the last type parameter (`Map(state, (x, s) => …)`), as in R3; CFE puts its `context`
-after them. The asynchronous shapes wait: on a task receiver with a synchronous callback for #212, with an
-asynchronous callback for #105, whose overloads have to decide what a task-returning lambda with a state binds to:
-today it binds the synchronous overload, with `async` or without (`behavior-contract.md` section 10). On the players
+after them. A user's own helper of that shape competes with them in #91's three layouts and in a fourth: a helper
+whose state parameter has a concrete type keeps an argument of exactly that type and loses, without a diagnostic, an
+argument that needs a conversion to NOPE's overload, which infers `TState` as the argument's own type; its own
+parameter names, a new name or a static call keep it (`behavior-contract.md` section 10). The asynchronous shapes
+wait: on a task receiver with a synchronous callback for #212, with an asynchronous callback for #105. #105's shapes
+are reserved now: for the 10 operators whose synchronous state overload would also take a callback that returns a
+task (`Map`, `Tap`, `Match`, `MapError`, `Finally`, `TapError`; `Map`, `Tap`, `Match`, `ToResultWith` on `Maybe`),
+each backend has an overload with #105's callback type, obsolete as an error, so such a call is CS0619 today and
+#105 can replace them without changing the binding of any call that compiles (section 4.6 has their size). On the players
 (`experiments/positioning/results/issue81-players`, macOS arm64, the purchase pipeline with 70 % successes), a
 reference and a `ValueTuple` state allocate 0 B on Unity 6 Mono and IL2CPP and on Unity 7 CoreCLR and IL2CPP.
 Capturing lambdas take at least 4.00× the time of the state overload on Unity 6 IL2CPP, 4.32× on Unity 7 IL2CPP and
