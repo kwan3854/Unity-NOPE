@@ -35,6 +35,7 @@ namespace PositioningBench
             Check(sb, "2. `TryGetValue(out value)`", BurstCandidates.TryGetValue, 41, 41);
             Check(sb, "3. Prototype `MapF<..., TFunc>(TFunc)` with a struct functor", BurstCandidates.StructFunctorMap, 41, 42);
             Check(sb, "4. NOPE 1.4.1 `Map(Func<T, TNew>)` with a non-capturing lambda", DelegateCandidate.DelegateMap, 41, 42);
+            Check(sb, "5. `GetValueOrDefault(defaultValue)` and `GetValueOrDefault()` (#91), on a success and on a failure", BurstCandidates.ValueOrDefault, 41, 41);
             File.WriteAllText(outPath, sb.ToString());
             Debug.Log(sb.ToString());
             EditorApplication.Exit(0);

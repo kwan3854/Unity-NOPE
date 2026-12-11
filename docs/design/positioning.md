@@ -620,8 +620,8 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   CFE can still ship external helpers such as `UnityMaybe.FromUnity(go)` (which returns `HasValue == false`).
   What an external bridge cannot change is `Maybe<T>.From` itself or the fields of `Maybe<T>` / `Result<T, E>`
   for Unity serialisation (section 2.3). **Verdict: an opening for core-type design, not for distribution.**
-- **Burst** (`results/burst-check-6000.0.85f2.md`, Burst 1.8.30, round 1 `04779a1`): code that constructs, branches on and
-  reads a `Result<int, MyEnum>` compiles, including `TryGetValue`. NOPE's operators do not
+- **Burst** (`results/burst-check-6000.0.85f2.md`, Burst 1.8.30, round 1 `04779a1`; rerun with #91): code that constructs, branches on and
+  reads a `Result<int, MyEnum>` compiles, including `TryGetValue` and `GetValueOrDefault` (#91). NOPE's operators do not
   (`BC1016: The managed function ... is not supported`, because they take delegates). The struct-functor
   prototype compiles. **Verdict: the types are Burst-compatible data; a Burst operator set is possible but
   is the only place where struct functors earn their cost.**
