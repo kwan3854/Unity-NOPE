@@ -1124,4 +1124,4 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Members without a measurement
 
-None: every public member has at least one measured path.
+None: every public member that a call can reach has at least one measured path. The overloads reserved for #105 are left out: they are obsolete as errors, so no call to them compiles, and their body only throws.

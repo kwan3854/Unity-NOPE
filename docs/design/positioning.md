@@ -597,11 +597,15 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   has #91 and measures 2,093,393 B, the figure #91 measured for its branch (+1.13 %). Measured directly, `0951391`
   is +93,164 B against v1.6.0, so 1.7.0 with #81 is **+116,732 B, 5.84 %** of the 10 % budget (6.04 % with the sum
   of the per-PR figures above). At High #81 adds 0 B: the scenario does not call the overloads, and High removes
-  them. The uncalled package footprint (NOPE referenced and nothing called, minus `base`; reported only, since the
-  budget of rule 5 is measured on the reference scenario) grows by +23,544 B of sections (+13,296 B of code) at
-  Minimal (1,202,993 B to 1,226,537 B; code 729,612 B to 742,908 B) and by 0 B at High. Against v1.6.0's
-  1,116,089 B (665,540 B of code), 1.7.0 with #81 is +110,448 B of sections (+9.90 %) and **+77,368 B of code
-  (+11.62 %)** on this reading, over 10 % for the code; develop `0951391`'s code alone is +64,072 B (+9.63 %). A pipeline that calls them pays
+  them. The 10 overloads reserved for #105 (section 7.1) add +6,480 B of sections (+760 B of code; the rest is
+  metadata, +4,052 B of `global-metadata.dat`) at Minimal and 0 B at High, measured in one session against the branch
+  before them (`f0f2199`, which gives the 2,116,961 B above to the byte): 2,123,441 B, so 1.7.0 with #81 is
+  **+123,212 B, 6.16 %** of the 10 % budget. The uncalled package footprint (NOPE referenced and nothing called, minus
+  `base`; reported only, since the budget of rule 5 is measured on the reference scenario) grows by +23,544 B of
+  sections (+13,296 B of code) at Minimal (1,202,993 B to 1,226,537 B; code 729,612 B to 742,908 B) and by 0 B at High,
+  and the reserved overloads add +6,512 B (+760 B of code) at Minimal and 0 B at High. Against v1.6.0's
+  1,116,089 B (665,540 B of code), 1.7.0 with #81 is +116,960 B of sections (+10.48 %) and **+78,128 B of code
+  (+11.74 %)** on this reading, over 10 % for both; develop `0951391`'s code alone is +64,072 B (+9.63 %). A pipeline that calls them pays
   for its own code, as with any operator: the purchase pipeline with a reference state and once more with a
   `ValueTuple` state (`BENCH_STATE`) add +13,952 B at Minimal and +17,760 B at High. The `ValueTuple` copy adds
   312 B of the 13,952: the generated generic code is the same size with and without it, and its 4,751 B of C++
