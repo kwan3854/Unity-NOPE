@@ -64,7 +64,13 @@ PLAYER_FLOOR_PATH = "dotnet/benchmarks/Regression/results/players/noise-floor.js
 CODE_SIZE = {
     "schema": 1, "kind": "code-size budget", "about": "x", "threshold_percent": 10, "stale_percent": 2,
     "measured": {"run": "https://github.com/o/r/actions/runs/9", "commit": "c" * 40, "unity_version": "6000.0.85f2",
-                 "target": "StandaloneLinux64", "format": "ELF64", "unity_packages": {}, "defines": {}},
+                 "target": "StandaloneLinux64", "format": "ELF64",
+                 "unity_packages": {"com.cysharp.unitask": "2.5.11", "com.unity.modules.jsonserialize": "1.0.0",
+                                    "com.unity.toolchain.linux-x86_64": "2.0.11"},
+                 "defines": {"base": ["NOPE_UNITASK"], "nope": ["NOPE_UNITASK"],
+                             "both": ["NOPE_UNITASK", "NOPE_AWAITABLE"]},
+                 "rows": {"base": ["A.completed.task.hand"], "nope": ["A.completed.task.hand", "A.completed.nope"],
+                          "both": ["A.completed.task.hand", "A.completed.nope"]}},
     "deltas": {"nope over base": {"minimal": {"sections": 3268008, "code": 1529728},
                                   "high": {"sections": 542088, "code": 279776}},
                "both over base": {"minimal": {"sections": 4765196, "code": 2024384},
@@ -727,8 +733,61 @@ class CodeSizeBudgetTests(Repo):
         self.write(CODE_SIZE_PATH, CODE_SIZE)
         self.assertEqual(self.flags(), [])
 
+    def test_a_narrower_measurement_is_a_loosening(self):
+        # #222 review (Opus B2): what the references measure shrinks, so the deltas shrink and lower references follow.
+        def measured(change):
+            def edit(b):
+                change(b["measured"])
+            return self.flags_after(edit)
+
+        self.assertEqual(measured(lambda m: m["defines"].update(both=["NOPE_UNITASK"])), [
+            "code-size-budget.json: the measurement narrowed: the define NOPE_AWAITABLE of both was removed"])
+        self.assertEqual(measured(lambda m: m["unity_packages"].pop("com.unity.modules.jsonserialize")), [
+            "code-size-budget.json: the measurement narrowed: the Unity package com.unity.modules.jsonserialize was "
+            "removed"])
+        self.assertEqual(measured(lambda m: m["rows"].update(nope=["A.completed.task.hand"])), [
+            "code-size-budget.json: the measurement narrowed: the row A.completed.nope of nope was removed"])
+        self.assertEqual(measured(lambda m: [m["defines"].pop("both"), m["rows"].pop("both")]), [
+            "code-size-budget.json: the measurement narrowed: the configuration both was removed",
+            "code-size-budget.json: the measurement narrowed: the define NOPE_AWAITABLE of both was removed",
+            "code-size-budget.json: the measurement narrowed: the define NOPE_UNITASK of both was removed",
+            "code-size-budget.json: the measurement narrowed: the row A.completed.nope of both was removed",
+            "code-size-budget.json: the measurement narrowed: the row A.completed.task.hand of both was removed"])
+        self.assertEqual(measured(lambda m: m.pop("rows")), [
+            "code-size-budget.json: the measurement narrowed: the row {} was removed".format(x) for x in (
+                "A.completed.nope of both", "A.completed.nope of nope", "A.completed.task.hand of base",
+                "A.completed.task.hand of both", "A.completed.task.hand of nope")])
+
+        def no_high(b):
+            for levels in b["deltas"].values():
+                levels.pop("high")
+        self.assertIn("code-size-budget.json: the measurement narrowed: the level high was removed",
+                      self.flags_after(no_high))
+
+    def test_a_new_version_or_a_wider_measurement_is_not(self):
+        # Re-measuring under another Unity, UniTask or toolchain stays label-free: its references are judged as numbers.
+        def versions(b):
+            b["measured"].update(unity_version="6000.0.90f1", run="r2", commit="e" * 40)
+            b["measured"]["unity_packages"].update({"com.cysharp.unitask": "2.5.12",
+                                                    "com.unity.toolchain.linux-x86_64": "2.0.12"})
+        self.assertEqual(self.flags_after(versions), [])
+
+        def wider(b):
+            b["measured"]["defines"]["nope"].append("NOPE_EXTRA")
+            b["measured"]["rows"]["base"].append("B.new.hand")
+            b["measured"]["unity_packages"]["com.unity.modules.unitywebrequest"] = "1.0.0"
+            b["measured"]["defines"]["cfe"] = ["NOPE_UNITASK"]
+        self.assertEqual(self.flags_after(wider), [])
+
     def test_a_budget_that_cannot_be_read_fails_closed(self):
+        measured = CODE_SIZE["measured"]
         for content in ("{ not json", json.dumps(CODE_SIZE)[:-1] + ', "stale_percent": 2}',
+                        # #222 review (Neon M44, M42): an empty object is not a budget; a percentage is not negative.
+                        {}, dict(CODE_SIZE, threshold_percent=-1), dict(CODE_SIZE, stale_percent=-1),
+                        dict(CODE_SIZE, measured=None), dict(CODE_SIZE, measured=dict(measured, defines=[])),
+                        dict(CODE_SIZE, measured=dict(measured, defines={"nope": "NOPE_UNITASK"})),
+                        dict(CODE_SIZE, measured=dict(measured, rows={"nope": [1]})),
+                        dict(CODE_SIZE, measured=dict(measured, unity_packages=["x"])),
                         dict(CODE_SIZE, threshold_percent=10.5), dict(CODE_SIZE, stale_percent=True),
                         dict(CODE_SIZE, threshold_percent=None), dict(CODE_SIZE, deltas=[]),
                         dict(CODE_SIZE, deltas={"nope over base": {"minimal": 5}}),
