@@ -469,6 +469,23 @@ Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size pla
 - **Not required.** Like the players, these jobs are dispatch only. No pull request runs them, and none is a required
   check.
 
+`.github/workflows/code-size.yml` is the code-size gate's own workflow (#83; "The code-size gate"). It runs on every
+pull request into `develop`, on every push to `develop` and on dispatch:
+- **What changed.** The job `changes` runs `headtohead.py gate-changes`: a pull request's own changes (from the merge
+  base) or a push's, against `GATE_INPUTS` (NOPE's package, the Unity manifest, the budget, this suite's tools,
+  scenarios, variants and player, the regression suite's harness, player, catalogue, variants, `players.py` and
+  `regression.py`, the MSBuild files and SDK pin, the workflow; never a Markdown file). A dispatch always builds. With
+  an input changed, the job also runs this script's self-tests.
+- **The builds.** With an input changed, the jobs `sizes` (`base`, `nope`, `both`, as the size jobs above) and
+  `mono-players` (`nope`'s project as three Mono players, then `stripped-measure`) build and run the players, about 15
+  minutes each. Their artifacts are `code-size-sizes-<config>-attempt<N>` and `code-size-mono-players-attempt<N>`.
+- **The verdict.** The job "Code size and stripped players" always runs; it is the check to require on `develop`. With
+  no input changed it passes at once. With an input changed but no Unity secrets (a pull request from a fork), it fails
+  and says how a maintainer runs it: push the change to a branch of this repository, or dispatch the workflow on one.
+  Otherwise it runs `sizes-gate` on this attempt's four files, writes the job summary and
+  `code-size-verdict-attempt<N>` (`gate.json`, `gate.md`), and also fails when a build job did not succeed. Re-run all
+  jobs, not only the failed ones.
+
 ### Publishing
 
 1. Dispatch the workflow on the branch to publish (`gh workflow run benchmark-head-to-head.yml --ref <branch>`), at

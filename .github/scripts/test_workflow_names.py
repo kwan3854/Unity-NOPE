@@ -13,6 +13,9 @@ WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 RATCHET_YML = WORKFLOWS / "ratchet.yml"
 UNITY_YML = WORKFLOWS / "unity-tests.yml"
 DOTNET_YML = WORKFLOWS / "dotnet-ci.yml"
+CODE_SIZE_YML = WORKFLOWS / "code-size.yml"
+# #83: the code-size gate's verdict, to become required on develop after its first green run.
+CODE_SIZE = "Code size and stripped players"
 RATCHET = {"ratchet": "Ratchet"}
 UNITY = {"mono-awaitable-tests": "Mono (EditMode + PlayMode, Awaitable) — Unity 6000.0.85f2",
          "il2cpp-awaitable-player-tests": "IL2CPP (Linux Standalone Player, Awaitable) — Unity 6000.0.85f2"}
@@ -168,6 +171,53 @@ class UnityAwaitableJobTests(unittest.TestCase):
                 self.assertTrue(raw.startswith("${{") and raw.endswith("}}"), raw)
                 self.assertNotEqual(raw[3:-2].strip(), required)
                 self.assertEqual(self.text.count("'{}'".format(required)), 1, required)
+
+
+class CodeSizeWorkflowTests(unittest.TestCase):
+    """#83: the verdict carries the required name and always runs; the Unity jobs build only when an input of the gate
+    changed and the secrets are there, and never carry that name."""
+
+    def setUp(self):
+        self.text = CODE_SIZE_YML.read_text(encoding="utf-8")
+        self.values = folded_values(self.text)
+
+    def test_the_verdict_always_runs_under_the_required_name(self):
+        self.assertEqual(self.values[("verdict", "name")], CODE_SIZE)
+        self.assertEqual(self.values[("verdict", "if")], "${{ always() }}")
+        self.assertIn("    needs: [changes, sizes, mono-players]\n", self.text)
+        names = {job: v for (job, key), v in self.values.items() if key == "name" and job != "verdict"}
+        self.assertEqual(set(names), {"changes", "sizes", "mono-players"})
+        for job, name in names.items():
+            self.assertNotIn(CODE_SIZE, name, job)
+        self.assertNotIn(("changes", "if"), self.values)  # what decides never skips
+
+    def test_every_pull_request_into_develop_and_every_push_to_it_has_a_verdict(self):
+        # A path filter would leave the required check missing on a pull request that does not touch the inputs:
+        # the job changes filters instead, and the verdict passes when nothing changed.
+        on = self.text[self.text.index("\non:\n"):self.text.index("\npermissions:")]
+        self.assertEqual(on, "\non:\n  pull_request:\n    branches: [develop]\n  push:\n    branches: [develop]\n"
+                             "  workflow_dispatch:\n")
+        self.assertIn("headtohead.py gate-changes", self.text)
+
+    def test_the_unity_jobs_build_only_when_an_input_changed_and_the_secrets_are_there(self):
+        for run in ("true", "false", None):
+            for unity in ("true", "false", None):
+                ctx = {"needs": {"changes": {"outputs": {"run": run, "unity": unity}}}}
+                for job in ("sizes", "mono-players"):
+                    with self.subTest(job=job, run=run, unity=unity):
+                        self.assertEqual(bool(gh_eval(condition(self.values[(job, "if")]), ctx)),
+                                         run == "true" and unity == "true")
+
+    def test_the_verdict_reads_only_this_attempts_files_and_the_secrets_stay_with_unity(self):
+        self.assertIn("pattern: code-size-*-attempt${{ github.run_attempt }}", self.text)
+        uploads = re.findall(r"^          name: (code-size-.+)$", self.text, re.MULTILINE)
+        self.assertEqual(len(uploads), 3, uploads)
+        for name in uploads:
+            self.assertTrue(name.endswith("-attempt${{ github.run_attempt }}"), name)
+        # The two IL2CPP builds, the three Mono builds and the check that tells whether the secrets are there.
+        for secret in ("UNITY_LICENSE", "UNITY_EMAIL", "UNITY_PASSWORD", "UNITY_SERIAL"):
+            self.assertEqual(self.text.count("${{ secrets." + secret + " }}"), 6, secret)
+        self.assertEqual(self.text.count("uses: game-ci/unity-builder@"), 5)
 
 
 class RequiredNameTests(unittest.TestCase):

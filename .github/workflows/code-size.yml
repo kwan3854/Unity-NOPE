@@ -1,0 +1,365 @@
+# The code-size and stripped-player gate (#83; dotnet/benchmarks/HeadToHead/README.md, "The code-size gate").
+#
+# Builds the head-to-head suite's size configurations base, nope and both as IL2CPP players at Managed Stripping Level
+# Minimal and High, and nope's project as Mono players at Disabled, Minimal and High. NOPE is held as a game installs
+# it (its package, a link.xml that never names it), and every player runs every NOPE row once, frame-sliced. The job
+# "Code size and stripped players" then fails when:
+# - a player fails, or a family's checksum differs between two players;
+# - what nope or both adds over base (sections or code, Minimal or High) is more than 10% above its reference in
+#   docs/testing/code-size-budget.json, or the reference is more than 2% above it;
+# - a size file has a problem: a linker file that names NOPE, or a NOPE.Runtime.dll the linker did not strip at High.
+# A pull request that means NOPE's code to grow raises the reference (headtohead.py sizes-gate --write), which the
+# Ratchet check passes only with the maintainer's label ratchet-loosening.
+#
+# Runs on every pull request into develop, every push to develop, and on dispatch. The job changes decides whether
+# anything is built (headtohead.py gate-changes: a pull request's own changes, a push's), so the required check is
+# never missing: with no input changed, the verdict passes at once. The Unity jobs are never required checks, and only
+# the verdict carries the required name; it always runs, so it is never skipped under that name.
+name: Code size and stripped players
+
+on:
+  pull_request:
+    branches: [develop]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request's newer push cancels its older run; pushes and dispatches each keep their own run.
+concurrency:
+  group: code-size-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  DOTNET_CLI_UI_LANGUAGE: en
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+  # A pull request's checkout is the merge commit; the size files also name the head the PR shows.
+  H2H_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  # The Editor of the players: the LTS of CI. The budget records it; another version needs the budget re-measured.
+  UNITY_VERSION: 6000.0.85f2
+
+defaults:
+  run:
+    shell: bash
+    working-directory: dotnet
+
+jobs:
+  changes:
+    name: "Code size: what changed"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.changes.outputs.run }}
+      unity: ${{ steps.unity.outputs.available }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          # The base of a pull request and the commit before a push are compared with the head.
+          fetch-depth: 0
+      - name: Did an input of the gate change?
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) set -- --base "$PR_BASE" --head "$PR_HEAD" --merge-base ;;
+            push) set -- --base "$BEFORE" --head "$GITHUB_SHA" ;;
+            *) set -- ;;  # a dispatch always builds
+          esac
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py gate-changes "$@" --github-output "$GITHUB_OUTPUT"
+      - name: Are the Unity license secrets there? (a pull request from a fork gets none)
+        id: unity
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        run: |
+          if [ -n "${UNITY_EMAIL:-}" ] && [ -n "${UNITY_PASSWORD:-}" ] && { [ -n "${UNITY_LICENSE:-}" ] || [ -n "${UNITY_SERIAL:-}" ]; }; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Self-tests of the suite's script
+        if: ${{ steps.changes.outputs.run == 'true' }}
+        run: python3 -B -W error::ResourceWarning benchmarks/HeadToHead/tools/test_headtohead.py
+
+  sizes:
+    # As benchmark-head-to-head.yml's size job: sizes-setup generates the configuration's Unity project, game-ci builds
+    # it at both levels, sizes-measure reads the builds and runs each once (about 15 minutes per configuration).
+    name: Code size, IL2CPP players (${{ matrix.config }})
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' && needs.changes.outputs.unity == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [base, nope, both]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CONFIG: ${{ matrix.config }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+      - name: Restore CFE's variant (locked), which puts the pinned CFE package in the NuGet cache
+        run: dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
+      - name: Generate the configuration's Unity project
+        id: setup
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-setup --config "$CONFIG"
+          --unity-version "$UNITY_VERSION" --github-output "$GITHUB_OUTPUT"
+      - name: Build at Managed Stripping Level Minimal
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/minimal
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          # The defines are joined with commas: game-ci passes customParameters unquoted.
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig il2cpp-size-minimal
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+          versioning: None
+          allowDirtyBuild: true
+      - name: Build at Managed Stripping Level High
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/high
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig il2cpp-size-high
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+          versioning: None
+          allowDirtyBuild: true
+      - name: A virtual X display for the smoke runs
+        run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
+      - name: Measure (sections, generated C++, managed DLLs) and run each build once
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-measure --config "$CONFIG"
+          --builds benchmarks/HeadToHead/obj/Sizes/Builds --out artifacts/code-size
+          --launcher "xvfb-run --auto-servernum"
+      - name: Keep the build facts
+        if: always()
+        run: |
+          mkdir -p artifacts/code-size/builds
+          for level in minimal high; do
+            for f in benchmarks/HeadToHead/obj/Sizes/Builds/$level/StandaloneLinux64/*/build.txt; do
+              [ -f "$f" ] && cp "$f" "artifacts/code-size/builds/$CONFIG-$level.txt"
+            done
+          done
+          true
+      - name: Upload the size file
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # The attempt keeps a re-run from mixing its files with an earlier attempt's.
+          name: code-size-sizes-${{ matrix.config }}-attempt${{ github.run_attempt }}
+          path: dotnet/artifacts/code-size/
+          if-no-files-found: warn
+          retention-days: 90
+
+  mono-players:
+    # nope's size project (NOPE as its package, a link.xml that never names it) built as Mono players at every managed
+    # stripping level (RegressionPlayerBuild.cs's mono-stripping-<level>), each run once by stripped-measure.
+    # CSharpFunctionalExtensions 3.7.0 throws in such players at Minimal and High
+    # (docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt).
+    name: Code size, Mono players at every stripping level
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' && needs.changes.outputs.unity == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+      - name: Restore CFE's variant (locked), which puts the pinned CFE package in the NuGet cache
+        run: dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
+      - name: Generate nope's Unity project
+        id: setup
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-setup --config nope
+          --unity-version "$UNITY_VERSION" --github-output "$GITHUB_OUTPUT"
+      - name: Build a Mono player at Managed Stripping Level Disabled
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/mono-disabled
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig mono-stripping-disabled
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+          versioning: None
+          allowDirtyBuild: true
+      - name: Build a Mono player at Managed Stripping Level Minimal
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/mono-minimal
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig mono-stripping-minimal
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+          versioning: None
+          allowDirtyBuild: true
+      - name: Build a Mono player at Managed Stripping Level High
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/mono-high
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig mono-stripping-high
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+          versioning: None
+          allowDirtyBuild: true
+      - name: A virtual X display for the smoke runs
+        run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
+      - name: Check the builds and run each once
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py stripped-measure
+          --builds benchmarks/HeadToHead/obj/Sizes/Builds --out artifacts/code-size
+          --launcher "xvfb-run --auto-servernum"
+      - name: Keep the build facts
+        if: always()
+        run: |
+          mkdir -p artifacts/code-size/builds
+          for level in disabled minimal high; do
+            for f in benchmarks/HeadToHead/obj/Sizes/Builds/mono-$level/StandaloneLinux64/*/build.txt; do
+              [ -f "$f" ] && cp "$f" "artifacts/code-size/builds/nope-mono-$level.txt"
+            done
+          done
+          true
+      - name: Upload the players' file
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: code-size-mono-players-attempt${{ github.run_attempt }}
+          path: dotnet/artifacts/code-size/
+          if-no-files-found: warn
+          retention-days: 90
+
+  verdict:
+    # The required check. It always runs (a skipped job would count as passed), and reads only this attempt's files:
+    # "Re-run failed jobs" leaves the jobs that passed with an earlier attempt's artifacts, so it cannot pass. Re-run
+    # all jobs, or dispatch the workflow again.
+    name: Code size and stripped players
+    needs: [changes, sizes, mono-players]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CHANGES: ${{ needs.changes.result }}
+      RUN: ${{ needs.changes.outputs.run }}
+      UNITY: ${{ needs.changes.outputs.unity }}
+      SIZES: ${{ needs.sizes.result }}
+      MONO: ${{ needs.mono-players.result }}
+    steps:
+      - name: What this run has to judge
+        id: what
+        run: |
+          if [ "$CHANGES" != "success" ]; then
+            echo "::error title=Code size and stripped players::the job that decides what to build ended with $CHANGES"
+            exit 1
+          fi
+          if [ "$RUN" != "true" ]; then
+            echo "No input of the gate changed (headtohead.py GATE_INPUTS): nothing to build or judge." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "judge=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$UNITY" != "true" ]; then
+            msg="This change touches what the gate builds, but the run has no Unity license secrets (a pull request from a fork gets none), so the gate cannot build its players and fails. A maintainer runs it: push the change to a branch of this repository and open the pull request from there, or dispatch this workflow (Actions, Code size and stripped players, Run workflow) on such a branch."
+            echo "::error title=Code size and stripped players::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "judge=true" >> "$GITHUB_OUTPUT"
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.what.outputs.judge == 'true' }}
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ steps.what.outputs.judge == 'true' }}
+        with:
+          # One folder per artifact, of this attempt only.
+          pattern: code-size-*-attempt${{ github.run_attempt }}
+          path: dotnet/artifacts/code-size/run
+      - name: The gate (and the job summary)
+        if: ${{ steps.what.outputs.judge == 'true' }}
+        run: |
+          shopt -s nullglob
+          files=(artifacts/code-size/run/*/sizes-*.json artifacts/code-size/run/*/stripped-*.json)
+          status=0
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-gate "${files[@]}" --summary "$GITHUB_STEP_SUMMARY" \
+            --tables artifacts/code-size/gate.json --markdown artifacts/code-size/gate.md || status=1
+          if [ "$SIZES" != "success" ] || [ "$MONO" != "success" ]; then
+            echo "::error title=Code size and stripped players::the IL2CPP players ended with $SIZES and the Mono players with $MONO; after a fix, re-run all jobs (a re-run of the failed jobs alone cannot pass: it reads this attempt's files only)"
+            status=1
+          fi
+          exit "$status"
+      - name: Upload the verdict
+        if: ${{ always() && steps.what.outputs.judge == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: code-size-verdict-attempt${{ github.run_attempt }}
+          path: |
+            dotnet/artifacts/code-size/gate.json
+            dotnet/artifacts/code-size/gate.md
+          if-no-files-found: warn
+          retention-days: 90

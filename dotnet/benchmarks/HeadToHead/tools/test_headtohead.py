@@ -3219,6 +3219,91 @@ class SizeTests(unittest.TestCase):
         refused(stripped=changed, message="built from a working tree with uncommitted changes")
         self.assertEqual(read(path)["deltas"]["nope over base"]["minimal"]["sections"], 2100)
 
+    def test_the_gate_builds_when_a_file_its_builds_read_changed(self):
+        # #83 (.github/workflows/code-size.yml, job changes): the inputs of the gate's builds, and what is not one.
+        for path in ("Packages/Unity-NOPE/Runtime/Core/Result.cs", "Packages/manifest.json", "Packages/packages-lock.json",
+                     "docs/testing/code-size-budget.json", "dotnet/benchmarks/HeadToHead/tools/headtohead.py",
+                     "dotnet/benchmarks/HeadToHead/Scenarios/Common/X.cs", "dotnet/benchmarks/HeadToHead/catalogue.json",
+                     "dotnet/benchmarks/Regression/Player/Editor/RegressionPlayerBuild.cs",
+                     "dotnet/benchmarks/Regression/Variants/Variant.targets", "dotnet/benchmarks/Regression/tools/players.py",
+                     "dotnet/Directory.Build.props", "dotnet/global.json", "dotnet/build/NOPE.Runtime.targets",
+                     ".github/workflows/code-size.yml"):
+            self.assertTrue(H.gate_input(path), path)
+        for path in ("Packages/Unity-NOPE/README.md", "README.md", "dotnet/benchmarks/HeadToHead/README.md",
+                     "dotnet/benchmarks/HeadToHead/Host/Program.cs", "dotnet/benchmarks/HeadToHead/Tests/T.cs",
+                     "dotnet/benchmarks/Regression/tools/test_players.py", "dotnet/benchmarks/Regression/baseline.json",
+                     "docs/testing/baseline.json", ".github/workflows/dotnet-ci.yml", "dotnet/src/X.cs",
+                     "dotnet/NOPE.sln", "PackagesX/y", "dotnet/global.json.bak"):
+            self.assertFalse(H.gate_input(path), path)
+        for p in H.GATE_INPUTS:
+            if p != "docs/testing/code-size-budget.json":  # recorded from this pull request's own run (#83)
+                self.assertTrue(os.path.exists(os.path.join(H.REPO, p)), p)
+
+    def test_gate_changes_compares_a_pull_requests_own_changes_or_a_pushs(self):
+        repo = os.path.join(self.tmp, "repo")
+        os.makedirs(repo)
+
+        def git(*args):
+            return subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+                                  + list(args), check=True, capture_output=True, text=True).stdout.strip()
+
+        git("init", "-q")
+        self.write(os.path.join(repo, "Packages", "manifest.json"), {"dependencies": {}})
+        self.write(os.path.join(repo, "README.md"), "a")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        git("checkout", "-qb", "pr")
+        self.write(os.path.join(repo, "README.md"), "b")
+        self.write(os.path.join(repo, "Packages", "Unity-NOPE", "README.md"), "c")
+        git("commit", "-qam", "docs only")
+        git("add", ".")
+        git("commit", "-qm", "package docs")
+        head = git("rev-parse", "HEAD")
+        git("checkout", "-q", "-")
+        self.write(os.path.join(repo, "Packages", "manifest.json"), {"dependencies": {"x": "1"}})
+        git("commit", "-qam", "develop moved")
+        develop = git("rev-parse", "HEAD")
+
+        def run(base, head_=head, merge_base=False):
+            out = os.path.join(self.tmp, "out")
+            if os.path.exists(out):
+                os.remove(out)
+            text = io.StringIO()
+            with mock.patch.object(H, "REPO", repo), contextlib.redirect_stdout(text):
+                H.gate_changes(argparse.Namespace(base=base, head=head_, merge_base=merge_base, github_output=out))
+            return read(out, as_json=False), text.getvalue()
+
+        # A pull request: its own changes, not what develop did since it branched.
+        self.assertEqual(run(develop, merge_base=True), ("run=false\n", "no input of the gate changed: nothing to build\n"))
+        self.assertEqual(run(develop)[0], "run=true\n")  # a push: the trees of the two commits
+        self.assertEqual(run(develop, develop + "~1"), ("run=true\n", "1 of the gate's inputs changed: "
+                                                                     "Packages/manifest.json\n"))
+        for base in ("", "0" * 40):
+            self.assertEqual(run(base), ("run=true\n", "no commit to compare with: the gate builds\n"))
+        out, why = run("f" * 40)
+        self.assertEqual(out, "run=true\n")
+        self.assertTrue(why.startswith("git cannot compare ffffffffffff with "), why)
+
+    def test_the_gate_workflow_builds_what_the_gate_reads(self):
+        # #83: the configurations, levels and Editor of .github/workflows/code-size.yml are the tool's.
+        def workflow(name):
+            with open(os.path.join(H.REPO, ".github", "workflows", name), encoding="utf-8") as fh:
+                return fh.read()
+
+        text = workflow("code-size.yml")
+        self.assertEqual(re.findall(r"^        config: \[(.*)\]$", text, re.MULTILINE), [", ".join(H.GATE_CONFIGS)])
+        for config in [H.size_build_config(lv) for lv in H.SIZE_LEVELS] + [H.stripped_build_config(lv)
+                                                                          for lv in H.STRIPPED_LEVELS]:
+            self.assertEqual(text.count("-regressionConfig {}\n".format(config)), 1, config)
+        self.assertEqual(re.findall(r"^  UNITY_VERSION: (\S+)$", text, re.MULTILINE),
+                         re.findall(r"^  UNITY_VERSION: (\S+)$", workflow("benchmark-head-to-head.yml"), re.MULTILINE))
+        self.assertIn(".github/workflows/code-size.yml", H.GATE_INPUTS)
+        for tool in ("sizes-measure", "stripped-measure"):
+            calls = [x for x in re.split(r"\n\s*\n|\n      - ", text) if "headtohead.py " + tool in x]
+            self.assertEqual(len(calls), 1, tool)
+            self.assertIn('--launcher "xvfb-run --auto-servernum"', calls[0], tool)
+        self.assertIn('headtohead.py sizes-gate "${files[@]}"', text)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

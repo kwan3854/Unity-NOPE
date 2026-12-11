@@ -3970,6 +3970,56 @@ def gate_write(records, stripped, path):
     return 0
 
 
+# What the gate's builds read (.github/workflows/code-size.yml, job changes): NOPE's package and the repository's Unity
+# manifest (the modules' versions), the budget, this suite's sources and tools for the players, the regression suite's
+# harness, player, catalogue, variants and the tools these import, the MSBuild files and SDK pin the variants are
+# evaluated with, and the workflow. A folder ends in "/"; Markdown files never change a build.
+GATE_INPUTS = (
+    "Packages/",
+    "docs/testing/code-size-budget.json",
+    "dotnet/benchmarks/HeadToHead/tools/", "dotnet/benchmarks/HeadToHead/Scenarios/",
+    "dotnet/benchmarks/HeadToHead/Variants/", "dotnet/benchmarks/HeadToHead/Player/",
+    "dotnet/benchmarks/HeadToHead/catalogue.json", "dotnet/benchmarks/HeadToHead/Directory.Packages.props",
+    "dotnet/benchmarks/Regression/Harness/", "dotnet/benchmarks/Regression/Player/",
+    "dotnet/benchmarks/Regression/Catalogue/", "dotnet/benchmarks/Regression/Variants/",
+    "dotnet/benchmarks/Regression/tools/players.py", "dotnet/benchmarks/Regression/tools/regression.py",
+    "dotnet/Directory.Build.props", "dotnet/Directory.Packages.props", "dotnet/global.json", "dotnet/NuGet.config",
+    "dotnet/build/",
+    ".github/workflows/code-size.yml",
+)
+
+
+def gate_input(path):
+    return not path.endswith(".md") and any(path == p or p.endswith("/") and path.startswith(p) for p in GATE_INPUTS)
+
+
+def gate_changes(args):
+    """Whether the gate builds: a file of GATE_INPUTS that differs between --base and --head (with --merge-base, between
+    their merge base and --head, a pull request's own changes). What it cannot tell (no base, a base git cannot
+    compare) builds. Writes run=true|false to --github-output."""
+    zero = not args.base or set(args.base) == {"0"}
+    if zero:
+        run, why = True, "no commit to compare with: the gate builds"
+    else:
+        commits = ["{}...{}".format(args.base, args.head)] if args.merge_base else [args.base, args.head]
+        r = subprocess.run(["git", "-C", REPO, "diff", "--name-only", "--no-renames"] + commits + ["--"],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            run, why = True, "git cannot compare {} with {} ({}): the gate builds".format(
+                args.base[:12], args.head[:12], r.stderr.strip().splitlines()[-1] if r.stderr.strip() else r.returncode)
+        else:
+            changed = [p for p in r.stdout.splitlines() if gate_input(p)]
+            run = bool(changed)
+            why = ("{} of the gate's inputs changed: {}".format(len(changed), ", ".join(changed[:20]) +
+                                                                (", ..." if len(changed) > 20 else ""))
+                   if changed else "no input of the gate changed: nothing to build")
+    print(why)
+    if args.github_output:
+        with open(args.github_output, "a", encoding="utf-8") as fh:
+            fh.write("run={}\n".format("true" if run else "false"))
+    return 0
+
+
 def sizes_gate(args):
     records, stripped = gate_inputs(args.files)
     if args.write:
@@ -4071,6 +4121,11 @@ def main(argv=None):
     sg.add_argument("--tables")
     sg.add_argument("--markdown")
     sg.add_argument("--summary")
+    gc = sub.add_parser("gate-changes", help="#83: whether the code-size gate builds (a file it reads changed)")
+    gc.add_argument("--base", default="", help="the commit to compare with (empty or zeros: build)")
+    gc.add_argument("--head", default="HEAD")
+    gc.add_argument("--merge-base", action="store_true", help="compare the merge base of --base and --head")
+    gc.add_argument("--github-output")
     args = p.parse_args(argv)
     try:
         return {"run": run, "report": report, "compare": compare, "publish": publish, "page": page,
@@ -4078,7 +4133,7 @@ def main(argv=None):
                 "players-run": players_run, "players-report": players_report,
                 "players-frames": players_frames, "sizes-setup": sizes_setup, "sizes-measure": sizes_measure,
                 "stripped-measure": stripped_measure, "sizes-report": sizes_report,
-                "sizes-gate": sizes_gate}[args.command](args)
+                "sizes-gate": sizes_gate, "gate-changes": gate_changes}[args.command](args)
     except GateError as e:
         print("::error title=Head-to-head::" + str(e).splitlines()[0])
         print(str(e), file=sys.stderr)
