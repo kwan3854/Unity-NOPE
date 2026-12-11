@@ -89,8 +89,6 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `Maybe<T>.Deconstruct(out bool, out T)` | value | 0 | 0 | – | – | – | – | |
-| `Maybe<T>.Deconstruct(out bool, out T)` | none | 0 | 0 | – | – | – | – | |
 | `Maybe<T>.Equals(Maybe<T>)` | value and value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(Maybe<T>)` | value and none | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(Maybe<T>)` | none and none | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -151,6 +149,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | a List<T>, an element matches | 40 | 40 | 40 | 40 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `MaybeExtensions.Deconstruct(Maybe<T>, out bool, out T)` | value | 0 | 0 | – | – | – | – | |
+| `MaybeExtensions.Deconstruct(Maybe<T>, out bool, out T)` | none | 0 | 0 | – | – | – | – | |
 | `MaybeExtensions.Finally(Maybe<T>, Action<Maybe<T>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Finally(Maybe<T>, Action<Maybe<T>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Map(Maybe<TOriginal>, Func<TOriginal, TNew>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -219,8 +219,6 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.SuccessIf(Func<bool>, T, E)` | false | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.SuccessIf(bool, T, E)` | true | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.SuccessIf(bool, T, E)` | false | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `Result<T, E>.Deconstruct(out bool, out T, out E)` | success | 0 | 0 | – | – | – | – | |
-| `Result<T, E>.Deconstruct(out bool, out T, out E)` | failure | 0 | 0 | – | – | – | – | |
 | `Result<T, E>.Equals(Result<T, E>)` | success and success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Equals(Result<T, E>)` | failure and failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Equals(Result<T, E>)` | success and failure | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -257,6 +255,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.Deconstruct(Result<T, E>, out bool, out T, out E)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Deconstruct(Result<T, E>, out bool, out T, out E)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | success, the predicate holds | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |

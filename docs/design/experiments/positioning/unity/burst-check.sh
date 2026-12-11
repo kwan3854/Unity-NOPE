@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: burst-check.sh [unity-version]
-# Compiles four small methods with Burst (function pointers, in the Editor) and writes which ones Burst accepts
+# Compiles six small methods with Burst (function pointers, in the Editor) and writes which ones Burst accepts
 # to results/burst-check-<unity-version>.md. Generates a throwaway project in unity/work/burst.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

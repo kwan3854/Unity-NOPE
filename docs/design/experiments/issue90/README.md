@@ -1,7 +1,7 @@
 # #90 in players and in code size
 
 #90 gives `Result<T, E>`, `Maybe<T>` and `Unit` a `ToString()` of their own and `[DebuggerDisplay]`, and gives
-`Result<T, E>` and `Maybe<T>` a `Deconstruct`. This folder checks two of the issue's acceptance points that the test
+`Result<T, E>` and `Maybe<T>` a `Deconstruct` (an extension method in each type's namespace). This folder checks two of the issue's acceptance points that the test
 suites cannot reach, and records one change that was tried and dropped (section 3):
 
 1. **Players.** What `Debug.Log` prints in a player built with Managed Stripping Level High, on Unity 6 Mono, on
@@ -27,7 +27,10 @@ docs/design/experiments/issue90/run-probe.sh <output folder> 7000.0.0a23 "il2cpp
 ```
 
 macOS 26.4.1 arm64, runtime of `kwan3854/nope-api-90` at `45bc8dc`, 2026-12-11. The four reports are identical
-except for their first line:
+except for their first line. `Deconstruct` was a member of `Result` and `Maybe` then; it became an extension method
+after the maintainer's review (a member would take over a `Deconstruct` that user code declares). The probe was not
+run again for that: the method reads the same two or three fields, and the Unity jobs of CI run the same patterns
+(`Suite/Result/DisplayTests.cs`) in the editor and in IL2CPP players.
 
 ```text
 backend Mono, Unity 6000.0.85f2      (backend IL2CPP, Unity 6000.0.85f2 / backend IL2CPP, Unity 7000.0.0a23 / backend CoreCLR, Unity 7000.0.0a23)
@@ -95,7 +98,9 @@ runtime give the same bytes.
   type, so any override that prints both payloads pays about this much.
 - **`[DebuggerDisplay]`, 0 B at High.** UnityLinker removes the attribute: neither the generated C++ nor
   `global-metadata.dat` of the High build contains `{ToString(),nq}`. At Minimal the metadata keeps the two strings.
-- **`Deconstruct`, 0 B.** It is not virtual, so High stripping removes it unless it is called.
+- **`Deconstruct`, 0 B.** It is not virtual, so High stripping removes it unless it is called. That holds for the
+  extension method it became after this measurement too (static, generic); its metadata row moves from the struct to
+  `ResultExtensions` and `MaybeExtensions`, which was not measured again.
 - **`Value`, 0 B.** Its getter and message are 1.6.0's (section 3).
 
 The 1 % budget was set from the first-round positioning build before any implementation, and #90 says it must be
@@ -112,6 +117,7 @@ Measured the same way, at High, as the change of sections against develop:
 | + `[MethodImpl(NoInlining)]` on both `ToString()` overrides | +6,496 B | as above |
 | + the error boxed in a generic `NoInlining` thrower instead of the getter | +8,012 B | the same `BC1020`, in the thrower |
 | **Final: `NoInlining` kept, `Value`'s message dropped** | **+4,668 B** | candidates 1–3 compile, as on develop |
+| `Deconstruct` an extension method (after the review) | not measured again | candidates 1–3 compile, and 5 and 6 (`Deconstruct` of `Result` and `Maybe`) |
 
 - **`Value`'s message naming the error** (`Attempted to access Value of a failed Result. Error: NotFound`) needs the
   error as an `object`, so the getter boxed it in its failing branch. Burst does not compile a method that boxes,

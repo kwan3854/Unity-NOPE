@@ -63,7 +63,7 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("equal", () => Keep(None != OtherNone))
                     .Zero("different", () => Keep(Some != None))
                     .Zero("Maybe<Unit>, equal", () => Keep(UnitSome != UnitSomeAgain)),
-                Member("Maybe<T>.Deconstruct(out bool, out T)")
+                Member("MaybeExtensions.Deconstruct(Maybe<T>, out bool, out T)")
                     .Zero("value", () => { var (hasValue, value) = Some; Keep(hasValue); Keep(value); })
                     .Zero("none", () => { var (hasValue, value) = None; Keep(hasValue); Keep(value); }),
                 Member("Maybe<T>.ToString()")

@@ -68,7 +68,7 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("equal", () => Keep(Err != ErrAgain))
                     .Zero("different", () => Keep(Ok != Err))
                     .Zero("Result<Unit, E>, equal", () => Keep(UnitOk != UnitOkAgain)),
-                Member("Result<T, E>.Deconstruct(out bool, out T, out E)")
+                Member("ResultExtensions.Deconstruct(Result<T, E>, out bool, out T, out E)")
                     .Zero("success", () => { var (isSuccess, value, _) = Ok; Keep(isSuccess); Keep(value); })
                     .Zero("failure", () => { var (isSuccess, _, error) = Err; Keep(isSuccess); Keep(error); }),
                 Member("Result<T, E>.ToString()")

@@ -517,9 +517,12 @@ Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
 
 `default(Result<T, E>)` is a failure, so it prints `Failure(null)` for a reference-type error. Numbers and other `IFormattable` payloads print in the invariant culture (`Success(1.5)` on every machine), and strings print without quotes.
 
-`Deconstruct` splits a result into `(isSuccess, value, error)` and a maybe into `(hasValue, value)`. The absent side is `default`, and it never throws. Positional patterns consume a result without a delegate (C# 9, Unity 2022.3 and later):
+`Deconstruct` splits a result into `(isSuccess, value, error)` and a maybe into `(hasValue, value)`. The absent side is `default`, and it never throws. It is an extension method in the type's own namespace, like the rest of the API, so a `Deconstruct` that your project already declares in its own namespace keeps being called. Positional patterns consume a result without a delegate (C# 9, Unity 2022.3 and later):
 
 ```csharp
+using NOPE.Runtime.Core.Maybe;   // Deconstruct of Maybe<T>
+using NOPE.Runtime.Core.Result;  // Deconstruct of Result<T, E>
+
 var (ok, value, error) = LoadConfig();
 
 switch (LoadConfig())
