@@ -45,6 +45,7 @@ Focuses on **explicitly handling success/failure** without throwing exceptions a
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
     - [Printing and deconstructing](#5-printing-and-deconstructing)
+    - [Pipelines that need context](#6-pipelines-that-need-context)
 8. [Maybe\<T\> Usage](#maybet-usage)
     - [Creating a Maybe](#1-creating-a-maybe)
     - [Key Maybe Methods](#2-key-maybe-methods)
@@ -548,6 +549,51 @@ switch (LoadConfig())
 
 if (FindPlayer() is (true, var player)) Follow(player);
 ```
+
+### 6) Pipelines that need context
+
+A lambda that reads a local or a parameter captures it. C# then allocates a closure object and a new delegate **on every call** of the method that builds the pipeline. A purchase pipeline like the one below allocates 224 B per call on .NET 9 and 486 B on Unity 6 and Unity 7 IL2CPP, and CSharpFunctionalExtensions allocates as much for the same code.
+
+The state-passing overloads take that context as an argument instead. Pass it as `state` before the callbacks; each callback gets it as its last argument. Mark the lambdas `static`, and the compiler refuses an accidental capture (C# 9, Unity 2022.3 and later).
+
+```csharp
+// Captures player and shop: a closure object and three delegates on every call.
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(item => item.RequiredLevel <= player.Level, GameError.LevelTooLow)
+        .Ensure(item => item.Price <= player.Gold, GameError.InsufficientGold)
+        .Bind(item => shop.Reserve(item))
+        .Map(receipt => receipt.Paid);
+
+// The same pipeline with state: nothing is captured, and nothing is allocated.
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(player, static (item, p) => item.RequiredLevel <= p.Level, GameError.LevelTooLow)
+        .Ensure(player, static (item, p) => item.Price <= p.Gold, GameError.InsufficientGold)
+        .Bind(shop, static (item, s) => s.Reserve(item))
+        .Map(static receipt => receipt.Paid);
+```
+
+When a step needs more than one value, pass a tuple: `.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`. A tuple is copied, never allocated.
+
+| Type | Methods with a state |
+|---|---|
+| `Result<T, E>` | `Map`, `Bind`, `Tap`, `Ensure(state, predicate, error)`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
+| `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
+
+Each one behaves as the method without a state, with the state captured: the callbacks run on the same path, as often, and an exception passes through unchanged. `ToResultWith` runs its factory only for `None`.
+
+Measured with the positioning harness (`docs/design/experiments/positioning`, the purchase pipeline with 70 % successes):
+
+| Runtime | Capturing lambdas | `static` lambdas, state of a class | `static` lambdas, tuple state |
+|---|---:|---:|---:|
+| .NET 9 | 26.5 ns, 224 B | 10.6 ns, 0 B | 10.5 ns, 0 B |
+
+Notes:
+
+- **Synchronous only, for now.** These overloads exist on `Result<T, E>` and `Maybe<T>`, not on `UniTask<…>` or `Awaitable<…>` receivers, and they take synchronous callbacks. An `async` lambda still compiles against them, but not as you want: `Map(state, async (x, s) => …)` returns a `Result<Task<T>, E>`, and `Tap(state, async (x, s) => …)` runs an `async void` action that nobody awaits. In async code, keep the async overloads with a capturing lambda, or `await` first and continue synchronously. Async state-passing overloads are planned with #105.
+- **IL2CPP code size.** A state of a reference type shares one compiled body per method. Each value-type state, a tuple included, gets its own copy of each method it uses.
+- The state comes first, before the callbacks, as in R3's `Select(state, …)`. `TState` is the last type parameter, so explicit type arguments keep the order of the method without a state.
 
 ---
 

@@ -44,6 +44,7 @@
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
     - [表示と分解](#5-表示と分解)
+    - [コンテキストが必要なパイプライン](#6-コンテキストが必要なパイプライン)
 8. [Maybe\<T\>の使い方](#maybet-の使い方)
     - [Maybeの作成](#1-maybeの作成)
     - [主要なMaybeメソッド](#2-主要なmaybeメソッド)
@@ -546,6 +547,51 @@ switch (LoadConfig())
 
 if (FindPlayer() is (true, var player)) Follow(player);
 ```
+
+### 6) コンテキストが必要なパイプライン
+
+ローカル変数や引数を読むラムダは、それをキャプチャします。するとC#は、パイプラインを組み立てるメソッドが**呼ばれるたびに**クロージャオブジェクトと新しいデリゲートを割り当てます。下のような購入パイプラインは1回の呼び出しで.NET 9では224 B、Unity 6とUnity 7のIL2CPPでは486 Bを割り当て、同じコードをCSharpFunctionalExtensionsで書いても同じだけ割り当てます。
+
+ステート渡し（state-passing）オーバーロードは、そのコンテキストを引数として受け取ります。コールバックの前に`state`として渡すと、各コールバックが最後の引数として受け取ります。ラムダに`static`を付ければ、うっかりキャプチャしたときにコンパイラが拒否します（C# 9、Unity 2022.3以降）。
+
+```csharp
+// playerとshopをキャプチャ: 呼び出しごとにクロージャオブジェクト1つとデリゲート3つ。
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(item => item.RequiredLevel <= player.Level, GameError.LevelTooLow)
+        .Ensure(item => item.Price <= player.Gold, GameError.InsufficientGold)
+        .Bind(item => shop.Reserve(item))
+        .Map(receipt => receipt.Paid);
+
+// 同じパイプラインをstateで: キャプチャも割り当てもありません。
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(player, static (item, p) => item.RequiredLevel <= p.Level, GameError.LevelTooLow)
+        .Ensure(player, static (item, p) => item.Price <= p.Gold, GameError.InsufficientGold)
+        .Bind(shop, static (item, s) => s.Reserve(item))
+        .Map(static receipt => receipt.Paid);
+```
+
+1つのステップに複数の値が必要なら、タプルを渡します: `.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`。タプルはコピーされるだけで、割り当てられません。
+
+| 型 | stateを受け取るメソッド |
+|---|---|
+| `Result<T, E>` | `Map`, `Bind`, `Tap`, `Ensure(state, predicate, error)`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
+| `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
+
+どのメソッドも、stateをキャプチャしたstateなしのメソッドと同じように動作します。コールバックは同じ経路で同じ回数だけ実行され、例外はそのまま伝わります。`ToResultWith`がファクトリを実行するのは`None`のときだけです。
+
+ポジショニング・ハーネス（`docs/design/experiments/positioning`、70 %が成功する購入パイプライン）での測定:
+
+| ランタイム | キャプチャするラムダ | `static`ラムダ、クラスのstate | `static`ラムダ、タプルのstate |
+|---|---:|---:|---:|
+| .NET 9 | 26.5 ns, 224 B | 10.6 ns, 0 B | 10.5 ns, 0 B |
+
+注意:
+
+- **今は同期のみです。** これらのオーバーロードは`Result<T, E>`と`Maybe<T>`にあり、`UniTask<…>`や`Awaitable<…>`のレシーバーにはなく、同期コールバックを受け取ります。`async`ラムダもコンパイルは通りますが、意図どおりには動きません: `Map(state, async (x, s) => …)`は`Result<Task<T>, E>`を返し、`Tap(state, async (x, s) => …)`は誰も待たない`async void`アクションを実行します。非同期コードでは、キャプチャするラムダで非同期オーバーロードを使い続けるか、先に`await`してから同期で続けてください。非同期のステート渡しオーバーロードは#105とあわせて計画されています。
+- **IL2CPPのコードサイズ。** 参照型のstateは、メソッドごとにコンパイル済みの本体を1つ共有します。値型のstateは、タプルも含めて、使うメソッドごとに専用のコピーを持ちます。
+- stateはコールバックより前、最初の引数です（R3の`Select(state, …)`と同じ順序）。`TState`は最後の型パラメーターなので、型引数を明示しても、stateなしのメソッドの順序がそのまま保たれます。
 
 ---
 

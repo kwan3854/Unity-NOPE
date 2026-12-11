@@ -44,6 +44,7 @@
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
     - [输出与解构](#5-输出与解构)
+    - [需要上下文的管道](#6-需要上下文的管道)
 8. [Maybe\<T\>使用指南](#maybet使用指南)
     - [创建Maybe](#1-创建maybe)
     - [核心Maybe方法](#2-核心maybe方法)
@@ -546,6 +547,51 @@ switch (LoadConfig())
 
 if (FindPlayer() is (true, var player)) Follow(player);
 ```
+
+### 6) 需要上下文的管道
+
+读取局部变量或参数的 lambda 会捕获它们。这样一来，C# 在构建管道的方法**每次被调用时**都会分配一个闭包对象和新的委托。像下面这样的购买管道，每次调用在 .NET 9 上分配 224 B，在 Unity 6 和 Unity 7 的 IL2CPP 上分配 486 B；用 CSharpFunctionalExtensions 写同样的代码，分配也一样多。
+
+状态传递（state-passing）重载把这个上下文作为参数接收。在回调之前以 `state` 传入，每个回调都会把它作为最后一个参数收到。给 lambda 加上 `static`，意外捕获时编译器就会拒绝（C# 9，Unity 2022.3 及以上）。
+
+```csharp
+// 捕获 player 和 shop：每次调用一个闭包对象和三个委托。
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(item => item.RequiredLevel <= player.Level, GameError.LevelTooLow)
+        .Ensure(item => item.Price <= player.Gold, GameError.InsufficientGold)
+        .Bind(item => shop.Reserve(item))
+        .Map(receipt => receipt.Paid);
+
+// 同一管道改用 state：没有捕获，也没有分配。
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(player, static (item, p) => item.RequiredLevel <= p.Level, GameError.LevelTooLow)
+        .Ensure(player, static (item, p) => item.Price <= p.Gold, GameError.InsufficientGold)
+        .Bind(shop, static (item, s) => s.Reserve(item))
+        .Map(static receipt => receipt.Paid);
+```
+
+某一步需要多个值时，传一个元组：`.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`。元组只会被复制，不会被分配。
+
+| 类型 | 接收 state 的方法 |
+|---|---|
+| `Result<T, E>` | `Map`, `Bind`, `Tap`, `Ensure(state, predicate, error)`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
+| `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
+
+每个方法的行为都与捕获了 state 的无 state 方法相同：回调在同一路径上运行、次数相同，异常原样传出。`ToResultWith` 只在 `None` 时运行工厂。
+
+用定位测试工具（`docs/design/experiments/positioning`，70 % 成功的购买管道）测得：
+
+| 运行时 | 捕获的 lambda | `static` lambda，类的 state | `static` lambda，元组 state |
+|---|---:|---:|---:|
+| .NET 9 | 26.5 ns, 224 B | 10.6 ns, 0 B | 10.5 ns, 0 B |
+
+说明：
+
+- **目前仅限同步。** 这些重载位于 `Result<T, E>` 和 `Maybe<T>` 上，不在 `UniTask<…>` 或 `Awaitable<…>` 接收者上，并且接收同步回调。`async` lambda 也能编译，但行为不是你想要的：`Map(state, async (x, s) => …)` 返回 `Result<Task<T>, E>`，`Tap(state, async (x, s) => …)` 运行一个没有人等待的 `async void` 动作。在异步代码中，请继续用捕获的 lambda 配合异步重载，或者先 `await` 再同步继续。异步的状态传递重载计划与 #105 一起提供。
+- **IL2CPP 代码体积。** 引用类型的 state 在每个方法上共享一份编译后的方法体。值类型的 state（包括元组）在它用到的每个方法上都有自己的一份副本。
+- state 位于回调之前，是第一个参数（与 R3 的 `Select(state, …)` 顺序相同）。`TState` 是最后一个类型参数，因此显式写出类型参数时，仍保持无 state 方法的顺序。
 
 ---
 
