@@ -3707,16 +3707,28 @@ def size_project_problems(config, project, record):
     return out
 
 
-def stripped_build_problems(what, managed, smaller, larger):
-    """#83: NOPE.Runtime.dll of the `smaller` level's player must be smaller than the `larger` level's, or the linker
-    did not strip it there (a linker file or attribute kept it whole)."""
-    a, b = (managed.get(level, {}).get(NOPE_RUNTIME_ASSEMBLY) for level in (smaller, larger))
+def stripped_build_problems(what, managed, smaller, larger, assembly=NOPE_RUNTIME_ASSEMBLY):
+    """#83: the assembly (NOPE.Runtime.dll) of the `smaller` level's player must be smaller than the `larger` level's,
+    or the linker did not strip it there (a linker file or attribute kept it whole)."""
+    a, b = (managed.get(level, {}).get(assembly) for level in (smaller, larger))
     if not (isinstance(a, int) and isinstance(b, int)):
         return []  # the player lacks its library: a problem of its own
     if a >= b:
-        return ["{}: NOPE.Runtime.dll is {:,} B at {} and {:,} B at {}: the linker did not strip it, so something keeps "
-                "it whole".format(what, a, smaller.capitalize(), b, larger.capitalize())]
+        return ["{}: {}.dll is {:,} B at {} and {:,} B at {}: the linker did not strip it, so something keeps "
+                "it whole".format(what, assembly, a, smaller.capitalize(), b, larger.capitalize())]
     return []
+
+
+# The Mono players' evidence that the linker ran where it should (#222 review): NOPE.Runtime.dll smaller at High than
+# at Disabled and at Minimal, and at Minimal, which keeps a package's assemblies but still rewrites them, UniTask.dll
+# smaller than at Disabled (run 48882065072: 476,672 B at Disabled, 472,064 B at Minimal).
+MONO_STRIPPING_WITNESSES = (("high", "disabled", NOPE_RUNTIME_ASSEMBLY), ("high", "minimal", NOPE_RUNTIME_ASSEMBLY),
+                            ("minimal", "disabled", "UniTask"))
+
+
+def mono_stripping_problems(managed):
+    return [p for smaller, larger, assembly in MONO_STRIPPING_WITNESSES
+            for p in stripped_build_problems("Mono", managed, smaller, larger, assembly)]
 
 
 def sizes_measure(args):
@@ -3867,8 +3879,7 @@ def stripped_measure(args):
         print("{} Mono {}: NOPE.Runtime.dll {}; smoke {}".format(
             config, level, fmt_size(managed[NOPE_RUNTIME_ASSEMBLY]) if NOPE_RUNTIME_ASSEMBLY in managed else "missing",
             "ok" if smoke["ok"] else "FAILED"))
-    record["problems"] += stripped_build_problems("Mono", {lv: v["managed_bytes"] for lv, v in record["levels"].items()},
-                                                  "high", "disabled")
+    record["problems"] += mono_stripping_problems({lv: v["managed_bytes"] for lv, v in record["levels"].items()})
     with open(os.path.join(out, "stripped-{}.json".format(config)), "w", encoding="utf-8") as fh:
         dump(record, fh)
     for p in record["problems"]:
@@ -3912,13 +3923,14 @@ def read_sizes(paths, configs=tuple(SIZE_CONFIGS)):
     one("NOPE's package", {c: r["unity_packages"].get(NOPE_PACKAGE) for c, r in records.items()
                            if SIZE_CONFIGS[c]["nope"]})
     one("build toolchain", {c: r.get("build_toolchain") for c, r in records.items()})
-    for level in SIZE_LEVELS:
-        for key in ("unity_version", "target"):
-            one("{} of the {} builds".format(key, level), {c: r["levels"][level]["build"].get(key)
-                                                            for c, r in records.items()})
-        for key in ("format", "arch"):
-            one("{} of the {} builds' {}".format(key, level, "binary"), {c: r["levels"][level]["binary"].get(key)
-                                                                       for c, r in records.items()})
+    # One Editor, target and binary for every build of every file, at every level (#222 review: a file whose High
+    # builds were of another Unity or target than its Minimal ones would otherwise pass).
+    for key in ("unity_version", "target"):
+        one("{} of the builds".format(key), {"{} {}".format(c, level): r["levels"][level]["build"].get(key)
+                                             for c, r in records.items() for level in SIZE_LEVELS})
+    for key in ("format", "arch"):
+        one("{} of the builds' binary".format(key), {"{} {}".format(c, level): r["levels"][level]["binary"].get(key)
+                                                     for c, r in records.items() for level in SIZE_LEVELS})
     return records
 
 
@@ -4262,7 +4274,8 @@ GATE_ABOUT = ("What NOPE adds to an IL2CPP player over base (the same player wit
               "(dotnet/benchmarks/HeadToHead/tools/headtohead.py sizes-gate, run by .github/workflows/code-size.yml) "
               "fails when a delta is more than threshold_percent above its reference, or its reference more than "
               "stale_percent above it. Written by sizes-gate --write from one run's files; raising a reference or a "
-              "percentage, or removing one, needs the label ratchet-loosening (check_ratchet.py).")
+              "percentage, removing one, or narrowing what `measured` names (a configuration, a define or row of one, "
+              "a Unity package, a level) needs the label ratchet-loosening (check_ratchet.py).")
 
 
 def repo_path(path):
@@ -4292,9 +4305,11 @@ def read_budget(path=SIZE_BUDGET):
     if not (isinstance(m, dict) and R.is_text(m.get("run")) and isinstance(m.get("commit"), str)
             and COMMIT_SHA.fullmatch(m["commit"]) and all(R.is_text(m.get(k)) for k in ("unity_version", "target",
                                                                                           "format"))
-            and isinstance(m.get("unity_packages"), dict) and isinstance(m.get("defines"), dict)):
+            and isinstance(m.get("unity_packages"), dict) and isinstance(m.get("defines"), dict)
+            and isinstance(m.get("rows"), dict) and all(isinstance(v, list) and all(R.is_text(x) for x in v)
+                                                        for field in ("defines", "rows") for v in m[field].values())):
         raise GateError("{}: `measured` does not name the run, its commit, Unity version, target, binary format, "
-                        "Unity packages and defines".format(where))
+                        "Unity packages, and each configuration's defines and rows".format(where))
     d = b.get("deltas")
     want = {delta_name(a, c): {level: sorted(GATE_MEASURES) for level in SIZE_LEVELS} for a, c in GATE_DELTAS}
     got = ({k: ({lv: sorted(x) if isinstance(x, dict) else x for lv, x in v.items()} if isinstance(v, dict) else v)
@@ -4322,12 +4337,13 @@ def read_stripped(path, records):
     base = records[GATE_CONFIGS[0]]
     if r.get("commit") != base.get("commit"):
         raise GateError("{}: commit {}, but the size files are of {}".format(path, r.get("commit"), base.get("commit")))
-    unity = base["levels"][SIZE_LEVELS[0]]["build"].get("unity_version")
+    built = base["levels"][SIZE_LEVELS[0]]["build"]
     for level in STRIPPED_LEVELS:
-        got = (r["levels"][level].get("build") or {}).get("unity_version")
-        if got != unity:
-            raise GateError("{}: the {} player was built by Unity {}, the size builds by {}".format(path, level, got,
-                                                                                                    unity))
+        for key, what in (("unity_version", "by Unity"), ("target", "for")):
+            got = (r["levels"][level].get("build") or {}).get(key)
+            if got != built.get(key):
+                raise GateError("{}: the {} player was built {} {}, the size builds {} {}".format(
+                    path, level, what, got, what, built.get(key)))
     if r.get("unity_packages") != records[STRIPPED_CONFIG].get("unity_packages"):
         raise GateError("{}: its project resolved {}, but {}'s size project {}".format(
             path, json.dumps(r.get("unity_packages"), sort_keys=True), STRIPPED_CONFIG,
@@ -4335,15 +4351,23 @@ def read_stripped(path, records):
     return r
 
 
+def gate_rows(cfg=None):
+    """The rows each configuration of the gate builds and runs (size_expected_ids of this commit's catalogue)."""
+    cfg = cfg or load_catalogue()
+    return {c: sorted(size_expected_ids(cfg, c)) for c in GATE_CONFIGS}
+
+
 def gate_platform(records):
     """What a reference is only comparable under: the Editor, the target, the binary format, the Unity packages the
-    projects resolved (but NOPE's own) and each configuration's defines."""
+    projects resolved (but NOPE's own), and each configuration's defines and the rows it runs (#222 review: fewer rows
+    or defines measure less)."""
     r = records[GATE_CONFIGS[0]]
     lv = r["levels"][SIZE_LEVELS[0]]
     return {"unity_version": lv["build"].get("unity_version"), "target": lv["build"].get("target"),
             "format": lv["binary"].get("format"),
             "unity_packages": {k: v for k, v in sorted(r["unity_packages"].items()) if k != NOPE_PACKAGE},
-            "defines": {c: list(records[c]["defines"]) for c in GATE_CONFIGS}}
+            "defines": {c: list(records[c]["defines"]) for c in GATE_CONFIGS},
+            "rows": gate_rows()}
 
 
 def gate_deltas(records):
@@ -4380,8 +4404,14 @@ def gate_run_problems(records, stripped):
     failed, and family checksums that differ between any two players."""
     problems = ["{}: {}".format(c, p) for c, r in records.items() for p in r["problems"]]
     problems += ["{}: {}".format(GATE_MONO, p) for p in stripped["problems"]]
+    players = gate_players(records, stripped)
     problems += ["{} {} {}: the smoke run failed".format(p["config"], p["player"], p["level"])
-                 for p in gate_players(records, stripped) if not p["smoke"].get("ok")]
+                 for p in players if not p["smoke"].get("ok")]
+    # The rows the budget records are this commit's catalogue's: every smoke run must have run that many.
+    rows = gate_rows()
+    problems += ["{} {} {}: the smoke run ran {} rows, but this commit's catalogue builds {}".format(
+        p["config"], p["player"], p["level"], p["smoke"].get("rows"), len(rows[p["config"]]))
+        for p in players if p["smoke"].get("ok") and p["smoke"].get("rows") != len(rows[p["config"]])]
     return problems + smoke_checksum_problems(dict(records, **{GATE_MONO: stripped}))
 
 
@@ -4428,7 +4458,8 @@ def gate_breakdown(records, a, b, level):
     sx = {n: size for n, size, _ in x["binary"]["section_list"]}
     sy = {n: size for n, size, _ in y["binary"]["section_list"]}
     sections = {n: sx.get(n, 0) - sy.get(n, 0) for n in set(sx) | set(sy)}
-    cpp = {n: x["cpp_bytes"].get(n, 0) - y["cpp_bytes"].get(n, 0) for n in set(x["cpp_bytes"]) | set(y["cpp_bytes"])}
+    cx, cy = x.get("cpp_bytes") or {}, y.get("cpp_bytes") or {}  # None: the build kept no il2cppOutput
+    cpp = {n: cx.get(n, 0) - cy.get(n, 0) for n in set(cx) | set(cy)}
     order = lambda d: [[n, v] for n, v in sorted(d.items(), key=lambda kv: (-abs(kv[1]), kv[0])) if v]  # noqa: E731
     return {"sections": order(sections), "cpp": order(cpp)}
 
@@ -4486,7 +4517,8 @@ def gate_markdown(t, heading="##"):
               "Every NOPE row of the size builds, once each in verify mode, frame-sliced, with NOPE as a game installs it "
               "and a link.xml that never names it; each family's checksum must be the same in every player and equal "
               "to base's hand-written twin. NOPE.Runtime.dll is its IL after stripping: smaller at High than at "
-              "Disabled or Minimal, or the gate fails.", "",
+              "Minimal, and in the Mono players than at Disabled too, where UniTask.dll must also be smaller at "
+              "Minimal than at Disabled; or the gate fails.", "",
               "| Player | Managed stripping | Configuration | Rows | NOPE.Runtime.dll | Smoke run |", "|---|---|---|---|---|---|"]
     for p in t["players"]:
         lines.append("| {} | {} | {} | {} | {} | {} |".format(
@@ -4526,9 +4558,14 @@ def gate_write(records, stripped, path):
     problems = gate_run_problems(records, stripped)
     if problems:
         raise GateError("a budget is recorded from a clean run only:\n" + "\n".join("- " + p for p in problems))
-    run = gate_run(records)
-    if not run:
-        raise GateError("the size files do not name the run of CI that wrote them: a budget is measured on CI")
+    runs = {name: gate_run({GATE_CONFIGS[0]: r}) for name, r in list(records.items()) + [(GATE_MONO, stripped)]}
+    if not all(runs.values()):
+        raise GateError("the size files do not name the run of CI that wrote them ({}): a budget is measured on "
+                        "CI".format(", ".join(name for name, run in runs.items() if not run)))
+    if len(set(runs.values())) != 1:
+        raise GateError("the size files come from different runs: {}".format(
+            "; ".join("{} {}".format(name, run) for name, run in runs.items())))
+    run = runs[GATE_CONFIGS[0]]
     if any(r.get("changes") for r in list(records.values()) + [stripped]):
         raise GateError("the size files were built from a working tree with uncommitted changes")
     budget = {"schema": 1, "kind": SIZE_BUDGET_KIND, "about": GATE_ABOUT,
@@ -4560,36 +4597,58 @@ GATE_INPUTS = (
     "docs/testing/code-size-budget.json",
     "dotnet/benchmarks/HeadToHead/tools/", "dotnet/benchmarks/HeadToHead/Scenarios/",
     "dotnet/benchmarks/HeadToHead/Variants/", "dotnet/benchmarks/HeadToHead/Player/",
-    "dotnet/benchmarks/HeadToHead/catalogue.json", "dotnet/benchmarks/HeadToHead/Directory.Packages.props",
+    "dotnet/benchmarks/HeadToHead/catalogue.json",
     "dotnet/benchmarks/Regression/Harness/", "dotnet/benchmarks/Regression/Player/",
     "dotnet/benchmarks/Regression/Catalogue/", "dotnet/benchmarks/Regression/Variants/",
     "dotnet/benchmarks/Regression/tools/players.py", "dotnet/benchmarks/Regression/tools/regression.py",
-    "dotnet/Directory.Build.props", "dotnet/Directory.Packages.props", "dotnet/global.json", "dotnet/NuGet.config",
+    "dotnet/global.json", "dotnet/NuGet.config",
     "dotnet/build/",
     ".github/workflows/code-size.yml",
 )
+# MSBuild imports these from every folder above a project it evaluates (#222 review): sizes-setup evaluates the harness
+# (Regression/Harness) and NOPE's variant (HeadToHead/Variants/H2HNope), so each of their ancestor folders up to the
+# repository's root that no folder of GATE_INPUTS holds is listed here, whether the file exists today or not.
+GATE_MSBUILD_IMPORTS = ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props")
+GATE_MSBUILD_FOLDERS = ("", "dotnet/", "dotnet/benchmarks/", "dotnet/benchmarks/HeadToHead/",
+                        "dotnet/benchmarks/Regression/")
+GATE_MSBUILD_INPUTS = tuple(d + f for d in GATE_MSBUILD_FOLDERS for f in GATE_MSBUILD_IMPORTS)
 
 
 def gate_input(path):
-    return not path.endswith(".md") and any(path == p or p.endswith("/") and path.startswith(p) for p in GATE_INPUTS)
+    return not path.endswith(".md") and (path in GATE_MSBUILD_INPUTS or any(
+        path == p or p.endswith("/") and path.startswith(p) for p in GATE_INPUTS))
+
+
+def gate_changed_files(commits):
+    """The files git diff lists between commits, as they are named (core.quotePath=false, NUL-separated: a quoted,
+    octal-escaped name of a non-ASCII file would match no input, #222 review). None, with git's message, when git
+    cannot compare them."""
+    r = subprocess.run(["git", "-C", REPO, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "-z"]
+                       + commits + ["--"], capture_output=True)
+    if r.returncode != 0:
+        err = r.stderr.decode("utf-8", "replace").strip()
+        return None, err.splitlines()[-1] if err else str(r.returncode)
+    return [f for f in r.stdout.decode("utf-8", "surrogateescape").split("\0") if f], None
 
 
 def gate_changes(args):
     """Whether the gate builds: a file of GATE_INPUTS that differs between --base and --head (with --merge-base, between
     their merge base and --head, a pull request's own changes). What it cannot tell (no base, a base git cannot
-    compare) builds. Writes run=true|false to --github-output."""
+    compare) builds. A pull request's event without --merge-base is refused: compared with its base's tip, the files
+    develop changed since would decide. Writes run=true|false to --github-output."""
+    if args.event == "pull_request" and not args.merge_base:
+        raise GateError("gate-changes for a pull request compares its own changes: --merge-base is missing")
     zero = not args.base or set(args.base) == {"0"}
     if zero:
         run, why = True, "no commit to compare with: the gate builds"
     else:
         commits = ["{}...{}".format(args.base, args.head)] if args.merge_base else [args.base, args.head]
-        r = subprocess.run(["git", "-C", REPO, "diff", "--name-only", "--no-renames"] + commits + ["--"],
-                           capture_output=True, text=True)
-        if r.returncode != 0:
-            run, why = True, "git cannot compare {} with {} ({}): the gate builds".format(
-                args.base[:12], args.head[:12], r.stderr.strip().splitlines()[-1] if r.stderr.strip() else r.returncode)
+        files, err = gate_changed_files(commits)
+        if files is None:
+            run, why = True, "git cannot compare {} with {} ({}): the gate builds".format(args.base[:12], args.head[:12],
+                                                                                         err)
         else:
-            changed = [p for p in r.stdout.splitlines() if gate_input(p)]
+            changed = [f for f in files if gate_input(f)]
             run = bool(changed)
             why = ("{} of the gate's inputs changed: {}".format(len(changed), ", ".join(changed[:20]) +
                                                                 (", ..." if len(changed) > 20 else ""))
@@ -4611,6 +4670,8 @@ def sizes_gate(args):
         with open(args.tables, "w", encoding="utf-8") as fh:
             dump(t, fh)
     text = gate_markdown(t)
+    if args.markdown:
+        os.makedirs(os.path.dirname(os.path.abspath(args.markdown)), exist_ok=True)
     for path in (args.markdown, args.summary):
         if path:
             with open(path, "a" if path == args.summary else "w", encoding="utf-8") as fh:
@@ -4700,7 +4761,8 @@ def main(argv=None):
     sr.add_argument("--summary")
     sg = sub.add_parser("sizes-gate", help="#83: what NOPE adds against docs/testing/code-size-budget.json, and the "
                                            "stripped players")
-    sg.add_argument("files", nargs="+", metavar="JSON", help="sizes-base.json, sizes-nope.json, sizes-both.json and "
+    # Any number: with files missing (none downloaded, say), the gate names what it lacks.
+    sg.add_argument("files", nargs="*", metavar="JSON", help="sizes-base.json, sizes-nope.json, sizes-both.json and "
                                                              "stripped-nope.json of one run")
     sg.add_argument("--budget", default=SIZE_BUDGET)
     sg.add_argument("--write", action="store_true", help="record the run's deltas as the references")
@@ -4711,6 +4773,7 @@ def main(argv=None):
     gc.add_argument("--base", default="", help="the commit to compare with (empty or zeros: build)")
     gc.add_argument("--head", default="HEAD")
     gc.add_argument("--merge-base", action="store_true", help="compare the merge base of --base and --head")
+    gc.add_argument("--event", default="", help="the workflow's event: pull_request requires --merge-base")
     gc.add_argument("--github-output")
     args = p.parse_args(argv)
     try:
