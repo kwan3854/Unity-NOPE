@@ -7,8 +7,9 @@
 
 Conversions at the boundary between code that still uses [CSharpFunctionalExtensions](https://github.com/vkhorikov/CSharpFunctionalExtensions)
 and code that already uses NOPE, for a project in the middle of a migration. The guide that goes with it is
-[Migrating from CSharpFunctionalExtensions](../../Documentation~/migrating-from-csharpfunctionalextensions.md)
-(in the package: `Packages/com.kwanjoong.nope/Documentation~`).
+*Migrating from CSharpFunctionalExtensions*, `migrating-from-csharpfunctionalextensions.md` in the package's
+`Documentation~` folder: `Packages/com.kwanjoong.nope/Documentation~` in a Unity project, `Packages/Unity-NOPE/Documentation~`
+in the repository. No link here, because this README is copied to `Assets/Samples` when the sample is imported.
 
 The sample is written and tested against CSharpFunctionalExtensions 3.7.0. The NOPE package itself does not depend on CSharpFunctionalExtensions. This code enters your project only when you import
 the sample, and the import assumes you already have CSharpFunctionalExtensions, however it arrived: NuGetForUnity, the

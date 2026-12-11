@@ -66,7 +66,8 @@ The design record behind these decisions is `docs/design/positioning.md` in the 
 
 ## Creating and reading results
 
-The static and instance methods of CFE's types, by name. Equality members (`Equals`, `GetHashCode`) are left out.
+The static and instance methods of CFE's types, by name. Equality members (`Equals`, `GetHashCode`, `==`) are left
+out; where they answer differently, [Behaviour differences](#behaviour-differences) has the rows.
 
 <!-- members:begin -->
 | Member | Status | NOPE | Notes |
@@ -80,10 +81,10 @@ The static and instance methods of CFE's types, by name. Equality members (`Equa
 | <a id="f-combine"></a>`Combine` | same name | `Result.Combine(…)`, `Result.CombineValues(…)` | `Combine` returns a `Result<Unit, E>`; `CombineValues` returns the values, as a tuple (two to five results) or an array. **NOPE returns the first failure; CFE joins every error**: [behaviour differences](#behaviour-differences) |
 | <a id="f-firstfailureorsuccess"></a>`FirstFailureOrSuccess` | renamed to | `Result.Combine(…)` | NOPE's `Combine` already returns the first failure |
 | <a id="f-convertfailure"></a>`ConvertFailure` | skipped (composition) | | `Result<K, E>.Failure(result.Error)` |
-| <a id="f-trygetvalue"></a>`TryGetValue` | same name | `TryGetValue(out value)` | On `Result` and `Maybe`. An extension method in NOPE: needs the `using` of its type |
-| <a id="f-trygeterror"></a>`TryGetError` | same name | `TryGetError(out error)` | |
+| <a id="f-trygetvalue"></a>`TryGetValue` | same name | `TryGetValue(out value)` | On `Result` and `Maybe`. An extension method in NOPE: needs the `using` of its type. CFE's `Result<T>` and `Result<T, E>` also have `TryGetValue(out value, out error)`; NOPE has only the form with one `out`, and the other does not compile. `var (isSuccess, value, error) = result;` gives all three |
+| <a id="f-trygeterror"></a>`TryGetError` | same name | `TryGetError(out error)` | CFE's `Result<T>` and `Result<T, E>` also have `TryGetError(out error, out value)`; NOPE has only the form with one `out`. `var (isSuccess, value, error) = result;` gives all three |
 | <a id="f-getvalueordefault"></a>`GetValueOrDefault` | same name | `GetValueOrDefault(defaultValue)` | On `Maybe`, and on `Result` since 1.7.0 (synchronous). CFE's lazy `GetValueOrDefault(Func<T>)` is skipped (an overload rule: next to `GetValueOrDefault(T)`, a `null` argument would be ambiguous): `result.IsSuccess ? result.Value : factory()`. CFE's `GetValueOrDefault(selector, defaultValue)`: `maybe.Match(selector, () => defaultValue)`, `result.Match(selector, _ => defaultValue)` |
-| <a id="f-getvalueorthrow"></a>`GetValueOrThrow` | same name | `GetValueOrThrow(exception)` | CFE takes a message or an exception; NOPE takes an exception: `GetValueOrThrow(new InvalidOperationException(message))`. Without one, NOPE throws `InvalidOperationException` |
+| <a id="f-getvalueorthrow"></a>`GetValueOrThrow` | same name | `GetValueOrThrow(exception)` | On `Maybe` only, in both libraries. CFE takes a message or an exception; NOPE takes an exception: `GetValueOrThrow(new InvalidOperationException(message))`. Without one, NOPE throws `InvalidOperationException` |
 | <a id="f-tostring"></a>`ToString` | same name | `ToString()` | Since 1.7.0 (#90): `Success(42)`, `Failure(error)`, `Some(42)`, `None`. Four differences in the text: [behaviour differences](#behaviour-differences) |
 | <a id="f-from"></a>`From` | same name | `Maybe<T>.From(value)` | Or the implicit conversion from `T`. CFE's `Maybe.From(value)` infers `T`; NOPE's needs `Maybe<T>.From`. CFE's lazy `Maybe<T>.From(Func<T>)`: `Maybe<T>.From(func())` |
 <!-- members:end -->
@@ -111,7 +112,7 @@ each name once over every result type and every asynchronous shape. In NOPE they
 | <a id="r-deconstruct"></a>`Deconstruct` | same name | `Deconstruct` | Since 1.7.0 (#90), one shape: `var (isSuccess, value, error) = result;`. Replace `isFailure` with `!isSuccess`. The three-element form is a trap: [behaviour differences](#behaviour-differences) |
 | <a id="r-ensure"></a>`Ensure` | same name | `Ensure` | `Ensure(predicate, error)` is the same. CFE's `Ensure(predicate, Func<T, E> errorFactory)` is `EnsureWith(predicate, errorFactory)` since 1.7.0 (#91): a name of its own, so that `Ensure(predicate, null)` and an error type that is a delegate keep binding to `Ensure` |
 | <a id="r-ensurenot"></a>`EnsureNot` | skipped (composition) | | `result.Ensure(x => !predicate(x), error)` |
-| <a id="r-ensurenotnull"></a>`EnsureNotNull` | skipped (composition) | | `result.Ensure(x => x != null, error)` |
+| <a id="r-ensurenotnull"></a>`EnsureNotNull` | skipped (composition) | | `result.Ensure(x => x != null, error)`. For a nullable value type, CFE's `EnsureNotNull` also turns a `Result<T?, E>` into a `Result<T, E>`; the recipe keeps `T?`, so add `.Map(x => x.Value)` |
 | <a id="r-finally"></a>`Finally` | same name | `Finally` | |
 | <a id="r-getvalueordefault"></a>`GetValueOrDefault` | same name | `GetValueOrDefault` | Since 1.7.0 (#91), synchronous. The lazy default: [Creating and reading results](#creating-and-reading-results) |
 | <a id="r-map"></a>`Map` | same name | `Map` | CFE's `Map(func, context)`: [Passing state without a closure](#passing-state-without-a-closure) |
@@ -151,8 +152,8 @@ CFE 3.7.0 has 27 families of extension methods on `Maybe<T>`, counting the ones 
 | <a id="m-bindoptional"></a>`BindOptional` | skipped (composition) | | `maybe.Match(v => step(v).Map(k => Maybe<K>.From(k)), () => Result<Maybe<K>, E>.Success(Maybe<K>.None))` |
 | <a id="m-choose"></a>`Choose` | same name | `Choose` | |
 | <a id="m-deconstruct"></a>`Deconstruct` | same name | `Deconstruct` | Since 1.7.0 (#90): `var (hasValue, value) = maybe;` |
-| <a id="m-execute"></a>`Execute` | same name | `Execute` | CFE 3.7.0 marks `Execute` obsolete in favour of `Tap`; NOPE has both |
-| <a id="m-executenovalue"></a>`ExecuteNoValue` | same name | `ExecuteNoValue` | CFE 3.7.0 marks it obsolete in favour of `TapNoValue`; in NOPE it is the name |
+| <a id="m-execute"></a>`Execute` | same name | `Execute` | CFE 3.7.0 marks `Execute` obsolete in favour of `Tap`; NOPE has both. CFE's returns `void` (`Task` when asynchronous); NOPE's returns the `Maybe` (a `UniTask` or `Awaitable` of it), so it chains like `Tap`. A call as a statement, or `await maybe.Execute(…)`, works unchanged |
+| <a id="m-executenovalue"></a>`ExecuteNoValue` | same name | `ExecuteNoValue` | CFE 3.7.0 marks it obsolete in favour of `TapNoValue`; in NOPE it is the name. Returns the `Maybe` in NOPE and `void` or `Task` in CFE, as `Execute` |
 | <a id="m-flatten"></a>`Flatten` | skipped (composition) | | `maybe.Bind(m => m)` (#91) |
 | <a id="m-getvalueordefault"></a>`GetValueOrDefault` | same name | `GetValueOrDefault` | The lazy and the selector forms: [Creating and reading results](#creating-and-reading-results) |
 | <a id="m-getvalueorthrow"></a>`GetValueOrThrow` | same name | `GetValueOrThrow` | Takes an exception, not a message |
@@ -211,7 +212,7 @@ side by side (`dotnet/migration/Tests` in the repository).
 
 | Topic | CFE 3.7.0 | NOPE 1.7.0 | Test |
 |---|---|---|---|
-| <a id="b-default"></a>`default(Result<T, E>)` | a success with `default(T)`; the same for `Result<T>`, `UnitResult<E>` and `Result` | a failure with `default(E)` | `BehaviourTableTests.Default_IsASuccessInCfe_AndAFailureInNope` |
+| <a id="b-default"></a>`default(Result<T, E>)` | a success with `default(T)`; the same for `Result<T>`, `UnitResult<E>` and `Result`. It equals `Success(default(T))` | a failure with `default(E)`, which equals `Failure(default(E))`. Otherwise `Equals` agrees: two results are equal when both are successes with equal values or failures with equal errors. CFE's result types have no `==`; NOPE's `==` and `!=` answer as `Equals` | `BehaviourTableTests.Default_IsASuccessInCfe_AndAFailureInNope`, `BehaviourTableTests.ResultEquals_AgreesExceptForDefault` |
 | <a id="b-null-error"></a>A failure with a `null` error, or an empty `string` | throws `ArgumentNullException`, for every result type | allowed | `BehaviourTableTests.NullOrEmptyError_ThrowsInCfe_AndIsAllowedInNope` |
 | <a id="b-of"></a>`Result.Of(…)` | `Result.Of(value)` wraps a value; `Result.Of(func)` runs `func` and lets its exception through. Catching is `Result.Try(func, errorHandler)` | `Result.Of(func, errorConverter)` runs `func` inside `try` / `catch` and returns a failure | `BehaviourTableTests.ResultOf_CatchesNothingInCfe_AndCatchesInNope` |
 | <a id="b-value-of-failure"></a>Reading `Value` of a failure | throws `ResultFailureException<E>` (`ResultFailureException` for a `Result<T>`), whose message contains the error | throws `InvalidOperationException("Attempted to access Value of a failed Result.")`, without the error: naming it would box it on the getter's call path, which Burst does not compile (`BC1020`, #90) | `BehaviourTableTests.ValueOfAFailure_ThrowsAnotherException` |
@@ -220,9 +221,11 @@ side by side (`dotnet/migration/Tests` in the repository).
 | <a id="b-continuation"></a>Continuation after real async work | on the thread pool by default (`ConfigureAwait(false)`); on the main thread with `DefaultConfigureAwait = true`, whatever thread completed the source | where the source completed: the main thread for `task.AsUniTask()` (measured, because `AsUniTask()` captures the context) and for Unity's player-loop UniTask sources (inferred from UniTask's design, not measured in the console harness); a worker thread for a `UniTaskCompletionSource` completed on a worker thread, or after `SwitchToThreadPool()` | `ContinuationThreadTests`, 20 runs per case, every one as stated. The positioning experiment measured the same (`docs/design/experiments/positioning/results/coreclr-net9.md`, section 6). A source that is already complete when the chain reaches it continues inline, on the thread that built the chain, in both libraries |
 | <a id="b-tostring"></a>`result.ToString()` | `Success(42)` / `Failure(error)` | the same since 1.7.0 (#90); before, the type name | `BehaviourTableTests.ToString_OfAValueAndOfAnError_IsTheSame` |
 | <a id="b-tostring-culture"></a>`ToString()` of a number, a date or another `IFormattable` payload | the current culture: `Success(1,5)` on a German system | the invariant culture: `Success(1.5)` everywhere (#90) | `BehaviourTableTests.ToString_OfAFormattablePayload_UsesTheCurrentCultureInCfe_AndTheInvariantCultureInNope` |
-| <a id="b-tostring-null"></a>`ToString()` of a `null` payload; of `default` | `Success()`; `default` is a success, `Success(0)` | `Success(null)`; `default` is a failure, `Failure(null)` (#90) | `BehaviourTableTests.ToString_OfANullPayload_AndOfDefault` |
+| <a id="b-tostring-null"></a>`ToString()` of a `null` payload; of `default` | `Success()`; `default` is a success, `Success(0)` | `Success(null)`; `default` is a failure, `Failure(null)` with a reference-type error such as `string`, and `default(E)` with a value-type error: `Failure(0)` for an `int` (#90) | `BehaviourTableTests.ToString_OfANullPayload_AndOfDefault` |
 | <a id="b-tostring-unit"></a>`ToString()` of a success without a value | `Success` | `Success(())`: `Unit` prints `()` | `BehaviourTableTests.ToString_OfASuccessWithoutAValue` |
 | <a id="b-maybe-tostring"></a>`maybe.ToString()` | the bare value, or `No value` | `Some(value)` or `None`, so that a maybe is not mistaken for its value (#90) | `BehaviourTableTests.MaybeToString_IsTheBareValueInCfe_AndSomeOrNoneInNope` |
+| <a id="b-maybe-equals-value"></a>`maybe.Equals(value)` with the value typed `object`: a boxed value, a `HashSet<object>`, NUnit's `Assert.That(maybe, Is.EqualTo(5))` | `true` when the maybe holds an equal value: CFE's `Maybe<T>` implements `IEquatable<object>` | `false`: a `Maybe<T>` equals only another `Maybe<T>`. With the value typed `T`, `maybe.Equals(5)` and `maybe == 5` are `true` in both, through the conversion from `T` | `BehaviourTableTests.MaybeEquals_AValueAsObject_IsTrueInCfe_AndFalseInNope` |
+| <a id="b-maybe-equals-default"></a>`maybe == default` for a value type, such as a `Maybe<int>` | compares with `default(T)`, the value `0`: `false` for `None`, `true` for `From(0)`. CFE's `==(Maybe<T>, T)` wins over its `==(Maybe<T>, Maybe<T>)` | compares with `default(Maybe<T>)`, which is `None`: `true` for `None`, `false` for `From(0)`. Write what is meant: `maybe.HasNoValue`, or `maybe == 0`. For a reference type, both are `true` for `None` only | `BehaviourTableTests.MaybeEqualsDefault_IsTheValueInCfe_AndNoneInNope` |
 | <a id="b-deconstruct"></a>`var (isSuccess, isFailure, value) = result;` | the state twice, then the value | with `var` it always compiles, as NOPE's `(isSuccess, value, error)`: `isFailure` receives the value and `value` the error. Nothing warns where the types still fit: `if (isFailure)` with a `Result<bool, E>`, or `Use(value)` with a `Result<string, string>` (also `var (isSuccess, _, value) = result;`), which uses the error, `null` on a success. Write `var (isSuccess, value, _) = result;` (#90) | `BehaviourTableTests.Deconstruct_WithThreeNames_BindsOtherPositions` |
 
 ## Unity objects
@@ -266,7 +269,7 @@ names, with a locked restore) and NOPE's sources:
 - **The version is the one tested.** `FamilyInventoryTests.GuideVersion_IsThePinnedAndLoadedCfeVersion` compares the
   version in this guide's first line with the pinned version and with the CFE assembly that the tests load.
 - **Every behaviour row is a test.** Each row of [Behaviour differences](#behaviour-differences) names its test, and
-  `BehaviourTableTests.EveryRowNamesATestThatExists` checks that the test exists.
+  `BehaviourTableTests.EveryRowNamesATestThatExists` checks that the test exists. The test runs both libraries.
 - **The guide is enough to migrate.** The CFE purchase scenarios of the positioning experiment
   (`docs/design/experiments/positioning/Scenarios/CfeScenarios.cs` and `AsyncCfeTask.cs`) were migrated using these
   rows only: every line that changed names the row it applies (`// guide: <row id>`), and `MigrationDiffTests` checks
@@ -277,3 +280,5 @@ names, with a locked restore) and NOPE's sources:
 - **The sample converts both ways.** `InteropRoundTripTests` runs every conversion of the sample, and
   `PackageBoundaryTests` checks that `package.json` has no dependency and that no assembly definition of the package
   outside `Samples~` mentions CFE.
+- **The prose is reviewed, not tested.** No test reads the notes and recipes of the tables, or the CFE and NOPE columns
+  of the behaviour table: a review checks them against both libraries.

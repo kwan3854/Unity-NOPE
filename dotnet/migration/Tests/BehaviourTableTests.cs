@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
@@ -29,7 +30,7 @@ namespace NOPE.Migration.Tests
             foreach (var row in rows)
             {
                 StringAssert.StartsWith("b-", row.Id);
-                var names = Regex.Matches(row.Cell(3), @"`([A-Za-z]+Tests(?:\.[A-Za-z_]+)?)`").Select(m => m.Groups[1].Value).ToList();
+                var names = Regex.Matches(row.Cell(3), @"`([A-Za-z][A-Za-z0-9_]*Tests(?:\.[A-Za-z_][A-Za-z0-9_]*)?)`").Select(m => m.Groups[1].Value).ToList();
                 Assert.That(names, Is.Not.Empty, row.Id + ": the Test column names no test");
                 foreach (var name in names)
                 {
@@ -181,6 +182,10 @@ namespace NOPE.Migration.Tests
 
             Assert.That(Nope.Result.Result<string, string>.Success(null).ToString(), Is.EqualTo("Success(null)"));
             Assert.That(default(Nope.Result.Result<int, string>).ToString(), Is.EqualTo("Failure(null)"));
+
+            // With a value-type error, default holds default(E).
+            Assert.That(default(Cfe.Result<int, int>).ToString(), Is.EqualTo("Success(0)"));
+            Assert.That(default(Nope.Result.Result<int, int>).ToString(), Is.EqualTo("Failure(0)"));
         }
 
         [Test]
@@ -200,6 +205,72 @@ namespace NOPE.Migration.Tests
 
             Assert.That(Nope.Maybe.Maybe<int>.From(42).ToString(), Is.EqualTo("Some(42)"));
             Assert.That(Nope.Maybe.Maybe<int>.None.ToString(), Is.EqualTo("None"));
+        }
+
+        [Test]
+        public void ResultEquals_AgreesExceptForDefault()
+        {
+            Assert.That(Cfe.Result.Success<int, string>(42).Equals(Cfe.Result.Success<int, string>(42)), Is.True);
+            Assert.That(Cfe.Result.Success<int, string>(42).Equals(Cfe.Result.Success<int, string>(7)), Is.False);
+            Assert.That(Cfe.Result.Failure<int, string>("a").Equals(Cfe.Result.Failure<int, string>("a")), Is.True);
+            Assert.That(Cfe.Result.Success<int, int>(0).Equals(Cfe.Result.Failure<int, int>(0)), Is.False);
+            Assert.That(Cfe.Result.Success<int, string>(42).Equals((object)42), Is.False);
+            Assert.That(default(Cfe.Result<int, string>).Equals(Cfe.Result.Success<int, string>(0)), Is.True);
+            foreach (var type in new[] { typeof(Cfe.Result<int, string>), typeof(Cfe.Result<int>), typeof(Cfe.UnitResult<string>), typeof(Cfe.Result) })
+                Assert.That(type.GetMethod("op_Equality"), Is.Null, type.Name + " has an operator ==");
+
+            var success = Nope.Result.Result<int, string>.Success(42);
+            Assert.That(success.Equals(Nope.Result.Result<int, string>.Success(42)), Is.True);
+            Assert.That(success == Nope.Result.Result<int, string>.Success(42), Is.True);
+            Assert.That(success != Nope.Result.Result<int, string>.Success(7), Is.True);
+            Assert.That(Nope.Result.Result<int, string>.Failure("a") == Nope.Result.Result<int, string>.Failure("a"), Is.True);
+            Assert.That(Nope.Result.Result<int, int>.Success(0).Equals(Nope.Result.Result<int, int>.Failure(0)), Is.False);
+            Assert.That(success.Equals((object)42), Is.False);
+            Assert.That(default(Nope.Result.Result<int, string>).Equals(Nope.Result.Result<int, string>.Success(0)), Is.False);
+            Assert.That(default(Nope.Result.Result<int, string>) == Nope.Result.Result<int, string>.Failure(null), Is.True);
+        }
+
+        [Test]
+        public void MaybeEquals_AValueAsObject_IsTrueInCfe_AndFalseInNope()
+        {
+            object five = 5;
+            Assert.That(Cfe.Maybe<int>.From(5).Equals(five), Is.True);
+            Assert.That(Cfe.Maybe<string>.From("a").Equals((object)"a"), Is.True);
+            Assert.That(new HashSet<object> { Cfe.Maybe<int>.From(5) }.Contains(5), Is.True);
+            Assert.That(Cfe.Maybe<int>.From(5), Is.EqualTo(5));
+
+            Assert.That(Nope.Maybe.Maybe<int>.From(5).Equals(five), Is.False);
+            Assert.That(Nope.Maybe.Maybe<string>.From("a").Equals((object)"a"), Is.False);
+            Assert.That(new HashSet<object> { Nope.Maybe.Maybe<int>.From(5) }.Contains(5), Is.False);
+            Assert.That(Nope.Maybe.Maybe<int>.From(5), Is.Not.EqualTo(5));
+
+            // With the value typed T, both libraries compare it as a maybe.
+            Assert.That(Cfe.Maybe<int>.From(5).Equals(5), Is.True);
+            Assert.That(Cfe.Maybe<int>.From(5) == 5, Is.True);
+            Assert.That(Nope.Maybe.Maybe<int>.From(5).Equals(5), Is.True);
+            Assert.That(Nope.Maybe.Maybe<int>.From(5) == 5, Is.True);
+        }
+
+        [Test]
+        public void MaybeEqualsDefault_IsTheValueInCfe_AndNoneInNope()
+        {
+            // The same line in both libraries: C# picks CFE's ==(Maybe<T>, T) and NOPE's ==(Maybe<T>, Maybe<T>).
+            Assert.That(Cfe.Maybe<int>.None == default, Is.False);
+            Assert.That(Cfe.Maybe<int>.From(0) == default, Is.True);
+            Assert.That(Nope.Maybe.Maybe<int>.None == default, Is.True);
+            Assert.That(Nope.Maybe.Maybe<int>.From(0) == default, Is.False);
+
+            // With a reference type, CFE compares with null and NOPE with None: the same answers.
+            Assert.That(Cfe.Maybe<string>.None == default, Is.True);
+            Assert.That(Cfe.Maybe<string>.From("a") == default, Is.False);
+            Assert.That(Nope.Maybe.Maybe<string>.None == default, Is.True);
+            Assert.That(Nope.Maybe.Maybe<string>.From("a") == default, Is.False);
+
+            // The guide's replacements answer the same in both.
+            Assert.That(Cfe.Maybe<int>.None.HasNoValue, Is.True);
+            Assert.That(Nope.Maybe.Maybe<int>.None.HasNoValue, Is.True);
+            Assert.That(Cfe.Maybe<int>.From(0) == 0, Is.True);
+            Assert.That(Nope.Maybe.Maybe<int>.From(0) == 0, Is.True);
         }
 
         [Test]
