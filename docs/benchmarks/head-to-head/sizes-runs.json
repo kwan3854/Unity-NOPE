@@ -1,0 +1,26 @@
+{
+ "schema": 1,
+ "series": "sizes",
+ "runs": [
+  {
+   "run_id": "48865396143",
+   "attempt": "1",
+   "date": "2026-12-11",
+   "commit": "4471f3895a8fabdb3f147efb6666fdfc6409adc1",
+   "event": "workflow_dispatch",
+   "role": "run1",
+   "problems": [],
+   "digest": "694eabdfb5705caf9a6efd7ab9b31e9f0c4c6116e244c59ab5908ed46442e581"
+  },
+  {
+   "run_id": "48865410208",
+   "attempt": "1",
+   "date": "2026-12-11",
+   "commit": "4471f3895a8fabdb3f147efb6666fdfc6409adc1",
+   "event": "workflow_dispatch",
+   "role": "run2",
+   "problems": [],
+   "digest": "694eabdfb5705caf9a6efd7ab9b31e9f0c4c6116e244c59ab5908ed46442e581"
+  }
+ ]
+}

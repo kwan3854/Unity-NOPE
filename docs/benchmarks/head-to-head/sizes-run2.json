@@ -1,0 +1,508 @@
+{
+ "schema": 1,
+ "suite": "head-to-head",
+ "kind": "head-to-head size tables",
+ "problems": [],
+ "environment": {
+  "commit": "4471f3895a8fabdb3f147efb6666fdfc6409adc1",
+  "head": "4471f3895a8fabdb3f147efb6666fdfc6409adc1",
+  "describe": "4471f38 #86 phase 3d: the page says the timed workstation players are pending (#221)",
+  "changes": false,
+  "date": "2026-12-11",
+  "event": "workflow_dispatch",
+  "github": {
+   "server_url": "https://github.com",
+   "repository": "kwan3854/Unity-NOPE",
+   "run_id": "48865410208",
+   "run_attempt": "1",
+   "sha": "4471f3895a8fabdb3f147efb6666fdfc6409adc1"
+  },
+  "unity_version": "6000.0.85f2",
+  "target": "StandaloneLinux64",
+  "format": "ELF64",
+  "unity_packages": {
+   "base": {
+    "com.cysharp.unitask": "2.5.11",
+    "com.unity.toolchain.linux-x86_64": "2.0.11"
+   },
+   "nope": {
+    "com.cysharp.unitask": "2.5.11",
+    "com.kwanjoong.nope": "file:../../../../../../../Packages/Unity-NOPE",
+    "com.unity.toolchain.linux-x86_64": "2.0.11"
+   },
+   "cfe": {
+    "com.cysharp.unitask": "2.5.11",
+    "com.unity.toolchain.linux-x86_64": "2.0.11"
+   },
+   "both": {
+    "com.cysharp.unitask": "2.5.11",
+    "com.kwanjoong.nope": "file:../../../../../../../Packages/Unity-NOPE",
+    "com.unity.toolchain.linux-x86_64": "2.0.11"
+   }
+  },
+  "build_toolchain": [
+   "com.unity.toolchain.linux-x86_64"
+  ],
+  "configs": {
+   "base": {
+    "what": "the hand-written twins, the harness, the player and UniTask; no library",
+    "variant": "H2HHand",
+    "defines": [
+     "NOPE_UNITASK"
+    ]
+   },
+   "nope": {
+    "what": "base and NOPE's rows, with NOPE as a game installs it (its package, assembly NOPE.Runtime), UniTask backend only",
+    "variant": "H2HNope",
+    "defines": [
+     "NOPE_UNITASK"
+    ]
+   },
+   "cfe": {
+    "what": "base and CFE's rows, with CFE's netstandard2.0 DLL as a plugin",
+    "variant": "H2HCfe",
+    "defines": [
+     "NOPE_UNITASK"
+    ]
+   },
+   "both": {
+    "what": "nope with NOPE_AWAITABLE: both of NOPE's backends compiled, the same call sites",
+    "variant": "H2HNope",
+    "defines": [
+     "NOPE_UNITASK",
+     "NOPE_AWAITABLE"
+    ]
+   }
+  }
+ },
+ "levels": {
+  "minimal": {
+   "rows": {
+    "base": {
+     "sections": 27474403,
+     "dynamic": 4401963,
+     "code": 15192886,
+     "file": 27833864,
+     "metadata": 2956908
+    },
+    "nope": {
+     "sections": 30742443,
+     "dynamic": 5203971,
+     "code": 16722614,
+     "file": 31105096,
+     "metadata": 3061588
+    },
+    "cfe": {
+     "sections": 35641815,
+     "dynamic": 7362363,
+     "code": 17925302,
+     "file": 35996840,
+     "metadata": 3425584
+    },
+    "both": {
+     "sections": 32239663,
+     "dynamic": 5768283,
+     "code": 17217270,
+     "file": 32601256,
+     "metadata": 3132892
+    }
+   },
+   "deltas": [
+    {
+     "config": "nope",
+     "against": "base",
+     "sections": 3268040,
+     "dynamic": 802008,
+     "code": 1529728,
+     "file": 3271232,
+     "metadata": 104680
+    },
+    {
+     "config": "cfe",
+     "against": "base",
+     "sections": 8167412,
+     "dynamic": 2960400,
+     "code": 2732416,
+     "file": 8162976,
+     "metadata": 468676
+    },
+    {
+     "config": "both",
+     "against": "base",
+     "sections": 4765260,
+     "dynamic": 1366320,
+     "code": 2024384,
+     "file": 4767392,
+     "metadata": 175984
+    },
+    {
+     "config": "both",
+     "against": "nope",
+     "sections": 1497220,
+     "dynamic": 564312,
+     "code": 494656,
+     "file": 1496160,
+     "metadata": 71304
+    }
+   ],
+   "cpp": {
+    "base": {
+     "NOPE.HeadToHead.Player": 131851,
+     "NOPE.Regression.H2HHand": 824560,
+     "NOPE.Regression.Harness": 271726,
+     "NOPE.Regression.Player": 534808,
+     "UniTask": 5733009,
+     "UnityEngine": 20069445,
+     "class libraries": 29573680,
+     "generic code (all assemblies)": 104677919,
+     "other": 20868729
+    },
+    "nope": {
+     "NOPE.HeadToHead.Player": 131851,
+     "NOPE.Regression.H2HNope": 1507686,
+     "NOPE.Regression.Harness": 271726,
+     "NOPE.Regression.Player": 534808,
+     "NOPE.Runtime": 1304937,
+     "UniTask": 5733009,
+     "UnityEngine": 20069446,
+     "class libraries": 29573684,
+     "generic code (all assemblies)": 119671633,
+     "other": 24090178
+    },
+    "cfe": {
+     "CSharpFunctionalExtensions": 6900903,
+     "NOPE.HeadToHead.Player": 131851,
+     "NOPE.Regression.H2HCfe": 1368831,
+     "NOPE.Regression.Harness": 271726,
+     "NOPE.Regression.Player": 534808,
+     "UniTask": 5733009,
+     "UnityEngine": 20069449,
+     "class libraries": 29800432,
+     "generic code (all assemblies)": 132591091,
+     "other": 33253763
+    },
+    "both": {
+     "NOPE.HeadToHead.Player": 131851,
+     "NOPE.Regression.H2HNope": 1507686,
+     "NOPE.Regression.Harness": 271726,
+     "NOPE.Regression.Player": 534808,
+     "NOPE.Runtime": 2332287,
+     "UniTask": 5733009,
+     "UnityEngine": 20085717,
+     "class libraries": 29573684,
+     "generic code (all assemblies)": 124147335,
+     "other": 26374603
+    }
+   },
+   "managed": {
+    "base": {
+     "UniTask": 467968
+    },
+    "nope": {
+     "NOPE.Runtime": 153088,
+     "UniTask": 467968
+    },
+    "cfe": {
+     "CSharpFunctionalExtensions": 684032,
+     "UniTask": 467968
+    },
+    "both": {
+     "NOPE.Runtime": 295424,
+     "UniTask": 467968
+    }
+   },
+   "smoke": {
+    "base": {
+     "ok": true,
+     "file": "smoke-base-minimal.json",
+     "rows": 13,
+     "frame_slice_ops": 4096,
+     "seconds": 12.5,
+     "problems": [],
+     "checksums": {
+      "A.completed": 2039246,
+      "A.suspended": 2039246,
+      "M.mixed": 738968,
+      "P.enum.fail": -1024,
+      "P.enum.mixed": 1504270,
+      "P.enum.ok": 2558809,
+      "P.string.mixed": 1504270,
+      "P.struct.mixed": -3130806,
+      "P.structeq.mixed": -3130806
+     }
+    },
+    "nope": {
+     "ok": true,
+     "file": "smoke-nope-minimal.json",
+     "rows": 31,
+     "frame_slice_ops": 4096,
+     "seconds": 28.1,
+     "problems": [],
+     "checksums": {
+      "A.completed": 2039246,
+      "A.suspended": 2039246,
+      "M.mixed": 738968,
+      "P.enum.fail": -1024,
+      "P.enum.mixed": 1504270,
+      "P.enum.ok": 2558809,
+      "P.string.mixed": 1504270,
+      "P.struct.mixed": -3130806,
+      "P.structeq.mixed": -3130806
+     }
+    },
+    "cfe": {
+     "ok": true,
+     "file": "smoke-cfe-minimal.json",
+     "rows": 31,
+     "frame_slice_ops": 4096,
+     "seconds": 34.8,
+     "problems": [],
+     "checksums": {
+      "A.completed": 2039246,
+      "A.suspended": 2039246,
+      "M.mixed": 738968,
+      "P.enum.fail": -1024,
+      "P.enum.mixed": 1504270,
+      "P.enum.ok": 2558809,
+      "P.string.mixed": 1504270,
+      "P.struct.mixed": -3130806,
+      "P.structeq.mixed": -3130806
+     }
+    },
+    "both": {
+     "ok": true,
+     "file": "smoke-both-minimal.json",
+     "rows": 31,
+     "frame_slice_ops": 4096,
+     "seconds": 23.5,
+     "problems": [],
+     "checksums": {
+      "A.completed": 2039246,
+      "A.suspended": 2039246,
+      "M.mixed": 738968,
+      "P.enum.fail": -1024,
+      "P.enum.mixed": 1504270,
+      "P.enum.ok": 2558809,
+      "P.string.mixed": 1504270,
+      "P.struct.mixed": -3130806,
+      "P.structeq.mixed": -3130806
+     }
+    }
+   }
+  },
+  "high": {
+   "rows": {
+    "base": {
+     "sections": 16777668,
+     "dynamic": 2712915,
+     "code": 9064935,
+     "file": 17134504,
+     "metadata": 2213032
+    },
+    "nope": {
+     "sections": 17319756,
+     "dynamic": 2813643,
+     "code": 9344711,
+     "file": 17678600,
+     "metadata": 2236728
+    },
+    "cfe": {
+     "sections": 17187132,
+     "dynamic": 2802675,
+     "code": 9257431,
+     "file": 17543240,
+     "metadata": 2240204
+    },
+    "both": {
+     "sections": 17319756,
+     "dynamic": 2813643,
+     "code": 9344711,
+     "file": 17678600,
+     "metadata": 2236728
+    }
+   },
+   "deltas": [
+    {
+     "config": "nope",
+     "against": "base",
+     "sections": 542088,
+     "dynamic": 100728,
+     "code": 279776,
+     "file": 544096,
+     "metadata": 23696
+    },
+    {
+     "config": "cfe",
+     "against": "base",
+     "sections": 409464,
+     "dynamic": 89760,
+     "code": 192496,
+     "file": 408736,
+     "metadata": 27172
+    },
+    {
+     "config": "both",
+     "against": "base",
+     "sections": 542088,
+     "dynamic": 100728,
+     "code": 279776,
+     "file": 544096,
+     "metadata": 23696
+    },
+    {
+     "config": "both",
+     "against": "nope",
+     "sections": 0,
+     "dynamic": 0,
+     "code": 0,
+     "file": 0,
+     "metadata": 0
+    }
+   ],
+   "cpp": {
+    "base": {
+     "NOPE.HeadToHead.Player": 131850,
+     "NOPE.Regression.H2HHand": 820987,
+     "NOPE.Regression.Harness": 271613,
+     "NOPE.Regression.Player": 534702,
+     "UniTask": 1036463,
+     "UnityEngine": 19831067,
+     "class libraries": 20490221,
+     "generic code (all assemblies)": 55706972,
+     "other": 13237005
+    },
+    "nope": {
+     "NOPE.HeadToHead.Player": 131850,
+     "NOPE.Regression.H2HNope": 1504113,
+     "NOPE.Regression.Harness": 271613,
+     "NOPE.Regression.Player": 534702,
+     "NOPE.Runtime": 94704,
+     "UniTask": 1048714,
+     "UnityEngine": 19831069,
+     "class libraries": 20512045,
+     "generic code (all assemblies)": 58624342,
+     "other": 13694322
+    },
+    "cfe": {
+     "CSharpFunctionalExtensions": 142298,
+     "NOPE.HeadToHead.Player": 131850,
+     "NOPE.Regression.H2HCfe": 1365258,
+     "NOPE.Regression.Harness": 271613,
+     "NOPE.Regression.Player": 534702,
+     "UniTask": 1036463,
+     "UnityEngine": 19831069,
+     "class libraries": 20507941,
+     "generic code (all assemblies)": 57638784,
+     "other": 13693092
+    },
+    "both": {
+     "NOPE.HeadToHead.Player": 131850,
+     "NOPE.Regression.H2HNope": 1504113,
+     "NOPE.Regression.Harness": 271613,
+     "NOPE.Regression.Player": 534702,
+     "NOPE.Runtime": 94716,
+     "UniTask": 1048714,
+     "UnityEngine": 19831069,
+     "class libraries": 20512045,
+     "generic code (all assemblies)": 58624567,
+     "other": 13694363
+    }
+   },
+   "managed": {
+    "base": {
+     "UniTask": 60416
+    },
+    "nope": {
+     "NOPE.Runtime": 14336,
+     "UniTask": 62464
+    },
+    "cfe": {
+     "CSharpFunctionalExtensions": 18944,
+     "UniTask": 60416
+    },
+    "both": {
+     "NOPE.Runtime": 14336,
+     "UniTask": 62464
+    }
+   },
+   "smoke": {
+    "base": {
+     "ok": true,
+     "file": "smoke-base-high.json",
+     "rows": 13,
+     "frame_slice_ops": 4096,
+     "seconds": 11.8,
+     "problems": [],
+     "checksums": {
+      "A.completed": 2039246,
+      "A.suspended": 2039246,
+      "M.mixed": 738968,
+      "P.enum.fail": -1024,
+      "P.enum.mixed": 1504270,
+      "P.enum.ok": 2558809,
+      "P.string.mixed": 1504270,
+      "P.struct.mixed": -3130806,
+      "P.structeq.mixed": -3130806
+     }
+    },
+    "nope": {
+     "ok": true,
+     "file": "smoke-nope-high.json",
+     "rows": 31,
+     "frame_slice_ops": 4096,
+     "seconds": 27.5,
+     "problems": [],
+     "checksums": {
+      "A.completed": 2039246,
+      "A.suspended": 2039246,
+      "M.mixed": 738968,
+      "P.enum.fail": -1024,
+      "P.enum.mixed": 1504270,
+      "P.enum.ok": 2558809,
+      "P.string.mixed": 1504270,
+      "P.struct.mixed": -3130806,
+      "P.structeq.mixed": -3130806
+     }
+    },
+    "cfe": {
+     "ok": true,
+     "file": "smoke-cfe-high.json",
+     "rows": 31,
+     "frame_slice_ops": 4096,
+     "seconds": 33.6,
+     "problems": [],
+     "checksums": {
+      "A.completed": 2039246,
+      "A.suspended": 2039246,
+      "M.mixed": 738968,
+      "P.enum.fail": -1024,
+      "P.enum.mixed": 1504270,
+      "P.enum.ok": 2558809,
+      "P.string.mixed": 1504270,
+      "P.struct.mixed": -3130806,
+      "P.structeq.mixed": -3130806
+     }
+    },
+    "both": {
+     "ok": true,
+     "file": "smoke-both-high.json",
+     "rows": 31,
+     "frame_slice_ops": 4096,
+     "seconds": 21.4,
+     "problems": [],
+     "checksums": {
+      "A.completed": 2039246,
+      "A.suspended": 2039246,
+      "M.mixed": 738968,
+      "P.enum.fail": -1024,
+      "P.enum.mixed": 1504270,
+      "P.enum.ok": 2558809,
+      "P.string.mixed": 1504270,
+      "P.struct.mixed": -3130806,
+      "P.structeq.mixed": -3130806
+     }
+    }
+   }
+  }
+ }
+}

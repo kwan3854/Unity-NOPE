@@ -1,0 +1,28 @@
+{
+ "schema": 1,
+ "series": "sizes-7000.0.0a23-standaloneosx-workstation",
+ "runs": [
+  {
+   "run_id": "20261211T200759Z",
+   "attempt": null,
+   "date": "2026-12-11",
+   "commit": "4471f3895a8fabdb3f147efb6666fdfc6409adc1",
+   "event": "local",
+   "role": "run1",
+   "problems": [],
+   "digest": "8c5f49387c7a0f56d08e8e47a8ae027bbbfdea9abc0b31b0c6437e4d404625c8",
+   "started": "2026-12-11T20:07:59Z"
+  },
+  {
+   "run_id": "20261211T201637Z",
+   "attempt": null,
+   "date": "2026-12-11",
+   "commit": "4471f3895a8fabdb3f147efb6666fdfc6409adc1",
+   "event": "local",
+   "role": "run2",
+   "problems": [],
+   "digest": "8c5f49387c7a0f56d08e8e47a8ae027bbbfdea9abc0b31b0c6437e4d404625c8",
+   "started": "2026-12-11T20:16:37Z"
+  }
+ ]
+}
