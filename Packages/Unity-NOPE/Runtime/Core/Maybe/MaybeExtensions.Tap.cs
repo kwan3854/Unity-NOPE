@@ -26,6 +26,23 @@ namespace NOPE.Runtime.Core.Maybe
             return maybe;
         }
 
+        /// <summary>
+        /// Executes the given action if there is a value; otherwise does nothing.
+        /// Returns the original maybe unmodified. The action gets <paramref name="state"/> as its second argument,
+        /// so a static lambda can use it without capturing it (#81).
+        /// </summary>
+        public static Maybe<T> Tap<T, TState>(
+            this Maybe<T> maybe,
+            TState state,
+            Action<T, TState> action)
+        {
+            if (maybe._hasValue)
+            {
+                action(maybe._value, state);
+            }
+            return maybe;
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Tap.template
         // ------------------- UniTask-based Async Methods (TAP) -------------------
 

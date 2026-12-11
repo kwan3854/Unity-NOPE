@@ -30,6 +30,26 @@ namespace NOPE.Runtime.Core.Result
             return new Result<T, E2>(result._value, true, default);
         }
 
+        /// <summary>
+        /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
+        /// The selector gets <paramref name="state"/> as its second argument, so a static lambda can use it without
+        /// capturing it (#81).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<T, E2> MapError<T, E1, E2, TState>(
+            this Result<T, E1> result,
+            TState state,
+            Func<E1, TState, E2> errorSelector)
+        {
+            if (!result.IsSuccess)
+            {
+                var newErr = errorSelector(result._error, state);
+                return new Result<T, E2>(default, false, newErr);
+            }
+            // Success
+            return new Result<T, E2>(result._value, true, default);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapError.template
         /// <summary>
         /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.

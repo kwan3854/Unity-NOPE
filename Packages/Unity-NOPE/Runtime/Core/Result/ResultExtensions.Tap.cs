@@ -29,6 +29,22 @@ namespace NOPE.Runtime.Core.Result
 
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
+        /// The action gets <paramref name="state"/> as its second argument, so a static lambda can use it without
+        /// capturing it (#81). (side-effect only)
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<T, E> Tap<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Action<T, TState> action)
+        {
+            if (result.IsSuccess)
+                action(result._value, state);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

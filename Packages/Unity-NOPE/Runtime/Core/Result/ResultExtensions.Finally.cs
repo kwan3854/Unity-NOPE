@@ -23,6 +23,19 @@ namespace NOPE.Runtime.Core.Result
             return finalFunc(result);
         }
 
+        /// <summary>
+        /// Executes a final function regardless of success or failure,
+        /// returning whatever finalFunc produces. The function gets <paramref name="state"/> as its second argument,
+        /// so a static lambda can use it without capturing it (#81).
+        /// </summary>
+        public static TOut Finally<T, E, TOut, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<Result<T, E>, TState, TOut> finalFunc)
+        {
+            return finalFunc(result, state);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Finally.template
         /// <summary>
         /// Executes a final function regardless of success or failure,

@@ -30,6 +30,26 @@ namespace NOPE.Runtime.Core.Result
             return new Result<TNew, E>(default, false, error);
         }
 
+        /// <summary>
+        /// Maps the value of a successful Result into a new form. The selector gets <paramref name="state"/> as its
+        /// second argument, so a static lambda can use it without capturing it (#81).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<TNew, E> Map<TOriginal, TNew, E, TState>(
+            this Result<TOriginal, E> result,
+            TState state,
+            Func<TOriginal, TState, TNew> selector)
+        {
+            if (result.IsSuccess)
+            {
+                // A local copy, not the field itself, goes to the callback, as in the overload above (#98).
+                TOriginal value = result._value;
+                return new Result<TNew, E>(selector(value, state), true, default);
+            }
+            E error = result._error;
+            return new Result<TNew, E>(default, false, error);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
         /// <summary>Maps the value of a successful Result into a new form.</summary>
         public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(

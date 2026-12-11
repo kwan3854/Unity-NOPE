@@ -34,6 +34,29 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
+        /// <summary>
+        /// If this Result is successful, runs the binder on its value and keeps the original Result when the
+        /// binder succeeds; when the binder fails, returns its error. The binder's value is discarded.
+        /// A failed Result is returned as-is, and the binder does not run. The binder gets <paramref name="state"/> as
+        /// its second argument, so a static lambda can use it without capturing it (#81).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<T, E> Check<T, K, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, Result<K, E>> binder)
+        {
+            if (result.IsSuccess)
+            {
+                // A local copy, not the field itself, goes to the callback, as in the overload above (#98).
+                T value = result._value;
+                var checkResult = binder(value, state);
+                if (checkResult.IsFailure)
+                    return new Result<T, E>(default, false, checkResult._error);
+            }
+            return result;
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Check.template
         /// <summary>
         /// If this Result is successful, runs the binder on its value and keeps the original Result when the

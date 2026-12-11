@@ -25,6 +25,21 @@ namespace NOPE.Runtime.Core.Maybe
                 : default(Maybe<TNew>);
         }
 
+        /// <summary>
+        /// Projects the inner value to a new form if present; otherwise returns None. The selector gets
+        /// <paramref name="state"/> as its second argument, so a static lambda can use it without capturing it (#81).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Maybe<TNew> Map<TOriginal, TNew, TState>(
+            this Maybe<TOriginal> maybe,
+            TState state,
+            Func<TOriginal, TState, TNew> selector)
+        {
+            return maybe._hasValue
+                ? Maybe<TNew>.From(selector(maybe._value, state))
+                : default(Maybe<TNew>);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Map.template
         // ------------------- UniTask-based Async Methods (MAP) -------------------
 

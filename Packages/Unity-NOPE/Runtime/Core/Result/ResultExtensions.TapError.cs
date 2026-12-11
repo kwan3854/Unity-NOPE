@@ -27,6 +27,22 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
+        /// <summary>
+        /// Executes the given action if the Result failed, then returns the original Result as-is.
+        /// The action gets <paramref name="state"/> as its second argument, so a static lambda can use it without
+        /// capturing it (#81). (side-effect only; the error counterpart of Tap)
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<T, E> TapError<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Action<E, TState> action)
+        {
+            if (result.IsFailure)
+                action(result._error, state);
+            return result;
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
         /// <summary>
         /// Executes the given action if the Result failed, then returns the original Result as-is.

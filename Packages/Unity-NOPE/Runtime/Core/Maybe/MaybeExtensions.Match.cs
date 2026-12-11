@@ -26,6 +26,22 @@ namespace NOPE.Runtime.Core.Maybe
                 : onNone();
         }
 
+        /// <summary>
+        /// Converts a Maybe to a single value by providing two functions:
+        /// one for when there is a value, and one for when there is not. Each gets <paramref name="state"/>, so static
+        /// lambdas can use it without capturing it (#81).
+        /// </summary>
+        public static TResult Match<T, TResult, TState>(
+            this Maybe<T> maybe,
+            TState state,
+            Func<T, TState, TResult> onValue,
+            Func<TState, TResult> onNone)
+        {
+            return maybe._hasValue
+                ? onValue(maybe._value, state)
+                : onNone(state);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Match.template
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:

@@ -33,6 +33,28 @@ namespace NOPE.Runtime.Core.Result
             return onFailure(error);
         }
 
+        /// <summary>
+        /// Transforms a Result into a single value by providing two functions:
+        /// one for handling success, and one for handling failure. Each gets <paramref name="state"/> as its second
+        /// argument, so static lambdas can use it without capturing it (#81).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static TResult Match<T, E, TResult, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, TResult> onSuccess,
+            Func<E, TState, TResult> onFailure)
+        {
+            if (result.IsSuccess)
+            {
+                // A local copy, not the field itself, goes to the callback, as in the overload above (#98).
+                T value = result._value;
+                return onSuccess(value, state);
+            }
+            E error = result._error;
+            return onFailure(error, state);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Match.template
         /// <summary>
         /// Transforms a Result into a single value by providing two functions:
