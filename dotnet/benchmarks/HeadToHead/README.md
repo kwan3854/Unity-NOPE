@@ -255,22 +255,33 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
      growth;
   4. reads `GC.GetTotalMemory(false)` around the measured phase.
 
-  If the collector ran anyway (an incremental cycle under way can finish), the reading is not valid, and the count
-  says so. The heap grows in whole blocks, so the reading is a little over the allocation.
+  If the collector ran anyway (an incremental cycle under way can finish), or the heap shrank, the reading is not
+  valid, and the table says so. The heap grows in whole 4 KB blocks, so the reading is a little over the allocation:
+  for the calibration sizes, by under 1 B/op. The collector rounds a larger object up to its size class, and an
+  object over 2 KB takes whole blocks, so a row's reading can exceed what it allocates by more. It is the collector's
+  bytes either way.
 
   Four calibration allocations of known size run the same way in every process (`GcOffCalibration`): 0, 48, 48 with
-  references, and 160 B/op. The tables' "Heap B/op, GC off" column shows a process's numbers only when all four of
-  its calibrations read within 1 B/op of their sizes. Otherwise it says "withheld (calibration)". A local Mono player
-  read 0, 48.19, 48.19 and 160.63 B/op.
+  references, and 160 B/op.
+  - The sizes are `headtohead.py`'s own (`GC_OFF_CALIBRATION`), not the file's. A verify file that holds other
+    calibrations, or states other sizes, is refused, and so is a run in which one process measured and the other
+    did not.
+  - The tables' "Heap B/op, GC off" column shows a process's numbers only when all four of its calibrations read
+    within 1 B/op of their sizes. Otherwise it says "withheld (calibration)", the JSON holds no number for that
+    process's rows, and the job summary warns. The timings are reported either way.
+  - A local Mono player read 0, 48.19, 48.19 and 160.63 B/op.
 - **Thread affinity on the player's main thread** (#86 phase 2b). After the timed launches, `players-run` starts each
   player once more with `-headToHeadMode probe`. That mode is an entry point of this suite (`Player/HeadToHeadPlayer.cs`,
   copied into the project as `HeadToHeadPlayer`); the regression suite's player is unchanged.
   - The player runs its variant's probes, the hand-written ones and then its library's (`Probes.Specs()`). They run on
     Unity's own main thread, under its `UnitySynchronizationContext`, with frames running while a trial waits: a
     coroutine, `Affinity.OnMainThread`, and nothing blocks the main thread.
-  - `probe-<role>.json` counts, per probe, the trials whose continuation resumed off the main thread.
+  - `probe-<role>.json` counts, per probe, the trials whose continuation resumed off the main thread. It records the
+    `SynchronizationContext` of the thread the probes started on. `players-report` requires Unity's, which Unity
+    installs on the main thread only, and requires the file to be the run's player (role, variant, configuration,
+    Unity version, a release player).
   - A probe that fails leaves the timed run as it is. `environment.json` records `probe: failed`, and the job fails
-    after it saves.
+    after it saves. `players-report` still prints the timings, then exits 1, and `players-frames` refuses the run.
   - The tables list the probes after the families. A run from before them says so.
 - **One build at two frame sizes.** `headtohead.py players-frames RUN RUN` puts two runs of one build side by side,
   the fewer operations per frame first: every row's mixed time and spread at each size, the first over the second,
@@ -320,24 +331,42 @@ stripping level and reads it back. The configuration's project defines come from
     held CFE and its prototypes and was a speed build, so this `both` is not round 1's.
 - **What is read.** `sizes-measure` reads GameAssembly's sections from the file itself: ELF section headers on Linux,
   and Mach-O load commands in the host's slice on macOS.
-  - "Sections" is every loaded section with bytes in the file: round 1's `size -m` sum.
+  - "Sections" is every loaded section with bytes in the file, the rule of round 1's `size -m` sum. On ELF that
+    includes the dynamic linker's tables (`.rela.dyn`, `.rela.plt`, `.dynsym`, `.dynstr`, `.hash`, `.gnu.hash`,
+    `.gnu.version*`, `.dynamic`), which a Mach-O dylib keeps in `__LINKEDIT`, outside any section, where `size -m`
+    never counted them. In run 48773122752 they are 16% of `base`'s sections at both levels, and 24% of what NOPE
+    adds at Minimal against 36% of what CFE adds. So ELF's sections are not round 1's measure: the tables list the
+    tables' bytes as "Dynamic", and "Code" stays apart from both.
   - "Code" is the compiler's text section plus the `il2cpp` section, which holds every converted method
     (`IL2CPP_BINARY_SECTION_NAME`): round 1's `__text` and `il2cpp`. Another instruction section larger than 64 KB
     is a problem, as the count would miss it.
-  - Both are exact to the byte. `size` cross-checks every section: `size -A` on Linux, `size -m -arch` on macOS.
+  - Both are exact to the byte. `size` cross-checks every section: `size -A` on Linux, `size -m -arch` on macOS. A
+    host without a size tool for the file is a problem, as is a binary without code.
   - The file size moves in pages and is listed for reference only.
   - Also listed: `global-metadata.dat`, the generated C++ per assembly, and the IL that IL2CPP converted.
 - **The smoke run.** Each build runs once in verify mode, frame-sliced at 4,096 operations per frame, as every
-  head-to-head player runs ("Players"). It must run every row the configuration builds, and every row of a family must
-  return the family's checksum. In the tight loop, IL2CPP's UniTask pools never refill: the suspending rows grew the
-  heap by about 3.5 GB, and `both`'s Minimal player crashed after its last row (SIGSEGV, run 48770156266).
+  head-to-head player runs ("Players").
+  - It must be the build's player: its runtime facts (configuration, stripping level, Unity version, a release player)
+    and its optimized assemblies (P-13: the variant, the harness, the player, UniTask and its library).
+  - It must run every row the configuration builds, and every row of a family must return the family's checksum.
+    `sizes-report` then compares each family's checksum across every configuration and level: `base`'s families have
+    one row each, so only another configuration can disagree with them.
+  - Its log must hold no crash. #192: a player can crash at quit and still exit 0.
+  - In the tight loop, 4 of the 8 smoke runs of run 48770156266 hit #192's crash at quit (SIGSEGV at 0x20, after
+    their output was complete), one of them with a non-zero exit. No frame-sliced player process has logged it (0 of
+    168 in runs 48770156266, 48773122752 and 48761637547). Frame-slicing avoids that crash here; it does not fix it.
 - **Refusals.** `sizes-measure` refuses a project whose `manifest.json` is not the one `sizes-setup` wrote, apart from
-  Unity's build toolchain package. It also refuses build facts that are not the configuration's (level, defines,
+  Unity's build toolchain package. It reads `packages-lock.json` after the builds, as `players-run` does: each package
+  must have resolved to the version `manifest.json` asks for, and none but the toolchain may bring in another package
+  (a dependency of NOPE's package would be counted as NOPE's). The lock is recorded in full. `cfe`'s project must hold
+  the DLL that `catalogue.json` pins. It also refuses build facts that are not the configuration's (level, defines,
   backend, optimization), and a player that lacks its library or holds another.
-- **The published numbers come from CI's Linux x64**, from a dispatch with `sizes` ("CI").
+- **The numbers to quote come from CI's Linux x64**, from a dispatch with `sizes` ("CI"). The page publishes none.
   - `sizes-report` puts the four size files side by side. For each level it gives what `nope`, `cfe` and `both` add
     over `base`, and `both` over `nope`.
-  - It refuses files of different commits, Unity versions or targets.
+  - It refuses files of different commits, Unity versions, targets, binary formats or architectures, Unity packages
+    (but NOPE's own) or build toolchains, a configuration given twice, and a file without both levels. Its output
+    does not depend on the order of the files.
   - A local macOS build gives other numbers (another compiler and format): it is for trying the pipeline.
 - **#83, the size gate,** can take over the two build configurations, `sizes-setup`'s projects, `binary_sizes()` and
   the size file's format. Its threshold is its own.

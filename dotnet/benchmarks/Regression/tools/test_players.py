@@ -1896,7 +1896,11 @@ class PlayerSourceTests(unittest.TestCase):
             self.assertNotIn("Stripping", configs[name], name)
         self.assertEqual(sorted(c for c in configs if c not in P.CONFIGS), ["il2cpp-size-high", "il2cpp-size-minimal"])
         for level in ("Minimal", "High"):
-            self.assertIn("Stripping = ManagedStrippingLevel.{}".format(level), configs["il2cpp-size-" + level.lower()])
+            # IL2CPP Release, code generation for speed (the players' build, #210 review: B2), at the level of its name.
+            self.assertEqual(configs["il2cpp-size-" + level.lower()].strip(), ', Backend = "IL2CPP", Compiler = '
+                             'Il2CppCompilerConfiguration.Release, CodeGeneration = Il2CppCodeGeneration.OptimizeSpeed, '
+                             'Stripping = ManagedStrippingLevel.{}'.format(level))
+        self.assertEqual(configs["il2cpp-release"].strip(), configs["il2cpp-size-minimal"].strip().split(", Stripping")[0])
         # Without a level of its own, a configuration gets the stripping level it always had, and no read-back.
         self.assertIn("var stripping = config.Stripping\n                            ?? (backend == "
                       "ScriptingImplementation.IL2CPP ? ManagedStrippingLevel.Minimal : ManagedStrippingLevel.Disabled);",
@@ -1904,7 +1908,9 @@ class PlayerSourceTests(unittest.TestCase):
         self.assertIn("if (config.Stripping.HasValue)\n            {\n                Require(PlayerSettings."
                       "GetManagedStrippingLevel(named) == stripping", src)
         # Without -regressionDefines: no extra_defines fact, and the variant's constraint as the only extra define.
-        self.assertIn('var extraDefines = (Arg("-regressionDefines") ?? "").Split(', src)
+        # A comma or a semicolon between the defines: the workflow passes them comma-separated (#210 review: B3).
+        self.assertIn('var extraDefines = (Arg("-regressionDefines") ?? "").Split(new[] { \',\', \';\' }, '
+                      'StringSplitOptions.RemoveEmptyEntries);', src)
         self.assertIn('if (extraDefines.Length > 0) Fact("extra_defines", string.Join(";", extraDefines));', src)
         extra = src[src.index("private static string[] ExtraDefines("):]
         extra = extra[:extra.index("\n        }\n")]
@@ -1933,6 +1939,27 @@ class PlayerSourceTests(unittest.TestCase):
         finally_block = re.search(r"\n( +)finally\n\1\{\n(.*?)\n\1\}\n", gc_off, re.S)
         self.assertIsNotNone(finally_block)
         self.assertIn("GarbageCollector.GCMode = mode;", finally_block.group(2))
+        # #210 review (F1, F2, M04, M05): each of the two phases ends after its operations (at most GcOffOps, fewer for
+        # an exceptional row) or 16 MB of growth, so a row that allocates a lot cannot grow the heap without bound.
+        self.assertIn("internal const int GcOffOps = 65536;", src)
+        self.assertIn("internal const long GcOffBytes = 16L << 20;", src)
+        self.assertIn("GcOff(c, Math.Min(GcOffOps, c.Kind == ScenarioKind.Exceptional ? allocOpsExceptional : allocOps),",
+                      verify)
+        self.assertIn("GcOff(c, GcOffOps, opsPerFrame, measured);", verify)
+        self.assertIn("var calls = Math.Max(1, maxOps / c.OpsPerInvoke);", gc_off)
+        self.assertIn("while (drained < calls && GC.GetTotalMemory(false) - heap0 < GcOffBytes)", gc_off)
+        self.assertIn("while (done < calls && GC.GetTotalMemory(false) - heap1 < GcOffBytes)", gc_off)
+        # What a measurement records (F5, F6, F7): the measured phase's operations and growth only (heap1 is read after
+        # the drain), the collections over both phases, and whether the mode applied, read after setting it.
+        for k, expr in ((0, "drained * c.OpsPerInvoke"), (1, "heap1 - heap0"), (2, "done * c.OpsPerInvoke"),
+                        (3, "heap2 - heap1"), (4, "GC.CollectionCount(0) - collections0"),
+                        (5, "GarbageCollector.GCMode == GarbageCollector.Mode.Manual ? 1 : 0")):
+            self.assertEqual(re.findall(r"result\[{}\] = ([^;]+);".format(k), gc_off), [expr], k)
+        order = [gc_off.index(x) for x in ("GarbageCollector.GCMode = GarbageCollector.Mode.Manual;", "result[5] = ",
+                                           "var collections0 = GC.CollectionCount(0);", "var heap0 = ",
+                                           "long drained = 0;", "var heap1 = GC.GetTotalMemory(false);",
+                                           "long done = 0;", "var heap2 = GC.GetTotalMemory(false);", "result[4] = ")]
+        self.assertEqual(order, sorted(order))
         main = read(os.path.join(P.PLAYER_SRC, "Runtime", "PlayerMain.cs"))
         self.assertNotIn("GcOff", main)
         self.assertNotIn("GarbageCollector", main)
@@ -1940,6 +1967,28 @@ class PlayerSourceTests(unittest.TestCase):
         workflow = read(os.path.join(rg_repo(), ".github", "workflows", "benchmark-players.yml"))
         self.assertNotIn("--frames", workflow)
         self.assertNotIn("-regressionFrames", workflow)
+
+
+class SetupHoldsTheRegressionPlayersOnlyTests(unittest.TestCase):
+    def test_the_regression_setup_adds_no_other_suites_player(self):
+        """#210 review (P1): the nightly's project holds the regression suite's player and its two variants; the
+        head-to-head players' own mode (generate's extras) and plugins reach only that suite's projects."""
+        calls = []
+
+        def evaluate(project, properties=()):
+            name = os.path.basename(project)[:-len(".csproj")]
+            return {"name": name, "files": [], "defines": [], "metadata": [], "packages": [], "references": [],
+                    "plugins": []}
+
+        with mock.patch.object(P, "evaluate", evaluate), mock.patch.object(P.rg, "load_baseline", return_value={}), \
+                mock.patch.object(P, "variant_properties", return_value=[]), \
+                mock.patch.object(P, "generate", side_effect=lambda *a, **k: calls.append((a, k))), \
+                mock.patch("sys.stdout", io.StringIO()):
+            P.setup(mock.Mock(variants="Baseline,Candidate", project="p", unity_version="6000.0.85f2"))
+        self.assertEqual(len(calls), 1)
+        args, kwargs = calls[0]
+        self.assertEqual((len(args), kwargs), (4, {}))
+        self.assertEqual([v for v, _ in args[3]], ["Baseline", "Candidate"])
 
 
 def rg_repo():

@@ -83,9 +83,27 @@ namespace NOPE.HeadToHead.Tests
                 Is.EqualTo(cfe::NOPE.HeadToHead.Probes.Run()));
         }
 
+        [Test]
+        public void A_probe_whose_pipeline_never_resumes_throws_after_the_deadline()
+        {
+            // #210 review (M22): a pipeline that never resumes must not keep a player's frames running for ever; the
+            // player then writes no probe file and players-run records the probe as failed.
+            var never = new TaskCompletionSource<int>();
+            var specs = new List<nope::NOPE.HeadToHead.ProbeSpec>
+            {
+                new nope::NOPE.HeadToHead.ProbeSpec("hand.never", "nothing", "a pipeline that never resumes", _ => never.Task),
+            };
+            var clock = Stopwatch.StartNew();
+            var e = Assert.Throws<InvalidOperationException>(() =>
+                Frames(lines => nope::NOPE.HeadToHead.Affinity.OnMainThread(specs, lines), TimeSpan.FromSeconds(60)));
+            Assert.That(e.InnerException, Is.TypeOf<TimeoutException>());
+            Assert.That(e.InnerException.Message, Does.StartWith("the probe hand.never did not complete within 10000 ms"));
+            Assert.That(clock.ElapsedMilliseconds, Is.GreaterThanOrEqualTo(nope::NOPE.HeadToHead.Affinity.DeadlineMs));
+        }
+
         /// <summary>Runs <paramref name="start"/>'s enumerator on a thread of its own, one step per frame; between frames
         /// the thread runs what was posted to its SynchronizationContext, as a player loop runs Unity's.</summary>
-        private static string[] Frames(Func<List<string>, IEnumerator> start)
+        private static string[] Frames(Func<List<string>, IEnumerator> start, TimeSpan? limit = null)
         {
             var lines = new List<string>();
             Exception failure = null;
@@ -104,7 +122,7 @@ namespace NOPE.HeadToHead.Tests
                 }
             });
             thread.Start();
-            Assert.That(thread.Join(TimeSpan.FromMinutes(5)), Is.True, "the probes did not end");
+            Assert.That(thread.Join(limit ?? TimeSpan.FromMinutes(5)), Is.True, "the probes did not end");
             if (failure != null) throw new InvalidOperationException("the probes failed", failure);
             return lines.ToArray();
         }
