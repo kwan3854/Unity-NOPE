@@ -190,19 +190,24 @@ CFE 3.7.0 has 27 families of extension methods on `Maybe<T>`, counting the ones 
 
 CFE 3.7.0 has overloads that take a context argument after the function (`TContext`), so that the function captures
 nothing, on six families: `Map`, `MapError` and `MapIf` on the result types, and `Bind`, `Map` and `Match` on
-`Maybe`. NOPE's state-passing overloads are #81. Until they ship, write the capturing lambda; it allocates its closure
-and delegate on every call.
+`Maybe`. NOPE 1.7.0 has the same overloads with the state first, before the functions (#81). Move the context to the
+front and make the lambda `static`: the compiler then rejects a lambda that still captures, and the call allocates
+nothing. Passing a method group in its place allocates a delegate on every call at C# 9, the version Unity compiles
+with, so wrap it: `static (x, c) => func(x, c)`. The functions are synchronous: a function that returns a task does not
+compile with a state (CS0619 for `Map`, `MapError`, `Match` and `ToResultWith`, whose asynchronous shapes are reserved
+for #105); capture the state in the lambda of the asynchronous overload instead.
+Each row runs both libraries side by side in the test it names.
 
 <!-- state-overloads:begin -->
 | CFE | Status | NOPE | Notes |
 |---|---|---|---|
-| <a id="s-result-map"></a>`result.Map(func, context)` | not yet (#81) | | Until then: `result.Map(x => func(x, context))` |
-| <a id="s-result-maperror"></a>`result.MapError(func, context)` | not yet (#81) | | Until then: `result.MapError(e => func(e, context))` |
+| <a id="s-result-map"></a>`result.Map(func, context)` | same name | `result.Map(context, static (x, c) => func(x, c))` | The state comes first. `StatePassingRowTests.ResultMap` |
+| <a id="s-result-maperror"></a>`result.MapError(func, context)` | same name | `result.MapError(context, static (e, c) => func(e, c))` | The state comes first. `StatePassingRowTests.ResultMapError` |
 | <a id="s-result-mapif"></a>`result.MapIf(condition, func, context)` | skipped (conditional variant) | | `MapIf` is skipped: [Operators on the result types](#operators-on-the-result-types) |
-| <a id="s-maybe-bind"></a>`maybe.Bind(func, context)` | not yet (#81) | | Until then: `maybe.Bind(x => func(x, context))` |
-| <a id="s-maybe-map"></a>`maybe.Map(func, context)` | not yet (#81) | | Until then: `maybe.Map(x => func(x, context))` |
-| <a id="s-maybe-match"></a>`maybe.Match(onValue, onNone, context)` | not yet (#81) | | Until then: `maybe.Match(x => onValue(x, context), () => onNone(context))` |
-| <a id="s-maybe-toresult-factory"></a>`maybe.ToResult(() => error)` | not yet (#81) | | An error factory for `ToResult`. Until then, the eager `maybe.ToResult(error)`, or `maybe.HasValue ? Result<T, E>.Success(maybe.Value) : Result<T, E>.Failure(factory())` |
+| <a id="s-maybe-bind"></a>`maybe.Bind(func, context)` | same name | `maybe.Bind(context, static (x, c) => func(x, c))` | The state comes first. `StatePassingRowTests.MaybeBind` |
+| <a id="s-maybe-map"></a>`maybe.Map(func, context)` | same name | `maybe.Map(context, static (x, c) => func(x, c))` | The state comes first. `StatePassingRowTests.MaybeMap` |
+| <a id="s-maybe-match"></a>`maybe.Match(onValue, onNone, context)` | same name | `maybe.Match(context, static (x, c) => onValue(x, c), static c => onNone(c))` | The state comes first, then the two functions in CFE's order. `StatePassingRowTests.MaybeMatch` |
+| <a id="s-maybe-toresult-factory"></a>`maybe.ToResult(() => error)` | renamed to | `maybe.ToResultWith(context, static c => makeError(c))` | The factory runs only for `None`. For a factory you already hold: `maybe.ToResultWith(factory, static f => f())`. `ToResult` has no factory overload: it would compete with `ToResult(error)` when the error type is itself a delegate. `StatePassingRowTests.MaybeToResultFactory` |
 <!-- state-overloads:end -->
 
 ## Behaviour differences
@@ -277,7 +282,10 @@ names, with a locked restore) and NOPE's sources:
   each annotation against this guide. `MigratedScenarioChecksumTests` runs the CFE original and the migrated NOPE code on
   the experiment's inputs and requires the same checksums.
 - **The state-passing rows follow NOPE.** `StatePassingBlockTests` fails when NOPE has state-passing overloads and the
-  rows above still say "not yet", and the other way around.
+  rows above still say "not yet", and the other way around. Each filled row names its own test of
+  `StatePassingRowTests`, whose code is the row's code as printed here: CFE's call and NOPE's call compile in the test,
+  and run on a value and on a failure or `None` with the same outcome. `EveryFilledRow_IsTheCodeOfItsOwnTest` checks
+  that each call of the row is in the test named after the row.
 - **The sample converts both ways.** `InteropRoundTripTests` runs every conversion of the sample, and
   `PackageBoundaryTests` checks that `package.json` has no dependency and that no assembly definition of the package
   outside `Samples~` mentions CFE.

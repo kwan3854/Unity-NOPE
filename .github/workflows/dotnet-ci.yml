@@ -163,8 +163,9 @@ jobs:
         # TestKit and Suite as they are, Suite/UnitySmoke with UNITY_5_3_OR_NEWER, Assets/Tests/BothDefines; against
         # src/NOPE.Runtime.BothDefines. Every call site that compiles also pins the overload it binds to (#159).
         run: dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release
-      - name: The ambiguous call sites fail with CS0121, and nothing else does
-        # NOPE_AMBIGUITY_PROBE compiles the calls marked "// expect CS0121": the build must fail (its exit code, not
+      - name: The ambiguous call sites fail with CS0121, the reserved ones with CS0619, and nothing else does
+        # NOPE_AMBIGUITY_PROBE compiles the calls marked "// expect CS0121" and "// expect CS0619" (#81: a task-returning
+        # callback with a state binds an overload reserved for #105): the build must fail (its exit code, not
         # the log's wording, says so) with exactly those errors. English output and no terminal logger keep the log
         # in the plain one-error-per-line form the checker reads; the log is printed when the check fails.
         env:
@@ -188,7 +189,7 @@ jobs:
         run: |
           dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release \
             "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE%3BNOPE_SYNC_FAST_PATH"
-      - name: With the fast path too, the ambiguous call sites fail with CS0121, and nothing else does
+      - name: With the fast path too, the ambiguous call sites fail with CS0121, the reserved ones with CS0619, and nothing else does
         # The same check as above, against the fast-path entries.
         env:
           DOTNET_CLI_UI_LANGUAGE: en
