@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "kind": "code-size budget",
+  "about": "What NOPE adds to an IL2CPP player over base (the same player without a library), in bytes of GameAssembly's loaded sections and of its code, at Managed Stripping Level Minimal and High: nope holds NOPE as a game installs it with the UniTask backend, both adds NOPE_AWAITABLE. The gate (dotnet/benchmarks/HeadToHead/tools/headtohead.py sizes-gate, run by .github/workflows/code-size.yml) fails when a delta is more than threshold_percent above its reference, or its reference more than stale_percent above it. Written by sizes-gate --write from one run's files; raising a reference or a percentage, or removing one, needs the label ratchet-loosening (check_ratchet.py).",
+  "threshold_percent": 10,
+  "stale_percent": 2,
+  "measured": {
+    "run": "https://github.com/kwan3854/Unity-NOPE/actions/runs/48872121778/attempts/2",
+    "commit": "be19762c301e69aa7dd968c302718bce5d72a124",
+    "unity_version": "6000.0.85f2",
+    "target": "StandaloneLinux64",
+    "format": "ELF64",
+    "unity_packages": {
+      "com.cysharp.unitask": "2.5.11",
+      "com.unity.modules.jsonserialize": "1.0.0",
+      "com.unity.modules.unitywebrequest": "1.0.0",
+      "com.unity.toolchain.linux-x86_64": "2.0.11"
+    },
+    "defines": {
+      "base": [
+        "NOPE_UNITASK"
+      ],
+      "nope": [
+        "NOPE_UNITASK"
+      ],
+      "both": [
+        "NOPE_UNITASK",
+        "NOPE_AWAITABLE"
+      ]
+    }
+  },
+  "deltas": {
+    "nope over base": {
+      "minimal": {
+        "sections": 3770360,
+        "code": 1830960
+      },
+      "high": {
+        "sections": 542088,
+        "code": 279776
+      }
+    },
+    "both over base": {
+      "minimal": {
+        "sections": 5310860,
+        "code": 2351312
+      },
+      "high": {
+        "sections": 542088,
+        "code": 279776
+      }
+    }
+  }
+}

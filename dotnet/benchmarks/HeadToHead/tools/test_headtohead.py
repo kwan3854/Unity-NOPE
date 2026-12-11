@@ -3242,8 +3242,22 @@ class SizeTests(unittest.TestCase):
                      "dotnet/NOPE.sln", "PackagesX/y", "dotnet/global.json.bak"):
             self.assertFalse(H.gate_input(path), path)
         for p in H.GATE_INPUTS:
-            if p != "docs/testing/code-size-budget.json":  # recorded from this pull request's own run (#83)
-                self.assertTrue(os.path.exists(os.path.join(H.REPO, p)), p)
+            self.assertTrue(os.path.exists(os.path.join(H.REPO, p)), p)
+
+    def test_the_repositorys_budget_is_read_by_the_gate_and_measured_where_the_workflow_builds(self):
+        # #83: docs/testing/code-size-budget.json was written by sizes-gate --write from a run of CI, with the Editor of
+        # .github/workflows/code-size.yml and the defines and modules of the size configurations.
+        b = H.read_budget()
+        with open(os.path.join(H.REPO, ".github", "workflows", "code-size.yml"), encoding="utf-8") as fh:
+            unity = re.findall(r"^  UNITY_VERSION: (\S+)$", fh.read(), re.MULTILINE)
+        self.assertEqual([b["measured"]["unity_version"]], unity)
+        self.assertEqual((b["measured"]["target"], b["measured"]["format"]), ("StandaloneLinux64", "ELF64"))
+        self.assertEqual(b["measured"]["defines"], {c: list(H.SIZE_CONFIGS[c]["defines"]) for c in H.GATE_CONFIGS})
+        self.assertTrue(set(H.SIZE_MODULES) <= set(b["measured"]["unity_packages"]), b["measured"]["unity_packages"])
+        self.assertRegex(b["measured"]["run"], r"^https://github\.com/kwan3854/Unity-NOPE/actions/runs/\d+(/attempts/\d+)?$")
+        self.assertEqual(b["about"], H.GATE_ABOUT)
+        self.assertLessEqual(b["threshold_percent"], H.GATE_THRESHOLD_PERCENT)
+        self.assertLessEqual(b["stale_percent"], H.GATE_STALE_PERCENT)
 
     def test_gate_changes_compares_a_pull_requests_own_changes_or_a_pushs(self):
         repo = os.path.join(self.tmp, "repo")
