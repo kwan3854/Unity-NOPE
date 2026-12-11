@@ -386,15 +386,18 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py local --clean   # every loc
     the page says that the list is the operator's.
   - **A run is not publishable** when:
     - the tree had uncommitted changes;
-    - it has no record of when it started and ended and of the load;
+    - it has no record of when it started and ended and of the load, or a time that is not one, or an end before
+      its start;
     - the 1-minute load average went above 4.0 at any sample while it lasted.
 
-    Such a run is listed with its problem. It is never averaged with the others.
+    Such a run is listed with its problem. It is never averaged with the others. `publish` and `page --check` check
+    the two published runs' tables for these again, whatever problems the tables list.
   - **The pair.** Run 1 is the first run without problems, in the order the runs started. Run 2 is the first later
     run without problems that ran the same build (the same SHA-256 of both players' DLLs) and started at least an
     hour after run 1 ended. `local` reuses the commit's build, so a second run measures the first one's build.
   - **Everything else is CI's rule:** one CPU model, one experiment (the Unity runtime, the frame size, CFE, the
-    Unity packages, the rows left out), and a ratio published only when run 2 reproduces it.
+    Unity packages, the rows left out, the build target, and a workstation's runs or CI's), and a ratio published
+    only when run 2 reproduces it.
   - **On the page**, the series is marked "workstation". Each run is named by the UTC time it started, with its end
     and its highest load average. An alpha or beta Unity version says so: "Unity 7000.0.0a23 (alpha)".
 
@@ -544,6 +547,7 @@ Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size pla
    reason: the tie-breaker skips it, and the page quotes none of its comparisons. It copies the two runs' tables to
    `docs/benchmarks/head-to-head/`, writes `coreclr-<fw>-runs.json` (every run given: its id, date, CPU model,
    commit, role, problems, and for the runs not used their comparisons), and regenerates the page and `samples.csv`.
+   It writes nothing unless it can write all of these.
 4. For each player configuration (#86 phase 3): the same, with `-f players=true` on the dispatches of step 1 and the
    tables of step 2's `head-to-head-player-<config>-attempt<N>` artifacts: `headtohead.py publish
    RUN1/tables-player-<config>.json RUN2/tables-player-<config>.json --also <every other run's>`. A player job draws
@@ -568,7 +572,7 @@ Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size pla
    `sizes-runs.json` (every size run given, with a digest of its numbers).
 6. Commit. `test_headtohead.py` checks that the committed page is what the committed tables give
    (`headtohead.py page --check`, which applies the refusals of steps 3 to 5 to the committed tables and run lists as
-   well). The list of runs is what `publish` was given; GitHub's list of the workflow's runs on the commit audits
+   well, and checks that what a list says of runs 1 and 2 is what their tables say). The list of runs is what `publish` was given; GitHub's list of the workflow's runs on the commit audits
    it. A dispatch with `coreclr=false` (the players only) is on GitHub's list but is not a CoreCLR run: it has no
    `tables-coreclr-<fw>.json`, and is neither given to `publish` for a framework nor missing from its list; likewise
    a dispatch without `players` for a player series and without `sizes` for the sizes.

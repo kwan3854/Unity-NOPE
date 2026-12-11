@@ -1168,6 +1168,17 @@ def utc_seconds(stamp):
     return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
 
 
+def utc_stamp(stamp):
+    """utc_seconds of a time players-run recorded, or None when stamp is not one: not text of that form, or a date or
+    time that does not exist ("2026-99-99T99:99:99Z"), which reads as no record rather than a crash (#219 review, B2)."""
+    if not (is_text(stamp) and re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", stamp)):
+        return None
+    try:
+        return utc_seconds(stamp)
+    except ValueError:
+        return None
+
+
 def data_name(name):
     """The prefix of a series' files in docs/benchmarks/head-to-head: coreclr-<framework>, or the player series."""
     return name if name.startswith("player-") else "coreclr-" + name
@@ -1183,7 +1194,10 @@ PLAYER_SAME = (("Unity runtime", lambda t: {k: v for k, v in t["environment"]["r
                ("operations per frame", lambda t: t["environment"]["frame_slice_ops"]),
                ("CFE", lambda t: {k: t["environment"]["cfe"].get(k) for k in ("version", "asset", "dll_sha256")}),
                ("Unity packages", lambda t: t["environment"]["unity_packages"]),
-               ("rows left out", lambda t: [t["environment"].get("left_out"), t["environment"].get("not_built")]))
+               ("rows left out", lambda t: [t["environment"].get("left_out"), t["environment"].get("not_built")]),
+               # #219 review (N5): the series' name holds both, but a name is text: compare them as such.
+               ("build target", lambda t: t["environment"].get("target")),
+               ("kind of run", lambda t: "workstation" if workstation(t) else "CI"))
 
 
 def experiment_differences(a, b):
@@ -1379,8 +1393,8 @@ def check_publishable(a, b, cfg):
         raise GateError("the reproduction must be another run than the publication, not another attempt of it")
     if run_order(run_id(a)) > run_order(run_id(b)):
         # The page shows run 1's numbers: the earlier run, so that nobody picks the one that looks better.
-        raise GateError("run 1 must be the earlier run, dispatched before run 2 (run {} came after run {})".format(
-            run_id(a), run_id(b)))
+        raise GateError("run 1 must be the earlier run, {} before run 2 (run {} came after run {})".format(
+            "started" if workstation(a) else "dispatched", run_id(a), run_id(b)))
     same_experiment(a, b)
     cpus = [t["environment"]["machine"]["cpu"] for t in (a, b)]
     if cpus[0] != cpus[1]:
@@ -1402,11 +1416,11 @@ def workstation_pair_problem(r1, r2):
                 "again (headtohead.py local reuses it for the commit)".format(
                     r1["run_id"], r2["run_id"], (r1.get("build_sha256") or "?")[:12],
                     (r2.get("build_sha256") or "?")[:12]))
-    stamps = (r1.get("finished"), r2.get("started"))
-    if not all(is_text(s) and re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", s) for s in stamps):
+    end1, start2 = utc_stamp(r1.get("finished")), utc_stamp(r2.get("started"))
+    if end1 is None or start2 is None:
         return "workstation runs {} and {} do not both say when they ran (run 1's end, run 2's start)".format(
             r1["run_id"], r2["run_id"])
-    gap = utc_seconds(r2["started"]) - utc_seconds(r1["finished"])
+    gap = start2 - end1
     if gap < WORKSTATION_GAP_S:
         return ("workstation run {} started {} min after run {} ended: a workstation's reproduction starts at least "
                 "{} min after run 1 ended".format(r2["run_id"], gap // 60, r1["run_id"], WORKSTATION_GAP_S // 60))
@@ -1434,6 +1448,10 @@ def player_unpublishable(t):
     if frames != PLAYER_FRAMES:
         out.append("a player run at {} operations per frame is not published: the page publishes the runs at {} "
                    "(players-frames compares the others)".format(frames, PLAYER_FRAMES))
+    if workstation(t):
+        # analyse_player lists these as the run's problems; tables edited since, or written before it did, are checked
+        # here again, by publish and by page --check (#219 review, B1).
+        out += workstation_problems(t["environment"])
     return out
 
 
@@ -1466,10 +1484,10 @@ def run_record(tables, role, run1=None):
            "role": role, "problems": list(tables.get("problems") or [])}
     if workstation(tables):
         # What the workstation's rules read (#86 phase 3b): when it ran, the highest load it saw, and its build.
-        samples = (e.get("load") or {}).get("samples") or []
+        samples = load_samples(e)
         # A run with problems keeps players-run's environment: its build is digested from the DLLs it recorded.
         rec.update(started=e.get("started"), finished=e.get("finished"),
-                   load_peak=max((x[1] for x in samples), default=None),
+                   load_peak=max(x[1] for x in samples) if samples else None,
                    build_sha256=e.get("build_sha256") or (build_digest(e["managed"]) if e.get("managed") else None))
     if not rec["problems"]:
         rec["problems"] = player_unpublishable(tables)
@@ -1539,6 +1557,14 @@ def check_selection(a, b, record):
     if (named[RUN1], named[RUN2]) != (run_id(a), run_id(b)):
         raise GateError("the list of runs of {} names runs {} and {}, the tables {} and {}".format(
             name, named[RUN1], named[RUN2], run_id(a), run_id(b)))
+    for t, role in ((a, RUN1), (b, RUN2)):
+        # What the list says of the two runs is what their tables say: the header quotes it (#219 review, N1).
+        listed, want = next(r for r in runs if r["role"] == role), run_record(t, role)
+        differ = sorted(k for k in set(listed) | set(want) if listed.get(k) != want.get(k))
+        if differ:
+            raise GateError("the list of runs of {} says of run {} other than its tables: {}".format(
+                name, run_id(t), ", ".join("{} {} (tables: {})".format(k, json.dumps(listed.get(k)),
+                                                                        json.dumps(want.get(k))) for k in differ)))
     on_workstation = workstation(a)
     event = WORKSTATION_EVENT if on_workstation else "workflow_dispatch"
     for r in runs:
@@ -2020,9 +2046,14 @@ def run_list(pair, record):
     def link(r):
         if r["event"] == WORKSTATION_EVENT:
             # #86 phase 3b: a workstation's run has no page to link; when it ran and the load it saw stand in.
+            # A run with problems may lack any of them (#219 review, B4); one that ran over midnight (UTC) names both
+            # dates (N4).
+            if not (utc_stamp(r.get("started")) is not None and utc_stamp(r.get("finished")) is not None
+                    and is_number(r.get("load_peak"))):
+                return "workstation run {}".format(r["run_id"])
+            start, end = (r[k].replace("T", " ")[:-1] for k in ("started", "finished"))
             return "workstation run {} ({} to {} UTC, load average at most {:.2f})".format(
-                r["run_id"], r["started"].replace("T", " ")[:-1], r["finished"][11:-1], r["load_peak"]) \
-                if r.get("load_peak") is not None else "workstation run {}".format(r["run_id"])
+                r["run_id"], start, end[11:] if end[:10] == start[:10] else end, r["load_peak"])
         g = pair[0]["environment"].get("github") or {}
         return "[run {}]({}/{}/actions/runs/{})".format(r["run_id"], g.get("server_url"), g.get("repository"),
                                                        r["run_id"])
@@ -2210,10 +2241,8 @@ def read_not_measured(path=NOT_MEASURED):
         return fh.read()
 
 
-def page(args, data_dir=DATA, page_path=PAGE):
-    cfg = load_catalogue()
-    runs = data_runs(data_dir)
-    records = data_records(runs, data_dir)
+def page_files(cfg, runs, records, data_dir=DATA, page_path=PAGE):
+    """{path: text} of the page and samples.csv for the given runs and lists, each checked as publish checks it."""
     for name, (a, b) in runs.items():
         check_publishable(a, b, cfg)
         check_selection(a, b, records[name])
@@ -2221,8 +2250,22 @@ def page(args, data_dir=DATA, page_path=PAGE):
     if sizes:
         check_sizes_publishable(sizes[0], sizes[1], cfg)
         check_sizes_selection(*sizes)
-    want = {page_path: page_text(runs, cfg, read_not_measured(), records, sizes),
+    return {page_path: page_text(runs, cfg, read_not_measured(), records, sizes),
             os.path.join(data_dir, SAMPLES_CSV): samples_csv(runs)}
+
+
+def write_files(want):
+    for path, text in want.items():
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        print("wrote " + os.path.relpath(path, REPO))
+
+
+def page(args, data_dir=DATA, page_path=PAGE):
+    cfg = load_catalogue()
+    runs = data_runs(data_dir)
+    want = page_files(cfg, runs, data_records(runs, data_dir), data_dir, page_path)
     if args.check:
         stale = []
         for path, text in want.items():
@@ -2238,26 +2281,32 @@ def page(args, data_dir=DATA, page_path=PAGE):
                 ", ".join(stale)))
         print("the page and samples.csv match the committed tables")
         return 0
-    for path, text in want.items():
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
-        print("wrote " + os.path.relpath(path, REPO))
+    write_files(want)
     return 0
 
 
 def publish(args, data_dir=DATA, page_path=PAGE):
+    """Writes the two runs, their list, the page and samples.csv: only once all of them are made, so that a run the
+    page refuses leaves no file behind (#219 review, B4)."""
     cfg = load_catalogue()
     a, b = timed_pair(args.run1, args.run2)
     check_publishable(a, b, cfg)
     record = runs_record(a, b, [require_timed(load(path), path) for path in getattr(args, "also", None) or []])
     check_selection(a, b, record)
-    os.makedirs(data_dir, exist_ok=True)
-    for name, data in (("run1", a), ("run2", b), ("runs", record)):
-        with open(os.path.join(data_dir, "{}-{}.json".format(data_name(series(a)), name)), "w", encoding="utf-8",
-                  newline="\n") as fh:
-            dump(data, fh)
-    return page(argparse.Namespace(check=False), data_dir, page_path)
+    name = series(a)
+    runs = data_runs(data_dir)
+    records = data_records(runs, data_dir)
+    runs[name], records[name] = (a, b), record
+    order = [n for n in FRAMEWORKS if n in runs] + sorted(n for n in runs if n.startswith("player-"))
+    runs = {n: runs[n] for n in order}
+    want = {}
+    for part, data in (("run1", a), ("run2", b), ("runs", record)):
+        buf = io.StringIO()
+        dump(data, buf)
+        want[os.path.join(data_dir, "{}-{}.json".format(data_name(name), part))] = buf.getvalue()
+    want.update(page_files(cfg, runs, records, data_dir, page_path))
+    write_files(want)
+    return 0
 
 
 # ---------------------------------------------------------------------------------------------------- CFE's pin
@@ -3139,6 +3188,16 @@ def build_digest(managed):
     return hashlib.sha256(json.dumps(managed, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def load_samples(env):
+    """The machine's load as players-run recorded it ([[seconds into the run, 1-minute load average], ...]), or None
+    when there is none or a sample is not a pair of finite numbers (#219 review, B4, N3)."""
+    samples = env["load"].get("samples") if isinstance(env.get("load"), dict) else None
+    if not (isinstance(samples, list) and samples
+            and all(isinstance(x, list) and len(x) == 2 and all(is_number(v) for v in x) for x in samples)):
+        return None
+    return samples
+
+
 def workstation_problems(env):
     """Why a workstation's player run (#86 phase 3b) is not publishable on its own: it measured a tree with changes,
     has no record of when it ran and of the machine's load, or the 1-minute load average went above LOCAL_LOAD_LIMIT
@@ -3146,16 +3205,17 @@ def workstation_problems(env):
     out = []
     if env.get("changes") is not False:
         out.append("the tree had uncommitted changes (or did not say): a workstation run measures a commit")
-    load = env.get("load") if isinstance(env.get("load"), dict) else {}
-    samples = load.get("samples")
-    stamps = [env.get(k) for k in ("started", "finished")]
-    if not (all(is_text(s) and re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", s) for s in stamps)
-            and isinstance(samples, list) and samples
-            and all(isinstance(x, list) and len(x) == 2 and all(isinstance(v, (int, float)) for v in x)
-                    for x in samples)):
+    samples = load_samples(env)
+    started, finished = (utc_stamp(env.get(k)) for k in ("started", "finished"))
+    if started is None or finished is None or samples is None:
         out.append("no record of when the run started and ended and of the machine's load average meanwhile "
                    "(players-run records them from #86 phase 3b): a workstation run is published only with it")
         return out
+    if finished < started:
+        # A clock that stepped back, or an edited time: the hour between two runs would be measured from it (#219
+        # review, B2).
+        out.append("the run ended ({}) before it started ({}): a workstation run is published only with the times it "
+                   "ran".format(env["finished"], env["started"]))
     peak = max(x[1] for x in samples)
     if peak > LOCAL_LOAD_LIMIT:
         out.append("the machine's 1-minute load average reached {:.2f} while the run lasted, above {}: a disturbed "
@@ -3289,7 +3349,8 @@ def player_markdown(tables, heading="##", rep=None, record=None):
             heading, tables["config"], "\n".join("- " + p for p in tables["problems"]))
     rt = e["runtime"]
     if rep is None:
-        lines = ["{} Unity {} {} player ({})".format(heading, rt["unity_version"], player_backend(rt), tables["config"]),
+        lines = ["{} {} {} player ({})".format(heading, unity_label(rt["unity_version"]), player_backend(rt),
+                                               tables["config"]),
                  "", PLAYER_ONE_RUN, ""]
     else:
         lines = ["{} {} {} player ({}), {}".format(heading, unity_label(rt["unity_version"]), player_backend(rt),

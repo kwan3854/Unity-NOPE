@@ -3907,8 +3907,14 @@ class WorkstationPublishTests(unittest.TestCase):
         self.pub.setUp()
         self.addCleanup(self.pub.doCleanups)
 
-    def run_at(self, start, minutes=14, peak=2.0, changes=False, other_build=False, cpu="AMD EPYC 7763"):
-        """The tables of a workstation run that started at start (UTC, "HH:MM" on 2026-12-12) and lasted minutes."""
+    NO_RECORD = ("no record of when the run started and ended and of the machine's load average meanwhile "
+                 "(players-run records them from #86 phase 3b): a workstation run is published only with it")
+    CHANGES = "the tree had uncommitted changes (or did not say): a workstation run measures a commit"
+
+    def run_at(self, start, minutes=14, peak=2.0, changes=False, other_build=False, cpu="AMD EPYC 7763", env=None,
+               edit=None):
+        """The tables of a workstation run that started at start (UTC, "HH:MM" on 2026-12-12) and lasted minutes; env
+        changes players-run's record after that, edit the tables."""
         h, m = map(int, start.split(":"))
         end = h * 60 + m + minutes
 
@@ -3920,7 +3926,21 @@ class WorkstationPublishTests(unittest.TestCase):
             if other_build:
                 dll = next(iter(run.env["managed"]["cfe"]))
                 run.env["managed"]["cfe"][dll] = "2" * 64
-        return self.pub.player(start.replace(":", ""), cpu=cpu, tweak=tweak)
+            run.env.update(env or {})
+        return self.pub.player(start.replace(":", ""), cpu=cpu, tweak=tweak, edit=edit)
+
+    def tamper(self, path, fn):
+        """A copy of the tables at path changed by fn, as if edited after analyse_player wrote them."""
+        t = read(path)
+        fn(t)
+        self.tampered = getattr(self, "tampered", 0) + 1
+        out = os.path.join(self.pub.tmp, "tampered-{}.json".format(self.tampered))
+        with open(out, "w", encoding="utf-8") as fh:
+            json.dump(t, fh)
+        return out
+
+    def check_page(self):
+        return quiet(H.page, argparse.Namespace(check=True), self.pub.data, self.pub.page)
 
     def publish(self, run1, run2, also=()):
         return self.pub.publish(run1, run2, also)
@@ -3970,6 +3990,16 @@ class WorkstationPublishTests(unittest.TestCase):
                                                il2cpp_compiler_configuration=None, il2cpp_code_generation=None,
                                                managed_stripping="Disabled")
             t["environment"]["cfe"]["asset"] = "net8.0"
+            # As Unity 7's CoreCLR player writes its GC-off rows: the mode never applied, so no calibration read true
+            # (#219 review, N2).
+            for role, gc in t["gc_off"].items():
+                gc["calibrated"] = False
+                for c in gc["calibration"]:
+                    c["b_op"] = None
+            for f in t["families"]:
+                for r in f["rows"]:
+                    for m in (r.get("gc_off") or {}).values():
+                        m.update(mode=False, b_op=None)
         first, again = self.run_at("01:00"), self.run_at("02:20")
         for path in (first, again):
             t = read(path)
@@ -3985,8 +4015,13 @@ class WorkstationPublishTests(unittest.TestCase):
                      "; Unity players: Unity 7000.0.0a23 (alpha) CoreCLR player, Linux x64, workstation. ",
                      "Unity 7's CoreCLR player cannot turn automatic collection off (setting `GarbageCollector.GCMode` "
                      "throws), so its \"Heap B/op, GC off\" column is withheld.",
-                     "in the Unity players its net8.0 asset"):
+                     "in the Unity players its net8.0 asset",
+                     "- nope: gc_off.none not valid B/op (known: 0)", "**not calibrated: withheld**",
+                     "| withheld (calibration) |"):
             self.assertIn(want, text)
+        # The job summary names the alpha as the page does (N4).
+        self.assertTrue(H.player_markdown(read(first)).startswith(
+            "## Unity 7000.0.0a23 (alpha) CoreCLR player (unity7-coreclr)\n"))
         # No player loads the netstandard2.0 asset, and Unity 7 is measured: the scope says neither is missing.
         self.assertNotIn("is a later phase of #86", text)
         self.assertNotIn("CFE's ValueTask rows in the players", text)
@@ -3999,7 +4034,7 @@ class WorkstationPublishTests(unittest.TestCase):
                 (first, soon, [again], "workstation run 20261212T013000Z started 16 min after run 20261212T010000Z "
                                        "ended: a workstation's reproduction starts at least 60 min after run 1 ended"),
                 (first, rebuilt, [], "workstation runs 20261212T010000Z and 20261212T023000Z measured two builds"),
-                (again, first, [], "run 1 must be the earlier run"),
+                (again, first, [], "run 1 must be the earlier run, started before run 2"),
                 (first, first, [], "another run than the publication"),
                 # The rule picks the pair, not the operator: the first run without problems and its first reproduction.
                 (again, later, [first, soon], "of the runs the workstation made of the commit, the rule picks runs "
@@ -4018,6 +4053,11 @@ class WorkstationPublishTests(unittest.TestCase):
         record["runs"][1]["event"] = "workflow_dispatch"
         with self.assertRaisesRegex(H.GateError, "run 20261212T013000Z \\(workflow_dispatch, commit aaaaaaaaaaaa\\) is "
                                                  "not a run the workstation made of the published commit"):
+            H.check_selection(read(first), read(again), record)
+        record = H.runs_record(read(first), read(again), [read(soon)])
+        record["runs"][1]["commit"] = "b" * 40
+        with self.assertRaisesRegex(H.GateError, "run 20261212T013000Z \\(local, commit bbbbbbbbbbbb\\) is not a run the "
+                                                 "workstation made of the published commit"):
             H.check_selection(read(first), read(again), record)
         # A committed list whose run 1 does not say when it ended pairs nothing (page --check reads the lists).
         r1, r2 = H.run_record(read(first), H.RUN1), H.run_record(read(again), H.RUN2)
@@ -4052,6 +4092,204 @@ class WorkstationPublishTests(unittest.TestCase):
         self.assertIsNone(H.run_id(t))
         # A CI run is judged by CI's rules: none of these apply to it.
         self.assertEqual(read(self.pub.player("1", tweak=lambda run: run.env.update(changes=True)))["problems"], [])
+
+    def test_publish_and_page_check_apply_a_workstation_runs_rules_to_its_tables_again(self):
+        # #219 review, B1: tables whose problems are [] all the same (edited, or written before analyse_player listed
+        # these) are refused by publish, and by page --check once committed.
+        first, again = self.run_at("01:00"), self.run_at("02:20")
+
+        def env(**kw):
+            return lambda t: t["environment"].update(kw)
+
+        def drop(key):
+            return lambda t: t["environment"].pop(key)
+        cases = ((env(changes=True), self.CHANGES), (drop("changes"), self.CHANGES),
+                 (env(load={"interval_s": 10, "samples": [[0, 25.0], [840, 1.0]]}),
+                  "the machine's 1-minute load average reached 25.00 while the run lasted, above 4.0"),
+                 (drop("load"), self.NO_RECORD), (env(finished=None), self.NO_RECORD),
+                 (env(started="0000"), self.NO_RECORD),
+                 (env(finished="2026-12-12T00:59:00Z"), "the run ended (2026-12-12T00:59:00Z) before it started "
+                                                         "(2026-12-12T"))
+        self.pub.coreclr()
+        for fn, why in cases:
+            with self.subTest(why=why):
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    self.publish(self.tamper(first, fn), again)
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    self.publish(first, self.tamper(again, fn))
+        self.publish(first, again)
+        run1 = os.path.join(self.pub.data, self.SERIES + "-run1.json")
+        clean = read(run1)
+        for fn, why in cases:
+            with self.subTest(why="page --check: " + why):
+                t = copy.deepcopy(clean)
+                fn(t)
+                with open(run1, "w", encoding="utf-8") as fh:
+                    json.dump(t, fh)
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    self.check_page()
+        with open(run1, "w", encoding="utf-8") as fh:
+            json.dump(clean, fh)
+        self.assertEqual(self.check_page(), 0)
+
+    def test_a_workstation_runs_times_are_read_as_times(self):
+        # #219 review, B2: a run that ended before it started cannot open the hour before run 2 early.
+        back = self.run_at("02:00", env={"finished": "2026-12-12T01:00:00Z"})
+        self.assertEqual(read(back)["problems"], ["the run ended (2026-12-12T01:00:00Z) before it started "
+                                                  "(2026-12-12T02:00:00Z): a workstation run is published only with "
+                                                  "the times it ran"])
+        soon = self.run_at("02:01")
+        self.pub.coreclr()
+        with self.assertRaisesRegex(H.GateError, "a run with problems is not published: the run ended"):
+            self.publish(back, soon)
+        # A date that does not exist is no record of the time, not a crash.
+        self.assertIsNone(H.utc_stamp("2026-99-99T99:99:99Z"))
+        self.assertIsNone(H.utc_stamp("2026-12-12 01:00:00"))
+        self.assertEqual(H.utc_stamp("2026-12-12T01:00:00Z") - H.utc_stamp("2026-12-11T23:00:00Z"), 7200)
+        self.assertEqual(read(self.run_at("01:00", env={"finished": "2026-99-99T99:99:99Z"}))["problems"],
+                         [self.NO_RECORD])
+        r1, r2 = (H.run_record(read(self.run_at(t)), role) for t, role in (("01:00", H.RUN1), ("02:20", H.RUN2)))
+        for a, b in ((r1, dict(r2, started="2026-99-99T99:99:99Z")), (dict(r1, finished="2026-13-01T00:00:00Z"), r2)):
+            self.assertEqual(H.workstation_pair_problem(a, b), "workstation runs 20261212T010000Z and 20261212T022000Z "
+                                                               "do not both say when they ran (run 1's end, run 2's "
+                                                               "start)")
+
+    def test_a_workstation_run_whose_probes_failed_is_listed_with_the_reason(self):
+        # #219 review, B3: players-report fails such a run but writes its tables, with no problems.
+        def failed(t):
+            t["probes"] = {"state": "failed", "error": "the probe scene timed out", "rows": []}
+        early, first, again, late = (self.run_at("00:30", edit=failed), self.run_at("01:00"), self.run_at("02:20"),
+                                     self.run_at("03:40", edit=failed))
+        self.assertEqual(read(early)["problems"], [])
+        self.pub.coreclr()
+        with self.assertRaisesRegex(H.GateError, "a player run whose thread-affinity probes ended failed is not "
+                                                 "published"):
+            self.publish(early, again, [first])
+        self.publish(first, again, [early, late])
+        record = read(os.path.join(self.pub.data, self.SERIES + "-runs.json"))
+        why = "a player run whose thread-affinity probes ended failed is not published (#86 phase 2b)"
+        self.assertEqual([(r["run_id"], r["role"], r["problems"], "comparisons" in r) for r in record["runs"]],
+                         [("20261212T003000Z", H.UNUSED, [why], False), ("20261212T010000Z", H.RUN1, [], False),
+                          ("20261212T022000Z", H.RUN2, [], False), ("20261212T034000Z", H.UNUSED, [why], False)])
+        text = read(self.pub.page, False)
+        self.assertIn("load average at most 2.00) (AMD EPYC 7763), not used (not publishable: " + why + ")", text)
+        self.assertEqual(self.check_page(), 0)
+
+    def test_a_workstation_run_that_did_not_end_is_listed_without_its_times(self):
+        # #219 review, B4: players-run saves the start and the load before the end; a run that died has no end. Its
+        # list entry says nothing of when it ran, and a load that is not a list of pairs reads as none.
+        died = self.run_at("00:30", env={"finished": None})
+        self.assertEqual(read(died)["problems"], [self.NO_RECORD])
+        broken = self.tamper(self.run_at("03:40", env={"finished": None}),
+                             lambda t: t["environment"].update(load={"interval_s": 10, "samples": [[0], "x"]}))
+        first, again = self.run_at("01:00"), self.run_at("02:20")
+        self.pub.coreclr()
+        self.publish(first, again, [died, broken])
+        record = read(os.path.join(self.pub.data, self.SERIES + "-runs.json"))
+        self.assertEqual([(r["run_id"], r["finished"], r["load_peak"]) for r in record["runs"]],
+                         [("20261212T003000Z", None, 2.0), ("20261212T010000Z", "2026-12-12T01:14:00Z", 2.0),
+                          ("20261212T022000Z", "2026-12-12T02:34:00Z", 2.0), ("20261212T034000Z", None, None)])
+        text = read(self.pub.page, False)
+        for rid in ("20261212T003000Z", "20261212T034000Z"):
+            self.assertIn("workstation run {} (AMD EPYC 7763), not used (not publishable: no record of when".format(
+                rid), text)
+        # A run over midnight (UTC) names both dates.
+        r = dict(record["runs"][1], started="2026-12-12T23:55:00Z", finished="2026-12-13T00:09:00Z")
+        self.assertIn("workstation run 20261212T010000Z (2026-12-12 23:55:00 to 2026-12-13 00:09:00 UTC, load average "
+                      "at most 2.00)", H.run_list(None, {"runs": [r]}))
+
+    def test_publish_writes_nothing_until_the_page_is_made(self):
+        # #219 review, B4: publish wrote the runs and their list, then failed making the page.
+        first, again = self.run_at("01:00"), self.run_at("02:20")
+        self.pub.coreclr()
+        before = {n: read(os.path.join(self.pub.data, n), False) for n in os.listdir(self.pub.data)}
+        with mock.patch.object(H, "page_text", side_effect=H.GateError("the page cannot be made")):
+            with self.assertRaisesRegex(H.GateError, "the page cannot be made"):
+                self.publish(first, again)
+        self.assertEqual({n: read(os.path.join(self.pub.data, n), False) for n in os.listdir(self.pub.data)}, before)
+        self.assertFalse(os.path.exists(self.pub.page))
+        self.publish(first, again)
+        self.assertEqual(sorted(os.listdir(self.pub.data)),
+                         sorted(list(before) + [self.SERIES + "-run1.json", self.SERIES + "-run2.json",
+                                                self.SERIES + "-runs.json", H.SAMPLES_CSV]))
+
+    def test_page_check_compares_the_list_of_runs_with_the_two_runs_tables(self):
+        # #219 review, N1: the header quotes the list, so the list says of runs 1 and 2 what their tables say.
+        first, again, later = self.run_at("01:00"), self.run_at("02:20"), self.run_at("03:40")
+        self.pub.coreclr()
+        self.publish(first, again, [later])
+        path = os.path.join(self.pub.data, self.SERIES + "-runs.json")
+        clean = read(path)
+        for k, key, value, why in (
+                (0, "load_peak", 99.99, "says of run 20261212T010000Z other than its tables: load_peak 99.99 (tables: "
+                                        "2.0)"),
+                (1, "cpu", "Apple M4 Max", "says of run 20261212T022000Z other than its tables: cpu \"Apple M4 Max\" "
+                                           "(tables: \"AMD EPYC 7763\")"),
+                (0, "date", "2026-01-01", "date \"2026-01-01\" (tables: \"2026-12-11\")")):
+            with self.subTest(key=key):
+                record = copy.deepcopy(clean)
+                record["runs"][k][key] = value
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(record, fh)
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    self.check_page()
+        # A CoreCLR list as well.
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(clean, fh)
+        coreclr = os.path.join(self.pub.data, "coreclr-net9.0-runs.json")
+        record = read(coreclr)
+        record["runs"][0]["attempt"] = 7
+        with open(coreclr, "w", encoding="utf-8") as fh:
+            json.dump(record, fh)
+        with self.assertRaisesRegex(H.GateError, "the list of runs of net9.0 says of run 1 other than its tables: "
+                                                 "attempt 7 \\(tables: "):
+            self.check_page()
+
+    def test_the_workstation_rules_at_their_limits(self):
+        # #219 review, N2.
+        r1 = H.run_record(read(self.run_at("01:00")), H.RUN1)  # ends 01:14
+        r2 = H.run_record(read(self.run_at("02:14")), H.RUN2)
+        self.assertIsNone(H.workstation_pair_problem(r1, r2))  # 60:00 after run 1 ended
+        for started, minutes in (("2026-12-12T02:13:59Z", 59), ("2026-12-12T01:44:00Z", 30),
+                                 ("2026-12-12T02:05:00Z", 51)):  # the last: 65 min after run 1 started
+            self.assertEqual(H.workstation_pair_problem(r1, dict(r2, started=started)),
+                             "workstation run 20261212T021400Z started {} min after run 20261212T010000Z ended: a "
+                             "workstation's reproduction starts at least 60 min after run 1 ended".format(minutes))
+        # Two builds nobody digested are not one build.
+        self.assertIn("measured two builds", H.workstation_pair_problem(dict(r1, build_sha256=None),
+                                                                        dict(r2, build_sha256=None)))
+        no_start = {k: v for k, v in r2.items() if k != "started"}
+        for a, b in ((r1, no_start), (dict(r1, finished=None), r2)):
+            self.assertIn("do not both say when they ran", H.workstation_pair_problem(a, b))
+        good = read(self.run_at("01:00"))["environment"]
+        self.assertEqual(H.workstation_problems(good), [])
+        for change, want in (
+                ({"changes": None}, [self.CHANGES]),
+                ({"load": {"interval_s": 10, "samples": [[0, 4.0]]}}, []),
+                ({"load": {"interval_s": 10, "samples": [[0, 1.0], [10, 4.01]]}},
+                 ["the machine's 1-minute load average reached 4.01 while the run lasted, above 4.0: a disturbed "
+                  "workstation run is not published"]),
+                ({"load": {"interval_s": 10, "samples": []}}, [self.NO_RECORD]),
+                ({"load": {"interval_s": 10, "samples": [[0, True]]}}, [self.NO_RECORD]),  # N3
+                ({"load": {"interval_s": 10, "samples": [[0, float("nan")]]}}, [self.NO_RECORD]),
+                ({"load": {"interval_s": 10, "samples": [[0, None]]}}, [self.NO_RECORD]),
+                ({"finished": None}, [self.NO_RECORD]), ({"started": None}, [self.NO_RECORD])):
+            with self.subTest(change=change):
+                self.assertEqual(H.workstation_problems(dict(good, **change)), want)
+        self.assertEqual(H.workstation_problems({k: v for k, v in good.items() if k != "changes"}), [self.CHANGES])
+
+    def test_a_series_name_does_not_stand_in_for_its_target_or_kind_of_run(self):
+        # #219 review, N5: a CI run whose target ends in "-workstation" names the series of a workstation's runs.
+        ci = read(self.pub.player("11", edit=lambda t: t["environment"].update(target="StandaloneLinux64-workstation")))
+        ws = read(self.run_at("01:00"))
+        self.assertEqual(H.series(ci), H.series(ws))
+        with self.assertRaisesRegex(H.GateError, "the two runs differ in their build target "
+                                                 "\\(StandaloneLinux64-workstation and StandaloneLinux64\\)"):
+            H.same_experiment(ci, ws)
+        # The name joins the two, so the target is the first difference; the list of an --also run names both.
+        self.assertEqual(H.experiment_differences(ci, ws)[-2:],
+                         [("build target", "StandaloneLinux64-workstation", "StandaloneLinux64"),
+                          ("kind of run", "CI", "workstation")])
 
     def test_the_page_names_unity_7_an_alpha(self):
         self.assertEqual([H.unity_label(v) for v in ("7000.0.0a23", "6000.0.85f2", "6000.3.0b4")],
