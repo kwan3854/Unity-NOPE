@@ -66,6 +66,13 @@
         "net9.0"
       ],
       "minPassed": 26
+    },
+    "NOPE.Migration.Tests": {
+      "frameworks": [
+        "net8.0",
+        "net9.0"
+      ],
+      "minPassed": 83
     }
   },
   "unity": {
