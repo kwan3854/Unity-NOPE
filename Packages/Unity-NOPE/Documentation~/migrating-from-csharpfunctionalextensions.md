@@ -194,7 +194,8 @@ nothing, on six families: `Map`, `MapError` and `MapIf` on the result types, and
 front and make the lambda `static`: the compiler then rejects a lambda that still captures, and the call allocates
 nothing. Passing a method group in its place allocates a delegate on every call at C# 9, the version Unity compiles
 with, so wrap it: `static (x, c) => func(x, c)`. The functions are synchronous: a function that returns a task does not
-compile with a state (CS0619, reserved for #105); capture the state in the lambda of the asynchronous overload instead.
+compile with a state (CS0619 for `Map`, `MapError`, `Match` and `ToResultWith`, whose asynchronous shapes are reserved
+for #105); capture the state in the lambda of the asynchronous overload instead.
 Each row runs both libraries side by side in the test it names.
 
 <!-- state-overloads:begin -->
@@ -281,8 +282,10 @@ names, with a locked restore) and NOPE's sources:
   each annotation against this guide. `MigratedScenarioChecksumTests` runs the CFE original and the migrated NOPE code on
   the experiment's inputs and requires the same checksums.
 - **The state-passing rows follow NOPE.** `StatePassingBlockTests` fails when NOPE has state-passing overloads and the
-  rows above still say "not yet", and the other way around. Each filled row names a test of `StatePassingRowTests`,
-  which runs CFE's call and NOPE's call of the row on a value and on a failure or `None`, and requires the same outcome.
+  rows above still say "not yet", and the other way around. Each filled row names its own test of
+  `StatePassingRowTests`, whose code is the row's code as printed here: CFE's call and NOPE's call compile in the test,
+  and run on a value and on a failure or `None` with the same outcome. `EveryFilledRow_IsTheCodeOfItsOwnTest` checks
+  that each call of the row is in the test named after the row.
 - **The sample converts both ways.** `InteropRoundTripTests` runs every conversion of the sample, and
   `PackageBoundaryTests` checks that `package.json` has no dependency and that no assembly definition of the package
   outside `Samples~` mentions CFE.

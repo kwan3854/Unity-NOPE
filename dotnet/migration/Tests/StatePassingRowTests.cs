@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using CSharpFunctionalExtensions;
@@ -11,13 +12,21 @@ using Nope = NOPE.Runtime.Core;
 namespace NOPE.Migration.Tests
 {
     /// <summary>
-    /// One test per filled row of the guide's block "Passing state without a closure": CFE's call of the row, with the
-    /// context after the function, and NOPE's call of the row, with the state first and a static lambda, on a value and
-    /// on a failure or None, give the same outcome. Both namespaces are imported for their extension methods; every
-    /// type is named through an alias.
+    /// One test per filled row of the guide's block "Passing state without a closure", named after the row. Its
+    /// local functions InCfe and InNope hold the row's code as the guide prints it: CFE's call of the first column, with
+    /// the context after the function, and NOPE's call of the third, with the state first and a static lambda (and
+    /// NOPE's calls in the notes). So the guide's code compiles, in the argument order it shows, and runs: on a value
+    /// and on a failure or None, both give the same outcome. <see cref="EveryFilledRow_IsTheCodeOfItsOwnTest"/> checks
+    /// that each piece of the row's code is in the test of that row. The names func, onValue, onNone and makeError are
+    /// the guide's placeholders, hence lower case. Both namespaces are imported for their extension methods; every type
+    /// is named through an alias.
     /// </summary>
     public class StatePassingRowTests
     {
+        private const string SourcePath = "dotnet/migration/Tests/StatePassingRowTests.cs";
+
+        private static readonly Regex CodeSpan = new Regex("`([^`]+)`", RegexOptions.CultureInvariant);
+
         private sealed class Context
         {
             public int Offset = 100;
@@ -25,77 +34,134 @@ namespace NOPE.Migration.Tests
             public int Calls;
         }
 
-        private static int Add(int x, Context c) => x + c.Offset;
-
-        // An error of another type than string: CFE maps a string error to its Result<T>.
-        private static int Code(string e, Context c) => e.Length + c.Offset;
-
-        private static string MakeError(Context c)
-        {
-            c.Calls++;
-            return c.Prefix + "none";
-        }
-
         [Test]
-        public void EveryFilledRow_NamesItsTestHere()
+        public void EveryFilledRow_IsTheCodeOfItsOwnTest()
         {
+            var source = Repo.ReadText(SourcePath);
             var rows = Guide.Rows(Guide.Section("state-overloads")).Where(r => r.Cell(1) is "same name" or "renamed to").ToList();
             Assert.That(rows, Is.Not.Empty);
             foreach (var row in rows)
             {
                 var names = Regex.Matches(row.Cell(3), @"`StatePassingRowTests\.([A-Za-z_][A-Za-z0-9_]*)`").Select(m => m.Groups[1].Value).ToList();
-                Assert.That(names, Has.Count.EqualTo(1), row.Id + ": the notes name no test of StatePassingRowTests");
-                var method = typeof(StatePassingRowTests).GetMethod(names[0]);
-                Assert.That(method != null && method.IsDefined(typeof(TestAttribute), false), Is.True, row.Id + ": no test " + names[0]);
+                Assert.That(names, Has.Count.EqualTo(1), row.Id + ": the notes name no test of StatePassingRowTests, or more than one");
+                var name = names[0];
+
+                // The test of this row, not of another one: "s-maybe-toresult-factory" is MaybeToResultFactory.
+                Assert.That(name.ToLowerInvariant(), Is.EqualTo(row.Id.Substring("s-".Length).Replace("-", "")), row.Id + ": names the test of another row");
+                var method = typeof(StatePassingRowTests).GetMethod(name);
+                Assert.That(method != null && method.IsDefined(typeof(TestAttribute), false), Is.True, row.Id + ": no test " + name);
+
+                var body = TestSource(source, name);
+                foreach (var code in RowCode(row))
+                    Assert.That(body, Does.Contain(code), row.Id + ": the guide's code is not the code of " + name);
             }
+        }
+
+        /// <summary>CFE's call of the row, NOPE's call, and the calls of NOPE in the notes.</summary>
+        private static IEnumerable<string> RowCode(GuideRow row)
+        {
+            yield return row.Name;
+            var nope = CodeSpan.Matches(row.Cell(2)).Select(m => m.Groups[1].Value).ToList();
+            Assert.That(nope, Is.Not.Empty, row.Id + ": no NOPE code");
+            foreach (var code in nope) yield return code;
+            foreach (Match match in CodeSpan.Matches(row.Cell(3)))
+            {
+                var code = match.Groups[1].Value;
+                if (code.StartsWith("result.", StringComparison.Ordinal) || code.StartsWith("maybe.", StringComparison.Ordinal)) yield return code;
+            }
+        }
+
+        /// <summary>The text of a test of this file, from its declaration to the next test.</summary>
+        private static string TestSource(string source, string name)
+        {
+            var start = source.IndexOf("public void " + name + "()", StringComparison.Ordinal);
+            Assert.That(start, Is.GreaterThanOrEqualTo(0), name + " is not declared in " + SourcePath);
+            var end = source.IndexOf("[Test]", start, StringComparison.Ordinal);
+            return end < 0 ? source.Substring(start) : source.Substring(start, end - start);
         }
 
         [Test]
         public void ResultMap()
         {
-            var context = new Context();
             foreach (var (cfe, nope) in Results())
-                Same(cfe.Map(Add, context), nope.Map(context, static (x, c) => Add(x, c)));
+                Same(InCfe(cfe, new Context()), InNope(nope, new Context()));
+
+            static Cfe.Result<int, string> InCfe(Cfe.Result<int, string> result, Context context) =>
+                result.Map(func, context);
+
+            static Nope.Result.Result<int, string> InNope(Nope.Result.Result<int, string> result, Context context) =>
+                result.Map(context, static (x, c) => func(x, c));
+
+            static int func(int x, Context c) => x + c.Offset;
         }
 
         [Test]
         public void ResultMapError()
         {
-            var context = new Context();
             foreach (var (cfe, nope) in Results())
-                Same(cfe.MapError(Code, context), nope.MapError(context, static (e, c) => Code(e, c)));
+                Same(InCfe(cfe, new Context()), InNope(nope, new Context()));
+
+            static Cfe.Result<int, int> InCfe(Cfe.Result<int, string> result, Context context) =>
+                result.MapError(func, context);
+
+            static Nope.Result.Result<int, int> InNope(Nope.Result.Result<int, string> result, Context context) =>
+                result.MapError(context, static (e, c) => func(e, c));
+
+            // An error of another type than string: CFE maps a string error to its Result<T>.
+            static int func(string e, Context c) => e.Length + c.Offset;
         }
 
         [Test]
         public void MaybeBind()
         {
-            var context = new Context();
-            static Cfe.Maybe<int> CfeBinder(int x, Context c) => x > 0 ? Cfe.Maybe<int>.From(x + c.Offset) : Cfe.Maybe<int>.None;
-            static Nope.Maybe.Maybe<int> NopeBinder(int x, Context c) => x > 0 ? Nope.Maybe.Maybe<int>.From(x + c.Offset) : Nope.Maybe.Maybe<int>.None;
             foreach (var (cfe, nope) in Maybes())
-                Same(cfe.Bind(CfeBinder, context), nope.Bind(context, static (x, c) => NopeBinder(x, c)));
+                Same(InCfe(cfe, new Context()), InNope(nope, new Context()));
+
+            static Cfe.Maybe<int> InCfe(Cfe.Maybe<int> maybe, Context context)
+            {
+                return maybe.Bind(func, context);
+
+                static Cfe.Maybe<int> func(int x, Context c) => x > 0 ? Cfe.Maybe<int>.From(x + c.Offset) : Cfe.Maybe<int>.None;
+            }
+
+            static Nope.Maybe.Maybe<int> InNope(Nope.Maybe.Maybe<int> maybe, Context context)
+            {
+                return maybe.Bind(context, static (x, c) => func(x, c));
+
+                static Nope.Maybe.Maybe<int> func(int x, Context c) => x > 0 ? Nope.Maybe.Maybe<int>.From(x + c.Offset) : Nope.Maybe.Maybe<int>.None;
+            }
         }
 
         [Test]
         public void MaybeMap()
         {
-            var context = new Context();
             foreach (var (cfe, nope) in Maybes())
-                Same(cfe.Map(Add, context), nope.Map(context, static (x, c) => Add(x, c)));
+                Same(InCfe(cfe, new Context()), InNope(nope, new Context()));
+
+            static Cfe.Maybe<int> InCfe(Cfe.Maybe<int> maybe, Context context) =>
+                maybe.Map(func, context);
+
+            static Nope.Maybe.Maybe<int> InNope(Nope.Maybe.Maybe<int> maybe, Context context) =>
+                maybe.Map(context, static (x, c) => func(x, c));
+
+            static int func(int x, Context c) => x + c.Offset;
         }
 
         [Test]
         public void MaybeMatch()
         {
-            var context = new Context();
-            static string OnValue(int x, Context c) => c.Prefix + x;
-            static string OnNone(Context c) => c.Prefix + "none";
             foreach (var (cfe, nope) in Maybes())
-            {
-                Assert.That(
-                    nope.Match(context, static (x, c) => OnValue(x, c), static c => OnNone(c)),
-                    Is.EqualTo(cfe.Match(OnValue, OnNone, context)));
-            }
+                Assert.That(InNope(nope, new Context()), Is.EqualTo(InCfe(cfe, new Context())));
+
+            static string InCfe(Cfe.Maybe<int> maybe, Context context) =>
+                maybe.Match(onValue, onNone, context);
+
+            static string InNope(Nope.Maybe.Maybe<int> maybe, Context context) =>
+                maybe.Match(context, static (x, c) => onValue(x, c), static c => onNone(c));
+
+            static string onValue(int x, Context c) => c.Prefix + x;
+
+            static string onNone(Context c) => c.Prefix + "none";
         }
 
         [Test]
@@ -103,15 +169,27 @@ namespace NOPE.Migration.Tests
         {
             foreach (var (cfe, nope) in Maybes())
             {
-                var cfeContext = new Context();
-                var nopeContext = new Context();
-                Same(cfe.ToResult(() => MakeError(cfeContext)), nope.ToResultWith(nopeContext, static c => MakeError(c)));
-                Assert.That(nopeContext.Calls, Is.EqualTo(cfeContext.Calls), "the factory runs only for None, in both");
-                Assert.That(nopeContext.Calls, Is.EqualTo(cfe.HasNoValue ? 1 : 0));
+                var context = new Context();
+                Same(InCfe(cfe, "ctx:none"), InNope(nope, context));
+                Assert.That(context.Calls, Is.EqualTo(nope.HasValue ? 0 : 1), "the factory runs only for None");
 
-                // The form for a factory already held.
-                Func<string> factory = () => "held";
-                Same(cfe.ToResult(factory), nope.ToResultWith(factory, static f => f()));
+                // The form of the notes, for a factory already held.
+                Same(InCfe(cfe, "held"), InNopeHeld(nope, () => "held"));
+            }
+
+            static Cfe.Result<int, string> InCfe(Cfe.Maybe<int> maybe, string error) =>
+                maybe.ToResult(() => error);
+
+            static Nope.Result.Result<int, string> InNope(Nope.Maybe.Maybe<int> maybe, Context context) =>
+                maybe.ToResultWith(context, static c => makeError(c));
+
+            static Nope.Result.Result<int, string> InNopeHeld(Nope.Maybe.Maybe<int> maybe, Func<string> factory) =>
+                maybe.ToResultWith(factory, static f => f());
+
+            static string makeError(Context c)
+            {
+                c.Calls++;
+                return c.Prefix + "none";
             }
         }
 

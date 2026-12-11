@@ -132,5 +132,115 @@ namespace Game
             // such overload either, so it binds the synchronous Finally with UniTask as TOut, as Finally(f) does.
             Assert.That(methods.Last().ReturnType.ToDisplayString(), Is.EqualTo("Cysharp.Threading.Tasks.UniTask"));
         }
+
+        // A user's own helper that passes a token to a callback that returns a task, as a project wrote it before NOPE
+        // took a state. Where a synchronous helper of the same shape loses the call to NOPE's synchronous overload
+        // without a diagnostic (StateOverloadBindingTests), this one meets the reserved overload: the call is CS0619,
+        // whose message names the remedies, which keep the helper. A generic helper of the reserved shape imported at
+        // the same level is CS0121, as a helper with NOPE's parameters is. behavior-contract.md, section 10.
+        private const string AsyncHelperCalls = @"
+    public static class Calls
+    {
+        static UniTask SaveAsync(int x, CancellationToken ct) => UniTask.CompletedTask;
+        static UniTask<int> LoadAsync(int x, CancellationToken ct) => UniTask.FromResult(x);
+
+        public static void Use(Result<int, string> r, Maybe<int> m, CancellationToken ct, Ctx ctx, DerivedCtx derived)
+        {
+            _ = r.Tap(ct, static (x, c) => SaveAsync(x, c)); // expect CS0619
+            _ = r.Map(ct, static (x, c) => LoadAsync(x, c)); // expect CS0619
+            _ = r.Tap(token: ct, action: static (x, c) => SaveAsync(x, c));
+            _ = TokenHelpers.Map(r, ct, static (x, c) => LoadAsync(x, c));
+            _ = r.Tap(ctx, static (x, c) => SaveAsync(x, default)); // expect CS0619
+            _ = r.Tap(derived, static (x, c) => SaveAsync(x, default)); // expect CS0619
+        }
+    }
+";
+
+        private const string AsyncHelpers = @"
+    public class Ctx { }
+
+    public class DerivedCtx : Ctx { }
+
+    public static class TokenHelpers
+    {
+        public static NOPE.Runtime.Core.Result.Result<T, E> Tap<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, CancellationToken token, Func<T, CancellationToken, UniTask> action) => result;
+        public static NOPE.Runtime.Core.Result.Result<TNew, E> Map<T, TNew, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, CancellationToken token, Func<T, CancellationToken, UniTask<TNew>> selector) => default;
+        public static NOPE.Runtime.Core.Result.Result<T, E> Tap<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, Ctx ctx, Func<T, Ctx, UniTask> action) => result;
+    }
+";
+
+        [Test]
+        public void AUserHelperWhoseCallbackReturnsATask_WhereASynchronousOneLosesToNope_IsCS0619_AndTheRemediesKeepIt()
+        {
+            // The first of #91's layouts: NOPE's namespaces imported inside the caller's namespace block (SA1200), the
+            // helper in an enclosing namespace.
+            var insideTheBlock = Compile(@"
+using System;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+
+namespace Game
+{" + AsyncHelpers + @"}
+
+namespace Game.Battle
+{
+    using NOPE.Runtime.Core.Maybe;
+    using NOPE.Runtime.Core.Result;
+" + AsyncHelperCalls + @"}
+");
+            // The fourth layout: both imported at the top of the file, the helper with a concrete state type called
+            // with an argument that needs a conversion.
+            var sameLevel = Compile(@"
+using System;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using Helpers;
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Core.Result;
+
+namespace Helpers
+{" + AsyncHelpers.Replace(
+                "public static NOPE.Runtime.Core.Result.Result<T, E> Tap<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, CancellationToken token",
+                "public static NOPE.Runtime.Core.Result.Result<T, E> TapWithToken<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, CancellationToken token").Replace(
+                "public static NOPE.Runtime.Core.Result.Result<TNew, E> Map<T, TNew, E>",
+                "public static NOPE.Runtime.Core.Result.Result<TNew, E> MapWithToken<T, TNew, E>") + @"
+    public static class ReservedShape
+    {
+        public static Maybe<T> Tap<T, TState>(this Maybe<T> maybe, TState state, Func<T, TState, UniTask> action) => maybe;
+    }
+}
+
+namespace Game
+{
+    public static class Calls
+    {
+        static UniTask SaveAsync(int x, CancellationToken ct) => UniTask.CompletedTask;
+
+        public static void Use(Result<int, string> r, Maybe<int> m, CancellationToken ct, Ctx ctx, DerivedCtx derived)
+        {
+            _ = r.Tap(ctx, static (x, c) => SaveAsync(x, default));
+            _ = r.Tap(derived, static (x, c) => SaveAsync(x, default)); // expect CS0619
+            _ = r.Tap(ctx: derived, action: static (x, c) => SaveAsync(x, default));
+            _ = TokenHelpers.Tap(r, derived, static (x, c) => SaveAsync(x, default));
+            _ = m.Tap(ct, static (x, c) => SaveAsync(x, c)); // expect CS0121
+        }
+    }
+}
+");
+
+            Assert.That(Expected(insideTheBlock), Has.Count.EqualTo(4));
+            Assert.That(Errors(insideTheBlock), Is.EqualTo(Expected(insideTheBlock)), "NOPE imported inside the caller's block");
+            var inside = BoundMethods(insideTheBlock, "Tap", "Map");
+            Assert.That(inside.Select(method => method == null ? "(nothing)" : IsReserved(method) ? "reserved" : method.ContainingType.Name),
+                Is.EqualTo(new[] { "reserved", "reserved", "TokenHelpers", "TokenHelpers", "reserved", "reserved" }),
+                "the reserved overload, found first, takes every positional call; its own parameter names and a static call keep the helper");
+
+            Assert.That(Expected(sameLevel), Has.Count.EqualTo(2));
+            Assert.That(Errors(sameLevel), Is.EqualTo(Expected(sameLevel)), "both imported at the top of the file");
+            var top = BoundMethods(sameLevel, "Tap");
+            Assert.That(top.Take(4).Select(method => method == null ? "(nothing)" : IsReserved(method) ? "reserved" : method.ContainingType.Name),
+                Is.EqualTo(new[] { "TokenHelpers", "reserved", "TokenHelpers", "TokenHelpers" }),
+                "an exact argument keeps the helper, a converted one meets the reserved overload, the remedies keep it");
+        }
     }
 }
