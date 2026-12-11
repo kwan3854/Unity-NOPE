@@ -114,7 +114,7 @@ WITHHELD = "withheld"
 # A player ratio withheld whatever its statistics say, until a later run explains the rows (players' HELD_FAMILIES).
 HELD = "withheld until explained"
 NOT_REPRODUCED = {MOVED: "moved more than 10%", SIDE: "on the other side of 1", WITHHELD: "withheld in run 2"}
-TASK_TYPES = {"sync": "", "unitask": "UniTask", "task": "Task", "valuetask": "ValueTask"}
+TASK_TYPES = {"sync": "", "unitask": "UniTask", "task": "Task", "valuetask": "ValueTask", "awaitable": "Awaitable"}
 RUN1, RUN2, UNUSED = "run1", "run2", "not used"  # the roles of the runs dispatched on a published commit
 
 GateError = R.GateError
@@ -1099,9 +1099,12 @@ def confirmed(entry, rep):
 
 
 def require_coreclr(tables, where):
-    """compare and publish read the CoreCLR runs' tables. A player run's tables (players-report) have no framework, and
-    no players publish step applies reproduction to them yet (#86 phase 2)."""
-    if not isinstance(tables, dict) or tables.get("runtime") == "player" or "framework" not in tables:
+    """compare and publish read the CoreCLR runs' tables. A player run's tables (players-report) have no CoreCLR
+    framework, and no players publish step applies reproduction to them yet (#86 phase 2). A CoreCLR run with problems
+    keeps its framework under environment (as runs_record reads it), so that compare and publish name its problems."""
+    framework = (tables.get("framework") or (tables.get("environment") or {}).get("framework")
+                 if isinstance(tables, dict) else None)
+    if not isinstance(tables, dict) or tables.get("runtime") == "player" or framework not in FRAMEWORKS:
         raise GateError("{} is not a CoreCLR run's tables (report --tables): a player run's tables (players-report) are "
                         "one run, not reproduced, and no step compares or publishes them yet".format(where))
     return tables
@@ -1427,10 +1430,11 @@ def added_range(diffs):
 
 
 def task_floor_splits(tables, modes=TIMED):
-    """Every async comparison of one run's tables against CFE on Task, split into its floors (the hand-written UniTask
-    twin of NOPE's process over the hand-written Task twin of CFE's) and its combinators (NOPE's row over its UniTask
-    twin, over CFE's row over its Task twin), which multiply back to the comparison; in ns, u and t are the twins, nt
-    and kt the two rows. async_floor_lines and the players' tables (player_markdown) print them."""
+    """Every async comparison of one run's tables against CFE on Task, split into its floors (the hand-written twin of
+    NOPE's task type in NOPE's process, over the hand-written Task twin of CFE's) and its combinators (NOPE's row over
+    that twin, over CFE's row over its Task twin), which multiply back to the comparison; in ns, u and t are the twins,
+    nt and kt the two rows, and floor_type names NOPE's task type (UniTask on CoreCLR; phase 2b adds Awaitable in the
+    players). async_floor_lines and the players' tables (player_markdown) print them."""
     rows = {r["id"]: r for f in tables["families"] for r in f["rows"]}
     for f in tables["families"]:
         if f.get("kind") != "async":
@@ -1444,10 +1448,11 @@ def task_floor_splits(tables, modes=TIMED):
                 e = c.get(mode)
                 if e is None:
                     continue
-                u, t = hand["unitask"][mode]["nope"]["median_ns"], hand["task"][mode]["cfe"]["median_ns"]
+                u, t = hand[n["backend"]][mode]["nope"]["median_ns"], hand["task"][mode]["cfe"]["median_ns"]
                 nt, kt = n[mode]["nope"]["median_ns"], k[mode]["cfe"]["median_ns"]
                 yield {"family": f, "comparison": c, "mode": mode, "entry": e, "nope": n, "cfe": k,
-                       "u": u, "t": t, "nt": nt, "kt": kt, "floors": u / t, "combinators": (nt / u) / (kt / t)}
+                       "floor_type": TASK_TYPES[n["backend"]], "u": u, "t": t, "nt": nt, "kt": kt, "floors": u / t,
+                       "combinators": (nt / u) / (kt / t)}
 
 
 def async_floor_lines(runs):
@@ -2255,7 +2260,8 @@ def analyse_player(run_dir, cfg):
         held = HELD_FAMILIES.get((verify["nope"]["runtime"]["scripting_backend"], f["id"]))
         if held:
             for entry in [c["mixed"] for c in comps] + [r["vs_hand"]["mixed"] for r in rows if r.get("vs_hand")]:
-                if entry is not None and entry["status"] == PUBLISHED:
+                # Every status but marked: "within spread" claims parity, and the family claims nothing yet.
+                if entry is not None and entry["status"] != MARKED:
                     entry["status"] = HELD
         families.append({"id": f["id"], "kind": f["kind"], "title": f["title"], "flow": f["flow"],
                          "outcomes": f["outcomes"], "note": f.get("note"), "withheld": held, "rows": rows,
@@ -2322,17 +2328,17 @@ def player_markdown(tables, heading="##"):
     if splits:
         lines += ["{}# Async: the task types' floors".format(heading), "",
                   "Each comparison with CFE on Task above, split as the page splits it: the floors (the hand-written "
-                  "UniTask twin in NOPE's process over the hand-written Task twin in CFE's) times the combinators (NOPE "
-                  "over its twin, over CFE over its twin).", ""]
+                  "twin of NOPE's task type in NOPE's process over the hand-written Task twin in CFE's) times the "
+                  "combinators (NOPE over its twin, over CFE over its twin).", ""]
         for x in splits:
             if x["family"].get("withheld"):
                 lines.append("- {}, {} lambdas: {}; not split, as {} is withheld here (below).".format(
                     x["family"]["id"], x["nope"]["lambdas"], fmt_ratio(x["entry"]), x["family"]["id"]))
                 continue
-            lines.append("- {}, {} lambdas: {} = floors {} ({} ns UniTask twin / {} ns Task twin) × combinators {} "
+            lines.append("- {}, {} lambdas: {} = floors {} ({} ns {} twin / {} ns Task twin) × combinators {} "
                          "(NOPE {} its twin / CFE {} its twin); added over its own twin: NOPE {} ns, CFE {} ns.".format(
                              x["family"]["id"], x["nope"]["lambdas"], fmt_ratio(x["entry"]), fmt_x(x["floors"]),
-                             fmt_ns(x["u"]), fmt_ns(x["t"]), fmt_x(x["combinators"]), fmt_x(x["nt"] / x["u"]),
+                             fmt_ns(x["u"]), x["floor_type"], fmt_ns(x["t"]), fmt_x(x["combinators"]), fmt_x(x["nt"] / x["u"]),
                              fmt_x(x["kt"] / x["t"]), fmt_ns(x["nt"] - x["u"]), fmt_ns(x["kt"] - x["t"])))
         lines.append("")
     lines += [HEAP_GROWTH, ""]

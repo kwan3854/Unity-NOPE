@@ -940,6 +940,10 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
                      "slices (Player/Runtime/FrameSliced.cs, #202); the nightly runs each pass in one frame".format(frames))
 
     gate, gate_why = time_gate(config, floor)
+    if frames is not None and gate != "informational":
+        # sample() keeps frame-sliced runs out of the noise floor, so the floor that sets the gate is the tight loop's.
+        gate, gate_why = "advisory", ("no noise floor describes frame-sliced runs yet: the floor of {} is the nightly's, "
+                                      "which runs each pass in one frame (#202)".format(config))
     bound = bounds(cfg, config)
     rows = {role: {r["id"]: r for r in verify[role]["rows"]} for role in rg.ROLES}
     samples, mixed_sums = {}, {}

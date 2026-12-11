@@ -1675,7 +1675,7 @@ class FrameSlicedReportTests(unittest.TestCase):
     """The report holds every process of a run to the mode environment.json records: verify, the candidate's `since`
     process (whose rows read_player_verify merges into verify-candidate.json) and mixed."""
 
-    def analyse(self, run, config, env_frames, frames=None, since=False):
+    def analyse(self, run, config, env_frames, frames=None, since=False, floor=FLOOR_NOISY):
         """run written with environment.json's frame_slice_ops = env_frames, and every process file's = frames, then
         frames(name) for the files a test changes."""
         run.env["frame_slice_ops"] = env_frames
@@ -1685,7 +1685,7 @@ class FrameSlicedReportTests(unittest.TestCase):
         for name in names:
             value = frames(name) if callable(frames) else frames
             run.edit(name, lambda d, v=value: d.update(frame_slice_ops=v) if v is not None else d.pop("frame_slice_ops", None))
-        return P.analyse(run.dir, config, since_reference(self) if since else reference(self), floor=FLOOR_NOISY)
+        return P.analyse(run.dir, config, since_reference(self) if since else reference(self), floor=floor)
 
     def mismatch(self, a, name, ran, recorded):
         self.assertIn("{} ran {}, but environment.json records {}: every process of a run runs the same mode".format(
@@ -1771,6 +1771,41 @@ class FrameSlicedReportTests(unittest.TestCase):
         self.assertEqual(P.frame_mode(None), self.TIGHT)
         self.assertEqual(P.frame_mode(4096), self.SLICED)
         self.assertEqual(P.frame_mode(0), "frame-sliced (0 operations per frame)")
+
+    def test_the_tight_loop_line_is_the_nightly_line(self):
+        # The nightly's tables are byte-identical only if its environment line says nothing about the mode: a
+        # frame-sliced run's line is the same line with its mode appended, and the tight loop's has no mode at all.
+        tight = self.analyse(PlayerRun(self), T.cfg(), None)["environment"]["line"]
+        sliced = self.analyse(PlayerRun(self), T.cfg(), 4096, 4096)["environment"]["line"]
+        self.assertEqual(sliced, tight + ", " + self.SLICED)
+        self.assertNotIn("frame", tight)
+
+    def test_a_frame_sliced_run_s_time_gate_is_advisory(self):
+        # sample() keeps frame-sliced runs out of the noise floor, so no floor describes them: on a floor that makes
+        # the tight loop's gate blocking, a frame-sliced run's 15% slower S4 is a warning, not a blocking line.
+        for frames, timing in ((None, "blocking"), (4096, "advisory")):
+            with self.subTest(frames=frames):
+                run = PlayerRun(self)
+                run.time("S4", "candidate", 11.5)
+                a = self.analyse(run, T.cfg(), frames, frames, floor=FLOOR_QUIET)
+                self.assertEqual(a["thresholds"]["timing"], timing)
+                slower = [b for b in a["blocking"] if b.startswith("S4: 1.150 in the il2cpp-release player")]
+                if frames is None:
+                    self.assertEqual(len(slower), 1, a["blocking"])
+                    self.assertNotIn("frame-sliced", a["thresholds"]["timing_why"])
+                    continue
+                self.assertEqual(slower, [])
+                self.assertEqual(a["blocking"], [])
+                self.assertEqual(a["thresholds"]["timing_why"],
+                                 "no noise floor describes frame-sliced runs yet: the floor of il2cpp-release is the "
+                                 "nightly's, which runs each pass in one frame (#202)")
+                self.assertTrue(any(w.startswith("time (advisory on il2cpp-release: no noise floor describes "
+                                                 "frame-sliced runs yet") and "S4: 1.150" in w for w in a["warnings"]),
+                                a["warnings"])
+        # An informational configuration stays informational.
+        run = PlayerRun(self, config="il2cpp-smaller")
+        a = self.analyse(run, T.cfg(), 4096, 4096, floor=FLOOR_QUIET)
+        self.assertEqual(a["thresholds"]["timing"], "informational")
 
 
 class GenerateTests(unittest.TestCase):

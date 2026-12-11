@@ -1290,6 +1290,36 @@ class PlayerReviewTests(unittest.TestCase):
             else:
                 self.assertIsNone(fam["A.suspended"]["withheld"])
                 self.assertIn(H.PUBLISHED, [e["status"] for e in entries])
+        # Within spread of their twins and of each other (10.2 against 10 ns): still withheld, as "within spread" claims
+        # parity. Only "marked" stays marked, with its raw ratio and twins: here NOPE's capturing row, made wide.
+        run = PlayerRun(os.path.join(self.tmp, "within"))
+        run.write()
+        library = {sid for sid, r in H.row_of(CFG).items() if sid.startswith("A.suspended.") and r["library"] != "hand"}
+        wide = "A.suspended.unitask.nope.capturing"
+        for path in glob.glob(os.path.join(run.dir, "mixed-*.json")):
+            data = read(path)
+            for r in data["rows"]:
+                if r["id"] in library:
+                    r["median_ns"], r["min_ns"] = 10.2, 5.0 if r["id"] == wide else 10.2 * 0.97
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(data, fh)
+        t = H.analyse_player(run.dir, run.cfg)
+        self.assertEqual(t["problems"], [])
+        fam = {f["id"]: f for f in t["families"]}["A.suspended"]
+        self.assertEqual({c["nope"]: c["mixed"]["status"] for c in fam["comparisons"]},
+                         {wide: H.MARKED, "A.suspended.unitask.nope.static": H.HELD})
+        self.assertEqual({r["id"]: r["vs_hand"]["mixed"]["status"] for r in fam["rows"] if r.get("vs_hand")},
+                         {wide: H.MARKED, "A.suspended.unitask.nope.static": H.HELD,
+                          "A.suspended.task.cfe.capturing": H.HELD, "A.suspended.task.cfe.static": H.HELD})
+        text = H.player_markdown(t)
+        section = text.split("# A.suspended: ")[1].split("Calibration")[0]
+        floors = [l for l in text.splitlines() if l.startswith("- A.suspended,")]
+        rows = [l for l in text.splitlines() if l.startswith("| A.suspended |")]
+        for line in [section] + floors + rows:
+            self.assertNotIn(H.WITHIN, line)
+        self.assertIn("| A.suspended | NOPE on UniTask, static lambdas | CFE on Task, static lambdas | withheld until "
+                      "explained: raw 1.00×; twins Task 1.00×, UniTask 1.00× |", rows)
+        self.assertIn("| withheld until explained: raw 1.02× |", section)
 
     def test_the_report_rechecks_the_records_it_trusts(self):
         run = PlayerRun(os.path.join(self.tmp, "records"))
@@ -1324,6 +1354,74 @@ class PlayerReviewTests(unittest.TestCase):
             H.publish(argparse.Namespace(run1=path, run2=path, also=None), os.path.join(self.tmp, "data"),
                       os.path.join(self.tmp, "page.md"))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "data")))
+
+    def write_json(self, name, data):
+        path = os.path.join(self.tmp, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        return path
+
+    def refused_by_both(self, first, second, pattern):
+        with self.assertRaisesRegex(H.GateError, pattern):
+            H.compare(argparse.Namespace(a=first, b=second, out=None))
+        with self.assertRaisesRegex(H.GateError, pattern):
+            H.publish(argparse.Namespace(run1=first, run2=second, also=None), os.path.join(self.tmp, "data"),
+                      os.path.join(self.tmp, "page.md"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "data")))
+
+    def test_a_coreclr_run_with_problems_is_refused_for_its_problems(self):
+        # report --tables writes a run with problems as {problems, warnings, environment}: its framework is under
+        # environment, and compare and publish name its problems, not a player run's.
+        run = Run(os.path.join(self.tmp, "bad"))
+        run.inspect["cfe"]["assemblies"][-1]["sha256"] = "f" * 64
+        bad = H.analyse(run.write(), CFG)
+        self.assertTrue(bad["problems"])
+        self.assertNotIn("framework", bad)
+        good = H.analyse(Run(os.path.join(self.tmp, "good")).write(), CFG)
+        self.assertEqual(good["problems"], [])
+        bad_path, good_path = self.write_json("bad.json", bad), self.write_json("good.json", good)
+        for first, second in ((bad_path, bad_path), (bad_path, good_path), (good_path, bad_path)):
+            with self.subTest(first=first, second=second):
+                self.refused_by_both(first, second, "with problems")
+
+    def test_compare_and_publish_refuse_a_player_table_in_either_position(self):
+        coreclr = self.write_json("coreclr.json", H.analyse(Run(os.path.join(self.tmp, "c")).write(), CFG))
+        player = self.write_json("player.json", self.tables())
+        # Neither a CoreCLR run's tables nor a player run's: no framework, or one that is not a CoreCLR framework.
+        unknown = self.write_json("unknown.json", {"schema": 1, "families": []})
+        unity = self.write_json("unity.json", {"schema": 1, "environment": {"framework": "Unity 6000.0.85f2 Mono player"}})
+        for other in (player, unknown, unity):
+            for first, second in ((coreclr, other), (other, coreclr)):
+                with self.subTest(first=os.path.basename(first), second=os.path.basename(second)):
+                    self.refused_by_both(first, second, re.escape(other) + " is not a CoreCLR run's tables")
+
+    def test_an_awaitable_family_splits_by_its_own_twin(self):
+        # Phase 2b pairs NOPE on Awaitable with CFE on Task: the floors divide by the hand-written Awaitable twin, not
+        # the UniTask one. Twins: Awaitable 400 ns, UniTask 100, Task 2,000; NOPE on Awaitable 600, CFE on Task 6,000:
+        # floors 400 / 2,000 = 0.20x, combinators (600 / 400) / (6,000 / 2,000) = 0.50x. Divided by the UniTask twin
+        # they would read 0.05x and 2.00x, and the conclusion would flip.
+        t = self.tables()
+        fam = {f["id"]: f for f in t["families"]}["A.completed"]
+        rows = {r["id"]: r for r in fam["rows"]}
+        unitask, task = rows["A.completed.unitask.hand"], rows["A.completed.task.hand"]
+        awaitable = copy.deepcopy(unitask)
+        awaitable.update(id="A.completed.awaitable.hand", backend="awaitable", label="hand-written async Awaitable")
+        fam["rows"].append(awaitable)
+        nope, cfe = rows["A.completed.unitask.nope.static"], rows["A.completed.task.cfe.static"]
+        nope.update(backend="awaitable", hand=awaitable["id"])
+        for row, role, ns in ((awaitable, "nope", 400.0), (unitask, "nope", 100.0), (task, "cfe", 2000.0),
+                              (nope, "nope", 600.0), (cfe, "cfe", 6000.0)):
+            row["mixed"][role]["median_ns"] = ns
+        c = [c for c in fam["comparisons"] if c["nope"] == nope["id"] and c["cfe"] == cfe["id"]][0]
+        c["mixed"]["ratio"] = 0.1
+        c["mixed"]["twins"][awaitable["id"]] = c["mixed"]["twins"].pop(unitask["id"])
+        x = [x for x in H.task_floor_splits(t, ("mixed",)) if x["comparison"] is c][0]
+        self.assertEqual((x["floor_type"], x["u"], x["t"]), ("Awaitable", 400.0, 2000.0))
+        self.assertAlmostEqual(x["floors"], 0.20)
+        self.assertAlmostEqual(x["combinators"], 0.50)
+        self.assertIn("- A.completed, static lambdas: 0.10× (twins Awaitable 1.00×, Task 1.00×) = floors 0.20× (400 ns "
+                      "Awaitable twin / 2000 ns Task twin) × combinators 0.50× (NOPE 1.50× its twin / CFE 3.00× its "
+                      "twin); added over its own twin: NOPE 200 ns, CFE 4000 ns.", H.player_markdown(t).splitlines())
 
 
 if __name__ == "__main__":

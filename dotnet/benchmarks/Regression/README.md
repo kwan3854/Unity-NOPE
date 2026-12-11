@@ -650,11 +650,13 @@ operations per frame and lets the player loop run between slices: the same check
 measurements (after 16 warm-up frames and a full collection, across the sliced frames), and mixed mode's warm-up,
 pause and rounds with each round's time summed over its slices, never over the frames between them. UniTask returns
 its pooled runners at the end of a frame (positioning.md 8.2, trap 2), so a UniTask scenario run in one frame on IL2CPP
-measures a pool that never refills; #202 records what A2 and A3 show in each mode. The raw files and
-`environment.json` record `frame_slice_ops` (`null` in the tight loop). The report blocks a run any of whose processes
-did not run the mode `environment.json` records, the candidate's `since` process (`verify-candidate-since.json`)
-included, and notes a frame-sliced run; its tables carry `frame_slice_ops` only then, and `noise` refuses such a table,
-as the noise floor and its samples are the nightly's tight loop until the nightly switches modes (#202). The
+measures a pool that never refills; #202 records what A2 and A3 show in each mode. `environment.json` records
+`frame_slice_ops` (`null` in the tight loop), and so does each raw file of a frame-sliced process (a tight-loop raw
+file has no such key). The report blocks a run any of whose processes did not run the mode `environment.json`
+records, the candidate's `since` process (`verify-candidate-since.json`) included, and notes a frame-sliced run; its
+tables carry `frame_slice_ops` only then, and `noise` refuses such a table, as the noise floor and its samples are the
+nightly's tight loop until the nightly switches modes (#202). For the same reason a frame-sliced run's time gate is
+advisory: no noise floor describes frame-sliced runs yet. The
 head-to-head players always run frame-sliced. A Linux player that runs frames
 needs an X display, even with `-nographics`: without one both head-to-head players crashed in their first frame
 (SIGSEGV, run 48651046428), so a frame-sliced run on Linux goes under `xvfb-run` (`run --launcher "xvfb-run

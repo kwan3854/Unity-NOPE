@@ -241,7 +241,8 @@ namespace NOPE.Regression.Player
             {
                 var spin = Checked(cases[i], checksums[i], perSlice[i], settings.WarmupMs / 2, timed);
                 while (spin.MoveNext()) yield return spin.Current;
-                // timed[1] can be 0 on a coarse clock: one slice per round then, not a division by zero.
+                // timed[1] can be 0 on a coarse clock: one slice per round then. RoundTargetMs / 0 would be +∞, whose
+                // cast to int is unspecified in C# and undefined in IL2CPP's C++.
                 var sliceMs = timed[1] / timed[0];
                 slicesPerRound[i] = sliceMs > 0 ? Math.Max(1, (int)Math.Min(int.MaxValue, settings.RoundTargetMs / sliceMs)) : 1;
             }
