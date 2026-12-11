@@ -8,7 +8,9 @@
 # - a player fails, or a family's checksum differs between two players;
 # - what nope or both adds over base (sections or code, Minimal or High) is more than 10% above its reference in
 #   docs/testing/code-size-budget.json, or the reference is more than 2% above it;
-# - a size file has a problem: a linker file that names NOPE, or a NOPE.Runtime.dll the linker did not strip at High.
+# - a size file has a problem: a linker file that names NOPE, a player whose assemblies show no stripping (High
+#   smaller than Minimal, and in Mono than Disabled; UniTask smaller at Mono Minimal than Disabled), or a smoke run
+#   of fewer rows than the budget's.
 # A pull request that means NOPE's code to grow raises the reference (headtohead.py sizes-gate --write), which the
 # Ratchet check passes only with the maintainer's label ratchet-loosening.
 #
@@ -76,7 +78,9 @@ jobs:
             push) set -- --base "$BEFORE" --head "$GITHUB_SHA" ;;
             *) set -- ;;  # a dispatch always builds
           esac
-          python3 -B benchmarks/HeadToHead/tools/headtohead.py gate-changes "$@" --github-output "$GITHUB_OUTPUT"
+          # --event: for a pull request, gate-changes fails unless it compares from the merge base.
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py gate-changes --event "$EVENT" "$@" \
+            --github-output "$GITHUB_OUTPUT"
       - name: Are the Unity license secrets there? (a pull request from a fork gets none)
         id: unity
         env:
@@ -115,13 +119,21 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 9.0.x
-      - name: Restore CFE's variant (locked), which puts the pinned CFE package in the NuGet cache
-        run: dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
       - name: Generate the configuration's Unity project
         id: setup
         run: >-
           python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-setup --config "$CONFIG"
           --unity-version "$UNITY_VERSION" --github-output "$GITHUB_OUTPUT"
+      - name: Pull the Editor image (three tries; Docker Hub sometimes answers 5xx)
+        env:
+          IMAGE: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+        run: |
+          for try in 1 2 3; do
+            docker pull "$IMAGE" && exit 0
+            echo "::warning title=Editor image::docker pull $IMAGE failed (try $try of 3)"
+            if [ "$try" -lt 3 ]; then sleep 30; fi
+          done
+          exit 1
       - name: Build at Managed Stripping Level Minimal
         uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
         env:
@@ -205,13 +217,21 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 9.0.x
-      - name: Restore CFE's variant (locked), which puts the pinned CFE package in the NuGet cache
-        run: dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
       - name: Generate nope's Unity project
         id: setup
         run: >-
           python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-setup --config nope
           --unity-version "$UNITY_VERSION" --github-output "$GITHUB_OUTPUT"
+      - name: Pull the Editor image (three tries; Docker Hub sometimes answers 5xx)
+        env:
+          IMAGE: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+        run: |
+          for try in 1 2 3; do
+            docker pull "$IMAGE" && exit 0
+            echo "::warning title=Editor image::docker pull $IMAGE failed (try $try of 3)"
+            if [ "$try" -lt 3 ]; then sleep 30; fi
+          done
+          exit 1
       - name: Build a Mono player at Managed Stripping Level Disabled
         uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
         env:
@@ -318,17 +338,32 @@ jobs:
             echo "::error title=Code size and stripped players::the job that decides what to build ended with $CHANGES"
             exit 1
           fi
-          if [ "$RUN" != "true" ]; then
-            echo "No input of the gate changed (headtohead.py GATE_INPUTS): nothing to build or judge." | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "judge=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$UNITY" != "true" ]; then
-            msg="This change touches what the gate builds, but the run has no Unity license secrets (a pull request from a fork gets none), so the gate cannot build its players and fails. A maintainer runs it: push the change to a branch of this repository and open the pull request from there, or dispatch this workflow (Actions, Code size and stripped players, Run workflow) on such a branch."
-            echo "::error title=Code size and stripped players::$msg"
-            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+          # Fail closed: only run=false passes without building, and only run=true with unity=true goes on to judge.
+          case "$RUN" in
+            false)
+              echo "No input of the gate changed (headtohead.py GATE_INPUTS): nothing to build or judge." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "judge=false" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+            true) ;;
+            *)
+              echo "::error title=Code size and stripped players::the job that decides what to build gave run='$RUN', neither true nor false"
+              exit 1
+              ;;
+          esac
+          case "$UNITY" in
+            true) ;;
+            false)
+              msg="This change touches what the gate builds, but the run has no Unity license secrets (a pull request from a fork gets none), so the gate cannot build its players and fails. A maintainer runs it: push the change to a branch of this repository and open the pull request from there. (A dispatch of this workflow on such a branch builds the branch as it is, not its merge into develop, so it does not judge the pull request.)"
+              echo "::error title=Code size and stripped players::$msg"
+              echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+              ;;
+            *)
+              echo "::error title=Code size and stripped players::the job that decides what to build gave unity='$UNITY', neither true nor false"
+              exit 1
+              ;;
+          esac
           echo "judge=true" >> "$GITHUB_OUTPUT"
         working-directory: .
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
