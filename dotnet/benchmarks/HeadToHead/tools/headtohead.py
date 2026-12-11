@@ -2913,10 +2913,24 @@ def size_unit(cfg, config):
                 files=common + [(h, "Hand/" + os.path.basename(h)) for h in hand]), {}
 
 
+# The built-in modules whose presence compiles NOPE's module-gated code (NOPE.Runtime.asmdef's versionDefines:
+# NOPE_WEBREQUEST_SUPPORT, NOPE_JSONSERIALIZE_SUPPORT; the Unity adapters, #147). Every configuration holds them, as a
+# game holds Unity's default modules: nope and both then carry NOPE's adapter code, and base pays what the modules
+# themselves add, so a delta over base stays NOPE's own (#83; #210, "For #83"). Their versions are the repository's.
+SIZE_MODULES = ("com.unity.modules.jsonserialize", "com.unity.modules.unitywebrequest")
+
+
 def size_manifest(config, project):
-    """Packages/manifest.json of a size project: the players' (UniTask, from the repository's manifest), and for NOPE's
-    configurations the package by a path relative to the project's Packages folder (as round 1's file: dependency)."""
+    """Packages/manifest.json of a size project: the players' (UniTask, from the repository's manifest), the modules of
+    NOPE's adapters (SIZE_MODULES, every configuration), and for NOPE's configurations the package by a path relative
+    to the project's Packages folder (as round 1's file: dependency)."""
     manifest = P.unity_manifest(list(PLAYER_PACKAGES))
+    repo = load(P.REPO_MANIFEST, "Packages/manifest.json").get("dependencies", {})
+    missing = [m for m in SIZE_MODULES if m not in repo]
+    if missing:
+        raise GateError("Packages/manifest.json does not list {}, which every size configuration holds".format(
+            ", ".join(missing)))
+    manifest["dependencies"] = dict(sorted(dict(manifest["dependencies"], **{m: repo[m] for m in SIZE_MODULES}).items()))
     if SIZE_CONFIGS[config]["nope"]:
         rel = os.path.relpath(NOPE_PACKAGE_DIR, os.path.join(project, "Packages")).replace(os.sep, "/")
         manifest["dependencies"] = dict(sorted(dict(manifest["dependencies"], **{NOPE_PACKAGE: "file:" + rel}).items()))
@@ -3230,9 +3244,10 @@ def size_smoke(cfg, config, variant_dir, facts, out, level, launcher):
 
 def size_lock_problems(project, manifest, toolchain, record):
     """Packages/packages-lock.json of a size project after its builds: each package of manifest.json resolved to the
-    version it asks for, and none but the build toolchain brought in another package (a dependency NOPE's package
-    gained would be built into nope's player and counted as NOPE's). Records unity_packages (the manifest's packages,
-    resolved) and unity_lock (every package the lock holds, with its version)."""
+    version it asks for, none but the build toolchain brought in another package (a dependency NOPE's package
+    gained would be built into nope's player and counted as NOPE's), and the lock holds nothing that neither of them
+    reaches. Records unity_packages (the manifest's packages, resolved) and unity_lock (every package the lock holds,
+    with its version)."""
     path = os.path.join(project, "Packages", "packages-lock.json")
     if not os.path.exists(path):
         record["unity_packages"], record["unity_lock"] = {}, {}
@@ -3244,16 +3259,26 @@ def size_lock_problems(project, manifest, toolchain, record):
     record["unity_lock"] = {k: (v or {}).get("version") for k, v in sorted(lock.items())}
     out = ["Packages/packages-lock.json resolves {} {}, but manifest.json asks for {}".format(
         k, record["unity_packages"][k], v) for k, v in sorted(manifest.items()) if record["unity_packages"][k] != v]
-    reached, todo = set(), [k for k in manifest if k not in toolchain]
-    while todo:
-        k = todo.pop()
-        if k not in reached:
-            reached.add(k)
-            todo += list(((lock.get(k) or {}).get("dependencies") or {}))
+    def reach(starts):
+        reached, todo = set(), list(starts)
+        while todo:
+            k = todo.pop()
+            if k not in reached:
+                reached.add(k)
+                todo += list(((lock.get(k) or {}).get("dependencies") or {}))
+        return reached
+
+    reached = reach(k for k in manifest if k not in toolchain)
     brought = sorted(reached - set(manifest))
     if brought:
         out.append("the project's packages bring in {}: a size build would count them as a library's".format(
             ", ".join(brought)))
+    # A package the lock holds that nothing reaches (#83; Neon's note on #210's delta): Unity built it into the player
+    # all the same, and the size of a configuration would hold it unnoticed.
+    orphans = sorted(set(lock) - reached - reach(toolchain))
+    if orphans:
+        out.append("Packages/packages-lock.json holds {}, which neither manifest.json nor the build toolchain reaches: "
+                   "a size build would count them as a library's".format(", ".join(orphans)))
     return out
 
 

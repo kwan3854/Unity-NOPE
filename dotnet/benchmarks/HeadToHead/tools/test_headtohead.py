@@ -2503,7 +2503,8 @@ class SizeTests(unittest.TestCase):
         toolchain = {"com.unity.toolchain.linux-x86_64": "2.0.11"}
         code, r = self.measure("cfe", builds, self.project("cfe", toolchain))
         self.assertEqual((code, r["problems"]), (0, []))
-        self.assertEqual(r["unity_lock"], {"com.cysharp.unitask": "2.5.11", "com.unity.sysroot": "2.0.10",
+        self.assertEqual(r["unity_lock"], {"com.cysharp.unitask": "2.5.11", "com.unity.modules.jsonserialize": "1.0.0",
+                                           "com.unity.modules.unitywebrequest": "1.0.0", "com.unity.sysroot": "2.0.10",
                                            "com.unity.toolchain.linux-x86_64": "2.0.11"})
         self.assertEqual(r["cfe"]["dll_sha256"], sha(CFE_DLL))
         project = self.project("cfe", toolchain)
@@ -2511,19 +2512,36 @@ class SizeTests(unittest.TestCase):
         self.assertIn("Packages/packages-lock.json is missing: the builds did not resolve the project's packages, or "
                       "--project is not the project they built", self.measure("cfe", builds, project)[1]["problems"])
         r = self.measure("cfe", builds, self.project("cfe", toolchain, lock={"com.cysharp.unitask": {
-            "version": "2.5.10", "dependencies": {"com.unity.modules.jsonserialize": "1.0.0"}}}))[1]
+            "version": "2.5.10", "dependencies": {"com.unity.mathematics": "1.3.2"}}}))[1]
         self.assertEqual(r["problems"], [
             "Packages/packages-lock.json resolves com.cysharp.unitask 2.5.10, but manifest.json asks for 2.5.11",
-            "the project's packages bring in com.unity.modules.jsonserialize: a size build would count them as a "
-            "library's"])
+            "the project's packages bring in com.unity.mathematics: a size build would count them as a library's"])
         # Every package brought in is named, however far down the lock (#210 delta reviews: Neon R02, Opus R5).
         r = self.measure("cfe", builds, self.project("cfe", toolchain, lock={
-            "com.cysharp.unitask": {"version": "2.5.11", "dependencies": {"com.unity.modules.jsonserialize": "1.0.0"}},
-            "com.unity.modules.jsonserialize": {"version": "1.0.0", "depth": 1, "source": "builtin",
-                                                "dependencies": {"com.unity.modules.unitywebrequest": "1.0.0"}}}))[1]
+            "com.cysharp.unitask": {"version": "2.5.11", "dependencies": {"com.unity.collections": "2.1.4"}},
+            "com.unity.collections": {"version": "2.1.4", "depth": 1, "source": "registry",
+                                      "dependencies": {"com.unity.mathematics": "1.3.2"}}}))[1]
         self.assertEqual(r["problems"], [
-            "the project's packages bring in com.unity.modules.jsonserialize, com.unity.modules.unitywebrequest: a size "
-            "build would count them as a library's"])
+            "the project's packages bring in com.unity.collections, com.unity.mathematics: a size build would count "
+            "them as a library's"])
+        # A module the manifest lists is no package brought in (#83: every configuration holds SIZE_MODULES).
+        r = self.measure("cfe", builds, self.project("cfe", toolchain, lock={"com.cysharp.unitask": {
+            "version": "2.5.11", "dependencies": {"com.unity.modules.jsonserialize": "1.0.0"}}}))[1]
+        self.assertEqual(r["problems"], [])
+        # #83 (Neon's note on #210's delta): a lock entry that neither the manifest nor the toolchain reaches. The
+        # toolchain's own dependencies (com.unity.sysroot above) are reached; so is one a hop further down.
+        r = self.measure("cfe", builds, self.project("cfe", toolchain, lock={
+            "com.unity.ai.navigation": {"version": "2.0.9", "depth": 0, "source": "registry", "dependencies": {
+                "com.unity.modules.ai": "1.0.0"}},
+            "com.unity.modules.ai": {"version": "1.0.0", "depth": 1, "source": "builtin", "dependencies": {}},
+            "com.unity.sysroot": {"version": "2.0.10", "depth": 1, "source": "registry", "dependencies": {
+                "com.unity.sysroot.linux-x86_64": "2.0.9"}},
+            "com.unity.sysroot.linux-x86_64": {"version": "2.0.9", "depth": 2, "source": "registry",
+                                               "dependencies": {}}}))[1]
+        self.assertEqual(r["problems"], [
+            "Packages/packages-lock.json holds com.unity.ai.navigation, com.unity.modules.ai, which neither "
+            "manifest.json nor the build toolchain reaches: a size build would count them as a library's"])
+        self.assertEqual(r["unity_lock"]["com.unity.ai.navigation"], "2.0.9")
         nope = self.builds("nope")
         r = self.measure("nope", nope, self.project("nope", lock={H.NOPE_PACKAGE: None}))[1]
         self.assertEqual(len(r["problems"]), 1)
@@ -2790,6 +2808,24 @@ class SizeTests(unittest.TestCase):
         manifest = H.size_manifest("both", os.path.join(H.SIZE_PROJECTS, "both"))
         self.assertEqual(manifest["dependencies"]["com.kwanjoong.nope"], "file:../../../../../../../Packages/Unity-NOPE")
         self.assertNotIn("com.kwanjoong.nope", H.size_manifest("cfe", self.tmp)["dependencies"])
+
+    def test_every_size_configuration_holds_the_modules_of_nopes_adapters(self):
+        # #83 (#210, "For #83"): NOPE's module-gated code is compiled only where the modules resolve, so every
+        # configuration lists them, base too; the list is the one NOPE.Runtime.asmdef's versionDefines name.
+        asmdef = R.load(os.path.join(H.NOPE_PACKAGE_DIR, "Runtime", "NOPE.Runtime.asmdef"), "NOPE.Runtime.asmdef")
+        self.assertEqual(sorted(v["name"] for v in asmdef["versionDefines"]), sorted(H.SIZE_MODULES))
+        repo = R.load(P.REPO_MANIFEST, "Packages/manifest.json")["dependencies"]
+        for config in H.SIZE_CONFIGS:
+            deps = H.size_manifest(config, os.path.join(H.SIZE_PROJECTS, config))["dependencies"]
+            self.assertEqual({m: deps.get(m) for m in H.SIZE_MODULES}, {m: repo[m] for m in H.SIZE_MODULES}, config)
+            self.assertEqual(list(deps), sorted(deps), config)
+            self.assertEqual(set(deps) - set(H.SIZE_MODULES) - {H.NOPE_PACKAGE}, {"com.cysharp.unitask"}, config)
+        lean = os.path.join(self.tmp, "manifest.json")
+        self.write(lean, {"dependencies": {k: v for k, v in repo.items() if k != "com.unity.modules.unitywebrequest"},
+                          "scopedRegistries": R.load(P.REPO_MANIFEST, "Packages/manifest.json")["scopedRegistries"]})
+        with mock.patch.object(P, "REPO_MANIFEST", lean), \
+                self.assertRaisesRegex(H.GateError, "does not list com.unity.modules.unitywebrequest, which every size"):
+            H.size_manifest("base", self.tmp)
         self.assertEqual(H.SIZE_CONFIGS["both"]["defines"], ("NOPE_UNITASK", "NOPE_AWAITABLE"))
         self.assertTrue(all(c["defines"] == ("NOPE_UNITASK",) for k, c in H.SIZE_CONFIGS.items() if k != "both"))
 

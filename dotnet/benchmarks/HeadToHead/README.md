@@ -324,9 +324,12 @@ stripping level and reads it back. The configuration's project defines come from
     `NOPE.Runtime` and CFE's DLL as it would in a game. Minimal keeps every package and user assembly whole.
   - `base` compiles `Scenarios/Common` with `Scenarios/Hand`, a catalogue without a library.
   - The size projects build no `Awaitable` row (no `H2HPlayer`). The probes of each variant are compiled in.
-  - They list no Unity module, and none resolves (the lock each size file records). So `NOPE.Runtime`'s code behind
-    `NOPE_WEBREQUEST_SUPPORT` and `NOPE_JSONSERIALIZE_SUPPORT`, which its asmdef defines only with
-    `com.unity.modules.unitywebrequest` and `com.unity.modules.jsonserialize`, is in no size build (#83).
+  - Every configuration lists Unity's modules `com.unity.modules.unitywebrequest` and
+    `com.unity.modules.jsonserialize` (`SIZE_MODULES`, at the repository's versions), as a game holds Unity's default
+    modules (#83). So `nope` and `both` hold `NOPE.Runtime`'s code behind `NOPE_WEBREQUEST_SUPPORT` and
+    `NOPE_JSONSERIALIZE_SUPPORT`, which its asmdef defines only with those modules, and `base` pays what the modules
+    themselves add: a delta over `base` stays NOPE's own. Runs before #83 (48793002576 and earlier) listed no module,
+    and their NOPE held none of that code.
 - **The configurations are round 1's** (`docs/design/experiments/positioning/unity/build.sh`), with one exception.
   - NOPE has no switch that turns its `Awaitable` backend off: `NOPE_AWAITABLE` is opt-in (#46). So `nope` is NOPE
     with the UniTask backend alone.
@@ -360,8 +363,9 @@ stripping level and reads it back. The configuration's project defines come from
     168 in runs 48770156266, 48773122752 and 48761637547). Frame-slicing avoids that crash here; it does not fix it.
 - **Refusals.** `sizes-measure` refuses a project whose `manifest.json` is not the one `sizes-setup` wrote, apart from
   Unity's build toolchain package. It reads `packages-lock.json` after the builds, as `players-run` does: each package
-  must have resolved to the version `manifest.json` asks for, and none but the toolchain may bring in another package
-  (a dependency of NOPE's package would be counted as NOPE's). The lock is recorded in full. `cfe`'s project must hold
+  must have resolved to the version `manifest.json` asks for, none but the toolchain may bring in another package
+  (a dependency of NOPE's package would be counted as NOPE's), and the lock may hold no package that neither
+  `manifest.json` nor the toolchain reaches (#83). The lock is recorded in full. `cfe`'s project must hold
   the DLL that `catalogue.json` pins. It also refuses build facts that are not the configuration's (level, defines,
   backend, optimization), and a player that lacks its library or holds another.
 - **The numbers to quote come from CI's Linux x64**, from a dispatch with `sizes` ("CI"). The page publishes none.
