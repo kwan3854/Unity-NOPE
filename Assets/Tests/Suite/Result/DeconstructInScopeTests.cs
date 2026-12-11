@@ -7,8 +7,9 @@ using NUnit.Framework;
 // namespace, and imports those namespaces at the top of the file, keeps calling its own: the compiler looks in the
 // caller's namespace before the using directives of the file. A member of Result or Maybe would have taken these
 // calls over, silently with var. The user's methods give a string first, so the file only compiles if the calls bind
-// to them. The same import next to the user's method (inside the namespace) is CS0121; DeconstructBindingTests of
-// NOPE.Analyzers.Tests checks that with the compilers of Unity.
+// to them. DeconstructBindingTests of NOPE.Analyzers.Tests checks the other layouts with the compilers of Unity: the
+// user's method imported at the same level as NOPE's namespace is CS0121, and NOPE's namespace imported inside the
+// caller's namespace block finds NOPE's method first.
 namespace NOPE.Tests.Suite.Results.UserCode
 {
     internal static class UserDeconstructExtensions

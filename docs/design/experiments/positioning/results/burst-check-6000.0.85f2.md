@@ -8,7 +8,7 @@
 | 1. `Result<int, GameError>` constructed, branched on and read (`Value`, `Error`) | compiled | Burst code returned 41 for 41 |
 | 2. `TryGetValue(out value)` | compiled | Burst code returned 41 for 41 |
 | 3. Prototype `MapF<..., TFunc>(TFunc)` with a struct functor | compiled | Burst code returned 42 for 41 |
-| 4. NOPE 1.4.1 `Map(Func<T, TNew>)` with a non-capturing lambda | not compiled | ran as managed code (returned 42 for 41) |
+| 4. NOPE's `Map(Func<T, TNew>)` with a non-capturing lambda | not compiled | ran as managed code (returned 42 for 41) |
 | 5. `Deconstruct` of `Result` (#90): `var (isSuccess, value, error) = r` and `r is (true, var v, _)` | compiled | Burst code returned 41 for 41 |
 | 6. `Deconstruct` of `Maybe` (#90): `m is (true, var v)` on `Maybe<int>.From(x)` | compiled | Burst code returned 41 for 41 |
 

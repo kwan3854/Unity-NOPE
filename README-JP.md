@@ -515,7 +515,7 @@ Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
 
 `default(Result<T, E>)`は失敗なので、参照型のエラーでは`Failure(null)`と出力されます。数値などの`IFormattable`な値はインバリアントカルチャで出力され（どのマシンでも`Success(1.5)`）、文字列は引用符なしで出力されます。
 
-`Deconstruct`はResultを`(isSuccess, value, error)`に、Maybeを`(hasValue, value)`に分解します。存在しない側は`default`で、例外はスローされません。ほかのAPIと同じく各型の名前空間にある拡張メソッドなので、プロジェクトが自身の名前空間ですでに宣言している`Deconstruct`は、これまでどおり呼ばれます。位置パターンを使えば、デリゲートなしでResultを処理できます（C# 9、Unity 2022.3以降）:
+`Deconstruct`はResultを`(isSuccess, value, error)`に、Maybeを`(hasValue, value)`に分解します。存在しない側は`default`で、例外はスローされません。ほかのAPIと同じく各型の名前空間にある拡張メソッドです。プロジェクトがこれらの型に`Deconstruct`をすでに宣言している場合、コンパイラがそちらを先に見つける場所では、これまでどおりそれが呼ばれます。呼び出し側と同じ名前空間にある場合か、NOPEの名前空間をファイルの先頭でインポートしている場合です。`namespace`ブロックの中に置いたNOPEの名前空間の`using`は、外側の名前空間やファイルレベルの`using`より先に検索されるため、その場合はNOPEのメソッドが呼ばれます。位置パターンを使えば、デリゲートなしでResultを処理できます（C# 9、Unity 2022.3以降）:
 
 ```csharp
 using NOPE.Runtime.Core.Maybe;   // Maybe<T>のDeconstruct

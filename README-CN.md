@@ -515,7 +515,7 @@ Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
 
 `default(Result<T, E>)`是失败，因此对引用类型的错误会输出`Failure(null)`。数字等`IFormattable`值按固定区域性（invariant culture）输出（在任何机器上都是`Success(1.5)`），字符串不带引号输出。
 
-`Deconstruct`把Result分解为`(isSuccess, value, error)`，把Maybe分解为`(hasValue, value)`。不存在的一侧为`default`，并且不会抛出异常。与其余API一样，它是各类型所在命名空间中的扩展方法，因此项目已在自己的命名空间中声明的`Deconstruct`仍会照常被调用。使用位置模式可以不借助委托来处理Result（C# 9，Unity 2022.3及以上）：
+`Deconstruct`把Result分解为`(isSuccess, value, error)`，把Maybe分解为`(hasValue, value)`。不存在的一侧为`default`，并且不会抛出异常。与其余API一样，它是各类型所在命名空间中的扩展方法。如果项目已经为这些类型声明了`Deconstruct`，在编译器先找到项目自己的方法的地方，仍会调用它：该方法与调用处在同一命名空间中，或者NOPE的命名空间是在文件顶部导入的。放在`namespace`块内的NOPE命名空间`using`会先于外层命名空间和文件级`using`被搜索，因此在那里调用的是NOPE的方法。使用位置模式可以不借助委托来处理Result（C# 9，Unity 2022.3及以上）：
 
 ```csharp
 using NOPE.Runtime.Core.Maybe;   // Maybe<T>的Deconstruct

@@ -515,7 +515,7 @@ Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
 
 `default(Result<T, E>)`는 실패이므로 참조 형식 에러라면 `Failure(null)`을 출력합니다. 숫자와 그 밖의 `IFormattable` 값은 고정 문화권(invariant culture)으로 출력되고(어느 기기에서나 `Success(1.5)`), 문자열은 따옴표 없이 출력됩니다.
 
-`Deconstruct`는 Result를 `(isSuccess, value, error)`로, Maybe를 `(hasValue, value)`로 분해합니다. 없는 쪽은 `default`이며 예외를 던지지 않습니다. 나머지 API처럼 각 타입의 네임스페이스에 있는 확장 메서드이므로, 프로젝트가 자체 네임스페이스에 이미 선언한 `Deconstruct`는 계속 그대로 호출됩니다. 위치 패턴을 쓰면 델리게이트 없이 Result를 처리할 수 있습니다(C# 9, Unity 2022.3 이상):
+`Deconstruct`는 Result를 `(isSuccess, value, error)`로, Maybe를 `(hasValue, value)`로 분해합니다. 없는 쪽은 `default`이며 예외를 던지지 않습니다. 나머지 API처럼 각 타입의 네임스페이스에 있는 확장 메서드입니다. 프로젝트가 이 타입들에 `Deconstruct`를 이미 선언했다면, 컴파일러가 그쪽을 먼저 찾는 곳에서는 계속 그 메서드가 호출됩니다. 호출하는 코드와 같은 네임스페이스에 있거나, NOPE 네임스페이스를 파일 맨 위에서 import한 경우입니다. `namespace` 블록 안에 둔 NOPE 네임스페이스의 `using`은 바깥 네임스페이스와 파일 수준의 `using`보다 먼저 검색되므로, 그때는 NOPE의 메서드가 호출됩니다. 위치 패턴을 쓰면 델리게이트 없이 Result를 처리할 수 있습니다(C# 9, Unity 2022.3 이상):
 
 ```csharp
 using NOPE.Runtime.Core.Maybe;   // Maybe<T>의 Deconstruct

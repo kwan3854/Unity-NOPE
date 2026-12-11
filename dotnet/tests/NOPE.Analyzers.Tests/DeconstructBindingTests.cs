@@ -13,11 +13,16 @@ namespace NOPE.Analyzers.Tests
     /// Where a deconstruction of Result and Maybe binds (#90). NOPE's Deconstruct is an extension method in
     /// NOPE.Runtime.Core.Result and NOPE.Runtime.Core.Maybe, not a member, so that user code with its own Deconstruct
     /// of the same arity does not silently change methods on upgrade: a member would win over every extension, even
-    /// with var. With an extension, the compiler decides by where the user's method is found:
+    /// with var. With an extension, the compiler searches outward from the call, and at each level it looks at the
+    /// namespace's own types first, then at the using directives of that namespace block. The first level that has a
+    /// Deconstruct decides:
     /// <list type="bullet">
-    /// <item>in the caller's namespace, while NOPE's namespace is imported at the top of the file: the user's method;</item>
-    /// <item>imported at the same level as NOPE's namespace: CS0121, which does not compile;</item>
-    /// <item>NOPE's namespace not imported: no Deconstruct at all, which does not compile either.</item>
+    /// <item>the user's method in the caller's namespace, NOPE's namespace imported at the top of the file: the user's;</item>
+    /// <item>the user's method imported at the same level as NOPE's namespace: CS0121, which does not compile;</item>
+    /// <item>NOPE's namespace not imported: no Deconstruct at all, which does not compile either;</item>
+    /// <item>NOPE's namespace imported inside the caller's namespace block, the user's method in an outer namespace
+    /// or imported at the top of the file: NOPE's, without an error at the call. This is the one layout where an
+    /// existing call can still change methods; the README and behavior-contract.md say so.</item>
     /// </list>
     /// These are the compilers of Unity (this project runs on three, build/NOPE.AnalyzerTests.targets), at C# 9.
     /// Suite/Result/DeconstructInScopeTests runs the first case in every suite.
@@ -45,6 +50,17 @@ namespace NOPE.Analyzers.Tests
         }
     }
 ";
+
+        // What the calls of Calls bind to when NOPE's Deconstruct is chosen: var (...) = result, var (...) = maybe, the
+        // two switch arms, is (true, var found).
+        private static readonly string[] NopeBindings =
+        {
+            "NOPE.Runtime.Core.Result.ResultExtensions",
+            "NOPE.Runtime.Core.Maybe.MaybeExtensions",
+            "NOPE.Runtime.Core.Result.ResultExtensions",
+            "NOPE.Runtime.Core.Result.ResultExtensions",
+            "NOPE.Runtime.Core.Maybe.MaybeExtensions",
+        };
 
         private const string Calls = @"
     public static class Game
@@ -76,14 +92,7 @@ namespace Game
 ");
 
             Assert.That(Errors(compilation), Is.Empty);
-            Assert.That(BoundDeconstructs(compilation), Is.EqualTo(new[]
-            {
-                "NOPE.Runtime.Core.Result.ResultExtensions",
-                "NOPE.Runtime.Core.Maybe.MaybeExtensions",
-                "NOPE.Runtime.Core.Result.ResultExtensions",
-                "NOPE.Runtime.Core.Result.ResultExtensions",
-                "NOPE.Runtime.Core.Maybe.MaybeExtensions",
-            }), "var (...) = result, var (...) = maybe, the two switch arms, is (true, var found)");
+            Assert.That(BoundDeconstructs(compilation), Is.EqualTo(NopeBindings), "var (...) = result, var (...) = maybe, the two switch arms, is (true, var found)");
         }
 
         [Test]
@@ -99,6 +108,46 @@ namespace Game
 
             Assert.That(Errors(compilation), Is.Empty);
             Assert.That(BoundDeconstructs(compilation), Is.EqualTo(Enumerable.Repeat("Game.UserDeconstruct", 5)));
+        }
+
+        [Test]
+        public void Deconstruct_NopeImportedInsideTheCallersNamespaceBlock_BindsToNopesExtension_BeforeAUserExtensionOfAnOuterScope()
+        {
+            // The user's method in an enclosing namespace.
+            var outer = Compile(@"
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Core.Result;
+
+namespace Game
+{" + UserExtensions + @"}
+
+namespace Game.Battle
+{
+    using NOPE.Runtime.Core.Maybe;
+    using NOPE.Runtime.Core.Result;
+" + Calls + @"}
+");
+            // The user's method imported at the top of the file.
+            var fileLevel = Compile(@"
+using Utils;
+
+namespace Utils
+{
+    using NOPE.Runtime.Core.Maybe;
+    using NOPE.Runtime.Core.Result;
+" + UserExtensions + @"}
+
+namespace Game
+{
+    using NOPE.Runtime.Core.Maybe;
+    using NOPE.Runtime.Core.Result;
+" + Calls + @"}
+");
+
+            Assert.That(Errors(outer), Is.Empty, "the user's method in an enclosing namespace");
+            Assert.That(BoundDeconstructs(outer), Is.EqualTo(NopeBindings), "the user's method in an enclosing namespace");
+            Assert.That(Errors(fileLevel), Is.Empty, "the user's method imported at the top of the file");
+            Assert.That(BoundDeconstructs(fileLevel), Is.EqualTo(NopeBindings), "the user's method imported at the top of the file");
         }
 
         [Test]
