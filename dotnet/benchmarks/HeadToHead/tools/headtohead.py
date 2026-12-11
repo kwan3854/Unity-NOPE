@@ -1107,10 +1107,16 @@ def run_kind(tables):
 def series(tables):
     """The series a run belongs to on the page, which also names its files there: the CoreCLR framework, or for a
     player run "player-<Unity version>-<configuration>-<build target>" in lower case (#86 phase 3). Runs of two series
-    are never paired, compared or put in one table: a series is one runtime on one kind of platform."""
+    are never paired, compared or put in one table: a series is one runtime on one kind of platform. A player run with
+    problems keeps players-run's environment (analyse_player), whose builds' facts name the Unity version and target."""
     if run_kind(tables) == "player":
         e = tables["environment"]
-        return "player-{}-{}-{}".format(e["runtime"]["unity_version"], tables["config"], e["target"]).lower()
+        if "runtime" in e:
+            version, target = e["runtime"].get("unity_version"), e.get("target")
+        else:
+            facts = (e.get("builds") or {}).get("nope") or {}
+            version, target = facts.get("unity_version"), facts.get("target")
+        return "player-{}-{}-{}".format(version, tables["config"], target).lower()
     return tables.get("framework") or tables["environment"].get("framework")
 
 
