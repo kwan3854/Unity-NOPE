@@ -1,7 +1,8 @@
 <Project>
   <!--
-    The head-to-head suite (#86) pins CSharpFunctionalExtensions here and nowhere else: a benchmark-only package of this
-    folder's projects, never of the Unity package, of Packages/manifest.json or of any other project in NOPE.sln.
+    The head-to-head suite (#86) pins CSharpFunctionalExtensions here for this folder's projects: a benchmark-only
+    package, never of the Unity package or of Packages/manifest.json. The only other projects in NOPE.sln that use it,
+    the checks of the migration guide (dotnet/migration, #87), pin it in their own dotnet/migration/Directory.Packages.props.
     Everything else comes from dotnet/Directory.Packages.props, which this file imports (MSBuild reads only the nearest
     Directory.Packages.props).
 
