@@ -2838,6 +2838,12 @@ class SizeTests(unittest.TestCase):
         self.assertEqual((code, r["problems"]), (1, [
             "Assets/link.xml is not the one players.py writes for H2HNope: a linker file that keeps more would hide what "
             "stripping does to NOPE"]))
+        # Nor one that keeps UniTask whole, or any other assembly the generated file leaves to the linker.
+        self.write(link, P.link_xml(["H2HNope"]).replace("</linker>", '  <assembly fullname="UniTask" '
+                                                                      'preserve="all" />\n</linker>'))
+        self.assertEqual(H.link_xml_problems(project, "H2HNope"), [
+            "Assets/link.xml is not the one players.py writes for H2HNope: a linker file that keeps more would hide what "
+            "stripping does to NOPE"])
         self.write(link, P.link_xml(["H2HNope"]))
         self.write(os.path.join(project, "Assets", "Plugins", "Link.XML"), "<linker />")
         self.write(os.path.join(project, "Packages", "com.example.embedded", "link.xml"), "<linker />")
