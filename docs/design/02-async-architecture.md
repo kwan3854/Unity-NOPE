@@ -180,7 +180,8 @@ Notes on the table:
 - The entry is public, non-`async`, and the only method with `this`. The core is `private`, named `<name>Core`, and
   takes the receiver as its first parameter.
 - `SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt_Issue82` counts exactly those cores, so its
-  `FastPathOverloads = 19` must follow the generated set.
+  `FastPathOverloads` must follow the generated set (19 for #82, 22 since #91 added `TapError`, `Check` and
+  `EnsureWith`).
 - The `#else` branch holds the public `async` signature and nothing else; `BuildRegions` refuses code there.
 - `AwaitSelected` and `AwaitBound` sit in their own fast-path `#if`, without an `#else`.
 - The completed task is built after the `try`, as described above.
@@ -276,11 +277,12 @@ uniTaskOfResult.Map(async x => await LoadAsync(x));   // fine: the receiver pick
 ```
 
 Measured for every callback-taking async operator family in #159. `Assets/Tests/BothDefines/BothDefinesCallSites.cs`
-holds 563 user-like call sites: 526 that compile, each pinned to the overload it binds to (`Binds<...>`; 76 of them are
-the explicit forms in `ExplicitForms`), and the 37 with an `async` lambda where both flavours apply, which are CS0121.
+holds 598 user-like call sites: 559 that compile, each pinned to the overload it binds to (`Binds<...>`; 80 of them are
+the explicit forms in `ExplicitForms`), and the 39 with an `async` lambda where both flavours apply, which are CS0121
+(#91 added the families `TapError`, `Check` and `EnsureWith`: 35 call sites, 2 of them CS0121).
 Unity 6000.0.85f2's compiler (Roslyn 4.3.1) and the .NET SDK's at C# 9 print the same messages; the Unity 7 alpha's
-(7000.0.0a23, Roslyn 5.6.0) reports the same 37 locations at C# 9 and at its default C# 14, with fully qualified type
-names. Another 140 call sites, with a callback of the other flavour than its task receiver, were measured once and are
+(7000.0.0a23, Roslyn 5.6.0) reported the same 37 locations of #159 at C# 9 and at its default C# 14, with fully
+qualified type names (the 2 of #91 have the shape of `Tap` and `Bind` and were not measured on it). Another 140 call sites, with a callback of the other flavour than its task receiver, were measured once and are
 not in the file: 56 bind to a synchronous overload and 84 do not compile, as with one define (README, "Using both
 defines", footnote ¹). CI does not check those 140.
 
@@ -293,12 +295,12 @@ Roslyn 4.3.1, 4.13 and 5.6.0). Making one flavour win takes either
   the both-defines API (precompiled callers fail with `MissingMethodException`); or
 - new public instance members on `Result<T, E>` and `Maybe<T>` that exist only under
   `#if NOPE_UNITASK && NOPE_AWAITABLE` and forward to the extension methods: not breaking (C# does not look at
-  extension methods when an instance member applies, and the extension methods stay), and they remove 31 of the 37
+  extension methods when an instance member applies, and the extension methods stay), and they remove 33 of the 39
   shapes, not the 3 sequence and 3 factory shapes. They can rebind a user's own extension method of the same name,
   and they make the public surface differ by define.
 
 Either one picks a winning flavour, which is a design decision for the maintainer. Until it is made, 1.x keeps the
-explicit forms of the README. CI compiles the 563 call sites and checks that the 37 fail with CS0121 and nothing else
+explicit forms of the README. CI compiles the 598 call sites and checks that the 39 fail with CS0121 and nothing else
 (`Assets/Tests/BothDefines`, job "Compile with NOPE_UNITASK + NOPE_AWAITABLE").
 
 **Fix.**

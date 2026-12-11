@@ -10,9 +10,10 @@ using UnityEngine;
 namespace NOPE.BothDefines
 {
     /// <summary>
-    /// 563 user-like call sites of every callback-taking async operator family with NOPE_UNITASK and NOPE_AWAITABLE both
-    /// defined (#159): 526 Binds&lt;T&gt; pins (76 in ExplicitForms) and the 37 calls of Ambiguous. Compile-only: built
-    /// by tests/NOPE.BothDefines in .NET CI and, as the Editor assembly NOPE.BothDefines, by Unity with both defines.
+    /// 598 user-like call sites of every callback-taking async operator family with NOPE_UNITASK and NOPE_AWAITABLE both
+    /// defined (#159; TapError, Check and EnsureWith since #91): 559 Binds&lt;T&gt; pins (80 in ExplicitForms) and the 39
+    /// calls of Ambiguous. Compile-only: built by tests/NOPE.BothDefines in .NET CI and, as the Editor assembly
+    /// NOPE.BothDefines, by Unity with both defines.
     /// </summary>
     /// <remarks>
     /// Receivers: Result&lt;T, E&gt;, Maybe&lt;T&gt; and sequences, plain and as UniTask / Awaitable; the static factories.
@@ -54,6 +55,8 @@ namespace NOPE.BothDefines
         private static Awaitable<Maybe<int>> SomeA(int x) => Done(Maybe<int>.From(x));
         private static UniTask LogU(int x) => UniTask.CompletedTask;
         private static Awaitable LogA(int x) => Done();
+        private static UniTask ReportU(string e) => UniTask.CompletedTask;
+        private static Awaitable ReportA(string e) => Done();
         private static UniTask<int> CodeU(string e) => UniTask.FromResult(e.Length);
         private static Awaitable<int> CodeA(string e) => Done(e.Length);
         private static UniTask<Result<int, string>> FallbackU() => UniTask.FromResult(Result<int, string>.Success(0));
@@ -125,6 +128,20 @@ namespace NOPE.BothDefines
             Binds<UniTask<Result<int, string>>>(_result.Ensure(x => PositiveU(x), "negative"));
             Binds<Awaitable<Result<int, string>>>(_result.Ensure(x => PositiveA(x), "negative"));
             Binds<Result<int, string>>(_result.Ensure(x => x > 0, "negative"));
+
+            Binds<UniTask<Result<int, string>>>(_result.TapError(ReportU));
+            Binds<Awaitable<Result<int, string>>>(_result.TapError(ReportA));
+            Binds<UniTask<Result<int, string>>>(_result.TapError(e => ReportU(e)));
+            Binds<Awaitable<Result<int, string>>>(_result.TapError(e => ReportA(e)));
+            Binds<Result<int, string>>(_result.TapError(e => { }));
+
+            Binds<UniTask<Result<int, string>>>(_result.Check(HalfU));
+            Binds<Awaitable<Result<int, string>>>(_result.Check(HalfA));
+            Binds<UniTask<Result<int, string>>>(_result.Check(x => HalfU(x)));
+            Binds<Awaitable<Result<int, string>>>(_result.Check(x => HalfA(x)));
+            Binds<Result<int, string>>(_result.Check(x => Half(x)));
+
+            Binds<Result<int, string>>(_result.EnsureWith(x => x > 0, x => "negative: " + x));
 
             Binds<UniTask<int>>(_result.Match(NextU, CodeU));
             Binds<Awaitable<int>>(_result.Match(NextA, CodeA));
@@ -215,6 +232,18 @@ namespace NOPE.BothDefines
             Binds<UniTask<Result<int, string>>>(LoadResultU().Ensure(x => PositiveU(x), "negative"));
             Binds<UniTask<Result<int, string>>>(LoadResultU().Ensure(x => x > 0, "negative"));
 
+            Binds<UniTask<Result<int, string>>>(LoadResultU().TapError(async e => await ReportU(e)));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().TapError(ReportU));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().TapError(e => ReportU(e)));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().TapError(e => { }));
+
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Check(async x => await HalfU(x)));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Check(HalfU));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Check(x => HalfU(x)));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Check(x => Half(x)));
+
+            Binds<UniTask<Result<int, string>>>(LoadResultU().EnsureWith(x => x > 0, x => "negative: " + x));
+
             Binds<UniTask<int>>(LoadResultU().Match(async x => await NextU(x), async e => await CodeU(e)));
             Binds<UniTask<int>>(LoadResultU().Match(NextU, CodeU));
             Binds<UniTask<int>>(LoadResultU().Match(x => NextU(x), e => CodeU(e)));
@@ -292,6 +321,18 @@ namespace NOPE.BothDefines
             Binds<Awaitable<Result<int, string>>>(LoadResultA().Ensure(PositiveA, "negative"));
             Binds<Awaitable<Result<int, string>>>(LoadResultA().Ensure(x => PositiveA(x), "negative"));
             Binds<Awaitable<Result<int, string>>>(LoadResultA().Ensure(x => x > 0, "negative"));
+
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().TapError(async e => await ReportA(e)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().TapError(ReportA));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().TapError(e => ReportA(e)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().TapError(e => { }));
+
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Check(async x => await HalfA(x)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Check(HalfA));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Check(x => HalfA(x)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Check(x => Half(x)));
+
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().EnsureWith(x => x > 0, x => "negative: " + x));
 
             Binds<Awaitable<int>>(LoadResultA().Match(async x => await NextA(x), async e => await CodeA(e)));
             Binds<Awaitable<int>>(LoadResultA().Match(NextA, CodeA));
@@ -690,6 +731,12 @@ namespace NOPE.BothDefines
             Binds<UniTask<Result<int, string>>>(_result.Ensure((Func<int, UniTask<bool>>)(async x => await PositiveU(x)), "negative"));
             Binds<Awaitable<Result<int, string>>>(_result.Ensure((Func<int, Awaitable<bool>>)(async x => await PositiveA(x)), "negative"));
 
+            Binds<UniTask<Result<int, string>>>(_result.TapError((Func<string, UniTask>)(async e => await ReportU(e))));
+            Binds<Awaitable<Result<int, string>>>(_result.TapError((Func<string, Awaitable>)(async e => await ReportA(e))));
+
+            Binds<UniTask<Result<int, string>>>(_result.Check((Func<int, UniTask<Result<int, string>>>)(async x => await HalfU(x))));
+            Binds<Awaitable<Result<int, string>>>(_result.Check((Func<int, Awaitable<Result<int, string>>>)(async x => await HalfA(x))));
+
             Binds<UniTask<int>>(_result.Match((Func<int, UniTask<int>>)(async x => await NextU(x)), (Func<string, UniTask<int>>)(async e => await CodeU(e))));
             Binds<Awaitable<int>>(_result.Match((Func<int, Awaitable<int>>)(async x => await NextA(x)), (Func<string, Awaitable<int>>)(async e => await CodeA(e))));
 
@@ -796,6 +843,8 @@ namespace NOPE.BothDefines
             _ = _result.Tap(async x => await LogU(x)); // expect CS0121
             _ = _result.Tap(async () => await TickU()); // expect CS0121
             _ = _result.Ensure(async x => await PositiveU(x), "negative"); // expect CS0121
+            _ = _result.TapError(async e => await ReportU(e)); // expect CS0121
+            _ = _result.Check(async x => await HalfU(x)); // expect CS0121
             _ = _result.Match(async x => await NextU(x), async e => await CodeU(e)); // expect CS0121
             _ = _result.Match(async x => await NextU(x), e => e.Length); // expect CS0121
             _ = _result.Match(x => x + 1, async e => await CodeU(e)); // expect CS0121

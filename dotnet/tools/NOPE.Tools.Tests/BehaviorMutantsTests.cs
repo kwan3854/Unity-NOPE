@@ -115,6 +115,8 @@ namespace NOPE.Tools.Tests
             // AL01-AL09: issue #72 (the class alloc).
             // KW01-KW28: issue #147 (Unity adapters). KW29-KW34: review of PR #151.
             // SF01-SF06, AL10, AL11: issue #99 (the inline try/catch of MapSafe and BindSafe).
+            // PO01-PO19: issue #91 (the parity operators TapError, Check, EnsureWith and GetValueOrDefault; PO15-PO19
+            // are the survivors the reviews of PR #208 found).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -143,6 +145,8 @@ namespace NOPE.Tools.Tests
                     "KW21", "KW22", "KW23", "KW24", "KW25", "KW26", "KW27", "KW28", "KW29", "KW30",
                     "KW31", "KW32", "KW33", "KW34",
                     "SF01", "SF02", "SF03", "SF04", "SF05", "SF06", "AL10", "AL11",
+                    "PO01", "PO02", "PO03", "PO04", "PO05", "PO06", "PO07", "PO08", "PO09", "PO10",
+                    "PO11", "PO12", "PO13", "PO14", "PO15", "PO16", "PO17", "PO18", "PO19",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }

@@ -108,5 +108,19 @@ namespace PositioningBench
             MarkManaged(ref managed);
             return managed + (m is (true, var value) ? value : -1);
         }
+
+        // 7. GetValueOrDefault (#91, an extension method of ResultExtensions), with and without the default value, on a
+        //    success and on a failure.
+        [BurstCompile(CompileSynchronously = true)]
+        public static int ValueOrDefault(int x)
+        {
+            Result<int, GameError> r = x > 0
+                ? Result<int, GameError>.Success(x)
+                : Result<int, GameError>.Failure(GameError.NotFound);
+            Result<int, GameError> failed = Result<int, GameError>.Failure(GameError.LevelTooLow);
+            int managed = 0;
+            MarkManaged(ref managed);
+            return managed + r.GetValueOrDefault(-1) + failed.GetValueOrDefault(7) - 7 + failed.GetValueOrDefault();
+        }
     }
 }
