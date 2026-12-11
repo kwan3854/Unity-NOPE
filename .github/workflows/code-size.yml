@@ -2,7 +2,8 @@
 #
 # Builds the head-to-head suite's size configurations base, nope and both as IL2CPP players at Managed Stripping Level
 # Minimal and High, and nope's project as Mono players at Disabled, Minimal and High. NOPE is held as a game installs
-# it (its package, a link.xml that never names it), and every player runs every NOPE row once, frame-sliced. The job
+# it (its package, a link.xml that never names it), and every player runs each row it builds once, frame-sliced:
+# every scenario, through NOPE's synchronous and UniTask APIs (the size builds hold no Awaitable row). The job
 # "Code size and stripped players" then fails when:
 # - a player fails, or a family's checksum differs between two players;
 # - what nope or both adds over base (sections or code, Minimal or High) is more than 10% above its reference in
@@ -341,7 +342,8 @@ jobs:
           pattern: code-size-*-attempt${{ github.run_attempt }}
           path: dotnet/artifacts/code-size/run
       - name: The gate (and the job summary)
-        if: ${{ steps.what.outputs.judge == 'true' }}
+        # Also after a failed download: the gate then names the files it lacks.
+        if: ${{ always() && steps.what.outputs.judge == 'true' }}
         run: |
           shopt -s nullglob
           files=(artifacts/code-size/run/*/sizes-*.json artifacts/code-size/run/*/stripped-*.json)
