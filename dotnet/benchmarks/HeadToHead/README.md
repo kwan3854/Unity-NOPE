@@ -325,8 +325,10 @@ stripping level and reads it back. The configuration's project defines come from
   - Both are exact to the byte. `size` cross-checks every section: `size -A` on Linux, `size -m -arch` on macOS.
   - The file size moves in pages and is listed for reference only.
   - Also listed: `global-metadata.dat`, the generated C++ per assembly, and the IL that IL2CPP converted.
-- **The smoke run.** Each build runs once in verify mode. It must run every row the configuration builds, and every
-  row of a family must return the family's checksum.
+- **The smoke run.** Each build runs once in verify mode, frame-sliced at 4,096 operations per frame, as every
+  head-to-head player runs ("Players"). It must run every row the configuration builds, and every row of a family must
+  return the family's checksum. In the tight loop, IL2CPP's UniTask pools never refill: the suspending rows grew the
+  heap by about 3.5 GB, and `both`'s Minimal player crashed after its last row (SIGSEGV, run 48770156266).
 - **Refusals.** `sizes-measure` refuses a project whose `manifest.json` is not the one `sizes-setup` wrote, apart from
   Unity's build toolchain package. It also refuses build facts that are not the configuration's (level, defines,
   backend, optimization), and a player that lacks its library or holds another.

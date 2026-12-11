@@ -2759,7 +2759,7 @@ def players_frames(args):
 # treats them as a game's.
 SIZE_CONFIGS = {
     "base": {"variant": "H2HHand", "nope": False, "cfe": False, "defines": ("NOPE_UNITASK",),
-             "what": "the hand-written twins, the harness and UniTask; no library"},
+             "what": "the hand-written twins, the harness, the player and UniTask; no library"},
     "nope": {"variant": "H2HNope", "nope": True, "cfe": False, "defines": ("NOPE_UNITASK",),
              "what": "base and NOPE's rows, with NOPE as a game installs it (its package, assembly NOPE.Runtime), "
                      "UniTask backend only"},
@@ -3036,13 +3036,16 @@ def size_expected_ids(cfg, config):
 
 def size_smoke(cfg, config, variant_dir, facts, out, level, launcher):
     """Runs the player once in verify mode (every row: its checksum twice, its allocation): the player must run every
-    row the configuration builds, and every row of a family must return the family's checksum."""
+    row the configuration builds, and every row of a family must return the family's checksum. Frame-sliced, as every
+    head-to-head player runs (README, "Players"): in one frame IL2CPP's UniTask pools never refill, the suspending rows
+    grew the heap by about 3.5 GB, and the both build's Minimal player crashed after its last row (SIGSEGV, run
+    48770156266)."""
     name = "smoke-{}-{}.json".format(config, level)
     out_file = os.path.join(out, name)
     log = os.path.join(out, "run.log")
     cmd = launcher + [P.executable(variant_dir, facts), "-batchmode", "-nographics", "-logFile",
                       os.path.join(out, "logs", name[:-5] + ".log"), "-regressionMode", "verify", "-regressionRole",
-                      config, "-regressionOut", out_file]
+                      config, "-regressionOut", out_file, P.FRAMES_OPTION, str(PLAYER_FRAMES)]
     try:
         seconds = P.player_process(cmd, log, out_file)
     except P.Refused as e:
@@ -3055,6 +3058,8 @@ def size_smoke(cfg, config, variant_dir, facts, out, level, launcher):
     want = size_expected_ids(cfg, config)
     if [r.get("id") for r in rows] != want:
         problems.append("ran {} rows, not the {} it builds".format(len(rows), len(want)))
+    if data.get("frame_slice_ops") != PLAYER_FRAMES:
+        problems.append("ran with frame_slice_ops {!r}, not {}".format(data.get("frame_slice_ops"), PLAYER_FRAMES))
     by_family = {}
     fam = family_of(cfg)
     for r in rows:
@@ -3064,7 +3069,8 @@ def size_smoke(cfg, config, variant_dir, facts, out, level, launcher):
     for f, sums in sorted(by_family.items(), key=lambda x: str(x[0])):
         if len(sums) != 1:
             problems.append("{}: its rows return {} checksums".format(f, len(sums)))
-    return {"ok": not problems, "file": name, "rows": len(rows), "seconds": round(seconds, 1), "problems": problems}
+    return {"ok": not problems, "file": name, "rows": len(rows), "frame_slice_ops": data.get("frame_slice_ops"),
+            "seconds": round(seconds, 1), "problems": problems}
 
 
 def sizes_measure(args):

@@ -1983,11 +1983,16 @@ class SizeTests(unittest.TestCase):
         want = H.size_expected_ids(cfg, config)
         fam = H.family_of(cfg)
 
+        self.commands = []
+
         def process(cmd, log, out_file, timeout=None):
+            self.commands.append(cmd)
             rows = [{"id": i, "checksum": FAMILY_SUM.get(fam[i]["id"], 1), "checksum_stable": True} for i in want]
             if smoke:
                 rows = smoke(rows)
-            self.write(out_file, {"schema": 1, "mode": "verify", "rows": rows})
+            frames = cmd[cmd.index(P.FRAMES_OPTION) + 1] if P.FRAMES_OPTION in cmd else None
+            self.write(out_file, {"schema": 1, "mode": "verify", "rows": rows,
+                                  "frame_slice_ops": int(frames) if frames else None})
             return 1.0
 
         out = os.path.join(self.tmp, "out-" + config)
@@ -2013,6 +2018,12 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(m["managed_bytes"]["NOPE.Runtime"], 5)
         self.assertTrue(m["smoke"]["ok"])
         self.assertEqual(m["smoke"]["rows"], len(H.size_expected_ids(FULL, "nope")))
+        # Frame-sliced: in one frame IL2CPP's UniTask pools never refill (run 48770156266's both player crashed).
+        self.assertEqual(len(self.commands), 2)
+        for cmd in self.commands:
+            self.assertEqual(cmd[cmd.index(P.FRAMES_OPTION):cmd.index(P.FRAMES_OPTION) + 2],
+                             [P.FRAMES_OPTION, str(H.PLAYER_FRAMES)])
+        self.assertEqual(m["smoke"]["frame_slice_ops"], H.PLAYER_FRAMES)
         self.assertEqual(r["defines"], ["NOPE_UNITASK"])
 
     def test_sizes_measure_refuses_what_would_not_describe_the_configuration(self):
