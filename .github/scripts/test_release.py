@@ -399,6 +399,120 @@ class RepoTests(unittest.TestCase):
             self.assertIn("::error title=Package content::cannot read Packages/Unity-NOPE/package.json", out)
 
 
+class ZeroDependencyTests(unittest.TestCase):
+    """#83: no dependency in package.json, no foreign reference in the package's assemblies, no linker root."""
+
+    PACKAGE = {"name": "com.kwanjoong.nope", "version": "1.4.1", "unity": "2022.3"}
+    RUNTIME_ASMDEF = {"name": "NOPE.Runtime", "references": ["UniTask"], "precompiledReferences": [],
+                      "overrideReferences": False, "autoReferenced": True}
+
+    def package(self, repo, **fields):
+        repo.write("Packages/Unity-NOPE/package.json", json.dumps(dict(self.PACKAGE, **fields), indent=2) + "\n")
+
+    def asmdef(self, repo, rel, data, guid):
+        repo.write("Packages/Unity-NOPE/" + rel, json.dumps(data, indent=4) + "\n")
+        repo.write("Packages/Unity-NOPE/" + rel + ".meta", META.format(guid))
+
+    def check(self, base_ref=None):
+        return quiet(r.main, ["package-check", "--skip-npm"] + (["--base-ref", base_ref] if base_ref else []))
+
+    def test_any_dependency_fails_with_or_without_a_base(self):
+        with TempRepo() as repo:
+            self.package(repo, dependencies={})
+            repo.commit("an empty dependencies object")
+            code, out = self.check("HEAD~1")
+            self.assertEqual(code, 0, out)
+            self.package(repo, dependencies={"com.unity.collections": "2.1.4"})
+            repo.commit("a dependency")
+            for base in (None, "HEAD~1", "HEAD"):
+                code, out = self.check(base)
+                self.assertEqual(code, 1, out)
+                self.assertIn('package.json lists dependencies {"com.unity.collections": "2.1.4"}', out)
+                self.assertIn("::error title=Package content::", out)
+            self.package(repo, dependencies=["com.unity.collections"])
+            repo.commit("not an object")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn("package.json 'dependencies' must be an object", out)
+
+    def test_the_package_assemblies_reference_only_unitask_and_each_other(self):
+        with TempRepo() as repo:
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", self.RUNTIME_ASMDEF, "1" * 32)
+            # Another assembly of the package may reference NOPE.Runtime, by name or by GUID.
+            repo.write("Packages/Unity-NOPE/Editor.meta", META.format("2" * 32))
+            self.asmdef(repo, "Editor/NOPE.Editor.asmdef", {"name": "NOPE.Editor", "references": [
+                "NOPE.Runtime", "GUID:" + "1" * 32, "UniTask"], "includePlatforms": ["Editor"]}, "3" * 32)
+            # A sample is the game's code once imported; Unity compiles nothing under Samples~ before that (#217).
+            repo.write("Packages/Unity-NOPE/Samples~/Interop/Interop.asmdef", json.dumps({
+                "name": "Interop", "references": ["NOPE.Runtime"], "overrideReferences": True,
+                "precompiledReferences": ["CSharpFunctionalExtensions.dll"]}))
+            repo.commit("the package's assemblies")
+            code, out = self.check()
+            self.assertEqual(code, 0, out)
+
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF, references=[
+                "UniTask", "Unity.Collections", "GUID:" + "9" * 32]), "1" * 32)
+            repo.commit("a foreign assembly")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn('Runtime/NOPE.Runtime.asmdef\' references ["Unity.Collections", "GUID:{}"]'.format("9" * 32), out)
+
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF, precompiledReferences=[
+                "Newtonsoft.Json.dll"]), "1" * 32)
+            repo.commit("a DLL")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn('Runtime/NOPE.Runtime.asmdef\' has precompiledReferences ["Newtonsoft.Json.dll"]', out)
+
+            repo.write("Packages/Unity-NOPE/Runtime/NOPE.Runtime.asmdef", "{ not json")
+            repo.commit("unreadable")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/NOPE.Runtime.asmdef'", out)
+
+    def test_no_linker_file_and_no_linker_attribute(self):
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs",
+                       "// [Preserve] in a comment, and RequiredMember in a string, are no attributes\n"
+                       "class A { string s = \"[Preserve]\"; void Preserved() {} }\n")
+            repo.commit("words, not attributes")
+            code, out = self.check()
+            self.assertEqual(code, 0, out)
+            seeded = {
+                "B": "using UnityEngine.Scripting;\n[Preserve] class B {}\n",
+                "C": "[UnityEngine.Scripting.PreserveAttribute] class C {}\n",
+                "D": "[assembly: UnityEngine.Scripting.AlwaysLinkAssembly]\nclass D {}\n",
+                "E": "class E { [System.Diagnostics.CodeAnalysis.DynamicDependency(\"M\", typeof(E))] void F() {} }\n",
+                "G": "[UnityEngine.Scripting.RequireDerived, UnityEngine.Scripting.RequireImplementors] interface G {}\n",
+                "H": "class H { [UnityEngine.Scripting.RequiredMember] int x; }\n",
+                "I": "[UnityEngine.Scripting.RequireAttributeUsages] class I : System.Attribute {}\n",
+                "J": "class J { string s = $\"{nameof(Preserve)}\"; }\n",
+            }
+            for name, text in seeded.items():
+                repo.write("Packages/Unity-NOPE/Runtime/{}.cs".format(name), text)
+                repo.write("Packages/Unity-NOPE/Runtime/{}.cs.meta".format(name), META.format("{:032x}".format(ord(name))))
+            repo.write("Packages/Unity-NOPE/Runtime/link.xml", "<linker />\n")
+            repo.write("Packages/Unity-NOPE/Runtime/link.xml.meta", META.format("0" * 31 + "1"))
+            repo.commit("linker roots")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            for name, attribute in (("B", "Preserve"), ("C", "PreserveAttribute"), ("D", "AlwaysLinkAssembly"),
+                                    ("E", "DynamicDependency"), ("G", "RequireDerived"), ("G", "RequireImplementors"),
+                                    ("H", "RequiredMember"), ("I", "RequireAttributeUsages"), ("J", "Preserve")):
+                self.assertIn("Runtime/{}.cs' line ".format(name), out)
+                self.assertIn("names {}: NOPE needs no linker root".format(attribute), out)
+            self.assertIn("'Packages/Unity-NOPE/Runtime/link.xml' must not be in the package (linker file", out)
+            self.assertNotIn("Runtime/A.cs' line", out)
+
+    def test_a_source_the_lexer_cannot_read_is_reported(self):
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { string s = \"unterminated; }\n")
+            repo.commit("unreadable")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/A.cs' for linker attributes", out)
+
+
 
 class MainReleaseRuleTests(unittest.TestCase):
     """On main (the default and only released branch): greater than every tag, by SemVer precedence."""
@@ -1734,6 +1848,7 @@ class GatePrsTests(unittest.TestCase):
 
 RELEASE_PY = Path(__file__).resolve().parent / "release.py"
 BINARY_CHECK_PY = RELEASE_PY.parent / "check_analyzer_binary.py"
+CS_SOURCE_PY = RELEASE_PY.parent / "cs_source.py"
 
 
 def gate_pr(number, base="develop", head_ref="feature", labels=(), fork=False):
@@ -1754,6 +1869,8 @@ class GateTests(unittest.TestCase):
         repo.write(".github/scripts/release.py", RELEASE_PY.read_text(encoding="utf-8"))
         # release.py imports the package-wide binary check (#146), so the two files travel together.
         repo.write(".github/scripts/check_analyzer_binary.py", BINARY_CHECK_PY.read_text(encoding="utf-8"))
+        # And the source gates' lexer, which reads the package's C# for linker attributes (#83).
+        repo.write(".github/scripts/cs_source.py", CS_SOURCE_PY.read_text(encoding="utf-8"))
         repo.write(".github/scripts/test_release.py", "print('stub tests: OK')\n")
         repo.write("scripts/ci/test-set-unity-secrets.sh", "echo 'stub secrets tests: OK'\n")
         repo.commit("tooling")

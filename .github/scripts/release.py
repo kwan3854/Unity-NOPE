@@ -6,7 +6,7 @@ v<version> on main; OpenUPM builds and publishes every new semver tag permanentl
 
 Subcommands (all read-only unless --write is given):
   package-check   Package-content gate: .meta files, no orphans, no build artifacts,
-                  package.json validity, `npm pack --dry-run` file list.
+                  package.json validity, no dependencies (#83), `npm pack --dry-run` file list.
   pr-check        CHANGELOG / version rules for a PR (feature PR into develop, or release PR into main).
   prepare         Validate a new version and check that the player benchmarks allow a release, then (with
                   --write) bump package.json and move [Unreleased] to [<version>] - <date> in the CHANGELOG.
@@ -30,6 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_analyzer_binary  # noqa: E402
+import cs_source  # noqa: E402
 
 PACKAGE_NAME = "com.kwanjoong.nope"
 PACKAGE_DIR = "Packages/Unity-NOPE"
@@ -58,6 +59,8 @@ FORBIDDEN_PATTERNS = [
     (r"\.(csproj|sln|slnx|user|suo|pdb|mdb|nupkg|tgz|log)$", "build/IDE artifact"),
     (r"(^|/)\.DS_Store$", "OS junk"),
     (r"(^|/)(packages\.lock\.json|global\.json|Directory\.(Build|Packages)\.props)$", ".NET build file"),
+    # #83: NOPE runs in stripped Mono and IL2CPP players without one, and must keep doing so.
+    (r"(^|/)link\.xml$", "linker file: NOPE needs none in a stripped player (#83)"),
 ]
 # Case-insensitive: Windows and macOS file systems are, so Runtime/Bin/ is as much an artifact as bin/.
 FORBIDDEN_PATTERNS = [(re.compile(pattern, re.I), why) for pattern, why in FORBIDDEN_PATTERNS]
@@ -581,6 +584,90 @@ def check_binaries(files):
     return check_analyzer_binary.stray_problems(PACKAGE_DIR, rels)
 
 
+# Zero dependencies (#83; positioning.md 6.1, rank 6): a game, and any other UPM package, can install NOPE without a
+# scoped registry or a repackaged library. So package.json lists no dependency, and no assembly the package compiles
+# references a DLL or another package's assembly, apart from UniTask's, which the NOPE_UNITASK backend uses when the
+# game has UniTask and which is not a dependency (without the define nothing of NOPE refers to it). An asmdef under a
+# folder that Unity ignores (Samples~, Documentation~) is compiled only when a game imports it, as the game's code.
+ASMDEF_REFERENCES_ALLOWED = ("UniTask",)
+# What Unity's linker keeps on its own say-so: these attributes (by name, in any namespace: UnityLinker honours any
+# PreserveAttribute) and a link.xml (FORBIDDEN_PATTERNS). NOPE is to run in a stripped player without them (#83).
+LINKER_ROOTS = ("Preserve", "RequireDerived", "RequireImplementors", "RequiredMember", "RequireAttributeUsages",
+                "AlwaysLinkAssembly", "DynamicDependency")
+LINKER_ROOT_NAMES = frozenset(LINKER_ROOTS + tuple(n + "Attribute" for n in LINKER_ROOTS))
+
+
+def check_dependencies(data):
+    """package.json's dependencies: none at all (#83). The key may be missing or an empty object."""
+    deps = data.get("dependencies", {})
+    if not isinstance(deps, dict):
+        return ["package.json 'dependencies' must be an object, got {}".format(json.dumps(deps))]
+    if deps:
+        return ["package.json lists dependencies {}: NOPE has none, so that any UPM package can depend on it without "
+                "a scoped registry (#83)".format(json.dumps(deps, sort_keys=True))]
+    return []
+
+
+def check_assembly_definitions(files):
+    """Every assembly definition Unity compiles from the package: no precompiled reference, and no reference but
+    UniTask's or another of the package's own assemblies (#83)."""
+    errors = []
+    asmdefs = [f for f in files if f.endswith(".asmdef") and not unity_ignores(f[len(PACKAGE_DIR) + 1:])]
+    own = set()
+    parsed = []
+    for f in asmdefs:
+        try:
+            data = json.loads(Path(f).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as e:
+            errors.append("cannot read '{}': {}".format(f, e))
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("name"), str):
+            errors.append("'{}' is not an assembly definition with a name".format(f))
+            continue
+        own.add(data["name"])
+        meta = Path(f + ".meta")
+        m = GUID_RE.search(meta.read_text(encoding="utf-8", errors="replace")) if meta.exists() else None
+        if m:
+            own.add("GUID:" + m.group(1))
+        parsed.append((f, data))
+    for f, data in parsed:
+        precompiled = data.get("precompiledReferences", [])
+        if not isinstance(precompiled, list) or precompiled:
+            errors.append("'{}' has precompiledReferences {}: the package references no DLL (#83)".format(
+                f, json.dumps(precompiled)))
+        refs = data.get("references", [])
+        if not isinstance(refs, list):
+            errors.append("'{}' has references {}, not a list".format(f, json.dumps(refs)))
+            continue
+        foreign = [r for r in refs if not isinstance(r, str) or (r not in own and r not in ASMDEF_REFERENCES_ALLOWED)]
+        if foreign:
+            errors.append("'{}' references {}: the package's assemblies reference only {} and each other (#83)".format(
+                f, json.dumps(foreign), ", ".join(ASMDEF_REFERENCES_ALLOWED)))
+    return errors
+
+
+def check_linker_roots(files):
+    """No C# source of the package names an attribute that makes Unity's linker keep code (#83). Read with the
+    source gates' lexer, so a comment or a string does not count; a source it cannot read is reported."""
+    errors = []
+    for f in files:
+        if not f.endswith(".cs"):
+            continue
+        try:
+            tokens, lexer = cs_source.lex(Path(f).read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError) as e:
+            errors.append("cannot read '{}': {}".format(f, e))
+            continue
+        except cs_source.CsSyntaxError as e:
+            errors.append("cannot read '{}' for linker attributes: {}".format(f, e))
+            continue
+        for tok in cs_source.all_tokens(tokens):
+            if tok.kind == "ident" and tok.text in LINKER_ROOT_NAMES:
+                errors.append("'{}' line {} names {}: NOPE needs no linker root in a stripped player (#83)".format(
+                    f, lexer.line(tok.start), tok.text))
+    return errors
+
+
 def is_major_release(base_version, version):
     try:
         return parse_semver(version)[0] > parse_semver(base_version)[0]
@@ -619,9 +706,7 @@ def check_package_json(base_ref, allow_unity_change):
                     data.get("version")))
             else:
                 errors.append(msg + " and needs an approved breaking-change issue (see CONTRIBUTING.md)")
-        if base.get("dependencies", {}) != data.get("dependencies", {}):
-            gh_annotation("warning", "package.json", "dependencies changed: {} -> {}".format(
-                base.get("dependencies"), data.get("dependencies")))
+    errors += check_dependencies(data)
     return errors
 
 
@@ -653,6 +738,8 @@ def cmd_package_check(args):
     errors += check_meta_files(files, dirs)
     errors += check_forbidden(files)
     errors += check_binaries(files)
+    errors += check_assembly_definitions(files)
+    errors += check_linker_roots(files)
     errors += check_package_json(merge_base(args.base_ref) if args.base_ref else None, args.allow_unity_change)
     if not args.skip_npm:
         npm_errors, packed = check_npm_pack(files)
