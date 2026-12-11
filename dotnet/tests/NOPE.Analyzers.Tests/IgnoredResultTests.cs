@@ -99,6 +99,27 @@ namespace NOPE.Analyzers.Tests
     }");
         }
 
+        /// <summary>
+        /// The parity operators of #91 return the Result they were given (or its failure), so a statement that drops
+        /// it is reported like any other chain: synchronous, and awaited when the receiver or the callback is a UniTask.
+        /// Pins today's behaviour; NOPE001 has no rule of its own for them.
+        /// </summary>
+        [Test]
+        public void IgnoredResult_ParityOperatorsOfIssue91_AreReported()
+        {
+            Check.Members(@"
+    async UniTask M()
+    {
+        Save().TapError(e => Log(e)); // expect NOPE001
+        Save().Check(x => SaveStatic()); // expect NOPE001
+        Save().EnsureWith(x => x > 0, x => ""negative "" + x); // expect NOPE001
+        await Save().TapError(e => WorkUniTask()); // expect NOPE001
+        await SaveUniTask().TapError(e => Log(e)); // expect NOPE001
+        await SaveUniTask().Check(x => SaveStatic()); // expect NOPE001
+        await SaveUniTask().EnsureWith(x => x > 0, x => ""negative "" + x); // expect NOPE001
+    }");
+        }
+
         [Test]
         public void IgnoredResult_AwaitOfATask_IsReported()
         {
