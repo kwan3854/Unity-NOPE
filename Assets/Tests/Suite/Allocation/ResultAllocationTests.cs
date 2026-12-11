@@ -240,6 +240,16 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
+        public void Check_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Ok.Check(x => Result<long, string>.Success(x + 1L))))
+                    .Zero("success, the binder fails", () => Keep(Ok.Check(x => Result<long, string>.Failure("e2"))))
+                    .Zero("failure", () => Keep(Err.Check(x => Result<long, string>.Success(x + 1L)))));
+        }
+
+        [Test]
         public void Match_Allocation()
         {
             Check(Sections.Sync,

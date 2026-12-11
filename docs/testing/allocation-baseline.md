@@ -85,7 +85,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Synchronous API
 
-89 members, 201 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
+90 members, 204 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -249,6 +249,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)` | success, the binder succeeds | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)` | success, the binder fails | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | success, the predicate holds | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -293,7 +296,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## UniTask API, completed inputs
 
-125 members, 269 rows. Every input task is already completed and every callback returns a completed task, so the call completes synchronously. A completed `UniTask<T>` is a struct around its value: the inputs cost nothing.
+128 members, 278 rows. Every input task is already completed and every callback returns a completed task, so the call completes synchronously. A completed `UniTask<T>` is a struct around its value: the inputs cost nothing.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -468,6 +471,15 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | success, the binder succeeds | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | success, the binder fails | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | failure | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, Result<K, E>>)` | success, the binder succeeds | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, Result<K, E>>)` | success, the binder fails | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, Result<K, E>>)` | failure | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, UniTask<Result<K, E>>>)` | success, the binder succeeds | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, UniTask<Result<K, E>>>)` | success, the binder fails | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, UniTask<Result<K, E>>>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | success, the predicate holds | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -569,7 +581,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## UniTask API, pending inputs
 
-38 members, 43 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
+39 members, 44 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |
@@ -605,6 +617,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.SuccessIf(Func<UniTask<bool>>, T, E)` | a pending condition, then true | 96 | 96 | |
 | `ResultExtensions.Bind(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | a pending receiver, then success | 104 | 104 | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, Result<K, E>>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, bool>, E)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.Finally(UniTask<Result<T, E>>, Func<Result<T, E>, TOut>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>)` | a pending receiver, then success | 104 | 104 | |
@@ -619,7 +632,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Awaitable API, completed inputs
 
-125 members, 269 rows. The same calls as in the UniTask table. On .NET the code runs against the `Awaitable` double of the test suite, which allocates every `Awaitable`: the .NET columns are the cost of the double plus the library's, and the rows in parentheses are what the inputs alone cost there. Unity takes an `Awaitable` from a pool, so its columns show what the library allocates.
+128 members, 278 rows. The same calls as in the UniTask table. On .NET the code runs against the `Awaitable` double of the test suite, which allocates every `Awaitable`: the .NET columns are the cost of the double plus the library's, and the rows in parentheses are what the inputs alone cost there. Unity takes an `Awaitable` from a pool, so its columns show what the library allocates.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -794,6 +807,15 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 264 | 264 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder succeeds | 272 | 272 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder fails | 272 | 272 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)` | success, the binder succeeds | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)` | success, the binder fails | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder succeeds | 184 | 184 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder fails | 184 | 184 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, Awaitable<Result<K, E>>>)` | failure | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | success, the predicate holds | 256 | 256 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | success, the predicate fails | 256 | 256 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
@@ -895,7 +917,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Awaitable API, pending inputs
 
-38 members, 43 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
+39 members, 44 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |
@@ -931,6 +953,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.SuccessIf(Func<Awaitable<bool>>, T, E)` | a pending condition, then true | 352 | 352 | |
 | `ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)` | a pending receiver, then success | 360 | 360 | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | a pending receiver, then success | 368 | 368 | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)` | a pending receiver, then success | 360 | 360 | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, bool>, E)` | a pending receiver, then success | 368 | 368 | |
 | `ResultExtensions.Finally(Awaitable<Result<T, E>>, Func<Result<T, E>, TOut>)` | a pending receiver, then success | 352 | 352 | |
 | `ResultExtensions.Map(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>)` | a pending receiver, then success | 360 | 360 | |

@@ -74,11 +74,11 @@ namespace NOPE.Tools.Tests
             // NOPE_UNITASK; the six members of the enum NopeErrorKind are constants, which are not listed.
             // Unit's equality (#102) adds 4 in the region none: Equals(object), GetHashCode, == and != (its
             // IEquatable<Unit>.Equals is explicit, so not public).
-            // The parity operators of #91 add 1 in the region none (TapError) and 3 with NOPE_UNITASK (TapError with three
-            // shapes).
-            Assert.That(members.Count, Is.EqualTo(206 + 15 + 4 + 4));
-            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(84 + 12 + 4 + 1));
-            Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(122 + 3 + 3));
+            // The parity operators of #91 add 2 in the region none (TapError, Check) and 6 with NOPE_UNITASK (TapError and
+            // Check with three shapes each).
+            Assert.That(members.Count, Is.EqualTo(206 + 15 + 4 + 8));
+            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(84 + 12 + 4 + 2));
+            Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(122 + 3 + 6));
             Assert.That(members.Select(member => member.Name), Has.None.Contains("NopeErrorKind::"), "constants are not listed");
             Assert.That(members.Select(member => member.Name), Has.None.Contains("::.ctor"), "constructors are not listed");
             Assert.That(members.Where(member => member.File == null || !File.Exists(member.File)).Select(member => member.Name), Is.Empty, "every member has a source file");

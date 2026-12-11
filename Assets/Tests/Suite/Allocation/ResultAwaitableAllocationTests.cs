@@ -262,6 +262,24 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
+        public void Check_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Check(Result<T, E>, Func<T, Awaitable<Result<K, E>>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Done(Ok.Check(x => Completed(Result<long, string>.Success(x + 1L)))))).OnDouble(184)
+                    .Zero("success, the binder fails", () => Keep(Done(Ok.Check(x => Completed(Result<long, string>.Failure("e2")))))).OnDouble(184)
+                    .Zero("failure", () => Keep(Done(Err.Check(x => Completed(Result<long, string>.Success(x + 1L)))))).OnDouble(88),
+                Member("ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Done(Completed(Ok).Check(x => Result<long, string>.Success(x + 1L))))).OnDouble(176)
+                    .Zero("success, the binder fails", () => Keep(Done(Completed(Ok).Check(x => Result<long, string>.Failure("e2"))))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Check(x => Result<long, string>.Success(x + 1L))))).OnDouble(176),
+                Member("ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Done(Completed(Ok).Check(x => Completed(Result<long, string>.Success(x + 1L)))))).OnDouble(272)
+                    .Zero("success, the binder fails", () => Keep(Done(Completed(Ok).Check(x => Completed(Result<long, string>.Failure("e2")))))).OnDouble(272)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Check(x => Completed(Result<long, string>.Success(x + 1L)))))).OnDouble(176));
+        }
+
+        [Test]
         public void Match_Awaitable_Allocation()
         {
             Check(Sections.Awaitable,

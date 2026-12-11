@@ -94,6 +94,15 @@ namespace NOPE.Tests.Suite.Laws
                     Expect.Equal(seen[0], r.Error, "argument of the action");
             }).AssertInputs(0x3ED7A1F4C5BADAD7UL);
         }
+
+        /// <summary>Check(f) == Bind(x => f(x).Map(_ => x)): Bind that keeps the value (#91).</summary>
+        [Test]
+        public void Derived_ResultCheck_IsBindThatKeepsTheValue()
+        {
+            Property.Check(LawInputs.ResultIntStr, Gens.IntBinder, (r, f) =>
+                Expect.Equal(r.Check(f.Invoke), r.Bind(x => f.Invoke(x).Map(_ => x))))
+                .AssertInputs(0x6207396FF71EF11CUL);
+        }
         /// <summary>Tap(a) == m, and a ran once, on the value, exactly when m has one.</summary>
         [Test]
         public void Derived_MaybeTap_ReturnsTheReceiver_AndRunsTheActionOnceOnAValue()
