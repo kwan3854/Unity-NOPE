@@ -35,6 +35,30 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
+        /// <summary>
+        /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
+        /// Otherwise, returns the original Result. The predicate gets <paramref name="state"/> as its second argument,
+        /// so a static lambda can use it without capturing it (#81).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<T, E> Ensure<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, bool> predicate,
+            E error)
+        {
+            if (result.IsSuccess)
+            {
+                // A local copy, not the field itself, goes to the callback, as in the overload above (#98).
+                T value = result._value;
+                if (!predicate(value, state))
+                {
+                    return new Result<T, E>(default, false, error);
+                }
+            }
+            return result;
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Ensure.template
         /// <summary>
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.

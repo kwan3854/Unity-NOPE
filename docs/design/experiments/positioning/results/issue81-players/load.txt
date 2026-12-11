@@ -1,0 +1,495 @@
+== 2026-12-11 22:42:20 before u6-il2cpp round 1
+22:42  up 242 days,  4:43, 2 users, load averages: 26.54 20.91 13.97
+NOPE Unity editors: 0
+ %CPU COMM
+116.8 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+107.0 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 89.4 /Applications/Xcode.app/Contents/Developer/usr/bin/git
+ 35.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 22.6 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/C
+ 20.5 /Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/DotNetSdk/dotnet
+ 11.9 /usr/sbin/coreaudiod
+  6.6 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/DotNetSdk/dotnet exec /Applications/Unity/Hub/Editor/7000.
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:42:40 before u6-mono round 1
+22:42  up 242 days,  4:44, 2 users, load averages: 20.82 19.96 13.79
+NOPE Unity editors: 0
+ %CPU COMM
+149.6 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+108.4 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 84.7 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 60.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 33.3 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 24.0 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+ 14.9 /usr/libexec/syspolicyd
+ 14.5 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:43:00 before u7-coreclr round 1
+22:43  up 242 days,  4:44, 2 users, load averages: 16.49 18.99 13.62
+NOPE Unity editors: 0
+ %CPU COMM
+100.2 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 83.3 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 52.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 23.6 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+ 17.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 11.0 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 10.1 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  9.4 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/C
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:43:20 before u7-il2cpp round 1
+22:43  up 242 days,  4:44, 2 users, load averages: 14.19 18.30 13.49
+NOPE Unity editors: 0
+ %CPU COMM
+107.9 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 94.4 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 55.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 18.2 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+ 18.1 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 13.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 13.1 /usr/libexec/syspolicyd
+  8.4 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:43:40 before u7-il2cpp round 2
+22:43  up 242 days,  4:45, 2 users, load averages: 12.99 17.77 13.41
+NOPE Unity editors: 0
+ %CPU COMM
+112.7 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+109.7 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 63.4 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 47.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 27.1 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+ 14.7 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/C
+ 12.2 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 10.2 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Render
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:44:00 before u7-coreclr round 2
+22:44  up 242 days,  4:45, 2 users, load averages: 10.76 16.96 13.22
+NOPE Unity editors: 0
+ %CPU COMM
+128.2 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+117.9 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 46.9 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/C
+ 33.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 30.4 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Render
+  9.1 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  5.9 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  5.2 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Su
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:44:21 before u6-mono round 2
+22:44  up 242 days,  4:45, 2 users, load averages: 9.85 16.35 13.09
+NOPE Unity editors: 0
+ %CPU COMM
+110.6 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+101.5 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 52.1 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 50.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 17.0 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  6.3 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  6.1 /System/Library/Audio/Plug-Ins/usbaudio.bundle/Contents/MacOS/usbaudiod
+  6.0 /System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:44:41 before u6-il2cpp round 2
+22:44  up 242 days,  4:46, 2 users, load averages: 9.26 15.79 12.97
+NOPE Unity editors: 0
+ %CPU COMM
+135.3 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+112.0 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 94.0 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 59.0 /Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/Resources/Scripting/DotNetSdk/sdk/10.0.303
+ 34.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 27.4 /usr/libexec/syspolicyd
+ 15.3 /opt/homebrew/bin/gh
+ 14.0 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:45:01 before u6-il2cpp round 3
+22:45  up 242 days,  4:46, 2 users, load averages: 9.75 15.46 12.91
+NOPE Unity editors: 0
+ %CPU COMM
+ 97.0 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 47.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 24.8 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 14.7 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 14.2 /System/Library/Frameworks/CoreGraphics.framework/Versions/A/XPCServices/CGPDFService.xpc/Contents/MacOS
+ 12.1 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Su
+  9.6 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  6.9 /System/Library/Audio/Plug-Ins/usbaudio.bundle/Contents/MacOS/usbaudiod
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:45:16 before u6-mono round 3
+22:45  up 242 days,  4:46, 2 users, load averages: 8.89 15.00 12.79
+NOPE Unity editors: 0
+ %CPU COMM
+185.3 ~/orca/workspaces/Unity-NOPE/review-211-neon/.probe-scratch/RoslynProbe/bin/Release/ne
+ 97.2 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 54.8 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 49.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 14.0 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  8.6 /usr/sbin/coreaudiod
+  7.9 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  7.3 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:45:36 before u7-coreclr round 3
+22:45  up 242 days,  4:47, 2 users, load averages: 8.68 14.56 12.69
+NOPE Unity editors: 0
+ %CPU COMM
+118.2 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 98.7 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 37.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 11.5 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  9.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  9.7 /System/Library/Frameworks/CoreGraphics.framework/Versions/A/XPCServices/CGPDFService.xpc/Contents/MacOS
+  6.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  4.9 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:45:56 before u7-il2cpp round 3
+22:45  up 242 days,  4:47, 2 users, load averages: 8.25 14.08 12.56
+NOPE Unity editors: 0
+ %CPU COMM
+136.7 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+101.6 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 59.5 /Applications/Tally.app/Contents/MacOS/Tally
+ 55.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.8 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  3.9 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  3.5 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Content
+  2.5 /usr/libexec/sysmond
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:46:46 before u7-il2cpp round 4
+22:46  up 242 days,  4:48, 2 users, load averages: 11.23 14.07 12.64
+NOPE Unity editors: 0
+ %CPU COMM
+132.8 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 97.3 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 32.4 /System/Library/PrivateFrameworks/XprotectFramework.framework/Versions/A/XPCServices/XprotectService.xpc
+ 28.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  9.9 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  3.9 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  3.5 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Content
+  3.3 ~/.nvm/versions/node/v22.21.1/bin/claude
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:47:07 before u7-coreclr round 4
+22:47  up 242 days,  4:48, 2 users, load averages: 10.83 13.79 12.57
+NOPE Unity editors: 0
+ %CPU COMM
+144.2 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 34.0 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 25.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.5 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  4.0 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  3.0 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Content
+  2.3 /Applications/Orca.app/Contents/MacOS/Orca
+  2.2 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Render
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:47:27 before u6-mono round 4
+22:47  up 242 days,  4:48, 2 users, load averages: 9.50 13.29 12.42
+NOPE Unity editors: 0
+ %CPU COMM
+111.1 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+106.8 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 51.7 /sbin/launchd
+ 29.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  9.6 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  4.5 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Su
+  4.0 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  3.9 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Content
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:47:47 before u6-il2cpp round 4
+22:47  up 242 days,  4:49, 2 users, load averages: 9.22 12.99 12.33
+NOPE Unity editors: 0
+ %CPU COMM
+150.6 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+100.0 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 93.3 ~/orca/workspaces/Unity-NOPE/review-211-neon/.wt-pr211/docs/design/experiments/positio
+ 23.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.0 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  4.8 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Content
+  3.1 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  2.8 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Su
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:48:07 before u6-il2cpp round 5
+22:48  up 242 days,  4:49, 2 users, load averages: 7.92 12.45 12.16
+NOPE Unity editors: 0
+ %CPU COMM
+151.9 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 98.9 ~/orca/workspaces/Unity-NOPE/review-211-neon/.wt-pr211/docs/design/experiments/positio
+ 98.8 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 23.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.9 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  4.4 ~/.nvm/versions/node/v22.21.1/bin/claude
+  3.3 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Content
+  3.1 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:48:27 before u6-mono round 5
+22:48  up 242 days,  4:49, 2 users, load averages: 9.72 12.58 12.21
+NOPE Unity editors: 0
+ %CPU COMM
+130.1 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 99.5 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 98.9 dotnet
+ 98.8 ~/orca/workspaces/Unity-NOPE/review-211-neon/.wt-pr211/docs/design/experiments/positio
+ 33.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 14.9 /sbin/launchd
+  9.1 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  7.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:48:47 before u7-coreclr round 5
+22:48  up 242 days,  4:50, 2 users, load averages: 9.71 12.40 12.15
+NOPE Unity editors: 0
+ %CPU COMM
+153.1 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 98.2 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 87.7 ~/orca/workspaces/Unity-NOPE/review-211-neon/.wt-pr211/docs/design/experiments/positio
+ 18.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.5 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  4.4 /System/Library/Audio/Plug-Ins/usbaudio.bundle/Contents/MacOS/usbaudiod
+  2.8 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Su
+  2.6 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Content
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:49:07 before u7-il2cpp round 5
+22:49  up 242 days,  4:50, 2 users, load averages: 8.54 11.96 12.00
+NOPE Unity editors: 0
+ %CPU COMM
+142.4 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+100.0 ~/orca/workspaces/Unity-NOPE/review-211-neon/.wt-pr211/docs/design/experiments/positio
+ 98.4 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 22.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 22.3 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  9.1 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  3.7 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Render
+  3.0 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:49:28 before u7-il2cpp round 6
+22:49  up 242 days,  4:50, 2 users, load averages: 7.59 11.53 11.84
+NOPE Unity editors: 0
+ %CPU COMM
+ 99.3 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 90.9 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 31.3 /System/Library/Frameworks/CoreGraphics.framework/Versions/A/XPCServices/CGPDFService.xpc/Contents/MacOS
+ 28.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.0 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  5.0 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  4.6 /System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged
+  4.5 /sbin/launchd
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:49:48 before u7-coreclr round 6
+22:49  up 242 days,  4:51, 2 users, load averages: 7.13 11.17 11.71
+NOPE Unity editors: 0
+ %CPU COMM
+130.7 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+100.4 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 29.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  7.4 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  7.3 /usr/libexec/sysmond
+  7.2 /System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged
+  4.0 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+dotnet exec /Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/DotNetSdkRoslyn/VBCSCompiler.dll -pipename:_RhpSTjqdXCJ0aeqeW8nxhh
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:50:08 before u6-mono round 6
+22:50  up 242 days,  4:51, 2 users, load averages: 6.56 10.77 11.55
+NOPE Unity editors: 0
+ %CPU COMM
+127.2 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 98.7 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 29.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.3 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  8.2 /usr/libexec/sysmond
+  7.6 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  4.3 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  3.7 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Content
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:50:28 before u6-il2cpp round 6
+22:50  up 242 days,  4:51, 2 users, load averages: 6.71 10.51 11.44
+NOPE Unity editors: 0
+ %CPU COMM
+116.2 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 98.7 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 29.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 23.8 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Render
+ 20.8 /Applications/Docker.app/Contents/MacOS/com.docker.backend
+ 13.2 /usr/libexec/sysmond
+  9.3 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  8.3 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:50:48 before u6-il2cpp round 7
+22:50  up 242 days,  4:52, 2 users, load averages: 10.20 11.04 11.60
+NOPE Unity editors: 0
+ %CPU COMM
+153.6 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+100.0 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 83.3 dotnet
+ 22.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 13.5 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+ 11.4 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  9.3 /System/Library/CoreServices/WindowManager.app/Contents/MacOS/WindowManager
+  8.8 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:51:08 before u6-mono round 7
+22:51  up 242 days,  4:52, 2 users, load averages: 9.38 10.79 11.50
+NOPE Unity editors: 0
+ %CPU COMM
+153.3 /usr/local/share/dotnet/dotnet
+117.9 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 97.6 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 43.4 dotnet
+ 36.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 21.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 13.0 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  7.6 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:51:28 before u7-coreclr round 7
+22:51  up 242 days,  4:52, 2 users, load averages: 10.33 10.93 11.53
+NOPE Unity editors: 0
+ %CPU COMM
+154.9 /usr/local/share/dotnet/dotnet
+142.9 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+107.3 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 49.9 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Render
+ 16.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 15.2 ~/.nvm/versions/node/v22.21.1/bin/claude
+ 13.6 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  9.4 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+dotnet exec /usr/local/share/dotnet/sdk/9.0.202/vstest.console.dll --testAdapterPath:~/.nuget/packages/coverlet.collector/
+/usr/local/share/dotnet/dotnet exec --runtimeconfig ~/orca/workspaces/Unity-NOPE/review-211-neon/.wt-pr211/dotnet/tests/NO
+== 2026-12-11 22:51:49 before u7-il2cpp round 7
+22:51  up 242 days,  4:53, 2 users, load averages: 9.74 10.75 11.46
+NOPE Unity editors: 0
+ %CPU COMM
+182.2 /usr/local/share/dotnet/dotnet
+149.8 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 98.7 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 36.5 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 20.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 12.7 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  7.3 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  4.2 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+dotnet exec /usr/local/share/dotnet/sdk/9.0.202/vstest.console.dll --testAdapterPath:~/.nuget/packages/coverlet.collector/
+/usr/local/share/dotnet/dotnet exec --runtimeconfig ~/orca/workspaces/Unity-NOPE/review-211-neon/.wt-pr211/dotnet/tests/NO
+== 2026-12-11 22:52:09 before u7-il2cpp round 8
+22:52  up 242 days,  4:53, 2 users, load averages: 8.67 10.44 11.33
+NOPE Unity editors: 0
+ %CPU COMM
+121.9 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 98.7 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 75.5 dotnet
+ 54.3 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antig
+ 42.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 15.0 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 11.1 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+  8.2 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:52:29 before u7-coreclr round 8
+22:52  up 242 days,  4:53, 2 users, load averages: 7.98 10.17 11.21
+NOPE Unity editors: 0
+ %CPU COMM
+137.6 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 99.1 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 84.1 /usr/local/share/dotnet/dotnet
+ 79.4 dotnet
+ 30.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.0 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  4.6 /System/Library/Audio/Plug-Ins/usbaudio.bundle/Contents/MacOS/usbaudiod
+  2.5 /Applications/Docker.app/Contents/MacOS/com.docker.backend
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:52:49 before u6-mono round 8
+22:52  up 242 days,  4:54, 2 users, load averages: 7.78 9.98 11.12
+NOPE Unity editors: 0
+ %CPU COMM
+145.6 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+100.0 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 29.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 14.9 dotnet
+  7.4 /usr/local/share/dotnet/dotnet
+  6.7 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  2.7 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Content
+  2.4 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:53:09 before u6-il2cpp round 8
+22:53  up 242 days,  4:54, 2 users, load averages: 7.36 9.75 11.01
+NOPE Unity editors: 0
+ %CPU COMM
+335.0 /usr/local/share/dotnet/dotnet
+123.5 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+103.4 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 30.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.8 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  3.5 /System/Library/Audio/Plug-Ins/usbaudio.bundle/Contents/MacOS/usbaudiod
+  2.9 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Content
+  2.5 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:53:29 before u6-il2cpp round 9
+22:53  up 242 days,  4:54, 2 users, load averages: 7.01 9.51 10.89
+NOPE Unity editors: 0
+ %CPU COMM
+138.9 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+101.1 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 31.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 11.7 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  5.5 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  4.6 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  4.2 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  3.6 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Content
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:53:49 before u6-mono round 9
+22:53  up 242 days,  4:55, 2 users, load averages: 6.77 9.30 10.78
+NOPE Unity editors: 0
+ %CPU COMM
+118.6 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 98.8 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 73.2 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 61.7 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 25.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 12.0 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  6.8 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+  5.1 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:54:09 before u7-coreclr round 9
+22:54  up 242 days,  4:55, 2 users, load averages: 6.87 9.15 10.69
+NOPE Unity editors: 0
+ %CPU COMM
+122.1 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 98.6 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 33.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 14.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 10.9 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+  8.2 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  6.4 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  4.1 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Content
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth
+== 2026-12-11 22:54:30 before u7-il2cpp round 9
+22:54  up 242 days,  4:55, 2 users, load averages: 6.24 8.85 10.55
+NOPE Unity editors: 0
+ %CPU COMM
+130.0 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 99.7 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Su
+ 32.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 23.1 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 13.0 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.812
+ 10.6 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Render
+  9.4 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsE
+  4.4 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+/usr/local/share/dotnet/dotnet exec /usr/local/share/dotnet/sdk/9.0.202/Roslyn/bincore/VBCSCompiler.dll -pipename:j4sa0DXuMKjeo1v8qd1YFnOUth

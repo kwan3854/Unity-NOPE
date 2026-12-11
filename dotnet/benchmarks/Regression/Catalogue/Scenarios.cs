@@ -63,6 +63,9 @@ namespace NOPE.Regression.Catalogue
             Add("S2", "Result<class, string>: lookup, Ensure, Map, Bind, Match", Sync, true, ReferencePayload);
             Add("S3", "Result<48-byte struct, enum>: Ensure, Map, Bind, Match", Sync, true, LargeStruct);
             Add("S4", "Lambdas that capture per-call state (closures)", Sync, false, CapturedClosures);
+#if NOPE_SINCE_1_7_0
+            Add("S4.state", "S4 with state-passing overloads: one ValueTuple state, nothing captured", Sync, true, StatePassing);
+#endif
             Add("S5", "MapSafe, nothing thrown", Sync, false, MapSafeNoThrow);
             Add("S6.tuple", "CombineValues of 3 results (tuple)", Sync, true, CombineTuple);
             Add("S6.params", "CombineValues of 6 results (params array)", Sync, false, CombineParams);
@@ -72,6 +75,12 @@ namespace NOPE.Regression.Catalogue
             Add("F1", "Failure-heavy: 75% fail; MapError, OrElse, Ensure, MapError, OrElse", Sync, true, FailureRecovery);
             Add("L1", "Long chain: 13 steps on Result<int, enum>", Sync, true, LongChain);
             Add("C1", "Conversions: Maybe to Result to Maybe to Result", Sync, true, Conversions);
+            Add("P1.closure", "Purchase: Ensure, Ensure, Bind, Map, Match; lambdas capture the player and the shop", Sync, false, PurchaseClosure);
+            Add("P1.static", "Purchase: the same, lambdas read a static shop and capture nothing", Sync, true, PurchaseStatic);
+#if NOPE_SINCE_1_7_0
+            Add("P1.state", "Purchase: the same, state-passing overloads, reference-type state", Sync, true, PurchaseState);
+            Add("P1.tuple", "Purchase: the same, state-passing overloads, ValueTuple state", Sync, true, PurchaseTuple);
+#endif
 #if NOPE_UNITASK
             AddAsync(list);
 #endif

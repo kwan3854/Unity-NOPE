@@ -45,6 +45,7 @@
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
     - [출력과 분해](#5-출력과-분해)
+    - [컨텍스트가 필요한 파이프라인](#6-컨텍스트가-필요한-파이프라인)
 9. [Maybe\<T\> 사용법](#maybet-사용법)
     - [Maybe 생성하기](#1-maybe-생성하기)
     - [주요 Maybe 메서드](#2-주요-maybe-메서드)
@@ -557,6 +558,51 @@ switch (LoadConfig())
 if (FindPlayer() is (true, var player)) Follow(player);
 ```
 
+### 6) 컨텍스트가 필요한 파이프라인
+
+지역 변수나 매개변수를 읽는 람다는 그 값을 캡처합니다. 그러면 C#은 파이프라인을 만드는 메서드가 **호출될 때마다** 클로저 객체와 새 델리게이트를 할당합니다. 아래와 같은 구매 파이프라인은 호출당 .NET 9에서 224 B, Unity 6과 Unity 7 IL2CPP에서 486 B를 할당하며, 같은 코드를 CSharpFunctionalExtensions로 작성해도 같은 만큼 할당합니다.
+
+상태 전달(state-passing) 오버로드는 그 컨텍스트를 인자로 받습니다. 콜백 앞에 `state`로 넘기면 각 콜백이 마지막 인자로 받습니다. 람다에 `static`을 붙이면 실수로 캡처했을 때 컴파일러가 거부합니다 (C# 9, Unity 2022.3 이상).
+
+```csharp
+// player와 shop을 캡처: 호출마다 클로저 객체 하나와 델리게이트 세 개.
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(item => item.RequiredLevel <= player.Level, GameError.LevelTooLow)
+        .Ensure(item => item.Price <= player.Gold, GameError.InsufficientGold)
+        .Bind(item => shop.Reserve(item))
+        .Map(receipt => receipt.Paid);
+
+// 같은 파이프라인을 state로: 캡처도 할당도 없습니다.
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(player, static (item, p) => item.RequiredLevel <= p.Level, GameError.LevelTooLow)
+        .Ensure(player, static (item, p) => item.Price <= p.Gold, GameError.InsufficientGold)
+        .Bind(shop, static (item, s) => s.Reserve(item))
+        .Map(static receipt => receipt.Paid);
+```
+
+한 단계에 값이 여러 개 필요하면 튜플을 넘기세요: `.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`. 튜플은 복사될 뿐 할당되지 않으며, 구조체 상태는 모두 그렇습니다. 다만 호출마다, 그리고 콜백에 다시 복사되므로 큰 구조체라면 클래스나 참조 몇 개로 된 작은 튜플을 넘기세요. 메서드 그룹은 `static` 람다로 감싸세요: `.Map(ctx, Add)`가 아니라 `.Map(ctx, static (x, c) => Add(x, c))`입니다. C# 11 이전(Unity는 C# 9로 컴파일합니다)에는 메서드 그룹이 호출마다 새 델리게이트를 만들며, .NET 9에서 64 B입니다.
+
+| 타입 | state를 받는 메서드 |
+|---|---|
+| `Result<T, E>` | `Map`, `Bind`, `Tap`, `Ensure(state, predicate, error)`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
+| `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
+
+각 메서드는 state를 캡처한 state 없는 메서드와 똑같이 동작합니다. 콜백은 같은 경로에서 같은 횟수만큼 실행되고, 예외는 그대로 전달됩니다. `ToResultWith`는 `None`일 때만 팩토리를 실행합니다.
+
+포지셔닝 하네스(`docs/design/experiments/positioning`, 70 %가 성공하는 구매 파이프라인)로 측정한 호출당 시간의 중앙값과 호출당 할당 바이트:
+
+| 런타임 | 캡처하는 람다 | `static` 람다, 클래스 state | `static` 람다, 튜플 state |
+|---|---:|---:|---:|
+| .NET 9 | 26.5 ns, 224 B | 10.6 ns, 0 B | 10.5 ns, 0 B |
+
+참고:
+
+- **지금은 동기 전용입니다.** 이 오버로드는 `Result<T, E>`와 `Maybe<T>`에 있고 `UniTask<…>`나 `Awaitable<…>` 수신자에는 없으며, 동기 콜백을 받습니다. 태스크를 반환하는 콜백은 `async`가 있든 없든 상태와 함께 컴파일되지 않습니다: `Map(state, static (x, s) => LoadAsync(x, s))`와 `Tap(state, async (x, s) => await SaveAsync(x, s))`는 오류 CS0619 "Reserved for #105"입니다(두 백엔드를 모두 정의하면 `async` 람다는 CS0121). 이 형태들은 #105의 비동기 상태 전달 오버로드를 위해 예약되어 있어서, 나중에 추가되어도 지금 컴파일되는 어떤 호출도 조용히 다른 메서드로 바인딩되지 않습니다. 다만 그때, 지금 컴파일되는 몇몇 호출은 상태 없는 형태가 이미 그렇듯 CS0121이 됩니다: `Ensure`, `OrElse`, `Where`에 상태와 함께 넘긴 타입 없는 `null`, `default`, 예외만 던지는 람다입니다(`Bind`와 `Check`는 타입 인수를 명시한 경우만). 타입이 있는 델리게이트를 넘기세요. `Tap`이나 `TapError`에 넘긴, 예외만 던지는 람다도 CS0619입니다: 액션을 타입과 함께 선언하세요(`Action<T, TState>`). 예약되지 않은 형태가 하나 있습니다: 결과 없는 태스크를 반환하는 콜백을 받은 `Finally(state, …)`는 상태 없는 `Finally`처럼 그 태스크를 반환합니다. 비동기 코드에서는 캡처하는 람다와 비동기 오버로드를 그대로 쓰거나, 먼저 `await`한 뒤 동기로 이어가세요. 태스크 수신자의 상태 전달 오버로드는 #212에서, 비동기 콜백을 받는 상태 전달 오버로드는 #105에서 계획되어 있습니다.
+- **IL2CPP 코드 크기.** 참조 타입 state는 메서드마다 컴파일된 본문 하나를 공유합니다. 값 타입 state는 튜플을 포함해 사용하는 메서드마다 자기 사본을 가질 수 있습니다. 위의 구매 파이프라인에서는 클래스 버전이 있는 빌드에 튜플 버전을 더해도 312 B만 늘었습니다(Unity 6000.0.85f2, IL2CPP, Minimal).
+- state는 콜백보다 앞, 첫 번째 인자입니다 (R3의 `Select(state, …)`와 같은 순서). `TState`는 마지막 타입 매개변수이므로, 타입 인자를 명시해도 state 없는 메서드의 순서가 유지됩니다.
+
 ---
 
 ## Maybe\<T\> 사용법
@@ -1057,12 +1103,14 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
+- state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([컨텍스트가 필요한 파이프라인](#6-컨텍스트가-필요한-파이프라인)).
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 동기→비동기 브리징을 위한 오버로드.
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
-- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow** 등
+- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow** 등
+- state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith** ([컨텍스트가 필요한 파이프라인](#6-컨텍스트가-필요한-파이프라인)).
 - 컬렉션에서의 **TryFind**, **TryFirst**, **TryLast**, **Choose**.
 - LINQ 연산자: **Select**, **SelectMany**, **Where**.
 
