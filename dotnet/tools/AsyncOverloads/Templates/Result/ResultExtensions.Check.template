@@ -1,0 +1,59 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Check.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// If this Result is successful, runs the binder on its value and keeps the original Result when the
+        /// binder succeeds; when the binder fails, returns its error. The binder's value is discarded.
+        /// A failed Result is returned as-is, and the binder does not run.
+        /// </summary>
+        public static async $Task<Result<T, E>> Check<T, K, E>(
+            this Result<T, E> result,
+            Func<T, $Task<Result<K, E>>> asyncBinder)
+        {
+            if (result.IsSuccess)
+            {
+                var checkResult = await asyncBinder(result._value);
+                if (checkResult.IsFailure)
+                    return new Result<T, E>(default, false, checkResult._error);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// If this Result is successful, runs the binder on its value and keeps the original Result when the
+        /// binder succeeds; when the binder fails, returns its error. The binder's value is discarded.
+        /// A failed Result is returned as-is, and the binder does not run.
+        /// </summary>
+@fastpath
+        public static async $Task<Result<T, E>> Check<T, K, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<T, Result<K, E>> binder)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+            {
+                var checkResult = binder(result._value);
+                if (checkResult.IsFailure)
+                    return new Result<T, E>(default, false, checkResult._error);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// If this Result is successful, runs the binder on its value and keeps the original Result when the
+        /// binder succeeds; when the binder fails, returns its error. The binder's value is discarded.
+        /// A failed Result is returned as-is, and the binder does not run.
+        /// </summary>
+        public static async $Task<Result<T, E>> Check<T, K, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<T, $Task<Result<K, E>>> asyncBinder)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+            {
+                var checkResult = await asyncBinder(result._value);
+                if (checkResult.IsFailure)
+                    return new Result<T, E>(default, false, checkResult._error);
+            }
+            return result;
+        }

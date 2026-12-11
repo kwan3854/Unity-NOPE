@@ -1,0 +1,44 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Executes the given action if the Result failed, then returns the original Result as-is.
+        /// (side-effect only; the error counterpart of Tap)
+        /// </summary>
+        public static async $Task<Result<T, E>> TapError<T, E>(
+            this Result<T, E> result,
+            Func<E, $Task> asyncAction)
+        {
+            if (result.IsFailure)
+                await asyncAction(result._error);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result failed, then returns the original Result as-is.
+        /// (side-effect only; the error counterpart of Tap)
+        /// </summary>
+@fastpath
+        public static async $Task<Result<T, E>> TapError<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Action<E> action)
+        {
+            var result = await asyncResult;
+            if (result.IsFailure)
+                action(result._error);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result failed, then returns the original Result as-is.
+        /// (side-effect only; the error counterpart of Tap)
+        /// </summary>
+        public static async $Task<Result<T, E>> TapError<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<E, $Task> asyncAction)
+        {
+            var result = await asyncResult;
+            if (result.IsFailure)
+                await asyncAction(result._error);
+            return result;
+        }
