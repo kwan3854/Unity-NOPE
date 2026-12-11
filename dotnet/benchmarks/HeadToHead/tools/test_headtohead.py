@@ -3215,6 +3215,11 @@ class SizeTests(unittest.TestCase):
             self.assertIn(want, text)
         # CI's series comes first, the workstation's after it.
         self.assertLess(text.index("## Code size on Unity 6000"), text.index("## Code size on Unity 7000"))
+        # Unity 7's sizes are on the page, its timed players are not: the scope says they are pending (#221).
+        self.assertIn("players on any system but Linux x64. Pending (#221): the timed players on a macOS arm64 "
+                      "workstation, Unity 7 (7000.0.0a23, an alpha; CoreCLR and IL2CPP) and Unity 6 (6000.0.85f2; "
+                      "Mono and IL2CPP).", text)
+        self.assertNotIn("is a later phase of #86", text)
         self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
         # The page checks every series' files as sizes-publish checked them.
         path = os.path.join(data, self.WS_SERIES + "-run2.json")
@@ -3359,6 +3364,9 @@ class PlayerPublishTests(unittest.TestCase):
                      "in the Unity players its netstandard2.0 asset (SHA-256 `{}`)".format(sha(CFE_DLL)),
                      "; in the Unity players 2.5.11, the version their project resolved.",
                      "Not published here: each player build run at 1,024 operations per frame as well",
+                     "players on any system but Linux x64. Pending (#221): the timed players on a macOS arm64 "
+                     "workstation, Unity 7 (7000.0.0a23, an alpha; CoreCLR and IL2CPP) and Unity 6 (6000.0.85f2; "
+                     "Mono and IL2CPP).",
                      "Unity 6000.0.85f2 IL2CPP, Linux x64: [run 11](https://github.com/o/r/actions/runs/11) (AMD EPYC "
                      "7763), run 1, published on 2026-12-11, [run 12](https://github.com/o/r/actions/runs/12) (Intel "
                      "Xeon 6975P-C), not used, [run 13](https://github.com/o/r/actions/runs/13) (AMD EPYC 7763), the "
@@ -3802,6 +3810,10 @@ class WorkstationPublishTests(unittest.TestCase):
                      "its two runs by its own rule"):
             self.assertIn(want, text)
         self.assertNotIn("Unity 7's CoreCLR player cannot turn automatic collection off", text)
+        # A workstation's Unity 6 series is published, Unity 7's players are not: only they are pending (#221).
+        self.assertIn("players on any system but Linux x64. Pending (#221): Unity 7's players (7000.0.0a23, an alpha; "
+                      "CoreCLR and IL2CPP).", text)
+        self.assertNotIn("the timed players on a macOS arm64 workstation", text)
         self.assertEqual(quiet(H.page, argparse.Namespace(check=True), self.pub.data, self.pub.page), 0)
 
     def test_a_unity_7_coreclr_series_is_labelled_an_alpha_without_its_gc_off_column(self):
@@ -3830,6 +3842,7 @@ class WorkstationPublishTests(unittest.TestCase):
             self.assertIn(want, text)
         # No player loads the netstandard2.0 asset, and Unity 7 is measured: the scope says neither is missing.
         self.assertNotIn("is a later phase of #86", text)
+        self.assertNotIn("Pending (#221)", text)
         self.assertNotIn("CFE's ValueTask rows in the players", text)
         self.assertEqual(quiet(H.page, argparse.Namespace(check=True), self.pub.data, self.pub.page), 0)
 

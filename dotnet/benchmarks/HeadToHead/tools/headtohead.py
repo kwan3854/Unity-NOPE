@@ -114,6 +114,9 @@ SPREAD_LIMIT = 0.25
 ORDER_SPLIT = 0.25
 REPRODUCE = 0.10
 UNITY7 = "7000.0.0a23"
+# The timed players on a workstation (headtohead.py local) come after 1.7.0, in their own issue; until one is
+# published, the page says they are pending.
+WORKSTATION_PLAYERS_ISSUE = 221
 WITHIN = "within spread"
 WITHIN_TWINS = "within spread and twins"
 DISAGREE = "not comparable (processes disagree)"
@@ -1950,13 +1953,18 @@ def page_scope(players, sizes):
     systems = sorted({platform_label(t) for t, _ in players.values()})
     assets = {t["environment"]["cfe"]["asset"] for t, _ in players.values()}
     unity7 = any(unity_major(t["environment"]["runtime"]["unity_version"]) >= UNITY7_MAJOR for t, _ in players.values())
+    if not any(workstation(t) for t, _ in players.values()):
+        later = (" Pending (#{}): the timed players on a macOS arm64 workstation, Unity 7 ({}, an alpha; CoreCLR and "
+                 "IL2CPP) and Unity 6 ({}; Mono and IL2CPP).".format(WORKSTATION_PLAYERS_ISSUE, UNITY7,
+                                                                     P.UNITY_VERSION))
+    else:
+        later = "" if unity7 else " Pending (#{}): Unity 7's players ({}, an alpha; CoreCLR and IL2CPP).".format(
+            WORKSTATION_PLAYERS_ISSUE, UNITY7)
     parts.append("Not published here: each player build run at 1,024 operations per frame as well (players-frames); "
                  "{}IL2CPP's Master configuration and code generation for size; players on any system but {}.{}".format(
                      "CFE's ValueTask rows in the players that load its netstandard2.0 asset (it has none); "
                      if PLAYER_CFE_ASSET in assets or not players else "",
-                     " and ".join(systems) or "Linux x64",
-                     "" if unity7 else " Unity 7 ({}, an alpha; CoreCLR and IL2CPP) is a later phase of #86.".format(
-                         UNITY7)))
+                     " and ".join(systems) or "Linux x64", later))
     return " ".join(parts)
 
 

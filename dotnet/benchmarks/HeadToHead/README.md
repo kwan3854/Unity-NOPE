@@ -321,8 +321,9 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
 
 Unity 7 (7000.0.0a23, an alpha) has no CI image, so its players run on a workstation (#86 phase 3b): CoreCLR
 (`unity7-coreclr`) and IL2CPP Release (`il2cpp-release`). Unity 6's Mono and IL2CPP players run on the same machine
-too, so that Unity 6 and Unity 7 can be compared on one machine. From `dotnet/`, one configuration at a time, with no
-other Unity instance, build or benchmark on the machine:
+too, so that Unity 6 and Unity 7 can be compared on one machine. The timed runs come after 1.7.0 (#221). Until a
+workstation's player series is published, the page says they are pending. From `dotnet/`, one configuration at a time,
+with no other Unity instance, build or benchmark on the machine:
 
 ```sh
 dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
