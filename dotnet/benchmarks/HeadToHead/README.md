@@ -9,8 +9,8 @@ and the README does not link it yet (#92).
 The page measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono and IL2CPP Release) and the code sizes run by
 dispatch; since #86 phase 3, `publish` and `sizes-publish` put them on the page as well, once two runs reproduce them
 ("Publishing"). Until they are published, the page shows CoreCLR only. Unity 7 (7000.0.0a23, an alpha; CoreCLR and
-IL2CPP) runs on a workstation, with Unity 6 on the same machine ("Players on a workstation"); the rules that publish
-a workstation's runs come next in #86 phase 3.
+IL2CPP) runs on a workstation, with Unity 6 on the same machine ("Players on a workstation"); `publish` puts a
+workstation's runs on the page as series of their own, by that section's rules.
 
 ## Running it
 
@@ -362,8 +362,24 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py local --clean   # every loc
   - `players-run` records when a run started and ended (UTC), and the machine's 1-minute load average every 10 s.
   - `local` does not start a timed run while the load average is above 4.0. A `--quick` run, for trying the
     pipeline, starts anyway.
-  - The rules by which a workstation's runs are published come next in #86 phase 3. Until then the page publishes
-    CI's runs only.
+- **Publishing a workstation's runs** (#86 phase 3b). `publish` takes a workstation's player runs as a series of
+  their own, `player-<Unity version>-<config>-<target>-workstation`, never paired with CI's.
+  - **The list of runs is the operator's.** Give `publish` every `local` run made of the commit for that
+    configuration: the two to publish, and the others with `--also`, problems included. No CI records them, and
+    the page says that the list is the operator's.
+  - **A run is not publishable** when:
+    - the tree had uncommitted changes;
+    - it has no record of when it started and ended and of the load;
+    - the 1-minute load average went above 4.0 at any sample while it lasted.
+
+    Such a run is listed with its problem. It is never averaged with the others.
+  - **The pair.** Run 1 is the first run without problems, in the order the runs started. Run 2 is the first later
+    run without problems that ran the same build (the same SHA-256 of both players' DLLs) and started at least an
+    hour after run 1 ended. `local` reuses the commit's build, so a second run measures the first one's build.
+  - **Everything else is CI's rule:** one CPU model, one experiment (the Unity runtime, the frame size, CFE, the
+    Unity packages, the rows left out), and a ratio published only when run 2 reproduces it.
+  - **On the page**, the series is marked "workstation". Each run is named by the UTC time it started, with its end
+    and its highest load average. An alpha or beta Unity version says so: "Unity 7000.0.0a23 (alpha)".
 
 ## Code size
 
@@ -501,14 +517,14 @@ Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size pla
    the first CPU model to reach two runs. Its first run is run 1, its second the reproduction. Not the pair that
    agrees best, nor the model with the most runs. The two frameworks may use different pairs.
 2. Download every run's artifacts (before any re-run: a re-run hides the earlier attempt's artifacts).
-3. For each framework: `headtohead.py publish RUN1/tables-coreclr-<fw>.json RUN2/tables-coreclr-<fw>.json --also
-   <the tables of every other run dispatched on the commit>`. It refuses a run with problems, a local run, a pull
-   request's run, the same run twice (two attempts of one run included), run 1 dispatched after run 2, two runs of
-   different commits, runtimes, passes or mixed-mode settings, two runs on different CPU models, a run in `--also`
-   of another framework or commit, and a pair other than the one the tie-breaker of step 1 picks among all the runs
-   given. It copies the two runs' tables to `docs/benchmarks/head-to-head/`, writes `coreclr-<fw>-runs.json` (every
-   run given: its id, date, CPU model, commit, role, problems, and for the runs not used their comparisons), and
-   regenerates the page and `samples.csv`.
+3. For each framework: `headtohead.py publish RUN1/tables-coreclr-<fw>.json RUN2/tables-coreclr-<fw>.json --also <the
+   tables of every other run dispatched on the commit>`. It refuses a run with problems, a local run (but a
+   workstation's player runs, "Players on a workstation"), a pull request's run, the same run twice (two attempts of
+   one run included), run 1 dispatched after run 2, two runs of different commits, runtimes, passes or mixed-mode
+   settings, two runs on different CPU models, a run in `--also` of another framework or commit, and a pair other
+   than the one the tie-breaker of step 1 picks among all the runs given. It copies the two runs' tables to
+   `docs/benchmarks/head-to-head/`, writes `coreclr-<fw>-runs.json` (every run given: its id, date, CPU model,
+   commit, role, problems, and for the runs not used their comparisons), and regenerates the page and `samples.csv`.
 4. For each player configuration (#86 phase 3): the same, with `-f players=true` on the dispatches of step 1 and the
    tables of step 2's `head-to-head-player-<config>-attempt<N>` artifacts: `headtohead.py publish
    RUN1/tables-player-<config>.json RUN2/tables-player-<config>.json --also <every other run's>`. A player job draws
