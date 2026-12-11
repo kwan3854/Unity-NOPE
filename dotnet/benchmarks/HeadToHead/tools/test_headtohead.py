@@ -2869,6 +2869,8 @@ class SizeTests(unittest.TestCase):
                      "`sizes-runs.json`."):
             self.assertIn(want, text)
         self.assertNotIn("Managed Stripping Level Minimal; section", text)
+        self.assertIn("Pending (#221): the timed players on a macOS arm64 workstation", text)
+        self.assertNotIn("is a later phase of #86", text)
         self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
         # The committed files are checked as publish checked them: a run 2 edited by hand is refused.
         run2 = read(os.path.join(data, "sizes-run2.json"))
@@ -3122,6 +3124,10 @@ class PlayerPublishTests(unittest.TestCase):
                      "in the Unity players its netstandard2.0 asset (SHA-256 `{}`)".format(sha(CFE_DLL)),
                      "; in the Unity players 2.5.11, the version their project resolved.",
                      "Not published here: each player build run at 1,024 operations per frame as well",
+                     # The workstation's timed players and Unity 7's sizes come after 1.7.0 (#221).
+                     "players on any system but Linux x64. Pending (#221): the timed players on a macOS arm64 "
+                     "workstation, Unity 7 (7000.0.0a23, an alpha; CoreCLR and IL2CPP) and Unity 6 (6000.0.85f2; Mono "
+                     "and IL2CPP), and Unity 7's code sizes.",
                      "Unity 6000.0.85f2 IL2CPP, Linux x64: [run 11](https://github.com/o/r/actions/runs/11) (AMD EPYC "
                      "7763), run 1, published on 2026-12-11, [run 12](https://github.com/o/r/actions/runs/12) (Intel "
                      "Xeon 6975P-C), not used, [run 13](https://github.com/o/r/actions/runs/13) (AMD EPYC 7763), the "
