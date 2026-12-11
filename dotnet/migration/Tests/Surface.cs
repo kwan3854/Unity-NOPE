@@ -64,22 +64,32 @@ namespace NOPE.Migration.Tests
         /// The static and instance methods that CFE's result and Maybe types declare, by name, without the equality
         /// members (Equals, GetHashCode, CompareTo) and without operators or property accessors.
         /// </summary>
-        public static SortedSet<string> CfeMembers(Assembly cfe)
+        public static SortedSet<string> CfeMembers(Assembly cfe) =>
+            new SortedSet<string>(CfeMemberKinds(cfe).Keys, StringComparer.Ordinal);
+
+        /// <summary>
+        /// For each method of <see cref="CfeMembers"/>, the kinds of CFE's types that declare it: TryGetValue is on
+        /// Result&lt;T&gt;, Result&lt;T, E&gt; and Maybe&lt;T&gt;, so on the result types and on Maybe.
+        /// </summary>
+        public static IReadOnlyDictionary<string, SortedSet<string>> CfeMemberKinds(Assembly cfe)
         {
-            var names = new SortedSet<string>(StringComparer.Ordinal);
+            var kinds = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
             var types = new[] { "Result", "Result`1", "Result`2", "UnitResult", "UnitResult`1", "Maybe", "Maybe`1" };
             foreach (var type in cfe.GetExportedTypes())
             {
                 if (type.Namespace != "CSharpFunctionalExtensions" || !types.Contains(type.Name)) continue;
+                var kind = type.Name.StartsWith("Maybe", StringComparison.Ordinal) ? Maybe : Result;
                 foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
                 {
                     if (method.IsSpecialName || method.IsDefined(typeof(ExtensionAttribute), false)) continue;
                     if (method.Name is "Equals" or "GetHashCode" or "CompareTo") continue;
-                    names.Add(method.Name);
+                    if (!kinds.TryGetValue(method.Name, out var set))
+                        kinds[method.Name] = set = new SortedSet<string>(StringComparer.Ordinal);
+                    set.Add(kind);
                 }
             }
 
-            return names;
+            return kinds;
         }
 
         /// <summary>Every public method name of NOPE's runtime: static, instance and extension.</summary>
@@ -114,6 +124,24 @@ namespace NOPE.Migration.Tests
             foreach (var method in typeof(NOPE.Runtime.Core.Result.Result).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
                 families[Result].Add(method.Name);
             return families;
+        }
+
+        /// <summary>
+        /// NOPE's public methods by the kind of type they act on: <see cref="NopeFamilies"/>, and the static and instance
+        /// methods that Result&lt;T, E&gt; and Maybe&lt;T&gt; declare.
+        /// </summary>
+        public static IReadOnlyDictionary<string, SortedSet<string>> NopeMethodsByKind()
+        {
+            var byKind = NopeFamilies().ToDictionary(p => p.Key, p => new SortedSet<string>(p.Value, StringComparer.Ordinal));
+            foreach (var (kind, type) in new[] { (Result, typeof(NOPE.Runtime.Core.Result.Result<,>)), (Maybe, typeof(NOPE.Runtime.Core.Maybe.Maybe<>)) })
+            {
+                foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+                {
+                    if (!method.IsSpecialName) byKind[kind].Add(method.Name);
+                }
+            }
+
+            return byKind;
         }
 
         private static IEnumerable<MethodInfo> Extensions(Assembly assembly) =>

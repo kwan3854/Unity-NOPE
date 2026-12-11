@@ -47,6 +47,7 @@ namespace NOPE.Migration.Tests
         {
             SynchronizationContext.SetSynchronizationContext(_previous);
             Cfe.Result.Configuration.DefaultConfigureAwait = _savedConfigureAwait;
+            _context.Dispose();
         }
 
         [Test]
@@ -142,14 +143,25 @@ namespace NOPE.Migration.Tests
         }
 
         [Test]
-        public async Task AsUniTask_ThrowsWithoutASynchronizationContext()
+        public void AsUniTask_ThrowsWithoutASynchronizationContext()
         {
-            SynchronizationContext.SetSynchronizationContext(null); // a worker thread; TearDown restores the context
             var task = Task.FromResult(Nope.Result.Result<int, string>.Success(42));
-            Assert.Throws<InvalidOperationException>(() => task.AsUniTask());
+            Task<Nope.Result.Result<int, string>> converted;
+            var previous = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null); // a worker thread
+            try
+            {
+                Assert.Throws<InvalidOperationException>(() => task.AsUniTask());
+                converted = task.AsUniTask(false).AsTask();
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
 
-            var result = await task.AsUniTask(false).AsTask().WaitAsync(Timeout);
-            Assert.That(result.Value, Is.EqualTo(42));
+            // A blocking wait: AsUniTask(false) completes on the thread pool and posts nothing to this thread's context.
+            Assert.That(converted.Wait(Timeout), Is.True, "AsUniTask(false) did not complete within " + Timeout.TotalSeconds + " s");
+            Assert.That(converted.GetAwaiter().GetResult().Value, Is.EqualTo(42));
         }
 
         [Test]
@@ -217,7 +229,7 @@ namespace NOPE.Migration.Tests
                 using var gate = new ManualResetEventSlim(false);
                 var chain = start(gate);
                 gate.Set(); // the chain exists: the source may complete now
-                _context.PumpUntil(() => chain.IsCompleted, Timeout, "trial " + trial + ": the chain did not complete");
+                _context.PumpUntil(chain, Timeout, "trial " + trial + ": the chain did not complete");
                 chain.GetAwaiter().GetResult(); // rethrows a failure of the chain
 
                 Assert.That(_lambdaThread, Is.Not.EqualTo(-1), "trial " + trial + ": the Tap lambda did not run");
@@ -229,8 +241,10 @@ namespace NOPE.Migration.Tests
         }
 
         /// <summary>Unity's main thread, simplified: posted work runs when the thread pumps.</summary>
-        private sealed class MainThreadContext : SynchronizationContext
+        private sealed class MainThreadContext : SynchronizationContext, IDisposable
         {
+            private static readonly SendOrPostCallback Wake = _ => { };
+
             private readonly BlockingCollection<(SendOrPostCallback Callback, object State)> _queue =
                 new BlockingCollection<(SendOrPostCallback, object)>();
 
@@ -238,19 +252,39 @@ namespace NOPE.Migration.Tests
 
             public override SynchronizationContext CreateCopy() => this;
 
-            public void PumpUntil(Func<bool> done, TimeSpan timeout, string message)
+            /// <summary>
+            /// Runs posted work until <paramref name="chain"/> completes. Its completion posts a no-op that wakes the
+            /// pump, so a chain that completes on another thread ends the wait at once, without a poll interval.
+            /// </summary>
+            public void PumpUntil(Task chain, TimeSpan timeout, string message)
             {
+                _ = chain.ContinueWith(_ => WakeUp(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 var clock = Stopwatch.StartNew();
-                while (!done())
+                while (!chain.IsCompleted)
                 {
-                    if (clock.Elapsed > timeout)
+                    var left = timeout - clock.Elapsed;
+                    if (left <= TimeSpan.Zero)
                         Assert.Fail(message + " within " + timeout.TotalSeconds + " s");
-                    if (_queue.TryTake(out var work, 50))
+                    if (_queue.TryTake(out var work, left))
                         work.Callback(work.State);
                 }
 
                 while (_queue.TryTake(out var rest))
                     rest.Callback(rest.State);
+            }
+
+            public void Dispose() => _queue.Dispose();
+
+            private void WakeUp()
+            {
+                try
+                {
+                    _queue.Add((Wake, null));
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The test has ended (it timed out) and disposed the queue: there is no pump left to wake.
+                }
             }
         }
     }

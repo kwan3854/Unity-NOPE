@@ -122,14 +122,16 @@ namespace NOPE.Migration.Tests
                 foreach (var row in Guide.Rows(Guide.Section(section)))
                 {
                     var status = row.Cell(1);
-                    var name = Guide.MethodName(row.Cell(2));
+                    var names = Guide.MethodNames(row.Cell(2));
                     if (status == "same name" || status == "renamed to")
                     {
-                        Assert.That(nope, Does.Contain(name), row.Id + ": NOPE has no public method " + name);
+                        Assert.That(names, Is.Not.Empty, row.Id + ": the NOPE column names no method");
+                        foreach (var name in names)
+                            Assert.That(nope, Does.Contain(name), row.Id + ": NOPE has no public method " + name);
                         if (status == "same name")
-                            Assert.That(name, Is.EqualTo(row.Name), row.Id + ": 'same name' with another name in the NOPE column");
+                            Assert.That(names[0], Is.EqualTo(row.Name), row.Id + ": 'same name' with another name in the NOPE column");
                         else
-                            Assert.That(name, Is.Not.EqualTo(row.Name), row.Id + ": 'renamed to' the same name");
+                            Assert.That(names[0], Is.Not.EqualTo(row.Name), row.Id + ": 'renamed to' the same name");
                     }
                     else
                     {
@@ -152,13 +154,29 @@ namespace NOPE.Migration.Tests
             }
         }
 
-        [TestCase("families:result", Surface.Result)]
-        [TestCase("families:maybe", Surface.Maybe)]
-        public void SameNameRows_AreOnTheSameType_InNope(string section, string kind)
+        [TestCase("families:result")]
+        [TestCase("families:maybe")]
+        [TestCase("members")]
+        public void SameNameAndRenamedRows_AreOnTheSameType_InNope(string section)
         {
-            var nope = Surface.NopeFamilies()[kind];
-            foreach (var row in Guide.Rows(Guide.Section(section)).Where(r => r.Cell(1) == "same name"))
-                Assert.That(nope, Does.Contain(row.Name), row.Id + ": NOPE has no " + row.Name + " on the same type");
+            // A family acts on one kind of type; a member is on the kinds of CFE's types that declare it (TryGetValue on
+            // the result types and on Maybe). Every NOPE name of the row must be on each of those kinds in NOPE.
+            var nope = Surface.NopeMethodsByKind();
+            var memberKinds = Surface.CfeMemberKinds(Surface.CfeNetStandard);
+            foreach (var row in Guide.Rows(Guide.Section(section)).Where(r => r.Cell(1) is "same name" or "renamed to"))
+            {
+                var kinds = section switch
+                {
+                    "families:result" => new[] { Surface.Result },
+                    "families:maybe" => new[] { Surface.Maybe },
+                    _ => memberKinds[row.Name].ToArray(),
+                };
+                foreach (var kind in kinds)
+                {
+                    foreach (var name in Guide.MethodNames(row.Cell(2)))
+                        Assert.That(nope[kind], Does.Contain(name), row.Id + ": NOPE has no " + name + " on the " + kind + " type");
+                }
+            }
         }
 
         [Test]

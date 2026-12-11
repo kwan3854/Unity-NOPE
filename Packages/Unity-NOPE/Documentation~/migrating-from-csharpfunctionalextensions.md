@@ -264,8 +264,9 @@ names, with a locked restore) and NOPE's sources:
   extension methods by name and by what they extend: 35 families on the result types and 27 on `Maybe`. The two family
   tables above must list exactly these names, each with one of the four statuses; a "not yet" row names an issue and a
   "skipped" row its reason. The table of members is checked the same way against the static and instance methods of
-  CFE's types. Every name the NOPE column gives for a "same name" or "renamed to" row must be a public method of NOPE,
-  and a "skipped" or "not yet" family must not exist in NOPE on the same type.
+  CFE's types. Every name the NOPE column gives for a "same name" or "renamed to" row must be a public method of NOPE
+  on the same type (for a member, on each type of CFE's that declares it), and a "skipped" or "not yet" family must not
+  exist in NOPE on the same type.
 - **The version is the one tested.** `FamilyInventoryTests.GuideVersion_IsThePinnedAndLoadedCfeVersion` compares the
   version in this guide's first line with the pinned version and with the CFE assembly that the tests load.
 - **Every behaviour row is a test.** Each row of [Behaviour differences](#behaviour-differences) names its test, and

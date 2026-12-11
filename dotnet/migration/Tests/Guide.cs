@@ -100,9 +100,19 @@ namespace NOPE.Migration.Tests
         /// <summary>The method name of the first code span of a cell: <c>Result&lt;T, E&gt;.Success(value)</c> is Success.</summary>
         public static string MethodName(string cell)
         {
-            var span = CodeSpanPattern.Match(cell);
-            if (!span.Success) return "";
-            var code = span.Groups[1].Value;
+            var names = MethodNames(cell);
+            return names.Count > 0 ? names[0] : "";
+        }
+
+        /// <summary>
+        /// The method name of every code span of a cell, in order: <c>`Result.Combine(…)`, `Result.CombineValues(…)`</c>
+        /// gives Combine and CombineValues.
+        /// </summary>
+        public static IReadOnlyList<string> MethodNames(string cell) =>
+            CodeSpanPattern.Matches(cell).Select(m => NameOf(m.Groups[1].Value)).ToList();
+
+        private static string NameOf(string code)
+        {
             string previous;
             do
             {

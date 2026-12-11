@@ -51,9 +51,14 @@ namespace NOPE.Migration.Tests
                 bool has = nope.Contains(target);
                 if (has)
                 {
-                    Assert.That(row.Cell(1), Does.Not.StartWith("not yet"),
+                    Assert.That(row.Cell(1), Is.EqualTo("same name").Or.EqualTo("renamed to"),
                         row.Id + ": NOPE now has a state-passing " + target.Name + " (#81): fill this row of the guide");
                     Assert.That(Guide.MethodName(row.Cell(2)), Is.EqualTo(target.Name), row.Id);
+                    var cfeName = Regex.Match(row.Name, @"^(?:result|maybe)\.([A-Za-z]+)\(").Groups[1].Value;
+                    if (row.Cell(1) == "same name")
+                        Assert.That(target.Name, Is.EqualTo(cfeName), row.Id + ": 'same name', but NOPE's is " + target.Name);
+                    else
+                        Assert.That(target.Name, Is.Not.EqualTo(cfeName), row.Id + ": 'renamed to' the same name");
                 }
                 else
                 {
