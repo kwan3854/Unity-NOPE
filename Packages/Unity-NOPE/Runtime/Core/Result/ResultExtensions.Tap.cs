@@ -29,6 +29,22 @@ namespace NOPE.Runtime.Core.Result
 
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
+        /// The action gets <paramref name="state"/> as its second argument, so a static lambda can use it without
+        /// capturing it (#81). (side-effect only)
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<T, E> Tap<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Action<T, TState> action)
+        {
+            if (result.IsSuccess)
+                action(result._value, state);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -183,6 +199,22 @@ namespace NOPE.Runtime.Core.Result
                 await asyncAction();
             return result;
         }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it an action that returns a task would bind the synchronous Tap(state, action) and
+        /// drop the task; with it that call is CS0619, and #105 can replace this method without changing the binding of
+        /// any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static UniTask<Result<T, E>> Tap<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, UniTask> asyncAction)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+        }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template
@@ -266,6 +298,22 @@ namespace NOPE.Runtime.Core.Result
             if (result.IsSuccess)
                 await asyncAction();
             return result;
+        }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it an action that returns a task would bind the synchronous Tap(state, action) and
+        /// drop the task; with it that call is CS0619, and #105 can replace this method without changing the binding of
+        /// any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static Awaitable<Result<T, E>> Tap<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, Awaitable> asyncAction)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
         }
 #endif
     }

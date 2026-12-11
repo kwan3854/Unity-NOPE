@@ -586,13 +586,32 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   by exact section size (**+249,127 B** against **+275,213 B**; +182,880 B against +211,960 B of code).
   Starting budgets in #81, #83, #90 and #91 must be re-measured on `develop` before a CI gate enforces them.
   1.7.0 so far at Minimal, with the UniTask backend (`unity/sizes.sh`, the scenario minus `base`, Unity 6000.0.85f2),
-  against v1.6.0's NOPE footprint of 2,000,229 B: #98, #99, #100 and #82 together +24,832 B (+1.24 %, measured by #82
+  against v1.6.0's 2,000,229 B in that reference scenario: #98, #99, #100 and #82 together +24,832 B (+1.24 %, measured by #82
   on `c37d38f`), #101 0 B (the same runtime), #90 +10,112 B (against develop `7c0e3d8`, 2,024,525 B) and #91
   +62,248 B (against develop `6faa042`, which has #90: 2,031,145 B, so 3.06 %). That is +97,192 B, about 4.9 % against
   the 10 % budget of section 7.3, rule 5. #91's builds of `7c0e3d8` and `6faa042` differ by +6,620 B, not #90's
   +10,112 B (at High by +4,668 B, as #90 measured); with that figure the total is +93,700 B, about 4.7 %.
   Not measured: #102, and #82's last commit `8f06454`; develop `7c0e3d8`, which has both, gave 536 B less than
   `c37d38f` in #90's session. Unity 7 was not measured for #90 and #91.
+  #81 (the 17 synchronous state-passing overloads) +23,568 B (+13,296 B of code) against develop `0951391`, which
+  has #91 and measures 2,093,393 B, the figure #91 measured for its branch (+1.13 %). Measured directly, `0951391`
+  is +93,164 B against v1.6.0, so 1.7.0 with #81 is **+116,732 B, 5.84 %** of the 10 % budget (6.04 % with the sum
+  of the per-PR figures above). At High #81 adds 0 B: the scenario does not call the overloads, and High removes
+  them. The 10 overloads reserved for #105 (section 7.1) add +6,480 B of sections (+760 B of code; the rest is
+  metadata, +4,052 B of `global-metadata.dat`) at Minimal and 0 B at High, measured in one session against the branch
+  before them (`f0f2199`, which gives the 2,116,961 B above to the byte): 2,123,441 B, so 1.7.0 with #81 is
+  **+123,212 B, 6.16 %** of the 10 % budget. The uncalled package footprint (NOPE referenced and nothing called, minus
+  `base`; reported only, since the budget of rule 5 is measured on the reference scenario) grows by +23,544 B of
+  sections (+13,296 B of code) at Minimal (1,202,993 B to 1,226,537 B; code 729,612 B to 742,908 B) and by 0 B at High,
+  and the reserved overloads add +6,512 B (+760 B of code) at Minimal and 0 B at High. Against v1.6.0's
+  1,116,089 B (665,540 B of code), 1.7.0 with #81 is +116,960 B of sections (+10.48 %) and **+78,128 B of code
+  (+11.74 %)** on this reading, over 10 % for both; develop `0951391`'s code alone is +64,072 B (+9.63 %). A pipeline that calls them pays
+  for its own code, as with any operator: the purchase pipeline with a reference state and once more with a
+  `ValueTuple` state (`BENCH_STATE`) add +13,952 B at Minimal and +17,760 B at High. The `ValueTuple` copy adds
+  312 B of the 13,952: the generated generic code is the same size with and without it, and its 4,751 B of C++
+  are in the scenario's own file, which suggests that IL2CPP inlined the `[AggressiveInlining]` `Ensure` and `Bind`
+  overloads it calls instead of emitting an instantiation for the value-type state. Unity 7 was not measured for
+  #81.
   **Verdict: a real advantage at the default setting, none for projects that strip aggressively.**
 - **Measurement resolution.** On arm64 macOS, `GameAssembly.dylib` file and segment sizes move in 16 kB
   pages, so a trivial harness edit can shift a file-size delta by 16,384 B (5.5 % of NOPE's High-stripping
@@ -853,6 +872,33 @@ later), with the helper further out; a helper at the same level that fits the ca
 parameter's default or a `params` array; and a helper at the same level whose receiver is `this in Result<T, E>`
 (`behavior-contract.md` section 10, pinned by `ParityOperatorBindingTests` at C# 9 on Roslyn 3.8, 4.3 and 5.6).
 
+Status (1.7.0, #81): the state-passing overloads are in for 17 operators, with the synchronous shape only:
+`Map`, `Bind`, `Tap`, `Ensure`, `EnsureWith`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError` and `Check` on
+`Result`, `Map`, `Bind`, `Tap`, `Where` and `Match` on `Maybe`, and `Maybe`'s error factory as
+`ToResultWith(state, errorFactory)`, a name of its own by rule 7 of section 7.3. The state comes before the
+callbacks and `TState` is the last type parameter (`Map(state, (x, s) => …)`), as in R3; CFE puts its `context`
+after them. A user's own helper of that shape competes with them in #91's three layouts and in a fourth: a helper
+whose state parameter has a concrete type keeps an argument of exactly that type and loses, without a diagnostic, an
+argument that needs a conversion to NOPE's overload, which infers `TState` as the argument's own type (a helper whose
+callback returns a task gets CS0619 instead, from the reserved overloads below); its own parameter names, a new name
+or a static call keep it (`behavior-contract.md` section 10). The asynchronous shapes
+wait: on a task receiver with a synchronous callback for #212, with an asynchronous callback for #105. #105's shapes
+are reserved now: for the 10 operators whose synchronous state overload would also take a callback that returns a
+task (`Map`, `Tap`, `Match`, `MapError`, `Finally`, `TapError`; `Map`, `Tap`, `Match`, `ToResultWith` on `Maybe`),
+each backend has an overload with #105's callback type, obsolete as an error, so such a call is CS0619 today and
+#105 can replace them without silently changing the binding of any call that compiles (section 4.6 has their size).
+With #105, an untyped `null`, a `default` or a lambda that only throws, passed with a state to `Ensure`, `OrElse` or
+`Where`, becomes CS0121, as without a state today; #105 adds no `Match` state overload that mixes a synchronous and an
+asynchronous callback (`behavior-contract.md` section 10 lists the forms). On the players
+(`experiments/positioning/results/issue81-players`, macOS arm64, the purchase pipeline with 70 % successes), a
+reference and a `ValueTuple` state allocate 0 B on Unity 6 Mono and IL2CPP and on Unity 7 CoreCLR and IL2CPP.
+Capturing lambdas take at least 4.00× the time of the state overload on Unity 6 IL2CPP, 4.32× on Unity 7 IL2CPP and
+5.67× on Unity 6 Mono, and at least 3.90× that of the `ValueTuple` state on IL2CPP: the lower figure of nine filtered
+rounds and one run over the whole list, minimum statistic. On IL2CPP the reference state is 0.85–1.01× the time of
+`static` lambdas and the `ValueTuple` state 0.98–1.03×, so #81's bounds (3× and 2.8×; 5 % and 20 %; 4× on Mono)
+hold there. CI's players cannot check them: the `since` scenarios are not timed, and its Linux IL2CPP player
+measures capturing at only 2.75–3.00× `static` lambdas (`P1`), so the 3× bound is not shown for that platform.
+
 ### 7.2 Skip deliberately
 
 | CFE feature | Decision | Reason |
@@ -894,7 +940,10 @@ parameter's default or a `params` array; and a helper at the same level whose re
    => fallback)` captures the fallback whenever it is a variable. The `Maybe` helpers had none of these reasons:
    `TapNoValue` is an operator NOPE has under another name, and `Flatten`, `ToList` and `AsNullable` capture nothing.
 5. **Size budget.** The reference scenario of section 4 must not grow by more than 10 % of NOPE's own
-   footprint per minor release without an explicit decision. Section 4.6 gives the starting numbers. The
+   footprint per minor release without an explicit decision. That footprint is NOPE's part of the reference
+   scenario (the scenario minus `base`: 2,000,229 B for v1.6.0 at Minimal); the uncalled package footprint, a
+   build that references NOPE and calls nothing, is reported beside it but not budgeted (#81). Section 4.6 gives
+   the starting numbers. The
    budget is measured on the byte-exact section sizes of `GameAssembly.dylib` (`unity/sizes.sh`: the sum of
    the sections with content, and the two code sections), not on the file size: the file and its segments
    grow in 16 kB pages on arm64 macOS, so a file-size delta can jump by 16,384 B without any change to the
@@ -978,6 +1027,11 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 
 ## 9. Migrating from CSharpFunctionalExtensions
 
+The guide for users is `Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md` (#87): every
+method family of CFE 3.7.0 with its status in NOPE 1.7.0, the behaviour differences with the tests that run both
+libraries (`dotnet/migration/Tests`), and the interop sample of section 9.3. This section keeps the reasoning; where
+the two differ, the guide is the one that is checked.
+
 ### 9.1 Mapping (CFE 3.7.0 to NOPE 1.4.1)
 
 | CFE | NOPE | Note |
@@ -998,7 +1052,8 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 | `TapError(Action<E>)`, `Check`, `GetValueOrDefault` (on `Result`) | same names | From 1.7.0 (#91), every shape for `TapError` and `Check`; `GetValueOrDefault` is synchronous |
 | `TapError(Action)` (no argument) | `TapError(_ => …)` | |
 | `Ensure(predicate, Func<T, E> errorFactory)` | `EnsureWith(predicate, errorFactory)` | From 1.7.0 (#91). A name of its own, so that `Ensure(predicate, null)` and an error type that is a delegate keep binding to `Ensure` (section 7.3, rule 7) |
-| `ToResult(Func<E> errorFactory)` on `Maybe` | not yet | #81 decides it with the state-passing overloads. A factory that captures allocates its closure and delegate on every call, the success path included: 88 B per call for `() => new NotFoundError(id)`, against 24 B for the eager `new NotFoundError(id)` it replaces and 0 B for a factory that captures nothing (.NET 9, #91) |
+| `ToResult(Func<E> errorFactory)` on `Maybe` | `ToResultWith(state, errorFactory)`, since 1.7.0 (#81): `maybe.ToResultWith(id, static id => new NotFoundError(id))` | The factory gets what it needs as the state and runs only without a value. A factory that captures allocates its closure and delegate on every call, the success path included: 88 B per call for `() => new NotFoundError(id)`, against 24 B for the eager `new NotFoundError(id)` and 0 B for a factory that captures nothing (.NET 9, #91). A name of its own, as `EnsureWith` (section 7.3, rule 7) |
+| `TContext` overloads: `Map(func, context)` and `MapError(func, context)` on `Result`, `Map`, `Bind` and `Match(Some, None, context)` on `Maybe` | `Map(state, func)` and the other state-passing overloads, since 1.7.0 (#81) | Move the `context` argument in front of the callbacks; the callbacks keep their parameters, `(value, context)` and `None(context)`. NOPE also has them for `Bind`, `Tap`, `Ensure`, `EnsureWith`, `Match`, `OrElse`, `Finally`, `TapError` and `Check` on `Result` and `Tap` and `Where` on `Maybe`. Synchronous only; CFE's `Action` forms of `Maybe.Match` and `MapIf` have none |
 | `ToString()` (on `Result`) | same name, since 1.7.0 (#90) | Same text: `Success(42)` / `Failure(error)`. Differences in section 9.2 |
 | `Deconstruct` (on `Result`): `(isSuccess, isFailure)`, `(isSuccess, isFailure, value)`, `(isSuccess, isFailure, value, error)` | `var (isSuccess, value, error) = result;` with `using NOPE.Runtime.Core.Result;`, since 1.7.0 (#90) | One shape, an extension method. Replace `isFailure` with `!isSuccess`; section 9.2 lists the trap of the three-element form |
 | `BindIf`, `MapIf`, `TapIf`, `CheckIf`, `TapErrorIf`, `BindZip`, `EnsureNotNull`, LINQ on `Result` | none | Skipped or deferred, section 7.2 |
@@ -1007,7 +1062,8 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 | `Maybe`: `Flatten` | `Bind(m => m)` | |
 | `Maybe`: `ToList` | `m.Match(v => new List<T> { v }, () => new List<T>())` | Not an operator: it fails the admission test (section 7.3, rule 4 (b)) |
 | `Maybe`: `AsNullable` (value types) | `m.HasValue ? m.Value : (T?)null` | As `ToList` |
-| `Maybe`: `ToInvertedResult`, `ToUnitResult`, `AsMaybe` | not yet | Parity list, section 7.1 |
+| `Maybe`: `ToInvertedResult`, `ToUnitResult`; `AsMaybe` on `Result` | recipes in the guide | Not operators: each is one conditional expression, or `ToResult` and a `Map` (section 7.3, rule 4 (b)) |
+| `Maybe.AsMaybe(value)` | `Maybe<T>.From(value)` or the implicit conversion | |
 | `Maybe`: `Deconstruct` (`(hasValue, value)`), `ToString()` | same names, since 1.7.0 (#90); `Deconstruct` with `using NOPE.Runtime.Core.Maybe;` | The same `Deconstruct` shape, an extension method. `ToString()` prints `Some(value)` / `None`, not the bare value / `No value` (section 9.2) |
 | `Task<Result<T, E>>` chains, `ValueTask` chains | `UniTask<Result<T, E>>` or `Awaitable<Result<T, E>>` chains | Bridge existing tasks with `task.AsUniTask()` |
 | `Result.Configuration.DefaultConfigureAwait` | nothing to configure, and nothing that changes threads | A NOPE pipeline continues where its source completes: on the main thread for `task.AsUniTask()` (measured, because `AsUniTask()` captures the context) and for Unity's player-loop UniTask sources (inferred from UniTask's design, not measured in the console harness); on a worker thread when the source completes there (section 4.5) |

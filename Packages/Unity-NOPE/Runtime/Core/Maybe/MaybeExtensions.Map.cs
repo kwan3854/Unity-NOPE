@@ -25,6 +25,21 @@ namespace NOPE.Runtime.Core.Maybe
                 : default(Maybe<TNew>);
         }
 
+        /// <summary>
+        /// Projects the inner value to a new form if present; otherwise returns None. The selector gets
+        /// <paramref name="state"/> as its second argument, so a static lambda can use it without capturing it (#81).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Maybe<TNew> Map<TOriginal, TNew, TState>(
+            this Maybe<TOriginal> maybe,
+            TState state,
+            Func<TOriginal, TState, TNew> selector)
+        {
+            return maybe._hasValue
+                ? Maybe<TNew>.From(selector(maybe._value, state))
+                : default(Maybe<TNew>);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Map.template
         // ------------------- UniTask-based Async Methods (MAP) -------------------
 
@@ -98,6 +113,22 @@ namespace NOPE.Runtime.Core.Maybe
             var newValue = await asyncSelector(maybe._value);
             return Maybe<TNew>.From(newValue);
         }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it a selector that returns a task would bind the synchronous Map(state, selector)
+        /// and carry the task as its new value; with it that call is CS0619, and #105 can replace this method without
+        /// changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static UniTask<Maybe<TNew>> Map<TOriginal, TNew, TState>(
+            this Maybe<TOriginal> maybe,
+            TState state,
+            Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+        }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Map.template
@@ -143,6 +174,22 @@ namespace NOPE.Runtime.Core.Maybe
 
             var newValue = await asyncSelector(maybe._value);
             return Maybe<TNew>.From(newValue);
+        }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it a selector that returns a task would bind the synchronous Map(state, selector)
+        /// and carry the task as its new value; with it that call is CS0619, and #105 can replace this method without
+        /// changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static Awaitable<Maybe<TNew>> Map<TOriginal, TNew, TState>(
+            this Maybe<TOriginal> maybe,
+            TState state,
+            Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
         }
 #endif
 

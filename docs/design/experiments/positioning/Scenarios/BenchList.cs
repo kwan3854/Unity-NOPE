@@ -61,6 +61,10 @@ namespace PositioningBench
             list.Add(new Bench(g1, "mixed 70/30", "NOPE prototype, state overloads, value-tuple state", Mixed((w, id) => NopePrototypeScenarios.Purchase_StateTuple(w, id))));
             list.Add(new Bench(g1, "mixed 70/30", "NOPE prototype, struct functors", Mixed((w, id) => NopePrototypeScenarios.Purchase_StructFunctor(w, id))));
 #endif
+#if BENCH_NOPE && BENCH_STATE
+            list.Add(new Bench(g1, "mixed 70/30", "NOPE 1.7.0, state overloads", Mixed((w, id) => NopeStateScenarios.Purchase_State(w, id))));
+            list.Add(new Bench(g1, "mixed 70/30", "NOPE 1.7.0, state overloads, value-tuple state", Mixed((w, id) => NopeStateScenarios.Purchase_StateTuple(w, id))));
+#endif
 #if BENCH_NOPE
             list.Add(new Bench(g1, "mixed 70/30", "NOPE 1.4.1, static lambdas", Mixed((w, id) => NopeScenarios.Purchase_Static(id))));
 #endif

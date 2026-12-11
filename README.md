@@ -37,28 +37,30 @@ Focuses on **explicitly handling success/failure** without throwing exceptions a
 2. [Performance Comparison](#performance-comparison)
 3. [Installation](#installation)
 4. [Example Project](#example-project)
-5. [Quick “Before & After”](#quick-before--after)
-6. [Features Overview](#features-overview)
-7. [Result\<T,E\> Usage](#resultte-usage)
+5. [Migrating from CSharpFunctionalExtensions](#migrating-from-csharpfunctionalextensions)
+6. [Quick “Before & After”](#quick-before--after)
+7. [Features Overview](#features-overview)
+8. [Result\<T,E\> Usage](#resultte-usage)
     - [Creating a Result](#1-creating-a-result)
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
     - [Printing and deconstructing](#5-printing-and-deconstructing)
-8. [Maybe\<T\> Usage](#maybet-usage)
+    - [Pipelines that need context](#6-pipelines-that-need-context)
+9. [Maybe\<T\> Usage](#maybet-usage)
     - [Creating a Maybe](#1-creating-a-maybe)
     - [Key Maybe Methods](#2-key-maybe-methods)
     - [Collection Helpers](#3-collection-helpers)
     - [LINQ Integration](#4-linq-integration)
     - [Unity Object Liveness (Destroyed Objects)](#5-unity-object-liveness-destroyed-objects)
-9. [Async Support](#async-support)
+10. [Async Support](#async-support)
     - [NOPE_UNITASK or NOPE_AWAITABLE](#nope_unitask-or-nope_awaitable)
     - [Sync ↔ Async bridging](#sync--async-bridging)
-10. [Unity Adapters: UnityWebRequest and JsonUtility](#unity-adapters-unitywebrequest-and-jsonutility)
-11. [Analyzers](#analyzers)
-12. [Usage Examples](#usage-examples)
-13. [API Reference](#api-reference)
-14. [License](#license)
+11. [Unity Adapters: UnityWebRequest and JsonUtility](#unity-adapters-unitywebrequest-and-jsonutility)
+12. [Analyzers](#analyzers)
+13. [Usage Examples](#usage-examples)
+14. [API Reference](#api-reference)
+15. [License](#license)
 
 ---
 
@@ -136,6 +138,12 @@ This repository includes an example Unity project that demonstrates the NOPE lib
 3. In the Unity Editor, navigate to and open example scenes located in: `Assets/NOPE_Examples/Scene/`
 4. Run the example scenes to see various NOPE library features in action.
 5. Study the example code in: `Assets/NOPE_Examples/Scripts/`
+
+## Migrating from CSharpFunctionalExtensions
+
+Most operator names are the same as in CSharpFunctionalExtensions, but a search-and-replace is not a migration. In CSharpFunctionalExtensions, `default(Result<T, E>)` is a success and `Result.Of` catches nothing; in NOPE, `default` is a failure and `Result.Of` catches. The [migration guide](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md) lists every method family of CSharpFunctionalExtensions 3.7.0 with what it becomes in NOPE, and every behaviour that changes although the code still compiles. Tests run both libraries side by side to keep it true.
+
+To migrate in steps, import the package's **CSharpFunctionalExtensions interop** sample (Package Manager → Unity NOPE → *Samples*) into a project that already has CSharpFunctionalExtensions: it converts results and maybes both ways. NOPE itself does not depend on CSharpFunctionalExtensions.
 
 ## Quick “Before & After”
 
@@ -548,6 +556,51 @@ switch (LoadConfig())
 
 if (FindPlayer() is (true, var player)) Follow(player);
 ```
+
+### 6) Pipelines that need context
+
+A lambda that reads a local or a parameter captures it. C# then allocates a closure object and a new delegate **on every call** of the method that builds the pipeline. A purchase pipeline like the one below allocates 224 B per call on .NET 9 and 486 B on Unity 6 and Unity 7 IL2CPP, and CSharpFunctionalExtensions allocates as much for the same code.
+
+The state-passing overloads take that context as an argument instead. Pass it as `state` before the callbacks; each callback gets it as its last argument. Mark the lambdas `static`, and the compiler refuses an accidental capture (C# 9, Unity 2022.3 and later).
+
+```csharp
+// Captures player and shop: a closure object and three delegates on every call.
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(item => item.RequiredLevel <= player.Level, GameError.LevelTooLow)
+        .Ensure(item => item.Price <= player.Gold, GameError.InsufficientGold)
+        .Bind(item => shop.Reserve(item))
+        .Map(receipt => receipt.Paid);
+
+// The same pipeline with state: nothing is captured, and nothing is allocated.
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(player, static (item, p) => item.RequiredLevel <= p.Level, GameError.LevelTooLow)
+        .Ensure(player, static (item, p) => item.Price <= p.Gold, GameError.InsufficientGold)
+        .Bind(shop, static (item, s) => s.Reserve(item))
+        .Map(static receipt => receipt.Paid);
+```
+
+When a step needs more than one value, pass a tuple: `.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`. A tuple is copied, never allocated, and so is any struct state; it is copied into each call and again into the callback, so for a large struct pass a class or a small tuple of references. Wrap a method group in a `static` lambda, `.Map(ctx, static (x, c) => Add(x, c))` rather than `.Map(ctx, Add)`: before C# 11 (Unity compiles C# 9) a method group creates a new delegate on every call, 64 B on .NET 9.
+
+| Type | Methods with a state |
+|---|---|
+| `Result<T, E>` | `Map`, `Bind`, `Tap`, `Ensure(state, predicate, error)`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
+| `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
+
+Each one behaves as the method without a state, with the state captured: the callbacks run on the same path, as often, and an exception passes through unchanged. `ToResultWith` runs its factory only for `None`.
+
+Measured with the positioning harness (`docs/design/experiments/positioning`, the purchase pipeline with 70 % successes; the median time per call and the bytes allocated per call):
+
+| Runtime | Capturing lambdas | `static` lambdas, state of a class | `static` lambdas, tuple state |
+|---|---:|---:|---:|
+| .NET 9 | 26.5 ns, 224 B | 10.6 ns, 0 B | 10.5 ns, 0 B |
+
+Notes:
+
+- **Synchronous only, for now.** These overloads exist on `Result<T, E>` and `Maybe<T>`, not on `UniTask<…>` or `Awaitable<…>` receivers, and they take synchronous callbacks. A callback that returns a task does not compile with a state, with or without `async`: `Map(state, static (x, s) => LoadAsync(x, s))` and `Tap(state, async (x, s) => await SaveAsync(x, s))` are error CS0619, "Reserved for #105" (an `async` lambda is CS0121 when both backends are defined). Those shapes are reserved for the asynchronous state overloads of #105, so that they can arrive without silently changing what any call that compiles today does. When they arrive, a few calls that compile today become CS0121, as their forms without a state already are: an untyped `null`, a `default` or a lambda that only throws, passed with a state to `Ensure`, `OrElse` or `Where` (to `Bind` or `Check` only with explicit type arguments). Pass a typed delegate. A lambda that only throws, given to `Tap` or `TapError`, is CS0619 too: declare the action with its type, `Action<T, TState>`. One shape is not reserved: `Finally(state, …)` with a callback that returns a task without a result returns that task, as `Finally` without a state does. In async code, keep the async overloads with a capturing lambda, or `await` first and continue synchronously. State-passing overloads on task receivers are planned in #212, and with asynchronous callbacks in #105.
+- **IL2CPP code size.** A state of a reference type shares one compiled body per method. A value-type state, a tuple included, can get its own copy of each method it uses. In the purchase pipeline above, adding the tuple version to a build that has the class version added 312 B (Unity 6000.0.85f2, IL2CPP, Minimal).
+- The state comes first, before the callbacks, as in R3's `Select(state, …)`. `TState` is the last type parameter, so explicit type arguments keep the order of the method without a state.
 
 ---
 
@@ -1092,12 +1145,14 @@ The `.globalconfig` line needs a compiler from Roslyn 3.11 on: from there, a lin
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
+- With a state: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([Pipelines that need context](#6-pipelines-that-need-context)).
 - **BindSafe**, **MapSafe**, **TapSafe**
 - Overloads for sync→async bridging.
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
-- **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow**, etc. (plus opt-in Unity liveness extensions **WhereAlive** and **TryGetAlive** in `NOPE.Runtime.UnityKit`).
+- **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**, etc. (plus opt-in Unity liveness extensions **WhereAlive** and **TryGetAlive** in `NOPE.Runtime.UnityKit`).
+- With a state: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith** ([Pipelines that need context](#6-pipelines-that-need-context)).
 - **TryFind**, **TryFirst**, **TryLast**, **Choose** from collections.
 - LINQ operators: **Select**, **SelectMany**, **Where**.
 

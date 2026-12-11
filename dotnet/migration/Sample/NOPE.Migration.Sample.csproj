@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The interop sample of the package (Packages/Unity-NOPE/Samples~/CSharpFunctionalExtensionsInterop, #87), compiled
+    as Unity compiles it once a project imports it: netstandard2.1 and C# 9, against CSharpFunctionalExtensions' netstandard2.0
+    assembly (the one Unity loads) and NOPE's UniTask build, with NOPE_UNITASK set. The assembly has the name of the
+    sample's asmdef. ../Sample.Plain compiles the same files without UniTask. Nothing outside dotnet/migration and
+    dotnet/benchmarks/HeadToHead references CSharpFunctionalExtensions.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>NOPE.Samples.CSharpFunctionalExtensionsInterop</AssemblyName>
+    <RootNamespace>NOPE.Samples.CSharpFunctionalExtensionsInterop</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)Packages/Unity-NOPE/Samples~/CSharpFunctionalExtensionsInterop/**/*.cs" Link="Sample/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <PackageReference Include="CSharpFunctionalExtensions" />
+    <PackageReference Include="UniTask" />
+  </ItemGroup>
+</Project>
