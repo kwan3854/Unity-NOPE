@@ -1,4 +1,13 @@
+override NOPE.Runtime.Core.Maybe.Maybe<T>.ToString() -> string
+override NOPE.Runtime.Core.Result.Result<T, E>.ToString() -> string
 override NOPE.Runtime.Core.Unit.Equals(object obj) -> bool
 override NOPE.Runtime.Core.Unit.GetHashCode() -> int
+override NOPE.Runtime.Core.Unit.ToString() -> string
+static NOPE.Runtime.Core.Maybe.MaybeExtensions.Deconstruct<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, out bool hasValue, out T value) -> void
+static NOPE.Runtime.Core.Result.ResultExtensions.Deconstruct<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, out bool isSuccess, out T value, out E error) -> void
 static NOPE.Runtime.Core.Unit.operator !=(NOPE.Runtime.Core.Unit left, NOPE.Runtime.Core.Unit right) -> bool
 static NOPE.Runtime.Core.Unit.operator ==(NOPE.Runtime.Core.Unit left, NOPE.Runtime.Core.Unit right) -> bool
+static NOPE.Runtime.Core.Result.ResultExtensions.Check<T, K, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Func<T, NOPE.Runtime.Core.Result.Result<K, E>> binder) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.EnsureWith<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Func<T, bool> predicate, System.Func<T, E> errorFactory) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.GetValueOrDefault<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, T defaultValue = default(T)) -> T
+static NOPE.Runtime.Core.Result.ResultExtensions.TapError<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Action<E> action) -> NOPE.Runtime.Core.Result.Result<T, E>

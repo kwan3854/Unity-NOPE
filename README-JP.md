@@ -43,6 +43,7 @@
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
+    - [表示と分解](#5-表示と分解)
 8. [Maybe\<T\>の使い方](#maybet-の使い方)
     - [Maybeの作成](#1-maybeの作成)
     - [主要なMaybeメソッド](#2-主要なmaybeメソッド)
@@ -189,7 +190,7 @@ public async UniTask<Result<string, string>> DoStuff()
 ## 機能概要
 
 - **Result<T,E>**
-    - チェーン可能なメソッド: `Map`、`Bind`、`Tap`、`Ensure`、`MapError`、`Match`、`Finally`
+    - チェーン可能なメソッド: `Map`、`Bind`、`Tap`、`TapError`、`Ensure`、`EnsureWith`、`Check`、`MapError`、`Match`、`Finally`
     - `Combine`（値なし）または`CombineValues`（新しいタプル/配列付き）で複数の結果を結合
 
 - **Maybe<T>**
@@ -409,6 +410,21 @@ Assert.AreEqual("Attempted to divide by zero. Added info", r3.Error);
   Assert.IsTrue(r4.IsFailure);
   Assert.AreEqual("too small?", r4.Error);
   ```
+- **TapError**、**Check**、**EnsureWith**、**GetValueOrDefault**（1.7.0）: `TapError`は失敗のときに副作用を実行します（`Tap`の逆）。`Check`は`Result`を返すステップを実行して元の値を保ち、そのステップが失敗したらそのエラーで失敗します。`EnsureWith`はエラーを値から作る`Ensure`で、条件を満たさないときだけ作ります（`Ensure`のオーバーロードではなく別名なので、エラー型がデリゲートでも曖昧になりません）。`GetValueOrDefault`は値を、失敗なら渡した既定値を返します。
+  ```csharp
+  var failed = Result<int, string>.Failure("not found");
+  var logged = failed.TapError(e => Debug.LogWarning(e)); // "not found"を記録し、`failed`を返す
+
+  var id = Result<int, string>.Success(7);
+  var checkedId = id.Check(x => Save(x));               // SaveはResult<Unit, string>を返す。7を保つか、そのエラーで失敗
+
+  var big = Result<int, string>.Success(5)
+      .EnsureWith(x => x > 10, x => $"{x} is too small"); // メッセージは失敗時だけ作られる
+  Assert.AreEqual("5 is too small", big.Error);
+
+  Assert.AreEqual(0, failed.GetValueOrDefault());       // 値、または default(T) / 渡した既定値
+  Assert.AreEqual(-1, failed.GetValueOrDefault(-1));
+  ```
 - **Match**: `Result<T,E>`を単一の結果に変換します:
   ```csharp
   var r1 = Result<int, string>.Success(10);
@@ -498,6 +514,38 @@ Assert.AreEqual("Attempted to divide by zero. Added info", r3.Error);
   ```
 
 > これらのすべてのメソッドは、`NOPE_UNITASK`/`NOPE_AWAITABLE`が設定されている場合、**同期 → 非同期**または**非同期 → 非同期**のバリアントを持ちます。
+
+### 5) 表示と分解
+
+`ToString()`は状態と値を示すので、`Debug.Log(result)`や文字列補間で読みやすいテキストが出力され、デバッガーも同じテキストを表示します（`[DebuggerDisplay]`）。
+
+```csharp
+Debug.Log(Result<int, string>.Success(42));                // Success(42)
+Debug.Log(Result<int, string>.Failure("not enough gold")); // Failure(not enough gold)
+Debug.Log(default(Result<int, string>));                   // Failure(null)
+Debug.Log(Maybe<int>.From(42));                            // Some(42)
+Debug.Log(Maybe<int>.None);                                // None
+Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
+```
+
+`default(Result<T, E>)`は失敗なので、参照型のエラーでは`Failure(null)`と出力されます。数値などの`IFormattable`な値はインバリアントカルチャで出力され（どのマシンでも`Success(1.5)`）、文字列は引用符なしで出力されます。
+
+`Deconstruct`はResultを`(isSuccess, value, error)`に、Maybeを`(hasValue, value)`に分解します。存在しない側は`default`で、例外はスローされません。ほかのAPIと同じく各型の名前空間にある拡張メソッドです。プロジェクトがこれらの型に`Deconstruct`をすでに宣言している場合、コンパイラは先に見つけたほうを呼びます。呼び出し位置から外側へ検索し、各段階ではそのブロックの`using`より先にその名前空間の型を見ます。そのため、プロジェクトのメソッドが呼び出し側と同じ名前空間に宣言されていれば、そのメソッドが呼ばれます。外側の名前空間に宣言されていても、NOPEの名前空間をファイルの先頭でインポートしていれば同じです。`namespace`ブロックの中に置いたNOPEの名前空間の`using`は、外側の名前空間やファイルレベルの`using`より先に検索されるため、その場合はNOPEのメソッドが呼ばれます。同じ段階にある2つの`using`は呼び出しをあいまいにします（CS0121）。位置パターンを使えば、デリゲートなしでResultを処理できます（C# 9、Unity 2022.3以降）:
+
+```csharp
+using NOPE.Runtime.Core.Maybe;   // Maybe<T>のDeconstruct
+using NOPE.Runtime.Core.Result;  // Result<T, E>のDeconstruct
+
+var (ok, value, error) = LoadConfig();
+
+switch (LoadConfig())
+{
+    case (true, var config, _): Apply(config); break;
+    case (false, _, var reason): Report(reason); break;
+}
+
+if (FindPlayer() is (true, var player)) Follow(player);
+```
 
 ---
 
@@ -749,7 +797,7 @@ var query =
 
 タスク（`UniTask`または`Awaitable`）に対して呼び出す場合はバックエンドがすでに決まっているため、`async`ラムダは通常どおりコンパイルされます。`uniTaskResult.Map(async x => await LoadAsync(x))`は`UniTask`のオーバーロードにバインドされます。
 
-両方を定義したときに何がどこにバインドされるかは次のとおりです（#159）。Unity 6000.0.85f2（Roslyn 4.3.1）とC# 9の.NET SDKのコンパイラーで計測し、両者のメッセージは同じです。Unity 7アルファのコンパイラー（7000.0.0a23、Roslyn 5.6.0）も、C# 9と既定のC# 14で同じ37か所を報告します。[`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)には、この表の行とレシーバーについて、コールバックを受け取るすべての非同期演算子ファミリーの呼び出しが563個あります。コンパイルされる526個はそれぞれバインド先のオーバーロードを固定し、残りの37個はCS0121です。CIがこのファイルをコンパイルし、両方を確認します:
+両方を定義したときに何がどこにバインドされるかは次のとおりです（#159）。Unity 6000.0.85f2（Roslyn 4.3.1）とC# 9の.NET SDKのコンパイラーで計測し、両者のメッセージは同じです。Unity 7アルファのコンパイラー（7000.0.0a23、Roslyn 5.6.0）も、C# 9と既定のC# 14で同じ37か所を報告しました（1.7.0で`TapError`と`Check`が加わる前の計測で、加わった2か所も同じ形です）。[`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)には、この表の行とレシーバーについて、コールバックを受け取るすべての非同期演算子ファミリーの呼び出しが598個あります。コンパイルされる559個はそれぞれバインド先のオーバーロードを固定し、残りの39個はCS0121です。CIがこのファイルをコンパイルし、両方を確認します:
 
 | 引数 | 通常の`Result<T, E>`、`Maybe<T>`、シーケンス、静的ファクトリー | `UniTask<Result<T, E>>`、`UniTask<Maybe<T>>`など | `Awaitable<Result<T, E>>`、`Awaitable<Maybe<T>>`など |
 |---|---|---|---|
@@ -998,7 +1046,7 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 **Result\<T,E\>**
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
-- **Bind**, **Map**, **MapError**, **Tap**, **Ensure**, **Match**, **Finally**, **Or**, **OrElse**
+- **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 同期→非同期ブリッジング用のオーバーロード。
 

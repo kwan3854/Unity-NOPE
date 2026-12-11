@@ -7,7 +7,7 @@ Measured by the head-to-head suite of #86 ([dotnet/benchmarks/HeadToHead](../../
 - NOPE: the sources (working tree) of commit d5c204b2c84c (package version 1.6.0), which also holds the suite.
 - CSharpFunctionalExtensions (CFE) 3.7.0 by Vladimir Khorikov, MIT license, <https://github.com/vkhorikov/CSharpFunctionalExtensions>; the net8.0 asset of the NuGet package (content hash `eMZp8tc88O96eEFutiIskF3LE8lFY3fjbNRGfNa1ca0CD9sB8A00r5ltyYDih/7UFdJdVbhVq7tGeHI8xj6DlQ==`; `CSharpFunctionalExtensions.dll` SHA-256 `ae48cfff9ddc4e3ca9c5c8378805482055a821da9c9e7c5465b22398840db304`).
 - UniTask 2.5.10 (NOPE's async rows and the hand-written UniTask twins).
-- Runtimes in this edition: CoreCLR net8.0 (.NET 8.0.34), net9.0 (.NET 9.0.23). The Unity 6 players (Mono, IL2CPP) and Unity 7 (7000.0.0a23, an alpha; CoreCLR and IL2CPP) are later phases of #86 and are not measured here.
+- Runtimes in this edition: CoreCLR net8.0 (.NET 8.0.34), net9.0 (.NET 9.0.23). The Unity 6 players (Mono, IL2CPP Release) run the suite by dispatch (#86 phase 2) and are not published here yet. Phase 2b, not yet measured: rows on Unity's Awaitable (with a hand-written Awaitable twin), the code size of each library per IL2CPP stripping level, thread affinity on a player's main thread, and IL2CPP's A.suspended at 1,024 against 4,096 operations per frame from one build. Nor do the players measure yet: bytes per operation (their allocation is heap growth), desktop arm64 or any system but Linux x64, IL2CPP's Master configuration or smaller builds, and CFE's ValueTask rows (its netstandard2.0 asset has none). Unity 7 (7000.0.0a23, an alpha; CoreCLR and IL2CPP) is a later phase of #86 and is not measured here.
 - Machines: net8.0: AMD EPYC 7763 64-Core Processor X64, 4 cores, Ubuntu 26.04.1 LTS, GitHub-hosted ubuntu26 20261129.15.1; net9.0: AMD EPYC 9V74 80-Core Processor X64, 4 cores, Ubuntu 26.04.1 LTS, GitHub-hosted ubuntu26 20261129.15.1.
 - Runs: every run dispatched on the commit, in dispatch order, with its CPU model. Each framework publishes the first CPU model to reach two runs: the first as run 1, the second as the reproduction. net8.0: [run 48620094227](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620094227) (AMD EPYC 7763), run 1, published on 2026-12-10, [run 48620111424](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620111424) (Intel Xeon 6975P-C), not used, [run 48620128833](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620128833) (AMD EPYC 7763), the reproduction, [run 48620145829](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620145829) (Intel Xeon Platinum 8573C), not used; net9.0: [run 48620094227](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620094227) (AMD EPYC 7763), not used, [run 48620111424](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620111424) (AMD EPYC 9V74), run 1, published on 2026-12-10, [run 48620128833](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620128833) (AMD EPYC 9V74), the reproduction, [run 48620145829](https://github.com/kwan3854/Unity-NOPE/actions/runs/48620145829) (AMD EPYC 9V45), not used.
 - Desktop CoreCLR only: nothing here is a claim about Android, iOS or WebGL.
@@ -111,8 +111,8 @@ Not measured by this suite:
   `EnumValueObject`, `ComparableValueObject`, `SimpleValueObject`) that NOPE does not have. The suite compares only
   what both libraries offer.
 - **Debugging.** CFE's `Result` and `Maybe` print their state through `ToString()`, and its `Result` deconstructs
-  (`var (isSuccess, isFailure, value, error) = result`); NOPE's types print a type name and have no `Deconstruct`
-  (positioning.md 4.8, item 2; #90 is open). What a debugger shows is not a number.
+  (`var (isSuccess, isFailure, value, error) = result`); NOPE's do both once #90 is released, with one
+  `Deconstruct` shape, `(isSuccess, value, error)` (positioning.md 9.1). What a debugger shows is not a number.
 - **What a number cannot show.** API breadth, documentation, adoption and how long each library has been used in
   production are not measured, nor are compile time and the size of a build.
 
@@ -143,7 +143,7 @@ Of the 2 published, reproduced comparisons in which NOPE on UniTask is faster th
 
 ## Thread affinity
 
-Where the code after an awaited step resumes, when the step completes on a thread-pool thread and the caller ran on a single-threaded main-thread context (as in Unity). 20 trials each; measured once, on CoreCLR net8.0. The hand-written rows show what the task type does by itself; where a library's row differs from the hand-written row of its task type, the library made the difference.
+Where the code after an awaited step resumes, when the step completes on a thread-pool thread and the caller ran on a single-threaded main-thread context (as in Unity). 20 trials each; measured once, on CoreCLR net8.0. The hand-written rows show what the task type does by itself; where a library's row differs from the hand-written row of its task type, the library made the difference. On a Unity player's own main thread: phase 2b, not yet measured.
 
 | Probe | Continuation resumes after | Code | Off the main thread | Process |
 |---|---|---|---|---|

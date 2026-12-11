@@ -1,0 +1,21 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.EnsureWith.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@// Only the async-source shape (#91): the shapes with an async predicate or factory wait for a request.
+@block
+        /// <summary>
+        /// If this Result is successful but fails the predicate, transforms it into a failure with the error that
+        /// errorFactory builds from the value. Otherwise, returns the original Result, and errorFactory does not run.
+        /// </summary>
+@fastpath
+        public static async $Task<Result<T, E>> EnsureWith<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<T, bool> predicate,
+            Func<T, E> errorFactory)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess && !predicate(result._value))
+            {
+                return new Result<T, E>(default, false, errorFactory(result._value));
+            }
+            return result;
+        }

@@ -49,10 +49,16 @@ namespace NOPE.Tests.Suite.Allocation
                     .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message); Complete(Ok); Keep(Done(task)); }).OnDouble(368),
                 Member("ResultExtensions.Tap(UniTask<Result<T, E>>, Action<T>)")
                     .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().Tap(x => Keep(x)); Complete(Ok); Keep(Done(task)); }).OnDouble(360),
+                Member("ResultExtensions.TapError(UniTask<Result<T, E>>, Action<E>)")
+                    .Pending(104, "a pending receiver, then failure", () => { var task = Pend<Result<int, string>>().TapError(e => Keep(e)); Complete(Err); Keep(Done(task)); }).OnDouble(360),
                 Member("ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>)")
                     .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().TapSafe(x => Keep(x), e => e.Message); Complete(Ok); Keep(Done(task)); }).OnDouble(368),
                 Member("ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, bool>, E)")
                     .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().Ensure(x => x > 0, "e2"); Complete(Ok); Keep(Done(task)); }).OnDouble(368),
+                Member("ResultExtensions.EnsureWith(UniTask<Result<T, E>>, Func<T, bool>, Func<T, E>)")
+                    .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().EnsureWith(x => x > 0, x => "e2"); Complete(Ok); Keep(Done(task)); }).OnDouble(368),
+                Member("ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, Result<K, E>>)")
+                    .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().Check(x => Result<long, string>.Success(x + 1L)); Complete(Ok); Keep(Done(task)); }).OnDouble(360),
                 Member("ResultExtensions.Match(UniTask<Result<T, E>>, Func<T, TResult>, Func<E, TResult>)")
                     .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().Match(x => x, e => -1); Complete(Ok); Keep(Done(task)); }).OnDouble(360),
                 Member("ResultExtensions.Finally(UniTask<Result<T, E>>, Func<Result<T, E>, TOut>)")

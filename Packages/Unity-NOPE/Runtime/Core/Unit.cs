@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using NOPE.Runtime.Core.Result;
 
 namespace NOPE.Runtime.Core
@@ -10,6 +11,7 @@ namespace NOPE.Runtime.Core
     /// <c>EqualityComparer&lt;Unit&gt;.Default</c> compare two of them without boxing, so comparing two
     /// <c>Result&lt;Unit, E&gt;</c> values allocates nothing.
     /// </summary>
+    [DebuggerDisplay("()")]
     public readonly struct Unit : IEquatable<Unit>
     {
         /// <summary>The value of <see cref="Unit"/>; the same as <c>default(Unit)</c>.</summary>
@@ -30,5 +32,8 @@ namespace NOPE.Runtime.Core
 
         /// <summary>Always <c>0</c>: every <see cref="Unit"/> has the same hash code.</summary>
         public override int GetHashCode() => 0;
+
+        /// <summary><c>()</c>, the text of the unit value, so <c>Result&lt;Unit, E&gt;</c> prints <c>Success(())</c> (#90).</summary>
+        public override string ToString() => "()";
     }
 }

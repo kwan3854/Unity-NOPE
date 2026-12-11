@@ -85,7 +85,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Synchronous API
 
-88 members, 199 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
+97 members, 218 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -112,6 +112,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Maybe<T>.HasValue` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.HasValue` | none | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.None` | read | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Maybe<T>.ToString()` | value | 64 | 64 | – | – | – | – | the text it returns, and the box of the value-type payload |
+| `Maybe<T>.ToString()` | none | 0 | 0 | – | – | – | – | |
 | `Maybe<T>.Value` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Value` | none | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -147,6 +149,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | a List<T>, an element matches | 40 | 40 | 40 | 40 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `MaybeExtensions.Deconstruct(Maybe<T>, out bool, out T)` | value | 0 | 0 | – | – | – | – | |
+| `MaybeExtensions.Deconstruct(Maybe<T>, out bool, out T)` | none | 0 | 0 | – | – | – | – | |
 | `MaybeExtensions.Finally(Maybe<T>, Action<Maybe<T>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Finally(Maybe<T>, Action<Maybe<T>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Map(Maybe<TOriginal>, Func<TOriginal, TNew>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -234,6 +238,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result<T, E>.IsSuccess` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.IsSuccess` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Success(T)` | value | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `Result<T, E>.ToString()` | success | 72 | 72 | – | – | – | – | the text it returns, and the box of the value-type payload |
+| `Result<T, E>.ToString()` | failure | 48 | 48 | – | – | – | – | the text it returns |
 | `Result<T, E>.Value` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result<T, E>.Value` | failure | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `Result<T, E>.op_Equality(Result<T, E>, Result<T, E>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -249,11 +255,21 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)` | success, the binder succeeds | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)` | success, the binder fails | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)` | failure | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Deconstruct(Result<T, E>, out bool, out T, out E)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Deconstruct(Result<T, E>, out bool, out T, out E)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | success, the predicate holds | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, bool>, E)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.EnsureWith(Result<T, E>, Func<T, bool>, Func<T, E>)` | success, the predicate holds | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.EnsureWith(Result<T, E>, Func<T, bool>, Func<T, E>)` | success, the predicate fails | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.EnsureWith(Result<T, E>, Func<T, bool>, Func<T, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.Finally(Result<T, E>, Func<Result<T, E>, TOut>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Finally(Result<T, E>, Func<Result<T, E>, TOut>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.GetValueOrDefault(Result<T, E>, T)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.GetValueOrDefault(Result<T, E>, T)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.Map(Result<TOriginal, E>, Func<TOriginal, TNew>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Map(Result<TOriginal, E>, Func<TOriginal, TNew>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.MapError(Result<T, E1>, Func<E1, E2>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -271,6 +287,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Tap(Result<T, E>, Action)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(Result<T, E>, Action<T>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(Result<T, E>, Action<T>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.TapError(Result<T, E>, Action<E>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, Action<E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
@@ -285,13 +303,14 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Unit.Equals(object)` | another type | 0 | 0 | – | – | – | – | |
 | `Unit.Equals(object)` | null | 0 | 0 | – | – | – | – | |
 | `Unit.GetHashCode()` | a Unit | 0 | 0 | – | – | – | – | |
+| `Unit.ToString()` | a Unit | 0 | 0 | – | – | – | – | |
 | `Unit.Value` | read | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Unit.op_Equality(Unit, Unit)` | two Units | 0 | 0 | – | – | – | – | |
 | `Unit.op_Inequality(Unit, Unit)` | two Units | 0 | 0 | – | – | – | – | |
 
 ## UniTask API, completed inputs
 
-122 members, 263 rows. Every input task is already completed and every callback returns a completed task, so the call completes synchronously. A completed `UniTask<T>` is a struct around its value: the inputs cost nothing.
+129 members, 281 rows. Every input task is already completed and every callback returns a completed task, so the call completes synchronously. A completed `UniTask<T>` is a struct around its value: the inputs cost nothing.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -466,6 +485,15 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | success, the binder succeeds | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | success, the binder fails | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | failure | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, Result<K, E>>)` | success, the binder succeeds | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, Result<K, E>>)` | success, the binder fails | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, Result<K, E>>)` | failure | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, UniTask<Result<K, E>>>)` | success, the binder succeeds | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, UniTask<Result<K, E>>>)` | success, the binder fails | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, UniTask<Result<K, E>>>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | success, the predicate holds | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -475,6 +503,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, bool>, E)` | success, the predicate holds | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, bool>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, bool>, E)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.EnsureWith(UniTask<Result<T, E>>, Func<T, bool>, Func<T, E>)` | success, the predicate holds | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.EnsureWith(UniTask<Result<T, E>>, Func<T, bool>, Func<T, E>)` | success, the predicate fails | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.EnsureWith(UniTask<Result<T, E>>, Func<T, bool>, Func<T, E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.Finally(Result<T, E>, Func<Result<T, E>, UniTask<TOut>>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Finally(Result<T, E>, Func<Result<T, E>, UniTask<TOut>>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Finally(UniTask<Result<T, E>>, Func<Result<T, E>, TOut>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -540,6 +571,12 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Tap(UniTask<Result<T, E>>, Func<T, UniTask>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(UniTask<Result<T, E>>, Func<UniTask>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(UniTask<Result<T, E>>, Func<UniTask>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.TapError(Result<T, E>, Func<E, UniTask>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, Func<E, UniTask>)` | failure | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, Action<E>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, Action<E>)` | failure | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, Func<E, UniTask>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, Func<E, UniTask>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
@@ -561,7 +598,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## UniTask API, pending inputs
 
-37 members, 42 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
+40 members, 45 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |
@@ -597,7 +634,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.SuccessIf(Func<UniTask<bool>>, T, E)` | a pending condition, then true | 96 | 96 | |
 | `ResultExtensions.Bind(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | a pending receiver, then success | 104 | 104 | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, Result<K, E>>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, bool>, E)` | a pending receiver, then success | 104 | 104 | |
+| `ResultExtensions.EnsureWith(UniTask<Result<T, E>>, Func<T, bool>, Func<T, E>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.Finally(UniTask<Result<T, E>>, Func<Result<T, E>, TOut>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>)` | a pending receiver, then success | 104 | 104 | |
 | `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, E2>)` | a pending receiver, then failure | 104 | 104 | |
@@ -606,11 +645,12 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Or(UniTask<Result<T, E>>, Result<T, E>)` | a pending receiver, then failure | 104 | 104 | |
 | `ResultExtensions.OrElse(UniTask<Result<T, E>>, Func<Result<T, E>>)` | a pending receiver, then failure | 104 | 104 | |
 | `ResultExtensions.Tap(UniTask<Result<T, E>>, Action<T>)` | a pending receiver, then success | 104 | 104 | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, Action<E>)` | a pending receiver, then failure | 104 | 104 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>)` | a pending receiver, then success | 104 | 104 | |
 
 ## Awaitable API, completed inputs
 
-122 members, 263 rows. The same calls as in the UniTask table. On .NET the code runs against the `Awaitable` double of the test suite, which allocates every `Awaitable`: the .NET columns are the cost of the double plus the library's, and the rows in parentheses are what the inputs alone cost there. Unity takes an `Awaitable` from a pool, so its columns show what the library allocates.
+129 members, 281 rows. The same calls as in the UniTask table. On .NET the code runs against the `Awaitable` double of the test suite, which allocates every `Awaitable`: the .NET columns are the cost of the double plus the library's, and the rows in parentheses are what the inputs alone cost there. Unity takes an `Awaitable` from a pool, so its columns show what the library allocates.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -785,6 +825,15 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 264 | 264 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder succeeds | 272 | 272 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder fails | 272 | 272 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)` | success, the binder succeeds | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)` | success, the binder fails | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder succeeds | 184 | 184 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder fails | 184 | 184 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, Awaitable<Result<K, E>>>)` | failure | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | success, the predicate holds | 256 | 256 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | success, the predicate fails | 256 | 256 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
@@ -794,6 +843,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, Awaitable<bool>>, E)` | success, the predicate holds | 168 | 168 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, Awaitable<bool>>, E)` | success, the predicate fails | 168 | 168 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, Awaitable<bool>>, E)` | failure | 88 | 88 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.EnsureWith(Awaitable<Result<T, E>>, Func<T, bool>, Func<T, E>)` | success, the predicate holds | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.EnsureWith(Awaitable<Result<T, E>>, Func<T, bool>, Func<T, E>)` | success, the predicate fails | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.EnsureWith(Awaitable<Result<T, E>>, Func<T, bool>, Func<T, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.Finally(Awaitable<Result<T, E>>, Func<Result<T, E>, Awaitable<TOut>>)` | success | 248 | 248 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Finally(Awaitable<Result<T, E>>, Func<Result<T, E>, Awaitable<TOut>>)` | failure | 248 | 248 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Finally(Awaitable<Result<T, E>>, Func<Result<T, E>, TOut>)` | success | 168 | 168 | 0 | 0 | 0 | 0 | |
@@ -859,6 +911,12 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Tap(Result<T, E>, Func<Awaitable>)` | failure | 88 | 88 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(Result<T, E>, Func<T, Awaitable>)` | success | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(Result<T, E>, Func<T, Awaitable>)` | failure | 88 | 88 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, Action<E>)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, Action<E>)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, Func<E, Awaitable>)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, Func<E, Awaitable>)` | failure | 248 | 248 | – | – | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, Func<E, Awaitable>)` | success | 88 | 88 | – | – | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, Func<E, Awaitable>)` | failure | 160 | 160 | – | – | – | – | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)` | success | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
@@ -880,7 +938,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Awaitable API, pending inputs
 
-37 members, 42 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
+40 members, 45 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |
@@ -916,7 +974,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.SuccessIf(Func<Awaitable<bool>>, T, E)` | a pending condition, then true | 352 | 352 | |
 | `ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)` | a pending receiver, then success | 360 | 360 | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | a pending receiver, then success | 368 | 368 | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)` | a pending receiver, then success | 360 | 360 | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, bool>, E)` | a pending receiver, then success | 368 | 368 | |
+| `ResultExtensions.EnsureWith(Awaitable<Result<T, E>>, Func<T, bool>, Func<T, E>)` | a pending receiver, then success | 368 | 368 | |
 | `ResultExtensions.Finally(Awaitable<Result<T, E>>, Func<Result<T, E>, TOut>)` | a pending receiver, then success | 352 | 352 | |
 | `ResultExtensions.Map(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>)` | a pending receiver, then success | 360 | 360 | |
 | `ResultExtensions.MapError(Awaitable<Result<T, E1>>, Func<E1, E2>)` | a pending receiver, then failure | 360 | 360 | |
@@ -925,6 +985,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Or(Awaitable<Result<T, E>>, Result<T, E>)` | a pending receiver, then failure | 368 | 368 | |
 | `ResultExtensions.OrElse(Awaitable<Result<T, E>>, Func<Result<T, E>>)` | a pending receiver, then failure | 360 | 360 | |
 | `ResultExtensions.Tap(Awaitable<Result<T, E>>, Action<T>)` | a pending receiver, then success | 360 | 360 | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, Action<E>)` | a pending receiver, then failure | 360 | 360 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>)` | a pending receiver, then success | 368 | 368 | |
 
 ## Unity adapters: NopeError

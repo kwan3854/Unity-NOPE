@@ -7,6 +7,7 @@ Standard library only; nothing here starts dotnet, Unity or gh (gh is mocked; gi
 throwaway repositories).
 """
 import datetime
+import io
 import json
 import os
 import re
@@ -1574,6 +1575,315 @@ class WorkflowTests(unittest.TestCase):
 
     def test_ci_builds_pass_release_code_optimization_as_players_py_build_does(self):
         self.assertIn("customParameters: -releaseCodeOptimization ", self.jobs["players"])
+
+
+
+def player_builds(test, config="mono"):
+    """A builds folder as players.py build leaves it, for run(): both variants' build.txt, executable and variant DLL."""
+    builds = tempfile.mkdtemp(prefix="players-builds-")
+    test.addCleanup(shutil.rmtree, builds)
+    for variant in ("Baseline", "Candidate"):
+        folder = os.path.join(builds, variant)
+        os.makedirs(os.path.join(folder, "regression_Data", "Managed"))
+        for name in ("regression.x86_64", os.path.join("regression_Data", "Managed",
+                                                        "NOPE.Regression.{}.dll".format(variant))):
+            open(os.path.join(folder, name), "w").close()
+        with open(os.path.join(folder, "build.txt"), "w", encoding="utf-8") as fh:
+            fh.write("config={}\nvariant={}\nresult=Succeeded\ntarget=StandaloneLinux64\n"
+                     "executable=regression.x86_64\n".format(config, variant))
+    return builds
+
+
+class FrameSlicedRunTests(unittest.TestCase):
+    """#86 phase 2 (PR #205 reviews): the frame-sliced mode is opt-in. The nightly's run passes no -regressionFrames to
+    any process, and a run with --frames passes it to every one, the candidate's `since` process included."""
+
+    def run_players(self, frames=None, launcher=None):
+        builds = player_builds(self)
+        _, config = since_player_run(self)
+        out = tempfile.mkdtemp(prefix="players-run-")
+        self.addCleanup(shutil.rmtree, out)
+        commands = []
+
+        def process(cmd, log, out_file, timeout=None):
+            commands.append(cmd)
+            return 0.0
+
+        args = mock.Mock(config="mono", passes=1, builds=builds, out=out, aa=False, quick=False,
+                         variants="Baseline,Candidate", launcher=launcher)
+        with mock.patch.object(P, "player_process", process), \
+                mock.patch.object(P.rg, "load_baseline", return_value=config), mock.patch("sys.stdout"):
+            self.assertEqual(P.run(args) if frames is None else P.run(args, frames=frames), 0)
+        return commands, R.load(os.path.join(out, "environment.json"))
+
+    @staticmethod
+    def outputs(commands):
+        return [os.path.basename(cmd[cmd.index("-regressionOut") + 1]) for cmd in commands]
+
+    def test_without_frames_no_process_runs_frame_sliced(self):
+        commands, env = self.run_players()
+        self.assertIn(R.VERIFY_SINCE, self.outputs(commands))  # verify, the candidate's `since` process and mixed
+        self.assertEqual(len(commands), 3 + 8)
+        for cmd in commands:
+            self.assertNotIn(P.FRAMES_OPTION, cmd)
+        self.assertIn("frame_slice_ops", env)
+        self.assertIsNone(env["frame_slice_ops"])
+
+    def test_with_frames_every_process_runs_frame_sliced(self):
+        commands, env = self.run_players(frames=64)
+        self.assertEqual(len(commands), 3 + 8)
+        self.assertIn(R.VERIFY_SINCE, self.outputs(commands))
+        for cmd in commands:
+            self.assertEqual(cmd[-2:], [P.FRAMES_OPTION, "64"])
+            self.assertEqual(cmd.count(P.FRAMES_OPTION), 1)
+        self.assertEqual(env["frame_slice_ops"], 64)
+
+    def test_a_launcher_prefixes_every_process(self):
+        commands, env = self.run_players(launcher="xvfb-run --auto-servernum")
+        for cmd in commands:
+            self.assertEqual(cmd[:2], ["xvfb-run", "--auto-servernum"])
+            self.assertTrue(cmd[2].endswith("regression.x86_64"))
+        self.assertEqual(env["launcher"], "xvfb-run --auto-servernum")
+
+    def test_the_command_line_has_no_frames_unless_given_and_refuses_fewer_than_one(self):
+        seen = []
+
+        def run(args, frames=None):
+            seen.append(frames)
+            return 0
+
+        base = ["run", "--config", "mono", "--builds", "b", "--out", "o"]
+        with mock.patch.object(P, "run", run):
+            self.assertEqual(P.main(base), 0)
+            self.assertEqual(P.main(base + ["--frames", "4096"]), 0)
+        self.assertEqual(seen, [None, 4096])
+        builds = player_builds(self)
+        for frames in ("0", "-5"):
+            with self.subTest(frames=frames):
+                out = tempfile.mkdtemp(prefix="players-run-")
+                self.addCleanup(shutil.rmtree, out)
+                with mock.patch.object(P, "player_process") as process, \
+                        mock.patch("sys.stdout", new_callable=io.StringIO) as stdout, mock.patch("sys.stderr"):
+                    self.assertEqual(P.main(["run", "--config", "mono", "--builds", builds, "--out", out,
+                                             "--frames", frames]), 1)
+                self.assertIn("--frames takes a number of operations per frame, 1 or more", stdout.getvalue())
+                process.assert_not_called()
+                self.assertFalse(os.path.exists(os.path.join(out, "environment.json")))
+
+
+class FrameSlicedReportTests(unittest.TestCase):
+    """The report holds every process of a run to the mode environment.json records: verify, the candidate's `since`
+    process (whose rows read_player_verify merges into verify-candidate.json) and mixed."""
+
+    def analyse(self, run, config, env_frames, frames=None, since=False, floor=FLOOR_NOISY):
+        """run written with environment.json's frame_slice_ops = env_frames, and every process file's = frames, then
+        frames(name) for the files a test changes."""
+        run.env["frame_slice_ops"] = env_frames
+        run.write()
+        names = [n for n in os.listdir(run.dir) if n.endswith(".json") and n != "environment.json"]
+        self.assertEqual(R.VERIFY_SINCE in names, since)
+        for name in names:
+            value = frames(name) if callable(frames) else frames
+            run.edit(name, lambda d, v=value: d.update(frame_slice_ops=v) if v is not None else d.pop("frame_slice_ops", None))
+        return P.analyse(run.dir, config, since_reference(self) if since else reference(self), floor=floor)
+
+    def mismatch(self, a, name, ran, recorded):
+        self.assertIn("{} ran {}, but environment.json records {}: every process of a run runs the same mode".format(
+            name, ran, recorded), a["blocking"])
+
+    SLICED = "frame-sliced (4096 operations per frame)"
+    TIGHT = "the tight loop (one frame)"
+    MIXED = R.mixed_name(2, "reversed", "candidate-first", "candidate")
+
+    def test_a_run_whose_processes_all_ran_frame_sliced_passes_with_a_note(self):
+        run, config = since_player_run(self)
+        a = self.analyse(run, config, 4096, 4096, since=True)
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(any(n.startswith("frame-sliced: every process ran at most 4096 operations per frame")
+                            for n in a["notes"]), a["notes"])
+        self.assertEqual(a["environment"]["frame_slice_ops"], 4096)
+        self.assertTrue(a["environment"]["line"].endswith(", " + self.SLICED))
+
+    def test_the_tight_loop_has_no_note_and_its_table_no_key(self):
+        run, config = since_player_run(self)
+        a = self.analyse(run, config, None, None, since=True)
+        self.assertEqual(a["blocking"], [])
+        self.assertFalse(any("frame-sliced" in n for n in a["notes"]), a["notes"])
+        self.assertNotIn("frame_slice_ops", a["environment"])
+        self.assertNotIn("frame-sliced", a["environment"]["line"])
+
+    def test_a_mixed_file_in_the_other_mode_blocks(self):
+        for env_frames, other, ran, recorded in ((None, 4096, self.SLICED, self.TIGHT),
+                                                 (4096, None, self.TIGHT, self.SLICED)):
+            with self.subTest(env=env_frames):
+                a = self.analyse(PlayerRun(self), T.cfg(), env_frames,
+                                 lambda n: other if n == self.MIXED else env_frames)
+                self.assertEqual(len(a["blocking"]), 1, a["blocking"])
+                self.mismatch(a, self.MIXED, ran, recorded)
+
+    def test_a_verify_file_in_the_other_mode_blocks(self):
+        for role in R.ROLES:
+            for env_frames, other, ran, recorded in ((None, 4096, self.SLICED, self.TIGHT),
+                                                     (4096, None, self.TIGHT, self.SLICED)):
+                with self.subTest(role=role, env=env_frames):
+                    name = "verify-{}.json".format(role)
+                    a = self.analyse(PlayerRun(self), T.cfg(), env_frames, lambda n: other if n == name else env_frames)
+                    self.assertEqual(len(a["blocking"]), 1, a["blocking"])
+                    self.mismatch(a, name, ran, recorded)
+
+    def test_the_since_process_in_the_other_mode_blocks(self):
+        for env_frames, other, ran, recorded in ((None, 4096, self.SLICED, self.TIGHT),
+                                                 (4096, None, self.TIGHT, self.SLICED)):
+            with self.subTest(env=env_frames):
+                run, config = since_player_run(self)
+                a = self.analyse(run, config, env_frames, lambda n: other if n == R.VERIFY_SINCE else env_frames,
+                                 since=True)
+                self.assertEqual(len(a["blocking"]), 1, a["blocking"])
+                self.mismatch(a, R.VERIFY_SINCE, ran, recorded)
+
+    def test_another_number_of_operations_blocks(self):
+        a = self.analyse(PlayerRun(self), T.cfg(), 4096, lambda n: 1024 if n == self.MIXED else 4096)
+        self.mismatch(a, self.MIXED, "frame-sliced (1024 operations per frame)", self.SLICED)
+
+    def test_the_noise_floor_refuses_a_frame_sliced_table(self):
+        # players.py noise: the samples and the floor are the nightly's tight loop (#202).
+        def aa_run():
+            run = PlayerRun(self, aa=True)
+            run.env["github"] = {"run_id": "7", "run_attempt": "1"}
+            return run
+
+        sliced = self.analyse(aa_run(), T.cfg(), 4096, 4096)
+        self.assertEqual(sliced["blocking"], [])
+        with self.assertRaisesRegex(R.GateError, re.escape("t ran frame-sliced (4096 operations per frame): the noise "
+                                                           "floor is the nightly's")):
+            P.sample(sliced, "t")
+        tight = self.analyse(aa_run(), T.cfg(), None, None)
+        self.assertEqual(P.sample(tight, "t")["same_code"], "A/A: the baseline in both roles")
+        d = tempfile.mkdtemp(prefix="players-noise-")
+        self.addCleanup(shutil.rmtree, d)
+        table, samples = os.path.join(d, "players-il2cpp-release-aa.json"), os.path.join(d, "samples.json")
+        with open(table, "w", encoding="utf-8") as fh:
+            json.dump(sliced, fh)
+        self.assertEqual(T.quiet(P.main, ["noise", table, "--samples", samples, "--write", os.path.join(d, "f.json")]), 1)
+        self.assertFalse(os.path.exists(samples))
+
+    def test_frame_mode_says_which_mode(self):
+        self.assertEqual(P.frame_mode(None), self.TIGHT)
+        self.assertEqual(P.frame_mode(4096), self.SLICED)
+        self.assertEqual(P.frame_mode(0), "frame-sliced (0 operations per frame)")
+
+    def test_the_tight_loop_line_is_the_nightly_line(self):
+        # The nightly's tables are byte-identical only if its environment line says nothing about the mode: a
+        # frame-sliced run's line is the same line with its mode appended, and the tight loop's has no mode at all.
+        tight = self.analyse(PlayerRun(self), T.cfg(), None)["environment"]["line"]
+        sliced = self.analyse(PlayerRun(self), T.cfg(), 4096, 4096)["environment"]["line"]
+        self.assertEqual(sliced, tight + ", " + self.SLICED)
+        self.assertNotIn("frame", tight)
+
+    def test_a_frame_sliced_run_s_time_gate_is_advisory(self):
+        # sample() keeps frame-sliced runs out of the noise floor, so no floor describes them: on a floor that makes
+        # the tight loop's gate blocking, a frame-sliced run's 15% slower S4 is a warning, not a blocking line.
+        for frames, timing in ((None, "blocking"), (4096, "advisory")):
+            with self.subTest(frames=frames):
+                run = PlayerRun(self)
+                run.time("S4", "candidate", 11.5)
+                a = self.analyse(run, T.cfg(), frames, frames, floor=FLOOR_QUIET)
+                self.assertEqual(a["thresholds"]["timing"], timing)
+                slower = [b for b in a["blocking"] if b.startswith("S4: 1.150 in the il2cpp-release player")]
+                if frames is None:
+                    self.assertEqual(len(slower), 1, a["blocking"])
+                    self.assertNotIn("frame-sliced", a["thresholds"]["timing_why"])
+                    continue
+                self.assertEqual(slower, [])
+                self.assertEqual(a["blocking"], [])
+                self.assertEqual(a["thresholds"]["timing_why"],
+                                 "no noise floor describes frame-sliced runs yet: the floor of il2cpp-release is the "
+                                 "nightly's, which runs each pass in one frame (#202)")
+                self.assertTrue(any(w.startswith("time (advisory on il2cpp-release: no noise floor describes "
+                                                 "frame-sliced runs yet") and "S4: 1.150" in w for w in a["warnings"]),
+                                a["warnings"])
+        # An informational configuration stays informational.
+        run = PlayerRun(self, config="il2cpp-smaller")
+        a = self.analyse(run, T.cfg(), 4096, 4096, floor=FLOOR_QUIET)
+        self.assertEqual(a["thresholds"]["timing"], "informational")
+
+
+class GenerateTests(unittest.TestCase):
+    """generate() with a DLL plugin (#86: CSharpFunctionalExtensions): it reaches only the players of the variants that
+    reference it, and only the assemblies that name it."""
+
+    def unit(self, name, source, plugins=()):
+        return {"name": name, "files": [(source, "Code.cs")], "defines": ["NOPE_UNITASK"], "lang_version": None,
+                "metadata": [], "packages": [], "references": ["NOPE.Regression.Harness"], "plugins": list(plugins)}
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="players-generate-")
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.source = os.path.join(self.dir, "Code.cs")
+        self.dll = os.path.join(self.dir, "Lib.dll")
+        for path, text in ((self.source, "class C {}\n"), (self.dll, "not really a DLL")):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        self.harness = dict(self.unit("NOPE.Regression.Harness", self.source), references=[], defines=[])
+        self.project = os.path.join(self.dir, "Project")
+
+    def test_a_plugin_without_its_dll_is_refused(self):
+        variants = [("Alpha", self.unit("NOPE.Regression.Alpha", self.source, ["Lib"]))]
+        for plugins in (None, {}, {"Other": self.dll}):
+            with self.subTest(plugins=plugins):
+                with self.assertRaisesRegex(R.GateError, "NOPE.Regression.Alpha references the NuGet package Lib as a "
+                                                         "plugin, but no DLL was given for it"):
+                    P.generate(self.project, "6000.0.85f2", self.harness, variants, plugins)
+
+    def test_the_plugin_reaches_only_its_variants(self):
+        variants = [("Alpha", self.unit("NOPE.Regression.Alpha", self.source, ["Lib"])),
+                    ("Beta", self.unit("NOPE.Regression.Beta", self.source))]
+        P.generate(self.project, "6000.0.85f2", self.harness, variants, {"Lib": self.dll, "Unused": self.dll})
+        root = os.path.join(self.project, "Assets", "Regression")
+        self.assertEqual(os.listdir(os.path.join(root, "Plugins")), ["Lib"])
+        self.assertEqual(read(os.path.join(root, "Plugins", "Lib", "Lib.dll")), "not really a DLL")
+        meta = read(os.path.join(root, "Plugins", "Lib", "Lib.dll.meta")).splitlines()
+        self.assertIn("  isExplicitlyReferenced: 1", meta)
+        constraints = meta.index("  defineConstraints:")
+        self.assertEqual(meta[constraints + 1], "  - " + P.VARIANT_DEFINE_PREFIX + "ALPHA")
+        self.assertEqual(meta[constraints + 2], "  isPreloaded: 0")
+        alpha = R.load(os.path.join(root, "Variants", "Alpha", "NOPE.Regression.Alpha.asmdef"))
+        self.assertEqual((alpha["overrideReferences"], alpha["precompiledReferences"]), (True, ["Lib.dll"]))
+        self.assertEqual(alpha["defineConstraints"], [P.VARIANT_DEFINE_PREFIX + "ALPHA"])
+        for name in ("Variants/Beta/NOPE.Regression.Beta.asmdef", "Harness/NOPE.Regression.Harness.asmdef"):
+            other = R.load(os.path.join(root, name))
+            self.assertEqual((other["overrideReferences"], other["precompiledReferences"]), (False, []), name)
+
+    def test_a_plugin_of_two_variants_is_in_both_players(self):
+        variants = [(v, self.unit("NOPE.Regression." + v, self.source, ["Lib"])) for v in ("Alpha", "Beta")]
+        P.generate(self.project, "6000.0.85f2", self.harness, variants, {"Lib": self.dll})
+        meta = read(os.path.join(self.project, "Assets", "Regression", "Plugins", "Lib", "Lib.dll.meta"))
+        self.assertIn("  - {0}ALPHA || {0}BETA\n".format(P.VARIANT_DEFINE_PREFIX), meta)
+
+
+class PlayerSourceTests(unittest.TestCase):
+    """The names players.py and the player share (as test_the_selection_options_are_the_players does for the selection)."""
+
+    def test_the_frames_option_and_the_measured_assembly_key_are_the_players(self):
+        src = read(os.path.join(P.PLAYER_SRC, "Runtime", "PlayerMain.cs"))
+        self.assertIn('FramesOption = "{}";'.format(P.FRAMES_OPTION), src)
+        self.assertIn('MeasuredAssemblyKey = "{}";'.format(P.MEASURED_ASSEMBLY_KEY), src)
+        # Without the option the player runs the tight loop: Frames() is 0, and only frames > 0 enters FrameSliced.
+        frames = src[src.index("private static int Frames("):]
+        frames = frames[:frames.index("\n        }\n")]
+        self.assertIn("var text = Arg(args, FramesOption);", frames)
+        self.assertIn("if (text == null) return 0;", frames)
+        self.assertEqual(src.count("FrameSliced.Start("), 2)
+        for start in re.finditer(r"FrameSliced\.Start\(", src):
+            case = src[src.rindex("case ", 0, start.start()):start.start()]
+            self.assertTrue("if (frames > 0)" in case or case.startswith('case "mixed" when frames > 0:'), case)
+        measured = src[src.index("private static List<string> MeasuredByVariant("):]
+        self.assertIn("m.Key == MeasuredAssemblyKey", measured[:measured.index("\n        }\n")])
+        # A library is measured once, even if a variant names one the player measures anyway (UniTask, say).
+        self.assertIn("else if (!measured.Contains(other)) measured.Add(other);", src)
+        variant = read(os.path.join(R.SUITE, "..", "HeadToHead", "Variants", "H2HCfe", "NOPE.Regression.H2HCfe.csproj"))
+        self.assertIn('<AssemblyMetadata Include="{}" Value="CSharpFunctionalExtensions" />'.format(
+            P.MEASURED_ASSEMBLY_KEY), variant)
 
 
 if __name__ == "__main__":

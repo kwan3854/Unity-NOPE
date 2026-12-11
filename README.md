@@ -44,6 +44,7 @@ Focuses on **explicitly handling success/failure** without throwing exceptions a
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
+    - [Printing and deconstructing](#5-printing-and-deconstructing)
 8. [Maybe\<T\> Usage](#maybet-usage)
     - [Creating a Maybe](#1-creating-a-maybe)
     - [Key Maybe Methods](#2-key-maybe-methods)
@@ -191,7 +192,7 @@ Here, each step returns a `Result<T>`, we do **Bind/Map/Ensure** to unify succes
 ## Features Overview
 
 - **Result<T,E>**
-    - chainable methods: `Map`, `Bind`, `Tap`, `Ensure`, `MapError`, `Match`, `Finally`
+    - chainable methods: `Map`, `Bind`, `Tap`, `TapError`, `Ensure`, `EnsureWith`, `Check`, `MapError`, `Match`, `Finally`
     - combine multiple results with `Combine`(no value) or `CombineValues`(with new tuple/array)
 
 - **Maybe<T>**
@@ -411,6 +412,21 @@ Assert.AreEqual("Attempted to divide by zero. Added info", r3.Error);
   Assert.IsTrue(r4.IsFailure);
   Assert.AreEqual("too small?", r4.Error);
   ```
+- **TapError**, **Check**, **EnsureWith**, **GetValueOrDefault** (1.7.0): `TapError` runs a side effect on a failure, the mirror of `Tap`. `Check` runs a `Result`-returning step and keeps the original value, or fails with the step's error. `EnsureWith` is `Ensure` whose error is built from the value, only when the predicate fails (an error type that is itself a delegate stays unambiguous: it is a separate name, not an `Ensure` overload). `GetValueOrDefault` returns the value, or the default you pass.
+  ```csharp
+  var failed = Result<int, string>.Failure("not found");
+  var logged = failed.TapError(e => Debug.LogWarning(e)); // logs "not found", returns `failed`
+
+  var id = Result<int, string>.Success(7);
+  var checkedId = id.Check(x => Save(x));               // Save returns Result<Unit, string>; keeps 7 or fails with its error
+
+  var big = Result<int, string>.Success(5)
+      .EnsureWith(x => x > 10, x => $"{x} is too small"); // the message is built only on failure
+  Assert.AreEqual("5 is too small", big.Error);
+
+  Assert.AreEqual(0, failed.GetValueOrDefault());       // the value, or default(T) / your default
+  Assert.AreEqual(-1, failed.GetValueOrDefault(-1));
+  ```
 - **Match**: convert a `Result<T,E>` into a single outcome:
   ```csharp
   var r1 = Result<int, string>.Success(10);
@@ -500,6 +516,38 @@ Assert.AreEqual("Attempted to divide by zero. Added info", r3.Error);
   ```
 
 > All these methods have **sync → async** or **async → async** variants if `NOPE_UNITASK`/`NOPE_AWAITABLE` is set.
+
+### 5) Printing and deconstructing
+
+`ToString()` names the state and the payload, so `Debug.Log(result)` and string interpolation print something readable, and debuggers show the same text (`[DebuggerDisplay]`).
+
+```csharp
+Debug.Log(Result<int, string>.Success(42));                // Success(42)
+Debug.Log(Result<int, string>.Failure("not enough gold")); // Failure(not enough gold)
+Debug.Log(default(Result<int, string>));                   // Failure(null)
+Debug.Log(Maybe<int>.From(42));                            // Some(42)
+Debug.Log(Maybe<int>.None);                                // None
+Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
+```
+
+`default(Result<T, E>)` is a failure, so it prints `Failure(null)` for a reference-type error. Numbers and other `IFormattable` payloads print in the invariant culture (`Success(1.5)` on every machine), and strings print without quotes.
+
+`Deconstruct` splits a result into `(isSuccess, value, error)` and a maybe into `(hasValue, value)`. The absent side is `default`, and it never throws. It is an extension method in the type's own namespace, like the rest of the API. If your project already declares a `Deconstruct` for these types, the compiler calls the one it finds first. It searches from the call outward, and at each level it looks at the namespace's own types before that block's `using`s. So yours is called when it is declared in the namespace of the call, or in an enclosing namespace while NOPE's namespace is imported at the top of the file. A `using` of NOPE's namespace inside a `namespace` block is searched before outer namespaces and the file's own `using`s, so there NOPE's is called. Two `using`s at the same level make the call ambiguous (CS0121). Positional patterns consume a result without a delegate (C# 9, Unity 2022.3 and later):
+
+```csharp
+using NOPE.Runtime.Core.Maybe;   // Deconstruct of Maybe<T>
+using NOPE.Runtime.Core.Result;  // Deconstruct of Result<T, E>
+
+var (ok, value, error) = LoadConfig();
+
+switch (LoadConfig())
+{
+    case (true, var config, _): Apply(config); break;
+    case (false, _, var reason): Report(reason); break;
+}
+
+if (FindPlayer() is (true, var player)) Follow(player);
+```
 
 ---
 
@@ -794,7 +842,7 @@ Defining `NOPE_UNITASK` and `NOPE_AWAITABLE` together is supported. Many async o
 
 On a task receiver the backend is already chosen, so `async` lambdas compile as usual: `uniTaskResult.Map(async x => await LoadAsync(x))` binds to the `UniTask` overload.
 
-What binds where, with both defines (#159). Measured with the compilers of Unity 6000.0.85f2 (Roslyn 4.3.1) and of the .NET SDK at C# 9, which print the same messages; the Unity 7 alpha's compiler (7000.0.0a23, Roslyn 5.6.0) reports the same 37 locations at C# 9 and at its default C# 14. [`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs) holds 563 call sites of every callback-taking async operator family, for the rows and receivers of this table: 526 that compile, each pinned to the overload it binds to, and the 37 that are CS0121. CI compiles it and checks both:
+What binds where, with both defines (#159). Measured with the compilers of Unity 6000.0.85f2 (Roslyn 4.3.1) and of the .NET SDK at C# 9, which print the same messages; the Unity 7 alpha's compiler (7000.0.0a23, Roslyn 5.6.0) reported the same 37 locations at C# 9 and at its default C# 14 (before 1.7.0 added `TapError` and `Check`, whose 2 have the same shape). [`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs) holds 598 call sites of every callback-taking async operator family, for the rows and receivers of this table: 559 that compile, each pinned to the overload it binds to, and the 39 that are CS0121. CI compiles it and checks both:
 
 | Argument | On a plain `Result<T, E>`, `Maybe<T>` or sequence, or a static factory | On `UniTask<Result<T, E>>`, `UniTask<Maybe<T>>`, ... | On `Awaitable<Result<T, E>>`, `Awaitable<Maybe<T>>`, ... |
 |---|---|---|---|
@@ -1043,7 +1091,7 @@ The `.globalconfig` line needs a compiler from Roslyn 3.11 on: from there, a lin
 **Result\<T,E\>**
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
-- **Bind**, **Map**, **MapError**, **Tap**, **Ensure**, **Match**, **Finally**, **Or**, **OrElse**
+- **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
 - **BindSafe**, **MapSafe**, **TapSafe**
 - Overloads for sync→async bridging.
 

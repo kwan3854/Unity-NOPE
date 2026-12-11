@@ -68,6 +68,12 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("equal", () => Keep(Err != ErrAgain))
                     .Zero("different", () => Keep(Ok != Err))
                     .Zero("Result<Unit, E>, equal", () => Keep(UnitOk != UnitOkAgain)),
+                Member("ResultExtensions.Deconstruct(Result<T, E>, out bool, out T, out E)")
+                    .Zero("success", () => { var (isSuccess, value, _) = Ok; Keep(isSuccess); Keep(value); })
+                    .Zero("failure", () => { var (isSuccess, _, error) = Err; Keep(isSuccess); Keep(error); }),
+                Member("Result<T, E>.ToString()")
+                    .Bytes(72, "success", () => Keep(Ok.ToString())).Note(PrintedBoxedText)
+                    .Bytes(48, "failure", () => Keep(Err.ToString())).Note(PrintedText),
                 Member("Unit.Value")
                     .Zero("read", () => Keep(Unit.Value)),
                 Member("Unit.Equals(object)")
@@ -79,7 +85,9 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Unit.op_Equality(Unit, Unit)")
                     .Zero("two Units", () => Keep(Unit.Value == OtherUnit)),
                 Member("Unit.op_Inequality(Unit, Unit)")
-                    .Zero("two Units", () => Keep(Unit.Value != OtherUnit)));
+                    .Zero("two Units", () => Keep(Unit.Value != OtherUnit)),
+                Member("Unit.ToString()")
+                    .Zero("a Unit", () => Keep(Unit.Value.ToString())));
         }
 
         [Test]
@@ -207,6 +215,15 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
+        public void TapError_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.TapError(Result<T, E>, Action<E>)")
+                    .Zero("success", () => Keep(Ok.TapError(e => Keep(e))))
+                    .Zero("failure", () => Keep(Err.TapError(e => Keep(e)))));
+        }
+
+        [Test]
         public void TapSafe_Allocation()
         {
             Check(Sections.Sync,
@@ -228,6 +245,26 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("success, the predicate holds", () => Keep(Ok.Ensure(x => x > 0, "e2")))
                     .Zero("success, the predicate fails", () => Keep(Ok.Ensure(x => x < 0, "e2")))
                     .Zero("failure", () => Keep(Err.Ensure(x => x > 0, "e2"))));
+        }
+
+        [Test]
+        public void EnsureWith_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.EnsureWith(Result<T, E>, Func<T, bool>, Func<T, E>)")
+                    .Zero("success, the predicate holds", () => Keep(Ok.EnsureWith(x => x > 0, x => "e2")))
+                    .Zero("success, the predicate fails", () => Keep(Ok.EnsureWith(x => x < 0, x => "e2")))
+                    .Zero("failure", () => Keep(Err.EnsureWith(x => x > 0, x => "e2"))));
+        }
+
+        [Test]
+        public void Check_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Ok.Check(x => Result<long, string>.Success(x + 1L))))
+                    .Zero("success, the binder fails", () => Keep(Ok.Check(x => Result<long, string>.Failure("e2"))))
+                    .Zero("failure", () => Keep(Err.Check(x => Result<long, string>.Success(x + 1L)))));
         }
 
         [Test]
@@ -264,6 +301,15 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("ResultExtensions.OrElse(Result<T, E>, Func<Result<T, E>>)")
                     .Zero("success", () => Keep(Ok.OrElse(() => OkAgain)))
                     .Zero("failure", () => Keep(Err.OrElse(() => OkAgain))));
+        }
+
+        [Test]
+        public void GetValueOrDefault_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.GetValueOrDefault(Result<T, E>, T)")
+                    .Zero("success", () => Keep(Ok.GetValueOrDefault(5)))
+                    .Zero("failure", () => Keep(Err.GetValueOrDefault(5))));
         }
 
         [Test]

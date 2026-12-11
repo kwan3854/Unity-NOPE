@@ -120,6 +120,13 @@ time instead.
 
 ## U-3. `ToString` and the debugger
 
+**Resolved in 1.7.0 by #90**: `Success(42)` / `Failure(NotFound)`, `Some(42)` / `None`, `()`, `[DebuggerDisplay]` and
+`Deconstruct` (extension methods); the text is in [behavior-contract.md](../testing/behavior-contract.md), section 2. The message of `Value` on a
+failure stays as it was: naming the error means boxing it on the getter's call path (in the getter or in a helper it
+calls), and Burst does not compile a method that boxes, nor one that calls such a method (`BC1020`), so every Burst job
+that reads `Value` of a `Result` with an unmanaged error would stop compiling.
+The audit's finding below describes 1.6.0.
+
 **Mechanism.** Neither `Result<T, E>`, `Maybe<T>` nor `Unit` overrides `ToString()`.
 
 **Evidence.** In the Editor, a Mono player and an IL2CPP player alike, `Result<int, string>.Success(1).ToString()` returns

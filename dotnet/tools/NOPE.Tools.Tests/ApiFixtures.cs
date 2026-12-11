@@ -109,8 +109,9 @@ namespace NOPE.Tools.Tests.ApiFixtures.ConstrainedWithoutOverride
 {
     internal static class Uses
     {
-        // Unit does not override ToString: the call reaches Object.ToString, which is not a member of the runtime.
-        public static string Member(Unit unit) => unit.ToString();
+        // An enum of the runtime declares no method: the constrained call reaches Object.ToString, which is not a member
+        // of the runtime. (Unit served here until it got a ToString of its own, #90.)
+        public static string Member(NOPE.Runtime.UnityKit.NopeErrorKind kind) => kind.ToString();
     }
 }
 
