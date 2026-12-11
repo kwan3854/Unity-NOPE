@@ -10,6 +10,7 @@ import contextlib
 import copy
 import glob
 import io
+import itertools
 import json
 import os
 import re
@@ -1093,11 +1094,30 @@ class PlayerBuildTests(unittest.TestCase):
         with open(path, "wb") as fh:
             fh.write(data if isinstance(data, bytes) else json.dumps(data).encode())
 
-    def cache(self, dll=CFE_DLL, content_hash=None):
+    def cache(self, dll=CFE_DLL, content_hash=None, net8=None):
         folder = os.path.join(self.tmp, "nuget", "csharpfunctionalextensions", CFG["cfe"]["version"])
         self.write(os.path.join(folder, ".nupkg.metadata"), {"contentHash": content_hash or CFG["cfe"]["content_hash"]})
         self.write(os.path.join(folder, "lib", H.PLAYER_CFE_ASSET, "CSharpFunctionalExtensions.dll"), dll)
+        if net8 is not None:
+            self.write(os.path.join(folder, "lib", "net8.0", "CSharpFunctionalExtensions.dll"), net8)
         return os.path.join(self.tmp, "nuget")
+
+    def test_unity_7s_cfe_dll_is_the_net8_asset_of_the_cache_as_catalogue_json_pins_it(self):
+        # #218 review (Neon N6: M05, M27): the asset's own folder and its own SHA-256; (N4) an asset the catalogue does
+        # not pin is refused even when the cache has no such file either.
+        net8 = b"the net8.0 asset"
+        self.cfg["cfe"]["dll_sha256"]["net8.0"] = sha(net8)
+        with mock.patch.object(H, "nuget_cache", return_value=self.cache(net8=net8)):
+            self.assertTrue(H.player_cfe_dll(self.cfg, "net8.0").endswith(os.path.join(
+                "lib", "net8.0", "CSharpFunctionalExtensions.dll")))
+        with mock.patch.object(H, "nuget_cache", return_value=self.cache(net8=CFE_DLL)):
+            with self.assertRaisesRegex(H.GateError, "but catalogue.json pins {} for the net8.0 asset".format(sha(net8))):
+                H.player_cfe_dll(self.cfg, "net8.0")
+        shutil.rmtree(os.path.join(self.tmp, "nuget"))
+        del self.cfg["cfe"]["dll_sha256"]["net8.0"]
+        with mock.patch.object(H, "nuget_cache", return_value=self.cache()):
+            with self.assertRaisesRegex(H.GateError, "SHA-256 None, but catalogue.json pins None for the net8.0 asset"):
+                H.player_cfe_dll(self.cfg, "net8.0")
 
     def test_cfes_dll_comes_from_the_locked_package_in_the_cache(self):
         with mock.patch.object(H, "nuget_cache", return_value=self.cache()):
@@ -1244,6 +1264,29 @@ class PlayerBuildTests(unittest.TestCase):
         args.frames = 0
         with self.assertRaisesRegex(H.GateError, "--frames takes a number of operations per frame"):
             H.players_run(args)
+        # #218 review (Neon N6: M14): a run that fails in mixed mode keeps when it ended and the load meanwhile.
+        args.frames = 1024
+
+        def crash(cmd, log, out_file, timeout=None):
+            if "mixed" in cmd:
+                raise H.GateError("the player crashed")
+            return 0.0
+        with mock.patch.object(P, "player_process", crash), mock.patch.object(H, "load_catalogue",
+                                                                              return_value=self.cfg):
+            with self.assertRaisesRegex(H.GateError, "the player crashed"):
+                quiet(H.players_run, args)
+        env = read(os.path.join(out, "environment.json"))
+        self.assertEqual(env["modes"], {"verify": "done", "mixed": "failed"})
+        # #218 review (Neon B3): players-run's "changes" is tree_changes(), every input of the players.
+        for changed in (False, True):
+            with mock.patch.object(P, "player_process", lambda *a, **k: 0.0), \
+                    mock.patch.object(H, "load_catalogue", return_value=self.cfg), \
+                    mock.patch.object(H, "tree_changes", return_value=changed):
+                quiet(H.players_run, args)
+            self.assertIs(read(os.path.join(out, "environment.json"))["changes"], changed)
+        env = read(os.path.join(out, "environment.json"))
+        self.assertRegex(env["finished"] or "", r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertGreaterEqual(len(env["load"]["samples"]), 2)
 
     def test_players_run_checks_unity_7s_players_against_cfes_net8_asset(self):
         # #86 phase 3b: Unity 7 loads CFE's net8.0 asset, and its CoreCLR player is not stripped: it holds that DLL as
@@ -1495,6 +1538,9 @@ class PlayerReviewTests(unittest.TestCase):
         self.assertEqual(H.player_pin_problems(cfg, env7, "7000.0.0a23"), [])
         self.assertEqual(H.player_pin_problems(cfg, env7, None), [
             "the nope player's runtime names no Unity version (None): which CFE asset it loads is not known"])
+        # #218 review (Neon N6: M04): text that is not a Unity version names none either.
+        self.assertEqual(H.player_pin_problems(cfg, env7, "seven"), [
+            "the nope player's runtime names no Unity version ('seven'): which CFE asset it loads is not known"])
         env["unity_packages"] = {"com.cysharp.unitask": "0.0.1"}
         self.assertEqual(len(H.player_pin_problems(cfg, env, "6000.0.85f2")), 1)
         self.assertIn("the players resolved the Unity packages", H.player_pin_problems(cfg, env, "6000.0.85f2")[0])
@@ -3511,9 +3557,15 @@ class LocalPlayerTests(unittest.TestCase):
             H.plistlib.dump({"CFBundleVersion": version}, fh)
         return os.path.join(app, "Contents", "MacOS", "Unity")
 
-    def build(self, version, config, fail=None):
-        """players-build with players.py build replaced: [(variants, the plugin's meta during that session)]."""
+    def build(self, version, config, fail=None, built=None, unity=None, edit_meta=None):
+        """players-build with players.py build replaced: [(variants, the plugin's meta during that session)]. Each
+        player's build.txt names built (default: version); unity: the Editor (default: a bundle of version)."""
         project, meta = self.project(version)
+        if edit_meta:
+            with open(meta, encoding="utf-8") as fh:
+                text = edit_meta(fh.read())
+            with open(meta, "w", encoding="utf-8") as fh:
+                fh.write(text)
         builds, sessions = os.path.join(self.tmp, "Builds"), []
 
         def build(args):
@@ -3522,15 +3574,20 @@ class LocalPlayerTests(unittest.TestCase):
             os.makedirs(os.path.join(args.builds, args.config), exist_ok=True)
             with open(os.path.join(args.builds, args.config, "unity-build.log"), "w") as fh:
                 fh.write(args.variants)
+            for v in args.variants.split(","):
+                os.makedirs(os.path.join(args.builds, args.config, v), exist_ok=True)
+                with open(os.path.join(args.builds, args.config, v, "build.txt"), "w") as fh:
+                    fh.write("unity_version={}\nresult=Succeeded\n".format(built or version))
             return 1 if args.variants == fail else 0
 
         with mock.patch.object(P, "build", side_effect=build), mock.patch("sys.stdout", new_callable=io.StringIO):
             try:
-                H.players_build(argparse.Namespace(unity=self.editor(version), config=config, project=project,
+                H.players_build(argparse.Namespace(unity=unity or self.editor(version), config=config, project=project,
                                                    builds=builds))
             finally:
                 with open(meta, encoding="utf-8") as fh:
-                    self.assertEqual(fh.read(), P.plugin_meta(FULL["cfe"]["package"], [P.VARIANT_DEFINE_PREFIX + "H2HCFE"]))
+                    want = P.plugin_meta(FULL["cfe"]["package"], [P.VARIANT_DEFINE_PREFIX + "H2HCFE"])
+                    self.assertEqual(fh.read(), edit_meta(want) if edit_meta else want)
         return sessions, os.path.join(builds, config)
 
     def test_players_build_builds_unity_7s_players_in_a_session_each_and_unity_6s_in_one(self):
@@ -3538,7 +3595,7 @@ class LocalPlayerTests(unittest.TestCase):
         sessions, out = self.build("6000.0.85f2", "il2cpp-release")
         self.assertEqual([v for v, _ in sessions], ["H2HNope,H2HCfe"])
         self.assertIn(constrained, sessions[0][1])
-        self.assertEqual(os.listdir(out), ["unity-build-H2HNope-H2HCfe.log"])
+        self.assertEqual([n for n in os.listdir(out) if n.endswith(".log")], ["unity-build-H2HNope-H2HCfe.log"])
         shutil.rmtree(self.tmp)
         os.makedirs(self.tmp)
         sessions, out = self.build("7000.0.0a23", "unity7-coreclr")
@@ -3548,7 +3605,8 @@ class LocalPlayerTests(unittest.TestCase):
         self.assertIn(constrained, sessions[0][1])
         self.assertNotIn("NOPE_REGRESSION_VARIANT_H2HCFE", sessions[1][1])
         self.assertIn("  defineConstraints: []\n  isPreloaded: 0\n", sessions[1][1])
-        self.assertEqual(sorted(os.listdir(out)), ["unity-build-H2HCfe.log", "unity-build-H2HNope.log"])
+        self.assertEqual(sorted(n for n in os.listdir(out) if n.endswith(".log")),
+                         ["unity-build-H2HCfe.log", "unity-build-H2HNope.log"])
 
     def test_players_build_refuses_another_editor_or_a_configuration_the_version_does_not_have(self):
         with self.assertRaisesRegex(H.GateError, "the build of unity7-coreclr \\(H2HCfe\\) failed: see .*"
@@ -3568,6 +3626,16 @@ class LocalPlayerTests(unittest.TestCase):
             H.players_build(argparse.Namespace(unity=self.editor("7000.0.0a23"), config="il2cpp-release",
                                                project=project, builds=os.path.join(self.tmp, "b")))
         self.assertIsNone(H.editor_version("/opt/unity/Editor/Unity"))  # a Linux Editor: no bundle to read
+        # #218 review (Neon B2, M28): a link is read where it points; a bundle without Info.plist names no version.
+        link = os.path.join(self.tmp, "unity-link")
+        os.symlink(self.editor("7000.0.0a23"), link)
+        self.assertEqual(H.editor_version(link), "7000.0.0a23")
+        with self.assertRaisesRegex(H.GateError, "is Unity 7000.0.0a23, but the project is 7000.0.0a24's"):
+            H.players_build(argparse.Namespace(unity=link, config="il2cpp-release", project=project,
+                                               builds=os.path.join(self.tmp, "b")))
+        exe = self.editor("7000.0.0a23")
+        os.remove(os.path.join(os.path.dirname(os.path.dirname(exe)), "Info.plist"))
+        self.assertIsNone(H.editor_version(exe))
         version_txt = os.path.join(project, "ProjectSettings", "ProjectVersion.txt")
         for text, why in (("m_EditorVersion: 2022\n", "'2022' is not a Unity version"),
                           ("m_EditorVersionWithRevision: 7000.0.0a23 (x)\n", "ProjectVersion.txt names no m_EditorVersion")):
@@ -3580,22 +3648,60 @@ class LocalPlayerTests(unittest.TestCase):
         with self.assertRaisesRegex(H.GateError, "ProjectVersion.txt is missing: generate the project first"):
             H.project_unity_version(project)
 
+    def test_players_build_checks_each_players_editor_and_the_plugins_constraint_first(self):
+        # #218 review (Neon B2): an Editor without a bundle (Linux, a wrapper) is checked by what each build.txt names.
+        wrapper = os.path.join(self.tmp, "unity-wrapper")
+        with self.assertRaisesRegex(H.GateError, "unity-wrapper built the H2HNope player with Unity 6000.0.86f1, but "
+                                                 "the project is 6000.0.85f2's"):
+            self.build("6000.0.85f2", "mono", built="6000.0.86f1", unity=wrapper)
+        shutil.rmtree(self.tmp)
+        os.makedirs(self.tmp)
+        sessions, _ = self.build("6000.0.85f2", "mono", unity=wrapper)
+        self.assertEqual([v for v, _ in sessions], ["H2HNope,H2HCfe"])
+        # (N3, M11) a plugin left without its constraint is refused before the first session, and by
+        # plugin_unconstrained itself; a missing meta is named.
+        shutil.rmtree(self.tmp)
+        os.makedirs(self.tmp)
+
+        def lifted(text):
+            return re.sub(r"^  defineConstraints:\n(?:  - .*\n)+", "  defineConstraints: []\n", text, flags=re.M)
+        with self.assertRaisesRegex(H.GateError, "CFE's plugin in .* has no define constraint: run players-setup again"):
+            self.build("7000.0.0a23", "unity7-coreclr", edit_meta=lifted)
+        project = os.path.join(self.tmp, "Unity-7000.0.0a23")
+        with self.assertRaisesRegex(H.GateError, "no define constraint to lift"):
+            with H.plugin_unconstrained(project, FULL["cfe"]["package"]):
+                pass
+        os.remove(H.plugin_meta(project, FULL["cfe"]["package"]))
+        with self.assertRaisesRegex(H.GateError, "dll.meta is missing: run players-setup first"):
+            H.plugin_meta(project, FULL["cfe"]["package"])
+
     def test_the_load_sampler_records_the_load_from_start_to_end(self):
-        loads = iter([1.0, 2.5, 3.25, 9.0, 9.0, 9.0])
+        # #218 review (Neon N5): readings for as many samples as the sampler takes, however slow the test runner.
+        loads = itertools.chain([1.0, 2.5, 3.25], itertools.repeat(9.0))
         with mock.patch.object(H.os, "getloadavg", side_effect=lambda: (next(loads), 0.0, 0.0)):
             sampler = H.LoadSampler(interval=0.02)
             with sampler:
-                while len(sampler.record()["samples"]) < 3:
+                deadline = H.time.monotonic() + 30
+                while len(sampler.record()["samples"]) < 3 and H.time.monotonic() < deadline:
                     H.time.sleep(0.01)
         samples = sampler.record()["samples"]
         self.assertEqual([x[1] for x in samples[:3]], [1.0, 2.5, 3.25])
         self.assertGreaterEqual(len(samples), 4)  # and one more at the end
         self.assertEqual([x[0] for x in samples], sorted(x[0] for x in samples))
         self.assertEqual(sampler.record()["interval_s"], 0.02)
+        # #218 review (Neon N1): a system without a load average (Windows) records none, and a timed local run refuses
+        # to start there.
+        with mock.patch.object(H.os, "getloadavg", side_effect=AttributeError):
+            self.assertIsNone(H.load_average())
+            with H.LoadSampler(interval=60) as sampler:
+                pass
+            self.assertEqual([x[1] for x in sampler.record()["samples"]], [None, None])
 
-    def local(self, *, busy=0.5, changes=False, commit="c" * 40, **kw):
-        """local with setup, build, run and report replaced: the steps it took, in order."""
-        steps = []
+    def local(self, *, busy=0.5, changes=False, commit="c" * 40, editor="7000.0.0a23", build_error=None,
+              run_error=None, run_env=False, report_code=0, report_error=None, **kw):
+        """local with setup, build, run and report replaced: the steps it took, in order (also self.steps when it
+        raises; its result in self.code). busy None: the system has no load average."""
+        steps = self.steps = []
         args = argparse.Namespace(unity="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/MacOS/Unity",
                                   unity_version=None, config="unity7-coreclr", passes=3, out=os.path.join(self.tmp, "out"),
                                   rebuild=False, quick=False, clean=False)
@@ -3605,19 +3711,37 @@ class LocalPlayerTests(unittest.TestCase):
         def build(a):
             steps.append(("build", a.config))
             os.makedirs(os.path.join(a.builds, a.config), exist_ok=True)
+            if build_error:
+                raise H.GateError(build_error)
             return 0
 
+        def run(a):
+            steps.append(("run", a.builds, a.out, a.passes, a.quick))
+            if run_env:
+                os.makedirs(a.out, exist_ok=True)
+                with open(os.path.join(a.out, "environment.json"), "w") as fh:
+                    fh.write("{}")
+            if run_error:
+                raise H.GateError(run_error)
+
+        def report(a):
+            steps.append(("report", a.tables))
+            if report_error:
+                raise H.GateError(report_error)
+            return report_code
+
+        load = {"return_value": (busy, 0.0, 0.0)} if busy is not None else {"side_effect": OSError}
         with mock.patch.object(H, "LOCAL_ROOT", os.path.join(self.tmp, "Local")), \
-                mock.patch.object(H, "editor_version", return_value="7000.0.0a23"), \
+                mock.patch.object(H, "editor_version", return_value=editor), \
                 mock.patch.object(H, "tree_changes", return_value=changes), \
                 mock.patch.object(H.R, "git", return_value=commit), \
-                mock.patch.object(H.os, "getloadavg", return_value=(busy, 0.0, 0.0)), \
+                mock.patch.object(H.os, "getloadavg", **load), \
                 mock.patch.object(H, "players_setup", side_effect=lambda a: steps.append(("setup", a.unity_version))), \
                 mock.patch.object(H, "players_build", side_effect=build), \
-                mock.patch.object(H, "players_run", side_effect=lambda a: steps.append(("run", a.builds, a.out, a.passes))), \
-                mock.patch.object(H, "players_report", side_effect=lambda a: steps.append(("report", a.tables)) or 0), \
-                mock.patch("sys.stdout", new_callable=io.StringIO):
-            H.local(args)
+                mock.patch.object(H, "players_run", side_effect=run), \
+                mock.patch.object(H, "players_report", side_effect=report), \
+                mock.patch("sys.stdout", new_callable=io.StringIO), mock.patch("sys.stderr", new_callable=io.StringIO):
+            self.code = H.local(args)
         return steps
 
     def test_local_builds_once_per_commit_and_runs_on_a_quiet_machine(self):
@@ -3654,6 +3778,96 @@ class LocalPlayerTests(unittest.TestCase):
         with self.assertRaisesRegex(H.GateError, "local takes --unity and --config"):
             self.local(config=None)
 
+    def test_local_checks_its_arguments_and_the_load_at_the_limit(self):
+        # #218 review (Neon N6: M17-M23): the limit is "at or below 4.0"; --unity is required; an Editor without a
+        # bundle takes --unity-version, one with a bundle must agree with it (B2); a configuration the version does not
+        # have is refused before players-setup writes anything (N3); --quick reaches players-run; the report's exit
+        # code is local's.
+        self.assertEqual([x[0] for x in self.local(busy=4.0)], ["setup", "build", "run", "report"])
+        with self.assertRaisesRegex(H.GateError, "load average is 4.01, above 4.0"):
+            self.local(busy=4.01)
+        with self.assertRaisesRegex(H.GateError, "this system gives no load average"):
+            self.local(busy=None)
+        self.assertEqual(self.local(busy=None, quick=True)[0][4], True)
+        with self.assertRaisesRegex(H.GateError, "local takes --unity and --config"):
+            self.local(unity=None)
+        with self.assertRaisesRegex(H.GateError, "is not inside a Unity.app bundle, so its version is not known"):
+            self.local(editor=None)
+        self.assertEqual(self.local(editor=None, unity_version="7000.0.0a23")[-2][0], "run")
+        with self.assertRaisesRegex(H.GateError, "is Unity 7000.0.0a23, not --unity-version 6000.0.85f2"):
+            self.local(unity_version="6000.0.85f2")
+        with self.assertRaisesRegex(H.GateError, "Unity 7 has no Mono backend"):
+            self.local(config="mono")
+        self.assertEqual(self.steps, [])
+        with self.assertRaisesRegex(H.GateError, "'7000.0.0/../x' is not a Unity version"):
+            self.local(editor="7000.0.0/../x")
+        self.local(report_code=1)
+        self.assertEqual(self.code, 1)
+        self.local()
+        self.assertEqual(self.code, 0)
+
+    def test_local_builds_again_unless_a_clean_build_of_the_commit_vouches_for_the_players(self):
+        root = os.path.join(self.tmp, "Local", "7000.0.0a23", "Builds", "unity7-coreclr")
+        stamp = os.path.join(root, H.LOCAL_STAMP)
+        self.local()
+        # (M21, N5) a stamp of another configuration, or one that is not a record, vouches for nothing.
+        for text in (json.dumps(dict(read(stamp), config="il2cpp-release")), "[1]"):
+            with open(stamp, "w") as fh:
+                fh.write(text)
+            self.assertEqual([x[0] for x in self.local()], ["setup", "build", "run", "report"])
+        # (B1) a build that fails halfway takes the stamp and the old players with it: the next run builds again.
+        with open(os.path.join(root, "stale-player"), "w") as fh:
+            fh.write("x")
+        with self.assertRaisesRegex(H.GateError, "the build of unity7-coreclr \\(H2HCfe\\) failed"):
+            self.local(changes=True, build_error="the build of unity7-coreclr (H2HCfe) failed")
+        self.assertFalse(os.path.exists(stamp))
+        self.assertFalse(os.path.exists(os.path.join(root, "stale-player")))
+        self.assertEqual([x[0] for x in self.local()], ["setup", "build", "run", "report"])
+
+    def test_local_raises_the_runs_own_error_and_reports_what_got_far_enough(self):
+        # #218 review (Neon B4): a run refused before it wrote its environment gets no report; one that failed later
+        # (its probes) gets its tables; either way the run's error is the one raised, even when the report fails too.
+        with self.assertRaisesRegex(H.GateError, "^the nope player holds CSharpFunctionalExtensions$"):
+            self.local(run_error="the nope player holds CSharpFunctionalExtensions")
+        self.assertEqual([x[0] for x in self.steps if x[0] in ("run", "report")], ["run"])
+        with self.assertRaisesRegex(H.GateError, "^the probe of the unity7-coreclr players failed: x$"):
+            self.local(run_env=True, run_error="the probe of the unity7-coreclr players failed: x")
+        self.assertEqual([x[0] for x in self.steps if x[0] in ("run", "report")], ["run", "report"])
+        with self.assertRaisesRegex(H.GateError, "^the verify player crashed$"):
+            self.local(run_env=True, run_error="the verify player crashed", report_error="mode verify did not finish")
+
+    def test_the_players_are_rebuilt_when_anything_they_are_built_from_changed(self):
+        # #218 review (Neon B3, M16): the harness, players.py, the manifest and the props are inputs too.
+        calls = []
+        with mock.patch.object(H.R, "git", side_effect=lambda *a: calls.append(a) or ""):
+            self.assertFalse(H.tree_changes())
+        with mock.patch.object(H.R, "git", return_value=" M dotnet/benchmarks/Regression/Harness/MixedRunner.cs\n"):
+            self.assertTrue(H.tree_changes())
+        paths = calls[0][2:]
+        self.assertEqual(calls[0][:2], ("status", "--porcelain"))
+        for want in ("Packages/Unity-NOPE/Runtime", "dotnet/benchmarks/HeadToHead", "dotnet/benchmarks/Regression/Player",
+                     "dotnet/benchmarks/Regression/Harness", "dotnet/benchmarks/Regression/tools/players.py",
+                     "Packages/manifest.json", "dotnet/Directory.Build.props", "dotnet/Directory.Packages.props"):
+            self.assertIn(want, [x.replace(os.sep, "/") for x in paths])
+
+    def test_the_phase_2b_note_names_what_these_players_do_not_measure(self):
+        # #218 review (Neon N2): CI's players keep the note as it was; a workstation's Unity 7 players on macOS arm64,
+        # which load CFE's net8.0 asset, are not told they do not run on arm64 or have no ValueTask rows.
+        linux = {"environment": {"target": "StandaloneLinux64", "runtime": {"arch": "X64"},
+                                 "cfe": {"asset": H.PLAYER_CFE_ASSET}}}
+        self.assertEqual(H.phase_2b_note(linux), H.PHASE_2B)
+        run = PlayerRun(os.path.join(self.tmp, "run"))
+        run.gc_off, run.probe = {}, "done"
+        tables = H.analyse_player(run.write(), run.cfg)
+        with mock.patch.object(H, "phase_2b_note", return_value="THE RUN'S OWN NOTE"):
+            self.assertIn("\nTHE RUN'S OWN NOTE\n", H.player_markdown(tables) + "\n")
+        mac = {"environment": {"target": "StandaloneOSX", "runtime": {"arch": "ARM64"}, "cfe": {"asset": "net8.0"}}}
+        self.assertTrue(H.phase_2b_note(mac).endswith(" Nor do the players measure yet: IL2CPP's Master configuration "
+                                                      "or code generation for size."))
+        mac["environment"]["cfe"]["asset"] = H.PLAYER_CFE_ASSET
+        self.assertTrue(H.phase_2b_note(mac).endswith("yet: IL2CPP's Master configuration or code generation for size "
+                                                      "or CFE's ValueTask rows (its netstandard2.0 asset has none)."))
+
     def test_the_players_tables_carry_when_the_run_started_and_ended_and_the_load(self):
         run = PlayerRun(os.path.join(self.tmp, "run"))
         run.gc_off, run.probe = {}, "done"
@@ -3665,6 +3879,19 @@ class LocalPlayerTests(unittest.TestCase):
         t = H.analyse_player(run.write(), run.cfg)
         self.assertEqual({k: t["environment"][k] for k in ("started", "finished", "load")},
                          {"started": "2026-12-12T01:00:00Z", "finished": "2026-12-12T01:14:00Z", "load": load})
+        # #218 review (Neon N5): their shapes are checked when present.
+        for key, bad, why in (("started", "yesterday", "'started' must be a UTC time"),
+                              ("finished", 3, "'finished' must be a UTC time"),
+                              ("load", {"interval_s": 10, "samples": 3}, "'load' must be"),
+                              ("load", {"interval_s": 10, "samples": [[0, "high"]]}, "'load' must be")):
+            with self.subTest(key=key, bad=bad):
+                run.env[key] = bad
+                with self.assertRaisesRegex(H.GateError, why):
+                    H.analyse_player(run.write(), run.cfg)
+                run.env.update(started="2026-12-12T01:00:00Z", finished="2026-12-12T01:14:00Z", load=load)
+        for bad in (7000, "7000.0.0a23/../x", "7000"):
+            with self.assertRaisesRegex(H.GateError, "is not a Unity version"):
+                H.unity_major(bad)
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

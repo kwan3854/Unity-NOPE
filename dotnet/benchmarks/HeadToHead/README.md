@@ -341,7 +341,21 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py local --clean   # every loc
   - Each Unity version has its own project, so no Unity 6 Library is upgraded.
   - A configuration already built for the commit from a clean tree (`local-build.json` next to its players) is run
     again on that build, so that two runs of it measure one build. `--rebuild` builds again.
-  - `players-build` takes the Editor's version from its bundle and refuses an Editor that is not the project's.
+  - "A clean tree" covers everything the players are built from:
+    - NOPE's runtime, this suite and the players' sources and harness;
+    - `players.py` and `Packages/manifest.json`;
+    - `dotnet/Directory.Build.props` and `Directory.Packages.props`.
+
+    A build first removes the configuration's players and their `local-build.json`, and writes the stamp only once
+    both players are built. A build that fails halfway leaves nothing a later run would reuse.
+  - `players-build` takes the Editor's version from its bundle, following links, and refuses an Editor that is not
+    the project's. It also checks the version each player's `build.txt` names, which covers an Editor without a
+    bundle (Linux, a wrapper script). For such an Editor, `local` takes `--unity-version`; for an Editor with a
+    bundle, `--unity-version` must agree with it.
+  - A configuration the Unity version does not have (Mono on Unity 7, `unity7-coreclr` on Unity 6) is refused before
+    `players-setup` writes anything.
+  - When the run itself fails, `local` raises the run's error. It still writes the tables when the run got far
+    enough (its probes failed after the timings).
 - **Unity 7's players.**
   - **CFE's net8.0 asset.** Unity 7 compiles against .NET, not .NET Standard 2.1. `players-setup` evaluates the
     variants for `net8.0` and copies CFE's net8.0 asset, as round 1 did. With it, the players build CFE's ValueTask
@@ -364,6 +378,7 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py local --clean   # every loc
   - `players-run` records when a run started and ended (UTC), and the machine's 1-minute load average every 10 s.
   - `local` does not start a timed run while the load average is above 4.0. A `--quick` run, for trying the
     pipeline, starts anyway.
+  - A system without a load average (Windows) records none, and `local` starts only `--quick` runs there.
   - The rules by which a workstation's runs are published come next in #86 phase 3. Until then the page publishes
     CI's runs only.
 
@@ -571,3 +586,4 @@ came or went.
 | `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page, the players (setup, run, report); their tests |
 | `obj/Unity`, `obj/Builds` | the players' Unity project and builds (generated, git-ignored) |
 | `obj/Sizes` | the code-size projects and their builds (generated, git-ignored) |
+| `obj/Local/<Unity version>` | a workstation's players: the project (`Unity`) and builds (`Builds/<config>`, with `local-build.json`) of `local` (generated, git-ignored) |

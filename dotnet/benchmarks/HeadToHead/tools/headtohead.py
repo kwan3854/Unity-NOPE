@@ -2246,6 +2246,22 @@ PHASE_2B = ("Phase 2b: the players also run rows on Unity's Awaitable with a han
             "is published here yet. Nor do the players measure yet: desktop arm64 or any system but Linux x64, IL2CPP's "
             "Master configuration or code generation for size, and CFE's ValueTask rows (its netstandard2.0 asset has "
             "none).")
+
+
+def phase_2b_note(tables):
+    """PHASE_2B for one run's players: what they do not measure yet depends on the system and the CFE asset they load
+    (#218 review, Neon N2)."""
+    nor = ["IL2CPP's Master configuration or code generation for size"]
+    if platform_label(tables) == "Linux x64":
+        nor.insert(0, "desktop arm64 or any system but Linux x64")
+    if tables["environment"]["cfe"].get("asset") == PLAYER_CFE_ASSET:
+        nor.append("CFE's ValueTask rows (its netstandard2.0 asset has none)")
+    head = PHASE_2B.split(" Nor do the players measure yet: ")[0]
+    return "{} Nor do the players measure yet: {}.".format(head, ", ".join(nor[:-1]) + ", and " + nor[-1]
+                                                            if len(nor) > 2 else " or ".join(nor) if len(nor) == 2
+                                                            else nor[0])
+
+
 # Every player ratio comes from one run: players-report applies the rules of a run (spread, orders, twins), not
 # reproduction, the pairing of CPU models or the run list, so none is published (README, "Players").
 PLAYER_ONE_RUN = "One run; not reproduced: no ratio here is published."
@@ -2273,7 +2289,8 @@ BUILD_TOOLCHAIN = re.compile(r"^com\.unity\.toolchain\.")
 
 def unity_major(version):
     """The major version of a Unity version ("6000.0.85f2": 6000); GateError for anything else."""
-    m = re.match(r"(\d+)\.\d+\.\d+", version or "")
+    # #218 review (Neon N5): the whole text, which names a folder under obj/Local.
+    m = re.fullmatch(r"(\d+)\.\d+\.\d+(?:[abfp]\d+)?", version) if is_text(version) else None
     if not m:
         raise GateError("{!r} is not a Unity version".format(version))
     return int(m.group(1))
@@ -2326,7 +2343,7 @@ def player_cfe_dll(cfg, asset=PLAYER_CFE_ASSET):
     dll = os.path.join(folder, "lib", asset, pin["package"] + ".dll")
     want = pin["dll_sha256"].get(asset)
     got = sha256_file(dll) if os.path.exists(dll) else None
-    if got != want:
+    if not want or got != want:
         raise GateError("{}: SHA-256 {}, but catalogue.json pins {} for the {} asset".format(dll, got, want, asset))
     return dll
 
@@ -2377,7 +2394,8 @@ def project_unity_version(project):
 
 def editor_version(unity):
     """The version of a Unity Editor executable, from its macOS bundle (Unity.app/Contents/Info.plist); None elsewhere."""
-    parts = os.path.abspath(unity).split(os.sep)
+    # #218 review (Neon B2): a link to the executable or the bundle is read where it points.
+    parts = os.path.realpath(unity).split(os.sep)
     apps = [k for k, part in enumerate(parts) if part.endswith(".app")]
     if not apps:
         return None
@@ -2395,7 +2413,7 @@ def plugin_unconstrained(project, package):
     against the build's extraScriptingDefines (as Unity 6 does) nor defines set during the session: the cfe player
     would be compiled without CFE (CS0246). A session that builds the cfe player alone needs no constraint; the nope
     player's session keeps it, which keeps CFE out (#86 phase 3b)."""
-    meta = os.path.join(project, "Assets", "Regression", "Plugins", package, package + ".dll.meta")
+    meta = plugin_meta(project, package)
     with open(meta, encoding="utf-8") as fh:
         original = fh.read()
     opened, n = re.subn(r"^  defineConstraints:\n(?:  - .*\n)+", "  defineConstraints: []\n", original, flags=re.M)
@@ -2410,6 +2428,21 @@ def plugin_unconstrained(project, package):
             fh.write(original)
 
 
+def check_build_config(config, version):
+    """GateError unless the configuration is one a Unity version builds: unity7-coreclr is Unity 7's, Mono is not."""
+    if config == "unity7-coreclr" and unity_major(version) < UNITY7_MAJOR:
+        raise GateError("unity7-coreclr is a Unity 7 configuration; the project is Unity {}'s".format(version))
+    if P.CONFIGS[config]["backend"] == "Mono" and unity_major(version) >= UNITY7_MAJOR:
+        raise GateError("Unity 7 has no Mono backend")
+
+
+def plugin_meta(project, package):
+    meta = os.path.join(project, "Assets", "Regression", "Plugins", package, package + ".dll.meta")
+    if not os.path.exists(meta):
+        raise GateError("{} is missing: run players-setup first".format(meta))
+    return meta
+
+
 def players_build(args):
     """The two players of one configuration, built on this machine (#86 phase 3b) as players.py build builds them: one
     Editor session for both on Unity 6; on Unity 7 one session per player, the cfe player's with CFE's plugin
@@ -2421,12 +2454,15 @@ def players_build(args):
     if editor is not None and editor != version:
         raise GateError("{} is Unity {}, but the project is {}'s (players-setup --unity-version)".format(
             args.unity, editor, version))
-    if args.config == "unity7-coreclr" and unity_major(version) < UNITY7_MAJOR:
-        raise GateError("unity7-coreclr is a Unity 7 configuration; the project is Unity {}'s".format(version))
-    if P.CONFIGS[args.config]["backend"] == "Mono" and unity_major(version) >= UNITY7_MAJOR:
-        raise GateError("Unity 7 has no Mono backend")
+    check_build_config(args.config, version)
     nope, cfe = cfg["variants"]["nope"], cfg["variants"]["cfe"]
     sessions = [([nope, cfe], False)] if unity_major(version) < UNITY7_MAJOR else [([nope], False), ([cfe], True)]
+    if len(sessions) > 1:
+        # #218 review (Neon N3): a plugin left unconstrained (a session killed before it restored the meta) would let
+        # the nope player compile CFE in; refuse it before the first session, not after it.
+        with open(plugin_meta(project, cfg["cfe"]["package"]), encoding="utf-8") as fh:
+            if not re.search(r"^  defineConstraints:\n  - ", fh.read(), flags=re.M):
+                raise GateError("CFE's plugin in {} has no define constraint: run players-setup again".format(project))
     out = os.path.join(builds, args.config)
     for variants, unconstrained in sessions:
         with plugin_unconstrained(project, cfg["cfe"]["package"]) if unconstrained else contextlib.nullcontext():
@@ -2438,6 +2474,13 @@ def players_build(args):
             print("the log of that session is kept as {}".format(os.path.relpath(kept, REPO)))
         if code != 0:
             raise GateError("the build of {} ({}) failed: see {}".format(args.config, ", ".join(variants), kept))
+        # #218 review (Neon B2): an Editor whose version the bundle does not give (Linux, a wrapper) must still be
+        # the project's: each player's build.txt names the Editor that built it.
+        for v in variants:
+            built = P.read_build(os.path.join(out, v)).get("unity_version")
+            if built != version:
+                raise GateError("{} built the {} player with Unity {}, but the project is {}'s".format(
+                    args.unity, v, built, version))
     return 0
 
 
@@ -2528,25 +2571,34 @@ def utc_now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def load_average():
+    """The machine's 1-minute load average, or None where the system has none (Windows: #218 review, Neon N1)."""
+    try:
+        return round(os.getloadavg()[0], 2)
+    except (AttributeError, OSError):
+        return None
+
+
 class LoadSampler:
     """The machine's 1-minute load average every interval seconds while a run lasts, and once at its start and end:
     [[seconds since the start, load], ...] (#86 phase 3b). A workstation shares its cores with whatever else runs on it;
     the record says how busy it was, and the page publishes a workstation's run only when it stayed quiet."""
 
     def __init__(self, interval=LOAD_INTERVAL_S):
-        self.interval, self.t0, self.samples = interval, time.time(), []
+        self.interval, self.t0, self.samples = interval, time.monotonic(), []
         self._stop, self._lock = threading.Event(), threading.Lock()
         self._thread = threading.Thread(target=self._run, name="load-sampler", daemon=True)
 
     def _sample(self):
         with self._lock:
-            self.samples.append([round(time.time() - self.t0), round(os.getloadavg()[0], 2)])
+            self.samples.append([round(time.monotonic() - self.t0), load_average()])
 
     def _run(self):
         while not self._stop.wait(self.interval):
             self._sample()
 
     def __enter__(self):
+        self.t0 = time.monotonic()
         self._sample()
         self._thread.start()
         return self
@@ -2618,8 +2670,7 @@ def players_run(args):
         "commit": R.git("rev-parse", "HEAD"),
         "describe": R.git("log", "-1", "--format=%h %s"),
         "head": os.environ.get("H2H_HEAD_SHA") or None,
-        "changes": R.git("status", "--porcelain", "--", R.RUNTIME_PATH, os.path.relpath(SUITE, REPO),
-                         os.path.relpath(P.PLAYER_SRC, REPO)) != "",
+        "changes": tree_changes(),
         "nope_version": nope_version,
         "cfe": manifest["cfe"],
         "unity_packages": {k: v for k, v in manifest["unity_packages"].items() if k not in manifest["build_toolchain"]},
@@ -2747,6 +2798,19 @@ def read_player_run(run_dir, cfg):
             if key == "managed" and isinstance(got, dict):
                 got = {role: "{} file(s)".format(len(m)) if isinstance(m, dict) else m for role, m in got.items()}
             raise GateError("{}: '{}' must be {}, not {!r}".format(path, key, what, got))
+    # #86 phase 3b's started, finished and load, when the run has them (#218 review, Neon N5).
+    stamp = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+    for key in ("started", "finished"):
+        if env.get(key) is not None and not (is_text(env[key]) and stamp.fullmatch(env[key])):
+            raise GateError("{}: '{}' must be a UTC time (YYYY-MM-DDTHH:MM:SSZ), not {!r}".format(path, key, env[key]))
+    load_rec = env.get("load")
+    if load_rec is not None and not (
+            isinstance(load_rec, dict) and isinstance(load_rec.get("interval_s"), (int, float))
+            and isinstance(load_rec.get("samples"), list) and all(
+                isinstance(s, list) and len(s) == 2 and isinstance(s[0], (int, float))
+                and (s[1] is None or isinstance(s[1], (int, float))) for s in load_rec["samples"])):
+        raise GateError("{}: 'load' must be {{interval_s, samples: [[seconds, load], ...]}}, not {!r}".format(
+            path, load_rec))
     # Runs from before #86 phase 2b's probes have no "probe".
     if "probe" in env and env["probe"] not in PROBE_STATES:
         raise GateError("{}: 'probe' must be one of {}, not {!r}".format(path, ", ".join(PROBE_STATES), env["probe"]))
@@ -3096,7 +3160,7 @@ def player_markdown(tables, heading="##", rep=None, record=None):
         lines += ["", "Not built by these players: {} (they were built without H2H_AWAITABLE, before players-setup set "
                   "it: #86 phase 2b).".format(", ".join(e["not_built"]))]
     if rep is None:
-        lines += ["", PHASE_2B]
+        lines += ["", phase_2b_note(tables)]
     if "probes" not in tables and "gc_off" not in tables:
         lines += ["", "This run predates the players' probes and their heap B/op with automatic collection off (#86 "
                   "phase 2b): it has neither."]
@@ -3266,10 +3330,18 @@ LOCAL_STAMP = "local-build.json"
 LOCAL_LOAD_LIMIT = 4.0
 
 
+# What the players are built from (#218 review, Neon B3): NOPE's runtime, this suite, the players' sources and the
+# harness they compile, players.py, which generates their project, the manifest it reads, and the props the variants'
+# evaluation imports.
+PLAYER_INPUTS = (R.RUNTIME_PATH, SUITE, P.PLAYER_SRC, os.path.dirname(P.HARNESS_PROJECT),
+                 os.path.join(os.path.dirname(P.PLAYER_SRC), "tools", "players.py"), P.REPO_MANIFEST,
+                 os.path.join(DOTNET, "Directory.Build.props"), os.path.join(DOTNET, "Directory.Packages.props"))
+
+
 def tree_changes():
-    """Whether NOPE's runtime, this suite or the players' sources differ from the commit (players-run's "changes")."""
-    return R.git("status", "--porcelain", "--", R.RUNTIME_PATH, os.path.relpath(SUITE, REPO),
-                 os.path.relpath(P.PLAYER_SRC, REPO)) != ""
+    """Whether anything the players are built from (PLAYER_INPUTS) differs from the commit (players-run's "changes")."""
+    return R.git("status", "--porcelain", "--", *(os.path.relpath(p, REPO) if os.path.isabs(p) else p
+                                                   for p in PLAYER_INPUTS)) != ""
 
 
 def local(args):
@@ -3282,18 +3354,29 @@ def local(args):
         return 0
     if not args.unity or not args.config:
         raise GateError("local takes --unity and --config (or --clean)")
-    version = editor_version(args.unity) or args.unity_version
+    editor = editor_version(args.unity)
+    if editor and args.unity_version and editor != args.unity_version:
+        # #218 review (Neon B2).
+        raise GateError("{} is Unity {}, not --unity-version {}".format(args.unity, editor, args.unity_version))
+    version = editor or args.unity_version
     if not version:
         raise GateError("{} is not inside a Unity.app bundle, so its version is not known: pass --unity-version".format(
             args.unity))
     unity_major(version)
+    if args.config not in PLAYER_CONFIGS:
+        raise GateError("--config is one of {}".format(", ".join(PLAYER_CONFIGS)))
+    check_build_config(args.config, version)  # before players-setup writes anything (#218 review, Neon N3)
     root = os.path.join(LOCAL_ROOT, version)
     project, builds = os.path.join(root, "Unity"), os.path.join(root, "Builds")
     commit, changes = R.git("rev-parse", "HEAD"), tree_changes()
     stamp_path = os.path.join(builds, args.config, LOCAL_STAMP)
     stamp = load(stamp_path) if os.path.exists(stamp_path) else None
+    stamp = stamp if isinstance(stamp, dict) else {}
     if args.rebuild or changes or stamp != {"commit": commit, "unity_version": version, "config": args.config,
-                                            "changes": False, "built": (stamp or {}).get("built")}:
+                                            "changes": False, "built": stamp.get("built")}:
+        # #218 review (Neon B1): the stamp and the players it vouches for go first, so that a build that fails
+        # halfway leaves nothing a later run would take for a build of the commit.
+        shutil.rmtree(os.path.join(builds, args.config), True)
         players_setup(argparse.Namespace(project=project, unity_version=version))
         players_build(argparse.Namespace(unity=args.unity, config=args.config, project=project, builds=builds))
         with open(stamp_path, "w", encoding="utf-8") as fh:
@@ -3303,22 +3386,34 @@ def local(args):
         print("the {} players of Unity {} built on {} for this commit are run again".format(args.config, version,
                                                                                             stamp["built"]))
     if not args.quick:
-        load1 = os.getloadavg()[0]
+        load1 = load_average()
+        if load1 is None:
+            raise GateError("this system gives no load average, so a timed run cannot show it started on a quiet "
+                            "machine: run with --quick, untimed")
         if load1 > LOCAL_LOAD_LIMIT:
             raise GateError("the machine's 1-minute load average is {:.2f}, above {}: a timed run starts only on a quiet "
                             "machine (README, \"Players on a workstation\")".format(load1, LOCAL_LOAD_LIMIT))
     out = os.path.join(os.path.abspath(args.out), "{}-{}".format(version, args.config),
                        time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
     run_dir = os.path.join(out, "run")
+    report = argparse.Namespace(run=run_dir, tables=os.path.join(out, "tables-player-{}.json".format(args.config)),
+                                markdown=os.path.join(out, "tables-player-{}.md".format(args.config)), summary=None)
     try:
         players_run(argparse.Namespace(config=args.config, project=project, builds=os.path.join(builds, args.config),
                                        out=run_dir, passes=args.passes, frames=PLAYER_FRAMES, quick=args.quick,
                                        launcher=None))
-    finally:
-        code = players_report(argparse.Namespace(
-            run=run_dir, tables=os.path.join(out, "tables-player-{}.json".format(args.config)),
-            markdown=os.path.join(out, "tables-player-{}.md".format(args.config)), summary=None))
-        print("the run and its tables: {}".format(out))
+    except Exception:
+        # #218 review (Neon B4): a run that failed still gets its tables when it got far enough (a probe that failed
+        # after the timings), but the run's own error is the one raised: the report's would hide it.
+        if os.path.exists(os.path.join(run_dir, "environment.json")):
+            try:
+                players_report(report)
+            except GateError as e:
+                print("players-report: {}".format(e), file=sys.stderr)
+        print("the run: {}".format(out))
+        raise
+    code = players_report(report)
+    print("the run and its tables: {}".format(out))
     return code
 
 
