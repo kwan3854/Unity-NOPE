@@ -298,7 +298,9 @@ namespace NOPE.Tests.Suite.Results
         {
             Func<Result<int, string>, Token, string> nullFunc = null;
             AssertThrowsTheNullReference(() => Ok.Finally(State, nullFunc));
+            AssertThrowsTheNullReference(() => Err.Finally(State, nullFunc));
             Func<Result<int, string>, Token, string> thrower = (r, s) => throw Boom;
+            AssertThrowsBoom(() => Ok.Finally(State, thrower));
             AssertThrowsBoom(() => Err.Finally(State, thrower));
         }
 

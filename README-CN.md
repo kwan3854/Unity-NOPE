@@ -581,7 +581,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 每个方法的行为都与捕获了 state 的无 state 方法相同：回调在同一路径上运行、次数相同，异常原样传出。`ToResultWith` 只在 `None` 时运行工厂。
 
-用定位测试工具（`docs/design/experiments/positioning`，70 % 成功的购买管道）测得：
+用定位测试工具（`docs/design/experiments/positioning`，70 % 成功的购买管道）测得的每次调用耗时中位数和每次调用分配的字节数：
 
 | 运行时 | 捕获的 lambda | `static` lambda，类的 state | `static` lambda，元组 state |
 |---|---:|---:|---:|
@@ -589,7 +589,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 说明：
 
-- **目前仅限同步。** 这些重载位于 `Result<T, E>` 和 `Maybe<T>` 上，不在 `UniTask<…>` 或 `Awaitable<…>` 接收者上，并且接收同步回调。`async` lambda 也能编译，但行为不是你想要的：`Map(state, async (x, s) => …)` 返回 `Result<Task<T>, E>`，`Tap(state, async (x, s) => …)` 运行一个没有人等待的 `async void` 动作。在异步代码中，请继续用捕获的 lambda 配合异步重载，或者先 `await` 再同步继续。异步的状态传递重载计划与 #105 一起提供。
+- **目前仅限同步。** 这些重载位于 `Result<T, E>` 和 `Maybe<T>` 上，不在 `UniTask<…>` 或 `Awaitable<…>` 接收者上，并且接收同步回调。返回任务的回调无论是否带 `async` 也都能编译，但行为不是你想要的：`Map(state, async (x, s) => …)` 返回 `Result<Task<T>, E>`，`Map(state, static (x, s) => LoadAsync(x, s))` 返回 `Result<UniTask<T>, E>`；`Match`、`MapError`、`Finally` 和 `ToResultWith` 同样不会等待任务，而是返回任务本身或包含它的 `Result`。`Tap(state, async (x, s) => …)`（以及 `TapError`）运行一个没有人等待的 `async void` 动作，`Tap(state, static (x, s) => SaveAsync(x, s))` 则会不加警告地丢弃返回的任务。在异步代码中，请继续用捕获的 lambda 配合异步重载，或者先 `await` 再同步继续。任务接收者上的状态传递重载计划在 #212 中提供，接收异步回调的状态传递重载计划在 #105 中提供。
 - **IL2CPP 代码体积。** 引用类型的 state 在每个方法上共享一份编译后的方法体。值类型的 state（包括元组）可能在它用到的每个方法上都有自己的一份副本。在上面的购买管道中，向已有类版本的构建再加入元组版本，只增加了 312 B（Unity 6000.0.85f2，IL2CPP，Minimal）。
 - state 位于回调之前，是第一个参数（与 R3 的 `Select(state, …)` 顺序相同）。`TState` 是最后一个类型参数，因此显式写出类型参数时，仍保持无 state 方法的顺序。
 
@@ -1091,12 +1091,14 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
+- 接收状态的重载：**Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[需要上下文的管道](#6-需要上下文的管道)）
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 用于同步→异步桥接的重载
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
-- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow**, **GetValueOrDefault**
+- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**, **GetValueOrDefault**
+- 接收状态的重载：**Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith**（[需要上下文的管道](#6-需要上下文的管道)）
 - 集合操作: **TryFind**, **TryFirst**, **TryLast**, **Choose**
 - LINQ操作符: **Select**, **SelectMany**, **Where**
 

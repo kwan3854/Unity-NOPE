@@ -583,7 +583,7 @@ When a step needs more than one value, pass a tuple: `.Ensure((player, shop), st
 
 Each one behaves as the method without a state, with the state captured: the callbacks run on the same path, as often, and an exception passes through unchanged. `ToResultWith` runs its factory only for `None`.
 
-Measured with the positioning harness (`docs/design/experiments/positioning`, the purchase pipeline with 70 % successes):
+Measured with the positioning harness (`docs/design/experiments/positioning`, the purchase pipeline with 70 % successes; the median time per call and the bytes allocated per call):
 
 | Runtime | Capturing lambdas | `static` lambdas, state of a class | `static` lambdas, tuple state |
 |---|---:|---:|---:|
@@ -591,7 +591,7 @@ Measured with the positioning harness (`docs/design/experiments/positioning`, th
 
 Notes:
 
-- **Synchronous only, for now.** These overloads exist on `Result<T, E>` and `Maybe<T>`, not on `UniTask<…>` or `Awaitable<…>` receivers, and they take synchronous callbacks. An `async` lambda still compiles against them, but not as you want: `Map(state, async (x, s) => …)` returns a `Result<Task<T>, E>`, and `Tap(state, async (x, s) => …)` runs an `async void` action that nobody awaits. In async code, keep the async overloads with a capturing lambda, or `await` first and continue synchronously. Async state-passing overloads are planned with #105.
+- **Synchronous only, for now.** These overloads exist on `Result<T, E>` and `Maybe<T>`, not on `UniTask<…>` or `Awaitable<…>` receivers, and they take synchronous callbacks. A callback that returns a task still compiles against them, with or without `async`, but not as you want: `Map(state, async (x, s) => …)` returns a `Result<Task<T>, E>`, and `Map(state, static (x, s) => LoadAsync(x, s))` a `Result<UniTask<T>, E>`; `Match`, `MapError`, `Finally` and `ToResultWith` likewise return the task, or a `Result` that holds it, instead of awaiting it. `Tap(state, async (x, s) => …)` (and `TapError`) runs an `async void` action that nobody awaits, and `Tap(state, static (x, s) => SaveAsync(x, s))` drops the task it returns without a warning. In async code, keep the async overloads with a capturing lambda, or `await` first and continue synchronously. State-passing overloads on task receivers are planned in #212, and with asynchronous callbacks in #105.
 - **IL2CPP code size.** A state of a reference type shares one compiled body per method. A value-type state, a tuple included, can get its own copy of each method it uses. In the purchase pipeline above, adding the tuple version to a build that has the class version added 312 B (Unity 6000.0.85f2, IL2CPP, Minimal).
 - The state comes first, before the callbacks, as in R3's `Select(state, …)`. `TState` is the last type parameter, so explicit type arguments keep the order of the method without a state.
 
@@ -1138,12 +1138,14 @@ The `.globalconfig` line needs a compiler from Roslyn 3.11 on: from there, a lin
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
+- With a state: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([Pipelines that need context](#6-pipelines-that-need-context)).
 - **BindSafe**, **MapSafe**, **TapSafe**
 - Overloads for sync→async bridging.
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
-- **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow**, etc. (plus opt-in Unity liveness extensions **WhereAlive** and **TryGetAlive** in `NOPE.Runtime.UnityKit`).
+- **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**, etc. (plus opt-in Unity liveness extensions **WhereAlive** and **TryGetAlive** in `NOPE.Runtime.UnityKit`).
+- With a state: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith** ([Pipelines that need context](#6-pipelines-that-need-context)).
 - **TryFind**, **TryFirst**, **TryLast**, **Choose** from collections.
 - LINQ operators: **Select**, **SelectMany**, **Where**.
 

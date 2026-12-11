@@ -586,7 +586,7 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   by exact section size (**+249,127 B** against **+275,213 B**; +182,880 B against +211,960 B of code).
   Starting budgets in #81, #83, #90 and #91 must be re-measured on `develop` before a CI gate enforces them.
   1.7.0 so far at Minimal, with the UniTask backend (`unity/sizes.sh`, the scenario minus `base`, Unity 6000.0.85f2),
-  against v1.6.0's NOPE footprint of 2,000,229 B: #98, #99, #100 and #82 together +24,832 B (+1.24 %, measured by #82
+  against v1.6.0's 2,000,229 B in that reference scenario: #98, #99, #100 and #82 together +24,832 B (+1.24 %, measured by #82
   on `c37d38f`), #101 0 B (the same runtime), #90 +10,112 B (against develop `7c0e3d8`, 2,024,525 B) and #91
   +62,248 B (against develop `6faa042`, which has #90: 2,031,145 B, so 3.06 %). That is +97,192 B, about 4.9 % against
   the 10 % budget of section 7.3, rule 5. #91's builds of `7c0e3d8` and `6faa042` differ by +6,620 B, not #90's
@@ -597,8 +597,11 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   has #91 and measures 2,093,393 B, the figure #91 measured for its branch (+1.13 %). Measured directly, `0951391`
   is +93,164 B against v1.6.0, so 1.7.0 with #81 is **+116,732 B, 5.84 %** of the 10 % budget (6.04 % with the sum
   of the per-PR figures above). At High #81 adds 0 B: the scenario does not call the overloads, and High removes
-  them. NOPE's own footprint (NOPE referenced and nothing called, minus `base`) grows by the same +23,544 B at
-  Minimal (1,202,993 B to 1,226,537 B; v1.6.0: 1,116,089 B) and by 0 B at High. A pipeline that calls them pays
+  them. The uncalled package footprint (NOPE referenced and nothing called, minus `base`; reported only, since the
+  budget of rule 5 is measured on the reference scenario) grows by +23,544 B of sections (+13,296 B of code) at
+  Minimal (1,202,993 B to 1,226,537 B; code 729,612 B to 742,908 B) and by 0 B at High. Against v1.6.0's
+  1,116,089 B (665,540 B of code), 1.7.0 with #81 is +110,448 B of sections (+9.90 %) and **+77,368 B of code
+  (+11.62 %)** on this reading, over 10 % for the code; develop `0951391`'s code alone is +64,072 B (+9.63 %). A pipeline that calls them pays
   for its own code, as with any operator: the purchase pipeline with a reference state and once more with a
   `ValueTuple` state (`BENCH_STATE`) add +13,952 B at Minimal and +17,760 B at High. The `ValueTuple` copy adds
   312 B of the 13,952: the generated generic code is the same size with and without it, and its 4,751 B of C++
@@ -870,8 +873,17 @@ Status (1.7.0, #81): the state-passing overloads are in for 17 operators, with t
 `Result`, `Map`, `Bind`, `Tap`, `Where` and `Match` on `Maybe`, and `Maybe`'s error factory as
 `ToResultWith(state, errorFactory)`, a name of its own by rule 7 of section 7.3. The state comes before the
 callbacks and `TState` is the last type parameter (`Map(state, (x, s) => …)`), as in R3; CFE puts its `context`
-after them. The asynchronous shapes wait for #105, whose async-delegate overloads have to decide what an `async`
-lambda with a state binds to: today it binds the synchronous overload (`behavior-contract.md` section 10).
+after them. The asynchronous shapes wait: on a task receiver with a synchronous callback for #212, with an
+asynchronous callback for #105, whose overloads have to decide what a task-returning lambda with a state binds to:
+today it binds the synchronous overload, with `async` or without (`behavior-contract.md` section 10). On the players
+(`experiments/positioning/results/issue81-players`, macOS arm64, the purchase pipeline with 70 % successes), a
+reference and a `ValueTuple` state allocate 0 B on Unity 6 Mono and IL2CPP and on Unity 7 CoreCLR and IL2CPP.
+Capturing lambdas take at least 4.00× the time of the state overload on Unity 6 IL2CPP, 4.32× on Unity 7 IL2CPP and
+5.67× on Unity 6 Mono, and at least 3.90× that of the `ValueTuple` state on IL2CPP: the lower figure of nine filtered
+rounds and one run over the whole list, minimum statistic. On IL2CPP the reference state is 0.85–1.01× the time of
+`static` lambdas and the `ValueTuple` state 0.98–1.03×, so #81's bounds (3× and 2.8×; 5 % and 20 %; 4× on Mono)
+hold there. CI's players cannot check them: the `since` scenarios are not timed, and its Linux IL2CPP player
+measures capturing at only 2.75–3.00× `static` lambdas (`P1`), so the 3× bound is not shown for that platform.
 
 ### 7.2 Skip deliberately
 
@@ -914,7 +926,10 @@ lambda with a state binds to: today it binds the synchronous overload (`behavior
    => fallback)` captures the fallback whenever it is a variable. The `Maybe` helpers had none of these reasons:
    `TapNoValue` is an operator NOPE has under another name, and `Flatten`, `ToList` and `AsNullable` capture nothing.
 5. **Size budget.** The reference scenario of section 4 must not grow by more than 10 % of NOPE's own
-   footprint per minor release without an explicit decision. Section 4.6 gives the starting numbers. The
+   footprint per minor release without an explicit decision. That footprint is NOPE's part of the reference
+   scenario (the scenario minus `base`: 2,000,229 B for v1.6.0 at Minimal); the uncalled package footprint, a
+   build that references NOPE and calls nothing, is reported beside it but not budgeted (#81). Section 4.6 gives
+   the starting numbers. The
    budget is measured on the byte-exact section sizes of `GameAssembly.dylib` (`unity/sizes.sh`: the sum of
    the sections with content, and the two code sections), not on the file size: the file and its segments
    grow in 16 kB pages on arm64 macOS, so a file-size delta can jump by 16,384 B without any change to the

@@ -581,7 +581,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 どのメソッドも、stateをキャプチャしたstateなしのメソッドと同じように動作します。コールバックは同じ経路で同じ回数だけ実行され、例外はそのまま伝わります。`ToResultWith`がファクトリを実行するのは`None`のときだけです。
 
-ポジショニング・ハーネス（`docs/design/experiments/positioning`、70 %が成功する購入パイプライン）での測定:
+ポジショニング・ハーネス（`docs/design/experiments/positioning`、70 %が成功する購入パイプライン）で測定した、1回の呼び出しあたりの時間の中央値と割り当てバイト数:
 
 | ランタイム | キャプチャするラムダ | `static`ラムダ、クラスのstate | `static`ラムダ、タプルのstate |
 |---|---:|---:|---:|
@@ -589,7 +589,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 注意:
 
-- **今は同期のみです。** これらのオーバーロードは`Result<T, E>`と`Maybe<T>`にあり、`UniTask<…>`や`Awaitable<…>`のレシーバーにはなく、同期コールバックを受け取ります。`async`ラムダもコンパイルは通りますが、意図どおりには動きません: `Map(state, async (x, s) => …)`は`Result<Task<T>, E>`を返し、`Tap(state, async (x, s) => …)`は誰も待たない`async void`アクションを実行します。非同期コードでは、キャプチャするラムダで非同期オーバーロードを使い続けるか、先に`await`してから同期で続けてください。非同期のステート渡しオーバーロードは#105とあわせて計画されています。
+- **今は同期のみです。** これらのオーバーロードは`Result<T, E>`と`Maybe<T>`にあり、`UniTask<…>`や`Awaitable<…>`のレシーバーにはなく、同期コールバックを受け取ります。タスクを返すコールバックも、`async`の有無にかかわらずコンパイルは通りますが、意図どおりには動きません: `Map(state, async (x, s) => …)`は`Result<Task<T>, E>`を、`Map(state, static (x, s) => LoadAsync(x, s))`は`Result<UniTask<T>, E>`を返します。`Match`、`MapError`、`Finally`、`ToResultWith`も同様に、タスクを待たずにタスクそのもの、またはそれを持つ`Result`を返します。`Tap(state, async (x, s) => …)`（と`TapError`）は誰も待たない`async void`アクションを実行し、`Tap(state, static (x, s) => SaveAsync(x, s))`は返されたタスクを警告なしに捨てます。非同期コードでは、キャプチャするラムダで非同期オーバーロードを使い続けるか、先に`await`してから同期で続けてください。タスクのレシーバーのステート渡しオーバーロードは#212で、非同期コールバックを受け取るステート渡しオーバーロードは#105で計画されています。
 - **IL2CPPのコードサイズ。** 参照型のstateは、メソッドごとにコンパイル済みの本体を1つ共有します。値型のstateは、タプルも含めて、使うメソッドごとに専用のコピーを持つことがあります。上の購入パイプラインでは、クラス版のあるビルドにタプル版を加えても、増えたのは312 Bでした（Unity 6000.0.85f2、IL2CPP、Minimal）。
 - stateはコールバックより前、最初の引数です（R3の`Select(state, …)`と同じ順序）。`TState`は最後の型パラメーターなので、型引数を明示しても、stateなしのメソッドの順序がそのまま保たれます。
 
@@ -1093,12 +1093,14 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
+- ステートを受け取るオーバーロード: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[コンテキストが必要なパイプライン](#6-コンテキストが必要なパイプライン)）。
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 同期→非同期ブリッジング用のオーバーロード。
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
-- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow**など
+- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**など
+- ステートを受け取るオーバーロード: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith**（[コンテキストが必要なパイプライン](#6-コンテキストが必要なパイプライン)）。
 - コレクションからの**TryFind**, **TryFirst**, **TryLast**, **Choose**。
 - LINQ演算子: **Select**, **SelectMany**, **Where**。
 

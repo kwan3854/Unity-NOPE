@@ -76,9 +76,6 @@ namespace NOPE.Regression.Catalogue
         }
 
 #if NOPE_SINCE_1_7_0
-        // DRAFT (#81): written in the (state, func) order the plan recommends; the parameter order is the maintainer's
-        // decision and this file follows it.
-
         // ---- P1.state: the state-passing overloads with reference-type state
 
         private static int PurchaseState()

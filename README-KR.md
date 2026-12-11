@@ -581,7 +581,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 각 메서드는 state를 캡처한 state 없는 메서드와 똑같이 동작합니다. 콜백은 같은 경로에서 같은 횟수만큼 실행되고, 예외는 그대로 전달됩니다. `ToResultWith`는 `None`일 때만 팩토리를 실행합니다.
 
-포지셔닝 하네스(`docs/design/experiments/positioning`, 70 %가 성공하는 구매 파이프라인)로 측정:
+포지셔닝 하네스(`docs/design/experiments/positioning`, 70 %가 성공하는 구매 파이프라인)로 측정한 호출당 시간의 중앙값과 호출당 할당 바이트:
 
 | 런타임 | 캡처하는 람다 | `static` 람다, 클래스 state | `static` 람다, 튜플 state |
 |---|---:|---:|---:|
@@ -589,7 +589,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 참고:
 
-- **지금은 동기 전용입니다.** 이 오버로드는 `Result<T, E>`와 `Maybe<T>`에 있고 `UniTask<…>`나 `Awaitable<…>` 수신자에는 없으며, 동기 콜백을 받습니다. `async` 람다도 컴파일은 되지만 의도대로 동작하지 않습니다: `Map(state, async (x, s) => …)`는 `Result<Task<T>, E>`를 반환하고, `Tap(state, async (x, s) => …)`는 아무도 기다리지 않는 `async void` 액션을 실행합니다. 비동기 코드에서는 캡처하는 람다와 비동기 오버로드를 그대로 쓰거나, 먼저 `await`한 뒤 동기로 이어가세요. 비동기 상태 전달 오버로드는 #105와 함께 계획되어 있습니다.
+- **지금은 동기 전용입니다.** 이 오버로드는 `Result<T, E>`와 `Maybe<T>`에 있고 `UniTask<…>`나 `Awaitable<…>` 수신자에는 없으며, 동기 콜백을 받습니다. 태스크를 반환하는 콜백도 `async`가 있든 없든 컴파일은 되지만 의도대로 동작하지 않습니다: `Map(state, async (x, s) => …)`는 `Result<Task<T>, E>`를, `Map(state, static (x, s) => LoadAsync(x, s))`는 `Result<UniTask<T>, E>`를 반환합니다. `Match`, `MapError`, `Finally`, `ToResultWith`도 마찬가지로 태스크를 기다리지 않고 태스크 자체나 그것을 담은 `Result`를 반환합니다. `Tap(state, async (x, s) => …)`(그리고 `TapError`)는 아무도 기다리지 않는 `async void` 액션을 실행하고, `Tap(state, static (x, s) => SaveAsync(x, s))`는 반환된 태스크를 경고 없이 버립니다. 비동기 코드에서는 캡처하는 람다와 비동기 오버로드를 그대로 쓰거나, 먼저 `await`한 뒤 동기로 이어가세요. 태스크 수신자의 상태 전달 오버로드는 #212에서, 비동기 콜백을 받는 상태 전달 오버로드는 #105에서 계획되어 있습니다.
 - **IL2CPP 코드 크기.** 참조 타입 state는 메서드마다 컴파일된 본문 하나를 공유합니다. 값 타입 state는 튜플을 포함해 사용하는 메서드마다 자기 사본을 가질 수 있습니다. 위의 구매 파이프라인에서는 클래스 버전이 있는 빌드에 튜플 버전을 더해도 312 B만 늘었습니다(Unity 6000.0.85f2, IL2CPP, Minimal).
 - state는 콜백보다 앞, 첫 번째 인자입니다 (R3의 `Select(state, …)`와 같은 순서). `TState`는 마지막 타입 매개변수이므로, 타입 인자를 명시해도 state 없는 메서드의 순서가 유지됩니다.
 
@@ -1093,12 +1093,14 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
+- state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([컨텍스트가 필요한 파이프라인](#6-컨텍스트가-필요한-파이프라인)).
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 동기→비동기 브리징을 위한 오버로드.
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
-- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow** 등
+- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow** 등
+- state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith** ([컨텍스트가 필요한 파이프라인](#6-컨텍스트가-필요한-파이프라인)).
 - 컬렉션에서의 **TryFind**, **TryFirst**, **TryLast**, **Choose**.
 - LINQ 연산자: **Select**, **SelectMany**, **Where**.
 

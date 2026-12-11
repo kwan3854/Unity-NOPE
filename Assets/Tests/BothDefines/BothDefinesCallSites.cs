@@ -10,9 +10,9 @@ using UnityEngine;
 namespace NOPE.BothDefines
 {
     /// <summary>
-    /// 707 user-like call sites of every callback-taking async operator family with NOPE_UNITASK and NOPE_AWAITABLE both
+    /// 722 user-like call sites of every callback-taking async operator family with NOPE_UNITASK and NOPE_AWAITABLE both
     /// defined (#159; TapError, Check and EnsureWith since #91; the state-passing overloads of #81 in StatePassing):
-    /// 668 Binds&lt;T&gt; pins (80 in ExplicitForms, 109 in StatePassing) and the 39 calls of Ambiguous. Compile-only:
+    /// 683 Binds&lt;T&gt; pins (80 in ExplicitForms, 124 in StatePassing) and the 39 calls of Ambiguous. Compile-only:
     /// built by tests/NOPE.BothDefines in .NET CI and, as the Editor assembly NOPE.BothDefines, by Unity with both
     /// defines.
     /// </summary>
@@ -100,6 +100,7 @@ namespace NOPE.BothDefines
         private static Maybe<int> SomeWith(int x, Context c) => Maybe<int>.From(x + c.Bonus);
         private static int ZeroWith(Context c) => -c.Bonus;
         private static string MissingWith(Context c) => "missing " + c.Bonus;
+        private static UniTask<string> MissingU(int bonus) => UniTask.FromResult("missing " + bonus);
 
         private static Awaitable<T> Done<T>(T value)
         {
@@ -730,7 +731,7 @@ namespace NOPE.BothDefines
         /// <summary>
         /// The state-passing overloads (#81) with both defines: synchronous, on plain receivers, so neither backend is
         /// involved. Each of the 17 with a lambda, a static lambda, a method group, a ValueTuple state, a
-        /// CancellationToken state and a typed null state (102 pins), and the 7 pins of the #105 hazard.
+        /// CancellationToken state and a typed null state (102 pins), and the 22 pins of the #105 hazard.
         /// </summary>
         public static void StatePassing()
         {
@@ -855,17 +856,39 @@ namespace NOPE.BothDefines
             Binds<Result<int, string>>(_maybe.ToResultWith(System.Threading.CancellationToken.None, ct => "canceled"));
             Binds<Result<int, string>>(_maybe.ToResultWith((Context)null, c => "missing"));
 
-            // The #105 hazard: today an async lambda binds a synchronous state overload. Map and Match infer the
-            // lambda's own Task<T> as their result type; Tap and TapError take an async void action whose task nobody
-            // awaits. #105's async-delegate state overloads will take these calls over, so these pins fail on purpose
-            // there and #105 decides each one (README, "Pipelines that need context").
+            // The #105 hazard: today a task-returning lambda binds a synchronous state overload. These are the 10 of
+            // the 17 whose callback returns a type parameter or void, so they accept one; the other 7 expect bool, a
+            // Result or a Maybe and reject it. An async lambda: Map, Match, MapError, Finally and ToResultWith infer
+            // the lambda's own Task<T> as their type argument; Tap and TapError take an async void action whose task
+            // nobody awaits. #105's async-delegate state overloads will take these calls over, so these pins fail on
+            // purpose there and #105 decides each one (README, "Pipelines that need context").
             Binds<Result<System.Threading.Tasks.Task<int>, string>>(_result.Map(_context, async (x, c) => await NextU(x)));
             Binds<Result<System.Threading.Tasks.Task<int>, string>>(_result.Map(_context, async (x, c) => await NextA(x)));
             Binds<Maybe<System.Threading.Tasks.Task<int>>>(_maybe.Map(_context, async (x, c) => await NextU(x)));
             Binds<System.Threading.Tasks.Task<int>>(_result.Match(_context, async (x, c) => await NextU(x), async (e, c) => await CodeU(e)));
+            Binds<Result<int, System.Threading.Tasks.Task<int>>>(_result.MapError(_context, async (e, c) => await CodeA(e)));
+            Binds<System.Threading.Tasks.Task<int>>(_result.Finally(_context, async (r, c) => await DescribeU(r)));
+            Binds<System.Threading.Tasks.Task<int>>(_maybe.Match(_context, async (x, c) => await NextA(x), async c => await ZeroA()));
+            Binds<Result<int, System.Threading.Tasks.Task<string>>>(_maybe.ToResultWith(_context, async c => await MissingU(c.Bonus)));
             Binds<Result<int, string>>(_result.Tap(_context, async (x, c) => await LogU(x)));
             Binds<Result<int, string>>(_result.TapError(_context, async (e, c) => await ReportA(e)));
             Binds<Maybe<int>>(_maybe.Tap(_context, async (x, c) => await LogA(x)));
+
+            // The same hazard without async: a lambda that returns the task (#105's own example,
+            // static (x, ct) => SaveAsync(x, ct)). The value-returning overloads infer UniTask<T> (Awaitable<T>) as
+            // their type argument; Tap and TapError take it as an action and drop the task with no warning: no
+            // async void, and NOPE001 stays quiet when the Result is used.
+            Binds<Result<UniTask<int>, string>>(_result.Map(_context, static (x, c) => NextU(x)));
+            Binds<Result<Awaitable<int>, string>>(_result.Map(_context, static (x, c) => NextA(x)));
+            Binds<Maybe<UniTask<int>>>(_maybe.Map(_context, static (x, c) => NextU(x)));
+            Binds<UniTask<int>>(_result.Match(_context, static (x, c) => NextU(x), static (e, c) => CodeU(e)));
+            Binds<Result<int, Awaitable<int>>>(_result.MapError(_context, static (e, c) => CodeA(e)));
+            Binds<UniTask<int>>(_result.Finally(_context, static (r, c) => DescribeU(r)));
+            Binds<Awaitable<int>>(_maybe.Match(_context, static (x, c) => NextA(x), static c => ZeroA()));
+            Binds<Result<int, UniTask<string>>>(_maybe.ToResultWith(_context, static c => MissingU(c.Bonus)));
+            Binds<Result<int, string>>(_result.Tap(_context, static (x, c) => LogU(x)));
+            Binds<Result<int, string>>(_result.TapError(_context, static (e, c) => ReportA(e)));
+            Binds<Maybe<int>>(_maybe.Tap(_context, static (x, c) => LogA(x)));
         }
 
         /// <summary>
