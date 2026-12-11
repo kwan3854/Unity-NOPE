@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 namespace NOPE.Runtime.Core.Maybe
@@ -7,6 +8,7 @@ namespace NOPE.Runtime.Core.Maybe
     /// <summary>
     /// Represents an optional value: either it has a value (of type T) or it does not (None).
     /// </summary>
+    [DebuggerDisplay("{ToString(),nq}")]
     public readonly partial struct Maybe<T> : IEquatable<Maybe<T>>
     {
         // The package's own methods read these fields directly; the public Value checks the state (#98).
@@ -107,6 +109,19 @@ namespace NOPE.Runtime.Core.Maybe
         public static bool operator !=(Maybe<T> left, Maybe<T> right)
         {
             return !left.Equals(right);
+        }
+
+        /// <summary>
+        /// <c>Some(value)</c> or <c>None</c>: an <see cref="IFormattable"/> value in the invariant culture, any other
+        /// by its own <c>ToString()</c>, no quotes. <c>default</c> is <c>None</c>. An exception of the value's
+        /// <c>ToString()</c> passes through.
+        /// </summary>
+        // Never inlined: IL2CPP keeps this override for every closed type a build uses (it is virtual), and an
+        // inlined body would be copied into that type's adjustor thunk too (#90, docs/design/experiments/issue90).
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public override string ToString()
+        {
+            return _hasValue ? Display.Some(_value) : "None";
         }
     }
 }

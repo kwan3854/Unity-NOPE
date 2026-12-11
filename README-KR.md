@@ -43,6 +43,7 @@
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
+    - [출력과 분해](#5-출력과-분해)
 8. [Maybe\<T\> 사용법](#maybet-사용법)
     - [Maybe 생성하기](#1-maybe-생성하기)
     - [주요 Maybe 메서드](#2-주요-maybe-메서드)
@@ -498,6 +499,38 @@ Assert.AreEqual("Attempted to divide by zero. Added info", r3.Error);
   ```
 
 > 이러한 모든 메서드는 `NOPE_UNITASK`/`NOPE_AWAITABLE`이 설정된 경우 **동기 → 비동기** 또는 **비동기 → 비동기** 변형을 갖습니다.
+
+### 5) 출력과 분해
+
+`ToString()`은 상태와 값을 함께 보여 주므로 `Debug.Log(result)`와 문자열 보간이 읽을 수 있는 텍스트를 출력하고, 디버거도 같은 텍스트를 보여 줍니다(`[DebuggerDisplay]`).
+
+```csharp
+Debug.Log(Result<int, string>.Success(42));                // Success(42)
+Debug.Log(Result<int, string>.Failure("not enough gold")); // Failure(not enough gold)
+Debug.Log(default(Result<int, string>));                   // Failure(null)
+Debug.Log(Maybe<int>.From(42));                            // Some(42)
+Debug.Log(Maybe<int>.None);                                // None
+Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
+```
+
+`default(Result<T, E>)`는 실패이므로 참조 형식 에러라면 `Failure(null)`을 출력합니다. 숫자와 그 밖의 `IFormattable` 값은 고정 문화권(invariant culture)으로 출력되고(어느 기기에서나 `Success(1.5)`), 문자열은 따옴표 없이 출력됩니다.
+
+`Deconstruct`는 Result를 `(isSuccess, value, error)`로, Maybe를 `(hasValue, value)`로 분해합니다. 없는 쪽은 `default`이며 예외를 던지지 않습니다. 나머지 API처럼 각 타입의 네임스페이스에 있는 확장 메서드입니다. 프로젝트가 이 타입들에 `Deconstruct`를 이미 선언했다면, 컴파일러는 먼저 찾은 쪽을 호출합니다. 호출 위치에서 바깥쪽으로 검색하며, 각 단계에서 그 네임스페이스의 타입을 그 블록의 `using`보다 먼저 봅니다. 그래서 프로젝트의 메서드가 호출하는 코드와 같은 네임스페이스에 선언되어 있으면 그 메서드가 호출됩니다. 바깥 네임스페이스에 선언되어 있어도 NOPE 네임스페이스를 파일 맨 위에서 import했다면 마찬가지입니다. `namespace` 블록 안에 둔 NOPE 네임스페이스의 `using`은 바깥 네임스페이스와 파일 수준의 `using`보다 먼저 검색되므로, 그때는 NOPE의 메서드가 호출됩니다. 같은 단계에 있는 두 `using`은 호출을 모호하게 만듭니다(CS0121). 위치 패턴을 쓰면 델리게이트 없이 Result를 처리할 수 있습니다(C# 9, Unity 2022.3 이상):
+
+```csharp
+using NOPE.Runtime.Core.Maybe;   // Maybe<T>의 Deconstruct
+using NOPE.Runtime.Core.Result;  // Result<T, E>의 Deconstruct
+
+var (ok, value, error) = LoadConfig();
+
+switch (LoadConfig())
+{
+    case (true, var config, _): Apply(config); break;
+    case (false, _, var reason): Report(reason); break;
+}
+
+if (FindPlayer() is (true, var player)) Follow(player);
+```
 
 ---
 

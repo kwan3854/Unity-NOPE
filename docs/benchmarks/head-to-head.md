@@ -111,8 +111,8 @@ Not measured by this suite:
   `EnumValueObject`, `ComparableValueObject`, `SimpleValueObject`) that NOPE does not have. The suite compares only
   what both libraries offer.
 - **Debugging.** CFE's `Result` and `Maybe` print their state through `ToString()`, and its `Result` deconstructs
-  (`var (isSuccess, isFailure, value, error) = result`); NOPE's types print a type name and have no `Deconstruct`
-  (positioning.md 4.8, item 2; #90 is open). What a debugger shows is not a number.
+  (`var (isSuccess, isFailure, value, error) = result`); NOPE's do both once #90 is released, with one
+  `Deconstruct` shape, `(isSuccess, value, error)` (positioning.md 9.1). What a debugger shows is not a number.
 - **What a number cannot show.** API breadth, documentation, adoption and how long each library has been used in
   production are not measured, nor are compile time and the size of a build.
 

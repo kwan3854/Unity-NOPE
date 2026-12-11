@@ -7,6 +7,7 @@
 // The candidate that Burst is expected to reject lives in its own assembly (BurstCheckDelegate): Burst
 // compiles the entry points of an assembly together, and one error makes all of them fall back to managed.
 using System.Runtime.InteropServices;
+using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
 using Unity.Burst;
 
@@ -81,6 +82,31 @@ namespace PositioningBench
             int managed = 0;
             MarkManaged(ref managed);
             return managed + (mapped.IsSuccess ? mapped.Value : -1);
+        }
+
+        // 5. Deconstruct of Result (#90, an extension method of ResultExtensions): a deconstruction and a positional
+        //    pattern.
+        [BurstCompile(CompileSynchronously = true)]
+        public static int DeconstructResult(int x)
+        {
+            Result<int, GameError> r = x > 0
+                ? Result<int, GameError>.Success(x)
+                : Result<int, GameError>.Failure(GameError.NotFound);
+            int managed = 0;
+            MarkManaged(ref managed);
+            var (isSuccess, value, error) = r;
+            int read = isSuccess ? value : -(int)error;
+            return managed + (r is (true, var same, _) && same == read ? read : -1);
+        }
+
+        // 6. Deconstruct of Maybe (#90, an extension method of MaybeExtensions): a positional pattern.
+        [BurstCompile(CompileSynchronously = true)]
+        public static int DeconstructMaybe(int x)
+        {
+            Maybe<int> m = x > 0 ? Maybe<int>.From(x) : Maybe<int>.None;
+            int managed = 0;
+            MarkManaged(ref managed);
+            return managed + (m is (true, var value) ? value : -1);
         }
     }
 }
