@@ -50,8 +50,10 @@ Every family has rows of three kinds:
 
 - **hand-written**: the flow with `if` and `return`, no library. The async twins are written three times, on
   UniTask, `Task` and `ValueTask`, with a hand-written result struct (`Outcome<T>`); #82's prototype twin used NOPE's
-  `Result` for its leaves, this one uses no library at all.
-- **NOPE**: the flow in NOPE's idiomatic style; async on UniTask, the task type NOPE's async API is built on.
+  `Result` for its leaves, this one uses no library at all. In the Unity players a fourth twin runs on Unity's
+  `Awaitable` ("Players").
+- **NOPE**: the flow in NOPE's idiomatic style; async on UniTask, the task type NOPE's async API is built on, and in
+  the players also on `Awaitable` (NOPE's `NOPE_AWAITABLE` overloads).
 - **CFE**: the flow in CFE's idiomatic style; async on `Task` and on `ValueTask` (CFE's
   `CSharpFunctionalExtensions.ValueTasks`, which its net6.0 and net8.0 assets have).
 
@@ -110,7 +112,8 @@ traps (trap 2, frame slicing, among them) belong to phase 2 and #97's players.
   distance from the median to the minimum and half the range of the processes' medians, relative to the median.
 - A row is marked, and no ratio of it is published, when its median is more than 1.25 times its minimum or half the
   range of its processes' medians is more than 25% of its median ("wide"), or, in mixed mode, when the medians of the
-  two scenario orders differ by more than 25% ("orders").
+  two scenario orders differ by more than 25% ("orders"). Since #86 phase 2b a row that is both says both (**wide**,
+  **orders**; its tables' `marks`, with `mark` the first as before); the committed tables of the page predate it.
 - How far a ratio is from 1 counts the same both ways: max(r, 1/r) − 1, so 0.80 and 1.25 are both 25% away.
 - **× hand**: a library row's time over the hand-written twin of the same task type in the same process; published
   only when it is further from 1 than the larger spread of its two rows, else "within spread".
@@ -164,13 +167,30 @@ python3 -B benchmarks/Regression/tools/players.py build --unity <Editor 6000.0.8
 python3 -B benchmarks/HeadToHead/tools/headtohead.py players-run --config il2cpp-release \
   --builds benchmarks/HeadToHead/obj/Builds/il2cpp-release --out artifacts/head-to-head/players-il2cpp
 python3 -B benchmarks/HeadToHead/tools/headtohead.py players-report artifacts/head-to-head/players-il2cpp
+# optional: the same builds at 1,024 operations per frame, then both runs side by side
+python3 -B benchmarks/HeadToHead/tools/headtohead.py players-run --config il2cpp-release --frames 1024 \
+  --builds benchmarks/HeadToHead/obj/Builds/il2cpp-release --out artifacts/head-to-head/players-il2cpp-1024
+python3 -B benchmarks/HeadToHead/tools/headtohead.py players-frames artifacts/head-to-head/players-il2cpp-1024 \
+  artifacts/head-to-head/players-il2cpp
 rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the players
 ```
 
-- **The variants.** `players-setup` evaluates the two variant projects for `netstandard2.1`, Unity's profile, and writes
-  them into the project with `players.py`'s `generate()`, as the regression suite's setup writes its own. The rows of
-  CFE on ValueTask need `H2H_CFE_VALUETASK`, CFE's ValueTask API, which only its net8.0 asset has: the players do not
-  build them, and their tables say so. The hand-written ValueTask twin runs.
+- **The variants.** `players-setup` evaluates the two variant projects for `netstandard2.1`, Unity's profile, with
+  `H2HPlayer=true`, and writes them into the project with `players.py`'s `generate()`, as the regression suite's setup
+  writes its own. The rows of CFE on ValueTask need `H2H_CFE_VALUETASK`, CFE's ValueTask API, which only its net8.0
+  asset has: the players do not build them, and their tables say so. The hand-written ValueTask twin runs.
+- **The rows on Awaitable** (#86 phase 2b). `H2HPlayer=true` adds `H2H_AWAITABLE` to both variants and
+  `NOPE_AWAITABLE` to NOPE's (`Variants/HeadToHead.targets`, `Variants/H2HNope`), so the players' NOPE compiles both
+  backends, as a Unity 6 project that defines both does. With it the async families gain a hand-written `Awaitable`
+  twin in both players (`Scenarios/Common/AsyncAwaitable.cs`) and NOPE's flow on `Awaitable` in both lambda styles
+  (`Scenarios/Nope/NopeAwaitable.cs`), compared with CFE on Task, as NOPE on UniTask is; the floors split by the
+  `Awaitable` twin. `catalogue.json` marks these rows with `H2H_AWAITABLE`, which no CoreCLR build has: the CoreCLR
+  runs, the page and `Tests/` never have them, and `headtohead.py` reads the CoreCLR runs against the catalogue
+  without them (`coreclr_catalogue`). The `Awaitable` gate is a ring of four `AwaitableCompletionSource` objects reset
+  before each wait. In the 6000.0.85f2 players an `Awaitable` from a completion source resumes its continuation inline
+  on the thread that sets its result, and an `async Awaitable` method started on the main thread resumes its caller
+  inline when it completes on the main thread, so every flow completes before the driver reads it, as with the
+  other task types. A player built before this, without `H2H_AWAITABLE`, reports without them and its tables say so.
 - **CFE.** No CFE binary is committed. `players-setup` takes the `netstandard2.0` DLL of the locked package from the
   NuGet cache, where the locked restore above puts it, after checking the lock file, the cache's content hash and the
   DLL's SHA-256 against `catalogue.json`. It becomes a plugin of the project that only the cfe player holds (the
@@ -203,7 +223,8 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
     inline, inside them. In run 48654174209 IL2CPP's `A.suspended` UniTask rows were out of line with Mono's (the
     hand-written twin took about 2.2 times Mono's time, where locally, at 1,024 per frame, IL2CPP was the faster: #202's
     A2, #82's twin). So the players' tables withhold IL2CPP's `A.suspended` whatever its statistics say, until a run
-    at 1,024 and at 4,096 operations per frame from one IL2CPP build explains it (phase 2b).
+    at 1,024 and at 4,096 operations per frame from one IL2CPP build explains it (phase 2b). Such a run is a dispatch
+    with `frames_compare` ("CI"); reading it, and lifting the hold, are the owner's decisions.
   - A Linux player that runs frames needs an X display, even with `-nographics`: without one both players crashed
     in their first frame (SIGSEGV, run 48651046428). The job runs them under `xvfb-run` (`players-run --launcher`).
 - **The report.** `players-report` checks P-13 again from every raw file (each lists exactly the variant, the harness,
@@ -222,15 +243,20 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   reported, not judged. Collection counts follow each process's heap policy (the collector also runs between slices)
   and are not comparable across processes, not even for the same twin: only `0 B` against allocating means something.
   B/op in players is not measured yet.
+- **One build at two frame sizes.** `headtohead.py players-frames RUN RUN` puts two runs of one build side by side,
+  the fewer operations per frame first: every row's mixed time and spread at each size, the first over the second,
+  each over its hand-written twin in the same process and run, and the heap growth at each, `A.suspended` first,
+  then the other families and the calibration loop. It refuses two runs that are not of one build (another SHA-256
+  for any DLL of either player, or other build facts), of two configurations, at one size, or a run with problems.
+  Each size is one run, not reproduced, and the table lifts no hold. The 1,024 run follows the 4,096 run on the same
+  runner, so a drift of the runner between the two is not separated from the frame size.
 - **Not on the page yet.** The page publishes CoreCLR only; the players' tables are in the job summary and the
   artifact.
-- **Phase 2b, not yet measured.** Rows on Unity's `Awaitable` with a hand-written `Awaitable` twin (they exist only in
-  players, as the API does not compile on CoreCLR), the code size of each library per IL2CPP stripping level (Minimal,
-  High; the variants' `link.xml` keeps them whole, so this needs the package's own layout), thread affinity on a
-  player's main thread (a probe mode in the player), and IL2CPP's `A.suspended` at 1,024 against 4,096 operations per
-  frame from one build. Beyond phase 2b, the players do not measure yet: B/op (their allocation is heap growth), desktop
-  arm64 or any system but Linux x64, IL2CPP's Master configuration or smaller builds, and CFE's ValueTask rows. The
-  page and the players' tables say so.
+- **Phase 2b, not yet measured.** The code size of each library per IL2CPP stripping level (Minimal, High; the
+  variants' `link.xml` keeps them whole, so this needs the package's own layout) and thread affinity on a player's
+  main thread (a probe mode in the player). Beyond phase 2b, the players do not measure yet: B/op (their allocation is
+  heap growth), desktop arm64 or any system but Linux x64, IL2CPP's Master configuration or smaller builds, and CFE's
+  ValueTask rows. The page and the players' tables say so.
 
 ## CI
 
@@ -249,7 +275,10 @@ branch, the workflow also runs the players ("Players"): a job per configuration 
 the project, builds the two players with game-ci and the repository's Unity secrets as `benchmark-players.yml` does,
 and runs and reports them; `-f coreclr=false` leaves out the CoreCLR jobs. Pull requests do not run the players. The
 artifact `head-to-head-player-<config>-attempt<N>` holds the raw files, `tables-player-<config>.json` and `.md`, and
-the build facts.
+the build facts. With `-f frames_compare=true` as well, each player job runs its builds a second time at 1,024
+operations per frame (`run-1024/`, `tables-player-<config>-1024.json` and `.md`, about 10 more minutes) and compares
+the two runs (`players-frames`: `frames-player-<config>.json` and `.md`, also in the job summary); the Mono job runs it
+as the control of the IL2CPP one.
 
 ### Publishing
 
@@ -293,8 +322,8 @@ self-tests; publish new runs. The page always names the version it measured.
 | `catalogue.json` | the rows, the variants, the pinned CFE (version, author, license, content hash, DLL hashes) |
 | `not-measured.md` | what CFE offers that the suite does not measure; printed on the page |
 | `Directory.Packages.props` | `CfeVersion`, on top of the repository's central package versions |
-| `Scenarios/Common` | data, hand-written twins, drivers, catalogue builder, affinity probes (both variants) |
-| `Scenarios/Nope`, `Scenarios/Cfe` | each library's rows and probes |
+| `Scenarios/Common` | data, hand-written twins, drivers, catalogue builder, affinity probes (both variants); `AsyncAwaitable.cs`, the players only |
+| `Scenarios/Nope`, `Scenarios/Cfe` | each library's rows and probes; `NopeAwaitable.cs`, the players only |
 | `Variants/` | the two variant projects and their shared `HeadToHead.targets` |
 | `Host/` | the host: the regression host's sources, linked, and `HeadToHeadProgram.cs` |
 | `Tests/` | C# self-tests (catalogue, checksums, outcomes, error folding, twins, drivers, probes and their deadline, refusal of unoptimized code) |

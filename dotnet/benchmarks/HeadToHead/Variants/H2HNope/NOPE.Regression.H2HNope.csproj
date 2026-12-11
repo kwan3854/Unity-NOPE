@@ -6,6 +6,11 @@
     <H2HVariantSource>working tree</H2HVariantSource>
   </PropertyGroup>
   <Import Project="../HeadToHead.targets" />
+  <!-- In the players, NOPE also compiles its Awaitable overloads (NOPE_AWAITABLE beside NOPE_UNITASK, as a Unity 6
+       project that uses both backends defines them) for the rows on Awaitable; see H2HPlayer in ../HeadToHead.targets. -->
+  <PropertyGroup Condition="'$(H2HPlayer)' == 'true'">
+    <DefineConstants>$(DefineConstants);NOPE_AWAITABLE</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(NopeRuntimeDir)**/*.cs" Link="Runtime/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

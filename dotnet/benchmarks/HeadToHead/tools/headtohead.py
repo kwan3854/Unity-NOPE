@@ -37,14 +37,14 @@ smallest time any process saw, and its spread the larger of the distance from th
 range of the processes' medians, both relative to the median (positioning.md 8.3, rule 4, and the processes). A row
 is marked, and no ratio of it is published, when its median is more than 1.25 times its minimum or half the range of
 its processes' medians is more than 25% of its median ("wide"), or, in mixed mode, when the medians of the two
-scenario orders differ by more than 25% ("orders"). How far a ratio is from 1 is the same for a ratio and its inverse
-(0.8 and 1.25 are both 25% away). A ratio is published only when it is further from 1 than the larger spread of its two
-rows; else it reads "within spread". NOPE's time over CFE's, which compares two processes, is published only when the
-hand-written twins that both processes run (the twins of the two task types compared, NOPE's process over CFE's)
-agree within their spread, and when it is further from 1 than that spread plus the twins' own distance from 1; else
-it reads "not comparable (processes disagree)", "marked (twin)" or "within spread and twins", with the raw ratio and
-the twins. A ratio of the page is published only when the reproduction publishes it too, on the same side of 1 and
-within 10%. Standard library only; reuses regression.py's helpers unchanged.
+scenario orders differ by more than 25% ("orders"); a row that is both says both ("marks"). How far a ratio is from 1
+is the same for a ratio and its inverse (0.8 and 1.25 are both 25% away). A ratio is published only when it is further
+from 1 than the larger spread of its two rows; else it reads "within spread". NOPE's time over CFE's, which compares two
+processes, is published only when the hand-written twins that both processes run (the twins of the two task types
+compared, NOPE's process over CFE's) agree within their spread, and when it is further from 1 than that spread plus the
+twins' own distance from 1; else it reads "not comparable (processes disagree)", "marked (twin)" or "within spread and
+twins", with the raw ratio and the twins. A ratio of the page is published only when the reproduction publishes it too,
+on the same side of 1 and within 10%. Standard library only; reuses regression.py's helpers unchanged.
 """
 import argparse
 import csv
@@ -87,7 +87,13 @@ MODES = ("inspect", "probe", "verify", "mixed", "isolated")
 TIMED = ("mixed", "isolated")
 CALIBRATION = R.MIXED_CALIBRATION
 LIBRARIES = ("hand", "nope", "cfe")
-BACKENDS = ("sync", "unitask", "task", "valuetask")
+BACKENDS = ("sync", "unitask", "task", "valuetask", "awaitable")
+# The defines a row of catalogue.json may need ("define"), and whether the CoreCLR host builds them. H2H_CFE_VALUETASK:
+# CFE's ValueTask API, which its net8.0 asset (the CoreCLR host's) has and its netstandard2.0 asset (the players') has
+# not. H2H_AWAITABLE: Unity's Awaitable, in the players only (players-setup evaluates the variants with H2HPlayer=true,
+# Variants/HeadToHead.targets; #86 phase 2b).
+ROW_DEFINES = {"H2H_CFE_VALUETASK": True, "H2H_AWAITABLE": False}
+CORECLR_DEFINES = frozenset(d for d, built in ROW_DEFINES.items() if built)
 LAMBDAS = ("capturing", "static")
 # The CFE asset the CoreCLR host loads: the variants are built for net8.0 (Variants/HeadToHead.targets).
 CFE_ASSET = {"net8.0": "net8.0", "net9.0": "net8.0"}
@@ -169,7 +175,7 @@ def catalogue_shape(cfg):
             out.append("{}: 'outcomes' must count the family's results by name, {} in all".format(f["id"], cfg.get("ops")))
         if "note" in f and not is_text(f["note"]):
             out.append("{}: a 'note' is text".format(f["id"]))
-        hands = {}
+        hands, hand_defines = {}, {}
         for r in f["rows"]:
             where = "{} {}".format(f["id"], r.get("id") if isinstance(r, dict) else r)
             if not (isinstance(r, dict) and is_text(r.get("id")) and r.get("library") in LIBRARIES
@@ -183,6 +189,8 @@ def catalogue_shape(cfg):
             if r["id"] in seen:
                 out.append(where + ": the id appears twice")
             seen.add(r["id"])
+            if "define" in r and r["define"] not in ROW_DEFINES:
+                out.append(where + ": a row's define is one of " + ", ".join(sorted(ROW_DEFINES)))
             if (f["kind"] == "sync") != (r["backend"] == "sync"):
                 out.append(where + ": a sync family's rows are sync, an async family's are not")
             if r["library"] == "hand":
@@ -191,17 +199,36 @@ def catalogue_shape(cfg):
                 if r["backend"] in hands:
                     out.append(where + ": two hand-written twins of one task type")
                 hands[r["backend"]] = r["id"]
+                hand_defines[r["backend"]] = r.get("define")
             elif r.get("lambdas") not in LAMBDAS or r["variants"] != [r["library"]]:
                 out.append(where + ": a library row has capturing or static lambdas and runs in its library's variant")
         for r in f["rows"]:
             if isinstance(r, dict) and r.get("library") in ("nope", "cfe") and r.get("backend") not in hands:
                 out.append("{} {}: no hand-written twin of its task type".format(f["id"], r.get("id")))
+            elif (isinstance(r, dict) and r.get("library") in ("nope", "cfe")
+                  and hand_defines[r["backend"]] not in (None, r.get("define"))):
+                out.append("{} {}: its hand-written twin needs {}, so the row needs it too".format(
+                    f["id"], r.get("id"), hand_defines[r["backend"]]))
     return out
 
 
+def built_catalogue(cfg, defines):
+    """catalogue.json as one build compiles it: a row that needs a define (ROW_DEFINES) is left out unless the build's
+    variants were compiled with it."""
+    out = dict(cfg)
+    out["families"] = [dict(f, rows=[r for r in f["rows"] if r.get("define") is None or r["define"] in defines])
+                       for f in cfg["families"]]
+    return out
+
+
+def coreclr_catalogue(cfg):
+    """catalogue.json as the CoreCLR host builds it: CFE's ValueTask rows (its net8.0 asset), not the players' rows on
+    Awaitable."""
+    return built_catalogue(cfg, CORECLR_DEFINES)
+
+
 def expected_ids(cfg, role):
-    """The ids the role's variant registers, in catalogue order. On CoreCLR every row is built (the CFE ValueTask rows'
-    define, H2H_CFE_VALUETASK, holds for the net8.0 asset the host loads)."""
+    """The ids the role's variant registers, in catalogue order, of a built catalogue (built_catalogue)."""
     return [r["id"] for f in cfg["families"] for r in f["rows"] if role in r["variants"]]
 
 
@@ -295,7 +322,7 @@ def load_average():
 def run(args):
     if args.passes < 1:
         raise GateError("--passes must be at least 1")
-    cfg = load_catalogue()
+    cfg = coreclr_catalogue(load_catalogue())
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     for old in glob.glob(os.path.join(out, "*.json")):
@@ -715,13 +742,19 @@ def row_stats(samples, minimum, orders=None):
         "samples_ns": list(samples),
         "mark": None,
     }
+    marks = []
+    if median > WIDE * minimum or (max(samples) - min(samples)) / (2 * median) > SPREAD_LIMIT:
+        marks.append("wide")
     if orders:
         stats["orders_ns"] = orders
         lo, hi = min(orders.values()), max(orders.values())
         if hi > lo * (1 + ORDER_SPLIT):
-            stats["mark"] = "orders"
-    if median > WIDE * minimum or (max(samples) - min(samples)) / (2 * median) > SPREAD_LIMIT:
-        stats["mark"] = "wide"
+            marks.append("orders")
+    if marks:
+        stats["mark"] = marks[0]
+    if len(marks) > 1:
+        # A row both wide and split by the scenario order says both (#205 review, n5); "mark" stays the first, as before.
+        stats["marks"] = marks
     return stats
 
 
@@ -954,7 +987,7 @@ def fmt_stats(s):
     orders = s.get("orders_ns") or {}
     detail = "; catalogue order {}, reversed {}".format(fmt_ns(orders["catalogue"]), fmt_ns(orders["reversed"])) \
         if len(orders) == 2 else ""
-    return text + " **{}**{}".format(s["mark"], detail)
+    return text + " {}{}".format(", ".join("**{}**".format(m) for m in s.get("marks") or [s["mark"]]), detail)
 
 
 def measured_commit(tables):
@@ -1136,7 +1169,7 @@ def compare(args):
 # ---------------------------------------------------------------------------------------------------- report
 
 def report(args):
-    cfg = load_catalogue()
+    cfg = coreclr_catalogue(load_catalogue())
     tables = analyse(args.run, cfg)
     if args.tables:
         os.makedirs(os.path.dirname(os.path.abspath(args.tables)), exist_ok=True)
@@ -1805,6 +1838,9 @@ PLAYER_CONFIGS = ("mono", "il2cpp-release")
 # The variants as Unity compiles them: netstandard2.1, Unity's profile (Variants/HeadToHead.targets), which resolves
 # CFE's netstandard2.0 asset: it has no ValueTask API, so the rows that need H2H_CFE_VALUETASK are not built.
 PLAYER_FRAMEWORK = "netstandard2.1"
+# The global properties of that evaluation. H2HPlayer=true adds H2H_AWAITABLE (and NOPE_AWAITABLE to NOPE's variant):
+# the rows on Unity's Awaitable, which compile only against UnityEngine (ROW_DEFINES).
+PLAYER_PROPERTIES = ("TargetFramework=" + PLAYER_FRAMEWORK, "H2HPlayer=true")
 PLAYER_CFE_ASSET = "netstandard2.0"
 # Operations per frame of the frame-sliced mode (Regression/Player/Runtime/FrameSliced.cs). UniTask returns its pooled
 # runners at the end of a frame (#202), so a player that runs a pass in one frame measures a pool that never refills;
@@ -1817,11 +1853,12 @@ PLAYER_PROJECT = os.path.join(SUITE, "obj", "Unity")
 PLAYER_KIND = "head-to-head player"
 # What the players do not measure yet (#86 phase 2b, and beyond it), as the page says so: it never implies they were
 # measured.
-PHASE_2B = ("Phase 2b, not yet measured: rows on Unity's Awaitable (with a hand-written Awaitable twin), the code size "
-            "of each library per IL2CPP stripping level, thread affinity on a player's main thread, and IL2CPP's "
-            "A.suspended at 1,024 against 4,096 operations per frame from one build. Nor do the players measure yet: "
-            "bytes per operation (their allocation is heap growth), desktop arm64 or any system but Linux x64, IL2CPP's "
-            "Master configuration or smaller builds, and CFE's ValueTask rows (its netstandard2.0 asset has none).")
+PHASE_2B = ("Phase 2b: the players also run rows on Unity's Awaitable with a hand-written Awaitable twin (players only: "
+            "the API does not compile on CoreCLR), and a dispatch with frames_compare runs each build at 1,024 and at "
+            "4,096 operations per frame (players-frames). Not yet measured: the code size of each library per IL2CPP "
+            "stripping level, and thread affinity on a player's main thread. Nor do the players measure yet: bytes per "
+            "operation (their allocation is heap growth), desktop arm64 or any system but Linux x64, IL2CPP's Master "
+            "configuration or smaller builds, and CFE's ValueTask rows (its netstandard2.0 asset has none).")
 # Every player ratio comes from one run: players-report applies the rules of a run (spread, orders, twins), not
 # reproduction, the pairing of CPU models or the run list, so none is published (README, "Players").
 PLAYER_ONE_RUN = "One run; not reproduced: no ratio here is published."
@@ -1884,15 +1921,6 @@ def player_cfe_dll(cfg):
     return dll
 
 
-def player_catalogue(cfg, defines):
-    """catalogue.json as the players build it: a row that needs a define (CFE's ValueTask rows: H2H_CFE_VALUETASK) is
-    left out unless the players' variants were compiled with it."""
-    out = dict(cfg)
-    out["families"] = [dict(f, rows=[r for r in f["rows"] if r.get("define") is None or r["define"] in defines])
-                       for f in cfg["families"]]
-    return out
-
-
 def players_setup(args):
     cfg = load_catalogue()
     package = cfg["cfe"]["package"]
@@ -1901,7 +1929,7 @@ def players_setup(args):
     variants = []
     for role in ROLES:
         name = cfg["variants"][role]
-        unit = P.evaluate(variant_project(name), ["TargetFramework=" + PLAYER_FRAMEWORK], plugins=(package,))
+        unit = P.evaluate(variant_project(name), list(PLAYER_PROPERTIES), plugins=(package,))
         if unit["name"] != "NOPE.Regression." + name:
             raise GateError("the project of {} builds {}, not NOPE.Regression.{}".format(name, unit["name"], name))
         if unit["plugins"] != ([package] if role == "cfe" else []):
@@ -2224,7 +2252,10 @@ def player_runtime_problems(env, verify, mixed):
 def analyse_player(run_dir, cfg):
     env = read_player_run(run_dir, cfg)
     defined = {d for b in env["builds"].values() for d in (b.get("variant_defines") or "").split(";") if d}
-    pcfg = player_catalogue(cfg, defined)
+    pcfg = built_catalogue(cfg, defined)
+    # The rows these players did not build: CFE's ValueTask rows ("left_out", which no player builds) and, in players
+    # built before players-setup set H2HPlayer, the rows on Awaitable ("not_built", #86 phase 2b).
+    missing = [r for f in cfg["families"] for r in f["rows"] if r.get("define") and r["define"] not in defined]
     verify = {role: P.read_player_verify_file(run_dir, "verify-{}.json".format(role), role) for role in ROLES}
     for role in ROLES:
         if verify[role]["variant"] != cfg["variants"][role]:
@@ -2286,7 +2317,9 @@ def analyse_player(run_dir, cfg):
         "nope_source": verify["nope"]["source"],
         "cfe": env["cfe"],
         "unity_packages": env["unity_packages"],
-        "left_out": [r["id"] for f in cfg["families"] for r in f["rows"] if r.get("define") and r["define"] not in defined],
+        "left_out": [r["id"] for r in missing if r["define"] == "H2H_CFE_VALUETASK"],
+        **({"not_built": [r["id"] for r in missing if r["define"] != "H2H_CFE_VALUETASK"]}
+           if any(r["define"] != "H2H_CFE_VALUETASK" for r in missing) else {}),
         "passes": env["passes"],
         "mixed_settings": {k: mixed[0].get(k) for k in ("warmup_ms", "pause_ms", "rounds", "round_ms")},
         "github": env.get("github") or {},
@@ -2316,6 +2349,9 @@ def player_markdown(tables, heading="##"):
     if e["left_out"]:
         lines += ["", "Not in the players: {} (CFE's ValueTask API is in its net8.0 asset only).".format(
             ", ".join(e["left_out"]))]
+    if e.get("not_built"):
+        lines += ["", "Not built by these players: {} (they were built without H2H_AWAITABLE, before players-setup set "
+                  "it: #86 phase 2b).".format(", ".join(e["not_built"]))]
     lines += ["", PHASE_2B]
     lines += ["", "{}# NOPE's time over CFE's".format(heading), "",
               "| Family | NOPE row | CFE row | Shared-process mixed |", "|---|---|---|---|"]
@@ -2383,6 +2419,136 @@ def players_report(args):
     return 0
 
 
+# ---------------------------------------------------------------------------------------------------- players-frames
+
+# The family whose IL2CPP rows wait for this comparison (HELD_FAMILIES), shown first.
+FRAMES_FIRST = "A.suspended"
+
+
+def frames_runs(cfg, run_dirs):
+    """The two runs of players-frames, fewer operations per frame first: (environment, tables) each. GateError unless
+    they are two runs of one build (the same configuration and the same SHA-256 for every DLL of both players, as
+    players-run records them) at two frame sizes, and both are judged."""
+    if len(run_dirs) != 2:
+        raise GateError("players-frames compares two runs of one build")
+    runs = sorted(((read_player_run(d, cfg), d) for d in run_dirs), key=lambda x: x[0]["frame_slice_ops"])
+    (a, _), (b, _) = runs
+    if a["config"] != b["config"]:
+        raise GateError("the runs are of {} and {}: players-frames compares one build".format(a["config"], b["config"]))
+    if a["frame_slice_ops"] == b["frame_slice_ops"]:
+        raise GateError("both runs ran {} operations per frame: players-frames compares two frame sizes".format(
+            a["frame_slice_ops"]))
+    if a.get("managed") != b.get("managed") or a["builds"] != b["builds"]:
+        raise GateError("the runs are not of one build: their players hold other DLLs (SHA-256) or other build facts. "
+                        "players-frames compares one build run at two frame sizes, so that nothing else differs")
+    out = []
+    for env, d in runs:
+        tables = analyse_player(d, cfg)
+        if tables.get("problems"):
+            raise GateError("the run in {} is not judged ({} problem(s)): {}".format(
+                d, len(tables["problems"]), tables["problems"][0]))
+        out.append((env, tables))
+    return out
+
+
+def frames_tables(runs):
+    """Every row's mixed time and heap growth in both runs, by family (FRAMES_FIRST first), with each row's time over
+    its hand-written twin's in the same process: raw medians, as each run is one run."""
+    (ea, ta), (eb, tb) = runs
+    sizes = [ea["frame_slice_ops"], eb["frame_slice_ops"]]
+    rows_b = {r["id"]: r for f in tb["families"] for r in f["rows"]}
+    order = sorted(ta["families"], key=lambda f: f["id"] != FRAMES_FIRST)
+    families = []
+    for f in order:
+        hands = {r["backend"]: r["id"] for r in f["rows"] if r["library"] == "hand"}
+        rows_a = {r["id"]: r for r in f["rows"]}
+        rows = []
+        for r in f["rows"]:
+            for role in r["variants"]:
+                by = []
+                for row, twin in ((r, rows_a[hands[r["backend"]]]), (rows_b[r["id"]], rows_b[hands[r["backend"]]])):
+                    st = row["mixed"][role]
+                    by.append({"median_ns": st["median_ns"], "spread": st["spread"], "mark": st["mark"],
+                               "marks": st.get("marks"), "alloc": row["alloc"][role],
+                               "over_hand": None if row["library"] == "hand"
+                               else st["median_ns"] / twin["mixed"][role]["median_ns"]})
+                rows.append({"id": r["id"], "label": r["label"], "role": role, "frames": dict(zip(map(str, sizes), by)),
+                             "small_over_large": by[0]["median_ns"] / by[1]["median_ns"]})
+        families.append({"id": f["id"], "title": f["title"], "withheld": f.get("withheld"), "rows": rows})
+    return {
+        "schema": 1, "suite": "head-to-head", "kind": "frames", "config": ea["config"],
+        "frame_slice_ops": sizes,
+        "runs": [{"frame_slice_ops": e["frame_slice_ops"], "github": e.get("github") or {}, "commit": e["commit"],
+                  "head": e.get("head"), "durations_s": e.get("durations_s")} for e in (ea, eb)],
+        "runtime": ta["environment"]["runtime"],
+        "families": families,
+        "calibration": {str(n): {role: t["calibration"][role]["median_ns"] for role in ROLES}
+                        for n, t in zip(sizes, (ta, tb))},
+    }
+
+
+def frames_markdown(t, heading="##"):
+    rt = t["runtime"]
+    small, large = t["frame_slice_ops"]
+    backend = rt["scripting_backend"]
+    if backend == "IL2CPP":
+        backend += " ({}, {}, stripping {})".format(rt["il2cpp_compiler_configuration"], rt["il2cpp_code_generation"],
+                                                    rt["managed_stripping"])
+    links = list(dict.fromkeys(run_link({"environment": r}) for r in t["runs"]))
+
+    def cell(x):
+        marks = x.get("marks") or ([x["mark"]] if x["mark"] else [])
+        return "{} ±{:.0%}{}".format(fmt_ns(x["median_ns"]), x["spread"],
+                                     "".join(" **{}**".format(m) for m in marks))
+
+    def hand(x):
+        return "the floor" if x["over_hand"] is None else fmt_x(x["over_hand"])
+
+    lines = ["{} Unity {} {} player ({}): {:,} against {:,} operations per frame".format(
+        heading, rt["unity_version"], backend, t["config"], small, large), "",
+             "One build, run at both sizes: the same SHA-256 for every DLL of both players. {}. Each size is one run, "
+             "not reproduced: no ratio here is published, and a family withheld in the players' tables stays withheld "
+             "(this table does not lift it). Times are mixed mode's medians over every pass with their spread; "
+             "\"× hand\" is the row's median over its hand-written twin's in the same process and run.".format(
+                 "; ".join(links)), "",
+             "{}# Calibration".format(heading), "",
+             "The harness's xorshift loop, no library code: {} ns per step at {:,} and {} ns at {:,} in the nope "
+             "processes; {} and {} ns in the cfe processes.".format(
+                 fmt_ns(t["calibration"][str(small)]["nope"]), small, fmt_ns(t["calibration"][str(large)]["nope"]),
+                 large, fmt_ns(t["calibration"][str(small)]["cfe"]), fmt_ns(t["calibration"][str(large)]["cfe"])), ""]
+    for f in t["families"]:
+        lines += ["{}# {}: {}".format(heading, f["id"], f["title"]), ""]
+        if f.get("withheld"):
+            lines += [f["withheld"], ""]
+        lines += ["| Row | Process | {0:,}: ns/op | {1:,}: ns/op | {0:,} over {1:,} | × hand at {0:,} | × hand at {1:,} "
+                  "| Heap growth at {0:,} / {1:,} |".format(small, large), "|---|---|---|---|---|---|---|---|"]
+        for r in f["rows"]:
+            a, b = r["frames"][str(small)], r["frames"][str(large)]
+            lines.append("| {} | {} | {} | {} | {} | {} | {} | {} / {} |".format(
+                r["label"], r["role"], cell(a), cell(b), fmt_x(r["small_over_large"]), hand(a), hand(b),
+                P.alloc_text(a["alloc"]), P.alloc_text(b["alloc"])))
+        lines.append("")
+    return "\n".join(lines)
+
+
+def players_frames(args):
+    """Two runs of one player build at two frame sizes, side by side (#86 phase 2b): what IL2CPP's A.suspended does at
+    1,024 and at 4,096 operations per frame (HELD_FAMILIES), with every other family and the calibration loop."""
+    cfg = load_catalogue()
+    t = frames_tables(frames_runs(cfg, args.runs))
+    if args.tables:
+        os.makedirs(os.path.dirname(os.path.abspath(args.tables)), exist_ok=True)
+        with open(args.tables, "w", encoding="utf-8") as fh:
+            dump(t, fh)
+    text = frames_markdown(t)
+    for path in (args.markdown, args.summary):
+        if path:
+            with open(path, "a" if path == args.summary else "w", encoding="utf-8") as fh:
+                fh.write(text + "\n")
+    print(text)
+    return 0
+
+
 # ---------------------------------------------------------------------------------------------------- main
 
 def main(argv=None):
@@ -2430,11 +2596,17 @@ def main(argv=None):
     pp.add_argument("--tables")
     pp.add_argument("--markdown")
     pp.add_argument("--summary")
+    pf = sub.add_parser("players-frames", help="two runs of one player build at two frame sizes, side by side")
+    pf.add_argument("runs", nargs=2, metavar="RUN")
+    pf.add_argument("--tables")
+    pf.add_argument("--markdown")
+    pf.add_argument("--summary")
     args = p.parse_args(argv)
     try:
         return {"run": run, "report": report, "compare": compare, "publish": publish, "page": page,
                 "cfe-latest": cfe_latest, "cfe-pin": cfe_pin, "players-setup": players_setup,
-                "players-run": players_run, "players-report": players_report}[args.command](args)
+                "players-run": players_run, "players-report": players_report,
+                "players-frames": players_frames}[args.command](args)
     except GateError as e:
         print("::error title=Head-to-head::" + str(e).splitlines()[0])
         print(str(e), file=sys.stderr)

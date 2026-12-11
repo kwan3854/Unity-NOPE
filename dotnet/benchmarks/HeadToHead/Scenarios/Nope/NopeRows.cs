@@ -50,6 +50,10 @@ namespace NOPE.HeadToHead
                     var pending = family == Families.AsyncSuspended;
                     rows.Add("unitask.nope.capturing", "NOPE on UniTask, capturing lambdas", () => Drive.UniTask(NopeAsync.Capturing, ids, pending));
                     rows.Add("unitask.nope.static", "NOPE on UniTask, static lambdas", () => Drive.UniTask(NopeAsync.Static, ids, pending));
+#if H2H_AWAITABLE
+                    rows.Add("awaitable.nope.capturing", "NOPE on Awaitable, capturing lambdas", () => Drive.Awaitable(NopeAwaitable.Capturing, ids, pending));
+                    rows.Add("awaitable.nope.static", "NOPE on Awaitable, static lambdas", () => Drive.Awaitable(NopeAwaitable.Static, ids, pending));
+#endif
                     break;
                 default:
                     throw new InvalidOperationException("no NOPE rows for " + family);

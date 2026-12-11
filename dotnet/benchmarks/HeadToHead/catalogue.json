@@ -519,6 +519,18 @@
      ]
     },
     {
+     "id": "A.completed.awaitable.hand",
+     "library": "hand",
+     "backend": "awaitable",
+     "lambdas": null,
+     "label": "hand-written async Awaitable",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "define": "H2H_AWAITABLE"
+    },
+    {
      "id": "A.completed.unitask.nope.capturing",
      "library": "nope",
      "backend": "unitask",
@@ -537,6 +549,28 @@
      "variants": [
       "nope"
      ]
+    },
+    {
+     "id": "A.completed.awaitable.nope.capturing",
+     "library": "nope",
+     "backend": "awaitable",
+     "lambdas": "capturing",
+     "label": "NOPE on Awaitable, capturing lambdas",
+     "variants": [
+      "nope"
+     ],
+     "define": "H2H_AWAITABLE"
+    },
+    {
+     "id": "A.completed.awaitable.nope.static",
+     "library": "nope",
+     "backend": "awaitable",
+     "lambdas": "static",
+     "label": "NOPE on Awaitable, static lambdas",
+     "variants": [
+      "nope"
+     ],
+     "define": "H2H_AWAITABLE"
     },
     {
      "id": "A.completed.task.cfe.capturing",
@@ -628,6 +662,18 @@
      ]
     },
     {
+     "id": "A.suspended.awaitable.hand",
+     "library": "hand",
+     "backend": "awaitable",
+     "lambdas": null,
+     "label": "hand-written async Awaitable",
+     "variants": [
+      "nope",
+      "cfe"
+     ],
+     "define": "H2H_AWAITABLE"
+    },
+    {
      "id": "A.suspended.unitask.nope.capturing",
      "library": "nope",
      "backend": "unitask",
@@ -646,6 +692,28 @@
      "variants": [
       "nope"
      ]
+    },
+    {
+     "id": "A.suspended.awaitable.nope.capturing",
+     "library": "nope",
+     "backend": "awaitable",
+     "lambdas": "capturing",
+     "label": "NOPE on Awaitable, capturing lambdas",
+     "variants": [
+      "nope"
+     ],
+     "define": "H2H_AWAITABLE"
+    },
+    {
+     "id": "A.suspended.awaitable.nope.static",
+     "library": "nope",
+     "backend": "awaitable",
+     "lambdas": "static",
+     "label": "NOPE on Awaitable, static lambdas",
+     "variants": [
+      "nope"
+     ],
+     "define": "H2H_AWAITABLE"
     },
     {
      "id": "A.suspended.task.cfe.capturing",

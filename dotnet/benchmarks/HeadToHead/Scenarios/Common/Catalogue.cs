@@ -112,6 +112,9 @@ namespace NOPE.HeadToHead
                     Add("unitask.hand", "hand-written async UniTask", () => Drive.UniTask(HandAsync.UniTaskFlow, ids, pending));
                     Add("task.hand", "hand-written async Task", () => Drive.Task(HandAsync.TaskFlow, ids, pending));
                     Add("valuetask.hand", "hand-written async ValueTask", () => Drive.ValueTask(HandAsync.ValueTaskFlow, ids, pending));
+#if H2H_AWAITABLE
+                    Add("awaitable.hand", "hand-written async Awaitable", () => Drive.Awaitable(HandAsync.AwaitableFlow, ids, pending));
+#endif
                     break;
                 default:
                     throw new InvalidOperationException("no hand-written twin for " + family);
