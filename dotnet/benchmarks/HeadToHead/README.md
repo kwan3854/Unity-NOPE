@@ -340,8 +340,8 @@ stripping level and reads it back. The configuration's project defines come from
   - "Sections" is every loaded section with bytes in the file, the rule of round 1's `size -m` sum. On ELF that
     includes the dynamic linker's tables (`.rela.dyn`, `.rela.plt`, `.dynsym`, `.dynstr`, `.hash`, `.gnu.hash`,
     `.gnu.version*`, `.dynamic`), which a Mach-O dylib keeps in `__LINKEDIT`, outside any section, where `size -m`
-    never counted them. In run 48793002576 they are 16% of `base`'s sections at both levels, and 24.5% of what NOPE
-    adds at Minimal against 36.2% of what CFE adds. So ELF's sections are not round 1's measure: the tables list the
+    never counted them. In run 48875565940 they are 16.0% of `base`'s sections at Minimal and 16.2% at High, and
+    22.6% of what NOPE adds at Minimal against 36.2% of what CFE adds. So ELF's sections are not round 1's measure: the tables list the
     tables' bytes as "Dynamic", and "Code" stays apart from both.
   - "Code" is the compiler's text section plus the `il2cpp` section, which holds every converted method
     (`IL2CPP_BINARY_SECTION_NAME`): round 1's `__text` and `il2cpp`. Another instruction section larger than 64 KB
@@ -371,7 +371,7 @@ stripping level and reads it back. The configuration's project defines come from
 - **No linker root for NOPE (#83).** `sizes-measure` refuses a project whose linker files are not `Assets/link.xml` as
   `players.py` writes it (the variant, the harness and the player, never `NOPE.Runtime` or UniTask), with no other
   `link.xml` in its `Assets` or `Packages` or in NOPE's package. In `nope` and `both`, `NOPE.Runtime.dll` must be
-  smaller at High than at Minimal: the evidence that the linker stripped it as a game's (run 48793002576: 153,088 B at
+  smaller at High than at Minimal: the evidence that the linker stripped it as a game's (run 48875565940: 160,768 B at
   Minimal, 14,336 B at High).
 - **Stripped Mono players (#83).** `headtohead.py stripped-measure` reads `nope`'s project built as three Mono players by
   the configurations `mono-stripping-disabled`, `mono-stripping-minimal` and `mono-stripping-high`, and runs each once
