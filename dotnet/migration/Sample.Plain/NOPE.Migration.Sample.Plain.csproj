@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The interop sample (#87) in a project without UniTask: the same files as ../Sample, against NOPE's build without
+    defines and without UniTask. It proves that only the NOPE_UNITASK file of the sample needs UniTask. Compile only.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>NOPE.Samples.CSharpFunctionalExtensionsInterop</AssemblyName>
+    <RootNamespace>NOPE.Samples.CSharpFunctionalExtensionsInterop</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)Packages/Unity-NOPE/Samples~/CSharpFunctionalExtensionsInterop/**/*.cs" Link="Sample/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime.Plain/NOPE.Runtime.Plain.csproj" />
+    <PackageReference Include="CSharpFunctionalExtensions" />
+  </ItemGroup>
+</Project>
