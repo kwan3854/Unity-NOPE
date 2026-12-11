@@ -10,10 +10,11 @@ using UnityEngine;
 namespace NOPE.BothDefines
 {
     /// <summary>
-    /// 598 user-like call sites of every callback-taking async operator family with NOPE_UNITASK and NOPE_AWAITABLE both
-    /// defined (#159; TapError, Check and EnsureWith since #91): 559 Binds&lt;T&gt; pins (80 in ExplicitForms) and the 39
-    /// calls of Ambiguous. Compile-only: built by tests/NOPE.BothDefines in .NET CI and, as the Editor assembly
-    /// NOPE.BothDefines, by Unity with both defines.
+    /// 707 user-like call sites of every callback-taking async operator family with NOPE_UNITASK and NOPE_AWAITABLE both
+    /// defined (#159; TapError, Check and EnsureWith since #91; the state-passing overloads of #81 in StatePassing):
+    /// 668 Binds&lt;T&gt; pins (80 in ExplicitForms, 109 in StatePassing) and the 39 calls of Ambiguous. Compile-only:
+    /// built by tests/NOPE.BothDefines in .NET CI and, as the Editor assembly NOPE.BothDefines, by Unity with both
+    /// defines.
     /// </summary>
     /// <remarks>
     /// Receivers: Result&lt;T, E&gt;, Maybe&lt;T&gt; and sequences, plain and as UniTask / Awaitable; the static factories.
@@ -77,6 +78,28 @@ namespace NOPE.BothDefines
         private static Awaitable<int> SumA(int x, int y) => Done(x + y);
 
         private static Result<int, string> Half(int x) => x % 2 == 0 ? Result<int, string>.Success(x / 2) : Result<int, string>.Failure("odd");
+
+        /// <summary>The state of the #81 call sites.</summary>
+        private sealed class Context
+        {
+            public int Bonus = 1;
+            public int Seen;
+        }
+
+        private static readonly Context _context = new Context();
+
+        private static int AddBonus(int x, Context c) => x + c.Bonus;
+        private static Result<int, string> HalfWith(int x, Context c) => Half(x + c.Bonus);
+        private static void LogWith(int x, Context c) => c.Seen = x;
+        private static bool AboveBonus(int x, Context c) => x > c.Bonus;
+        private static int CodeWith(string e, Context c) => e.Length + c.Bonus;
+        private static Result<int, string> FallbackWith(Context c) => Result<int, string>.Success(c.Bonus);
+        private static int DescribeWith(Result<int, string> res, Context c) => res.IsSuccess ? c.Bonus : 0;
+        private static void ReportWith(string e, Context c) => c.Seen = e.Length;
+        private static string ErrorWith(int x, Context c) => "below " + c.Bonus;
+        private static Maybe<int> SomeWith(int x, Context c) => Maybe<int>.From(x + c.Bonus);
+        private static int ZeroWith(Context c) => -c.Bonus;
+        private static string MissingWith(Context c) => "missing " + c.Bonus;
 
         private static Awaitable<T> Done<T>(T value)
         {
@@ -702,6 +725,147 @@ namespace NOPE.BothDefines
             Binds<Awaitable<Result<Unit, string>>>(Result.Combine(HalfA(1), HalfA(2)));
 
             Binds<Awaitable<Result<(int, int), string>>>(Result.CombineValues(HalfA(1), HalfA(2)));
+        }
+
+        /// <summary>
+        /// The state-passing overloads (#81) with both defines: synchronous, on plain receivers, so neither backend is
+        /// involved. Each of the 17 with a lambda, a static lambda, a method group, a ValueTuple state, a
+        /// CancellationToken state and a typed null state (102 pins), and the 7 pins of the #105 hazard.
+        /// </summary>
+        public static void StatePassing()
+        {
+            var tuple = (bonus: 1, name: "c");
+
+            Binds<Result<int, string>>(_result.Map(_context, (x, c) => x + c.Bonus));
+            Binds<Result<int, string>>(_result.Map(_context, static (x, c) => x + c.Bonus));
+            Binds<Result<int, string>>(_result.Map(_context, AddBonus));
+            Binds<Result<int, string>>(_result.Map(tuple, (x, s) => x + s.bonus));
+            Binds<Result<int, string>>(_result.Map(System.Threading.CancellationToken.None, (x, ct) => ct.IsCancellationRequested ? 0 : x));
+            Binds<Result<int, string>>(_result.Map((Context)null, (x, c) => x));
+
+            Binds<Result<int, string>>(_result.Bind(_context, (x, c) => Half(x + c.Bonus)));
+            Binds<Result<int, string>>(_result.Bind(_context, static (x, c) => Half(x + c.Bonus)));
+            Binds<Result<int, string>>(_result.Bind(_context, HalfWith));
+            Binds<Result<int, string>>(_result.Bind(tuple, (x, s) => Half(x + s.bonus)));
+            Binds<Result<int, string>>(_result.Bind(System.Threading.CancellationToken.None, (x, ct) => Half(x)));
+            Binds<Result<int, string>>(_result.Bind((Context)null, (x, c) => Half(x)));
+
+            Binds<Result<int, string>>(_result.Tap(_context, (x, c) => c.Seen = x));
+            Binds<Result<int, string>>(_result.Tap(_context, static (x, c) => c.Seen = x));
+            Binds<Result<int, string>>(_result.Tap(_context, LogWith));
+            Binds<Result<int, string>>(_result.Tap(tuple, (x, s) => { }));
+            Binds<Result<int, string>>(_result.Tap(System.Threading.CancellationToken.None, (x, ct) => { }));
+            Binds<Result<int, string>>(_result.Tap((Context)null, (x, c) => { }));
+
+            Binds<Result<int, string>>(_result.Ensure(_context, (x, c) => x > c.Bonus, "too small"));
+            Binds<Result<int, string>>(_result.Ensure(_context, static (x, c) => x > c.Bonus, "too small"));
+            Binds<Result<int, string>>(_result.Ensure(_context, AboveBonus, "too small"));
+            Binds<Result<int, string>>(_result.Ensure(tuple, (x, s) => x > s.bonus, tuple.name));
+            Binds<Result<int, string>>(_result.Ensure(System.Threading.CancellationToken.None, (x, ct) => !ct.IsCancellationRequested, "canceled"));
+            Binds<Result<int, string>>(_result.Ensure((Context)null, (x, c) => c == null, "no context"));
+
+            Binds<int>(_result.Match(_context, (x, c) => x + c.Bonus, (e, c) => -c.Bonus));
+            Binds<int>(_result.Match(_context, static (x, c) => x + c.Bonus, static (e, c) => -c.Bonus));
+            Binds<int>(_result.Match(_context, AddBonus, CodeWith));
+            Binds<int>(_result.Match(tuple, (x, s) => x + s.bonus, (e, s) => -s.bonus));
+            Binds<int>(_result.Match(System.Threading.CancellationToken.None, (x, ct) => x, (e, ct) => -1));
+            Binds<int>(_result.Match((Context)null, (x, c) => x, (e, c) => -1));
+
+            Binds<Result<int, int>>(_result.MapError(_context, (e, c) => e.Length + c.Bonus));
+            Binds<Result<int, int>>(_result.MapError(_context, static (e, c) => e.Length + c.Bonus));
+            Binds<Result<int, int>>(_result.MapError(_context, CodeWith));
+            Binds<Result<int, int>>(_result.MapError(tuple, (e, s) => e.Length + s.bonus));
+            Binds<Result<int, int>>(_result.MapError(System.Threading.CancellationToken.None, (e, ct) => e.Length));
+            Binds<Result<int, int>>(_result.MapError((Context)null, (e, c) => e.Length));
+
+            Binds<Result<int, string>>(_result.OrElse(_context, c => Result<int, string>.Success(c.Bonus)));
+            Binds<Result<int, string>>(_result.OrElse(_context, static c => Result<int, string>.Success(c.Bonus)));
+            Binds<Result<int, string>>(_result.OrElse(_context, FallbackWith));
+            Binds<Result<int, string>>(_result.OrElse(tuple, s => Result<int, string>.Success(s.bonus)));
+            Binds<Result<int, string>>(_result.OrElse(System.Threading.CancellationToken.None, ct => Result<int, string>.Failure("canceled")));
+            Binds<Result<int, string>>(_result.OrElse((Context)null, c => Result<int, string>.Success(0)));
+
+            Binds<int>(_result.Finally(_context, (r, c) => r.IsSuccess ? c.Bonus : 0));
+            Binds<int>(_result.Finally(_context, static (r, c) => r.IsSuccess ? c.Bonus : 0));
+            Binds<int>(_result.Finally(_context, DescribeWith));
+            Binds<int>(_result.Finally(tuple, (r, s) => r.IsSuccess ? s.bonus : 0));
+            Binds<int>(_result.Finally(System.Threading.CancellationToken.None, (r, ct) => r.IsSuccess ? 1 : 0));
+            Binds<int>(_result.Finally((Context)null, (r, c) => r.IsSuccess ? 1 : 0));
+
+            Binds<Result<int, string>>(_result.TapError(_context, (e, c) => c.Seen = e.Length));
+            Binds<Result<int, string>>(_result.TapError(_context, static (e, c) => c.Seen = e.Length));
+            Binds<Result<int, string>>(_result.TapError(_context, ReportWith));
+            Binds<Result<int, string>>(_result.TapError(tuple, (e, s) => { }));
+            Binds<Result<int, string>>(_result.TapError(System.Threading.CancellationToken.None, (e, ct) => { }));
+            Binds<Result<int, string>>(_result.TapError((Context)null, (e, c) => { }));
+
+            Binds<Result<int, string>>(_result.Check(_context, (x, c) => Half(x + c.Bonus)));
+            Binds<Result<int, string>>(_result.Check(_context, static (x, c) => Half(x + c.Bonus)));
+            Binds<Result<int, string>>(_result.Check(_context, HalfWith));
+            Binds<Result<int, string>>(_result.Check(tuple, (x, s) => Half(x + s.bonus)));
+            Binds<Result<int, string>>(_result.Check(System.Threading.CancellationToken.None, (x, ct) => Half(x)));
+            Binds<Result<int, string>>(_result.Check((Context)null, (x, c) => Half(x)));
+
+            Binds<Result<int, string>>(_result.EnsureWith(_context, (x, c) => x > c.Bonus, (x, c) => "below " + c.Bonus));
+            Binds<Result<int, string>>(_result.EnsureWith(_context, static (x, c) => x > c.Bonus, static (x, c) => "below " + c.Bonus));
+            Binds<Result<int, string>>(_result.EnsureWith(_context, AboveBonus, ErrorWith));
+            Binds<Result<int, string>>(_result.EnsureWith(tuple, (x, s) => x > s.bonus, (x, s) => s.name));
+            Binds<Result<int, string>>(_result.EnsureWith(System.Threading.CancellationToken.None, (x, ct) => !ct.IsCancellationRequested, (x, ct) => "canceled"));
+            Binds<Result<int, string>>(_result.EnsureWith((Context)null, (x, c) => c == null, (x, c) => "context"));
+
+            Binds<Maybe<int>>(_maybe.Map(_context, (x, c) => x + c.Bonus));
+            Binds<Maybe<int>>(_maybe.Map(_context, static (x, c) => x + c.Bonus));
+            Binds<Maybe<int>>(_maybe.Map(_context, AddBonus));
+            Binds<Maybe<int>>(_maybe.Map(tuple, (x, s) => x + s.bonus));
+            Binds<Maybe<int>>(_maybe.Map(System.Threading.CancellationToken.None, (x, ct) => ct.IsCancellationRequested ? 0 : x));
+            Binds<Maybe<int>>(_maybe.Map((Context)null, (x, c) => x));
+
+            Binds<Maybe<int>>(_maybe.Bind(_context, (x, c) => Maybe<int>.From(x + c.Bonus)));
+            Binds<Maybe<int>>(_maybe.Bind(_context, static (x, c) => Maybe<int>.From(x + c.Bonus)));
+            Binds<Maybe<int>>(_maybe.Bind(_context, SomeWith));
+            Binds<Maybe<int>>(_maybe.Bind(tuple, (x, s) => Maybe<int>.From(x + s.bonus)));
+            Binds<Maybe<int>>(_maybe.Bind(System.Threading.CancellationToken.None, (x, ct) => Maybe<int>.None));
+            Binds<Maybe<int>>(_maybe.Bind((Context)null, (x, c) => Maybe<int>.From(x)));
+
+            Binds<Maybe<int>>(_maybe.Tap(_context, (x, c) => c.Seen = x));
+            Binds<Maybe<int>>(_maybe.Tap(_context, static (x, c) => c.Seen = x));
+            Binds<Maybe<int>>(_maybe.Tap(_context, LogWith));
+            Binds<Maybe<int>>(_maybe.Tap(tuple, (x, s) => { }));
+            Binds<Maybe<int>>(_maybe.Tap(System.Threading.CancellationToken.None, (x, ct) => { }));
+            Binds<Maybe<int>>(_maybe.Tap((Context)null, (x, c) => { }));
+
+            Binds<Maybe<int>>(_maybe.Where(_context, (x, c) => x > c.Bonus));
+            Binds<Maybe<int>>(_maybe.Where(_context, static (x, c) => x > c.Bonus));
+            Binds<Maybe<int>>(_maybe.Where(_context, AboveBonus));
+            Binds<Maybe<int>>(_maybe.Where(tuple, (x, s) => x > s.bonus));
+            Binds<Maybe<int>>(_maybe.Where(System.Threading.CancellationToken.None, (x, ct) => !ct.IsCancellationRequested));
+            Binds<Maybe<int>>(_maybe.Where((Context)null, (x, c) => c == null));
+
+            Binds<int>(_maybe.Match(_context, (x, c) => x + c.Bonus, c => -c.Bonus));
+            Binds<int>(_maybe.Match(_context, static (x, c) => x + c.Bonus, static c => -c.Bonus));
+            Binds<int>(_maybe.Match(_context, AddBonus, ZeroWith));
+            Binds<int>(_maybe.Match(tuple, (x, s) => x + s.bonus, s => -s.bonus));
+            Binds<int>(_maybe.Match(System.Threading.CancellationToken.None, (x, ct) => x, ct => -1));
+            Binds<int>(_maybe.Match((Context)null, (x, c) => x, c => -1));
+
+            Binds<Result<int, string>>(_maybe.ToResultWith(_context, c => "missing " + c.Bonus));
+            Binds<Result<int, string>>(_maybe.ToResultWith(_context, static c => "missing " + c.Bonus));
+            Binds<Result<int, string>>(_maybe.ToResultWith(_context, MissingWith));
+            Binds<Result<int, string>>(_maybe.ToResultWith(tuple, s => s.name));
+            Binds<Result<int, string>>(_maybe.ToResultWith(System.Threading.CancellationToken.None, ct => "canceled"));
+            Binds<Result<int, string>>(_maybe.ToResultWith((Context)null, c => "missing"));
+
+            // The #105 hazard: today an async lambda binds a synchronous state overload. Map and Match infer the
+            // lambda's own Task<T> as their result type; Tap and TapError take an async void action whose task nobody
+            // awaits. #105's async-delegate state overloads will take these calls over, so these pins fail on purpose
+            // there and #105 decides each one (README, "Pipelines that need context").
+            Binds<Result<System.Threading.Tasks.Task<int>, string>>(_result.Map(_context, async (x, c) => await NextU(x)));
+            Binds<Result<System.Threading.Tasks.Task<int>, string>>(_result.Map(_context, async (x, c) => await NextA(x)));
+            Binds<Maybe<System.Threading.Tasks.Task<int>>>(_maybe.Map(_context, async (x, c) => await NextU(x)));
+            Binds<System.Threading.Tasks.Task<int>>(_result.Match(_context, async (x, c) => await NextU(x), async (e, c) => await CodeU(e)));
+            Binds<Result<int, string>>(_result.Tap(_context, async (x, c) => await LogU(x)));
+            Binds<Result<int, string>>(_result.TapError(_context, async (e, c) => await ReportA(e)));
+            Binds<Maybe<int>>(_maybe.Tap(_context, async (x, c) => await LogA(x)));
         }
 
         /// <summary>
