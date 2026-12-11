@@ -190,7 +190,7 @@ public async UniTask<Result<string, string>> DoStuff()
 ## 기능 개요
 
 - **Result<T,E>**
-    - 체이닝 가능한 메서드: `Map`, `Bind`, `Tap`, `Ensure`, `MapError`, `Match`, `Finally`
+    - 체이닝 가능한 메서드: `Map`, `Bind`, `Tap`, `TapError`, `Ensure`, `EnsureWith`, `Check`, `MapError`, `Match`, `Finally`
     - `Combine`(값 없음) 또는 `CombineValues`(새로운 tuple/array 포함)로 여러 결과 결합
 
 - **Maybe<T>**
@@ -409,6 +409,21 @@ Assert.AreEqual("Attempted to divide by zero. Added info", r3.Error);
   
   Assert.IsTrue(r4.IsFailure);
   Assert.AreEqual("too small?", r4.Error);
+  ```
+- **TapError**, **Check**, **EnsureWith**, **GetValueOrDefault** (1.7.0): `TapError`는 실패일 때 부수 효과를 실행합니다(`Tap`의 반대). `Check`는 `Result`를 반환하는 단계를 실행하고 원래 값을 유지하며, 그 단계가 실패하면 그 오류로 실패합니다. `EnsureWith`는 오류를 값으로부터 만드는 `Ensure`이며, 조건자가 실패할 때만 만듭니다(`Ensure`의 오버로드가 아닌 별도 이름이라 오류 타입이 델리게이트여도 모호하지 않습니다). `GetValueOrDefault`는 값을, 실패면 넘긴 기본값을 반환합니다.
+  ```csharp
+  var failed = Result<int, string>.Failure("not found");
+  var logged = failed.TapError(e => Debug.LogWarning(e)); // "not found"를 기록하고 `failed`를 반환
+
+  var id = Result<int, string>.Success(7);
+  var checkedId = id.Check(x => Save(x));               // Save는 Result<Unit, string>을 반환; 7을 유지하거나 그 오류로 실패
+
+  var big = Result<int, string>.Success(5)
+      .EnsureWith(x => x > 10, x => $"{x} is too small"); // 메시지는 실패할 때만 만들어짐
+  Assert.AreEqual("5 is too small", big.Error);
+
+  Assert.AreEqual(0, failed.GetValueOrDefault());       // 값, 또는 default(T) / 넘긴 기본값
+  Assert.AreEqual(-1, failed.GetValueOrDefault(-1));
   ```
 - **Match**: `Result<T,E>`를 단일 결과로 변환합니다:
   ```csharp
@@ -782,7 +797,7 @@ var query =
 
 태스크(`UniTask` 또는 `Awaitable`)에 대해 호출하면 백엔드가 이미 정해져 있으므로 `async` 람다가 평소처럼 컴파일됩니다. `uniTaskResult.Map(async x => await LoadAsync(x))`는 `UniTask` 오버로드에 바인딩됩니다.
 
-두 심볼을 함께 정의했을 때 무엇이 어디에 바인딩되는지는 다음과 같습니다(#159). Unity 6000.0.85f2(Roslyn 4.3.1)와 C# 9의 .NET SDK 컴파일러로 측정했으며 두 컴파일러의 메시지는 같습니다. Unity 7 알파의 컴파일러(7000.0.0a23, Roslyn 5.6.0)도 C# 9와 기본값인 C# 14에서 같은 37곳을 보고합니다. [`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)에는 이 표의 행과 리시버에 대해 콜백을 받는 모든 비동기 연산자 계열의 호출 563개가 있습니다. 컴파일되는 526개는 각각 바인딩되는 오버로드가 고정되어 있고, 나머지 37개는 CS0121입니다. CI가 이 파일을 컴파일하고 둘 다 확인합니다:
+두 심볼을 함께 정의했을 때 무엇이 어디에 바인딩되는지는 다음과 같습니다(#159). Unity 6000.0.85f2(Roslyn 4.3.1)와 C# 9의 .NET SDK 컴파일러로 측정했으며 두 컴파일러의 메시지는 같습니다. Unity 7 알파의 컴파일러(7000.0.0a23, Roslyn 5.6.0)도 C# 9와 기본값인 C# 14에서 같은 37곳을 보고했습니다(1.7.0에서 `TapError`와 `Check`가 추가되기 전이며, 추가된 2곳도 같은 형태입니다). [`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)에는 이 표의 행과 리시버에 대해 콜백을 받는 모든 비동기 연산자 계열의 호출 598개가 있습니다. 컴파일되는 559개는 각각 바인딩되는 오버로드가 고정되어 있고, 나머지 39개는 CS0121입니다. CI가 이 파일을 컴파일하고 둘 다 확인합니다:
 
 | 인수 | 일반 `Result<T, E>`, `Maybe<T>`, 시퀀스, 정적 팩터리 | `UniTask<Result<T, E>>`, `UniTask<Maybe<T>>`, ... | `Awaitable<Result<T, E>>`, `Awaitable<Maybe<T>>`, ... |
 |---|---|---|---|
@@ -1031,7 +1046,7 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 **Result\<T,E\>**
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
-- **Bind**, **Map**, **MapError**, **Tap**, **Ensure**, **Match**, **Finally**, **Or**, **OrElse**
+- **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 동기→비동기 브리징을 위한 오버로드.
 

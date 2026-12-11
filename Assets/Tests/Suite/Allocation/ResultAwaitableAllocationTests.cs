@@ -199,6 +199,21 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
+        public void TapError_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.TapError(Result<T, E>, Func<E, Awaitable>)")
+                    .Zero("success", () => Keep(Done(Ok.TapError(e => Completed())))).OnDouble(88)
+                    .Zero("failure", () => Keep(Done(Err.TapError(e => Completed())))).OnDouble(160),
+                Member("ResultExtensions.TapError(Awaitable<Result<T, E>>, Action<E>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapError(e => Keep(e))))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapError(e => Keep(e))))).OnDouble(176),
+                Member("ResultExtensions.TapError(Awaitable<Result<T, E>>, Func<E, Awaitable>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapError(e => Completed())))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapError(e => Completed())))).OnDouble(248));
+        }
+
+        [Test]
         public void TapSafe_Awaitable_Allocation()
         {
             Check(Sections.Awaitable,
@@ -244,6 +259,34 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("success, the predicate holds", () => Keep(Done(Completed(Ok).Ensure(x => Completed(x > 0), "e2")))).OnDouble(256)
                     .Zero("success, the predicate fails", () => Keep(Done(Completed(Ok).Ensure(x => Completed(x < 0), "e2")))).OnDouble(256)
                     .Zero("failure", () => Keep(Done(Completed(Err).Ensure(x => Completed(x > 0), "e2")))).OnDouble(176));
+        }
+
+        [Test]
+        public void EnsureWith_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.EnsureWith(Awaitable<Result<T, E>>, Func<T, bool>, Func<T, E>)")
+                    .Zero("success, the predicate holds", () => Keep(Done(Completed(Ok).EnsureWith(x => x > 0, x => "e2")))).OnDouble(176)
+                    .Zero("success, the predicate fails", () => Keep(Done(Completed(Ok).EnsureWith(x => x < 0, x => "e2")))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).EnsureWith(x => x > 0, x => "e2")))).OnDouble(176));
+        }
+
+        [Test]
+        public void Check_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Check(Result<T, E>, Func<T, Awaitable<Result<K, E>>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Done(Ok.Check(x => Completed(Result<long, string>.Success(x + 1L)))))).OnDouble(184)
+                    .Zero("success, the binder fails", () => Keep(Done(Ok.Check(x => Completed(Result<long, string>.Failure("e2")))))).OnDouble(184)
+                    .Zero("failure", () => Keep(Done(Err.Check(x => Completed(Result<long, string>.Success(x + 1L)))))).OnDouble(88),
+                Member("ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Done(Completed(Ok).Check(x => Result<long, string>.Success(x + 1L))))).OnDouble(176)
+                    .Zero("success, the binder fails", () => Keep(Done(Completed(Ok).Check(x => Result<long, string>.Failure("e2"))))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Check(x => Result<long, string>.Success(x + 1L))))).OnDouble(176),
+                Member("ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Done(Completed(Ok).Check(x => Completed(Result<long, string>.Success(x + 1L)))))).OnDouble(272)
+                    .Zero("success, the binder fails", () => Keep(Done(Completed(Ok).Check(x => Completed(Result<long, string>.Failure("e2")))))).OnDouble(272)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Check(x => Completed(Result<long, string>.Success(x + 1L)))))).OnDouble(176));
         }
 
         [Test]

@@ -119,6 +119,26 @@ namespace NOPE.Analyzers.Tests
     }");
         }
 
+        /// <summary>
+        /// The parity operators of #91 when the Result is used, dropped on purpose, or read by GetValueOrDefault,
+        /// which returns the value instead of a Result.
+        /// </summary>
+        [Test]
+        public void IgnoredResult_ParityOperatorsOfIssue91_UsedOrEndedByGetValueOrDefault_AreNotReported()
+        {
+            Check.Members(@"
+    async UniTask M()
+    {
+        _ = Save().TapError(e => Log(e));
+        Use(Save().Check(x => SaveStatic()));
+        _ = await SaveUniTask().EnsureWith(x => x > 0, x => ""negative "" + x);
+        Save().GetValueOrDefault();
+        Save().TapError(e => Log(e)).GetValueOrDefault(-1);
+        var value = Save().GetValueOrDefault();
+        Log(value);
+    }");
+        }
+
         [Test]
         public void IgnoredResult_ForgetOfAUniTask_IsNotReported()
         {

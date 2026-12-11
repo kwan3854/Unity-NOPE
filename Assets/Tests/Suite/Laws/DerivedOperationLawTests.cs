@@ -80,6 +80,50 @@ namespace NOPE.Tests.Suite.Laws
             }).AssertInputs(0x3ED7A1F4C5BADAD7UL);
         }
 
+        /// <summary>TapError(a) == r, and a ran once, on the error, exactly when r is a failure (#91).</summary>
+        [Test]
+        public void Derived_ResultTapError_ReturnsTheReceiver_AndRunsTheActionOnceOnAFailure()
+        {
+            var seen = new List<string>();
+            Property.Check(LawInputs.ResultIntStr, r =>
+            {
+                seen.Clear();
+                Expect.Equal(r.TapError(e => seen.Add(e)), r);
+                Expect.Equal(seen.Count, r.IsFailure ? 1 : 0, "calls of the action");
+                if (r.IsFailure)
+                    Expect.Equal(seen[0], r.Error, "argument of the action");
+            }).AssertInputs(0x3ED7A1F4C5BADAD7UL);
+        }
+
+        /// <summary>Check(f) == Bind(x => f(x).Map(_ => x)): Bind that keeps the value (#91).</summary>
+        [Test]
+        public void Derived_ResultCheck_IsBindThatKeepsTheValue()
+        {
+            Property.Check(LawInputs.ResultIntStr, Gens.IntBinder, (r, f) =>
+                Expect.Equal(r.Check(f.Invoke), r.Bind(x => f.Invoke(x).Map(_ => x))))
+                .AssertInputs(0x6207396FF71EF11CUL);
+        }
+
+        /// <summary>EnsureWith(p, g) == Bind(x => p(x) ? Success(x) : Failure(g(x))) (#91).</summary>
+        [Test]
+        public void Derived_ResultEnsureWith_IsBindWithAPredicateAndAnErrorFactory()
+        {
+            Property.Check(LawInputs.ResultIntStr, Gens.IntPredicate, Gens.IntFunc, (r, p, g) =>
+                Expect.Equal(
+                    r.EnsureWith(p.Invoke, x => "e" + g.Invoke(x)),
+                    r.Bind(x => p.Invoke(x) ? Result<int, string>.Success(x) : Result<int, string>.Failure("e" + g.Invoke(x)))))
+                .AssertInputs(0xE03EE203D82C3456UL);
+        }
+
+        /// <summary>GetValueOrDefault(d) == Match(x => x, _ => d) (#91).</summary>
+        [Test]
+        public void Derived_ResultGetValueOrDefault_IsMatchWithTheArgumentOnAFailure()
+        {
+            Property.Check(LawInputs.ResultIntStr, Gens.Int, (r, d) =>
+                Expect.Equal(r.GetValueOrDefault(d), r.Match(x => x, _ => d)))
+                .AssertInputs(0x357477C4CA494554UL);
+        }
+
         /// <summary>Tap(a) == m, and a ran once, on the value, exactly when m has one.</summary>
         [Test]
         public void Derived_MaybeTap_ReturnsTheReceiver_AndRunsTheActionOnceOnAValue()

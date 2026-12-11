@@ -75,6 +75,10 @@ namespace NOPE.Tests.Regression
             FaultsWithoutCallingBack("Result.Match", c, () => Consumed(success).Match(x => c.Return(x), e => c.Return(-1)));
             FaultsWithoutCallingBack("Result.OrElse", c, () => Consumed(success).OrElse(() => c.Return(Result<int, string>.Success(7))));
             FaultsWithoutCallingBack("Result.Finally", c, () => Consumed(success).Finally(r => c.Return(r.IsSuccess)));
+            // #91: a failed receiver for TapError, whose action runs on a failure.
+            FaultsWithoutCallingBack("Result.TapError", c, () => Consumed(Result<int, string>.Failure("e1")).TapError(e => c.Act()));
+            FaultsWithoutCallingBack("Result.Check", c, () => Consumed(success).Check(x => c.Return(Result<int, string>.Success(x))));
+            FaultsWithoutCallingBack("Result.EnsureWith", c, () => Consumed(success).EnsureWith(x => c.Return(false), x => c.Return("not ensured")));
             FaultsWithoutCallingBack("Result.Bind with an async binder", c,
                 () => Consumed(success).Bind(x => c.Return(UniTask.FromResult(Result<int, string>.Success(x)))));
             FaultsWithoutCallingBack("Result.MapSafe with an async selector", c,

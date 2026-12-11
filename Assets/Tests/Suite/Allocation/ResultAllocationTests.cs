@@ -215,6 +215,15 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
+        public void TapError_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.TapError(Result<T, E>, Action<E>)")
+                    .Zero("success", () => Keep(Ok.TapError(e => Keep(e))))
+                    .Zero("failure", () => Keep(Err.TapError(e => Keep(e)))));
+        }
+
+        [Test]
         public void TapSafe_Allocation()
         {
             Check(Sections.Sync,
@@ -236,6 +245,26 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("success, the predicate holds", () => Keep(Ok.Ensure(x => x > 0, "e2")))
                     .Zero("success, the predicate fails", () => Keep(Ok.Ensure(x => x < 0, "e2")))
                     .Zero("failure", () => Keep(Err.Ensure(x => x > 0, "e2"))));
+        }
+
+        [Test]
+        public void EnsureWith_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.EnsureWith(Result<T, E>, Func<T, bool>, Func<T, E>)")
+                    .Zero("success, the predicate holds", () => Keep(Ok.EnsureWith(x => x > 0, x => "e2")))
+                    .Zero("success, the predicate fails", () => Keep(Ok.EnsureWith(x => x < 0, x => "e2")))
+                    .Zero("failure", () => Keep(Err.EnsureWith(x => x > 0, x => "e2"))));
+        }
+
+        [Test]
+        public void Check_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Ok.Check(x => Result<long, string>.Success(x + 1L))))
+                    .Zero("success, the binder fails", () => Keep(Ok.Check(x => Result<long, string>.Failure("e2"))))
+                    .Zero("failure", () => Keep(Err.Check(x => Result<long, string>.Success(x + 1L)))));
         }
 
         [Test]
@@ -272,6 +301,15 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("ResultExtensions.OrElse(Result<T, E>, Func<Result<T, E>>)")
                     .Zero("success", () => Keep(Ok.OrElse(() => OkAgain)))
                     .Zero("failure", () => Keep(Err.OrElse(() => OkAgain))));
+        }
+
+        [Test]
+        public void GetValueOrDefault_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.GetValueOrDefault(Result<T, E>, T)")
+                    .Zero("success", () => Keep(Ok.GetValueOrDefault(5)))
+                    .Zero("failure", () => Keep(Err.GetValueOrDefault(5))));
         }
 
         [Test]

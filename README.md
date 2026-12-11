@@ -192,7 +192,7 @@ Here, each step returns a `Result<T>`, we do **Bind/Map/Ensure** to unify succes
 ## Features Overview
 
 - **Result<T,E>**
-    - chainable methods: `Map`, `Bind`, `Tap`, `Ensure`, `MapError`, `Match`, `Finally`
+    - chainable methods: `Map`, `Bind`, `Tap`, `TapError`, `Ensure`, `EnsureWith`, `Check`, `MapError`, `Match`, `Finally`
     - combine multiple results with `Combine`(no value) or `CombineValues`(with new tuple/array)
 
 - **Maybe<T>**
@@ -411,6 +411,21 @@ Assert.AreEqual("Attempted to divide by zero. Added info", r3.Error);
   
   Assert.IsTrue(r4.IsFailure);
   Assert.AreEqual("too small?", r4.Error);
+  ```
+- **TapError**, **Check**, **EnsureWith**, **GetValueOrDefault** (1.7.0): `TapError` runs a side effect on a failure, the mirror of `Tap`. `Check` runs a `Result`-returning step and keeps the original value, or fails with the step's error. `EnsureWith` is `Ensure` whose error is built from the value, only when the predicate fails (an error type that is itself a delegate stays unambiguous: it is a separate name, not an `Ensure` overload). `GetValueOrDefault` returns the value, or the default you pass.
+  ```csharp
+  var failed = Result<int, string>.Failure("not found");
+  var logged = failed.TapError(e => Debug.LogWarning(e)); // logs "not found", returns `failed`
+
+  var id = Result<int, string>.Success(7);
+  var checkedId = id.Check(x => Save(x));               // Save returns Result<Unit, string>; keeps 7 or fails with its error
+
+  var big = Result<int, string>.Success(5)
+      .EnsureWith(x => x > 10, x => $"{x} is too small"); // the message is built only on failure
+  Assert.AreEqual("5 is too small", big.Error);
+
+  Assert.AreEqual(0, failed.GetValueOrDefault());       // the value, or default(T) / your default
+  Assert.AreEqual(-1, failed.GetValueOrDefault(-1));
   ```
 - **Match**: convert a `Result<T,E>` into a single outcome:
   ```csharp
@@ -827,7 +842,7 @@ Defining `NOPE_UNITASK` and `NOPE_AWAITABLE` together is supported. Many async o
 
 On a task receiver the backend is already chosen, so `async` lambdas compile as usual: `uniTaskResult.Map(async x => await LoadAsync(x))` binds to the `UniTask` overload.
 
-What binds where, with both defines (#159). Measured with the compilers of Unity 6000.0.85f2 (Roslyn 4.3.1) and of the .NET SDK at C# 9, which print the same messages; the Unity 7 alpha's compiler (7000.0.0a23, Roslyn 5.6.0) reports the same 37 locations at C# 9 and at its default C# 14. [`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs) holds 563 call sites of every callback-taking async operator family, for the rows and receivers of this table: 526 that compile, each pinned to the overload it binds to, and the 37 that are CS0121. CI compiles it and checks both:
+What binds where, with both defines (#159). Measured with the compilers of Unity 6000.0.85f2 (Roslyn 4.3.1) and of the .NET SDK at C# 9, which print the same messages; the Unity 7 alpha's compiler (7000.0.0a23, Roslyn 5.6.0) reported the same 37 locations at C# 9 and at its default C# 14 (before 1.7.0 added `TapError` and `Check`, whose 2 have the same shape). [`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs) holds 598 call sites of every callback-taking async operator family, for the rows and receivers of this table: 559 that compile, each pinned to the overload it binds to, and the 39 that are CS0121. CI compiles it and checks both:
 
 | Argument | On a plain `Result<T, E>`, `Maybe<T>` or sequence, or a static factory | On `UniTask<Result<T, E>>`, `UniTask<Maybe<T>>`, ... | On `Awaitable<Result<T, E>>`, `Awaitable<Maybe<T>>`, ... |
 |---|---|---|---|
@@ -1076,7 +1091,7 @@ The `.globalconfig` line needs a compiler from Roslyn 3.11 on: from there, a lin
 **Result\<T,E\>**
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
-- **Bind**, **Map**, **MapError**, **Tap**, **Ensure**, **Match**, **Finally**, **Or**, **OrElse**
+- **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
 - **BindSafe**, **MapSafe**, **TapSafe**
 - Overloads for sync→async bridging.
 
