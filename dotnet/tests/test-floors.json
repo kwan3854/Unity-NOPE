@@ -7,28 +7,28 @@
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 1035
+      "minPassed": 1050
     },
     "NOPE.Tests.NoFastPath": {
       "frameworks": [
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 1008
+      "minPassed": 1023
     },
     "NOPE.Tests.Awaitable": {
       "frameworks": [
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 1011
+      "minPassed": 1026
     },
     "NOPE.Tests.Plain": {
       "frameworks": [
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 567
+      "minPassed": 582
     },
     "NOPE.TestKit.Tests": {
       "frameworks": [
@@ -46,19 +46,19 @@
       "frameworks": [
         "net9.0"
       ],
-      "minPassed": 240
+      "minPassed": 245
     },
     "NOPE.Analyzers.Tests.Roslyn43": {
       "frameworks": [
         "net9.0"
       ],
-      "minPassed": 228
+      "minPassed": 233
     },
     "NOPE.Analyzers.Tests.Roslyn56": {
       "frameworks": [
         "net9.0"
       ],
-      "minPassed": 210
+      "minPassed": 215
     },
     "NOPE.HeadToHead.Tests": {
       "frameworks": [
@@ -71,29 +71,29 @@
   "unity": {
     "ci-mono-2022.3.62f2": {
       "editmode": 23,
-      "playmode": 1002
+      "playmode": 1019
     },
     "ci-mono-6000.0.85f2": {
       "editmode": 23,
-      "playmode": 1002
+      "playmode": 1019
     },
     "ci-mono-6000.6.12f1": {
       "editmode": 23,
-      "playmode": 1002
+      "playmode": 1019
     },
     "ci-mono-debug-6000.0.85f2": {
       "editmode": 23,
-      "playmode": 921
+      "playmode": 938
     },
     "ci-mono-awaitable-6000.0.85f2": {
       "editmode": 23,
-      "playmode": 979
+      "playmode": 996
     },
     "ci-il2cpp-6000.0.85f2": {
-      "standalone": 1002
+      "standalone": 1019
     },
     "ci-il2cpp-awaitable-6000.0.85f2": {
-      "standalone": 979
+      "standalone": 996
     }
   }
 }

@@ -260,20 +260,6 @@ namespace NOPE.Tests.Suite.Maybes
             Assert.That(fromZero == none, Is.False);
         }
 
-        [Test]
-        public void Maybe_ToString_IsNotOverridden_Issue62()
-        {
-            // CoreCLR's ValueType.ToString() returns Type.ToString(); Mono's returns Type.FullName.
-            var fromValue = Maybe<int>.From(42).ToString();
-            var fromNone = Maybe<int>.None.ToString();
-
-            Assert.That(typeof(Maybe<int>).GetMethod(nameof(object.ToString), Type.EmptyTypes).DeclaringType, Is.EqualTo(typeof(ValueType)));
-            Assert.That(fromValue, Is.EqualTo(fromNone));
-            Assert.That(fromValue, Does.StartWith("NOPE.Runtime.Core.Maybe.Maybe`1["));
-            Assert.That(fromValue, Does.Not.Contain("42"));
-            Assert.That(fromValue, Is.EqualTo(typeof(Maybe<int>).ToString()).Or.EqualTo(typeof(Maybe<int>).FullName));
-        }
-
 #if UNITY_5_3_OR_NEWER
         [Test]
         [Category("UnityOnly")]

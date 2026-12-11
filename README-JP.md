@@ -43,6 +43,7 @@
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
+    - [表示と分解](#5-表示と分解)
 8. [Maybe\<T\>の使い方](#maybet-の使い方)
     - [Maybeの作成](#1-maybeの作成)
     - [主要なMaybeメソッド](#2-主要なmaybeメソッド)
@@ -513,6 +514,38 @@ Assert.AreEqual("Attempted to divide by zero. Added info", r3.Error);
   ```
 
 > これらのすべてのメソッドは、`NOPE_UNITASK`/`NOPE_AWAITABLE`が設定されている場合、**同期 → 非同期**または**非同期 → 非同期**のバリアントを持ちます。
+
+### 5) 表示と分解
+
+`ToString()`は状態と値を示すので、`Debug.Log(result)`や文字列補間で読みやすいテキストが出力され、デバッガーも同じテキストを表示します（`[DebuggerDisplay]`）。
+
+```csharp
+Debug.Log(Result<int, string>.Success(42));                // Success(42)
+Debug.Log(Result<int, string>.Failure("not enough gold")); // Failure(not enough gold)
+Debug.Log(default(Result<int, string>));                   // Failure(null)
+Debug.Log(Maybe<int>.From(42));                            // Some(42)
+Debug.Log(Maybe<int>.None);                                // None
+Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
+```
+
+`default(Result<T, E>)`は失敗なので、参照型のエラーでは`Failure(null)`と出力されます。数値などの`IFormattable`な値はインバリアントカルチャで出力され（どのマシンでも`Success(1.5)`）、文字列は引用符なしで出力されます。
+
+`Deconstruct`はResultを`(isSuccess, value, error)`に、Maybeを`(hasValue, value)`に分解します。存在しない側は`default`で、例外はスローされません。ほかのAPIと同じく各型の名前空間にある拡張メソッドです。プロジェクトがこれらの型に`Deconstruct`をすでに宣言している場合、コンパイラは先に見つけたほうを呼びます。呼び出し位置から外側へ検索し、各段階ではそのブロックの`using`より先にその名前空間の型を見ます。そのため、プロジェクトのメソッドが呼び出し側と同じ名前空間に宣言されていれば、そのメソッドが呼ばれます。外側の名前空間に宣言されていても、NOPEの名前空間をファイルの先頭でインポートしていれば同じです。`namespace`ブロックの中に置いたNOPEの名前空間の`using`は、外側の名前空間やファイルレベルの`using`より先に検索されるため、その場合はNOPEのメソッドが呼ばれます。同じ段階にある2つの`using`は呼び出しをあいまいにします（CS0121）。位置パターンを使えば、デリゲートなしでResultを処理できます（C# 9、Unity 2022.3以降）:
+
+```csharp
+using NOPE.Runtime.Core.Maybe;   // Maybe<T>のDeconstruct
+using NOPE.Runtime.Core.Result;  // Result<T, E>のDeconstruct
+
+var (ok, value, error) = LoadConfig();
+
+switch (LoadConfig())
+{
+    case (true, var config, _): Apply(config); break;
+    case (false, _, var reason): Report(reason); break;
+}
+
+if (FindPlayer() is (true, var player)) Follow(player);
+```
 
 ---
 

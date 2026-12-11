@@ -68,6 +68,12 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("equal", () => Keep(Err != ErrAgain))
                     .Zero("different", () => Keep(Ok != Err))
                     .Zero("Result<Unit, E>, equal", () => Keep(UnitOk != UnitOkAgain)),
+                Member("ResultExtensions.Deconstruct(Result<T, E>, out bool, out T, out E)")
+                    .Zero("success", () => { var (isSuccess, value, _) = Ok; Keep(isSuccess); Keep(value); })
+                    .Zero("failure", () => { var (isSuccess, _, error) = Err; Keep(isSuccess); Keep(error); }),
+                Member("Result<T, E>.ToString()")
+                    .Bytes(72, "success", () => Keep(Ok.ToString())).Note(PrintedBoxedText)
+                    .Bytes(48, "failure", () => Keep(Err.ToString())).Note(PrintedText),
                 Member("Unit.Value")
                     .Zero("read", () => Keep(Unit.Value)),
                 Member("Unit.Equals(object)")
@@ -79,7 +85,9 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Unit.op_Equality(Unit, Unit)")
                     .Zero("two Units", () => Keep(Unit.Value == OtherUnit)),
                 Member("Unit.op_Inequality(Unit, Unit)")
-                    .Zero("two Units", () => Keep(Unit.Value != OtherUnit)));
+                    .Zero("two Units", () => Keep(Unit.Value != OtherUnit)),
+                Member("Unit.ToString()")
+                    .Zero("a Unit", () => Keep(Unit.Value.ToString())));
         }
 
         [Test]

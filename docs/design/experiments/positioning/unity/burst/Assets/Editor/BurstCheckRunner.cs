@@ -34,8 +34,10 @@ namespace PositioningBench
             Check(sb, "1. `Result<int, GameError>` constructed, branched on and read (`Value`, `Error`)", BurstCandidates.StructOnly, 41, 41);
             Check(sb, "2. `TryGetValue(out value)`", BurstCandidates.TryGetValue, 41, 41);
             Check(sb, "3. Prototype `MapF<..., TFunc>(TFunc)` with a struct functor", BurstCandidates.StructFunctorMap, 41, 42);
-            Check(sb, "4. NOPE 1.4.1 `Map(Func<T, TNew>)` with a non-capturing lambda", DelegateCandidate.DelegateMap, 41, 42);
-            Check(sb, "5. `GetValueOrDefault(defaultValue)` and `GetValueOrDefault()` (#91), on a success and on a failure", BurstCandidates.ValueOrDefault, 41, 41);
+            Check(sb, "4. NOPE's `Map(Func<T, TNew>)` with a non-capturing lambda", DelegateCandidate.DelegateMap, 41, 42);
+            Check(sb, "5. `Deconstruct` of `Result` (#90): `var (isSuccess, value, error) = r` and `r is (true, var v, _)`", BurstCandidates.DeconstructResult, 41, 41);
+            Check(sb, "6. `Deconstruct` of `Maybe` (#90): `m is (true, var v)` on `Maybe<int>.From(x)`", BurstCandidates.DeconstructMaybe, 41, 41);
+            Check(sb, "7. `GetValueOrDefault(defaultValue)` and `GetValueOrDefault()` (#91), on a success and on a failure", BurstCandidates.ValueOrDefault, 41, 41);
             File.WriteAllText(outPath, sb.ToString());
             Debug.Log(sb.ToString());
             EditorApplication.Exit(0);

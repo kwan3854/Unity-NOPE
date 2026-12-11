@@ -91,6 +91,12 @@ namespace NOPE.Tests.Suite.Allocation
         protected const string NotAwaited =
             "in Unity an Awaitable that is never awaited does not return to the pool, and this path does not await every input (#60): the next input is a new object";
 
+        /// <summary>What ToString() of a Result or a Maybe allocates (#90).</summary>
+        protected const string PrintedText = "the text it returns";
+
+        /// <summary>What ToString() of a Result or a Maybe allocates with a value-type payload (#90).</summary>
+        protected const string PrintedBoxedText = "the text it returns, and the box of the value-type payload";
+
         // The inputs exist before a case runs: what a case allocates, the call under test allocated.
         protected static readonly Result<int, string> Ok = Result<int, string>.Success(1);
         protected static readonly Result<int, string> OkAgain = Result<int, string>.Success(1);
