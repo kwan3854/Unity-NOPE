@@ -885,7 +885,7 @@ class PlayerRun:
         self.pcfg = H.built_catalogue(self.cfg, {d for v in PLAYER_DEFINES.values() for d in v.split(";")})
         build = lambda role: {"config": "il2cpp-release", "variant": CFG["variants"][role], "result": "Succeeded",
                               "variant_defines": PLAYER_DEFINES[role], "target": "StandaloneLinux64",
-                              "regression_assemblies": [CFG["variants"][role]]}
+                              "unity_version": "6000.0.85f2", "regression_assemblies": [CFG["variants"][role]]}
         self.env = {
             "schema": 1, "suite": "head-to-head", "kind": H.PLAYER_KIND, "config": "il2cpp-release", "passes": passes,
             "quick": False, "frame_slice_ops": frames, "event": "workflow_dispatch", "date": "2026-12-11",
@@ -3022,6 +3022,26 @@ class PlayerPublishTests(unittest.TestCase):
             json.dump(mono, fh)
         with self.assertRaisesRegex(H.GateError, "-run1.json: not a run of " + self.SERIES):
             quiet(H.page, argparse.Namespace(check=True), self.data, self.page)
+
+    def test_a_player_run_with_problems_is_listed_as_not_used_and_compare_names_its_problems(self):
+        # PR #215's review: a player run with problems keeps players-run's environment, which has no runtime or target;
+        # its series comes from its builds' facts, so publish lists it and compare names its problems.
+        quick = self.player("12", tweak=lambda run: run.env.update(quick=True))
+        t = read(quick)
+        self.assertTrue(t["problems"])
+        self.assertFalse({"runtime", "target"} & set(t["environment"]))
+        self.assertEqual(H.series(t), self.SERIES)
+        good1, good2 = self.player("11"), self.player("13")
+        self.coreclr()
+        self.publish(good1, good2, [quick])
+        runs = read(os.path.join(self.data, self.SERIES + "-runs.json"))["runs"]
+        self.assertEqual([(r["run_id"], r["role"], bool(r["problems"])) for r in runs],
+                         [("11", H.RUN1, False), ("12", H.UNUSED, True), ("13", H.RUN2, False)])
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), self.data, self.page), 0)
+        for first, second in ((quick, good2), (good1, quick)):
+            with self.subTest(first=os.path.basename(first)):
+                with self.assertRaisesRegex(H.GateError, "with problems"):
+                    H.compare(argparse.Namespace(a=first, b=second, out=None))
 
     def test_publish_refuses_a_player_run_that_is_not_one_experiment_with_run_1(self):
         def stripping(t):
