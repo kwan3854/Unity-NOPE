@@ -36,27 +36,28 @@
 2. [性能对比](#性能对比)
 3. [安装方法](#安装方法)
 4. [示例项目](#示例项目)
-5. [快速对比](#快速对比)
-6. [功能概览](#功能概览)
-7. [Result\<T,E\>使用指南](#resultte使用指南)
+5. [从 CSharpFunctionalExtensions 迁移](#从-csharpfunctionalextensions-迁移)
+6. [快速对比](#快速对比)
+7. [功能概览](#功能概览)
+8. [Result\<T,E\>使用指南](#resultte使用指南)
     - [创建Result](#1-创建result)
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
     - [输出与解构](#5-输出与解构)
-8. [Maybe\<T\>使用指南](#maybet使用指南)
+9. [Maybe\<T\>使用指南](#maybet使用指南)
     - [创建Maybe](#1-创建maybe)
     - [核心Maybe方法](#2-核心maybe方法)
     - [集合辅助方法](#3-集合辅助方法)
     - [LINQ集成](#4-linq集成)
-9. [异步支持](#异步支持)
+10. [异步支持](#异步支持)
     - [NOPE_UNITASK 与 NOPE_AWAITABLE](#nope_unitask-与-nope_awaitable)
     - [同步 ↔ 异步桥接](#同步--异步桥接)
-10. [Unity 适配器: UnityWebRequest 与 JsonUtility](#unity-适配器-unitywebrequest-与-jsonutility)
-11. [分析器](#分析器)
-12. [使用示例](#使用示例)
-13. [API参考](#api参考)
-14. [许可证](#许可证)
+11. [Unity 适配器: UnityWebRequest 与 JsonUtility](#unity-适配器-unitywebrequest-与-jsonutility)
+12. [分析器](#分析器)
+13. [使用示例](#使用示例)
+14. [API参考](#api参考)
+15. [许可证](#许可证)
 
 ---
 
@@ -134,6 +135,12 @@
 3. 在Unity编辑器中，导航并打开位于`Assets/NOPE_Examples/Scene/`的示例场景。
 4. 运行示例场景，体验NOPE库的各种功能。
 5. 学习`Assets/NOPE_Examples/Scripts/`中的示例代码。
+
+## 从 CSharpFunctionalExtensions 迁移
+
+大多数运算符的名称与 CSharpFunctionalExtensions 相同，但仅仅替换名称并不等于完成迁移：在 CSharpFunctionalExtensions 中，`default(Result<T, E>)` 是成功，`Result.Of` 不捕获异常；在 NOPE 中，`default` 是失败，`Result.Of` 会捕获异常。[迁移指南](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md)（英文）列出了 CSharpFunctionalExtensions 3.7.0 的每个方法族在 NOPE 中对应什么，以及代码仍能编译但行为发生变化的每一处。并排运行两个库的测试保证其内容准确。
+
+如需分步迁移，请将本包的 **CSharpFunctionalExtensions interop** 示例（Package Manager → Unity NOPE → *Samples*）导入到已经安装了 CSharpFunctionalExtensions 的项目中：它可以双向转换 Result 和 Maybe。NOPE 本身不依赖 CSharpFunctionalExtensions。
 
 ## 快速对比
 

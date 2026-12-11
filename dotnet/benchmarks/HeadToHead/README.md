@@ -500,7 +500,9 @@ set `CfeVersion` in `Directory.Packages.props`; from `dotnet/`, `dotnet restore 
 `benchmarks/HeadToHead/Host/NOPE.HeadToHead.csproj` and `benchmarks/HeadToHead/Tests/NOPE.HeadToHead.Tests.csproj`
 (updates the lock files); `headtohead.py cfe-pin` (writes the package's
 content hash and its DLLs' SHA-256 into `catalogue.json`, after checking the NuGet cache against the lock file); run the
-self-tests; publish new runs. The page always names the version it measured.
+self-tests; publish new runs. The page always names the version it measured. The migration guide pins CFE on its own
+(`dotnet/migration/Directory.Packages.props`, #87): move it in the same release, and its tests list the families that
+came or went.
 
 ## Files
 
