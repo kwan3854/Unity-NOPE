@@ -1766,7 +1766,7 @@ def publish(args, data_dir=DATA, page_path=PAGE):
     cfg = load_catalogue()
     a, b = require_coreclr(load(args.run1), args.run1), require_coreclr(load(args.run2), args.run2)
     check_publishable(a, b, cfg)
-    record = runs_record(a, b, [load(path) for path in getattr(args, "also", None) or []])
+    record = runs_record(a, b, [require_coreclr(load(path), path) for path in getattr(args, "also", None) or []])
     check_selection(a, b, record)
     os.makedirs(data_dir, exist_ok=True)
     for name, data in (("run1", a), ("run2", b), ("runs", record)):
@@ -2163,10 +2163,19 @@ def read_player_run(run_dir, cfg):
          "the Unity packages the project resolved"),
         ("builds", lambda v: isinstance(v, dict) and set(v) == set(ROLES) and all(isinstance(b, dict) for b in v.values()),
          "the build facts of both roles"),
+        # players-frames rests on it (one build: the same SHA-256 for every DLL), so a record without it is refused
+        # rather than compared as equal (#209 review).
+        ("managed", lambda v: isinstance(v, dict) and set(v) == set(ROLES) and all(
+            isinstance(m, dict) and m and all(is_text(p) and p.endswith(".dll") and is_sha256(s) for p, s in m.items())
+            for m in v.values()),
+         "the SHA-256 of every DLL each player holds, by role (players-run's post-build check)"),
     )
     for key, test, what in checks:
         if key not in env or not test(env[key]):
-            raise GateError("{}: '{}' must be {}, not {!r}".format(path, key, what, env.get(key)))
+            got = env.get(key)
+            if key == "managed" and isinstance(got, dict):
+                got = {role: "{} file(s)".format(len(m)) if isinstance(m, dict) else m for role, m in got.items()}
+            raise GateError("{}: '{}' must be {}, not {!r}".format(path, key, what, got))
     for role in ROLES:
         b = env["builds"][role]
         if b.get("variant") != cfg["variants"][role] or b.get("regression_assemblies") != [cfg["variants"][role]]:
@@ -2366,14 +2375,23 @@ def player_markdown(tables, heading="##"):
                   "Each comparison with CFE on Task above, split as the page splits it: the floors (the hand-written "
                   "twin of NOPE's task type in NOPE's process over the hand-written Task twin in CFE's) times the "
                   "combinators (NOPE over its twin, over CFE over its twin).", ""]
+        # A family with NOPE on more than one task type (phase 2b: UniTask and Awaitable) names it in each bullet.
+        types = {}
+        for x in splits:
+            types.setdefault(x["family"]["id"], set()).add(x["floor_type"])
+
+        def head(x):
+            return "{}{}, {} lambdas".format(x["family"]["id"], ", NOPE on " + x["floor_type"]
+                                             if len(types[x["family"]["id"]]) > 1 else "", x["nope"]["lambdas"])
+
         for x in splits:
             if x["family"].get("withheld"):
-                lines.append("- {}, {} lambdas: {}; not split, as {} is withheld here (below).".format(
-                    x["family"]["id"], x["nope"]["lambdas"], fmt_ratio(x["entry"]), x["family"]["id"]))
+                lines.append("- {}: {}; not split, as {} is withheld here (below).".format(
+                    head(x), fmt_ratio(x["entry"]), x["family"]["id"]))
                 continue
-            lines.append("- {}, {} lambdas: {} = floors {} ({} ns {} twin / {} ns Task twin) × combinators {} "
+            lines.append("- {}: {} = floors {} ({} ns {} twin / {} ns Task twin) × combinators {} "
                          "(NOPE {} its twin / CFE {} its twin); added over its own twin: NOPE {} ns, CFE {} ns.".format(
-                             x["family"]["id"], x["nope"]["lambdas"], fmt_ratio(x["entry"]), fmt_x(x["floors"]),
+                             head(x), fmt_ratio(x["entry"]), fmt_x(x["floors"]),
                              fmt_ns(x["u"]), x["floor_type"], fmt_ns(x["t"]), fmt_x(x["combinators"]), fmt_x(x["nt"] / x["u"]),
                              fmt_x(x["kt"] / x["t"]), fmt_ns(x["nt"] - x["u"]), fmt_ns(x["kt"] - x["t"])))
         lines.append("")
@@ -2428,7 +2446,8 @@ FRAMES_FIRST = "A.suspended"
 def frames_runs(cfg, run_dirs):
     """The two runs of players-frames, fewer operations per frame first: (environment, tables) each. GateError unless
     they are two runs of one build (the same configuration and the same SHA-256 for every DLL of both players, as
-    players-run records them) at two frame sizes, and both are judged."""
+    players-run records them; read_player_run refuses a record without them) at two frame sizes, on one machine with
+    the same passes and mixed-mode settings, and both are judged."""
     if len(run_dirs) != 2:
         raise GateError("players-frames compares two runs of one build")
     runs = sorted(((read_player_run(d, cfg), d) for d in run_dirs), key=lambda x: x[0]["frame_slice_ops"])
@@ -2438,9 +2457,18 @@ def frames_runs(cfg, run_dirs):
     if a["frame_slice_ops"] == b["frame_slice_ops"]:
         raise GateError("both runs ran {} operations per frame: players-frames compares two frame sizes".format(
             a["frame_slice_ops"]))
-    if a.get("managed") != b.get("managed") or a["builds"] != b["builds"]:
+    if a["managed"] != b["managed"] or a["builds"] != b["builds"]:
         raise GateError("the runs are not of one build: their players hold other DLLs (SHA-256) or other build facts. "
                         "players-frames compares one build run at two frame sizes, so that nothing else differs")
+
+    def same(what, x, y):
+        if x != y:
+            raise GateError("the runs differ in {}: {!r} against {!r}. players-frames compares one build run at two "
+                            "frame sizes on one machine, with the same settings, so that nothing else differs".format(
+                                what, x, y))
+
+    same("the machine's CPU", a["machine"]["cpu"], b["machine"]["cpu"])
+    same("passes", a["passes"], b["passes"])
     out = []
     for env, d in runs:
         tables = analyse_player(d, cfg)
@@ -2448,6 +2476,7 @@ def frames_runs(cfg, run_dirs):
             raise GateError("the run in {} is not judged ({} problem(s)): {}".format(
                 d, len(tables["problems"]), tables["problems"][0]))
         out.append((env, tables))
+    same("mixed-mode settings", out[0][1]["environment"]["mixed_settings"], out[1][1]["environment"]["mixed_settings"])
     return out
 
 
@@ -2477,7 +2506,7 @@ def frames_tables(runs):
         families.append({"id": f["id"], "title": f["title"], "withheld": f.get("withheld"), "rows": rows})
     return {
         "schema": 1, "suite": "head-to-head", "kind": "frames", "config": ea["config"],
-        "frame_slice_ops": sizes,
+        "frame_slice_ops": sizes, "cpu": ea["machine"]["cpu"], "passes": ea["passes"],
         "runs": [{"frame_slice_ops": e["frame_slice_ops"], "github": e.get("github") or {}, "commit": e["commit"],
                   "head": e.get("head"), "durations_s": e.get("durations_s")} for e in (ea, eb)],
         "runtime": ta["environment"]["runtime"],
@@ -2497,20 +2526,22 @@ def frames_markdown(t, heading="##"):
     links = list(dict.fromkeys(run_link({"environment": r}) for r in t["runs"]))
 
     def cell(x):
+        # Both marks of a row both wide and split by order, as fmt_stats prints them (n5).
         marks = x.get("marks") or ([x["mark"]] if x["mark"] else [])
         return "{} ±{:.0%}{}".format(fmt_ns(x["median_ns"]), x["spread"],
-                                     "".join(" **{}**".format(m) for m in marks))
+                                     (" " + ", ".join("**{}**".format(m) for m in marks)) if marks else "")
 
     def hand(x):
         return "the floor" if x["over_hand"] is None else fmt_x(x["over_hand"])
 
     lines = ["{} Unity {} {} player ({}): {:,} against {:,} operations per frame".format(
         heading, rt["unity_version"], backend, t["config"], small, large), "",
-             "One build, run at both sizes: the same SHA-256 for every DLL of both players. {}. Each size is one run, "
-             "not reproduced: no ratio here is published, and a family withheld in the players' tables stays withheld "
-             "(this table does not lift it). Times are mixed mode's medians over every pass with their spread; "
-             "\"× hand\" is the row's median over its hand-written twin's in the same process and run.".format(
-                 "; ".join(links)), "",
+             "One build, run at both sizes on one machine ({}), {} pass{} of mixed mode each: the same SHA-256 for every "
+             "DLL of both players. {}. Each size is one run, not reproduced: no ratio here is published, and a family "
+             "withheld in the players' tables stays withheld (this table does not lift it). Times are mixed mode's "
+             "medians over every pass with their spread; \"× hand\" is the row's median over its hand-written twin's in "
+             "the same process and run.".format(t["cpu"], t["passes"], "" if t["passes"] == 1 else "es",
+                                                 "; ".join(links)), "",
              "{}# Calibration".format(heading), "",
              "The harness's xorshift loop, no library code: {} ns per step at {:,} and {} ns at {:,} in the nope "
              "processes; {} and {} ns in the cfe processes.".format(

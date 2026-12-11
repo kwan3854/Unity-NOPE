@@ -247,7 +247,9 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   the fewer operations per frame first: every row's mixed time and spread at each size, the first over the second,
   each over its hand-written twin in the same process and run, and the heap growth at each, `A.suspended` first,
   then the other families and the calibration loop. It refuses two runs that are not of one build (another SHA-256
-  for any DLL of either player, or other build facts), of two configurations, at one size, or a run with problems.
+  for any DLL of either player, or other build facts), of two configurations, at one size, on two CPU models, with
+  other passes or mixed-mode settings, or a run with problems. `players-report` and `players-frames` both refuse a
+  run whose record lacks the SHA-256 of each player's DLLs, which `players-run` writes after its post-build check.
   Each size is one run, not reproduced, and the table lifts no hold. The 1,024 run follows the 4,096 run on the same
   runner, so a drift of the runner between the two is not separated from the frame size.
 - **Not on the page yet.** The page publishes CoreCLR only; the players' tables are in the job summary and the
@@ -278,7 +280,7 @@ artifact `head-to-head-player-<config>-attempt<N>` holds the raw files, `tables-
 the build facts. With `-f frames_compare=true` as well, each player job runs its builds a second time at 1,024
 operations per frame (`run-1024/`, `tables-player-<config>-1024.json` and `.md`, about 10 more minutes) and compares
 the two runs (`players-frames`: `frames-player-<config>.json` and `.md`, also in the job summary); the Mono job runs it
-as the control of the IL2CPP one.
+as the control of the IL2CPP one. The 1,024 run starts only when the 4,096 run's report passed.
 
 ### Publishing
 

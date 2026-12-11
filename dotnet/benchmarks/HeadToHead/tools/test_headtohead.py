@@ -747,6 +747,16 @@ class PageTests(Base):
         data, page = os.path.join(self.tmp, "data"), os.path.join(self.tmp, "head-to-head.md")
         with self.assertRaisesRegex(H.GateError, "the rule picks runs 1 and 3 .*, not runs 1 and 4"):
             quiet(H.publish, argparse.Namespace(run1=paths[1], run2=paths[4], also=[paths[2], paths[3]]), data, page)
+        # --also takes CoreCLR runs' tables only: players-frames' tables are refused as compare's and publish's runs
+        # are, not with a KeyError (#209 review).
+        frames = os.path.join(self.tmp, "frames-player-il2cpp-release.json")
+        with open(frames, "w", encoding="utf-8") as fh:
+            H.dump({"schema": 1, "suite": "head-to-head", "kind": "frames", "config": "il2cpp-release",
+                    "frame_slice_ops": [1024, 4096], "families": []}, fh)
+        with self.assertRaisesRegex(H.GateError, re.escape(frames) + " is not a CoreCLR run's tables"):
+            quiet(H.publish, argparse.Namespace(run1=paths[1], run2=paths[3], also=[paths[2], frames]),
+                  os.path.join(self.tmp, "refused"), page)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "refused")))
         quiet(H.publish, argparse.Namespace(run1=paths[1], run2=paths[3], also=[paths[2], paths[4]]), data, page)
         text = read(page, False)
         self.assertIn("[run 2](https://github.com/o/r/actions/runs/2) (Intel Xeon Platinum 8573C), not used", text)
@@ -883,13 +893,17 @@ class PlayerRun:
             "commit": "a" * 40, "describe": "aaaaaaa x", "head": None, "changes": False, "nope_version": "1.6.0",
             "cfe": {"version": CFG["cfe"]["version"], "content_hash": CFG["cfe"]["content_hash"],
                     "asset": H.PLAYER_CFE_ASSET, "dll_sha256": sha(CFE_DLL), "player_dll_sha256": ["f" * 64]},
-            "unity_packages": {"com.cysharp.unitask": "2.5.11"}, "managed": {},
+            "unity_packages": {"com.cysharp.unitask": "2.5.11"},
             "builds": {role: build(role) for role in H.ROLES}, "refused": None, "durations_s": {},
             "github": {"server_url": "https://github.com", "repository": "o/r", "run_id": "200", "run_attempt": "1"},
         }
         self.assemblies = {role: dict({n: OPTIMIZED for n in P.MEASURED_ASSEMBLIES},
                                       **{"NOPE.Regression." + CFG["variants"][role]: OPTIMIZED},
                                       **({H.CFE_ASSEMBLY: OPTIMIZED} if role == "cfe" else {})) for role in H.ROLES}
+        # As player_manifest records it: {role: {path under the build directory: SHA-256}} (run 48761637547 holds 46
+        # and 48 DLLs in an IL2CPP player's BackUpThisFolder). Each role's files differ, as each build has its define.
+        self.env["managed"] = {role: {"regression_BackUpThisFolder_ButDontShipItWithYourGame/Managed/{}.dll".format(n):
+                                      sha((role + n).encode()) for n in self.assemblies[role]} for role in H.ROLES}
         self.ids = {role: H.expected_ids(self.pcfg, role) for role in H.ROLES}
         self.frames = {}  # (role, mixed file name or "verify"): frame_slice_ops written, when not the run's
 
@@ -1173,6 +1187,11 @@ class PlayerBuildTests(unittest.TestCase):
         self.assertEqual(env["cfe"]["dll_sha256"], sha(CFE_DLL))
         self.assertEqual(env["builds"]["cfe"]["regression_assemblies"], ["H2HCfe"])
         self.assertEqual((env["unity_packages"], env["build_toolchain"]), ({"com.cysharp.unitask": unitask}, {}))
+        # The SHA-256 of every DLL of both players, by role: what players-frames compares (#209 review), and what the
+        # report reads back.
+        self.assertEqual(env["managed"], {role: H.managed_files(d) for role, d in self.dirs(builds).items()})
+        self.assertIn("regression_Data/Managed/UniTask.dll", env["managed"]["cfe"])
+        self.assertEqual(H.read_player_run(out, self.cfg)["managed"], env["managed"])
         args.frames = 0
         with self.assertRaisesRegex(H.GateError, "--frames takes a number of operations per frame"):
             H.players_run(args)
@@ -1276,12 +1295,18 @@ class PlayerReviewTests(unittest.TestCase):
                               if H.row_of(FULL)[c["cfe"]]["backend"] == "task"]
                 floors = [x for x in lines if x.startswith("- A.")]
                 self.assertEqual(len(floors), len(async_task))
-                split = [x for x in floors if x.startswith("- A.completed, static lambdas: ")][0]
+                # A family with NOPE on UniTask and on Awaitable names NOPE's task type in each bullet (#209 review):
+                # one bullet per task type and lambdas, none left unnamed.
+                self.assertFalse([x for x in floors if x.startswith("- A.completed, static lambdas: ")])
+                split = [x for x in floors if x.startswith("- A.completed, NOPE on UniTask, static lambdas: ")]
+                self.assertEqual(len(split), 1)
+                self.assertEqual(len([x for x in floors if x.startswith("- A.completed, NOPE on Awaitable, static "
+                                                                         "lambdas: ")]), 1)
                 # Synthetic times: twins 10 ns, NOPE 20, CFE on Task 60.
-                self.assertEqual(split, "- A.completed, static lambdas: 0.33× (twins Task 1.00×, UniTask 1.00×) = floors "
-                                        "1.00× (10.0 ns UniTask twin / 10.0 ns Task twin) × combinators 0.33× (NOPE 2.00× "
-                                        "its twin / CFE 6.00× its twin); added over its own twin: NOPE 10.0 ns, CFE 50.0 "
-                                        "ns.")
+                self.assertEqual(split[0], "- A.completed, NOPE on UniTask, static lambdas: 0.33× (twins Task 1.00×, "
+                                           "UniTask 1.00×) = floors 1.00× (10.0 ns UniTask twin / 10.0 ns Task twin) × "
+                                           "combinators 0.33× (NOPE 2.00× its twin / CFE 6.00× its twin); added over its "
+                                           "own twin: NOPE 10.0 ns, CFE 50.0 ns.")
 
     def test_il2cpps_suspended_family_is_withheld_whatever_its_statistics(self):
         il2cpp, mono = self.tables(), self.tables(mono=True)
@@ -1431,9 +1456,10 @@ class PlayerReviewTests(unittest.TestCase):
         self.assertEqual((x["floor_type"], x["u"], x["t"]), ("Awaitable", 400.0, 2000.0))
         self.assertAlmostEqual(x["floors"], 0.20)
         self.assertAlmostEqual(x["combinators"], 0.50)
-        self.assertIn("- A.completed, static lambdas: 0.10× (twins Awaitable 1.00×, Task 1.00×) = floors 0.20× (400 ns "
-                      "Awaitable twin / 2000 ns Task twin) × combinators 0.50× (NOPE 1.50× its twin / CFE 3.00× its "
-                      "twin); added over its own twin: NOPE 200 ns, CFE 4000 ns.", H.player_markdown(t).splitlines())
+        self.assertIn("- A.completed, NOPE on Awaitable, static lambdas: 0.10× (twins Awaitable 1.00×, Task 1.00×) = "
+                      "floors 0.20× (400 ns Awaitable twin / 2000 ns Task twin) × combinators 0.50× (NOPE 1.50× its twin "
+                      "/ CFE 3.00× its twin); added over its own twin: NOPE 200 ns, CFE 4000 ns.",
+                      H.player_markdown(t).splitlines())
 
 
 class Phase2bTests(unittest.TestCase):
@@ -1537,6 +1563,10 @@ class Phase2bTests(unittest.TestCase):
                          [r["id"] for f in FULL["families"] for r in f["rows"] if r.get("define") == "H2H_CFE_VALUETASK"])
         self.assertIn("Not built by these players: " + ", ".join(awaitable) + " (they were built without "
                       "H2H_AWAITABLE, before players-setup set it: #86 phase 2b).", H.player_markdown(t).splitlines())
+        # With NOPE on UniTask only, the floors' bullets read as before phase 2b.
+        floors = [x for x in H.player_markdown(t).splitlines() if x.startswith("- A.completed, ")]
+        self.assertTrue(floors)
+        self.assertFalse([x for x in floors if "NOPE on" in x.split(":")[0]], floors)
         # A run of today's players that does not register them is refused, as any row of its catalogue missing.
         run = PlayerRun(os.path.join(self.tmp, "missing"))
         run.ids["nope"] = [i for i in run.ids["nope"] if ".awaitable.nope." not in i]
@@ -1548,9 +1578,37 @@ class Phase2bTests(unittest.TestCase):
         cfg = H.coreclr_catalogue(H.load_catalogue())
         for role in H.ROLES:
             self.assertFalse([i for i in H.expected_ids(cfg, role) if ".awaitable." in i])
-        t = H.analyse(Run(os.path.join(self.tmp, "c")).write(), cfg)
+        run_dir = Run(os.path.join(self.tmp, "c")).write()
+        t = H.analyse(run_dir, cfg)
         self.assertEqual(t["problems"], [])
         self.assertNotIn("A.completed.awaitable.hand", {r["id"] for f in t["families"] for r in f["rows"]})
+        # report and run take catalogue.json through coreclr_catalogue themselves (#209 review, M05 and M06): with all
+        # of catalogue.json, report would refuse every CoreCLR run for the rows on Awaitable it lacks, and run would
+        # hand them to the CoreCLR host's isolated mode.
+        tables = os.path.join(self.tmp, "tables.json")
+        with mock.patch("sys.stdout", new_callable=io.StringIO):
+            self.assertEqual(H.main(["report", run_dir, "--tables", tables]), 0)
+        self.assertEqual(read(tables)["problems"], [])
+        self.assertEqual([r["id"] for f in read(tables)["families"] for r in f["rows"]],
+                         [r["id"] for f in t["families"] for r in f["rows"]])
+        commands = []
+
+        def process(cmd, log, **kwargs):
+            commands.append(cmd)
+            return 0.0
+
+        args = argparse.Namespace(framework="net9.0", out=os.path.join(self.tmp, "run"), passes=1, quick=False,
+                                  no_build=True, skip_isolated=False)
+        with mock.patch.object(H.R, "run_process", process), mock.patch("sys.stdout", new_callable=io.StringIO):
+            self.assertEqual(H.run(args), 0)
+        isolated = {}
+        for c in commands:
+            if c[2] == "isolated":
+                isolated.setdefault(c[c.index("--case") + 1].split("=")[0], []).extend(
+                    c[c.index("--scenarios") + 1].split(","))
+        for role in H.ROLES:
+            self.assertEqual(sorted(isolated[role]), sorted(H.expected_ids(cfg, role)))
+            self.assertFalse([i for i in isolated[role] if ".awaitable." in i])
 
     # ---- n5: a row both wide and split by order
 
@@ -1572,22 +1630,34 @@ class Phase2bTests(unittest.TestCase):
 
     # ---- players-frames
 
+    # A row of the large run both wide and split by the scenario order (n5), as IL2CPP's NOPE on UniTask, capturing was
+    # at 4,096 in run 48761637547.
+    MARKED = "A.suspended.unitask.nope.capturing"
+
     def frames_runs(self, small=1024, large=4096, slower=1.5):
-        """Two synthetic runs of one IL2CPP build: A.suspended's rows `slower` times as slow at `small` operations."""
+        """Two synthetic runs of one IL2CPP build, with the managed record players-run writes (PlayerRun: the same for
+        both, as one build): A.suspended's rows `slower` times as slow at `small` operations, and MARKED's nope row
+        half as slow again in the large run's reversed-order processes (wide and split by order)."""
         a = PlayerRun(os.path.join(self.tmp, "run-{}".format(small)), frames=small)
         b = PlayerRun(os.path.join(self.tmp, "run-{}".format(large)), frames=large)
         a.env["github"] = dict(a.env["github"], run_id="300")
         b.env["github"] = dict(b.env["github"], run_id="300")
-        a.env["managed"] = b.env["managed"] = {"nope/regression_Data/Managed/UniTask.dll": "1" * 64}
         a.write(), b.write()
-        for path in glob.glob(os.path.join(a.dir, "mixed-*.json")):
-            data = read(path)
-            for r in data["rows"]:
-                if r["id"].startswith("A.suspended."):
-                    r["median_ns"] *= slower
-                    r["min_ns"] *= slower
-            with open(path, "w", encoding="utf-8") as fh:
-                json.dump(data, fh)
+
+        def scale(run, keep, by, median_only=False):
+            for path in glob.glob(os.path.join(run.dir, "mixed-*.json")):
+                data = read(path)
+                for r in data["rows"]:
+                    if keep(data, r):
+                        r["median_ns"] *= by
+                        if not median_only:
+                            r["min_ns"] *= by
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(data, fh)
+
+        scale(a, lambda data, r: r["id"].startswith("A.suspended."), slower)
+        scale(b, lambda data, r: r["id"] == self.MARKED and data["role"] == "nope" and data["order"] == "reversed", 1.5,
+              median_only=True)
         return a, b
 
     def test_players_frames_puts_one_build_s_two_runs_side_by_side(self):
@@ -1610,14 +1680,23 @@ class Phase2bTests(unittest.TestCase):
         lines = text.splitlines()
         self.assertEqual(lines[0], "## Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player "
                                    "(il2cpp-release): 1,024 against 4,096 operations per frame")
-        self.assertIn("One build, run at both sizes: the same SHA-256 for every DLL of both players. "
-                      "[run 300](https://github.com/o/r/actions/runs/300).", text)
+        self.assertIn("One build, run at both sizes on one machine (AMD EPYC 7763), 1 pass of mixed mode each: the same "
+                      "SHA-256 for every DLL of both players. [run 300](https://github.com/o/r/actions/runs/300).", text)
         self.assertIn("this table does not lift it", text)
         self.assertIn(H.HELD_FAMILIES[("IL2CPP", "A.suspended")], lines)
         self.assertIn("| hand-written async UniTask | nope | 15.0 ±3% | 10.0 ±3% | 1.50× | the floor | the floor | "
                       "0 B / 0 B |", lines)
         self.assertIn("| NOPE on Awaitable, static lambdas | nope | 30.0 ±3% | 20.0 ±3% | 1.50× | 2.00× | 2.00× | "
                       "~4 B/op / ~4 B/op |", lines)
+        # A row both wide and split by order keeps both marks, as the players' tables print them (n5; #209 review).
+        marked = rows[(self.MARKED, "nope")]["frames"]
+        self.assertEqual((marked["1024"]["marks"], marked["4096"]["mark"], marked["4096"]["marks"]),
+                         (None, "wide", ["wide", "orders"]))
+        label = H.row_of(FULL)[self.MARKED]["label"]
+        line = next(x for x in lines if x.startswith("| {} | nope | ".format(label)))
+        cells = line.split(" | ")
+        self.assertRegex(cells[2], r"^\S+ ±\d+%$")
+        self.assertRegex(cells[3], r"^\S+ ±\d+% \*\*wide\*\*, \*\*orders\*\*$")
         self.assertLess(lines.index("### A.suspended: " + t["families"][0]["title"]),
                         lines.index("### P.enum.mixed: " + next(f["title"] for f in t["families"]
                                                                if f["id"] == "P.enum.mixed")))
@@ -1625,12 +1704,22 @@ class Phase2bTests(unittest.TestCase):
     def test_players_frames_writes_its_tables_and_markdown(self):
         a, b = self.frames_runs()
         tables, md, summary = (os.path.join(self.tmp, x) for x in ("out/frames.json", "frames.md", "summary.md"))
-        with mock.patch("sys.stdout", new_callable=io.StringIO), mock.patch.object(H, "load_catalogue", return_value=a.cfg):
+        # The job summary already holds players-report's tables (the workflow's step before): players-frames appends to
+        # it (#209 review, M24 and M29). Its own markdown file is written anew.
+        earlier = "## players-report's tables\n\n| a | b |\n"
+        for path, text in ((summary, earlier), (md, "stale\n")):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out, \
+                mock.patch.object(H, "load_catalogue", return_value=a.cfg):
             self.assertEqual(H.main(["players-frames", a.dir, b.dir, "--tables", tables, "--markdown", md,
                                      "--summary", summary]), 0)
         self.assertEqual(read(tables)["kind"], "frames")
-        with open(md, encoding="utf-8") as fh:
-            self.assertIn("1,024 against 4,096 operations per frame", fh.read())
+        text = H.frames_markdown(read(tables))
+        self.assertIn("1,024 against 4,096 operations per frame", text)
+        self.assertEqual(out.getvalue(), text + "\n")
+        self.assertEqual(read(md, as_json=False), text + "\n")
+        self.assertEqual(read(summary, as_json=False), earlier + text + "\n")
 
     def test_players_frames_compares_one_build_at_two_sizes_only(self):
         a, b = self.frames_runs()
@@ -1639,11 +1728,14 @@ class Phase2bTests(unittest.TestCase):
             H.frames_runs(cfg, [a.dir])
         with self.assertRaisesRegex(H.GateError, "both runs ran 1024 operations per frame"):
             H.frames_runs(cfg, [a.dir, a.dir])
+        self.assertEqual(len(H.frames_runs(cfg, [a.dir, b.dir])), 2)
+        # One DLL of one player differs: another build.
         other = PlayerRun(os.path.join(self.tmp, "other"))
-        other.env["managed"] = {"nope/regression_Data/Managed/UniTask.dll": "2" * 64}
+        dll = next(iter(other.env["managed"]["cfe"]))
+        other.env["managed"]["cfe"][dll] = "2" * 64
         with self.assertRaisesRegex(H.GateError, "the runs are not of one build"):
             H.frames_runs(cfg, [a.dir, other.write()])
-        other.env["managed"] = b.env["managed"]
+        other.env["managed"] = copy.deepcopy(b.env["managed"])
         other.env["builds"]["nope"]["build_seconds"] = "12"
         with self.assertRaisesRegex(H.GateError, "the runs are not of one build"):
             H.frames_runs(cfg, [a.dir, other.write()])
@@ -1654,6 +1746,71 @@ class Phase2bTests(unittest.TestCase):
         b.env["quick"] = True
         with self.assertRaisesRegex(H.GateError, "is not judged .*--quick settings"):
             H.frames_runs(cfg, [a.dir, b.write()])
+
+    def test_players_frames_refuses_runs_without_the_managed_record(self):
+        # #209 review: a record missing in both runs, or empty in both, compared as equal and players-frames said "the
+        # same SHA-256 for every DLL" having compared none. read_player_run refuses such a record, in either run, and
+        # so does players-report; the one players-run writes is read back (test_players_run_runs_the_documented_plan).
+        a, b = self.frames_runs()
+        cfg = a.cfg
+        good = copy.deepcopy(a.env["managed"])
+        dll = next(iter(good["nope"]))
+        for name, managed in (("missing", None), ("empty", {}), ("one role", {"nope": good["nope"]}),
+                              ("a role empty", dict(good, cfe={})), ("flat", good["nope"]),
+                              ("not a SHA-256", dict(good, nope=dict(good["nope"], **{dll: "1" * 63}))),
+                              ("not a DLL", dict(good, nope={dll[:-4]: good["nope"][dll]}))):
+            for broken in ("both", "small", "large"):
+                with self.subTest(name=name, broken=broken):
+                    for run in (a, b):
+                        run.env.pop("managed", None)
+                        if broken in ("both", "small" if run is a else "large"):
+                            if managed is not None:
+                                run.env["managed"] = copy.deepcopy(managed)
+                        else:
+                            run.env["managed"] = copy.deepcopy(good)
+                        run.write()
+                    with self.assertRaisesRegex(H.GateError, "'managed' must be the SHA-256 of every DLL each player "
+                                                             "holds, by role"):
+                        H.frames_runs(cfg, [a.dir, b.dir])
+                    if broken == "both":
+                        with self.assertRaisesRegex(H.GateError, "'managed' must be"):
+                            H.analyse_player(a.dir, cfg)
+        # And the other way: the record players-run writes, the same in both runs, is compared and accepted.
+        a, b = self.frames_runs()
+        self.assertEqual([e["managed"] for e, _ in H.frames_runs(cfg, [a.dir, b.dir])], [good, good])
+
+    def test_the_workflow_runs_1024_only_after_the_4096_run_was_judged(self):
+        # #209 review, nit: players-frames refuses a 4,096 run that players-report did not judge, so the 1,024 run
+        # (some ten minutes) waits for the report, not only for the players.
+        with open(os.path.join(H.REPO, ".github", "workflows", "benchmark-head-to-head.yml"), encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+        run1024 = lines.index("        id: run1024")
+        # The players' report step, the last of that name before the 1,024 run (the CoreCLR job has its own).
+        report = max(k for k, x in enumerate(lines[:run1024]) if x == "      - name: Report and job summary")
+        self.assertEqual(lines[report + 1], "        id: report")
+        self.assertIn("players-report artifacts/head-to-head/run", " ".join(lines[report:run1024]))
+        self.assertEqual(lines[run1024 + 1], "        if: ${{ !cancelled() && inputs.frames_compare && steps.run.outcome "
+                                             "== 'success' && steps.report.outcome == 'success' }}")
+
+    def test_players_frames_compares_runs_on_one_machine_with_the_same_settings(self):
+        # #209 review, non-blocking: the runs of the workflow's frames_compare share a runner, passes and settings; a
+        # manual run must too.
+        for what, change in (("the machine's CPU", lambda run: run.env["machine"].update(cpu="AMD EPYC 9V74")),
+                             ("passes", lambda run: run.env.update(passes=2)),
+                             ("mixed-mode settings", None)):
+            with self.subTest(what=what):
+                a, b = self.frames_runs()
+                if change:
+                    change(b)
+                    b.write()
+                else:
+                    for path in glob.glob(os.path.join(b.dir, "mixed-*.json")):
+                        data = read(path)
+                        data["warmup_ms"] = 500
+                        with open(path, "w", encoding="utf-8") as fh:
+                            json.dump(data, fh)
+                with self.assertRaisesRegex(H.GateError, "the runs differ in " + re.escape(what)):
+                    H.frames_runs(a.cfg, [a.dir, b.dir])
 
 
 if __name__ == "__main__":
