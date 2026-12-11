@@ -54,9 +54,11 @@ UniTask<Result<int, string>> LoadLevelAsync(string path) =>
 Each conversion copies the state and the value or the error. Two things to know:
 
 - **A NOPE failure without an error has no CSharpFunctionalExtensions equivalent.** CSharpFunctionalExtensions refuses a
-  failure whose error is `null`, or an empty string for a `string` error. NOPE allows both, and `default(Result<T, E>)`
-  is such a failure. `ToCfe()`, `ToCfeResult()` and `ToCfeUnitResult()` throw `ArgumentNullException` for it, as
-  CSharpFunctionalExtensions' own `Failure` factories do.
+  failure whose error is `null`, or an empty string for a `string` error. NOPE allows both. `ToCfe()`, `ToCfeResult()`
+  and `ToCfeUnitResult()` throw `ArgumentNullException` for such a failure, as CSharpFunctionalExtensions' own `Failure`
+  factories do. `default(Result<T, E>)` is one when `E` is a reference type, such as `string`, or a `Nullable<>`. For
+  a value-type `E` (an enum, a struct), `default(Result<T, E>)` is a failure holding `default(E)`, and it converts to
+  a CSharpFunctionalExtensions failure holding `default(E)` without an exception.
 - **`Task` to `UniTask` resumes on the `SynchronizationContext` of the caller** (in Unity, the main thread when the
   call is made there), whatever thread completed the task; called on a thread without one, it resumes on the thread
   that completed the task. The guide's table of behaviour differences has the row on threads. The conversion awaits the

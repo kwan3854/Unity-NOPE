@@ -110,9 +110,34 @@ namespace NOPE.Migration.Tests
         }
 
         [Test]
-        public void DefaultNopeResult_ThrowsWhenConvertedToCfe()
+        public void DefaultNopeResult_WithAReferenceOrNullableError_ThrowsWhenConvertedToCfe()
         {
+            // default(Result<T, E>) is a failure holding default(E): null for these error types.
             Assert.Throws<ArgumentNullException>(() => default(Nope.Result.Result<int, string>).ToCfe());
+            Assert.Throws<ArgumentNullException>(() => default(Nope.Result.Result<int, string>).ToCfeResult());
+            Assert.Throws<ArgumentNullException>(() => default(Nope.Result.Result<Nope.Unit, string>).ToCfeResult());
+            Assert.Throws<ArgumentNullException>(() => default(Nope.Result.Result<Nope.Unit, string>).ToCfeUnitResult());
+            Assert.Throws<ArgumentNullException>(() => default(Nope.Result.Result<int, Code?>).ToCfe());
+            Assert.Throws<ArgumentNullException>(() => default(Nope.Result.Result<Nope.Unit, Code?>).ToCfeUnitResult());
+        }
+
+        [Test]
+        public void DefaultNopeResult_WithAValueTypeError_ConvertsToACfeFailureHoldingDefaultE()
+        {
+            // default(E) of an enum or a struct is not null, so CFE accepts it as an error.
+            var result = default(Nope.Result.Result<int, Code>).ToCfe();
+            Assert.That(result.IsFailure, Is.True);
+            Assert.That(result.Error, Is.EqualTo(Code.None));
+            Assert.That(result, Is.EqualTo(Cfe.Result.Failure<int, Code>(Code.None)));
+
+            var unit = default(Nope.Result.Result<Nope.Unit, Code>).ToCfeUnitResult();
+            Assert.That(unit.IsFailure, Is.True);
+            Assert.That(unit.Error, Is.EqualTo(Code.None));
+            Assert.That(unit, Is.EqualTo(Cfe.UnitResult.Failure(Code.None)));
+
+            var fault = default(Nope.Result.Result<int, Fault>).ToCfe();
+            Assert.That(fault.IsFailure, Is.True);
+            Assert.That(fault.Error, Is.EqualTo(default(Fault)));
         }
 
         [Test]
@@ -173,6 +198,13 @@ namespace NOPE.Migration.Tests
         {
             None,
             NotFound,
+        }
+
+        private readonly struct Fault
+        {
+            public Fault(int id) => Id = id;
+
+            public int Id { get; }
         }
     }
 }

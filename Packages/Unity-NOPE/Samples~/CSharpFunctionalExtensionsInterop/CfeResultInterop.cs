@@ -9,8 +9,10 @@
 //
 // Both directions copy the state and the value or the error; nothing else is converted, and nothing is allocated.
 // One case has no CSharpFunctionalExtensions equivalent: a NOPE failure whose error is null, or an empty string for a
-// string error. default(Result<T, E>) is such a failure. CSharpFunctionalExtensions refuses it (its Failure factories
-// throw ArgumentNullException), so ToCfe(), ToCfeResult() and ToCfeUnitResult() throw for it too.
+// string error. CSharpFunctionalExtensions refuses it (its Failure factories throw ArgumentNullException), so ToCfe(),
+// ToCfeResult() and ToCfeUnitResult() throw for it too. default(Result<T, E>) is such a failure when E is a reference
+// type or a Nullable<>. For a value-type E (an enum, a struct) it is a failure holding default(E), which converts to a
+// CSharpFunctionalExtensions failure holding default(E), without an exception.
 using NOPE.Runtime.Core;
 using Cfe = CSharpFunctionalExtensions;
 using Nope = NOPE.Runtime.Core.Result;
@@ -58,7 +60,9 @@ namespace NOPE.Samples.CSharpFunctionalExtensionsInterop
         /// <summary>
         /// NOPE's <c>Result&lt;T, E&gt;</c> as CSharpFunctionalExtensions' <c>Result&lt;T, E&gt;</c>. Throws
         /// <see cref="System.ArgumentNullException"/> for a failure whose error is null or an empty string, which
-        /// CSharpFunctionalExtensions cannot represent (<c>default(Result&lt;T, E&gt;)</c> is one).
+        /// CSharpFunctionalExtensions cannot represent: <c>default(Result&lt;T, E&gt;)</c> is one when <c>E</c> is a
+        /// reference type or a <c>Nullable&lt;&gt;</c>. For a value-type <c>E</c>, <c>default</c> converts to a
+        /// failure holding <c>default(E)</c>.
         /// </summary>
         public static Cfe.Result<T, E> ToCfe<T, E>(this Nope.Result<T, E> result)
         {
@@ -93,7 +97,9 @@ namespace NOPE.Samples.CSharpFunctionalExtensionsInterop
 
         /// <summary>
         /// NOPE's <c>Result&lt;Unit, E&gt;</c> as CSharpFunctionalExtensions' <c>UnitResult&lt;E&gt;</c>. Throws
-        /// <see cref="System.ArgumentNullException"/> for a failure whose error is null or an empty string.
+        /// <see cref="System.ArgumentNullException"/> for a failure whose error is null or an empty string:
+        /// <c>default(Result&lt;Unit, E&gt;)</c> is one when <c>E</c> is a reference type or a <c>Nullable&lt;&gt;</c>.
+        /// For a value-type <c>E</c>, <c>default</c> converts to a failure holding <c>default(E)</c>.
         /// </summary>
         public static Cfe.UnitResult<E> ToCfeUnitResult<E>(this Nope.Result<Unit, E> result)
         {
