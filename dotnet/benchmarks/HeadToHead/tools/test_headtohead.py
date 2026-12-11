@@ -3546,6 +3546,17 @@ class WorkstationPublishTests(unittest.TestCase):
                          "workstation runs 20261212T010000Z and 20261212T022000Z do not both say when they ran (run 1's "
                          "end, run 2's start)")
         self.assertIsNone(H.pick_pair([dict(r1, finished=None), r2], True))
+        # The rule's run 2 is of run 1's CPU model: a run of another, however it fits otherwise, is passed over.
+        other_cpu = H.run_record(read(self.run_at("02:20", cpu="Apple M4 Max")), H.UNUSED)
+        r3 = H.run_record(read(later), H.UNUSED)
+        self.assertEqual([r["run_id"] for r in H.pick_pair([r1, other_cpu, r3], True)],
+                         ["20261212T010000Z", "20261212T034000Z"])
+        # Tables that lost their start, but not as analyse_player wrote them (it lists that as a problem): refused all
+        # the same, before anything reads the missing time.
+        broken = read(first)
+        del broken["environment"]["started"]
+        with self.assertRaisesRegex(H.GateError, "a workstation run without the time it started is not published"):
+            H.check_publishable(broken, read(again), CFG)
 
     def test_a_workstation_run_measures_a_clean_tree_on_a_quiet_machine_and_says_when(self):
         self.assertEqual(read(self.run_at("01:00", changes=True))["problems"],
