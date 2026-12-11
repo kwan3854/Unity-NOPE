@@ -413,7 +413,7 @@ Assert.AreEqual("Attempted to divide by zero. Added info", r3.Error);
 - **TapError**, **Check**, **EnsureWith**, **GetValueOrDefault** (1.7.0): `TapError`는 실패일 때 부수 효과를 실행합니다(`Tap`의 반대). `Check`는 `Result`를 반환하는 단계를 실행하고 원래 값을 유지하며, 그 단계가 실패하면 그 오류로 실패합니다. `EnsureWith`는 오류를 값으로부터 만드는 `Ensure`이며, 조건자가 실패할 때만 만듭니다(`Ensure`의 오버로드가 아닌 별도 이름이라 오류 타입이 델리게이트여도 모호하지 않습니다). `GetValueOrDefault`는 값을, 실패면 넘긴 기본값을 반환합니다.
   ```csharp
   var failed = Result<int, string>.Failure("not found");
-  failed.TapError(e => Debug.LogWarning(e));            // "not found"를 기록하고 `failed`를 반환
+  var logged = failed.TapError(e => Debug.LogWarning(e)); // "not found"를 기록하고 `failed`를 반환
 
   var id = Result<int, string>.Success(7);
   var checkedId = id.Check(x => Save(x));               // Save는 Result<Unit, string>을 반환; 7을 유지하거나 그 오류로 실패

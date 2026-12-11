@@ -413,7 +413,7 @@ Assert.AreEqual("尝试除以零。附加信息", r3.Error);
 - **TapError**、**Check**、**EnsureWith**、**GetValueOrDefault**（1.7.0）：`TapError`在失败时执行副作用（`Tap`的镜像）。`Check`执行一个返回`Result`的步骤并保留原来的值，该步骤失败时以它的错误失败。`EnsureWith`是由值构造错误的`Ensure`，只在条件不满足时构造（它是单独的名字而不是`Ensure`的重载，所以错误类型本身是委托时也不会产生歧义）。`GetValueOrDefault`返回值，失败时返回传入的默认值。
   ```csharp
   var failed = Result<int, string>.Failure("not found");
-  failed.TapError(e => Debug.LogWarning(e));            // 记录"not found"，返回`failed`
+  var logged = failed.TapError(e => Debug.LogWarning(e)); // 记录"not found"，返回`failed`
 
   var id = Result<int, string>.Success(7);
   var checkedId = id.Check(x => Save(x));               // Save返回Result<Unit, string>；保留7，或以它的错误失败

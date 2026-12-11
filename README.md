@@ -415,7 +415,7 @@ Assert.AreEqual("Attempted to divide by zero. Added info", r3.Error);
 - **TapError**, **Check**, **EnsureWith**, **GetValueOrDefault** (1.7.0): `TapError` runs a side effect on a failure, the mirror of `Tap`. `Check` runs a `Result`-returning step and keeps the original value, or fails with the step's error. `EnsureWith` is `Ensure` whose error is built from the value, only when the predicate fails (an error type that is itself a delegate stays unambiguous: it is a separate name, not an `Ensure` overload). `GetValueOrDefault` returns the value, or the default you pass.
   ```csharp
   var failed = Result<int, string>.Failure("not found");
-  failed.TapError(e => Debug.LogWarning(e));            // logs "not found", returns `failed`
+  var logged = failed.TapError(e => Debug.LogWarning(e)); // logs "not found", returns `failed`
 
   var id = Result<int, string>.Success(7);
   var checkedId = id.Check(x => Save(x));               // Save returns Result<Unit, string>; keeps 7 or fails with its error

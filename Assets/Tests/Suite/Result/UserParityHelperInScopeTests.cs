@@ -5,9 +5,11 @@ using NUnit.Framework;
 // A compile test (#91): the parity operators TapError, Check, EnsureWith and GetValueOrDefault are new extension methods
 // in the 1.x namespace NOPE.Runtime.Core.Result. User code that wrote its own helpers with those names in its own
 // namespace, and imports NOPE.Runtime.Core.Result at the top of the file, keeps calling its own helpers after the
-// upgrade: the compiler looks in the caller's namespace before the using directives of the file, so there is no CS0121
-// and no silent rebinding. Each helper returns a string, so the file only compiles if the call binds to it. (A helper in
-// a namespace the file imports next to NOPE.Runtime.Core.Result is CS0121 after the upgrade, which the CHANGELOG says.)
+// upgrade: the compiler looks in the caller's namespace before the using directives of the file. Each helper returns a
+// string, so the file only compiles if the call binds to it. The other layouts (CS0121 for a helper imported next to
+// NOPE.Runtime.Core.Result; NOPE's method, without a diagnostic, for NOPE's using inside the caller's namespace block or
+// a helper that needs an optional parameter's default) are pinned by dotnet/tests/NOPE.Analyzers.Tests/
+// ParityOperatorBindingTests with the compilers of Unity, and listed in behavior-contract.md, section 10.
 namespace NOPE.Tests.Suite.Results.UserCode
 {
     internal static class UserResultHelpers

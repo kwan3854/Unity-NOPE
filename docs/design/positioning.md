@@ -585,6 +585,12 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   `System.Configuration`. At **High** only used code remains and the two are close, CFE being 9.5 % smaller
   by exact section size (**+249,127 B** against **+275,213 B**; +182,880 B against +211,960 B of code).
   Starting budgets in #81, #83, #90 and #91 must be re-measured on `develop` before a CI gate enforces them.
+  1.7.0 so far at Minimal, with the UniTask backend (`unity/sizes.sh`, the scenario minus `base`, Unity 6000.0.85f2),
+  against v1.6.0's NOPE footprint of 2,000,229 B: #98, #99, #100 and #82 together +24,832 B (+1.24 %, measured by #82
+  on `c37d38f`), #101 0 B (the same runtime), #90 +10,112 B and #91 +62,248 B (each against develop just before it,
+  2,024,525 B for #91, so 3.07 %). That is +97,192 B, about 4.9 % against the 10 % budget of section 7.3, rule 5.
+  Not measured: #102, and #82's last commit `8f06454`; develop `7c0e3d8`, which has both, gave 536 B less than
+  `c37d38f` in #90's session. Unity 7 was not measured for #90 and #91.
   **Verdict: a real advantage at the default setting, none for projects that strip aggressively.**
 - **Measurement resolution.** On arm64 macOS, `GameAssembly.dylib` file and segment sizes move in 16 kB
   pages, so a trivial harness edit can shift a file-size delta by 16,384 B (5.5 % of NOPE's High-stripping
@@ -830,12 +836,19 @@ instantiates with value types becomes separate native code on IL2CPP.
 | State-passing overloads (CFE: `TContext`) on tier A | Section 4.4; CFE has them for six families, NOPE can have them for all of tier A | sync + async source |
 
 Status (1.7.0, #91): `TapError` and `Check` are in with every shape, `EnsureWith` with the synchronous and the
-async-source shape, and `GetValueOrDefault` on `Result` with the synchronous one; `TapError(Action)` without the error
-is not (the recipe is `TapError(_ => …)`). The four `Maybe` helpers failed the admission test of section 7.3, rule 4
-(b): `TapNoValue` is `ExecuteNoValue` under another name, `Flatten` is `Bind(m => m)`, and `ToList` and `AsNullable`
-are one `Match` or `Map` each (section 9.1 has the recipes). An error factory for `ToResult` belongs with the
-state-passing overloads (#81), which also decide its name; `SuccessIf` and `FailureIf` get none, as in CFE 3.7.0.
-`ToString` and `Deconstruct` came with #90, in the same release.
+async-source shape, and `GetValueOrDefault` on `Result` with the synchronous one; `TapError(Action)` without the
+error is not (the recipe is `TapError(_ => …)`). The four `Maybe` helpers failed the admission test of section 7.3,
+rule 4 (b): `TapNoValue` is `ExecuteNoValue` under another name, `Flatten` is `Bind(m => m)`, `ToList` is one
+`Match`, and `AsNullable` is one conditional expression (section 9.1 has the recipes). An error factory for
+`ToResult` belongs with the state-passing overloads (#81), which also decide its name; `SuccessIf` and `FailureIf`
+get none, as in CFE 3.7.0. `ToString` and `Deconstruct` came with #90, in the same release. A user's own `TapError`,
+`Check`, `EnsureWith` or `GetValueOrDefault` on `Result` is still called where the compiler finds it first (the
+caller's namespace, the global namespace, or a namespace imported inside the caller's `namespace` block, with NOPE's
+`using` at the top of the file), is CS0121 when it has NOPE's parameters and is imported at the same level as
+`NOPE.Runtime.Core.Result`, and loses to NOPE's without a diagnostic in two layouts: NOPE's `using` inside the
+caller's `namespace` block with the helper further out, and a helper at the same level that fits the call only
+through an optional parameter's default or a `params` array (`behavior-contract.md` section 10, pinned by
+`ParityOperatorBindingTests` with the compilers of Unity).
 
 ### 7.2 Skip deliberately
 
@@ -867,6 +880,16 @@ state-passing overloads (#81), which also decide its name; `SuccessIf` and `Fail
    written as a composition of at most two existing operators, (c) comes with an allocation test and
    (d) reports its IL2CPP size delta from the size job (section 8.1). An operator that fails (b) goes into
    the documentation as a recipe.
+   Each of #91's four operators is one or two existing operators (`DerivedOperationLawTests` checks `Check`,
+   `EnsureWith` and `GetValueOrDefault` against their compositions), and each passed (b) for a reason of its own.
+   `TapError` is tier A by rule 2, the mirror of `Tap`, and a tier-A operator exists in every shape; `MapError(e => {
+   action(e); return e; })` would need a block lambda per call site. `Check` is tier A as well, and its composition
+   `Bind(x => step(x).Map(_ => x))` captures the value, so it allocates a closure on every success. `EnsureWith` is
+   where a search-and-replace migration of CFE's `Ensure(predicate, errorFactory)` lands, which rule 7 does not allow
+   under the name `Ensure`; written as `Bind`, the error factory is buried in a conditional at every call site.
+   `GetValueOrDefault` is CFE's name on `Result` and already NOPE's on `Maybe`, and its composition `Match(x => x, _
+   => fallback)` captures the fallback whenever it is a variable. The `Maybe` helpers had none of these reasons:
+   `TapNoValue` is an operator NOPE has under another name, and `Flatten`, `ToList` and `AsNullable` capture nothing.
 5. **Size budget.** The reference scenario of section 4 must not grow by more than 10 % of NOPE's own
    footprint per minor release without an explicit decision. Section 4.6 gives the starting numbers. The
    budget is measured on the byte-exact section sizes of `GameAssembly.dylib` (`unity/sizes.sh`: the sum of
@@ -881,6 +904,10 @@ state-passing overloads (#81), which also decide its name; `SuccessIf` and `Fail
    with `null` or `default` there is ambiguous, or binds to whichever overload is in the nearer namespace.
    Such an operator gets its own name (`EnsureWith`, rule found in #91). A compile test with `null` and
    `default` for every such position is part of the admission test.
+   The same holds for a lazy default: with `GetValueOrDefault(this Result<T, E>, T defaultValue = default)` shipped
+   (and `Maybe`'s), a `GetValueOrDefault(Func<T>)` like CFE's cannot be added under that name. For a reference-type
+   `T`, `GetValueOrDefault(null)` would become CS0121, and for a delegate-typed `T` a lambda can convert to both
+   parameters. A lazy default needs its own name.
 
 ## 8. Head-to-head benchmark plan
 
