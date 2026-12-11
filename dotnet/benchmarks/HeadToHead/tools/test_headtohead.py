@@ -8,6 +8,7 @@ Standard library only; nothing here starts dotnet. The runs are synthetic, built
 import argparse
 import contextlib
 import copy
+import glob
 import io
 import json
 import os
@@ -16,6 +17,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headtohead as H  # noqa: E402
@@ -831,6 +833,595 @@ class PageTests(Base):
         if not H.data_runs():
             self.skipTest("no tables committed yet")
         self.assertEqual(quiet(H.page, argparse.Namespace(check=True)), 0)
+
+
+# ---------------------------------------------------------------------------------------------------- the players
+
+P = H.P
+PLAYER_RUNTIME = {"name": "IL2CPP", "description": "Mono 6.13.0", "framework": "Unity 6000.0.85f2 IL2CPP player",
+                  "os": "Linux 6.8", "arch": "X64", "processors": 4, "cpu": "AMD EPYC 7763", "gc": "incremental",
+                  "configuration": "Release", "unity_version": "6000.0.85f2", "scripting_backend": "IL2CPP",
+                  "player_config": "il2cpp-release", "il2cpp_compiler_configuration": "Release",
+                  "il2cpp_code_generation": "OptimizeSpeed", "managed_stripping": "Minimal",
+                  "editor_code_optimization": "Release", "development_build": False}
+OPTIMIZED = "IgnoreSymbolStoreSequencePoints"
+CFE_DLL = b"the netstandard2.0 asset"
+
+
+def sha(data):
+    return H.hashlib.sha256(data).hexdigest()
+
+
+def player_cfg():
+    """catalogue.json with the netstandard2.0 pin of the fake DLLs these tests write."""
+    cfg = copy.deepcopy(CFG)
+    cfg["cfe"]["dll_sha256"][H.PLAYER_CFE_ASSET] = sha(CFE_DLL)
+    return cfg
+
+
+class PlayerRun:
+    """A synthetic run directory as headtohead.py players-run writes it (one IL2CPP Release run, frame-sliced)."""
+
+    def __init__(self, root, passes=1):
+        self.dir, self.passes = root, passes
+        self.cfg = player_cfg()
+        self.pcfg = H.player_catalogue(self.cfg, {"NOPE_UNITASK"})
+        build = lambda role: {"config": "il2cpp-release", "variant": CFG["variants"][role], "result": "Succeeded",
+                              "variant_defines": "NOPE_UNITASK", "target": "StandaloneLinux64",
+                              "regression_assemblies": [CFG["variants"][role]]}
+        self.env = {
+            "schema": 1, "suite": "head-to-head", "kind": H.PLAYER_KIND, "config": "il2cpp-release", "passes": passes,
+            "quick": False, "frame_slice_ops": H.PLAYER_FRAMES, "event": "workflow_dispatch", "date": "2026-12-11",
+            "modes": {"verify": "done", "mixed": "done"},
+            "machine": {"cpu": "AMD EPYC 7763", "cores": 4, "os": "Linux", "host": "GitHub-hosted ubuntu24", "ci": True},
+            "commit": "a" * 40, "describe": "aaaaaaa x", "head": None, "changes": False, "nope_version": "1.6.0",
+            "cfe": {"version": CFG["cfe"]["version"], "content_hash": CFG["cfe"]["content_hash"],
+                    "asset": H.PLAYER_CFE_ASSET, "dll_sha256": sha(CFE_DLL), "player_dll_sha256": ["f" * 64]},
+            "unity_packages": {"com.cysharp.unitask": "2.5.11"}, "managed": {},
+            "builds": {role: build(role) for role in H.ROLES}, "refused": None, "durations_s": {},
+            "github": {"server_url": "https://github.com", "repository": "o/r", "run_id": "200", "run_attempt": "1"},
+        }
+        self.assemblies = {role: dict({n: OPTIMIZED for n in P.MEASURED_ASSEMBLIES},
+                                      **{"NOPE.Regression." + CFG["variants"][role]: OPTIMIZED},
+                                      **({H.CFE_ASSEMBLY: OPTIMIZED} if role == "cfe" else {})) for role in H.ROLES}
+        self.ids = {role: H.expected_ids(self.pcfg, role) for role in H.ROLES}
+        self.frames = {}  # (role, mixed file name or "verify"): frame_slice_ops written, when not the run's
+
+    def runtime(self, role):
+        return dict(PLAYER_RUNTIME, assemblies=self.assemblies[role])
+
+    def write(self):
+        os.makedirs(self.dir, exist_ok=True)
+        for name in os.listdir(self.dir):
+            os.remove(os.path.join(self.dir, name))
+
+        def save(name, data):
+            with open(os.path.join(self.dir, name), "w", encoding="utf-8") as fh:
+                json.dump(data, fh)
+
+        fam = H.family_of(CFG)
+        save("environment.json", self.env)
+        for role in H.ROLES:
+            rows = [{"id": sid, "name": "", "kind": fam[sid]["kind"], "ops": 1024, "zero_allocation": False,
+                     "checksum": FAMILY_SUM[fam[sid]["id"]], "checksum_stable": True, "alloc_calls": 256,
+                     "alloc_collections": 0, "alloc_collections_again": 0,
+                     "alloc_heap_growth_bytes": 0 if H.row_of(CFG)[sid]["library"] == "hand" else 4 * 262144,
+                     "alloc_heap_growth_bytes_again": 0 if H.row_of(CFG)[sid]["library"] == "hand" else 4 * 262144}
+                    for sid in self.ids[role]]
+            save("verify-{}.json".format(role),
+                 {"schema": 1, "mode": "verify", "runtime": self.runtime(role), "role": role,
+                  "variant": CFG["variants"][role], "source": "x", "catalogue": list(self.ids[role]), "rows": rows,
+                  "frame_slice_ops": self.frames.get((role, "verify"), H.PLAYER_FRAMES)})
+        for p, order, vorder, role in H.mixed_plan(self.passes):
+            name = H.mixed_name(p, order, vorder, role)
+            rows = [{"id": sid, "name": "", "kind": "sync", "ops": 1024, "zero_allocation": False,
+                     "checksum": FAMILY_SUM[fam[sid]["id"]] if sid != H.CALIBRATION else 7,
+                     "median_ns": base_time(sid), "min_ns": base_time(sid) * 0.97, "p90_ns": base_time(sid) * 1.05,
+                     "calls_per_round": 100} for sid in self.ids[role] + [H.CALIBRATION]]
+            save(name, {"schema": 1, "mode": "mixed", "runtime": self.runtime(role), "role": role,
+                        "variant": CFG["variants"][role], "source": "x", "order": order, "variant_order": vorder,
+                        "pass": p, "warmup_ms": 300, "pause_ms": 250, "rounds": 15, "round_ms": 10, "rows": rows,
+                        "frame_slice_ops": self.frames.get((role, name), H.PLAYER_FRAMES)})
+        return self.dir
+
+
+class PlayerTablesTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-players-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.run_ = PlayerRun(os.path.join(self.tmp, "run"))
+
+    def analyse(self):
+        return H.analyse_player(self.run_.write(), self.run_.cfg)
+
+    def assertProblem(self, pattern):
+        problems = self.analyse()["problems"]
+        self.assertTrue(any(re.search(pattern, p) for p in problems), "no problem matches {!r} in {}".format(pattern, problems))
+
+    def test_a_good_run_has_tables_without_cfes_valuetask_rows(self):
+        t = self.analyse()
+        self.assertEqual(t["problems"], [])
+        valuetask = [r["id"] for f in CFG["families"] for r in f["rows"] if r.get("define") == "H2H_CFE_VALUETASK"]
+        self.assertTrue(valuetask)
+        self.assertEqual(t["environment"]["left_out"], valuetask)
+        ids = {r["id"] for f in t["families"] for r in f["rows"]}
+        self.assertFalse(ids & set(valuetask))
+        self.assertIn("A.completed.valuetask.hand", ids)  # the twins run in both players
+        rows = {r["id"]: r for f in t["families"] for r in f["rows"]}
+        # #82's reference pipeline: NOPE's UniTask rows over the hand-written UniTask twin, in the same process.
+        self.assertEqual(rows["A.completed.unitask.nope.static"]["hand"], "A.completed.unitask.hand")
+        self.assertAlmostEqual(rows["A.completed.unitask.nope.static"]["vs_hand"]["mixed"]["ratio"], 2.0)
+        self.assertEqual(rows["A.completed.unitask.hand"]["alloc"]["nope"]["verdict"], "0 B")
+        self.assertEqual(rows["A.completed.unitask.nope.static"]["alloc"]["nope"]["b_op"], 4.0)
+        comps = [(c["nope"], c["cfe"]) for f in t["families"] for c in f["comparisons"]]
+        self.assertFalse([c for c in comps if "valuetask" in c[1]])
+        self.assertIn(("A.completed.unitask.nope.static", "A.completed.task.cfe.static"), comps)
+        text = H.player_markdown(t)
+        self.assertIn("## Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player (il2cpp-release)",
+                      text)
+        self.assertIn("at most {} operations per frame".format(H.PLAYER_FRAMES), text)
+        self.assertIn("[run 200](https://github.com/o/r/actions/runs/200)", text)
+        self.assertIn("Not in the players: " + ", ".join(valuetask), text)
+        self.assertIn("Phase 2b, not yet measured: rows on Unity's Awaitable", text)
+        self.assertIn("| hand-written async UniTask | nope | 0 B |", text.replace(rows["A.completed.unitask.hand"]["label"],
+                                                                                 "hand-written async UniTask"))
+        self.assertIn("~4 B/op", text)
+
+    def test_a_row_the_build_left_out_must_not_be_registered(self):
+        self.run_.ids["cfe"] = H.expected_ids(self.run_.cfg, "cfe")  # the net8.0 catalogue: ValueTask rows registered
+        self.assertProblem(r"the cfe variant registers \d+, but catalogue.json lists \d+ for it; not in catalogue.json "
+                           r"A.completed.valuetask.cfe.capturing")
+
+    def test_every_process_runs_frame_sliced_as_the_run(self):
+        self.run_.frames[("cfe", H.mixed_name(1, "reversed", "cfe-first", "cfe"))] = None
+        self.assertProblem(r"mixed-reversed-cfe-first-p1-cfe.json: ran with frame_slice_ops None, the run with "
+                           + str(H.PLAYER_FRAMES))
+        self.run_.frames = {("nope", "verify"): 64}
+        self.assertProblem(r"verify-nope.json: ran with frame_slice_ops 64")
+
+    def test_cfe_is_measured_in_cfes_processes_only(self):
+        del self.run_.assemblies["cfe"][H.CFE_ASSEMBLY]
+        self.assertProblem(r"verify-cfe.json: CSharpFunctionalExtensions is not listed, so its optimization is not "
+                           r"confirmed")
+        self.run_.assemblies["cfe"][H.CFE_ASSEMBLY] = OPTIMIZED
+        self.run_.assemblies["nope"][H.CFE_ASSEMBLY] = OPTIMIZED
+        self.assertProblem(r"verify-nope.json: CSharpFunctionalExtensions is listed but the nope process does not "
+                           r"measure it")
+
+    def test_an_unoptimized_assembly_is_refused(self):
+        self.run_.assemblies["cfe"][H.CFE_ASSEMBLY] = "Default, DisableOptimizations"
+        self.assertProblem(r"CSharpFunctionalExtensions is not known to be optimized")
+
+    def test_another_cfe_than_the_pin_is_refused(self):
+        self.run_.env["cfe"]["dll_sha256"] = "e" * 64
+        self.assertProblem(r"the players' CFE DLL is the netstandard2.0 asset with SHA-256 e{64}, but catalogue.json pins")
+        self.run_.env["cfe"]["dll_sha256"] = sha(CFE_DLL)
+        self.run_.env["cfe"]["version"] = "3.6.0"
+        self.assertProblem(r"the players were set up with CFE 3.6.0")
+
+    def test_the_configuration_and_quick_settings(self):
+        self.run_.env["quick"] = True
+        self.assertProblem(r"--quick settings")
+        self.run_.env["quick"] = False
+        self.run_.env["config"] = "mono"
+        self.assertProblem(r"verify-nope.json: player_config is 'il2cpp-release', but the mono configuration is 'mono'")
+
+    def test_a_run_that_did_not_finish_or_was_refused_is_not_read(self):
+        self.run_.env["modes"]["mixed"] = "failed"
+        with self.assertRaisesRegex(H.GateError, "mixed mode of the il2cpp-release player run did not finish"):
+            self.analyse()
+        self.run_.env["refused"] = "NOPE.Regression.H2HCfe was compiled without optimization"
+        with self.assertRaisesRegex(H.GateError, "refused to report: NOPE.Regression.H2HCfe"):
+            self.analyse()
+        self.run_.env["kind"] = "player"
+        with self.assertRaisesRegex(H.GateError, "not the environment of a head-to-head player run"):
+            self.analyse()
+
+    def test_the_catalogue_keeps_a_row_whose_define_the_players_have(self):
+        ids = {r["id"] for f in H.player_catalogue(CFG, {"H2H_CFE_VALUETASK"})["families"] for r in f["rows"]}
+        self.assertEqual(ids, set(H.row_of(CFG)))
+
+
+class PlayerBuildTests(unittest.TestCase):
+    """players-setup's CFE DLL, the post-build check, players-run's plan."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-players-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.cfg = player_cfg()
+
+    def write(self, path, data=b"x"):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(data if isinstance(data, bytes) else json.dumps(data).encode())
+
+    def cache(self, dll=CFE_DLL, content_hash=None):
+        folder = os.path.join(self.tmp, "nuget", "csharpfunctionalextensions", CFG["cfe"]["version"])
+        self.write(os.path.join(folder, ".nupkg.metadata"), {"contentHash": content_hash or CFG["cfe"]["content_hash"]})
+        self.write(os.path.join(folder, "lib", H.PLAYER_CFE_ASSET, "CSharpFunctionalExtensions.dll"), dll)
+        return os.path.join(self.tmp, "nuget")
+
+    def test_cfes_dll_comes_from_the_locked_package_in_the_cache(self):
+        with mock.patch.object(H, "nuget_cache", return_value=self.cache()):
+            self.assertTrue(H.player_cfe_dll(self.cfg).endswith(os.path.join("lib", "netstandard2.0",
+                                                                             "CSharpFunctionalExtensions.dll")))
+        with mock.patch.object(H, "nuget_cache", return_value=self.cache(dll=b"another build")):
+            with self.assertRaisesRegex(H.GateError, "but catalogue.json pins {} for the netstandard2.0 asset".format(
+                    sha(CFE_DLL))):
+                H.player_cfe_dll(self.cfg)
+        with mock.patch.object(H, "nuget_cache", return_value=self.cache(content_hash="other")):
+            with self.assertRaisesRegex(H.GateError, "another content hash"):
+                H.player_cfe_dll(self.cfg)
+        with mock.patch.object(H, "nuget_cache", return_value=os.path.join(self.tmp, "empty")):
+            with self.assertRaisesRegex(H.GateError, "restore the CFE variant with --locked-mode first"):
+                H.player_cfe_dll(self.cfg)
+
+    def project(self, plugin=CFE_DLL, resolved="2.5.11"):
+        project = os.path.join(self.tmp, "Unity")
+        self.write(os.path.join(project, "Assets", "Regression", "Plugins", "CSharpFunctionalExtensions",
+                                "CSharpFunctionalExtensions.dll"), plugin)
+        manifest = P.unity_manifest(list(H.PLAYER_PACKAGES))
+        self.write(os.path.join(project, "Packages", "manifest.json"), manifest)
+        self.write(os.path.join(project, "Packages", "packages-lock.json"),
+                   {"dependencies": {n: {"version": resolved, "source": "registry"} for n in manifest["dependencies"]}})
+        return project
+
+    def builds(self, config="mono", cfe_in_player=CFE_DLL, cfe_in_nope=False):
+        builds = os.path.join(self.tmp, "Builds")
+        shutil.rmtree(builds, True)
+        managed = "regression_Data/Managed" if config == "mono" else \
+            "regression_BackUpThisFolder_ButDontShipItWithYourGame/Managed"
+        for role in H.ROLES:
+            variant = CFG["variants"][role]
+            d = os.path.join(builds, variant)
+            for name in list(P.MEASURED_ASSEMBLIES) + ["NOPE.Regression." + variant, "mscorlib"] + (
+                    [H.CFE_ASSEMBLY] if role == "cfe" or cfe_in_nope else []):
+                self.write(os.path.join(d, managed, name + ".dll"),
+                           cfe_in_player if name == H.CFE_ASSEMBLY else name.encode())
+            self.write(os.path.join(d, "regression.x86_64"))
+            self.write(os.path.join(d, "build.txt"), "config={}\nvariant={}\nresult=Succeeded\ntarget=StandaloneLinux64\n"
+                       "executable=regression.x86_64\nvariant_defines=NOPE_UNITASK\n".format(config, variant).encode())
+        return builds
+
+    def dirs(self, builds):
+        return {role: os.path.join(builds, CFG["variants"][role]) for role in H.ROLES}
+
+    def test_the_post_build_check(self):
+        unitask = P.unity_manifest(list(H.PLAYER_PACKAGES))["dependencies"]["com.cysharp.unitask"]
+        project = self.project(resolved=unitask)
+        m = H.player_manifest(self.cfg, "mono", project, self.dirs(self.builds()))
+        self.assertEqual(m["cfe"]["dll_sha256"], sha(CFE_DLL))
+        self.assertEqual(m["cfe"]["player_dll_sha256"], [sha(CFE_DLL)])
+        self.assertEqual(m["unity_packages"], {"com.cysharp.unitask": unitask})
+        self.assertIn("regression_Data/Managed/UniTask.dll", m["managed"]["nope"])
+        # IL2CPP holds the linker's copy of CFE: recorded, not refused. A Mono player holds the DLL as it is.
+        m = H.player_manifest(self.cfg, "il2cpp-release", project, self.dirs(self.builds("il2cpp-release", b"linked")))
+        self.assertEqual(m["cfe"]["player_dll_sha256"], [sha(b"linked")])
+        with self.assertRaisesRegex(H.GateError, "the Mono player's CSharpFunctionalExtensions.dll differs"):
+            H.player_manifest(self.cfg, "mono", project, self.dirs(self.builds("mono", b"linked")))
+        with self.assertRaisesRegex(H.GateError, "the nope player holds CSharpFunctionalExtensions"):
+            H.player_manifest(self.cfg, "mono", project, self.dirs(self.builds(cfe_in_nope=True)))
+
+    def test_the_post_build_check_refuses_another_project(self):
+        builds = self.dirs(self.builds())
+        unitask = P.unity_manifest(list(H.PLAYER_PACKAGES))["dependencies"]["com.cysharp.unitask"]
+        with self.assertRaisesRegex(H.GateError, "the project's CSharpFunctionalExtensions.dll has SHA-256"):
+            H.player_manifest(self.cfg, "mono", self.project(plugin=b"another", resolved=unitask), builds)
+        with self.assertRaisesRegex(H.GateError, "resolved com.cysharp.unitask 0.0.1, but its manifest.json asks for"):
+            H.player_manifest(self.cfg, "mono", self.project(resolved="0.0.1"), builds)
+        project = self.project(resolved=unitask)
+        self.write(os.path.join(project, "Packages", "manifest.json"), {"dependencies": {"com.unity.modules.ai": "1.0.0"}})
+        with self.assertRaisesRegex(H.GateError, "is not the one players-setup writes"):
+            H.player_manifest(self.cfg, "mono", project, builds)
+
+    def test_the_build_toolchain_a_builder_adds_is_recorded(self):
+        # game-ci adds Unity's Linux toolchain to manifest.json (run 48649304149); nothing else may change.
+        builds = self.dirs(self.builds())
+        manifest = P.unity_manifest(list(H.PLAYER_PACKAGES))
+        unitask = manifest["dependencies"]["com.cysharp.unitask"]
+        project = self.project(resolved=unitask)
+        for extra, ok in (("com.unity.toolchain.linux-x86_64", True), ("com.unity.ai.navigation", False)):
+            with self.subTest(extra=extra):
+                changed = dict(manifest, dependencies=dict(manifest["dependencies"], **{extra: "2.0.11"}))
+                self.write(os.path.join(project, "Packages", "manifest.json"), changed)
+                self.write(os.path.join(project, "Packages", "packages-lock.json"), {"dependencies": {
+                    "com.cysharp.unitask": {"version": unitask}, extra: {"version": "2.0.11"}}})
+                if ok:
+                    m = H.player_manifest(self.cfg, "mono", project, builds)
+                    self.assertEqual(m["build_toolchain"], [extra])
+                    self.assertEqual(m["unity_packages"][extra], "2.0.11")
+                else:
+                    with self.assertRaisesRegex(H.GateError, "is not the one players-setup writes"):
+                        H.player_manifest(self.cfg, "mono", project, builds)
+
+    def test_players_run_runs_the_documented_plan_frame_sliced(self):
+        unitask = P.unity_manifest(list(H.PLAYER_PACKAGES))["dependencies"]["com.cysharp.unitask"]
+        project, builds = self.project(resolved=unitask), self.builds()
+        commands = []
+
+        def process(cmd, log, out_file, timeout=None):
+            commands.append(cmd)
+            return 0.0
+
+        out = os.path.join(self.tmp, "run")
+        args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1, frames=1024,
+                                  quick=False, launcher=None)
+        with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
+                                                                                return_value=self.cfg):
+            self.assertEqual(quiet(H.players_run, args), 0)
+        arg = lambda cmd, name: cmd[cmd.index(name) + 1]
+        self.assertEqual([(arg(c, "-regressionMode"), arg(c, "-regressionRole")) for c in commands[:2]],
+                         [("verify", "nope"), ("verify", "cfe")])
+        self.assertEqual([os.path.basename(arg(c, "-regressionOut")) for c in commands[2:]],
+                         [H.mixed_name(*k) for k in H.mixed_plan(1)])
+        self.assertTrue(all(arg(c, "-regressionFrames") == "1024" for c in commands))
+        self.assertTrue(all(c[0].startswith(os.path.join(builds, CFG["variants"][arg(c, "-regressionRole")]))
+                            for c in commands))
+        env = read(os.path.join(out, "environment.json"))
+        self.assertEqual((env["kind"], env["frame_slice_ops"], env["modes"]), (H.PLAYER_KIND, 1024,
+                                                                               {"verify": "done", "mixed": "done"}))
+        self.assertEqual(env["cfe"]["dll_sha256"], sha(CFE_DLL))
+        self.assertEqual(env["builds"]["cfe"]["regression_assemblies"], ["H2HCfe"])
+        self.assertEqual((env["unity_packages"], env["build_toolchain"]), ({"com.cysharp.unitask": unitask}, {}))
+        args.frames = 0
+        with self.assertRaisesRegex(H.GateError, "--frames takes a number of operations per frame"):
+            H.players_run(args)
+
+
+
+class PlayerReviewTests(unittest.TestCase):
+    """PR #205's reviews: the launcher, the post-build check's refusals, the tables' single-run status, notes, floors and
+    heap growth, IL2CPP's A.suspended, and the records the report trusts."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-players-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.build = PlayerBuildTests("test_the_post_build_check")
+        self.build.tmp, self.build.cfg = self.tmp, player_cfg()
+        self.unitask = P.unity_manifest(list(H.PLAYER_PACKAGES))["dependencies"]["com.cysharp.unitask"]
+
+    def players_run(self, launcher):
+        project, builds = self.build.project(resolved=self.unitask), self.build.builds()
+        commands = []
+
+        def process(cmd, log, out_file, timeout=None):
+            commands.append(cmd)
+            return 0.0
+
+        out = os.path.join(self.tmp, "run")
+        args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1,
+                                  frames=H.PLAYER_FRAMES, quick=False, launcher=launcher)
+        with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
+                                                                                return_value=self.build.cfg):
+            self.assertEqual(quiet(H.players_run, args), 0)
+        return commands, read(os.path.join(out, "environment.json")), builds
+
+    def test_players_run_prefixes_every_process_with_the_launcher(self):
+        commands, env, builds = self.players_run("xvfb-run --auto-servernum")
+        self.assertEqual(len(commands), 2 + 8)
+        for cmd in commands:
+            self.assertEqual(cmd[:2], ["xvfb-run", "--auto-servernum"])
+            self.assertTrue(cmd[2].startswith(builds) and cmd[2].endswith("regression.x86_64"), cmd[2])
+            self.assertEqual(cmd[3], "-batchmode")
+        self.assertEqual(env["launcher"], "xvfb-run --auto-servernum")
+        commands, env, builds = self.players_run(None)
+        self.assertTrue(all(cmd[0].startswith(builds) for cmd in commands))
+        self.assertIsNone(env["launcher"])
+
+    def builds_without(self, role, name):
+        builds = self.build.builds()
+        for path in glob.glob(os.path.join(builds, CFG["variants"][role], "**", name + ".dll"), recursive=True):
+            os.remove(path)
+        return self.build.dirs(builds)
+
+    def test_the_post_build_check_refuses_a_player_without_what_it_measures(self):
+        project = self.build.project(resolved=self.unitask)
+        with self.assertRaisesRegex(H.GateError, "the cfe player does not hold CSharpFunctionalExtensions"):
+            H.player_manifest(self.build.cfg, "mono", project, self.builds_without("cfe", H.CFE_ASSEMBLY))
+        for name in ("UniTask", "NOPE.Regression.Harness"):
+            for role in H.ROLES:
+                with self.subTest(name=name, role=role):
+                    with self.assertRaisesRegex(H.GateError, "{} is missing from the {} player".format(name, role)):
+                        H.player_manifest(self.build.cfg, "mono", project, self.builds_without(role, name))
+        self.assertIn("UniTask", P.MEASURED_ASSEMBLIES)
+        self.assertIn("NOPE.Regression.Harness", P.MEASURED_ASSEMBLIES)
+        os.remove(os.path.join(project, "Packages", "packages-lock.json"))
+        with self.assertRaisesRegex(H.GateError, "resolved com.cysharp.unitask None, but its manifest.json asks for"):
+            H.player_manifest(self.build.cfg, "mono", project, self.build.dirs(self.build.builds()))
+
+    def tables(self, mono=False):
+        run = PlayerRun(os.path.join(self.tmp, "tables"))
+        if mono:
+            run.env["config"] = "mono"
+            run.env["cfe"]["player_dll_sha256"] = [sha(CFE_DLL)]
+            for role in H.ROLES:
+                run.env["builds"][role]["config"] = "mono"
+            runtime = dict(PLAYER_RUNTIME, name="Mono", framework="Unity 6000.0.85f2 Mono player", scripting_backend="Mono",
+                           player_config="mono", il2cpp_compiler_configuration=None, il2cpp_code_generation=None)
+            run.runtime = lambda role: dict(runtime, assemblies=run.assemblies[role])
+        t = H.analyse_player(run.write(), run.cfg)
+        self.assertEqual(t["problems"], [])
+        return t
+
+    def test_every_table_says_it_is_one_run_with_notes_floors_and_heap_growth(self):
+        for mono in (False, True):
+            with self.subTest(mono=mono):
+                t = self.tables(mono)
+                text = H.player_markdown(t)
+                lines = text.splitlines()
+                self.assertEqual(lines[2], H.PLAYER_ONE_RUN)
+                self.assertEqual(H.PLAYER_ONE_RUN, "One run; not reproduced: no ratio here is published.")
+                self.assertIn(H.HEAP_GROWTH, lines)
+                self.assertIn("not comparable across processes", H.HEAP_GROWTH)
+                for f in CFG["families"]:
+                    if f.get("note"):
+                        self.assertIn(f["note"], lines)
+                self.assertTrue([f for f in CFG["families"] if f.get("note")])
+                self.assertIn("Nor do the players measure yet: bytes per operation", text)
+                self.assertIn("IL2CPP's A.suspended at 1,024 against 4,096 operations per frame", text)
+                # One floors line per async comparison with CFE on Task, as the page splits it.
+                async_task = [(f["id"], c) for f in t["families"] if f["kind"] == "async" for c in f["comparisons"]
+                              if H.row_of(CFG)[c["cfe"]]["backend"] == "task"]
+                floors = [x for x in lines if x.startswith("- A.")]
+                self.assertEqual(len(floors), len(async_task))
+                split = [x for x in floors if x.startswith("- A.completed, static lambdas: ")][0]
+                # Synthetic times: twins 10 ns, NOPE 20, CFE on Task 60.
+                self.assertEqual(split, "- A.completed, static lambdas: 0.33× (twins Task 1.00×, UniTask 1.00×) = floors "
+                                        "1.00× (10.0 ns UniTask twin / 10.0 ns Task twin) × combinators 0.33× (NOPE 2.00× "
+                                        "its twin / CFE 6.00× its twin); added over its own twin: NOPE 10.0 ns, CFE 50.0 "
+                                        "ns.")
+
+    def test_il2cpps_suspended_family_is_withheld_whatever_its_statistics(self):
+        il2cpp, mono = self.tables(), self.tables(mono=True)
+        for t, held in ((il2cpp, True), (mono, False)):
+            fam = {f["id"]: f for f in t["families"]}
+            entries = [c["mixed"] for c in fam["A.suspended"]["comparisons"]] + [
+                r["vs_hand"]["mixed"] for r in fam["A.suspended"]["rows"] if r.get("vs_hand")]
+            completed = [c["mixed"]["status"] for c in fam["A.completed"]["comparisons"]]
+            self.assertIn(H.PUBLISHED, completed)
+            if held:
+                self.assertEqual(fam["A.suspended"]["withheld"], H.HELD_FAMILIES[("IL2CPP", "A.suspended")])
+                self.assertNotIn(H.PUBLISHED, [e["status"] for e in entries])
+                self.assertIn(H.HELD, [e["status"] for e in entries])
+                text = H.player_markdown(t)
+                self.assertIn(fam["A.suspended"]["withheld"], text.splitlines())
+                self.assertIn("not split, as A.suspended is withheld here (below)", text)
+                self.assertIn("withheld until explained: raw ", text)
+            else:
+                self.assertIsNone(fam["A.suspended"]["withheld"])
+                self.assertIn(H.PUBLISHED, [e["status"] for e in entries])
+        # Within spread of their twins and of each other (10.2 against 10 ns): still withheld, as "within spread" claims
+        # parity. Only "marked" stays marked, with its raw ratio and twins: here NOPE's capturing row, made wide.
+        run = PlayerRun(os.path.join(self.tmp, "within"))
+        run.write()
+        library = {sid for sid, r in H.row_of(CFG).items() if sid.startswith("A.suspended.") and r["library"] != "hand"}
+        wide = "A.suspended.unitask.nope.capturing"
+        for path in glob.glob(os.path.join(run.dir, "mixed-*.json")):
+            data = read(path)
+            for r in data["rows"]:
+                if r["id"] in library:
+                    r["median_ns"], r["min_ns"] = 10.2, 5.0 if r["id"] == wide else 10.2 * 0.97
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(data, fh)
+        t = H.analyse_player(run.dir, run.cfg)
+        self.assertEqual(t["problems"], [])
+        fam = {f["id"]: f for f in t["families"]}["A.suspended"]
+        self.assertEqual({c["nope"]: c["mixed"]["status"] for c in fam["comparisons"]},
+                         {wide: H.MARKED, "A.suspended.unitask.nope.static": H.HELD})
+        self.assertEqual({r["id"]: r["vs_hand"]["mixed"]["status"] for r in fam["rows"] if r.get("vs_hand")},
+                         {wide: H.MARKED, "A.suspended.unitask.nope.static": H.HELD,
+                          "A.suspended.task.cfe.capturing": H.HELD, "A.suspended.task.cfe.static": H.HELD})
+        text = H.player_markdown(t)
+        section = text.split("# A.suspended: ")[1].split("Calibration")[0]
+        floors = [l for l in text.splitlines() if l.startswith("- A.suspended,")]
+        rows = [l for l in text.splitlines() if l.startswith("| A.suspended |")]
+        for line in [section] + floors + rows:
+            self.assertNotIn(H.WITHIN, line)
+        self.assertIn("| A.suspended | NOPE on UniTask, static lambdas | CFE on Task, static lambdas | withheld until "
+                      "explained: raw 1.00×; twins Task 1.00×, UniTask 1.00× |", rows)
+        self.assertIn("| withheld until explained: raw 1.02× |", section)
+
+    def test_the_report_rechecks_the_records_it_trusts(self):
+        run = PlayerRun(os.path.join(self.tmp, "records"))
+        for bad in ([], ["F" * 64], ["f" * 63], "f" * 64, [None]):
+            with self.subTest(player_dll_sha256=bad):
+                run.env["cfe"]["player_dll_sha256"] = bad
+                with self.assertRaisesRegex(H.GateError, "'cfe' must be CFE's pin and the DLL the players hold"):
+                    H.analyse_player(run.write(), run.cfg)
+        run.env["cfe"]["player_dll_sha256"] = ["f" * 64]
+        run.env["cfe"]["dll_sha256"] = "not a hash"
+        with self.assertRaisesRegex(H.GateError, "'cfe' must be CFE's pin"):
+            H.analyse_player(run.write(), run.cfg)
+        cfg, env = player_cfg(), copy.deepcopy(PlayerRun(self.tmp).env)
+        self.assertEqual(H.player_pin_problems(cfg, env), [])  # IL2CPP holds the linker's copy
+        env["config"] = "mono"
+        self.assertEqual(H.player_pin_problems(cfg, env), [
+            "the Mono player held CFE's DLL with SHA-256 {}, but catalogue.json pins {}: a Mono player holds it as it "
+            "is".format("f" * 64, sha(CFE_DLL))])
+        env["cfe"]["player_dll_sha256"] = [sha(CFE_DLL)]
+        self.assertEqual(H.player_pin_problems(cfg, env), [])
+        env["unity_packages"] = {"com.cysharp.unitask": "0.0.1"}
+        self.assertEqual(len(H.player_pin_problems(cfg, env)), 1)
+        self.assertIn("the players resolved the Unity packages", H.player_pin_problems(cfg, env)[0])
+
+    def test_compare_and_publish_refuse_a_player_runs_tables(self):
+        path = os.path.join(self.tmp, "tables-player-mono.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(self.tables(mono=True), fh)
+        with self.assertRaisesRegex(H.GateError, "is not a CoreCLR run's tables"):
+            H.compare(argparse.Namespace(a=path, b=path, out=None))
+        with self.assertRaisesRegex(H.GateError, "is not a CoreCLR run's tables"):
+            H.publish(argparse.Namespace(run1=path, run2=path, also=None), os.path.join(self.tmp, "data"),
+                      os.path.join(self.tmp, "page.md"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "data")))
+
+    def write_json(self, name, data):
+        path = os.path.join(self.tmp, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        return path
+
+    def refused_by_both(self, first, second, pattern):
+        with self.assertRaisesRegex(H.GateError, pattern):
+            H.compare(argparse.Namespace(a=first, b=second, out=None))
+        with self.assertRaisesRegex(H.GateError, pattern):
+            H.publish(argparse.Namespace(run1=first, run2=second, also=None), os.path.join(self.tmp, "data"),
+                      os.path.join(self.tmp, "page.md"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "data")))
+
+    def test_a_coreclr_run_with_problems_is_refused_for_its_problems(self):
+        # report --tables writes a run with problems as {problems, warnings, environment}: its framework is under
+        # environment, and compare and publish name its problems, not a player run's.
+        run = Run(os.path.join(self.tmp, "bad"))
+        run.inspect["cfe"]["assemblies"][-1]["sha256"] = "f" * 64
+        bad = H.analyse(run.write(), CFG)
+        self.assertTrue(bad["problems"])
+        self.assertNotIn("framework", bad)
+        good = H.analyse(Run(os.path.join(self.tmp, "good")).write(), CFG)
+        self.assertEqual(good["problems"], [])
+        bad_path, good_path = self.write_json("bad.json", bad), self.write_json("good.json", good)
+        for first, second in ((bad_path, bad_path), (bad_path, good_path), (good_path, bad_path)):
+            with self.subTest(first=first, second=second):
+                self.refused_by_both(first, second, "with problems")
+
+    def test_compare_and_publish_refuse_a_player_table_in_either_position(self):
+        coreclr = self.write_json("coreclr.json", H.analyse(Run(os.path.join(self.tmp, "c")).write(), CFG))
+        player = self.write_json("player.json", self.tables())
+        # Neither a CoreCLR run's tables nor a player run's: no framework, or one that is not a CoreCLR framework.
+        unknown = self.write_json("unknown.json", {"schema": 1, "families": []})
+        unity = self.write_json("unity.json", {"schema": 1, "environment": {"framework": "Unity 6000.0.85f2 Mono player"}})
+        for other in (player, unknown, unity):
+            for first, second in ((coreclr, other), (other, coreclr)):
+                with self.subTest(first=os.path.basename(first), second=os.path.basename(second)):
+                    self.refused_by_both(first, second, re.escape(other) + " is not a CoreCLR run's tables")
+
+    def test_an_awaitable_family_splits_by_its_own_twin(self):
+        # Phase 2b pairs NOPE on Awaitable with CFE on Task: the floors divide by the hand-written Awaitable twin, not
+        # the UniTask one. Twins: Awaitable 400 ns, UniTask 100, Task 2,000; NOPE on Awaitable 600, CFE on Task 6,000:
+        # floors 400 / 2,000 = 0.20x, combinators (600 / 400) / (6,000 / 2,000) = 0.50x. Divided by the UniTask twin
+        # they would read 0.05x and 2.00x, and the conclusion would flip.
+        t = self.tables()
+        fam = {f["id"]: f for f in t["families"]}["A.completed"]
+        rows = {r["id"]: r for r in fam["rows"]}
+        unitask, task = rows["A.completed.unitask.hand"], rows["A.completed.task.hand"]
+        awaitable = copy.deepcopy(unitask)
+        awaitable.update(id="A.completed.awaitable.hand", backend="awaitable", label="hand-written async Awaitable")
+        fam["rows"].append(awaitable)
+        nope, cfe = rows["A.completed.unitask.nope.static"], rows["A.completed.task.cfe.static"]
+        nope.update(backend="awaitable", hand=awaitable["id"])
+        for row, role, ns in ((awaitable, "nope", 400.0), (unitask, "nope", 100.0), (task, "cfe", 2000.0),
+                              (nope, "nope", 600.0), (cfe, "cfe", 6000.0)):
+            row["mixed"][role]["median_ns"] = ns
+        c = [c for c in fam["comparisons"] if c["nope"] == nope["id"] and c["cfe"] == cfe["id"]][0]
+        c["mixed"]["ratio"] = 0.1
+        c["mixed"]["twins"][awaitable["id"]] = c["mixed"]["twins"].pop(unitask["id"])
+        x = [x for x in H.task_floor_splits(t, ("mixed",)) if x["comparison"] is c][0]
+        self.assertEqual((x["floor_type"], x["u"], x["t"]), ("Awaitable", 400.0, 2000.0))
+        self.assertAlmostEqual(x["floors"], 0.20)
+        self.assertAlmostEqual(x["combinators"], 0.50)
+        self.assertIn("- A.completed, static lambdas: 0.10× (twins Awaitable 1.00×, Task 1.00×) = floors 0.20× (400 ns "
+                      "Awaitable twin / 2000 ns Task twin) × combinators 0.50× (NOPE 1.50× its twin / CFE 3.00× its "
+                      "twin); added over its own twin: NOPE 200 ns, CFE 4000 ns.", H.player_markdown(t).splitlines())
 
 
 if __name__ == "__main__":

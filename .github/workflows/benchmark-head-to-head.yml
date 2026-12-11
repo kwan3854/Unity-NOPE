@@ -5,21 +5,28 @@
 # differs within a family, an allocation count that differs between its two counts, a process of the plan missing) or
 # when the script's own tests fail. The page (docs/benchmarks/head-to-head.md) publishes two
 # dispatched runs of this workflow per framework: headtohead.py publish RUN1 RUN2.
+#
+# The Unity players (#86 phase 2; README, "Players"): a run dispatched with `players` also builds and runs the suite in
+# a Unity 6 Mono and an IL2CPP Release player, frame-sliced, on any branch. Pull requests do not run them (a player job
+# takes up to 40 minutes and a Unity license), and the page does not publish them yet.
 name: Benchmark head-to-head
 
 on:
   pull_request:
     branches: [develop, main]
     # The suite, the page it generates with its tables (the self-tests check that they match), and the regression
-    # suite's code it compiles or imports (the harness, the host's sources, the helpers of regression.py). The
-    # regression suite's own jobs stay as they are (benchmark-regression.yml).
+    # suite's code it compiles or imports (the harness, the host's sources, the helpers of regression.py and
+    # players.py, the players' sources). The regression suite's own jobs stay as they are (benchmark-regression.yml,
+    # benchmark-players.yml).
     paths:
       - dotnet/benchmarks/HeadToHead/**
       - docs/benchmarks/head-to-head.md
       - docs/benchmarks/head-to-head/**
       - dotnet/benchmarks/Regression/Harness/**
       - dotnet/benchmarks/Regression/Host/**
+      - dotnet/benchmarks/Regression/Player/**
       - dotnet/benchmarks/Regression/tools/regression.py
+      - dotnet/benchmarks/Regression/tools/players.py
       - .github/workflows/benchmark-head-to-head.yml
   workflow_dispatch:
     inputs:
@@ -27,6 +34,14 @@ on:
         description: Mixed-mode passes (each pass runs 4 processes per library)
         type: number
         default: 3
+      coreclr:
+        description: CoreCLR (net8.0 and net9.0), the runs the page publishes
+        type: boolean
+        default: true
+      players:
+        description: "Unity 6 players: Mono and IL2CPP Release, frame-sliced (not published on the page yet)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,6 +61,8 @@ env:
   H2H_PASSES: ${{ inputs.passes || 3 }}
   # A pull request's checkout is the merge commit; the tables also name the head the PR shows.
   H2H_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  # The players' Editor: the LTS of CI, as the regression suite's players (benchmark-players.yml).
+  UNITY_VERSION: 6000.0.85f2
 
 defaults:
   run:
@@ -68,6 +85,7 @@ jobs:
 
   coreclr:
     name: Head-to-head, CoreCLR (${{ matrix.framework }})
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.coreclr }}
     strategy:
       fail-fast: false
       matrix:
@@ -109,6 +127,85 @@ jobs:
         with:
           # The attempt keeps a re-run from colliding with the first run's artifact.
           name: head-to-head-coreclr-${{ matrix.framework }}-attempt${{ github.run_attempt }}
+          path: dotnet/artifacts/head-to-head/
+          if-no-files-found: warn
+          retention-days: 90
+
+  players:
+    # The suite in Unity 6 players (README, "Players"): players-setup generates the project (the regression suite's
+    # player with this suite's variants, CFE's netstandard2.0 DLL from the locked package), game-ci builds one release
+    # player per variant, players-run checks what the builds hold and runs them frame-sliced in the documented order.
+    name: Head-to-head, Unity ${{ matrix.config }} player
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.players }}
+    needs: self-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [mono, il2cpp-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CONFIG: ${{ matrix.config }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          # MSBuild's evaluation of the variant projects is the list of files each player compiles.
+          dotnet-version: 9.0.x
+      - name: Restore CFE's variant (locked), which puts the pinned CFE package in the NuGet cache
+        run: dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
+      - name: Generate the players' Unity project
+        run: python3 -B benchmarks/HeadToHead/tools/headtohead.py players-setup --unity-version "$UNITY_VERSION"
+      - name: Build the players (one release player per variant)
+        # game-ci/unity-builder, as benchmark-players.yml: the four Unity secrets go to this step only.
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/benchmarks/HeadToHead/obj/Unity
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Builds
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: -releaseCodeOptimization -regressionConfig ${{ matrix.config }} -regressionVariants H2HNope,H2HCfe
+          versioning: None
+          allowDirtyBuild: true
+      - name: A virtual X display for the players
+        # A frame-sliced player runs frames, and a Linux player that runs frames needs an X display even with
+        # -nographics: without one it crashed with SIGSEGV in its main loop (run 48651046428). The regression players
+        # quit before their first frame.
+        run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
+      - name: Run the players (the post-build check, then verify and mixed mode in the documented orders)
+        id: run
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py players-run --config "$CONFIG"
+          --builds benchmarks/HeadToHead/obj/Builds/StandaloneLinux64 --out artifacts/head-to-head/run
+          --passes "$H2H_PASSES" --launcher "xvfb-run --auto-servernum"
+      - name: Report and job summary
+        if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py players-report artifacts/head-to-head/run
+          --summary "$GITHUB_STEP_SUMMARY" --tables "artifacts/head-to-head/tables-player-$CONFIG.json"
+          --markdown "artifacts/head-to-head/tables-player-$CONFIG.md"
+      - name: Keep the build facts
+        if: always()
+        run: |
+          mkdir -p artifacts/head-to-head/builds
+          for d in benchmarks/HeadToHead/obj/Builds/StandaloneLinux64/*/; do
+            [ -f "$d/build.txt" ] && cp "$d/build.txt" "artifacts/head-to-head/builds/$(basename "$d").txt"
+          done
+          true
+      - name: Upload the raw results and the tables
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: head-to-head-player-${{ matrix.config }}-attempt${{ github.run_attempt }}
           path: dotnet/artifacts/head-to-head/
           if-no-files-found: warn
           retention-days: 90
