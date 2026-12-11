@@ -1,7 +1,13 @@
 using System;
+#if NOPE_UNITASK
+using Cysharp.Threading.Tasks;
+#endif
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
+#if NOPE_AWAITABLE
+using UnityEngine;
+#endif
 using static NOPE.Tests.Suite.Results.ResultAnchors;
 
 namespace NOPE.Tests.Suite.Results
@@ -12,7 +18,7 @@ namespace NOPE.Tests.Suite.Results
     /// value; when it holds, the receiver is returned and the factory does not run; when it fails, the factory runs
     /// once with the value and its error is the result's. A failure keeps its own error, and neither callback runs.
     /// Rules S1 to S4 (section 3). The asynchronous overload has a task receiver and synchronous callbacks only: A1 to
-    /// A6 and X7.
+    /// A6 and X7, and S1 and S4 through the returned task (A1), on a completed and on a pending receiver.
     /// </summary>
     public sealed class EnsureWithTests
     {
@@ -230,6 +236,86 @@ namespace NOPE.Tests.Suite.Results
             UniTaskRules.TheSameInstanceAfterASuspension("EnsureWith(pending UniTask<Result>, throwing predicate)", () => receiver.Task.EnsureWith(predicate, ErrorFor), () => receiver.SetResult(Ok), thrown);
             UniTaskRules.TheSameInstanceAfterASuspension("EnsureWith(pending UniTask<Result>, throwing factory)", () => receiver2.Task.EnsureWith(x => false, factory), () => receiver2.SetResult(Ok), thrown);
         }
+
+        /// <summary>
+        /// The outcome of call on a receiver that has already completed with value (on Mono and IL2CPP the UniTask flavor
+        /// takes the fast path of #82 there) and on one that completes with it later (the async body), in that order.
+        /// </summary>
+        private static Outcome<Result<int, string>>[] UniTaskOutcomes(Result<int, string> value, Func<UniTask<Result<int, string>>, UniTask<Result<int, string>>> call)
+        {
+            var completed = UniTaskProbe.Observe(() => call(ManualUniTask<Result<int, string>>.Completed(value)));
+            var receiver = new ManualUniTask<Result<int, string>>();
+            var pending = UniTaskProbe.Observe(() => call(receiver.Task));
+            Assert.That(pending.IsPending, Is.True, "EnsureWith completed before its receiver");
+            receiver.SetResult(value);
+            return new[] { completed.Outcome, pending.Outcome };
+        }
+
+        private static readonly string[] UniTaskReceivers = { "a completed receiver", "a pending receiver" };
+
+        /// <summary>
+        /// A1 with S4: an exception of the predicate or of the factory that is not a cancellation faults the returned
+        /// task with the same instance, and is never thrown at the call. The factory runs once, with the value.
+        /// </summary>
+        [Test]
+        public void EnsureWith_UniTask_A1_S4_AnExceptionFromThePredicateOrTheFactory_FaultsTheReturnedTaskWithTheSameInstance()
+        {
+            var boom = new InvalidOperationException("boom");
+            var trace = new Trace();
+            Func<int, bool> throwingPredicate = x => throw boom;
+            Func<int, string> throwingFactory = x =>
+            {
+                trace.Add("factory", x);
+                throw boom;
+            };
+
+            var fromPredicate = UniTaskOutcomes(Ok, t => t.EnsureWith(throwingPredicate, ErrorFor));
+            var fromFactory = UniTaskOutcomes(Ok, t => t.EnsureWith(x => false, throwingFactory));
+
+            for (var i = 0; i < 2; i++)
+            {
+                Expect.Equal(fromPredicate[i], Outcome<Result<int, string>>.Faulted(boom), "throwing predicate, " + UniTaskReceivers[i]);
+                Expect.Equal(fromFactory[i], Outcome<Result<int, string>>.Faulted(boom), "throwing factory, " + UniTaskReceivers[i]);
+            }
+
+            Assert.That(trace.ToString(), Is.EqualTo("[factory(3), factory(3)]"));
+        }
+
+        /// <summary>A1 with S1: a null predicate faults the returned task with NullReferenceException on a success, and is not called on a failure.</summary>
+        [Test]
+        public void EnsureWith_UniTask_A1_S1_NullPredicate_FaultsWithNullReferenceOnSuccess_AndNothingOnFailure()
+        {
+            Func<int, bool> predicate = null;
+
+            var onPath = UniTaskOutcomes(Ok, t => t.EnsureWith(predicate, ErrorFor));
+            var offPath = UniTaskOutcomes(Err, t => t.EnsureWith(predicate, ErrorFor));
+
+            for (var i = 0; i < 2; i++)
+            {
+                Assert.That(onPath[i].Kind, Is.EqualTo(OutcomeKind.Faulted), "success, " + UniTaskReceivers[i]);
+                Assert.That(onPath[i].Exception, Is.TypeOf<NullReferenceException>(), "success, " + UniTaskReceivers[i]);
+                Expect.Equal(offPath[i], Outcome<Result<int, string>>.OfValue(Err), "failure, " + UniTaskReceivers[i]);
+            }
+        }
+
+        /// <summary>A1 with S1: a null factory faults the returned task with NullReferenceException only when the predicate fails.</summary>
+        [Test]
+        public void EnsureWith_UniTask_A1_S1_NullFactory_FaultsWithNullReferenceOnlyWhenThePredicateFails()
+        {
+            Func<int, string> factory = null;
+
+            var predicateFails = UniTaskOutcomes(Ok, t => t.EnsureWith(x => false, factory));
+            var predicateHolds = UniTaskOutcomes(Ok, t => t.EnsureWith(x => true, factory));
+            var failure = UniTaskOutcomes(Err, t => t.EnsureWith(x => false, factory));
+
+            for (var i = 0; i < 2; i++)
+            {
+                Assert.That(predicateFails[i].Kind, Is.EqualTo(OutcomeKind.Faulted), "predicate fails, " + UniTaskReceivers[i]);
+                Assert.That(predicateFails[i].Exception, Is.TypeOf<NullReferenceException>(), "predicate fails, " + UniTaskReceivers[i]);
+                Expect.Equal(predicateHolds[i], Outcome<Result<int, string>>.OfValue(Ok), "predicate holds, " + UniTaskReceivers[i]);
+                Expect.Equal(failure[i], Outcome<Result<int, string>>.OfValue(Err), "failure, " + UniTaskReceivers[i]);
+            }
+        }
 #endif
 
 #if NOPE_AWAITABLE
@@ -305,6 +391,86 @@ namespace NOPE.Tests.Suite.Results
 
             AwaitableRules.TheThrownInstanceAfterASuspension("EnsureWith(pending Awaitable<Result>, throwing predicate)", () => receiver.Task.EnsureWith(predicate, ErrorFor), () => receiver.SetResult(Ok), thrown);
             AwaitableRules.TheThrownInstanceAfterASuspension("EnsureWith(pending Awaitable<Result>, throwing factory)", () => receiver2.Task.EnsureWith(x => false, factory), () => receiver2.SetResult(Ok), thrown);
+        }
+
+        /// <summary>
+        /// The outcome of call on a receiver that has already completed with value (on Mono and IL2CPP the UniTask flavor
+        /// takes the fast path of #82 there) and on one that completes with it later (the async body), in that order.
+        /// </summary>
+        private static Outcome<Result<int, string>>[] AwaitableOutcomes(Result<int, string> value, Func<Awaitable<Result<int, string>>, Awaitable<Result<int, string>>> call)
+        {
+            var completed = AwaitableProbe.Observe(() => call(ManualAwaitable<Result<int, string>>.Completed(value)));
+            var receiver = new ManualAwaitable<Result<int, string>>();
+            var pending = AwaitableProbe.Observe(() => call(receiver.Task));
+            Assert.That(pending.IsPending, Is.True, "EnsureWith completed before its receiver");
+            receiver.SetResult(value);
+            return new[] { completed.Outcome, pending.Outcome };
+        }
+
+        private static readonly string[] AwaitableReceivers = { "a completed receiver", "a pending receiver" };
+
+        /// <summary>
+        /// A1 with S4: an exception of the predicate or of the factory that is not a cancellation faults the returned
+        /// task with the same instance, and is never thrown at the call. The factory runs once, with the value.
+        /// </summary>
+        [Test]
+        public void EnsureWith_Awaitable_A1_S4_AnExceptionFromThePredicateOrTheFactory_FaultsTheReturnedTaskWithTheSameInstance()
+        {
+            var boom = new InvalidOperationException("boom");
+            var trace = new Trace();
+            Func<int, bool> throwingPredicate = x => throw boom;
+            Func<int, string> throwingFactory = x =>
+            {
+                trace.Add("factory", x);
+                throw boom;
+            };
+
+            var fromPredicate = AwaitableOutcomes(Ok, t => t.EnsureWith(throwingPredicate, ErrorFor));
+            var fromFactory = AwaitableOutcomes(Ok, t => t.EnsureWith(x => false, throwingFactory));
+
+            for (var i = 0; i < 2; i++)
+            {
+                Expect.Equal(fromPredicate[i], Outcome<Result<int, string>>.Faulted(boom), "throwing predicate, " + AwaitableReceivers[i]);
+                Expect.Equal(fromFactory[i], Outcome<Result<int, string>>.Faulted(boom), "throwing factory, " + AwaitableReceivers[i]);
+            }
+
+            Assert.That(trace.ToString(), Is.EqualTo("[factory(3), factory(3)]"));
+        }
+
+        /// <summary>A1 with S1: a null predicate faults the returned task with NullReferenceException on a success, and is not called on a failure.</summary>
+        [Test]
+        public void EnsureWith_Awaitable_A1_S1_NullPredicate_FaultsWithNullReferenceOnSuccess_AndNothingOnFailure()
+        {
+            Func<int, bool> predicate = null;
+
+            var onPath = AwaitableOutcomes(Ok, t => t.EnsureWith(predicate, ErrorFor));
+            var offPath = AwaitableOutcomes(Err, t => t.EnsureWith(predicate, ErrorFor));
+
+            for (var i = 0; i < 2; i++)
+            {
+                Assert.That(onPath[i].Kind, Is.EqualTo(OutcomeKind.Faulted), "success, " + AwaitableReceivers[i]);
+                Assert.That(onPath[i].Exception, Is.TypeOf<NullReferenceException>(), "success, " + AwaitableReceivers[i]);
+                Expect.Equal(offPath[i], Outcome<Result<int, string>>.OfValue(Err), "failure, " + AwaitableReceivers[i]);
+            }
+        }
+
+        /// <summary>A1 with S1: a null factory faults the returned task with NullReferenceException only when the predicate fails.</summary>
+        [Test]
+        public void EnsureWith_Awaitable_A1_S1_NullFactory_FaultsWithNullReferenceOnlyWhenThePredicateFails()
+        {
+            Func<int, string> factory = null;
+
+            var predicateFails = AwaitableOutcomes(Ok, t => t.EnsureWith(x => false, factory));
+            var predicateHolds = AwaitableOutcomes(Ok, t => t.EnsureWith(x => true, factory));
+            var failure = AwaitableOutcomes(Err, t => t.EnsureWith(x => false, factory));
+
+            for (var i = 0; i < 2; i++)
+            {
+                Assert.That(predicateFails[i].Kind, Is.EqualTo(OutcomeKind.Faulted), "predicate fails, " + AwaitableReceivers[i]);
+                Assert.That(predicateFails[i].Exception, Is.TypeOf<NullReferenceException>(), "predicate fails, " + AwaitableReceivers[i]);
+                Expect.Equal(predicateHolds[i], Outcome<Result<int, string>>.OfValue(Ok), "predicate holds, " + AwaitableReceivers[i]);
+                Expect.Equal(failure[i], Outcome<Result<int, string>>.OfValue(Err), "failure, " + AwaitableReceivers[i]);
+            }
         }
 #endif
     }

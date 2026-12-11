@@ -130,6 +130,11 @@ namespace NOPE.Tests.Suite.Contract
             UniTaskSync<Result<int, string>, Result<int, string>>("Result.EnsureWith(UniTask<Result>, predicate, errorFactory)", Results, failures,
                 (r, c) => r.EnsureWith(x => c.Call("predicate", x, x > 0), x => c.Call("errorFactory", x, "ensured " + x)),
                 (t, c) => t.EnsureWith(x => c.Call("predicate", x, x > 0), x => c.Call("errorFactory", x, "ensured " + x)));
+            // The same overload with a predicate that never throws, so that errorFactory is the callback that returns,
+            // throws or cancels (for Success(-1), which fails the predicate).
+            UniTaskSync<Result<int, string>, Result<int, string>>("Result.EnsureWith(UniTask<Result>, predicate, errorFactory), the states of errorFactory", Results, failures,
+                (r, c) => r.EnsureWith(x => x > 0, x => c.Call("errorFactory", x, "ensured " + x)),
+                (t, c) => t.EnsureWith(x => x > 0, x => c.Call("errorFactory", x, "ensured " + x)));
             UniTaskSync<Result<int, string>, Result<int, int>>("Result.MapError(UniTask<Result>, errorSelector)", Results, failures,
                 (r, c) => r.MapError(e => c.Call("errorSelector", e, e == null ? -2 : e.Length)),
                 (t, c) => t.MapError(e => c.Call("errorSelector", e, e == null ? -2 : e.Length)));
@@ -304,6 +309,11 @@ namespace NOPE.Tests.Suite.Contract
             AwaitableSync<Result<int, string>, Result<int, string>>("Result.EnsureWith(Awaitable<Result>, predicate, errorFactory)", Results, failures,
                 (r, c) => r.EnsureWith(x => c.Call("predicate", x, x > 0), x => c.Call("errorFactory", x, "ensured " + x)),
                 (t, c) => t.EnsureWith(x => c.Call("predicate", x, x > 0), x => c.Call("errorFactory", x, "ensured " + x)));
+            // The same overload with a predicate that never throws, so that errorFactory is the callback that returns,
+            // throws or cancels (for Success(-1), which fails the predicate).
+            AwaitableSync<Result<int, string>, Result<int, string>>("Result.EnsureWith(Awaitable<Result>, predicate, errorFactory), the states of errorFactory", Results, failures,
+                (r, c) => r.EnsureWith(x => x > 0, x => c.Call("errorFactory", x, "ensured " + x)),
+                (t, c) => t.EnsureWith(x => x > 0, x => c.Call("errorFactory", x, "ensured " + x)));
             AwaitableSync<Result<int, string>, Result<int, int>>("Result.MapError(Awaitable<Result>, errorSelector)", Results, failures,
                 (r, c) => r.MapError(e => c.Call("errorSelector", e, e == null ? -2 : e.Length)),
                 (t, c) => t.MapError(e => c.Call("errorSelector", e, e == null ? -2 : e.Length)));
