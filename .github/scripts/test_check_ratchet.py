@@ -60,6 +60,17 @@ PLAYER_FLOOR = {
                        "time_gate": ["informational", "why"]},
 }
 PLAYER_FLOOR_PATH = "dotnet/benchmarks/Regression/results/players/noise-floor.json"
+# The code-size budget (#83): headtohead.py sizes-gate --write's shape.
+CODE_SIZE = {
+    "schema": 1, "kind": "code-size budget", "about": "x", "threshold_percent": 10, "stale_percent": 2,
+    "measured": {"run": "https://github.com/o/r/actions/runs/9", "commit": "c" * 40, "unity_version": "6000.0.85f2",
+                 "target": "StandaloneLinux64", "format": "ELF64", "unity_packages": {}, "defines": {}},
+    "deltas": {"nope over base": {"minimal": {"sections": 3268008, "code": 1529728},
+                                  "high": {"sections": 542088, "code": 279776}},
+               "both over base": {"minimal": {"sections": 4765196, "code": 2024384},
+                                  "high": {"sections": 542088, "code": 279776}}},
+}
+CODE_SIZE_PATH = "docs/testing/code-size-budget.json"
 FILES = {
     "docs/testing/baseline.json": json.dumps(BASE),
     "docs/testing/not-yet-referenced.unitask.txt": "// header\nA::B()  #64 File.cs\n",
@@ -73,6 +84,7 @@ FILES = {
     ".editorconfig": EDITORCONFIG,
     REGRESSION_PATH: json.dumps(REGRESSION),
     PLAYER_FLOOR_PATH: json.dumps(PLAYER_FLOOR),
+    CODE_SIZE_PATH: json.dumps(CODE_SIZE),
 }
 
 
@@ -669,6 +681,66 @@ class PlayerFloorTests(Repo):
                 code, out = self.run_main("--base-ref", "HEAD")
                 self.assertEqual(code, 2, out)
                 self.assertIn("noise-floor.json", out)
+
+
+class CodeSizeBudgetTests(Repo):
+    """docs/testing/code-size-budget.json (#83): a higher reference is the decision a growth of NOPE's code needs."""
+
+    def flags_after(self, change):
+        budget = copy.deepcopy(CODE_SIZE)
+        change(budget)
+        self.write(CODE_SIZE_PATH, budget)
+        return self.flags()
+
+    def test_a_raised_reference_or_percentage_is_a_loosening(self):
+        def grew(b):
+            b["deltas"]["nope over base"]["minimal"]["sections"] = 3268009
+            b["deltas"]["both over base"]["high"]["code"] = 300000
+        self.assertEqual(self.flags_after(grew), [
+            "code-size-budget.json: nope over base at minimal (sections) rose to 3,268,009 from 3,268,008",
+            "code-size-budget.json: both over base at high (code) rose to 300,000 from 279,776"])
+        self.assertEqual(self.flags_after(lambda b: b.update(threshold_percent=11)), [
+            "code-size-budget.json: threshold_percent rose to 11 from 10"])
+        self.assertEqual(self.flags_after(lambda b: b.update(stale_percent=5)), [
+            "code-size-budget.json: stale_percent rose to 5 from 2"])
+
+    def test_a_removed_reference_or_percentage_or_the_file_deleted_is_a_loosening(self):
+        self.assertEqual(self.flags_after(lambda b: b["deltas"].pop("both over base")), [
+            "code-size-budget.json: both over base at minimal (sections) was removed (it was 4,765,196)",
+            "code-size-budget.json: both over base at minimal (code) was removed (it was 2,024,384)",
+            "code-size-budget.json: both over base at high (sections) was removed (it was 542,088)",
+            "code-size-budget.json: both over base at high (code) was removed (it was 279,776)"])
+        self.assertEqual(self.flags_after(lambda b: b["deltas"]["nope over base"]["high"].pop("code")), [
+            "code-size-budget.json: nope over base at high (code) was removed (it was 279,776)"])
+        self.remove(CODE_SIZE_PATH)
+        self.assertEqual(self.flags(), [CODE_SIZE_PATH + " was deleted"])
+
+    def test_a_lower_reference_a_new_platform_or_a_new_file_is_not(self):
+        def lower(b):
+            b["deltas"]["nope over base"]["minimal"]["sections"] = 3000000
+            b["threshold_percent"], b["stale_percent"] = 5, 1
+            b["measured"] = dict(b["measured"], unity_version="6000.0.86f1", run="r", commit="d" * 40)
+            b["deltas"]["cfe over base"] = {"minimal": {"sections": 1}}
+        self.assertEqual(self.flags_after(lower), [])
+        self.remove(CODE_SIZE_PATH)
+        git(self.root, "commit", "-qam", "no budget")
+        self.write(CODE_SIZE_PATH, CODE_SIZE)
+        self.assertEqual(self.flags(), [])
+
+    def test_a_budget_that_cannot_be_read_fails_closed(self):
+        for content in ("{ not json", json.dumps(CODE_SIZE)[:-1] + ', "stale_percent": 2}',
+                        dict(CODE_SIZE, threshold_percent=10.5), dict(CODE_SIZE, stale_percent=True),
+                        dict(CODE_SIZE, threshold_percent=None), dict(CODE_SIZE, deltas=[]),
+                        dict(CODE_SIZE, deltas={"nope over base": {"minimal": 5}}),
+                        dict(CODE_SIZE, deltas={"nope over base": []}),
+                        dict(CODE_SIZE, deltas={"nope over base": {"minimal": {"code": 0}}}),
+                        dict(CODE_SIZE, deltas={"nope over base": {"minimal": {"code": 1.5}}}),
+                        '{"threshold_percent": 10, "stale_percent": 2, "deltas": {"a": {"b": {"c": NaN}}}}', []):
+            with self.subTest(content=content):
+                self.write(CODE_SIZE_PATH, content)
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 2, out)
+                self.assertIn("code-size-budget.json", out)
 
 
 class RegressionMarkAndSinceTests(Repo):

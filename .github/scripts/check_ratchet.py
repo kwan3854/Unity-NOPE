@@ -47,6 +47,11 @@ A loosening is:
     to informational), its floor widened (a lower low or a higher high of `mixed_range`, a higher
     `mixed_p90_deviation`); the file deleted (a new file is compared with an empty one). Read strictly, as above; an
     entry without those three fields, or with a range that is not two finite numbers, the lower first, cannot be read;
+  - docs/testing/code-size-budget.json (the code-size gate, #83; dotnet/benchmarks/HeadToHead/README.md, "The code-size
+    gate"): a reference raised or removed (what nope or both adds over base, per level and measure), threshold_percent
+    or stale_percent raised or removed, the file deleted (a new file is compared with an empty one). A higher
+    reference is the explicit decision a growth of NOPE's code needs. Read strictly, as above; a percentage that is
+    not a whole number 0 or more, or a reference that is not a whole number above 0, cannot be read;
   - the switches of the banned-API analyzer (gate 7), in any tracked .editorconfig or *.globalconfig (the root one
     and any other, which check_suite_sources.py shape fails anyway): any change to the lines that name RS0030 or
     dotnet_analyzer_diagnostic, or set root, is_global or generated_code, or to the sections that hold them; in any
@@ -92,6 +97,9 @@ REGRESSION = "dotnet/benchmarks/Regression/baseline.json"
 REGRESSION_NAME = "Regression/baseline.json"
 PLAYER_FLOOR = "dotnet/benchmarks/Regression/results/players/noise-floor.json"
 PLAYER_FLOOR_NAME = "players/noise-floor.json"
+CODE_SIZE = "docs/testing/code-size-budget.json"
+CODE_SIZE_NAME = "code-size-budget.json"
+CODE_SIZE_PERCENTS = ("threshold_percent", "stale_percent")
 # A player configuration's time gate (players.py time_gate), from the strictest down.
 PLAYER_GATES = {"blocking": 2, "advisory": 1, "informational": 0}
 FRAMEWORKS = ("net8.0", "net9.0")
@@ -633,6 +641,48 @@ def player_floor_loosened(before, after):
     return flags
 
 
+def code_size_numbers(budget, where):
+    """{what: number} of the code-size budget that the gate compares with (#83): its two percentages and every
+    reference ("nope over base at minimal (sections)"); {} for the empty file a new budget is compared with."""
+    if not isinstance(budget, dict):
+        raise CannotRead("{} is not a JSON object".format(where))
+    if not budget:
+        return {}
+    out = {}
+    for key in CODE_SIZE_PERCENTS:
+        v = budget.get(key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):
+            raise CannotRead("{}: {} is not a whole number, 0 or more: {!r}".format(where, key, v))
+        out[key] = v
+    deltas = budget.get("deltas")
+    if not isinstance(deltas, dict):
+        raise CannotRead("{}: `deltas` is not an object".format(where))
+    for name, levels in deltas.items():
+        for level, measures in (levels.items() if isinstance(levels, dict) else [(None, None)]):
+            if not isinstance(measures, dict):
+                raise CannotRead("{}: the references of {} are not {{level: {{measure: bytes}}}}".format(where, name))
+            for measure, n in measures.items():
+                if not (isinstance(n, int) and not isinstance(n, bool) and n > 0):
+                    raise CannotRead("{}: the reference of {} at {} ({}) is not a whole number above 0: {!r}".format(
+                        where, name, level, measure, n))
+                out["{} at {} ({})".format(name, level, measure)] = n
+    return out
+
+
+def code_size_loosened(before, after):
+    """What a change to the code-size budget loosens (#83): a number that rose, or one removed. `before` is {} when
+    the base has no such file."""
+    old = code_size_numbers(before, "the base's " + CODE_SIZE)
+    new = code_size_numbers(after, CODE_SIZE)
+    flags = []
+    for key, value in old.items():
+        if key not in new:
+            flags.append("{}: {} was removed (it was {:,})".format(CODE_SIZE_NAME, key, value))
+        elif new[key] > value:
+            flags.append("{}: {} rose to {:,} from {:,}".format(CODE_SIZE_NAME, key, new[key], value))
+    return flags
+
+
 def loosened(root, sha):
     """What the working tree loosens compared with the commit sha, one line each."""
     flags = []
@@ -703,6 +753,16 @@ def loosened(root, sha):
                                            else {}, parse_json(new, PLAYER_FLOOR, strict=True))
         except (AttributeError, TypeError, ValueError) as e:
             raise CannotRead("{} does not have the shape of the players' noise floor: {!r}".format(PLAYER_FLOOR, e))
+
+    old, new = pair(CODE_SIZE)
+    if old is not None and new is None:
+        flags.append("{} was deleted".format(CODE_SIZE))
+    elif new is not None:
+        try:
+            flags += code_size_loosened(parse_json(old, "the base's " + CODE_SIZE, strict=True) if old is not None
+                                        else {}, parse_json(new, CODE_SIZE, strict=True))
+        except (AttributeError, TypeError, ValueError) as e:
+            raise CannotRead("{} does not have the shape of the code-size budget: {!r}".format(CODE_SIZE, e))
 
     for path in sorted(p for p in tracked(root, sha) | tracked(root) if is_config(p) or is_msbuild(p)):
         flags += analyzer_loosened(path, *pair(path))
