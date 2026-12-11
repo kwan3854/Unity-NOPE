@@ -7,28 +7,28 @@
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 1053
+      "minPassed": 1126
     },
     "NOPE.Tests.NoFastPath": {
       "frameworks": [
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 1026
+      "minPassed": 1099
     },
     "NOPE.Tests.Awaitable": {
       "frameworks": [
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 1029
+      "minPassed": 1102
     },
     "NOPE.Tests.Plain": {
       "frameworks": [
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 582
+      "minPassed": 655
     },
     "NOPE.TestKit.Tests": {
       "frameworks": [
@@ -71,29 +71,29 @@
   "unity": {
     "ci-mono-2022.3.62f2": {
       "editmode": 23,
-      "playmode": 1022
+      "playmode": 1095
     },
     "ci-mono-6000.0.85f2": {
       "editmode": 23,
-      "playmode": 1022
+      "playmode": 1095
     },
     "ci-mono-6000.6.12f1": {
       "editmode": 23,
-      "playmode": 1022
+      "playmode": 1095
     },
     "ci-mono-debug-6000.0.85f2": {
       "editmode": 23,
-      "playmode": 941
+      "playmode": 997
     },
     "ci-mono-awaitable-6000.0.85f2": {
       "editmode": 23,
-      "playmode": 999
+      "playmode": 1072
     },
     "ci-il2cpp-6000.0.85f2": {
-      "standalone": 1022
+      "standalone": 1095
     },
     "ci-il2cpp-awaitable-6000.0.85f2": {
-      "standalone": 999
+      "standalone": 1072
     }
   }
 }

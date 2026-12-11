@@ -593,6 +593,19 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   +10,112 B (at High by +4,668 B, as #90 measured); with that figure the total is +93,700 B, about 4.7 %.
   Not measured: #102, and #82's last commit `8f06454`; develop `7c0e3d8`, which has both, gave 536 B less than
   `c37d38f` in #90's session. Unity 7 was not measured for #90 and #91.
+  #81 (the 17 synchronous state-passing overloads) +23,568 B (+13,296 B of code) against develop `0951391`, which
+  has #91 and measures 2,093,393 B, the figure #91 measured for its branch (+1.13 %). Measured directly, `0951391`
+  is +93,164 B against v1.6.0, so 1.7.0 with #81 is **+116,732 B, 5.84 %** of the 10 % budget (6.04 % with the sum
+  of the per-PR figures above). At High #81 adds 0 B: the scenario does not call the overloads, and High removes
+  them. NOPE's own footprint (NOPE referenced and nothing called, minus `base`) grows by the same +23,544 B at
+  Minimal (1,202,993 B to 1,226,537 B; v1.6.0: 1,116,089 B) and by 0 B at High. A pipeline that calls them pays
+  for its own code, as with any operator: the purchase pipeline with a reference state and once more with a
+  `ValueTuple` state (`BENCH_STATE`) add +13,952 B at Minimal and +17,760 B at High. The `ValueTuple` copy adds
+  312 B of the 13,952: the generated generic code is the same size with and without it, and its 4,751 B of C++
+  are in the scenario's own file, which suggests that IL2CPP inlined the `[AggressiveInlining]` `Ensure` and `Bind`
+  overloads it calls instead of emitting an instantiation for the value-type state. An overload without that
+  attribute (`OrElse`, `Finally`, `Maybe`'s `Bind`, `Tap` and `Match`) would get one. Unity 7 was not measured
+  for #81.
   **Verdict: a real advantage at the default setting, none for projects that strip aggressively.**
 - **Measurement resolution.** On arm64 macOS, `GameAssembly.dylib` file and segment sizes move in 16 kB
   pages, so a trivial harness edit can shift a file-size delta by 16,384 B (5.5 % of NOPE's High-stripping
@@ -853,6 +866,14 @@ later), with the helper further out; a helper at the same level that fits the ca
 parameter's default or a `params` array; and a helper at the same level whose receiver is `this in Result<T, E>`
 (`behavior-contract.md` section 10, pinned by `ParityOperatorBindingTests` at C# 9 on Roslyn 3.8, 4.3 and 5.6).
 
+Status (1.7.0, #81): the state-passing overloads are in for 17 operators, with the synchronous shape only:
+`Map`, `Bind`, `Tap`, `Ensure`, `EnsureWith`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError` and `Check` on
+`Result`, `Map`, `Bind`, `Tap`, `Where` and `Match` on `Maybe`, and `Maybe`'s error factory as
+`ToResultWith(state, errorFactory)`, a name of its own by rule 7 of section 7.3. The state comes before the
+callbacks and `TState` is the last type parameter (`Map(state, (x, s) => …)`), as in R3; CFE puts its `context`
+after them. The asynchronous shapes wait for #105, whose async-delegate overloads have to decide what an `async`
+lambda with a state binds to: today it binds the synchronous overload (`behavior-contract.md` section 10).
+
 ### 7.2 Skip deliberately
 
 | CFE feature | Decision | Reason |
@@ -998,7 +1019,8 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 | `TapError(Action<E>)`, `Check`, `GetValueOrDefault` (on `Result`) | same names | From 1.7.0 (#91), every shape for `TapError` and `Check`; `GetValueOrDefault` is synchronous |
 | `TapError(Action)` (no argument) | `TapError(_ => …)` | |
 | `Ensure(predicate, Func<T, E> errorFactory)` | `EnsureWith(predicate, errorFactory)` | From 1.7.0 (#91). A name of its own, so that `Ensure(predicate, null)` and an error type that is a delegate keep binding to `Ensure` (section 7.3, rule 7) |
-| `ToResult(Func<E> errorFactory)` on `Maybe` | not yet | #81 decides it with the state-passing overloads. A factory that captures allocates its closure and delegate on every call, the success path included: 88 B per call for `() => new NotFoundError(id)`, against 24 B for the eager `new NotFoundError(id)` it replaces and 0 B for a factory that captures nothing (.NET 9, #91) |
+| `ToResult(Func<E> errorFactory)` on `Maybe` | `ToResultWith(state, errorFactory)`, since 1.7.0 (#81): `maybe.ToResultWith(id, static id => new NotFoundError(id))` | The factory gets what it needs as the state and runs only without a value. A factory that captures allocates its closure and delegate on every call, the success path included: 88 B per call for `() => new NotFoundError(id)`, against 24 B for the eager `new NotFoundError(id)` and 0 B for a factory that captures nothing (.NET 9, #91). A name of its own, as `EnsureWith` (section 7.3, rule 7) |
+| `TContext` overloads: `Map(func, context)` and `MapError(func, context)` on `Result`, `Map`, `Bind` and `Match(Some, None, context)` on `Maybe` | `Map(state, func)` and the other state-passing overloads, since 1.7.0 (#81) | Move the `context` argument in front of the callbacks; the callbacks keep their parameters, `(value, context)` and `None(context)`. NOPE also has them for `Bind`, `Tap`, `Ensure`, `EnsureWith`, `Match`, `OrElse`, `Finally`, `TapError` and `Check` on `Result` and `Tap` and `Where` on `Maybe`. Synchronous only; CFE's `Action` forms of `Maybe.Match` and `MapIf` have none |
 | `ToString()` (on `Result`) | same name, since 1.7.0 (#90) | Same text: `Success(42)` / `Failure(error)`. Differences in section 9.2 |
 | `Deconstruct` (on `Result`): `(isSuccess, isFailure)`, `(isSuccess, isFailure, value)`, `(isSuccess, isFailure, value, error)` | `var (isSuccess, value, error) = result;` with `using NOPE.Runtime.Core.Result;`, since 1.7.0 (#90) | One shape, an extension method. Replace `isFailure` with `!isSuccess`; section 9.2 lists the trap of the three-element form |
 | `BindIf`, `MapIf`, `TapIf`, `CheckIf`, `TapErrorIf`, `BindZip`, `EnsureNotNull`, LINQ on `Result` | none | Skipped or deferred, section 7.2 |
