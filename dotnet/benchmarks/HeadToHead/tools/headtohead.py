@@ -1141,8 +1141,9 @@ def require_coreclr(tables, where):
     framework = (tables.get("framework") or (tables.get("environment") or {}).get("framework")
                  if isinstance(tables, dict) else None)
     if not isinstance(tables, dict) or tables.get("runtime") == "player" or framework not in FRAMEWORKS:
-        raise GateError("{} is not a CoreCLR run's tables (report --tables): a player run's tables (players-report) are "
-                        "one run, not reproduced, and no step compares or publishes them yet".format(where))
+        raise GateError("{} is not a CoreCLR run's tables (report --tables): a player or size run's tables "
+                        "(players-report, sizes-report) are one run, not reproduced, and no step compares or publishes "
+                        "them yet".format(where))
     return tables
 
 
@@ -3349,8 +3350,9 @@ def sizes_measure(args):
 
 def read_sizes(paths):
     """The size files of one commit, one per configuration, in SIZE_CONFIGS's order: {config: record}. GateError for a
-    file that is not one or lacks a level, a configuration twice or missing, or files of other commits, Unity versions,
-    targets, binary formats or architectures, or of projects that resolved other Unity packages (but NOPE's own)."""
+    file that is not one or lacks a level or the packages its project resolved, a configuration twice or missing, or
+    files of other commits, Unity versions, targets, binary formats or architectures, or of projects that resolved
+    other Unity packages (but NOPE's own)."""
     records = {}
     for path in paths:
         r = load(path)
@@ -3360,6 +3362,8 @@ def read_sizes(paths):
             raise GateError("{}: a second file of {}".format(path, r["config"]))
         if sorted(r.get("levels") or {}) != sorted(SIZE_LEVELS):
             raise GateError("{}: levels {}, not {}".format(path, sorted(r.get("levels") or {}), list(SIZE_LEVELS)))
+        if not isinstance(r.get("unity_packages"), dict):
+            raise GateError("{}: no record of the Unity packages its project resolved".format(path))
         records[r["config"]] = r
     missing = [c for c in SIZE_CONFIGS if c not in records]
     if missing:
@@ -3372,7 +3376,7 @@ def read_sizes(paths):
                 "{} {}".format(c, json.dumps(v, sort_keys=True)) for c, v in values.items())))
 
     one("commit", {c: r.get("commit") for c, r in records.items()})
-    one("Unity packages", {c: {k: v for k, v in (r.get("unity_packages") or {}).items() if k != NOPE_PACKAGE}
+    one("Unity packages", {c: {k: v for k, v in r["unity_packages"].items() if k != NOPE_PACKAGE}
                            for c, r in records.items()})
     one("NOPE's package", {c: r["unity_packages"].get(NOPE_PACKAGE) for c, r in records.items()
                            if SIZE_CONFIGS[c]["nope"]})

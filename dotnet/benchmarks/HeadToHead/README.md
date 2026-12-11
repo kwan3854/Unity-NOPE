@@ -337,8 +337,8 @@ stripping level and reads it back. The configuration's project defines come from
   - "Sections" is every loaded section with bytes in the file, the rule of round 1's `size -m` sum. On ELF that
     includes the dynamic linker's tables (`.rela.dyn`, `.rela.plt`, `.dynsym`, `.dynstr`, `.hash`, `.gnu.hash`,
     `.gnu.version*`, `.dynamic`), which a Mach-O dylib keeps in `__LINKEDIT`, outside any section, where `size -m`
-    never counted them. In run 48773122752 they are 16% of `base`'s sections at both levels, and 24% of what NOPE
-    adds at Minimal against 36% of what CFE adds. So ELF's sections are not round 1's measure: the tables list the
+    never counted them. In run 48793002576 they are 16% of `base`'s sections at both levels, and 24.5% of what NOPE
+    adds at Minimal against 36.2% of what CFE adds. So ELF's sections are not round 1's measure: the tables list the
     tables' bytes as "Dynamic", and "Code" stays apart from both.
   - "Code" is the compiler's text section plus the `il2cpp` section, which holds every converted method
     (`IL2CPP_BINARY_SECTION_NAME`): round 1's `__text` and `il2cpp`. Another instruction section larger than 64 KB
@@ -368,8 +368,8 @@ stripping level and reads it back. The configuration's project defines come from
   - `sizes-report` puts the four size files side by side. For each level it gives what `nope`, `cfe` and `both` add
     over `base`, and `both` over `nope`.
   - It refuses files of different commits, Unity versions, targets, binary formats or architectures, Unity packages
-    (but NOPE's own) or build toolchains, a configuration given twice, and a file without both levels. Its output
-    does not depend on the order of the files.
+    (but NOPE's own) or build toolchains, a configuration given twice, and a file without both levels or without the
+    packages its project resolved. Its output does not depend on the order of the files.
   - A local macOS build gives other numbers (another compiler and format): it is for trying the pipeline.
 - **#83, the size gate,** can take over the two build configurations, `sizes-setup`'s projects, `binary_sizes()` and
   the size file's format. Its threshold is its own.

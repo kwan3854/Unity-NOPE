@@ -2132,6 +2132,8 @@ class PlayerPhase2bTests(unittest.TestCase):
         for change, held in ((lambda c: [], "empty"),
                              (lambda c: c[:1], '{"gc_off.none": 0}'),
                              (lambda c: c + c[:1], None),
+                             # The same four in another order (#210 delta reviews: Neon R09, Opus R9).
+                             (lambda c: c[::-1], None),
                              (lambda c: c[:3] + [dict(c[3], expected_bytes_per_op=144)], None),
                              (lambda c: [dict(x, expected_bytes_per_op=3 * x["expected_bytes_per_op"],
                                               gc_off_heap_growth_bytes=3 * x["gc_off_heap_growth_bytes"]) for x in c],
@@ -2360,10 +2362,11 @@ class SizeTests(unittest.TestCase):
                 "variant": H.SIZE_CONFIGS[config]["variant"], "rows": rows,
                 "frame_slice_ops": int(frames) if frames else None}
 
-    def measure(self, config, builds, project, smoke=None, launcher=None, log="", cross_check=None):
+    def measure(self, config, builds, project, smoke=None, launcher=None, log="", cross_check=None, cfg=None):
         """sizes-measure with fake players. smoke(rows) or smoke(rows, data) edits what a player writes; log: what its
-        log holds (None: it writes none); cross_check: the size tool's verdict (default: it agrees on every section)."""
-        cfg = player_cfg()
+        log holds (None: it writes none); cross_check: the size tool's verdict (default: it agrees on every section);
+        cfg: the catalogue (default: player_cfg())."""
+        cfg = cfg or player_cfg()
         want = H.size_expected_ids(cfg, config)
         fam = H.family_of(cfg)
 
@@ -2513,6 +2516,14 @@ class SizeTests(unittest.TestCase):
             "Packages/packages-lock.json resolves com.cysharp.unitask 2.5.10, but manifest.json asks for 2.5.11",
             "the project's packages bring in com.unity.modules.jsonserialize: a size build would count them as a "
             "library's"])
+        # Every package brought in is named, however far down the lock (#210 delta reviews: Neon R02, Opus R5).
+        r = self.measure("cfe", builds, self.project("cfe", toolchain, lock={
+            "com.cysharp.unitask": {"version": "2.5.11", "dependencies": {"com.unity.modules.jsonserialize": "1.0.0"}},
+            "com.unity.modules.jsonserialize": {"version": "1.0.0", "depth": 1, "source": "builtin",
+                                                "dependencies": {"com.unity.modules.unitywebrequest": "1.0.0"}}}))[1]
+        self.assertEqual(r["problems"], [
+            "the project's packages bring in com.unity.modules.jsonserialize, com.unity.modules.unitywebrequest: a size "
+            "build would count them as a library's"])
         nope = self.builds("nope")
         r = self.measure("nope", nope, self.project("nope", lock={H.NOPE_PACKAGE: None}))[1]
         self.assertEqual(len(r["problems"]), 1)
@@ -2525,6 +2536,19 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(r["problems"], ["the project's CSharpFunctionalExtensions.dll has SHA-256 {}, but catalogue.json "
                                          "pins {} for CFE {}'s netstandard2.0 asset".format(
                                              sha(b"another build of CFE"), sha(CFE_DLL), FULL["cfe"]["version"])])
+        # #210 delta reviews: no DLL at all (Neon R08), and the other asset catalogue.json pins, net8.0 (Opus R12).
+        dll = os.path.join(project, "Assets", "Regression", "Plugins", "CSharpFunctionalExtensions",
+                           "CSharpFunctionalExtensions.dll")
+        os.remove(dll)
+        self.assertEqual(self.measure("cfe", builds, project)[1]["problems"], [
+            "the project's CSharpFunctionalExtensions.dll has SHA-256 None, but catalogue.json pins {} for CFE {}'s "
+            "netstandard2.0 asset".format(sha(CFE_DLL), FULL["cfe"]["version"])])
+        cfg = player_cfg()
+        cfg["cfe"]["dll_sha256"]["net8.0"] = sha(b"the net8.0 asset")
+        self.write(dll, b"the net8.0 asset")
+        self.assertEqual(self.measure("cfe", builds, project, cfg=cfg)[1]["problems"], [
+            "the project's CSharpFunctionalExtensions.dll has SHA-256 {}, but catalogue.json pins {} for CFE {}'s "
+            "netstandard2.0 asset".format(sha(b"the net8.0 asset"), sha(CFE_DLL), FULL["cfe"]["version"])])
 
     def test_the_smoke_run_is_the_levels_player_frame_sliced_stable_and_whole(self):
         # #210 review (H11, M13; H13, M14; M16; Neon N3; Opus B1): what the smoke run proves about the player.
@@ -2567,6 +2591,22 @@ class SizeTests(unittest.TestCase):
             "'NOPE.Regression.Player', 'NOPE.Runtime', 'UniTask'] (P-13)"])
         self.assertEqual(other(lambda d: d["runtime"]["assemblies"].update({"NOPE.Runtime": "DisableOptimizations"})),
                          ["NOPE.Runtime is not known to be optimized ('DisableOptimizations'): P-13"])
+        # #210 delta reviews (Neon R04, R05, R07; Opus R6, R13): each fact on its own.
+        self.assertEqual(other(lambda d: d.update(mode="mixed")),
+                         ["smoke-nope-minimal.json is mixed mode of H2HNope as nope, not verify of H2HNope as nope"])
+        self.assertEqual(other(lambda d: d.update(variant="H2HHand")),
+                         ["smoke-nope-minimal.json is verify mode of H2HHand as nope, not verify of H2HNope as nope"])
+        self.assertEqual(other(lambda d: d["runtime"].update(scripting_backend="Mono")),
+                         ["the player's scripting_backend is 'Mono', not 'IL2CPP'"])
+        self.assertEqual(other(lambda d: d["runtime"].update(managed_stripping="High")),
+                         ["the player's managed_stripping is 'High', not 'Minimal'"])
+        self.assertEqual(other(lambda d: d["runtime"]["assemblies"].update({"NOPE.Runtime": "no DebuggableAttribute"})),
+                         ["NOPE.Runtime is not known to be optimized ('no DebuggableAttribute'): P-13"])
+        self.assertEqual(other(lambda d: d["runtime"]["assemblies"].update({"CSharpFunctionalExtensions": OPTIMIZED})), [
+            "the player lists the assemblies ['CSharpFunctionalExtensions', 'NOPE.Regression.H2HNope', "
+            "'NOPE.Regression.Harness', 'NOPE.Regression.Player', 'NOPE.Runtime', 'UniTask'], not "
+            "['NOPE.Regression.H2HNope', 'NOPE.Regression.Harness', 'NOPE.Regression.Player', 'NOPE.Runtime', "
+            "'UniTask'] (P-13)"])
         # #192: the crash at quit, which a player survives with exit code 0.
         for line in ("Received signal SIGSEGV (11) - code:1 errno:0 addr:0x20",
                      "Got a SIGSEGV while executing native code. This usually indicates"):
@@ -2630,6 +2670,13 @@ class SizeTests(unittest.TestCase):
         broken["problems"] = ["high: the build failed"]
         with self.assertRaisesRegex(H.GateError, r"sizes-nope.json: levels \['minimal'\], not \['minimal', 'high'\]"):
             H.read_sizes(self.files(records[:1] + [broken] + records[2:]))
+        # Not one file holds its packages: refused, not a KeyError, nor four equal absences (#210 delta review, Neon).
+        bare = copy.deepcopy(records)
+        for r in bare:
+            r.pop("unity_packages")
+        with self.assertRaisesRegex(H.GateError, "sizes-base.json: no record of the Unity packages its project "
+                                                 "resolved"):
+            H.read_sizes(self.files(bare))
 
         def differ(change, what, first="base"):
             r = copy.deepcopy(records)
@@ -2656,6 +2703,19 @@ class SizeTests(unittest.TestCase):
         self.assertIn("**failed**: ran 9 rows, not the 10 it builds", H.size_markdown(t))
         self.assertEqual(quiet(H.sizes_report, argparse.Namespace(files=self.files(records), tables=None, markdown=None,
                                                                   summary=None)), 1)
+
+    def test_compare_and_publish_refuse_the_size_tables(self):
+        # #210 delta review (Opus, nit): refused as a size run's tables, not under a player run's name only.
+        records = [self.record(c, (1000, 1000)) for c in H.SIZE_CONFIGS]
+        path = self.write(os.path.join(self.tmp, "tables-sizes.json"), H.size_tables(H.read_sizes(self.files(records))))
+        why = ("is not a CoreCLR run's tables \\(report --tables\\): a player or size run's tables \\(players-report, "
+               "sizes-report\\) are one run, not reproduced")
+        with self.assertRaisesRegex(H.GateError, why):
+            H.compare(argparse.Namespace(a=path, b=path, out=None))
+        with self.assertRaisesRegex(H.GateError, why):
+            H.publish(argparse.Namespace(run1=path, run2=path, also=None), os.path.join(self.tmp, "data"),
+                      os.path.join(self.tmp, "page.md"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "data")))
 
     def test_sizes_report_compares_each_familys_checksum_across_the_configurations(self):
         # #210 review (Opus N4b): base's families have one row each, so only another configuration can disagree.
