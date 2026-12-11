@@ -1135,13 +1135,14 @@ WORKSTATION_GAP_S = 3600
 
 
 def workstation(tables):
-    """Whether tables are a workstation's player run (headtohead.py local), not a CI run."""
-    return run_kind(tables) == "player" and tables["environment"].get("event") == WORKSTATION_EVENT
+    """Whether tables are a workstation's player run (headtohead.py local) or size run (sizes-local), not a CI run."""
+    return run_kind(tables) in ("player", "sizes") and tables["environment"].get("event") == WORKSTATION_EVENT
 
 
 def run_id(tables):
-    """A run's id on the page: GitHub's run id for a CI run; for a workstation run, the UTC time players-run started it
-    ("20261212T013000Z"), which orders a workstation's runs as GitHub's ids order CI's. None when there is neither."""
+    """A run's id on the page: GitHub's run id for a CI run; for a workstation run, the UTC time players-run (a size
+    run: sizes-local) started it ("20261212T013000Z"), which orders a workstation's runs as GitHub's ids order CI's.
+    None when there is neither."""
     e = tables["environment"]
     if workstation(tables):
         return re.sub(r"[-:]", "", e["started"]) if is_text(e.get("started")) else None
@@ -1618,6 +1619,14 @@ def sizes_platform(e):
     return "{} ({})".format(PLATFORMS.get(e.get("target"), e.get("target")), e.get("format"))
 
 
+def size_place(t):
+    """Where a size series built, as the page names it: its Unity version, its platform, and "workstation" for a
+    workstation's size runs (#86 phase 3b)."""
+    e = t["environment"]
+    return "{}, {}{}".format(unity_label(e["unity_version"]), sizes_platform(e),
+                             ", workstation" if workstation(t) else "")
+
+
 def better_for_cfe(runs, records=None):
     """Where CFE is as good as NOPE or better, as measured: one table row per comparison with at least one cell that
     leans to CFE. Time: a published, reproduced ratio in CFE's favour, a difference within the spread, or a ratio the
@@ -1834,9 +1843,10 @@ def header(runs, cfg, records=None, sizes=None):
     coreclr, players = by_kind(runs, "coreclr"), by_kind(runs, "player")
     cfe = cfg["cfe"]
     first = runs[sorted(coreclr)[0]][0]["environment"]
+    sizes = sizes or []
     dates = sorted({t["environment"]["date"] for pair in runs.values() for t in pair}
-                   | ({t["environment"]["date"] for t in sizes[:2]} if sizes else set()))
-    commits = {measured_commit(runs[name][0])[:12] for name in runs} | ({sizes_commit(sizes[0])[:12]} if sizes else set())
+                   | {t["environment"]["date"] for s in sizes for t in s[:2]})
+    commits = {measured_commit(runs[name][0])[:12] for name in runs} | {sizes_commit(s[0])[:12] for s in sizes}
     lines = [
         "# NOPE and CSharpFunctionalExtensions, head to head",
         "",
@@ -1876,9 +1886,9 @@ def header(runs, cfg, records=None, sizes=None):
                     unity_label(t["environment"]["runtime"]["unity_version"]),
                     player_backend(t["environment"]["runtime"]), series_place(t))
                     for t, _ in players.values()) if players else "",
-                "; code size: IL2CPP players of Unity {} at Managed Stripping Level Minimal and High, {} (section "
-                "\"Code size\")".format(sizes[0]["environment"]["unity_version"], sizes_platform(sizes[0]["environment"]))
-                if sizes else "", page_scope(players, sizes)))
+                "; code size: IL2CPP players at Managed Stripping Level Minimal and High of {} (section \"Code "
+                "size\")".format(" and of ".join(size_place(s[0]) for s in sizes)) if sizes else "",
+                page_scope(players, sizes)))
     lines.append("- Machines: {}.".format("; ".join(
         "{}: {} {}, {} cores, {}, {}".format(runtime_label(runs[name][0]), runs[name][0]["environment"]["machine"]["cpu"],
                                              runs[name][0]["environment"]["runtime"]["arch"],
@@ -1896,15 +1906,25 @@ def header(runs, cfg, records=None, sizes=None):
                       for name in runs)))
     if any(workstation(t) for t, _ in players.values()):
         lines.append(WORKSTATION_RUNS.format(limit=LOCAL_LOAD_LIMIT, gap=WORKSTATION_GAP_S // 60))
-    if sizes:
-        lines.append("- Code size runs: every size run dispatched on the commit, in dispatch order; the first two "
-                     "without problems are run 1 and run 2, and every run without problems built the same bytes: "
-                     "{}.".format(size_run_list(sizes)))
+    for s in sizes:
+        lines.append(
+            "- Code size runs ({}): {}; the first two without problems are run 1 and run 2, and every run without "
+            "problems built the same bytes{}: {}.".format(
+                size_place(s[0]),
+                "every size run its operator reported making of the commit (`headtohead.py sizes-local`), in the order "
+                "they started, each building every configuration from an empty Library" if workstation(s[0]) else
+                "every size run dispatched on the commit, in dispatch order",
+                " (a size is not a timing, so the machine's load is no part of this rule)" if workstation(s[0]) else "",
+                size_run_list(s)))
+    built = [x for x in ("Unity players on " + ", ".join(sorted({platform_label(t) for t, _ in players.values()}))
+                         if players else None,
+                         "IL2CPP code size builds for " + ", ".join(sorted({
+                             PLATFORMS.get(s[0]["environment"]["target"], s[0]["environment"]["target"])
+                             for s in sizes})) if sizes else None) if x]
     lines += [
         "- Desktop CoreCLR only: nothing here is a claim about Android, iOS or WebGL." if not players and not sizes else
         "- Desktop only (CoreCLR{}): nothing here is a claim about Android, iOS or WebGL (#214).".format(
-            ", and Unity players on " + ", ".join(sorted({platform_label(t) for t, _ in players.values()}))
-            if players else ""),
+            "".join(", " + x for x in built[:-1]) + (", and " + built[-1] if built else "")),
         "",
     ]
     return lines
@@ -1941,13 +1961,19 @@ def page_scope(players, sizes):
 
 
 def size_run_list(sizes):
+    """The runs of one size series for the header: a CI run links to its page; a workstation's run (#86 phase 3b) has
+    none, so when it started stands in."""
     a, _, record = sizes
     g = a["environment"].get("github") or {}
     role = {RUN1: "run 1, published on {}", RUN2: "run 2", UNUSED: "not used"}
     out = []
     for r in record["runs"]:
-        text = "[run {}]({}/{}/actions/runs/{}), {}".format(r["run_id"], g.get("server_url"), g.get("repository"),
-                                                           r["run_id"], role[r["role"]].format(r["date"]))
+        link = ("workstation run {} (started {} UTC)".format(r["run_id"], (r.get("started") or "?").replace("T", " ")
+                                                              .rstrip("Z"))
+                if r["event"] == WORKSTATION_EVENT else
+                "[run {}]({}/{}/actions/runs/{})".format(r["run_id"], g.get("server_url"), g.get("repository"),
+                                                        r["run_id"]))
+        text = "{}, {}".format(link, role[r["role"]].format(r["date"]))
         if r["problems"]:
             text += " (not publishable: {})".format(r["problems"][0].splitlines()[0])
         out.append(text)
@@ -2065,8 +2091,10 @@ def page_text(runs, cfg, not_measured, records=None, sizes=None):
     held = held_lines(players)
     if held:
         lines += [""] + held
-    if sizes:
-        lines += [""] + size_cfe_lines(sizes[0])
+    sizes = sizes or []
+    size_lines = [x for s in sizes for x in size_cfe_lines(s[0])]
+    if size_lines:
+        lines += [""] + size_lines
     lines += [""] + affinity_lines(runs)
     lines += ["", "Not measured by this suite:", "", not_measured.strip(), ""]
     floors, summary = async_floor_lines(coreclr)
@@ -2098,15 +2126,16 @@ def page_text(runs, cfg, not_measured, records=None, sizes=None):
         lines.append(markdown(a, reproduction(a, b), record=(records or {}).get(fw)))
     for name, (a, b) in players.items():
         lines.append(player_markdown(a, "##", reproduction(a, b), (records or {}).get(name)))
-    if sizes:
-        lines.append(size_markdown(sizes[0], "##", sizes))
+    for s in sizes:
+        lines.append(size_markdown(s[0], "##", s))
     lines += ["## Data", "",
               "The tables of each run (`head-to-head/coreclr-<framework>-run1.json`, the reproduction `run2`) and every "
               "process's time (`head-to-head/samples.csv`)." + (
                   " Each player series has its own (`head-to-head/<series>-run1.json`, `run2`; its series in the "
                   "framework column of `samples.csv`)." if players else "") + (
-                  " The sizes: `head-to-head/sizes-run1.json`, `sizes-run2.json` and the list of size runs, "
-                  "`sizes-runs.json`." if sizes else ""), ""]
+                  " The sizes: {}.".format("; ".join(
+                      "`head-to-head/{0}-run1.json`, `{0}-run2.json` and the list of size runs, `{0}-runs.json`".format(
+                          size_series(s[0])) for s in sizes)) if sizes else ""), ""]
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -2114,15 +2143,14 @@ def size_cfe_lines(t):
     """The code-size results where CFE adds no more than NOPE (#86 phase 3): per stripping level, what each adds over
     base, the hand-written configuration without a library."""
     out = []
-    e = t["environment"]
     for level in SIZE_LEVELS:
         d = {x["config"]: x for x in t["levels"][level]["deltas"] if x["against"] == "base"}
         n, k = d["nope"], d["cfe"]
         if k["sections"] <= n["sections"] or k["code"] <= n["code"]:
-            out.append("- Code size (IL2CPP, Unity {}, {}, Managed Stripping Level {}; section \"Code size\"): over the "
-                       "same player without a library, CFE adds {} of sections ({} of code), NOPE {} ({} of code)."
-                       .format(e["unity_version"], sizes_platform(e), level.capitalize(), fmt_size(k["sections"]),
-                               fmt_size(k["code"]), fmt_size(n["sections"]), fmt_size(n["code"])))
+            out.append("- Code size (IL2CPP, {}, Managed Stripping Level {}; section \"Code size\"): over the same "
+                       "player without a library, CFE adds {} of sections ({} of code), NOPE {} ({} of code)."
+                       .format(size_place(t), level.capitalize(), fmt_size(k["sections"]), fmt_size(k["code"]),
+                               fmt_size(n["sections"]), fmt_size(n["code"])))
     return out
 
 
@@ -2155,9 +2183,9 @@ def page(args, data_dir=DATA, page_path=PAGE):
         check_publishable(a, b, cfg)
         check_selection(a, b, records[name])
     sizes = data_sizes(data_dir)
-    if sizes:
-        check_sizes_publishable(sizes[0], sizes[1])
-        check_sizes_selection(*sizes)
+    for s in sizes:
+        check_sizes_publishable(s[0], s[1])
+        check_sizes_selection(*s)
     want = {page_path: page_text(runs, cfg, read_not_measured(), records, sizes),
             os.path.join(data_dir, SAMPLES_CSV): samples_csv(runs)}
     if args.check:
@@ -4200,26 +4228,34 @@ def size_markdown(t, heading="##", published=None):
     """One size run's tables; with published (run 1, run 2 and their list, #86 phase 3), the page's: run 1's tables,
     which every size run without problems built to the same bytes."""
     e = t["environment"]
-    lines = ["{} Code size: what each library adds to an IL2CPP player".format(heading), ""]
+    ws = workstation(t)
+    lines = ["{} Code size on {}: what each library adds to an IL2CPP player".format(heading, size_place(t)), ""]
     if t["problems"]:
         lines += ["Not publishable:", ""] + ["- " + p for p in t["problems"]] + [""]
     if e.get("changes"):
         lines += ["> Built from a working tree with uncommitted changes to NOPE's runtime or these suites: not the "
                   "sizes of commit {}.".format((e.get("commit") or "")[:12]), ""]
-    lines += ["{}; Unity {}, IL2CPP Release (OptimizeSpeed), {}; GameAssembly read as {}. {}".format(
-                  run_link({"environment": e}), e["unity_version"], e["target"], e["format"],
+    lines += ["{}; {}, IL2CPP Release (OptimizeSpeed), {}; GameAssembly read as {}. {}".format(
+                  run_link(t), unity_label(e["unity_version"]), e["target"], e["format"],
                   "One build per configuration and level, not reproduced." if published is None else
-                  "Built again by {} to the same bytes, as was every size run without problems dispatched on the commit "
-                  "(the header lists them).".format(run_link(published[1]))), "",
+                  "Built again by {} to the same bytes, as was every size run without problems {} (the header lists "
+                  "them).".format(run_link(published[1]), "its operator reported making of the commit" if ws else
+                                  "dispatched on the commit")), "",
               "| Configuration | What it holds | Project defines |", "|---|---|---|"]
     for c, v in e["configs"].items():
         lines.append("| {} | {} | {} |".format(c, v["what"], ", ".join(v["defines"])))
-    lines += ["", "Sections: every loaded section with bytes in the file, exact to the byte. On ELF they include the "
-              "dynamic linker's tables (`{}`: the Dynamic column), which a Mach-O file keeps in `__LINKEDIT`, outside "
-              "its sections, so round 1's `size -m` sum on macOS did not count them: ELF's sections are not round 1's "
-              "measure. Code: the compiler's text section and the `il2cpp` section that holds every converted method "
-              "(round 1's `__text` and `il2cpp`). The file grows in pages. Metadata: global-metadata.dat.".format(
-                  "`, `".join(SIZE_DYNAMIC_SECTIONS)), ""]
+    if e["format"].startswith("Mach-O"):
+        sections = ("Sections: every loaded section with bytes in the file, exact to the byte, as round 1's `size -m` "
+                    "counted them on macOS. A Mach-O file keeps the dynamic linker's tables in `__LINKEDIT`, outside "
+                    "its sections, so they count in File only, and the Dynamic column (ELF's tables) is 0 here: these "
+                    "sections are not comparable with an ELF series'.")
+    else:
+        sections = ("Sections: every loaded section with bytes in the file, exact to the byte. On ELF they include the "
+                    "dynamic linker's tables (`{}`: the Dynamic column), which a Mach-O file keeps in `__LINKEDIT`, "
+                    "outside its sections, so round 1's `size -m` sum on macOS did not count them: ELF's sections are "
+                    "not round 1's measure.".format("`, `".join(SIZE_DYNAMIC_SECTIONS)))
+    lines += ["", sections + " Code: the compiler's text section and the `il2cpp` section that holds every converted "
+              "method (round 1's `__text` and `il2cpp`). The file grows in pages. Metadata: global-metadata.dat.", ""]
     for level in SIZE_LEVELS:
         lv = t["levels"][level]
         lines += ["{}# Managed Stripping Level {}".format(heading, level.capitalize()), "",
@@ -4256,6 +4292,21 @@ def size_markdown(t, heading="##", published=None):
 # without problems dispatched on the commit must agree with them to the byte.
 
 SIZES_DATA = "sizes"
+# The files of a size series in docs/benchmarks/head-to-head: CI's "sizes", and a workstation's per Unity version and
+# build target (size_series).
+SIZES_FILES = re.compile(r"^(sizes(?:-[a-z0-9.]+-[a-z0-9]+-workstation)?)-(?:run1|run2|runs)\.json$")
+
+
+def size_series(t):
+    """The series of a size run on the page, which also names its files there (#86 phase 3): "sizes", CI's (Linux,
+    ELF), or for a workstation's size runs (sizes-local, #86 phase 3b)
+    "sizes-<Unity version>-<build target>-workstation" in lower case, one per Unity version and platform. Two series
+    are never paired or put in one table: another Unity version, platform or binary format builds other bytes, and a
+    workstation is not CI."""
+    e = t["environment"]
+    if workstation(t):
+        return "{}-{}-{}{}".format(SIZES_DATA, e.get("unity_version"), e.get("target"), WORKSTATION_SUFFIX).lower()
+    return SIZES_DATA
 
 
 def size_numbers(t):
@@ -4294,23 +4345,33 @@ def sizes_commit(t):
 
 
 def check_sizes_publishable(a, b):
-    """GateError unless runs a and b may be run 1 and run 2 of the page's sizes: runs of the workflow dispatched on a
-    branch, without problems, built from a clean tree, two runs (not two attempts of one), run 1 the earlier, one commit,
-    Unity version, target, binary format, Unity packages and toolchain, and the same bytes everywhere."""
+    """GateError unless runs a and b may be run 1 and run 2 of a size series: runs of the workflow dispatched on a
+    branch, or a workstation's size runs (sizes-local, #86 phase 3b), without problems, built from a clean tree, two
+    runs (not two attempts of one), run 1 the earlier, one series, commit, Unity version, target, binary format, Unity
+    packages and toolchain, and the same bytes everywhere."""
     for t in (a, b):
         if t.get("problems"):
             raise GateError("a size run with problems is not published: " + "; ".join(t["problems"]))
         e = t["environment"]
-        if e.get("event") != "workflow_dispatch" or not (e.get("github") or {}).get("run_id"):
+        if workstation(t):
+            if not run_id(t):
+                raise GateError("a workstation size run without the time it started is not published: sizes-local "
+                                "records it, and it orders the workstation's runs")
+        elif e.get("event") != "workflow_dispatch" or not (e.get("github") or {}).get("run_id"):
             raise GateError("the page publishes the sizes of runs of the CI workflow (benchmark-head-to-head.yml with "
-                            "sizes) dispatched on a branch: not local builds, not a pull request's merge commit")
+                            "sizes) dispatched on a branch, and a workstation's size runs (headtohead.py sizes-local): "
+                            "not other local builds, not a pull request's merge commit")
         if e.get("changes"):
             raise GateError("a size run built from a working tree with uncommitted changes is not published")
-    ga, gb = a["environment"]["github"]["run_id"], b["environment"]["github"]["run_id"]
+    if size_series(a) != size_series(b):
+        raise GateError("the two size runs built {} and {}: run 1 and run 2 are runs of one series".format(
+            size_series(a), size_series(b)))
+    ga, gb = run_id(a), run_id(b)
     if ga == gb:
         raise GateError("the second size run must be another run than the first, not another attempt of it")
-    if int(ga) > int(gb):
-        raise GateError("run 1 must be the earlier run, dispatched before run 2 (run {} came after run {})".format(ga, gb))
+    if run_order(ga) > run_order(gb):
+        raise GateError("run 1 must be the earlier run, {} before run 2 (run {} came after run {})".format(
+            "started" if workstation(a) else "dispatched", ga, gb))
     if sizes_commit(a) != sizes_commit(b):
         raise GateError("the two size runs built different commits ({} and {})".format(sizes_commit(a)[:12],
                                                                                     sizes_commit(b)[:12]))
@@ -4328,15 +4389,17 @@ def check_sizes_publishable(a, b):
 def size_run_record(t, role):
     e = t["environment"]
     g = e.get("github") or {}
-    return {"run_id": g.get("run_id"), "attempt": g.get("run_attempt"), "date": e.get("date"),
+    return {"run_id": run_id(t), "attempt": g.get("run_attempt"), "date": e.get("date"),
             "commit": sizes_commit(t), "event": e.get("event"), "role": role, "problems": list(t.get("problems") or []),
-            "digest": None if t.get("problems") else size_digest(t)}
+            "digest": None if t.get("problems") else size_digest(t),
+            **({"started": e.get("started")} if workstation(t) else {})}
 
 
 def sizes_runs_record(a, b, others):
-    """The list of every size run dispatched on the commit, in dispatch order, with the digest of each one's numbers."""
+    """The list of every size run of the series on the commit (dispatched on it, or for a workstation the ones its
+    operator reported), in order (run_order), with the digest of each one's numbers."""
     runs = [size_run_record(a, RUN1), size_run_record(b, RUN2)] + [size_run_record(t, UNUSED) for t in others]
-    return {"schema": 1, "series": SIZES_DATA, "runs": sorted(runs, key=lambda r: int(r["run_id"] or 0))}
+    return {"schema": 1, "series": size_series(a), "runs": sorted(runs, key=lambda r: run_order(r["run_id"]))}
 
 
 def check_sizes_selection(a, b, record):
@@ -4344,24 +4407,27 @@ def check_sizes_selection(a, b, record):
     problems, and every other run without problems built the same bytes (the same digest)."""
     runs = record["runs"]
     ids = [r["run_id"] for r in runs]
-    if record.get("series") != SIZES_DATA or len(set(ids)) != len(ids) or not all(ids):
-        raise GateError("the list of size runs names a run twice, a run without an id, or is not a list of size runs")
+    if record.get("series") != size_series(a) or len(set(ids)) != len(ids) or not all(ids):
+        raise GateError("the list of size runs names a run twice, a run without an id, or is not a list of {}'s size "
+                        "runs".format(size_series(a)))
     roles = [r["role"] for r in runs]
     if roles.count(RUN1) != 1 or roles.count(RUN2) != 1:
         raise GateError("the list of size runs must name one run 1 and one run 2")
     named = {r["role"]: r["run_id"] for r in runs if r["role"] in (RUN1, RUN2)}
-    if (named[RUN1], named[RUN2]) != (a["environment"]["github"]["run_id"], b["environment"]["github"]["run_id"]):
+    if (named[RUN1], named[RUN2]) != (run_id(a), run_id(b)):
         raise GateError("the list of size runs names runs {} and {}, the tables {} and {}".format(
-            named[RUN1], named[RUN2], a["environment"]["github"]["run_id"], b["environment"]["github"]["run_id"]))
+            named[RUN1], named[RUN2], run_id(a), run_id(b)))
+    ws = workstation(a)
+    made = "the workstation made of" if ws else "dispatched on"
     for r in runs:
-        if r["event"] != "workflow_dispatch" or r["commit"] != sizes_commit(a):
-            raise GateError("size run {} ({}, commit {}) is not a run dispatched on the published commit {}".format(
-                r["run_id"], r["event"], (r["commit"] or "?")[:12], sizes_commit(a)[:12]))
-    clean = [r for r in sorted(runs, key=lambda r: int(r["run_id"])) if not r["problems"]]
+        if r["event"] != (WORKSTATION_EVENT if ws else "workflow_dispatch") or r["commit"] != sizes_commit(a):
+            raise GateError("size run {} ({}, commit {}) is not a run {} the published commit {}".format(
+                r["run_id"], r["event"], (r["commit"] or "?")[:12], made, sizes_commit(a)[:12]))
+    clean = [r for r in sorted(runs, key=lambda r: run_order(r["run_id"])) if not r["problems"]]
     if [r["run_id"] for r in clean[:2]] != [named[RUN1], named[RUN2]]:
-        raise GateError("run 1 and run 2 of the sizes must be the first two size runs without problems dispatched on "
-                        "the commit ({}), not runs {} and {}".format(
-                            ", ".join(r["run_id"] for r in clean[:2]) or "none", named[RUN1], named[RUN2]))
+        raise GateError("run 1 and run 2 of the sizes must be the first two size runs without problems {} the commit "
+                        "({}), not runs {} and {}".format(made, ", ".join(r["run_id"] for r in clean[:2]) or "none",
+                                                          named[RUN1], named[RUN2]))
     digest = size_digest(a)
     for r in clean:
         if r["digest"] != digest:
@@ -4371,27 +4437,38 @@ def check_sizes_selection(a, b, record):
 
 
 def data_sizes(data_dir=DATA):
-    """(run1, run2, record) of the committed sizes, or None when the page publishes none."""
-    paths = [os.path.join(data_dir, "{}-{}.json".format(SIZES_DATA, k)) for k in ("run1", "run2", "runs")]
-    present = [os.path.exists(p) for p in paths]
-    if not any(present):
-        return None
-    if not all(present):
-        raise GateError("docs/benchmarks/head-to-head: the sizes need run 1, run 2 and their list of runs "
-                        "(sizes-run1.json, sizes-run2.json, sizes-runs.json), which sizes-publish writes")
-    a, b, record = (load(p) for p in paths)
-    return require_sizes(a, paths[0]), require_sizes(b, paths[1]), record
+    """[(run1, run2, record)] of the committed size series, CI's first, then the workstations' (#86 phase 3b); empty
+    when the page publishes none. Each file must hold a run of the series its name gives."""
+    names = sorted({m.group(1) for m in map(SIZES_FILES.match, os.listdir(data_dir) if os.path.isdir(data_dir) else [])
+                    if m}, key=lambda n: (n != SIZES_DATA, n))
+    out = []
+    for name in names:
+        paths = [os.path.join(data_dir, "{}-{}.json".format(name, k)) for k in ("run1", "run2", "runs")]
+        if not all(os.path.exists(p) for p in paths):
+            raise GateError("docs/benchmarks/head-to-head: the size series {0} needs run 1, run 2 and their list of "
+                            "runs ({0}-run1.json, {0}-run2.json, {0}-runs.json), which sizes-publish writes".format(
+                                name))
+        a, b, record = (load(p) for p in paths)
+        for path, t in ((paths[0], a), (paths[1], b)):
+            if size_series(require_sizes(t, path)) != name:
+                raise GateError("{}: not a run of {}".format(os.path.relpath(path, REPO), name))
+        out.append((a, b, record))
+    return out
 
 
 def sizes_publish(args, data_dir=DATA, page_path=PAGE):
     a, b = require_sizes(load(args.run1), args.run1), require_sizes(load(args.run2), args.run2)
     others = [require_sizes(load(path), path) for path in args.also or []]
     check_sizes_publishable(a, b)
+    for path, t in zip(args.also or [], others):
+        if size_series(t) != size_series(a):
+            raise GateError("{} is a size run of {}, not of {}: --also lists the other runs of run 1's series".format(
+                path, size_series(t), size_series(a)))
     record = sizes_runs_record(a, b, others)
     check_sizes_selection(a, b, record)
     os.makedirs(data_dir, exist_ok=True)
     for name, data in (("run1", a), ("run2", b), ("runs", record)):
-        with open(os.path.join(data_dir, "{}-{}.json".format(SIZES_DATA, name)), "w", encoding="utf-8",
+        with open(os.path.join(data_dir, "{}-{}.json".format(size_series(a), name)), "w", encoding="utf-8",
                   newline="\n") as fh:
             dump(data, fh)
     return page(argparse.Namespace(check=False), data_dir, page_path)
@@ -4446,11 +4523,20 @@ def size_build(unity, project, out, config, level):
         raise GateError("the {} build of {} failed (exit {}): see {}".format(level, config, code, log))
 
 
+def clean_size_project(project, builds):
+    """Removes a size project and its builds: the Editor's Library (gigabytes) and whatever else it wrote there (Unity 7
+    writes a solution, global.json and NuGet.config). sizes-setup writes the project again, so every run starts from
+    what it writes."""
+    shutil.rmtree(project, True)
+    shutil.rmtree(builds, True)
+
+
 def sizes_local(args):
     """The four size configurations on this machine (#86 phase 3b), as one size run: each one's project under
     obj/Local/<version>/Sizes/<config> (sizes-setup), built at both levels (size_build), measured (sizes-measure),
-    then its Library and builds removed; then sizes-report, into <out>/sizes-<version>/<UTC start>/. Each run builds
-    from an empty Library, so a second run reproduces the first from scratch."""
+    then the project and its builds removed (clean_size_project); then sizes-report, into
+    <out>/sizes-<version>/<UTC start>/. Each run starts from a project sizes-setup has just written, with an empty
+    Library, so a second run reproduces the first from scratch."""
     version = editor_version(args.unity) or args.unity_version
     if not version:
         raise GateError("{} is not inside a Unity.app bundle, so its version is not known: pass --unity-version".format(
@@ -4462,7 +4548,7 @@ def sizes_local(args):
     files = []
     for config in SIZE_CONFIGS:
         project, builds = os.path.join(root, config), os.path.join(root, "Builds", config)
-        shutil.rmtree(builds, True)
+        clean_size_project(project, builds)
         sizes_setup(argparse.Namespace(config=config, project=project, unity_version=version, github_output=None))
         try:
             for level in SIZE_LEVELS:
@@ -4477,9 +4563,7 @@ def sizes_local(args):
                         target = os.path.join(out, kept.format(config, level))
                         os.makedirs(os.path.dirname(target), exist_ok=True)
                         shutil.copyfile(path, target)
-            for part in ("Library", "Temp", "Logs", "obj", "UserSettings"):
-                shutil.rmtree(os.path.join(project, part), True)
-            shutil.rmtree(builds, True)
+            clean_size_project(project, builds)
         files.append(os.path.join(out, "sizes-{}.json".format(config)))
     code = sizes_report(argparse.Namespace(files=files, tables=os.path.join(out, "tables-sizes.json"),
                                            markdown=os.path.join(out, "tables-sizes.md"), summary=None))

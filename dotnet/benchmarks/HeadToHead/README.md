@@ -9,8 +9,9 @@ and the README does not link it yet (#92).
 The page measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono and IL2CPP Release) and the code sizes run by
 dispatch; since #86 phase 3, `publish` and `sizes-publish` put them on the page as well, once two runs reproduce them
 ("Publishing"). Until they are published, the page shows CoreCLR only. Unity 7 (7000.0.0a23, an alpha; CoreCLR and
-IL2CPP) runs on a workstation, with Unity 6 on the same machine ("Players on a workstation"); `publish` puts a
-workstation's runs on the page as series of their own, by that section's rules.
+IL2CPP) runs on a workstation, with Unity 6 on the same machine ("Players on a workstation"), and so do its code
+sizes ("Code size on a workstation"); `publish` and `sizes-publish` put a workstation's runs on the page as series of
+their own, by those sections' rules.
 
 ## Running it
 
@@ -394,7 +395,7 @@ stripping level and reads it back. The configuration's project defines come from
 |---|---|---|---|
 | `base` | `H2HHand` | the hand-written twins, the harness, the player and UniTask; no library | `NOPE_UNITASK` |
 | `nope` | `H2HNope` | base, NOPE's rows and NOPE as a game installs it | `NOPE_UNITASK` |
-| `cfe` | `H2HCfe` | base, CFE's rows and CFE's `netstandard2.0` DLL as a plugin | `NOPE_UNITASK` |
+| `cfe` | `H2HCfe` | base, CFE's rows and CFE's `netstandard2.0` DLL (Unity 7: `net8.0`) as a plugin | `NOPE_UNITASK` |
 | `both` | `H2HNope` | `nope`, with both of NOPE's backends compiled and the same call sites | `NOPE_UNITASK`, `NOPE_AWAITABLE` |
 
 - **NOPE as a game installs it.**
@@ -451,7 +452,8 @@ stripping level and reads it back. The configuration's project defines come from
   - It refuses files of different commits, Unity versions, targets, binary formats or architectures, Unity packages
     (but NOPE's own) or build toolchains, a configuration given twice, and a file without both levels or without the
     packages its project resolved. Its output does not depend on the order of the files.
-  - A local macOS build gives other numbers (another compiler and format): it is for trying the pipeline.
+  - A macOS build gives other numbers (another compiler and format). A workstation's builds are a series of their
+    own ("Code size on a workstation"); other local builds are for trying the pipeline.
 - **#83, the size gate,** can take over the two build configurations, `sizes-setup`'s projects, `binary_sizes()` and
   the size file's format. Its threshold is its own.
 
@@ -470,6 +472,47 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-measure --config nope
 # after all four configurations:
 python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-report artifacts/head-to-head/sizes/*/sizes-*.json
 ```
+
+### Code size on a workstation
+
+Unity 7's IL2CPP players for macOS, which CI does not build (#86 phase 3b). From `dotnet/`, with no other Unity
+instance on the machine:
+
+```sh
+dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
+U7=/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/MacOS/Unity
+python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-local --unity "$U7"
+```
+
+- **What `sizes-local` does.** For each configuration in turn:
+  - `sizes-setup` into `obj/Local/<Unity version>/Sizes/<config>`;
+  - a build at each level, each in an Editor session of its own, with the arguments of the CI jobs;
+  - `sizes-measure`;
+  - then it removes the project and its builds. Unity 7 also writes a solution, `global.json` and `NuGet.config`
+    there, so every run starts from the project `sizes-setup` writes, with an empty Library.
+
+  A build does not start with less than 25 GB free. Then `sizes-report` writes the run, with each build's log and
+  facts, into `artifacts/head-to-head/local/sizes-<Unity version>/<UTC start>/`.
+- **The same rows as Unity 6.** Unity 7 compiles against .NET, so `sizes-setup` evaluates the variants for `net8.0`
+  and copies CFE's net8.0 asset, as `players-setup` does. It leaves out every row define, including
+  `H2H_CFE_VALUETASK`, which the net8.0 evaluation sets. So each configuration builds the rows it builds on Unity 6.
+- **CFE's define constraint.** Unity 7 checks a plugin's define constraint against the defines the Editor started
+  with ("Players on a workstation"). A size project holds one variant, so on Unity 7 `sizes-setup` lifts the
+  constraint of the `cfe` project's plugin; no other player is built there. `sizes-measure` still refuses a player
+  that lacks its library or holds another.
+- **The machine's load does not matter.** A size is not a timing. The size files record when the run started and the
+  machine, not the load average.
+- **Publishing a workstation's size runs.** `sizes-publish` takes them as a series per Unity version and target,
+  `sizes-<Unity version>-<target>-workstation`, never paired with CI's `sizes`.
+  - **The list of runs is the operator's.** Give `sizes-publish` every `sizes-local` run made of the commit with
+    that Editor: the two to publish, and the others with `--also`, problems included.
+  - **The pair.** Run 1 and run 2 are the first two runs without problems, in the order they started. Every run
+    without problems must have built the same bytes, as in CI.
+  - **Not publishable:** a run from a tree with uncommitted changes, and a run without the time it started (a
+    `sizes-measure` and `sizes-report` by hand).
+  - **On the page**, the header and the section name the Unity version, the platform and format, and "workstation".
+    Each run is named by the UTC time it started. A Mach-O file has no section for the dynamic linker's tables, so
+    the Dynamic column is 0, and its sections are not comparable with CI's ELF series.
 
 ## CI
 
@@ -539,9 +582,11 @@ Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size pla
    without problems in dispatch order, and every size run without problems must have built the same bytes (each
    configuration's sections, dynamic tables, code, file and metadata, the generated C++ and the libraries' IL, at
    both levels), or nothing is published: a build that is not reproducible has no size to quote. It also refuses a
-   local build, one from a tree with uncommitted changes, the same run twice, run 1 dispatched after run 2, and two
-   runs of different commits, Unity versions, targets, formats, Unity packages or toolchains. It writes
-   `sizes-run1.json`, `sizes-run2.json` and `sizes-runs.json` (every size run given, with a digest of its numbers).
+   local build (but a workstation's size runs, "Code size on a workstation"), one from a tree with uncommitted
+   changes, the same run twice, run 1 dispatched after run 2, two runs of different series, commits, Unity versions,
+   targets, formats, Unity packages or toolchains, and a run in `--also` of another series. It writes
+   `sizes-run1.json`, `sizes-run2.json` and `sizes-runs.json` (every size run given, with a digest of its numbers); a
+   workstation's series, `sizes-<Unity version>-<target>-workstation-run1.json`, `run2` and `runs`.
 6. Commit. `test_headtohead.py` checks that the committed page is what the committed tables give
    (`headtohead.py page --check`, which applies the refusals of steps 3 to 5 to the committed tables and run lists as
    well). The list of runs is what `publish` was given; GitHub's list of the workflow's runs on the commit audits
@@ -575,3 +620,4 @@ self-tests; publish new runs. The page always names the version it measured.
 | `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page, the players (setup, run, report); their tests |
 | `obj/Unity`, `obj/Builds` | the players' Unity project and builds (generated, git-ignored) |
 | `obj/Sizes` | the code-size projects and their builds (generated, git-ignored) |
+| `obj/Local` | a workstation's projects and builds per Unity version: the players' (`local`) and the code sizes' (`sizes-local`) (generated, git-ignored) |
