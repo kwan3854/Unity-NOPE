@@ -324,6 +324,9 @@ stripping level and reads it back. The configuration's project defines come from
     `NOPE.Runtime` and CFE's DLL as it would in a game. Minimal keeps every package and user assembly whole.
   - `base` compiles `Scenarios/Common` with `Scenarios/Hand`, a catalogue without a library.
   - The size projects build no `Awaitable` row (no `H2HPlayer`). The probes of each variant are compiled in.
+  - They list no Unity module, and none resolves (the lock each size file records). So `NOPE.Runtime`'s code behind
+    `NOPE_WEBREQUEST_SUPPORT` and `NOPE_JSONSERIALIZE_SUPPORT`, which its asmdef defines only with
+    `com.unity.modules.unitywebrequest` and `com.unity.modules.jsonserialize`, is in no size build (#83).
 - **The configurations are round 1's** (`docs/design/experiments/positioning/unity/build.sh`), with one exception.
   - NOPE has no switch that turns its `Awaitable` backend off: `NOPE_AWAITABLE` is opt-in (#46). So `nope` is NOPE
     with the UniTask backend alone.
