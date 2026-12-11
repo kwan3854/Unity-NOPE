@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The checks of the migration guide from CSharpFunctionalExtensions and of its interop sample (#87). Every test runs
+    against both libraries: CFE from NuGet (pinned in ../Directory.Packages.props, locked restore) and NOPE's UniTask
+    build (src/NOPE.Runtime, as Unity's Mono and IL2CPP compile it).
+
+      FamilyInventoryTests          the guide lists every public method family of the pinned CFE assembly, each with a
+                                    status, and every NOPE name it gives exists; the version the guide names is the pin
+      BehaviourTableTests           each row of the guide's table of behaviour differences, both libraries side by side
+      ContinuationThreadTests       the thread a pipeline continues on after work on another thread
+      StatePassingBlockTests        the state-passing rows say "not yet (#81)" exactly while NOPE has no such overload
+      MigrationDiffTests            the experiment's CFE scenarios, migrated in Migrated/: every changed line names a row
+      MigratedScenarioChecksumTests the migrated scenarios give the checksums of the CFE originals
+      InteropRoundTripTests         the sample's conversions, both ways
+      PackageBoundaryTests          the package does not depend on CFE; the sample's asmdef and package.json entry
+
+    The experiment's sources (docs/design/experiments/positioning/Scenarios) are linked unchanged. They keep the usings
+    of their own harness, hence IDE0005 is off here. In NOPE.sln: .NET CI runs this project on every pull request,
+    with its floor in dotnet/tests/test-floors.json.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>NOPE.Migration.Tests</RootNamespace>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK;BENCH_CFE</DefineConstants>
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA2007;CA1822;IDE0005</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)docs/design/experiments/positioning/Scenarios/Domain.cs" Link="Experiment/Domain.cs" />
+    <Compile Include="$(RepoRoot)docs/design/experiments/positioning/Scenarios/Session.cs" Link="Experiment/Session.cs" />
+    <Compile Include="$(RepoRoot)docs/design/experiments/positioning/Scenarios/CfeScenarios.cs" Link="Experiment/CfeScenarios.cs" />
+    <Compile Include="$(RepoRoot)docs/design/experiments/positioning/Scenarios/AsyncCfeTask.cs" Link="Experiment/AsyncCfeTask.cs" />
+  </ItemGroup>
+
+  <!--
+    The tests run on the net8.0 asset of CFE, which NuGet picks for net8.0 and net9.0. Unity loads the netstandard2.0
+    asset, which has fewer families (no ValueTask, no nullable ToResult), and the guide counts that one: it is copied
+    next to the tests and read in its own AssemblyLoadContext (FamilyInventoryTests).
+  -->
+  <ItemGroup Condition="'$(PkgCSharpFunctionalExtensions)' != ''">
+    <None Include="$(PkgCSharpFunctionalExtensions)/lib/netstandard2.0/CSharpFunctionalExtensions.dll"
+          Link="cfe-netstandard2.0/CSharpFunctionalExtensions.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <ProjectReference Include="../Sample/NOPE.Migration.Sample.csproj" />
+    <PackageReference Include="CSharpFunctionalExtensions" GeneratePathProperty="true" />
+    <PackageReference Include="UniTask" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+</Project>
