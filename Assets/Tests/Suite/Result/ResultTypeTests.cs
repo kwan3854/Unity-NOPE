@@ -272,23 +272,6 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(Result<int, string>.Failure("e1").GetHashCode(), Is.EqualTo(Result<int, string>.Failure(new string(new[] { 'e', '1' })).GetHashCode()));
         }
 
-        // ---- ToString ----------------------------------------------------------------------------
-
-        [Test]
-        public void Result_ToString_IsNotOverridden_ItPrintsTheTypeName()
-        {
-            var declaredBy = typeof(Result<int, string>).GetMethod("ToString", Type.EmptyTypes).DeclaringType;
-
-            Assert.That(declaredBy, Is.EqualTo(typeof(ValueType)));
-
-            // ValueType.ToString prints the type name in the runtime's own format:
-            // Type.ToString() on CoreCLR, Type.FullName (assembly-qualified type arguments) on Mono and IL2CPP.
-            var type = typeof(Result<int, string>);
-            var success = Result<int, string>.Success(3).ToString();
-            Assert.That(success, Is.EqualTo(type.ToString()).Or.EqualTo(type.FullName));
-            Assert.That(Result<int, string>.Failure("e1").ToString(), Is.EqualTo(success));
-        }
-
         // ---- Unit --------------------------------------------------------------------------------
 
         [Test]
@@ -300,9 +283,9 @@ namespace NOPE.Tests.Suite.Results
                 .ToArray();
             var field = typeof(Unit).GetField("Value", BindingFlags.Public | BindingFlags.Static);
 
-            // 1.6.0 had Value alone; #102 added Equals(object), GetHashCode and the two operators. IEquatable<Unit>.Equals
-            // is implemented explicitly, so it is not a public member.
-            Assert.That(members, Is.EqualTo(new[] { "Equals", "GetHashCode", "Value", "op_Equality", "op_Inequality" }));
+            // 1.6.0 had Value alone; #102 added Equals(object), GetHashCode and the two operators, #90 ToString.
+            // IEquatable<Unit>.Equals is implemented explicitly, so it is not a public member.
+            Assert.That(members, Is.EqualTo(new[] { "Equals", "GetHashCode", "ToString", "Value", "op_Equality", "op_Inequality" }));
             Assert.That(field.FieldType, Is.EqualTo(typeof(Unit)));
             Assert.That(field.IsInitOnly, Is.True, "static readonly");
             Assert.That(Unit.Value.Equals(default(Unit)), Is.True);
@@ -310,7 +293,7 @@ namespace NOPE.Tests.Suite.Results
         }
 
         [Test]
-        public void Unit_IsAReadonlyEmptyStruct_WithIEquatableAndOperators_AndTheToStringOfValueType()
+        public void Unit_IsAReadonlyEmptyStruct_WithIEquatableAndOperators_AndAToStringOfItsOwn()
         {
             var type = typeof(Unit);
 
@@ -325,7 +308,7 @@ namespace NOPE.Tests.Suite.Results
                 Is.EqualTo(new[] { typeof(object) }), "no public Equals(Unit): IEquatable<Unit>.Equals is explicit (#102)");
             Assert.That(type.GetMethod("Equals", new[] { typeof(object) }).DeclaringType, Is.EqualTo(type), "Equals(object) is Unit's own (#102)");
             Assert.That(type.GetMethod("GetHashCode", Type.EmptyTypes).DeclaringType, Is.EqualTo(type), "GetHashCode is Unit's own (#102)");
-            Assert.That(type.GetMethod("ToString", Type.EmptyTypes).DeclaringType, Is.EqualTo(typeof(ValueType)), "ToString is ValueType.ToString (#90)");
+            Assert.That(type.GetMethod("ToString", Type.EmptyTypes).DeclaringType, Is.EqualTo(type), "ToString is Unit's own (#90)");
             Assert.That(Unit.Value.Equals((object)default(Unit)), Is.True, "two Units are equal");
             Assert.That(Unit.Value.Equals(null), Is.False);
         }
@@ -487,15 +470,6 @@ namespace NOPE.Tests.Suite.Results
             Assert.That(some == Maybe<Unit>.None, Is.False, "From(Unit) == None");
             Assert.That(some.Equals((object)Maybe<Unit>.From(default)), Is.True, "From(Unit).Equals(boxed From(Unit))");
             Assert.That(some.GetHashCode(), Is.EqualTo(Unit.Value.GetHashCode()), "the hash code of a value is Unit's");
-        }
-
-        [Test]
-        public void Unit_ToString_PrintsTheFullNameOfTheType()
-        {
-            // ValueType.ToString; Unit is not generic, so CoreCLR, Mono and IL2CPP print the same name (#90 owns it).
-            Assert.That(Unit.Value.ToString(), Is.EqualTo("NOPE.Runtime.Core.Unit"));
-            Assert.That(((object)default(Unit)).ToString(), Is.EqualTo("NOPE.Runtime.Core.Unit"), "boxed");
-            Assert.That(string.Format("{0}", Unit.Value), Is.EqualTo("NOPE.Runtime.Core.Unit"), "formatted");
         }
 
         [Test]

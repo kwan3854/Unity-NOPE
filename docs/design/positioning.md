@@ -620,8 +620,9 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   CFE can still ship external helpers such as `UnityMaybe.FromUnity(go)` (which returns `HasValue == false`).
   What an external bridge cannot change is `Maybe<T>.From` itself or the fields of `Maybe<T>` / `Result<T, E>`
   for Unity serialisation (section 2.3). **Verdict: an opening for core-type design, not for distribution.**
-- **Burst** (`results/burst-check-6000.0.85f2.md`, Burst 1.8.30, round 1 `04779a1`): code that constructs, branches on and
-  reads a `Result<int, MyEnum>` compiles, including `TryGetValue`. NOPE's operators do not
+- **Burst** (`results/burst-check-6000.0.85f2.md`, Burst 1.8.30, round 1 `04779a1`; rerun with #90): code that constructs, branches on and
+  reads a `Result<int, MyEnum>` compiles, including `TryGetValue`, and so do `Deconstruct` and positional patterns of `Result` and
+  `Maybe` (#90). NOPE's operators do not
   (`BC1016: The managed function ... is not supported`, because they take delegates). The struct-functor
   prototype compiles. **Verdict: the types are Burst-compatible data; a Burst operator set is possible but
   is the only place where struct functors earn their cost.**
@@ -820,7 +821,7 @@ instantiates with value types becomes separate native code on IL2CPP.
 | Item | Why | Shapes |
 |---|---|---|
 | `ToString()`, `[DebuggerDisplay]` on `Result` and `Maybe` | `Debug.Log(result)` prints a type name today; CFE prints `Success(42)` | members, no overloads |
-| `Deconstruct` | `var (ok, value, error) = result;` | members |
+| `Deconstruct` | `var (ok, value, error) = result;` | one extension method per type, in the type's namespace (#90: a member would take over a `Deconstruct` that user code declares) |
 | `TapError` | The most common missing operator: log the failure and keep going | all shapes (tier A) |
 | `Check` | Run a `Result`-returning step for its failure only, keep the original value | all shapes (tier A) |
 | `EnsureWith` (`Ensure` with an error factory `Func<T, E>`, under its own name) | Error messages that mention the value, without building them on the success path. Not an `Ensure` overload: next to `Ensure(predicate, E error)`, existing calls with `null` or `default` as the error stop compiling (`CS0121`) or, if the overload is declared in a nearer namespace, silently bind to it and throw `NullReferenceException` on the failure path (`results/ensure-error-factory-overload.md`) | sync + async source |
@@ -956,10 +957,13 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 | `Compensate`, `OnFailureCompensate` | `OrElse` | `Or(fallbackResult)` for an eager fallback |
 | `Result.Combine` | `Result.Combine`, `Result.CombineValues` | |
 | `TryGetValue`, `TryGetError` | same names | |
-| `TapError`, `Check`, `Deconstruct`, `ToString`, `GetValueOrDefault` (on `Result`) | not yet | Parity list, section 7.1 |
+| `TapError`, `Check`, `GetValueOrDefault` (on `Result`) | not yet | Parity list, section 7.1 |
+| `ToString()` (on `Result`) | same name, since 1.7.0 (#90) | Same text: `Success(42)` / `Failure(error)`. Differences in section 9.2 |
+| `Deconstruct` (on `Result`): `(isSuccess, isFailure)`, `(isSuccess, isFailure, value)`, `(isSuccess, isFailure, value, error)` | `var (isSuccess, value, error) = result;` with `using NOPE.Runtime.Core.Result;`, since 1.7.0 (#90) | One shape, an extension method. Replace `isFailure` with `!isSuccess`; section 9.2 lists the trap of the three-element form |
 | `BindIf`, `MapIf`, `TapIf`, `CheckIf`, `TapErrorIf`, `BindZip`, `EnsureNotNull`, LINQ on `Result` | none | Skipped or deferred, section 7.2 |
 | `Maybe`: `Bind`, `Map`, `Match`, `Where`, `Select`, `SelectMany`, `Tap`, `Or`, `GetValueOrDefault`, `GetValueOrThrow`, `Execute`, `ExecuteNoValue`, `ToResult`, `TryFind`, `TryFirst`, `TryLast`, `Choose` | same names | NOPE adds `OrElse`, `Finally` |
-| `Maybe`: `TapNoValue`, `AsNullable`, `Flatten`, `ToList`, `ToInvertedResult`, `ToUnitResult`, `AsMaybe`, `Deconstruct` | not yet | Parity list, section 7.1 |
+| `Maybe`: `TapNoValue`, `AsNullable`, `Flatten`, `ToList`, `ToInvertedResult`, `ToUnitResult`, `AsMaybe` | not yet | Parity list, section 7.1 |
+| `Maybe`: `Deconstruct` (`(hasValue, value)`), `ToString()` | same names, since 1.7.0 (#90); `Deconstruct` with `using NOPE.Runtime.Core.Maybe;` | The same `Deconstruct` shape, an extension method. `ToString()` prints `Some(value)` / `None`, not the bare value / `No value` (section 9.2) |
 | `Task<Result<T, E>>` chains, `ValueTask` chains | `UniTask<Result<T, E>>` or `Awaitable<Result<T, E>>` chains | Bridge existing tasks with `task.AsUniTask()` |
 | `Result.Configuration.DefaultConfigureAwait` | nothing to configure, and nothing that changes threads | A NOPE pipeline continues where its source completes: on the main thread for `task.AsUniTask()` (measured, because `AsUniTask()` captures the context) and for Unity's player-loop UniTask sources (inferred from UniTask's design, not measured in the console harness); on a worker thread when the source completes there (section 4.5) |
 | `ValueObject`, `Entity`, `WithTransactionScope`, JSON converters | none | Out of scope by policy |
@@ -970,9 +974,13 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 |---|---|---|
 | `default(Result<T, E>)` | success with `default(T)` | failure with `default(E)` |
 | Failure with a `null` or empty-string error | throws | allowed |
-| Reading `Value` of a failure | throws `ResultFailureException<E>` | throws `InvalidOperationException` |
+| Reading `Value` of a failure | throws `ResultFailureException<E>`, whose message contains the error | throws `InvalidOperationException("Attempted to access Value of a failed Result.")`, without the error: naming it would box it on the getter's call path, which Burst does not compile (`BC1020`, #90) |
 | Continuation after real async work | thread pool by default (`ConfigureAwait(false)`); the main thread with `DefaultConfigureAwait = true`, whatever thread completed the source | where the source completed: the main thread for `AsUniTask()` (measured) and Unity player-loop sources (inferred from UniTask's design); a worker thread for a `UniTaskCompletionSource` completed there or after `SwitchToThreadPool()` |
-| `result.ToString()` | `Success(42)` / `Failure(error)` | type name, until #90 lands |
+| `result.ToString()` | `Success(42)` / `Failure(error)` | the same since 1.7.0 (#90); before, the type name |
+| `ToString()` of a number, a date or another `IFormattable` payload | current culture: `Success(1,5)` on a German system | invariant culture: `Success(1.5)` everywhere (#90) |
+| `ToString()` of a null payload; of `default` | `Success()`; `default` is a success, `Success(0)` | `Success(null)`; `default` is a failure, `Failure(null)` (#90) |
+| `maybe.ToString()` | the bare value, or `No value` | `Some(value)` or `None`, so a maybe is not mistaken for its value (#90) |
+| `var (isSuccess, isFailure, value) = result;` | the state twice, then the value | with `var` it always compiles, as NOPE's `(isSuccess, value, error)`: `isFailure` receives the value and `value` the error. Nothing warns where the types still fit: `if (isFailure)` with a `Result<bool, E>`, or `Use(value)` with a `Result<string, string>` (also `var (isSuccess, _, value) = result;`), which uses the error, `null` on a success. Rewrite as `var (isSuccess, value, _) = result;` (#90) |
 | `Maybe<T>.From(destroyedUnityObject)` | has a value | has a value (both wrong for Unity; section 4.7) |
 
 ### 9.3 Interop helpers without a dependency on CFE

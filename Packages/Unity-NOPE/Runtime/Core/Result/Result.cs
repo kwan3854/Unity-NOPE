@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 namespace NOPE.Runtime.Core.Result
@@ -8,6 +9,7 @@ namespace NOPE.Runtime.Core.Result
     /// Represents the outcome of an operation that can either succeed (with a value T)
     /// or fail (with an error E).
     /// </summary>
+    [DebuggerDisplay("{ToString(),nq}")]
     public readonly struct Result<T, E> : IEquatable<Result<T, E>>
     {
         // Declared value, state, error: Mono and IL2CPP lay a struct out in declaration order, and the bool then
@@ -129,6 +131,20 @@ namespace NOPE.Runtime.Core.Result
         public static bool operator !=(Result<T, E> left, Result<T, E> right)
         {
             return !left.Equals(right);
+        }
+
+        /// <summary>
+        /// <c>Success(value)</c> or <c>Failure(error)</c>: <c>null</c> for a null payload, an
+        /// <see cref="IFormattable"/> payload in the invariant culture, any other by its own <c>ToString()</c>, no quotes.
+        /// <c>default</c> is a failure and prints <c>Failure(null)</c> for a reference-type error. An exception of the
+        /// payload's <c>ToString()</c> passes through.
+        /// </summary>
+        // Never inlined: IL2CPP keeps this override for every closed type a build uses (it is virtual), and an
+        // inlined body would be copied into that type's adjustor thunk too (#90, docs/design/experiments/issue90).
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public override string ToString()
+        {
+            return IsSuccess ? Display.Success(_value) : Display.Failure(_error);
         }
     }
 }

@@ -43,6 +43,7 @@
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
+    - [输出与解构](#5-输出与解构)
 8. [Maybe\<T\>使用指南](#maybet使用指南)
     - [创建Maybe](#1-创建maybe)
     - [核心Maybe方法](#2-核心maybe方法)
@@ -498,6 +499,38 @@ Assert.AreEqual("尝试除以零。附加信息", r3.Error);
   ```
 
 > 如果定义了`NOPE_UNITASK`/`NOPE_AWAITABLE`，所有这些方法都有**同步→异步**或**异步→异步**的变体。
+
+### 5) 输出与解构
+
+`ToString()`会给出状态和值，因此`Debug.Log(result)`和字符串插值都能输出可读的文本，调试器也显示同样的文本（`[DebuggerDisplay]`）。
+
+```csharp
+Debug.Log(Result<int, string>.Success(42));                // Success(42)
+Debug.Log(Result<int, string>.Failure("not enough gold")); // Failure(not enough gold)
+Debug.Log(default(Result<int, string>));                   // Failure(null)
+Debug.Log(Maybe<int>.From(42));                            // Some(42)
+Debug.Log(Maybe<int>.None);                                // None
+Debug.Log(Result<Unit, string>.Success(Unit.Value));       // Success(())
+```
+
+`default(Result<T, E>)`是失败，因此对引用类型的错误会输出`Failure(null)`。数字等`IFormattable`值按固定区域性（invariant culture）输出（在任何机器上都是`Success(1.5)`），字符串不带引号输出。
+
+`Deconstruct`把Result分解为`(isSuccess, value, error)`，把Maybe分解为`(hasValue, value)`。不存在的一侧为`default`，并且不会抛出异常。与其余API一样，它是各类型所在命名空间中的扩展方法。如果项目已经为这些类型声明了`Deconstruct`，编译器会调用先找到的那个。它从调用处向外搜索，在每一层先看该命名空间自身的类型，再看该块的`using`。因此，项目的方法若声明在调用处所在的命名空间中，就会调用它。若声明在外层命名空间中，而NOPE的命名空间是在文件顶部导入的，结果也一样。放在`namespace`块内的NOPE命名空间`using`会先于外层命名空间和文件级`using`被搜索，因此在那里调用的是NOPE的方法。同一层的两个`using`会使调用产生歧义（CS0121）。使用位置模式可以不借助委托来处理Result（C# 9，Unity 2022.3及以上）：
+
+```csharp
+using NOPE.Runtime.Core.Maybe;   // Maybe<T>的Deconstruct
+using NOPE.Runtime.Core.Result;  // Result<T, E>的Deconstruct
+
+var (ok, value, error) = LoadConfig();
+
+switch (LoadConfig())
+{
+    case (true, var config, _): Apply(config); break;
+    case (false, _, var reason): Report(reason); break;
+}
+
+if (FindPlayer() is (true, var player)) Follow(player);
+```
 
 ---
 

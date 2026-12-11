@@ -73,9 +73,10 @@ namespace NOPE.Tools.Tests
             // The Unity adapters (#147) add 12 in the region none (NopeError 9, NopeJson 2, ToResult) and 3 with
             // NOPE_UNITASK; the six members of the enum NopeErrorKind are constants, which are not listed.
             // Unit's equality (#102) adds 4 in the region none: Equals(object), GetHashCode, == and != (its
-            // IEquatable<Unit>.Equals is explicit, so not public).
-            Assert.That(members.Count, Is.EqualTo(206 + 15 + 4));
-            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(84 + 12 + 4));
+            // IEquatable<Unit>.Equals is explicit, so not public). #90 adds 5 in the region none: ToString of Result,
+            // Maybe and Unit, and Deconstruct of Result and Maybe.
+            Assert.That(members.Count, Is.EqualTo(206 + 15 + 4 + 5));
+            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(84 + 12 + 4 + 5));
             Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(122 + 3));
             Assert.That(members.Select(member => member.Name), Has.None.Contains("NopeErrorKind::"), "constants are not listed");
             Assert.That(members.Select(member => member.Name), Has.None.Contains("::.ctor"), "constructors are not listed");
