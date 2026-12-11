@@ -144,7 +144,9 @@ namespace NOPE.Tests.Suite.Maybes
             Action<int, Token> nullAction = null;
             AssertThrowsTheNullReference(() => Some.Tap(State, nullAction));
             Expect.Equal(Maybe<int>.None.Tap(State, nullAction), Maybe<int>.None);
-            AssertThrowsBoom(() => Some.Tap(State, (int x, Token s) => throw Boom));
+            // A lambda that only throws would bind the overload reserved for #105 (CS0619): the action is typed.
+            Action<int, Token> throwing = (x, s) => throw Boom;
+            AssertThrowsBoom(() => Some.Tap(State, throwing));
         }
 
         // ---- Where ---------------------------------------------------------------------------------

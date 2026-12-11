@@ -140,6 +140,22 @@ namespace NOPE.Runtime.Core.Result
             var newVal = await asyncSelector(result._value);
             return new Result<TNew, E>(newVal, true, default);
         }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it a selector that returns a task would bind the synchronous Map(state, selector)
+        /// and carry the task as its new value; with it that call is CS0619, and #105 can replace this method without
+        /// changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+            this Result<TOriginal, E> result,
+            TState state,
+            Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+        }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
@@ -177,6 +193,22 @@ namespace NOPE.Runtime.Core.Result
 
             var newVal = await asyncSelector(result._value);
             return new Result<TNew, E>(newVal, true, default);
+        }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it a selector that returns a task would bind the synchronous Map(state, selector)
+        /// and carry the task as its new value; with it that call is CS0619, and #105 can replace this method without
+        /// changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+            this Result<TOriginal, E> result,
+            TState state,
+            Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
         }
 #endif
     }

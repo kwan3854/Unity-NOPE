@@ -186,6 +186,23 @@ namespace NOPE.Runtime.Core.Result
                 ? await onSuccessAsync(result._value)
                 : await onFailureAsync(result._error);
         }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it a callback that returns a task would bind the synchronous
+        /// Match(state, onSuccess, onFailure) and return the task without awaiting it; with it that call is CS0619, and
+        /// #105 can replace this method without changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static UniTask<TResult> Match<T, E, TResult, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, UniTask<TResult>> onSuccessAsync,
+            Func<E, TState, UniTask<TResult>> onFailureAsync)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+        }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Match.template
@@ -289,6 +306,23 @@ namespace NOPE.Runtime.Core.Result
             if (result.IsSuccess)
                 return await onSuccessAwaitable(result._value);
             return await onFailureAwaitable(result._error);
+        }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it a callback that returns a task would bind the synchronous
+        /// Match(state, onSuccess, onFailure) and return the task without awaiting it; with it that call is CS0619, and
+        /// #105 can replace this method without changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static Awaitable<TResult> Match<T, E, TResult, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, Awaitable<TResult>> onSuccessAwaitable,
+            Func<E, TState, Awaitable<TResult>> onFailureAwaitable)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
         }
 #endif
 

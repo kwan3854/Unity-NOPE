@@ -127,7 +127,9 @@ namespace NOPE.Tests.Suite.Results
             Action<int, Token> nullAction = null;
             AssertThrowsTheNullReference(() => Ok.Tap(State, nullAction));
             Expect.Equal(Err.Tap(State, nullAction), Err);
-            AssertThrowsBoom(() => Ok.Tap(State, (int x, Token s) => throw Boom));
+            // A lambda that only throws would bind the overload reserved for #105 (CS0619): the action is typed.
+            Action<int, Token> throwing = (x, s) => throw Boom;
+            AssertThrowsBoom(() => Ok.Tap(State, throwing));
         }
 
         // ---- Ensure --------------------------------------------------------------------------------
@@ -330,7 +332,9 @@ namespace NOPE.Tests.Suite.Results
             Action<string, Token> nullAction = null;
             AssertThrowsTheNullReference(() => Err.TapError(State, nullAction));
             Expect.Equal(Ok.TapError(State, nullAction), Ok);
-            AssertThrowsBoom(() => Err.TapError(State, (string e, Token s) => throw Boom));
+            // A lambda that only throws would bind the overload reserved for #105 (CS0619): the action is typed.
+            Action<string, Token> throwing = (e, s) => throw Boom;
+            AssertThrowsBoom(() => Err.TapError(State, throwing));
         }
 
         // ---- Check ---------------------------------------------------------------------------------

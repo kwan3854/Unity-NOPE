@@ -17,8 +17,12 @@ namespace NOPE.Analyzers.Tests
     /// compiler finds it first; the same parameters imported at the same level are CS0121; and in three layouts the call
     /// moves to NOPE's without an error or a warning: NOPE's namespaces imported inside the caller's namespace block
     /// with the user's helper further out, and at the same level a helper that needs a default value or takes the
-    /// receiver as in. The CHANGELOG and behavior-contract.md (section 10) say so. Map stands for the 16 state overloads
-    /// that add a parameter to an existing name; ToResultWith is the one new name. C# 9, on Roslyn 3.8, 4.3 and 5.6.
+    /// receiver as in; at the same level a helper that takes the receiver by ref is CS0121. A fourth layout: a helper
+    /// whose state parameter has a concrete type (a class, an interface, object, long) is never CS0121 at the same
+    /// level; it keeps an argument of exactly that type and loses one that needs a conversion to NOPE's overload,
+    /// silently, while its own parameter names or a static call keep it. The CHANGELOG and behavior-contract.md
+    /// (section 10) say so. Map stands for the 16 state overloads that add a parameter to an existing name;
+    /// ToResultWith is the one new name. C# 9, on Roslyn 3.8, 4.3 and 5.6.
     /// </summary>
     [TestFixture]
     public class StateOverloadBindingTests
@@ -232,7 +236,136 @@ namespace Game
             Assert.That(BoundCalls(top), Is.EqualTo(Nope));
         }
 
-        private static CSharpCompilation Compile(string source)
+        // A user's helpers whose state parameter has a concrete type, the shape such a helper had before #81, named
+        // after their own parameters (not NOPE's), with the types they take.
+        private const string ConcreteStateHelpers = @"
+    public class Ctx { public int Gold; }
+    public class DerivedCtx : Ctx { }
+    public interface ILog { void Write(string text); }
+    public class ConsoleLog : ILog { public void Write(string text) { } }
+
+    public static class UserState
+    {
+        public static Result<TNew, E> Map<T, TNew, E>(this Result<T, E> result, Ctx ctx, System.Func<T, Ctx, TNew> project) => default;
+
+        public static Result<T, E> Tap<T, E>(this Result<T, E> result, ILog log, System.Action<T, ILog> write) => result;
+
+        public static Result<T, E> TapError<T, E>(this Result<T, E> result, object owner, System.Action<E, object> onError) => result;
+
+        public static Result<T, E> Ensure<T, E>(this Result<T, E> result, long limit, System.Func<T, long, bool> check, E error) => result;
+
+        public static Maybe<T> Where<T>(this Maybe<T> maybe, Ctx ctx, System.Func<T, Ctx, bool> keep) => maybe;
+
+        public static Result<T, string> ToResultWith<T>(this Maybe<T> maybe, Ctx ctx, System.Func<Ctx, string> describe) => default;
+    }
+";
+
+        // Each helper with an argument of exactly its parameter's type, then with one that needs a conversion (a
+        // subclass, an interface's implementation, a class or a string for object, an int for long), then the
+        // remedies: the helper's own parameter names, and a static call.
+        private const string ConcreteStateCalls = @"
+    public static class Game
+    {
+        public static void Use(Result<int, string> r, Maybe<int> m, Ctx ctx, DerivedCtx derived, ILog log, ConsoleLog console, object owner)
+        {
+            r.Map(ctx, (x, c) => x + c.Gold);
+            r.Map((Ctx)null, (x, c) => x);
+            r.Tap(log, (x, l) => l.Write(""tap""));
+            r.TapError(owner, (e, o) => { });
+            r.Ensure(10L, (x, limit) => x < limit, ""too big"");
+            m.Where(ctx, (x, c) => x > c.Gold);
+            m.ToResultWith(ctx, c => ""missing"");
+
+            r.Map(derived, (x, c) => x + c.Gold);
+            r.Tap(console, (x, l) => l.Write(""tap""));
+            r.TapError(ctx, (e, o) => { });
+            r.TapError(""owner"", (e, o) => { });
+            r.Ensure(10, (x, limit) => x < limit, ""too big"");
+            m.Where(derived, (x, c) => x > c.Gold);
+            m.ToResultWith(derived, c => ""missing"");
+
+            r.Map(ctx: derived, project: (x, c) => x + c.Gold);
+            r.TapError(owner: ""owner"", onError: (e, o) => { });
+            UserState.Map(r, derived, (x, c) => x + c.Gold);
+        }
+    }
+";
+
+        private static readonly string[] ConcreteStateNames = { "Map", "Tap", "TapError", "Ensure", "Where", "ToResultWith" };
+
+        [Test]
+        public void StateCalls_AUserHelperWithAConcreteStateType_AtTheSameLevelAsNope_KeepsExactArguments_AndLosesConvertedOnes()
+        {
+            // The layout where a helper with NOPE's own parameters is CS0121: both imported at the top of the file.
+            // A concrete state type is never CS0121 there. With an argument of exactly that type the helper wins (it
+            // is less generic); with any conversion NOPE's overload wins, without a diagnostic, because it infers
+            // TState as the argument's own type, an identity conversion. The fourth layout (behavior-contract.md,
+            // section 10).
+            var compilation = Compile(NopeUsings + @"
+using Helpers;
+
+namespace Helpers
+{" + ConcreteStateHelpers + @"}
+
+namespace Game
+{" + ConcreteStateCalls + @"}
+");
+
+            Assert.That(Errors(compilation), Is.Empty);
+            Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Warning), Is.Empty, "silent");
+            var bound = BoundMethods(compilation, ConcreteStateNames).Select(method => method?.ContainingType.ToDisplayString() ?? "(nothing)").ToList();
+            const string User = "Helpers.UserState";
+            const string Result = "NOPE.Runtime.Core.Result.ResultExtensions";
+            Assert.That(bound.Take(7), Is.EqualTo(Enumerable.Repeat(User, 7)), "an argument of exactly the helper's type");
+            Assert.That(bound.Skip(7).Take(7), Is.EqualTo(new[]
+            {
+                Result, Result, Result, Result, Result, "NOPE.Runtime.Core.Maybe.MaybeWhereExtensions", "NOPE.Runtime.Core.Maybe.MaybeExtensions",
+            }), "an argument that needs a conversion");
+            Assert.That(bound.Skip(14), Is.EqualTo(Enumerable.Repeat(User, 3)), "the helper's own parameter names, or a static call");
+        }
+
+        [Test]
+        public void StateCalls_AUserHelperWithAConcreteStateType_ThatTheCompilerFindsFirst_KeepsEveryCall()
+        {
+            var compilation = Compile(NopeUsings + @"
+namespace Game
+{" + ConcreteStateHelpers + ConcreteStateCalls + @"}
+");
+
+            Assert.That(Errors(compilation), Is.Empty);
+            Assert.That(BoundMethods(compilation, ConcreteStateNames).Select(method => method?.ContainingType.ToDisplayString()), Is.EqualTo(Enumerable.Repeat("Game.UserState", 17)));
+        }
+
+        [Test]
+        public void StateCalls_AUserHelperWithNopesParameters_ThatTakesTheReceiverByRef_AtTheSameLevelAsNope_IsCS0121()
+        {
+            var compilation = Compile(NopeUsings + @"
+using Helpers;
+
+namespace Helpers
+{
+    internal static class UserRefState
+    {
+        public static Result<TNew, E> Map<T, TNew, E, TState>(this ref Result<T, E> result, TState state, System.Func<T, TState, TNew> selector) => default;
+    }
+}
+
+namespace Game
+{
+    public static class Game
+    {
+        public static void Use(Result<int, string> result)
+        {
+            result.Map(2, (x, bonus) => x + bonus); // expect CS0121
+        }
+    }
+}
+");
+
+            Assert.That(Errors(compilation), Is.EqualTo(Expected(compilation)));
+        }
+
+        internal static CSharpCompilation Compile(string source)
         {
             var parse = new CSharpParseOptions(LanguageVersion.CSharp9);
             return CSharpCompilation.Create("Game", new[] { CSharpSyntaxTree.ParseText(source, parse, "Game.cs") },
@@ -240,7 +373,7 @@ namespace Game
         }
 
         /// <summary>"line code" of every error, 1-based, in source order.</summary>
-        private static List<string> Errors(CSharpCompilation compilation)
+        internal static List<string> Errors(CSharpCompilation compilation)
         {
             return compilation.GetDiagnostics()
                 .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
@@ -250,7 +383,7 @@ namespace Game
         }
 
         /// <summary>"line code" of every <c>// expect CSxxxx</c> marker.</summary>
-        private static List<string> Expected(CSharpCompilation compilation)
+        internal static List<string> Expected(CSharpCompilation compilation)
         {
             var lines = compilation.SyntaxTrees.Single().GetText().Lines;
             return lines.Select(line => Marker.Match(line.ToString()))
@@ -262,13 +395,18 @@ namespace Game
         /// <summary>The type that declares the method each call of Map and ToResultWith binds to, in source order.</summary>
         private static List<string> BoundCalls(CSharpCompilation compilation)
         {
-            var names = new HashSet<string> { "Map", "ToResultWith" };
+            return BoundMethods(compilation, "Map", "ToResultWith").Select(method => method?.ContainingType.ToDisplayString() ?? "(nothing)").ToList();
+        }
+
+        /// <summary>The method each call of the given names binds to (null when it binds none), in source order.</summary>
+        internal static List<IMethodSymbol> BoundMethods(CSharpCompilation compilation, params string[] names)
+        {
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);
             return tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
                 .Where(call => call.Expression is MemberAccessExpressionSyntax access && names.Contains(access.Name.Identifier.ValueText))
                 .OrderBy(call => call.SpanStart)
-                .Select(call => (model.GetSymbolInfo(call).Symbol as IMethodSymbol)?.ContainingType.ToDisplayString() ?? "(nothing)")
+                .Select(call => model.GetSymbolInfo(call).Symbol as IMethodSymbol)
                 .ToList();
         }
     }

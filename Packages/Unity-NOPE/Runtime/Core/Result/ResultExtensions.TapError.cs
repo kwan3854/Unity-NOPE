@@ -114,6 +114,22 @@ namespace NOPE.Runtime.Core.Result
                 await asyncAction(result._error);
             return result;
         }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it an action that returns a task would bind the synchronous
+        /// TapError(state, action) and drop the task; with it that call is CS0619, and #105 can replace this method
+        /// without changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static UniTask<Result<T, E>> TapError<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<E, TState, UniTask> asyncAction)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+        }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
@@ -156,6 +172,22 @@ namespace NOPE.Runtime.Core.Result
             if (result.IsFailure)
                 await asyncAction(result._error);
             return result;
+        }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it an action that returns a task would bind the synchronous
+        /// TapError(state, action) and drop the task; with it that call is CS0619, and #105 can replace this method
+        /// without changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static Awaitable<Result<T, E>> TapError<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<E, TState, Awaitable> asyncAction)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
         }
 #endif
     }
