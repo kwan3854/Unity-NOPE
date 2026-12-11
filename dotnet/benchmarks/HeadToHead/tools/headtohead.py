@@ -2454,6 +2454,17 @@ def plugin_unconstrained(project, package):
     against the build's extraScriptingDefines (as Unity 6 does) nor defines set during the session: the cfe player
     would be compiled without CFE (CS0246). A session that builds the cfe player alone needs no constraint; the nope
     player's session keeps it, which keeps CFE out (#86 phase 3b)."""
+    meta, original = lift_plugin_constraint(project, package)
+    try:
+        yield
+    finally:
+        with open(meta, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(original)
+
+
+def lift_plugin_constraint(project, package):
+    """Removes the define constraint of a plugin's .meta in the project (players.py plugin_meta); returns the .meta's
+    path and its text before. GateError for a .meta without one."""
     meta = os.path.join(project, "Assets", "Regression", "Plugins", package, package + ".dll.meta")
     with open(meta, encoding="utf-8") as fh:
         original = fh.read()
@@ -2462,11 +2473,7 @@ def plugin_unconstrained(project, package):
         raise GateError("{}: no define constraint to lift (not a meta players-setup wrote)".format(meta))
     with open(meta, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(opened)
-    try:
-        yield
-    finally:
-        with open(meta, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(original)
+    return meta, original
 
 
 def players_build(args):
@@ -3580,7 +3587,7 @@ SIZE_CONFIGS = {
              "what": "base and NOPE's rows, with NOPE as a game installs it (its package, assembly NOPE.Runtime), "
                      "UniTask backend only"},
     "cfe": {"variant": "H2HCfe", "nope": False, "cfe": True, "defines": ("NOPE_UNITASK",),
-            "what": "base and CFE's rows, with CFE's netstandard2.0 DLL as a plugin"},
+            "what": "base and CFE's rows, with CFE's {asset} DLL as a plugin"},
     "both": {"variant": "H2HNope", "nope": True, "cfe": False, "defines": ("NOPE_UNITASK", "NOPE_AWAITABLE"),
              "what": "nope with NOPE_AWAITABLE: both of NOPE's backends compiled, the same call sites"},
 }
@@ -3603,19 +3610,35 @@ def size_build_config(level):
     return "il2cpp-size-" + level
 
 
-def size_unit(cfg, config):
+def size_framework(unity_version):
+    """The framework a size project's variants are evaluated for: the players' (netstandard2.1; net8.0 on Unity 7)."""
+    return UNITY7_FRAMEWORK if unity_major(unity_version) >= UNITY7_MAJOR else PLAYER_FRAMEWORK
+
+
+def size_what(config, unity_version):
+    """What a size configuration holds, with the CFE asset of the Unity version (player_cfe_asset)."""
+    return SIZE_CONFIGS[config]["what"].format(asset=player_cfe_asset(unity_version))
+
+
+def size_unit(cfg, config, unity_version=P.UNITY_VERSION):
     """The variant assembly of a size configuration and its plugins ({package: DLL}). The variants are evaluated as
-    players-setup evaluates them, but without H2HPlayer (no rows on Awaitable: round 1's call sites have none), and each
-    library is held as a game holds it: NOPE's rows reference the package's own assembly, NOPE.Runtime, instead of
-    compiling its sources in (Variants/H2HNope does that), CFE's reference its DLL, and base is Common's files with
-    Scenarios/Hand."""
+    players-setup evaluates them for the Unity version (size_framework), but without H2HPlayer (no rows on Awaitable:
+    round 1's call sites have none) and without any row define (ROW_DEFINES): on Unity 7 the net8.0 evaluation sets
+    H2H_CFE_VALUETASK, and its rows are left out so that each configuration holds the rows it holds on Unity 6 (#86
+    phase 3b). Each library is held as a game holds it: NOPE's rows reference the package's own assembly, NOPE.Runtime,
+    instead of compiling its sources in (Variants/H2HNope does that), CFE's reference its DLL (the Unity version's
+    asset), and base is Common's files with Scenarios/Hand."""
     c = SIZE_CONFIGS[config]
-    props = ["TargetFramework=" + PLAYER_FRAMEWORK]
+    props = ["TargetFramework=" + size_framework(unity_version)]
+
+    def plain(unit):
+        return dict(unit, defines=[d for d in unit["defines"] if d not in ROW_DEFINES])
+
     if c["cfe"]:
         package = cfg["cfe"]["package"]
-        unit = P.evaluate(variant_project(cfg["variants"]["cfe"]), props, plugins=(package,))
-        return unit, {package: player_cfe_dll(cfg)}
-    unit = P.evaluate(variant_project(cfg["variants"]["nope"]), props)
+        unit = plain(P.evaluate(variant_project(cfg["variants"]["cfe"]), props, plugins=(package,)))
+        return unit, {package: player_cfe_dll(cfg, player_cfe_asset(unity_version))}
+    unit = plain(P.evaluate(variant_project(cfg["variants"]["nope"]), props))
     runtime = os.path.join(NOPE_PACKAGE_DIR, "Runtime") + os.sep
     files = [(src, link) for src, link in unit["files"] if not os.path.abspath(src).startswith(runtime)]
     if len(files) == len(unit["files"]):
@@ -3647,16 +3670,20 @@ def sizes_setup(args):
     c = SIZE_CONFIGS[args.config]
     project = os.path.abspath(args.project or os.path.join(SIZE_PROJECTS, args.config))
     harness = P.evaluate(P.HARNESS_PROJECT)
-    unit, plugins = size_unit(cfg, args.config)
+    unit, plugins = size_unit(cfg, args.config, args.unity_version)
     P.generate(project, args.unity_version, harness, [(c["variant"], unit)], plugins=plugins,
                extras=[(PLAYER_H2H_SRC, PLAYER_H2H_FOLDER)])
+    if plugins and unity_major(args.unity_version) >= UNITY7_MAJOR:
+        # The project holds one variant, so the plugin reaches no other player (plugin_unconstrained).
+        for package in plugins:
+            lift_plugin_constraint(project, package)
     P.write_json(os.path.join(project, "Packages", "manifest.json"), size_manifest(args.config, project))
     lock = os.path.join(project, "Packages", "packages-lock.json")
     if os.path.exists(lock):
         os.remove(lock)
     defines = ",".join(c["defines"])
-    print("{} ({}): {} with {} files, project defines {}".format(args.config, c["what"], unit["name"], len(unit["files"]),
-                                                               defines))
+    print("{} ({}): {} with {} files, project defines {}".format(
+        args.config, size_what(args.config, args.unity_version), unit["name"], len(unit["files"]), defines))
     print("Unity project of the size configuration {}: {}".format(args.config, os.path.relpath(project, REPO)))
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as fh:
@@ -3984,8 +4011,11 @@ def sizes_measure(args):
     open(os.path.join(out, "run.log"), "w", encoding="utf-8").close()
     launcher = shlex.split(args.launcher) if args.launcher else []
     project = os.path.abspath(args.project or os.path.join(SIZE_PROJECTS, args.config))
-    record = {"schema": 1, "suite": "head-to-head", "kind": SIZE_KIND, "config": args.config, "what": c["what"],
-              "variant": c["variant"], "defines": list(c["defines"]), "machine": R.machine(),
+    version = project_unity_version(project)
+    asset = player_cfe_asset(version)
+    record = {"schema": 1, "suite": "head-to-head", "kind": SIZE_KIND, "config": args.config,
+              "what": size_what(args.config, version), "variant": c["variant"], "defines": list(c["defines"]),
+              "machine": R.machine(),
               "event": os.environ.get("GITHUB_EVENT_NAME") or "local", "date": time.strftime("%Y-%m-%d", time.gmtime()),
               "commit": R.git("rev-parse", "HEAD"), "head": os.environ.get("H2H_HEAD_SHA") or None,
               "describe": R.git("log", "-1", "--format=%h %s"),
@@ -3996,6 +4026,8 @@ def sizes_measure(args):
                                                            ("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"),
                                                            ("sha", "GITHUB_SHA"))},
               "problems": [], "levels": {}}
+    if getattr(args, "started", None):
+        record["started"] = args.started  # sizes-local: when the run of the four configurations started
     want = size_manifest(args.config, project)["dependencies"]
     got = load(os.path.join(project, "Packages", "manifest.json")).get("dependencies", {})
     extra = sorted(k for k in set(got) - set(want) if BUILD_TOOLCHAIN.match(k))
@@ -4009,17 +4041,18 @@ def sizes_measure(args):
         pin = cfg["cfe"]
         plugin = os.path.join(project, "Assets", "Regression", "Plugins", pin["package"], pin["package"] + ".dll")
         got_sha = sha256_file(plugin) if os.path.exists(plugin) else None
-        if got_sha != pin["dll_sha256"].get(PLAYER_CFE_ASSET):
+        if got_sha != pin["dll_sha256"].get(asset):
             record["problems"].append("the project's {}.dll has SHA-256 {}, but catalogue.json pins {} for CFE {}'s {} "
-                                      "asset".format(pin["package"], got_sha, pin["dll_sha256"].get(PLAYER_CFE_ASSET),
-                                                     pin["version"], PLAYER_CFE_ASSET))
-        record["cfe"] = {"version": pin["version"], "asset": PLAYER_CFE_ASSET, "dll_sha256": got_sha}
+                                      "asset".format(pin["package"], got_sha, pin["dll_sha256"].get(asset),
+                                                     pin["version"], asset))
+        record["cfe"] = {"version": pin["version"], "asset": asset, "dll_sha256": got_sha}
     for level in SIZE_LEVELS:
         d = size_build_dir(args.builds, level, c["variant"])
         facts = P.read_build(d)
         for key, value in (("result", "Succeeded"), ("scripting_backend", "IL2CPP"), ("configuration", "Release"),
                            ("il2cpp_code_generation", "OptimizeSpeed"), ("managed_stripping", level.capitalize()),
-                           ("extra_defines", ";".join(c["defines"])), ("editor_code_optimization", "Release")):
+                           ("extra_defines", ";".join(c["defines"])), ("editor_code_optimization", "Release"),
+                           ("unity_version", version)):
             if facts.get(key) != value:
                 record["problems"].append("{}: build.txt's {} is {!r}, not {!r}".format(level, key, facts.get(key), value))
         P.check_variant(d, args.config, c["variant"])
@@ -4095,6 +4128,9 @@ def read_sizes(paths):
                 "{} {}".format(c, json.dumps(v, sort_keys=True)) for c, v in values.items())))
 
     one("commit", {c: r.get("commit") for c, r in records.items()})
+    one("the start of the run (sizes-local)", {c: r.get("started") for c, r in records.items()})
+    if records["base"].get("started"):
+        one("the machine's CPU", {c: (r.get("machine") or {}).get("cpu") for c, r in records.items()})
     one("Unity packages", {c: {k: v for k, v in r["unity_packages"].items() if k != NOPE_PACKAGE}
                            for c, r in records.items()})
     one("NOPE's package", {c: r["unity_packages"].get(NOPE_PACKAGE) for c, r in records.items()
@@ -4150,8 +4186,9 @@ def size_tables(records):
                             "format": r0["levels"][SIZE_LEVELS[0]]["binary"]["format"],
                             "unity_packages": {c: r["unity_packages"] for c, r in records.items()},
                             "build_toolchain": r0.get("build_toolchain"),
-                            "configs": {c: {"what": SIZE_CONFIGS[c]["what"], "variant": records[c]["variant"],
-                                            "defines": records[c]["defines"]} for c in SIZE_CONFIGS}},
+                            "configs": {c: {"what": records[c]["what"], "variant": records[c]["variant"],
+                                            "defines": records[c]["defines"]} for c in SIZE_CONFIGS},
+                            **({"started": r0["started"], "machine": r0.get("machine")} if r0.get("started") else {})},
             "levels": levels}
 
 
@@ -4377,6 +4414,79 @@ def sizes_report(args):
     return 1 if t["problems"] else 0
 
 
+# ---------------------------------------------------------------------------------------------------- sizes-local
+
+# The code sizes on a workstation (#86 phase 3b): IL2CPP players for macOS, Unity 7's among them, which CI does not
+# build. A size is not a timing, so the machine's load does not matter; but an Editor's Library and a configuration's
+# two builds take gigabytes, so each configuration's are removed once it is measured, and a build starts only with
+# LOCAL_DISK_FLOOR free.
+LOCAL_DISK_FLOOR = 25 * 1024 ** 3
+
+
+def size_build(unity, project, out, config, level):
+    """One size build, as the size jobs build it (benchmark-head-to-head.yml, sizes): RegressionPlayerBuild with the
+    configuration's level, variant and defines, into <out>/<variant>, in an Editor session of its own; its log is
+    <out>/unity-build.log."""
+    c = SIZE_CONFIGS[config]
+    os.makedirs(out, exist_ok=True)
+    free = shutil.disk_usage(out).free
+    if free < LOCAL_DISK_FLOOR:
+        raise GateError("{:.1f} GB free, under {:.0f} GB: the {} build of {} is not started".format(
+            free / 1024 ** 3, LOCAL_DISK_FLOOR / 1024 ** 3, level, config))
+    log = os.path.join(out, "unity-build.log")
+    cmd = [unity, "-batchmode", "-nographics", "-quit", "-projectPath", os.path.abspath(project),
+           "-releaseCodeOptimization", "-logFile", log, "-executeMethod", P.BUILD_METHOD,
+           "-regressionConfig", size_build_config(level), "-regressionVariants", c["variant"],
+           "-regressionDefines", ",".join(c["defines"]), "-regressionOut", out]
+    print("$ " + " ".join(shlex.quote(x) for x in cmd), flush=True)
+    start = time.time()
+    code = subprocess.run(cmd).returncode
+    print("the {} build of {} took {:.0f} s, exit {}".format(level, config, time.time() - start, code), flush=True)
+    if code != 0:
+        raise GateError("the {} build of {} failed (exit {}): see {}".format(level, config, code, log))
+
+
+def sizes_local(args):
+    """The four size configurations on this machine (#86 phase 3b), as one size run: each one's project under
+    obj/Local/<version>/Sizes/<config> (sizes-setup), built at both levels (size_build), measured (sizes-measure),
+    then its Library and builds removed; then sizes-report, into <out>/sizes-<version>/<UTC start>/. Each run builds
+    from an empty Library, so a second run reproduces the first from scratch."""
+    version = editor_version(args.unity) or args.unity_version
+    if not version:
+        raise GateError("{} is not inside a Unity.app bundle, so its version is not known: pass --unity-version".format(
+            args.unity))
+    unity_major(version)
+    started = utc_now()
+    out = os.path.join(os.path.abspath(args.out), "sizes-{}".format(version), re.sub(r"[-:]", "", started))
+    root = os.path.join(LOCAL_ROOT, version, "Sizes")
+    files = []
+    for config in SIZE_CONFIGS:
+        project, builds = os.path.join(root, config), os.path.join(root, "Builds", config)
+        shutil.rmtree(builds, True)
+        sizes_setup(argparse.Namespace(config=config, project=project, unity_version=version, github_output=None))
+        try:
+            for level in SIZE_LEVELS:
+                size_build(args.unity, project, os.path.join(builds, level), config, level)
+            sizes_measure(argparse.Namespace(config=config, project=project, builds=builds, out=out, launcher=None,
+                                             started=started))
+        finally:
+            for level in SIZE_LEVELS:
+                for name, kept in (("unity-build.log", os.path.join("logs", "build-{}-{}.log")),
+                                   (os.path.join("*", "build.txt"), os.path.join("builds", "{}-{}.txt"))):
+                    for path in glob.glob(os.path.join(glob.escape(os.path.join(builds, level)), name)):
+                        target = os.path.join(out, kept.format(config, level))
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        shutil.copyfile(path, target)
+            for part in ("Library", "Temp", "Logs", "obj", "UserSettings"):
+                shutil.rmtree(os.path.join(project, part), True)
+            shutil.rmtree(builds, True)
+        files.append(os.path.join(out, "sizes-{}.json".format(config)))
+    code = sizes_report(argparse.Namespace(files=files, tables=os.path.join(out, "tables-sizes.json"),
+                                           markdown=os.path.join(out, "tables-sizes.md"), summary=None))
+    print("the size run and its tables: {}".format(out))
+    return code
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
@@ -4457,6 +4567,10 @@ def main(argv=None):
     sp.add_argument("run2")
     sp.add_argument("--also", nargs="*", default=[], metavar="TABLES",
                     help="the size tables of every other size run dispatched on the commit")
+    sl = sub.add_parser("sizes-local", help="the four size configurations on this machine: build, measure, report")
+    sl.add_argument("--unity", required=True, help="the Unity Editor executable (Unity.app/Contents/MacOS/Unity)")
+    sl.add_argument("--unity-version", help="the Editor's version, when it is not in a Unity.app bundle")
+    sl.add_argument("--out", default=LOCAL_OUT)
     sr = sub.add_parser("sizes-report", help="what each library adds, from the size files of the four configurations")
     sr.add_argument("files", nargs="+", metavar="SIZES_JSON")
     sr.add_argument("--tables")
@@ -4469,7 +4583,8 @@ def main(argv=None):
                 "players-build": players_build, "local": local,
                 "players-run": players_run, "players-report": players_report,
                 "players-frames": players_frames, "sizes-setup": sizes_setup, "sizes-measure": sizes_measure,
-                "sizes-report": sizes_report, "sizes-publish": sizes_publish}[args.command](args)
+                "sizes-report": sizes_report, "sizes-publish": sizes_publish,
+                "sizes-local": sizes_local}[args.command](args)
     except GateError as e:
         print("::error title=Head-to-head::" + str(e).splitlines()[0])
         print(str(e), file=sys.stderr)

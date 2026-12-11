@@ -2396,10 +2396,12 @@ class SizeTests(unittest.TestCase):
             self.write(os.path.join(backup, "il2cppOutput", name), "c" * size)
         return d
 
-    def project(self, config, extra=None, lock=None):
-        """A size project after its builds: setup's manifest.json (and extra), the lock that resolved it (lock: edits
-        of it, {package: entry or None}), and for cfe the pinned DLL as sizes-setup copies it."""
+    def project(self, config, extra=None, lock=None, unity_version="6000.0.85f2"):
+        """A size project after its builds: its ProjectVersion.txt, setup's manifest.json (and extra), the lock that
+        resolved it (lock: edits of it, {package: entry or None}), and for cfe the pinned DLL as sizes-setup copies it."""
         project = os.path.join(self.tmp, "project-" + config)
+        self.write(os.path.join(project, "ProjectSettings", "ProjectVersion.txt"),
+                   "m_EditorVersion: {}\n".format(unity_version))
         manifest = H.size_manifest(config, project)
         if extra:
             manifest["dependencies"].update(extra)
@@ -2699,6 +2701,7 @@ class SizeTests(unittest.TestCase):
         packages = dict({"com.cysharp.unitask": "2.5.11", "com.unity.toolchain.linux-x86_64": "2.0.11"},
                         **({H.NOPE_PACKAGE: "file:../../Packages/Unity-NOPE"} if H.SIZE_CONFIGS[config]["nope"] else {}))
         return {"schema": 1, "kind": H.SIZE_KIND, "config": config, "variant": H.SIZE_CONFIGS[config]["variant"],
+                "what": H.size_what(config, "6000.0.85f2"),
                 "defines": list(H.SIZE_CONFIGS[config]["defines"]), "commit": commit, "date": "2026-12-11",
                 "unity_packages": packages, "build_toolchain": ["com.unity.toolchain.linux-x86_64"], "problems": [],
                 "levels": levels, "changes": False,
