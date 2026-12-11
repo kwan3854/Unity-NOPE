@@ -9,6 +9,11 @@
 # The Unity players (#86 phase 2; README, "Players"): a run dispatched with `players` also builds and runs the suite in
 # a Unity 6 Mono and an IL2CPP Release player, frame-sliced, on any branch. Pull requests do not run them (a player job
 # takes up to 40 minutes and a Unity license), and the page does not publish them yet.
+#
+# Code size (#86 phase 2b; README, "Code size"): a run dispatched with `sizes` builds four IL2CPP players (base: the
+# hand-written twins only; nope; cfe; both: nope with NOPE_AWAITABLE) at Managed Stripping Level Minimal and High, reads
+# GameAssembly's sections, runs each build once, and reports what each library adds to base. Dispatch only, like the
+# players: none of these jobs is a required check, and a pull request skips them.
 name: Benchmark head-to-head
 
 on:
@@ -44,6 +49,10 @@ on:
         default: false
       frames_compare:
         description: "With players: run each build again at 1,024 operations per frame, compared with 4,096"
+        type: boolean
+        default: false
+      sizes:
+        description: "Code size: IL2CPP players of base, nope, cfe and both, at stripping levels Minimal and High"
         type: boolean
         default: false
 
@@ -232,5 +241,130 @@ jobs:
         with:
           name: head-to-head-player-${{ matrix.config }}-attempt${{ github.run_attempt }}
           path: dotnet/artifacts/head-to-head/
+          if-no-files-found: warn
+          retention-days: 90
+
+  sizes:
+    # One configuration per job (headtohead.py SIZE_CONFIGS): sizes-setup generates its Unity project (the variant, the
+    # harness, the player; NOPE as its package, CFE as its DLL), game-ci builds it at both levels with the project
+    # defines of the configuration, sizes-measure reads the builds and runs each once. About 30 minutes per job.
+    name: Head-to-head, code size (${{ matrix.config }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.sizes }}
+    needs: self-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [base, nope, cfe, both]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CONFIG: ${{ matrix.config }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+      - name: Restore CFE's variant (locked), which puts the pinned CFE package in the NuGet cache
+        run: dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
+      - name: Generate the configuration's Unity project
+        id: setup
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-setup --config "$CONFIG"
+          --unity-version "$UNITY_VERSION" --github-output "$GITHUB_OUTPUT"
+      - name: Build at Managed Stripping Level Minimal
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/minimal
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          # The defines are joined with commas: game-ci passes customParameters unquoted.
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig il2cpp-size-minimal
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+          versioning: None
+          allowDirtyBuild: true
+      - name: Build at Managed Stripping Level High
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/high
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig il2cpp-size-high
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+          versioning: None
+          allowDirtyBuild: true
+      - name: A virtual X display for the smoke runs
+        run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
+      - name: Measure (sections, generated C++, managed DLLs) and run each build once
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-measure --config "$CONFIG"
+          --builds benchmarks/HeadToHead/obj/Sizes/Builds --out artifacts/head-to-head/sizes
+          --launcher "xvfb-run --auto-servernum"
+      - name: Keep the build facts
+        if: always()
+        run: |
+          mkdir -p artifacts/head-to-head/sizes/builds
+          for level in minimal high; do
+            for f in benchmarks/HeadToHead/obj/Sizes/Builds/$level/StandaloneLinux64/*/build.txt; do
+              [ -f "$f" ] && cp "$f" "artifacts/head-to-head/sizes/builds/$CONFIG-$level.txt"
+            done
+          done
+          true
+      - name: Upload the size file
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: head-to-head-sizes-${{ matrix.config }}-attempt${{ github.run_attempt }}
+          path: dotnet/artifacts/head-to-head/sizes/
+          if-no-files-found: warn
+          retention-days: 90
+
+  sizes-report:
+    name: Head-to-head, code size report
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.sizes }}
+    needs: sizes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          # One folder per artifact. A re-run of failed jobs only is a new attempt: re-run every job of sizes instead.
+          pattern: head-to-head-sizes-*-attempt${{ github.run_attempt }}
+          path: dotnet/artifacts/head-to-head/sizes
+      - name: What each library adds (and the job summary)
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-report
+          artifacts/head-to-head/sizes/*/sizes-*.json --summary "$GITHUB_STEP_SUMMARY"
+          --tables artifacts/head-to-head/tables-sizes.json --markdown artifacts/head-to-head/tables-sizes.md
+      - name: Upload the tables
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: head-to-head-sizes-report-attempt${{ github.run_attempt }}
+          path: |
+            dotnet/artifacts/head-to-head/tables-sizes.json
+            dotnet/artifacts/head-to-head/tables-sizes.md
           if-no-files-found: warn
           retention-days: 90

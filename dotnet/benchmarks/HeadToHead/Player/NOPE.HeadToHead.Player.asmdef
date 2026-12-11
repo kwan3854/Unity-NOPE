@@ -1,0 +1,14 @@
+{
+    "name": "NOPE.HeadToHead.Player",
+    "rootNamespace": "NOPE.HeadToHead.Player",
+    "references": ["NOPE.Regression.Harness", "NOPE.Regression.Player"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
