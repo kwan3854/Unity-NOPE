@@ -2996,6 +2996,229 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(H.SIZE_CONFIGS["both"]["defines"], ("NOPE_UNITASK", "NOPE_AWAITABLE"))
         self.assertTrue(all(c["defines"] == ("NOPE_UNITASK",) for k, c in H.SIZE_CONFIGS.items() if k != "both"))
 
+    # ---- #83: the code-size and stripped-player gate (sizes-gate)
+
+    def stripped(self, commit="c" * 40, nope=(9, 9, 4)):
+        r = self.record("nope", (1000, 1000), commit)
+        levels = {}
+        for level, n in zip(H.STRIPPED_LEVELS, nope):
+            v = copy.deepcopy(r["levels"]["minimal"])
+            levels[level] = {"build": dict(v["build"], scripting_backend="Mono", managed_stripping=level.capitalize()),
+                             "managed_bytes": {"NOPE.Runtime": n, "UniTask": 5}, "smoke": v["smoke"]}
+        return dict(r, kind=H.STRIPPED_KIND, backend="Mono", levels=levels)
+
+    def gate_files(self, sizes=None, stripped=None):
+        sizes = sizes or [self.record("base", (1000, 500)), self.record("nope", (3000, 800)),
+                          self.record("both", (3500, 800))]
+        return self.files(sizes) + [self.write(os.path.join(self.tmp, "s", "stripped-nope.json"),
+                                               stripped or self.stripped())]
+
+    def budget(self, change=None, files=None):
+        path = os.path.join(self.tmp, "budget.json")
+        if os.path.exists(path):
+            os.remove(path)
+        quiet(H.gate_write, *H.gate_inputs(files or self.gate_files()), path)
+        b = read(path)
+        if change:
+            change(b)
+            self.write(path, b)
+        return path
+
+    def gate(self, files, budget):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = H.sizes_gate(argparse.Namespace(files=files, budget=budget, write=False, tables=None, markdown=None,
+                                                   summary=None))
+        return code, out.getvalue()
+
+    def test_sizes_gate_records_what_nope_adds_and_fails_ten_percent_over_or_two_under(self):
+        # #83, coordinator's D1 and D2: sections and code at Minimal and High, nope and both over base; a delta more
+        # than 10% above its reference fails, and so does a reference more than 2% above its delta.
+        path = self.budget()
+        b = read(path)
+        self.assertEqual((b["schema"], b["kind"], b["threshold_percent"], b["stale_percent"]),
+                         (1, H.SIZE_BUDGET_KIND, 10, 2))
+        self.assertEqual(b["deltas"], {"nope over base": {"minimal": {"sections": 2000, "code": 1000},
+                                                          "high": {"sections": 300, "code": 150}},
+                                       "both over base": {"minimal": {"sections": 2500, "code": 1250},
+                                                          "high": {"sections": 300, "code": 150}}})
+        self.assertEqual(b["measured"], {
+            "run": "https://github.com/o/r/actions/runs/9", "commit": "c" * 40, "unity_version": "6000.0.85f2",
+            "target": "StandaloneLinux64", "format": "ELF64",
+            "unity_packages": {"com.cysharp.unitask": "2.5.11", "com.unity.toolchain.linux-x86_64": "2.0.11"},
+            "defines": {"base": ["NOPE_UNITASK"], "nope": ["NOPE_UNITASK"], "both": ["NOPE_UNITASK", "NOPE_AWAITABLE"]}})
+        code, out = self.gate(self.gate_files(), path)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Resolution: 1 byte.", out)
+        self.assertIn("| nope over base (sections) | Minimal | 2,000 B | 2,000 B | +0.00% | 2,200 B | ok |", out)
+        self.assertIn("| Mono | High | nope | 10 | 4 B | exit 0, every checksum its family's |", out)
+        self.assertIn("| IL2CPP | Minimal | base | 10 | 3 B |", out)
+        self.assertNotIn("made of in this run", out)
+
+        def run(nope_minimal_sections):
+            nope = self.record("nope", (1000 + nope_minimal_sections, 800))
+            nope["levels"]["minimal"]["binary"]["code"] = 1500  # code stays at its reference
+            return self.gate(self.gate_files([self.record("base", (1000, 500)), nope, self.record("both", (3500, 800))]),
+                             path)
+
+        self.assertEqual(run(2200)[0], 0)  # 10% over is still within the limit: the gate fails above it
+        code, out = run(2201)
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=Code size and stripped players::nope over base at Minimal, sections: 2,201 B is "
+                      "10.05% above the reference 2,000 B (the limit is +10%, 2,200 B). If the growth is intended, "
+                      "record it in the pull request: python3 dotnet/benchmarks/HeadToHead/tools/headtohead.py "
+                      "sizes-gate --write", out)
+        self.assertIn("which the Ratchet check passes only with the label ratchet-loosening", out)
+        self.assertIn("| **over the limit** |", out)
+        self.assertIn("### What nope over base at Minimal is made of in this run", out)
+        self.assertIn("Sections: `.text` +1,100 B, `.rodata` +881 B, `.rela.dyn` +220 B.", out)
+        self.assertIn("Generated C++: no assembly differs.", out)
+        self.assertEqual(run(1961)[0], 0)  # 2,000 is 1.99% above 1,961
+        exact = self.budget(lambda b: b["deltas"]["nope over base"]["minimal"].update(sections=2040))
+        self.assertEqual(self.gate(self.gate_files(), exact)[0], 0)  # 2,040 is 2% above 2,000: not more
+        self.assertEqual(self.gate(self.gate_files(), self.budget(lambda b: b["deltas"]["nope over base"]["minimal"]
+                                                                  .update(sections=2041)))[0], 1)
+        path = self.budget()
+        code, out = run(1960)
+        self.assertEqual(code, 1)
+        self.assertIn("nope over base at Minimal, sections: 1,960 B is 2.00% under the reference 2,000 B (the "
+                      "reference may be 2% above it): record the smaller number with", out)
+        self.assertIn("(a lower reference needs no label)", out)
+        # both over base is gated as well (D2), at High too, and in code.
+        files = self.gate_files([self.record("base", (1000, 500)), self.record("nope", (3000, 800)),
+                                 self.record("both", (3500, 900))])
+        code, out = self.gate(files, path)
+        self.assertEqual(code, 1)
+        self.assertIn("both over base at High, sections: 400 B is 33.33% above", out)
+        self.assertIn("both over base at High, code: 200 B is 33.33% above", out)
+        self.assertNotIn("nope over base at High, sections:", out.split("| Added |")[0])
+
+    def test_sizes_gate_reads_its_budget_strictly(self):
+        files = self.gate_files()
+        with self.assertRaisesRegex(H.GateError, "budget.json does not exist: record the references from a clean "
+                                                 "run's files with python3 .*sizes-gate --write"):
+            H.sizes_gate(argparse.Namespace(files=files, budget=os.path.join(self.tmp, "budget.json"), write=False,
+                                            tables=None, markdown=None, summary=None))
+
+        def refused(change, message):
+            path = self.budget(change)
+            with self.assertRaisesRegex(H.GateError, message):
+                H.read_budget(path)
+
+        refused(lambda b: b.update(kind="budget"), "not a budget of sizes-gate")
+        refused(lambda b: b.update(threshold_percent=10.5), "threshold_percent is not a whole number from 0 to 100")
+        refused(lambda b: b.update(stale_percent=-1), "stale_percent is not a whole number from 0 to 100")
+        refused(lambda b: b.update(stale_percent=True), "stale_percent is not a whole number")
+        refused(lambda b: b["measured"].update(commit="c" * 12), "`measured` does not name the run, its commit")
+        refused(lambda b: b["measured"].pop("defines"), "`measured` does not name")
+        refused(lambda b: b["deltas"].pop("both over base"), "`deltas` holds .*, not a reference for each of nope over "
+                                                             "base, both over base at minimal and high, in sections and code")
+        refused(lambda b: b["deltas"]["nope over base"]["high"].pop("code"), "`deltas` holds")
+        refused(lambda b: b["deltas"]["nope over base"]["high"].update(file=1), "`deltas` holds")
+        refused(lambda b: b["deltas"].update({"cfe over base": {}}), "`deltas` holds")
+        refused(lambda b: b["deltas"]["both over base"]["minimal"].update(code=0),
+                r"the reference of both over base at minimal \(code\) is not a whole number above 0: 0")
+        refused(lambda b: b["deltas"]["both over base"]["minimal"].update(code=1.0), "is not a whole number above 0")
+        path = self.budget()
+        with open(path, "a") as fh:
+            fh.write("{")
+        with self.assertRaisesRegex(H.GateError, "not valid JSON"):
+            H.read_budget(path)
+
+    def test_sizes_gate_compares_only_runs_of_the_budgets_platform(self):
+        files = self.gate_files()
+        for key, value in (("unity_version", "6000.0.86f1"), ("target", "StandaloneOSX"), ("format", "Mach-O"),
+                           ("unity_packages", {"com.cysharp.unitask": "2.5.10"}),
+                           ("defines", {"base": ["NOPE_UNITASK"], "nope": ["NOPE_UNITASK"], "both": ["NOPE_UNITASK"]})):
+            code, out = self.gate(files, self.budget(lambda b: b["measured"].update({key: value})))
+            self.assertEqual(code, 1, key)
+            self.assertIn("::error title=Code size and stripped players::the budget was measured with {} {}, this run "
+                          "with ".format(key, json.dumps(value, sort_keys=True)), out)
+            self.assertIn("re-measure them with python3 dotnet/benchmarks/HeadToHead/tools/headtohead.py sizes-gate "
+                          "--write", out)
+
+    def test_sizes_gate_wants_five_players_that_ran_every_row_alike(self):
+        # #83, acceptance 1: Mono at Disabled, Minimal and High, IL2CPP at Minimal and High; every smoke run whole, and
+        # each family's checksum the same in every player and in base's hand-written twin.
+        path = self.budget()
+        failed = self.stripped()
+        failed["levels"]["high"]["smoke"] = {"ok": False, "rows": 3, "problems": ["the player exited with 134"]}
+        failed["problems"] = ["high: smoke run: the player exited with 134"]
+        code, out = self.gate(self.gate_files(stripped=failed), path)
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=Code size and stripped players::nope (Mono): high: smoke run: the player exited "
+                      "with 134", out)
+        self.assertIn("::error title=Code size and stripped players::nope Mono high: the smoke run failed", out)
+        self.assertIn("| Mono | High | nope | 3 | 4 B | **failed**: the player exited with 134 |", out)
+        other = self.stripped()
+        other["levels"]["minimal"]["smoke"]["checksums"]["P.enum"] = 13
+        code, out = self.gate(self.gate_files(stripped=other), path)
+        self.assertEqual(code, 1)
+        self.assertIn("P.enum: the smoke runs return 2 checksums: base minimal 11, base high 11, nope minimal 11, nope "
+                      "high 11, both minimal 11, both high 11, nope (Mono) disabled 11, nope (Mono) minimal 13", out)
+        sizes = [self.record("base", (1000, 500)), self.record("nope", (3000, 800)), self.record("both", (3500, 800))]
+        sizes[1]["problems"] = ["IL2CPP: NOPE.Runtime.dll is 3 B at High and 3 B at Minimal: the linker did not strip it"]
+        code, out = self.gate(self.gate_files(sizes), path)
+        self.assertEqual(code, 1)
+        self.assertIn("nope: IL2CPP: NOPE.Runtime.dll is 3 B at High", out)
+
+    def test_sizes_gate_reads_one_runs_files_of_base_nope_both_and_the_mono_players(self):
+        files = self.gate_files()
+        with self.assertRaisesRegex(H.GateError, "0 files of stripped-measure, not one: none"):
+            H.gate_inputs(files[:3])
+        with self.assertRaisesRegex(H.GateError, "2 files of stripped-measure, not one"):
+            H.gate_inputs(files + files[3:])
+        with self.assertRaisesRegex(H.GateError, "no size file of both"):
+            H.gate_inputs(files[:2] + files[3:])
+        cfe = self.files([self.record("cfe", (1000, 500))])
+        with self.assertRaisesRegex(H.GateError, "sizes-cfe.json: not a size file of sizes-measure of base, nope, both"):
+            H.gate_inputs(files + cfe)
+        with self.assertRaisesRegex(H.GateError, "stripped-nope.json: commit d{40}, but the size files are of c{40}"):
+            H.gate_inputs(self.gate_files(stripped=self.stripped(commit="d" * 40)))
+        other = self.stripped()
+        other["levels"]["disabled"]["build"]["unity_version"] = "6000.0.86f1"
+        with self.assertRaisesRegex(H.GateError, "the disabled player was built by Unity 6000.0.86f1, the size builds "
+                                                 "by 6000.0.85f2"):
+            H.gate_inputs(self.gate_files(stripped=other))
+        other = self.stripped()
+        other["unity_packages"] = dict(other["unity_packages"], **{"com.cysharp.unitask": "2.5.10"})
+        with self.assertRaisesRegex(H.GateError, "its project resolved .*, but nope's size project"):
+            H.gate_inputs(self.gate_files(stripped=other))
+        other = self.stripped()
+        other["levels"].pop("minimal")
+        with self.assertRaisesRegex(H.GateError, r"levels \['disabled', 'high'\], not \['disabled', 'minimal', 'high'\]"):
+            H.gate_inputs(self.gate_files(stripped=other))
+        # The order of the files does not matter.
+        files = self.gate_files()
+        self.assertEqual(H.gate_deltas(H.gate_inputs(files[::-1])[0]), H.gate_deltas(H.gate_inputs(files)[0]))
+
+    def test_sizes_gate_write_records_a_clean_run_of_ci_and_keeps_the_percentages(self):
+        path = self.budget(lambda b: b.update(threshold_percent=5, stale_percent=1))
+        sizes = [self.record("base", (1000, 500)), self.record("nope", (3100, 790)), self.record("both", (3500, 800))]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            H.gate_write(*H.gate_inputs(self.gate_files(sizes)), path)
+        b = read(path)
+        self.assertEqual((b["threshold_percent"], b["stale_percent"]), (5, 1))
+        self.assertEqual(b["deltas"]["nope over base"]["minimal"]["sections"], 2100)
+        self.assertIn("nope over base at Minimal, sections: 2,100 B (was 2,000 B, +5.00%: a raise needs the label "
+                      "ratchet-loosening)", out.getvalue())
+        self.assertIn("nope over base at High, sections: 290 B (was 300 B, -3.33%)\n", out.getvalue())
+
+        def refused(sizes=None, stripped=None, message=""):
+            with self.assertRaisesRegex(H.GateError, message):
+                quiet(H.gate_write, *H.gate_inputs(self.gate_files(sizes, stripped)), path)
+
+        dirty = [self.record("base", (1000, 500)), self.record("nope", (3000, 800)), self.record("both", (3500, 800))]
+        dirty[2]["problems"] = ["minimal: smoke run: ran 9 rows, not the 10 it builds"]
+        refused(dirty, message="a budget is recorded from a clean run only:\n- both: minimal: smoke run")
+        local = [dict(self.record(c, (1000 * (i + 1), 500)), github={}) for i, c in enumerate(H.GATE_CONFIGS)]
+        refused(local, self.stripped(), "the size files do not name the run of CI that wrote them")
+        changed = self.stripped()
+        changed["changes"] = True
+        refused(stripped=changed, message="built from a working tree with uncommitted changes")
+        self.assertEqual(read(path)["deltas"]["nope over base"]["minimal"]["sections"], 2100)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

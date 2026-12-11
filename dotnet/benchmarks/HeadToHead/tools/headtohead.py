@@ -3497,16 +3497,17 @@ def stripped_measure(args):
 
 # ---- the report: what each library adds to base
 
-def read_sizes(paths):
-    """The size files of one commit, one per configuration, in SIZE_CONFIGS's order: {config: record}. GateError for a
-    file that is not one or lacks a level or the packages its project resolved, a configuration twice or missing, or
-    files of other commits, Unity versions, targets, binary formats or architectures, or of projects that resolved
-    other Unity packages (but NOPE's own)."""
+def read_sizes(paths, configs=tuple(SIZE_CONFIGS)):
+    """The size files of one commit, one per configuration of `configs`, in that order: {config: record}. GateError for
+    a file that is not one or lacks a level or the packages its project resolved, a configuration twice, missing or
+    not in `configs`, or files of other commits, Unity versions, targets, binary formats or architectures, or of
+    projects that resolved other Unity packages (but NOPE's own)."""
     records = {}
     for path in paths:
         r = load(path)
-        if not isinstance(r, dict) or r.get("kind") != SIZE_KIND or r.get("config") not in SIZE_CONFIGS:
-            raise GateError("{}: not a size file of sizes-measure".format(path))
+        if not isinstance(r, dict) or r.get("kind") != SIZE_KIND or r.get("config") not in configs:
+            raise GateError("{}: not a size file of sizes-measure{}".format(
+                path, "" if configs == tuple(SIZE_CONFIGS) else " of " + ", ".join(configs)))
         if r["config"] in records:
             raise GateError("{}: a second file of {}".format(path, r["config"]))
         if sorted(r.get("levels") or {}) != sorted(SIZE_LEVELS):
@@ -3514,10 +3515,10 @@ def read_sizes(paths):
         if not isinstance(r.get("unity_packages"), dict):
             raise GateError("{}: no record of the Unity packages its project resolved".format(path))
         records[r["config"]] = r
-    missing = [c for c in SIZE_CONFIGS if c not in records]
+    missing = [c for c in configs if c not in records]
     if missing:
         raise GateError("no size file of {}".format(", ".join(missing)))
-    records = {c: records[c] for c in SIZE_CONFIGS}
+    records = {c: records[c] for c in configs}
 
     def one(what, values):
         if len(set(json.dumps(v, sort_keys=True) for v in values.values())) != 1:
@@ -3545,7 +3546,7 @@ def smoke_checksum_problems(records):
     configuration whose families have one row each (base) cannot disagree with itself."""
     seen, out = collections.defaultdict(dict), []
     for c, r in records.items():
-        for level in SIZE_LEVELS:
+        for level in r["levels"]:
             smoke = r["levels"][level]["smoke"]
             if smoke.get("ok") and not smoke.get("checksums"):
                 out.append("{} {}: the smoke run recorded no family checksums".format(c, level))
@@ -3655,6 +3656,341 @@ def sizes_report(args):
     return 1 if t["problems"] else 0
 
 
+# ---- the code-size and stripped-player gate (#83; .github/workflows/code-size.yml; README, "The code-size gate")
+
+# What NOPE adds to base, in sections and code at Minimal and High, for nope (the UniTask backend) and both (with the
+# Awaitable backend), against the references of the budget: a delta more than threshold_percent above its reference
+# fails, and so does a reference more than stale_percent above its delta (the budget records the smaller number, so it
+# follows develop down). Raising a reference or a percentage, or removing a reference, is a loosening that
+# .github/scripts/check_ratchet.py fails without the label ratchet-loosening: the explicit decision a growth needs.
+SIZE_BUDGET = os.path.join(REPO, "docs", "testing", "code-size-budget.json")
+SIZE_BUDGET_KIND = "code-size budget"
+GATE_CONFIGS = ("base", "nope", "both")
+GATE_DELTAS = (("nope", "base"), ("both", "base"))
+GATE_MEASURES = ("sections", "code")
+GATE_THRESHOLD_PERCENT = 10
+GATE_STALE_PERCENT = 2
+GATE_TITLE = "Code size and stripped players"
+GATE_MONO = "nope (Mono)"
+COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
+GATE_WRITE = ("python3 dotnet/benchmarks/HeadToHead/tools/headtohead.py sizes-gate --write "
+              "<the run's sizes-base.json, sizes-nope.json, sizes-both.json and stripped-nope.json>")
+GATE_ABOUT = ("What NOPE adds to an IL2CPP player over base (the same player without a library), in bytes of "
+              "GameAssembly's loaded sections and of its code, at Managed Stripping Level Minimal and High: nope holds "
+              "NOPE as a game installs it with the UniTask backend, both adds NOPE_AWAITABLE. The gate "
+              "(dotnet/benchmarks/HeadToHead/tools/headtohead.py sizes-gate, run by .github/workflows/code-size.yml) "
+              "fails when a delta is more than threshold_percent above its reference, or its reference more than "
+              "stale_percent above it. Written by sizes-gate --write from one run's files; raising a reference or a "
+              "percentage, or removing one, needs the label ratchet-loosening (check_ratchet.py).")
+
+
+def repo_path(path):
+    """path as the repository names it, or as given when it is outside."""
+    rel = os.path.relpath(os.path.abspath(path), REPO)
+    return path if rel.startswith(os.pardir) else rel.replace(os.sep, "/")
+
+
+def delta_name(a, b):
+    return "{} over {}".format(a, b)
+
+
+def read_budget(path=SIZE_BUDGET):
+    """The budget, read strictly (GateError): its percentages, the platform it was measured on, and a positive
+    reference for every delta, level and measure the gate compares, and no other."""
+    where = repo_path(path)
+    if not os.path.exists(path):
+        raise GateError("{} does not exist: record the references from a clean run's files with {}".format(
+            where, GATE_WRITE))
+    b = load(path, where)
+    if not isinstance(b, dict) or b.get("schema") != 1 or b.get("kind") != SIZE_BUDGET_KIND:
+        raise GateError("{}: not a budget of sizes-gate (schema 1, kind {!r})".format(where, SIZE_BUDGET_KIND))
+    for key in ("threshold_percent", "stale_percent"):
+        if not (R.is_int(b.get(key)) and 0 <= b[key] <= 100):
+            raise GateError("{}: {} is not a whole number from 0 to 100: {!r}".format(where, key, b.get(key)))
+    m = b.get("measured")
+    if not (isinstance(m, dict) and R.is_text(m.get("run")) and isinstance(m.get("commit"), str)
+            and COMMIT_SHA.fullmatch(m["commit"]) and all(R.is_text(m.get(k)) for k in ("unity_version", "target",
+                                                                                          "format"))
+            and isinstance(m.get("unity_packages"), dict) and isinstance(m.get("defines"), dict)):
+        raise GateError("{}: `measured` does not name the run, its commit, Unity version, target, binary format, "
+                        "Unity packages and defines".format(where))
+    d = b.get("deltas")
+    want = {delta_name(a, c): {level: sorted(GATE_MEASURES) for level in SIZE_LEVELS} for a, c in GATE_DELTAS}
+    got = ({k: ({lv: sorted(x) if isinstance(x, dict) else x for lv, x in v.items()} if isinstance(v, dict) else v)
+            for k, v in d.items()} if isinstance(d, dict) else d)
+    if got != want:
+        raise GateError("{}: `deltas` holds {}, not a reference for each of {} at {}, in {}".format(
+            where, json.dumps(got, sort_keys=True), ", ".join(want), " and ".join(SIZE_LEVELS),
+            " and ".join(GATE_MEASURES)))
+    for name, levels in d.items():
+        for level, measures in levels.items():
+            for measure, n in measures.items():
+                if not (R.is_int(n) and n > 0):
+                    raise GateError("{}: the reference of {} at {} ({}) is not a whole number above 0: {!r}".format(
+                        where, name, level, measure, n))
+    return b
+
+
+def read_stripped(path, records):
+    """stripped-measure's file of the same commit, Unity version and Unity packages as the size files (GateError)."""
+    r = load(path)
+    if not isinstance(r, dict) or r.get("kind") != STRIPPED_KIND or r.get("config") != STRIPPED_CONFIG:
+        raise GateError("{}: not a file of stripped-measure".format(path))
+    if sorted(r.get("levels") or {}) != sorted(STRIPPED_LEVELS) or not isinstance(r.get("problems"), list):
+        raise GateError("{}: levels {}, not {}".format(path, sorted(r.get("levels") or {}), list(STRIPPED_LEVELS)))
+    base = records[GATE_CONFIGS[0]]
+    if r.get("commit") != base.get("commit"):
+        raise GateError("{}: commit {}, but the size files are of {}".format(path, r.get("commit"), base.get("commit")))
+    unity = base["levels"][SIZE_LEVELS[0]]["build"].get("unity_version")
+    for level in STRIPPED_LEVELS:
+        got = (r["levels"][level].get("build") or {}).get("unity_version")
+        if got != unity:
+            raise GateError("{}: the {} player was built by Unity {}, the size builds by {}".format(path, level, got,
+                                                                                                    unity))
+    if r.get("unity_packages") != records[STRIPPED_CONFIG].get("unity_packages"):
+        raise GateError("{}: its project resolved {}, but {}'s size project {}".format(
+            path, json.dumps(r.get("unity_packages"), sort_keys=True), STRIPPED_CONFIG,
+            json.dumps(records[STRIPPED_CONFIG].get("unity_packages"), sort_keys=True)))
+    return r
+
+
+def gate_platform(records):
+    """What a reference is only comparable under: the Editor, the target, the binary format, the Unity packages the
+    projects resolved (but NOPE's own) and each configuration's defines."""
+    r = records[GATE_CONFIGS[0]]
+    lv = r["levels"][SIZE_LEVELS[0]]
+    return {"unity_version": lv["build"].get("unity_version"), "target": lv["build"].get("target"),
+            "format": lv["binary"].get("format"),
+            "unity_packages": {k: v for k, v in sorted(r["unity_packages"].items()) if k != NOPE_PACKAGE},
+            "defines": {c: list(records[c]["defines"]) for c in GATE_CONFIGS}}
+
+
+def gate_deltas(records):
+    return {delta_name(a, b): {level: {m: records[a]["levels"][level]["binary"][m] - records[b]["levels"][level]["binary"][m]
+                                       for m in GATE_MEASURES} for level in SIZE_LEVELS} for a, b in GATE_DELTAS}
+
+
+def gate_run(records):
+    """The link of the run the size files came from, or None for files a run of CI did not write."""
+    link = run_link({"environment": {"github": records[GATE_CONFIGS[0]].get("github") or {}}})
+    m = re.fullmatch(r"\[run \d+\]\((.+)\)", link)
+    return m.group(1) if m else None
+
+
+def gate_players(records, stripped):
+    """The five players of #83 that run NOPE's rows: Mono at every stripping level, IL2CPP at Minimal and High (the
+    size builds of nope), and the other size builds' smoke runs: [{player, level, config, rows, nope_bytes, ok,
+    problems}]."""
+    out = []
+    for level in STRIPPED_LEVELS:
+        v = stripped["levels"][level]
+        out.append({"player": "Mono", "level": level, "config": STRIPPED_CONFIG, "smoke": v["smoke"],
+                    "nope_bytes": v["managed_bytes"].get(NOPE_RUNTIME_ASSEMBLY)})
+    for c in GATE_CONFIGS[1:] + GATE_CONFIGS[:1]:
+        for level in SIZE_LEVELS:
+            v = records[c]["levels"][level]
+            out.append({"player": "IL2CPP", "level": level, "config": c, "smoke": v["smoke"],
+                        "nope_bytes": v["managed_bytes"].get(NOPE_RUNTIME_ASSEMBLY)})
+    return out
+
+
+def gate_run_problems(records, stripped):
+    """What makes a run's files unfit for the gate: the size files' problems, stripped-measure's, a smoke run that
+    failed, and family checksums that differ between any two players."""
+    problems = ["{}: {}".format(c, p) for c, r in records.items() for p in r["problems"]]
+    problems += ["{}: {}".format(GATE_MONO, p) for p in stripped["problems"]]
+    problems += ["{} {} {}: the smoke run failed".format(p["config"], p["player"], p["level"])
+                 for p in gate_players(records, stripped) if not p["smoke"].get("ok")]
+    return problems + smoke_checksum_problems(dict(records, **{GATE_MONO: stripped}))
+
+
+def gate_tables(records, stripped, budget):
+    """The verdict of one run: its problems (gate_run_problems, and a platform that is not the budget's) and each
+    delta against its reference (rows: ok, over or stale)."""
+    problems = gate_run_problems(records, stripped)
+    players = gate_players(records, stripped)
+    platform = gate_platform(records)
+    for key, value in platform.items():
+        if budget["measured"].get(key) != value:
+            problems.append("the budget was measured with {} {}, this run with {}: its references do not compare; "
+                            "re-measure them with {}".format(key, json.dumps(budget["measured"].get(key), sort_keys=True),
+                                                             json.dumps(value, sort_keys=True), GATE_WRITE))
+    t, s = budget["threshold_percent"], budget["stale_percent"]
+    rows, measured = [], gate_deltas(records)
+    for name in measured:
+        for level in SIZE_LEVELS:
+            for m in GATE_MEASURES:
+                ref, got = budget["deltas"][name][level][m], measured[name][level][m]
+                verdict = "over" if got * 100 > ref * (100 + t) else "stale" if ref * 100 > got * (100 + s) else "ok"
+                rows.append({"delta": name, "level": level, "measure": m, "reference": ref, "measured": got,
+                             "limit": ref * (100 + t) // 100, "verdict": verdict})
+    files = {delta_name(a, b): {level: records[a]["levels"][level]["binary"]["file_bytes"]
+                                - records[b]["levels"][level]["binary"]["file_bytes"] for level in SIZE_LEVELS}
+             for a, b in GATE_DELTAS}
+    r0 = records[GATE_CONFIGS[0]]
+    return {"schema": 1, "suite": "head-to-head", "kind": "code-size gate", "problems": problems,
+            "threshold_percent": t, "stale_percent": s, "budget_run": budget["measured"]["run"],
+            "budget_commit": budget["measured"]["commit"], "platform": platform,
+            "environment": {"commit": r0["commit"], "head": r0.get("head"), "describe": r0.get("describe"),
+                            "github": r0.get("github") or {}},
+            "rows": rows, "file_bytes": files,
+            "players": [{k: (p["smoke"].get(k) if k in ("ok", "rows", "problems") else p[k])
+                         for k in ("player", "level", "config", "rows", "nope_bytes", "ok", "problems")}
+                        for p in players],
+            "breakdown": {delta_name(a, b): {level: gate_breakdown(records, a, b, level) for level in SIZE_LEVELS}
+                          for a, b in GATE_DELTAS}}
+
+
+def gate_breakdown(records, a, b, level):
+    """Where a delta is: the loaded sections and the generated C++ per assembly whose size differs, the largest first."""
+    x, y = records[a]["levels"][level], records[b]["levels"][level]
+    sx = {n: size for n, size, _ in x["binary"]["section_list"]}
+    sy = {n: size for n, size, _ in y["binary"]["section_list"]}
+    sections = {n: sx.get(n, 0) - sy.get(n, 0) for n in set(sx) | set(sy)}
+    cpp = {n: x["cpp_bytes"].get(n, 0) - y["cpp_bytes"].get(n, 0) for n in set(x["cpp_bytes"]) | set(y["cpp_bytes"])}
+    order = lambda d: [[n, v] for n, v in sorted(d.items(), key=lambda kv: (-abs(kv[1]), kv[0])) if v]  # noqa: E731
+    return {"sections": order(sections), "cpp": order(cpp)}
+
+
+def fmt_percent(got, ref):
+    return "{:+.2f}%".format((got - ref) * 100.0 / ref)
+
+
+def gate_failures(t):
+    """One line per delta that fails, with what to do about it."""
+    out = []
+    for r in t["rows"]:
+        where = "{} at {}, {}".format(r["delta"], r["level"].capitalize(), r["measure"])
+        if r["verdict"] == "over":
+            out.append("{}: {} is {:.2f}% above the reference {} (the limit is +{}%, {}). If the growth is intended, record it "
+                       "in the pull request: {} raises the reference in docs/testing/code-size-budget.json, which the "
+                       "Ratchet check passes only with the label ratchet-loosening, a maintainer's decision".format(
+                           where, fmt_size(r["measured"]), (r["measured"] - r["reference"]) * 100.0 / r["reference"],
+                           fmt_size(r["reference"]), t["threshold_percent"], fmt_size(r["limit"]), GATE_WRITE))
+        elif r["verdict"] == "stale":
+            out.append("{}: {} is {:.2f}% under the reference {} (the reference may be {}% above it): record the smaller "
+                       "number with {} "
+                       "(a lower reference needs no label)".format(
+                           where, fmt_size(r["measured"]), (r["reference"] - r["measured"]) * 100.0 / r["reference"],
+                           fmt_size(r["reference"]), t["stale_percent"], GATE_WRITE))
+    return out
+
+
+def gate_markdown(t, heading="##"):
+    e, pf = t["environment"], t["platform"]
+    failures = gate_failures(t)
+    lines = ["{} {}".format(heading, GATE_TITLE), ""]
+    if t["problems"]:
+        lines += ["Problems:", ""] + ["- " + p for p in t["problems"]] + [""]
+    if failures:
+        lines += ["Over the budget:", ""] + ["- " + f for f in failures] + [""]
+    lines += ["{} of {}; Unity {}, IL2CPP Release (OptimizeSpeed), {}; GameAssembly read as {}. The references are "
+              "docs/testing/code-size-budget.json, measured by [this run]({}) on {}.".format(
+                  run_link({"environment": e}), (e.get("head") or e.get("commit") or "")[:12], pf["unity_version"],
+                  pf["target"], pf["format"], t["budget_run"], t["budget_commit"][:12]), "",
+              "Resolution: 1 byte. Sections are every loaded section of GameAssembly with bytes in the file (on ELF, "
+              "the dynamic linker's tables too), code is its text section and the `il2cpp` section, both summed from "
+              "the section headers and cross-checked by `size -A -d`; one build per configuration and level. A delta "
+              "fails when it is more than {}% above its reference, or its reference more than {}% above it. The file "
+              "is reported, not gated: it grows in pages.".format(t["threshold_percent"], t["stale_percent"]), "",
+              "| Added | Level | Measured | Reference | Change | Limit | Verdict |", "|---|---|---|---|---|---|---|"]
+    for r in t["rows"]:
+        lines.append("| {} ({}) | {} | {} | {} | {} | {} | {} |".format(
+            r["delta"], r["measure"], r["level"].capitalize(), fmt_size(r["measured"]), fmt_size(r["reference"]),
+            fmt_percent(r["measured"], r["reference"]), fmt_size(r["limit"]),
+            {"ok": "ok", "over": "**over the limit**", "stale": "**reference stale**"}[r["verdict"]]))
+    lines += ["", "File (not gated): " + "; ".join("{} {} {}".format(name, level.capitalize(), fmt_size(n, True))
+                                                   for name, v in t["file_bytes"].items() for level, n in v.items()) + ".",
+              "", "{}# Stripped players".format(heading), "",
+              "Every NOPE row of the size builds, once each in verify mode, frame-sliced, with NOPE as a game installs it "
+              "and a link.xml that never names it; each family's checksum must be the same in every player and equal "
+              "to base's hand-written twin. NOPE.Runtime.dll is its IL after stripping: smaller at High than at "
+              "Disabled or Minimal, or the gate fails.", "",
+              "| Player | Managed stripping | Configuration | Rows | NOPE.Runtime.dll | Smoke run |", "|---|---|---|---|---|---|"]
+    for p in t["players"]:
+        lines.append("| {} | {} | {} | {} | {} | {} |".format(
+            p["player"], p["level"].capitalize(), p["config"], p["rows"],
+            fmt_size(p["nope_bytes"]) if isinstance(p["nope_bytes"], int) else "none",
+            "exit 0, every checksum its family's" if p["ok"] else "**failed**: " + "; ".join(p["problems"] or [])))
+    lines.append("")
+    for name, levels in t["breakdown"].items():
+        for level, b in levels.items():
+            if not any(r["verdict"] != "ok" for r in t["rows"] if r["delta"] == name and r["level"] == level):
+                continue
+            lines += ["{}# What {} at {} is made of in this run".format(heading, name, level.capitalize()), "",
+                      "Sections: " + (", ".join("`{}` {}".format(n, fmt_size(v, True)) for n, v in b["sections"])
+                                      or "no section differs") + ".",
+                      "", "Generated C++: " + (", ".join("{} {}".format(n, fmt_size(v, True)) for n, v in b["cpp"])
+                                               or "no assembly differs") + ".", ""]
+    return "\n".join(lines)
+
+
+def gate_inputs(paths):
+    """The size files of GATE_CONFIGS and stripped-measure's file, told apart by their kind."""
+    sizes, stripped = [], []
+    for path in paths:
+        r = load(path)
+        (stripped if isinstance(r, dict) and r.get("kind") == STRIPPED_KIND else sizes).append(path)
+    if len(stripped) != 1:
+        raise GateError("{} files of stripped-measure, not one: {}".format(len(stripped), ", ".join(stripped) or "none"))
+    records = read_sizes(sizes, GATE_CONFIGS)
+    return records, read_stripped(stripped[0], records)
+
+
+def gate_write(records, stripped, path):
+    """The budget of one clean run of CI: its deltas become the references, its platform the budget's; the
+    percentages are kept (the defaults for a new file). Prints what changed."""
+    where = repo_path(path)
+    old = read_budget(path) if os.path.exists(path) else None
+    problems = gate_run_problems(records, stripped)
+    if problems:
+        raise GateError("a budget is recorded from a clean run only:\n" + "\n".join("- " + p for p in problems))
+    run = gate_run(records)
+    if not run:
+        raise GateError("the size files do not name the run of CI that wrote them: a budget is measured on CI")
+    if any(r.get("changes") for r in list(records.values()) + [stripped]):
+        raise GateError("the size files were built from a working tree with uncommitted changes")
+    budget = {"schema": 1, "kind": SIZE_BUDGET_KIND, "about": GATE_ABOUT,
+              "threshold_percent": old["threshold_percent"] if old else GATE_THRESHOLD_PERCENT,
+              "stale_percent": old["stale_percent"] if old else GATE_STALE_PERCENT,
+              "measured": dict({"run": run, "commit": records[GATE_CONFIGS[0]]["commit"]}, **gate_platform(records)),
+              "deltas": gate_deltas(records)}
+    for name, levels in budget["deltas"].items():
+        for level, measures in levels.items():
+            for m, n in measures.items():
+                before = old["deltas"][name][level][m] if old else None
+                print("{} at {}, {}: {}{}".format(name, level.capitalize(), m, fmt_size(n), "" if before is None else
+                                                  " (was {}, {}{})".format(fmt_size(before), fmt_percent(n, before),
+                                                                           ": a raise needs the label ratchet-loosening"
+                                                                           if n > before else "")))
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(budget, fh, indent=2, allow_nan=False)
+        fh.write("\n")
+    print("wrote " + where)
+    return 0
+
+
+def sizes_gate(args):
+    records, stripped = gate_inputs(args.files)
+    if args.write:
+        return gate_write(records, stripped, args.budget)
+    t = gate_tables(records, stripped, read_budget(args.budget))
+    if args.tables:
+        os.makedirs(os.path.dirname(os.path.abspath(args.tables)), exist_ok=True)
+        with open(args.tables, "w", encoding="utf-8") as fh:
+            dump(t, fh)
+    text = gate_markdown(t)
+    for path in (args.markdown, args.summary):
+        if path:
+            with open(path, "a" if path == args.summary else "w", encoding="utf-8") as fh:
+                fh.write(text + "\n")
+    print(text)
+    errors = t["problems"] + gate_failures(t)
+    for p in errors:
+        print("::error title={}::{}".format(GATE_TITLE, p.splitlines()[0]))
+    return 1 if errors else 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
@@ -3726,13 +4062,23 @@ def main(argv=None):
     sr.add_argument("--tables")
     sr.add_argument("--markdown")
     sr.add_argument("--summary")
+    sg = sub.add_parser("sizes-gate", help="#83: what NOPE adds against docs/testing/code-size-budget.json, and the "
+                                           "stripped players")
+    sg.add_argument("files", nargs="+", metavar="JSON", help="sizes-base.json, sizes-nope.json, sizes-both.json and "
+                                                             "stripped-nope.json of one run")
+    sg.add_argument("--budget", default=SIZE_BUDGET)
+    sg.add_argument("--write", action="store_true", help="record the run's deltas as the references")
+    sg.add_argument("--tables")
+    sg.add_argument("--markdown")
+    sg.add_argument("--summary")
     args = p.parse_args(argv)
     try:
         return {"run": run, "report": report, "compare": compare, "publish": publish, "page": page,
                 "cfe-latest": cfe_latest, "cfe-pin": cfe_pin, "players-setup": players_setup,
                 "players-run": players_run, "players-report": players_report,
                 "players-frames": players_frames, "sizes-setup": sizes_setup, "sizes-measure": sizes_measure,
-                "stripped-measure": stripped_measure, "sizes-report": sizes_report}[args.command](args)
+                "stripped-measure": stripped_measure, "sizes-report": sizes_report,
+                "sizes-gate": sizes_gate}[args.command](args)
     except GateError as e:
         print("::error title=Head-to-head::" + str(e).splitlines()[0])
         print(str(e), file=sys.stderr)

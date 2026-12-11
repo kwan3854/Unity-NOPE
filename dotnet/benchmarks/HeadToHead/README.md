@@ -386,8 +386,8 @@ stripping level and reads it back. The configuration's project defines come from
     (but NOPE's own) or build toolchains, a configuration given twice, and a file without both levels or without the
     packages its project resolved. Its output does not depend on the order of the files.
   - A local macOS build gives other numbers (another compiler and format): it is for trying the pipeline.
-- **#83, the size gate,** can take over the two build configurations, `sizes-setup`'s projects, `binary_sizes()` and
-  the size file's format. Its threshold is its own.
+- **The code-size gate (#83)** uses these builds, projects and files for what `nope` and `both` add over `base`
+  ("The code-size gate").
 
 From `dotnet/`, with the Unity Editor (one instance at a time), for each configuration:
 
@@ -403,6 +403,36 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-measure --config nope
   --builds benchmarks/HeadToHead/obj/Sizes/Builds/nope --out artifacts/head-to-head/sizes/nope
 # after all four configurations:
 python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-report artifacts/head-to-head/sizes/*/sizes-*.json
+```
+
+### The code-size gate (#83)
+
+`.github/workflows/code-size.yml` ("Code size and stripped players") builds `base`, `nope` and `both` as above, and
+`nope`'s project as the three Mono players of `stripped-measure`. `headtohead.py sizes-gate` reads the run's four files
+(`sizes-base.json`, `sizes-nope.json`, `sizes-both.json`, `stripped-nope.json`).
+
+- **The budget.** `docs/testing/code-size-budget.json` holds 8 references: what `nope` and `both` add over `base`, in
+  sections and in code, at Minimal and High. It also records the run that measured them, its commit, and what makes
+  them comparable: the Unity version, the target, the binary format, the Unity packages the projects resolved (but
+  NOPE's own) and each configuration's defines. A run where any of these differs is a problem, not a comparison.
+- **The verdict.** A delta fails when it is more than `threshold_percent` (10) above its reference, and when its
+  reference is more than `stale_percent` (2) above it. The reference stays until a pull request records another, so
+  the 10% adds up over pull requests. The 2% makes the budget follow develop down: a change that makes NOPE smaller
+  records the smaller number. The resolution is 1 byte, from one build per configuration and level. The file size is
+  reported, not gated. For a delta that fails, the output lists its sections and its generated C++ per assembly.
+- **A decision.** A pull request whose growth is intended records it: `sizes-gate --write` with the run's files writes
+  the run's deltas as the references. `.github/scripts/check_ratchet.py` counts a raised reference, a raised
+  percentage, a reference removed and the file deleted as loosenings: the Ratchet check fails unless a maintainer adds
+  the label `ratchet-loosening`. A lower reference needs no label. `--write` refuses a run with problems, files that no
+  run of CI wrote, and a working tree with changes, and keeps the budget's percentages.
+- **The players.** Nine smoke runs: Mono at Disabled, Minimal and High (`stripped-measure`), and IL2CPP at Minimal and
+  High for `nope`, `both` and `base`. Every one must pass, and each family's checksum must be the same in all of them
+  and in `base`'s hand-written twin. Any problem of the four files fails the gate too, so a linker file that names
+  NOPE, or a High player whose `NOPE.Runtime.dll` was not stripped, fails it.
+
+```sh
+python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-gate <run>/*/sizes-base.json <run>/*/sizes-nope.json \
+  <run>/*/sizes-both.json <run>/*/stripped-nope.json          # --write records the run's deltas
 ```
 
 ## CI
