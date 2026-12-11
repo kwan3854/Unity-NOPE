@@ -368,6 +368,17 @@ stripping level and reads it back. The configuration's project defines come from
   `manifest.json` nor the toolchain reaches (#83). The lock is recorded in full. `cfe`'s project must hold
   the DLL that `catalogue.json` pins. It also refuses build facts that are not the configuration's (level, defines,
   backend, optimization), and a player that lacks its library or holds another.
+- **No linker root for NOPE (#83).** `sizes-measure` refuses a project whose linker files are not `Assets/link.xml` as
+  `players.py` writes it (the variant, the harness and the player, never `NOPE.Runtime` or UniTask), with no other
+  `link.xml` in its `Assets` or `Packages` or in NOPE's package. In `nope` and `both`, `NOPE.Runtime.dll` must be
+  smaller at High than at Minimal: the evidence that the linker stripped it as a game's (run 48793002576: 153,088 B at
+  Minimal, 14,336 B at High).
+- **Stripped Mono players (#83).** `headtohead.py stripped-measure` reads `nope`'s project built as three Mono players by
+  the configurations `mono-stripping-disabled`, `mono-stripping-minimal` and `mono-stripping-high`, and runs each once
+  as a size build's smoke run (every row, frame-sliced, checksums, no crash line). It writes `stripped-nope.json`, and
+  refuses the same project problems, a build of another backend, level or defines, a player without `NOPE.Runtime`, and
+  a High player whose `NOPE.Runtime.dll` is not smaller than the Disabled one's. CSharpFunctionalExtensions 3.7.0 fails
+  in these players at Minimal and High (`docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt`).
 - **The numbers to quote come from CI's Linux x64**, from a dispatch with `sizes` ("CI"). The page publishes none.
   - `sizes-report` puts the four size files side by side. For each level it gives what `nope`, `cfe` and `both` add
     over `base`, and `both` over `nope`.

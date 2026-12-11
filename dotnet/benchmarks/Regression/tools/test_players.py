@@ -1887,20 +1887,27 @@ class PlayerSourceTests(unittest.TestCase):
 
     def test_the_regression_suites_builds_are_as_before_the_code_size_configurations(self):
         """#86 phase 2b: the head-to-head suite's code-size builds add two configurations and -regressionDefines to
-        RegressionPlayerBuild.cs. The regression suite's configurations set no stripping level and pass no defines, so
-        their builds, build.txt included, are what they were."""
+        RegressionPlayerBuild.cs, and #83's stripped-player gate three Mono ones. The regression suite's configurations
+        set no stripping level and pass no defines, so their builds, build.txt included, are what they were."""
         src = read(os.path.join(P.PLAYER_SRC, "Editor", "RegressionPlayerBuild.cs"))
         configs = dict(re.findall(r'new Config \{ Name = "([^"]+)"([^}]*)\}', src))
         self.assertEqual(sorted(c for c in configs if c in P.CONFIGS), sorted(P.CONFIGS))
         for name in P.CONFIGS:
             self.assertNotIn("Stripping", configs[name], name)
-        self.assertEqual(sorted(c for c in configs if c not in P.CONFIGS), ["il2cpp-size-high", "il2cpp-size-minimal"])
+        self.assertEqual(sorted(c for c in configs if c not in P.CONFIGS), [
+            "il2cpp-size-high", "il2cpp-size-minimal", "mono-stripping-disabled", "mono-stripping-high",
+            "mono-stripping-minimal"])
         for level in ("Minimal", "High"):
             # IL2CPP Release, code generation for speed (the players' build, #210 review: B2), at the level of its name.
             self.assertEqual(configs["il2cpp-size-" + level.lower()].strip(), ', Backend = "IL2CPP", Compiler = '
                              'Il2CppCompilerConfiguration.Release, CodeGeneration = Il2CppCodeGeneration.OptimizeSpeed, '
                              'Stripping = ManagedStrippingLevel.{}'.format(level))
         self.assertEqual(configs["il2cpp-release"].strip(), configs["il2cpp-size-minimal"].strip().split(", Stripping")[0])
+        for level in ("Disabled", "Minimal", "High"):
+            # #83: the stripped-player gate's Mono players, the nightly's Mono build at the level of their name.
+            self.assertEqual(configs["mono-stripping-" + level.lower()].strip(),
+                             ', Backend = "Mono2x", Stripping = ManagedStrippingLevel.{}'.format(level))
+            self.assertEqual(configs["mono"].strip(), configs["mono-stripping-" + level.lower()].strip().split(", Stripping")[0])
         # Without a level of its own, a configuration gets the stripping level it always had, and no read-back.
         self.assertIn("var stripping = config.Stripping\n                            ?? (backend == "
                       "ScriptingImplementation.IL2CPP ? ManagedStrippingLevel.Minimal : ManagedStrippingLevel.Disabled);",
@@ -1920,6 +1927,7 @@ class PlayerSourceTests(unittest.TestCase):
                      os.path.join(rg_repo(), ".github", "workflows", "benchmark-players.yml")):
             self.assertNotIn("-regressionDefines", read(path), path)
             self.assertNotIn("il2cpp-size-", read(path), path)
+            self.assertNotIn("mono-stripping-", read(path), path)
 
     def test_heap_bytes_with_the_collector_off_are_measured_in_the_frame_sliced_verify_only(self):
         """#86 phase 2b: FrameSliced.Verify ends with GcOff, which sets GarbageCollector.GCMode to Manual and restores

@@ -2322,7 +2322,9 @@ class SizeTests(unittest.TestCase):
         self.write(os.path.join(backup, "global-metadata.dat"), "decoy")
         lib = {"nope": ["NOPE.Runtime"], "both": ["NOPE.Runtime"], "cfe": [H.CFE_ASSEMBLY], "base": []}[config]
         for name in (managed if managed is not None else ["NOPE.Regression." + variant, "UniTask"] + lib):
-            self.write(os.path.join(backup, "Managed", name + ".dll"), "x" * 5)
+            # #83: High strips NOPE.Runtime, Minimal keeps package assemblies whole.
+            self.write(os.path.join(backup, "Managed", name + ".dll"), "x" * (3 if name == "NOPE.Runtime" and level ==
+                                                                             "high" else 5))
         for name, size in (cpp or {"NOPE.Runtime.cpp": 9, "NOPE.Runtime__1.cpp": 1, "Generics__3.cpp": 4,
                                    "mscorlib_CodeGen.c": 2, "UnityEngine.CoreModule.cpp": 3, "Foo.cpp": 1}).items():
             self.write(os.path.join(backup, "il2cppOutput", name), "c" * size)
@@ -2347,6 +2349,8 @@ class SizeTests(unittest.TestCase):
             else:
                 resolved[k] = v
         self.write(os.path.join(project, "Packages", "packages-lock.json"), {"dependencies": resolved})
+        # players.py generate()'s linker file, which never names NOPE.Runtime (#83).
+        self.write(os.path.join(project, "Assets", "link.xml"), P.link_xml([H.SIZE_CONFIGS[config]["variant"]]))
         if H.SIZE_CONFIGS[config]["cfe"]:
             package = FULL["cfe"]["package"]
             self.write(os.path.join(project, "Assets", "Regression", "Plugins", package, package + ".dll"), CFE_DLL)
@@ -2354,18 +2358,24 @@ class SizeTests(unittest.TestCase):
 
     def smoke_file(self, config, cmd, rows):
         """The verify file a size player of config writes for cmd: its runtime facts are the build's."""
-        level = cmd[cmd.index("-regressionOut") + 1].rsplit("-", 1)[1][:-5]
+        name = os.path.basename(cmd[cmd.index("-regressionOut") + 1])
+        level = name.rsplit("-", 1)[1][:-5]
         frames = cmd[cmd.index(P.FRAMES_OPTION) + 1] if P.FRAMES_OPTION in cmd else None
         runtime = dict(PLAYER_RUNTIME, player_config=H.size_build_config(level), managed_stripping=level.capitalize(),
                        assemblies={a: OPTIMIZED for a in H.size_smoke_assemblies(config)})
+        if "-mono-" in name:  # #83: a stripped Mono player
+            runtime.update(name="Mono", framework="Unity 6000.0.85f2 Mono player", scripting_backend="Mono",
+                           player_config=H.stripped_build_config(level), il2cpp_compiler_configuration=None,
+                           il2cpp_code_generation=None)
         return {"schema": 1, "mode": "verify", "runtime": runtime, "role": config,
                 "variant": H.SIZE_CONFIGS[config]["variant"], "rows": rows,
                 "frame_slice_ops": int(frames) if frames else None}
 
-    def measure(self, config, builds, project, smoke=None, launcher=None, log="", cross_check=None, cfg=None):
+    def measure(self, config, builds, project, smoke=None, launcher=None, log="", cross_check=None, cfg=None,
+                stripped=False):
         """sizes-measure with fake players. smoke(rows) or smoke(rows, data) edits what a player writes; log: what its
         log holds (None: it writes none); cross_check: the size tool's verdict (default: it agrees on every section);
-        cfg: the catalogue (default: player_cfg())."""
+        cfg: the catalogue (default: player_cfg()); stripped: stripped-measure instead (#83, config nope)."""
         cfg = cfg or player_cfg()
         want = H.size_expected_ids(cfg, config)
         fam = H.family_of(cfg)
@@ -2387,10 +2397,14 @@ class SizeTests(unittest.TestCase):
             return cross_check if cross_check is not None else "size -A -d agrees on {} sections".format(
                 len(measured["section_list"]))
 
-        out = os.path.join(self.tmp, "out-" + config)
+        out = os.path.join(self.tmp, ("stripped-" if stripped else "out-") + config)
         # The size tool's cross-check reads real binaries (test_the_size_tool_cross_checks_every_section).
         with mock.patch.object(P, "player_process", process), mock.patch.object(H, "size_cross_check", size_tool), \
                 mock.patch.object(H, "load_catalogue", return_value=cfg):
+            if stripped:
+                code = quiet(H.stripped_measure, argparse.Namespace(project=project, builds=builds, out=out,
+                                                                    launcher=launcher))
+                return code, read(os.path.join(out, "stripped-{}.json".format(config)))
             code = quiet(H.sizes_measure, argparse.Namespace(config=config, project=project, builds=builds, out=out,
                                                              launcher=launcher))
         return code, read(os.path.join(out, "sizes-{}.json".format(config)))
@@ -2808,6 +2822,159 @@ class SizeTests(unittest.TestCase):
         manifest = H.size_manifest("both", os.path.join(H.SIZE_PROJECTS, "both"))
         self.assertEqual(manifest["dependencies"]["com.kwanjoong.nope"], "file:../../../../../../../Packages/Unity-NOPE")
         self.assertNotIn("com.kwanjoong.nope", H.size_manifest("cfe", self.tmp)["dependencies"])
+
+    def test_the_linker_files_are_the_generated_one_which_never_names_nope(self):
+        # #83: what keeps code in a size player is players.py's link.xml (the call sites, the harness, the player), and
+        # nothing else: no other linker file in the project or in NOPE's package, and none that names NOPE.Runtime.
+        builds = self.builds("nope")
+        project = self.project("nope")
+        self.assertEqual(H.link_xml_problems(project, "H2HNope"), [])
+        self.assertNotIn("NOPE.Runtime", P.link_xml(["H2HNope"]))
+        self.assertNotIn("UniTask", P.link_xml(["H2HNope"]))
+        link = os.path.join(project, "Assets", "link.xml")
+        self.write(link, P.link_xml(["H2HNope"]).replace("</linker>", '  <assembly fullname="NOPE.Runtime" '
+                                                                      'preserve="all" />\n</linker>'))
+        code, r = self.measure("nope", builds, project)
+        self.assertEqual((code, r["problems"]), (1, [
+            "Assets/link.xml is not the one players.py writes for H2HNope: a linker file that keeps more would hide what "
+            "stripping does to NOPE"]))
+        self.write(link, P.link_xml(["H2HNope"]))
+        self.write(os.path.join(project, "Assets", "Plugins", "Link.XML"), "<linker />")
+        self.write(os.path.join(project, "Packages", "com.example.embedded", "link.xml"), "<linker />")
+        self.assertEqual(H.link_xml_problems(project, "H2HNope"), [
+            "the linker files are {}, {}, {}, not Assets/link.xml alone".format(
+                os.path.join("Assets", "Plugins", "Link.XML"), os.path.join("Assets", "link.xml"),
+                os.path.join("Packages", "com.example.embedded", "link.xml"))])
+        package = os.path.join(self.tmp, "Unity-NOPE")
+        self.write(os.path.join(package, "Runtime", "link.xml"), "<linker />")
+        os.remove(os.path.join(project, "Assets", "Plugins", "Link.XML"))
+        shutil.rmtree(os.path.join(project, "Packages", "com.example.embedded"))
+        with mock.patch.object(H, "NOPE_PACKAGE_DIR", package):
+            problems = H.link_xml_problems(project, "H2HNope")
+        self.assertEqual(len(problems), 1)
+        self.assertRegex(problems[0], r"^the linker files are Assets.link\.xml, .*Unity-NOPE.Runtime.link\.xml, not ")
+        os.remove(link)
+        self.assertEqual(H.link_xml_problems(project, "H2HNope"), ["the linker files are none, not Assets/link.xml alone"])
+
+    def test_the_high_players_must_have_stripped_nope_runtime(self):
+        # #83: the evidence that the linker treated NOPE.Runtime as a game's. Minimal keeps a package assembly whole
+        # (run 48793002576: 153,088 B), High strips what the call sites do not reach (14,336 B).
+        builds = os.path.join(self.tmp, "builds")
+        for level in H.SIZE_LEVELS:
+            self.build(builds, "nope", level, managed=["NOPE.Regression.H2HNope", "UniTask", "NOPE.Runtime"])
+        os.remove(os.path.join(builds, "high", "StandaloneLinux64", "H2HNope",
+                               "regression_BackUpThisFolder_ButDontShipItWithYourGame", "Managed", "NOPE.Runtime.dll"))
+        self.write(os.path.join(builds, "high", "StandaloneLinux64", "H2HNope",
+                                "regression_BackUpThisFolder_ButDontShipItWithYourGame", "Managed", "NOPE.Runtime.dll"),
+                   "x" * 5)
+        code, r = self.measure("nope", builds, self.project("nope"))
+        self.assertEqual((code, r["problems"]), (1, [
+            "IL2CPP: NOPE.Runtime.dll is 5 B at High and 5 B at Minimal: the linker did not strip it, so something keeps "
+            "it whole"]))
+        self.assertEqual(H.stripped_build_problems("Mono", {"high": {"NOPE.Runtime": 7}, "disabled": {
+            "NOPE.Runtime": 6}}, "high", "disabled"), [
+            "Mono: NOPE.Runtime.dll is 7 B at High and 6 B at Disabled: the linker did not strip it, so something keeps "
+            "it whole"])
+        self.assertEqual(H.stripped_build_problems("Mono", {"high": {"NOPE.Runtime": 5}, "disabled": {
+            "NOPE.Runtime": 6}}, "high", "disabled"), [])
+        # A player without the library is a problem of its own (stripped-measure, sizes-measure), not this one.
+        self.assertEqual(H.stripped_build_problems("Mono", {"high": {}, "disabled": {"NOPE.Runtime": 6}}, "high",
+                                                   "disabled"), [])
+        # Only NOPE's configurations: base and cfe hold no NOPE.Runtime.
+        self.assertEqual(self.measure("cfe", self.builds("cfe"), self.project("cfe"))[1]["problems"], [])
+
+    def mono_build(self, root, level, nope_bytes=None, **facts):
+        d = os.path.join(root, level, "StandaloneLinux64", "H2HNope")
+        build = {"config": H.stripped_build_config(level), "variant": "H2HNope", "unity_version": "6000.0.85f2",
+                 "scripting_backend": "Mono", "configuration": "Release", "managed_stripping": level.capitalize(),
+                 "editor_code_optimization": "Release", "variant_defines": "NOPE_UNITASK", "extra_defines": "NOPE_UNITASK",
+                 "target": "StandaloneLinux64", "result": "Succeeded", "executable": "regression.x86_64"}
+        build.update(facts)
+        self.write(os.path.join(d, "build.txt"), "".join("{}={}\n".format(k, v) for k, v in build.items()))
+        self.write(os.path.join(d, "regression.x86_64"), "")
+        for name in ("NOPE.Regression.H2HNope", "NOPE.Regression.Harness", "NOPE.Regression.Player", "UniTask",
+                     "mscorlib", "NOPE.Runtime"):
+            n = ({"disabled": 9, "minimal": 9, "high": 4}[level] if nope_bytes is None else nope_bytes) \
+                if name == "NOPE.Runtime" else 5
+            if n:
+                self.write(os.path.join(d, "regression_Data", "Managed", name + ".dll"), "x" * n)
+        return d
+
+    def mono_builds(self, **kw):
+        builds = os.path.join(self.tmp, "mono")
+        for level in H.STRIPPED_LEVELS:
+            self.mono_build(builds, level, **kw.get(level, {}))
+        return builds
+
+    def test_stripped_measure_runs_nopes_project_as_mono_players_at_every_level(self):
+        # #83: Mono at Disabled, Minimal and High (where CFE 3.7.0 throws at its first Result extension call), NOPE as
+        # its package; each player runs every row once, frame-sliced, as a size build's smoke run.
+        builds = self.mono_builds()
+        project = self.project("nope", {"com.unity.toolchain.linux-x86_64": "2.0.11"})
+        code, r = self.measure("nope", builds, project, stripped=True, launcher="xvfb-run --auto-servernum")
+        self.assertEqual((code, r["problems"]), (0, []))
+        self.assertEqual((r["kind"], r["config"], r["variant"], r["backend"]), (H.STRIPPED_KIND, "nope", "H2HNope", "Mono"))
+        self.assertEqual(sorted(r["levels"]), sorted(H.STRIPPED_LEVELS))
+        self.assertEqual({lv: v["managed_bytes"] for lv, v in r["levels"].items()}, {
+            "disabled": {"NOPE.Runtime": 9, "UniTask": 5}, "minimal": {"NOPE.Runtime": 9, "UniTask": 5},
+            "high": {"NOPE.Runtime": 4, "UniTask": 5}})
+        self.assertEqual(r["build_toolchain"], ["com.unity.toolchain.linux-x86_64"])
+        self.assertIn("com.unity.modules.unitywebrequest", r["unity_lock"])
+        for level in H.STRIPPED_LEVELS:
+            smoke = r["levels"][level]["smoke"]
+            self.assertTrue(smoke["ok"], smoke)
+            self.assertEqual(smoke["file"], "smoke-nope-mono-{}.json".format(level))
+            self.assertEqual(smoke["rows"], len(H.size_expected_ids(FULL, "nope")))
+            self.assertEqual(smoke["checksums"]["A.completed"], FAMILY_SUM["A.completed"])
+            self.assertEqual(r["levels"][level]["build"]["config"], "mono-stripping-" + level)
+        self.assertEqual(len(self.commands), 3)
+        for cmd in self.commands:
+            self.assertEqual(cmd[:2], ["xvfb-run", "--auto-servernum"])
+            self.assertEqual(cmd[cmd.index(P.FRAMES_OPTION) + 1], str(H.PLAYER_FRAMES))
+            self.assertEqual(cmd[cmd.index("-regressionMode") + 1], "verify")
+
+    def test_stripped_measure_refuses_what_is_not_a_stripped_player_of_nope(self):
+        project = self.project("nope")
+        # A build of another stripping level, backend or defines, in the place of one.
+        builds = self.mono_builds(minimal={"managed_stripping": "Disabled"}, high={"scripting_backend": "IL2CPP"},
+                                  disabled={"extra_defines": "NOPE_UNITASK;NOPE_AWAITABLE"})
+        code, r = self.measure("nope", builds, project, stripped=True)
+        self.assertEqual(code, 1)
+        for p in ("minimal: build.txt's managed_stripping is 'Disabled', not 'Minimal'",
+                  "high: build.txt's scripting_backend is 'IL2CPP', not 'Mono'",
+                  "disabled: build.txt's extra_defines is 'NOPE_UNITASK;NOPE_AWAITABLE', not 'NOPE_UNITASK'"):
+            self.assertIn(p, r["problems"])
+        # Not stripped at High, and a player without its library.
+        r = self.measure("nope", self.mono_builds(high={"nope_bytes": 9}), project, stripped=True)[1]
+        self.assertEqual(r["problems"], ["Mono: NOPE.Runtime.dll is 9 B at High and 9 B at Disabled: the linker did not "
+                                         "strip it, so something keeps it whole"])
+        shutil.rmtree(os.path.join(self.tmp, "mono"))
+        r = self.measure("nope", self.mono_builds(minimal={"nope_bytes": 0}), project, stripped=True)[1]
+        self.assertIn("minimal: the player lacks its library: ['NOPE.Regression.H2HNope', 'NOPE.Regression.Harness', "
+                      "'NOPE.Regression.Player', 'UniTask', 'mscorlib']", r["problems"])
+        # A smoke run that is not the level's Mono player, or that crashed.
+        shutil.rmtree(os.path.join(self.tmp, "mono"))
+        builds = self.mono_builds()
+
+        def il2cpp(rows, data):
+            data["runtime"]["scripting_backend"] = "IL2CPP"
+            return rows
+        r = self.measure("nope", builds, project, stripped=True, smoke=il2cpp)[1]
+        self.assertIn("high: smoke run: the player's scripting_backend is 'IL2CPP', not 'Mono'", r["problems"])
+        r = self.measure("nope", builds, project, stripped=True, log="Received signal SIGSEGV")[1]
+        self.assertIn("disabled: smoke run: the player crashed, though it reported (#192): Received signal SIGSEGV",
+                      r["problems"])
+        r = self.measure("nope", builds, project, stripped=True, smoke=lambda rows: rows[:-1])[1]
+        self.assertIn("minimal: smoke run: ran {} rows, not the {} it builds".format(
+            len(H.size_expected_ids(FULL, "nope")) - 1, len(H.size_expected_ids(FULL, "nope"))), r["problems"])
+        # The project's checks are sizes-measure's: its manifest, its lock, its linker files.
+        os.remove(os.path.join(project, "Assets", "link.xml"))
+        r = self.measure("nope", builds, project, stripped=True)[1]
+        self.assertEqual(r["problems"], ["the linker files are none, not Assets/link.xml alone"])
+        # One build per level.
+        shutil.rmtree(os.path.join(builds, "high"))
+        with self.assertRaisesRegex(H.GateError, "0 builds of H2HNope for mono-stripping-high"):
+            self.measure("nope", builds, self.project("nope"), stripped=True)
 
     def test_every_size_configuration_holds_the_modules_of_nopes_adapters(self):
         # #83 (#210, "For #83"): NOPE's module-gated code is compiled only where the modules resolve, so every

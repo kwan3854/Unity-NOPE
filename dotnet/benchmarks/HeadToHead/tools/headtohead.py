@@ -3125,16 +3125,18 @@ def managed_sizes(variant_dir):
     return dict(sorted(out.items()))
 
 
-def size_build_dir(builds, level, variant):
-    """The folder of the level's player of variant under builds: the one build.txt of that configuration and variant."""
+def size_build_dir(builds, level, variant, build_config=None):
+    """The folder of the level's player of variant under builds: the one build.txt of that configuration (by default
+    the size configuration of the level) and variant."""
+    build_config = build_config or size_build_config(level)
     found = []
     for path in glob.glob(os.path.join(glob.escape(os.path.abspath(builds)), "**", "build.txt"), recursive=True):
         facts = P.read_build(os.path.dirname(path))
-        if facts.get("config") == size_build_config(level) and facts.get("variant") == variant:
+        if facts.get("config") == build_config and facts.get("variant") == variant:
             found.append(os.path.dirname(path))
     if len(found) != 1:
         raise GateError("{}: {} builds of {} for {} (one wanted): {}".format(builds, len(found), variant,
-                                                                            size_build_config(level), found))
+                                                                            build_config, found))
     return found[0]
 
 
@@ -3171,15 +3173,17 @@ def size_smoke_assemblies(config):
                   | ({NOPE_RUNTIME_ASSEMBLY} if c["nope"] else set()) | ({CFE_ASSEMBLY} if c["cfe"] else set()))
 
 
-def size_smoke(cfg, config, variant_dir, facts, out, level, launcher):
+def size_smoke(cfg, config, variant_dir, facts, out, level, launcher, backend="IL2CPP", build_config=None):
     """Runs the player once in verify mode (every row: its checksum twice, its allocation): the player must be the
     build of the configuration and level (its runtime facts, its optimized assemblies), run every row the configuration
     builds, and return one checksum per family (checksums: {family: checksum}, which sizes-report compares across the
     configurations); its log must hold no crash (#192: a player can crash at quit and still exit 0). Frame-sliced, as
     every head-to-head player runs (README, "Players"). In the tight loop, 4 of the 8 smoke runs of run 48770156266 hit
     #192's crash at quit (SIGSEGV at 0x20, after their output was complete), one with a non-zero exit; no frame-sliced
-    player process has logged it. Frame-slicing avoids that crash here; it does not fix it."""
-    name = "smoke-{}-{}.json".format(config, level)
+    player process has logged it. Frame-slicing avoids that crash here; it does not fix it. backend and build_config:
+    the stripped players' (#83: Mono, mono-stripping-<level>) instead of a size build's."""
+    build_config = build_config or size_build_config(level)
+    name = "smoke-{}-{}{}.json".format(config, "" if backend == "IL2CPP" else backend.lower() + "-", level)
     out_file = os.path.join(out, name)
     log = os.path.join(out, "run.log")
     player_log = os.path.join(out, "logs", name[:-5] + ".log")
@@ -3203,8 +3207,8 @@ def size_smoke(cfg, config, variant_dir, facts, out, level, launcher):
         problems.append("{} is {} mode of {} as {}, not verify of {} as {}".format(
             name, data.get("mode"), data.get("variant"), data.get("role"), c["variant"], config))
     rt = data.get("runtime") if isinstance(data.get("runtime"), dict) else {}
-    for key, value in (("player_config", size_build_config(level)), ("unity_version", facts.get("unity_version")),
-                       ("scripting_backend", "IL2CPP"), ("managed_stripping", level.capitalize()),
+    for key, value in (("player_config", build_config), ("unity_version", facts.get("unity_version")),
+                       ("scripting_backend", backend), ("managed_stripping", level.capitalize()),
                        ("development_build", False)):
         if rt.get(key) != value:
             problems.append("the player's {} is {!r}, not {!r}".format(key, rt.get(key), value))
@@ -3282,6 +3286,58 @@ def size_lock_problems(project, manifest, toolchain, record):
     return out
 
 
+def link_xml_problems(project, variant):
+    """#83: the linker files of a size project. The one players.py's generate() writes (Assets/link.xml: the harness,
+    the player and the variant, whose rows are the call sites, whole; two mscorlib attributes P-13 reads), which names
+    neither NOPE.Runtime nor UniTask, so the linker treats both as a game's; no other in the project's Assets or Packages,
+    or in NOPE's package (release.py package-check refuses one there too)."""
+    out = []
+    found = sorted(os.path.relpath(path, project) for folder in ("Assets", "Packages")
+                   for path in glob.glob(os.path.join(glob.escape(project), folder, "**", "*"), recursive=True)
+                   if os.path.basename(path).lower() == "link.xml")
+    found += sorted(os.path.relpath(path, REPO) for path in glob.glob(
+        os.path.join(glob.escape(NOPE_PACKAGE_DIR), "**", "*"), recursive=True) if os.path.basename(path).lower() == "link.xml")
+    if found != [os.path.join("Assets", "link.xml")]:
+        out.append("the linker files are {}, not Assets/link.xml alone".format(", ".join(found) or "none"))
+    path = os.path.join(project, "Assets", "link.xml")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        if text != P.link_xml([variant]):
+            out.append("Assets/link.xml is not the one players.py writes for {}: a linker file that keeps more would "
+                       "hide what stripping does to NOPE".format(variant))
+    return out
+
+
+def size_project_problems(config, project, record):
+    """The size project after its builds: manifest.json as sizes-setup wrote it (besides Unity's build toolchain), the
+    lock (size_lock_problems), and its linker files (link_xml_problems). Records build_toolchain and the lock."""
+    out = []
+    want = size_manifest(config, project)["dependencies"]
+    got = load(os.path.join(project, "Packages", "manifest.json")).get("dependencies", {})
+    extra = sorted(k for k in set(got) - set(want) if BUILD_TOOLCHAIN.match(k))
+    if {k: v for k, v in got.items() if k not in extra} != want:
+        # A builder that merged Unity's default packages into the manifest (round 1: 18 MB became 47 MB).
+        out.append("Packages/manifest.json is not the one sizes-setup writes (besides Unity's build toolchain): {}".format(
+            json.dumps(got, sort_keys=True)))
+    out += size_lock_problems(project, got, extra, record)
+    record["build_toolchain"] = extra
+    out += link_xml_problems(project, SIZE_CONFIGS[config]["variant"])
+    return out
+
+
+def stripped_build_problems(what, managed, smaller, larger):
+    """#83: NOPE.Runtime.dll of the `smaller` level's player must be smaller than the `larger` level's, or the linker
+    did not strip it there (a linker file or attribute kept it whole)."""
+    a, b = (managed.get(level, {}).get(NOPE_RUNTIME_ASSEMBLY) for level in (smaller, larger))
+    if not (isinstance(a, int) and isinstance(b, int)):
+        return []  # the player lacks its library: a problem of its own
+    if a >= b:
+        return ["{}: NOPE.Runtime.dll is {:,} B at {} and {:,} B at {}: the linker did not strip it, so something keeps "
+                "it whole".format(what, a, smaller.capitalize(), b, larger.capitalize())]
+    return []
+
+
 def sizes_measure(args):
     cfg = load_catalogue()
     c = SIZE_CONFIGS[args.config]
@@ -3302,15 +3358,7 @@ def sizes_measure(args):
                                                            ("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"),
                                                            ("sha", "GITHUB_SHA"))},
               "problems": [], "levels": {}}
-    want = size_manifest(args.config, project)["dependencies"]
-    got = load(os.path.join(project, "Packages", "manifest.json")).get("dependencies", {})
-    extra = sorted(k for k in set(got) - set(want) if BUILD_TOOLCHAIN.match(k))
-    if {k: v for k, v in got.items() if k not in extra} != want:
-        # A builder that merged Unity's default packages into the manifest (round 1: 18 MB became 47 MB).
-        record["problems"].append("Packages/manifest.json is not the one sizes-setup writes (besides Unity's build "
-                                  "toolchain): {}".format(json.dumps(got, sort_keys=True)))
-    record["problems"] += size_lock_problems(project, got, extra, record)
-    record["build_toolchain"] = extra
+    record["problems"] += size_project_problems(args.config, project, record)
     if c["cfe"]:
         pin = cfg["cfe"]
         plugin = os.path.join(project, "Assets", "Regression", "Plugins", pin["package"], pin["package"] + ".dll")
@@ -3364,10 +3412,86 @@ def sizes_measure(args):
         print("{} {}: sections {:,} B, code {:,} B, {} {:,} B; smoke {}".format(
             args.config, level, binary["sections"], binary["code"], binary["file"], binary["file_bytes"],
             "ok" if smoke["ok"] else "FAILED"))
+    if c["nope"]:
+        record["problems"] += stripped_build_problems("IL2CPP", {lv: v["managed_bytes"] for lv, v in
+                                                                 record["levels"].items()}, "high", "minimal")
     with open(os.path.join(out, "sizes-{}.json".format(args.config)), "w", encoding="utf-8") as fh:
         dump(record, fh)
     for p in record["problems"]:
         print("::error title=Head-to-head sizes::" + p.splitlines()[0])
+    return 1 if record["problems"] else 0
+
+
+# ---- stripped players (#83): NOPE in Mono players at every managed stripping level
+
+# The Mono players of the stripped-player gate (#83; .github/workflows/code-size.yml): the project of the size
+# configuration nope (NOPE as its package, a link.xml that never names it), built by RegressionPlayerBuild.cs's
+# mono-stripping-<level> configurations, and run once each as sizes-measure runs a size build. CSharpFunctionalExtensions
+# 3.7.0 fails in a Unity 6 Mono player at Minimal and High (docs/design/experiments/positioning/results/
+# mono-stripping-6000.0.85f2.txt). IL2CPP's Minimal and High players are the size builds themselves.
+STRIPPED_CONFIG = "nope"
+STRIPPED_LEVELS = ("disabled", "minimal", "high")
+STRIPPED_KIND = "stripped players"
+
+
+def stripped_build_config(level):
+    """The configuration of Regression/Player/Editor/RegressionPlayerBuild.cs that builds a stripped Mono player."""
+    return "mono-stripping-" + level
+
+
+def stripped_measure(args):
+    cfg = load_catalogue()
+    config = STRIPPED_CONFIG
+    c = SIZE_CONFIGS[config]
+    out = os.path.abspath(args.out)
+    os.makedirs(os.path.join(out, "logs"), exist_ok=True)
+    open(os.path.join(out, "run.log"), "w", encoding="utf-8").close()
+    launcher = shlex.split(args.launcher) if args.launcher else []
+    project = os.path.abspath(args.project or os.path.join(SIZE_PROJECTS, config))
+    record = {"schema": 1, "suite": "head-to-head", "kind": STRIPPED_KIND, "config": config, "what": c["what"],
+              "variant": c["variant"], "defines": list(c["defines"]), "backend": "Mono", "machine": R.machine(),
+              "event": os.environ.get("GITHUB_EVENT_NAME") or "local", "date": time.strftime("%Y-%m-%d", time.gmtime()),
+              "commit": R.git("rev-parse", "HEAD"), "head": os.environ.get("H2H_HEAD_SHA") or None,
+              "describe": R.git("log", "-1", "--format=%h %s"),
+              "changes": R.git("status", "--porcelain", "--", R.RUNTIME_PATH, os.path.relpath(SUITE, REPO),
+                               os.path.relpath(P.PLAYER_SRC, REPO)) != "",
+              "github": {k: os.environ.get(v) for k, v in (("server_url", "GITHUB_SERVER_URL"),
+                                                           ("repository", "GITHUB_REPOSITORY"),
+                                                           ("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"),
+                                                           ("sha", "GITHUB_SHA"))},
+              "problems": [], "levels": {}}
+    record["problems"] += size_project_problems(config, project, record)
+    for level in STRIPPED_LEVELS:
+        build_config = stripped_build_config(level)
+        d = size_build_dir(args.builds, level, c["variant"], build_config)
+        facts = P.read_build(d)
+        for key, value in (("result", "Succeeded"), ("config", build_config), ("scripting_backend", "Mono"),
+                           ("configuration", "Release"), ("managed_stripping", level.capitalize()),
+                           ("extra_defines", ";".join(c["defines"])), ("editor_code_optimization", "Release")):
+            if facts.get(key) != value:
+                record["problems"].append("{}: build.txt's {} is {!r}, not {!r}".format(level, key, facts.get(key), value))
+        P.check_variant(d, config, c["variant"])
+        managed = managed_sizes(d)
+        if NOPE_RUNTIME_ASSEMBLY not in managed:
+            record["problems"].append("{}: the player lacks its library: {}".format(level, sorted(managed)))
+        smoke = size_smoke(cfg, config, d, facts, out, level, launcher, backend="Mono", build_config=build_config)
+        record["problems"] += ["{}: smoke run: {}".format(level, p) for p in smoke["problems"]]
+        record["levels"][level] = {
+            "build": {k: facts.get(k) for k in ("config", "variant", "unity_version", "scripting_backend",
+                                                "managed_stripping", "extra_defines", "variant_defines", "target",
+                                                "build_seconds", "total_size")},
+            "managed_bytes": {k: n for k, n in managed.items() if k in (NOPE_RUNTIME_ASSEMBLY, "UniTask")},
+            "smoke": smoke,
+        }
+        print("{} Mono {}: NOPE.Runtime.dll {}; smoke {}".format(
+            config, level, fmt_size(managed[NOPE_RUNTIME_ASSEMBLY]) if NOPE_RUNTIME_ASSEMBLY in managed else "missing",
+            "ok" if smoke["ok"] else "FAILED"))
+    record["problems"] += stripped_build_problems("Mono", {lv: v["managed_bytes"] for lv, v in record["levels"].items()},
+                                                  "high", "disabled")
+    with open(os.path.join(out, "stripped-{}.json".format(config)), "w", encoding="utf-8") as fh:
+        dump(record, fh)
+    for p in record["problems"]:
+        print("::error title=Stripped players::" + p.splitlines()[0])
     return 1 if record["problems"] else 0
 
 
@@ -3592,6 +3716,11 @@ def main(argv=None):
     sm.add_argument("--builds", required=True, help="a folder that holds the configuration's two builds")
     sm.add_argument("--out", required=True)
     sm.add_argument("--launcher", help="a command prefix that runs each player")
+    st = sub.add_parser("stripped-measure", help="#83: nope's project as Mono players at every stripping level, run once")
+    st.add_argument("--builds", required=True)
+    st.add_argument("--out", required=True)
+    st.add_argument("--project", help="the project the builds were made from (default: obj/Sizes/nope)")
+    st.add_argument("--launcher", help="a command to start each player with (xvfb-run --auto-servernum on CI)")
     sr = sub.add_parser("sizes-report", help="what each library adds, from the size files of the four configurations")
     sr.add_argument("files", nargs="+", metavar="SIZES_JSON")
     sr.add_argument("--tables")
@@ -3603,7 +3732,7 @@ def main(argv=None):
                 "cfe-latest": cfe_latest, "cfe-pin": cfe_pin, "players-setup": players_setup,
                 "players-run": players_run, "players-report": players_report,
                 "players-frames": players_frames, "sizes-setup": sizes_setup, "sizes-measure": sizes_measure,
-                "sizes-report": sizes_report}[args.command](args)
+                "stripped-measure": stripped_measure, "sizes-report": sizes_report}[args.command](args)
     except GateError as e:
         print("::error title=Head-to-head::" + str(e).splitlines()[0])
         print(str(e), file=sys.stderr)
