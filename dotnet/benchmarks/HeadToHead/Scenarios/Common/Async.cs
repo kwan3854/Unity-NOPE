@@ -15,9 +15,9 @@
 //   SynchronizationContext the continuation was posted to. The Task and ValueTask drivers also remove the
 //   SynchronizationContext while they run, so that continuations run inline: the best case for Task, and the page says
 //   so ("How to read the tables").
-// - trap 2 (UniTask returns its pooled runners from the player loop on IL2CPP) is the players' to handle: they must
-//   slice the calls across frames, which the regression players do not do yet (#86 phase 2). On CoreCLR the runners
-//   return to the pool at once.
+// - trap 2 (UniTask returns its pooled runners from the player loop on IL2CPP) is the players' to handle: they slice
+//   the calls across frames (Regression/Player/Runtime/FrameSliced.cs; headtohead.py players-run, #86 phase 2, #202).
+//   On CoreCLR the runners return to the pool at once.
 using System;
 using System.Threading;
 using System.Threading.Tasks;

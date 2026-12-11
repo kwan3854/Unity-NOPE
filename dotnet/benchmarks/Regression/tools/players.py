@@ -13,10 +13,13 @@
       Builds one release player per variant on this machine (CI builds them with game-ci/unity-builder and the same
       Editor method). Logs go next to the players.
   players.py run --config CONFIG --builds DIR --out DIR [--passes 3] [--aa] [--quick] [--variants Baseline,Candidate]
+                 [--frames OPS]
       Starts the players in the documented orders: verify for each role, then B-4's mixed plan (the processes and
       file names of regression.py run). The candidate runs baseline.json's `since` scenarios apart, as on CoreCLR: in
       a verify process of their own (verify-candidate-since.json) and in no other process (#189). A player that refuses
-      to report (P-13) stops the run.
+      to report (P-13) stops the run. --frames runs every process frame-sliced, at most OPS operations per frame with
+      the player loop between slices (Player/Runtime/FrameSliced.cs, #202); without it, as the nightly runs, every
+      pass runs in one frame.
   players.py noise [TABLE.json...] [--samples results/players/samples.json] [--write results/players/noise-floor.json]
       The players' noise floor, per player configuration, from results/players/samples.json and the given tables of A/A
       runs or runs whose two variants have the same runtime (git diff of the commits; anything else is refused). With
@@ -39,6 +42,7 @@ allocation is advisory (B-6). Standard library only.
 import argparse
 import datetime
 import glob
+import hashlib
 import json
 import math
 import os
@@ -104,9 +108,14 @@ PROCESS_TIMEOUT_S = 900
 # all but these (regression.py run passes the CoreCLR host's --scenarios and --except the same way).
 SCENARIOS_OPTION = "-regressionScenarios"
 EXCEPT_OPTION = "-regressionExcept"
+# The frame-sliced mode (PlayerMain.FramesOption, #202), and the metadata key with which a variant names a library
+# it measures (PlayerMain.MeasuredAssemblyKey, P-13; #86).
+FRAMES_OPTION = "-regressionFrames"
+MEASURED_ASSEMBLY_KEY = "NopeMeasuredAssembly"
 
 # NuGet packages of a variant's CoreCLR project and their Unity counterparts: (UPM package, the asmdef to reference).
-# A variant that needs another package (#86: CSharpFunctionalExtensions) adds it here; an unknown one fails the setup.
+# A package with no Unity counterpart reaches a player as a DLL plugin, which the caller of generate() names
+# (#86: CSharpFunctionalExtensions, from the locked NuGet package); any other package fails the setup.
 UNITY_PACKAGES = {"UniTask": ("com.cysharp.unitask", "UniTask")}
 # The assemblies a player measures besides its variant's (P-13; Player/Runtime/PlayerMain.cs). A variant's assembly,
 # NOPE.Regression.<Variant>, holds both the NOPE runtime and the catalogue: setup compiles them into one asmdef, as
@@ -120,9 +129,10 @@ SDK_DEFINE = re.compile(r"^(TRACE|DEBUG|RELEASE|NET|NETSTANDARD|NETCOREAPP|NETFR
 
 # ---------------------------------------------------------------------------------------------------- setup
 
-def evaluate(project, properties=()):
+def evaluate(project, properties=(), plugins=()):
     """What MSBuild compiles for project (Release, with the global properties given as "Name=Value"): its Compile items,
-    the defines it adds, its assembly metadata."""
+    the defines it adds, its assembly metadata. plugins: the NuGet packages that reach the players as DLL plugins
+    (generate()), which the project may reference besides UNITY_PACKAGES."""
     cmd = ["dotnet", "msbuild", project, "-nologo", "-p:Configuration=Release"] + ["-p:" + p for p in properties] + [
            "-getProperty:AssemblyName", "-getProperty:DefineConstants", "-getProperty:LangVersion",
            "-getItem:Compile", "-getItem:AssemblyMetadata", "-getItem:PackageReference", "-getItem:ProjectReference"]
@@ -136,12 +146,12 @@ def evaluate(project, properties=()):
     except ValueError as e:
         raise GateError("MSBuild's evaluation of {} is not JSON ({}); the .NET SDK must be 8.0.100 or newer "
                         "(-getItem)".format(os.path.relpath(project, rg.REPO), e))
-    return describe_project(project, data)
+    return describe_project(project, data, plugins)
 
 
-def describe_project(project, data):
+def describe_project(project, data, plugins=()):
     """The Unity assembly of an evaluated project: {name, files: [(source, path in the assembly)], defines, metadata,
-    packages, references}. GateError for what a player cannot compile the same way."""
+    packages, references, plugins}. GateError for what a player cannot compile the same way."""
     props, items = data.get("Properties", {}), data.get("Items", {})
     name = props.get("AssemblyName")
     if not rg.is_text(name):
@@ -160,9 +170,12 @@ def describe_project(project, data):
         raise GateError("{} compiles the stub Variants/Missing.cs: its NOPE sources are not on disk; run "
                         "`regression.py fetch-baseline` first".format(name))
     defines = [d for d in (props.get("DefineConstants") or "").split(";") if d and not SDK_DEFINE.search(d)]
-    packages, references = [], []
+    packages, references, plugin_packages = [], [], []
     for p in items.get("PackageReference", []):
         if p["Identity"] in NOT_CODE_PACKAGES:
+            continue
+        if p["Identity"] in plugins:
+            plugin_packages.append(p["Identity"])
             continue
         if p["Identity"] not in UNITY_PACKAGES:
             raise GateError("{} references the NuGet package {}, which players.py's UNITY_PACKAGES does not map to a "
@@ -173,7 +186,7 @@ def describe_project(project, data):
         references.append(os.path.splitext(os.path.basename(p["Identity"].replace("\\", "/")))[0])
     metadata = [(m["Identity"], m.get("Value", "")) for m in items.get("AssemblyMetadata", [])]
     return {"name": name, "files": files, "defines": defines, "lang_version": props.get("LangVersion") or None,
-            "metadata": metadata, "packages": packages, "references": references}
+            "metadata": metadata, "packages": packages, "references": references, "plugins": plugin_packages}
 
 
 def variant_project(variant):
@@ -188,10 +201,12 @@ def variant_properties(cfg):
     return ["NopeSinceDefines=" + " ".join(symbols)] if symbols else []
 
 
-def asmdef(name, references, define_constraints=(), editor=False, no_engine=False):
+def asmdef(name, references, define_constraints=(), editor=False, no_engine=False, precompiled=()):
+    """An assembly definition. precompiled: the DLL plugins it references, by file name (an assembly with none takes
+    Unity's default, every auto-referenced plugin, of which the players' project has none)."""
     return {"name": name, "rootNamespace": "", "references": list(references),
             "includePlatforms": ["Editor"] if editor else [], "excludePlatforms": [], "allowUnsafeCode": False,
-            "overrideReferences": False, "precompiledReferences": [], "autoReferenced": False,
+            "overrideReferences": bool(precompiled), "precompiledReferences": list(precompiled), "autoReferenced": False,
             "defineConstraints": list(define_constraints), "versionDefines": [], "noEngineReferences": no_engine}
 
 
@@ -199,16 +214,18 @@ def csharp_string(text):
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def write_assembly(folder, unit, define_constraints=(), no_engine=False):
+def write_assembly(folder, unit, define_constraints=(), no_engine=False, plugin_files=None):
     """Writes one evaluated project as a Unity assembly: its files, an asmdef, its defines and metadata (csc.rsp,
-    AssemblyInfo.cs), so that it compiles in Unity as MSBuild compiles it."""
+    AssemblyInfo.cs), so that it compiles in Unity as MSBuild compiles it. plugin_files: {package: DLL file name} of
+    the plugins generate() wrote, for the packages the unit references that way."""
     os.makedirs(folder)
     for source, link in unit["files"]:
         target = os.path.join(folder, link)
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(source, target)
+    precompiled = [plugin_files[p] for p in unit.get("plugins", [])]
     write_json(os.path.join(folder, unit["name"] + ".asmdef"),
-               asmdef(unit["name"], unit["references"], define_constraints, no_engine=no_engine))
+               asmdef(unit["name"], unit["references"], define_constraints, no_engine=no_engine, precompiled=precompiled))
     rsp = ["-define:" + d for d in unit["defines"]]
     if unit.get("lang_version"):
         rsp.append("-langversion:" + unit["lang_version"])
@@ -264,8 +281,38 @@ def link_xml(variants):
     return "\n".join(lines)
 
 
+def plugin_meta(package, define_constraints):
+    """The .meta of a DLL plugin: referenced only by the assemblies that name it (precompiledReferences), and part of a
+    player only when the build defines one of define_constraints (the variants that use it), so that no other
+    variant's player holds it. A fixed guid per package keeps the generated project the same from run to run."""
+    guid = hashlib.md5(("NOPE.Regression plugin " + package).encode("utf-8")).hexdigest()
+    return "\n".join([
+        "fileFormatVersion: 2",
+        "guid: " + guid,
+        "PluginImporter:",
+        "  externalObjects: {}",
+        "  serializedVersion: 2",
+        "  iconMap: {}",
+        "  executionOrder: {}",
+        "  defineConstraints:",
+        "  - " + " || ".join(define_constraints),
+        "  isPreloaded: 0",
+        "  isOverridable: 0",
+        "  isExplicitlyReferenced: 1",
+        "  validateReferences: 1",
+        "  platformData:",
+        "  - first:",
+        "      Any: ",
+        "    second:",
+        "      enabled: 1",
+        "      settings: {}",
+        "  userData: ",
+        "  assetBundleName: ",
+        "  assetBundleVariant: ",
+        ""])
+
+
 def setup(args):
-    project = os.path.abspath(args.project)
     variants = [v for v in args.variants.split(",") if v]
     harness = evaluate(HARNESS_PROJECT)
     properties = variant_properties(rg.load_baseline())
@@ -273,6 +320,33 @@ def setup(args):
     for v, unit in zip(variants, units):
         if unit["name"] != "NOPE.Regression." + v:
             raise GateError("the project of {} builds {}, not NOPE.Regression.{}".format(v, unit["name"], v))
+    generate(args.project, args.unity_version, harness, list(zip(variants, units)))
+    for v, unit in zip(variants, units):
+        print("{}: {} files, defines {}, {}".format(unit["name"], len(unit["files"]), ",".join(unit["defines"]) or "none",
+                                                    dict(unit["metadata"]).get("NopeVariantSource", "")))
+    print("Unity project of the players: {}".format(os.path.relpath(os.path.abspath(args.project), rg.REPO)))
+    return 0
+
+
+def generate(project, unity_version, harness, variants, plugins=None, extras=()):
+    """Writes (or refreshes) the Unity project of the players: the harness, each variant ((name, evaluated unit), the
+    variant's assembly being NOPE.Regression.<name> with the define constraint that only its own build sets), the
+    player's entry point and build script, link.xml and Packages/manifest.json. The regression suite's setup calls it
+    with its two variants; another suite (#86) with its own.
+
+    plugins: {NuGet package: DLL path}, the packages the variants reference that have no Unity package (evaluate()'s
+    plugins); each is copied under Assets/Regression/Plugins/<package>/ and reaches only the players of the variants
+    that reference it (plugin_meta). extras: (source folder, folder under Assets/Regression) pairs copied as they are,
+    such as another suite's own assemblies."""
+    project = os.path.abspath(project)
+    plugins = plugins or {}
+    users = {}
+    for v, unit in variants:
+        for package in unit.get("plugins", []):
+            if package not in plugins:
+                raise GateError("{} references the NuGet package {} as a plugin, but no DLL was given for it".format(
+                    unit["name"], package))
+            users.setdefault(package, []).append(v)
     assets = os.path.join(project, "Assets")
     root = os.path.join(assets, "Regression")
     if os.path.exists(root):
@@ -288,21 +362,29 @@ def setup(args):
         shutil.rmtree(settings)
     os.makedirs(settings)
     with open(os.path.join(settings, "ProjectVersion.txt"), "w", encoding="utf-8") as fh:
-        fh.write("m_EditorVersion: {}\n".format(args.unity_version))
+        fh.write("m_EditorVersion: {}\n".format(unity_version))
     write_assembly(os.path.join(root, "Harness"), harness, no_engine=True)
-    for v, unit in zip(variants, units):
-        write_assembly(os.path.join(root, "Variants", v), unit, define_constraints=[VARIANT_DEFINE_PREFIX + v.upper()])
+    plugin_files = {}
+    for package, path in sorted(plugins.items()):
+        if package not in users:
+            continue
+        folder = os.path.join(root, "Plugins", package)
+        os.makedirs(folder)
+        plugin_files[package] = os.path.basename(path)
+        shutil.copyfile(path, os.path.join(folder, plugin_files[package]))
+        with open(os.path.join(folder, plugin_files[package] + ".meta"), "w", encoding="utf-8") as fh:
+            fh.write(plugin_meta(package, [VARIANT_DEFINE_PREFIX + v.upper() for v in users[package]]))
+    for v, unit in variants:
+        write_assembly(os.path.join(root, "Variants", v), unit, define_constraints=[VARIANT_DEFINE_PREFIX + v.upper()],
+                       plugin_files=plugin_files)
     for part in ("Runtime", "Editor"):
         shutil.copytree(os.path.join(PLAYER_SRC, part), os.path.join(root, "Player", part))
+    for source, target in extras:
+        shutil.copytree(source, os.path.join(root, target))
     with open(os.path.join(assets, "link.xml"), "w", encoding="utf-8") as fh:
-        fh.write(link_xml(variants))
+        fh.write(link_xml([v for v, _ in variants]))
     write_json(os.path.join(project, "Packages", "manifest.json"),
-               unity_manifest(sorted({p for u in units + [harness] for p in u["packages"]})))
-    for v, unit in zip(variants, units):
-        print("{}: {} files, defines {}, {}".format(unit["name"], len(unit["files"]), ",".join(unit["defines"]) or "none",
-                                                    dict(unit["metadata"]).get("NopeVariantSource", "")))
-    print("Unity project of the players: {}".format(os.path.relpath(project, rg.REPO)))
-    return 0
+               unity_manifest(sorted({p for u in [unit for _, unit in variants] + [harness] for p in u["packages"]})))
 
 
 # ---------------------------------------------------------------------------------------------------- build (local)
@@ -406,11 +488,13 @@ def player_process(cmd, log, out_file, timeout=PROCESS_TIMEOUT_S):
     return time.time() - start
 
 
-def run(args):
+def run(args, frames=None):
     if args.config not in CONFIGS:
         raise GateError("unknown configuration {}".format(args.config))
     if args.passes < 1:
         raise GateError("--passes must be at least 1")
+    if frames is not None and frames < 1:
+        raise GateError("--frames takes a number of operations per frame, 1 or more")
     cfg = rg.load_baseline()
     builds = os.path.abspath(args.builds)
     names = [v for v in args.variants.split(",") if v]
@@ -463,6 +547,8 @@ def run(args):
         # and the `since` scenarios the candidate runs apart: in verify-candidate-since.json, and in no other process.
         "since_defines": rg.since_symbols(cfg),
         "since_scenarios": apart,
+        # The frame-sliced mode (--frames, #202): the operations per frame, or None for the tight loop.
+        "frame_slice_ops": frames,
         "builds": facts,
         "refused": None,
         "durations_s": {},
@@ -475,10 +561,12 @@ def run(args):
         with open(os.path.join(out, "environment.json"), "w", encoding="utf-8") as fh:
             rg.dump(env, fh)
 
+    sliced = [FRAMES_OPTION, str(frames)] if frames is not None else []
+
     def launch(role, name, extra):
         out_file = os.path.join(out, name)
         cmd = launcher + [exes[role], "-batchmode", "-nographics", "-logFile", os.path.join(logs, name[:-5] + ".log"),
-                          "-regressionRole", role, "-regressionOut", out_file] + extra
+                          "-regressionRole", role, "-regressionOut", out_file] + extra + sliced
         return player_process(cmd, log, out_file)
 
     def phase(mode, work):
@@ -576,6 +664,7 @@ def read_player_environment(run_dir):
         ("since_defines", lambda v: isinstance(v, list) and all(rg.is_text(s) for s in v), "a list of compile symbols"),
         ("since_scenarios", lambda v: isinstance(v, list) and all(rg.is_text(s) for s in v) and len(set(v)) == len(v),
          "a list of scenario ids, each once"),
+        ("frame_slice_ops", lambda v: rg.is_int(v) and v >= 1, "a number of operations per frame (1 or more)"),
     )
     for key, test, what in optional:
         if env.get(key) is not None and not test(env[key]):
@@ -835,8 +924,26 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
             reference["commit"][:12], env["candidate_commit"][:12]))
     if env["quick"]:
         notes.append("quick settings: the times are not numbers")
+    # The frame-sliced mode (#202): every process of the run ran it, at the operations per frame the run recorded. That
+    # includes the candidate's `since` process, whose rows read_player_verify merged into verify-candidate.json.
+    frames = env.get("frame_slice_ops")
+    processes = [("verify-" + r + ".json", verify[r]) for r in rg.ROLES]
+    if apart:
+        processes.append((rg.VERIFY_SINCE, rg.load(os.path.join(run_dir, rg.VERIFY_SINCE))))
+    processes += [(rg.mixed_name(m["pass"], m["order"], m["variant_order"], m["role"]), m) for m in mixed]
+    for name, data in processes:
+        if data.get("frame_slice_ops") != frames:
+            blocking.append("{} ran {}, but environment.json records {}: every process of a run runs the same mode".format(
+                name, frame_mode(data.get("frame_slice_ops")), frame_mode(frames)))
+    if frames is not None:
+        notes.append("frame-sliced: every process ran at most {} operations per frame, the player loop running between "
+                     "slices (Player/Runtime/FrameSliced.cs, #202); the nightly runs each pass in one frame".format(frames))
 
     gate, gate_why = time_gate(config, floor)
+    if frames is not None and gate != "informational":
+        # sample() keeps frame-sliced runs out of the noise floor, so the floor that sets the gate is the tight loop's.
+        gate, gate_why = "advisory", ("no noise floor describes frame-sliced runs yet: the floor of {} is the nightly's, "
+                                      "which runs each pass in one frame (#202)".format(config))
     bound = bounds(cfg, config)
     rows = {role: {r["id"]: r for r in verify[role]["rows"]} for role in rg.ROLES}
     samples, mixed_sums = {}, {}
@@ -937,6 +1044,10 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
     }
 
 
+def frame_mode(ops):
+    return "frame-sliced ({} operations per frame)".format(ops) if ops is not None else "the tight loop (one frame)"
+
+
 def player_environment(env, verify, cfg, reference):
     rt = verify["candidate"]["runtime"]
     m = env["machine"]
@@ -958,7 +1069,9 @@ def player_environment(env, verify, cfg, reference):
         rt.get("gc"), rt["os"], rt["arch"], rt["cpu"], rt.get("processors"), m["host"], verify["candidate"]["source"],
         commit, verify["baseline"]["source"], env["passes"], reference["runtime"], reference["framework"],
         ", A/A (the baseline in both roles)" if env["aa"] else "", ", quick settings (not for numbers)" if env["quick"] else "")
-    return {"line": line, "config": env["config"], "runtime": rt, "machine": m, "event": env.get("event"),
+    if env.get("frame_slice_ops") is not None:
+        line += ", " + frame_mode(env["frame_slice_ops"])
+    out = {"line": line, "config": env["config"], "runtime": rt, "machine": m, "event": env.get("event"),
             "candidate_commit": env["candidate_commit"], "candidate_head": env.get("candidate_head"),
             "candidate_changes": env.get("candidate_changes"), "candidate_source": verify["candidate"]["source"],
             "since_defines": env.get("since_defines"),
@@ -966,6 +1079,10 @@ def player_environment(env, verify, cfg, reference):
             "builds": env["builds"], "passes": env["passes"], "quick": env["quick"], "modes": env["modes"],
             "launcher": env.get("launcher"), "durations_s": env.get("durations_s"), "github": env.get("github"),
             "build_seconds": build.get("build_seconds")}
+    # Only when set, so the nightly's tables stay as they were; sample() refuses a table that has it (#202).
+    if env.get("frame_slice_ops") is not None:
+        out["frame_slice_ops"] = env["frame_slice_ops"]
+    return out
 
 
 def evaluate_declared(e, scenarios, config):
@@ -1220,6 +1337,11 @@ def sample(table, where):
     if not isinstance(table, dict) or table.get("config") not in CONFIGS or not isinstance(table.get("scenarios"), list):
         raise GateError("{} is not a player table (report --player --tables)".format(where))
     env = table["environment"]
+    if env.get("frame_slice_ops") is not None:
+        # The noise floor and the samples are the nightly's, which runs each pass in one frame; a frame-sliced run
+        # measures something else (#202) until the nightly switches modes.
+        raise GateError("{} ran frame-sliced ({} operations per frame): the noise floor is the nightly's, which runs each "
+                        "pass in one frame (#202)".format(where, env["frame_slice_ops"]))
     gh_ = env.get("github") or {}
     base, cand = env.get("baseline_commit"), env.get("candidate_commit")
     if table["aa"]:
@@ -1746,6 +1868,7 @@ def main(argv=None):
     r.add_argument("--variants", default="Baseline,Candidate",
                    help="the variants of the baseline and candidate roles (a third variant, #86, takes one of them)")
     r.add_argument("--launcher", help="a command prefix that runs each player, e.g. 'docker run --rm -v ... IMAGE'")
+    r.add_argument("--frames", type=int, help="the frame-sliced mode (#202): at most this many operations per frame")
     n = sub.add_parser("noise")
     n.add_argument("tables", nargs="*", help="players-<config>[-aa].json of report --player --tables (A/A runs, or "
                                              "runs whose two variants have the same runtime)")
@@ -1771,7 +1894,8 @@ def main(argv=None):
     c.add_argument("--limit", type=int, default=100, help="how many of the workflow's newest runs to look at")
     args = p.parse_args(argv)
     try:
-        return {"setup": setup, "build": build, "run": run, "noise": noise, "tracking-issue": tracking_issue,
+        return {"setup": setup, "build": build, "run": lambda a: run(a, frames=a.frames), "noise": noise,
+                "tracking-issue": tracking_issue,
                 "release-check": release_check, "plan": plan}[args.command](args)
     except GateError as e:
         print("::error title=Benchmark players::" + str(e).splitlines()[0])

@@ -65,7 +65,7 @@
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 25
+      "minPassed": 26
     }
   },
   "unity": {
