@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -892,6 +893,13 @@ class PlayerRun:
                                       **({H.CFE_ASSEMBLY: OPTIMIZED} if role == "cfe" else {})) for role in H.ROLES}
         self.ids = {role: H.expected_ids(self.pcfg, role) for role in H.ROLES}
         self.frames = {}  # (role, mixed file name or "verify"): frame_slice_ops written, when not the run's
+        # #86 phase 2b: the GC-off measurement (None: a run from before it; else {(role, id): (bytes, ops, collections,
+        # mode)} overrides of the default 0 B for twins and 48 B/op for library rows), and the probes (None: before them;
+        # else the state players-run recorded).
+        self.gc_off = None
+        self.calibration = {role: {"gc_off.none": 0, "gc_off.longs3": 48, "gc_off.refs3": 48, "gc_off.longs7x2": 160}
+                            for role in H.ROLES}
+        self.probe = None
 
     def runtime(self, role):
         return dict(PLAYER_RUNTIME, assemblies=self.assemblies[role])
@@ -914,10 +922,36 @@ class PlayerRun:
                      "alloc_heap_growth_bytes": 0 if H.row_of(self.cfg)[sid]["library"] == "hand" else 4 * 262144,
                      "alloc_heap_growth_bytes_again": 0 if H.row_of(self.cfg)[sid]["library"] == "hand" else 4 * 262144}
                     for sid in self.ids[role]]
-            save("verify-{}.json".format(role),
-                 {"schema": 1, "mode": "verify", "runtime": self.runtime(role), "role": role,
-                  "variant": CFG["variants"][role], "source": "x", "catalogue": list(self.ids[role]), "rows": rows,
-                  "frame_slice_ops": self.frames.get((role, "verify"), self.frame_ops)})
+            verify = {"schema": 1, "mode": "verify", "runtime": self.runtime(role), "role": role,
+                      "variant": CFG["variants"][role], "source": "x", "catalogue": list(self.ids[role]), "rows": rows,
+                      "frame_slice_ops": self.frames.get((role, "verify"), self.frame_ops)}
+            if self.gc_off is not None:
+                def gc(bpo, ops=65536, collections=0, mode=True):
+                    return {"gc_off_drain_ops": 65536, "gc_off_drain_heap_growth_bytes": 4096, "gc_off_ops": ops,
+                            "gc_off_heap_growth_bytes": int(bpo * ops), "gc_off_collections": collections,
+                            "gc_off_mode": mode}
+                verify["gc_off_rows"] = [dict(gc(*self.gc_off.get((role, sid), (
+                    0 if H.row_of(self.cfg)[sid]["library"] == "hand" else 48,))), id=sid) for sid in self.ids[role]]
+                verify["gc_off_calibration"] = [dict(gc(got), id=cid, name=cid, expected_bytes_per_op=expected)
+                                                for cid, expected, got in (
+                    (c, e, self.calibration[role][c]) for c, e in (("gc_off.none", 0), ("gc_off.longs3", 48),
+                                                                    ("gc_off.refs3", 48), ("gc_off.longs7x2", 160)))]
+            save("verify-{}.json".format(role), verify)
+        if self.probe is not None:
+            self.env["probe"] = self.probe
+            if self.probe != "done":
+                self.env["probe_error"] = "the player exited with 1 writing probe-nope.json:\nTimeoutException"
+            save("environment.json", self.env)
+        if self.probe == "done":
+            for role in H.ROLES:
+                lib = "nope" if role == "nope" else "cfe"
+                save("probe-{}.json".format(role), {
+                    "schema": 1, "mode": "probe", "runtime": dict(PLAYER_RUNTIME, assemblies={}), "role": role,
+                    "variant": CFG["variants"][role], "source": "x",
+                    "main_thread_context": "UnityEngine.UnitySynchronizationContext", "main_thread_id": 1, "frames": 900,
+                    "rows": [{"id": "hand.task.source", "source": "s", "code": "hand-written async Task", "off_main": 0,
+                              "trials": 20},
+                             {"id": lib + ".x", "source": "s", "code": lib, "off_main": 20, "trials": 20}]})
         for p, order, vorder, role in H.mixed_plan(self.passes):
             name = H.mixed_name(p, order, vorder, role)
             rows = [{"id": sid, "name": "", "kind": "sync", "ops": 1024, "zero_allocation": False,
@@ -1160,16 +1194,24 @@ class PlayerBuildTests(unittest.TestCase):
                                                                                 return_value=self.cfg):
             self.assertEqual(quiet(H.players_run, args), 0)
         arg = lambda cmd, name: cmd[cmd.index(name) + 1]
-        self.assertEqual([(arg(c, "-regressionMode"), arg(c, "-regressionRole")) for c in commands[:2]],
+        timed, probes = commands[:-2], commands[-2:]
+        self.assertEqual([(arg(c, "-regressionMode"), arg(c, "-regressionRole")) for c in timed[:2]],
                          [("verify", "nope"), ("verify", "cfe")])
-        self.assertEqual([os.path.basename(arg(c, "-regressionOut")) for c in commands[2:]],
+        self.assertEqual([os.path.basename(arg(c, "-regressionOut")) for c in timed[2:]],
                          [H.mixed_name(*k) for k in H.mixed_plan(1)])
-        self.assertTrue(all(arg(c, "-regressionFrames") == "1024" for c in commands))
+        self.assertTrue(all(arg(c, "-regressionFrames") == "1024" for c in timed))
         self.assertTrue(all(c[0].startswith(os.path.join(builds, CFG["variants"][arg(c, "-regressionRole")]))
-                            for c in commands))
+                            for c in timed))
+        # The probes on the players' main thread come last (#86 phase 2b): this suite's mode, no regression option.
+        self.assertEqual([(arg(c, "-headToHeadMode"), arg(c, "-headToHeadRole"), os.path.basename(arg(c, "-headToHeadOut")))
+                          for c in probes], [("probe", "nope", "probe-nope.json"), ("probe", "cfe", "probe-cfe.json")])
+        self.assertFalse(any(a.startswith("-regression") for c in probes for a in c))
+        self.assertTrue(all(c[0].startswith(os.path.join(builds, CFG["variants"][arg(c, "-headToHeadRole")]))
+                            for c in probes))
         env = read(os.path.join(out, "environment.json"))
         self.assertEqual((env["kind"], env["frame_slice_ops"], env["modes"]), (H.PLAYER_KIND, 1024,
                                                                                {"verify": "done", "mixed": "done"}))
+        self.assertEqual(env["probe"], "done")
         self.assertEqual(env["cfe"]["dll_sha256"], sha(CFE_DLL))
         self.assertEqual(env["builds"]["cfe"]["regression_assemblies"], ["H2HCfe"])
         self.assertEqual((env["unity_packages"], env["build_toolchain"]), ({"com.cysharp.unitask": unitask}, {}))
@@ -1208,7 +1250,7 @@ class PlayerReviewTests(unittest.TestCase):
 
     def test_players_run_prefixes_every_process_with_the_launcher(self):
         commands, env, builds = self.players_run("xvfb-run --auto-servernum")
-        self.assertEqual(len(commands), 2 + 8)
+        self.assertEqual(len(commands), 2 + 8 + 2)
         for cmd in commands:
             self.assertEqual(cmd[:2], ["xvfb-run", "--auto-servernum"])
             self.assertTrue(cmd[2].startswith(builds) and cmd[2].endswith("regression.x86_64"), cmd[2])
@@ -1267,10 +1309,12 @@ class PlayerReviewTests(unittest.TestCase):
                     if f.get("note"):
                         self.assertIn(f["note"], lines)
                 self.assertTrue([f for f in CFG["families"] if f.get("note")])
-                self.assertIn("Nor do the players measure yet: bytes per operation", text)
+                self.assertIn("Nor do the players measure yet: desktop arm64", text)
+                self.assertIn("heap bytes per operation with automatic collection off, behind a calibration check", text)
                 self.assertIn("at 1,024 and at 4,096 operations per frame (players-frames)", text)
-                self.assertIn("Not yet measured: the code size of each library per IL2CPP stripping level, and thread "
-                              "affinity on a player's main thread", text)
+                self.assertIn("thread affinity on their own main thread; and a dispatch with sizes measures the code size "
+                              "of each library per IL2CPP stripping level (Minimal, High). None of these is published here "
+                              "yet.", text)
                 # One floors line per async comparison with CFE on Task, as the page splits it.
                 async_task = [(f["id"], c) for f in t["families"] if f["kind"] == "async" for c in f["comparisons"]
                               if H.row_of(FULL)[c["cfe"]]["backend"] == "task"]
@@ -1654,6 +1698,438 @@ class Phase2bTests(unittest.TestCase):
         b.env["quick"] = True
         with self.assertRaisesRegex(H.GateError, "is not judged .*--quick settings"):
             H.frames_runs(cfg, [a.dir, b.write()])
+
+
+class PlayerPhase2bTests(unittest.TestCase):
+    """#86 phase 2b, second part: the probes on the players' main thread and heap B/op with automatic collection off."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-2b-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.run_ = PlayerRun(os.path.join(self.tmp, "run"))
+
+    def tables(self):
+        return H.analyse_player(self.run_.write(), self.run_.cfg)
+
+    def test_a_run_from_before_them_reads_as_before_and_says_so(self):
+        t = self.tables()
+        self.assertEqual(t["problems"], [])
+        self.assertNotIn("probes", t)
+        self.assertNotIn("gc_off", t)
+        self.assertFalse(any("gc_off" in r for f in t["families"] for r in f["rows"]))
+        md = H.player_markdown(t)
+        self.assertIn("This run predates the players' probes", md)
+        self.assertNotIn("GC off", md)
+        self.assertIn("| Row | Process | Heap growth | Mixed ns/op | × hand |", md)
+
+    def test_heap_bytes_per_operation_with_the_collector_off_once_calibrated(self):
+        self.run_.gc_off = {("nope", "P.enum.mixed.nope.capturing"): (486.4,)}
+        t = self.tables()
+        self.assertEqual(t["problems"], [])
+        self.assertTrue(all(t["gc_off"][role]["calibrated"] for role in H.ROLES))
+        rows = {r["id"]: r for f in t["families"] for r in f["rows"]}
+        self.assertEqual(rows["P.enum.mixed.nope.capturing"]["gc_off"]["nope"]["b_op"], 486.4)
+        md = H.player_markdown(t)
+        self.assertIn("| Row | Process | Heap growth | Heap B/op, GC off | Mixed ns/op | × hand |", md)
+        self.assertRegex(md, r"\| NOPE, capturing lambdas \| nope \| [^|]+ \| 486 B \|")
+        self.assertRegex(md, r"\| hand-written \| cfe \| 0 B \| 0 B \|")
+        self.assertIn("- nope: gc_off.none 0 B/op (known: 0); gc_off.longs3 48 B/op (known: 48)", md)
+        self.assertNotIn("predates", md)
+
+    def test_a_calibration_that_misses_withholds_the_process_column(self):
+        self.run_.gc_off = {}
+        self.run_.calibration["cfe"]["gc_off.refs3"] = 50  # 2 B/op off
+        t = self.tables()
+        self.assertTrue(t["gc_off"]["nope"]["calibrated"])
+        self.assertFalse(t["gc_off"]["cfe"]["calibrated"])
+        md = H.player_markdown(t)
+        self.assertRegex(md, r"\| CFE, capturing lambdas \| cfe \| [^|]+ \| withheld \(calibration\) \|")
+        self.assertRegex(md, r"\| NOPE, capturing lambdas \| nope \| [^|]+ \| 48 B \|")
+        self.assertIn("- cfe: ", md)
+        self.assertIn("**not calibrated: withheld**", md)
+        self.run_.calibration["cfe"]["gc_off.refs3"] = 48.99  # within 1 B/op
+        self.assertTrue(self.tables()["gc_off"]["cfe"]["calibrated"])
+
+    def test_a_measurement_during_which_the_collector_ran_is_not_valid(self):
+        self.run_.gc_off = {("nope", "P.enum.mixed.nope.static"): (0, 65536, 1),
+                            ("nope", "P.enum.ok.nope.static"): (0, 65536, 0, False)}
+        md = H.player_markdown(self.tables())
+        self.assertRegex(md, r"\| NOPE, static lambdas \| nope \| [^|]+ \| not valid \(1 collection\(s\) ran\) \|")
+        self.assertRegex(md, r"\| NOPE, static lambdas \| nope \| [^|]+ \| not measured \(the GC mode did not apply\) \|")
+        # A calibration reading during which the collector ran is no reading: the process is not calibrated.
+        self.assertIsNone(H.gc_off_bpo({"gc_off_mode": True, "gc_off_collections": 2, "gc_off_ops": 10,
+                                        "gc_off_heap_growth_bytes": 480}))
+
+    def test_a_verify_file_without_a_row_s_measurement_is_refused(self):
+        self.run_.gc_off = {}
+        self.run_.write()
+        path = os.path.join(self.run_.dir, "verify-cfe.json")
+        data = read(path)
+        data["gc_off_rows"] = data["gc_off_rows"][1:]
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        with self.assertRaisesRegex(H.GateError, "verify-cfe.json: no GC-off measurement for P.enum.mixed.hand"):
+            H.analyse_player(self.run_.dir, self.run_.cfg)
+
+    def test_the_probes_on_the_players_main_thread(self):
+        self.run_.probe = "done"
+        t = self.tables()
+        self.assertEqual(t["problems"], [])
+        self.assertEqual(t["probes"]["context"], {r: "UnityEngine.UnitySynchronizationContext" for r in H.ROLES})
+        md = H.player_markdown(t)
+        self.assertIn("## Thread affinity on the player's main thread", md)
+        self.assertIn("(its SynchronizationContext: `UnityEngine.UnitySynchronizationContext`)", md)
+        self.assertIn("| nope.x | s | nope | 20 of 20 | nope |", md)
+        self.assertIn("| hand.task.source | s | hand-written async Task | 0 of 20 | cfe |", md)
+        self.assertNotIn("predates", md)
+
+    def test_a_probe_that_failed_says_so_and_a_probe_of_another_player_is_a_problem(self):
+        self.run_.probe = "failed"
+        md = H.player_markdown(self.tables())
+        self.assertIn("The probes failed: the player exited with 1 writing probe-nope.json:", md)
+        self.run_.probe = "done"
+        self.run_.write()
+        path = os.path.join(self.run_.dir, "probe-cfe.json")
+        data = read(path)
+        data["runtime"]["development_build"] = True
+        data["runtime"]["player_config"] = "mono"
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        problems = H.analyse_player(self.run_.dir, self.run_.cfg)["problems"]
+        self.assertIn("probe-cfe.json: a development player; the measured configuration is a release player", problems)
+        self.assertIn("probe-cfe.json: player_config is 'mono', but the il2cpp-release configuration is 'il2cpp-release'",
+                      problems)
+        self.run_.probe = "lost"
+        with self.assertRaisesRegex(H.GateError, "'probe' must be one of pending, done, failed, refused"):
+            H.analyse_player(self.run_.write(), self.run_.cfg)
+
+    def test_players_run_keeps_the_timings_when_the_probe_fails(self):
+        build = PlayerBuildTests("test_the_post_build_check")
+        build.tmp, build.cfg = self.tmp, player_cfg()
+        unitask = P.unity_manifest(list(H.PLAYER_PACKAGES))["dependencies"]["com.cysharp.unitask"]
+        project, builds = build.project(resolved=unitask), build.builds()
+
+        def process(cmd, log, out_file, timeout=None):
+            if "-headToHeadMode" in cmd:
+                raise H.GateError("the player exited with 1 writing probe-nope.json")
+            return 0.0
+
+        out = os.path.join(self.tmp, "out")
+        args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1,
+                                  frames=H.PLAYER_FRAMES, quick=False, launcher=None)
+        with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
+                                                                                return_value=build.cfg):
+            with self.assertRaisesRegex(H.GateError, "the probe of the mono players failed: the player exited with 1"):
+                quiet(H.players_run, args)
+        env = read(os.path.join(out, "environment.json"))
+        self.assertEqual((env["modes"], env["probe"]), ({"verify": "done", "mixed": "done"}, "failed"))
+
+    def test_players_setup_copies_this_suites_player_into_the_project(self):
+        generated = {}
+        with mock.patch.object(P, "evaluate", side_effect=lambda project, props=(), plugins=(): {
+                "name": "NOPE.Regression." + os.path.basename(os.path.dirname(project)), "files": [("x.cs", "x.cs")],
+                "defines": [], "metadata": [], "packages": ["UniTask"], "references": [],
+                "plugins": [H.load_catalogue()["cfe"]["package"]] if "H2HCfe" in project else []}), \
+                mock.patch.object(H, "player_cfe_dll", return_value=__file__), \
+                mock.patch.object(P, "generate", side_effect=lambda *a, **k: generated.update(k)):
+            quiet(H.players_setup, argparse.Namespace(project=self.tmp, unity_version="6000.0.85f2"))
+        self.assertEqual(generated["extras"], [(H.PLAYER_H2H_SRC, H.PLAYER_H2H_FOLDER)])
+        self.assertTrue(os.path.exists(os.path.join(H.PLAYER_H2H_SRC, "HeadToHeadPlayer.cs")))
+        self.assertTrue(os.path.exists(os.path.join(H.PLAYER_H2H_SRC, "NOPE.HeadToHead.Player.asmdef")))
+
+
+def elf_bytes(sections):
+    """A 64-bit little-endian ELF file with these sections: [(name, type, flags, size)]."""
+    st = H.struct
+    names, offsets = b"\0", []
+    for name, *_ in sections:
+        offsets.append(len(names))
+        names += name.encode() + b"\0"
+    strtab = len(names)
+    names += b".shstrtab\0"
+    shoff = (64 + len(names) + 7) // 8 * 8
+    shnum = len(sections) + 2
+    head = b"\x7fELF" + bytes([2, 1, 1, 0]) + b"\0" * 8 + st.pack("<HHIQQQIHHHHHH", 3, 62, 1, 0, 0, shoff, 0, 64, 56,
+                                                                 0, 64, shnum, shnum - 1)
+    body = head + names + b"\0" * (shoff - 64 - len(names)) + b"\0" * 64
+    for (name, kind, flags, size), off in zip(sections, offsets):
+        body += st.pack("<IIQQQQIIQQ", off, kind, flags, 0, 0, size, 0, 0, 1, 0)
+    return body + st.pack("<IIQQQQIIQQ", strtab, 3, 0, 0, 64, len(names), 0, 0, 1, 0)
+
+
+def macho_bytes(sections, universal=False):
+    """A 64-bit Mach-O file (arm64) with one segment of these sections: [(name, size, flags)]."""
+    st = H.struct
+    cmd = st.pack("<II16sQQQQiiII", 0x19, 72 + 80 * len(sections), b"__TEXT", 0, 0, 0, 0, 7, 5, len(sections), 0)
+    for name, size, flags in sections:
+        cmd += st.pack("<16s16sQQIIIIIIII", name.encode(), b"__TEXT", 0, size, 0, 0, 0, 0, flags, 0, 0, 0)
+    thin = st.pack("<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 6, 1, len(cmd), 0, 0) + cmd
+    if not universal:
+        return thin
+    return st.pack(">II", 0xCAFEBABE, 2) + st.pack(">iiIII", 0x01000007, 3, 4096, len(thin), 12) + st.pack(
+        ">iiIII", 0x0100000C, 0, 8192, len(thin), 14) + b"\0" * (4096 - 48) + b"\xff" * 4096 + thin
+
+
+class SizeTests(unittest.TestCase):
+    """#86 phase 2b, (a): the code size of each library at IL2CPP's Minimal and High stripping levels."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-sizes-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def write(self, path, data):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb" if isinstance(data, bytes) else "w") as fh:
+            if isinstance(data, (dict, list)):
+                json.dump(data, fh)
+            else:
+                fh.write(data)
+        return path
+
+    def test_elf_sections_are_counted_as_size_m_counts_them(self):
+        path = self.write(os.path.join(self.tmp, "GameAssembly.so"), elf_bytes([
+            (".text", 1, 0x6, 1000), (".plt", 1, 0x6, 24), (".rodata", 1, 0x2, 300), (".data", 1, 0x3, 40),
+            (".bss", 8, 0x3, 5000), (".comment", 1, 0x30, 77)]))
+        b = H.binary_sizes(path)
+        self.assertEqual((b["format"], b["sections"], b["code"], b["other_code"]), ("ELF64", 1000 + 24 + 300 + 40, 1000, 24))
+        self.assertEqual(b["unnamed_code"], [])
+        self.assertEqual(b["file_bytes"], os.path.getsize(path))
+        self.assertEqual([s[0] for s in b["section_list"]], [".text", ".plt", ".rodata", ".data", ".bss"])
+        self.assertEqual(b["section_list"][-1], [".bss", 5000, "zero"])
+        b = H.binary_sizes(self.write(os.path.join(self.tmp, "b.so"), elf_bytes([
+            (".text", 1, 0x6, 1000), (".text.hot", 1, 0x6, 70000), ("il2cpp", 1, 0x6, 5)])))
+        self.assertEqual((b["code"], b["unnamed_code"]), (1005, [".text.hot (70,000 B)"]))
+
+    def test_mach_o_sections_of_the_hosts_slice(self):
+        sections = [("__text", 1000, 0x80000400), ("il2cpp", 500, 0x80000000), ("__stubs", 24, 0x80000408),
+                    ("__const", 276, 0),
+                    ("__bss", 5000, 0x1), ("__thread_bss", 64, 0x12)]
+        for universal in (False, True):
+            path = self.write(os.path.join(self.tmp, "u" if universal else "t"), macho_bytes(sections, universal))
+            b = H.binary_sizes(path, arch="arm64")
+            self.assertEqual((b["sections"], b["code"]), (1800, 1500), universal)
+            self.assertEqual([s[0] for s in b["section_list"]][:2], ["__TEXT,__text", "__TEXT,il2cpp"])
+            self.assertEqual(b["format"], "Mach-O 64 (arm64)")
+        arm64_only = bytearray(macho_bytes(sections, True))
+        arm64_only[8:12] = H.struct.pack(">i", 7)  # 32-bit x86 in the x86_64 slice's place
+        with self.assertRaisesRegex(H.GateError, "the universal file has no x86_64 slice"):
+            H.binary_sizes(self.write(os.path.join(self.tmp, "a"), bytes(arm64_only)), arch="x86_64")
+
+    def test_the_size_tool_cross_checks_every_section(self):
+        elf = {"format": "ELF64", "arch": None, "section_list": [[".text", 1000, "code"], [".rodata", 7, "data"]]}
+        macho = {"format": "Mach-O 64 (arm64)", "arch": "arm64",
+                 "section_list": [["__TEXT,__text", 1000, "code"], ["__TEXT,il2cpp", 5, "code"], ["__DATA,__bss", 9, "zero"]]}
+        gnu = "x.so  :\nsection   size   addr\n.text     1000   0\n.rodata      7   4096\nTotal  1007\n"
+        darwin = ("Segment __TEXT: 16384\n\tSection __text: 1000\n\tSection il2cpp: 5\n\ttotal 1005\n"
+                  "Segment __DATA: 16384\n\tSection __bss: 9 (zerofill)\n\ttotal 9\ntotal 32768\n")
+        calls = []
+
+        def run(cmd, out):
+            def fake(c, capture_output, text):
+                calls.append(c)
+                return subprocess.CompletedProcess(c, 0, out, "")
+            return fake
+
+        with mock.patch.object(H.shutil, "which", return_value="/usr/bin/size"):
+            with mock.patch.object(H.sys, "platform", "linux"), mock.patch.object(H.subprocess, "run", run(None, gnu)):
+                self.assertEqual(H.size_cross_check("x.so", elf), "size -A -d agrees on 2 sections")
+                self.assertIsNone(H.size_cross_check("x.dylib", macho))  # GNU size reads no Mach-O
+                bad = dict(elf, section_list=[[".text", 999, "code"], [".rodata", 7, "data"]])
+                self.assertEqual(H.size_cross_check("x.so", bad), "size -A -d disagrees: .text (999 here, 1000 by size -A -d)")
+            with mock.patch.object(H.sys, "platform", "darwin"), mock.patch.object(H.subprocess, "run", run(None, darwin)):
+                self.assertEqual(H.size_cross_check("x.dylib", macho), "size -m -arch arm64 agrees on 3 sections")
+                self.assertIsNone(H.size_cross_check("x.so", elf))
+        self.assertEqual(calls[-1], ["size", "-m", "-arch", "arm64", "x.dylib"])
+        with mock.patch.object(H.shutil, "which", return_value=None):
+            self.assertIsNone(H.size_cross_check("x.so", elf))
+
+    def build(self, root, config, level, sections=1000, managed=None, cpp=None):
+        variant = H.SIZE_CONFIGS[config]["variant"]
+        d = os.path.join(root, level, "StandaloneLinux64", variant)
+        facts = {"config": H.size_build_config(level), "variant": variant, "unity_version": "6000.0.85f2",
+                 "scripting_backend": "IL2CPP", "configuration": "Release", "il2cpp_compiler_configuration": "Release",
+                 "il2cpp_code_generation": "OptimizeSpeed", "managed_stripping": level.capitalize(),
+                 "editor_code_optimization": "Release", "variant_defines": "NOPE_UNITASK",
+                 "extra_defines": ";".join(H.SIZE_CONFIGS[config]["defines"]), "target": "StandaloneLinux64",
+                 "result": "Succeeded", "executable": "regression.x86_64"}
+        self.write(os.path.join(d, "build.txt"), "".join("{}={}\n".format(k, v) for k, v in facts.items()))
+        self.write(os.path.join(d, "regression.x86_64"), "")
+        self.write(os.path.join(d, "GameAssembly.so"), elf_bytes([(".text", 1, 0x6, sections), (".rodata", 1, 0x2, 7)]))
+        self.write(os.path.join(d, "regression_Data", "il2cpp_data", "Metadata", "global-metadata.dat"), "m" * 11)
+        backup = os.path.join(d, "regression_BackUpThisFolder_ButDontShipItWithYourGame")
+        # Not shipped, so not measured: a symbol file of the same name (macOS: GameAssembly.dSYM/.../GameAssembly.dylib).
+        self.write(os.path.join(backup, "GameAssembly.dSYM", "DWARF", "GameAssembly.so"), elf_bytes([(".text", 1, 6, 9)]))
+        self.write(os.path.join(backup, "global-metadata.dat"), "decoy")
+        lib = {"nope": ["NOPE.Runtime"], "both": ["NOPE.Runtime"], "cfe": [H.CFE_ASSEMBLY], "base": []}[config]
+        for name in (managed if managed is not None else ["NOPE.Regression." + variant, "UniTask"] + lib):
+            self.write(os.path.join(backup, "Managed", name + ".dll"), "x" * 5)
+        for name, size in (cpp or {"NOPE.Runtime.cpp": 9, "NOPE.Runtime__1.cpp": 1, "Generics__3.cpp": 4,
+                                   "mscorlib_CodeGen.c": 2, "UnityEngine.CoreModule.cpp": 3, "Foo.cpp": 1}).items():
+            self.write(os.path.join(backup, "il2cppOutput", name), "c" * size)
+        return d
+
+    def project(self, config, extra=None):
+        project = os.path.join(self.tmp, "project-" + config)
+        manifest = H.size_manifest(config, project)
+        if extra:
+            manifest["dependencies"].update(extra)
+        self.write(os.path.join(project, "Packages", "manifest.json"), manifest)
+        self.write(os.path.join(project, "Packages", "packages-lock.json"), {"dependencies": {
+            k: {"version": "2.5.11" if "unitask" in k else "file:x"} for k in manifest["dependencies"]}})
+        return project
+
+    def measure(self, config, builds, project, smoke=None):
+        cfg = FULL
+        want = H.size_expected_ids(cfg, config)
+        fam = H.family_of(cfg)
+
+        def process(cmd, log, out_file, timeout=None):
+            rows = [{"id": i, "checksum": FAMILY_SUM.get(fam[i]["id"], 1), "checksum_stable": True} for i in want]
+            if smoke:
+                rows = smoke(rows)
+            self.write(out_file, {"schema": 1, "mode": "verify", "rows": rows})
+            return 1.0
+
+        out = os.path.join(self.tmp, "out-" + config)
+        # The size tool's cross-check reads real binaries (test_the_size_tool_cross_checks_every_section).
+        with mock.patch.object(P, "player_process", process), mock.patch.object(H, "size_cross_check", return_value=None):
+            code = quiet(H.sizes_measure, argparse.Namespace(config=config, project=project, builds=builds, out=out,
+                                                             launcher=None))
+        return code, read(os.path.join(out, "sizes-{}.json".format(config)))
+
+    def test_sizes_measure_reads_both_levels_and_runs_every_row(self):
+        builds = os.path.join(self.tmp, "builds")
+        for level in H.SIZE_LEVELS:
+            self.build(builds, "nope", level, sections=1000 if level == "minimal" else 400)
+        code, r = self.measure("nope", builds, self.project("nope", {"com.unity.toolchain.linux-x86_64": "2.0.11"}))
+        self.assertEqual((code, r["problems"]), (0, []))
+        self.assertEqual(r["build_toolchain"], ["com.unity.toolchain.linux-x86_64"])
+        m = r["levels"]["minimal"]
+        self.assertEqual((m["binary"]["sections"], m["binary"]["code"]), (1007, 1000))
+        self.assertEqual(r["levels"]["high"]["binary"]["sections"], 407)
+        self.assertEqual(m["metadata_bytes"], 11)
+        self.assertEqual(m["cpp_bytes"], {"NOPE.Runtime": 10, "UnityEngine": 3, "class libraries": 2,
+                                          "generic code (all assemblies)": 4, "other": 1})
+        self.assertEqual(m["managed_bytes"]["NOPE.Runtime"], 5)
+        self.assertTrue(m["smoke"]["ok"])
+        self.assertEqual(m["smoke"]["rows"], len(H.size_expected_ids(FULL, "nope")))
+        self.assertEqual(r["defines"], ["NOPE_UNITASK"])
+
+    def test_sizes_measure_refuses_what_would_not_describe_the_configuration(self):
+        builds = os.path.join(self.tmp, "builds")
+        for level in H.SIZE_LEVELS:
+            self.build(builds, "base", level, managed=["NOPE.Regression.H2HHand", "UniTask", "NOPE.Runtime"])
+        code, r = self.measure("base", builds, self.project("base", {"com.unity.ugui": "2.0.0"}),
+                               smoke=lambda rows: rows[:-1] + [dict(rows[-1], checksum=-5)])
+        self.assertEqual(code, 1)
+        text = "\n".join(r["problems"])
+        self.assertIn("Packages/manifest.json is not the one sizes-setup writes", text)
+        self.assertIn("minimal: the player holds another library", text)
+        self.assertIn("A.suspended: its rows return 2 checksums", text)
+        self.assertEqual(H.size_expected_ids(FULL, "base"),
+                         [r["id"] for f in H.built_catalogue(FULL, set())["families"] for r in f["rows"]
+                          if r["library"] == "hand"])
+        self.assertFalse([i for i in H.size_expected_ids(FULL, "both") if "awaitable" in i])
+        self.assertFalse([i for i in H.size_expected_ids(FULL, "cfe") if "valuetask.cfe" in i])
+
+    def test_sizes_measure_wants_one_build_per_level_with_the_configurations_defines(self):
+        builds = os.path.join(self.tmp, "builds")
+        self.build(builds, "both", "minimal")
+        with self.assertRaisesRegex(H.GateError, "0 builds of H2HNope for il2cpp-size-high"):
+            self.measure("both", builds, self.project("both"))
+        d = self.build(builds, "nope", "high")  # nope's defines, in both's place
+        code, r = self.measure("both", builds, self.project("both"))
+        self.assertEqual(code, 1)
+        self.assertIn("high: build.txt's extra_defines is 'NOPE_UNITASK', not 'NOPE_UNITASK;NOPE_AWAITABLE'",
+                      r["problems"])
+
+    def record(self, config, sections, commit="c" * 40):
+        levels = {}
+        for level, n in zip(H.SIZE_LEVELS, sections):
+            levels[level] = {"build": {"unity_version": "6000.0.85f2", "target": "StandaloneLinux64"},
+                             "binary": {"sections": n, "code": n // 2, "file_bytes": n + 100, "format": "ELF64"},
+                             "metadata_bytes": n // 10, "cpp_bytes": {"x": 1}, "managed_bytes": {"NOPE.Runtime": 3},
+                             "smoke": {"ok": True, "rows": 10, "problems": []}}
+        return {"schema": 1, "kind": H.SIZE_KIND, "config": config, "variant": H.SIZE_CONFIGS[config]["variant"],
+                "defines": list(H.SIZE_CONFIGS[config]["defines"]), "commit": commit, "date": "2026-12-11",
+                "unity_packages": {}, "problems": [], "levels": levels,
+                "github": {"server_url": "https://github.com", "repository": "o/r", "run_id": "9", "run_attempt": "1"}}
+
+    def files(self, records):
+        return [self.write(os.path.join(self.tmp, "s", "sizes-{}.json".format(r["config"])), r) for r in records]
+
+    def test_sizes_report_gives_what_each_library_adds(self):
+        files = self.files([self.record("base", (1000, 500)), self.record("nope", (3000, 800)),
+                            self.record("cfe", (5000, 750)), self.record("both", (3500, 800))])
+        t = H.size_tables(H.read_sizes(files))
+        self.assertEqual(t["problems"], [])
+        d = {(x["config"], x["against"]): x for x in t["levels"]["minimal"]["deltas"]}
+        self.assertEqual((d[("nope", "base")]["sections"], d[("cfe", "base")]["sections"]), (2000, 4000))
+        self.assertEqual((d[("both", "base")]["sections"], d[("both", "nope")]["sections"]), (2500, 500))
+        self.assertEqual(d[("nope", "base")]["code"], 1000)
+        self.assertEqual(t["levels"]["high"]["deltas"][3]["sections"], 0)
+        md = H.size_markdown(t)
+        self.assertIn("## Managed Stripping Level Minimal", md)
+        self.assertIn("| nope over base | +2,000 B | +1,000 B | +2,000 B | +200 B |", md)
+        self.assertIn("| both | nope with NOPE_AWAITABLE: both of NOPE's backends compiled, the same call sites | "
+                      "NOPE_UNITASK, NOPE_AWAITABLE |", md)
+        self.assertIn("[run 9](https://github.com/o/r/actions/runs/9)", md)
+        out = os.path.join(self.tmp, "t.md")
+        self.assertEqual(quiet(H.sizes_report, argparse.Namespace(files=files, tables=None, markdown=out,
+                                                                  summary=None)), 0)
+
+    def test_sizes_report_refuses_files_that_are_not_one_commits_four(self):
+        records = [self.record(c, (1, 1)) for c in H.SIZE_CONFIGS]
+        with self.assertRaisesRegex(H.GateError, "no size file of both"):
+            H.read_sizes(self.files(records[:3]))
+        records[3]["commit"] = "d" * 40
+        with self.assertRaisesRegex(H.GateError, "the size files are of 2 commits"):
+            H.read_sizes(self.files(records))
+        records[3]["commit"] = "c" * 40
+        records[2]["levels"]["high"]["smoke"] = {"ok": False, "rows": 9, "problems": ["ran 9 rows, not the 10 it builds"]}
+        records[2]["problems"] = ["high: smoke run: ran 9 rows, not the 10 it builds"]
+        t = H.size_tables(H.read_sizes(self.files(records)))
+        self.assertEqual(t["problems"], ["cfe: high: smoke run: ran 9 rows, not the 10 it builds"])
+        self.assertIn("**failed**: ran 9 rows, not the 10 it builds", H.size_markdown(t))
+        self.assertEqual(quiet(H.sizes_report, argparse.Namespace(files=self.files(records), tables=None, markdown=None,
+                                                                  summary=None)), 1)
+
+    def test_the_size_units_hold_each_library_as_a_game_does(self):
+        runtime = os.path.join(H.NOPE_PACKAGE_DIR, "Runtime", "Core", "Result.cs")
+        units = {
+            "H2HNope": {"name": "NOPE.Regression.H2HNope", "files": [
+                ("/s/Common/Catalogue.cs", "Common/Catalogue.cs"), ("/s/Nope/NopeRows.cs", "Nope/NopeRows.cs"),
+                (runtime, "Runtime/Core/Result.cs")], "defines": ["NOPE_UNITASK"],
+                "metadata": [("NopeVariantSource", "working tree")], "packages": ["UniTask"],
+                "references": ["UniTask", "NOPE.Regression.Harness"], "plugins": []},
+            "H2HCfe": {"name": "NOPE.Regression.H2HCfe", "files": [("/s/Cfe/CfeRows.cs", "Cfe/CfeRows.cs")],
+                       "defines": ["NOPE_UNITASK"], "metadata": [], "packages": ["UniTask"], "references": [],
+                       "plugins": [FULL["cfe"]["package"]]}}
+        seen = []
+
+        def evaluate(project, props=(), plugins=()):
+            seen.append(list(props))
+            return copy.deepcopy(units[os.path.basename(os.path.dirname(project))])
+
+        with mock.patch.object(P, "evaluate", evaluate), mock.patch.object(H, "player_cfe_dll", return_value="c.dll"):
+            nope, plugins = H.size_unit(FULL, "nope")
+            self.assertEqual(([f[1] for f in nope["files"]], plugins), (["Common/Catalogue.cs", "Nope/NopeRows.cs"], {}))
+            self.assertEqual(nope["references"][-1], "NOPE.Runtime")
+            self.assertIn((P.MEASURED_ASSEMBLY_KEY, "NOPE.Runtime"), nope["metadata"])
+            base, _ = H.size_unit(FULL, "base")
+            self.assertEqual(base["name"], "NOPE.Regression.H2HHand")
+            self.assertEqual([f[1] for f in base["files"]], ["Common/Catalogue.cs", "Hand/HandRows.cs"])
+            cfe, plugins = H.size_unit(FULL, "cfe")
+            self.assertEqual(plugins, {FULL["cfe"]["package"]: "c.dll"})
+            self.assertTrue(all(p == ["TargetFramework=" + H.PLAYER_FRAMEWORK] for p in seen), seen)  # no H2HPlayer
+            units["H2HNope"]["files"] = units["H2HNope"]["files"][:2]
+            with self.assertRaisesRegex(H.GateError, "compiles no file of Packages/Unity-NOPE/Runtime"):
+                H.size_unit(FULL, "both")
+        manifest = H.size_manifest("both", os.path.join(H.SIZE_PROJECTS, "both"))
+        self.assertEqual(manifest["dependencies"]["com.kwanjoong.nope"], "file:../../../../../../../Packages/Unity-NOPE")
+        self.assertNotIn("com.kwanjoong.nope", H.size_manifest("cfe", self.tmp)["dependencies"])
+        self.assertEqual(H.SIZE_CONFIGS["both"]["defines"], ("NOPE_UNITASK", "NOPE_AWAITABLE"))
+        self.assertTrue(all(c["defines"] == ("NOPE_UNITASK",) for k, c in H.SIZE_CONFIGS.items() if k != "both"))
 
 
 if __name__ == "__main__":

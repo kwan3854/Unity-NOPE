@@ -2,6 +2,7 @@
 // ConfigureAwait(Result.Configuration.DefaultConfigureAwait), false by default; each Task probe runs with both settings.
 // Its ValueTask extensions (the net8.0 asset only, H2H_CFE_VALUETASK) are probed once, with the default setting.
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using CSharpFunctionalExtensions;
 #if H2H_CFE_VALUETASK
@@ -12,32 +13,41 @@ namespace NOPE.HeadToHead
 {
     public static class Probes
     {
-        public static string[] Run()
+        /// <summary>
+        /// The probes, in order: the hand-written twins, then CFE's, each CFE probe with the DefaultConfigureAwait it
+        /// runs with (its <see cref="ProbeSpec.Before"/>). Running them changes that setting: <see cref="Run"/> puts it
+        /// back, and a player quits after its probes.
+        /// </summary>
+        public static List<ProbeSpec> Specs()
         {
             const string Default = "CFE on Task, DefaultConfigureAwait = false (the default)";
             const string Context = "CFE on Task, DefaultConfigureAwait = true";
-            var lines = Affinity.HandProbes();
+            Action byDefault = () => Result.Configuration.DefaultConfigureAwait = false;
+            Action onContext = () => Result.Configuration.DefaultConfigureAwait = true;
+            var probes = Affinity.HandSpecs();
+            probes.Add(new ProbeSpec("cfe.task.run", Affinity.TaskRun, Default, OverTaskRun, byDefault));
+            probes.Add(new ProbeSpec("cfe.task.source", Affinity.TaskSource, Default, OverTaskSource, byDefault));
+            probes.Add(new ProbeSpec("cfe.task.run.context", Affinity.TaskRun, Context, OverTaskRun, onContext));
+            probes.Add(new ProbeSpec("cfe.task.source.context", Affinity.TaskSource, Context, OverTaskSource, onContext));
+#if H2H_CFE_VALUETASK
+            probes.Add(new ProbeSpec("cfe.valuetask.source", Affinity.TaskSourceAsValueTask,
+                "CFE on ValueTask, DefaultConfigureAwait = false (the default)", OverValueTaskSource, byDefault));
+#endif
+            return probes;
+        }
+
+        /// <summary>The probes on a simulated main thread (the CoreCLR host's `probe`); restores DefaultConfigureAwait.</summary>
+        public static string[] Run()
+        {
             var saved = Result.Configuration.DefaultConfigureAwait;
             try
             {
-                Result.Configuration.DefaultConfigureAwait = false;
-                lines.Add(Affinity.Probe("cfe.task.run", Affinity.TaskRun, Default, OverTaskRun));
-                lines.Add(Affinity.Probe("cfe.task.source", Affinity.TaskSource, Default, OverTaskSource));
-                Result.Configuration.DefaultConfigureAwait = true;
-                lines.Add(Affinity.Probe("cfe.task.run.context", Affinity.TaskRun, Context, OverTaskRun));
-                lines.Add(Affinity.Probe("cfe.task.source.context", Affinity.TaskSource, Context, OverTaskSource));
-#if H2H_CFE_VALUETASK
-                Result.Configuration.DefaultConfigureAwait = false;
-                lines.Add(Affinity.Probe("cfe.valuetask.source", Affinity.TaskSourceAsValueTask,
-                    "CFE on ValueTask, DefaultConfigureAwait = false (the default)", OverValueTaskSource));
-#endif
+                return Specs().ConvertAll(Affinity.Probe).ToArray();
             }
             finally
             {
                 Result.Configuration.DefaultConfigureAwait = saved;
             }
-
-            return lines.ToArray();
         }
 
         private static Task OverTaskRun(Action<int> record)

@@ -6,10 +6,17 @@
 //         -executeMethod NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
 //         -regressionConfig mono|il2cpp-release|il2cpp-master|il2cpp-smaller|unity7-coreclr
 //         [-regressionVariants Baseline,Candidate] [-regressionOut <dir>] [-regressionTarget linux64|macos|windows64]
+//         [-regressionDefines A,B]
 //
 // Each variant is an assembly with a define constraint (NOPE_REGRESSION_VARIANT_<NAME>) that only its own build sets
 // (BuildPlayerOptions.extraScriptingDefines), so both variants live in one project and no player holds two.
 // The player is written to <out>/<Variant>/; next to it, build.txt records what was built.
+//
+// The head-to-head suite's code-size builds (#86 phase 2b, tools/headtohead.py sizes-setup) use two more configurations,
+// il2cpp-size-minimal and il2cpp-size-high: IL2CPP Release at the managed stripping level of their name, and
+// -regressionDefines, symbols every assembly of the build is compiled with (a game's Scripting Define Symbols:
+// NOPE_UNITASK, NOPE_AWAITABLE for the package's backends; separated by commas or semicolons), recorded as build.txt's
+// extra_defines. The regression suite uses neither: its builds are as before.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -38,6 +45,7 @@ namespace NOPE.Regression.Player.Editor
             public string Backend;
             public Il2CppCompilerConfiguration? Compiler;
             public Il2CppCodeGeneration? CodeGeneration;
+            public ManagedStrippingLevel? Stripping; // null: Unity's default of the backend (below)
         }
 
         private static readonly Config[] Configs =
@@ -48,6 +56,8 @@ namespace NOPE.Regression.Player.Editor
             new Config { Name = "il2cpp-smaller", Backend = "IL2CPP", Compiler = Il2CppCompilerConfiguration.Release, CodeGeneration = Il2CppCodeGeneration.OptimizeSize },
             // Unity 7: the value is looked up by name, so that this file compiles in Unity 6, whose enum lacks it.
             new Config { Name = "unity7-coreclr", Backend = "CoreCLR" },
+            new Config { Name = "il2cpp-size-minimal", Backend = "IL2CPP", Compiler = Il2CppCompilerConfiguration.Release, CodeGeneration = Il2CppCodeGeneration.OptimizeSpeed, Stripping = ManagedStrippingLevel.Minimal },
+            new Config { Name = "il2cpp-size-high", Backend = "IL2CPP", Compiler = Il2CppCompilerConfiguration.Release, CodeGeneration = Il2CppCodeGeneration.OptimizeSpeed, Stripping = ManagedStrippingLevel.High },
         };
 
         public static void Build()
@@ -90,8 +100,15 @@ namespace NOPE.Regression.Player.Editor
             }
 
             // Unity's defaults, stated: Mono players are not stripped, IL2CPP players use Minimal (user code is kept).
-            var stripping = backend == ScriptingImplementation.IL2CPP ? ManagedStrippingLevel.Minimal : ManagedStrippingLevel.Disabled;
+            var stripping = config.Stripping
+                            ?? (backend == ScriptingImplementation.IL2CPP ? ManagedStrippingLevel.Minimal : ManagedStrippingLevel.Disabled);
             PlayerSettings.SetManagedStrippingLevel(named, stripping);
+            if (config.Stripping.HasValue)
+            {
+                Require(PlayerSettings.GetManagedStrippingLevel(named) == stripping, "managed stripping level " + stripping);
+            }
+
+            var extraDefines = (Arg("-regressionDefines") ?? "").Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
             PlayerSettings.productName = ProductName;
             PlayerSettings.companyName = "NOPE";
             // Recorded, not reset: the generated project sets none, and a player whose code a setting de-optimizes must
@@ -119,6 +136,7 @@ namespace NOPE.Regression.Player.Editor
                 Fact("additional_compiler_arguments", compilerArguments);
                 Fact("scripting_defines", defines);
                 Fact("variant_defines", string.Join(";", VariantDefines(variant)));
+                if (extraDefines.Length > 0) Fact("extra_defines", string.Join(";", extraDefines));
                 Fact("target", target.ToString());
                 Directory.CreateDirectory(Path.GetDirectoryName(FactsPath));
                 File.WriteAllText(FactsPath, facts.ToString());
@@ -131,7 +149,7 @@ namespace NOPE.Regression.Player.Editor
                     locationPathName = Path.Combine(dir, Executable(target)),
                     target = target,
                     options = BuildOptions.None, // a release (non-development) player
-                    extraScriptingDefines = new[] { VariantDefinePrefix + variant.ToUpperInvariant() },
+                    extraScriptingDefines = ExtraDefines(variant, extraDefines),
                 });
                 var seconds = (DateTime.UtcNow - started).TotalSeconds;
                 Fact("result", report.summary.result.ToString());
@@ -146,6 +164,14 @@ namespace NOPE.Regression.Player.Editor
                     throw new InvalidOperationException("the " + variant + " player of " + config.Name + " did not build: " + report.summary.result);
                 }
             }
+        }
+
+        /// <summary>The build's extra scripting defines: the variant's constraint, then -regressionDefines.</summary>
+        private static string[] ExtraDefines(string variant, string[] extraDefines)
+        {
+            var defines = new List<string> { VariantDefinePrefix + variant.ToUpperInvariant() };
+            defines.AddRange(extraDefines);
+            return defines.ToArray();
         }
 
         /// <summary>The symbols the variant's assembly is compiled with: the -define: lines of the csc.rsp that

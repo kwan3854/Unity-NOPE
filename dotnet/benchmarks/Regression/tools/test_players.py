@@ -1885,6 +1885,66 @@ class PlayerSourceTests(unittest.TestCase):
         self.assertIn('<AssemblyMetadata Include="{}" Value="CSharpFunctionalExtensions" />'.format(
             P.MEASURED_ASSEMBLY_KEY), variant)
 
+    def test_the_regression_suites_builds_are_as_before_the_code_size_configurations(self):
+        """#86 phase 2b: the head-to-head suite's code-size builds add two configurations and -regressionDefines to
+        RegressionPlayerBuild.cs. The regression suite's configurations set no stripping level and pass no defines, so
+        their builds, build.txt included, are what they were."""
+        src = read(os.path.join(P.PLAYER_SRC, "Editor", "RegressionPlayerBuild.cs"))
+        configs = dict(re.findall(r'new Config \{ Name = "([^"]+)"([^}]*)\}', src))
+        self.assertEqual(sorted(c for c in configs if c in P.CONFIGS), sorted(P.CONFIGS))
+        for name in P.CONFIGS:
+            self.assertNotIn("Stripping", configs[name], name)
+        self.assertEqual(sorted(c for c in configs if c not in P.CONFIGS), ["il2cpp-size-high", "il2cpp-size-minimal"])
+        for level in ("Minimal", "High"):
+            self.assertIn("Stripping = ManagedStrippingLevel.{}".format(level), configs["il2cpp-size-" + level.lower()])
+        # Without a level of its own, a configuration gets the stripping level it always had, and no read-back.
+        self.assertIn("var stripping = config.Stripping\n                            ?? (backend == "
+                      "ScriptingImplementation.IL2CPP ? ManagedStrippingLevel.Minimal : ManagedStrippingLevel.Disabled);",
+                      src)
+        self.assertIn("if (config.Stripping.HasValue)\n            {\n                Require(PlayerSettings."
+                      "GetManagedStrippingLevel(named) == stripping", src)
+        # Without -regressionDefines: no extra_defines fact, and the variant's constraint as the only extra define.
+        self.assertIn('var extraDefines = (Arg("-regressionDefines") ?? "").Split(', src)
+        self.assertIn('if (extraDefines.Length > 0) Fact("extra_defines", string.Join(";", extraDefines));', src)
+        extra = src[src.index("private static string[] ExtraDefines("):]
+        extra = extra[:extra.index("\n        }\n")]
+        self.assertIn("var defines = new List<string> { VariantDefinePrefix + variant.ToUpperInvariant() };", extra)
+        self.assertIn("defines.AddRange(extraDefines);", extra)
+        for path in (os.path.join(R.SUITE, "tools", "players.py"),
+                     os.path.join(rg_repo(), ".github", "workflows", "benchmark-players.yml")):
+            self.assertNotIn("-regressionDefines", read(path), path)
+            self.assertNotIn("il2cpp-size-", read(path), path)
+
+    def test_heap_bytes_with_the_collector_off_are_measured_in_the_frame_sliced_verify_only(self):
+        """#86 phase 2b: FrameSliced.Verify ends with GcOff, which sets GarbageCollector.GCMode to Manual and restores
+        it. Only a frame-sliced verify runs it (test_the_frames_option_and_the_measured_assembly_key_are_the_players),
+        and the nightly runs the tight loop."""
+        src = read(os.path.join(P.PLAYER_SRC, "Runtime", "FrameSliced.cs"))
+        verify = src[src.index("internal static IEnumerator Verify("):src.index("private static IEnumerator GcOff(")]
+        self.assertEqual(src.count("GcOff(c, "), 2)
+        self.assertEqual(verify.count("GcOff(c, "), 2)
+        gc_off = src[src.index("private static IEnumerator GcOff("):src.index("private static IEnumerator Spin(")]
+        assignment = r"GarbageCollector\.GCMode = (GarbageCollector\.Mode\.\w+|mode);"
+        self.assertEqual(len(re.findall(assignment, src)), 2)
+        self.assertEqual(len(re.findall(assignment, gc_off)), 2)
+        set_manual = gc_off.index("GarbageCollector.GCMode = GarbageCollector.Mode.Manual;")
+        self.assertLess(set_manual, gc_off.index("try"))
+        # The mode the process had is restored in the finally block, whatever the measurement threw.
+        finally_block = re.search(r"\n( +)finally\n\1\{\n(.*?)\n\1\}\n", gc_off, re.S)
+        self.assertIsNotNone(finally_block)
+        self.assertIn("GarbageCollector.GCMode = mode;", finally_block.group(2))
+        main = read(os.path.join(P.PLAYER_SRC, "Runtime", "PlayerMain.cs"))
+        self.assertNotIn("GcOff", main)
+        self.assertNotIn("GarbageCollector", main)
+        # players.py runs frame-sliced only with run --frames (FrameSlicedRunTests), which the nightly never passes.
+        workflow = read(os.path.join(rg_repo(), ".github", "workflows", "benchmark-players.yml"))
+        self.assertNotIn("--frames", workflow)
+        self.assertNotIn("-regressionFrames", workflow)
+
+
+def rg_repo():
+    return os.path.abspath(os.path.join(R.SUITE, "..", "..", ".."))
+
 
 if __name__ == "__main__":
     unittest.main()

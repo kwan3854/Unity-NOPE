@@ -2,10 +2,14 @@ extern alias cfe;
 extern alias nope;
 
 using System;
+using System.Collections;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using NOPE.Regression.Harness;
@@ -65,6 +69,61 @@ namespace NOPE.HeadToHead.Tests
                 Is.EqualTo(c.Where(r => r[0].StartsWith("hand.", StringComparison.Ordinal)).Select(r => r[0] + " " + r[1])));
             Assert.That(n.Select(r => r[0]), Has.Some.StartsWith("nope."));
             Assert.That(c.Select(r => r[0]), Has.Some.StartsWith("cfe."));
+        }
+
+        [Test]
+        public void The_probes_on_a_thread_that_runs_frames_read_as_on_the_simulated_main_thread()
+        {
+            // Affinity.OnMainThread is what a player runs on its real main thread (#86 phase 2b): it yields a frame while a
+            // trial waits instead of pumping a queue. Driven here by a thread that runs the posted continuations between
+            // frames, it must give the CoreCLR host's lines, CFE's DefaultConfigureAwait settings included.
+            Assert.That(Frames(lines => nope::NOPE.HeadToHead.Affinity.OnMainThread(nope::NOPE.HeadToHead.Probes.Specs(), lines)),
+                Is.EqualTo(nope::NOPE.HeadToHead.Probes.Run()));
+            Assert.That(Frames(lines => cfe::NOPE.HeadToHead.Affinity.OnMainThread(cfe::NOPE.HeadToHead.Probes.Specs(), lines)),
+                Is.EqualTo(cfe::NOPE.HeadToHead.Probes.Run()));
+        }
+
+        /// <summary>Runs <paramref name="start"/>'s enumerator on a thread of its own, one step per frame; between frames
+        /// the thread runs what was posted to its SynchronizationContext, as a player loop runs Unity's.</summary>
+        private static string[] Frames(Func<List<string>, IEnumerator> start)
+        {
+            var lines = new List<string>();
+            Exception failure = null;
+            var thread = new Thread(() =>
+            {
+                var context = new FrameContext();
+                SynchronizationContext.SetSynchronizationContext(context);
+                try
+                {
+                    var frames = start(lines);
+                    while (frames.MoveNext()) context.RunPosted();
+                }
+                catch (Exception e)
+                {
+                    failure = e;
+                }
+            });
+            thread.Start();
+            Assert.That(thread.Join(TimeSpan.FromMinutes(5)), Is.True, "the probes did not end");
+            if (failure != null) throw new InvalidOperationException("the probes failed", failure);
+            return lines.ToArray();
+        }
+
+        private sealed class FrameContext : SynchronizationContext
+        {
+            private readonly ConcurrentQueue<KeyValuePair<SendOrPostCallback, object>> _posted =
+                new ConcurrentQueue<KeyValuePair<SendOrPostCallback, object>>();
+
+            public override void Post(SendOrPostCallback d, object state)
+            {
+                _posted.Enqueue(new KeyValuePair<SendOrPostCallback, object>(d, state));
+            }
+
+            public void RunPosted()
+            {
+                Thread.Sleep(1); // a frame takes time
+                while (_posted.TryDequeue(out var work)) work.Key(work.Value);
+            }
         }
 
         [Test]

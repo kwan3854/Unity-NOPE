@@ -47,6 +47,7 @@ twins", with the raw ratio and the twins. A ratio of the page is published only 
 on the same side of 1 and within 10%. Standard library only; reuses regression.py's helpers unchanged.
 """
 import argparse
+import collections
 import csv
 import glob
 import hashlib
@@ -55,7 +56,9 @@ import json
 import os
 import re
 import shlex
+import shutil
 import statistics
+import struct
 import subprocess
 import sys
 import time
@@ -1695,8 +1698,8 @@ def page_text(runs, cfg, not_measured, records=None):
               "Where the code after an awaited step resumes, when the step completes on a thread-pool thread and the "
               "caller ran on a single-threaded main-thread context (as in Unity). {} trials each; measured once, on "
               "CoreCLR {}. The hand-written rows show what the task type does by itself; where a library's row differs "
-              "from the hand-written row of its task type, the library made the difference. On a Unity player's own "
-              "main thread: phase 2b, not yet measured.".format(
+              "from the hand-written row of its task type, the library made the difference. The Unity players run the "
+              "same probes on their own main thread (phase 2b, by dispatch); they are not published here yet.".format(
                   " or ".join(str(n) for n in sorted({p["trials"] for p in runs[sorted(runs)[0]][0]["probes"]})),
                   sorted(runs)[0]), ""]
     lines += probe_table(runs) + [""]
@@ -1851,14 +1854,25 @@ PLAYER_CFE_ASSET = "netstandard2.0"
 PLAYER_FRAMES = 4096
 PLAYER_PROJECT = os.path.join(SUITE, "obj", "Unity")
 PLAYER_KIND = "head-to-head player"
+# This suite's own player mode (Player/HeadToHeadPlayer.cs, #86 phase 2b): the thread-affinity probes on the player's real
+# main thread. players-setup copies the folder into the players' project beside the regression suite's player.
+PLAYER_H2H_SRC = os.path.join(SUITE, "Player")
+PLAYER_H2H_FOLDER = "HeadToHeadPlayer"
+PROBE_STATES = ("pending", "done", "failed", "refused")
+# Heap bytes per operation with automatic collection off (Regression/Player/Runtime/FrameSliced.cs, GcOff): published in
+# a run's tables only when every calibration allocation of both processes read within this many bytes per operation of
+# its known size.
+GC_OFF_TOLERANCE = 1.0
 # What the players do not measure yet (#86 phase 2b, and beyond it), as the page says so: it never implies they were
 # measured.
 PHASE_2B = ("Phase 2b: the players also run rows on Unity's Awaitable with a hand-written Awaitable twin (players only: "
-            "the API does not compile on CoreCLR), and a dispatch with frames_compare runs each build at 1,024 and at "
-            "4,096 operations per frame (players-frames). Not yet measured: the code size of each library per IL2CPP "
-            "stripping level, and thread affinity on a player's main thread. Nor do the players measure yet: bytes per "
-            "operation (their allocation is heap growth), desktop arm64 or any system but Linux x64, IL2CPP's Master "
-            "configuration or smaller builds, and CFE's ValueTask rows (its netstandard2.0 asset has none).")
+            "the API does not compile on CoreCLR); a dispatch with frames_compare runs each build at 1,024 and at 4,096 "
+            "operations per frame (players-frames); the players measure heap bytes per operation with automatic "
+            "collection off, behind a calibration check, and thread affinity on their own main thread; and a dispatch "
+            "with sizes measures the code size of each library per IL2CPP stripping level (Minimal, High). None of these "
+            "is published here yet. Nor do the players measure yet: desktop arm64 or any system but Linux x64, IL2CPP's "
+            "Master configuration or code generation for size, and CFE's ValueTask rows (its netstandard2.0 asset has "
+            "none).")
 # Every player ratio comes from one run: players-report applies the rules of a run (spread, orders, twins), not
 # reproduction, the pairing of CPU models or the run list, so none is published (README, "Players").
 PLAYER_ONE_RUN = "One run; not reproduced: no ratio here is published."
@@ -1940,7 +1954,8 @@ def players_setup(args):
     if packages != sorted(PLAYER_PACKAGES):
         raise GateError("the variants reference the Unity packages {}, but headtohead.py PLAYER_PACKAGES lists {}: the "
                         "post-build check reads those".format(", ".join(packages), ", ".join(PLAYER_PACKAGES)))
-    P.generate(args.project, args.unity_version, harness, variants, plugins={package: dll})
+    P.generate(args.project, args.unity_version, harness, variants, plugins={package: dll},
+               extras=[(PLAYER_H2H_SRC, PLAYER_H2H_FOLDER)])
     for name, unit in variants:
         print("{}: {} files, defines {}, {}".format(unit["name"], len(unit["files"]), ",".join(unit["defines"]) or "none",
                                                     dict(unit["metadata"]).get("NopeVariantSource", "")))
@@ -2088,6 +2103,7 @@ def players_run(args):
         "managed": manifest["managed"],
         "builds": facts,
         "refused": None,
+        "probe": "pending",
         "durations_s": {},
         "github": {k: os.environ.get(v) for k, v in (("server_url", "GITHUB_SERVER_URL"), ("repository", "GITHUB_REPOSITORY"),
                                                        ("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"),
@@ -2120,6 +2136,13 @@ def players_run(args):
         env["modes"][mode] = "done"
         save()
 
+    def probe(role):
+        name = "probe-{}.json".format(role)
+        out_file = os.path.join(out, name)
+        cmd = launcher + [exes[role], "-batchmode", "-nographics", "-logFile", os.path.join(logs, name[:-5] + ".log"),
+                          "-headToHeadMode", "probe", "-headToHeadRole", role, "-headToHeadOut", out_file]
+        return P.player_process(cmd, log, out_file)
+
     quick = ["-regressionQuick"] if args.quick else []
     save()
     phase("verify", lambda: sum(launch(role, "verify-{}.json".format(role), ["-regressionMode", "verify"])
@@ -2129,7 +2152,21 @@ def players_run(args):
                ["-regressionMode", "mixed", "-regressionOrder", order, "-regressionVariantOrder", vorder,
                 "-regressionPass", str(p)] + quick)
         for p, order, vorder, role in mixed_plan(args.passes)))
+    # The thread-affinity probes on the players' main thread (#86 phase 2b), last: a probe that fails leaves the
+    # timings of verify and mixed mode whole, and the report says the probe failed.
+    try:
+        env["durations_s"]["probe"] = round(sum(probe(role) for role in ROLES), 1)
+        env["probe"] = "done"
+    except P.Refused as e:
+        env["probe"] = "refused"
+        env["probe_error"] = str(e)
+    except GateError as e:
+        env["probe"] = "failed"
+        env["probe_error"] = str(e)
+    save()
     print("durations (s): " + ", ".join("{} {:.0f}".format(k, v) for k, v in env["durations_s"].items()))
+    if env["probe"] != "done":
+        raise GateError("the probe of the {} players {}: {}".format(args.config, env["probe"], env["probe_error"]))
     return 0
 
 
@@ -2167,6 +2204,9 @@ def read_player_run(run_dir, cfg):
     for key, test, what in checks:
         if key not in env or not test(env[key]):
             raise GateError("{}: '{}' must be {}, not {!r}".format(path, key, what, env.get(key)))
+    # Runs from before #86 phase 2b's probes have no "probe".
+    if "probe" in env and env["probe"] not in PROBE_STATES:
+        raise GateError("{}: 'probe' must be one of {}, not {!r}".format(path, ", ".join(PROBE_STATES), env["probe"]))
     for role in ROLES:
         b = env["builds"][role]
         if b.get("variant") != cfg["variants"][role] or b.get("regression_assemblies") != [cfg["variants"][role]]:
@@ -2249,6 +2289,86 @@ def player_runtime_problems(env, verify, mixed):
     return sorted(set(out))
 
 
+def player_probes(run_dir, env):
+    """The thread-affinity probes of a player run, on the players' main thread (#86 phase 2b): {state, rows (each with
+    its role), context: {role: the main thread's SynchronizationContext}, problems}. A run from before the probes has
+    none (state "not run"); a probe that failed or was refused says so, with players-run's error."""
+    state = env.get("probe")
+    if state is None:
+        return {"state": "not run", "rows": [], "context": {}, "problems": []}
+    if state != "done":
+        return {"state": state, "error": env.get("probe_error"), "rows": [], "context": {}, "problems": []}
+    config = P.CONFIGS[env["config"]]
+    rows, context, problems = [], {}, []
+    for role in ROLES:
+        name = "probe-{}.json".format(role)
+        data = read_probe(run_dir, role)
+        P.check_runtime(data.get("runtime"), name)
+        rt = data["runtime"]
+        if data.get("role") != role or data.get("variant") != env["builds"][role]["variant"]:
+            problems.append("{}: ran {} as {}, but the run's {} player is {}".format(
+                name, data.get("variant"), data.get("role"), role, env["builds"][role]["variant"]))
+        for key, value in (("player_config", env["config"]), ("scripting_backend", config["backend"])):
+            if rt.get(key) != value:
+                problems.append("{}: {} is {!r}, but the {} configuration is {!r}".format(name, key, rt.get(key),
+                                                                                      env["config"], value))
+        if rt.get("development_build") is not False:
+            problems.append("{}: a development player; the measured configuration is a release player".format(name))
+        if not is_text(data.get("main_thread_context")):
+            problems.append("{}: no main_thread_context: the probe did not say on which thread it ran".format(name))
+        context[role] = data.get("main_thread_context")
+        rows += [dict(p, role=role) for p in data["rows"]]
+    return {"state": "done", "rows": rows, "context": context, "problems": problems}
+
+
+GC_OFF_ROW = (("gc_off_drain_ops", lambda v: is_int(v) and v >= 0, "a count"),
+              ("gc_off_drain_heap_growth_bytes", is_int, "a number of bytes"),
+              ("gc_off_ops", lambda v: is_int(v) and v >= 0, "a count"),
+              ("gc_off_heap_growth_bytes", is_int, "a number of bytes"),
+              ("gc_off_collections", lambda v: is_int(v) and v >= 0, "a count"),
+              ("gc_off_mode", lambda v: isinstance(v, bool), "true or false"))
+
+
+def gc_off_bpo(r):
+    """Heap bytes per operation of one GcOff measurement, or None when it is not valid: the mode did not apply, a
+    collection ran, or no operation was measured."""
+    if not r["gc_off_mode"] or r["gc_off_collections"] or not r["gc_off_ops"]:
+        return None
+    return round(r["gc_off_heap_growth_bytes"] / r["gc_off_ops"], 2)
+
+
+def player_gc_off(verify):
+    """Heap bytes per operation with automatic collection off (#86 phase 2b; Regression/Player/Runtime/FrameSliced.cs,
+    GcOff), per role: {calibration: [{id, name, expected, b_op, ops}], calibrated, rows: {id: {b_op, ops, ...}}}.
+    calibrated: every calibration allocation read within GC_OFF_TOLERANCE B/op of its known size. None for a run from
+    before the measurement."""
+    if not all("gc_off_rows" in verify[role] for role in ROLES):
+        return None
+    out = {}
+    for role in ROLES:
+        name = "verify-{}.json".format(role)
+        v = verify[role]
+        rows = {}
+        for k, r in enumerate(v.get("gc_off_rows") or []):
+            R.check_row(r, (("id", is_text, "a row id"),) + GC_OFF_ROW, R.where_row(name, k, r))
+            rows[r["id"]] = {"b_op": gc_off_bpo(r), "ops": r["gc_off_ops"], "collections": r["gc_off_collections"],
+                             "mode": r["gc_off_mode"]}
+        missing = [r["id"] for r in v["rows"] if r["id"] not in rows]
+        if missing:
+            raise GateError("{}: no GC-off measurement for {}".format(name, ", ".join(missing)))
+        cal = []
+        for k, c in enumerate(v.get("gc_off_calibration") or []):
+            R.check_row(c, (("id", is_text, "an id"), ("name", is_text, "text"),
+                            ("expected_bytes_per_op", lambda x: is_int(x) and x >= 0, "a number of bytes")) + GC_OFF_ROW,
+                        R.where_row(name, k, c))
+            cal.append({"id": c["id"], "name": c["name"], "expected": c["expected_bytes_per_op"], "b_op": gc_off_bpo(c),
+                        "ops": c["gc_off_ops"]})
+        calibrated = bool(cal) and all(c["b_op"] is not None and abs(c["b_op"] - c["expected"]) < GC_OFF_TOLERANCE
+                                       for c in cal)
+        out[role] = {"calibration": cal, "calibrated": calibrated, "rows": rows}
+    return out
+
+
 def analyse_player(run_dir, cfg):
     env = read_player_run(run_dir, cfg)
     defined = {d for b in env["builds"].values() for d in (b.get("variant_defines") or "").split(";") if d}
@@ -2262,8 +2382,11 @@ def analyse_player(run_dir, cfg):
             raise GateError("verify-{}.json: ran {}, but catalogue.json's {} variant is {}".format(
                 role, verify[role]["variant"], role, cfg["variants"][role]))
     mixed = read_mixed(run_dir, env, verify)
+    probes = player_probes(run_dir, env)
+    gc_off = player_gc_off(verify)
     problems = (player_pin_problems(cfg, env) + catalogue_problems(pcfg, verify)
-                + player_runtime_problems(env, verify, mixed) + checksum_problems(pcfg, verify, mixed))
+                + player_runtime_problems(env, verify, mixed) + checksum_problems(pcfg, verify, mixed)
+                + probes["problems"])
     if env["quick"]:
         problems.append("the run used --quick settings, which are for trying the pipeline, not for numbers")
     head = {"schema": 1, "suite": "head-to-head", "runtime": "player", "config": env["config"]}
@@ -2276,6 +2399,8 @@ def analyse_player(run_dir, cfg):
         for r in f["rows"]:
             row = {k: r[k] for k in ("id", "library", "backend", "lambdas", "label", "variants")}
             row["alloc"] = {role: P.allocation(verify_rows[role][r["id"]]) for role in r["variants"]}
+            if gc_off:
+                row["gc_off"] = {role: gc_off[role]["rows"][r["id"]] for role in r["variants"]}
             row["mixed"] = {role: mixed_stats(mixed, role, r["id"]) for role in r["variants"]}
             for role in r["variants"]:
                 stats[(role, r["id"])] = row["mixed"][role]
@@ -2324,7 +2449,11 @@ def analyse_player(run_dir, cfg):
         "mixed_settings": {k: mixed[0].get(k) for k in ("warmup_ms", "pause_ms", "rounds", "round_ms")},
         "github": env.get("github") or {},
         "durations_s": env.get("durations_s"),
-    }, families=families, calibration={role: mixed_stats(mixed, role, CALIBRATION) for role in ROLES})
+    }, families=families, calibration={role: mixed_stats(mixed, role, CALIBRATION) for role in ROLES},
+        # #86 phase 2b; a run from before it has neither key.
+        **({"probes": {k: v for k, v in probes.items() if k != "problems"}} if probes["state"] != "not run" else {}),
+        **({"gc_off": {role: {k: gc_off[role][k] for k in ("calibration", "calibrated")} for role in ROLES}}
+           if gc_off else {}))
 
 
 def player_markdown(tables, heading="##"):
@@ -2353,6 +2482,9 @@ def player_markdown(tables, heading="##"):
         lines += ["", "Not built by these players: {} (they were built without H2H_AWAITABLE, before players-setup set "
                   "it: #86 phase 2b).".format(", ".join(e["not_built"]))]
     lines += ["", PHASE_2B]
+    if "probes" not in tables and "gc_off" not in tables:
+        lines += ["", "This run predates the players' probes and their heap B/op with automatic collection off (#86 "
+                  "phase 2b): it has neither."]
     lines += ["", "{}# NOPE's time over CFE's".format(heading), "",
               "| Family | NOPE row | CFE row | Shared-process mixed |", "|---|---|---|---|"]
     labels = {r["id"]: r["label"] for f in tables["families"] for r in f["rows"]}
@@ -2378,24 +2510,87 @@ def player_markdown(tables, heading="##"):
                              fmt_x(x["kt"] / x["t"]), fmt_ns(x["nt"] - x["u"]), fmt_ns(x["kt"] - x["t"])))
         lines.append("")
     lines += [HEAP_GROWTH, ""]
+    gc = tables.get("gc_off")
+    if gc:
+        lines += gc_off_lines(gc) + [""]
     for f in tables["families"]:
         lines += ["{}# {}: {}".format(heading, f["id"], f["title"]), "", f["flow"][0].upper() + f["flow"][1:] + "."]
         if f.get("note"):
             lines += ["", f["note"]]
         if f.get("withheld"):
             lines += ["", f["withheld"]]
-        lines += ["", "| Row | Process | Heap growth | Mixed ns/op | × hand |", "|---|---|---|---|---|"]
+        if gc:
+            lines += ["", "| Row | Process | Heap growth | Heap B/op, GC off | Mixed ns/op | × hand |",
+                      "|---|---|---|---|---|---|"]
+        else:
+            lines += ["", "| Row | Process | Heap growth | Mixed ns/op | × hand |", "|---|---|---|---|---|"]
         for r in f["rows"]:
             for role in r["variants"]:
-                lines.append("| {} | {} | {} | {} | {} |".format(
-                    r["label"], role, P.alloc_text(r["alloc"][role]), fmt_stats(r["mixed"][role]),
-                    fmt_ratio(r["vs_hand"]["mixed"]) if r.get("vs_hand") else "the floor"))
+                cells = [r["label"], role, P.alloc_text(r["alloc"][role])]
+                if gc:
+                    cells.append(gc_off_text(r["gc_off"][role], gc[role]["calibrated"]))
+                cells += [fmt_stats(r["mixed"][role]), fmt_ratio(r["vs_hand"]["mixed"]) if r.get("vs_hand") else "the floor"]
+                lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
     cal = tables["calibration"]
     lines += ["Calibration (the harness's xorshift loop, no library code, in every mixed process): {} ns per step in "
               "the nope processes, {} ns in the cfe processes.".format(
                   fmt_ns(cal["nope"]["median_ns"]), fmt_ns(cal["cfe"]["median_ns"])), ""]
+    if "probes" in tables:
+        lines += player_probe_lines(tables["probes"], heading) + [""]
     return "\n".join(lines)
+
+
+def gc_off_text(m, calibrated):
+    """A row's heap B/op with automatic collection off, or why there is none."""
+    if not calibrated:
+        return "withheld (calibration)"
+    if not m["mode"]:
+        return "not measured (the GC mode did not apply)"
+    if m["collections"]:
+        return "not valid ({} collection(s) ran)".format(m["collections"])
+    if m["b_op"] is None:
+        return "not measured"
+    return "{} B".format(int(round(m["b_op"])))
+
+
+def gc_off_lines(gc):
+    """How the GC-off column is measured, and each process's calibration."""
+    lines = ["Heap B/op, GC off (#86 phase 2b): heap growth per operation with automatic collection off "
+             "(`GarbageCollector.GCMode = Manual`), frame-sliced, in each verify process after its other measurements: "
+             "a full collection, a drain phase that refills the slots the collection freed, then the measured phase "
+             "(Regression/Player/Runtime/FrameSliced.cs, GcOff). The used heap grows by whole 4 KB blocks, so a reading "
+             "is good to about 1 B/op. These are the collector's bytes (Mono's and IL2CPP's 16-byte object headers, "
+             "16-byte granules), not comparable with CoreCLR's B/op. A process's column is published only when all of "
+             "its calibration allocations, of known size, read within {:g} B/op of it:".format(GC_OFF_TOLERANCE), ""]
+    for role in ROLES:
+        cells = []
+        for c in gc[role]["calibration"]:
+            got = "not valid" if c["b_op"] is None else "{:g}".format(c["b_op"])
+            cells.append("{} {} B/op (known: {})".format(c["id"], got, c["expected"]))
+        lines.append("- {}: {}; {}.".format(role, "; ".join(cells) or "no calibration",
+                                            "calibrated" if gc[role]["calibrated"] else "**not calibrated: withheld**"))
+    return lines
+
+
+def player_probe_lines(probes, heading="##"):
+    """The thread-affinity probes on the players' main thread (#86 phase 2b)."""
+    lines = ["{}# Thread affinity on the player's main thread".format(heading), ""]
+    if probes["state"] != "done":
+        return lines + ["The probes {}: {}".format(probes["state"], (probes.get("error") or "no reason given")
+                                                    .splitlines()[0])]
+    trials = sorted({p["trials"] for p in probes["rows"]})
+    contexts = sorted(set(probes["context"].values()))
+    lines += ["Where the code after an awaited step resumes, when the step completes on a thread-pool thread and the "
+              "caller started on the player's main thread (its SynchronizationContext: {}). Frames run while a trial "
+              "waits, as in a game; nothing blocks the main thread (Scenarios/Common/Affinity.cs, OnMainThread). {} "
+              "trials each, one run. The CoreCLR page's probes simulate this thread.".format(
+                  ", ".join("`{}`".format(c) for c in contexts), " or ".join(str(t) for t in trials)), "",
+              "| Probe | Continuation resumes after | Code | Off the main thread | Process |", "|---|---|---|---|---|"]
+    for p in probes["rows"]:
+        lines.append("| {} | {} | {} | {} of {} | {} |".format(p["id"], p["source"], p["code"], p["off_main"],
+                                                               p["trials"], p["role"]))
+    return lines
 
 
 def players_report(args):
@@ -2551,6 +2746,527 @@ def players_frames(args):
 
 # ---------------------------------------------------------------------------------------------------- main
 
+# ---------------------------------------------------------------------------------------------------- sizes
+
+# The code size of each library (#86 phase 2b; README, "Code size"): IL2CPP Release players of four configurations, each
+# at Managed Stripping Level Minimal (IL2CPP's default) and High, measured by the sections of GameAssembly, which are
+# exact to the byte (the file grows in pages). The configurations and their names are those of round 1
+# (docs/design/experiments/positioning/unity/build.sh and sizes.sh): base, nope and cfe compile NOPE with the UniTask
+# backend only (NOPE_UNITASK), as round 1's size comparison does; both is nope with NOPE_AWAITABLE, the package's second
+# backend, and the same call sites (round 1's "both" also held CFE and its prototypes: its speed build, never sized).
+# Every configuration holds the harness, the players' entry points, UniTask and Common's hand-written twins; link.xml
+# keeps the variant assembly whole (its rows are the call sites) and never names NOPE.Runtime or CFE, so the linker
+# treats them as a game's.
+SIZE_CONFIGS = {
+    "base": {"variant": "H2HHand", "nope": False, "cfe": False, "defines": ("NOPE_UNITASK",),
+             "what": "the hand-written twins, the harness and UniTask; no library"},
+    "nope": {"variant": "H2HNope", "nope": True, "cfe": False, "defines": ("NOPE_UNITASK",),
+             "what": "base and NOPE's rows, with NOPE as a game installs it (its package, assembly NOPE.Runtime), "
+                     "UniTask backend only"},
+    "cfe": {"variant": "H2HCfe", "nope": False, "cfe": True, "defines": ("NOPE_UNITASK",),
+            "what": "base and CFE's rows, with CFE's netstandard2.0 DLL as a plugin"},
+    "both": {"variant": "H2HNope", "nope": True, "cfe": False, "defines": ("NOPE_UNITASK", "NOPE_AWAITABLE"),
+             "what": "nope with NOPE_AWAITABLE: both of NOPE's backends compiled, the same call sites"},
+}
+SIZE_LEVELS = ("minimal", "high")
+SIZE_DELTAS = (("nope", "base"), ("cfe", "base"), ("both", "base"), ("both", "nope"))
+SIZE_PROJECTS = os.path.join(SUITE, "obj", "Sizes")
+SIZE_KIND = "head-to-head sizes"
+NOPE_PACKAGE = "com.kwanjoong.nope"
+NOPE_PACKAGE_DIR = os.path.join(REPO, "Packages", "Unity-NOPE")
+NOPE_RUNTIME_ASSEMBLY = "NOPE.Runtime"
+HAND_LIBRARY = os.path.join(SUITE, "Scenarios", "Hand")
+# The assemblies whose generated C++ the size files list one by one; the rest are grouped.
+SIZE_ASSEMBLIES = (NOPE_RUNTIME_ASSEMBLY, CFE_ASSEMBLY, "UniTask", "NOPE.Regression.H2HHand", "NOPE.Regression.H2HNope",
+                   "NOPE.Regression.H2HCfe", "NOPE.Regression.Harness", "NOPE.Regression.Player", "NOPE.HeadToHead.Player")
+
+
+def size_build_config(level):
+    """The configuration of Regression/Player/Editor/RegressionPlayerBuild.cs that builds a size level."""
+    return "il2cpp-size-" + level
+
+
+def size_unit(cfg, config):
+    """The variant assembly of a size configuration and its plugins ({package: DLL}). The variants are evaluated as
+    players-setup evaluates them, but without H2HPlayer (no rows on Awaitable: round 1's call sites have none), and each
+    library is held as a game holds it: NOPE's rows reference the package's own assembly, NOPE.Runtime, instead of
+    compiling its sources in (Variants/H2HNope does that), CFE's reference its DLL, and base is Common's files with
+    Scenarios/Hand."""
+    c = SIZE_CONFIGS[config]
+    props = ["TargetFramework=" + PLAYER_FRAMEWORK]
+    if c["cfe"]:
+        package = cfg["cfe"]["package"]
+        unit = P.evaluate(variant_project(cfg["variants"]["cfe"]), props, plugins=(package,))
+        return unit, {package: player_cfe_dll(cfg)}
+    unit = P.evaluate(variant_project(cfg["variants"]["nope"]), props)
+    runtime = os.path.join(NOPE_PACKAGE_DIR, "Runtime") + os.sep
+    files = [(src, link) for src, link in unit["files"] if not os.path.abspath(src).startswith(runtime)]
+    if len(files) == len(unit["files"]):
+        raise GateError("{} compiles no file of {}: a size build would hold NOPE twice".format(
+            unit["name"], os.path.relpath(runtime, REPO)))
+    if c["nope"]:
+        return dict(unit, files=files, references=unit["references"] + [NOPE_RUNTIME_ASSEMBLY],
+                    metadata=unit["metadata"] + [(P.MEASURED_ASSEMBLY_KEY, NOPE_RUNTIME_ASSEMBLY)]), {}
+    hand = sorted(glob.glob(os.path.join(glob.escape(HAND_LIBRARY), "*.cs")))
+    if not hand:
+        raise GateError("{} holds no file: base has no catalogue".format(os.path.relpath(HAND_LIBRARY, REPO)))
+    common = [(src, link) for src, link in files if link.startswith("Common/")]
+    return dict(unit, name="NOPE.Regression." + c["variant"], metadata=[("NopeVariantSource", "hand-written twins only")],
+                files=common + [(h, "Hand/" + os.path.basename(h)) for h in hand]), {}
+
+
+def size_manifest(config, project):
+    """Packages/manifest.json of a size project: the players' (UniTask, from the repository's manifest), and for NOPE's
+    configurations the package by a path relative to the project's Packages folder (as round 1's file: dependency)."""
+    manifest = P.unity_manifest(list(PLAYER_PACKAGES))
+    if SIZE_CONFIGS[config]["nope"]:
+        rel = os.path.relpath(NOPE_PACKAGE_DIR, os.path.join(project, "Packages")).replace(os.sep, "/")
+        manifest["dependencies"] = dict(sorted(dict(manifest["dependencies"], **{NOPE_PACKAGE: "file:" + rel}).items()))
+    return manifest
+
+
+def sizes_setup(args):
+    cfg = load_catalogue()
+    c = SIZE_CONFIGS[args.config]
+    project = os.path.abspath(args.project or os.path.join(SIZE_PROJECTS, args.config))
+    harness = P.evaluate(P.HARNESS_PROJECT)
+    unit, plugins = size_unit(cfg, args.config)
+    P.generate(project, args.unity_version, harness, [(c["variant"], unit)], plugins=plugins,
+               extras=[(PLAYER_H2H_SRC, PLAYER_H2H_FOLDER)])
+    P.write_json(os.path.join(project, "Packages", "manifest.json"), size_manifest(args.config, project))
+    lock = os.path.join(project, "Packages", "packages-lock.json")
+    if os.path.exists(lock):
+        os.remove(lock)
+    defines = ",".join(c["defines"])
+    print("{} ({}): {} with {} files, project defines {}".format(args.config, c["what"], unit["name"], len(unit["files"]),
+                                                               defines))
+    print("Unity project of the size configuration {}: {}".format(args.config, os.path.relpath(project, REPO)))
+    if args.github_output:
+        with open(args.github_output, "a", encoding="utf-8") as fh:
+            fh.write("defines={}\nvariant={}\nproject={}\n".format(defines, c["variant"], os.path.relpath(project, DOTNET)))
+    return 0
+
+
+# ---- the binary: byte-exact section sizes
+
+SHF_ALLOC, SHF_EXECINSTR, SHT_NOBITS = 0x2, 0x4, 8
+MACHO_ZEROFILL = (0x1, 0xC, 0x12)  # S_ZEROFILL, S_GB_ZEROFILL, S_THREAD_LOCAL_ZEROFILL
+MACHO_CODE = 0x80000000 | 0x400  # S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS
+# Code, as round 1's sizes.sh counts it: the compiler's text section and the section IL2CPP puts every converted method
+# in (IL2CPP_BINARY_SECTION_NAME "il2cpp", libil2cpp/os/c-api/il2cpp-config-platforms.h). The other sections of
+# instructions are the linker's stubs and the init/fini code: a few kilobytes, listed in section_list.
+SIZE_CODE_SECTIONS = (".text", "il2cpp", "__TEXT,__text", "__TEXT,il2cpp")
+SIZE_STUB_LIMIT = 64 * 1024  # an instruction section beyond these that is larger is a section this count would miss
+
+
+def elf_sections(fh):
+    """[(name, size, kind)] of a 64-bit little-endian ELF file's sections that are loaded (SHF_ALLOC): kind "code"
+    (SHF_EXECINSTR), "data" or "zero" (SHT_NOBITS, no bytes in the file)."""
+    ident = fh.read(16)
+    if ident[4] != 2 or ident[5] != 1:
+        raise GateError("not a 64-bit little-endian ELF file")
+    (_, _, _, _, _, shoff, _, _, _, _, shentsize, shnum, shstrndx) = struct.unpack("<HHIQQQIHHHHHH", fh.read(48))
+    if shnum == 0 or shentsize < 64:
+        raise GateError("an ELF file without a plain section header table")
+    fh.seek(shoff)
+    raw = fh.read(shentsize * shnum)
+    headers = [struct.unpack_from("<IIQQQQIIQQ", raw, i * shentsize) for i in range(shnum)]
+    fh.seek(headers[shstrndx][4])
+    names = fh.read(headers[shstrndx][5])
+    out = []
+    for name, kind, flags, _, _, size, _, _, _, _ in headers:
+        if flags & SHF_ALLOC:
+            text = names[name:names.index(b"\0", name)].decode("ascii", "replace")
+            out.append((text, size, "zero" if kind == SHT_NOBITS else "code" if flags & SHF_EXECINSTR else "data"))
+    return out
+
+
+def macho_sections(fh, arch):
+    """[(name, size, kind)] of a 64-bit Mach-O file's sections (the slice of arch in a universal file): kind "code"
+    (instruction attributes), "data" or "zero" (zerofill, not in the file), as `size -m` reads them (round 1)."""
+    magic = struct.unpack(">I", fh.read(4))[0]
+    base = 0
+    if magic == 0xCAFEBABE:  # universal: big-endian fat header
+        cputype = {"arm64": 0x0100000C, "x86_64": 0x01000007}[arch]
+        count = struct.unpack(">I", fh.read(4))[0]
+        for _ in range(count):
+            ctype, _, offset, _, _ = struct.unpack(">iiIII", fh.read(20))
+            if ctype == cputype:
+                base = offset
+                break
+        else:
+            raise GateError("the universal file has no {} slice".format(arch))
+        fh.seek(base)
+        magic = struct.unpack(">I", fh.read(4))[0]
+    if magic != 0xCFFAEDFE:
+        raise GateError("not a 64-bit Mach-O file")
+    _, _, _, ncmds, _, _, _ = struct.unpack("<iiIIIII", fh.read(28))
+    out, at = [], base + 32
+    for _ in range(ncmds):
+        fh.seek(at)
+        cmd, size = struct.unpack("<II", fh.read(8))
+        if cmd == 0x19:  # LC_SEGMENT_64
+            nsects = struct.unpack("<16sQQQQiiII", fh.read(64))[7]
+            for _ in range(nsects):
+                sect = struct.unpack("<16s16sQQIIIIIIII", fh.read(80))
+                name = "{},{}".format(sect[1].rstrip(b"\0").decode(), sect[0].rstrip(b"\0").decode())
+                flags = sect[8]
+                out.append((name, sect[3], "zero" if (flags & 0xFF) in MACHO_ZEROFILL else
+                            "code" if flags & MACHO_CODE else "data"))
+        at += size
+    return out
+
+
+def binary_sizes(path, arch=None):
+    """GameAssembly's byte-exact sizes: sections, every loaded section with bytes in the file (`size -m`'s sum in
+    round 1's sizes.sh); code, the compiler's text section and IL2CPP's own (sizes.sh's __text and il2cpp); the file's
+    own size, which moves in pages. A Mach-O file is read in the slice of arch (the host's by default)."""
+    with open(path, "rb") as fh:
+        head = fh.read(4)
+        fh.seek(0)
+        if head == b"\x7fELF":
+            fmt, sections = "ELF64", elf_sections(fh)
+        else:
+            arch = arch or ("arm64" if os.uname().machine == "arm64" else "x86_64")
+            fmt, sections = "Mach-O 64 ({})".format(arch), macho_sections(fh, arch)
+    unnamed = ["{} ({:,} B)".format(name, size) for name, size, kind in sections
+               if kind == "code" and name not in SIZE_CODE_SECTIONS and size > SIZE_STUB_LIMIT]
+    return {"file": os.path.basename(path), "format": fmt, "arch": arch, "file_bytes": os.path.getsize(path),
+            "sections": sum(size for _, size, kind in sections if kind != "zero"),
+            "code": sum(size for name, size, kind in sections if kind == "code" and name in SIZE_CODE_SECTIONS),
+            "other_code": sum(size for name, size, kind in sections if kind == "code" and name not in SIZE_CODE_SECTIONS),
+            "unnamed_code": unnamed,
+            "section_list": [[name, size, kind] for name, size, kind in sections]}
+
+
+def size_cross_check(path, measured):
+    """The size tool's view of the same sections: each section counted here must have the same size there. ELF: GNU
+    `size -A -d`; Mach-O: `size -m -arch <arch>`, round 1's reading. None when the host has no size tool for the file
+    (GNU size reads no Mach-O; macOS's reads no ELF)."""
+    elf = measured["format"].startswith("ELF")
+    if not shutil.which("size") or elf == (sys.platform == "darwin"):
+        return None
+    cmd = ["size", "-A", "-d", path] if elf else ["size", "-m", "-arch", measured["arch"], path]
+    tool = " ".join(cmd[:-1])
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        return "{} failed: {}".format(tool, (r.stderr or r.stdout).strip()[:200])
+    theirs, segment = {}, None
+    for line in r.stdout.splitlines():
+        f = line.split()
+        if elf:
+            if len(f) >= 2 and f[1].isdigit():
+                theirs.setdefault(f[0], int(f[1]))
+        elif line.startswith("Segment "):
+            segment = line.split()[1].rstrip(":")
+        elif line.startswith("\tSection ") and len(f) >= 3 and f[2].isdigit():
+            theirs.setdefault("{},{}".format(segment, f[1].rstrip(":")), int(f[2]))
+    differ = ["{} ({} here, {} by {})".format(n, s, theirs.get(n), tool) for n, s, _ in measured["section_list"]
+              if theirs.get(n) != s]
+    return "{} agrees on {} sections".format(tool, len(measured["section_list"])) if not differ else (
+        "{} disagrees: {}".format(tool, "; ".join(differ)))
+
+
+def cpp_groups(variant_dir):
+    """The C++ IL2CPP generated, in bytes per assembly (SIZE_ASSEMBLIES one by one; the class libraries, UnityEngine,
+    the generic code of all assemblies and the rest as groups), or None when the build kept no il2cppOutput."""
+    found = glob.glob(os.path.join(glob.escape(variant_dir), "**", "il2cppOutput"), recursive=True)
+    if not found:
+        return None
+    groups = collections.Counter()
+    for name in os.listdir(found[0]):
+        if not name.endswith((".cpp", ".c")):
+            continue
+        stem = re.sub(r"(__\d+)?(_CodeGen)?\.(cpp|c)$", "", name)
+        if stem in SIZE_ASSEMBLIES:
+            group = stem
+        elif stem in ("Generics", "GenericMethods") or stem.startswith("Il2CppGeneric"):
+            group = "generic code (all assemblies)"
+        elif stem in ("mscorlib", "netstandard") or stem.startswith(("System", "Mono.")):
+            group = "class libraries"
+        elif stem.startswith("UnityEngine"):
+            group = "UnityEngine"
+        else:
+            group = "other"
+        groups[group] += os.path.getsize(os.path.join(found[0], name))
+    return dict(sorted(groups.items()))
+
+
+def managed_sizes(variant_dir):
+    """{assembly: bytes} of the stripped assemblies the build converted (IL2CPP's BackUpThisFolder Managed folder)."""
+    out = {}
+    for path in glob.glob(os.path.join(glob.escape(variant_dir), "**", "Managed", "*.dll"), recursive=True):
+        out[os.path.basename(path)[:-4]] = os.path.getsize(path)
+    return dict(sorted(out.items()))
+
+
+def size_build_dir(builds, level, variant):
+    """The folder of the level's player of variant under builds: the one build.txt of that configuration and variant."""
+    found = []
+    for path in glob.glob(os.path.join(glob.escape(os.path.abspath(builds)), "**", "build.txt"), recursive=True):
+        facts = P.read_build(os.path.dirname(path))
+        if facts.get("config") == size_build_config(level) and facts.get("variant") == variant:
+            found.append(os.path.dirname(path))
+    if len(found) != 1:
+        raise GateError("{}: {} builds of {} for {} (one wanted): {}".format(builds, len(found), variant,
+                                                                            size_build_config(level), found))
+    return found[0]
+
+
+SIZE_UNSHIPPED = re.compile(r"_BackUpThisFolder_ButDontShipItWithYourGame|\.dSYM$")
+
+
+def size_file(variant_dir, pattern):
+    """The one shipped file of the player that matches pattern: IL2CPP's backup folder (and macOS's symbol bundle in
+    it, which holds another GameAssembly.dylib) is not part of the player."""
+    found = [path for path in glob.glob(os.path.join(glob.escape(variant_dir), "**", pattern), recursive=True)
+             if not any(SIZE_UNSHIPPED.search(part) for part in os.path.relpath(path, variant_dir).split(os.sep))]
+    if len(found) != 1:
+        raise GateError("{}: {} files match {} (one wanted)".format(variant_dir, len(found), pattern))
+    return found[0]
+
+
+def size_expected_ids(cfg, config):
+    """The rows the configuration's player must run: built without a row define (no Awaitable, no CFE ValueTask), and
+    for base the hand-written twins only."""
+    role = "cfe" if SIZE_CONFIGS[config]["cfe"] else "nope"
+    return [r["id"] for f in built_catalogue(cfg, set())["families"] for r in f["rows"]
+            if role in r["variants"] and (config != "base" or r["library"] == "hand")]
+
+
+def size_smoke(cfg, config, variant_dir, facts, out, level, launcher):
+    """Runs the player once in verify mode (every row: its checksum twice, its allocation): the player must run every
+    row the configuration builds, and every row of a family must return the family's checksum."""
+    name = "smoke-{}-{}.json".format(config, level)
+    out_file = os.path.join(out, name)
+    log = os.path.join(out, "run.log")
+    cmd = launcher + [P.executable(variant_dir, facts), "-batchmode", "-nographics", "-logFile",
+                      os.path.join(out, "logs", name[:-5] + ".log"), "-regressionMode", "verify", "-regressionRole",
+                      config, "-regressionOut", out_file]
+    try:
+        seconds = P.player_process(cmd, log, out_file)
+    except P.Refused as e:
+        return {"ok": False, "file": name, "problems": ["the player refused to report: {}".format(e)]}
+    except GateError as e:
+        return {"ok": False, "file": name, "problems": [str(e).splitlines()[0]]}
+    data = load(out_file)
+    rows = data.get("rows") or []
+    problems = []
+    want = size_expected_ids(cfg, config)
+    if [r.get("id") for r in rows] != want:
+        problems.append("ran {} rows, not the {} it builds".format(len(rows), len(want)))
+    by_family = {}
+    fam = family_of(cfg)
+    for r in rows:
+        if r.get("checksum_stable") is not True:
+            problems.append("{}: the checksum changed between calls".format(r.get("id")))
+        by_family.setdefault((fam.get(r.get("id")) or {}).get("id"), set()).add(r.get("checksum"))
+    for f, sums in sorted(by_family.items(), key=lambda x: str(x[0])):
+        if len(sums) != 1:
+            problems.append("{}: its rows return {} checksums".format(f, len(sums)))
+    return {"ok": not problems, "file": name, "rows": len(rows), "seconds": round(seconds, 1), "problems": problems}
+
+
+def sizes_measure(args):
+    cfg = load_catalogue()
+    c = SIZE_CONFIGS[args.config]
+    out = os.path.abspath(args.out)
+    os.makedirs(os.path.join(out, "logs"), exist_ok=True)
+    open(os.path.join(out, "run.log"), "w", encoding="utf-8").close()
+    launcher = shlex.split(args.launcher) if args.launcher else []
+    project = os.path.abspath(args.project or os.path.join(SIZE_PROJECTS, args.config))
+    record = {"schema": 1, "suite": "head-to-head", "kind": SIZE_KIND, "config": args.config, "what": c["what"],
+              "variant": c["variant"], "defines": list(c["defines"]), "machine": R.machine(),
+              "event": os.environ.get("GITHUB_EVENT_NAME") or "local", "date": time.strftime("%Y-%m-%d", time.gmtime()),
+              "commit": R.git("rev-parse", "HEAD"), "head": os.environ.get("H2H_HEAD_SHA") or None,
+              "describe": R.git("log", "-1", "--format=%h %s"),
+              "changes": R.git("status", "--porcelain", "--", R.RUNTIME_PATH, os.path.relpath(SUITE, REPO),
+                               os.path.relpath(P.PLAYER_SRC, REPO)) != "",
+              "github": {k: os.environ.get(v) for k, v in (("server_url", "GITHUB_SERVER_URL"),
+                                                           ("repository", "GITHUB_REPOSITORY"),
+                                                           ("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"),
+                                                           ("sha", "GITHUB_SHA"))},
+              "problems": [], "levels": {}}
+    want = size_manifest(args.config, project)["dependencies"]
+    got = load(os.path.join(project, "Packages", "manifest.json")).get("dependencies", {})
+    extra = sorted(k for k in set(got) - set(want) if BUILD_TOOLCHAIN.match(k))
+    if {k: v for k, v in got.items() if k not in extra} != want:
+        # A builder that merged Unity's default packages into the manifest (round 1: 18 MB became 47 MB).
+        record["problems"].append("Packages/manifest.json is not the one sizes-setup writes (besides Unity's build "
+                                  "toolchain): {}".format(json.dumps(got, sort_keys=True)))
+    lock = os.path.join(project, "Packages", "packages-lock.json")
+    resolved = load(lock).get("dependencies", {}) if os.path.exists(lock) else {}
+    record["unity_packages"] = {k: (resolved.get(k) or {}).get("version") for k in sorted(got)}
+    record["build_toolchain"] = extra
+    for level in SIZE_LEVELS:
+        d = size_build_dir(args.builds, level, c["variant"])
+        facts = P.read_build(d)
+        for key, value in (("result", "Succeeded"), ("scripting_backend", "IL2CPP"), ("configuration", "Release"),
+                           ("il2cpp_code_generation", "OptimizeSpeed"), ("managed_stripping", level.capitalize()),
+                           ("extra_defines", ";".join(c["defines"])), ("editor_code_optimization", "Release")):
+            if facts.get(key) != value:
+                record["problems"].append("{}: build.txt's {} is {!r}, not {!r}".format(level, key, facts.get(key), value))
+        P.check_variant(d, args.config, c["variant"])
+        binary_path = size_file(d, "GameAssembly.so" if facts.get("target") == "StandaloneLinux64" else "GameAssembly.dylib")
+        binary = binary_sizes(binary_path)
+        binary["cross_check"] = size_cross_check(binary_path, binary)
+        if binary["cross_check"] and " agrees on " not in binary["cross_check"]:
+            record["problems"].append("{}: {}".format(level, binary["cross_check"]))
+        if binary["unnamed_code"]:
+            record["problems"].append("{}: instruction sections that the code column does not count: {}".format(
+                level, ", ".join(binary["unnamed_code"])))
+        managed = managed_sizes(d)
+        if NOPE_RUNTIME_ASSEMBLY in managed and not c["nope"] or CFE_ASSEMBLY in managed and not c["cfe"]:
+            record["problems"].append("{}: the player holds another library: {}".format(level, sorted(managed)))
+        if c["nope"] and NOPE_RUNTIME_ASSEMBLY not in managed or c["cfe"] and CFE_ASSEMBLY not in managed:
+            record["problems"].append("{}: the player lacks its library: {}".format(level, sorted(managed)))
+        smoke = size_smoke(cfg, args.config, d, facts, out, level, launcher)
+        record["problems"] += ["{}: smoke run: {}".format(level, p) for p in smoke["problems"]]
+        record["levels"][level] = {
+            "build": {k: facts.get(k) for k in ("config", "variant", "unity_version", "scripting_backend",
+                                                "il2cpp_compiler_configuration", "il2cpp_code_generation",
+                                                "managed_stripping", "extra_defines", "variant_defines", "target",
+                                                "build_seconds", "total_size")},
+            "binary": binary,
+            "metadata_bytes": os.path.getsize(size_file(d, "global-metadata.dat")),
+            "cpp_bytes": cpp_groups(d),
+            "managed_bytes": managed,
+            "smoke": smoke,
+        }
+        print("{} {}: sections {:,} B, code {:,} B, {} {:,} B; smoke {}".format(
+            args.config, level, binary["sections"], binary["code"], binary["file"], binary["file_bytes"],
+            "ok" if smoke["ok"] else "FAILED"))
+    with open(os.path.join(out, "sizes-{}.json".format(args.config)), "w", encoding="utf-8") as fh:
+        dump(record, fh)
+    for p in record["problems"]:
+        print("::error title=Head-to-head sizes::" + p.splitlines()[0])
+    return 1 if record["problems"] else 0
+
+
+# ---- the report: what each library adds to base
+
+def read_sizes(paths):
+    """The size files of one commit, one per configuration: {config: record}. GateError for a file that is not one, a
+    configuration twice or missing, or files of other commits, Unity versions or platforms."""
+    records = {}
+    for path in paths:
+        r = load(path)
+        if not isinstance(r, dict) or r.get("kind") != SIZE_KIND or r.get("config") not in SIZE_CONFIGS:
+            raise GateError("{}: not a size file of sizes-measure".format(path))
+        if r["config"] in records:
+            raise GateError("{}: a second file of {}".format(path, r["config"]))
+        if set(r.get("levels") or {}) != set(SIZE_LEVELS) and not r.get("problems"):
+            raise GateError("{}: levels {}, not {}".format(path, sorted(r.get("levels") or {}), list(SIZE_LEVELS)))
+        records[r["config"]] = r
+    missing = [c for c in SIZE_CONFIGS if c not in records]
+    if missing:
+        raise GateError("no size file of {}".format(", ".join(missing)))
+    for key in ("commit",):
+        values = {r[key] for r in records.values()}
+        if len(values) != 1:
+            raise GateError("the size files are of {} {}s: {}".format(len(values), key, ", ".join(sorted(values))))
+    for level in SIZE_LEVELS:
+        for key in ("unity_version", "target"):
+            values = {(r["levels"].get(level) or {}).get("build", {}).get(key) for r in records.values()}
+            if len(values) != 1:
+                raise GateError("the {} builds differ in {}: {}".format(level, key, sorted(map(str, values))))
+    return records
+
+
+def size_tables(records):
+    problems = ["{}: {}".format(c, p) for c, r in records.items() for p in r["problems"]]
+    levels = {}
+    for level in SIZE_LEVELS:
+        per = {c: records[c]["levels"].get(level) for c in SIZE_CONFIGS}
+        if any(v is None for v in per.values()):
+            continue
+        rows = {c: {"sections": v["binary"]["sections"], "code": v["binary"]["code"], "file": v["binary"]["file_bytes"],
+                    "metadata": v["metadata_bytes"]} for c, v in per.items()}
+        deltas = [{"config": a, "against": b, **{k: rows[a][k] - rows[b][k] for k in rows[a]}} for a, b in SIZE_DELTAS]
+        levels[level] = {"rows": rows, "deltas": deltas,
+                         "cpp": {c: v["cpp_bytes"] for c, v in per.items()},
+                         "managed": {c: {k: n for k, n in v["managed_bytes"].items()
+                                         if k in (NOPE_RUNTIME_ASSEMBLY, CFE_ASSEMBLY, "UniTask")} for c, v in per.items()},
+                         "smoke": {c: v["smoke"] for c, v in per.items()}}
+    r0 = records["base"]
+    b0 = r0["levels"][SIZE_LEVELS[0]]["build"]
+    return {"schema": 1, "suite": "head-to-head", "kind": "head-to-head size tables", "problems": problems,
+            "environment": {"commit": r0["commit"], "head": r0.get("head"), "describe": r0.get("describe"),
+                            "changes": any(r.get("changes") for r in records.values()),
+                            "date": r0["date"], "event": r0.get("event"), "github": r0.get("github") or {},
+                            "unity_version": b0["unity_version"], "target": b0["target"],
+                            "format": r0["levels"][SIZE_LEVELS[0]]["binary"]["format"],
+                            "unity_packages": {c: r["unity_packages"] for c, r in records.items()},
+                            "configs": {c: {"what": SIZE_CONFIGS[c]["what"], "variant": records[c]["variant"],
+                                            "defines": records[c]["defines"]} for c in SIZE_CONFIGS}},
+            "levels": levels}
+
+
+def fmt_size(n, sign=False):
+    return ("{:+,}" if sign else "{:,}").format(n) + " B"
+
+
+def size_markdown(t, heading="##"):
+    e = t["environment"]
+    lines = ["{} Code size: what each library adds to an IL2CPP player".format(heading), ""]
+    if t["problems"]:
+        lines += ["Not publishable:", ""] + ["- " + p for p in t["problems"]] + [""]
+    lines += ["{}; Unity {}, IL2CPP Release (OptimizeSpeed), {}; GameAssembly read as {}. One build per configuration "
+              "and level; sizes do not vary between runs of one commit, so none is reproduced.".format(
+                  run_link({"environment": e}), e["unity_version"], e["target"], e["format"]), "",
+              "| Configuration | What it holds | Project defines |", "|---|---|---|"]
+    for c, v in e["configs"].items():
+        lines.append("| {} | {} | {} |".format(c, v["what"], ", ".join(v["defines"])))
+    lines += ["", "Sections: every loaded section with bytes in the file (round 1's `size -m` sum), exact to the byte; "
+              "code: the compiler's text section and the `il2cpp` section that holds every converted method (round 1's "
+              "`__text` and `il2cpp`). The file grows in pages. Metadata: global-metadata.dat.", ""]
+    for level in SIZE_LEVELS:
+        lv = t["levels"].get(level)
+        if not lv:
+            continue
+        lines += ["{}# Managed Stripping Level {}".format(heading, level.capitalize()), "",
+                  "| Configuration | Sections | Code | File | Metadata | Smoke run |", "|---|---|---|---|---|---|"]
+        for c, r in lv["rows"].items():
+            sm = lv["smoke"][c]
+            lines.append("| {} | {} | {} | {} | {} | {} |".format(
+                c, fmt_size(r["sections"]), fmt_size(r["code"]), fmt_size(r["file"]), fmt_size(r["metadata"]),
+                "{} rows, every checksum its family's".format(sm["rows"]) if sm["ok"] else
+                "**failed**: " + "; ".join(sm["problems"])))
+        lines += ["", "| Added | Sections | Code | File | Metadata |", "|---|---|---|---|---|"]
+        for d in lv["deltas"]:
+            lines.append("| {} over {} | {} | {} | {} | {} |".format(
+                d["config"], d["against"], fmt_size(d["sections"], True), fmt_size(d["code"], True),
+                fmt_size(d["file"], True), fmt_size(d["metadata"], True)))
+        cpp = lv["cpp"]
+        if all(cpp.values()):
+            groups = sorted({g for v in cpp.values() for g in v})
+            lines += ["", "Generated C++ (bytes of il2cppOutput, per assembly):", "",
+                      "| Assembly | " + " | ".join(SIZE_CONFIGS) + " |", "|---|" + "---|" * len(SIZE_CONFIGS)]
+            for g in groups:
+                lines.append("| {} | {} |".format(g, " | ".join(fmt_size(cpp[c].get(g, 0)) for c in SIZE_CONFIGS)))
+        lines += ["", "IL of the libraries as IL2CPP converted it, after stripping: " + "; ".join(
+            "{}: {}".format(c, ", ".join("{} {}".format(k, fmt_size(n)) for k, n in m.items()) or "none")
+            for c, m in lv["managed"].items()) + ".", ""]
+    return "\n".join(lines)
+
+
+def sizes_report(args):
+    t = size_tables(read_sizes(args.files))
+    if args.tables:
+        os.makedirs(os.path.dirname(os.path.abspath(args.tables)), exist_ok=True)
+        with open(args.tables, "w", encoding="utf-8") as fh:
+            dump(t, fh)
+    text = size_markdown(t)
+    for path in (args.markdown, args.summary):
+        if path:
+            with open(path, "a" if path == args.summary else "w", encoding="utf-8") as fh:
+                fh.write(text + "\n")
+    print(text)
+    for p in t["problems"]:
+        print("::error title=Head-to-head sizes::" + p.splitlines()[0])
+    return 1 if t["problems"] else 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
@@ -2601,12 +3317,29 @@ def main(argv=None):
     pf.add_argument("--tables")
     pf.add_argument("--markdown")
     pf.add_argument("--summary")
+    ss = sub.add_parser("sizes-setup", help="the Unity project of one code-size configuration")
+    ss.add_argument("--config", required=True, choices=list(SIZE_CONFIGS))
+    ss.add_argument("--project", help="default: obj/Sizes/<config>")
+    ss.add_argument("--unity-version", default=P.UNITY_VERSION)
+    ss.add_argument("--github-output", help="append defines=, variant= and project= to this file (a workflow step's)")
+    sm = sub.add_parser("sizes-measure", help="the sizes of one configuration's two builds, and their smoke runs")
+    sm.add_argument("--config", required=True, choices=list(SIZE_CONFIGS))
+    sm.add_argument("--project", help="default: obj/Sizes/<config>")
+    sm.add_argument("--builds", required=True, help="a folder that holds the configuration's two builds")
+    sm.add_argument("--out", required=True)
+    sm.add_argument("--launcher", help="a command prefix that runs each player")
+    sr = sub.add_parser("sizes-report", help="what each library adds, from the size files of the four configurations")
+    sr.add_argument("files", nargs="+", metavar="SIZES_JSON")
+    sr.add_argument("--tables")
+    sr.add_argument("--markdown")
+    sr.add_argument("--summary")
     args = p.parse_args(argv)
     try:
         return {"run": run, "report": report, "compare": compare, "publish": publish, "page": page,
                 "cfe-latest": cfe_latest, "cfe-pin": cfe_pin, "players-setup": players_setup,
                 "players-run": players_run, "players-report": players_report,
-                "players-frames": players_frames}[args.command](args)
+                "players-frames": players_frames, "sizes-setup": sizes_setup, "sizes-measure": sizes_measure,
+                "sizes-report": sizes_report}[args.command](args)
     except GateError as e:
         print("::error title=Head-to-head::" + str(e).splitlines()[0])
         print(str(e), file=sys.stderr)
