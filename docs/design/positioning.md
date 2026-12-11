@@ -1019,6 +1019,11 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 
 ## 9. Migrating from CSharpFunctionalExtensions
 
+The guide for users is `Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md` (#87): every
+method family of CFE 3.7.0 with its status in NOPE 1.7.0, the behaviour differences with the tests that run both
+libraries (`dotnet/migration/Tests`), and the interop sample of section 9.3. This section keeps the reasoning; where
+the two differ, the guide is the one that is checked.
+
 ### 9.1 Mapping (CFE 3.7.0 to NOPE 1.4.1)
 
 | CFE | NOPE | Note |
@@ -1049,7 +1054,8 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 | `Maybe`: `Flatten` | `Bind(m => m)` | |
 | `Maybe`: `ToList` | `m.Match(v => new List<T> { v }, () => new List<T>())` | Not an operator: it fails the admission test (section 7.3, rule 4 (b)) |
 | `Maybe`: `AsNullable` (value types) | `m.HasValue ? m.Value : (T?)null` | As `ToList` |
-| `Maybe`: `ToInvertedResult`, `ToUnitResult`, `AsMaybe` | not yet | Parity list, section 7.1 |
+| `Maybe`: `ToInvertedResult`, `ToUnitResult`; `AsMaybe` on `Result` | recipes in the guide | Not operators: each is one conditional expression, or `ToResult` and a `Map` (section 7.3, rule 4 (b)) |
+| `Maybe.AsMaybe(value)` | `Maybe<T>.From(value)` or the implicit conversion | |
 | `Maybe`: `Deconstruct` (`(hasValue, value)`), `ToString()` | same names, since 1.7.0 (#90); `Deconstruct` with `using NOPE.Runtime.Core.Maybe;` | The same `Deconstruct` shape, an extension method. `ToString()` prints `Some(value)` / `None`, not the bare value / `No value` (section 9.2) |
 | `Task<Result<T, E>>` chains, `ValueTask` chains | `UniTask<Result<T, E>>` or `Awaitable<Result<T, E>>` chains | Bridge existing tasks with `task.AsUniTask()` |
 | `Result.Configuration.DefaultConfigureAwait` | nothing to configure, and nothing that changes threads | A NOPE pipeline continues where its source completes: on the main thread for `task.AsUniTask()` (measured, because `AsUniTask()` captures the context) and for Unity's player-loop UniTask sources (inferred from UniTask's design, not measured in the console harness); on a worker thread when the source completes there (section 4.5) |

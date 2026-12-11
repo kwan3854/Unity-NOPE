@@ -36,28 +36,29 @@
 2. [パフォーマンス比較](#パフォーマンス比較)
 3. [インストール方法](#インストール方法)
 4. [サンプルプロジェクト](#サンプルプロジェクト)
-5. [簡単な「ビフォー＆アフター」](#簡単なビフォーアフター)
-6. [機能概要](#機能概要)
-7. [Result\<T,E\>の使い方](#resultte-の使い方)
+5. [CSharpFunctionalExtensions からの移行](#csharpfunctionalextensions-からの移行)
+6. [簡単な「ビフォー＆アフター」](#簡単なビフォーアフター)
+7. [機能概要](#機能概要)
+8. [Result\<T,E\>の使い方](#resultte-の使い方)
     - [Resultの作成](#1-resultの作成)
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
     - [表示と分解](#5-表示と分解)
     - [コンテキストが必要なパイプライン](#6-コンテキストが必要なパイプライン)
-8. [Maybe\<T\>の使い方](#maybet-の使い方)
+9. [Maybe\<T\>の使い方](#maybet-の使い方)
     - [Maybeの作成](#1-maybeの作成)
     - [主要なMaybeメソッド](#2-主要なmaybeメソッド)
     - [コレクションヘルパー](#3-コレクションヘルパー)
     - [LINQ連携](#4-linq連携)
-9. [非同期サポート](#非同期サポート)
+10. [非同期サポート](#非同期サポート)
     - [NOPE_UNITASK または NOPE_AWAITABLE](#nope_unitask-または-nope_awaitable)
     - [同期 ↔ 非同期ブリッジング](#同期--非同期ブリッジング)
-10. [Unityアダプター: UnityWebRequestとJsonUtility](#unityアダプター-unitywebrequestとjsonutility)
-11. [アナライザー](#アナライザー)
-12. [使用例](#使用例)
-13. [APIリファレンス](#apiリファレンス)
-14. [ライセンス](#ライセンス)
+11. [Unityアダプター: UnityWebRequestとJsonUtility](#unityアダプター-unitywebrequestとjsonutility)
+12. [アナライザー](#アナライザー)
+13. [使用例](#使用例)
+14. [APIリファレンス](#apiリファレンス)
+15. [ライセンス](#ライセンス)
 
 ---
 
@@ -135,6 +136,12 @@
 3. Unityエディタで、次の場所にあるサンプルシーンを開く: `Assets/NOPE_Examples/Scene/`
 4. サンプルシーンを実行して、様々なNOPEライブラリの機能を確認
 5. `Assets/NOPE_Examples/Scripts/`にあるサンプルコードを参考に学習
+
+## CSharpFunctionalExtensions からの移行
+
+演算子の名前の多くは CSharpFunctionalExtensions と同じですが、名前を置き換えるだけでは移行になりません。CSharpFunctionalExtensions では `default(Result<T, E>)` は成功で、`Result.Of` は例外を捕捉しません。NOPE では `default` は失敗で、`Result.Of` は例外を捕捉します。[移行ガイド](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md)（英語）は、CSharpFunctionalExtensions 3.7.0 のすべてのメソッドファミリーが NOPE で何になるか、そしてコードがコンパイルできても動作が変わる箇所をすべて挙げています。両方のライブラリを並べて実行するテストが、その内容を検証しています。
+
+段階的に移行する場合は、CSharpFunctionalExtensions がすでに入っているプロジェクトに、パッケージの **CSharpFunctionalExtensions interop** サンプル（Package Manager → Unity NOPE → *Samples*）をインポートしてください。Result と Maybe を双方向に変換します。NOPE 自体は CSharpFunctionalExtensions に依存しません。
 
 ## 簡単な「ビフォー＆アフター」
 

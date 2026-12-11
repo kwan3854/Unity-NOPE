@@ -37,29 +37,30 @@ Focuses on **explicitly handling success/failure** without throwing exceptions a
 2. [Performance Comparison](#performance-comparison)
 3. [Installation](#installation)
 4. [Example Project](#example-project)
-5. [Quick “Before & After”](#quick-before--after)
-6. [Features Overview](#features-overview)
-7. [Result\<T,E\> Usage](#resultte-usage)
+5. [Migrating from CSharpFunctionalExtensions](#migrating-from-csharpfunctionalextensions)
+6. [Quick “Before & After”](#quick-before--after)
+7. [Features Overview](#features-overview)
+8. [Result\<T,E\> Usage](#resultte-usage)
     - [Creating a Result](#1-creating-a-result)
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
     - [Printing and deconstructing](#5-printing-and-deconstructing)
     - [Pipelines that need context](#6-pipelines-that-need-context)
-8. [Maybe\<T\> Usage](#maybet-usage)
+9. [Maybe\<T\> Usage](#maybet-usage)
     - [Creating a Maybe](#1-creating-a-maybe)
     - [Key Maybe Methods](#2-key-maybe-methods)
     - [Collection Helpers](#3-collection-helpers)
     - [LINQ Integration](#4-linq-integration)
     - [Unity Object Liveness (Destroyed Objects)](#5-unity-object-liveness-destroyed-objects)
-9. [Async Support](#async-support)
+10. [Async Support](#async-support)
     - [NOPE_UNITASK or NOPE_AWAITABLE](#nope_unitask-or-nope_awaitable)
     - [Sync ↔ Async bridging](#sync--async-bridging)
-10. [Unity Adapters: UnityWebRequest and JsonUtility](#unity-adapters-unitywebrequest-and-jsonutility)
-11. [Analyzers](#analyzers)
-12. [Usage Examples](#usage-examples)
-13. [API Reference](#api-reference)
-14. [License](#license)
+11. [Unity Adapters: UnityWebRequest and JsonUtility](#unity-adapters-unitywebrequest-and-jsonutility)
+12. [Analyzers](#analyzers)
+13. [Usage Examples](#usage-examples)
+14. [API Reference](#api-reference)
+15. [License](#license)
 
 ---
 
@@ -137,6 +138,12 @@ This repository includes an example Unity project that demonstrates the NOPE lib
 3. In the Unity Editor, navigate to and open example scenes located in: `Assets/NOPE_Examples/Scene/`
 4. Run the example scenes to see various NOPE library features in action.
 5. Study the example code in: `Assets/NOPE_Examples/Scripts/`
+
+## Migrating from CSharpFunctionalExtensions
+
+Most operator names are the same as in CSharpFunctionalExtensions, but a search-and-replace is not a migration. In CSharpFunctionalExtensions, `default(Result<T, E>)` is a success and `Result.Of` catches nothing; in NOPE, `default` is a failure and `Result.Of` catches. The [migration guide](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md) lists every method family of CSharpFunctionalExtensions 3.7.0 with what it becomes in NOPE, and every behaviour that changes although the code still compiles. Tests run both libraries side by side to keep it true.
+
+To migrate in steps, import the package's **CSharpFunctionalExtensions interop** sample (Package Manager → Unity NOPE → *Samples*) into a project that already has CSharpFunctionalExtensions: it converts results and maybes both ways. NOPE itself does not depend on CSharpFunctionalExtensions.
 
 ## Quick “Before & After”
 
