@@ -189,7 +189,7 @@ public async UniTask<Result<string, string>> DoStuff()
 ## 功能概览
 
 - **Result<T,E>**
-    - 链式方法: `Map`、`Bind`、`Tap`、`Ensure`、`MapError`、`Match`、`Finally`
+    - 链式方法: `Map`、`Bind`、`Tap`、`TapError`、`Ensure`、`EnsureWith`、`Check`、`MapError`、`Match`、`Finally`
     - 使用`Combine`(无值)或`CombineValues`(生成新元组/数组)组合多个结果
 
 - **Maybe<T>**
@@ -408,6 +408,21 @@ Assert.AreEqual("尝试除以零。附加信息", r3.Error);
   
   Assert.IsTrue(r4.IsFailure);
   Assert.AreEqual("值太小", r4.Error);
+  ```
+- **TapError**、**Check**、**EnsureWith**、**GetValueOrDefault**（1.7.0）：`TapError`在失败时执行副作用（`Tap`的镜像）。`Check`执行一个返回`Result`的步骤并保留原来的值，该步骤失败时以它的错误失败。`EnsureWith`是由值构造错误的`Ensure`，只在条件不满足时构造（它是单独的名字而不是`Ensure`的重载，所以错误类型本身是委托时也不会产生歧义）。`GetValueOrDefault`返回值，失败时返回传入的默认值。
+  ```csharp
+  var failed = Result<int, string>.Failure("not found");
+  failed.TapError(e => Debug.LogWarning(e));            // 记录"not found"，返回`failed`
+
+  var id = Result<int, string>.Success(7);
+  var checkedId = id.Check(x => Save(x));               // Save返回Result<Unit, string>；保留7，或以它的错误失败
+
+  var big = Result<int, string>.Success(5)
+      .EnsureWith(x => x > 10, x => $"{x} is too small"); // 消息只在失败时构造
+  Assert.AreEqual("5 is too small", big.Error);
+
+  Assert.AreEqual(0, failed.GetValueOrDefault());       // 值，或 default(T) / 传入的默认值
+  Assert.AreEqual(-1, failed.GetValueOrDefault(-1));
   ```
 - **Match**: 将`Result<T,E>`转换为单一结果:
   ```csharp
@@ -747,7 +762,7 @@ var query =
 
 在任务（`UniTask`或`Awaitable`）上调用时，后端已经确定，所以`async` lambda照常编译：`uniTaskResult.Map(async x => await LoadAsync(x))`绑定到`UniTask`重载。
 
-同时定义两个符号时各种参数绑定到哪里（#159）。用Unity 6000.0.85f2（Roslyn 4.3.1）和C# 9的.NET SDK的编译器测得，两者的消息相同；Unity 7 alpha的编译器（7000.0.0a23，Roslyn 5.6.0）在C# 9和默认的C# 14下也报告相同的37处。[`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)包含此表各行和各接收者上每个接受回调的异步运算符系列的563个调用：能编译的526个各自固定了所绑定的重载，其余37个报CS0121。CI会编译它并检查这两者:
+同时定义两个符号时各种参数绑定到哪里（#159）。用Unity 6000.0.85f2（Roslyn 4.3.1）和C# 9的.NET SDK的编译器测得，两者的消息相同；Unity 7 alpha的编译器（7000.0.0a23，Roslyn 5.6.0）在C# 9和默认的C# 14下也报告了相同的37处（在1.7.0加入`TapError`和`Check`之前测得，新增的2处形式相同）。[`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](Assets/Tests/BothDefines/BothDefinesCallSites.cs)包含此表各行和各接收者上每个接受回调的异步运算符系列的598个调用：能编译的559个各自固定了所绑定的重载，其余39个报CS0121。CI会编译它并检查这两者:
 
 | 参数 | 普通`Result<T, E>`、`Maybe<T>`、序列或静态工厂方法 | `UniTask<Result<T, E>>`、`UniTask<Maybe<T>>`等 | `Awaitable<Result<T, E>>`、`Awaitable<Maybe<T>>`等 |
 |---|---|---|---|
@@ -996,7 +1011,7 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 **Result\<T,E\>**
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
-- **Bind**, **Map**, **MapError**, **Tap**, **Ensure**, **Match**, **Finally**, **Or**, **OrElse**
+- **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 用于同步→异步桥接的重载
 

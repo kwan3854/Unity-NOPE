@@ -828,6 +828,14 @@ instantiates with value types becomes separate native code on IL2CPP.
 | `Maybe`: `TapNoValue`, `AsNullable`, `Flatten`, `ToList` | Small, sync only | sync |
 | State-passing overloads (CFE: `TContext`) on tier A | Section 4.4; CFE has them for six families, NOPE can have them for all of tier A | sync + async source |
 
+Status (1.7.0, #91): `TapError` and `Check` are in with every shape, `EnsureWith` with the synchronous and the
+async-source shape, and `GetValueOrDefault` on `Result` with the synchronous one; `TapError(Action)` without the error
+is not (the recipe is `TapError(_ => …)`). The four `Maybe` helpers failed the admission test of section 7.3, rule 4
+(b): `TapNoValue` is `ExecuteNoValue` under another name, `Flatten` is `Bind(m => m)`, and `ToList` and `AsNullable`
+are one `Match` or `Map` each (section 9.1 has the recipes). An error factory for `ToResult` belongs with the
+state-passing overloads (#81), which also decide its name; `SuccessIf` and `FailureIf` get none, as in CFE 3.7.0.
+`ToString` and `Deconstruct` are #90.
+
 ### 7.2 Skip deliberately
 
 | CFE feature | Decision | Reason |
@@ -956,10 +964,18 @@ Six traps cost real time during the experiment. The suite must keep the fixes:
 | `Compensate`, `OnFailureCompensate` | `OrElse` | `Or(fallbackResult)` for an eager fallback |
 | `Result.Combine` | `Result.Combine`, `Result.CombineValues` | |
 | `TryGetValue`, `TryGetError` | same names | |
-| `TapError`, `Check`, `Deconstruct`, `ToString`, `GetValueOrDefault` (on `Result`) | not yet | Parity list, section 7.1 |
+| `TapError(Action<E>)`, `Check`, `GetValueOrDefault` (on `Result`) | same names | From 1.7.0 (#91), every shape for `TapError` and `Check`; `GetValueOrDefault` is synchronous |
+| `TapError(Action)` (no argument) | `TapError(_ => …)` | |
+| `Ensure(predicate, Func<T, E> errorFactory)` | `EnsureWith(predicate, errorFactory)` | From 1.7.0 (#91). A name of its own, so that `Ensure(predicate, null)` and an error type that is a delegate keep binding to `Ensure` (section 7.3, rule 7) |
+| `ToResult(Func<E> errorFactory)` on `Maybe` | not yet | #81 decides it with the state-passing overloads. A factory that captures allocates its closure and delegate on every call, the success path included: 88 B per call for `() => new NotFoundError(id)`, against 24 B for the eager `new NotFoundError(id)` it replaces and 0 B for a factory that captures nothing (.NET 9, #91) |
+| `Deconstruct`, `ToString` (on `Result`) | not yet | #90 |
 | `BindIf`, `MapIf`, `TapIf`, `CheckIf`, `TapErrorIf`, `BindZip`, `EnsureNotNull`, LINQ on `Result` | none | Skipped or deferred, section 7.2 |
 | `Maybe`: `Bind`, `Map`, `Match`, `Where`, `Select`, `SelectMany`, `Tap`, `Or`, `GetValueOrDefault`, `GetValueOrThrow`, `Execute`, `ExecuteNoValue`, `ToResult`, `TryFind`, `TryFirst`, `TryLast`, `Choose` | same names | NOPE adds `OrElse`, `Finally` |
-| `Maybe`: `TapNoValue`, `AsNullable`, `Flatten`, `ToList`, `ToInvertedResult`, `ToUnitResult`, `AsMaybe`, `Deconstruct` | not yet | Parity list, section 7.1 |
+| `Maybe`: `TapNoValue` | `ExecuteNoValue` | Same operation, every shape |
+| `Maybe`: `Flatten` | `Bind(m => m)` | |
+| `Maybe`: `ToList` | `m.Match(v => new List<T> { v }, () => new List<T>())` | Not an operator: it fails the admission test (section 7.3, rule 4 (b)) |
+| `Maybe`: `AsNullable` (value types) | `m.HasValue ? m.Value : (T?)null` | As `ToList` |
+| `Maybe`: `ToInvertedResult`, `ToUnitResult`, `AsMaybe`, `Deconstruct` | not yet | Parity list, section 7.1 |
 | `Task<Result<T, E>>` chains, `ValueTask` chains | `UniTask<Result<T, E>>` or `Awaitable<Result<T, E>>` chains | Bridge existing tasks with `task.AsUniTask()` |
 | `Result.Configuration.DefaultConfigureAwait` | nothing to configure, and nothing that changes threads | A NOPE pipeline continues where its source completes: on the main thread for `task.AsUniTask()` (measured, because `AsUniTask()` captures the context) and for Unity's player-loop UniTask sources (inferred from UniTask's design, not measured in the console harness); on a worker thread when the source completes there (section 4.5) |
 | `ValueObject`, `Entity`, `WithTransactionScope`, JSON converters | none | Out of scope by policy |
