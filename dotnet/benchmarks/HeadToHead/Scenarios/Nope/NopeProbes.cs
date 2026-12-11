@@ -1,6 +1,7 @@
 // NOPE's thread-affinity probes (Common/Affinity.cs): its operators await their source and add nothing, so the step
 // runs where the source completes.
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Result;
@@ -9,14 +10,21 @@ namespace NOPE.HeadToHead
 {
     public static class Probes
     {
-        public static string[] Run()
+        /// <summary>The probes, in order: the hand-written twins, then NOPE's.</summary>
+        public static List<ProbeSpec> Specs()
         {
             const string Code = "NOPE on UniTask";
-            var lines = Affinity.HandProbes();
-            lines.Add(Affinity.Probe("nope.task.run", Affinity.TaskRunAsUniTask, Code, r => OverTaskRun(r).AsTask()));
-            lines.Add(Affinity.Probe("nope.unitask.source", Affinity.UniTaskSource, Code, r => OverUniTaskSource(r).AsTask()));
-            lines.Add(Affinity.Probe("nope.unitask.pool", Affinity.SwitchToThreadPool, Code, r => OverThreadPool(r).AsTask()));
-            return lines.ToArray();
+            var probes = Affinity.HandSpecs();
+            probes.Add(new ProbeSpec("nope.task.run", Affinity.TaskRunAsUniTask, Code, r => OverTaskRun(r).AsTask()));
+            probes.Add(new ProbeSpec("nope.unitask.source", Affinity.UniTaskSource, Code, r => OverUniTaskSource(r).AsTask()));
+            probes.Add(new ProbeSpec("nope.unitask.pool", Affinity.SwitchToThreadPool, Code, r => OverThreadPool(r).AsTask()));
+            return probes;
+        }
+
+        /// <summary>The probes on a simulated main thread (the CoreCLR host's `probe`).</summary>
+        public static string[] Run()
+        {
+            return Specs().ConvertAll(Affinity.Probe).ToArray();
         }
 
         private static UniTask<Result<int, GameError>> OverTaskRun(Action<int> record)

@@ -4,10 +4,12 @@
 // often the step ran off the main thread. The answer depends on how the source completes, not only on the library, so
 // every variant also runs the hand-written twins below: plain awaits with nothing in between.
 //
-// Each variant has a class NOPE.HeadToHead.Probes with `public static string[] Run()`, which the head-to-head host calls
-// (`probe`): one line per probe, "id<TAB>source<TAB>code<TAB>off-main<TAB>trials". The Unity players will run the same
-// probes on the real main thread.
+// Each variant has a class NOPE.HeadToHead.Probes with `public static List<ProbeSpec> Specs()`, its probes in order, and
+// `public static string[] Run()`, which the head-to-head host calls (`probe`): one line per probe,
+// "id<TAB>source<TAB>code<TAB>off-main<TAB>trials". The Unity players run the same specs on their real main thread
+// (OnMainThread, #86 phase 2b): Unity's own SynchronizationContext and player loop, frames running while a trial waits.
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -18,6 +20,35 @@ using Cysharp.Threading.Tasks;
 
 namespace NOPE.HeadToHead
 {
+    /// <summary>One probe, as <see cref="Affinity.Probe(ProbeSpec)"/> and <see cref="Affinity.OnMainThread"/> run it.</summary>
+    public sealed class ProbeSpec
+    {
+        /// <param name="id">The probe's id: hand.*, nope.* or cfe.*.</param>
+        /// <param name="source">How the awaited step completes (TaskRun, TaskSource, ...).</param>
+        /// <param name="code">The code under test: hand-written, or a library on a task type.</param>
+        /// <param name="start">Starts one trial: gets the action its step calls with the thread it runs on.</param>
+        /// <param name="before">A setting the probe needs, applied right before its trials (CFE's
+        /// DefaultConfigureAwait); null for none.</param>
+        public ProbeSpec(string id, string source, string code, Func<Action<int>, Task> start, Action before = null)
+        {
+            Id = id;
+            Source = source;
+            Code = code;
+            Start = start;
+            Before = before;
+        }
+
+        public string Id { get; }
+
+        public string Source { get; }
+
+        public string Code { get; }
+
+        public Func<Action<int>, Task> Start { get; }
+
+        public Action Before { get; }
+    }
+
     public static class Affinity
     {
         public const int Trials = 20;
@@ -72,20 +103,70 @@ namespace NOPE.HeadToHead
                 SynchronizationContext.SetSynchronizationContext(previous);
             }
 
-            return string.Join("\t", id, source, code, offMain.ToString(CultureInfo.InvariantCulture),
-                Trials.ToString(CultureInfo.InvariantCulture));
+            return Line(id, source, code, offMain);
+        }
+
+        /// <summary>Runs one probe on a simulated main thread, after its <see cref="ProbeSpec.Before"/>.</summary>
+        public static string Probe(ProbeSpec probe)
+        {
+            probe.Before?.Invoke();
+            return Probe(probe.Id, probe.Source, probe.Code, probe.Start);
+        }
+
+        /// <summary>
+        /// The probes on the thread that drives the returned enumerator, a Unity player's main thread (#86 phase 2b):
+        /// each trial starts its pipeline there, then the enumerator yields (null: one frame) until the pipeline has
+        /// completed, so Unity's player loop and its SynchronizationContext run in between, as in a game. Adds one line
+        /// per probe to <paramref name="lines"/>; a trial that has not completed after <see cref="DeadlineMs"/> throws.
+        /// Nothing here blocks the thread: a continuation posted to it runs in a later frame.
+        /// </summary>
+        public static IEnumerator OnMainThread(IReadOnlyList<ProbeSpec> probes, List<string> lines)
+        {
+            foreach (var probe in probes)
+            {
+                probe.Before?.Invoke();
+                var offMain = 0;
+                for (var i = 0; i < Trials; i++)
+                {
+                    var main = Environment.CurrentManagedThreadId;
+                    var thread = -1;
+                    var chain = probe.Start(t => thread = t);
+                    var clock = Stopwatch.StartNew();
+                    while (!chain.IsCompleted)
+                    {
+                        if (clock.ElapsedMilliseconds > DeadlineMs)
+                        {
+                            throw new TimeoutException("the probe " + probe.Id + " did not complete within " + DeadlineMs
+                                + " ms of frames: its pipeline never resumed");
+                        }
+
+                        yield return null;
+                    }
+
+                    chain.GetAwaiter().GetResult();
+                    if (thread != main) offMain++;
+                }
+
+                lines.Add(Line(probe.Id, probe.Source, probe.Code, offMain));
+            }
         }
 
         /// <summary>The hand-written twins, in every variant.</summary>
-        public static List<string> HandProbes()
+        public static List<ProbeSpec> HandSpecs()
         {
-            return new List<string>
+            return new List<ProbeSpec>
             {
-                Probe("hand.task.run", TaskRun, "hand-written async Task", r => HandOverTaskRun(r)),
-                Probe("hand.task.source", TaskSource, "hand-written async Task", r => HandOverTaskSource(r)),
-                Probe("hand.unitask.source", UniTaskSource, "hand-written async UniTask", r => HandOverUniTaskSource(r).AsTask()),
-                Probe("hand.unitask.pool", SwitchToThreadPool, "hand-written async UniTask", r => HandOverThreadPool(r).AsTask()),
+                new ProbeSpec("hand.task.run", TaskRun, "hand-written async Task", r => HandOverTaskRun(r)),
+                new ProbeSpec("hand.task.source", TaskSource, "hand-written async Task", r => HandOverTaskSource(r)),
+                new ProbeSpec("hand.unitask.source", UniTaskSource, "hand-written async UniTask", r => HandOverUniTaskSource(r).AsTask()),
+                new ProbeSpec("hand.unitask.pool", SwitchToThreadPool, "hand-written async UniTask", r => HandOverThreadPool(r).AsTask()),
             };
+        }
+
+        private static string Line(string id, string source, string code, int offMain)
+        {
+            return string.Join("\t", id, source, code, offMain.ToString(CultureInfo.InvariantCulture),
+                Trials.ToString(CultureInfo.InvariantCulture));
         }
 
         /// <summary>Background work: parse a save file, decompress, ...</summary>

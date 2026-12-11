@@ -242,7 +242,47 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   regression suite's B-6): `0 B`, about so many B/op when no collection happened, or the number of collections; it is
   reported, not judged. Collection counts follow each process's heap policy (the collector also runs between slices)
   and are not comparable across processes, not even for the same twin: only `0 B` against allocating means something.
-  B/op in players is not measured yet.
+  B/op is the next bullet's.
+- **Heap B/op, GC off** (#86 phase 2b). The players cannot count allocated bytes:
+  - Unity's class libraries have no `GC.GetTotalAllocatedBytes`.
+  - IL2CPP does not implement `GC.GetAllocatedBytesForCurrentThread`.
+
+  So a frame-sliced verify ends with heap growth while automatic collection is off (`FrameSliced.GcOff`). For each
+  row it:
+  1. warms the row for 16 frames and collects twice;
+  2. sets `GarbageCollector.GCMode` to `Manual`;
+  3. runs a drain phase, then the measured phase, frame-sliced; each phase stops at 65,536 operations or at 16 MB of
+     growth;
+  4. reads `GC.GetTotalMemory(false)` around the measured phase.
+
+  If the collector ran anyway (an incremental cycle under way can finish), or the heap shrank, the reading is not
+  valid, and the table says so. The heap grows in whole 4 KB blocks, so the reading is a little over the allocation:
+  for the calibration sizes, by under 1 B/op. The collector rounds a larger object up to its size class, and an
+  object over 2 KB takes whole blocks, so a row's reading can exceed what it allocates by more. It is the collector's
+  bytes either way.
+
+  Four calibration allocations of known size run the same way in every process (`GcOffCalibration`): 0, 48, 48 with
+  references, and 160 B/op.
+  - The sizes are `headtohead.py`'s own (`GC_OFF_CALIBRATION`), not the file's. A verify file that holds other
+    calibrations, or states other sizes, is refused, and so is a run in which one process measured and the other
+    did not.
+  - The tables' "Heap B/op, GC off" column shows a process's numbers only when all four of its calibrations read
+    within 1 B/op of their sizes. Otherwise it says "withheld (calibration)", the JSON holds no number for that
+    process's rows, and the job summary warns. The timings are reported either way.
+  - A local Mono player read 0, 48.19, 48.19 and 160.63 B/op.
+- **Thread affinity on the player's main thread** (#86 phase 2b). After the timed launches, `players-run` starts each
+  player once more with `-headToHeadMode probe`. That mode is an entry point of this suite (`Player/HeadToHeadPlayer.cs`,
+  copied into the project as `HeadToHeadPlayer`); the regression suite's player is unchanged.
+  - The player runs its variant's probes, the hand-written ones and then its library's (`Probes.Specs()`). They run on
+    Unity's own main thread, under its `UnitySynchronizationContext`, with frames running while a trial waits: a
+    coroutine, `Affinity.OnMainThread`, and nothing blocks the main thread.
+  - `probe-<role>.json` counts, per probe, the trials whose continuation resumed off the main thread. It records the
+    `SynchronizationContext` of the thread the probes started on. `players-report` requires Unity's, which Unity
+    installs on the main thread only, and requires the file to be the run's player (role, variant, configuration,
+    Unity version, a release player).
+  - A probe that fails leaves the timed run as it is. `environment.json` records `probe: failed`, and the job fails
+    after it saves. `players-report` still prints the timings, then exits 1, and `players-frames` refuses the run.
+  - The tables list the probes after the families. A run from before them says so.
 - **One build at two frame sizes.** `headtohead.py players-frames RUN RUN` puts two runs of one build side by side,
   the fewer operations per frame first: every row's mixed time and spread at each size, the first over the second,
   each over its hand-written twin in the same process and run, and the heap growth at each, `A.suspended` first,
@@ -254,11 +294,101 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   runner, so a drift of the runner between the two is not separated from the frame size.
 - **Not on the page yet.** The page publishes CoreCLR only; the players' tables are in the job summary and the
   artifact.
-- **Phase 2b, not yet measured.** The code size of each library per IL2CPP stripping level (Minimal, High; the
-  variants' `link.xml` keeps them whole, so this needs the package's own layout) and thread affinity on a player's
-  main thread (a probe mode in the player). Beyond phase 2b, the players do not measure yet: B/op (their allocation is
-  heap growth), desktop arm64 or any system but Linux x64, IL2CPP's Master configuration or smaller builds, and CFE's
-  ValueTask rows. The page and the players' tables say so.
+- **Not measured yet.** The players do not cover:
+  - desktop arm64, or any system but Linux x64;
+  - IL2CPP's Master configuration, or code generation for size;
+  - CFE's ValueTask rows.
+
+  The page and the players' tables say so. Code size has its own builds ("Code size").
+
+## Code size
+
+What each library adds to an IL2CPP player, at Managed Stripping Level Minimal and High (#86 phase 2b).
+
+Each of the four configurations is a Unity project of its own, generated by `headtohead.py sizes-setup` into
+`obj/Sizes/<config>`. Each is built twice, by the configurations `il2cpp-size-minimal` and `il2cpp-size-high` of
+`Regression/Player/Editor/RegressionPlayerBuild.cs`. Both are IL2CPP Release with OptimizeSpeed, and each sets its
+stripping level and reads it back. The configuration's project defines come from `-regressionDefines`.
+
+| Configuration | Variant | What it holds | Project defines |
+|---|---|---|---|
+| `base` | `H2HHand` | the hand-written twins, the harness, the player and UniTask; no library | `NOPE_UNITASK` |
+| `nope` | `H2HNope` | base, NOPE's rows and NOPE as a game installs it | `NOPE_UNITASK` |
+| `cfe` | `H2HCfe` | base, CFE's rows and CFE's `netstandard2.0` DLL as a plugin | `NOPE_UNITASK` |
+| `both` | `H2HNope` | `nope`, with both of NOPE's backends compiled and the same call sites | `NOPE_UNITASK`, `NOPE_AWAITABLE` |
+
+- **NOPE as a game installs it.**
+  - `nope` and `both` reference the package by path in `manifest.json` (`com.kwanjoong.nope`) and its assembly
+    `NOPE.Runtime`, instead of compiling NOPE's sources into the variant as the timed players do.
+  - `link.xml` keeps the variant, the harness and the player whole, but not the libraries. So High strips
+    `NOPE.Runtime` and CFE's DLL as it would in a game. Minimal keeps every package and user assembly whole.
+  - `base` compiles `Scenarios/Common` with `Scenarios/Hand`, a catalogue without a library.
+  - The size projects build no `Awaitable` row (no `H2HPlayer`). The probes of each variant are compiled in.
+  - They list no Unity module, and none resolves (the lock each size file records). So `NOPE.Runtime`'s code behind
+    `NOPE_WEBREQUEST_SUPPORT` and `NOPE_JSONSERIALIZE_SUPPORT`, which its asmdef defines only with
+    `com.unity.modules.unitywebrequest` and `com.unity.modules.jsonserialize`, is in no size build (#83).
+- **The configurations are round 1's** (`docs/design/experiments/positioning/unity/build.sh`), with one exception.
+  - NOPE has no switch that turns its `Awaitable` backend off: `NOPE_AWAITABLE` is opt-in (#46). So `nope` is NOPE
+    with the UniTask backend alone.
+  - `both` adds `NOPE_AWAITABLE`, which compiles the second backend for the same call sites. Round 1's `both` also
+    held CFE and its prototypes and was a speed build, so this `both` is not round 1's.
+- **What is read.** `sizes-measure` reads GameAssembly's sections from the file itself: ELF section headers on Linux,
+  and Mach-O load commands in the host's slice on macOS.
+  - "Sections" is every loaded section with bytes in the file, the rule of round 1's `size -m` sum. On ELF that
+    includes the dynamic linker's tables (`.rela.dyn`, `.rela.plt`, `.dynsym`, `.dynstr`, `.hash`, `.gnu.hash`,
+    `.gnu.version*`, `.dynamic`), which a Mach-O dylib keeps in `__LINKEDIT`, outside any section, where `size -m`
+    never counted them. In run 48793002576 they are 16% of `base`'s sections at both levels, and 24.5% of what NOPE
+    adds at Minimal against 36.2% of what CFE adds. So ELF's sections are not round 1's measure: the tables list the
+    tables' bytes as "Dynamic", and "Code" stays apart from both.
+  - "Code" is the compiler's text section plus the `il2cpp` section, which holds every converted method
+    (`IL2CPP_BINARY_SECTION_NAME`): round 1's `__text` and `il2cpp`. Another instruction section larger than 64 KB
+    is a problem, as the count would miss it.
+  - Both are exact to the byte. `size` cross-checks every section: `size -A` on Linux, `size -m -arch` on macOS. A
+    host without a size tool for the file is a problem, as is a binary without code.
+  - The file size moves in pages and is listed for reference only.
+  - Also listed: `global-metadata.dat`, the generated C++ per assembly, and the IL that IL2CPP converted.
+- **The smoke run.** Each build runs once in verify mode, frame-sliced at 4,096 operations per frame, as every
+  head-to-head player runs ("Players").
+  - It must be the build's player: its runtime facts (configuration, stripping level, Unity version, a release player)
+    and its optimized assemblies (P-13: the variant, the harness, the player, UniTask and its library).
+  - It must run every row the configuration builds, and every row of a family must return the family's checksum.
+    `sizes-report` then compares each family's checksum across every configuration and level: `base`'s families have
+    one row each, so only another configuration can disagree with them.
+  - Its log must hold no crash. #192: a player can crash at quit and still exit 0.
+  - In the tight loop, 4 of the 8 smoke runs of run 48770156266 hit #192's crash at quit (SIGSEGV at 0x20, after
+    their output was complete), one of them with a non-zero exit. No frame-sliced player process has logged it (0 of
+    168 in runs 48770156266, 48773122752 and 48761637547). Frame-slicing avoids that crash here; it does not fix it.
+- **Refusals.** `sizes-measure` refuses a project whose `manifest.json` is not the one `sizes-setup` wrote, apart from
+  Unity's build toolchain package. It reads `packages-lock.json` after the builds, as `players-run` does: each package
+  must have resolved to the version `manifest.json` asks for, and none but the toolchain may bring in another package
+  (a dependency of NOPE's package would be counted as NOPE's). The lock is recorded in full. `cfe`'s project must hold
+  the DLL that `catalogue.json` pins. It also refuses build facts that are not the configuration's (level, defines,
+  backend, optimization), and a player that lacks its library or holds another.
+- **The numbers to quote come from CI's Linux x64**, from a dispatch with `sizes` ("CI"). The page publishes none.
+  - `sizes-report` puts the four size files side by side. For each level it gives what `nope`, `cfe` and `both` add
+    over `base`, and `both` over `nope`.
+  - It refuses files of different commits, Unity versions, targets, binary formats or architectures, Unity packages
+    (but NOPE's own) or build toolchains, a configuration given twice, and a file without both levels or without the
+    packages its project resolved. Its output does not depend on the order of the files.
+  - A local macOS build gives other numbers (another compiler and format): it is for trying the pipeline.
+- **#83, the size gate,** can take over the two build configurations, `sizes-setup`'s projects, `binary_sizes()` and
+  the size file's format. Its threshold is its own.
+
+From `dotnet/`, with the Unity Editor (one instance at a time), for each configuration:
+
+```sh
+python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-setup --config nope
+for level in minimal high; do
+  <Editor 6000.0.85f2> -batchmode -nographics -quit -projectPath benchmarks/HeadToHead/obj/Sizes/nope \
+    -releaseCodeOptimization -executeMethod NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build \
+    -regressionConfig il2cpp-size-$level -regressionVariants H2HNope -regressionDefines NOPE_UNITASK \
+    -regressionOut "$PWD/benchmarks/HeadToHead/obj/Sizes/Builds/nope/$level"
+done
+python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-measure --config nope \
+  --builds benchmarks/HeadToHead/obj/Sizes/Builds/nope --out artifacts/head-to-head/sizes/nope
+# after all four configurations:
+python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-report artifacts/head-to-head/sizes/*/sizes-*.json
+```
 
 ## CI
 
@@ -281,6 +411,18 @@ the build facts. With `-f frames_compare=true` as well, each player job runs its
 operations per frame (`run-1024/`, `tables-player-<config>-1024.json` and `.md`, about 10 more minutes) and compares
 the two runs (`players-frames`: `frames-player-<config>.json` and `.md`, also in the job summary); the Mono job runs it
 as the control of the IL2CPP one. The 1,024 run starts only when the 4,096 run's report passed.
+
+Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size players ("Code size"):
+- **The job per configuration** (`base`, `nope`, `cfe`, `both`) generates the project. game-ci then builds it at
+  Minimal and at High; the defines are joined with commas, as game-ci passes `customParameters` unquoted. Last,
+  `sizes-measure` reads both builds and runs each once. Each job takes about 30 minutes.
+- **The report job** runs `sizes-report` on the four size files and writes the job summary.
+- **The artifacts** are `head-to-head-sizes-<config>-attempt<N>` (the size file, the smoke runs and the build facts) and
+  `head-to-head-sizes-report-attempt<N>` (`tables-sizes.json` and `.md`).
+- **Re-runs.** Re-run every job of a dispatch, not only the failed ones: the report job reads only the artifacts of its
+  own attempt.
+- **Not required.** Like the players, these jobs are dispatch only. No pull request runs them, and none is a required
+  check.
 
 ### Publishing
 
@@ -326,8 +468,11 @@ self-tests; publish new runs. The page always names the version it measured.
 | `Directory.Packages.props` | `CfeVersion`, on top of the repository's central package versions |
 | `Scenarios/Common` | data, hand-written twins, drivers, catalogue builder, affinity probes (both variants); `AsyncAwaitable.cs`, the players only |
 | `Scenarios/Nope`, `Scenarios/Cfe` | each library's rows and probes; `NopeAwaitable.cs`, the players only |
+| `Scenarios/Hand` | the empty library of the code-size configuration `base`: the hand-written twins and probes only |
+| `Player/` | the players' probe mode (`HeadToHeadPlayer.cs`), copied into the players' and the size projects |
 | `Variants/` | the two variant projects and their shared `HeadToHead.targets` |
 | `Host/` | the host: the regression host's sources, linked, and `HeadToHeadProgram.cs` |
 | `Tests/` | C# self-tests (catalogue, checksums, outcomes, error folding, twins, drivers, probes and their deadline, refusal of unoptimized code) |
 | `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page, the players (setup, run, report); their tests |
 | `obj/Unity`, `obj/Builds` | the players' Unity project and builds (generated, git-ignored) |
+| `obj/Sizes` | the code-size projects and their builds (generated, git-ignored) |
