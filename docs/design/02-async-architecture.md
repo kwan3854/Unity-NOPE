@@ -277,9 +277,11 @@ uniTaskOfResult.Map(async x => await LoadAsync(x));   // fine: the receiver pick
 ```
 
 Measured for every callback-taking async operator family in #159. `Assets/Tests/BothDefines/BothDefinesCallSites.cs`
-holds 598 user-like call sites: 559 that compile, each pinned to the overload it binds to (`Binds<...>`; 80 of them are
-the explicit forms in `ExplicitForms`), and the 39 with an `async` lambda where both flavours apply, which are CS0121
-(#91 added the families `TapError`, `Check` and `EnsureWith`: 35 call sites, 2 of them CS0121).
+holds 707 user-like call sites: 668 that compile, each pinned to the overload it binds to (`Binds<...>`; 80 of them are
+the explicit forms in `ExplicitForms`, 109 the synchronous state-passing overloads of #81 in `StatePassing`), and the 39
+with an `async` lambda where both flavours apply, which are CS0121 (#91 added the families `TapError`, `Check` and
+`EnsureWith`: 35 call sites, 2 of them CS0121). Seven of #81's pins record an `async` lambda passed with a state, which
+binds the synchronous overload with either define or both, since no flavour has a state overload (#105).
 Unity 6000.0.85f2's compiler (Roslyn 4.3.1) and the .NET SDK's at C# 9 print the same messages; the Unity 7 alpha's
 (7000.0.0a23, Roslyn 5.6.0) reported the same 37 locations of #159 at C# 9 and at its default C# 14, with fully
 qualified type names (the 2 of #91 have the shape of `Tap` and `Bind` and were not measured on it). Another 140 call sites, with a callback of the other flavour than its task receiver, were measured once and are

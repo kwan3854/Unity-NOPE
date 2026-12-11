@@ -592,7 +592,7 @@ Measured with the positioning harness (`docs/design/experiments/positioning`, th
 Notes:
 
 - **Synchronous only, for now.** These overloads exist on `Result<T, E>` and `Maybe<T>`, not on `UniTask<…>` or `Awaitable<…>` receivers, and they take synchronous callbacks. An `async` lambda still compiles against them, but not as you want: `Map(state, async (x, s) => …)` returns a `Result<Task<T>, E>`, and `Tap(state, async (x, s) => …)` runs an `async void` action that nobody awaits. In async code, keep the async overloads with a capturing lambda, or `await` first and continue synchronously. Async state-passing overloads are planned with #105.
-- **IL2CPP code size.** A state of a reference type shares one compiled body per method. Each value-type state, a tuple included, gets its own copy of each method it uses.
+- **IL2CPP code size.** A state of a reference type shares one compiled body per method. A value-type state, a tuple included, can get its own copy of each method it uses. In the purchase pipeline above, adding the tuple version to a build that has the class version added 312 B (Unity 6000.0.85f2, IL2CPP, Minimal).
 - The state comes first, before the callbacks, as in R3's `Select(state, …)`. `TState` is the last type parameter, so explicit type arguments keep the order of the method without a state.
 
 ---

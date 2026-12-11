@@ -590,7 +590,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 说明：
 
 - **目前仅限同步。** 这些重载位于 `Result<T, E>` 和 `Maybe<T>` 上，不在 `UniTask<…>` 或 `Awaitable<…>` 接收者上，并且接收同步回调。`async` lambda 也能编译，但行为不是你想要的：`Map(state, async (x, s) => …)` 返回 `Result<Task<T>, E>`，`Tap(state, async (x, s) => …)` 运行一个没有人等待的 `async void` 动作。在异步代码中，请继续用捕获的 lambda 配合异步重载，或者先 `await` 再同步继续。异步的状态传递重载计划与 #105 一起提供。
-- **IL2CPP 代码体积。** 引用类型的 state 在每个方法上共享一份编译后的方法体。值类型的 state（包括元组）在它用到的每个方法上都有自己的一份副本。
+- **IL2CPP 代码体积。** 引用类型的 state 在每个方法上共享一份编译后的方法体。值类型的 state（包括元组）可能在它用到的每个方法上都有自己的一份副本。在上面的购买管道中，向已有类版本的构建再加入元组版本，只增加了 312 B（Unity 6000.0.85f2，IL2CPP，Minimal）。
 - state 位于回调之前，是第一个参数（与 R3 的 `Select(state, …)` 顺序相同）。`TState` 是最后一个类型参数，因此显式写出类型参数时，仍保持无 state 方法的顺序。
 
 ---

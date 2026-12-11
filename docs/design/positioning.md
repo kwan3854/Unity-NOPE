@@ -603,9 +603,8 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   `ValueTuple` state (`BENCH_STATE`) add +13,952 B at Minimal and +17,760 B at High. The `ValueTuple` copy adds
   312 B of the 13,952: the generated generic code is the same size with and without it, and its 4,751 B of C++
   are in the scenario's own file, which suggests that IL2CPP inlined the `[AggressiveInlining]` `Ensure` and `Bind`
-  overloads it calls instead of emitting an instantiation for the value-type state. An overload without that
-  attribute (`OrElse`, `Finally`, `Maybe`'s `Bind`, `Tap` and `Match`) would get one. Unity 7 was not measured
-  for #81.
+  overloads it calls instead of emitting an instantiation for the value-type state. Unity 7 was not measured for
+  #81.
   **Verdict: a real advantage at the default setting, none for projects that strip aggressively.**
 - **Measurement resolution.** On arm64 macOS, `GameAssembly.dylib` file and segment sizes move in 16 kB
   pages, so a trivial harness edit can shift a file-size delta by 16,384 B (5.5 % of NOPE's High-stripping
