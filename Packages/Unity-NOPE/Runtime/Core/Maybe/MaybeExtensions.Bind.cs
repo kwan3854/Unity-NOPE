@@ -25,6 +25,21 @@ namespace NOPE.Runtime.Core.Maybe
                 : default(Maybe<TNew>);
         }
 
+        /// <summary>
+        /// Converts the inner value into another Maybe if present; otherwise returns None.
+        /// The binder gets <paramref name="state"/> as its second argument, so a static lambda can use it without
+        /// capturing it (#81). (similar to Bind/flatMap)
+        /// </summary>
+        public static Maybe<TNew> Bind<TOriginal, TNew, TState>(
+            this Maybe<TOriginal> maybe,
+            TState state,
+            Func<TOriginal, TState, Maybe<TNew>> binder)
+        {
+            return maybe._hasValue
+                ? binder(maybe._value, state)
+                : default(Maybe<TNew>);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Bind.template
         // ------------------- UniTask-based Async Methods (BIND) -------------------
 

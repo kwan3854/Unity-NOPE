@@ -26,6 +26,22 @@ namespace NOPE.Runtime.Core.Maybe
                 : onNone();
         }
 
+        /// <summary>
+        /// Converts a Maybe to a single value by providing two functions:
+        /// one for when there is a value, and one for when there is not. Each gets <paramref name="state"/>, so static
+        /// lambdas can use it without capturing it (#81).
+        /// </summary>
+        public static TResult Match<T, TResult, TState>(
+            this Maybe<T> maybe,
+            TState state,
+            Func<T, TState, TResult> onValue,
+            Func<TState, TResult> onNone)
+        {
+            return maybe._hasValue
+                ? onValue(maybe._value, state)
+                : onNone(state);
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Match.template
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:
@@ -166,6 +182,23 @@ namespace NOPE.Runtime.Core.Maybe
             else
                 return await onNoneAsync();
         }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it a callback that returns a task would bind the synchronous
+        /// Match(state, onValue, onNone) and return the task without awaiting it; with it that call is CS0619, and #105
+        /// can replace this method without changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static UniTask<TResult> Match<T, TResult, TState>(
+            this Maybe<T> maybe,
+            TState state,
+            Func<T, TState, UniTask<TResult>> onValueAsync,
+            Func<TState, UniTask<TResult>> onNoneAsync)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+        }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Match.template
@@ -275,6 +308,23 @@ namespace NOPE.Runtime.Core.Maybe
                 return await onValueAsync(maybe._value);
             else
                 return await onNoneAsync();
+        }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it a callback that returns a task would bind the synchronous
+        /// Match(state, onValue, onNone) and return the task without awaiting it; with it that call is CS0619, and #105
+        /// can replace this method without changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static Awaitable<TResult> Match<T, TResult, TState>(
+            this Maybe<T> maybe,
+            TState state,
+            Func<T, TState, Awaitable<TResult>> onValueAsync,
+            Func<TState, Awaitable<TResult>> onNoneAsync)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
         }
 #endif
 
