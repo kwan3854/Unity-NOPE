@@ -2635,10 +2635,13 @@ class SizeTests(unittest.TestCase):
                              "smoke": {"ok": True, "rows": 10, "problems": [], "checksums": {"P.enum": 11, "A.completed": 12}}}
         packages = dict({"com.cysharp.unitask": "2.5.11", "com.unity.toolchain.linux-x86_64": "2.0.11"},
                         **({H.NOPE_PACKAGE: "file:../../Packages/Unity-NOPE"} if H.SIZE_CONFIGS[config]["nope"] else {}))
+        cfe = ({"cfe": {"version": FULL["cfe"]["version"], "asset": H.PLAYER_CFE_ASSET,
+                        "dll_sha256": FULL["cfe"]["dll_sha256"][H.PLAYER_CFE_ASSET]}}
+               if H.SIZE_CONFIGS[config]["cfe"] else {})
         return {"schema": 1, "kind": H.SIZE_KIND, "config": config, "variant": H.SIZE_CONFIGS[config]["variant"],
                 "defines": list(H.SIZE_CONFIGS[config]["defines"]), "commit": commit, "date": "2026-12-11",
                 "unity_packages": packages, "build_toolchain": ["com.unity.toolchain.linux-x86_64"], "problems": [],
-                "levels": levels, "changes": False,
+                "levels": levels, "changes": False, **cfe,
                 "github": {"server_url": "https://github.com", "repository": "o/r", "run_id": "9", "run_attempt": "1"}}
 
     def files(self, records):
@@ -2801,17 +2804,19 @@ class SizeTests(unittest.TestCase):
 
     # ---- #86 phase 3: sizes-publish
 
-    def size_run(self, run_id, high=(500, 800, 750, 800), tweak=None):
+    def size_run(self, run_id, high=(500, 800, 750, 800), tweak=None, edit=None):
         """The tables of one size run (sizes-report --tables), dispatched as run run_id; high: the High sections of base,
-        nope, cfe and both (Minimal: 1000, 3000, 5000, 3500)."""
+        nope, cfe and both (Minimal: 1000, 3000, 5000, 3500); tweak edits the records, edit the tables."""
         records = [self.record(c, (m, h)) for c, m, h in zip(H.SIZE_CONFIGS, (1000, 3000, 5000, 3500), high)]
         for r in records:
             r["event"] = "workflow_dispatch"
             r["github"] = dict(r["github"], run_id=str(run_id))
         if tweak:
             tweak(records)
-        return self.write(os.path.join(self.tmp, "sizes-{}.json".format(run_id)),
-                          H.size_tables(H.read_sizes(self.files(records))))
+        t = H.size_tables(H.read_sizes(self.files(records)))
+        if edit:
+            edit(t)
+        return self.write(os.path.join(self.tmp, "sizes-{}-{}.json".format(run_id, id(t))), t)
 
     def coreclr_data(self, data):
         os.makedirs(data, exist_ok=True)
@@ -2846,7 +2851,13 @@ class SizeTests(unittest.TestCase):
                      "[run 21](https://github.com/o/r/actions/runs/21), run 2, [run 22](https://github.com/o/r/actions/runs/22), "
                      "not used, [run 23](https://github.com/o/r/actions/runs/23), not used (not publishable: base: the "
                      "smoke run of base crashed).",
-                     "- Desktop only (CoreCLR): nothing here is a claim about Android, iOS or WebGL (#214).",
+                     # #215 review (Neon N5): the size builds are desktop builds, and the header names their CFE
+                     # and UniTask.
+                     "- Desktop only (CoreCLR, and IL2CPP code size builds for Linux): nothing here is a claim about "
+                     "Android, iOS or WebGL (#214).",
+                     "; in the code size builds its netstandard2.0 asset (SHA-256 `{}`).".format(
+                         FULL["cfe"]["dll_sha256"][H.PLAYER_CFE_ASSET]),
+                     "; in the code size builds 2.5.11, the version their projects resolved.",
                      "## Code size: what each library adds to an IL2CPP player",
                      "Built again by [run 21](https://github.com/o/r/actions/runs/21) to the same bytes, as was every "
                      "size run without problems dispatched on the commit (the header lists them).",
@@ -2876,7 +2887,7 @@ class SizeTests(unittest.TestCase):
         cases = (
             ((20, None), (21, lambda rs: rs[2]["levels"]["minimal"]["binary"].__setitem__("sections", 5001)), (),
              "the two size runs did not build the same bytes, so no size of the commit is published: minimal cfe "
-             "rows sections: 5000 / 5001$"),
+             "rows sections: 5000 / 5001; minimal cfe over base sections: 4000 / 4001$"),
             ((20, None), (21, lambda rs: rs[1]["problems"].append("broken")), (), "a size run with problems"),
             ((20, None), (21, env("changes", True)), (), "uncommitted changes"),
             ((20, None), (21, env("event", "local")), (), "dispatched on a branch"),
@@ -2896,16 +2907,152 @@ class SizeTests(unittest.TestCase):
             ((20, None), (21, None), ((22, env("event", "pull_request")),),
              "size run 22 \\(pull_request, commit cccccccccccc\\) is not a run dispatched on the published commit"),
         )
-        for k, ((i, ti), (j, tj), also, why) in enumerate(cases):
+
+        def environment(key, value):
+            return lambda t: t["environment"].__setitem__(key, value)
+
+        def cfe_dll(rs):
+            rs[2]["cfe"]["dll_sha256"] = "0" * 64
+
+        def level_part(part, change):
+            return lambda t: change(t["levels"]["minimal"][part])
+        # #215 review: (Neon N6: M30, M36-M42) every key run 1 and run 2 must share, and every part of their numbers;
+        # (B5) the CFE catalogue.json pins; (B3) what a run in --also must share with run 1.
+        cases += (
+            ((20, None), (21, None, environment("github", {"run_id": None})), (),
+             "runs of the CI workflow \\(benchmark-head-to-head.yml with sizes\\) dispatched on a branch"),
+            ((20, None), (21, None, environment("target", "StandaloneOSX")), (),
+             'differ in their target: "StandaloneLinux64" and "StandaloneOSX"'),
+            ((20, None), (21, None, environment("format", "Mach-O 64 \\(x86_64\\)")), (), "differ in their format"),
+            ((20, None), (21, lambda rs: [r["unity_packages"].__setitem__("com.cysharp.unitask", "2.5.10") for r in rs]),
+             (), "differ in their unity_packages"),
+            ((20, None), (21, env("build_toolchain", [])), (), "differ in their build_toolchain: "),
+            ((20, None), (21, None, lambda t: t["environment"]["configs"]["cfe"].__setitem__("defines", [])), (),
+             "differ in their configs"),
+            ((20, cfe_dll), (21, None), (), "differ in their cfe"),
+            ((20, cfe_dll), (21, cfe_dll), (), 'the size runs built CFE {{"asset": "netstandard2.0", "dll_sha256": '
+                                               '"{}", "version": "{}"}}, but catalogue.json pins {{"asset": '
+                                               '"netstandard2.0", "dll_sha256": "{}"'.format(
+                                                   "0" * 64, FULL["cfe"]["version"],
+                                                   FULL["cfe"]["dll_sha256"][H.PLAYER_CFE_ASSET])),
+            ((20, None), (21, None, level_part("cpp", lambda p: p["nope"].__setitem__("x", 2))), (),
+             "did not build the same bytes, so no size of the commit is published: minimal nope cpp x: 1 / 2$"),
+            ((20, None), (21, None, level_part("managed", lambda p: p["both"].__setitem__("NOPE.Runtime", 4))), (),
+             "minimal both managed NOPE.Runtime: 3 / 4$"),
+            ((20, None), (21, None, level_part("cpp", lambda p: p.__setitem__("nope", {}))), (),
+             "minimal nope cpp x: 1 / None$"),
+            ((20, None), (21, None), ((22, None, environment("target", "StandaloneOSX")),),
+             '--also: size run 22 differs from run 1 in its target: "StandaloneLinux64" and "StandaloneOSX"'),
+            ((20, None), (21, None), ((22, None, environment("format", "Mach-O 64 \\(x86_64\\)")),),
+             "--also: size run 22 differs from run 1 in its format"),
+            ((20, None), (21, None), ((22, env("build_toolchain", [])),),
+             "--also: size run 22 differs from run 1 in its build_toolchain"),
+            ((20, None), (21, None), ((22, cfe_dll),), "--also: size run 22 differs from run 1 in its cfe"),
+            # A run with problems or built from a dirty tree is listed whatever it built, but not of another series.
+            ((20, None), (21, None), ((22, lambda rs: (env("changes", True)(rs), env("build_toolchain", [])(rs)),
+                                       environment("unity_version", "7000.0.0b1")),),
+             "--also: size run 22 differs from run 1 in its unity_version"),
+        )
+        for k, (first, second, also, why) in enumerate(cases):
             with self.subTest(case=k):
-                run1, run2 = self.size_run(i, tweak=ti), self.size_run(j, tweak=tj)
-                others = [self.size_run(x, tweak=t) for x, t in also]
+                run1, run2 = self.size_run(*first[:1], tweak=first[1]), self.size_run(*second[:1], tweak=second[1],
+                                                                                         edit=(second + (None,))[2])
+                others = [self.size_run(o[0], tweak=o[1], edit=(o + (None,))[2]) for o in also]
                 with self.assertRaisesRegex(H.GateError, why):
                     self.sizes_publish(run1, run2, others)
                 self.assertFalse(os.path.exists(os.path.join(self.tmp, "data")))
         coreclr = self.write(os.path.join(self.tmp, "coreclr.json"), H.analyse(Run(os.path.join(self.tmp, "c")).write(), CFG))
         with self.assertRaisesRegex(H.GateError, "coreclr.json is not a size run's tables"):
             self.sizes_publish(coreclr, self.size_run(21))
+
+    def test_also_lists_a_size_run_of_a_dirty_tree_or_with_problems_whatever_it_built(self):
+        # #215 review (Neon B3): such a run is not a build of the commit; it is listed with its problem, takes no place
+        # in the order of the clean runs and need not agree with them.
+        data = os.path.join(self.tmp, "data")
+        self.coreclr_data(data)
+        dirty = self.size_run(19, tweak=lambda rs: [r.update(changes=True, build_toolchain=[]) for r in rs])
+        broken = self.size_run(22, tweak=lambda rs: (rs[0]["problems"].append("crashed"),
+                                                     rs[2]["cfe"].__setitem__("dll_sha256", "0" * 64)))
+        data, page = self.sizes_publish(self.size_run(20), self.size_run(21), [dirty, broken])
+        runs = read(os.path.join(data, "sizes-runs.json"))["runs"]
+        self.assertEqual([(r["run_id"], r["role"], r["problems"], r["digest"] is None) for r in runs], [
+            ("19", H.UNUSED, ["built from a working tree with uncommitted changes"], True), ("20", H.RUN1, [], False),
+            ("21", H.RUN2, [], False), ("22", H.UNUSED, ["base: crashed"], True)])
+        self.assertIn("[run 19](https://github.com/o/r/actions/runs/19), not used (not publishable: built from a "
+                      "working tree with uncommitted changes), [run 20]", read(page, False))
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
+
+    def test_the_page_checks_every_number_of_the_committed_sizes(self):
+        # #215 review (Neon B4): the differences, the C++ and the IL are numbers of the page too; and the list of runs
+        # (N6: M43, M44, M51) must name each run once, one run 1 and one run 2.
+        data = os.path.join(self.tmp, "data")
+        self.coreclr_data(data)
+        data, page = self.sizes_publish(self.size_run(20), self.size_run(21))
+        run2 = os.path.join(data, "sizes-run2.json")
+        clean = read(run2)
+
+        def check(edit, why):
+            t = json.loads(json.dumps(clean))
+            edit(t)
+            self.write(run2, t)
+            with self.assertRaisesRegex(H.GateError, why):
+                quiet(H.page, argparse.Namespace(check=True), data, page)
+        check(lambda t: t["levels"]["high"]["deltas"][0].__setitem__("code", 1),
+              "did not build the same bytes, so no size of the commit is published: high nope over base code: 150 / 1$")
+        check(lambda t: t["levels"]["high"]["cpp"].__setitem__("nope", None), 'high nope cpp: {"x": 1} / null$')
+        check(lambda t: t["levels"]["high"]["rows"].__setitem__("other", {}),
+              "published: their numbers differ \\(digests [0-9a-f]{12} and [0-9a-f]{12}\\)$")
+        self.write(run2, clean)
+        a, b = read(os.path.join(data, "sizes-run1.json")), read(run2)
+        record = read(os.path.join(data, "sizes-runs.json"))
+
+        def selection(edit, why, b=b):
+            r = json.loads(json.dumps(record))
+            edit(r)
+            with self.assertRaisesRegex(H.GateError, why):
+                H.check_sizes_selection(a, b, r)
+        twice = "the list of size runs names a run twice, a run without an id, or is not a list of size runs"
+        selection(lambda r: r.__setitem__("series", "player-6000.0.85f2-il2cpp-release-standalonelinux64"), twice)
+        selection(lambda r: r["runs"].append(dict(r["runs"][1], role=H.UNUSED)), twice)
+        selection(lambda r: r["runs"].append(dict(r["runs"][1], role=H.UNUSED, run_id=None)), twice)
+        selection(lambda r: r["runs"][1].__setitem__("role", H.UNUSED), "must name one run 1 and one run 2")
+        selection(lambda r: r["runs"].append(dict(r["runs"][1], role=H.RUN2, run_id="22")),
+                  "must name one run 1 and one run 2")
+        selection(lambda r: r["runs"][1].__setitem__("run_id", "22"), "names runs 20 and 22, the tables 20 and 21")
+        tampered = json.loads(json.dumps(b))
+        tampered["levels"]["minimal"]["managed"]["nope"]["NOPE.Runtime"] = 4
+        selection(lambda r: None, "run 2 of the sizes did not build the same bytes as run 1 \\(digests ", b=tampered)
+        many = json.loads(json.dumps(b))
+        for r in many["levels"]["minimal"]["rows"].values():
+            r["sections"] += 1
+            r["code"] += 1
+        self.assertEqual(H.size_differences(a, many)[4:], ["minimal cfe rows code: 2500 / 2501", "and 3 more"])
+        empty, none = json.loads(json.dumps(b)), json.loads(json.dumps(b))
+        empty["levels"]["high"]["managed"]["cfe"], none["levels"]["high"]["managed"]["cfe"] = {}, None
+        self.assertEqual(H.size_differences(empty, none), ["high cfe managed: {} / null"])
+
+    def test_the_code_size_results_where_cfe_adds_no_more_than_nope(self):
+        # #215 review (Neon N6: M27, M28): CFE is named when it adds no more sections or no more code than NOPE, ties
+        # included; (N4) without such a result the page has no empty paragraph.
+        t = read(self.size_run(20))
+
+        def deltas(level, sections, code):
+            d = {x["config"]: x for x in t["levels"][level]["deltas"] if x["against"] == "base"}
+            d["nope"].update(sections=100, code=50)
+            d["cfe"].update(sections=sections, code=code)
+        deltas("minimal", 200, 50)  # more sections, the same code
+        deltas("high", 100, 60)  # the same sections, more code
+        self.assertEqual([line.split("Level ")[1].split(";")[0] for line in H.size_cfe_lines(t)], ["Minimal", "High"])
+        deltas("minimal", 200, 40)  # more sections, less code
+        deltas("high", 101, 51)
+        self.assertEqual([line.split("Level ")[1].split(";")[0] for line in H.size_cfe_lines(t)], ["Minimal"])
+        data = os.path.join(self.tmp, "data")
+        self.coreclr_data(data)
+        data, page = self.sizes_publish(self.size_run(20, high=(500, 800, 900, 800)),
+                                        self.size_run(21, high=(500, 800, 900, 800)))
+        text = read(page, False)
+        self.assertNotIn("- Code size (IL2CPP", text)
+        self.assertNotIn("\n\n\n", text)
 
 
 class PlayerPublishTests(unittest.TestCase):
@@ -2983,9 +3130,10 @@ class PlayerPublishTests(unittest.TestCase):
                      "iOS or WebGL (#214).",
                      "- **Unity players** (#86 phase 3) run every row of one library in one player process",
                      "- Not listed: A.suspended on Unity 6000.0.85f2 IL2CPP, Linux x64. Withheld on IL2CPP whatever",
-                     "- Thread affinity (Unity 6000.0.85f2 IL2CPP, Linux x64, on the player's main thread, run 1; "
-                     "section \"Thread affinity\"): with `DefaultConfigureAwait = true`, CFE on Task resumed on the "
-                     "main thread in 20 of 20 trials",
+                     # #215 review (Neon N5): the player's own probe table, in its section.
+                     "- Thread affinity (Unity 6000.0.85f2 IL2CPP, Linux x64, on the player's main thread, run 1; in "
+                     "its section, \"Thread affinity on the player's main thread\"): with `DefaultConfigureAwait = "
+                     "true`, CFE on Task resumed on the main thread in 20 of 20 trials",
                      "each player's section ends with its run 1's.",
                      "Each player series has its own (`head-to-head/<series>-run1.json`, `run2`"):
             self.assertIn(want, text)
@@ -3073,10 +3221,34 @@ class PlayerPublishTests(unittest.TestCase):
 
         def debug(t):
             t["config"] = "il2cpp-debug"
+
+        def runtime(key, value):
+            return lambda t: t["environment"]["runtime"].__setitem__(key, value)
+
+        def cfe_asset(t):
+            t["environment"]["cfe"]["asset"] = "net8.0"
+
+        def not_built(t):
+            t["environment"]["not_built"] = ["A.valuetask"]
+
+        def gc_off_none(t):
+            t["gc_off"] = None
+
+        def gc_off_one_role(t):
+            t["gc_off"].pop(H.ROLES[-1])
         cases = (
+            # #215 review (Neon N6: M07, M08, M12, M15): every key of PLAYER_SAME, and (N2) a GC-off reading of None.
+            (self.player("12", edit=runtime("arch", "ARM64")), (), "differ in their Unity runtime"),
+            (self.player("12", edit=runtime("il2cpp_code_generation", "OptimizeSize")), (),
+             "differ in their Unity runtime"),
+            (self.player("12", edit=cfe_asset), (), "differ in their CFE"),
+            (self.player("12", edit=not_built), (), "differ in their rows left out"),
+            (self.player("12", edit=gc_off_none), (), "without its heap B/op with automatic collection off"),
+            (self.player("12", edit=gc_off_one_role), (), "without its heap B/op with automatic collection off"),
+            # #215 review (Neon B2): players-frames' 1,024 run is not published, whatever run 1 is.
             (self.player("12", tweak=lambda run: (setattr(run, "frame_ops", 1024),
                                                   run.env.__setitem__("frame_slice_ops", 1024))), (),
-             "differ in their operations per frame \\(4096 and 1024\\)"),
+             "a player run at 1024 operations per frame is not published: the page publishes the runs at 4096"),
             (self.player("12", edit=stripping), (), "differ in their Unity runtime"),
             (self.player("12", edit=asset), (), "differ in their CFE"),
             (self.player("12", edit=packages), (), "differ in their Unity packages"),
@@ -3107,6 +3279,87 @@ class PlayerPublishTests(unittest.TestCase):
         with self.assertRaisesRegex(H.GateError, "the two runs measured {} and player-6000.0.85f2-il2cpp-release-"
                                                  "standaloneosx$".format(self.SERIES)):
             H.reproduction(read(run1), read(self.player("12", edit=macos)))
+
+    def test_an_unpublishable_run_in_also_is_listed_with_its_reason_out_of_the_tie_breaker(self):
+        # #215 review (Neon B1): a run players-report failed (its probes did not finish) or without its GC-off reading
+        # still writes its tables with no problems. In --also it is listed with the reason: the tie-breaker skips it,
+        # so the commit stays publishable, and the page quotes none of its comparisons.
+        failed = self.player("11", tweak=lambda run: setattr(run, "probe", "failed"))
+        self.assertEqual(read(failed)["problems"], [])
+        self.coreclr()
+        self.publish(self.player("12"), self.player("13"), [failed])
+        runs = read(os.path.join(self.data, self.SERIES + "-runs.json"))["runs"]
+        self.assertEqual([(r["run_id"], r["role"], r["problems"]) for r in runs], [
+            ("11", H.UNUSED, ["a player run whose thread-affinity probes ended failed is not published (#86 phase 2b)"]),
+            ("12", H.RUN1, []), ("13", H.RUN2, [])])
+        self.assertNotIn("comparisons", runs[0])
+        self.assertIn("[run 11](https://github.com/o/r/actions/runs/11) (AMD EPYC 7763), not used (not publishable: a "
+                      "player run whose thread-affinity probes ended failed is not published (#86 phase 2b))",
+                      read(self.page, False))
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), self.data, self.page), 0)
+        # On another CPU model, its comparisons are not quoted "in the runs not used".
+        shutil.rmtree(self.data)
+        self.coreclr()
+        unprobed = self.player("10", cpu="Intel Xeon 6975P-C", tweak=lambda run: setattr(run, "probe", None))
+        no_gc = self.player("9", cpu="Intel Xeon 6975P-C", tweak=lambda run: setattr(run, "gc_off", None))
+        self.publish(self.player("12"), self.player("13"), [unprobed, no_gc])
+        runs = read(os.path.join(self.data, self.SERIES + "-runs.json"))["runs"]
+        self.assertEqual([(r["run_id"], r["problems"][0][:40]) for r in runs[:2]], [
+            ("9", "a player run without its heap B/op with "), ("10", "a player run whose thread-affinity probe")])
+        self.assertFalse(any("comparisons" in r for r in runs))
+        self.assertNotIn("Intel Xeon 6975P-C 0.", read(self.page, False))
+
+    def test_also_takes_a_series_runs_at_4096_and_lists_another_experiment_with_its_reason(self):
+        # #215 review (Neon B3): players-frames' 1,024 run of a dispatch is not a run of the series' list; a run of
+        # another experiment (here another architecture) is listed with the reason, out of the tie-breaker, which
+        # would otherwise pick runs 10 and 12.
+        frames = self.player("14", tweak=lambda run: (setattr(run, "frame_ops", 1024),
+                                                      run.env.__setitem__("frame_slice_ops", 1024)))
+        self.coreclr()
+        with self.assertRaisesRegex(H.GateError, "--also: run 14 at 1024 operations per frame is players-frames' "
+                                                 "second run of a build: give the run's tables at 4096"):
+            self.publish(self.player("12"), self.player("13"), [frames])
+        # A run with problems is listed whatever its frame size: it is not used.
+        crashed = self.player("14", tweak=lambda run: (setattr(run, "frame_ops", 1024),
+                                                       run.env.__setitem__("frame_slice_ops", 1024)),
+                              edit=lambda t: t.__setitem__("problems", ["the player crashed"]))
+        self.publish(self.player("12"), self.player("13"), [crashed])
+        self.assertEqual([(r["run_id"], r["problems"]) for r in read(os.path.join(
+            self.data, self.SERIES + "-runs.json"))["runs"]], [("12", []), ("13", []), ("14", ["the player crashed"])])
+        shutil.rmtree(self.data)
+        self.coreclr()
+
+        def arm64(t):
+            t["environment"]["runtime"]["arch"] = "ARM64"
+        self.publish(self.player("12"), self.player("13"), [self.player("10", edit=arm64)])
+        runs = read(os.path.join(self.data, self.SERIES + "-runs.json"))["runs"]
+        self.assertEqual(runs[0]["problems"], ["another experiment than run 1: it differs in its Unity runtime"])
+        self.assertNotIn("comparisons", runs[0])
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), self.data, self.page), 0)
+        # A scalar difference is named with both values; and two runs of other frame sizes cannot be compared.
+        self.assertEqual(H.run_record(read(self.player("15", edit=lambda t: t["environment"].__setitem__("passes", 5))),
+                                      H.UNUSED, read(self.player("12")))["problems"],
+                         ["another experiment than run 1: it differs in its number of passes (1 and 5)"])
+        with self.assertRaisesRegex(H.GateError, "differ in their operations per frame \\(4096 and 1024\\)"):
+            H.reproduction(read(self.player("12")), read(frames))
+
+    def test_a_series_is_named_by_its_files_and_by_its_builds(self):
+        # #215 review (Neon N1, M50): a player series without one of its runs is refused, not dropped; (N3, M52) a run
+        # with problems takes its series from the nope build's facts, and a run naming no Unity version has none.
+        self.coreclr()
+        self.publish(self.player("11"), self.player("12"))
+        for gone in ("-run2.json", "-run1.json"):
+            os.remove(os.path.join(self.data, self.SERIES + gone))
+            with self.assertRaisesRegex(H.GateError, "{} needs both runs".format(self.SERIES)):
+                quiet(H.page, argparse.Namespace(check=True), self.data, self.page)
+        quick = read(self.player("13", tweak=lambda run: run.env.update(quick=True)))
+        quick["environment"]["builds"].pop("cfe")
+        self.assertEqual(H.series(quick), self.SERIES)
+        quick["environment"]["runtime"] = None
+        self.assertEqual(H.series(quick), self.SERIES)
+        quick["environment"]["builds"]["nope"].pop("unity_version")
+        with self.assertRaisesRegex(H.GateError, "names no Unity version or build target"):
+            H.series(quick)
 
     def test_a_ratio_run_2_does_not_reproduce_says_so_in_the_players_tables(self):
         a, b = read(self.player("11")), read(self.player("12"))

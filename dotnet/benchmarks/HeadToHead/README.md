@@ -307,7 +307,9 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   the page shows both. Two runs of a series must also share the runtime as the build made it (Unity version,
   backend, configuration, IL2CPP settings, stripping, architecture), the frame size, CFE as the players held it, the
   Unity packages and the rows the build left out. Runs at 1,024 operations per frame (`players-frames`) are not
-  published.
+  published: `publish` refuses them as run 1 or run 2, and in `--also`, where such a dispatch is given by its 4,096
+  tables. A run in `--also` that could not be run 1 or run 2 (problems, probes that did not finish, no heap B/op with
+  collection off, another experiment than run 1) is listed with the reason, out of the tie-breaker.
 - **Not measured yet.** The players do not cover:
   - desktop arm64, or any system but Linux x64;
   - IL2CPP's Master configuration, or code generation for size;
@@ -456,7 +458,10 @@ Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size pla
    request's run, the same run twice (two attempts of one run included), run 1 dispatched after run 2, two runs of
    different commits, runtimes, passes or mixed-mode settings, two runs on different CPU models, a run in `--also`
    of another framework or commit, and a pair other than the one the tie-breaker of step 1 picks among all the runs
-   given. It copies the two runs' tables to `docs/benchmarks/head-to-head/`, writes `coreclr-<fw>-runs.json` (every
+   given. A run in `--also` with problems, or of another experiment than run 1 (another runtime, number of passes or
+   mixed-mode settings), is listed with the reason: the tie-breaker skips it, and the page quotes none of its
+   comparisons. It copies the two runs' tables to `docs/benchmarks/head-to-head/`, writes `coreclr-<fw>-runs.json`
+   (every
    run given: its id, date, CPU model, commit, role, problems, and for the runs not used their comparisons), and
    regenerates the page and `samples.csv`.
 4. For each player configuration (#86 phase 3): the same, with `-f players=true` on the dispatches of step 1 and the
@@ -464,18 +469,23 @@ Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size pla
    RUN1/tables-player-<config>.json RUN2/tables-player-<config>.json --also <every other run's>`. A player job draws
    its own runner, so its CPU model is its own, and the tie-breaker runs per configuration. Besides step 3's
    refusals, it refuses a run of another series (another configuration, Unity version or build target, in either
-   position or in `--also`), a run whose probes did not finish or that has no heap B/op with collection off, and two
-   runs that differ in the frame size, the runtime as the build made it, CFE as the players held it, the Unity
-   packages or the rows left out. It writes `player-<Unity version>-<config>-<target>-run1.json`, `run2` and `runs`.
+   position or in `--also`), a run at another frame size than 4,096 (in either position or in `--also`), a run whose
+   probes did not finish or that has no heap B/op with collection off, and two runs that differ in the runtime as the
+   build made it, CFE as the players held it, the Unity packages or the rows left out. In `--also`, a run whose probes
+   did not finish, that has no heap B/op with collection off or that differs from run 1 in one of these is listed with
+   the reason, as in step 3. It writes `player-<Unity version>-<config>-<target>-run1.json`, `run2` and `runs`.
 5. The sizes: dispatch with `-f sizes=true` at least twice on the commit, and run `headtohead.py sizes-publish
    RUN1/tables-sizes.json RUN2/tables-sizes.json --also <every other size run's>` with the `head-to-head-sizes-report`
    artifacts. A size has no spread, so the rule is not the timings': run 1 and run 2 are the first two size runs
    without problems in dispatch order, and every size run without problems must have built the same bytes (each
    configuration's sections, dynamic tables, code, file and metadata, the generated C++ and the libraries' IL, at
    both levels), or nothing is published: a build that is not reproducible has no size to quote. It also refuses a
-   local build, one from a tree with uncommitted changes, the same run twice, run 1 dispatched after run 2, and two
-   runs of different commits, Unity versions, targets, formats, Unity packages or toolchains. It writes
-   `sizes-run1.json`, `sizes-run2.json` and `sizes-runs.json` (every size run given, with a digest of its numbers).
+   local build, one from a tree with uncommitted changes, the same run twice, run 1 dispatched after run 2, two
+   runs of different commits, Unity versions, targets, formats, Unity packages, toolchains, configurations or CFE
+   DLLs, CFE other than catalogue.json's pin, and a run in `--also` of another Unity version, target or format, or one
+   without problems built with other packages, toolchain, configurations or CFE. A run in `--also` built from a tree
+   with uncommitted changes is listed as not publishable. It writes `sizes-run1.json`, `sizes-run2.json` and
+   `sizes-runs.json` (every size run given, with a digest of its numbers).
 6. Commit. `test_headtohead.py` checks that the committed page is what the committed tables give
    (`headtohead.py page --check`, which applies the refusals of steps 3 to 5 to the committed tables and run lists as
    well). The list of runs is what `publish` was given; GitHub's list of the workflow's runs on the commit audits
