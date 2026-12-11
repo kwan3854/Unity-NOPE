@@ -261,6 +261,16 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
+        public void EnsureWith_UniTask_Allocation()
+        {
+            Check(Sections.UniTask,
+                Member("ResultExtensions.EnsureWith(UniTask<Result<T, E>>, Func<T, bool>, Func<T, E>)")
+                    .Zero("success, the predicate holds", () => Keep(Done(Completed(Ok).EnsureWith(x => x > 0, x => "e2")))).OnDouble(176)
+                    .Zero("success, the predicate fails", () => Keep(Done(Completed(Ok).EnsureWith(x => x < 0, x => "e2")))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).EnsureWith(x => x > 0, x => "e2")))).OnDouble(176));
+        }
+
+        [Test]
         public void Check_UniTask_Allocation()
         {
             Check(Sections.UniTask,

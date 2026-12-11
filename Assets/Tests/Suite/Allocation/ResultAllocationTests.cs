@@ -240,6 +240,16 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
+        public void EnsureWith_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.EnsureWith(Result<T, E>, Func<T, bool>, Func<T, E>)")
+                    .Zero("success, the predicate holds", () => Keep(Ok.EnsureWith(x => x > 0, x => "e2")))
+                    .Zero("success, the predicate fails", () => Keep(Ok.EnsureWith(x => x < 0, x => "e2")))
+                    .Zero("failure", () => Keep(Err.EnsureWith(x => x > 0, x => "e2"))));
+        }
+
+        [Test]
         public void Check_Allocation()
         {
             Check(Sections.Sync,

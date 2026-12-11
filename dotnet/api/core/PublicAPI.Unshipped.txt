@@ -3,4 +3,5 @@ override NOPE.Runtime.Core.Unit.GetHashCode() -> int
 static NOPE.Runtime.Core.Unit.operator !=(NOPE.Runtime.Core.Unit left, NOPE.Runtime.Core.Unit right) -> bool
 static NOPE.Runtime.Core.Unit.operator ==(NOPE.Runtime.Core.Unit left, NOPE.Runtime.Core.Unit right) -> bool
 static NOPE.Runtime.Core.Result.ResultExtensions.Check<T, K, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Func<T, NOPE.Runtime.Core.Result.Result<K, E>> binder) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.EnsureWith<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Func<T, bool> predicate, System.Func<T, E> errorFactory) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.ResultExtensions.TapError<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Action<E> action) -> NOPE.Runtime.Core.Result.Result<T, E>

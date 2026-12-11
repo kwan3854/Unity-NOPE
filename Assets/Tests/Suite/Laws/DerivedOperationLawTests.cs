@@ -103,6 +103,17 @@ namespace NOPE.Tests.Suite.Laws
                 Expect.Equal(r.Check(f.Invoke), r.Bind(x => f.Invoke(x).Map(_ => x))))
                 .AssertInputs(0x6207396FF71EF11CUL);
         }
+
+        /// <summary>EnsureWith(p, g) == Bind(x => p(x) ? Success(x) : Failure(g(x))) (#91).</summary>
+        [Test]
+        public void Derived_ResultEnsureWith_IsBindWithAPredicateAndAnErrorFactory()
+        {
+            Property.Check(LawInputs.ResultIntStr, Gens.IntPredicate, Gens.IntFunc, (r, p, g) =>
+                Expect.Equal(
+                    r.EnsureWith(p.Invoke, x => "e" + g.Invoke(x)),
+                    r.Bind(x => p.Invoke(x) ? Result<int, string>.Success(x) : Result<int, string>.Failure("e" + g.Invoke(x)))))
+                .AssertInputs(0xE03EE203D82C3456UL);
+        }
         /// <summary>Tap(a) == m, and a ran once, on the value, exactly when m has one.</summary>
         [Test]
         public void Derived_MaybeTap_ReturnsTheReceiver_AndRunsTheActionOnceOnAValue()
