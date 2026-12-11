@@ -17,8 +17,8 @@ namespace NOPE.Analyzers.Tests
     /// name decides, and within it overload resolution:
     /// <list type="bullet">
     /// <item>the user's method in the caller's namespace (NOPE's namespace imported at the top of the file or inside the
-    /// block), in the global namespace with NOPE's namespace imported at the top of the file, or imported inside the
-    /// caller's namespace block with NOPE's namespace imported at the top of the file: the user's;</item>
+    /// block), or, with NOPE's namespace imported at the top of the file, in an enclosing namespace, in the global
+    /// namespace or imported inside the caller's namespace block: the user's;</item>
     /// <item>the user's method with the same parameters, imported at the same level as NOPE's namespace (also by
     /// using static): CS0121, which does not compile;</item>
     /// <item>NOPE's namespace imported inside the caller's namespace block, the user's method in an enclosing
@@ -27,11 +27,15 @@ namespace NOPE.Analyzers.Tests
     /// optional parameter or as a params array: NOPE's, which takes the arguments as written, without an error at the
     /// call. Where both need a default value (GetValueOrDefault() against a helper with one more optional parameter),
     /// the call is CS0121.</item>
+    /// <item>the user's method at the same level as NOPE's, with NOPE's parameters but the receiver passed as in: NOPE's
+    /// in every call, GetValueOrDefault() included, because a by-value parameter is better for an argument passed without
+    /// in, without an error at the call.</item>
     /// </list>
-    /// The last two are the layouts in which an existing call changes methods without a diagnostic; the CHANGELOG and
-    /// behavior-contract.md (section 10) say so. These are the compilers of Unity (this project runs on three,
-    /// build/NOPE.AnalyzerTests.targets), at C# 9. Suite/Result/UserParityHelperInScopeTests runs the first case in every
-    /// suite.
+    /// The last three are the layouts in which an existing call changes methods without a diagnostic; the CHANGELOG and
+    /// behavior-contract.md (section 10) say so. A using directive after a file-scoped namespace declaration acts as one
+    /// inside the namespace block, but needs C# 10, so it is not compiled here. This project runs on Roslyn 3.8, 4.3 and
+    /// 5.6 (build/NOPE.AnalyzerTests.targets), at C# 9. Suite/Result/UserParityHelperInScopeTests runs the first case in
+    /// every suite.
     /// </summary>
     [TestFixture]
     public class ParityOperatorBindingTests
@@ -121,6 +125,16 @@ namespace Game
     using NOPE.Runtime.Core.Result;
 " + UserHelpers + Calls + @"}
 ");
+            // An enclosing namespace, NOPE's namespace imported at the top of the file.
+            var enclosing = Compile(@"
+using NOPE.Runtime.Core.Result;
+
+namespace Game
+{" + UserHelpers + @"}
+
+namespace Game.Battle
+{" + Calls + @"}
+");
             // The global namespace, NOPE's namespace imported at the top of the file.
             var global = Compile(@"
 using NOPE.Runtime.Core.Result;
@@ -153,6 +167,8 @@ namespace Game
             Assert.That(BoundCalls(callersNamespace), Is.EqualTo(Enumerable.Repeat("Game.UserParity", 5)), "the caller's namespace");
             Assert.That(Errors(callersNamespaceInside), Is.Empty, "the caller's namespace, NOPE imported inside the block");
             Assert.That(BoundCalls(callersNamespaceInside), Is.EqualTo(Enumerable.Repeat("Game.UserParity", 5)), "the caller's namespace, NOPE imported inside the block");
+            Assert.That(Errors(enclosing), Is.Empty, "an enclosing namespace");
+            Assert.That(BoundCalls(enclosing), Is.EqualTo(Enumerable.Repeat("Game.UserParity", 5)), "an enclosing namespace");
             Assert.That(Errors(global), Is.Empty, "the global namespace");
             Assert.That(BoundCalls(global), Is.EqualTo(Enumerable.Repeat("UserParity", 5)), "the global namespace");
             Assert.That(Errors(importedInside), Is.Empty, "imported inside the caller's block");
@@ -301,6 +317,42 @@ namespace Game
             // parameter): NOPE's, which needs neither. GetValueOrDefault() needs a default value with either method.
             Assert.That(Errors(compilation), Is.EqualTo(Expected(compilation)));
             Assert.That(BoundCalls(compilation), Is.EqualTo(new[] { NopeType, NopeType, NopeType, NopeType, "(nothing)" }));
+        }
+
+        [Test]
+        public void ParityOperators_AUserHelperThatTakesTheResultAsIn_AtTheSameLevelAsNope_LosesToNope()
+        {
+            // NOPE's parameters, the receiver passed as in, as a helper for a readonly struct often is.
+            var inHelpers = UserHelpers.Replace("(this Result<T, E> result", "(this in Result<T, E> result");
+            Assert.That(Regex.Matches(inHelpers, @"\(this in Result<T, E> result").Count, Is.EqualTo(4), "every helper takes the receiver as in");
+
+            var top = Compile(@"
+using Helpers;
+using NOPE.Runtime.Core.Result;
+
+namespace Helpers
+{" + inHelpers + @"}
+
+namespace Game
+{" + Calls + @"}
+");
+            var inside = Compile(@"
+namespace Helpers
+{
+    using NOPE.Runtime.Core.Result;
+" + inHelpers + @"}
+
+namespace Game
+{
+    using Helpers;
+    using NOPE.Runtime.Core.Result;
+" + Calls + @"}
+");
+
+            Assert.That(Errors(top), Is.Empty, "both imported at the top of the file");
+            Assert.That(BoundCalls(top), Is.EqualTo(Nope), "both imported at the top of the file");
+            Assert.That(Errors(inside), Is.Empty, "both imported inside the caller's block");
+            Assert.That(BoundCalls(inside), Is.EqualTo(Nope), "both imported inside the caller's block");
         }
 
         private static CSharpCompilation Compile(string source)

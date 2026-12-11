@@ -587,8 +587,10 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   Starting budgets in #81, #83, #90 and #91 must be re-measured on `develop` before a CI gate enforces them.
   1.7.0 so far at Minimal, with the UniTask backend (`unity/sizes.sh`, the scenario minus `base`, Unity 6000.0.85f2),
   against v1.6.0's NOPE footprint of 2,000,229 B: #98, #99, #100 and #82 together +24,832 B (+1.24 %, measured by #82
-  on `c37d38f`), #101 0 B (the same runtime), #90 +10,112 B and #91 +62,248 B (each against develop just before it,
-  2,024,525 B for #91, so 3.07 %). That is +97,192 B, about 4.9 % against the 10 % budget of section 7.3, rule 5.
+  on `c37d38f`), #101 0 B (the same runtime), #90 +10,112 B (against develop `7c0e3d8`, 2,024,525 B) and #91
+  +62,248 B (against develop `6faa042`, which has #90: 2,031,145 B, so 3.06 %). That is +97,192 B, about 4.9 % against
+  the 10 % budget of section 7.3, rule 5. #91's builds of `7c0e3d8` and `6faa042` differ by +6,620 B, not #90's
+  +10,112 B (at High by +4,668 B, as #90 measured); with that figure the total is +93,700 B, about 4.7 %.
   Not measured: #102, and #82's last commit `8f06454`; develop `7c0e3d8`, which has both, gave 536 B less than
   `c37d38f` in #90's session. Unity 7 was not measured for #90 and #91.
   **Verdict: a real advantage at the default setting, none for projects that strip aggressively.**
@@ -843,12 +845,13 @@ rule 4 (b): `TapNoValue` is `ExecuteNoValue` under another name, `Flatten` is `B
 `ToResult` belongs with the state-passing overloads (#81), which also decide its name; `SuccessIf` and `FailureIf`
 get none, as in CFE 3.7.0. `ToString` and `Deconstruct` came with #90, in the same release. A user's own `TapError`,
 `Check`, `EnsureWith` or `GetValueOrDefault` on `Result` is still called where the compiler finds it first (the
-caller's namespace, the global namespace, or a namespace imported inside the caller's `namespace` block, with NOPE's
-`using` at the top of the file), is CS0121 when it has NOPE's parameters and is imported at the same level as
-`NOPE.Runtime.Core.Result`, and loses to NOPE's without a diagnostic in two layouts: NOPE's `using` inside the
-caller's `namespace` block with the helper further out, and a helper at the same level that fits the call only
-through an optional parameter's default or a `params` array (`behavior-contract.md` section 10, pinned by
-`ParityOperatorBindingTests` with the compilers of Unity).
+caller's namespace, an enclosing namespace, the global namespace, or a namespace imported inside the caller's
+`namespace` block, with NOPE's `using` at the top of the file), is CS0121 when it has NOPE's parameters and is
+imported at the same level as `NOPE.Runtime.Core.Result`, and loses to NOPE's without a diagnostic in three layouts:
+NOPE's `using` inside the caller's `namespace` block, or after a file-scoped `namespace` declaration (C# 10 and
+later), with the helper further out; a helper at the same level that fits the call only through an optional
+parameter's default or a `params` array; and a helper at the same level whose receiver is `this in Result<T, E>`
+(`behavior-contract.md` section 10, pinned by `ParityOperatorBindingTests` at C# 9 on Roslyn 3.8, 4.3 and 5.6).
 
 ### 7.2 Skip deliberately
 

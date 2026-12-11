@@ -238,8 +238,9 @@ namespace NOPE.Tests.Suite.Results
         }
 
         /// <summary>
-        /// The outcome of call on a receiver that has already completed with value (on Mono and IL2CPP the UniTask flavor
-        /// takes the fast path of #82 there) and on one that completes with it later (the async body), in that order.
+        /// The outcome of <paramref name="call"/> on a receiver that has already completed with
+        /// <paramref name="value"/> (on Mono and IL2CPP the UniTask flavor takes the fast path of #82 there) and on one
+        /// that completes with it later (the async body), in that order.
         /// </summary>
         private static Outcome<Result<int, string>>[] UniTaskOutcomes(Result<int, string> value, Func<UniTask<Result<int, string>>, UniTask<Result<int, string>>> call)
         {
@@ -394,8 +395,9 @@ namespace NOPE.Tests.Suite.Results
         }
 
         /// <summary>
-        /// The outcome of call on a receiver that has already completed with value (on Mono and IL2CPP the UniTask flavor
-        /// takes the fast path of #82 there) and on one that completes with it later (the async body), in that order.
+        /// The outcome of <paramref name="call"/> on a receiver that has already completed with
+        /// <paramref name="value"/> and on one that completes with it later, in that order. The Awaitable flavor has no
+        /// fast path: both go through the async method, which awaits the receiver.
         /// </summary>
         private static Outcome<Result<int, string>>[] AwaitableOutcomes(Result<int, string> value, Func<Awaitable<Result<int, string>>, Awaitable<Result<int, string>>> call)
         {

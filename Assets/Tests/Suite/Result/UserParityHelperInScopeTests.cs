@@ -7,9 +7,10 @@ using NUnit.Framework;
 // namespace, and imports NOPE.Runtime.Core.Result at the top of the file, keeps calling its own helpers after the
 // upgrade: the compiler looks in the caller's namespace before the using directives of the file. Each helper returns a
 // string, so the file only compiles if the call binds to it. The other layouts (CS0121 for a helper imported next to
-// NOPE.Runtime.Core.Result; NOPE's method, without a diagnostic, for NOPE's using inside the caller's namespace block or
-// a helper that needs an optional parameter's default) are pinned by dotnet/tests/NOPE.Analyzers.Tests/
-// ParityOperatorBindingTests with the compilers of Unity, and listed in behavior-contract.md, section 10.
+// NOPE.Runtime.Core.Result; NOPE's method, without a diagnostic, for NOPE's using inside the caller's namespace block, a
+// helper that needs an optional parameter's default or a params array, or a helper that takes the receiver as in) are
+// pinned by dotnet/tests/NOPE.Analyzers.Tests/ParityOperatorBindingTests on Roslyn 3.8, 4.3 and 5.6, and listed in
+// behavior-contract.md, section 10.
 namespace NOPE.Tests.Suite.Results.UserCode
 {
     internal static class UserResultHelpers
