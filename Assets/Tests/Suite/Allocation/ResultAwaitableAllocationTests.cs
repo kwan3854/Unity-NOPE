@@ -199,6 +199,21 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
+        public void TapError_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.TapError(Result<T, E>, Func<E, Awaitable>)")
+                    .Zero("success", () => Keep(Done(Ok.TapError(e => Completed())))).OnDouble(88)
+                    .Zero("failure", () => Keep(Done(Err.TapError(e => Completed())))).OnDouble(160),
+                Member("ResultExtensions.TapError(Awaitable<Result<T, E>>, Action<E>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapError(e => Keep(e))))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapError(e => Keep(e))))).OnDouble(176),
+                Member("ResultExtensions.TapError(Awaitable<Result<T, E>>, Func<E, Awaitable>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapError(e => Completed())))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapError(e => Completed())))).OnDouble(248));
+        }
+
+        [Test]
         public void TapSafe_Awaitable_Allocation()
         {
             Check(Sections.Awaitable,

@@ -20,11 +20,11 @@ namespace NOPE.Tests.Suite.Contract
     /// <summary>
     /// The asynchronous overloads that #82 gives a synchronous fast path for a receiver task that has already completed:
     /// the task-receiver overloads of the tier A operators with a synchronous callback (Result: Map, Bind, Ensure, Tap
-    /// with and without the value, MapError, Match, OrElse, Finally; Maybe: Map, Bind, Tap, Match, both OrElse, Finally),
-    /// Bind with an asynchronous binder, and MapSafe and BindSafe with an asynchronous callback. Written against 1.6.0's
-    /// code, before #82 changed it, so that the fast path keeps, for every state of the receiver task (completed, pending,
-    /// faulted, canceled with and without an exception instance) and of the callback (returns, throws, throws an
-    /// OperationCanceledException; for an asynchronous callback, every state of its task):
+    /// with and without the value, MapError, Match, OrElse, Finally, and since #91 TapError; Maybe: Map, Bind, Tap, Match,
+    /// both OrElse, Finally), Bind with an asynchronous binder, and MapSafe and BindSafe with an asynchronous callback.
+    /// Written against 1.6.0's code, before #82 changed it, so that the fast path keeps, for every state of the receiver
+    /// task (completed, pending, faulted, canceled with and without an exception instance) and of the callback (returns,
+    /// throws, throws an OperationCanceledException; for an asynchronous callback, every state of its task):
     /// <list type="bullet">
     /// <item>the outcome of the synchronous operator, "throws" read as "faulted" (A1): an exception of the callback is
     /// observed when the returned task is awaited, never at the call;</item>
@@ -120,6 +120,9 @@ namespace NOPE.Tests.Suite.Contract
             UniTaskSync<Result<int, string>, Result<int, string>>("Result.Tap(UniTask<Result>, Action)", Results, failures,
                 (r, c) => r.Tap(() => c.Act("action")),
                 (t, c) => t.Tap(() => c.Act("action")));
+            UniTaskSync<Result<int, string>, Result<int, string>>("Result.TapError(UniTask<Result>, Action<E>)", Results, failures,
+                (r, c) => r.TapError(e => c.Act("action", e)),
+                (t, c) => t.TapError(e => c.Act("action", e)));
             UniTaskSync<Result<int, string>, Result<int, int>>("Result.MapError(UniTask<Result>, errorSelector)", Results, failures,
                 (r, c) => r.MapError(e => c.Call("errorSelector", e, e == null ? -2 : e.Length)),
                 (t, c) => t.MapError(e => c.Call("errorSelector", e, e == null ? -2 : e.Length)));
@@ -208,10 +211,10 @@ namespace NOPE.Tests.Suite.Contract
         /// The overloads with a fast path: those of the two ReceiverStates_UniTask tests above, and the @fastpath lines of
         /// dotnet/tools/AsyncOverloads/Templates (a tool test compares the two).
         /// </summary>
-        private const int FastPathOverloads = 19;
+        private const int FastPathOverloads = 20;
 
         /// <summary>
-        /// Which shape of the 19 overloads this build has (#82). ENABLE_MONO or ENABLE_IL2CPP (Unity's Mono and IL2CPP) or
+        /// Which shape of the 20 overloads this build has (#82). ENABLE_MONO or ENABLE_IL2CPP (Unity's Mono and IL2CPP) or
         /// NOPE_SYNC_FAST_PATH (tests/NOPE.Tests) compile the fast path: an entry and a private core each. Without them,
         /// as on CoreCLR (tests/NOPE.Tests.NoFastPath, Unity 7's ENABLE_CORECLR), each overload is the async method as it
         /// was before #82, and there is no core. Unity before Unity 7 runs NOPE on Mono or IL2CPP only, so there one of those two
@@ -285,6 +288,9 @@ namespace NOPE.Tests.Suite.Contract
             AwaitableSync<Result<int, string>, Result<int, string>>("Result.Tap(Awaitable<Result>, Action)", Results, failures,
                 (r, c) => r.Tap(() => c.Act("action")),
                 (t, c) => t.Tap(() => c.Act("action")));
+            AwaitableSync<Result<int, string>, Result<int, string>>("Result.TapError(Awaitable<Result>, Action<E>)", Results, failures,
+                (r, c) => r.TapError(e => c.Act("action", e)),
+                (t, c) => t.TapError(e => c.Act("action", e)));
             AwaitableSync<Result<int, string>, Result<int, int>>("Result.MapError(Awaitable<Result>, errorSelector)", Results, failures,
                 (r, c) => r.MapError(e => c.Call("errorSelector", e, e == null ? -2 : e.Length)),
                 (t, c) => t.MapError(e => c.Call("errorSelector", e, e == null ? -2 : e.Length)));

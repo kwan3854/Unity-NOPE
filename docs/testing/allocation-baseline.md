@@ -85,7 +85,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Synchronous API
 
-88 members, 199 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
+89 members, 201 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -271,6 +271,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Tap(Result<T, E>, Action)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(Result<T, E>, Action<T>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(Result<T, E>, Action<T>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.TapError(Result<T, E>, Action<E>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, Action<E>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
@@ -291,7 +293,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## UniTask API, completed inputs
 
-122 members, 263 rows. Every input task is already completed and every callback returns a completed task, so the call completes synchronously. A completed `UniTask<T>` is a struct around its value: the inputs cost nothing.
+125 members, 269 rows. Every input task is already completed and every callback returns a completed task, so the call completes synchronously. A completed `UniTask<T>` is a struct around its value: the inputs cost nothing.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -540,6 +542,12 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Tap(UniTask<Result<T, E>>, Func<T, UniTask>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(UniTask<Result<T, E>>, Func<UniTask>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(UniTask<Result<T, E>>, Func<UniTask>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.TapError(Result<T, E>, Func<E, UniTask>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, Func<E, UniTask>)` | failure | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, Action<E>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, Action<E>)` | failure | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, Func<E, UniTask>)` | success | 0 | 0 | – | – | – | – | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, Func<E, UniTask>)` | failure | 0 | 0 | – | – | – | – | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
@@ -561,7 +569,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## UniTask API, pending inputs
 
-37 members, 42 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
+38 members, 43 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |
@@ -606,11 +614,12 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Or(UniTask<Result<T, E>>, Result<T, E>)` | a pending receiver, then failure | 104 | 104 | |
 | `ResultExtensions.OrElse(UniTask<Result<T, E>>, Func<Result<T, E>>)` | a pending receiver, then failure | 104 | 104 | |
 | `ResultExtensions.Tap(UniTask<Result<T, E>>, Action<T>)` | a pending receiver, then success | 104 | 104 | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, Action<E>)` | a pending receiver, then failure | 104 | 104 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>)` | a pending receiver, then success | 104 | 104 | |
 
 ## Awaitable API, completed inputs
 
-122 members, 263 rows. The same calls as in the UniTask table. On .NET the code runs against the `Awaitable` double of the test suite, which allocates every `Awaitable`: the .NET columns are the cost of the double plus the library's, and the rows in parentheses are what the inputs alone cost there. Unity takes an `Awaitable` from a pool, so its columns show what the library allocates.
+125 members, 269 rows. The same calls as in the UniTask table. On .NET the code runs against the `Awaitable` double of the test suite, which allocates every `Awaitable`: the .NET columns are the cost of the double plus the library's, and the rows in parentheses are what the inputs alone cost there. Unity takes an `Awaitable` from a pool, so its columns show what the library allocates.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -859,6 +868,12 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Tap(Result<T, E>, Func<Awaitable>)` | failure | 88 | 88 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(Result<T, E>, Func<T, Awaitable>)` | success | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(Result<T, E>, Func<T, Awaitable>)` | failure | 88 | 88 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, Action<E>)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, Action<E>)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, Func<E, Awaitable>)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, Func<E, Awaitable>)` | failure | 248 | 248 | – | – | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, Func<E, Awaitable>)` | success | 88 | 88 | – | – | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, Func<E, Awaitable>)` | failure | 160 | 160 | – | – | – | – | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)` | success | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
@@ -880,7 +895,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Awaitable API, pending inputs
 
-37 members, 42 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
+38 members, 43 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |
@@ -925,6 +940,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Or(Awaitable<Result<T, E>>, Result<T, E>)` | a pending receiver, then failure | 368 | 368 | |
 | `ResultExtensions.OrElse(Awaitable<Result<T, E>>, Func<Result<T, E>>)` | a pending receiver, then failure | 360 | 360 | |
 | `ResultExtensions.Tap(Awaitable<Result<T, E>>, Action<T>)` | a pending receiver, then success | 360 | 360 | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, Action<E>)` | a pending receiver, then failure | 360 | 360 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>)` | a pending receiver, then success | 368 | 368 | |
 
 ## Unity adapters: NopeError

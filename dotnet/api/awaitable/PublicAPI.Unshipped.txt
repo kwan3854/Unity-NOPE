@@ -1,0 +1,3 @@
+static NOPE.Runtime.Core.Result.ResultExtensions.TapError<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Func<E, UnityEngine.Awaitable> asyncAction) -> UnityEngine.Awaitable<NOPE.Runtime.Core.Result.Result<T, E>>
+static NOPE.Runtime.Core.Result.ResultExtensions.TapError<T, E>(this UnityEngine.Awaitable<NOPE.Runtime.Core.Result.Result<T, E>> asyncResult, System.Action<E> action) -> UnityEngine.Awaitable<NOPE.Runtime.Core.Result.Result<T, E>>
+static NOPE.Runtime.Core.Result.ResultExtensions.TapError<T, E>(this UnityEngine.Awaitable<NOPE.Runtime.Core.Result.Result<T, E>> asyncResult, System.Func<E, UnityEngine.Awaitable> asyncAction) -> UnityEngine.Awaitable<NOPE.Runtime.Core.Result.Result<T, E>>

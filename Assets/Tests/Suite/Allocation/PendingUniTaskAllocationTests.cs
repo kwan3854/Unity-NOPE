@@ -49,6 +49,8 @@ namespace NOPE.Tests.Suite.Allocation
                     .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message); Complete(Ok); Keep(Done(task)); }).OnDouble(368),
                 Member("ResultExtensions.Tap(UniTask<Result<T, E>>, Action<T>)")
                     .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().Tap(x => Keep(x)); Complete(Ok); Keep(Done(task)); }).OnDouble(360),
+                Member("ResultExtensions.TapError(UniTask<Result<T, E>>, Action<E>)")
+                    .Pending(104, "a pending receiver, then failure", () => { var task = Pend<Result<int, string>>().TapError(e => Keep(e)); Complete(Err); Keep(Done(task)); }).OnDouble(360),
                 Member("ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>)")
                     .Pending(104, "a pending receiver, then success", () => { var task = Pend<Result<int, string>>().TapSafe(x => Keep(x), e => e.Message); Complete(Ok); Keep(Done(task)); }).OnDouble(368),
                 Member("ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, bool>, E)")

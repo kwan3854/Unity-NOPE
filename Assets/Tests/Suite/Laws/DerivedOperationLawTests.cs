@@ -80,6 +80,20 @@ namespace NOPE.Tests.Suite.Laws
             }).AssertInputs(0x3ED7A1F4C5BADAD7UL);
         }
 
+        /// <summary>TapError(a) == r, and a ran once, on the error, exactly when r is a failure (#91).</summary>
+        [Test]
+        public void Derived_ResultTapError_ReturnsTheReceiver_AndRunsTheActionOnceOnAFailure()
+        {
+            var seen = new List<string>();
+            Property.Check(LawInputs.ResultIntStr, r =>
+            {
+                seen.Clear();
+                Expect.Equal(r.TapError(e => seen.Add(e)), r);
+                Expect.Equal(seen.Count, r.IsFailure ? 1 : 0, "calls of the action");
+                if (r.IsFailure)
+                    Expect.Equal(seen[0], r.Error, "argument of the action");
+            }).AssertInputs(0x3ED7A1F4C5BADAD7UL);
+        }
         /// <summary>Tap(a) == m, and a ran once, on the value, exactly when m has one.</summary>
         [Test]
         public void Derived_MaybeTap_ReturnsTheReceiver_AndRunsTheActionOnceOnAValue()

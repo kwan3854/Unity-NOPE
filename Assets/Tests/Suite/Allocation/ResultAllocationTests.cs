@@ -207,6 +207,15 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
+        public void TapError_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.TapError(Result<T, E>, Action<E>)")
+                    .Zero("success", () => Keep(Ok.TapError(e => Keep(e))))
+                    .Zero("failure", () => Keep(Err.TapError(e => Keep(e)))));
+        }
+
+        [Test]
         public void TapSafe_Allocation()
         {
             Check(Sections.Sync,

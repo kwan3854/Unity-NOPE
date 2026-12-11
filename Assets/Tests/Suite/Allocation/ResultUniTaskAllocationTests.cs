@@ -198,6 +198,21 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
+        public void TapError_UniTask_Allocation()
+        {
+            Check(Sections.UniTask,
+                Member("ResultExtensions.TapError(Result<T, E>, Func<E, UniTask>)")
+                    .Zero("success", () => Keep(Done(Ok.TapError(e => Completed())))).OnDouble(88)
+                    .Zero("failure", () => Keep(Done(Err.TapError(e => Completed())))).OnDouble(160),
+                Member("ResultExtensions.TapError(UniTask<Result<T, E>>, Action<E>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapError(e => Keep(e))))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapError(e => Keep(e))))).OnDouble(176),
+                Member("ResultExtensions.TapError(UniTask<Result<T, E>>, Func<E, UniTask>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapError(e => Completed())))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapError(e => Completed())))).OnDouble(248));
+        }
+
+        [Test]
         public void TapSafe_UniTask_Allocation()
         {
             Check(Sections.UniTask,
