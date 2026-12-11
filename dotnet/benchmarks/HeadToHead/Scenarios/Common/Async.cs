@@ -1,6 +1,7 @@
 // The asynchronous half of the head-to-head suite: the gates that make a leaf operation really suspend, the drivers
 // that run a flow over a list of ids, and the hand-written twins of the async purchase on UniTask, Task and ValueTask.
-// Compiled into both variants (the hand-written twins run in both processes).
+// Compiled into both variants (the hand-written twins run in both processes). Those of Unity's Awaitable, which only
+// the players compile, are in AsyncAwaitable.cs.
 //
 // A leaf operation (load the item, reserve the slot) is an async method. When Gates.Pending is false it completes
 // synchronously (a cache hit); when it is true it awaits its gate, and the driver releases the gate on the same
@@ -27,7 +28,7 @@ using Cysharp.Threading.Tasks;
 namespace NOPE.HeadToHead
 {
     /// <summary>The gates of the leaf operations, one per task type, and whether they are used.</summary>
-    public static class Gates
+    public static partial class Gates
     {
         /// <summary>True: every leaf operation suspends once; false: it completes synchronously.</summary>
         public static bool Pending;
@@ -126,7 +127,7 @@ namespace NOPE.HeadToHead
     /// Runs a flow once per id and returns the sum of its results. Every driver starts the shop over
     /// (<see cref="Shop.Begin"/>) and never blocks on a flow that has not completed.
     /// </summary>
-    public static class Drive
+    public static partial class Drive
     {
         public static int UniTask(Func<int, UniTask<int>> flow, int[] ids, bool pending)
         {
@@ -240,7 +241,7 @@ namespace NOPE.HeadToHead
     /// once per task type: plain async methods and if/return, no result library. The UniTask one is the twin of #82's
     /// reference pipeline.
     /// </summary>
-    public static class HandAsync
+    public static partial class HandAsync
     {
         public static readonly Func<int, UniTask<int>> UniTaskFlow = FlowUniTask;
         public static readonly Func<int, Task<int>> TaskFlow = FlowTask;
