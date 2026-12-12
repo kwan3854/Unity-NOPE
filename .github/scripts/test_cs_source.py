@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Unit tests for cs_source.py, the C# reader of gates 7 and 8. Run: python3 .github/scripts/test_cs_source.py"""
+import json
 import os
 import subprocess
 import sys
@@ -164,6 +165,188 @@ namespace C { namespace D { struct S { void Q() { } } } }
             with self.subTest(file=rel):
                 cs.parse(text)
                 cs.code_view(text)
+
+
+class MemberSpansTests(unittest.TestCase):
+    def snippets(self, text):
+        spans, _ = cs.member_spans(text)
+        return [text[a:b] for a, b in spans]
+
+    def test_delimits_methods_properties_expression_bodies_and_nested_types(self):
+        text = """
+namespace N
+{
+    public class Outer<T> where T : class
+    {
+        public int First(int x) where T : struct
+        {
+            return x + 1;
+        }
+
+        public int Expr(int x) => x switch
+        {
+            1 => 10,
+            _ => 20,
+        };
+
+        public int Prop { get; } = 42;
+
+        private sealed class Inner
+        {
+            public void InnerMethod() { }
+        }
+    }
+}
+"""
+        parts = self.snippets(text)
+        self.assertEqual(len(parts), 4)
+        self.assertTrue(parts[0].startswith("public int First") and parts[0].endswith("}"))
+        self.assertTrue(parts[1].startswith("public int Expr") and parts[1].endswith("};"))
+        self.assertEqual(parts[2], "public int Prop { get; } = 42;")
+        self.assertEqual(parts[3], "public void InnerMethod() { }")
+
+    def test_ignores_braces_in_strings_chars_and_comments(self):
+        text = '''
+class C
+{
+    string First()
+    {
+        var a = "}";
+        var b = @"}""}";
+        var c = $"{1} }}";
+        var d = """
+            } } }
+            """;
+        var e = '}';
+        // }
+        /* } */
+        return a;
+    }
+
+    string Second()
+    {
+        return "other";
+    }
+}
+'''
+        parts = self.snippets(text)
+        self.assertEqual(len(parts), 2)
+        self.assertIn("return a;", parts[0])
+        self.assertNotIn("Second", parts[0])
+        self.assertIn('return "other";', parts[1])
+
+    def test_keeps_fastpath_split_signature_as_one_member(self):
+        text = """
+class Ext
+{
+#if FAST
+    public static int Op(int x)
+    {
+        if (x > 0) return x;
+        return OpCore(x);
+    }
+
+    private static int OpCore(int x)
+#else
+    public static int Op(int x)
+#endif
+    {
+        return x + 1;
+    }
+}
+"""
+        parts = self.snippets(text)
+        self.assertEqual(len(parts), 2)
+        self.assertIn("return OpCore(x);", parts[0])
+        self.assertNotIn("return x + 1;", parts[0])
+        self.assertIn("OpCore", parts[1])
+        self.assertIn("return x + 1;", parts[1])
+
+    def test_cli_member_spans_converts_utf16_offsets_and_reports_errors(self):
+        # A non-BMP character (U+1F600, 2 UTF-16 code units) before a method shifts UTF-16 offsets by +1.
+        src_utf16 = "// \U0001f600\nclass C { int M() { return 1; } }\n"
+        src_bad = "class C { int M() { "
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cs_source.py")
+        proc = subprocess.run(
+            [sys.executable, "-B", script, "--member-spans"],
+            input=json.dumps([src_utf16, src_bad]).encode("utf-8"),
+            capture_output=True,
+            check=True,
+        )
+        result = json.loads(proc.stdout.decode("utf-8"))
+        self.assertEqual(len(result), 2)
+        self.assertNotIn("error", result[0])
+        # Encode as UTF-16LE (2 bytes per code unit) to verify exact UTF-16 slicing.
+        raw_u16 = src_utf16.encode("utf-16-le")
+        a, b = result[0]["spans"][0]
+        self.assertEqual(raw_u16[2 * a:2 * b].decode("utf-16-le"), "int M() { return 1; }")
+        ta, tb = result[0]["trivia"][0]
+        self.assertEqual(raw_u16[2 * ta:2 * tb].decode("utf-16-le"), "// \U0001f600")
+        self.assertIn("error", result[1])
+        self.assertIn("line 1:", result[1]["error"])
+
+    def test_every_runtime_and_analyzer_source_has_member_spans(self):
+        out = subprocess.run(
+            ["git", "-C", ROOT, "ls-files", "-z", "--", "Packages/Unity-NOPE/Runtime/", "dotnet/src/NOPE.Analyzers/"],
+            check=True,
+            capture_output=True,
+        ).stdout.decode("utf-8")
+        files = [p for p in out.split("\0") if p.endswith(".cs")]
+        self.assertGreater(len(files), 40)
+        for rel in files:
+            with open(os.path.join(ROOT, rel), encoding="utf-8-sig") as fh:
+                text = fh.read()
+            with self.subTest(file=rel):
+                cs.member_spans(text)
+
+    def test_member_spans_agrees_with_parse_on_every_source_parse_accepts(self):
+        # N4 (#234 review): member_spans() and parse() share the same declaration-delimiting rules except
+        # that member_spans() allows #82 split headers and includes property initializers (`{ get; } = ...;`).
+        out = subprocess.run(
+            ["git", "-C", ROOT, "ls-files", "-z", "--",
+             "Packages/Unity-NOPE/Runtime/", "dotnet/src/NOPE.Analyzers/", "Assets/Tests/"],
+            check=True,
+            capture_output=True,
+        ).stdout.decode("utf-8")
+        files = [p for p in out.split("\0") if p.endswith(".cs")]
+        compared = 0
+        for rel in files:
+            with open(os.path.join(ROOT, rel), encoding="utf-8-sig") as fh:
+                text = fh.read()
+            try:
+                declarations, parser = cs.parse(text)
+            except cs.CsSyntaxError:
+                continue
+            compared += 1
+            tokens = parser.tokens
+            expected = []
+            for decl in cs.walk(declarations):
+                if decl.kind == "assembly":
+                    continue
+                is_enum = decl.kind == "type" and any(tokens[x].is_("enum") for x in range(*decl.header))
+                if decl.kind == "type" and not is_enum and decl.body is not None:
+                    continue
+                # Include leading attribute brackets just as member_spans() does.
+                start_tok = decl.header[0]
+                if decl.attributes:
+                    k = start_tok
+                    while k > 0 and tokens[k - 1].is_("]"):
+                        # Find the matching '[' of this attribute section.
+                        open_bracket = next(o for o, c in parser.match.items() if c == k - 1)
+                        k = open_bracket
+                    start_tok = k
+                if decl.body is not None:
+                    end_idx = decl.body[1]
+                    if not is_enum and tokens[end_idx].is_("}") and end_idx + 1 < len(tokens) and tokens[end_idx + 1].is_("="):
+                        end_idx = parser.skip_to_semicolon(end_idx + 1, len(tokens))
+                    end_pos = tokens[end_idx].end
+                else:
+                    end_pos = tokens[decl.header[1]].end
+                expected.append((tokens[start_tok].start, end_pos))
+            actual, _ = cs.member_spans(text)
+            with self.subTest(file=rel):
+                self.assertEqual(actual, expected)
+        self.assertGreater(compared, 180)
 
 
 if __name__ == "__main__":

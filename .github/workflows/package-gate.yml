@@ -6,7 +6,9 @@ on:
     branches: [develop, main]
     # edited: a new base (develop -> main) must be judged again; a title or body edit runs it too (see below).
     # labeled / unlabeled: the labels the checks read come from the API, so every label re-runs the gate.
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+    # closed: another open PR on the same commit is judged again without the closed one, whose failure it would
+    # otherwise keep until its next event (#158 item 1). With none left, the run judges nothing (see below).
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled, closed]
   push:
     branches: [develop, main]
   workflow_dispatch:
@@ -19,11 +21,12 @@ on:
 # - each of the three required jobs judges every one of those PRs, each on a fresh merge into the current tip
 #   of its base, and fails if any of them fails; on push and workflow_dispatch, Package content and Release
 #   tooling also judge the commit itself;
-# - with no open PR on the commit, a pull_request run (an event on a closed PR) judges nothing: its jobs are
-#   skipped under other names, and as no open PR has that head, they hide nothing. On push and dispatch,
-#   Release rules is skipped the same way.
-# So an event on any PR (a label on a closed one, a base change, a title edit) either judges every open PR on
-# the commit again or leaves them all alone. Of the event, the run uses only the commit.
+# - with no open PR on the commit, a pull_request run (an event on a closed PR, or the closing or merging of the
+#   last open one) judges nothing: its jobs are skipped under other names, and as no open PR has that head, they
+#   hide nothing. On push and dispatch, Release rules is skipped the same way.
+# So an event on any PR (a label on a closed one, a base change, a title edit, closing one of two PRs on a
+# commit) either judges every open PR on the commit again or leaves them all alone. Of the event, the run uses
+# only the commit.
 # A title or body edit re-runs the gate too: a run that judged nothing would be the newest and hide the checks.
 # A job that does not run is skipped under another name, never under its required name: GitHub counts a skipped
 # job as passed (that is how #135 merged on the skip of a push run). GitHub does not evaluate the name of a
