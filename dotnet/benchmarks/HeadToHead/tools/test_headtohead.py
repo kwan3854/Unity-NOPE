@@ -624,6 +624,11 @@ class PageTests(Base):
             self.assertIn(want, text)
         # the header derives what it says: no release named in advance
         self.assertNotIn("1.7.0", text)
+        # #225 review (Neon N4): a page of CoreCLR only says what #221 publishes later, as a page with players does.
+        self.assertIn("are not published here yet. {} Pending (#221): the timed players on a macOS arm64 workstation, "
+                      "Unity 7 (7000.0.0a23, an alpha; CoreCLR and IL2CPP) and Unity 6 (6000.0.85f2; Mono and IL2CPP), "
+                      "and Unity 7's code sizes.\n".format(H.PHASE_2B), text)
+        self.assertNotIn("is a later phase of #86", text)
         self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
         with open(page, "a", encoding="utf-8") as fh:
             fh.write("edited by hand\n")
