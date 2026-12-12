@@ -21,11 +21,13 @@ namespace NOPE.Tests.Suite.Contract
     /// The asynchronous overloads that #82 gives a synchronous fast path for a receiver task that has already completed:
     /// the task-receiver overloads of the tier A operators with a synchronous callback (Result: Map, Bind, Ensure, Tap
     /// with and without the value, MapError, Match, OrElse, Finally, and since #91 TapError, Check and EnsureWith; Maybe:
-    /// Map, Bind, Tap, Match, both OrElse, Finally), Bind with an asynchronous binder, and MapSafe and BindSafe with an
-    /// asynchronous callback. Written against 1.6.0's code, before #82 changed it, so that the fast path keeps, for every
-    /// state of the receiver task (completed, pending, faulted, canceled with and without an exception instance) and of
-    /// the callback (returns, throws, throws an OperationCanceledException; for an asynchronous callback, every state of
-    /// its task):
+    /// Map, Bind, Tap, Match, both OrElse, Finally), Bind with an asynchronous binder, MapSafe and BindSafe with an
+    /// asynchronous callback, and since #212 and #105 the state-passing overloads of Result's Map, Bind, Ensure, Tap and
+    /// Match with a task receiver, with a synchronous or an asynchronous callback. Written against 1.6.0's code, before
+    /// #82 changed it (the state-passing overloads: against the state overload of the same operator with a plain
+    /// receiver), so that the fast path keeps, for every state of the receiver task (completed, pending, faulted,
+    /// canceled with and without an exception instance) and of the callback (returns, throws, throws an
+    /// OperationCanceledException; for an asynchronous callback, every state of its task):
     /// <list type="bullet">
     /// <item>the outcome of the synchronous operator, "throws" read as "faulted" (A1): an exception of the callback is
     /// observed when the returned task is awaited, never at the call;</item>
@@ -191,6 +193,64 @@ namespace NOPE.Tests.Suite.Contract
             failures.AssertNone("task receivers with an asynchronous callback, UniTask");
         }
 
+        /// <summary>
+        /// The state overloads of Map, Bind, Ensure, Tap and Match with a task receiver (#105, #212): the callback is the
+        /// state, and a static lambda reaches it through its last argument, so a state that is not passed, or passed as
+        /// default, fails every case. The synchronous reference is the state overload with a plain receiver.
+        /// </summary>
+        [Test]
+        public void ReceiverStates_UniTask_StateOverloads_SyncCallbacks_KeepTheOutcomeTheInstanceTheCallsAndTheAwaits_Issue212()
+        {
+            var failures = new Failures();
+
+            UniTaskSync<Result<int, string>, Result<int, string>>("Result.Map(UniTask<Result>, state, selector)", Results, failures,
+                (r, c) => r.Map(c, static (x, cb) => cb.Call("selector", x, x * 2 + 1)),
+                (t, c) => t.Map(c, static (x, cb) => cb.Call("selector", x, x * 2 + 1)));
+            UniTaskSync<Result<int, string>, Result<int, string>>("Result.Bind(UniTask<Result>, state, binder)", Results, failures,
+                (r, c) => r.Bind(c, static (x, cb) => cb.Call("binder", x, Binder(x))),
+                (t, c) => t.Bind(c, static (x, cb) => cb.Call("binder", x, Binder(x))));
+            UniTaskSync<Result<int, string>, Result<int, string>>("Result.Ensure(UniTask<Result>, state, predicate, error)", Results, failures,
+                (r, c) => r.Ensure(c, static (x, cb) => cb.Call("predicate", x, x > 0), "ensured"),
+                (t, c) => t.Ensure(c, static (x, cb) => cb.Call("predicate", x, x > 0), "ensured"));
+            UniTaskSync<Result<int, string>, Result<int, string>>("Result.Tap(UniTask<Result>, state, action)", Results, failures,
+                (r, c) => r.Tap(c, static (x, cb) => cb.Act("action", x)),
+                (t, c) => t.Tap(c, static (x, cb) => cb.Act("action", x)));
+            UniTaskSync<Result<int, string>, int>("Result.Match(UniTask<Result>, state, onSuccess, onFailure)", Results, failures,
+                (r, c) => r.Match(c, static (x, cb) => cb.Call("onSuccess", x, x * 10), static (e, cb) => cb.Call("onFailure", e, -1)),
+                (t, c) => t.Match(c, static (x, cb) => cb.Call("onSuccess", x, x * 10), static (e, cb) => cb.Call("onFailure", e, -1)));
+
+            failures.AssertNone("task receivers with a state and a synchronous callback, UniTask");
+        }
+
+        /// <summary>
+        /// The state overloads of Map, Bind, Ensure, Tap and Match with a task receiver and an asynchronous callback (#105),
+        /// as above. With UniTask, each forwards a receiver that has already succeeded to the overload with a plain receiver
+        /// (Bind returns its binder's task), so InCore checks that the callback did not run in the core.
+        /// </summary>
+        [Test]
+        public void ReceiverStates_UniTask_StateOverloads_AsyncCallbacks_KeepTheOutcomeTheInstanceTheCallsAndTheAwaits_Issue105()
+        {
+            var failures = new Failures();
+
+            UniTaskAsync<int, Result<int, string>>("Result.Map(UniTask<Result>, state, async selector)", false, failures,
+                (r, c) => r.Map(c, static (x, cb) => cb.CallSync("selector", x, x * 2 + 1)),
+                (t, c) => t.Map(c, static (x, cb) => cb.Call("selector", x, x * 2 + 1)));
+            UniTaskAsync<Result<int, string>, Result<int, string>>("Result.Bind(UniTask<Result>, state, async binder)", false, failures,
+                (r, c) => r.Bind(c, static (x, cb) => cb.CallSync("binder", x, Binder(x))),
+                (t, c) => t.Bind(c, static (x, cb) => cb.Call("binder", x, Binder(x))));
+            UniTaskAsync<bool, Result<int, string>>("Result.Ensure(UniTask<Result>, state, async predicate, error)", false, failures,
+                (r, c) => r.Ensure(c, static (x, cb) => cb.CallSync("predicate", x, x > 0), "ensured"),
+                (t, c) => t.Ensure(c, static (x, cb) => cb.Call("predicate", x, x > 0), "ensured"));
+            UniTaskAsyncAction<Result<int, string>>("Result.Tap(UniTask<Result>, state, async action)", failures,
+                (r, c) => r.Tap(c, static (x, cb) => cb.CallSync("action", x, 0)),
+                (t, c) => t.Tap(c, static (x, cb) => cb.Call("action", x, 0)));
+            UniTaskAsync<int, int>("Result.Match(UniTask<Result>, state, async onSuccess, async onFailure)", false, failures,
+                (r, c) => r.Match(c, static (x, cb) => cb.CallSync("onSuccess", x, x * 10), static (e, cb) => cb.CallSync("onFailure", e, -1)),
+                (t, c) => t.Match(c, static (x, cb) => cb.Call("onSuccess", x, x * 10), static (e, cb) => cb.Call("onFailure", e, -1)));
+
+            failures.AssertNone("task receivers with a state and an asynchronous callback, UniTask");
+        }
+
         [Test]
         public void CompletedReceiver_UniTask_AThrowingCallback_FaultsTheReturnedTask_AndDoesNotThrowAtTheCall_Issue82()
         {
@@ -223,10 +283,10 @@ namespace NOPE.Tests.Suite.Contract
         /// The overloads with a fast path: those of the two ReceiverStates_UniTask tests above, and the @fastpath lines of
         /// dotnet/tools/AsyncOverloads/Templates (a tool test compares the two).
         /// </summary>
-        private const int FastPathOverloads = 22;
+        private const int FastPathOverloads = 32;
 
         /// <summary>
-        /// Which shape of the 22 overloads this build has (#82). ENABLE_MONO or ENABLE_IL2CPP (Unity's Mono and IL2CPP) or
+        /// Which shape of the 32 overloads this build has (#82). ENABLE_MONO or ENABLE_IL2CPP (Unity's Mono and IL2CPP) or
         /// NOPE_SYNC_FAST_PATH (tests/NOPE.Tests) compile the fast path: an entry and a private core each. Without them,
         /// as on CoreCLR (tests/NOPE.Tests.NoFastPath, Unity 7's ENABLE_CORECLR), each overload is the async method as it
         /// was before #82, and there is no core. Unity before Unity 7 runs NOPE on Mono or IL2CPP only, so there one of those two
@@ -268,6 +328,21 @@ namespace NOPE.Tests.Suite.Contract
         {
             Matrix.AsyncCallback<UniTask<TCb>, TCb, TOut>(UniTaskFlavor, overload, safe, Results, failures,
                 (mode, fault, cancel) => new AsyncCallback<UniTask<TCb>, TCb>(mode, fault, cancel, () => new ManualUniTask<TCb>(), source => ((ManualUniTask<TCb>)source).Task),
+                sync,
+                () => new ManualUniTask<Result<int, string>>(),
+                (source, callback) => UniTaskProbe.Observe(() => async(((ManualUniTask<Result<int, string>>)source).Task, callback)),
+                source => ((ManualUniTask<Result<int, string>>)source).StatusReads);
+        }
+
+        /// <summary>As <see cref="UniTaskAsync{TCb, TOut}"/>, for a callback that returns a UniTask without a result.</summary>
+        private static void UniTaskAsyncAction<TOut>(
+            string overload,
+            Failures failures,
+            Func<Result<int, string>, AsyncCallback<UniTask, int>, TOut> sync,
+            Func<UniTask<Result<int, string>>, AsyncCallback<UniTask, int>, UniTask<TOut>> async)
+        {
+            Matrix.AsyncCallback<UniTask, int, TOut>(UniTaskFlavor, overload, false, Results, failures,
+                (mode, fault, cancel) => new AsyncCallback<UniTask, int>(mode, fault, cancel, () => new VoidSource(new ManualUniTask()), source => ((ManualUniTask)((VoidSource)source).Inner).Task),
                 sync,
                 () => new ManualUniTask<Result<int, string>>(),
                 (source, callback) => UniTaskProbe.Observe(() => async(((ManualUniTask<Result<int, string>>)source).Task, callback)),
@@ -370,6 +445,64 @@ namespace NOPE.Tests.Suite.Contract
             failures.AssertNone("task receivers with an asynchronous callback, Awaitable");
         }
 
+        /// <summary>
+        /// The state overloads of Map, Bind, Ensure, Tap and Match with a task receiver (#105, #212): the callback is the
+        /// state, and a static lambda reaches it through its last argument, so a state that is not passed, or passed as
+        /// default, fails every case. The synchronous reference is the state overload with a plain receiver.
+        /// </summary>
+        [Test]
+        public void ReceiverStates_Awaitable_StateOverloads_SyncCallbacks_KeepTheOutcomeTheInstanceTheCallsAndTheAwaits_Issue212()
+        {
+            var failures = new Failures();
+
+            AwaitableSync<Result<int, string>, Result<int, string>>("Result.Map(Awaitable<Result>, state, selector)", Results, failures,
+                (r, c) => r.Map(c, static (x, cb) => cb.Call("selector", x, x * 2 + 1)),
+                (t, c) => t.Map(c, static (x, cb) => cb.Call("selector", x, x * 2 + 1)));
+            AwaitableSync<Result<int, string>, Result<int, string>>("Result.Bind(Awaitable<Result>, state, binder)", Results, failures,
+                (r, c) => r.Bind(c, static (x, cb) => cb.Call("binder", x, Binder(x))),
+                (t, c) => t.Bind(c, static (x, cb) => cb.Call("binder", x, Binder(x))));
+            AwaitableSync<Result<int, string>, Result<int, string>>("Result.Ensure(Awaitable<Result>, state, predicate, error)", Results, failures,
+                (r, c) => r.Ensure(c, static (x, cb) => cb.Call("predicate", x, x > 0), "ensured"),
+                (t, c) => t.Ensure(c, static (x, cb) => cb.Call("predicate", x, x > 0), "ensured"));
+            AwaitableSync<Result<int, string>, Result<int, string>>("Result.Tap(Awaitable<Result>, state, action)", Results, failures,
+                (r, c) => r.Tap(c, static (x, cb) => cb.Act("action", x)),
+                (t, c) => t.Tap(c, static (x, cb) => cb.Act("action", x)));
+            AwaitableSync<Result<int, string>, int>("Result.Match(Awaitable<Result>, state, onSuccess, onFailure)", Results, failures,
+                (r, c) => r.Match(c, static (x, cb) => cb.Call("onSuccess", x, x * 10), static (e, cb) => cb.Call("onFailure", e, -1)),
+                (t, c) => t.Match(c, static (x, cb) => cb.Call("onSuccess", x, x * 10), static (e, cb) => cb.Call("onFailure", e, -1)));
+
+            failures.AssertNone("task receivers with a state and a synchronous callback, Awaitable");
+        }
+
+        /// <summary>
+        /// The state overloads of Map, Bind, Ensure, Tap and Match with a task receiver and an asynchronous callback (#105),
+        /// as above. With UniTask, each forwards a receiver that has already succeeded to the overload with a plain receiver
+        /// (Bind returns its binder's task), so InCore checks that the callback did not run in the core.
+        /// </summary>
+        [Test]
+        public void ReceiverStates_Awaitable_StateOverloads_AsyncCallbacks_KeepTheOutcomeTheInstanceTheCallsAndTheAwaits_Issue105()
+        {
+            var failures = new Failures();
+
+            AwaitableAsync<int, Result<int, string>>("Result.Map(Awaitable<Result>, state, async selector)", false, failures,
+                (r, c) => r.Map(c, static (x, cb) => cb.CallSync("selector", x, x * 2 + 1)),
+                (t, c) => t.Map(c, static (x, cb) => cb.Call("selector", x, x * 2 + 1)));
+            AwaitableAsync<Result<int, string>, Result<int, string>>("Result.Bind(Awaitable<Result>, state, async binder)", false, failures,
+                (r, c) => r.Bind(c, static (x, cb) => cb.CallSync("binder", x, Binder(x))),
+                (t, c) => t.Bind(c, static (x, cb) => cb.Call("binder", x, Binder(x))));
+            AwaitableAsync<bool, Result<int, string>>("Result.Ensure(Awaitable<Result>, state, async predicate, error)", false, failures,
+                (r, c) => r.Ensure(c, static (x, cb) => cb.CallSync("predicate", x, x > 0), "ensured"),
+                (t, c) => t.Ensure(c, static (x, cb) => cb.Call("predicate", x, x > 0), "ensured"));
+            AwaitableAsyncAction<Result<int, string>>("Result.Tap(Awaitable<Result>, state, async action)", failures,
+                (r, c) => r.Tap(c, static (x, cb) => cb.CallSync("action", x, 0)),
+                (t, c) => t.Tap(c, static (x, cb) => cb.Call("action", x, 0)));
+            AwaitableAsync<int, int>("Result.Match(Awaitable<Result>, state, async onSuccess, async onFailure)", false, failures,
+                (r, c) => r.Match(c, static (x, cb) => cb.CallSync("onSuccess", x, x * 10), static (e, cb) => cb.CallSync("onFailure", e, -1)),
+                (t, c) => t.Match(c, static (x, cb) => cb.Call("onSuccess", x, x * 10), static (e, cb) => cb.Call("onFailure", e, -1)));
+
+            failures.AssertNone("task receivers with a state and an asynchronous callback, Awaitable");
+        }
+
         [Test]
         public void CompletedReceiver_Awaitable_AThrowingCallback_FaultsTheReturnedTask_AndDoesNotThrowAtTheCall_Issue82()
         {
@@ -435,6 +568,21 @@ namespace NOPE.Tests.Suite.Contract
                 (source, callback) => AwaitableProbe.Observe(() => async(((ManualAwaitable<Result<int, string>>)source).Task, callback)),
                 null);
         }
+
+        /// <summary>As <see cref="AwaitableAsync{TCb, TOut}"/>, for a callback that returns an Awaitable without a result.</summary>
+        private static void AwaitableAsyncAction<TOut>(
+            string overload,
+            Failures failures,
+            Func<Result<int, string>, AsyncCallback<Awaitable, int>, TOut> sync,
+            Func<Awaitable<Result<int, string>>, AsyncCallback<Awaitable, int>, Awaitable<TOut>> async)
+        {
+            Matrix.AsyncCallback<Awaitable, int, TOut>(AwaitableFlavor, overload, false, Results, failures,
+                (mode, fault, cancel) => new AsyncCallback<Awaitable, int>(mode, fault, cancel, () => new VoidSource(new ManualAwaitable()), source => ((ManualAwaitable)((VoidSource)source).Inner).Task),
+                sync,
+                () => new ManualAwaitable<Result<int, string>>(),
+                (source, callback) => AwaitableProbe.Observe(() => async(((ManualAwaitable<Result<int, string>>)source).Task, callback)),
+                null);
+        }
 #endif
 
         // ---- the driver, shared by the flavors -----------------------------------------------------
@@ -494,6 +642,24 @@ namespace NOPE.Tests.Suite.Contract
                 : base(message, token)
             {
             }
+        }
+
+        /// <summary>A task without a result as an IManualSource&lt;int&gt;, for the matrix of an asynchronous action: SetResult drops the value.</summary>
+        private sealed class VoidSource : IManualSource<int>
+        {
+            public VoidSource(IManualVoidSource inner) => Inner = inner;
+
+            public IManualVoidSource Inner { get; }
+
+            public bool IsCompleted => Inner.IsCompleted;
+
+            public int AwaitCount => Inner.AwaitCount;
+
+            public void SetResult(int value) => Inner.SetResult();
+
+            public void SetException(Exception exception) => Inner.SetException(exception);
+
+            public void SetCanceled(CancellationToken token) => Inner.SetCanceled(token);
         }
 
         /// <summary>A synchronous callback that records its call, then returns or throws as the case says.</summary>
