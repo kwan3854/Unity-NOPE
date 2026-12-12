@@ -63,9 +63,10 @@ namespace NOPE.Tests.Suite.Kit
         /// An allocation assertion is about the calling thread: .NET counts per thread, and Unity's recorder
         /// is created for the calling thread only. Nothing is repeated, so one sample of the other thread in
         /// any of these measurements fails the test. The other thread allocates while the assertions call their
-        /// delegates (<see cref="Neighbour"/>). The test thread never waits for it: it measures until the other thread
-        /// has allocated its first array, then 100 times more, so that no run measures before the other thread has
-        /// begun (#185: in 2 of 42 CI jobs the 100 measurements were over first). Gate 7 bans threads in the suite
+        /// delegates (<see cref="Neighbour"/>). The test thread never waits for it: it measures until 100 measurements
+        /// have each seen the other thread allocate, from before the assertion to after it. A fixed 100 measurements
+        /// could be over before the other thread ran (#185: 890 and 2,225 arrays in 2 of 42 CI jobs, against 17,000 to
+        /// 104,000 in the others; 3,145 once after its first array). Gate 7 bans threads in the suite
         /// (#179): the statement that creates this thread is on its allowlist, docs/testing/thread-hops.txt, with the
         /// one of the Unity-only test below.
         /// </summary>
@@ -80,17 +81,14 @@ namespace NOPE.Tests.Suite.Kit
 #pragma warning restore RS0030
             other.IsBackground = true;
             other.Start();
-            var early = 0;
+            var measurements = 0;
             try
             {
-                for (; !neighbour.HasAllocated; early++)
+                for (var alongside = 0; alongside < 100; measurements++)
                 {
-                    AllocAssert.Zero(Count, "the counter, while the other thread starts");
-                }
-
-                for (var i = 0; i < 100; i++)
-                {
+                    var arrays = neighbour.Arrays;
                     AllocAssert.Zero(Count, "the counter, next to a thread that allocates");
+                    if (neighbour.Arrays != arrays) alongside++;
                 }
 
                 Assert.IsFalse(AllocAssert.Measured(Count).Allocated);
@@ -103,8 +101,8 @@ namespace NOPE.Tests.Suite.Kit
                 other.Join();
             }
 
-            TestContext.Out.WriteLine("[alloc-assert] next to a thread that allocates: " + early
-                + " measurements while the other thread started, then 100; " + neighbour);
+            TestContext.Out.WriteLine("[alloc-assert] next to a thread that allocates: " + measurements
+                + " measurements, 100 of them while the other thread allocated; " + neighbour);
         }
 
         /// <summary>
@@ -140,7 +138,7 @@ namespace NOPE.Tests.Suite.Kit
         /// 11 s and 15 s, up to 280 s, and failed at NUnit's timeout of 180 s. With 64 arrays instead of 1024 it was as
         /// fast, but the other thread stopped between two measurements, and in the Mono editors the filtered recorder
         /// then counted a foreign sample in hardly any of the 400 windows. The test thread never waits for this thread:
-        /// it counts its calls, and reads whether the other thread has begun; nothing waits on time.
+        /// it counts its calls, and reads how many arrays the other thread has allocated; nothing waits on time.
         /// </summary>
         private sealed class Neighbour
         {
@@ -180,8 +178,8 @@ namespace NOPE.Tests.Suite.Kit
                 GC.KeepAlive(keep);
             }
 
-            /// <summary>Whether the other thread has allocated an array yet.</summary>
-            public bool HasAllocated => Volatile.Read(ref _arrays) != 0;
+            /// <summary>The arrays that the other thread has allocated so far.</summary>
+            public long Arrays => Volatile.Read(ref _arrays);
 
             public void Stop()
             {
