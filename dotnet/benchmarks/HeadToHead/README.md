@@ -8,8 +8,9 @@ and the README does not link it yet (#92).
 
 The page measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono and IL2CPP Release) and the code sizes run by
 dispatch; since #86 phase 3, `publish` and `sizes-publish` put them on the page as well, once two runs reproduce them
-("Publishing"). Until they are published, the page shows CoreCLR only. Unity 7 (7000.0.0a23, an alpha; CoreCLR and
-IL2CPP) is a later phase of #86.
+("Publishing"). Until they are published, the page shows CoreCLR only. The timed players on a macOS arm64 workstation
+(Unity 7 7000.0.0a23, an alpha, CoreCLR and IL2CPP; Unity 6 Mono and IL2CPP) and Unity 7's code sizes come after 1.7.0
+(#221); until then, the page says they are pending.
 
 ## Running it
 
