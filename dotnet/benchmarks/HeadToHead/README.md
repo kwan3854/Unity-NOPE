@@ -6,11 +6,11 @@ Khorikov, MIT license) on the same flows, each next to the hand-written code of 
 [docs/benchmarks/head-to-head.md](../../../docs/benchmarks/head-to-head.md); it is generated, never edited by hand,
 and the README does not link it yet (#92).
 
-The page measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono and IL2CPP Release) and the code sizes run by
-dispatch; since #86 phase 3, `publish` and `sizes-publish` put them on the page as well, once two runs reproduce them
-("Publishing"). Until they are published, the page shows CoreCLR only. Unity 7 (7000.0.0a23, an alpha; CoreCLR and
-IL2CPP) runs on a workstation, with Unity 6 on the same machine ("Players on a workstation"); the rules that publish
-a workstation's runs come next in #86 phase 3.
+The page measures CoreCLR (.NET 8 and .NET 9), the Unity 6 players (Mono and IL2CPP Release) on CI's Linux x64, and
+CI's IL2CPP code sizes on Linux. The players and the code sizes run by dispatch; since #86 phase 3, `publish` and
+`sizes-publish` put them on the page once two runs reproduce them ("Publishing"). Unity 7 (7000.0.0a23, an alpha;
+CoreCLR and IL2CPP) runs on a workstation, with Unity 6 on the same machine ("Players on a workstation"). Those timed
+players and Unity 7's code sizes come after 1.7.0 (#221); until then, the page says they are pending.
 
 ## Running it
 
