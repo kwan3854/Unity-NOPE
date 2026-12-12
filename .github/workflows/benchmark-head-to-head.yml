@@ -8,7 +8,8 @@
 #
 # The Unity players (#86 phase 2; README, "Players"): a run dispatched with `players` also builds and runs the suite in
 # a Unity 6 Mono and an IL2CPP Release player, frame-sliced, on any branch. Pull requests do not run them (a player job
-# takes up to 40 minutes and a Unity license), and the page does not publish them yet.
+# takes up to 40 minutes and a Unity license). The page publishes them as player series once two runs reproduce them
+# (headtohead.py publish, #86 phase 3).
 #
 # Code size (#86 phase 2b; README, "Code size"): a run dispatched with `sizes` builds four IL2CPP players (base: the
 # hand-written twins only; nope; cfe; both: nope with NOPE_AWAITABLE) at Managed Stripping Level Minimal and High, reads
@@ -44,7 +45,7 @@ on:
         type: boolean
         default: true
       players:
-        description: "Unity 6 players: Mono and IL2CPP Release, frame-sliced (not published on the page yet)"
+        description: "Unity 6 players: Mono and IL2CPP Release, frame-sliced, on Linux x64; the page publishes them as player series"
         type: boolean
         default: false
       frames_compare:
