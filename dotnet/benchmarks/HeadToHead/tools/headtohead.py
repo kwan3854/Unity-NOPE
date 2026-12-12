@@ -122,6 +122,9 @@ UNITY7 = "7000.0.0a23"
 # The timed players and the code sizes on a macOS arm64 workstation come after 1.7.0, in their own issue; until
 # they are published, the page says they are pending.
 WORKSTATION_ISSUE = 221
+# The timed players #221 publishes from the workstation: (Unity 7 or not, configuration, its name on the page).
+WORKSTATION_PLAYERS = ((True, "unity7-coreclr", "CoreCLR"), (True, "il2cpp-release", "IL2CPP"),
+                       (False, "mono", "Mono"), (False, "il2cpp-release", "IL2CPP"))
 WITHIN = "within spread"
 WITHIN_TWINS = "within spread and twins"
 DISAGREE = "not comparable (processes disagree)"
@@ -1960,10 +1963,9 @@ def header(runs, cfg, records=None, sizes=None):
     if not players and not sizes:
         lines.append(
             "- Runtimes in this edition: CoreCLR {}. The Unity 6 players (Mono, IL2CPP Release) run the suite by "
-            "dispatch (#86 phase 2) and are not published here yet. {} Unity 7 ({}, an alpha; CoreCLR and IL2CPP) is a "
-            "later phase of #86 and is not measured here.".format(
+            "dispatch (#86 phase 2) and are not published here yet. {} {}".format(
                 ", ".join("{} ({})".format(fw, runs[fw][0]["environment"]["runtime"]["description"])
-                          for fw in sorted(coreclr)), PHASE_2B, UNITY7))
+                          for fw in sorted(coreclr)), PHASE_2B, workstation_pending()))
     else:
         lines.append(
             "- Runtimes in this edition: CoreCLR {}{}{}. {}".format(
@@ -2041,19 +2043,34 @@ def page_scope(players, sizes):
                      "dispatch and not published here yet.")
     systems = sorted({platform_label(t) for t, _ in players.values()})
     assets = {t["environment"]["cfe"]["asset"] for t, _ in players.values()}
-    unity7 = any(unity_major(t["environment"]["runtime"]["unity_version"]) >= UNITY7_MAJOR for t, _ in players.values())
-    unity7_sizes = any(unity_major(s[0]["environment"]["unity_version"]) >= UNITY7_MAJOR for s in sizes or [])
     parts.append("Not published here: each player build run at 1,024 operations per frame as well (players-frames); "
-                 "{}IL2CPP's Master configuration and code generation for size; players on any system but {}.{}".format(
+                 "{}IL2CPP's Master configuration and code generation for size; players on any system but {}.".format(
                      "CFE's ValueTask rows in the players that load its netstandard2.0 asset (it has none); "
                      if PLAYER_CFE_ASSET in assets or not players else "",
-                     " and ".join(systems) or "Linux x64",
-                     "" if unity7 else
-                     # Its code sizes without its timed players (#220 review, N2).
-                     " Unity 7's timed players ({}, an alpha; CoreCLR and IL2CPP) are a later phase of #86 (#{}); its "
-                     "code sizes are published here.".format(UNITY7, WORKSTATION_ISSUE) if unity7_sizes else
-                     " Unity 7 ({}, an alpha; CoreCLR and IL2CPP) is a later phase of #86.".format(UNITY7)))
+                     " and ".join(systems) or "Linux x64"))
+    pending = workstation_pending(players, sizes)
+    if pending:
+        parts.append(pending)
     return " ".join(parts)
+
+
+def workstation_pending(players=None, sizes=None):
+    """What #221 publishes after 1.7.0 that the page does not have yet: the page says it is pending (#225 review N4).
+    Until a workstation's series is published, that is all of it; then the workstation's players it has not, and
+    Unity 7's code sizes unless it has them (#220 review, N2). None once it has all of it."""
+    have = {(unity_major(t["environment"]["runtime"]["unity_version"]) >= UNITY7_MAJOR, t["config"])
+            for t, _ in (players or {}).values() if workstation(t)}
+    sizes = sizes or []
+    timed = " and ".join(label.format(" and ".join(names)) for label, names in (
+        (label, [name for u7, config, name in WORKSTATION_PLAYERS if u7 == major and (u7, config) not in have])
+        for major, label in ((True, "Unity 7 (" + UNITY7 + ", an alpha; {})"),
+                             (False, "Unity 6 (" + P.UNITY_VERSION + "; {})"))) if names)
+    pending = ["the timed players on {}, {}".format(
+        "the workstation" if have or any(workstation(s[0]) for s in sizes) else "a macOS arm64 workstation", timed)
+               ] if timed else []
+    if not any(unity_major(s[0]["environment"]["unity_version"]) >= UNITY7_MAJOR for s in sizes):
+        pending.append("Unity 7's code sizes")
+    return "Pending (#{}): {}.".format(WORKSTATION_ISSUE, ", and ".join(pending)) if pending else None
 
 
 def size_run_list(sizes):

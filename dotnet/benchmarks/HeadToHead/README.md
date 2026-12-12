@@ -6,12 +6,13 @@ Khorikov, MIT license) on the same flows, each next to the hand-written code of 
 [docs/benchmarks/head-to-head.md](../../../docs/benchmarks/head-to-head.md); it is generated, never edited by hand,
 and the README does not link it yet (#92).
 
-The page measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono and IL2CPP Release) and the code sizes run by
-dispatch; since #86 phase 3, `publish` and `sizes-publish` put them on the page as well, once two runs reproduce them
-("Publishing"). Until they are published, the page shows CoreCLR only. Unity 7 (7000.0.0a23, an alpha; CoreCLR and
-IL2CPP) runs on a workstation, with Unity 6 on the same machine ("Players on a workstation"), and so do its code
-sizes ("Code size on a workstation"); `publish` and `sizes-publish` put a workstation's runs on the page as series of
-their own, by those sections' rules.
+The page measures CoreCLR (.NET 8 and .NET 9), the Unity 6 players (Mono and IL2CPP Release) on CI's Linux x64, and
+CI's IL2CPP code sizes on Linux. The players and the code sizes run by dispatch; since #86 phase 3, `publish` and
+`sizes-publish` put them on the page once two runs reproduce them ("Publishing"). Unity 7 (7000.0.0a23, an alpha;
+CoreCLR and IL2CPP) runs on a workstation, with Unity 6 on the same machine ("Players on a workstation"), and so do
+its code sizes ("Code size on a workstation"); `publish` and `sizes-publish` put a workstation's runs on the page as
+series of their own, by those sections' rules. Those timed players and Unity 7's code sizes come after 1.7.0 (#221);
+until then, the page says they are pending.
 
 ## Running it
 
@@ -117,7 +118,7 @@ traps (trap 2, frame slicing, among them) belong to phase 2 and #97's players.
 - A row is marked, and no ratio of it is published, when its median is more than 1.25 times its minimum or half the
   range of its processes' medians is more than 25% of its median ("wide"), or, in mixed mode, when the medians of the
   two scenario orders differ by more than 25% ("orders"). Since #86 phase 2b a row that is both says both (**wide**,
-  **orders**; its tables' `marks`, with `mark` the first as before); the committed tables of the page predate it.
+  **orders**; its tables' `marks`, with `mark` the first as before).
 - How far a ratio is from 1 counts the same both ways: max(r, 1/r) − 1, so 0.80 and 1.25 are both 25% away.
 - **× hand**: a library row's time over the hand-written twin of the same task type in the same process; published
   only when it is further from 1 than the larger spread of its two rows, else "within spread".
@@ -197,12 +198,13 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   twin in both players (`Scenarios/Common/AsyncAwaitable.cs`) and NOPE's flow on `Awaitable` in both lambda styles
   (`Scenarios/Nope/NopeAwaitable.cs`), compared with CFE on Task, as NOPE on UniTask is; the floors split by the
   `Awaitable` twin. `catalogue.json` marks these rows with `H2H_AWAITABLE`, which no CoreCLR build has: the CoreCLR
-  runs, the page and `Tests/` never have them, and `headtohead.py` reads the CoreCLR runs against the catalogue
-  without them (`coreclr_catalogue`). The `Awaitable` gate is a ring of four `AwaitableCompletionSource` objects reset
-  before each wait. In the 6000.0.85f2 players an `Awaitable` from a completion source resumes its continuation inline
-  on the thread that sets its result, and an `async Awaitable` method started on the main thread resumes its caller
-  inline when it completes on the main thread, so every flow completes before the driver reads it, as with the
-  other task types. A player built before this, without `H2H_AWAITABLE`, reports without them and its tables say so.
+  runs and `Tests/` never have them (the page has them only in the players' sections), and `headtohead.py` reads the
+  CoreCLR runs against the catalogue without them (`coreclr_catalogue`). The `Awaitable` gate is a ring of four
+  `AwaitableCompletionSource` objects reset before each wait. In the 6000.0.85f2 players an `Awaitable` from a
+  completion source resumes its continuation inline on the thread that sets its result, and an `async Awaitable`
+  method started on the main thread resumes its caller inline when it completes on the main thread, so every flow
+  completes before the driver reads it, as with the other task types. A player built before this, without
+  `H2H_AWAITABLE`, reports without them and its tables say so.
 - **CFE.** No CFE binary is committed. `players-setup` takes the `netstandard2.0` DLL of the locked package from the
   NuGet cache, where the locked restore above puts it, after checking the lock file, the cache's content hash and the
   DLL's SHA-256 against `catalogue.json`. It becomes a plugin of the project that only the cfe player holds (the
