@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Unit tests for release.py. Run: python3 .github/scripts/test_release.py"""
+import argparse
 import contextlib
 import io
 import json
@@ -10,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import release as r  # noqa: E402
@@ -17,6 +19,10 @@ import datetime  # noqa: E402
 
 # Pin "today" so dated fixtures (2026-12-24 and so on) are never "in the future".
 r.today = lambda: datetime.date(2026, 12, 24)
+# prepare asks players.py release-check (GitHub API) whether the player benchmarks allow a release. These tests never
+# call the API: the check passes here, and PlayerBenchmarkTests below test it with the subprocess mocked.
+REAL_PLAYER_BENCHMARKS = r.player_benchmarks
+r.player_benchmarks = lambda against="HEAD", repo=None: None
 
 CHANGELOG_TMPL = """# Changelog
 
@@ -391,6 +397,222 @@ class RepoTests(unittest.TestCase):
             code, out = quiet(r.main, ["package-check", "--skip-npm"])
             self.assertEqual(code, 1)
             self.assertIn("::error title=Package content::cannot read Packages/Unity-NOPE/package.json", out)
+
+
+class ZeroDependencyTests(unittest.TestCase):
+    """#83: no dependency in package.json, no foreign reference in the package's assemblies, no linker root."""
+
+    PACKAGE = {"name": "com.kwanjoong.nope", "version": "1.4.1", "unity": "2022.3"}
+    RUNTIME_ASMDEF = {"name": "NOPE.Runtime", "references": ["UniTask"], "precompiledReferences": [],
+                      "overrideReferences": False, "autoReferenced": True}
+
+    def package(self, repo, **fields):
+        repo.write("Packages/Unity-NOPE/package.json", json.dumps(dict(self.PACKAGE, **fields), indent=2) + "\n")
+
+    def asmdef(self, repo, rel, data, guid):
+        repo.write("Packages/Unity-NOPE/" + rel, json.dumps(data, indent=4) + "\n")
+        repo.write("Packages/Unity-NOPE/" + rel + ".meta", META.format(guid))
+
+    def check(self, base_ref=None):
+        return quiet(r.main, ["package-check", "--skip-npm"] + (["--base-ref", base_ref] if base_ref else []))
+
+    def test_any_dependency_fails_with_or_without_a_base(self):
+        with TempRepo() as repo:
+            self.package(repo, dependencies={})
+            repo.commit("an empty dependencies object")
+            code, out = self.check("HEAD~1")
+            self.assertEqual(code, 0, out)
+            self.package(repo, dependencies={"com.unity.collections": "2.1.4"})
+            repo.commit("a dependency")
+            for base in (None, "HEAD~1", "HEAD"):
+                code, out = self.check(base)
+                self.assertEqual(code, 1, out)
+                self.assertIn('package.json lists dependencies {"com.unity.collections": "2.1.4"}', out)
+                self.assertIn("::error title=Package content::", out)
+            self.package(repo, dependencies=["com.unity.collections"])
+            repo.commit("not an object")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn("package.json 'dependencies' must be an object", out)
+
+    def test_the_package_assemblies_reference_only_unitask_and_each_other(self):
+        with TempRepo() as repo:
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", self.RUNTIME_ASMDEF, "1" * 32)
+            # Another assembly of the package may reference NOPE.Runtime, by name or by GUID.
+            repo.write("Packages/Unity-NOPE/Editor.meta", META.format("2" * 32))
+            self.asmdef(repo, "Editor/NOPE.Editor.asmdef", {"name": "NOPE.Editor", "references": [
+                "NOPE.Runtime", "GUID:" + "1" * 32, "UniTask"], "includePlatforms": ["Editor"]}, "3" * 32)
+            # A sample is the game's code once imported; Unity compiles nothing under Samples~ before that (#217).
+            repo.write("Packages/Unity-NOPE/Samples~/Interop/Interop.asmdef", json.dumps({
+                "name": "Interop", "references": ["NOPE.Runtime"], "overrideReferences": True,
+                "precompiledReferences": ["CSharpFunctionalExtensions.dll"]}))
+            repo.commit("the package's assemblies")
+            code, out = self.check()
+            self.assertEqual(code, 0, out)
+
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF, references=[
+                "UniTask", "Unity.Collections", "GUID:" + "9" * 32]), "1" * 32)
+            repo.commit("a foreign assembly")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn('Runtime/NOPE.Runtime.asmdef\' references ["Unity.Collections", "GUID:{}"]'.format("9" * 32), out)
+
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF, precompiledReferences=[
+                "Newtonsoft.Json.dll"]), "1" * 32)
+            repo.commit("a DLL")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn('Runtime/NOPE.Runtime.asmdef\' has precompiledReferences ["Newtonsoft.Json.dll"]', out)
+
+            repo.write("Packages/Unity-NOPE/Runtime/NOPE.Runtime.asmdef", "{ not json")
+            repo.commit("unreadable")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/NOPE.Runtime.asmdef'", out)
+
+    def test_unitask_by_guid_any_case_of_extension_and_assembly_definition_references(self):
+        with TempRepo() as repo:
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF, references=[
+                "GUID:" + r.UNITASK_ASMDEF_GUID]), "1" * 32)
+            # An assembly definition reference adds its folder's sources to one of the package's assemblies.
+            repo.write("Packages/Unity-NOPE/Runtime/Extra.meta", META.format("4" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra/Extra.asmref", json.dumps({"reference": "NOPE.Runtime"}))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra/Extra.asmref.meta", META.format("5" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra2.meta", META.format("6" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra2/Extra2.asmref", json.dumps({"reference": "GUID:" + "1" * 32}))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra2/Extra2.asmref.meta", META.format("7" * 32))
+            # Under Samples~ it is the game's own once imported, as an asmdef there is.
+            repo.write("Packages/Unity-NOPE/Samples~/Interop/Interop.asmref", json.dumps({"reference": "Game"}))
+            repo.commit("UniTask by GUID, and references to the package's own assembly")
+            code, out = self.check()
+            self.assertEqual(code, 0, out)
+
+            # Unity reads extensions in any case, and so does the check.
+            repo.write("Packages/Unity-NOPE/Editor.meta", META.format("2" * 32))
+            self.asmdef(repo, "Editor/NOPE.Editor.ASMDEF", {"name": "NOPE.Editor", "references": [
+                "Unity.Collections"]}, "3" * 32)
+            repo.write("Packages/Unity-NOPE/Runtime/Extra/Extra.asmref", json.dumps({"reference": "Unity.Collections"}))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra2/Extra2.asmref", json.dumps({"reference": "GUID:" + "9" * 32}))
+            # Not into UniTask either, by name or GUID (#222 review round 2): NOPE's sources would compile into it.
+            for name, ref in (("Extra5", "UniTask"), ("Extra6", "GUID:" + r.UNITASK_ASMDEF_GUID)):
+                repo.write("Packages/Unity-NOPE/Runtime/{}.meta".format(name), META.format(name.encode().hex().ljust(32, "0")))
+                repo.write("Packages/Unity-NOPE/Runtime/{0}/{0}.asmref".format(name), json.dumps({"reference": ref}))
+                repo.write("Packages/Unity-NOPE/Runtime/{0}/{0}.asmref.meta".format(name),
+                           META.format(name.encode().hex().ljust(32, "1")))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra3.meta", META.format("8" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra3/Extra3.AsmRef", json.dumps({"references": "NOPE.Runtime"}))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra3/Extra3.AsmRef.meta", META.format("a" * 31 + "b"))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra4.meta", META.format("c" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra4/Extra4.asmref", "{ not json")
+            repo.write("Packages/Unity-NOPE/Runtime/Extra4/Extra4.asmref.meta", META.format("d" * 32))
+            repo.commit("foreign references, in any case of extension")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn('Editor/NOPE.Editor.ASMDEF\' references ["Unity.Collections"]', out)
+            self.assertIn('Runtime/Extra/Extra.asmref\' adds its folder to "Unity.Collections"', out)
+            self.assertIn('Runtime/Extra2/Extra2.asmref\' adds its folder to "GUID:{}"'.format("9" * 32), out)
+            self.assertIn("Runtime/Extra3/Extra3.AsmRef' adds its folder to null", out)
+            self.assertIn('Runtime/Extra5/Extra5.asmref\' adds its folder to "UniTask"', out)
+            self.assertIn('Runtime/Extra6/Extra6.asmref\' adds its folder to "GUID:{}"'.format(r.UNITASK_ASMDEF_GUID), out)
+            self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/Extra4/Extra4.asmref'", out)
+            self.assertNotIn("Samples~", out)
+
+    def test_references_and_precompiled_references_that_are_not_lists(self):
+        with TempRepo() as repo:
+            for precompiled in ("", None, {}, 0, "Newtonsoft.Json.dll"):
+                self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF,
+                                                                      precompiledReferences=precompiled), "1" * 32)
+                repo.commit("precompiledReferences {!r}".format(precompiled))
+                code, out = self.check()
+                self.assertEqual(code, 1, out)
+                self.assertIn("Runtime/NOPE.Runtime.asmdef' has precompiledReferences {}".format(
+                    json.dumps(precompiled)), out)
+            for refs in ("UniTask", None, {"UniTask": True}, 0):
+                self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF, references=refs), "1" * 32)
+                repo.commit("references {!r}".format(refs))
+                code, out = self.check()
+                self.assertEqual(code, 1, out)
+                self.assertIn("Runtime/NOPE.Runtime.asmdef' has references {}, not a list".format(json.dumps(refs)), out)
+
+    def test_no_compiler_response_file_and_no_symbolic_link(self):
+        with TempRepo() as repo:
+            for rel in ("Runtime/csc.rsp", "Editor/mcs.rsp", "Samples~/Interop/CSC.RSP", "Tests/Runtime/Mcs.Rsp"):
+                repo.write("Packages/Unity-NOPE/" + rel, "-define:NOPE_SECRET\n")
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/Linked.cs").symlink_to("../../../outside.cs")
+            Path(repo.root, "Packages/Unity-NOPE/Samples~").joinpath("Linked").symlink_to("../Runtime")
+            repo.write("outside.cs", "[UnityEngine.Scripting.Preserve] class Outside {}\n")
+            repo.commit("response files and links")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            for rel in ("Runtime/csc.rsp", "Editor/mcs.rsp", "Samples~/Interop/CSC.RSP", "Tests/Runtime/Mcs.Rsp"):
+                self.assertIn("'Packages/Unity-NOPE/{}' must not be in the package (compiler response file".format(
+                    rel), out)
+            for rel in ("Runtime/Linked.cs", "Samples~/Linked"):
+                self.assertIn("'Packages/Unity-NOPE/{}' is a symbolic link".format(rel), out)
+            self.assertEqual(out.count("is a symbolic link"), 2, out)
+
+    def test_no_linker_file_and_no_linker_attribute(self):
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs",
+                       "// [Preserve] in a comment, and RequiredMember in a string, are no attributes\n"
+                       "class A { string s = \"[Preserve]\"; void Preserved() {} }\n")
+            repo.commit("words, not attributes")
+            code, out = self.check()
+            self.assertEqual(code, 0, out)
+            seeded = {
+                "B": "using UnityEngine.Scripting;\n[Preserve] class B {}\n",
+                "C": "[UnityEngine.Scripting.PreserveAttribute] class C {}\n",
+                "D": "[assembly: UnityEngine.Scripting.AlwaysLinkAssembly]\nclass D {}\n",
+                "E": "class E { [System.Diagnostics.CodeAnalysis.DynamicDependency(\"M\", typeof(E))] void F() {} }\n",
+                "G": "[UnityEngine.Scripting.RequireDerived, UnityEngine.Scripting.RequireImplementors] interface G {}\n",
+                "H": "class H { [UnityEngine.Scripting.RequiredMember] int x; }\n",
+                "I": "[UnityEngine.Scripting.RequireAttributeUsages] class I : System.Attribute {}\n",
+                "J": "class J { string s = $\"{nameof(Preserve)}\"; }\n",
+                "K": "[UnityEngine.Scripting.RequiredInterface(typeof(System.IDisposable))] class K {}\n",
+                "L": "class L { void M([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute(0)] "
+                     "System.Type t) {} }\n",
+                "N": "class N { [UnityEngine.RuntimeInitializeOnLoadMethod] static void Init() {} }\n",
+                "O": "class O : UnityEditor.Build.IUnityLinkerProcessor { }\n",
+            }
+            for name, text in seeded.items():
+                repo.write("Packages/Unity-NOPE/Runtime/{}.cs".format(name), text)
+                repo.write("Packages/Unity-NOPE/Runtime/{}.cs.meta".format(name), META.format("{:032x}".format(ord(name))))
+            repo.write("Packages/Unity-NOPE/Runtime/link.xml", "<linker />\n")
+            repo.write("Packages/Unity-NOPE/Runtime/link.xml.meta", META.format("0" * 31 + "1"))
+            repo.commit("linker roots")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            for name, attribute in (("B", "Preserve"), ("C", "PreserveAttribute"), ("D", "AlwaysLinkAssembly"),
+                                    ("E", "DynamicDependency"), ("G", "RequireDerived"), ("G", "RequireImplementors"),
+                                    ("H", "RequiredMember"), ("I", "RequireAttributeUsages"), ("J", "Preserve"),
+                                    ("K", "RequiredInterface"), ("L", "DynamicallyAccessedMembersAttribute"),
+                                    ("N", "RuntimeInitializeOnLoadMethod"), ("O", "IUnityLinkerProcessor")):
+                self.assertIn("Runtime/{}.cs' line ".format(name), out)
+                self.assertIn("names {}: NOPE needs no linker root".format(attribute), out)
+            self.assertIn("'Packages/Unity-NOPE/Runtime/link.xml' must not be in the package (linker file", out)
+            self.assertNotIn("Runtime/A.cs' line", out)
+
+    def test_samples_and_any_case_of_extension_are_read_for_linker_roots(self):
+        # An imported sample is the game's own code: a root there keeps NOPE's code in the game's player all the same.
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Samples~/Interop/Interop.cs", "[UnityEngine.Scripting.Preserve] class S {}\n")
+            repo.write("Packages/Unity-NOPE/Runtime/Upper.CS", "[UnityEngine.Scripting.Preserve] class U {}\n")
+            repo.write("Packages/Unity-NOPE/Runtime/Upper.CS.meta", META.format("e" * 32))
+            repo.write("Packages/Unity-NOPE/Documentation~/LINK.XML", "<linker />\n")
+            repo.commit("roots in a sample, an upper-case source and an upper-case link.xml")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn("'Packages/Unity-NOPE/Samples~/Interop/Interop.cs' line 1 names Preserve", out)
+            self.assertIn("'Packages/Unity-NOPE/Runtime/Upper.CS' line 1 names Preserve", out)
+            self.assertIn("'Packages/Unity-NOPE/Documentation~/LINK.XML' must not be in the package (linker file", out)
+
+    def test_a_source_the_lexer_cannot_read_is_reported(self):
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { string s = \"unterminated; }\n")
+            repo.commit("unreadable")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/A.cs' for linker attributes", out)
 
 
 
@@ -1728,6 +1950,7 @@ class GatePrsTests(unittest.TestCase):
 
 RELEASE_PY = Path(__file__).resolve().parent / "release.py"
 BINARY_CHECK_PY = RELEASE_PY.parent / "check_analyzer_binary.py"
+CS_SOURCE_PY = RELEASE_PY.parent / "cs_source.py"
 
 
 def gate_pr(number, base="develop", head_ref="feature", labels=(), fork=False):
@@ -1748,6 +1971,8 @@ class GateTests(unittest.TestCase):
         repo.write(".github/scripts/release.py", RELEASE_PY.read_text(encoding="utf-8"))
         # release.py imports the package-wide binary check (#146), so the two files travel together.
         repo.write(".github/scripts/check_analyzer_binary.py", BINARY_CHECK_PY.read_text(encoding="utf-8"))
+        # And the source gates' lexer, which reads the package's C# for linker attributes (#83).
+        repo.write(".github/scripts/cs_source.py", CS_SOURCE_PY.read_text(encoding="utf-8"))
         repo.write(".github/scripts/test_release.py", "print('stub tests: OK')\n")
         repo.write("scripts/ci/test-set-unity-secrets.sh", "echo 'stub secrets tests: OK'\n")
         repo.commit("tooling")
@@ -1895,6 +2120,45 @@ class GateTests(unittest.TestCase):
         self.assertIn("### Release notes for v1.4.1", out)
         self.assertEqual(git_out(self.repo, "status", "--porcelain"), [])
 
+    def test_a_release_pr_waits_for_the_player_benchmarks(self):
+        # #97: Release rules of a release PR into main also run players.py release-check on the merge (a stub here,
+        # which says what it was asked; the real one asks the API). Its failure fails the required check.
+        def stub(repo):
+            repo.write(r.PLAYERS_TOOL, "import os, sys\nprint('stub players.py', ' '.join(sys.argv[1:]))\n"
+                                       "sys.exit(int(os.environ['STUB_EXIT']))\n")
+
+        def release(repo):
+            log = r.update_changelog(CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- A fix.\n"), "1.4.2", "2026-12-09",
+                                     "1.4.1", move_unreleased_link=True)
+            repo.write(r.CHANGELOG, log)
+            repo.write(r.PACKAGE_JSON, r.update_package_json((repo.root / r.PACKAGE_JSON).read_text(encoding="utf-8"),
+                                                             "1.4.2"))
+            stub(repo)
+
+        def feature_change(repo):
+            self.docs(repo)
+            stub(repo)
+        head = self.branch("release/v1.4.2", release)
+        feature = self.branch("feature", feature_change)
+
+        def gate(prs, exit_code):
+            res = subprocess.run([sys.executable, ".github/scripts/release.py", "gate", "--check", "rules", "--event",
+                                  "pull_request", "--head-sha", prs[0][1], "--prs", json.dumps([prs[0][0]]), "--no-remote"],
+                                 cwd=self.repo.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                 env=dict(os.environ, STUB_EXIT=str(exit_code)))
+            return res.returncode, res.stdout
+        code, out = gate([(gate_pr(1, "main", "release/v1.4.2"), head)], 1)
+        self.assertEqual(code, 1, out)
+        self.assertIn("stub players.py release-check --against HEAD", out)
+        self.assertIn("PR #1 (release/v1.4.2 -> main): {} release-check failed".format(r.PLAYERS_TOOL), out)
+        code, out = gate([(gate_pr(1, "main", "release/v1.4.2"), head)], 0)
+        self.assertEqual(code, 0, out)
+        self.assertIn("stub players.py release-check --against HEAD", out)
+        # Any other PR: the same result as before, the stub is never run.
+        code, out = gate([(gate_pr(2, "develop", "feature"), feature)], 1)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("stub players.py", out)
+
     def test_a_pr_from_a_fork_is_judged_as_one(self):
         # Item 5: the sandbox is private and cannot be forked, so the fork flag is tested here. A fork's branch
         # named release/v1.5.0 is not this repository's release branch.
@@ -1902,6 +2166,78 @@ class GateTests(unittest.TestCase):
         code, out = self.gate("rules", head, [gate_pr(1, "main", "release/v1.5.0", fork=True)])
         self.assertEqual(code, 1, out)
         self.assertIn("PRs into main must come from a release/v<version> branch of this repository, not from a fork", out)
+
+
+class PlayerBenchmarkTests(unittest.TestCase):
+    """#97: a release waits for the player benchmarks. prepare asks players.py release-check (early feedback), and the
+    Release rules check of a release PR into main runs it (the gate). The API is never called here."""
+
+    def test_the_check_runs_players_py_on_the_release_head_and_fails_closed(self):
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, fake_run.code)
+        with TempRepo() as repo:
+            repo.write(r.PLAYERS_TOOL, "raise SystemExit('never run here')\n")
+            for code, want in ((0, None), (1, "exit 1"), (2, "exit 2")):
+                fake_run.code = code
+                with mock.patch.object(r.subprocess, "run", side_effect=fake_run):
+                    problem = REAL_PLAYER_BENCHMARKS("abc123")
+                self.assertTrue(problem is None if want is None else want in problem, problem)
+            self.assertEqual(calls[0][-4:], [r.PLAYERS_TOOL, "release-check", "--against", "abc123"])
+            # --repo goes through when prepare has one; without it players.py finds the repository itself.
+            fake_run.code = 0
+            with mock.patch.object(r.subprocess, "run", side_effect=fake_run):
+                REAL_PLAYER_BENCHMARKS("abc123", "o/r")
+            self.assertEqual(calls[-1][-6:], [r.PLAYERS_TOOL, "release-check", "--against", "abc123", "--repo", "o/r"])
+            os.remove(r.PLAYERS_TOOL)
+            self.assertIn("is missing", REAL_PLAYER_BENCHMARKS("HEAD"))
+
+    def test_prepare_stops_when_the_player_benchmarks_do_not_allow_a_release(self):
+        asked = []
+
+        def refuse(against="HEAD", repo=None):
+            asked.append(against)
+            return "no full nightly run measured the files this release has"
+        with TempRepo(unreleased="\n### Added\n- New API.\n") as repo:
+            sh("git", "branch", "main", cwd=repo.root)
+            with mock.patch.object(r, "player_benchmarks", side_effect=refuse):
+                code, out = quiet(r.main, ["prepare", "--version", "auto", "--write", "--no-remote"])
+            self.assertEqual(code, 1, out)
+            self.assertEqual(asked, ["HEAD"])
+            self.assertIn("the player benchmarks do not allow this release: no full nightly run", out)
+            self.assertEqual(git_out(repo, "status", "--porcelain"), [])  # nothing written
+            with mock.patch.object(r, "player_benchmarks", side_effect=AssertionError("not asked")):
+                code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote", "--skip-player-benchmarks"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("the player benchmarks were not checked (--skip-player-benchmarks)", out)
+
+    def test_prepare_passes_its_repo_through(self):
+        seen = []
+        with TempRepo(unreleased="\n### Added\n- New API.\n") as repo:
+            sh("git", "branch", "main", cwd=repo.root)
+            for argv, want in (([], None), (["--repo", "o/r"], "o/r")):
+                with mock.patch.object(r, "player_benchmarks", side_effect=lambda a="HEAD", repo=None: seen.append(repo)):
+                    code, out = quiet(r.main, ["prepare", "--version", "auto", "--no-remote"] + argv)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(seen[-1], want)
+
+    def test_only_a_release_pr_into_main_runs_the_player_check(self):
+        args = argparse.Namespace(no_remote=True, skip_npm=True)
+        tool = [sys.executable, "-B", r.PLAYERS_TOOL, "release-check", "--against", "HEAD"]
+        release = r.gate_commands("rules", gate_pr(1, "main", "release/v1.7.0"), args)
+        self.assertEqual(release[-1], tool)
+        self.assertEqual(release[0][2], "pr-check")
+        # A fork's release/v* PR into main fails pr-check --from-fork; it does not ask the API about the players.
+        for pr in (gate_pr(1), gate_pr(2, "develop", "release/v1.7.0"), gate_pr(3, "main", "feature"),
+                   gate_pr(4, "develop", "back-merge/v1.6.0"), gate_pr(5, "main", "release/v1.7.0", fork=True)):
+            with self.subTest(pr=pr):
+                cmds = r.gate_commands("rules", pr, args)
+                self.assertEqual(len(cmds), 1)
+                self.assertEqual(cmds[0][2], "pr-check")
+        for check in ("package", "tooling"):
+            self.assertNotIn(tool, r.gate_commands(check, gate_pr(1, "main", "release/v1.7.0"), args))
 
 
 # ---------------------------------------------------------------------------- released text, dates, notice (#149)

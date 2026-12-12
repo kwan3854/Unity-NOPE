@@ -1,10 +1,10 @@
 using System;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.ResultFactory.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.ResultFactory.template
 using UnityEngine;
 #endif
 
@@ -21,8 +21,8 @@ namespace NOPE.Runtime.Core.Result
             E error)
         {
             return condition
-                ? Result<T, E>.Success(successValue)
-                : Result<T, E>.Failure(error);
+                ? new Result<T, E>(successValue, true, default)
+                : new Result<T, E>(default, false, error);
         }
 
         /// <summary>
@@ -35,8 +35,8 @@ namespace NOPE.Runtime.Core.Result
             E error)
         {
             return condition()
-                ? Result<T, E>.Success(successValue)
-                : Result<T, E>.Failure(error);
+                ? new Result<T, E>(successValue, true, default)
+                : new Result<T, E>(default, false, error);
         }
 
         /// <summary>
@@ -48,8 +48,8 @@ namespace NOPE.Runtime.Core.Result
             E error)
         {
             return condition
-                ? Result<T, E>.Failure(error)
-                : Result<T, E>.Success(successValue);
+                ? new Result<T, E>(default, false, error)
+                : new Result<T, E>(successValue, true, default);
         }
 
         /// <summary>
@@ -61,8 +61,8 @@ namespace NOPE.Runtime.Core.Result
             E error)
         {
             return condition()
-                ? Result<T, E>.Failure(error)
-                : Result<T, E>.Success(successValue);
+                ? new Result<T, E>(default, false, error)
+                : new Result<T, E>(successValue, true, default);
         }
 
         /// <summary>
@@ -77,15 +77,15 @@ namespace NOPE.Runtime.Core.Result
             try
             {
                 var value = func();
-                return value; // implicit => Result<T,E>.Success(value)
+                return new Result<T, E>(value, true, default);
             }
             catch (Exception ex)
             {
-                return errorConverter(ex);
+                return new Result<T, E>(default, false, errorConverter(ex));
             }
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.ResultFactory.template
         /// <summary>
         /// Returns Success(successValue) if conditionAsync is true; otherwise Failure(error).
         /// </summary>
@@ -96,8 +96,8 @@ namespace NOPE.Runtime.Core.Result
         {
             bool cond = await conditionAsync();
             return cond
-                ? Result<T, E>.Success(successValue)
-                : Result<T, E>.Failure(error);
+                ? new Result<T, E>(successValue, true, default)
+                : new Result<T, E>(default, false, error);
         }
 
         /// <summary>
@@ -110,8 +110,8 @@ namespace NOPE.Runtime.Core.Result
         {
             bool cond = await conditionAsync();
             return cond
-                ? Result<T, E>.Failure(error)
-                : Result<T, E>.Success(successValue);
+                ? new Result<T, E>(default, false, error)
+                : new Result<T, E>(successValue, true, default);
         }
 
         /// <summary>
@@ -124,16 +124,16 @@ namespace NOPE.Runtime.Core.Result
             try
             {
                 T value = await asyncFunc();
-                return value;
+                return new Result<T, E>(value, true, default);
             }
             catch (Exception ex)
             {
-                return errorConverter(ex);
+                return new Result<T, E>(default, false, errorConverter(ex));
             }
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.ResultFactory.template
         /// <summary>
         /// Returns Success(successValue) if conditionAwaitable is true; otherwise Failure(error).
         /// </summary>
@@ -144,8 +144,8 @@ namespace NOPE.Runtime.Core.Result
         {
             bool cond = await conditionAwaitable();
             return cond
-                ? Result<T, E>.Success(successValue)
-                : Result<T, E>.Failure(error);
+                ? new Result<T, E>(successValue, true, default)
+                : new Result<T, E>(default, false, error);
         }
 
         /// <summary>
@@ -158,8 +158,8 @@ namespace NOPE.Runtime.Core.Result
         {
             bool cond = await conditionAwaitable();
             return cond
-                ? Result<T, E>.Failure(error)
-                : Result<T, E>.Success(successValue);
+                ? new Result<T, E>(default, false, error)
+                : new Result<T, E>(successValue, true, default);
         }
 
         /// <summary>
@@ -172,11 +172,11 @@ namespace NOPE.Runtime.Core.Result
             try
             {
                 T value = await awaitedFunc();
-                return value;
+                return new Result<T, E>(value, true, default);
             }
             catch (Exception ex)
             {
-                return errorConverter(ex);
+                return new Result<T, E>(default, false, errorConverter(ex));
             }
         }
 #endif

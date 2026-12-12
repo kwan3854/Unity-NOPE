@@ -1,10 +1,11 @@
 using System;
+using System.Runtime.CompilerServices;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template
 using UnityEngine;
 #endif
 
@@ -16,12 +17,29 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Result<T, E> Tap<T, E>(
             this Result<T, E> result,
             Action<T> action)
         {
             if (result.IsSuccess)
-                action(result.Value);
+                action(result._value);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result is successful, then returns the original Result as-is.
+        /// The action gets <paramref name="state"/> as its second argument, so a static lambda can use it without
+        /// capturing it (#81). (side-effect only)
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<T, E> Tap<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Action<T, TState> action)
+        {
+            if (result.IsSuccess)
+                action(result._value, state);
             return result;
         }
 
@@ -29,6 +47,7 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Result<T, E> Tap<T, E>(
             this Result<T, E> result,
             Action action)
@@ -38,7 +57,7 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
@@ -48,7 +67,7 @@ namespace NOPE.Runtime.Core.Result
             Func<T, UniTask> asyncAction)
         {
             if (result.IsSuccess)
-                await asyncAction(result.Value);
+                await asyncAction(result._value);
             return result;
         }
 
@@ -56,13 +75,43 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
-        public static async UniTask<Result<T, E>> Tap<T, E>(
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<T, E>> Tap<T, E>(
             this UniTask<Result<T, E>> asyncResult,
             Action<T> action)
         {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<T, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().Tap(action);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            if (!completed) return TapCore(asyncResult, action);
+            return new UniTask<Result<T, E>>(outcome);
+        }
+
+        private static async UniTask<Result<T, E>> TapCore<T, E>(
+            UniTask<Result<T, E>> asyncResult,
+            Action<T> action)
+#else
+        public static async UniTask<Result<T, E>> Tap<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Action<T> action)
+#endif
+        {
             var result = await asyncResult;
             if (result.IsSuccess)
-                action(result.Value);
+                action(result._value);
             return result;
         }
 
@@ -76,7 +125,7 @@ namespace NOPE.Runtime.Core.Result
         {
             var result = await asyncResult;
             if (result.IsSuccess)
-                await asyncAction(result.Value);
+                await asyncAction(result._value);
             return result;
         }
 
@@ -97,9 +146,39 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<T, E>> Tap<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Action action)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<T, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().Tap(action);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            if (!completed) return TapCore(asyncResult, action);
+            return new UniTask<Result<T, E>>(outcome);
+        }
+
+        private static async UniTask<Result<T, E>> TapCore<T, E>(
+            UniTask<Result<T, E>> asyncResult,
+            Action action)
+#else
         public static async UniTask<Result<T, E>> Tap<T, E>(
             this UniTask<Result<T, E>> asyncResult,
             Action action)
+#endif
         {
             var result = await asyncResult;
             if (result.IsSuccess)
@@ -119,10 +198,26 @@ namespace NOPE.Runtime.Core.Result
             if (result.IsSuccess)
                 await asyncAction();
             return result;
+        }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it an action that returns a task would bind the synchronous Tap(state, action) and
+        /// drop the task; with it that call is CS0619, and #105 can replace this method without changing the binding of
+        /// any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static UniTask<Result<T, E>> Tap<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, UniTask> asyncAction)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
@@ -132,7 +227,7 @@ namespace NOPE.Runtime.Core.Result
             Func<T, Awaitable> asyncAction)
         {
             if (result.IsSuccess)
-                await asyncAction(result.Value);
+                await asyncAction(result._value);
             return result;
         }
 
@@ -146,7 +241,7 @@ namespace NOPE.Runtime.Core.Result
         {
             var result = await asyncResult;
             if (result.IsSuccess)
-                action(result.Value);
+                action(result._value);
             return result;
         }
 
@@ -160,7 +255,7 @@ namespace NOPE.Runtime.Core.Result
         {
             var result = await asyncResult;
             if (result.IsSuccess)
-                await asyncAction(result.Value);
+                await asyncAction(result._value);
             return result;
         }
 
@@ -203,6 +298,22 @@ namespace NOPE.Runtime.Core.Result
             if (result.IsSuccess)
                 await asyncAction();
             return result;
+        }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it an action that returns a task would bind the synchronous Tap(state, action) and
+        /// drop the task; with it that call is CS0619, and #105 can replace this method without changing the binding of
+        /// any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static Awaitable<Result<T, E>> Tap<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, Awaitable> asyncAction)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
         }
 #endif
     }

@@ -11,7 +11,7 @@
     <ServerGarbageCollector>false</ServerGarbageCollector>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <DefineConstants>$(DefineConstants);BENCH_NOPE;BENCH_CFE;BENCH_PROTO</DefineConstants>
+    <DefineConstants>$(DefineConstants);BENCH_NOPE;BENCH_CFE;BENCH_PROTO;BENCH_STATE</DefineConstants>
     <!-- CFE ships its ValueTask extensions only in its net6.0/net8.0 assets. -->
     <DefineConstants Condition="'$(TargetFramework)' == 'net9.0'">$(DefineConstants);BENCH_VALUETASK</DefineConstants>
   </PropertyGroup>

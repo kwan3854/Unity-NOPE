@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Generates the UniTask and Awaitable overloads of the runtime from one template per operation (#101).
+    See README.md for the template syntax and Program.cs for the commands (check, generate, list).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>NOPE.Tools.AsyncOverloads</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NOPE.Tools.Tests" />
+  </ItemGroup>
+</Project>

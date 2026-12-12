@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The CoreCLR host of the head-to-head suite (#86). It is the regression suite's host (../../Regression/Host, #97)
+    compiled a second time with the head-to-head variants next to it: the same verify, mixed and isolated commands, the
+    same raw files, the same refusal of unoptimized code. The sources are linked, never copied, so the two suites share
+    one harness; the regression host's project, its lock file and what its required checks build stay as they are.
+
+    HeadToHeadProgram adds two commands, inspect (what each measured assembly is) and probe (thread affinity), and hands
+    every other command to the regression host's Program. tools/headtohead.py starts the processes. See ../README.md.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <AssemblyName>NOPE.HeadToHead</AssemblyName>
+    <RootNamespace>NOPE.HeadToHead</RootNamespace>
+    <StartupObject>NOPE.HeadToHead.HeadToHeadProgram</StartupObject>
+    <IsPackable>false</IsPackable>
+    <Optimize>true</Optimize>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!-- As in the regression host: AllocAssert.cs is linked from the test kit, with the kit's exceptions. -->
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../Regression/Host/*.cs" Link="RegressionHost/%(Filename)%(Extension)" />
+    <Compile Include="$(NopeTestsDir)TestKit/AllocAssert.cs" Link="TestKit/AllocAssert.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="HeadToHeadCfeVersion" Value="$(CfeVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../Regression/Harness/NOPE.Regression.Harness.csproj" />
+    <ProjectReference Include="../Variants/H2HNope/NOPE.Regression.H2HNope.csproj" />
+    <ProjectReference Include="../Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj" />
+    <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="UniTask" />
+  </ItemGroup>
+
+  <!-- AllocAssert needs nunit.framework, referenced by path as in the regression host (see its project for why). -->
+  <ItemGroup>
+    <PackageDownload Include="NUnit" Version="[$(NUnitVersion)]" />
+    <Reference Include="nunit.framework">
+      <HintPath>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))nunit/$(NUnitVersion)/lib/netstandard2.0/nunit.framework.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -50,6 +50,18 @@ namespace NOPE.Tests.Suite.Results
             return "handled " + Describe.Exception(exception) + " #" + index;
         };
 
+        /// <summary>The words of a case name that say how its callback fails (#99).</summary>
+        public static string FailureText(CallbackFailure failure)
+        {
+            switch (failure)
+            {
+                case CallbackFailure.Throws: return "that throws";
+                case CallbackFailure.ThrowsBeforeItsTask: return "that throws before it returns its task";
+                case CallbackFailure.CompletedTaskFails: return "whose completed task fails";
+                default: return "whose pending task fails";
+            }
+        }
+
         /// <summary>Runs a synchronous call and returns what it returned or threw.</summary>
         public static Outcome<T> Run<T>(Func<T> call) => Outcome<T>.Capture(call);
 
@@ -73,5 +85,55 @@ namespace NOPE.Tests.Suite.Results
             : base("canceled by the callback", token)
         {
         }
+    }
+
+    /// <summary>How the callback of a MapSafe or BindSafe case fails (#99).</summary>
+    internal enum CallbackFailure
+    {
+        /// <summary>A synchronous callback throws.</summary>
+        Throws,
+
+        /// <summary>An asynchronous callback throws before it returns its task.</summary>
+        ThrowsBeforeItsTask,
+
+        /// <summary>An asynchronous callback returns a task that has already failed.</summary>
+        CompletedTaskFails,
+
+        /// <summary>An asynchronous callback returns a pending task, which fails when the case releases it.</summary>
+        PendingTaskFails,
+    }
+
+    /// <summary>
+    /// One way through an asynchronous overload of MapSafe or BindSafe whose callback fails (#99): the overload, whether its
+    /// receiver task is still pending when the call is made, how the callback fails, and the call, which takes the handler.
+    /// <see cref="Release"/> completes the pending inputs in order, the receiver first; it is null when every input is
+    /// completed. A case creates its own sources and is used once.
+    /// </summary>
+    internal sealed class SafeCase<TTask>
+    {
+        public SafeCase(string name, bool receiverPending, CallbackFailure failure, Func<Func<Exception, string>, TTask> call, Action release)
+        {
+            Name = name;
+            ReceiverPending = receiverPending;
+            Failure = failure;
+            Call = call;
+            Release = release;
+        }
+
+        public string Name { get; }
+
+        public bool ReceiverPending { get; }
+
+        public CallbackFailure Failure { get; }
+
+        public Func<Func<Exception, string>, TTask> Call { get; }
+
+        public Action Release { get; }
+
+        /// <summary>The callback's task is pending when the method awaits it.</summary>
+        public bool CallbackPending => Failure == CallbackFailure.PendingTaskFails;
+
+        /// <summary>The callback is a task-returning one (the overload awaits what it returns).</summary>
+        public bool CallbackIsAsync => Failure != CallbackFailure.Throws;
     }
 }

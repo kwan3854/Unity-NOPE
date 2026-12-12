@@ -71,10 +71,120 @@ Rules that keep the behavior identical to today's `async` methods:
    awaits them as before.
 3. **The source is consumed exactly once**, by `GetResult()` on the fast path or by `await` in the core.
 4. When the delegate itself returns a `UniTask`, `Bind` returns that task directly instead of awaiting it.
+   As implemented (#82): only while that task is pending. A task that has already completed is read inside the
+   `try`, as the core's `await` would read it: returning a canceled one directly would hand the caller the
+   thrown `OperationCanceledException`, where the `async` method gives a new instance (X7, #78).
 
-One difference remains, and it is not a supported input: a `UniTask` that was already awaited. `Status` validates
-the token and throws at the call site, where today the exception lands in the returned task. The behavior
-contract in #52 should list "source already consumed" as undefined.
+One difference remained in this sketch, for an input that is not supported: a `UniTask` that was already awaited.
+`Status` validates the token and throws at the call site, where the `async` method puts the exception in the
+returned task. The implementation (#82, 1.7.0) reads `Status` inside the `try` of the entry, so that exception
+faults the returned task as before, and the difference is gone. Unlike the sketch, it computes the outcome inside
+the `try` and builds the completed task after it (see *Gap to the prototype* below). `MapSafe` and `BindSafe` with an asynchronous
+callback (A-2) do on the fast path what their core does after its `await`, with `FailedBeforeSuspension`, and
+await a callback's task that is still pending in a small private `async` method.
+
+**Where it is compiled (#82, 1.7.0).** Only where it pays: Unity's Mono and IL2CPP (`ENABLE_MONO`,
+`ENABLE_IL2CPP`), and the .NET build that the tests, coverage and mutation testing measure (`NOPE_SYNC_FAST_PATH`,
+an internal symbol of `dotnet/src/NOPE.Runtime`); a Unity 7 IL2CPP player defines `ENABLE_IL2CPP` and has it too.
+Elsewhere, CoreCLR included (Unity 7's Editor and CoreCLR players define `ENABLE_CORECLR` and neither of the other
+two), an `#else` branch makes each entry the `async` method as
+it was before #82: byte for byte the text of develop 8b42bcd (after #98 and #99), with 1.6.0's behaviour. The evidence is the regression suite against v1.6.0 (B-4 statistic, worse scenario
+order):
+
+| | Mono player | IL2CPP *Release* player | CoreCLR net8.0 / net9.0 |
+|---|---:|---:|---:|
+| A1, source completed | 0.585, 0.637 | 0.724, 0.735 | 0.881–0.903 / 0.892–1.065 |
+| A3, one real await | 0.672, 0.759 | 0.802, 0.927 | 0.803–0.846 / 0.808–0.867 |
+| A2, source pending | 0.965, 1.050 | 1.416, 1.328 (1.010, 1.014 reversed) | 1.100–1.131 / 1.112–1.186 |
+
+On Mono and IL2CPP A1 and A3 gain a lot. A2 stays within its 8% bound on Mono. On IL2CPP its per-pass minimum is
+1.9–5.0% slower than v1.6.0 over four *Release* runs (4.2% on a6a558f) and the reversed order 1.01–1.06. The
+catalogue-order statistic is inflated by a bimodal slow mode of the candidate process that S4, whose code this change
+does not touch, shows on develop as well (1.20–1.33).
+On CoreCLR A1 gains at most 12% and in some runs loses, while A2 loses 10–19%. So the declared worst case of
+[7.3](07-benchmark-methodology.md#73-what-counts-as-a-regression) fails its third condition there (the target
+scenarios must win by more than the worst case loses, on every configuration), and the cross-runtime trade does not
+apply (A2 is faster nowhere). An entry without exception handling that the JIT can inline (A2 1.08–1.14) did not
+change that, and it made an already-awaited receiver throw at the call. Enabling the fast path on CoreCLR needs
+numbers that pass 7.3. `tests/NOPE.Tests` runs the suite against the fast path and `tests/NOPE.Tests.NoFastPath`
+against the CoreCLR shape; `SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt_Issue82` checks which shape a
+build has, and fails in a Unity before Unity 7 that defines neither `ENABLE_MONO` nor `ENABLE_IL2CPP`.
+
+**Against hand-written `async UniTask`** (#82's first item: at most 1.7 times the hand-written pipeline on the Unity 6
+and Unity 7 IL2CPP players). Local players of the positioning harness, not CI evidence:
+`docs/design/experiments/positioning/unity/setup.sh <version>` and `build.sh both il2cpp minimal <version>` (IL2CPP,
+*Release* C++, Minimal stripping, macOS arm64) for 6000.0.85f2 and 7000.0.0a23. Each run started after the CPU was at
+least 50% idle, with a load average of 3.3–8.0 from other agents. The table gives NOPE's time ÷ the hand-written row
+of the same process. The statistic is the minimum over all passes of a player; in brackets, the median over the
+processes of each process's ratio of medians. The reports, the commands and the scripts are in
+[`experiments/positioning/results/issue82-il2cpp/`](experiments/positioning/results/issue82-il2cpp/README.md).
+
+| IL2CPP player, sync pipeline (group 4) | v1.6.0 | Fast path, task built in the `try` (cc4341e) | Fast path, task built after the `try` | Issue's prototype (group 4 only) |
+|---|---:|---:|---:|---:|
+| Unity 6000.0.85f2 | 2.13 (2.16) | 1.76 (1.72) | **1.48** (1.47) | 1.35 |
+| Unity 7000.0.0a23 | 2.16 (2.17) | 1.87 (1.86) | **1.60** (1.65) | 1.46 |
+
+- **v1.6.0 column:** the review round of #199, four players (this change at cc4341e and v1.6.0's runtime), six
+  interleaved rounds of 5 passes × 15 iterations, `-benchFilter "Async pipeline"`. In that series cc4341e gave 1.79
+  (1.78) and 1.89 (1.90).
+- **The two fast-path columns:** the diagnosis of #199 below. Before and after the change, for both Unity versions,
+  in six interleaved rounds of the same size. Every process ratio of the change is below 1.7: 1.47–1.52 on Unity 6
+  and 1.57–1.64 on Unity 7.
+- **Prototype column:** a group-4-only series of three rounds of the same four players, in which the change gave 1.47 and
+  1.59. With group 5 interleaved, the prototype on Unity 6
+  measured 1.78, because rows that use its `BindFast` slowed down; NOPE's rows did not change.
+- **NOPE's own time in the sync pipeline:** 73.5 → 62.3 ns on Unity 6 and 68.5 → 58.6 ns on Unity 7.
+- **Two suspensions (group 5):** 1.91 → 1.89 and 1.87 → 1.89. No step completes synchronously there, and the ratio
+  is that of v1.6.0 (1.80 and 1.78 in the review round).
+- **Against v1.6.0, derived across the two series** (each player normalised by its own process's hand-written row):
+  the sync pipeline is 0.69 on Unity 6 and 0.74 on Unity 7 (bound: at least 25% faster, so at most 0.75), and the two
+  suspensions 1.05 and 1.07 (bound 1.08). Chained through cc4341e, which both series measured, Unity 7's sync pipeline
+  is 0.745. Its margin, 0.5–1.1 points, is smaller than the 4% between two builds of the same code; a series that
+  runs v1.6.0 and this change together would settle it.
+- **Acceptance:** met, as measured on these local players at a6a558f: every process is below 1.7, with a margin of
+  0.22 on Unity 6 and 0.10 on Unity 7 (0.05 by the median). The coordinator records the decision on #82. A CI twin of
+  the hand-written pipeline, which would give the nightly players this ratio, belongs to #86 (phase 2).
+
+**Gap to the prototype (#82 diagnosis).** The prototype keeps the same contract as NOPE, its exception guard
+included, and calls the same build's public synchronous operators. To find the gap, each of its four operators was put
+in turn into NOPE's pipeline, in a throwaway copy of the scenarios and in the same processes. The first two numeric
+columns give NOPE's minimum minus that hybrid's, in ns, on Unity 6 / Unity 7 (group 4 only, six processes each). The
+last column gives the same after the change (group 4 only, three processes each). The C++ comes from
+`il2cppOutput`; the machine code comes from the players with their dSYM:
+
+| Difference: NOPE's entry vs the prototype's | Where | Before | Class | After |
+|---|---|---:|---|---:|
+| The completed task was built inside the `try` and returned from it. IL2CPP returns from a `try` through a local, and clang copies that local with 16- and 32-byte loads over narrower stores, which defeats store-to-load forwarding. The prototype builds it after the `try`, in the return slot. | every entry whose task result exceeds 16 bytes; measured on Ensure and Map | Ensure 3.6 / 2.0, Map 10.3 / 8.1 | (i): changed | Ensure 0.2 / 0.0, Map 2.4 / −1.0 |
+| The same in `Match`, whose `UniTask<int>` comes back in registers | Match | 0.6 / 1.4 | (i): same change | 0.3 / −0.9 |
+| `Status` is read inside the `try` | every entry | within the rows above: the same instructions, with the `try` starting earlier | (ii): read outside, a consumed receiver would throw at the call | — |
+| `Bind` with an async binder reads a completed binder task (`Status`, `GetAwaiter`, `GetResult`, a new task), where the prototype returns it as it is | Bind | 12.2 / 7.8, with the first row's copy | (ii): returning it would hand the caller a canceled task's thrown exception (X7) and a source-backed task that can be awaited only once | 4.9 / 4.2 |
+| The failure branch of `Bind` uses the fields and the internal constructor, where the prototype uses checked accessors and `Result.Failure` | Bind | in NOPE's favour | — | — |
+| Reading the result (`GetAwaiter().GetResult()`), the delegate call (`Func.Invoke`), generic sharing, the call into the entry, the synchronous operators and the runtime | every entry | 0: the same calls in the C++ | — | — |
+| Row order | — | NOPE again after the prototype: −0.2 to +0.5 | — | — |
+
+Notes on the table:
+- **Generic sharing:** both sides are `_gshared`, with references shared as objects and enums as `Int32Enum`; neither
+  is fully shared.
+- **The call into the entry:** neither entry is inlined into the flow.
+- **The hybrids do not add up:** on Unity 6 their savings sum to 26.7 ns against a gap of 18.3 ns, so each is an upper
+  bound of its operator's share.
+- **The change:** every entry computes its outcome inside the `try` and builds the completed task after it. The status
+  read, every callback, `GetResult` and `FailedBeforeSuspension` stay inside the `try`, and the core is still called
+  outside it, so the behaviour is unchanged.
+- **After the change:** Ensure, Map and Match match the prototype's machine code except for RGCTX slot offsets and
+  branch layout. The gap left, about 5 ns on both players (0.12× on Unity 6 and 0.14× on Unity 7), is the completed
+  binder task of `Bind`, which is class (ii).
+
+**For #101's generator.** The per-backend hook for these overloads is on #101. Its rules:
+- The `///` doc comment goes before the `#if`, so that it serves both branches.
+- The entry is public, non-`async`, and the only method with `this`. The core is `private`, named `<name>Core`, and
+  takes the receiver as its first parameter.
+- `SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt_Issue82` counts exactly those cores, so its
+  `FastPathOverloads` must follow the generated set (19 for #82, 22 since #91 added `TapError`, `Check` and
+  `EnsureWith`).
+- The `#else` branch holds the public `async` signature and nothing else; `BuildRegions` refuses code there.
+- `AwaitSelected` and `AwaitBound` sit in their own fast-path `#if`, without an `#else`.
+- The completed task is built after the `try`, as described above.
 
 **Breaking?** No.
 **Issue:** #82.
@@ -167,11 +277,16 @@ uniTaskOfResult.Map(async x => await LoadAsync(x));   // fine: the receiver pick
 ```
 
 Measured for every callback-taking async operator family in #159. `Assets/Tests/BothDefines/BothDefinesCallSites.cs`
-holds 563 user-like call sites: 526 that compile, each pinned to the overload it binds to (`Binds<...>`; 76 of them are
-the explicit forms in `ExplicitForms`), and the 37 with an `async` lambda where both flavours apply, which are CS0121.
+holds 756 user-like call sites: 681 that compile, each pinned to the overload it binds to (`Binds<...>`; 80 of them are
+the explicit forms in `ExplicitForms`, 102 the synchronous state-passing overloads of #81 in `StatePassing`, and 20, in
+the obsolete method `Reserved`, the overloads reserved for #105 that a task-returning callback with a state binds to),
+the 39 with an `async` lambda where both flavours apply, which are CS0121 (#91 added the families `TapError`, `Check` and
+`EnsureWith`: 35 call sites, 2 of them CS0121), and the 36 of `ReservedProbe`: a task-returning callback with a state is
+CS0619 (22), and an `async` lambda or a lambda that only throws, with a state, is CS0121 between the two flavours'
+reserved overloads (14; `behavior-contract.md` section 10).
 Unity 6000.0.85f2's compiler (Roslyn 4.3.1) and the .NET SDK's at C# 9 print the same messages; the Unity 7 alpha's
-(7000.0.0a23, Roslyn 5.6.0) reports the same 37 locations at C# 9 and at its default C# 14, with fully qualified type
-names. Another 140 call sites, with a callback of the other flavour than its task receiver, were measured once and are
+(7000.0.0a23, Roslyn 5.6.0) reported the same 37 locations of #159 at C# 9 and at its default C# 14, with fully
+qualified type names (the 2 of #91 have the shape of `Tap` and `Bind` and were not measured on it). Another 140 call sites, with a callback of the other flavour than its task receiver, were measured once and are
 not in the file: 56 bind to a synchronous overload and 84 do not compile, as with one define (README, "Using both
 defines", footnote ¹). CI does not check those 140.
 
@@ -184,12 +299,12 @@ Roslyn 4.3.1, 4.13 and 5.6.0). Making one flavour win takes either
   the both-defines API (precompiled callers fail with `MissingMethodException`); or
 - new public instance members on `Result<T, E>` and `Maybe<T>` that exist only under
   `#if NOPE_UNITASK && NOPE_AWAITABLE` and forward to the extension methods: not breaking (C# does not look at
-  extension methods when an instance member applies, and the extension methods stay), and they remove 31 of the 37
+  extension methods when an instance member applies, and the extension methods stay), and they remove 33 of the 39
   shapes, not the 3 sequence and 3 factory shapes. They can rebind a user's own extension method of the same name,
   and they make the public surface differ by define.
 
 Either one picks a winning flavour, which is a design decision for the maintainer. Until it is made, 1.x keeps the
-explicit forms of the README. CI compiles the 563 call sites and checks that the 37 fail with CS0121 and nothing else
+explicit forms of the README. CI compiles the 598 call sites and checks that the 39 fail with CS0121 and nothing else
 (`Assets/Tests/BothDefines`, job "Compile with NOPE_UNITASK + NOPE_AWAITABLE").
 
 **Fix.**
@@ -310,6 +425,26 @@ approved.
 **Breaking?** No. The first generated output must be API-identical to the hand-written code; the public API gate
 from #42 verifies that.
 **Issue:** #101.
+
+**Done in 1.7.0 (#101).** `dotnet/tools/AsyncOverloads` writes both backends' blocks from one template per runtime
+file (`dotnet/tools/AsyncOverloads/Templates`), in place: each generated `#if` line names its template, so the files,
+their `.meta` and the file × region entries of `docs/testing/baseline.json` stay where they were. `@fastpath` emits
+the shape of A-1's "For #101's generator", and `Backend.cs` is the one place for the `#if` conditions (K-1). The
+first output reproduces the hand-written code, drift included: the runtime diff is comments on directive lines,
+and the runtime DLLs of 15 define combinations are byte-identical before and after
+(`docs/design/experiments/issue101/`). The 16 places where the two copies had drifted apart are kept as
+`@uniTask` / `@awaitable` sections until #203 unifies them. CI runs `check` in the build job; CONTRIBUTING.md,
+"Adding or changing an async overload", shows how to add one.
+
+Only the backend dimension is generated: each async shape of an operation is still written out in the template,
+because the bodies differ per shape. A Roslyn source generator was rejected for three reasons:
+
+- Unity applies a `RoslynAnalyzer` DLL to every assembly that references `NOPE.Runtime`.
+- The package would stop shipping the source users read and step into.
+- The gates that read the runtime text would see none of it: `BuildRegions`, ApiCoverage, `baseline.json` and
+  Stryker.
+
+The web-request adapter is the one async code still written by hand; `check` compares its two files (#206).
 
 ### A-10. Code size of async overloads on IL2CPP
 

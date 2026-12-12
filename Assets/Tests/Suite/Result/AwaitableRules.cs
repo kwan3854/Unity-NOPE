@@ -229,6 +229,33 @@ namespace NOPE.Tests.Suite.Results
             return seen;
         }
 
+        /// <summary>
+        /// The Safe family: runs the call with a handler that throws <paramref name="thrownByTheHandler"/>, checks that the
+        /// handler ran once, and returns the outcome of the returned task (#99). <paramref name="release"/> completes a
+        /// pending input; null when every input is already completed.
+        /// </summary>
+        public static Outcome<Result<T, string>> WithAThrowingHandler<T>(
+            string overload, Func<Func<Exception, string>, Awaitable<Result<T, string>>> call, Exception thrownByTheHandler, Action release = null)
+        {
+            var calls = 0;
+
+            var probe = AwaitableProbe.Observe(() => call(e =>
+            {
+                calls++;
+                throw thrownByTheHandler;
+            }));
+
+            if (release != null)
+            {
+                Assert.That(probe.IsPending, Is.True, overload + ": completed before its pending input");
+                release();
+            }
+
+            Assert.That(probe.IsCompleted, Is.True, overload + ": never completed");
+            Assert.That(calls, Is.EqualTo(1), overload + ": invocations of the handler");
+            return probe.Outcome;
+        }
+
         /// <summary>X2, the Safe family: the handler received an OperationCanceledException with this token (the returned task is not canceled).</summary>
         public static void IsACancellationWithTheToken(Exception seen, CancellationToken token, string overload)
         {

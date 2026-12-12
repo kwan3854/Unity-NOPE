@@ -1,0 +1,38 @@
+{
+  "release": "v1.6.0",
+  "commit": "55ad50b07d69b83824b474239301ae9e544ac1bc",
+  "catalogue": {
+    "S1.100": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "S1.90": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "S1.50": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "S2": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "S3": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "S4": {"kind": "sync", "ops": 1000, "zero_allocation": false},
+    "S4.state": {"kind": "sync", "ops": 1000, "zero_allocation": true, "since": "v1.7.0"},
+    "S5": {"kind": "sync", "ops": 1000, "zero_allocation": false},
+    "S6.tuple": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "S6.params": {"kind": "sync", "ops": 1000, "zero_allocation": false},
+    "S7": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "M1.int": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "M2.class": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "F1": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "L1": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "C1": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "P1.closure": {"kind": "sync", "ops": 1000, "zero_allocation": false},
+    "P1.static": {"kind": "sync", "ops": 1000, "zero_allocation": true},
+    "P1.state": {"kind": "sync", "ops": 1000, "zero_allocation": true, "since": "v1.7.0"},
+    "P1.tuple": {"kind": "sync", "ops": 1000, "zero_allocation": true, "since": "v1.7.0"},
+    "A1": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]},
+    "A2": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]},
+    "A3": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]},
+    "A4": {"kind": "async", "ops": 1000, "zero_allocation": false, "defines": ["NOPE_UNITASK"]},
+    "X1": {"kind": "exceptional", "ops": 100, "zero_allocation": false}
+  },
+  "allocation_ceilings": [
+    {"scenario": "S5", "against": "v1.6.0", "bytes_per_op": 0, "issue": 99},
+    {"scenario": "S6.params", "against": "v1.6.0", "bytes_per_op": 139.344, "issue": 100},
+    {"scenario": "A4", "against": "v1.6.0", "bytes_per_op": 0, "issue": 99}
+  ],
+  "allocation_increases": [],
+  "declared": []
+}

@@ -1,7 +1,8 @@
 # The ratchet of the suite gates (#73; docs/testing/README.md, "Lowering a gate"): a change that loosens a gate file
-# (baseline.json, the not-yet-referenced, parity and exclusion lists, the smoke list, the test floors, the banned
-# symbols and the switches of the banned-API analyzer) fails, unless a maintainer added the label ratchet-loosening
-# to the PR. .github/scripts/check_ratchet.py says what counts as loosening.
+# (baseline.json, the not-yet-referenced, parity, exclusion and thread-hop lists, the smoke list, the test floors, the
+# banned symbols, the switches of the banned-API analyzer, the regression benchmark's baseline.json and the players'
+# noise floor) fails, unless a maintainer added the label ratchet-loosening to the PR. .github/scripts/check_ratchet.py
+# says what counts as loosening.
 #
 # Required on develop only, never on main: this workflow runs for PRs into develop, so a release PR into main would
 # wait forever for it (CONTRIBUTING.md, "Branch protection").

@@ -295,5 +295,121 @@ class CommandLineTests(unittest.TestCase):
             self.assertEqual(cb.main(["--baseline", path, "--measured", path, "--summary", str(self.dir / "s.md")]), 0)
 
 
+def difference(file, region="NOPE_UNITASK", lines=40, covered=(40,) * 5, lines_united=40, branches=52, bcovered=(51,) * 5,
+               branches_united=52, partial=("X.cs:213 in MoveNext [NOPE_UNITASK]: the branch IL_0042 to IL_0044 (path 0, "
+                                            "ordinal 0), taken in 3 of 5 runs",)):
+    return {"file": file, "region": region, "lines": lines, "linesCovered": list(covered), "linesUnited": lines_united,
+            "branches": branches, "branchesCovered": list(bcovered), "branchesUnited": branches_united, "partial": list(partial)}
+
+
+class CoverageDifferencesTests(unittest.TestCase):
+    """--coverage-differences (#139, the review of #177): warnings and a summary section, never a looser gate."""
+    SELECT_MANY = "Maybe/MaybeExtensions.SelectMany.cs"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        base = copy.deepcopy(BASE)
+        base["entries"][2]["branchesCovered"] = 13
+        base["entries"].append(entry(self.SELECT_MANY, lines=40, covered=40, branches=52, bcovered=52))
+        self.base = base
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_main(self, select_many_branches, differences, *extra):
+        measured = copy.deepcopy(self.base)
+        measured["entries"][-1]["branchesCovered"] = select_many_branches
+        (self.dir / "base.json").write_text(json.dumps(self.base), encoding="utf-8")
+        (self.dir / "measured.json").write_text(json.dumps(measured), encoding="utf-8")
+        (self.dir / "differences.json").write_text(
+            differences if isinstance(differences, str) else json.dumps({"runs": 5, "entries": differences}), encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cb.main(["--baseline", str(self.dir / "base.json"), "--measured", str(self.dir / "measured.json"),
+                            "--coverage-differences", str(self.dir / "differences.json"),
+                            "--summary", str(self.dir / "summary.md"), *extra])
+        return code, out.getvalue()
+
+    def summary(self):
+        return (self.dir / "summary.md").read_text(encoding="utf-8")
+
+    def test_the_probe_of_the_review_fails_and_warns(self):
+        # Each of five runs covers 51 of 52 branches, each missing another one; the runs together cover 52. Measure writes
+        # 51, the best single run, so gate 4 fails against 52 of 52. The union shows only in the warning.
+        code, out = self.run_main(51, [difference(self.SELECT_MANY)])
+        self.assertEqual(code, 1, out)
+        self.assertIn("::error title=Gates 2 to 4 (baseline)::gate 4: the branch coverage of Maybe/MaybeExtensions.SelectMany.cs "
+                      "(NOPE_UNITASK) fell below its baseline: 51 of 52 (98.1%) now, baseline 52 of 52 (100.0%).", out)
+        self.assertIn("::warning title=Coverage differed between the runs (#139)::Maybe/MaybeExtensions.SelectMany.cs "
+                      "(NOPE_UNITASK): the coverage runs differed: lines covered 40, 40, 40, 40, 40 of 40 (united 40); "
+                      "branches covered 51, 51, 51, 51, 51 of 52 (united 52). Gate 4 counts the best single run (lines 40, "
+                      "branches 51); the union is information. Only some runs reached: X.cs:213 in MoveNext", out)
+        self.assertIn("gates 2 to 4: 4 entries, FAILED (1 problem(s))", out)
+        summary = self.summary()
+        self.assertIn("### Coverage that differed between the 5 runs (1)", summary)
+        self.assertIn("| Maybe/MaybeExtensions.SelectMany.cs | NOPE_UNITASK | 40, 40, 40, 40, 40 of 40 | 40 | "
+                      "51, 51, 51, 51, 51 of 52 | 52 |", summary)
+        self.assertIn("- `` X.cs:213 in MoveNext [NOPE_UNITASK]: the branch IL_0042 to IL_0044 (path 0, ordinal 0), taken in 3 of 5 "
+                      "runs ``", summary)
+        self.assertIn("never their union", summary)
+
+    def test_a_measurement_that_claims_more_than_its_best_run_cannot_be_read(self):
+        # [51, 52] says that one run covered 52; the runs say none did. The inputs disagree: exit 2, never a pass.
+        code, out = self.run_main([51, 52], [difference(self.SELECT_MANY)])
+        self.assertEqual(code, 2, out)
+        self.assertIn("cannot read the inputs", out)
+        self.assertIn("do not match the measurement", out)
+
+    def test_a_run_that_reached_the_baseline_passes_and_still_warns(self):
+        # One of the five runs covered 52 on its own: the best single run passes, as before #139; the job warns.
+        code, out = self.run_main([51, 52], [difference(self.SELECT_MANY, bcovered=(51, 52, 51, 51, 51))])
+        self.assertEqual(code, 0, out)
+        self.assertIn("::warning title=Coverage differed between the runs (#139)::Maybe/MaybeExtensions.SelectMany.cs", out)
+        self.assertIn("branches covered 51, 52, 51, 51, 51 of 52 (united 52)", out)
+        self.assertNotIn("::error", out)
+        self.assertIn("gates 2 to 4: 4 entries, OK", out)
+
+    def test_runs_that_agree_say_so(self):
+        code, out = self.run_main(52, [])
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("::warning", out)
+        self.assertIn("### Coverage that differed between the 5 runs (0)\nNone: every run reached the same lines and branches, "
+                      "so gate 4 is exact.", self.summary())
+
+    def test_a_range_the_file_does_not_list_cannot_be_read(self):
+        code, out = self.run_main([51, 52], [])
+        self.assertEqual(code, 2, out)
+        self.assertIn("differed between the runs, but the file does not list it", out)
+
+    def test_a_malformed_file_cannot_be_read(self):
+        cases = {
+            "not JSON": "{",
+            "no runs": json.dumps({"entries": []}),
+            "a count missing for a run": [difference(self.SELECT_MANY, bcovered=(51,) * 4)],
+            "a union below the best run": [difference(self.SELECT_MANY, branches_united=50)],
+            "another total": [difference(self.SELECT_MANY, branches=53)],
+            "an entry the measurement lacks": [difference("Other.cs", bcovered=(52,) * 5)],
+            "nothing that only some runs reached": [difference(self.SELECT_MANY, partial=())],
+            "an entry twice": [difference(self.SELECT_MANY), difference(self.SELECT_MANY)],
+            "a field missing": [{"file": self.SELECT_MANY, "region": "NOPE_UNITASK"}],
+            "an entry that is not an object": ["Maybe.cs"],
+        }
+        for name, differences in cases.items():
+            code, out = self.run_main(51, differences)
+            self.assertEqual(code, 2, (name, out))
+            self.assertIn("cannot read the inputs", out, name)
+
+    def test_differences_belong_to_a_measurement(self):
+        (self.dir / "base.json").write_text(json.dumps(self.base), encoding="utf-8")
+        with self.assertRaises(SystemExit) as exit_, contextlib.redirect_stderr(io.StringIO()):
+            cb.main(["--baseline", str(self.dir / "base.json"), "--not-measured", "documentation only",
+                     "--coverage-differences", str(self.dir / "differences.json")])
+        self.assertEqual(exit_.exception.code, 2)
+
+    def test_the_message_of_a_warning_is_escaped(self):
+        self.assertEqual(cb.command_data("50% of a\r\nb"), "50%25 of a%0D%0Ab")
+
+
 if __name__ == "__main__":
     unittest.main()

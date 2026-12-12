@@ -1,11 +1,11 @@
 using System.Runtime.CompilerServices;
 using NOPE.Runtime.Core.Maybe;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template
 using UnityEngine;
 #endif
 
@@ -37,8 +37,8 @@ namespace NOPE.Runtime.UnityKit
         public static Maybe<T> WhereAlive<T>(this Maybe<T> maybe)
         {
 #if UNITY_5_3_OR_NEWER
-            if (maybe.HasValue && IsDestroyedUnityObject(maybe.Value))
-                return Maybe<T>.None;
+            if (maybe._hasValue && IsDestroyedUnityObject(maybe._value))
+                return default(Maybe<T>);
 #endif
             return maybe;
         }
@@ -63,13 +63,13 @@ namespace NOPE.Runtime.UnityKit
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryGetAlive<T>(this Maybe<T> maybe, out T value)
         {
-            if (!maybe.HasValue)
+            if (!maybe._hasValue)
             {
                 value = default;
                 return false;
             }
 
-            var candidate = maybe.Value;
+            var candidate = maybe._value;
 #if UNITY_5_3_OR_NEWER
             if (IsDestroyedUnityObject(candidate))
             {
@@ -133,7 +133,7 @@ namespace NOPE.Runtime.UnityKit
         }
 #endif
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template
         /// <summary>
         /// Awaits an async Maybe and returns it if it has a live value (in Unity, not a destroyed
         /// <c>UnityEngine.Object</c>); otherwise returns <see cref="Maybe{T}.None"/>.
@@ -155,7 +155,7 @@ namespace NOPE.Runtime.UnityKit
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template
         /// <summary>
         /// Awaits an async Maybe and returns it if it has a live value (in Unity, not a destroyed
         /// <c>UnityEngine.Object</c>); otherwise returns <see cref="Maybe{T}.None"/>.

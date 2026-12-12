@@ -113,16 +113,16 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Done(Ok.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(440).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Done(Err.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(128).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Done(Ok.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(248)
+                    .Zero("failure", () => Keep(Done(Err.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(88)
                     .NotMeasured("the selector throws", Throws),
                 Member("ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Done(Completed(Ok).MapSafe(x => x + 1, e => e.Message)))).OnDouble(280).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Done(Completed(Err).MapSafe(x => x + 1, e => e.Message)))).OnDouble(216).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Done(Completed(Ok).MapSafe(x => x + 1, e => e.Message)))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).MapSafe(x => x + 1, e => e.Message)))).OnDouble(176)
                     .NotMeasured("the selector throws", Throws),
                 Member("ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Done(Completed(Ok).MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(528).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Done(Completed(Err).MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(216).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Done(Completed(Ok).MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(336)
+                    .Zero("failure", () => Keep(Done(Completed(Err).MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(176)
                     .NotMeasured("the selector throws", Throws));
         }
 
@@ -161,16 +161,16 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Done(Ok.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(560).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Done(Err.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(128).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Done(Ok.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(264)
+                    .Zero("failure", () => Keep(Done(Err.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(88)
                     .NotMeasured("the binder throws", Throws),
                 Member("ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Done(Completed(Ok).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))).OnDouble(280).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Done(Completed(Err).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))).OnDouble(216).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Done(Completed(Ok).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))).OnDouble(176)
                     .NotMeasured("the binder throws", Throws),
                 Member("ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Done(Completed(Ok).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(648).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Done(Completed(Err).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(216).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Done(Completed(Ok).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(352)
+                    .Zero("failure", () => Keep(Done(Completed(Err).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(176)
                     .NotMeasured("the binder throws", Throws));
         }
 
@@ -196,6 +196,21 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("ResultExtensions.Tap(Awaitable<Result<T, E>>, Func<T, Awaitable>)")
                     .Zero("success", () => Keep(Done(Completed(Ok).Tap(x => Completed())))).OnDouble(248)
                     .Zero("failure", () => Keep(Done(Completed(Err).Tap(x => Completed())))).OnDouble(176));
+        }
+
+        [Test]
+        public void TapError_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.TapError(Result<T, E>, Func<E, Awaitable>)")
+                    .Zero("success", () => Keep(Done(Ok.TapError(e => Completed())))).OnDouble(88)
+                    .Zero("failure", () => Keep(Done(Err.TapError(e => Completed())))).OnDouble(160),
+                Member("ResultExtensions.TapError(Awaitable<Result<T, E>>, Action<E>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapError(e => Keep(e))))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapError(e => Keep(e))))).OnDouble(176),
+                Member("ResultExtensions.TapError(Awaitable<Result<T, E>>, Func<E, Awaitable>)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapError(e => Completed())))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapError(e => Completed())))).OnDouble(248));
         }
 
         [Test]
@@ -244,6 +259,34 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("success, the predicate holds", () => Keep(Done(Completed(Ok).Ensure(x => Completed(x > 0), "e2")))).OnDouble(256)
                     .Zero("success, the predicate fails", () => Keep(Done(Completed(Ok).Ensure(x => Completed(x < 0), "e2")))).OnDouble(256)
                     .Zero("failure", () => Keep(Done(Completed(Err).Ensure(x => Completed(x > 0), "e2")))).OnDouble(176));
+        }
+
+        [Test]
+        public void EnsureWith_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.EnsureWith(Awaitable<Result<T, E>>, Func<T, bool>, Func<T, E>)")
+                    .Zero("success, the predicate holds", () => Keep(Done(Completed(Ok).EnsureWith(x => x > 0, x => "e2")))).OnDouble(176)
+                    .Zero("success, the predicate fails", () => Keep(Done(Completed(Ok).EnsureWith(x => x < 0, x => "e2")))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).EnsureWith(x => x > 0, x => "e2")))).OnDouble(176));
+        }
+
+        [Test]
+        public void Check_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Check(Result<T, E>, Func<T, Awaitable<Result<K, E>>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Done(Ok.Check(x => Completed(Result<long, string>.Success(x + 1L)))))).OnDouble(184)
+                    .Zero("success, the binder fails", () => Keep(Done(Ok.Check(x => Completed(Result<long, string>.Failure("e2")))))).OnDouble(184)
+                    .Zero("failure", () => Keep(Done(Err.Check(x => Completed(Result<long, string>.Success(x + 1L)))))).OnDouble(88),
+                Member("ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Done(Completed(Ok).Check(x => Result<long, string>.Success(x + 1L))))).OnDouble(176)
+                    .Zero("success, the binder fails", () => Keep(Done(Completed(Ok).Check(x => Result<long, string>.Failure("e2"))))).OnDouble(176)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Check(x => Result<long, string>.Success(x + 1L))))).OnDouble(176),
+                Member("ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Done(Completed(Ok).Check(x => Completed(Result<long, string>.Success(x + 1L)))))).OnDouble(272)
+                    .Zero("success, the binder fails", () => Keep(Done(Completed(Ok).Check(x => Completed(Result<long, string>.Failure("e2")))))).OnDouble(272)
+                    .Zero("failure", () => Keep(Done(Completed(Err).Check(x => Completed(Result<long, string>.Success(x + 1L)))))).OnDouble(176));
         }
 
         [Test]

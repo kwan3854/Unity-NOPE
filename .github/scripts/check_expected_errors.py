@@ -2,12 +2,14 @@
 """A build that must fail, and fail with exactly the errors its sources expect (#159).
 
 Assets/Tests/BothDefines/BothDefinesCallSites.cs holds, under NOPE_AMBIGUITY_PROBE, the calls that C# cannot resolve
-with NOPE_UNITASK and NOPE_AWAITABLE both defined. Each ends with a marker:
-    // expect CS0121      the compiler must print this error, once, for this line
+with NOPE_UNITASK and NOPE_AWAITABLE both defined, and since #81 the calls that bind an overload reserved for #105
+(obsolete as an error). Each ends with a marker:
+    // expect CS0121      the compiler must print this error, once, for this line (CS0619 likewise)
 .NET CI builds dotnet/tests/NOPE.BothDefines with -p:NopeAmbiguityProbe=true and gives this script the log and the
 build's exit code. It fails when
   - the build exited with 0 (it must fail; the exit code decides, not the log's wording, which depends on the locale);
-  - an expected error is missing (a call that was ambiguous now binds: the README's table is out of date);
+  - an expected error is missing (a call that was ambiguous now binds: the README's table is out of date; or a call
+    no longer binds a reserved overload);
   - any other error is printed: on another line, with another code on a marked line, a second error on a marked line
     (another column), an error without a code (MSBuild's `x.csproj(97,5): error : ...`, `MSBUILD : error : ...`),
     an error without a place (MSBuild, NuGet, `CSC : fatal error ...`), or an error in another file (a call that

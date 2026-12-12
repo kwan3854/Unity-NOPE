@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using Mono.Cecil;
 using NOPE.Tools.ApiCoverage;
 using NUnit.Framework;
 
@@ -70,9 +72,17 @@ namespace NOPE.Tools.Tests
             // 84 members exist without defines and 122 are added by NOPE_UNITASK.
             // The Unity adapters (#147) add 12 in the region none (NopeError 9, NopeJson 2, ToResult) and 3 with
             // NOPE_UNITASK; the six members of the enum NopeErrorKind are constants, which are not listed.
-            Assert.That(members.Count, Is.EqualTo(206 + 15));
-            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(84 + 12));
-            Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(122 + 3));
+            // Unit's equality (#102) adds 4 in the region none: Equals(object), GetHashCode, == and != (its
+            // IEquatable<Unit>.Equals is explicit, so not public). #90 adds 5 in the region none: ToString of Result,
+            // Maybe and Unit, and Deconstruct of Result and Maybe.
+            // The parity operators of #91 add 4 in the region none (TapError, Check, EnsureWith, GetValueOrDefault) and 7
+            // with NOPE_UNITASK (TapError and Check with three shapes each, EnsureWith with a task receiver).
+            // The state-passing overloads of #81 add 17 in the region none: 11 on Result, 6 on Maybe (ToResultWith
+            // included), and 10 with NOPE_UNITASK: the overloads reserved for #105, obsolete as errors (6 on Result, 4 on
+            // Maybe).
+            Assert.That(members.Count, Is.EqualTo(206 + 15 + 4 + 5 + 11 + 17 + 10));
+            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(84 + 12 + 4 + 5 + 4 + 17));
+            Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(122 + 3 + 7 + 10));
             Assert.That(members.Select(member => member.Name), Has.None.Contains("NopeErrorKind::"), "constants are not listed");
             Assert.That(members.Select(member => member.Name), Has.None.Contains("::.ctor"), "constructors are not listed");
             Assert.That(members.Where(member => member.File == null || !File.Exists(member.File)).Select(member => member.Name), Is.Empty, "every member has a source file");
@@ -91,8 +101,8 @@ namespace NOPE.Tools.Tests
             Assert.That(member.Region, Is.EqualTo(region));
         }
 
-        [TestCase("Unit::Value", "Unit.cs", "public static readonly Unit Value;", Description = "a field of a type without any code")]
-        [TestCase("Result`2::get_IsSuccess()", "Result.cs", "public bool IsSuccess { get; }", Description = "an auto-property has no sequence point")]
+        [TestCase("Unit::Value", "Unit.cs", "public static readonly Unit Value;", Description = "a field without code: no initializer, so no static constructor")]
+        [TestCase("NopeError::get_Kind()", "NopeError.cs", "public NopeErrorKind Kind { get; }", Description = "an auto-property has no sequence point")]
         public void Scan_LocatesAMemberWithoutCodeByItsDeclaration(string name, string file, string declaration)
         {
             var member = Scan(NoNamespaces, NoNamespaces, true).Single(candidate => Short(candidate) == name);
@@ -100,6 +110,27 @@ namespace NOPE.Tools.Tests
             Assert.That(Path.GetFileName(member.File), Is.EqualTo(file));
             Assert.That(File.ReadAllLines(member.File)[member.Line - 1].Trim(), Is.EqualTo(declaration));
             Assert.That(member.Region, Is.EqualTo(BuildRegions.None));
+        }
+
+        [Test]
+        public void DocumentsOf_ATypeWithoutCode_IsTheFileThatDeclaresIt()
+        {
+            // Until #102 Unit was the runtime's type without code and Scan reached this fallback through Unit::Value.
+            // The fixture is a type of this assembly. Scanning this whole assembly as the runtime does not work: its
+            // symbols also name Microsoft.NET.Test.Sdk's Program.cs in the NuGet cache, so its sources would be every
+            // *.cs file below the home directory.
+            var type = typeof(TypeWithoutCodeFixture.FieldOnly);
+            const BindingFlags Declared = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+            Assert.That(type.GetMethods(Declared), Is.Empty, "the fixture has no method");
+            Assert.That(type.GetConstructors(Declared), Is.Empty, "the fixture has no constructor, not even a static one");
+
+            using var assembly = AssemblyDefinition.ReadAssembly(Repository.TestAssembly, new ReaderParameters { ReadSymbols = true });
+            var definition = assembly.MainModule.GetType(type.FullName);
+            var sources = Directory.EnumerateFiles(Path.Combine(Repository.Root, "dotnet", "tools", "NOPE.Tools.Tests"), "*.cs")
+                .OrderBy(file => file, StringComparer.Ordinal).ToList();
+            Assert.That(sources.Select(Path.GetFileName), Has.Member("ApiScannerTests.cs"), "a file that names the type without declaring it");
+
+            Assert.That(ApiScanner.DocumentsOf(definition, sources).Select(Path.GetFileName), Is.EqualTo(new[] { "TypeWithoutCode.cs" }));
         }
 
         private static List<string> ReferencedFrom(IReadOnlyCollection<string> only, IReadOnlyCollection<string> ignored)

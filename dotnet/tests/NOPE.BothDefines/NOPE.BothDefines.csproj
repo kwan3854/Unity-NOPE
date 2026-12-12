@@ -26,6 +26,9 @@
     <IsPackable>false</IsPackable>
     <DefineConstants>$(DefineConstants);NOPE_UNITASK;NOPE_AWAITABLE;NOPE_WEBREQUEST_SUPPORT;NOPE_JSONSERIALIZE_SUPPORT</DefineConstants>
     <DefineConstants Condition="'$(NopeAmbiguityProbe)' == 'true'">$(DefineConstants);NOPE_AMBIGUITY_PROBE</DefineConstants>
+    <!-- With -p:NopeDefines=...;NOPE_SYNC_FAST_PATH (.NET CI), the runtime has the fast-path shape of #82, as on
+         Unity's Mono and IL2CPP; the test sources are compiled for that shape too. -->
+    <DefineConstants Condition="$(NopeDefines.Contains('NOPE_SYNC_FAST_PATH'))">$(DefineConstants);NOPE_SYNC_FAST_PATH</DefineConstants>
     <!-- Warnings stay errors (Directory.Build.props). Code style and the naming and async rules of the library are not
          enforced on the test sources, as in tests/NOPE.Tests. -->
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>

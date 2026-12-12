@@ -61,6 +61,12 @@ jobs:
           python3 -B ../.github/scripts/test_check_analyzer_binary.py
           python3 -B ../.github/scripts/test_check_analyzer_probe.py
           python3 -B ../.github/scripts/check_analyzer_binary.py --no-build
+      - name: Generated async overloads equal their templates (#101)
+        # Every NOPE_UNITASK / NOPE_AWAITABLE block of Packages/Unity-NOPE/Runtime is written by
+        # tools/AsyncOverloads from dotnet/tools/AsyncOverloads/Templates. A hand edit inside a block, a block
+        # without its template, or a backend #if the tool does not own fails here; the fix is `generate`
+        # (see tools/AsyncOverloads/README.md and CONTRIBUTING.md, "Adding or changing an async overload").
+        run: dotnet run --no-build -c Release --project tools/AsyncOverloads -- check
       - name: Upload the rebuilt analyzer DLL (when the job fails)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -157,8 +163,9 @@ jobs:
         # TestKit and Suite as they are, Suite/UnitySmoke with UNITY_5_3_OR_NEWER, Assets/Tests/BothDefines; against
         # src/NOPE.Runtime.BothDefines. Every call site that compiles also pins the overload it binds to (#159).
         run: dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release
-      - name: The ambiguous call sites fail with CS0121, and nothing else does
-        # NOPE_AMBIGUITY_PROBE compiles the calls marked "// expect CS0121": the build must fail (its exit code, not
+      - name: The ambiguous call sites fail with CS0121, the reserved ones with CS0619, and nothing else does
+        # NOPE_AMBIGUITY_PROBE compiles the calls marked "// expect CS0121" and "// expect CS0619" (#81: a task-returning
+        # callback with a state binds an overload reserved for #105): the build must fail (its exit code, not
         # the log's wording, says so) with exactly those errors. English output and no terminal logger keep the log
         # in the plain one-error-per-line form the checker reads; the log is printed when the check fails.
         env:
@@ -175,6 +182,29 @@ jobs:
             echo "::endgroup::"
             exit 1
           fi
+      - name: Build the runtime, the test sources and the call sites with both defines and the fast path of #82
+        # Unity's Mono and IL2CPP compile the fast-path entries of #82 (ENABLE_MONO, ENABLE_IL2CPP); a project with
+        # both backends compiles them next to NOPE_AWAITABLE. The steps above build the CoreCLR shape; this one builds
+        # src/NOPE.Runtime.BothDefines and tests/NOPE.BothDefines with NOPE_SYNC_FAST_PATH, the .NET symbol of that shape.
+        run: |
+          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release \
+            "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE%3BNOPE_SYNC_FAST_PATH"
+      - name: With the fast path too, the ambiguous call sites fail with CS0121, the reserved ones with CS0619, and nothing else does
+        # The same check as above, against the fast-path entries.
+        env:
+          DOTNET_CLI_UI_LANGUAGE: en
+        run: |
+          status=0
+          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore -tl:off \
+            "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE%3BNOPE_SYNC_FAST_PATH" \
+            -p:NopeAmbiguityProbe=true > ambiguity-probe-fast-path.log 2>&1 || status=$?
+          if ! python3 -B ../.github/scripts/check_expected_errors.py --log ambiguity-probe-fast-path.log \
+              --build-exit-code "$status" ../Assets/Tests/BothDefines/BothDefinesCallSites.cs; then
+            echo "::group::ambiguity-probe-fast-path.log (dotnet build exited with $status)"
+            cat ambiguity-probe-fast-path.log
+            echo "::endgroup::"
+            exit 1
+          fi
 
   suite-gates:
     # Gates 2 to 9 and 14 of docs/testing/test-architecture.md, section 10 (#73); docs/testing/README.md, "Gates".
@@ -187,7 +217,11 @@ jobs:
     # check leaves every open PR waiting for a context that never reports.
     name: Suite gates
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 40 minutes: 2.5 times the p90 of the job, 16.1 minutes (median 13.1) over the 16 jobs of 2026-12-09 that measured all
+    # three targets, and over all 27 that measured since the job exists (#171). The same work took from 10.0 minutes to more
+    # than 20 (#167, cancelled at the old limit of 20), depending on the runner. Test execution makes the time (five coverlet
+    # runs and one Stryker run per target; the analyzers, about half of it), not the builds.
+    timeout-minutes: 40
     permissions:
       contents: read
       issues: read # gate 8 asks whether the issue a skipped test names is open
@@ -225,6 +259,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B ../.github/scripts/check_suite_sources.py exclusions --root ..
+      - name: No System.Linq in the runtime (#100)
+        if: ${{ !cancelled() }}
+        run: python3 -B ../.github/scripts/check_suite_sources.py linq --root ..
       - name: Gate 14, .meta files under Assets/Tests
         if: ${{ !cancelled() }}
         run: python3 -B ../.github/scripts/check_suite_sources.py meta --root ..
@@ -265,17 +302,20 @@ jobs:
         run: python3 -B ../.github/scripts/suite_gates_scope.py --base HEAD^1 --event "$GITHUB_EVENT_NAME" --github-output "$GITHUB_OUTPUT"
       - name: Measure mutation score and coverage (Stryker.NET once, coverlet five times, both builds)
         id: measure
-        # Branch coverage of asynchronous code can vary between runs (#139; Maybe Select / SelectMany did until #70):
-        # the gate takes the highest of five runs, the baseline holds the lowest of its twenty.
+        # Branch coverage of asynchronous code can vary between runs (#139; Maybe Select / SelectMany did until #70): the gate
+        # takes the best single run of five against the lowest single run of the baseline's twenty, never the union of the runs.
+        # coverage-differences.json lists the entries on which the five runs differed, for the warnings of the next step.
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outputs.measure == 'true' }}
         run: |
           rm -rf artifacts/suite-gates
-          dotnet run -c Release --no-restore --project tools/Measure -- baseline --runs 5 --mutation-runs 1 --output artifacts/suite-gates/measured.json
+          dotnet run -c Release --no-restore --project tools/Measure -- baseline --runs 5 --mutation-runs 1 --output artifacts/suite-gates/measured.json \
+            --coverage-differences artifacts/suite-gates/coverage-differences.json
       - name: Gates 2 to 4, no runtime file and region below docs/testing/baseline.json; job summary
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outcome == 'success' }}
         run: |
           if [ "${{ steps.changes.outputs.measure }}" = true ]; then
-            input=(--measured artifacts/suite-gates/measured.json)
+            # Each entry on which the coverage runs differed is a warning and a section of the summary; it fails nothing.
+            input=(--measured artifacts/suite-gates/measured.json --coverage-differences artifacts/suite-gates/coverage-differences.json)
           else
             input=(--not-measured "${{ steps.changes.outputs.why }}")
           fi

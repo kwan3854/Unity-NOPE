@@ -20,7 +20,8 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RootNamespace>NOPE.Tests</RootNamespace>
-    <DefineConstants>$(DefineConstants);NOPE_UNITASK;NOPE_WEBREQUEST_SUPPORT;NOPE_JSONSERIALIZE_SUPPORT</DefineConstants>
+    <!-- NOPE_SYNC_FAST_PATH as in src/NOPE.Runtime: the suite knows which shape of the UniTask overloads it runs against (#82). -->
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK;NOPE_SYNC_FAST_PATH;NOPE_WEBREQUEST_SUPPORT;NOPE_JSONSERIALIZE_SUPPORT</DefineConstants>
     <!-- The shared test sources follow Unity conventions; report their warnings, do not fail on them. -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>

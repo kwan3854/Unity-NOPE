@@ -2,7 +2,7 @@
 
 BenchmarkDotNet harness for NOPE on CoreCLR (.NET 8 / 9), a stand-in for Unity 7's CoreCLR runtime. It compiles the package sources from `Packages/Unity-NOPE/Runtime` with `NOPE_UNITASK` (UniTask 2.5.10 from NuGet).
 
-These are seed scenarios. The full methodology (scenario catalogue, Mono/IL2CPP runs, regression thresholds, no-overfitting rules) comes from the architecture audit (#41).
+These are seed scenarios. The full methodology (scenario catalogue, Mono/IL2CPP runs, regression thresholds, no-overfitting rules) comes from the architecture audit (#41). The regression suite that implements it, the catalogue against the last release with its gates, is [`../Regression`](../Regression/README.md) (#97).
 
 | Class | Scenario |
 |---|---|

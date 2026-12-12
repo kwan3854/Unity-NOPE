@@ -114,6 +114,9 @@ namespace NOPE.Tools.Tests
             // KM01-KM10: issue #148.
             // AL01-AL09: issue #72 (the class alloc).
             // KW01-KW28: issue #147 (Unity adapters). KW29-KW34: review of PR #151.
+            // SF01-SF06, AL10, AL11: issue #99 (the inline try/catch of MapSafe and BindSafe).
+            // PO01-PO19: issue #91 (the parity operators TapError, Check, EnsureWith and GetValueOrDefault; PO15-PO19
+            // are the survivors the reviews of PR #208 found).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -141,6 +144,9 @@ namespace NOPE.Tools.Tests
                     "KW11", "KW12", "KW13", "KW14", "KW15", "KW16", "KW17", "KW18", "KW19", "KW20",
                     "KW21", "KW22", "KW23", "KW24", "KW25", "KW26", "KW27", "KW28", "KW29", "KW30",
                     "KW31", "KW32", "KW33", "KW34",
+                    "SF01", "SF02", "SF03", "SF04", "SF05", "SF06", "AL10", "AL11",
+                    "PO01", "PO02", "PO03", "PO04", "PO05", "PO06", "PO07", "PO08", "PO09", "PO10",
+                    "PO11", "PO12", "PO13", "PO14", "PO15", "PO16", "PO17", "PO18", "PO19",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }
@@ -403,15 +409,17 @@ namespace NOPE.Tools.Tests
             var alloc = LoadCatalogue().Mutants.Where(mutant => mutant.Class == Catalogue.AllocClass).ToList();
 
             // Issue #72 asks for at least eight, with these eight kinds among them; AL09 is the Awaitable twin of AL08.
-            Assert.That(alloc.Select(mutant => mutant.Id), Is.EqualTo(new[] { "AL01", "AL02", "AL03", "AL04", "AL05", "AL06", "AL07", "AL08", "AL09" }));
+            // AL10 and AL11 (#99) put the closure of MapSafe and the async lambda of BindSafe back.
+            Assert.That(alloc.Select(mutant => mutant.Id), Is.EqualTo(new[] { "AL01", "AL02", "AL03", "AL04", "AL05", "AL06", "AL07", "AL08", "AL09", "AL10", "AL11" }));
             Assert.That(alloc.Select(mutant => mutant.Recorded[TestSelection.Alloc.Field]), Is.All.EqualTo(Catalogue.Killed));
-            Assert.That(alloc.Select(mutant => mutant.Added), Is.All.EqualTo("#72"));
+            Assert.That(alloc.Take(9).Select(mutant => mutant.Added), Is.All.EqualTo("#72"));
+            Assert.That(alloc.Skip(9).Select(mutant => mutant.Added), Is.All.EqualTo("#99"));
             Assert.That(
                 alloc.Select(mutant => mutant.Region),
                 Is.EqualTo(new[]
                 {
                     BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None,
-                    BuildRegions.UniTask, BuildRegions.Awaitable,
+                    BuildRegions.UniTask, BuildRegions.Awaitable, BuildRegions.None, BuildRegions.UniTask,
                 }));
         }
 

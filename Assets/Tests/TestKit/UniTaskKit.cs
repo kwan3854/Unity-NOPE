@@ -29,6 +29,13 @@ namespace NOPE.TestKit
         /// <summary>How many times the task was awaited. Anything above 1 has already thrown in the code under test.</summary>
         public int AwaitCount => _core.AwaitCount;
 
+        /// <summary>
+        /// How many times the code under test read the task's status (<c>UniTask.Status</c>, also through
+        /// <c>GetAwaiter().IsCompleted</c>). An <c>await</c> reads it once; so does the synchronous fast path of #82, which
+        /// takes a completed receiver's result without entering the operator's async method.
+        /// </summary>
+        public int StatusReads => _core.StatusReads;
+
         public static UniTask<T> Completed(T value)
         {
             var source = new ManualUniTask<T>();
@@ -65,7 +72,7 @@ namespace NOPE.TestKit
         /// <summary>Awaiting the task throws a new OperationCanceledException with this token.</summary>
         public void SetCanceled(CancellationToken token) => _core.Complete(UniTaskStatus.Canceled, null, token);
 
-        public UniTaskStatus GetStatus(short token) => _core.Status;
+        public UniTaskStatus GetStatus(short token) => _core.ReadStatus();
 
         public UniTaskStatus UnsafeGetStatus() => _core.Status;
 
@@ -94,6 +101,9 @@ namespace NOPE.TestKit
 
         public int AwaitCount => _core.AwaitCount;
 
+        /// <summary>How many times the code under test read the task's status; see <see cref="ManualUniTask{T}.StatusReads"/>.</summary>
+        public int StatusReads => _core.StatusReads;
+
         public static UniTask Completed()
         {
             var source = new ManualUniTask();
@@ -109,7 +119,7 @@ namespace NOPE.TestKit
 
         public void SetCanceled(CancellationToken token) => _core.Complete(UniTaskStatus.Canceled, null, token);
 
-        public UniTaskStatus GetStatus(short token) => _core.Status;
+        public UniTaskStatus GetStatus(short token) => _core.ReadStatus();
 
         public UniTaskStatus UnsafeGetStatus() => _core.Status;
 
@@ -133,6 +143,14 @@ namespace NOPE.TestKit
         public UniTaskStatus Status { get; private set; } = UniTaskStatus.Pending;
 
         public int AwaitCount => Math.Max(_continuations, _results);
+
+        public int StatusReads { get; private set; }
+
+        public UniTaskStatus ReadStatus()
+        {
+            StatusReads++;
+            return Status;
+        }
 
         public void RequirePending()
         {

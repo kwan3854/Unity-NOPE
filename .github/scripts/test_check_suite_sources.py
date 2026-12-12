@@ -13,6 +13,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_suite_sources as c  # noqa: E402
 
+REPOSITORY_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 
 class Repo(unittest.TestCase):
     """A throwaway git repository; files are added to the index (git ls-files is what the gates read)."""
@@ -195,11 +197,64 @@ class ShapeTests(Repo):
                        "#pragma warning disable // everything"):
             with self.subTest(pragma=pragma):
                 problems = self.shape(pragma + "\n[Test]\npublic void X() { var r = Random.Shared.Next(); }")
-                self.assertEqual(len(problems), 1, problems)
-                self.assertIn("A.cs:6: `{}` turns off RS0030".format(pragma), problems[0])
+                # The text half reports Random too (#179, any use of the name).
+                self.assertEqual(len(problems), 2, problems)
+                self.assertIn("A.cs:8: Random", problems[0])
+                self.assertIn("A.cs:6: `{}` turns off RS0030".format(pragma), problems[1])
         for pragma in ("#pragma warning disable CS0618", "#pragma warning restore RS0030"):
             with self.subTest(pragma=pragma):
                 self.assertEqual(self.shape(pragma + "\n[Test]\npublic void X() { }"), [])
+
+    def test_a_pragma_of_another_shape_fails(self):
+        # Neon on PR #180 (delta, finding 1): the compiler reads a /* */ comment after the names of a pragma, so RS0030 was
+        # off for the rest of the file, while the gate read the name `RS0030 /* x */`, which is no RS0030. Every pragma (and
+        # every directive the gate does not know) that is not `#pragma warning disable|restore <names> // why` fails.
+        for pragma in ("#pragma warning disable RS0030 /* x */", "#pragma warning disable CS0168, RS0030/*x*/",
+                       "#pragma warning disable CS0168 /* RS0030 */", "#pragma warning disable /* x */ RS0030",
+                       "#pragma warning disable RS0030 /* x", "#pragma warning restore RS0030 /* x */",
+                       "#pragma warning disable CA2263 // see /* x */", "#pragma warning disable @RS0030",
+                       "#pragma warning disable \\u0052S0030", "#pragma warning disable RS0030;", "#pragma warning disable RS0030 x",
+                       "#pragma warning disable RS0030,", "#pragma warning disable RS0030, , CS0168", "#pragma warning disable 'RS0030'",
+                       "#pragma warning enable RS0030", "#pragma warning", "#pragma",
+                       '#pragma checksum "a.cs" "{406EA660-64CF-4C82-B6F0-42D48172A799}" "ab"',
+                       "#pr\\u0061gma warning disable RS0030", "#pragma warning disable RS0030", "#unknown RS0030",
+                       "#if\\u0020X"):
+            with self.subTest(pragma=pragma):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(pragma + "\n[Test]\npublic void X() { var r = Random.Shared.Next(); }")
+                self.assertEqual(len(problems), 2, problems)
+                self.assertIn("A.cs:8: Random", problems[0])
+                self.assertIn("A.cs:6: `{}` is a pragma the gate cannot read, and the compiler may read it as turning off "
+                              "RS0030".format(pragma), problems[1])
+        for pragma in ("#pragma warning disable CA2263 // Prefer generic overload: the generic one casts, which is not measured",
+                       "#pragma warning restore CA2263", "#  pragma  warning  restore  RS0030 , CS0618 // x",
+                       "#pragma warning disable CS0618\t", "#pragma warning disable CS0618//x", "#region a /* x */",
+                       "#if A /* x */\n#endif", "#if(A)\n#endif", "#nullable disable", "#warning RS0030 /* x */", "#define X",
+                       "#undef X", "#line default"):
+            with self.subTest(pragma=pragma):
+                self.tearDown()
+                self.setUp()
+                self.assertEqual(self.shape(pragma + "\n[Test]\npublic void X() { }"), [])
+
+    def test_a_line_terminator_the_reader_does_not_end_a_line_at_fails_closed(self):
+        # Neon on PR #180 (delta, finding 4): the compiler ends the comment at U+2028 and reads the pragma after it; the
+        # reader ended the comment at the next "\n" only.
+        for terminator in (" ", " ", "\x85"):
+            with self.subTest(terminator=hex(ord(terminator))):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape("// note" + terminator + "#pragma warning disable RS0030\n[Test]\n"
+                                      "public void X() { var r = Random.Shared.Next(); }")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("A.cs:6: the gate cannot read this file (a line terminator U+{:04X}".format(ord(terminator)),
+                              problems[0])
+        # A lone "\r" ends a line for Python's reading of the file too: the pragma after it is read as a pragma.
+        self.tearDown()
+        self.setUp()
+        problems = self.shape("// note\r#pragma warning disable RS0030\n[Test]\npublic void X() { }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("A.cs:7: `#pragma warning disable RS0030` turns off RS0030", problems[0])
 
     def test_a_suppress_message_that_may_turn_rs0030_off_fails(self):
         cases = (("Assets/Tests/Suite/A.cs", '[Test, SuppressMessage("ApiDesign", "RS0030")]\npublic void X() { }'),
@@ -220,10 +275,14 @@ class ShapeTests(Repo):
         self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void X() { }"))
         self.add("dotnet/tests/NOPE.Tests/Shims/S.cs", '[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", '
                  '"RS0030", Scope = "module")]\nusing S = System.Diagnostics.CodeAnalysis.SuppressMessageAttribute;\n', meta=False)
+        # Neon on PR #180 (finding 7): Regression compiles into NOPE.Tests with Suite and TestKit.
+        self.add("Assets/Tests/Regression/Issue51.cs", '[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", '
+                 '"RS0030", Scope = "module")]\n')
         problems = c.check_shape(self.root)
-        self.assertEqual(len(problems), 2, problems)
-        self.assertIn("S.cs:1: SuppressMessage", problems[0])
-        self.assertIn("S.cs:2: SuppressMessageAttribute without its arguments (an alias, say) may turn off RS0030", problems[1])
+        self.assertEqual(len(problems), 3, problems)
+        self.assertIn("Assets/Tests/Regression/Issue51.cs:1: SuppressMessage(... \"RS0030\" ...) may turn off RS0030", problems[0])
+        self.assertIn("S.cs:1: SuppressMessage", problems[1])
+        self.assertIn("S.cs:2: SuppressMessageAttribute without its arguments (an alias, say) may turn off RS0030", problems[2])
         self.tearDown()
         self.setUp()
         self.assertEqual(self.shape('[Test, SuppressMessage("Style", "IDE0060")]\npublic void Y(int unused) { }'), [])
@@ -256,6 +315,546 @@ class ShapeTests(Repo):
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn("the gate cannot read this file", problems[0])
                 self.assertIn("goes on after its parameter list", problems[0])
+
+
+class ThreadHopTests(Repo):
+    """#179: the BCL APIs that hand work to another thread, in the text half of gate 7."""
+
+    def shape(self, body, rel="Assets/Tests/Suite/A.cs"):
+        self.add(rel, SOURCE.format(body=body))
+        return c.check_shape(self.root)
+
+    def test_each_thread_hop_of_the_bcl_fails_also_in_unity_only_code_and_in_the_kit(self):
+        cases = (("Task.Run(() => { });", "Task.Run"),
+                 ("System.Threading.Tasks.Task.Run(() => 1);", "Task.Run"),
+                 ("Task<int>.Run(() => 1);", "Task<int>.Run"),
+                 # Neon on PR #180 (section B): tuples and nesting in the type arguments, and '@' before a name.
+                 ("Task<(int, int)>.Run(() => (1, 2));", "Task<(int,int)>.Run"),
+                 ("Task<List<List<int>>>.Run(() => null);", "Task<List<List<int>>>.Run"),
+                 ("Task<Dictionary<int, (string a, List<int> b)>>.Run(() => null);", "Task<Dictionary<int,(string a,List<int>b)>>.Run"),
+                 ("@Task<int> . /* x */ @Run(() => 1);", "Task<int>.Run"),
+                 ("Task.@Run(() => { });", "Task.Run"),
+                 ("@Task.Run(() => { });", "Task.Run"),
+                 ("Task.Factory.StartNew(() => { });", "Task.Factory"),
+                 ("Task<int>.Factory.StartNew(() => 1);", "Task<int>.Factory"),
+                 ("Task<int>.@Factory.StartNew(() => 1);", "Task<int>.Factory"),
+                 ("var f = Task . Factory;", "Task.Factory"),
+                 ("new TaskFactory(TaskScheduler.Current).FromAsync(begin, end, null);", "TaskFactory"),
+                 ("factory.Factory.StartNew(() => { });", "Factory.StartNew"),
+                 ("ThreadPool.QueueUserWorkItem(_ => { });", "ThreadPool.QueueUserWorkItem"),
+                 ("ThreadPool.UnsafeQueueUserWorkItem(_ => { }, null);", "ThreadPool.UnsafeQueueUserWorkItem"),
+                 ("ThreadPool.UnsafeQueueNativeOverlapped(overlapped);", "ThreadPool.UnsafeQueueNativeOverlapped"),
+                 ("ThreadPool.RegisterWaitForSingleObject(h, (s, t) => { }, null, 1, true);",
+                  "ThreadPool.RegisterWaitForSingleObject"),
+                 # Opus T11 and Neon finding 3 on PR #180: a task the test creates and starts, and LongRunning.
+                 ("new Task(() => { }).Start();", "new Task("),
+                 ("new Task<int>(() => 1).Start();", "new Task<int>("),
+                 ("new System.Threading.Tasks.Task<(int, string)>(() => default).Start();",
+                  "new System.Threading.Tasks.Task<(int,string)>("),
+                 ("var s = $\"{new Task<int>(() => 1)}\";", "new Task<int>("),
+                 ("var o = TaskCreationOptions.LongRunning;", "LongRunning"),
+                 ("new Thread(() => { }).Start();", "new Thread("),
+                 ("new  global::System.Threading.Thread (Run).Start();", "new global::System.Threading.Thread("),
+                 ("new @Thread(Run).Start();", "new Thread("),
+                 ("new System.Threading.@Thread(Run).Start();", "new System.Threading.Thread("),
+                 ("new Th.Thread(Run).Start();", "new Th.Thread("),
+                 # A target-typed new( (Opus T6, T7, T19): every one fails, see the test below.
+                 ("Thread other = new(Run);", "new("),
+                 ("Thread? other = new(Run);", "new("),
+                 ("Thread[] all = { new(Run) };", "new("),
+                 ("Task task = new(() => { });", "new("),
+                 ("Parallel.For(0, 2, i => { });", "Parallel.For"),
+                 ("Parallel.ForEach(items, i => { });", "Parallel.ForEach"),
+                 ("Parallel.Invoke(() => { }, () => { });", "Parallel.Invoke"),
+                 ("Parallel.ForEachAsync(items, (i, t) => default);", "Parallel.ForEachAsync"),
+                 ("var t = new System.Threading.Timer(_ => { });", "Timer"),
+                 ("var t = new System.Timers.Timer(10);", "Timer"),
+                 ("Timer t = null;", "Timer"),
+                 ("source.Task.ContinueWith(_ => { }, TaskScheduler.Default);", "TaskScheduler.Default"))
+        for code, printed in cases:
+            for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+                              ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n")):
+                with self.subTest(code=code, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape("[Test]\npublic void X() { " + wrap.format(code) + " }", rel=rel)
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertRegex(problems[0], r"^{}:\d+: {}: ".format(re.escape(rel), re.escape(printed)))
+                    self.assertIn("(#179)", problems[0])
+
+    def test_every_target_typed_new_fails_but_a_constructor_constraint(self):
+        # Opus N2 on PR #180 (delta): the type of a target-typed new( may be declared in another file (a parameter, a base
+        # class), so the rule cannot depend on what the file names. Neon (delta, finding 3): a `where` of a query or an
+        # @where skipped the old check. Neon (delta, finding 5): `.Task` made `List<int> xs = new();` fail; now it always does.
+        for members in ("private Thread _worker;\n[Test]\npublic void X() { _worker = new(Run); }",
+                        "private static Thread Make() => new(Run);",
+                        "private static Thread Make() { return new(Run); }",
+                        "private Thread Worker { get; } = new(Run);",
+                        "private static Task Make() => new(() => { });",
+                        "private static System.Threading.Timer Make() => new(_ => { }, null, 0, 1);",
+                        "private readonly List<int> _items = new();",
+                        "private readonly List<int> _items = new ( );",
+                        "private readonly List<int> _items = new/* x */();",
+                        "[Test]\npublic void X() { NOPE.TestKit.ThreadHolder.Hold(new(() => { })); }",
+                        "[Test]\npublic void X() { var all = from x in items where x > 0 select (System.Threading.Thread)new(() => { }); }",
+                        "[Test]\npublic void X() { int @where = 0; System.Threading.Thread t = @where == 0 ? new(() => { }) : null; }",
+                        "[Test]\npublic void X() { var t = source.Task; List<int> list = new(); }",
+                        "[Test]\npublic void X() { F(where: new()); }",
+                        "[Test]\npublic void X() { var x = c ? a : new(); }",
+                        "[Test]\npublic void X() { var x = from a in b where c select d ? e : new(); }",
+                        "[Test]\npublic void X() { var s = $\"{(System.Threading.Thread)new(Run)}\"; }",
+                        "private static void Make<T>() where T : new(Run) { }",
+                        "private static void Make<T>() where T : class, new(1) { }"):
+            for wrap in ("{}", "#if UNITY_5_3_OR_NEWER\n{}\n#endif"):
+                with self.subTest(members=members, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = [p for p in self.shape(wrap.format(members)) if ": Timer: " not in p]
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertRegex(problems[0], r"^Assets/Tests/Suite/A\.cs:\d+: new\(: a target-typed new\( hides the type it "
+                                                  r"creates from the text half of gate 7 \(#179\)")
+        for members in ("private static T Make<T>() where T : new() => new T();",
+                        "private sealed class Box<T> where T : class, new() { }",
+                        "private static void Make<T>() where T : class, System.IComparable<T>, IList<int>?, new() { }",
+                        "private static void Make<T, U>() where T : class, new() where U : new() { }",
+                        "private static void Make<@T>() where @T : global::N.I, new ( ) { }",
+                        "[Test]\npublic void X() { var q = new Queue<int>(); var t = source.Task; Thread.MemoryBarrier(); }"):
+            with self.subTest(members=members):
+                self.tearDown()
+                self.setUp()
+                self.assertEqual(self.shape(members), [])
+
+    def test_a_name_inside_the_type_arguments_of_task_is_still_read(self):
+        # Neon (delta, finding 2) and Opus N1 on PR #180: the view of the text half blanked the type arguments of Task<...>,
+        # so a banned name inside them passed; in Unity-only code nothing else saw it.
+        cases = (("System.Threading.Tasks.Task<System.Diagnostics.Stopwatch> w = null;", ["Stopwatch"]),
+                 ("Task<System.Random> r = null;", ["Random"]),
+                 ("Task<Random>.Delay(1);", ["Random", "Task<Random>.Delay"]),
+                 ("Task<System.Threading.Timer> t = null;", ["Timer"]),
+                 ("Task<System.Threading.Tasks.TaskFactory> f = null;", ["TaskFactory"]),
+                 ("Task<(Stopwatch, int)> p = null;", ["Stopwatch"]),
+                 ("Task<Func<Random>>.Run(() => null);", ["Random", "Task<Func<Random>>.Run"]),
+                 ("int Task = 0; bool b = Task < a ? DateTime.Now > dt : false;", ["DateTime.Now"]),
+                 ("bool b = Task < a ? DateTime.Now > dt : Stopwatch.IsHighResolution;", ["DateTime.Now", "Stopwatch"]))
+        for code, printed in cases:
+            for wrap in ("{}", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n"):
+                with self.subTest(code=code, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape("[Test]\npublic void X() { " + wrap.format(code) + " }")
+                    self.assertEqual([re.match(r"^\S+:\d+: (.+?): ", p).group(1) for p in problems], printed, problems)
+        # Opus N1: a kit helper that names nothing banned hands a Random and a Stopwatch to Unity-only code.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/TestKit/Made.cs", "using System.Threading.Tasks;\nnamespace NOPE.TestKit\n{\n    public static class "
+                 "Made\n    {\n        public static void Make<T>(out Task<T> made) where T : new() { made = Task.FromResult(new "
+                 "T()); }\n    }\n}\n")
+        problems = self.shape("[Test]\npublic void X()\n{\n#if UNITY_5_3_OR_NEWER\n"
+                              "    NOPE.TestKit.Made.Make(out System.Threading.Tasks.Task<Random> r);\n    var unseeded = r.Result.Next();\n"
+                              "    NOPE.TestKit.Made.Make(out System.Threading.Tasks.Task<System.Diagnostics.Stopwatch> w);\n"
+                              "    w.Result.Start();\n#endif\n}")
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("A.cs:12: Stopwatch: a test never reads a clock", problems[0])
+        self.assertIn("A.cs:10: Random: use the kit's Rng", problems[1])
+
+    def test_every_name_that_the_text_half_of_develop_flags_is_still_flagged(self):
+        # The patterns of BANNED at 4dbda84, before #179, over the view they read (code_view). Each of their matches must
+        # hold the start of a rule that banned_sites reports now.
+        develop = [re.compile(r"\bUniTask\s*\.\s*(Delay|DelayFrame|NextFrame|Yield|WaitForEndOfFrame|WaitForFixedUpdate|"
+                              r"WaitForSeconds|WaitUntil|WaitWhile|WaitUntilValueChanged|WaitUntilCanceled|Run|RunOnThreadPool|"
+                              r"SwitchToThreadPool|SwitchToTaskPool|SwitchToMainThread|SwitchToSynchronizationContext|"
+                              r"ReturnToMainThread|ReturnToSynchronizationContext|ReturnToCurrentSynchronizationContext)\b"),
+                   re.compile(r"\bAwaitable\s*\.\s*(NextFrameAsync|WaitForSecondsAsync|FixedUpdateAsync|EndOfFrameAsync|"
+                              r"BackgroundThreadAsync|MainThreadAsync|FromAsyncOperation)\b"),
+                   re.compile(r"\bTask\s*\.\s*Delay\b|\bThread\s*\.\s*Sleep\b|\bWaitForSeconds(?:Realtime)?\b"),
+                   re.compile(r"\bStopwatch\b|\bDateTime\s*\.\s*(?:Now|UtcNow)\b|\bTime\s*\.\s*(?:time|deltaTime|frameCount|"
+                              r"realtimeSinceStartup|unscaledTime)\b"),
+                   re.compile(r"\bSystem\s*\.\s*Random\b|\bnew\s+Random\s*\("),
+                   re.compile(r"\bAssert\s*\.\s*(?:ThrowsAsync|CatchAsync|DoesNotThrowAsync)\b")]
+        text = ("class C { void M() {\n"
+                "  Task<System.Diagnostics.Stopwatch> a; Task<System.Random> b; Task<(int, Stopwatch)> c; Task<Func<System.Random>> d;\n"
+                "  bool e = Task < x ? DateTime.Now > y : false; bool f = Task < x ? DateTime . UtcNow > y : Time.time > 1;\n"
+                "  var g = new Random(1); var h = System . Random.Shared; Task.Delay(1); Task<int>.Delay(1); Thread.Sleep(1);\n"
+                "  UniTask.Delay(1); UniTask.SwitchToThreadPool(); Awaitable.NextFrameAsync(); Awaitable.BackgroundThreadAsync();\n"
+                "  Time.deltaTime.ToString(); Time.frameCount.ToString(); new WaitForSeconds(1); new WaitForSecondsRealtime(1);\n"
+                "  Assert.ThrowsAsync<X>(null); Assert.CatchAsync(null); Assert.DoesNotThrowAsync(null); var i = $\"{Stopwatch.Frequency}\";\n"
+                "  Task<Stopwatch>.Run(null); new Task<System.Random>(null); var j = Task<Task<System.Random>>.Factory;\n"
+                "} }\n")
+        old_view = c.cs_source.code_view(text)
+        sites = c.banned_sites(c.scan_view(text), c.cs_source.lex(text)[0])
+        matches = [m for pattern in develop for m in pattern.finditer(old_view)]
+        self.assertGreater(len(matches), 25)
+        for m in matches:
+            with self.subTest(match=m.group(0), at=m.start()):
+                self.assertTrue(any(m.start() <= pos < m.end() for pos, _, _ in sites), (m.group(0), sites))
+    def test_a_using_static_or_alias_directive_that_hides_a_banned_type_fails(self):
+        # Opus T1, T2 and S6, Neon on PR #180 (section A): `using static ...Task;` then Run(...) and Delay(...).
+        for directive, printed, names in (
+                ("using static System.Threading.Tasks.Task;", "using static System.Threading.Tasks.Task;", "Task"),
+                ("using TT = System.Threading.Tasks.Task;", "using TT=System.Threading.Tasks.Task;", "Task"),
+                ("global using static System.Threading.Thread;", "using static System.Threading.Thread;", "Thread"),
+                ("using DT = System.DateTime;", "using DT=System.DateTime;", "DateTime"),
+                ("using static System.Threading.Tasks.Parallel;", "using static System.Threading.Tasks.Parallel;", "Parallel"),
+                ("using TF = System.Threading.Tasks.TaskFactory<int>;", "using TF=System.Threading.Tasks.TaskFactory<int>;", "TaskFactory"),
+                ("using static Cysharp.Threading.Tasks.UniTask;", "using static Cysharp.Threading.Tasks.UniTask;", "UniTask"),
+                ("using static UnityEngine.Awaitable;", "using static UnityEngine.Awaitable;", "Awaitable"),
+                ("using static UnityEngine.Time;", "using static UnityEngine.Time;", "Time"),
+                ("using static NUnit.Framework.Assert;", "using static NUnit.Framework.Assert;", "Assert"),
+                ("using static System.Threading.ThreadPool;", "using static System.Threading.ThreadPool;", "ThreadPool"),
+                ("using static System.Threading.Tasks.TaskScheduler;", "using static System.Threading.Tasks.TaskScheduler;",
+                 "TaskScheduler")):
+            with self.subTest(directive=directive):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", directive + "\n" + SOURCE.format(body="[Test]\npublic void X() { }"))
+                problems = [p for p in c.check_shape(self.root) if "TaskFactory: work on the thread pool" not in p]
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("A.cs:1: `{}`: a using static or alias directive that names {} hides it".format(printed, names),
+                              problems[0])
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/A.cs", "using System.Threading.Tasks;\nusing static NOPE.Tests.Suite.Results.ResultAnchors;\n"
+                 "using R = NOPE.Runtime.Core.Result;\n" + SOURCE.format(
+                     body="[Test]\npublic void X() { using (var s = new CancellationTokenSource()) { } using var t = new "
+                          "CancellationTokenSource(); }"))
+        self.assertEqual(c.check_shape(self.root), [])
+
+    def test_names_that_hand_no_work_to_another_thread_pass(self):
+        body = ("[Test]\npublic void X() {\n"
+                "  using (var r = ProfilerRecorder.StartNew(ProfilerCategory.Memory, \"GC\")) { }\n"
+                "  TaskScheduler.UnobservedTaskException += OnTask; UniTaskScheduler.UnobservedTaskException += OnUniTask;\n"
+                "  var id = Thread.CurrentThread.ManagedThreadId; Volatile.Read(ref _stop); var t = Task.FromResult(1);\n"
+                "  TimerCallback callback = null; var Delay_Timer_X = 1; MyTaskFactory.Create(); var p = Parallelism;\n"
+                "  var Timer = 1; Timer = 2; ThreadStart body = Run; var u = Task<int>.FromResult(1); ValueTask<int> v = default;\n"
+                "  var l = new List<int>(); var c = new TaskCompletionSource<int>(); bool b = Task < x && y > z;\n"
+                "  // Task.Run(() => { }); new Thread(Run); Parallel.For(0, 1, i => { }); Thread t = new(Run);\n"
+                "  var s = \"Task.Run ThreadPool.QueueUserWorkItem new Thread( Timer TaskScheduler.Default LongRunning\";\n}")
+        self.assertEqual(self.shape(body), [])
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape("[UnityTest]\npublic IEnumerator X() { var w = Task.Run(() => { }); "
+                                    "new Thread(Run).Start(); new Task(Run).Start(); Thread t = new(Run); yield return null; }",
+                                    rel="Assets/Tests/Suite/UnitySmoke/S.cs"), [])
+
+    def test_the_constructs_as_the_gate_prints_them(self):
+        for text, printed in (("new  Thread (", "new Thread("), ("Task . Run", "Task.Run"), ("new (", "new("),
+                              ("new\n global :: System . Threading . Thread(", "new global::System.Threading.Thread(")):
+            with self.subTest(text=text):
+                self.assertEqual(c.construct(text), printed)
+
+    def test_the_view_of_the_text_half_drops_only_the_at_sign(self):
+        for text, view in (("Task.@Run(f);", "Task. Run(f);"), ("@Task<(int a, List<int>)>.Run(f);", " Task<(int a, List<int>)>.Run(f);"),
+                           ('x = @"@Task";', 'x = @"     ";'), ("Task<Foo(Task.Run(x))>", "Task<Foo(Task.Run(x))>"),
+                           ("Task < x && y > z", "Task < x && y > z"), ("Task<Random>", "Task<Random>")):
+            with self.subTest(text=text):
+                self.assertEqual(c.scan_view(text), view)
+
+
+# THREAD_HOPS, the allowlist (#179). The source of A.cs: a test whose one statement starts a thread between its pragma pair.
+ALLOWED = """{prefix}using System;
+using System.Threading;
+using NUnit.Framework;
+namespace NOPE.Tests.Suite
+{{
+{type_attributes}    public {modifiers} class T
+    {{
+{method_attributes}        [Test]
+        public void Allocates()
+        {{
+            ThreadStart body = Run;{inside}
+{block}            other.Start();
+            other.Join();
+        }}
+
+        private static void Run() {{ }}{members}
+    }}{types}
+}}
+"""
+STATEMENT = "            var other = new Thread(body);\n"
+PAIR = "#pragma warning disable RS0030\n" + STATEMENT + "#pragma warning restore RS0030\n"
+LINE = ("Assets/Tests/Suite/A.cs  NOPE.Tests.Suite.T.Allocates  pragma  `var other = new Thread(body);`  #179 the test is "
+        "about a thread that allocates next to the measurement")
+SUPPRESS = '[SuppressMessage("ApiDesign", "RS0030:Do not use banned APIs")]'
+UNITY_ONLY = LINE.replace("  pragma  ", "  unity-only  ")
+
+
+def other_type(members):
+    return "\n    public sealed class Other\n    {{\n        {}\n    }}".format(members)
+
+
+# The bypasses that the reviews of PR #180 at b689800 found or tried (Opus: S1 to S7, S14; Neon: section A), the ways
+# around the pragma pair that replaced the SuppressMessage of a member (P1 to P29), and those of the delta reviews at 2fc0210
+# (Neon: D1 to D4; Opus: N1, N2). Each: (id, what, the parts of ALLOWED and the lines of THREAD_HOPS, other files, what the
+# problems must hold). Every one must fail gate 7.
+BYPASSES = (
+    ("Opus S1", "an overload with a SuppressMessage and new Thread(",
+     dict(members="\n        " + SUPPRESS + "\n        private static void Allocates(int x) { new Thread(Run).Start(); }"), {},
+     ("Allocates is declared 2 times", "may turn off RS0030", "new Thread(")),
+    ("Opus S2", "a method of that name in a second class of the file, with a SuppressMessage, Random and new Thread(",
+     dict(types=other_type(SUPPRESS + "\n        public void Allocates() { Random rng = new(1); new Thread(Run).Start(); }")), {},
+     ("Allocates is declared 2 times", "may turn off RS0030", "Random")),
+    ("Opus S3", "a method of that name in a nested type, with a SuppressMessage",
+     dict(members="\n        private sealed class Nested\n        {\n            " + SUPPRESS +
+                  "\n            public void Allocates() { }\n        }"), {},
+     ("Allocates is declared 2 times", "may turn off RS0030")),
+    ("Opus S4", "Random in the method of the line",
+     dict(inside=" Random rng = new(1); var n = Random.Shared.Next();"), {}, ("A.cs:11: Random: use the kit's Rng",)),
+    ("Opus S5", "@ spellings in the method of the line",
+     dict(inside=" System.Threading.Tasks.Task.@Delay(1).Wait(); System.Threading.Tasks.Task.@Run(Run).Wait(); "
+                 "@Thread.@Sleep(1); var now = DateTime.@Now;"), {},
+     ("A.cs:11: Task.Delay", "A.cs:11: Task.Run", "A.cs:11: Thread.Sleep", "A.cs:11: DateTime.Now")),
+    ("Opus S6", "using static Task, then Delay(1) and Run(...)",
+     dict(prefix="using static System.Threading.Tasks.Task;\n", inside=" Delay(1).Wait(); Run(Run).Wait();"), {},
+     ("names Task hides it",)),
+    ("Opus S7", "a dead #if method of that name lends its SuppressMessage to the next method",
+     dict(members="\n        " + SUPPRESS + "\n#if NOPE_NEVER_DEFINED\n        private static void Allocates(Action action) { }\n"
+                  "#endif\n        [Test]\n        public void Sneaky() { Random rng = new(1); "
+                  "System.Threading.Tasks.Task.@Run(Run).Wait(); }"), {},
+     ("may turn off RS0030", "Allocates is declared 2 times", "Random", "Task.Run")),
+    ("Opus S14", "the statement moves from the method of the line to an overload",
+     dict(block="", members="\n        private static void Allocates(int x)\n        {\n            ThreadStart body = Run;\n" + PAIR +
+                            "        }"), {},
+     ("Allocates is declared 2 times",)),
+    ("Neon A1", "a SuppressMessage on a member that has no line",
+     dict(members="\n        " + SUPPRESS + "\n        [Test]\n        public void Other() { }"), {}, ("may turn off RS0030",)),
+    ("Neon A2", "a SuppressMessage on the type", dict(type_attributes="    " + SUPPRESS + "\n"), {}, ("may turn off RS0030",)),
+    ("Neon A3", "an assembly-level SuppressMessage in Suite", {},
+     {"Assets/Tests/Suite/Assembly.cs": '[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", "RS0030", '
+                                        'Scope = "module")]\n'}, ("Assembly.cs:1: SuppressMessage", "may turn off RS0030")),
+    ("Neon A4", "an assembly-level SuppressMessage in Regression, with Random.Shared in a suite test",
+     dict(inside=" var n = Random.Shared.Next();"),
+     {"Assets/Tests/Regression/Issue51.cs": '[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", "RS0030", '
+                                            'Scope = "module")]\n'},
+     ("Assets/Tests/Regression/Issue51.cs:1: SuppressMessage", "A.cs:11: Random")),
+    ("Neon A5", "Scope = \"module\" on the method of the line",
+     dict(method_attributes='        [SuppressMessage("ApiDesign", "RS0030", Scope = "module")]\n'), {}, ("may turn off RS0030",)),
+    ("Neon A6", "Scope = \"member\" and a Target on the method of the line",
+     dict(method_attributes='        [SuppressMessage("ApiDesign", "RS0030", Scope = "member", Target = "~M:X.Y")]\n'), {},
+     ("may turn off RS0030",)),
+    ("Neon A7", "Scope = \"type\" and a Target on the method of the line",
+     dict(method_attributes='        [SuppressMessage("ApiDesign", "RS0030", Scope = "type", Target = "~T:X")]\n'), {},
+     ("may turn off RS0030",)),
+    ("Neon A8", "Task.Delay in the method of the line", dict(inside=" Task.Delay(1).Wait();"), {}, ("A.cs:11: Task.Delay",)),
+    ("Neon A9", "Random.Shared in the method of the line", dict(inside=" var n = Random.Shared.Next();"), {},
+     ("A.cs:11: Random",)),
+    ("Neon A10", "Random r = new(); in the method of the line", dict(inside=" Random r = new();"), {}, ("A.cs:11: Random",)),
+    ("Neon A11", "Task<int>.Delay in the method of the line", dict(inside=" Task<int>.Delay(1).Wait();"), {},
+     ("A.cs:11: Task<int>.Delay",)),
+    ("Neon A12", "using static Task, then Delay(1) and Run(() => 1)",
+     dict(prefix="using static System.Threading.Tasks.Task;\n", inside=" Delay(1).Wait(); Run(() => 1);"), {},
+     ("names Task hides it",)),
+    ("Neon A13", "using DT = DateTime and using static Thread, then DT.Now, DT.UtcNow and Sleep(0)",
+     dict(prefix="using DT = System.DateTime;\nusing static System.Threading.Thread;\n",
+          inside=" var now = DT.Now; var later = DT.UtcNow; Sleep(0);"), {},
+     ("names DateTime hides it", "names Thread hides it")),
+    ("Neon A14", "using SW = Stopwatch, then SW.StartNew()",
+     dict(prefix="using SW = System.Diagnostics.Stopwatch;\n", inside=" SW.StartNew();"), {}, ("names Stopwatch hides it",)),
+    ("Neon A15", "an overload with a SuppressMessage, new Thread( and Random.Shared",
+     dict(members="\n        " + SUPPRESS + "\n        private static void Allocates(int x) { new Thread(Run).Start(); "
+                  "var n = Random.Shared.Next(); }"), {},
+     ("Allocates is declared 2 times", "may turn off RS0030", "Random", "new Thread(")),
+    ("Neon A16", "a generic overload", dict(members="\n        private static void Allocates<TItem>(TItem x) { }"), {},
+     ("Allocates is declared 2 times",)),
+    ("Neon A17", "a method of that name in a nested class",
+     dict(members="\n        private sealed class QueueContext\n        {\n            public void Allocates() { }\n        }"), {},
+     ("Allocates is declared 2 times",)),
+    ("Neon A18", "a nested class of that name with its constructor",
+     dict(members="\n        private sealed class Allocates\n        {\n            public Allocates() { }\n        }"), {},
+     ("Allocates is declared 3 times",)),
+    ("Neon A19", "a [Test] of that name in a second top-level class",
+     dict(types=other_type("[Test]\n        public void Allocates() { }")), {}, ("Allocates is declared 2 times",)),
+    ("Neon A20", "a second partial block of the type in the file, with an overload",
+     dict(modifiers="sealed partial", types="\n    public partial class T\n    {\n        private static void Allocates(string s) "
+                                            "{ }\n    }"), {},
+     ("Allocates is declared 2 times",)),
+    ("Neon A21", "a partial type with an overload in a second file",
+     dict(modifiers="sealed partial"),
+     {"Assets/Tests/Suite/B.cs": "namespace NOPE.Tests.Suite\n{\n    public partial class T\n    {\n        private static void "
+                                 "Allocates(int x) { new Thread(Run).Start(); }\n    }\n}\n"},
+     ("Allocates is in the partial type T", "B.cs:5: new Thread(")),
+    ("Neon A22", "a method of that name in another file",
+     {}, {"Assets/Tests/Suite/B.cs": "namespace NOPE.Tests.Suite\n{\n    public sealed class Other\n    {\n        private static "
+                                     "void Allocates(ThreadStart body) { var other = new Thread(body); }\n    }\n}\n"},
+     ("B.cs:5: new Thread(",)),
+    ("Neon A23", "a local function with a SuppressMessage of its own",
+     dict(inside=' [SuppressMessage("x", "RS0030")] void L() { } L();'), {}, ("A.cs:11: SuppressMessage",)),
+    ("Neon A24", "a lambda in the statement of the line",
+     dict(block="#pragma warning disable RS0030\n            var other = new Thread(() => Random.Shared.Next());\n"
+                "#pragma warning restore RS0030\n",
+          lines=[LINE.replace("new Thread(body)", "new Thread(() => Random.Shared.Next())")]), {},
+     ("is not one statement without a body", "Random")),
+    ("Neon A25", "a SuppressMessage whose diagnostic is not a string literal, with RS0030 in another argument",
+     dict(method_attributes='        [SuppressMessage("ApiDesign", DynId, Justification = "RS0030")]\n'), {},
+     ("may turn off RS0030",)),
+    ("Neon A25b", "a SuppressMessage whose diagnostic is not a string literal",
+     dict(method_attributes='        [SuppressMessage("ApiDesign", DynId)]\n'), {}, ("whose diagnostic is not a string literal",)),
+    ("Neon A26", "the statement is gone from the method of the line", dict(block=""), {},
+     ("the statement `var other = new Thread(body);` occurs 0 times",)),
+    ("P1", "a second #pragma warning disable RS0030 in the method",
+     dict(inside="\n#pragma warning disable RS0030\n            Task.Run(Run);"), {}, ("A.cs:12: `#pragma warning disable RS0030` turns off",)),
+    ("P2", "the disable names RS0030 and another warning",
+     dict(block=PAIR.replace("disable RS0030", "disable RS0030, CS0618")), {},
+     ("is not `#pragma warning disable RS0030`", "turns off RS0030")),
+    ("P3", "the disable names no warning", dict(block=PAIR.replace("disable RS0030", "disable")), {},
+     ("is not `#pragma warning disable RS0030`", "turns off RS0030")),
+    ("P4", "the pair holds a second statement",
+     dict(block=PAIR.replace(STATEMENT, STATEMENT + "            Task.Run(Run);\n")), {},
+     ("is not `#pragma warning restore RS0030`", "Task.Run")),
+    ("P5", "no restore", dict(block="#pragma warning disable RS0030\n" + STATEMENT), {},
+     ("is not `#pragma warning restore RS0030`",)),
+    ("P6", "the restore names no warning", dict(block=PAIR.replace("restore RS0030", "restore")), {},
+     ("is not `#pragma warning restore RS0030`",)),
+    ("P7", "a directive between the disable and the statement",
+     dict(block="#pragma warning disable RS0030\n#if true\n" + STATEMENT + "#endif\n#pragma warning restore RS0030\n"), {},
+     ("is not `#pragma warning disable RS0030`", "turns off RS0030")),
+    ("P8", "the disable in a dead #if",
+     dict(block="#if NOPE_NEVER_DEFINED\n#pragma warning disable RS0030\n#endif\n" + STATEMENT + "#pragma warning restore RS0030\n"),
+     {}, ("is not `#pragma warning disable RS0030`", "turns off RS0030")),
+    ("P9", "code between the disable and the statement",
+     dict(block=PAIR.replace(STATEMENT, "            Task.Run(Run); var other = new Thread(body);\n")), {},
+     ("is not `#pragma warning disable RS0030`", "Task.Run")),
+    ("P10", "a directive inside the statement",
+     dict(block=PAIR.replace(STATEMENT, "            var other = new Thread(\n#nullable enable\n                body);\n")), {},
+     ("a directive line inside the statement",)),
+    ("P11", "a pragma pair around the statement of a unity-only line", dict(lines=[UNITY_ONLY]), {},
+     ("A.cs:12: `#pragma warning disable RS0030` turns off",)),
+    ("P12", "a pragma line whose statement has no pair", dict(block=STATEMENT), {}, ("is not `#pragma warning disable RS0030`",)),
+    ("P13", "the statement twice, each in a pair", dict(block=PAIR + PAIR), {}, ("occurs 2 times",)),
+    ("P14", "two statements on the line",
+     dict(lines=[LINE.replace("new Thread(body);`", "new Thread(body); other.Start();`")]), {},
+     ("is not one statement without a body",)),
+    ("P15", "the line names another type", dict(lines=[LINE.replace("NOPE.Tests.Suite.T.", "NOPE.Tests.Other.T.")]), {},
+     ("Allocates is a method of NOPE.Tests.Suite.T, not of NOPE.Tests.Other.T",)),
+    ("P16", "the type of the method is partial", dict(modifiers="sealed partial"), {}, ("Allocates is in the partial type T",)),
+    ("P17", "the method in both branches of an #if",
+     dict(members="\n#if NOPE_NEVER_DEFINED\n        public void Allocates()\n        {\n            ThreadStart body = Run;\n" + PAIR +
+                  "        }\n#endif"), {},
+     ("Allocates is declared 2 times",)),
+    ("P18", "a line whose method is gone", dict(lines=[LINE.replace(".Allocates  ", ".Gone  ")]), {},
+     ("Gone is declared 0 times", "new Thread(", "turns off RS0030")),
+    ("P19", "a statement without a thread hop",
+     dict(block=PAIR.replace("new Thread(body)", "new Worker(body)"), lines=[LINE.replace("new Thread(body)", "new Worker(body)")]),
+     {}, ("holds no thread hop of HOPS",)),
+    ("P20", "a line for a file that is gone", dict(lines=[LINE, LINE.replace("Suite/A.cs", "Suite/Gone.cs")]), {},
+     ("Assets/Tests/Suite/Gone.cs is not a source that the gate checks",)),
+    ("P21", "a line for a smoke test", dict(lines=[LINE, LINE.replace("Suite/A.cs", "Suite/UnitySmoke/S.cs")]),
+     {"Assets/Tests/Suite/UnitySmoke/S.cs": ALLOWED.format(prefix="", type_attributes="", modifiers="sealed", method_attributes="",
+                                                           inside="", block=PAIR, members="", types="")},
+     ("Assets/Tests/Suite/UnitySmoke/S.cs is not a source that the gate checks",)),
+    ("P22", "a line in another format", dict(lines=["Assets/Tests/Suite/A.cs  Allocates  `var other = new Thread(body);`  #179 x"]),
+     {}, ("expected `<file>", "new Thread(", "turns off RS0030")),
+    ("P23", "a line listed twice", dict(lines=[LINE, LINE]), {}, ("is listed twice",)),
+    ("P24", "a rule of BANNED inside the statement",
+     dict(block=PAIR.replace("new Thread(body)", "new Thread(body, new Random(1).Next())"),
+          lines=[LINE.replace("new Thread(body)", "new Thread(body, new Random(1).Next())")]), {}, ("A.cs:13: Random",)),
+    ("P25", "a line whose statement is a part of the statement", dict(lines=[LINE.replace("`var other", "`other")]), {},
+     ("the statement `other = new Thread(body);` occurs 0 times",)),
+    ("P26", "the thread hop elsewhere in the method of the line", dict(inside=" new Thread(Run).Start();"), {},
+     ("A.cs:11: new Thread(",)),
+    ("P27", "the statement in another method of the file",
+     dict(members="\n        private static void Other(ThreadStart body) { var other = new Thread(body); }"), {},
+     ("A.cs:20: new Thread(",)),
+    ("P28", "the disable of the pair carries a /* */ comment",
+     dict(block=PAIR.replace("disable RS0030", "disable RS0030 /* x */")), {},
+     ("is not `#pragma warning disable RS0030`", "A.cs:12: `#pragma warning disable RS0030 /* x */` is a pragma the gate cannot read")),
+    ("P29", "the restore of the pair carries a /* */ comment",
+     dict(block=PAIR.replace("restore RS0030", "restore RS0030 /* x */")), {},
+     ("is not `#pragma warning restore RS0030`", "A.cs:14: `#pragma warning restore RS0030 /* x */` is a pragma the gate cannot read")),
+    # The delta reviews of PR #180 at 2fc0210: Neon findings 1 to 4, Opus N1 and N2.
+    ("Neon D1a", "a /* */ comment after RS0030 in a pragma, then a target-typed new( after the where of a query",
+     dict(inside="\n#pragma warning disable RS0030 /* x */\n            var all = from x in new[] { 1 } where x > 0 "
+                 "select (System.Threading.Thread)new(() => { });"), {},
+     ("A.cs:12: `#pragma warning disable RS0030 /* x */` is a pragma the gate cannot read", "A.cs:13: new(")),
+    ("Neon D1b", "a /* */ comment after RS0030 in a pragma of two warnings, then Task.CompletedTask.Start()",
+     dict(inside="\n#pragma warning disable CS0168, RS0030/*x*/\n            System.Threading.Tasks.Task.CompletedTask.Start();"), {},
+     ("A.cs:12: `#pragma warning disable CS0168, RS0030/*x*/` is a pragma the gate cannot read",)),
+    ("Neon D1c", "a /* */ comment after RS0030 and no restore, then Task<Random>, Task<Timer> and a comparison with Task",
+     dict(inside="\n#pragma warning disable RS0030 /* x */\n            Task<System.Random> r = null; Task<System.Threading.Timer> t "
+                 "= null; int Task = 0; bool b = Task < 1 ? DateTime.Now > dt : false;"), {},
+     ("A.cs:12: `#pragma warning disable RS0030 /* x */` is a pragma", "A.cs:13: Random", "A.cs:13: Timer", "A.cs:13: DateTime.Now")),
+    ("Neon D2", "Task<Stopwatch>, Task<Random>, Task<Timer> and Task<TaskFactory> in Unity-only code",
+     dict(inside="\n#if UNITY_5_3_OR_NEWER\n            Task<System.Diagnostics.Stopwatch> w = null; Task<System.Random> r = null; "
+                 "Task<System.Threading.Timer> t = null; Task<System.Threading.Tasks.TaskFactory> f = null;\n#endif"), {},
+     ("A.cs:13: Stopwatch", "A.cs:13: Random", "A.cs:13: Timer", "A.cs:13: TaskFactory")),
+    ("Neon D3", "a target-typed new( after an @where, in Unity-only code",
+     dict(inside="\n#if UNITY_5_3_OR_NEWER\n            int @where = 0; System.Threading.Thread t = @where == 0 ? new(() => { }) : null;"
+                 "\n#endif"), {},
+     ("A.cs:13: new(",)),
+    ("Neon D4", "a pragma after a U+2028 in a comment",
+     dict(inside=" // note #pragma warning disable RS0030\n            var n = Random.Shared.Next();"), {},
+     ("A.cs:11: the gate cannot read this file (a line terminator U+2028",)),
+    ("Opus N1", "a kit helper hands a Task<Random> and a Task<Stopwatch> to Unity-only code",
+     dict(inside="\n#if UNITY_5_3_OR_NEWER\n            NOPE.TestKit.Made.Make(out System.Threading.Tasks.Task<Random> r); var n = "
+                 "r.Result.Next(); NOPE.TestKit.Made.Make(out System.Threading.Tasks.Task<System.Diagnostics.Stopwatch> w); "
+                 "w.Result.Start();\n#endif"),
+     {"Assets/Tests/TestKit/Made.cs": "using System.Threading.Tasks;\nnamespace NOPE.TestKit\n{\n    public static class Made\n    {\n"
+                                      "        public static void Make<T>(out Task<T> made) where T : new() { made = "
+                                      "Task.FromResult(new T()); }\n    }\n}\n"},
+     ("A.cs:13: Random", "A.cs:13: Stopwatch")),
+    ("Opus N2", "a target-typed new( whose type a kit method of another file declares, in Unity-only code",
+     dict(inside="\n#if UNITY_5_3_OR_NEWER\n            NOPE.TestKit.ThreadHolder.Hold(new(() => { }));\n#endif"),
+     {"Assets/Tests/TestKit/ThreadHolder.cs": "namespace NOPE.TestKit\n{\n    public static class ThreadHolder\n    {\n"
+                                              "        public static void Hold(System.Threading.Thread thread) { }\n    }\n}\n"},
+     ("A.cs:13: new(",)),
+)
+
+
+class ThreadHopsListTests(Repo):
+    """THREAD_HOPS (#179): one statement per line, and nothing else, may hop threads; RS0030 is off for that statement only."""
+
+    def check(self, files=None, lines=(LINE,), **parts):
+        parts = dict(dict(prefix="", type_attributes="", modifiers="sealed", method_attributes="", inside="", block=PAIR,
+                          members="", types=""), **parts)
+        self.add("Assets/Tests/Suite/A.cs", ALLOWED.format(**parts))
+        for rel, text in (files or {}).items():
+            self.add(rel, text, meta=rel.startswith("Assets/"))
+        self.add(c.THREAD_HOPS, "".join(line + "\n" for line in lines), meta=False)
+        return c.check_shape(self.root)
+
+    def test_a_line_allows_its_statement_between_its_pragma_pair(self):
+        self.assertEqual(self.check(), [])
+        self.tearDown()
+        self.setUp()
+        commented = PAIR.replace(STATEMENT, "            // the one statement\n" + STATEMENT.replace(";", "; // a thread"))
+        self.assertEqual(self.check(block=commented), [])
+
+    def test_a_unity_only_line_allows_its_statement_without_a_pragma(self):
+        self.assertEqual(self.check(block="#if UNITY_5_3_OR_NEWER\n" + STATEMENT.replace("(body)", "( body )") + "#endif\n",
+                                    lines=[UNITY_ONLY]), [])
+
+    def test_without_its_line_the_statement_and_its_pragma_fail(self):
+        problems = self.check(lines=())
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("A.cs:13: new Thread(: a thread of the test's own", problems[0])
+        self.assertIn("docs/testing/thread-hops.txt", problems[0])
+        self.assertIn("A.cs:12: `#pragma warning disable RS0030` turns off RS0030", problems[1])
+
+    def test_every_bypass_fails(self):
+        for case, what, parts, files, expected in BYPASSES:
+            with self.subTest(case=case, what=what):
+                self.tearDown()
+                self.setUp()
+                problems = self.check(files=files, **parts)
+                self.assertTrue(problems, "{} passed the gate: {}".format(case, what))
+                for text in expected:
+                    self.assertTrue(any(text in p for p in problems), "{}: {!r} is not among {}".format(case, text, problems))
+
+    def test_a_problem_of_a_line_names_the_line(self):
+        problems = self.check(lines=["// a comment", "", LINE.replace(".Allocates  ", ".Gone  ")])
+        self.assertTrue(problems[0].startswith("docs/testing/thread-hops.txt:3: Assets/Tests/Suite/A.cs: Gone is declared 0 "
+                                               "times"), problems)
+
+    def test_the_list_of_the_repository_allows_a_thread_hop_with_a_reason(self):
+        hops, problems = c.read_thread_hops(REPOSITORY_ROOT)
+        self.assertEqual(problems, [])
+        self.assertTrue(hops)
+        for hop in hops:
+            with self.subTest(line=hop.number):
+                self.assertTrue(hop.rel.startswith(c.SUITE_DIRS) and not hop.rel.startswith(c.SMOKE_DIR), hop.rel)
+                self.assertTrue(any(p.search(hop.statement) for p, _ in c.HOPS), hop.statement)
+                self.assertFalse(any(p.search(hop.statement) for p, _ in c.BANNED), hop.statement)
+                line = c.read(REPOSITORY_ROOT, c.THREAD_HOPS).splitlines()[hop.number - 1]
+                self.assertGreater(len(line.split("#179", 1)[1]), 40, line)
 
 
 class SkipTests(Repo):
@@ -497,6 +1096,54 @@ class ExclusionTests(Repo):
         self.assertIn("the gate cannot read this file", problems[0])
 
 
+class LinqTests(Repo):
+    RUNTIME = "Packages/Unity-NOPE/Runtime/Core/Result/Combine.cs"
+
+    def linq(self, code):
+        self.add(self.RUNTIME, code, meta=False)
+        return c.check_linq(self.root)[0]
+
+    def test_a_runtime_without_linq_passes_and_so_do_comments_and_strings(self):
+        self.assertEqual(self.linq('using System;\n// no System.Linq here (#100)\n/* using System.Linq; */\n'
+                                   'namespace N\n{\n    public static class M\n    {\n'
+                                   '        static string S = "System.Linq";\n        static string T = @"using System.Linq;";\n'
+                                   '        static int[] Values(int[] a) { var v = new int[a.Length]; for (var i = 0; i < a.Length; i++) { v[i] = a[i]; } return v; }\n'
+                                   '    }\n}\n'), [])
+
+    # The code #100 removed: CombineValues(params) ended with results.Select(r => r.Value).ToArray().
+    def test_every_way_of_naming_linq_fails(self):
+        for code in ("using System.Linq;\nnamespace N { }",
+                     "using static System.Linq.Enumerable;\nnamespace N { }",
+                     "using E = System.Linq.Enumerable;\nnamespace N { }",
+                     "using   System .\n  Linq ;\nnamespace N { }",
+                     "using @System.@Linq;\nnamespace N { }",
+                     "#if NOPE_UNITASK\nusing System.Linq;\n#endif\nnamespace N { }",
+                     "namespace N { static class M { static int[] F(int[] a) => System.Linq.Enumerable.ToArray(a); } }",
+                     "namespace N { static class M { static int[] F(int[] a) => global::System.Linq.Enumerable.ToArray(a); } }",
+                     "namespace System.X { static class M { static int[] F(int[] a) => Linq.Enumerable.ToArray(a); } }",
+                     "namespace N { static class M { static string F(int[] a) => $\"{System.Linq.Enumerable.Count(a)}\"; } }"):
+            with self.subTest(code=code):
+                problems = self.linq(code)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("Combine.cs:", problems[0])
+                self.assertIn("System.Linq in the runtime (#100)", problems[0])
+        problems = self.linq("using System.Linq;\nnamespace N\n{\n    using System.Linq;\n}\n")
+        self.assertEqual([p.split(" ", 1)[0] for p in problems],
+                         ["Packages/Unity-NOPE/Runtime/Core/Result/Combine.cs:1:", "Packages/Unity-NOPE/Runtime/Core/Result/Combine.cs:4:"])
+
+    def test_only_the_runtime_is_checked(self):
+        self.add("Packages/Unity-NOPE/Runtime/Core/Unit.cs", "namespace N { }", meta=False)
+        self.add("Assets/Tests/Suite/Combine/T.cs", "using System.Linq;", meta=False)
+        self.add("Packages/Unity-NOPE/Editor/E.cs", "using System.Linq;", meta=False)
+        self.assertEqual(c.check_linq(self.root)[0], [])
+
+    def test_an_unreadable_runtime_file_or_no_runtime_fails(self):
+        self.assertIn("the gate checked nothing", c.check_linq(self.root)[0][0])
+        problems = self.linq("namespace N { static class M { static int F() => System.Li\\u006eq.Enumerable.Count(new int[0]); } }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate cannot read this file", problems[0])
+
+
 class MetaTests(Repo):
     def meta(self):
         return c.check_meta(self.root)[0]
@@ -550,11 +1197,15 @@ class CommandLineTests(Repo):
             self.assertEqual(c.main(["shape", "--root", self.root]), 0)
             self.assertEqual(c.main(["meta", "--root", self.root]), 0)
             self.assertEqual(c.main(["skips", "--root", self.root, "--offline"]), 0)
+            self.add("Packages/Unity-NOPE/Runtime/Core/Unit.cs", "namespace N { }", meta=False)
+            self.assertEqual(c.main(["linq", "--root", self.root]), 0)
             self.add("Assets/Tests/Suite/B.cs", SOURCE.format(body="[Test, Ignore(\"later\")]\npublic async Task Y() { }"),
                      meta=False)
+            self.add("Packages/Unity-NOPE/Runtime/Core/Unit.cs", "using System.Linq;\nnamespace N { }", meta=False)
             self.assertEqual(c.main(["shape", "--root", self.root]), 1)
             self.assertEqual(c.main(["meta", "--root", self.root]), 1)
             self.assertEqual(c.main(["skips", "--root", self.root, "--offline"]), 1)
+            self.assertEqual(c.main(["linq", "--root", self.root]), 1)
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
             c.main(["nonsense"])
         self.assertEqual(e.exception.code, 2)

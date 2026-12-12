@@ -23,11 +23,39 @@ A loosening is:
     (a lower count, a range that reaches lower, a larger denominator), a denominator that fell to 0, the file
     deleted;
   - docs/testing/not-yet-referenced.*.txt (gate 5), dotnet/tests/flavor-parity-exceptions.txt (gate 6),
-    docs/testing/measurement-exclusions.txt (gates 2 to 4): a line added, or the file new with lines;
+    docs/testing/measurement-exclusions.txt (gates 2 to 4), docs/testing/thread-hops.txt (gate 7, the statements that
+    may hop threads): a line added, or the file new with lines;
   - dotnet/tests/unity-smoke-tests.json (gate 11): a name or a flavor removed, the file deleted;
   - dotnet/tests/test-floors.json (gate 1): a floor lowered or removed (project, framework, Unity job,
     platform), maxAboveFloor raised or removed, the file deleted;
   - dotnet/build/BannedSymbols.txt (gate 7): a banned symbol removed;
+  - dotnet/benchmarks/Regression/baseline.json (the regression benchmark gates, #97): `release` moved to a lower
+    version, or its `commit` changed while `release` stays; a scenario removed from `catalogue`, its zero-allocation
+    mark cleared (per framework, #182: a framework that leaves the mark's list clears it there), its kind or its ops
+    changed, the order of the scenarios changed (a new one may come anywhere); a `since` raised, added to a scenario
+    the base had, or removed while `release` is older than it (#182); an allocation ceiling raised, or removed while
+    `release` stays; an allocation increase added, raised, widened to both frameworks or re-pointed (its `against`
+    changed); a declared worst case or cross-runtime trade added or re-pointed, its bound or effective player bound
+    raised, a target removed, a player's ratio raised or the player removed; when `release` changes, every increase
+    and declaration it keeps (they were approved against the last release); the file deleted (a new file is compared with an empty one). The file is read
+    strictly: a repeated key, NaN or Infinity, a `release` that is not vX.Y.Z, a `commit` that is not 40 lowercase hex
+    digits, an `ops` that is not a whole number above 0, a `zero_allocation` that is not true, false or a list of
+    some frameworks, or a `since` that is not vX.Y.Z cannot be read. What depends on the release (an `against`, a
+    `since` not newer than `release`) is regression.py's to refuse: a release move can leave develop's file so;
+  - dotnet/benchmarks/Regression/results/players/noise-floor.json (the players' time gates, #97 phase 2): a player
+    configuration's entry removed, its recorded time gate moved down (blocking to advisory or informational, advisory
+    to informational), its floor widened (a lower low or a higher high of `mixed_range`, a higher
+    `mixed_p90_deviation`); the file deleted (a new file is compared with an empty one). Read strictly, as above; an
+    entry without those three fields, or with a range that is not two finite numbers, the lower first, cannot be read;
+  - docs/testing/code-size-budget.json (the code-size gate, #83; dotnet/benchmarks/HeadToHead/README.md, "The code-size
+    gate"): a reference raised or removed (what nope or both adds over base, per level and measure), threshold_percent
+    or stale_percent raised or removed, the file deleted (a new file is compared with none). A higher reference is the
+    explicit decision a growth of NOPE's code needs. Also a narrower measurement (#222 review), which shrinks the
+    deltas so that lower references follow: a configuration, a define or a row of one, a Unity package or a level
+    removed from what the base's budget measured. A changed version (Unity, a package, the toolchain) alone is not
+    one: a re-measured budget's references are judged as numbers. Read strictly, as above; an empty object, a
+    percentage that is not a whole number 0 or more, a reference that is not a whole number above 0, or a `measured`
+    whose defines, rows or packages are not of the budget's shape, cannot be read;
   - the switches of the banned-API analyzer (gate 7), in any tracked .editorconfig or *.globalconfig (the root one
     and any other, which check_suite_sources.py shape fails anyway): any change to the lines that name RS0030 or
     dotnet_analyzer_diagnostic, or set root, is_global or generated_code, or to the sections that hold them; in any
@@ -52,6 +80,7 @@ input cannot be read. Standard library only.
 """
 import argparse
 import json
+import math
 import os
 import re
 import subprocess
@@ -63,10 +92,24 @@ from check_baseline import METRICS, high, lowest_ratio, read_entries, text  # no
 LABEL = "ratchet-loosening"
 BASELINE = "docs/testing/baseline.json"
 LISTS = ("docs/testing/not-yet-referenced.unitask.txt", "docs/testing/not-yet-referenced.awaitable.txt",
-         "dotnet/tests/flavor-parity-exceptions.txt", "docs/testing/measurement-exclusions.txt")
+         "dotnet/tests/flavor-parity-exceptions.txt", "docs/testing/measurement-exclusions.txt",
+         "docs/testing/thread-hops.txt")
 SMOKE = "dotnet/tests/unity-smoke-tests.json"
 FLOORS = "dotnet/tests/test-floors.json"
 BANNED = "dotnet/build/BannedSymbols.txt"
+REGRESSION = "dotnet/benchmarks/Regression/baseline.json"
+REGRESSION_NAME = "Regression/baseline.json"
+PLAYER_FLOOR = "dotnet/benchmarks/Regression/results/players/noise-floor.json"
+PLAYER_FLOOR_NAME = "players/noise-floor.json"
+CODE_SIZE = "docs/testing/code-size-budget.json"
+CODE_SIZE_NAME = "code-size-budget.json"
+CODE_SIZE_PERCENTS = ("threshold_percent", "stale_percent")
+# A player configuration's time gate (players.py time_gate), from the strictest down.
+PLAYER_GATES = {"blocking": 2, "advisory": 1, "informational": 0}
+FRAMEWORKS = ("net8.0", "net9.0")
+# regression.py PLAYER_CEILING: what a declared worst case without player_bound may lose on a player.
+PLAYER_BOUND = 0.10
+COMMIT = re.compile(r"[0-9a-f]{40}")
 EDITORCONFIG = ".editorconfig"
 ISSUE_SUFFIX = re.compile(r"\s+#\d+\b.*$")
 BASE_BRANCH = "develop"
@@ -123,8 +166,25 @@ def in_tree(root, path):
         raise CannotRead("{}: {}".format(path, e))
 
 
-def parse_json(text_, where):
+def _no_constant(name):
+    raise ValueError("{} is not a number (JSON has no NaN or Infinity)".format(name))
+
+
+def _no_repeated_key(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("the key {!r} appears twice in one object".format(key))
+        out[key] = value
+    return out
+
+
+def parse_json(text_, where, strict=False):
+    """strict: NaN, Infinity and a key that appears twice are errors, as regression.py's load() reads the benchmark
+    baseline. A plain parse keeps the last copy of a repeated key, which could hide a looser first copy."""
     try:
+        if strict:
+            return json.loads(text_, parse_constant=_no_constant, object_pairs_hook=_no_repeated_key)
         return json.loads(text_)
     except ValueError as e:
         raise CannotRead("{} is not valid JSON: {}".format(where, e))
@@ -289,6 +349,397 @@ def floors_loosened(before, after):
     return flags
 
 
+def release_key(tag, where):
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag) if isinstance(tag, str) else None
+    if not m:
+        raise CannotRead("{}: 'release' is not a release tag such as v1.6.0: {!r}".format(where, tag))
+    return tuple(int(x) for x in m.groups())
+
+
+def finite(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def pin(cfg, where):
+    """(release key, commit) of a benchmark baseline: the release tag and the 40 lowercase hex digits of its commit."""
+    key = release_key(cfg.get("release"), where)
+    commit = cfg.get("commit")
+    if not (isinstance(commit, str) and COMMIT.fullmatch(commit)):
+        raise CannotRead("{}: 'commit' is not the 40 lowercase hex digits of the release's commit: {!r}".format(
+            where, commit))
+    return key, commit
+
+
+def catalogue(cfg, where):
+    """The scenarios of a benchmark baseline, in their order; every `ops` is a whole number above 0, every mark and
+    `since` is one regression.py reads (zero_frameworks, since_key)."""
+    cat = cfg.get("catalogue", {})
+    if not isinstance(cat, dict) or not all(isinstance(e, dict) for e in cat.values()):
+        raise CannotRead("{}: 'catalogue' is not an object of scenarios".format(where))
+    for sid, e in cat.items():
+        ops = e.get("ops")
+        if not (isinstance(ops, int) and not isinstance(ops, bool) and ops > 0):
+            raise CannotRead("{}: the ops of {} are not a whole number above 0: {!r}".format(where, sid, ops))
+        zero_frameworks(e, sid, where)
+        since_key(e, sid, where)
+    return cat
+
+
+def zero_frameworks(entry, sid, where):
+    """The frameworks on which a scenario's zero-allocation mark holds (#182): true is every framework, false none, a
+    list the frameworks it names. regression.py's is_mark: a list names some but not all of FRAMEWORKS, each once, in
+    that order (all of them is written true). Anything else, a missing mark included, cannot be read."""
+    mark = entry.get("zero_allocation")
+    if mark is True:
+        return set(FRAMEWORKS)
+    if mark is False:
+        return set()
+    if (isinstance(mark, list) and 0 < len(mark) < len(FRAMEWORKS) and all(isinstance(f, str) for f in mark)
+            and mark == [f for f in FRAMEWORKS if f in mark]):
+        return set(mark)
+    raise CannotRead("{}: the zero_allocation of {} is not true, false or a list of some of {} (each once, in that "
+                     "order): {!r}".format(where, sid, ", ".join(FRAMEWORKS), mark))
+
+
+def since_key(entry, sid, where):
+    """The release whose API a scenario needs (`since`, #182), or None. Whether it is newer than `release` is not read
+    here: a release move makes an open PR's `since` stale, and regression.py check-baseline refuses that when the job
+    measures; refusing it here would fail the ratchet of every PR (the base is develop) until someone fixes it."""
+    if "since" not in entry:
+        return None
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", entry["since"]) if isinstance(entry["since"], str) else None
+    if not m:
+        raise CannotRead("{}: the since of {} is not a release tag such as v1.7.0: {!r}".format(where, sid, entry["since"]))
+    return tuple(int(x) for x in m.groups())
+
+
+def allowances(cfg, key, where):
+    """{(scenario, framework): bytes per op} of allocation_ceilings or allocation_increases. An entry without
+    `framework` holds for both. Entries that overlap (regression.py refuses them) count with the larger number."""
+    entries = cfg.get(key, [])
+    if not isinstance(entries, list):
+        raise CannotRead("{}: '{}' is not a list".format(where, key))
+    out = {}
+    for e in entries:
+        if not (isinstance(e, dict) and isinstance(e.get("scenario"), str) and finite(e.get("bytes_per_op"))
+                and e.get("framework", FRAMEWORKS[0]) in FRAMEWORKS):
+            raise CannotRead("{}: an entry of '{}' has no scenario, finite bytes_per_op or known framework: {!r}".format(
+                where, key, e)[:300])
+        for fw in ([e["framework"]] if "framework" in e else FRAMEWORKS):
+            k = (e["scenario"], fw)
+            out[k] = max(out.get(k, e["bytes_per_op"]), e["bytes_per_op"])
+    return out
+
+
+def increase_against(cfg):
+    """{(scenario, framework): the `against` of each allocation increase that covers it}, after allowances() has read
+    the entries. Compared as JSON text: any change to an entry's `against` counts."""
+    out = {}
+    for e in cfg.get("allocation_increases", []):
+        for fw in ([e["framework"]] if "framework" in e else FRAMEWORKS):
+            out.setdefault((e["scenario"], fw), set()).add(json.dumps(e.get("against")))
+    return out
+
+
+def declarations(cfg, where):
+    """{(kind, scenario): entry} of `declared`, and the keys that appear more than once."""
+    entries = cfg.get("declared", [])
+    if not isinstance(entries, list):
+        raise CannotRead("{}: 'declared' is not a list".format(where))
+    out, repeated = {}, set()
+    for e in entries:
+        if not (isinstance(e, dict) and isinstance(e.get("kind"), str) and isinstance(e.get("scenario"), str)
+                and isinstance(e.get("players", {}), dict) and isinstance(e.get("targets", []), list)):
+            raise CannotRead("{}: an entry of 'declared' has no kind, scenario, players or targets: {!r}".format(
+                where, e)[:300])
+        key = (e["kind"], e["scenario"])
+        if key in out:
+            repeated.add(key)
+        out[key] = e
+    return out, repeated
+
+
+def player_ratio(entry, name, where):
+    p = entry.get("players", {}).get(name)
+    if not (isinstance(p, dict) and finite(p.get("ratio"))):
+        raise CannotRead("{}: players.{} of {} {} has no finite ratio".format(where, name, entry["kind"], entry["scenario"]))
+    return p["ratio"]
+
+
+def bound(entry, key, default, where):
+    value = entry.get(key, default)
+    if not finite(value):
+        raise CannotRead("{}: '{}' of the worst case {} is not a finite number: {!r}".format(where, key, entry["scenario"],
+                                                                                           value))
+    return value
+
+
+def regression_loosened(before, after):
+    """What a change to the regression suite's baseline.json loosens (#97; its README, "baseline.json"). `before` is
+    {} when the base has no such file, so a new file that arrives with records is judged like any other change."""
+    old_where, new_where = "the base's " + REGRESSION, REGRESSION
+    for where, cfg in ((old_where, before), (new_where, after)):
+        if not isinstance(cfg, dict):
+            raise CannotRead("{} is not a JSON object".format(where))
+    old_cat, new_cat = catalogue(before, old_where), catalogue(after, new_where)
+    name = REGRESSION_NAME
+    flags = []
+
+    # The pin: a valid release and commit on both sides (a new file too). Under the same release, another commit is
+    # another baseline; across a release move, every increase and declaration is judged as new (they were approved
+    # against the last release), while a ceiling may go (the release now holds the gain, or the move drops it).
+    now_release, now_commit = pin(after, new_where)
+    moved_up = moved = False
+    if before:
+        then_release, then_commit = pin(before, old_where)
+        if now_release < then_release:
+            flags.append("{}: release was moved down from {} to {}".format(name, before["release"], after["release"]))
+        moved_up, moved = now_release > then_release, now_release != then_release
+        if not moved and now_commit != then_commit:
+            flags.append("{}: the pin of {} changed from {} to {}: the baseline is another commit".format(
+                name, after["release"], then_commit, now_commit))
+    again = " (the release moved to {}: an entry kept across the move is approved again)".format(
+        after["release"]) if moved else ""
+
+    for sid, e in old_cat.items():
+        now = new_cat.get(sid)
+        if now is None:
+            flags.append("{}: the scenario {} was removed from the catalogue".format(name, sid))
+            continue
+        # Per framework (#182): a framework that leaves the mark's list clears the mark there; one that joins it, or
+        # a list that becomes true, tightens.
+        was, kept = zero_frameworks(e, sid, old_where), zero_frameworks(now, sid, new_where)
+        if was and not kept and was == set(FRAMEWORKS):
+            flags.append("{}: the zero-allocation mark of {} was cleared".format(name, sid))
+        elif was - kept:
+            flags.append("{}: the zero-allocation mark of {} was cleared on {}".format(
+                name, sid, ", ".join(f for f in FRAMEWORKS if f in was - kept)))
+        # `since` (#182) exempts the baseline role, which runs a release without the scenario's API. Kept longer (raised)
+        # or put on a scenario the baseline ran, it exempts more; removed, the scenario counts for both roles again,
+        # which is the job of the release move that reaches `since` (step 5) and a loosening before it.
+        then_since, now_since = since_key(e, sid, old_where), since_key(now, sid, new_where)
+        if then_since is None and now_since is not None:
+            flags.append("{}: since {} was added to {}, which the baseline role ran: it no longer does".format(
+                name, now["since"], sid))
+        elif then_since is not None and now_since is None and now_release < then_since:
+            flags.append("{}: the since of {} ({}) was removed while the release is {}, which lacks its API".format(
+                name, sid, e["since"], after["release"]))
+        elif then_since is not None and now_since is not None and now_since > then_since:
+            flags.append("{}: the since of {} was raised from {} to {}: the baseline role skips it longer".format(
+                name, sid, e["since"], now["since"]))
+        if now.get("kind") != e.get("kind"):
+            flags.append("{}: the kind of {} changed from {} to {}".format(name, sid, e.get("kind"), now.get("kind")))
+        if now["ops"] != e["ops"]:
+            flags.append("{}: the ops of {} changed from {} to {} (AllocAssert's window and every B/op figure depend "
+                         "on them)".format(name, sid, e["ops"], now["ops"]))
+    then_order = [sid for sid in old_cat if sid in new_cat]
+    now_order = [sid for sid in new_cat if sid in old_cat]
+    if now_order != then_order:
+        k = next(i for i, (a, b) in enumerate(zip(then_order, now_order)) if a != b)
+        flags.append("{}: the order of the catalogue changed: {} now comes where {} was (mixed mode runs the scenarios "
+                     "in catalogue order, B-4)".format(name, now_order[k], then_order[k]))
+
+    old_ceil, new_ceil = allowances(before, "allocation_ceilings", old_where), allowances(after, "allocation_ceilings",
+                                                                                          new_where)
+    for (sid, fw), value in sorted(old_ceil.items()):
+        if (sid, fw) not in new_ceil:
+            if not moved_up:
+                flags.append("{}: the allocation ceiling of {} ({}, {:g} B/op) was removed".format(name, sid, fw, value))
+        elif new_ceil[(sid, fw)] > value:
+            flags.append("{}: the allocation ceiling of {} ({}) was raised from {:g} to {:g} B/op".format(
+                name, sid, fw, value, new_ceil[(sid, fw)]))
+
+    old_inc, new_inc = allowances(before, "allocation_increases", old_where), allowances(after, "allocation_increases",
+                                                                                         new_where)
+    if moved:
+        old_inc = {}
+    # An entry re-pointed to another release without a move (#183 review, N4: the fix-up of a stale entry that a pull
+    # request merged after the move) is approved again, as the move itself would have it.
+    old_at, new_at = increase_against(before), increase_against(after)
+    for (sid, fw), value in sorted(new_inc.items()):
+        if (sid, fw) not in old_inc:
+            flags.append("{}: an allocation increase of {} ({}, {:g} B/op) was added{}".format(name, sid, fw, value,
+                                                                                               again))
+        elif value > old_inc[(sid, fw)]:
+            flags.append("{}: the allocation increase of {} ({}) was raised from {:g} to {:g} B/op".format(
+                name, sid, fw, old_inc[(sid, fw)], value))
+        elif new_at[(sid, fw)] != old_at[(sid, fw)]:
+            flags.append("{}: the allocation increase of {} ({}) was re-pointed from {} to {}: an entry approved "
+                         "against one release is approved again for another".format(
+                             name, sid, fw, ", ".join(sorted(old_at[(sid, fw)])), ", ".join(sorted(new_at[(sid, fw)]))))
+
+    old_dec, _ = declarations(before, old_where)
+    new_dec, repeated = declarations(after, new_where)
+    if moved:
+        old_dec = {}
+    for kind, sid in sorted(repeated):
+        flags.append("{}: there are two {} declarations for {}".format(name, kind, sid))
+    for (kind, sid), e in sorted(new_dec.items()):
+        then = old_dec.get((kind, sid))
+        if then is None:
+            flags.append("{}: a {} declaration for {} was added{}".format(name, kind, sid, again))
+            continue
+        if e.get("against") != then.get("against"):
+            flags.append("{}: the {} declaration for {} was re-pointed from {} to {}: an entry approved against one "
+                         "release is approved again for another".format(name, kind, sid, json.dumps(then.get("against")),
+                                                                        json.dumps(e.get("against"))))
+        if kind == "worst-case":
+            for key, default in (("bound", None), ("player_bound", PLAYER_BOUND)):
+                was, now = bound(then, key, default, old_where), bound(e, key, default, new_where)
+                if now > was:
+                    flags.append("{}: the {} of the worst case {} was raised from {:g} to {:g}".format(
+                        name, key, sid, was, now))
+            for target in sorted(set(then.get("targets", [])) - set(e.get("targets", []))):
+                flags.append("{}: the target {} of the worst case {} was removed".format(name, target, sid))
+        for player in sorted(then.get("players", {})):
+            if player not in e.get("players", {}):
+                flags.append("{}: players.{} of the {} {} was removed".format(name, player, kind, sid))
+            elif player_ratio(e, player, new_where) > player_ratio(then, player, old_where):
+                flags.append("{}: players.{}.ratio of the {} {} was raised from {:g} to {:g}".format(
+                    name, player, kind, sid, player_ratio(then, player, old_where), player_ratio(e, player, new_where)))
+    return flags
+
+
+def player_floor(floor, config, where):
+    """(low, high, p90, gate) of a configuration's entry in the players' noise floor; CannotRead for another shape."""
+    e = floor[config]
+    if not isinstance(e, dict):
+        raise CannotRead("{}: the entry of {} is not an object".format(where, config))
+    rng, p90, gate = e.get("mixed_range"), e.get("mixed_p90_deviation"), e.get("time_gate")
+    if not (isinstance(rng, list) and len(rng) == 2 and all(finite(v) for v in rng) and rng[0] <= rng[1]):
+        raise CannotRead("{}: the mixed_range of {} is not two finite numbers, the lower first: {!r}".format(
+            where, config, rng))
+    if not (finite(p90) and p90 >= 0):
+        raise CannotRead("{}: the mixed_p90_deviation of {} is not a finite number, 0 or more: {!r}".format(
+            where, config, p90))
+    if not (isinstance(gate, list) and len(gate) == 2 and gate[0] in PLAYER_GATES):
+        raise CannotRead("{}: the time_gate of {} is not [{}, why]: {!r}".format(where, config, " | ".join(PLAYER_GATES),
+                                                                                  gate))
+    return rng[0], rng[1], p90, gate[0]
+
+
+def player_floor_loosened(before, after):
+    """What a change to the players' noise floor loosens (#97 phase 2; the regression README, "The players' noise
+    floor"): the floor decides whether a configuration's time gate blocks, so a gate moved down, a floor widened or an
+    entry removed is a loosening. `before` is {} when the base has no such file."""
+    old_where, new_where = "the base's " + PLAYER_FLOOR, PLAYER_FLOOR
+    for where, floor in ((old_where, before), (new_where, after)):
+        if not isinstance(floor, dict):
+            raise CannotRead("{} is not a JSON object".format(where))
+    for config in after:
+        player_floor(after, config, new_where)
+    flags = []
+    for config in sorted(before):
+        low, high, p90, gate = player_floor(before, config, old_where)
+        if config not in after:
+            flags.append("{}: the floor of {} was removed (its time gate was {})".format(PLAYER_FLOOR_NAME, config, gate))
+            continue
+        new_low, new_high, new_p90, new_gate = player_floor(after, config, new_where)
+        if PLAYER_GATES[new_gate] < PLAYER_GATES[gate]:
+            flags.append("{}: the time gate of {} went from {} to {}".format(PLAYER_FLOOR_NAME, config, gate, new_gate))
+        if new_low < low or new_high > high:
+            flags.append("{}: the floor of {} widened: {:g} to {:g}, was {:g} to {:g}".format(
+                PLAYER_FLOOR_NAME, config, new_low, new_high, low, high))
+        if new_p90 > p90:
+            flags.append("{}: the 90% deviation of {} rose to {:g} from {:g}".format(PLAYER_FLOOR_NAME, config, new_p90, p90))
+    return flags
+
+
+def code_size_numbers(budget, where):
+    """{what: number} of the code-size budget that the gate compares with (#83): its two percentages and every
+    reference ("nope over base at minimal (sections)"); {} for None, the missing file a new budget is compared with.
+    An empty object is not a budget (#222 review)."""
+    if budget is None:
+        return {}
+    if not isinstance(budget, dict):
+        raise CannotRead("{} is not a JSON object".format(where))
+    out = {}
+    for key in CODE_SIZE_PERCENTS:
+        v = budget.get(key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):
+            raise CannotRead("{}: {} is not a whole number, 0 or more: {!r}".format(where, key, v))
+        out[key] = v
+    deltas = budget.get("deltas")
+    if not isinstance(deltas, dict):
+        raise CannotRead("{}: `deltas` is not an object".format(where))
+    for name, levels in deltas.items():
+        for level, measures in (levels.items() if isinstance(levels, dict) else [(None, None)]):
+            if not isinstance(measures, dict):
+                raise CannotRead("{}: the references of {} are not {{level: {{measure: bytes}}}}".format(where, name))
+            for measure, n in measures.items():
+                if not (isinstance(n, int) and not isinstance(n, bool) and n > 0):
+                    raise CannotRead("{}: the reference of {} at {} ({}) is not a whole number above 0: {!r}".format(
+                        where, name, level, measure, n))
+                out["{} at {} ({})".format(name, level, measure)] = n
+    return out
+
+
+# The build settings of `measured` that the size depends on (#222 review round 2): (key, name in the scope).
+CODE_SIZE_SETTINGS = (("target", "the target"), ("format", "the binary format"),
+                      ("il2cpp_compiler_configuration", "the IL2CPP compiler configuration"),
+                      ("il2cpp_code_generation", "the IL2CPP code generation"))
+
+
+def code_size_scope(budget, where):
+    """What the code-size budget's references measure (#222 review), as a set of names: each configuration of
+    `measured`, each define and row of each, each Unity package the projects resolved, each level of `deltas`, and
+    the target, binary format and IL2CPP settings with their values ("the target StandaloneLinux64"). A name the base
+    has and the change drops narrows or changes the measurement: fewer rows or defines make the deltas shrink, and the
+    stale rule then asks for lower references, which need no label; another target or IL2CPP setting measures other
+    code. Versions are not part of it: a new Unity, UniTask or toolchain re-measures, and the references it records are
+    judged as numbers. A setting the budget does not record adds no name. Empty for None, the missing file."""
+    if budget is None:
+        return set()
+    m = budget.get("measured")
+    if not isinstance(m, dict):
+        raise CannotRead("{}: `measured` is not an object".format(where))
+    out = set()
+
+    def names(field, value):
+        if not (isinstance(value, list) and all(isinstance(x, str) for x in value)):
+            raise CannotRead("{}: `measured.{}` is not {{configuration: [names]}}".format(where, field))
+        return value
+
+    for field, what in (("defines", "define"), ("rows", "row")):
+        value = m.get(field, {}) if field == "rows" else m.get(field)
+        if not isinstance(value, dict):
+            raise CannotRead("{}: `measured.{}` is not an object".format(where, field))
+        for config, items in value.items():
+            out.add("the configuration {}".format(config))
+            out.update("the {} {} of {}".format(what, x, config) for x in names(field, items))
+    packages = m.get("unity_packages")
+    if not isinstance(packages, dict):
+        raise CannotRead("{}: `measured.unity_packages` is not an object".format(where))
+    out.update("the Unity package {}".format(k) for k in packages)
+    for key, what in CODE_SIZE_SETTINGS:
+        if key in m:
+            if not (isinstance(m[key], str) and m[key]):
+                raise CannotRead("{}: `measured.{}` is not a name: {!r}".format(where, key, m[key]))
+            out.add("{} {}".format(what, m[key]))
+    deltas = budget.get("deltas")
+    if isinstance(deltas, dict):
+        out.update("the level {}".format(level) for levels in deltas.values() if isinstance(levels, dict)
+                   for level in levels)
+    return out
+
+
+def code_size_loosened(before, after):
+    """What a change to the code-size budget loosens (#83): a number that rose, or one removed; and what narrows or
+    changes its measurement (code_size_scope, #222 review). `before` is None when the base has no such file."""
+    old = code_size_numbers(before, "the base's " + CODE_SIZE)
+    new = code_size_numbers(after, CODE_SIZE)
+    flags = []
+    for key, value in old.items():
+        if key not in new:
+            flags.append("{}: {} was removed (it was {:,})".format(CODE_SIZE_NAME, key, value))
+        elif new[key] > value:
+            flags.append("{}: {} rose to {:,} from {:,}".format(CODE_SIZE_NAME, key, new[key], value))
+    kept = code_size_scope(after, CODE_SIZE)
+    for name in sorted(code_size_scope(before, "the base's " + CODE_SIZE) - kept):
+        flags.append("{}: the measurement changed: it no longer covers {}".format(CODE_SIZE_NAME, name))
+    return flags
+
+
 def loosened(root, sha):
     """What the working tree loosens compared with the commit sha, one line each."""
     flags = []
@@ -339,6 +790,36 @@ def loosened(root, sha):
     if old is not None:
         for key in sorted(banned_keys(old) - banned_keys(new or "")):
             flags.append("BannedSymbols.txt: {} is no longer banned".format(key))
+
+    old, new = pair(REGRESSION)
+    if old is not None and new is None:
+        flags.append("{} was deleted".format(REGRESSION))
+    elif new is not None:
+        try:
+            flags += regression_loosened(parse_json(old, "the base's " + REGRESSION, strict=True) if old is not None
+                                         else {}, parse_json(new, REGRESSION, strict=True))
+        except (AttributeError, TypeError, ValueError) as e:
+            raise CannotRead("{} does not have the shape of the benchmark baseline: {!r}".format(REGRESSION, e))
+
+    old, new = pair(PLAYER_FLOOR)
+    if old is not None and new is None:
+        flags.append("{} was deleted".format(PLAYER_FLOOR))
+    elif new is not None:
+        try:
+            flags += player_floor_loosened(parse_json(old, "the base's " + PLAYER_FLOOR, strict=True) if old is not None
+                                           else {}, parse_json(new, PLAYER_FLOOR, strict=True))
+        except (AttributeError, TypeError, ValueError) as e:
+            raise CannotRead("{} does not have the shape of the players' noise floor: {!r}".format(PLAYER_FLOOR, e))
+
+    old, new = pair(CODE_SIZE)
+    if old is not None and new is None:
+        flags.append("{} was deleted".format(CODE_SIZE))
+    elif new is not None:
+        try:
+            flags += code_size_loosened(parse_json(old, "the base's " + CODE_SIZE, strict=True) if old is not None
+                                        else None, parse_json(new, CODE_SIZE, strict=True))
+        except (AttributeError, TypeError, ValueError) as e:
+            raise CannotRead("{} does not have the shape of the code-size budget: {!r}".format(CODE_SIZE, e))
 
     for path in sorted(p for p in tracked(root, sha) | tracked(root) if is_config(p) or is_msbuild(p)):
         flags += analyzer_loosened(path, *pair(path))

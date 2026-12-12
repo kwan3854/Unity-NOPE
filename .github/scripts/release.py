@@ -6,10 +6,10 @@ v<version> on main; OpenUPM builds and publishes every new semver tag permanentl
 
 Subcommands (all read-only unless --write is given):
   package-check   Package-content gate: .meta files, no orphans, no build artifacts,
-                  package.json validity, `npm pack --dry-run` file list.
+                  package.json validity, no dependencies (#83), `npm pack --dry-run` file list.
   pr-check        CHANGELOG / version rules for a PR (feature PR into develop, or release PR into main).
-  prepare         Validate a new version, then (with --write) bump package.json and move
-                  [Unreleased] to [<version>] - <date> in the CHANGELOG.
+  prepare         Validate a new version and check that the player benchmarks allow a release, then (with
+                  --write) bump package.json and move [Unreleased] to [<version>] - <date> in the CHANGELOG.
   notes           Print the CHANGELOG section of a version (GitHub Release notes).
   publish-plan    Decide what a push to main must do (tag + release, or nothing).
   version         Print the package.json version.
@@ -30,6 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_analyzer_binary  # noqa: E402
+import cs_source  # noqa: E402
 
 PACKAGE_NAME = "com.kwanjoong.nope"
 PACKAGE_DIR = "Packages/Unity-NOPE"
@@ -37,6 +38,10 @@ RUNTIME_DIR = PACKAGE_DIR + "/Runtime/"
 PACKAGE_JSON = PACKAGE_DIR + "/package.json"
 CHANGELOG = PACKAGE_DIR + "/CHANGELOG.md"
 REPO_URL = "https://github.com/kwan3854/Unity-NOPE"
+# The player benchmarks (#97): `players.py release-check --against REF` says whether they allow a release whose head is
+# REF (CONTRIBUTING.md, release step 0). The Release rules check of a release PR into main runs it, and so does prepare.
+PLAYERS_TOOL = "dotnet/benchmarks/Regression/tools/players.py"
+RELEASE_BRANCH_RE = re.compile(r"^release/v")
 
 # SemVer 2.0.0 (https://semver.org), no build metadata (OpenUPM / UPM do not use it).
 # [0-9], not \d: \d also matches other Unicode digits, so v1.1\u0662.0 would read as 1.12.0.
@@ -54,6 +59,12 @@ FORBIDDEN_PATTERNS = [
     (r"\.(csproj|sln|slnx|user|suo|pdb|mdb|nupkg|tgz|log)$", "build/IDE artifact"),
     (r"(^|/)\.DS_Store$", "OS junk"),
     (r"(^|/)(packages\.lock\.json|global\.json|Directory\.(Build|Packages)\.props)$", ".NET build file"),
+    # #83: NOPE runs in stripped Mono and IL2CPP players without one, and must keep doing so.
+    (r"(^|/)link\.xml$", "linker file: NOPE needs none in a stripped player (#83)"),
+    # #83: a response file next to a game's sources adds defines, references and compiler options to their assembly,
+    # out of sight of the asmdef checks below. A package has no use for one.
+    (r"(^|/)(csc|mcs)\.rsp$", "compiler response file: it would give the package's assemblies options, defines or "
+                              "references that no asmdef shows (#83)"),
 ]
 # Case-insensitive: Windows and macOS file systems are, so Runtime/Bin/ is as much an artifact as bin/.
 FORBIDDEN_PATTERNS = [(re.compile(pattern, re.I), why) for pattern, why in FORBIDDEN_PATTERNS]
@@ -571,10 +582,130 @@ def check_forbidden(files):
     return errors
 
 
+def symbolic_links(files):
+    """The package's symbolic links, as git records them or as they are checked out. There must be none (#83): what
+    one points at is outside what the checks read, and a packed tarball or a git URL install carries the link, not
+    the file. The checks that read files skip them."""
+    linked = [line.split("\t", 1)[1] for line in git("ls-files", "-s", "-z", "--", PACKAGE_DIR).split("\0")
+              if line.startswith("120000 ")]
+    return linked + [f for f in files if f not in linked and os.path.islink(f)]
+
+
 def check_binaries(files):
     """The package may hold one binary, the analyzer that CI rebuilds and compares (check_analyzer_binary.py)."""
     rels = [f[len(PACKAGE_DIR) + 1:] for f in files]
     return check_analyzer_binary.stray_problems(PACKAGE_DIR, rels)
+
+
+# Zero dependencies (#83; positioning.md 6.1, rank 6): a game, and any other UPM package, can install NOPE without a
+# scoped registry or a repackaged library. So package.json lists no dependency, and no assembly the package compiles
+# references a DLL or another package's assembly, apart from UniTask's, which the NOPE_UNITASK backend uses when the
+# game has UniTask and which is not a dependency (without the define nothing of NOPE refers to it). An asmdef under a
+# folder that Unity ignores (Samples~, Documentation~) is compiled only when a game imports it, as the game's code.
+# UniTask by name, or by the GUID of its asmdef (UniTask/Runtime/UniTask.asmdef.meta), which is what the inspector
+# writes when "Use GUIDs" is on.
+UNITASK_ASMDEF_GUID = "f51ebe6a0ceec4240a699833d6309b23"
+ASMDEF_REFERENCES_ALLOWED = ("UniTask", "GUID:" + UNITASK_ASMDEF_GUID)
+# What Unity's linker keeps on its own say-so: these attributes (by name, in any namespace: UnityLinker honours any
+# PreserveAttribute), a type implementing IUnityLinkerProcessor (it hands the linker more link.xml files at build
+# time), and a link.xml (FORBIDDEN_PATTERNS). NOPE is to run in a stripped player without them (#83). Samples~ is
+# read too: an imported sample is the game's own code, and a root there would keep NOPE's code in the game's player.
+LINKER_ROOTS = ("Preserve", "RequireDerived", "RequireImplementors", "RequiredMember", "RequiredInterface",
+                "RequireAttributeUsages", "AlwaysLinkAssembly", "DynamicDependency", "DynamicallyAccessedMembers",
+                "RuntimeInitializeOnLoadMethod")
+LINKER_ROOT_TYPES = ("IUnityLinkerProcessor",)
+LINKER_ROOT_NAMES = frozenset(LINKER_ROOTS + tuple(n + "Attribute" for n in LINKER_ROOTS) + LINKER_ROOT_TYPES)
+
+
+def has_extension(path, extension):
+    """Unity matches an asset's extension without regard to case: A.CS is a script and B.Asmdef an assembly."""
+    return path.lower().endswith(extension)
+
+
+def check_dependencies(data):
+    """package.json's dependencies: none at all (#83). The key may be missing or an empty object."""
+    deps = data.get("dependencies", {})
+    if not isinstance(deps, dict):
+        return ["package.json 'dependencies' must be an object, got {}".format(json.dumps(deps))]
+    if deps:
+        return ["package.json lists dependencies {}: NOPE has none, so that any UPM package can depend on it without "
+                "a scoped registry (#83)".format(json.dumps(deps, sort_keys=True))]
+    return []
+
+
+def check_assembly_definitions(files):
+    """Every assembly definition Unity compiles from the package: no precompiled reference, and no reference but
+    UniTask's or another of the package's own assemblies. Every assembly definition reference: it adds its folder's
+    sources to one of the package's own assemblies (#83)."""
+    errors = []
+    compiled = [f for f in files if not unity_ignores(f[len(PACKAGE_DIR) + 1:])]
+    asmdefs = [f for f in compiled if has_extension(f, ".asmdef")]
+    asmrefs = [f for f in compiled if has_extension(f, ".asmref")]
+    own = set()
+    parsed = []
+    for f in asmdefs:
+        try:
+            data = json.loads(Path(f).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as e:
+            errors.append("cannot read '{}': {}".format(f, e))
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("name"), str):
+            errors.append("'{}' is not an assembly definition with a name".format(f))
+            continue
+        own.add(data["name"])
+        meta = Path(f + ".meta")
+        m = GUID_RE.search(meta.read_text(encoding="utf-8", errors="replace")) if meta.exists() else None
+        if m:
+            own.add("GUID:" + m.group(1))
+        parsed.append((f, data))
+    for f, data in parsed:
+        precompiled = data.get("precompiledReferences", [])
+        if not isinstance(precompiled, list) or precompiled:
+            errors.append("'{}' has precompiledReferences {}: the package references no DLL (#83)".format(
+                f, json.dumps(precompiled)))
+        refs = data.get("references", [])
+        if not isinstance(refs, list):
+            errors.append("'{}' has references {}, not a list".format(f, json.dumps(refs)))
+            continue
+        foreign = [r for r in refs if not isinstance(r, str) or (r not in own and r not in ASMDEF_REFERENCES_ALLOWED)]
+        if foreign:
+            errors.append("'{}' references {}: the package's assemblies reference only UniTask (by name or GUID) and "
+                          "each other (#83)".format(f, json.dumps(foreign)))
+    for f in asmrefs:
+        try:
+            data = json.loads(Path(f).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as e:
+            errors.append("cannot read '{}': {}".format(f, e))
+            continue
+        # Only the package's own (#222 review round 2): one into UniTask would compile NOPE's sources into UniTask's
+        # assembly, where they need UniTask installed.
+        ref = data.get("reference") if isinstance(data, dict) else None
+        if not isinstance(ref, str) or ref not in own:
+            errors.append("'{}' adds its folder to {}: an assembly definition reference of the package names one of "
+                          "the package's own assemblies (#83)".format(f, json.dumps(ref)))
+    return errors
+
+
+def check_linker_roots(files):
+    """No C# source of the package names an attribute that makes Unity's linker keep code (#83). Read with the
+    source gates' lexer, so a comment or a string does not count; a source it cannot read is reported."""
+    errors = []
+    for f in files:
+        if not has_extension(f, ".cs"):
+            continue
+        try:
+            tokens, lexer = cs_source.lex(Path(f).read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError) as e:
+            errors.append("cannot read '{}': {}".format(f, e))
+            continue
+        except cs_source.CsSyntaxError as e:
+            errors.append("cannot read '{}' for linker attributes: {}".format(f, e))
+            continue
+        for tok in cs_source.all_tokens(tokens):
+            if tok.kind == "ident" and tok.text in LINKER_ROOT_NAMES:
+                errors.append("'{}' line {} names {}: NOPE needs no linker root in a stripped player (#83)".format(
+                    f, lexer.line(tok.start), tok.text))
+    return errors
 
 
 def is_major_release(base_version, version):
@@ -615,9 +746,7 @@ def check_package_json(base_ref, allow_unity_change):
                     data.get("version")))
             else:
                 errors.append(msg + " and needs an approved breaking-change issue (see CONTRIBUTING.md)")
-        if base.get("dependencies", {}) != data.get("dependencies", {}):
-            gh_annotation("warning", "package.json", "dependencies changed: {} -> {}".format(
-                base.get("dependencies"), data.get("dependencies")))
+    errors += check_dependencies(data)
     return errors
 
 
@@ -648,7 +777,12 @@ def cmd_package_check(args):
     errors = []
     errors += check_meta_files(files, dirs)
     errors += check_forbidden(files)
-    errors += check_binaries(files)
+    linked = symbolic_links(files)
+    errors += ["'{}' is a symbolic link: the package holds files and folders only (#83)".format(f) for f in linked]
+    regular = [f for f in files if f not in linked]
+    errors += check_binaries(regular)
+    errors += check_assembly_definitions(regular)
+    errors += check_linker_roots(regular)
     errors += check_package_json(merge_base(args.base_ref) if args.base_ref else None, args.allow_unity_change)
     if not args.skip_npm:
         npm_errors, packed = check_npm_pack(files)
@@ -1047,6 +1181,22 @@ def check_released_sections(log, main_ref, allow_edits=False):
         raise GateError(problems[0] + " Otherwise fix it with a PR into develop, then prepare again.")
 
 
+def player_benchmarks(against="HEAD", repo=None):
+    """None when the player benchmarks allow a release whose head is `against`, otherwise why not. One implementation:
+    players.py release-check (GitHub API through gh; it prints what it found). `repo` (OWNER/NAME) goes through as
+    --repo; without it players.py takes GITHUB_REPOSITORY, else origin's GitHub URL, and fails closed on neither.
+    Fails closed: a missing tool or a gh error is a reason not to release."""
+    if not os.path.exists(PLAYERS_TOOL):
+        return "{} is missing".format(PLAYERS_TOOL)
+    sys.stdout.flush()
+    r = subprocess.run([sys.executable, "-B", PLAYERS_TOOL, "release-check", "--against", against]
+                       + (["--repo", repo] if repo else []))
+    if r.returncode != 0:
+        return "{} release-check --against {} failed (exit {}; see its lines above)".format(PLAYERS_TOOL, against,
+                                                                                         r.returncode)
+    return None
+
+
 def cmd_prepare(args):
     version = args.version.strip().lstrip("v")
     current = read_json_at(None, PACKAGE_JSON)["version"]
@@ -1094,6 +1244,15 @@ def cmd_prepare(args):
     if date_error:
         raise GateError(date_error)
     print("Release {} (previous v{}, changes require at least a {} bump)".format(version, previous, need))
+    if args.skip_player_benchmarks:
+        # A plain line, not an annotation: the tooling dry run of every PR passes the flag.
+        print("the player benchmarks were not checked (--skip-player-benchmarks); the Release rules check of the "
+              "release PR checks them (CONTRIBUTING.md, release step 0)")
+    else:
+        problem = player_benchmarks("HEAD", args.repo)
+        if problem:
+            raise GateError("the player benchmarks do not allow this release: {}. CONTRIBUTING.md, release step 0, says "
+                            "what to run; --skip-player-benchmarks only moves the check to the release PR".format(problem))
     if args.write:
         Path(PACKAGE_JSON).write_text(update_package_json(Path(PACKAGE_JSON).read_text(encoding="utf-8"), version),
                                       encoding="utf-8")
@@ -1257,6 +1416,11 @@ def gate_commands(check, subject, args):
         cmd += ["--skip-changelog"] if "skip-changelog" in labels else []
         cmd += ["--allow-released-edits"] if "released-changelog-edit" in labels else []
         cmd += ["--no-remote"] if args.no_remote else []
+        if subject["base"] == "main" and RELEASE_BRANCH_RE.match(subject["head_ref"]) and not subject["fork"]:
+            # A release PR: the player benchmarks must have measured the files it releases (CONTRIBUTING.md, release
+            # step 0). HEAD is the PR merged into main's tip, what the merge will put on main. No other PR runs it; a
+            # fork's release/v* PR fails pr-check --from-fork already.
+            return [cmd, [py, "-B", PLAYERS_TOOL, "release-check", "--against", "HEAD"]]
         return [cmd]
     if check == "package":
         cmd = [py, tool, "package-check"]
@@ -1281,7 +1445,8 @@ def gate_dry_run(title):
     plan = run([py, tool, "publish-plan"], check=False)
     ok &= plan.returncode == 0
     lines.append((plan.stdout + plan.stderr).rstrip())
-    prep = run([py, tool, "prepare", "--version", "auto", "--write"], check=False)
+    # Not a release: the player benchmarks are the release PR's check (this job has no actions: read either).
+    prep = run([py, tool, "prepare", "--version", "auto", "--write", "--skip-player-benchmarks"], check=False)
     lines.append((prep.stdout + prep.stderr).rstrip() + ("" if prep.returncode == 0 else "\n(nothing to prepare)"))
     lines += ["```", "", "### Diff a release PR would contain", "```diff",
               git("diff", "--", PACKAGE_JSON, CHANGELOG).rstrip(), "```"]
@@ -1330,7 +1495,8 @@ def cmd_gate(args):
                 for cmd in gate_commands(args.check, subject, args):
                     sys.stdout.flush()
                     if subprocess.run(cmd).returncode != 0:
-                        problems.append("{} failed".format(" ".join(cmd[1:3] if cmd[0] == sys.executable else cmd)))
+                        problems.append("{} failed".format(" ".join([a for a in cmd[1:] if a != "-B"][:2]
+                                                                     if cmd[0] == sys.executable else cmd)))
                 if args.check == "tooling" and not args.skip_dry_run and not gate_dry_run(title):
                     problems.append("the dry run failed")
             print("::endgroup::")
@@ -1386,6 +1552,10 @@ def main(argv=None):
     s.add_argument("--date")
     s.add_argument("--write", action="store_true")
     s.add_argument("--no-remote", action="store_true")
+    s.add_argument("--skip-player-benchmarks", action="store_true",
+                   help="do not run players.py release-check here (the dry run; the release PR's Release rules run it)")
+    s.add_argument("--repo", help="OWNER/NAME whose player benchmark runs release-check reads (default: "
+                                  "GITHUB_REPOSITORY, else the GitHub URL of the remote origin)")
     s.add_argument("--github-output")
     s.set_defaults(func=cmd_prepare)
 

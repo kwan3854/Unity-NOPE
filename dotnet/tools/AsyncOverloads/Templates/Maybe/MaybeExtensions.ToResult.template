@@ -1,0 +1,30 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.ToResult.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Converts an asynchronous Maybe ($Task&lt;Maybe&lt;T&gt;&gt;) to a Result.
+        /// It awaits the Maybe and then converts it to a Result.
+        /// </summary>
+        public static async $Task<Result<T, E>> ToResult<T, E>(
+            this $Task<Maybe<T>> asyncMaybe,
+            E error)
+        {
+            var maybe = await asyncMaybe;
+            return maybe.ToResult(error);
+        }
+
+        /// <summary>
+        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
+        /// body only throws. Without it an errorFactory that returns a task would bind the synchronous
+        /// ToResultWith(state, errorFactory) and carry the task as its error; with it that call is CS0619, and #105 can
+        /// replace this method without changing the binding of any call that compiles.
+        /// </summary>
+        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static $Task<Result<T, E>> ToResultWith<T, E, TState>(
+            this Maybe<T> maybe,
+            TState state,
+            Func<TState, $Task<E>> asyncErrorFactory)
+        {
+            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+        }

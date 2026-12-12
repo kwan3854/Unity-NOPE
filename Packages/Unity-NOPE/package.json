@@ -1,6 +1,6 @@
 {
   "name": "com.kwanjoong.nope",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "displayName": "Unity NOPE",
   "description": "No Overused Possibly Evil exceptions.",
   "unity": "2022.3",
@@ -23,5 +23,12 @@
   "dependencies": {
 
   },
+  "samples": [
+    {
+      "displayName": "CSharpFunctionalExtensions interop",
+      "description": "Import only into a project that already has CSharpFunctionalExtensions: without it, compilation fails with CS0246 until you delete the imported folder (Assets/Samples/Unity NOPE/<version>/CSharpFunctionalExtensions interop). ToNope() for Result<T, E>, Result<T>, UnitResult<E>, Result and Maybe<T>, back with ToCfe(), ToCfeResult() or ToCfeUnitResult(), and Task to UniTask with NOPE_UNITASK, for a migration from CSharpFunctionalExtensions.",
+      "path": "Samples~/CSharpFunctionalExtensionsInterop"
+    }
+  ],
   "license": "MIT"
 }

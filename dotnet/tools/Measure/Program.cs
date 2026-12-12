@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Xml;
 using NOPE.Tools.ApiCoverage;
 
 namespace NOPE.Tools.Measure
@@ -13,22 +15,28 @@ namespace NOPE.Tools.Measure
     ///   Measure coverage [--target unitask|awaitable|analyzers] [--tests suite|legacy] [--configuration Debug|Release] [--runs N]
     ///   Measure mutation [--target unitask|awaitable|kit|analyzers] [--tests suite|legacy] [--survivors] [--report FILE]
     ///   Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only TARGET] [--output FILE]
+    ///                    [--coverage-differences FILE]
     ///
     /// coverage   Runs the tests of the target with coverlet and prints lines and branches, covered and
-    ///            total. With --runs, the covered counts are printed as a range over the runs.
+    ///            total. With --runs, each run's totals, then per file the covered counts from the lowest
+    ///            to the highest single run, and the lines and branches that only some runs reached, with
+    ///            the union of the runs (a line or branch any run covered) as information (#139).
     /// mutation   Runs Stryker.NET (pinned in dotnet/.config/dotnet-tools.json) and prints killed,
     ///            survived and uncovered mutants and the score. --survivors also lists every mutant that
     ///            no test noticed. --report summarizes an existing mutation-report.json instead of running.
     /// baseline   Runs everything for the targets unitask, awaitable and analyzers and writes
     ///            docs/testing/baseline.json. Coverage runs 20 times and mutation 3 times by default (--runs,
-    ///            --mutation-runs); a number that differs between the runs is written as a range. The CI gate
-    ///            compares the highest of its 5 coverage runs with the lowest of these 20, so the branches of
-    ///            the legacy tests that only some runs reach (#139) do not fail it.
+    ///            --mutation-runs); a number that differs between the runs is written as a range [lowest,
+    ///            highest] of single runs. The CI gate compares the best single run of its 5 with the lowest
+    ///            of these 20. The union of the runs is never written there (#139).
     ///            --reuse-mutation takes the Stryker reports of earlier runs from dotnet/artifacts/measure.
     ///            --only measures one of the three targets again and keeps the entries of the others as
     ///            they are in the file, with the runs and the configuration the file was written with.
     ///            --output writes the file elsewhere (the CI gates write their measurement next to the
     ///            committed baseline and compare the two, .github/scripts/check_baseline.py).
+    ///            --coverage-differences writes the entries on which the coverage runs differed: each run's
+    ///            covered counts, the union's and what only some runs reached (CoverageDifferences). The CI
+    ///            gates show them as warnings; they are information and change no comparison.
     ///
     /// --tests legacy runs only the legacy tests (Assets/Tests/MaybeTests; ResultTests before #65), as
     /// the audit did; the default is every test of the test project except the kit's self-tests and the
@@ -52,7 +60,11 @@ namespace NOPE.Tools.Measure
             return target.IsRuntime ? SuiteFilter : null;
         }
 
-        private static int Main(string[] args)
+        /// <summary>
+        /// Runs a command. Exit code 0 on success, 2 on a usage error or an input that cannot be read (a missing or malformed
+        /// report, two reports of one run that disagree), with a one-line message on standard error.
+        /// </summary>
+        internal static int Main(string[] args)
         {
             if (args.Length == 0) return Usage("no command");
             var options = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -72,6 +84,7 @@ namespace NOPE.Tools.Measure
                     case "--report":
                     case "--only":
                     case "--output":
+                    case "--coverage-differences":
                         if (i + 1 >= args.Length) return Usage("missing value for " + args[i]);
                         options[args[i]] = args[i + 1];
                         i++;
@@ -107,12 +120,15 @@ namespace NOPE.Tools.Measure
                         var mutationRuns = int.Parse(Option(options, "--mutation-runs", "3"), CultureInfo.InvariantCulture);
                         return BaselineCommand(
                             repository, configuration, runs, mutationRuns, options.ContainsKey("--reuse-mutation"), Option(options, "--only", null),
-                            Option(options, "--output", null));
+                            Option(options, "--output", null), Option(options, "--coverage-differences", null));
                     default:
                         return Usage("unknown command: " + args[0]);
                 }
             }
-            catch (Exception error) when (error is InvalidOperationException || error is InvalidDataException || error is ArgumentException || error is NotSupportedException)
+            catch (Exception error) when (
+                error is InvalidOperationException || error is InvalidDataException || error is ArgumentException || error is NotSupportedException
+                || error is IOException || error is JsonException || error is KeyNotFoundException || error is FormatException || error is OverflowException
+                || error is XmlException)
             {
                 Console.Error.WriteLine(error.Message);
                 return 2;
@@ -124,21 +140,77 @@ namespace NOPE.Tools.Measure
             if (target == Target.Kit) return Usage("coverage is measured for the targets unitask, awaitable and analyzers");
             var sources = SourceMap.Of(repository, target);
             var results = new List<SortedDictionary<SourceKey, CoverageCount>>();
+            var union = new CoverageHits();
             for (var run = 1; run <= runs; run++)
             {
                 var directory = Path.Combine(Artifacts(repository), "coverage-" + target.Name + "-" + tests + "-" + configuration + "-" + run.ToString(CultureInfo.InvariantCulture));
                 if (run == 1) Console.WriteLine("in dotnet: dotnet " + string.Join(" ", Coverage.Command(target, configuration, filter, directory).Select(Quote)));
-                results.Add(Coverage.Read(Coverage.Run(repository, target, configuration, filter, directory), sources));
+                var hits = Coverage.ReadRun(Coverage.Run(repository, target, configuration, filter, directory), sources, run);
+                results.Add(hits.Counts(sources));
                 var total = Coverage.Sum(results[results.Count - 1].Values);
                 Console.WriteLine(
                     "run " + run.ToString(CultureInfo.InvariantCulture) + ": " + total.LinesCovered + " of " + total.Lines + " lines, "
                     + total.BranchesCovered + " of " + total.Branches + " branches");
+                union.UnionWith(hits);
             }
 
             Console.WriteLine();
-            Console.WriteLine(target.Name + " build, " + tests + " tests, " + configuration + ", " + runs.ToString(CultureInfo.InvariantCulture) + " run(s); files in " + target.SourceRoot);
+            Console.WriteLine(
+                target.Name + " build, " + tests + " tests, " + configuration + ", " + runs.ToString(CultureInfo.InvariantCulture)
+                + " run(s), covered from the lowest to the highest single run; files in " + target.SourceRoot);
             Coverage.Print(results, Console.Out);
+            PrintPartial(results, union, sources, Console.Out);
             return 0;
+        }
+
+        /// <summary>
+        /// Adds the coverage runs of one target to the baseline, each run alone: an entry becomes [lowest, highest] of single
+        /// runs, and the gate counts the best single run. The entries on which the runs differed go to
+        /// <paramref name="differences"/> with the union of the runs, and to <paramref name="log"/>: information only, the
+        /// union is never added to the baseline (#139).
+        /// </summary>
+        internal static void AddCoverageRuns(
+            Baseline baseline, CoverageDifferences differences, Target target, IReadOnlyList<CoverageHits> runs, SourceMap sources, TextWriter log)
+        {
+            var results = new List<SortedDictionary<SourceKey, CoverageCount>>();
+            var union = new CoverageHits();
+            foreach (var run in runs)
+            {
+                results.Add(run.Counts(sources));
+                baseline.AddCoverage(target, results[results.Count - 1]);
+                union.UnionWith(run);
+            }
+
+            differences.Add(target, results, union, sources);
+            PrintPartial(results, union, sources, log);
+        }
+
+        /// <summary>
+        /// Lists what only some of the runs reached, per file and region, with each run's covered counts and the union's:
+        /// what makes a single run's numbers vary (#139). Information only; no gate counts the union.
+        /// </summary>
+        private static void PrintPartial(IReadOnlyList<SortedDictionary<SourceKey, CoverageCount>> runs, CoverageHits union, SourceMap sources, TextWriter log)
+        {
+            if (union.Runs < 2) return;
+            var partial = union.Partial(sources);
+            var united = union.Counts(sources);
+            log.WriteLine();
+            log.WriteLine(
+                partial.Count == 0
+                    ? "Every run reached the same lines and branches."
+                    : "Reached by only some of the " + union.Runs.ToString(CultureInfo.InvariantCulture) + " runs (information: the gates count the best single run, not the union):");
+            foreach (var pair in partial)
+            {
+                var each = runs.Select(run => run.TryGetValue(pair.Key, out var count) ? count : new CoverageCount()).ToList();
+                log.WriteLine(
+                    "  " + pair.Key + ": lines covered " + string.Join(", ", each.Select(count => count.LinesCovered)) + " (united " + united[pair.Key].LinesCovered
+                    + " of " + united[pair.Key].Lines + "), branches covered " + string.Join(", ", each.Select(count => count.BranchesCovered)) + " (united "
+                    + united[pair.Key].BranchesCovered + " of " + united[pair.Key].Branches + ")");
+                foreach (var line in pair.Value)
+                {
+                    log.WriteLine("    " + line);
+                }
+            }
         }
 
         private static int MutationCommand(string repository, Target target, string tests, string filter, bool survivors, string reportPath)
@@ -156,7 +228,8 @@ namespace NOPE.Tools.Measure
             return 0;
         }
 
-        private static int BaselineCommand(string repository, string configuration, int runs, int mutationRuns, bool reuseMutation, string only, string output)
+        private static int BaselineCommand(
+            string repository, string configuration, int runs, int mutationRuns, bool reuseMutation, string only, string output, string differencesOutput)
         {
             var path = Path.Combine(repository, Baseline.RelativePath);
             Baseline baseline;
@@ -178,6 +251,8 @@ namespace NOPE.Tools.Measure
                 configuration = baseline.CoverageConfiguration;
             }
 
+            var differences = new CoverageDifferences { Runs = runs };
+
             foreach (var target in targets)
             {
                 var sources = SourceMap.Of(repository, target);
@@ -195,11 +270,14 @@ namespace NOPE.Tools.Measure
                 }
 
                 Console.WriteLine("== " + target.Name + ": coverage, " + runs.ToString(CultureInfo.InvariantCulture) + " run(s) ==");
+                var hits = new List<CoverageHits>();
                 for (var run = 1; run <= runs; run++)
                 {
                     var directory = Path.Combine(Artifacts(repository), "coverage-" + target.Name + "-suite-" + configuration + "-" + run.ToString(CultureInfo.InvariantCulture));
-                    baseline.AddCoverage(target, Coverage.Read(Coverage.Run(repository, target, configuration, filter, directory), sources));
+                    hits.Add(Coverage.ReadRun(Coverage.Run(repository, target, configuration, filter, directory), sources, run));
                 }
+
+                AddCoverageRuns(baseline, differences, target, hits, sources, Console.Out);
 
                 Console.WriteLine("== " + target.Name + ": mutation, " + mutationRuns.ToString(CultureInfo.InvariantCulture) + " run(s) ==");
                 for (var run = 1; run <= mutationRuns; run++)
@@ -218,6 +296,15 @@ namespace NOPE.Tools.Measure
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllText(path, baseline.ToJson());
             Console.WriteLine("written: " + path + " (" + baseline.Entries.Count.ToString(CultureInfo.InvariantCulture) + " entries)");
+            if (differencesOutput != null)
+            {
+                var differencesPath = Path.GetFullPath(differencesOutput);
+                Directory.CreateDirectory(Path.GetDirectoryName(differencesPath));
+                File.WriteAllText(differencesPath, differences.ToJson());
+                Console.WriteLine(
+                    "written: " + differencesPath + " (" + differences.Keys.Count.ToString(CultureInfo.InvariantCulture) + " entries on which the coverage runs differed)");
+            }
+
             return 0;
         }
 
@@ -266,6 +353,7 @@ namespace NOPE.Tools.Measure
             Console.Error.WriteLine("usage: Measure coverage [--target unitask|awaitable|analyzers] [--tests suite|legacy] [--configuration Debug|Release] [--runs N]");
             Console.Error.WriteLine("       Measure mutation [--target unitask|awaitable|kit|analyzers] [--tests suite|legacy] [--survivors] [--report FILE]");
             Console.Error.WriteLine("       Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only unitask|awaitable|analyzers] [--output FILE]");
+            Console.Error.WriteLine("                        [--coverage-differences FILE]");
             return 2;
         }
     }

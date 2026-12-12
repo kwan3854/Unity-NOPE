@@ -1,0 +1,150 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.BindSafe.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Flat-maps (binds) the value of a successful Result into another Result,
+        /// safely handling exceptions that may occur during the binding process.
+        /// </summary>
+        /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
+        public static async $Task<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+            this Result<TOriginal, E> result,
+            Func<TOriginal, $Task<Result<TNew, E>>> asyncBinder,
+            Func<Exception, E> errorHandler)
+        {
+            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
+
+@// #99: an async callback of the UniTask flavor that fails before it is pending goes through FailedBeforeSuspension; the Awaitable flavor awaits it in AwaitWhereStarted (both in ResultExtensions.MapSafe.template).
+@uniTask
+            UniTask<Result<TNew, E>> task;
+            try
+            {
+                task = asyncBinder(result._value);
+                var awaiter = task.GetAwaiter();
+                if (awaiter.IsCompleted) return awaiter.GetResult();
+            }
+            catch (Exception ex)
+            {
+                return FailedBeforeSuspension<TNew, E>(ex, errorHandler);
+            }
+
+            try
+            {
+                return await task;
+            }
+            catch (Exception ex)
+            {
+                return new Result<TNew, E>(default, false, errorHandler(ex));
+            }
+@end
+@awaitable
+            try
+            {
+                return await AwaitWhereStarted(asyncBinder, result._value);
+            }
+            catch (Exception ex)
+            {
+                return new Result<TNew, E>(default, false, errorHandler(ex));
+            }
+@end
+        }
+
+        /// <summary>
+        /// Flat-maps (binds) the value of a successful Result into another Result,
+        /// safely handling exceptions that may occur during the binding process.
+        /// </summary>
+        /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
+        public static async $Task<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+            this $Task<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, Result<TNew, E>> binder,
+            Func<Exception, E> errorHandler)
+        {
+            var result = await asyncResult;
+            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
+
+            try
+            {
+                return binder(result._value);
+            }
+            catch (Exception ex)
+            {
+                return new Result<TNew, E>(default, false, errorHandler(ex));
+            }
+        }
+
+        /// <summary>
+        /// Flat-maps (binds) the value of a successful Result into another Result,
+        /// safely handling exceptions that may occur during the binding process.
+        /// </summary>
+        /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
+@fastpath
+@comment
+            // #82: as MapSafe(UniTask<Result>, async selector, errorHandler) in ResultExtensions.MapSafe.cs.
+@end
+@entry
+                    var result = asyncResult.GetAwaiter().GetResult();
+                    if (!result.IsSuccess)
+                    {
+                        outcome = new Result<TNew, E>(default, false, result._error);
+                    }
+                    else
+                    {
+                        UniTask<Result<TNew, E>> task = default;
+                        var pending = false;
+                        try
+                        {
+                            task = asyncBinder(result._value);
+                            var awaiter = task.GetAwaiter();
+                            pending = !awaiter.IsCompleted;
+                            if (!pending) outcome = awaiter.GetResult();
+                        }
+                        catch (Exception ex)
+                        {
+                            outcome = FailedBeforeSuspension<TNew, E>(ex, errorHandler);
+                        }
+
+                        if (pending) return AwaitBound(task, errorHandler);
+                    }
+
+@end
+        public static async $Task<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+            this $Task<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, $Task<Result<TNew, E>>> asyncBinder,
+            Func<Exception, E> errorHandler)
+        {
+            var result = await asyncResult;
+            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
+
+@// #99: an async callback of the UniTask flavor that fails before it is pending goes through FailedBeforeSuspension; the Awaitable flavor awaits it in AwaitWhereStarted (both in ResultExtensions.MapSafe.template).
+@uniTask
+            UniTask<Result<TNew, E>> task;
+            try
+            {
+                task = asyncBinder(result._value);
+                var awaiter = task.GetAwaiter();
+                if (awaiter.IsCompleted) return awaiter.GetResult();
+            }
+            catch (Exception ex)
+            {
+                return FailedBeforeSuspension<TNew, E>(ex, errorHandler);
+            }
+
+            try
+            {
+                return await task;
+            }
+            catch (Exception ex)
+            {
+                return new Result<TNew, E>(default, false, errorHandler(ex));
+            }
+@end
+@awaitable
+            try
+            {
+                return await AwaitWhereStarted(asyncBinder, result._value);
+            }
+            catch (Exception ex)
+            {
+                return new Result<TNew, E>(default, false, errorHandler(ex));
+            }
+@end
+        }

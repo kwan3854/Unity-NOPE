@@ -6,6 +6,7 @@ NOPE (`com.kwanjoong.nope`) is a Unity package that provides `Result<T, E>` and 
 - [Branches and pull requests](#branches-and-pull-requests)
 - [Backward compatibility and breaking changes](#backward-compatibility-and-breaking-changes)
 - [Coding standards](#coding-standards)
+- [Adding or changing an async overload](#adding-or-changing-an-async-overload)
 - [Running the checks locally](#running-the-checks-locally)
 - [CHANGELOG](#changelog)
 - [Versioning and releases](#versioning-and-releases)
@@ -61,12 +62,205 @@ Breaking changes are **never implemented first**. The process:
 ## Coding standards
 
 - **Language level: C# 9**, the level Unity 2022.3 / 6000.x compile with. The `dotnet/` build enforces it (`LangVersion 9.0`), so newer syntax fails CI.
-- The runtime must compile **without UnityEngine** unless `NOPE_AWAITABLE` is defined. Put `using UnityEngine;` and any Unity API inside `#if NOPE_AWAITABLE`. UniTask code goes inside `#if NOPE_UNITASK`.
+- The runtime must compile **without UnityEngine** unless `NOPE_AWAITABLE` is defined. Put `using UnityEngine;` and any Unity API inside `#if NOPE_AWAITABLE`. UniTask code goes inside `#if NOPE_UNITASK`. The `NOPE_UNITASK` and `NOPE_AWAITABLE` blocks of `Packages/Unity-NOPE/Runtime` are generated from one template (next section); do not write them by hand.
 - Formatting and style come from [`.editorconfig`](.editorconfig) (Allman braces, 4 spaces, LF, no trailing whitespace, no unused usings). `dotnet format --verify-no-changes` enforces it in CI.
 - Analyzers: .NET analyzers (`AnalysisMode` *Recommended*) run with **warnings as errors** on the runtime. Fix the finding; if a rule really doesn't fit, turn it down in `dotnet/build/NOPE.Runtime.globalconfig` with a written reason, in the same PR.
 - Any new file or folder under `Packages/Unity-NOPE/` needs its Unity `.meta` file, with a fresh GUID, committed. Unity ignores assets without one in an immutable (registry) package.
 - The analyzers the package ships (`Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll`) are built from `dotnet/src/NOPE.Analyzers`, and the DLL is committed. After any change to those sources, run `python3 .github/scripts/check_analyzer_binary.py --write` and commit the DLL in the same PR: CI rebuilds it on Linux and Windows and fails when the bytes differ. The same check fails on any other binary in the package, and on any other `.meta` that imports a plugin or carries the `RoslynAnalyzer` label. `NOPE001` is a `Warning` by default and `NOPE002` is off (the maintainer's decision in #146). A rule that is a warning by default fails the build of a project that treats warnings as errors wherever it reports, so a new rule at `Warning`, a rule turned on by default, a raised severity, and a rule that reports more than before all need the maintainer's approval and a CHANGELOG entry that says so ([dotnet/README.md](dotnet/README.md#the-analyzers-of-the-package)).
-- Performance work: do not trade real-game performance for micro-benchmark wins. Include BenchmarkDotNet numbers (`dotnet/benchmarks`) with the environment header, before and after.
+- Performance work: do not trade real-game performance for micro-benchmark wins. Include BenchmarkDotNet numbers (`dotnet/benchmarks`) with the environment header, before and after. Pull requests are measured on CoreCLR; to measure a branch in the Mono and IL2CPP players as well, run Actions → *Benchmark players* → *Run workflow* on the branch (or `gh workflow run benchmark-players.yml --ref <branch> -f suite=nightly`; `suite=pre-release` for IL2CPP *Master*). No pull request check runs the players; the nightly does ([`dotnet/benchmarks/Regression/README.md`](dotnet/benchmarks/Regression/README.md#players-phase-2)). No pull request check compiles `dotnet/benchmarks/Regression/Player/` or the catalogue's Unity-only code (`#if UNITY_5_3_OR_NEWER`) either: when you change them, dispatch the players on your branch before you ask for review, and link the run.
+
+## Adding or changing an async overload
+
+Every async overload exists twice, once per backend: UniTask behind `NOPE_UNITASK` and `UnityEngine.Awaitable` behind `NOPE_AWAITABLE`. Both copies are generated from one template by `dotnet/tools/AsyncOverloads` (#101, [its README](dotnet/tools/AsyncOverloads/README.md) has the syntax). You write the synchronous code by hand, and each async overload once, in the template of its file. CI runs `check` in *Build, analyzers, API gate, tests* and fails when a generated block differs from its template.
+
+The first users are #81, #91 and #105: any async overload they add goes through a template. The example below adds the async overloads of #91's `TapError`. It shows the steps; the operation itself is #91's to add.
+
+**1. Write the synchronous method by hand, and mark where the overloads go.** In a new file, `Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs`, the first marked pair holds the `using` of each backend; each further pair holds one `@block` of the template. Leave the pairs empty; `generate` fills them. The marker names the template, and the pairs are UniTask, one blank line, Awaitable:
+
+```csharp
+using System;
+using System.Runtime.CompilerServices;
+
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
+#endif
+
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
+#endif
+
+namespace NOPE.Runtime.Core.Result
+{
+    public static partial class ResultExtensions
+    {
+        /// <summary>
+        /// Executes the given action if the Result failed, then returns the original Result as-is.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<T, E> TapError<T, E>(
+            this Result<T, E> result,
+            Action<E> action)
+        {
+            if (result.IsFailure)
+                action(result._error);
+            return result;
+        }
+
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
+#endif
+
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
+#endif
+    }
+}
+```
+
+In an existing file, the pairs are already there: add your overloads to the template's `@block` for that place.
+
+**2. Write the template**, `dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template` (the path of the runtime file under `Runtime/Core`). It holds the three shapes once: `$Task` is `UniTask` or `Awaitable`, and `@fastpath` gives the async-source overload with a synchronous delegate #82's fast path in the UniTask block:
+
+```text
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Executes the given action if the Result failed, then returns the original Result as-is.
+        /// </summary>
+        public static async $Task<Result<T, E>> TapError<T, E>(
+            this Result<T, E> result,
+            Func<E, $Task> asyncAction)
+        {
+            if (result.IsFailure)
+                await asyncAction(result._error);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result failed, then returns the original Result as-is.
+        /// </summary>
+@fastpath
+        public static async $Task<Result<T, E>> TapError<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Action<E> action)
+        {
+            var result = await asyncResult;
+            if (result.IsFailure)
+                action(result._error);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result failed, then returns the original Result as-is.
+        /// </summary>
+        public static async $Task<Result<T, E>> TapError<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<E, $Task> asyncAction)
+        {
+            var result = await asyncResult;
+            if (result.IsFailure)
+                await asyncAction(result._error);
+            return result;
+        }
+```
+
+**3. Run `generate`** in `dotnet/`:
+
+```text
+$ dotnet run -c Release --project tools/AsyncOverloads -- generate
+generated Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs
+generated blocks are up to date (1 file(s) written, 32 template(s))
+```
+
+The file now has `using Cysharp.Threading.Tasks;` and `using UnityEngine;` in the first pair, and both backends' overloads in the second. The UniTask overload marked `@fastpath` comes out in #82's shape:
+
+```csharp
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<T, E>> TapError<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Action<E> action)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<T, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().TapError(action);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            if (!completed) return TapErrorCore(asyncResult, action);
+            return new UniTask<Result<T, E>>(outcome);
+        }
+
+        private static async UniTask<Result<T, E>> TapErrorCore<T, E>(
+            UniTask<Result<T, E>> asyncResult,
+            Action<E> action)
+#else
+        public static async UniTask<Result<T, E>> TapError<T, E>(
+            this UniTask<Result<T, E>> asyncResult,
+            Action<E> action)
+#endif
+        {
+            var result = await asyncResult;
+            if (result.IsFailure)
+                action(result._error);
+            return result;
+        }
+```
+
+`list` shows what you added, one row per overload and backend (file, backend, method, shape, fast path; tab-separated, aligned here):
+
+```text
+$ dotnet run -c Release --project tools/AsyncOverloads -- list | grep TapError
+Result/ResultExtensions.TapError.cs  UniTask    TapError(this Result<T, E> result, Func<E, UniTask> asyncAction)                  sync source, async delegate
+Result/ResultExtensions.TapError.cs  UniTask    TapError(this UniTask<Result<T, E>> asyncResult, Action<E> action)                async source, sync arguments  yes
+Result/ResultExtensions.TapError.cs  UniTask    TapError(this UniTask<Result<T, E>> asyncResult, Func<E, UniTask> asyncAction)    async source, async delegate
+Result/ResultExtensions.TapError.cs  Awaitable  TapError(this Result<T, E> result, Func<E, Awaitable> asyncAction)                sync source, async delegate
+Result/ResultExtensions.TapError.cs  Awaitable  TapError(this Awaitable<Result<T, E>> asyncResult, Action<E> action)              async source, sync arguments
+Result/ResultExtensions.TapError.cs  Awaitable  TapError(this Awaitable<Result<T, E>> asyncResult, Func<E, Awaitable> asyncAction)  async source, async delegate
+```
+
+**4. Forgetting `generate` fails CI.** Add a fourth overload to the template and push without running `generate`, and `check` (the CI step, or `dotnet test`) says:
+
+```text
+$ dotnet run -c Release --project tools/AsyncOverloads -- check
+Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs(97): differs from what Templates/Result/ResultExtensions.TapError.template generates: the template changed without `generate`, the block was edited by hand, or a pair of blocks was moved (pairs are matched by position: move the @block in the template instead). Change the template, then run `generate`.
+    file:      #endif
+    generated: (blank line)
+1 problem(s). Fix the template or the file, then run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+```
+
+It exits with 1. The same message names a hand edit inside a generated block, with the line that differs (`file:      await asyncAction(result._error).ConfigureAwait(false);` / `generated: await asyncAction(result._error);`): change the template instead, and run `generate`. A hand-written `#if NOPE_UNITASK` without the marker fails too (`a hand-written '#if NOPE_UNITASK'. Async overloads are generated: …`); the few files that cannot be generated are listed, with the reason, in `dotnet/tools/AsyncOverloads/HandWritten.cs`.
+
+**5. The rest of the PR**, as for any new public API:
+
+- the `.meta` file of a new runtime file (see [Coding standards](#coding-standards));
+- the new symbols in `PublicAPI.Unshipped.txt` (`RS0016`, see [Public API gate](#public-api-gate)): the async overloads in `dotnet/api/unitask/` and `dotnet/api/awaitable/`, a new synchronous method in `dotnet/api/core/`;
+- tests for both flavors: gate 6 wants an `_Awaitable_` twin of every `_UniTask_` suite test ([Test suite gates](#test-suite-gates));
+- for each new `@fastpath`, one more in `FastPathOverloads` (`Assets/Tests/Suite/Contract/ReceiverStateTests.cs`); a test of the tool fails until the two counts agree;
+- a CHANGELOG entry.
+
+**Changing an overload** that exists already works the same way: edit the template, run `generate`, and commit both. Commit the template and the generated text in the same commit, so `check` passes on every commit. A difference that exists in one backend only goes into an `@uniTask` or `@awaitable` section, with an `@//` line that says why ([README](dotnet/tools/AsyncOverloads/README.md#template-syntax)).
+
+**Two traps:**
+
+- `generate` replaces everything inside a generated block, so whatever you type there is lost. Type it into the template.
+- `dotnet format` in fix mode (without `--verify-no-changes`) can rewrite a generated block, and `check` then reports a hand edit. Put the change into the template and run `generate`.
+
+**Merge conflicts.** Two branches that add overloads to the same template conflict twice when merged: in the template, and in the generated blocks of its file.
+
+- Resolve the template only, then run `generate`. It rewrites every generated block from the resolved template, conflict markers included.
+- Never merge a generated block by hand.
+- `check` tells the two cases apart:
+  - "a merge conflict marker in a generated block": resolve the template, then run `generate`;
+  - "a merge conflict marker in hand-written lines": resolve it in the file. `generate` keeps those lines as they are.
+
+Some develop changes break a branch without a text conflict: a change to the tool (`dotnet/tools/AsyncOverloads`, including `Backend.cs` and `FastPath.cs`) since your branch started. Your blocks were generated by the old tool. Merge develop, run `generate` and `check`, and push before the PR is merged.
 
 ## Running the checks locally
 
@@ -76,6 +270,7 @@ You need the .NET SDK 9.x; the net8.0 tests also need the .NET 8 runtime. From `
 dotnet build NOPE.sln -c Release            # all define variants, analyzers as errors, public API gate
 dotnet test  NOPE.sln -c Release            # Assets/Tests on CoreCLR (net8.0 + net9.0)
 dotnet format NOPE.sln --verify-no-changes  # style gate; run without the flag to fix
+dotnet run -c Release --project tools/AsyncOverloads -- check   # the generated async overloads equal their templates
 dotnet run -c Release --project benchmarks/NOPE.Benchmarks -f net8.0 -- --filter '*' --job dry
 # the executed-test gate, as CI runs it (TestResults is emptied first so old results never count):
 rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-directory TestResults \
@@ -93,9 +288,9 @@ CI also checks that the tests actually ran (`dotnet/tests/test-floors.json`):
 
 The job *Suite gates* of `.github/workflows/dotnet-ci.yml` and a step of every Unity job enforce the gates of [docs/testing/test-architecture.md §10](docs/testing/test-architecture.md#10-ci-gates) at today's numbers (#73). [docs/testing/README.md, "Gates"](docs/testing/README.md#gates) lists them with their commands. In short: no runtime file may lose mutation score or coverage against [`docs/testing/baseline.json`](docs/testing/baseline.json); a public member that no test references must be on the list of its flavor (`docs/testing/not-yet-referenced.*.txt`); a `_UniTask_` suite test needs its `_Awaitable_` twin; the suite uses no clock, delay or thread hop, no `async` test and no `[UnityTest]` outside `Suite/UnitySmoke`; a skipped test names an open issue; every file under `Assets/Tests` has its `.meta`; and each Unity job runs the tests of the .NET build of its flavor (except the categories `UnityOnly` / `DotnetOnly`) and its smoke tests.
 
-**Raising** a gate is part of the PR that earns it: when your tests raise a number above the baseline (the job summary says so), regenerate `baseline.json` (`dotnet run -c Release --project tools/Measure -- baseline` in `dotnet/`, about 5 minutes: 20 coverage runs and 3 mutation runs per build); when a test references a listed member, remove its line. A runtime file may not hide code from the measurement: a comment Stryker reads as its own (`// Stryker disable all`, also `//Strykerdisable all`), any `#line` directive, an `<auto-generated>` mark or a `.designer.cs` name, or `[ExcludeFromCodeCoverage]` under `Packages/Unity-NOPE/Runtime` fails *Suite gates* unless `docs/testing/measurement-exclusions.txt` lists the file with an open issue. Nor may the suite switch off the banned-API analyzer: a `#pragma warning disable` that names `RS0030` or nothing, a `SuppressMessage` for `RS0030`, or an `.editorconfig` other than the root one (or any `.globalconfig`) fails *Suite gates*.
+**Raising** a gate is part of the PR that earns it: when your tests raise a number above the baseline (the job summary says so), regenerate `baseline.json` (`dotnet run -c Release --project tools/Measure -- baseline` in `dotnet/`, about 5 minutes: 20 coverage runs and 3 mutation runs per build); when a test references a listed member, remove its line. A runtime file may not hide code from the measurement: a comment Stryker reads as its own (`// Stryker disable all`, also `//Strykerdisable all`), any `#line` directive, an `<auto-generated>` mark or a `.designer.cs` name, or `[ExcludeFromCodeCoverage]` under `Packages/Unity-NOPE/Runtime` fails *Suite gates* unless `docs/testing/measurement-exclusions.txt` lists the file with an open issue. Nor may the suite switch off the banned-API analyzer: a `#pragma warning disable` that names `RS0030` or nothing, a pragma of another shape than `#pragma warning disable|restore <names> // why` (a `/* */` comment on the line, say), a `SuppressMessage` for `RS0030`, or an `.editorconfig` other than the root one (or any `.globalconfig`) fails *Suite gates*. The one exception is a statement whose test is about a thread hop (#179): `docs/testing/thread-hops.txt` names its file, its method (`Namespace.Type.Method`) and the statement with the reason, and where .NET compiles it the statement stands alone between `#pragma warning disable RS0030` and `#pragma warning restore RS0030`; that pair suppresses only the statement's lines, no other pragma and no `SuppressMessage` for `RS0030` is allowed, and a line that matches nothing fails. Adding a line there lowers the gate (below).
 
-**Lowering** a gate fails the check *Ratchet* (`.github/workflows/ratchet.yml`, `.github/scripts/check_ratchet.py`) unless the maintainer adds the label `ratchet-loosening` to the PR; adding or removing any label, or editing the PR, runs the check again, and the check reads the labels from the API when it starts, so a re-run decides with the labels of that moment. Say in the PR why the gate goes down. Lowering is: an entry of `docs/testing/baseline.json` removed, with a lower ratio, a range that reaches lower, or nothing left to measure; a line added to `docs/testing/not-yet-referenced.*.txt`, `dotnet/tests/flavor-parity-exceptions.txt` or `docs/testing/measurement-exclusions.txt`; a name or flavor removed from `dotnet/tests/unity-smoke-tests.json`; a floor lowered or removed in `dotnet/tests/test-floors.json`, or its `maxAboveFloor` raised; a symbol removed from `dotnet/build/BannedSymbols.txt`; a change to the lines of any `.editorconfig` or `.globalconfig` that switch `RS0030` (or set `root`, `is_global`, `generated_code`, `dotnet_analyzer_diagnostic`); in a `.props`, `.targets` or `.csproj`, a removed line that names the banned-API analyzer, its list or `TreatWarningsAsErrors`, or an added one that names `RS0030`, `RunAnalyzers`, `WarningsNotAsErrors` or the analyzer config files; and deleting one of those files. The check merges the PR's head afresh into the current tip of `develop` and compares the merge with that tip; it judges every open PR into `develop` with the same head commit, and passes a loosening only when each of them carries the label (the pattern of the Package gate, #152). It fails closed when it cannot judge (a head that does not merge cleanly, a base it cannot find, a file that is not valid JSON). A push to `develop` has no label to read: there the check accepts a loosening only when the pushed commit is the merge commit of a PR that carries the label, so a direct push that lowers a gate turns `develop` red; a label added to the merged PR afterwards counts once the push run is re-run.
+**Lowering** a gate fails the check *Ratchet* (`.github/workflows/ratchet.yml`, `.github/scripts/check_ratchet.py`) unless the maintainer adds the label `ratchet-loosening` to the PR; adding or removing any label, or editing the PR, runs the check again, and the check reads the labels from the API when it starts, so a re-run decides with the labels of that moment. Say in the PR why the gate goes down. Lowering is: an entry of `docs/testing/baseline.json` removed, with a lower ratio, a range that reaches lower, or nothing left to measure; a line added to `docs/testing/not-yet-referenced.*.txt`, `dotnet/tests/flavor-parity-exceptions.txt`, `docs/testing/measurement-exclusions.txt` or `docs/testing/thread-hops.txt`; a name or flavor removed from `dotnet/tests/unity-smoke-tests.json`; a floor lowered or removed in `dotnet/tests/test-floors.json`, or its `maxAboveFloor` raised; a symbol removed from `dotnet/build/BannedSymbols.txt`; in `dotnet/benchmarks/Regression/baseline.json` (the regression benchmark gates, #97), `release` moved to a lower version or its `commit` changed under the same `release`, a scenario removed from `catalogue` or its zero-allocation mark cleared (on one framework too: a framework that leaves the mark's list, such as `["net8.0", ...]` becoming `["net9.0"]`; a list that widens, or becomes `true`, raises the gate), or its kind or `ops` changed, or the scenarios reordered, a `since` added to a scenario the file already had, raised, or removed while `release` is older than it (removing it is fine once `release` reaches it, as release step 5 does), an allocation ceiling raised or removed (removing one is fine when `release` moves up), an allocation increase added, raised, widened to both frameworks or re-pointed (its `against` changed), a declared worst case or cross-runtime trade added, re-pointed or widened (a higher bound or player bound, a target or player removed, a player's ratio raised), and, when `release` changes, every allocation increase and declaration kept across the move; in `dotnet/benchmarks/Regression/results/players/noise-floor.json` (the players' time gates, #97), a configuration's time gate moved down (blocking to advisory or informational), its floor widened (a lower low or higher high of `mixed_range`, a higher `mixed_p90_deviation`) or its entry removed; in `docs/testing/code-size-budget.json` (the code-size gate, #83), a reference raised or removed (what `nope` or `both` adds over `base`, per stripping level, in sections or code) or `threshold_percent` or `stale_percent` raised or removed, which is how a PR records that NOPE's code is meant to grow by more than the threshold, and the measurement narrowed or changed: a configuration, a level, a define or a row of a configuration, or a Unity package removed from what the budget names (a budget measured on less would pass a build that leaves code out), or the target, the binary format or an IL2CPP setting it records (`il2cpp_compiler_configuration`, `il2cpp_code_generation`) changed or dropped (another one measures other code); a changed version of Unity, UniTask or the toolchain alone is not a loosening, and the gate itself refuses a run on another Unity version than the budget's; a change to the lines of any `.editorconfig` or `.globalconfig` that switch `RS0030` (or set `root`, `is_global`, `generated_code`, `dotnet_analyzer_diagnostic`); in a `.props`, `.targets` or `.csproj`, a removed line that names the banned-API analyzer, its list or `TreatWarningsAsErrors`, or an added one that names `RS0030`, `RunAnalyzers`, `WarningsNotAsErrors` or the analyzer config files; and deleting one of those files. The check merges the PR's head afresh into the current tip of `develop` and compares the merge with that tip; it judges every open PR into `develop` with the same head commit, and passes a loosening only when each of them carries the label (the pattern of the Package gate, #152). It fails closed when it cannot judge (a head that does not merge cleanly, a base it cannot find, a file that is not valid JSON; for the benchmark baseline also a repeated key, NaN or Infinity, a `release` that is not `vX.Y.Z`, a `commit` that is not 40 lowercase hex digits, an `ops` that is not a whole number above 0, a `zero_allocation` that is not `true`, `false` or a list of some of the frameworks, a `since` that is not `vX.Y.Z`). A push to `develop` has no label to read: there the check accepts a loosening only when the pushed commit is the merge commit of a PR that carries the label, so a direct push that lowers a gate turns `develop` red; a label added to the merged PR afterwards counts once the push run is re-run.
 
 The CI workflow `.github/workflows/dotnet-ci.yml` runs these on Ubuntu and Windows for every PR, and also on macOS for pushes to `develop`/`main`. Unity runs (EditMode/PlayMode on Mono, IL2CPP players) are covered by the Unity workflows and local runner scripts. Each Unity job checks its executed test count per platform against the `unity` section of `dotnet/tests/test-floors.json`, with the same `maxAboveFloor` rule; when you add or remove Unity tests, change those floors in the same PR (`docs/ci-unity.md`). Tick what you ran in the PR template.
 
@@ -141,10 +336,29 @@ These rules are checked three times: by *Prepare release*, by the release-PR gat
 
 ### Release steps (maintainer)
 
-1. **Prepare.** Actions → *Prepare release* → *Run workflow* on `develop`, with `version` set to `auto` (the smallest bump the CHANGELOG allows), `major`/`minor`/`patch`, or an exact version. Keep **dry run** ticked first and check the diff and notes in the run summary. Run it again with dry run unticked. The workflow first checks that `develop` contains `main` (merge the last back-merge PR before releasing again, otherwise released entries would be listed twice), then validates the version (rules above), bumps `package.json`, renames `[Unreleased]` to `[<version>] - <date>`, pushes `release/v<version>`, and opens the release PR into `main`.
-2. **Release PR gate.** On the PR into `main`, CI checks that it comes from this repository's `release/v<version>` branch (never a fork), the version follows the same rules as *Prepare release* (bumped compared with `main`, matches the section's headings, nothing skipped), the tag doesn't exist yet, the CHANGELOG section exists and has entries with a plausible date in its heading (a real `YYYY-MM-DD` date, not after tomorrow and not before the previous release's date), the sections `main` already released are unchanged, `[Unreleased]` is empty, and the package content is valid. All other CI gates run as well. No approving review is required (see *One-time repository setup*); the maintainer merges with a **merge commit**.
+0. **Player benchmarks** (#97). The release PR's required check *Release rules (CHANGELOG / version)* runs `players.py release-check` on the PR merged into `main`, and fails until the player benchmarks have measured exactly the files being released. Before you prepare the release:
+   1. Make sure `develop`'s head has a passing **full nightly** run of Actions → *Benchmark players* (Mono and IL2CPP *Release*). Until the workflow reaches `main` with this release, the schedule does not run: dispatch it on `develop` by hand, `gh workflow run benchmark-players.yml --ref develop -f suite=nightly` (about 18 minutes). Afterwards the scheduled nightly (18:17 UTC) measures `develop` every day.
+   2. Dispatch the **pre-release** suite on `develop`: `gh workflow run benchmark-players.yml --ref develop -f suite=pre-release` (IL2CPP *Master* and IL2CPP *Faster (smaller) builds*, about 40 minutes). A full run is one with the defaults: no `aa`, 3 passes, no `configs`.
+   3. Make sure the nightly's tracking issue ("Nightly player benchmarks fail on develop (#97)", opened by `github-actions[bot]`) is closed.
+   4. Run the Unity 7 CoreCLR player on a workstation (the suite's README, *Running the players on a workstation*) and keep `players-unity7-coreclr.md` for the release PR. No check verifies this step; the release PR says which machine ran it.
+
+   A run counts when the commit it measured has the same files as the release under `Packages/Unity-NOPE/Runtime`, `dotnet/benchmarks/Regression` (its Markdown, committed results other than `noise-floor.json`, and self-tests aside), `Packages/manifest.json`, the MSBuild files of `dotnet/` and `dotnet/build/`, and the test kit's `AllocAssert.cs`, and its workflow file is the release's (`MEASURED_PATHS` in `players.py`). Only the newest full run of those files decides, per suite, and it must have passed; the dates of commits play no part. So any change to those files on `develop` after the runs (a merged PR, even one written before them) needs both suites run again on the new head; a change elsewhere (documentation, other code, `package.json`, the CHANGELOG) does not. A run older than 48 hours only warns. Check it yourself at any time: `python3 dotnet/benchmarks/Regression/tools/players.py release-check --against origin/develop` (needs `gh`, read-only; it reads the repository from the remote `origin`, or pass `--repo OWNER/NAME`).
+
+   What holds a release here: a checksum that differs from CoreCLR's, a player built without optimization (P-13), a player that holds another variant's assembly (the one-variant check), a failed or missing full run of the released files, and an open tracking issue. **No player time gate blocks today**: Mono, IL2CPP *Release* and IL2CPP *Master* report a slower scenario as a warning in the run's summary, so read those warnings before you prepare. IL2CPP *Release* is advisory because two runs of identical code on AMD EPYC 7763 runners measured L1 at 0.837 ([run 48434852762](https://github.com/kwan3854/Unity-NOPE/actions/runs/48434852762)) and S3 at 1.097 ([run 48440449303](https://github.com/kwan3854/Unity-NOPE/actions/runs/48440449303)); L1 is 16% off in runs of the same code, past the 10% gate, and the noise floor's rule makes a gate advisory then (the suite's README, *The players' noise floor*). A sturdier statistic is #188.
+1. **Prepare.** Actions → *Prepare release* → *Run workflow* on `develop`, with `version` set to `auto` (the smallest bump the CHANGELOG allows), `major`/`minor`/`patch`, or an exact version. Keep **dry run** ticked first and check the diff and notes in the run summary. Run it again with dry run unticked. The workflow first checks the player benchmarks of `develop`'s head (step 0; a read-only job runs `players.py release-check`, and *Prepare* starts only when it passes; a dry run still shows the diff and notes, and its summary says when the benchmarks hold the release) and that `develop` contains `main` (merge the last back-merge PR before releasing again, otherwise released entries would be listed twice), then validates the version (rules above), bumps `package.json`, renames `[Unreleased]` to `[<version>] - <date>`, pushes `release/v<version>`, and opens the release PR into `main`. Prepared locally instead (`python3 .github/scripts/release.py prepare --version <version> --write`, then push `release/v<version>` and open the PR), `prepare` runs the same player check before it writes anything and stops with the reasons when it fails (for the repository of `origin`; `--repo OWNER/NAME` names another); `--skip-player-benchmarks` skips it locally, but not on the release PR.
+2. **Release PR gate.** On the PR into `main`, CI checks that it comes from this repository's `release/v<version>` branch (never a fork), the version follows the same rules as *Prepare release* (bumped compared with `main`, matches the section's headings, nothing skipped), the tag doesn't exist yet, the CHANGELOG section exists and has entries with a plausible date in its heading (a real `YYYY-MM-DD` date, not after tomorrow and not before the previous release's date), the sections `main` already released are unchanged, `[Unreleased]` is empty, the player benchmarks allow it (step 0; `players.py release-check` on the PR merged into `main`, in the same check), and the package content is valid. When the player benchmarks are what fails, run what step 0 says and then re-run the *Release rules* job (Actions → the run → *Re-run failed jobs*). All other CI gates run as well. No approving review is required (see *One-time repository setup*); the maintainer merges with a **merge commit**.
 3. **Publish (after the maintainer's approval).** The push to `main` runs *Publish release*. Its publish job uses the `release` environment and waits until the maintainer approves the deployment (Actions → the run → *Review deployments*); nothing is tagged before that. It then creates the tag `v<version>` and a GitHub Release whose notes are the CHANGELOG section (marked pre-release for `-preview.N`), and opens a back-merge PR from `back-merge/v<version>` (a back-merge commit on top of the released commit) into `develop`. Merge that PR with a merge commit (see *Back-merge* below). Tags are only ever created from `main`: a manual *Publish release* run with dry run unticked (to retry a failed publish) fails on any other branch, and re-running a publish that already created the release does nothing.
 4. **Post-release check (automatic).** The same workflow polls `https://package.openupm.com/com.kwanjoong.nope` until the version appears, for up to 60 minutes (the repository variable `OPENUPM_TIMEOUT_MINUTES` or the manual run's input changes this, up to 300). On timeout it warns and opens an issue that links the [OpenUPM build page](https://openupm.com/packages/com.kwanjoong.nope/); it does not fail the run, because the release itself is already done.
+5. **Move the benchmark baseline** (after the tag exists; stable `vX.Y.Z` releases only, a preview leaves the baseline on the last stable release). The regression benchmarks (`dotnet/benchmarks/Regression`, #97) measure every PR against the last stable release, which their `baseline.json` names by tag and commit. The release PR cannot move it: the tag does not exist until step 3, and *fetch-baseline* refuses a tag it cannot find. Once `v<version>` exists, push one commit to `back-merge/v<version>` before merging the back-merge PR (or open a PR into `develop` right after it). If a PR merged into `develop` after the cut edited `dotnet/benchmarks/Regression/baseline.json`, first merge `origin/develop` into `back-merge/v<version>` (as in *Back-merge* below): both sides changed the file since the cut, so the branch would conflict with `develop`, and the commit must see the post-cut entries. The commit:
+   - sets `release` to `v<version>` and `commit` to the tag's commit (`git rev-parse v<version>^{commit}`);
+   - removes the entries made before *Prepare release* cut the release branch: the release carries those gains and costs;
+   - keeps the entries of PRs merged into `develop` after the cut, with `against` re-pointed to `v<version>`, because the release does not carry their changes and `develop` does. `git log --oneline -p v<version>..origin/develop -- dotnet/benchmarks/Regression/baseline.json` lists them. A kept ceiling needs no label (dropped, its gain could be lost unnoticed); a kept increase record or declaration needs the label `ratchet-loosening` on the back-merge PR, because the maintainer approves each cost again against the new release (dropped, the back-merge PR's own benchmark run fails on the cost);
+   - gives the zero-allocation mark to each scenario the release runs at 0 B, in `baseline.json` and in its `Catalogue/*.cs` flag together: `true` when it is 0 B on both frameworks, a list of the one framework (`["net9.0"]`, `ZeroAllocation.On("net9.0")`) when it is 0 B there only;
+   - removes `since` from each scenario whose `since` is `v<version>` or older, with its `#if NOPE_SINCE_...` in `Catalogue/*.cs`: the release has the API, so the scenario counts for both roles from now on. This needs no label. The tooling refuses a `since` that is not newer than `release` rather than reading it as absent, because the release may lack the API (it came with a PR merged after the cut); then raise `since` to the next release instead, which needs the label `ratchet-loosening`.
+
+   Until then every PR is still measured against the previous release, which the job summary warns about. The suite's README, *When a release ships*, has the details, the two cases the kept entries cover, and how the back-merge PR's job summary checks the result.
+
+   Once the move is on `develop`, merge `develop` into every open PR that touches `dotnet/benchmarks/Regression/baseline.json`. Such a PR was measured against the previous release and can still merge cleanly (`develop` does not require branches to be up to date), leaving `develop` with an entry against the previous release or a `since` the release reached. Merged with `develop`, its own benchmark run fails on that entry until it is re-pointed. If one slips through, PRs that do not touch the suite stay green, because the committed file is checked only when the benchmark job measures; the PR that fixes it needs the label `ratchet-loosening` when it re-points an increase record or a declaration, because the Ratchet counts a changed `against` as an entry approved again.
 
 A broken release is never "fixed" by moving or deleting a tag. Release a new patch version instead.
 
@@ -155,6 +369,8 @@ The *Package gate* workflow also checks the package folder on every PR. Everythi
 - Every file and folder has a `.meta` file (except hidden and `~`-suffixed paths, which Unity ignores), there are no orphan `.meta` files, and GUIDs are unique.
 - No build or tool artifacts (`bin/`, `obj/`, `*.csproj`, `*.sln`, lock files, ..., matched case-insensitively, so `Bin/` counts too). Files that Unity should not import go outside the package or into a `Folder~/`.
 - `package.json` keeps the name `com.kwanjoong.nope` and a valid version, and has no `"private": true` (a private package cannot be published). Raising the minimum `unity` version requires an approved breaking-change issue (the PR carries `breaking-change` without `needs-approval`); the release PR of the next major ships it.
+- No dependencies (#83). `package.json` lists none, and every assembly definition that Unity compiles from the package (not those under `Samples~`) has no `precompiledReferences` and references only `UniTask` (the optional backend, by name or by the GUID of its asmdef) or another of the package's own assemblies; every assembly definition reference (`.asmref`) adds its folder to one of the package's own assemblies (not to UniTask's: NOPE's sources would then compile into UniTask). Extensions count in any case (`.ASMDEF` too, as Unity reads them). No `csc.rsp` or `mcs.rsp` anywhere in the package: a response file gives an assembly defines, references and options that no asmdef shows. No symbolic link either: the checks would not read what it points at. No label turns this off: a dependency would be a breaking change, and the check itself would have to change in a reviewed PR.
+- No linker roots (#83). No `link.xml` anywhere in the package, and no C# source of it names `Preserve`, `RequireDerived`, `RequireImplementors`, `RequiredMember`, `RequiredInterface`, `RequireAttributeUsages`, `AlwaysLinkAssembly`, `DynamicDependency`, `DynamicallyAccessedMembers` or `RuntimeInitializeOnLoadMethod` (with or without `Attribute`), or `IUnityLinkerProcessor` (comments and strings do not count). The sources under `Samples~` are read too: an imported sample is the game's own code, and a root there would keep NOPE's code in the game's player. NOPE runs in stripped players without them. The workflow *Code size and stripped players* is what shows that it does.
 - `npm pack --dry-run` ships exactly the tracked files.
 
 Run the same checks locally: `python3 .github/scripts/release.py package-check` and `python3 .github/scripts/release.py pr-check --base-ref origin/develop --target develop`.
@@ -218,6 +434,7 @@ Applied by the maintainer on 2026-12-08:
   - *Package gate*: `Package content (.meta, artifacts, package.json, npm pack)`, `Release rules (CHANGELOG / version)`, `Release tooling tests + dry run`.
   - *Unity Runtime Tests*: `Mono (EditMode + PlayMode) — Unity 6000.0.85f2` (added after its first green run, #122). When the Unity license secrets are missing, this matrix job is skipped under its unexpanded name (`… Unity ${{ matrix.unityVersion }}`), so the required check stays pending rather than passing (docs/ci-unity.md).
   - Proposed with #133 (#73), once it has merged: `Suite gates` and `Mono (EditMode + PlayMode, Awaitable) — Unity 6000.0.85f2` on both branches, and `Ratchet` on **`develop` only**. Never require `Ratchet` on `main`: `.github/workflows/ratchet.yml` runs for PRs into `develop` only (a release PR carries changes each judged on its own PR into `develop`), so a release PR into `main` would wait for it forever. From here on the two branches differ by that one check.
+  - Proposed with #83, after its first green run: `Code size and stripped players` (`.github/workflows/code-size.yml`) on **`develop` only**, like `Ratchet`: the workflow runs for PRs into `develop` and pushes to `develop`. It runs on every such PR and passes at once when the PR changes nothing the gate builds; its Unity jobs (`Code size, IL2CPP players (…)`, `Code size, Mono players at every stripping level`) are never required. A PR from a fork that changes the gate's inputs fails it (no Unity secrets): push the change to a branch of this repository and open the PR from there. A dispatch of the workflow on such a branch builds the branch's head as it is, not its merge into `develop`, so it does not judge the PR. A PR retargeted to `develop` from another base gets no run of the workflow from the retarget (it does not run on `edited`): push to it, or close and reopen it.
   - Not required: the macOS leg (push only); `Check Unity license secrets`; and the other Unity jobs, which have known failures: `Mono (EditMode + PlayMode) — Unity 2022.3.62f2` and `Mono (EditMode + PlayMode) — Unity 6000.6.12f1` (#122), and `IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2` (#54).
 - Settings → Actions → General: the default `GITHUB_TOKEN` is **read-only**, and *Allow GitHub Actions to create and approve pull requests* is **on**, which the release and back-merge PRs need. Jobs that write ask for it with their own `permissions:` block.
 - Optional: a `RELEASE_TOKEN` secret (fine-grained PAT, contents + pull requests read/write). PRs opened with the default `GITHUB_TOKEN` don't start CI; without the secret, approve the waiting runs or close and reopen the release and back-merge PRs to run the checks.

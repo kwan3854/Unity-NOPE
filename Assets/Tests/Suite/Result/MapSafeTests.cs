@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 #if NOPE_UNITASK
 using Cysharp.Threading.Tasks;
 #endif
@@ -295,6 +296,166 @@ namespace NOPE.Tests.Suite.Results
             Expect.Equal(UniTaskProbe.Observe(() => Completed(Err).MapSafe(selector, typeName)).Outcome, offPath, "MapSafe(UniTask<Result>, selector), failure");
             Expect.Equal(UniTaskProbe.Observe(() => Completed(Err).MapSafe(asyncSelector, typeName)).Outcome, offPath, "MapSafe(UniTask<Result>, async selector), failure");
         }
+
+        // ---- UniTask: every exception path of every overload, pinned before #99 removed the async lambda ------
+
+        /// <summary>
+        /// Every way through the three UniTask overloads in which the selector fails with <paramref name="thrown"/>: a value receiver
+        /// with an async selector (3 cases), a completed or pending receiver task with a synchronous selector (2), and with an
+        /// async selector (6). Each call creates its own sources.
+        /// </summary>
+        private static List<SafeCase<UniTask<Result<int, string>>>> UniTaskCases(Exception thrown)
+        {
+            var cases = new List<SafeCase<UniTask<Result<int, string>>>>();
+            Func<int, int> throws = x => throw thrown;
+            var asyncFailures = new[] { CallbackFailure.ThrowsBeforeItsTask, CallbackFailure.CompletedTaskFails, CallbackFailure.PendingTaskFails };
+
+            foreach (var failure in asyncFailures)
+            {
+                var selector = FailingSelector_UniTask(failure, thrown, out var releaseSelector);
+                cases.Add(new SafeCase<UniTask<Result<int, string>>>(
+                    "MapSafe(Result, async selector " + FailureText(failure) + ")", false, failure, h => Ok.MapSafe(selector, h), releaseSelector));
+            }
+
+            cases.Add(new SafeCase<UniTask<Result<int, string>>>(
+                "MapSafe(completed UniTask<Result>, selector that throws)", false, CallbackFailure.Throws, h => Completed(Ok).MapSafe(throws, h), null));
+            var receiver = new ManualUniTask<Result<int, string>>();
+            cases.Add(new SafeCase<UniTask<Result<int, string>>>(
+                "MapSafe(pending UniTask<Result>, selector that throws)", true, CallbackFailure.Throws, h => receiver.Task.MapSafe(throws, h), () => receiver.SetResult(Ok)));
+
+            foreach (var failure in asyncFailures)
+            {
+                var completedSelector = FailingSelector_UniTask(failure, thrown, out var releaseCompleted);
+                cases.Add(new SafeCase<UniTask<Result<int, string>>>(
+                    "MapSafe(completed UniTask<Result>, async selector " + FailureText(failure) + ")", false, failure,
+                    h => Completed(Ok).MapSafe(completedSelector, h), releaseCompleted));
+
+                var pendingReceiver = new ManualUniTask<Result<int, string>>();
+                var pendingSelector = FailingSelector_UniTask(failure, thrown, out var releasePending);
+                cases.Add(new SafeCase<UniTask<Result<int, string>>>(
+                    "MapSafe(pending UniTask<Result>, async selector " + FailureText(failure) + ")", true, failure,
+                    h => pendingReceiver.Task.MapSafe(pendingSelector, h),
+                    () =>
+                    {
+                        pendingReceiver.SetResult(Ok);
+                        if (releasePending != null) releasePending();
+                    }));
+            }
+
+            return cases;
+        }
+
+        /// <summary>An async selector that fails with <paramref name="thrown"/> in the given way; <paramref name="release"/> fails its pending task.</summary>
+        private static Func<int, UniTask<int>> FailingSelector_UniTask(CallbackFailure failure, Exception thrown, out Action release)
+        {
+            release = null;
+            if (failure == CallbackFailure.ThrowsBeforeItsTask) return x => throw thrown;
+            if (failure == CallbackFailure.CompletedTaskFails) return x => ManualUniTask<int>.Faulted(thrown);
+
+            var task = new ManualUniTask<int>();
+            release = () => task.SetException(thrown);
+            return x => task.Task;
+        }
+
+        [Test]
+        public void MapSafe_UniTask_Safe_TheHandlerReceivesTheThrownInstance_InEveryOverloadAndInputState_Issue99()
+        {
+            var boom = new InvalidOperationException("boom");
+
+            foreach (var c in UniTaskCases(boom))
+            {
+                Assert.That(UniTaskRules.SeenByTheHandler(c.Name, c.Call, c.Release), Is.SameAs(boom), c.Name);
+            }
+        }
+
+        [Test]
+        public void MapSafe_UniTask_X7_WhatTheHandlerReceivesForACancellation_InEveryOverloadAndInputState_Issue78()
+        {
+            // A cancellation that ends the async selector's part of the call before anything was pending reaches the handler as a
+            // new instance with the same token (X7, #78): one the selector throws before it returns its task, and one carried by a
+            // task that had already failed when the selector returned it. A synchronous selector, and a task that was pending when
+            // it was awaited: the thrown instance.
+            var thrown = UniTaskRules.Cancellation("MapSafe X7 matrix token");
+
+            foreach (var c in UniTaskCases(thrown))
+            {
+                var seen = UniTaskRules.SeenByTheHandler(c.Name, c.Call, c.Release);
+                if (c.CallbackIsAsync && !c.CallbackPending) UniTaskRules.IsANewInstanceWithTheSameToken(seen, thrown, c.Name);
+                else Assert.That(seen, Is.SameAs(thrown), c.Name + ": expected the thrown instance (X7, #78)");
+            }
+        }
+
+        [Test]
+        public void MapSafe_UniTask_Safe_AHandlerThatThrows_FaultsTheTaskWithItsInstance_InEveryOverloadAndInputState_Issue99()
+        {
+            var handlerBoom = new ArgumentException("handler");
+
+            foreach (var c in UniTaskCases(new InvalidOperationException("selector")))
+            {
+                Expect.Equal(UniTaskRules.WithAThrowingHandler(c.Name, c.Call, handlerBoom, c.Release), Outcome<Result<int, string>>.Faulted(handlerBoom), c.Name);
+            }
+        }
+
+        [Test]
+        public void MapSafe_UniTask_X7_AHandlerThatThrowsACancellation_CancelsTheTask_InEveryOverloadAndInputState_Issue78()
+        {
+            // The handler's cancellation leaves the method that called the handler. When that method had not suspended, UniTask
+            // replaces the instance (X7, #78). Before #99 that method is Result.Of for an async selector, so the receiver task
+            // does not count: only whether the selector's task was pending.
+            var thrownByTheHandler = UniTaskRules.Cancellation("MapSafe X7 handler token");
+
+            foreach (var c in UniTaskCases(new InvalidOperationException("selector")))
+            {
+                var outcome = UniTaskRules.WithAThrowingHandler(c.Name, c.Call, thrownByTheHandler, c.Release);
+
+                Expect.Equal(outcome, Outcome<Result<int, string>>.Canceled(thrownByTheHandler.CancellationToken), c.Name);
+                var suspended = c.CallbackIsAsync ? c.CallbackPending : c.ReceiverPending;
+                if (suspended) Assert.That(outcome.Exception, Is.SameAs(thrownByTheHandler), c.Name + ": expected the thrown instance (X7, #78)");
+                else UniTaskRules.IsANewInstanceWithTheSameToken(outcome.Exception, thrownByTheHandler, c.Name);
+            }
+        }
+
+        [Test]
+        public void MapSafe_UniTask_S3_AFailedReceiver_RunsNeitherCallback_AndKeepsItsError_InEveryOverloadAndInputState_Issue99()
+        {
+            foreach (var receiver in new[] { Err, default(Result<int, string>) })
+            {
+                var trace = new Trace();
+                Func<int, int> selector = x =>
+                {
+                    trace.Add("selector", x);
+                    return x;
+                };
+                Func<int, UniTask<int>> asyncSelector = x =>
+                {
+                    trace.Add("async selector", x);
+                    return ManualUniTask<int>.Completed(x);
+                };
+                Func<Exception, string> handler = e =>
+                {
+                    trace.Add("handler", e);
+                    return Handled;
+                };
+                var expected = Outcome<Result<int, string>>.OfValue(Result<int, string>.Failure(receiver.Error));
+                var text = ", receiver " + Describe.Value(receiver);
+                var pending = new ManualUniTask<Result<int, string>>();
+                var pending2 = new ManualUniTask<Result<int, string>>();
+
+                Expect.Equal(UniTaskProbe.Observe(() => receiver.MapSafe(asyncSelector, handler)).Outcome, expected, "MapSafe(Result, async selector)" + text);
+                Expect.Equal(UniTaskProbe.Observe(() => Completed(receiver).MapSafe(selector, handler)).Outcome, expected, "MapSafe(completed UniTask<Result>, selector)" + text);
+                Expect.Equal(UniTaskProbe.Observe(() => Completed(receiver).MapSafe(asyncSelector, handler)).Outcome, expected, "MapSafe(completed UniTask<Result>, async selector)" + text);
+
+                var probe = UniTaskProbe.Observe(() => pending.Task.MapSafe(selector, handler));
+                pending.SetResult(receiver);
+                Expect.Equal(probe.Outcome, expected, "MapSafe(pending UniTask<Result>, selector)" + text);
+
+                var probe2 = UniTaskProbe.Observe(() => pending2.Task.MapSafe(asyncSelector, handler));
+                pending2.SetResult(receiver);
+                Expect.Equal(probe2.Outcome, expected, "MapSafe(pending UniTask<Result>, async selector)" + text);
+
+                Assert.That(trace.Count, Is.EqualTo(0), "a callback ran off-path" + text + ": " + trace);
+            }
+        }
 #endif
 
 #if NOPE_AWAITABLE
@@ -444,6 +605,157 @@ namespace NOPE.Tests.Suite.Results
             Expect.Equal(AwaitableProbe.Observe(() => Err.MapSafe(asyncSelector, typeName)).Outcome, offPath, "MapSafe(Result, async selector), failure");
             Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Err).MapSafe(selector, typeName)).Outcome, offPath, "MapSafe(Awaitable<Result>, selector), failure");
             Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(Err).MapSafe(asyncSelector, typeName)).Outcome, offPath, "MapSafe(Awaitable<Result>, async selector), failure");
+        }
+
+        // ---- Awaitable: every exception path of every overload, pinned before #99 removed the async lambda ------
+
+        /// <summary>
+        /// Every way through the three Awaitable overloads in which the selector fails with <paramref name="thrown"/>: a value receiver
+        /// with an async selector (3 cases), a completed or pending receiver task with a synchronous selector (2), and with an
+        /// async selector (6). Each call creates its own sources.
+        /// </summary>
+        private static List<SafeCase<Awaitable<Result<int, string>>>> AwaitableCases(Exception thrown)
+        {
+            var cases = new List<SafeCase<Awaitable<Result<int, string>>>>();
+            Func<int, int> throws = x => throw thrown;
+            var asyncFailures = new[] { CallbackFailure.ThrowsBeforeItsTask, CallbackFailure.CompletedTaskFails, CallbackFailure.PendingTaskFails };
+
+            foreach (var failure in asyncFailures)
+            {
+                var selector = FailingSelector_Awaitable(failure, thrown, out var releaseSelector);
+                cases.Add(new SafeCase<Awaitable<Result<int, string>>>(
+                    "MapSafe(Result, async selector " + FailureText(failure) + ")", false, failure, h => Ok.MapSafe(selector, h), releaseSelector));
+            }
+
+            cases.Add(new SafeCase<Awaitable<Result<int, string>>>(
+                "MapSafe(completed Awaitable<Result>, selector that throws)", false, CallbackFailure.Throws, h => AwaitableRules.Completed(Ok).MapSafe(throws, h), null));
+            var receiver = new ManualAwaitable<Result<int, string>>();
+            cases.Add(new SafeCase<Awaitable<Result<int, string>>>(
+                "MapSafe(pending Awaitable<Result>, selector that throws)", true, CallbackFailure.Throws, h => receiver.Task.MapSafe(throws, h), () => receiver.SetResult(Ok)));
+
+            foreach (var failure in asyncFailures)
+            {
+                var completedSelector = FailingSelector_Awaitable(failure, thrown, out var releaseCompleted);
+                cases.Add(new SafeCase<Awaitable<Result<int, string>>>(
+                    "MapSafe(completed Awaitable<Result>, async selector " + FailureText(failure) + ")", false, failure,
+                    h => AwaitableRules.Completed(Ok).MapSafe(completedSelector, h), releaseCompleted));
+
+                var pendingReceiver = new ManualAwaitable<Result<int, string>>();
+                var pendingSelector = FailingSelector_Awaitable(failure, thrown, out var releasePending);
+                cases.Add(new SafeCase<Awaitable<Result<int, string>>>(
+                    "MapSafe(pending Awaitable<Result>, async selector " + FailureText(failure) + ")", true, failure,
+                    h => pendingReceiver.Task.MapSafe(pendingSelector, h),
+                    () =>
+                    {
+                        pendingReceiver.SetResult(Ok);
+                        if (releasePending != null) releasePending();
+                    }));
+            }
+
+            return cases;
+        }
+
+        /// <summary>An async selector that fails with <paramref name="thrown"/> in the given way; <paramref name="release"/> fails its pending task.</summary>
+        private static Func<int, Awaitable<int>> FailingSelector_Awaitable(CallbackFailure failure, Exception thrown, out Action release)
+        {
+            release = null;
+            if (failure == CallbackFailure.ThrowsBeforeItsTask) return x => throw thrown;
+            if (failure == CallbackFailure.CompletedTaskFails) return x => ManualAwaitable<int>.Faulted(thrown);
+
+            var task = new ManualAwaitable<int>();
+            release = () => task.SetException(thrown);
+            return x => task.Task;
+        }
+
+        [Test]
+        public void MapSafe_Awaitable_Safe_TheHandlerReceivesTheThrownInstance_InEveryOverloadAndInputState_Issue99()
+        {
+            var boom = new InvalidOperationException("boom");
+
+            foreach (var c in AwaitableCases(boom))
+            {
+                Assert.That(AwaitableRules.SeenByTheHandler(c.Name, c.Call, c.Release), Is.SameAs(boom), c.Name);
+            }
+        }
+
+        [Test]
+        public void MapSafe_Awaitable_X7_WhatTheHandlerReceivesForACancellation_InEveryOverloadAndInputState_Issue78()
+        {
+            // X7 does not apply to Awaitable: the handler receives the thrown instance in every case (#78).
+            var thrown = AwaitableRules.Cancellation("MapSafe X7 matrix token");
+
+            foreach (var c in AwaitableCases(thrown))
+            {
+                Assert.That(AwaitableRules.SeenByTheHandler(c.Name, c.Call, c.Release), Is.SameAs(thrown), c.Name + ": expected the thrown instance (#78)");
+            }
+        }
+
+        [Test]
+        public void MapSafe_Awaitable_Safe_AHandlerThatThrows_FaultsTheTaskWithItsInstance_InEveryOverloadAndInputState_Issue99()
+        {
+            var handlerBoom = new ArgumentException("handler");
+
+            foreach (var c in AwaitableCases(new InvalidOperationException("selector")))
+            {
+                Expect.Equal(AwaitableRules.WithAThrowingHandler(c.Name, c.Call, handlerBoom, c.Release), Outcome<Result<int, string>>.Faulted(handlerBoom), c.Name);
+            }
+        }
+
+        [Test]
+        public void MapSafe_Awaitable_X7_AHandlerThatThrowsACancellation_CancelsTheTask_InEveryOverloadAndInputState_Issue78()
+        {
+            // X7 does not apply to Awaitable: the handler's cancellation leaves the call as the thrown instance in every case (#78).
+            var thrownByTheHandler = AwaitableRules.Cancellation("MapSafe X7 handler token");
+
+            foreach (var c in AwaitableCases(new InvalidOperationException("selector")))
+            {
+                var outcome = AwaitableRules.WithAThrowingHandler(c.Name, c.Call, thrownByTheHandler, c.Release);
+
+                Expect.Equal(outcome, Outcome<Result<int, string>>.Canceled(thrownByTheHandler.CancellationToken), c.Name);
+                Assert.That(outcome.Exception, Is.SameAs(thrownByTheHandler), c.Name + ": expected the thrown instance (#78)");
+            }
+        }
+
+        [Test]
+        public void MapSafe_Awaitable_S3_AFailedReceiver_RunsNeitherCallback_AndKeepsItsError_InEveryOverloadAndInputState_Issue99()
+        {
+            foreach (var receiver in new[] { Err, default(Result<int, string>) })
+            {
+                var trace = new Trace();
+                Func<int, int> selector = x =>
+                {
+                    trace.Add("selector", x);
+                    return x;
+                };
+                Func<int, Awaitable<int>> asyncSelector = x =>
+                {
+                    trace.Add("async selector", x);
+                    return ManualAwaitable<int>.Completed(x);
+                };
+                Func<Exception, string> handler = e =>
+                {
+                    trace.Add("handler", e);
+                    return Handled;
+                };
+                var expected = Outcome<Result<int, string>>.OfValue(Result<int, string>.Failure(receiver.Error));
+                var text = ", receiver " + Describe.Value(receiver);
+                var pending = new ManualAwaitable<Result<int, string>>();
+                var pending2 = new ManualAwaitable<Result<int, string>>();
+
+                Expect.Equal(AwaitableProbe.Observe(() => receiver.MapSafe(asyncSelector, handler)).Outcome, expected, "MapSafe(Result, async selector)" + text);
+                Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(receiver).MapSafe(selector, handler)).Outcome, expected, "MapSafe(completed Awaitable<Result>, selector)" + text);
+                Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(receiver).MapSafe(asyncSelector, handler)).Outcome, expected, "MapSafe(completed Awaitable<Result>, async selector)" + text);
+
+                var probe = AwaitableProbe.Observe(() => pending.Task.MapSafe(selector, handler));
+                pending.SetResult(receiver);
+                Expect.Equal(probe.Outcome, expected, "MapSafe(pending Awaitable<Result>, selector)" + text);
+
+                var probe2 = AwaitableProbe.Observe(() => pending2.Task.MapSafe(asyncSelector, handler));
+                pending2.SetResult(receiver);
+                Expect.Equal(probe2.Outcome, expected, "MapSafe(pending Awaitable<Result>, async selector)" + text);
+
+                Assert.That(trace.Count, Is.EqualTo(0), "a callback ran off-path" + text + ": " + trace);
+            }
         }
 #endif
     }

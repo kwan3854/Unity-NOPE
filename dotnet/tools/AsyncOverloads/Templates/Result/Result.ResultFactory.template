@@ -1,0 +1,60 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/Result.ResultFactory.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Returns Success(successValue) if condition$Async is true; otherwise Failure(error).
+        /// </summary>
+        public static async $Task<Result<T, E>> SuccessIf<T, E>(
+            Func<$Task<bool>> condition$Async,
+            T successValue,
+            E error)
+        {
+            bool cond = await condition$Async();
+            return cond
+                ? new Result<T, E>(successValue, true, default)
+                : new Result<T, E>(default, false, error);
+        }
+
+        /// <summary>
+        /// Returns Failure(error) if condition$Async is true; otherwise Success(successValue).
+        /// </summary>
+        public static async $Task<Result<T, E>> FailureIf<T, E>(
+            Func<$Task<bool>> condition$Async,
+            T successValue,
+            E error)
+        {
+            bool cond = await condition$Async();
+            return cond
+                ? new Result<T, E>(default, false, error)
+                : new Result<T, E>(successValue, true, default);
+        }
+
+        /// <summary>
+        /// Asynchronously wraps a function that may throw, returning Success or Failure.
+        /// </summary>
+        public static async $Task<Result<T, E>> Of<T, E>(
+@// Public API: the parameter is asyncFunc (UniTask) and awaitedFunc (Awaitable); a parameter name is part of the API (named arguments).
+@uniTask
+            Func<UniTask<T>> asyncFunc,
+@end
+@awaitable
+            Func<Awaitable<T>> awaitedFunc,
+@end
+            Func<Exception, E> errorConverter)
+        {
+            try
+            {
+@// Public API: the parameter is asyncFunc (UniTask) and awaitedFunc (Awaitable); a parameter name is part of the API (named arguments).
+@uniTask
+                T value = await asyncFunc();
+@end
+@awaitable
+                T value = await awaitedFunc();
+@end
+                return new Result<T, E>(value, true, default);
+            }
+            catch (Exception ex)
+            {
+                return new Result<T, E>(default, false, errorConverter(ex));
+            }
+        }

@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryFirst.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryFirst.template
 using UnityEngine;
 #endif
 
@@ -25,7 +25,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
             using var e = source.GetEnumerator();
-            return e.MoveNext() ? Maybe<T>.From(e.Current) : Maybe<T>.None;
+            return e.MoveNext() ? Maybe<T>.From(e.Current) : default(Maybe<T>);
         }
 
         /// <summary>
@@ -45,10 +45,10 @@ namespace NOPE.Runtime.Core.Maybe
             foreach (var item in source)
                 if (predicate(item))
                     return Maybe<T>.From(item);
-            return Maybe<T>.None;
+            return default(Maybe<T>);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryFirst.template
         /// <summary>
         /// Tries to get the first element of the sequence that satisfies a condition.
         /// </summary>
@@ -69,11 +69,11 @@ namespace NOPE.Runtime.Core.Maybe
                 if (await predicateAsync(item))
                     return Maybe<T>.From(item);
             }
-            return Maybe<T>.None;
+            return default(Maybe<T>);
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryFirst.template
         /// <summary>
         /// Tries to get the first element of the sequence that satisfies a condition.
         /// </summary>
@@ -94,12 +94,12 @@ namespace NOPE.Runtime.Core.Maybe
                 if (await predicateAwaitable(item))
                     return Maybe<T>.From(item);
             }
-            return Maybe<T>.None;
+            return default(Maybe<T>);
         }
 #endif
 
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryFirst.template
         /// <summary>
         /// Tries to get the first element of the sequence that satisfies a condition.
         /// </summary>
@@ -113,7 +113,7 @@ namespace NOPE.Runtime.Core.Maybe
             var source = await asyncSource;
             if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             using var e = source.GetEnumerator();
-            return e.MoveNext() ? Maybe<T>.From(e.Current) : Maybe<T>.None;
+            return e.MoveNext() ? Maybe<T>.From(e.Current) : default(Maybe<T>);
         }
 
         /// <summary>
@@ -135,7 +135,7 @@ namespace NOPE.Runtime.Core.Maybe
             foreach (var item in source)
                 if (predicate(item))
                     return Maybe<T>.From(item);
-            return Maybe<T>.None;
+            return default(Maybe<T>);
         }
 
         /// <summary>
@@ -157,11 +157,11 @@ namespace NOPE.Runtime.Core.Maybe
             foreach (var item in source)
                 if (await predicateAsync(item))
                     return Maybe<T>.From(item);
-            return Maybe<T>.None;
+            return default(Maybe<T>);
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryFirst.template
         /// <summary>
         /// Tries to get the first element of the sequence that satisfies a condition.
         /// </summary>
@@ -175,7 +175,7 @@ namespace NOPE.Runtime.Core.Maybe
             var source = await asyncSource;
             if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             using var e = source.GetEnumerator();
-            return e.MoveNext() ? Maybe<T>.From(e.Current) : Maybe<T>.None;
+            return e.MoveNext() ? Maybe<T>.From(e.Current) : default(Maybe<T>);
         }
 
         /// <summary>
@@ -197,7 +197,7 @@ namespace NOPE.Runtime.Core.Maybe
             foreach (var item in source)
                 if (predicate(item))
                     return Maybe<T>.From(item);
-            return Maybe<T>.None;
+            return default(Maybe<T>);
         }
 
         /// <summary>
@@ -219,7 +219,7 @@ namespace NOPE.Runtime.Core.Maybe
             foreach (var item in source)
                 if (await predicateAwaitable(item))
                     return Maybe<T>.From(item);
-            return Maybe<T>.None;
+            return default(Maybe<T>);
         }
 #endif
     }

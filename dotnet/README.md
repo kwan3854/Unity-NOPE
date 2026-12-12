@@ -19,7 +19,8 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 
 | Path | What it is |
 |---|---|
-| `src/NOPE.Runtime` | Package sources with `NOPE_UNITASK` (UniTask from NuGet, same version as `Packages/manifest.json`). This variant is tested and benchmarked. |
+| `src/NOPE.Runtime` | Package sources with `NOPE_UNITASK` (UniTask from NuGet, same version as `Packages/manifest.json`) and `NOPE_SYNC_FAST_PATH`, an internal symbol that compiles the synchronous fast path of #82 as Unity's Mono and IL2CPP do (`ENABLE_MONO`, `ENABLE_IL2CPP`). This variant is tested, and coverage and mutation testing measure it. |
+| `src/NOPE.Runtime.NoFastPath` | The same sources with `NOPE_UNITASK` only: the UniTask overloads as CoreCLR compiles them, the `async` methods as they were before #82 (develop 8b42bcd, with 1.6.0's behaviour). Tested, and what `benchmarks/NOPE.Benchmarks` measures; the regression suite compiles the sources the same way. |
 | `src/NOPE.Runtime.Awaitable` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.Stubs`. This variant carries the public API gate of the Awaitable flavor. |
 | `src/NOPE.Runtime.AwaitableDouble` | The same sources with `NOPE_AWAITABLE`, compiled against `src/UnityEngine.AwaitableDouble`. This variant is tested. It has no API files: the gate runs once, on the stub variant. |
 | `src/NOPE.Runtime.BothDefines` | The same sources with `NOPE_UNITASK` and `NOPE_AWAITABLE` together (#46, #159), against the Awaitable double; the API gate applies with both flavors' files. What `tests/NOPE.BothDefines` compiles against. |
@@ -33,15 +34,18 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `api/{core,modules,unitask,awaitable}/PublicAPI.*.txt` | Public API baseline (see below); `modules` holds the members that need a built-in module and no flavor define (`NopeJson`, `ToResult`) |
 | `build/NOPE.Suite.targets` | Links `Assets/Tests/TestKit` and `Assets/Tests/Suite` into a test project, as they are |
 | `tests/NOPE.Tests` | The suite with `NOPE_UNITASK`, plus the legacy tests `Assets/Tests/MaybeTests`; net8.0 / net9.0 |
+| `tests/NOPE.Tests.NoFastPath` | The suite with `NOPE_UNITASK` against `src/NOPE.Runtime.NoFastPath`, plus `Assets/Tests/Regression/Issue82_ConsumedReceiverTests.cs`: both shapes of #82 pass the same contract; net8.0 / net9.0 |
 | `tests/NOPE.Tests.Awaitable` | The suite with `NOPE_AWAITABLE`, against the Awaitable double; net8.0 / net9.0 |
 | `tests/NOPE.Tests.Plain` | The suite with no defines; net8.0 / net9.0 |
-| `tests/NOPE.BothDefines` | Compile-only, not a test project (no floor): what Unity compiles into its test assemblies with both defines (`TestKit`, `Suite`, and `Suite/UnitySmoke` with `UNITY_5_3_OR_NEWER` against compile-only Unity stand-ins), plus the user-like call sites of `Assets/Tests/BothDefines` (#159). `-p:NopeAmbiguityProbe=true` adds the calls marked `// expect CS0121`; that build must fail with exactly those (`.github/scripts/check_expected_errors.py`). Job *Compile with NOPE_UNITASK + NOPE_AWAITABLE* |
+| `tests/NOPE.BothDefines` | Compile-only, not a test project (no floor): what Unity compiles into its test assemblies with both defines (`TestKit`, `Suite`, and `Suite/UnitySmoke` with `UNITY_5_3_OR_NEWER` against compile-only Unity stand-ins), plus the user-like call sites of `Assets/Tests/BothDefines` (#159). `-p:NopeAmbiguityProbe=true` adds the calls marked `// expect CS0121` and, since #81, those marked `// expect CS0619` (a task-returning callback with a state binds an overload reserved for #105); that build must fail with exactly those (`.github/scripts/check_expected_errors.py`). Job *Compile with NOPE_UNITASK + NOPE_AWAITABLE* |
 | `tests/NOPE.TestKit`, `tests/NOPE.TestKit.Tests` | The kit as an assembly of its own and its self-tests (`Assets/Tests/Suite/Kit`), so that mutation testing can mutate the kit; net9.0 |
 | `build/NOPE.AnalyzerTests.targets` | Shared settings of the analyzer test projects: the test sources, the reference assemblies the analyzed code compiles against, the Unity probe sources |
 | `tests/NOPE.Analyzers.Tests`, `.Roslyn43`, `.Roslyn56` | The analyzer tests. The same sources and the same analyzer DLL on Roslyn 3.8.0 (the API the analyzer is built against), 4.3.1 (the compiler of Unity 2022.3 and 6000.0) and 5.6.0 (Unity 7); net9.0 |
 | `tests/test-floors.json` | Minimum number of passed tests per test project and target framework (see below) |
 | `tools/FlavorTwins` | Writes the Awaitable twin of a UniTask test source and checks that the two have not drifted apart (`dotnet run -c Release --project tools/FlavorTwins -- check`) |
+| `tools/AsyncOverloads` | Writes the `NOPE_UNITASK` and `NOPE_AWAITABLE` blocks of `Packages/Unity-NOPE/Runtime` from one template per file (`tools/AsyncOverloads/Templates`), with #82's fast path where a template asks for it (#101). `generate` writes them, `check` fails on a stale or hand-edited block (a step of the build job), `list` prints every overload with its shape (see its README and CONTRIBUTING.md, "Adding or changing an async overload") |
 | `benchmarks/NOPE.Benchmarks` | BenchmarkDotNet seed scenarios (see its README) |
+| `benchmarks/Regression` | The regression suite of #97: the scenario catalogue compiled once per variant (the last release from its tag, and the working tree), checksum and exact-allocation gates, mixed (B-4) and isolated timing; workflow *Benchmark regression* (see its README) |
 
 Package versions are pinned centrally in `Directory.Packages.props`. Lock files (`packages.lock.json`) are committed, and CI restores in locked mode. After changing a package version, run `dotnet restore NOPE.sln --force-evaluate` and commit the updated lock files.
 
@@ -75,7 +79,7 @@ The analyzer tests are not part of `Assets/Tests/Suite` and do not run in Unity:
 - `api/unitask/`: API added by `NOPE_UNITASK`
 - `api/awaitable/`: API added by `NOPE_AWAITABLE`
 
-`PublicAPI.Shipped.txt` is the released surface (1.4.1). `PublicAPI.Unshipped.txt` holds changes waiting for the next release.
+`PublicAPI.Shipped.txt` is the released surface (1.6.0). `PublicAPI.Unshipped.txt` holds changes waiting for the next release.
 
 - **Adding** public API fails the build with `RS0016`. Add the symbol to the matching `PublicAPI.Unshipped.txt`; the IDE code fix or `dotnet format analyzers --diagnostics RS0016` writes the line for you. Reviewers then see the API change as a diff.
 - **Removing or changing** public API fails with `RS0017`. This is a breaking change. Do not edit `PublicAPI.Shipped.txt` to get around it: open a `breaking-change` + `needs-approval` issue instead (see CONTRIBUTING.md).

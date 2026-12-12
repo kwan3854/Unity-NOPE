@@ -12,10 +12,15 @@ namespace NOPE.Tests.Suite.Allocation
     {
         private static readonly object BoxedOk = Result<int, string>.Success(1);
         private static readonly object NotAResult = "text";
+        private static readonly Result<Unit, string> UnitOkAgain = Result<Unit, string>.Success(default);
+        private static readonly object BoxedUnitOk = Result<Unit, string>.Success(default);
+        private static readonly Unit OtherUnit = default;
+        private static readonly object BoxedUnit = default(Unit);
         private static readonly Result<Unit, string>[] UnitOks = { UnitOk, UnitOk, UnitOk };
         private static readonly Result<Unit, string>[] UnitOksAndAnErr = { UnitOk, UnitErr, UnitOk };
         private static readonly Result<int, string>[] Oks = { Ok, Ok, Ok };
         private static readonly Result<int, string>[] OksAndAnErr = { Ok, Err, Ok };
+        private static readonly Result<int, string>[] NoResults = { };
 
         [Test]
         public void ResultType_Allocation()
@@ -44,22 +49,45 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Result<T, E>.Equals(Result<T, E>)")
                     .Zero("success and success", () => Keep(Ok.Equals(OkAgain)))
                     .Zero("failure and failure", () => Keep(Err.Equals(ErrAgain)))
-                    .Zero("success and failure", () => Keep(Ok.Equals(Err))),
+                    .Zero("success and failure", () => Keep(Ok.Equals(Err)))
+                    .Zero("Result<Unit, E>, success and success", () => Keep(UnitOk.Equals(UnitOkAgain))),
                 Member("Result<T, E>.Equals(object)")
                     .Zero("a boxed Result", () => Keep(Ok.Equals(BoxedOk)))
                     .Zero("another type", () => Keep(Ok.Equals(NotAResult)))
-                    .Zero("null", () => Keep(Ok.Equals((object)null))),
+                    .Zero("null", () => Keep(Ok.Equals((object)null)))
+                    .Zero("Result<Unit, E>, a boxed Result", () => Keep(UnitOk.Equals(BoxedUnitOk))),
                 Member("Result<T, E>.GetHashCode()")
                     .Zero("success", () => Keep(Ok.GetHashCode()))
-                    .Zero("failure", () => Keep(Err.GetHashCode())),
+                    .Zero("failure", () => Keep(Err.GetHashCode()))
+                    .Zero("Result<Unit, E>, success", () => Keep(UnitOk.GetHashCode())),
                 Member("Result<T, E>.op_Equality(Result<T, E>, Result<T, E>)")
                     .Zero("equal", () => Keep(Ok == OkAgain))
-                    .Zero("different", () => Keep(Ok == Err)),
+                    .Zero("different", () => Keep(Ok == Err))
+                    .Zero("Result<Unit, E>, equal", () => Keep(UnitOk == UnitOkAgain)),
                 Member("Result<T, E>.op_Inequality(Result<T, E>, Result<T, E>)")
                     .Zero("equal", () => Keep(Err != ErrAgain))
-                    .Zero("different", () => Keep(Ok != Err)),
+                    .Zero("different", () => Keep(Ok != Err))
+                    .Zero("Result<Unit, E>, equal", () => Keep(UnitOk != UnitOkAgain)),
+                Member("ResultExtensions.Deconstruct(Result<T, E>, out bool, out T, out E)")
+                    .Zero("success", () => { var (isSuccess, value, _) = Ok; Keep(isSuccess); Keep(value); })
+                    .Zero("failure", () => { var (isSuccess, _, error) = Err; Keep(isSuccess); Keep(error); }),
+                Member("Result<T, E>.ToString()")
+                    .Bytes(72, "success", () => Keep(Ok.ToString())).Note(PrintedBoxedText)
+                    .Bytes(48, "failure", () => Keep(Err.ToString())).Note(PrintedText),
                 Member("Unit.Value")
-                    .Zero("read", () => Keep(Unit.Value)));
+                    .Zero("read", () => Keep(Unit.Value)),
+                Member("Unit.Equals(object)")
+                    .Zero("a boxed Unit", () => Keep(Unit.Value.Equals(BoxedUnit)))
+                    .Zero("another type", () => Keep(Unit.Value.Equals(NotAResult)))
+                    .Zero("null", () => Keep(Unit.Value.Equals((object)null))),
+                Member("Unit.GetHashCode()")
+                    .Zero("a Unit", () => Keep(Unit.Value.GetHashCode())),
+                Member("Unit.op_Equality(Unit, Unit)")
+                    .Zero("two Units", () => Keep(Unit.Value == OtherUnit)),
+                Member("Unit.op_Inequality(Unit, Unit)")
+                    .Zero("two Units", () => Keep(Unit.Value != OtherUnit)),
+                Member("Unit.ToString()")
+                    .Zero("a Unit", () => Keep(Unit.Value.ToString())));
         }
 
         [Test]
@@ -122,8 +150,9 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("all success", () => Keep(Result.CombineValues(Ok, Ok, Ok, Ok, Ok)))
                     .Zero("a failure", () => Keep(Result.CombineValues(Ok, Ok, Ok, Ok, Err))),
                 Member("Result.CombineValues(Result<T, E>[])")
-                    .Bytes(88, "all success, an existing array", () => Keep(Result.CombineValues(Oks))).Note("the array of the values, built with LINQ (#100)")
-                    .Zero("a failure, an existing array", () => Keep(Result.CombineValues(OksAndAnErr))));
+                    .Bytes(40, "all success, an existing array", () => Keep(Result.CombineValues(Oks))).Note("the array of the values, which the signature requires (#100)")
+                    .Zero("a failure, an existing array", () => Keep(Result.CombineValues(OksAndAnErr)))
+                    .Zero("empty, an existing array", () => Keep(Result.CombineValues(NoResults))));
         }
 
         [Test]
@@ -140,8 +169,8 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Ok.MapSafe(x => x + 1, e => e.Message))).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Err.MapSafe(x => x + 1, e => e.Message))).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Ok.MapSafe(x => x + 1, e => e.Message)))
+                    .Zero("failure", () => Keep(Err.MapSafe(x => x + 1, e => e.Message)))
                     .NotMeasured("the selector throws", Throws));
         }
 
@@ -168,8 +197,8 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)")
-                    .Bytes(104, "success", () => Keep(Ok.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message))).Note(SafeClosure)
-                    .Bytes(40, "failure", () => Keep(Err.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message))).Note(SafeClosureOnFailure)
+                    .Zero("success", () => Keep(Ok.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))
+                    .Zero("failure", () => Keep(Err.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))
                     .NotMeasured("the binder throws", Throws));
         }
 
@@ -183,6 +212,15 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("ResultExtensions.Tap(Result<T, E>, Action<T>)")
                     .Zero("success", () => Keep(Ok.Tap(x => Keep(x))))
                     .Zero("failure", () => Keep(Err.Tap(x => Keep(x)))));
+        }
+
+        [Test]
+        public void TapError_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.TapError(Result<T, E>, Action<E>)")
+                    .Zero("success", () => Keep(Ok.TapError(e => Keep(e))))
+                    .Zero("failure", () => Keep(Err.TapError(e => Keep(e)))));
         }
 
         [Test]
@@ -207,6 +245,26 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("success, the predicate holds", () => Keep(Ok.Ensure(x => x > 0, "e2")))
                     .Zero("success, the predicate fails", () => Keep(Ok.Ensure(x => x < 0, "e2")))
                     .Zero("failure", () => Keep(Err.Ensure(x => x > 0, "e2"))));
+        }
+
+        [Test]
+        public void EnsureWith_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.EnsureWith(Result<T, E>, Func<T, bool>, Func<T, E>)")
+                    .Zero("success, the predicate holds", () => Keep(Ok.EnsureWith(x => x > 0, x => "e2")))
+                    .Zero("success, the predicate fails", () => Keep(Ok.EnsureWith(x => x < 0, x => "e2")))
+                    .Zero("failure", () => Keep(Err.EnsureWith(x => x > 0, x => "e2"))));
+        }
+
+        [Test]
+        public void Check_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)")
+                    .Zero("success, the binder succeeds", () => Keep(Ok.Check(x => Result<long, string>.Success(x + 1L))))
+                    .Zero("success, the binder fails", () => Keep(Ok.Check(x => Result<long, string>.Failure("e2"))))
+                    .Zero("failure", () => Keep(Err.Check(x => Result<long, string>.Success(x + 1L)))));
         }
 
         [Test]
@@ -246,6 +304,15 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
+        public void GetValueOrDefault_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.GetValueOrDefault(Result<T, E>, T)")
+                    .Zero("success", () => Keep(Ok.GetValueOrDefault(5)))
+                    .Zero("failure", () => Keep(Err.GetValueOrDefault(5))));
+        }
+
+        [Test]
         public void TryGet_Allocation()
         {
             Check(Sections.Sync,
@@ -255,6 +322,118 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("ResultExtensions.TryGetError(Result<T, E>, out E)")
                     .Zero("success", () => Keep(Ok.TryGetError(out _)))
                     .Zero("failure", () => Keep(Err.TryGetError(out _))));
+        }
+
+        // ---- the state-passing overloads (#81): a reference state and a ValueTuple state, nothing captured --------
+
+        [Test]
+        public void MapState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Map(Result<TOriginal, E>, TState, Func<TOriginal, TState, TNew>)")
+                    .Zero("success, a reference state", () => Keep(Ok.Map(RefState, (x, s) => x + s.Bonus)))
+                    .Zero("success, a ValueTuple state", () => Keep(Ok.Map(TupleState, (x, s) => x + s.Bonus)))
+                    .Zero("failure, a reference state", () => Keep(Err.Map(RefState, (x, s) => x + s.Bonus))));
+        }
+
+        [Test]
+        public void BindState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Bind(Result<TOriginal, E>, TState, Func<TOriginal, TState, Result<TNew, E>>)")
+                    .Zero("success, a reference state", () => Keep(Ok.Bind(RefState, (x, s) => Result<int, string>.Success(x + s.Bonus))))
+                    .Zero("success, a ValueTuple state", () => Keep(Ok.Bind(TupleState, (x, s) => Result<int, string>.Success(x + s.Bonus))))
+                    .Zero("failure, a reference state", () => Keep(Err.Bind(RefState, (x, s) => Result<int, string>.Success(x + s.Bonus)))));
+        }
+
+        [Test]
+        public void TapState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Tap(Result<T, E>, TState, Action<T, TState>)")
+                    .Zero("success, a reference state", () => Keep(Ok.Tap(RefState, (x, s) => Keep(x + s.Bonus))))
+                    .Zero("success, a ValueTuple state", () => Keep(Ok.Tap(TupleState, (x, s) => Keep(x + s.Bonus))))
+                    .Zero("failure, a reference state", () => Keep(Err.Tap(RefState, (x, s) => Keep(x + s.Bonus)))));
+        }
+
+        [Test]
+        public void EnsureState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Ensure(Result<T, E>, TState, Func<T, TState, bool>, E)")
+                    .Zero("success, the predicate holds, a reference state", () => Keep(Ok.Ensure(RefState, (x, s) => x < s.Bonus, "e2")))
+                    .Zero("success, the predicate fails, a ValueTuple state", () => Keep(Ok.Ensure(TupleState, (x, s) => x > s.Bonus, "e2")))
+                    .Zero("failure, a reference state", () => Keep(Err.Ensure(RefState, (x, s) => x < s.Bonus, "e2"))));
+        }
+
+        [Test]
+        public void MatchState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Match(Result<T, E>, TState, Func<T, TState, TResult>, Func<E, TState, TResult>)")
+                    .Zero("success, a reference state", () => Keep(Ok.Match(RefState, (x, s) => x + s.Bonus, (e, s) => -s.Bonus)))
+                    .Zero("success, a ValueTuple state", () => Keep(Ok.Match(TupleState, (x, s) => x + s.Bonus, (e, s) => -s.Bonus)))
+                    .Zero("failure, a reference state", () => Keep(Err.Match(RefState, (x, s) => x + s.Bonus, (e, s) => -s.Bonus))));
+        }
+
+        [Test]
+        public void MapErrorState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.MapError(Result<T, E1>, TState, Func<E1, TState, E2>)")
+                    .Zero("success, a reference state", () => Keep(Ok.MapError(RefState, (e, s) => e.Length + s.Bonus)))
+                    .Zero("failure, a reference state", () => Keep(Err.MapError(RefState, (e, s) => e.Length + s.Bonus)))
+                    .Zero("failure, a ValueTuple state", () => Keep(Err.MapError(TupleState, (e, s) => e.Length + s.Bonus))));
+        }
+
+        [Test]
+        public void OrElseState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.OrElse(Result<T, E>, TState, Func<TState, Result<T, E>>)")
+                    .Zero("success, a reference state", () => Keep(Ok.OrElse(RefState, s => Result<int, string>.Success(s.Bonus))))
+                    .Zero("failure, a reference state", () => Keep(Err.OrElse(RefState, s => Result<int, string>.Success(s.Bonus))))
+                    .Zero("failure, a ValueTuple state", () => Keep(Err.OrElse(TupleState, s => Result<int, string>.Success(s.Bonus)))));
+        }
+
+        [Test]
+        public void FinallyState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Finally(Result<T, E>, TState, Func<Result<T, E>, TState, TOut>)")
+                    .Zero("success, a reference state", () => Keep(Ok.Finally(RefState, (r, s) => r.IsSuccess ? s.Bonus : -s.Bonus)))
+                    .Zero("success, a ValueTuple state", () => Keep(Ok.Finally(TupleState, (r, s) => r.IsSuccess ? s.Bonus : -s.Bonus)))
+                    .Zero("failure, a reference state", () => Keep(Err.Finally(RefState, (r, s) => r.IsSuccess ? s.Bonus : -s.Bonus))));
+        }
+
+        [Test]
+        public void TapErrorState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.TapError(Result<T, E>, TState, Action<E, TState>)")
+                    .Zero("success, a reference state", () => Keep(Ok.TapError(RefState, (e, s) => Keep(e.Length + s.Bonus))))
+                    .Zero("failure, a reference state", () => Keep(Err.TapError(RefState, (e, s) => Keep(e.Length + s.Bonus))))
+                    .Zero("failure, a ValueTuple state", () => Keep(Err.TapError(TupleState, (e, s) => Keep(e.Length + s.Bonus)))));
+        }
+
+        [Test]
+        public void CheckState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.Check(Result<T, E>, TState, Func<T, TState, Result<K, E>>)")
+                    .Zero("success, the binder succeeds, a reference state", () => Keep(Ok.Check(RefState, (x, s) => Result<long, string>.Success(x + (long)s.Bonus))))
+                    .Zero("success, the binder fails, a ValueTuple state", () => Keep(Ok.Check(TupleState, (x, s) => Result<long, string>.Failure(s.Label))))
+                    .Zero("failure, a reference state", () => Keep(Err.Check(RefState, (x, s) => Result<long, string>.Success(x + (long)s.Bonus)))));
+        }
+
+        [Test]
+        public void EnsureWithState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("ResultExtensions.EnsureWith(Result<T, E>, TState, Func<T, TState, bool>, Func<T, TState, E>)")
+                    .Zero("success, the predicate holds, a reference state", () => Keep(Ok.EnsureWith(RefState, (x, s) => x < s.Bonus, (x, s) => "e2")))
+                    .Zero("success, the predicate fails, a ValueTuple state", () => Keep(Ok.EnsureWith(TupleState, (x, s) => x > s.Bonus, (x, s) => s.Label)))
+                    .Zero("failure, a reference state", () => Keep(Err.EnsureWith(RefState, (x, s) => x < s.Bonus, (x, s) => "e2"))));
         }
     }
 }

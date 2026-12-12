@@ -1,10 +1,11 @@
 using System;
+using System.Runtime.CompilerServices;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template
 using UnityEngine;
 #endif
 
@@ -16,16 +17,42 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Result<TNew, E> Bind<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
             Func<TOriginal, Result<TNew, E>> binder)
         {
-            return result.IsSuccess
-                ? binder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+            if (result.IsSuccess)
+            {
+                // A local copy, not the field itself, goes to the callback: .NET 9 on x64 compiles the field argument into slower code for a large struct value (#98, scenario S3).
+                TOriginal value = result._value;
+                return binder(value);
+            }
+            E error = result._error;
+            return new Result<TNew, E>(default, false, error);
         }
 
-#if NOPE_UNITASK
+        /// <summary>
+        /// Flat-maps (binds) the value of a successful Result into another Result. The binder gets
+        /// <paramref name="state"/> as its second argument, so a static lambda can use it without capturing it (#81).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Result<TNew, E> Bind<TOriginal, TNew, E, TState>(
+            this Result<TOriginal, E> result,
+            TState state,
+            Func<TOriginal, TState, Result<TNew, E>> binder)
+        {
+            if (result.IsSuccess)
+            {
+                // A local copy, not the field itself, goes to the callback, as in the overload above (#98).
+                TOriginal value = result._value;
+                return binder(value, state);
+            }
+            E error = result._error;
+            return new Result<TNew, E>(default, false, error);
+        }
+
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
@@ -34,38 +61,111 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
         {
             return result.IsSuccess
-                ? await asyncBinder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+                ? await asyncBinder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
-        public static async UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, Result<TNew, E>> binder)
         {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<TNew, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().Bind(binder);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<TNew, E>>(ex);
+            }
+
+            if (!completed) return BindCore(asyncResult, binder);
+            return new UniTask<Result<TNew, E>>(outcome);
+        }
+
+        private static async UniTask<Result<TNew, E>> BindCore<TOriginal, TNew, E>(
+            UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, Result<TNew, E>> binder)
+#else
+        public static async UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, Result<TNew, E>> binder)
+#endif
+        {
             var result = await asyncResult;
             return result.IsSuccess
-                ? binder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+                ? binder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
-        public static async UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
         {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs. A binder's
+            // task that is still pending is returned as it is: the caller awaits it, where the async method would await
+            // it and pass on what it gives. One that has completed is read here, as that await would read it.
+            var completed = false;
+            Result<TNew, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    var result = asyncResult.GetAwaiter().GetResult();
+                    if (!result.IsSuccess)
+                    {
+                        outcome = new Result<TNew, E>(default, false, result._error);
+                    }
+                    else
+                    {
+                        var bound = asyncBinder(result._value);
+                        if (bound.Status == UniTaskStatus.Pending) return bound;
+                        outcome = bound.GetAwaiter().GetResult();
+                    }
+
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<TNew, E>>(ex);
+            }
+
+            if (!completed) return BindCore(asyncResult, asyncBinder);
+            return new UniTask<Result<TNew, E>>(outcome);
+        }
+
+        private static async UniTask<Result<TNew, E>> BindCore<TOriginal, TNew, E>(
+            UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
+#else
+        public static async UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder)
+#endif
+        {
             var result = await asyncResult;
             return result.IsSuccess
-                ? await asyncBinder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+                ? await asyncBinder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
@@ -74,8 +174,8 @@ namespace NOPE.Runtime.Core.Result
             Func<TOriginal, Awaitable<Result<TNew, E>>> asyncBinder)
         {
             return result.IsSuccess
-                ? await asyncBinder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+                ? await asyncBinder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 
         /// <summary>
@@ -87,8 +187,8 @@ namespace NOPE.Runtime.Core.Result
         {
             var result = await asyncResult;
             return result.IsSuccess
-                ? binder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+                ? binder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 
         /// <summary>
@@ -100,8 +200,8 @@ namespace NOPE.Runtime.Core.Result
         {
             var result = await asyncResult;
             return result.IsSuccess
-                ? await asyncBinder(result.Value)
-                : Result<TNew, E>.Failure(result.Error);
+                ? await asyncBinder(result._value)
+                : new Result<TNew, E>(default, false, result._error);
         }
 #endif
     }

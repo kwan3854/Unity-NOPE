@@ -1,0 +1,2007 @@
+#!/usr/bin/env python3
+"""Tests of players.py: the generated Unity project, the players' report, the noise floor, the nightly's issue and the
+release check (#97, phase 2).
+
+Run: python3 -B dotnet/benchmarks/Regression/tools/test_players.py
+Standard library only; nothing here starts dotnet, Unity or gh (gh is mocked; git runs on this repository and on
+throwaway repositories).
+"""
+import datetime
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import players as P  # noqa: E402
+import regression as R  # noqa: E402
+import test_regression as T  # noqa: E402
+
+OPTIMIZED = "IgnoreSymbolStoreSequencePoints"
+
+
+def assemblies(variant):
+    """What a player of the variant lists (P-13): its variant's assembly, the harness, the player and UniTask."""
+    return dict({"NOPE.Regression." + variant: OPTIMIZED}, **{a: OPTIMIZED for a in P.MEASURED_ASSEMBLIES})
+
+
+def player_runtime(config="il2cpp-release", variant="Baseline", **extra):
+    c = P.CONFIGS[config]
+    rt = {"name": c["backend"], "description": "Unity 6000.0.85f2 " + c["backend"], "framework": "Unity player",
+          "os": "Linux 6.8", "arch": "X64", "processors": 4, "cpu": "Test CPU", "gc": "incremental",
+          "configuration": c["configuration"], "unity_version": "6000.0.85f2", "scripting_backend": c["backend"],
+          "player_config": config, "il2cpp_compiler_configuration": c["il2cpp"], "il2cpp_code_generation": c["codegen"],
+          "managed_stripping": "Minimal", "editor_code_optimization": "Release", "development_build": False,
+          "assemblies": assemblies(variant)}
+    rt.update(extra)
+    return rt
+
+
+def player_verify(role, variant, source, config, growth=0, collections=0, checksums=None):
+    rows = []
+    for sid, kind, zero, checksum, _ in T.CATALOGUE:
+        rows.append({"id": sid, "name": sid + " scenario", "kind": kind, "ops": T.OPS[sid], "zero_allocation": zero,
+                     "checksum": (checksums or {}).get(sid, checksum), "checksum_stable": True,
+                     "alloc_calls": max(1, 256000 // T.OPS[sid]),
+                     "alloc_collections": 0 if zero else collections, "alloc_collections_again": 0 if zero else collections,
+                     "alloc_heap_growth_bytes": 0 if zero else growth, "alloc_heap_growth_bytes_again": 0 if zero else growth})
+    # The variant's whole catalogue in its order, as Harness/RawResult.Catalogue writes it (#186).
+    return {"schema": 1, "mode": "verify", "runtime": player_runtime(config, variant), "role": role, "variant": variant,
+            "source": source, "catalogue": [r["id"] for r in rows], "rows": rows}
+
+
+class PlayerRun(T.Run):
+    """A run directory as players.py run writes it."""
+
+    def __init__(self, test, config="il2cpp-release", aa=False, passes=3):
+        super().__init__(test, aa=aa, passes=passes)
+        self.config = config
+        self.verify = {"baseline": player_verify("baseline", "Baseline", T.BASELINE_SOURCE, config),
+                       "candidate": player_verify("candidate", "Baseline" if aa else "Candidate",
+                                                  T.BASELINE_SOURCE if aa else "working tree", config)}
+        self.runtime = player_runtime(config)  # of the mixed files, each with its own role's assemblies
+
+    def write(self):
+        build = {"config": self.config, "result": "Succeeded", "build_seconds": "60"}
+        variants = {role: self.verify[role]["variant"] for role in R.ROLES}
+        # What RegressionPlayerBuild records from each variant's csc.rsp: the Candidate defines since_defines (#189).
+        since = self.env.get("since_defines") or []
+        compiled = {v: ";".join(["NOPE_UNITASK"] + ([] if v == "Baseline" else since)) for v in variants.values()}
+        env = {"schema": 1, "kind": "player", "config": self.config, "aa": self.aa, "passes": self.passes,
+               "quick": False, "event": "local", "modes": {"verify": "done", "mixed": "done"},
+               "machine": {"cpu": "Test CPU", "cores": 4, "os": "Linux", "host": "local", "ci": False},
+               "launcher": None, "candidate_commit": "c" * 40, "candidate_describe": "c test", "candidate_head": None,
+               "candidate_changes": False, "release": "v1.6.0", "release_commit": T.COMMIT,
+               "builds": {role: dict(build, variant=v, regression_assemblies=[v], variant_defines=compiled[v])
+                          for role, v in variants.items()},
+               "refused": None, "durations_s": {}, "github": {}}
+        env.update(self.env)
+        self.dump("environment.json", env)
+        # The candidate's `since` scenarios run in a verify process of their own and in no mixed process (#189).
+        apart = env.get("since_scenarios") or []
+        for role, data in self.verify.items():
+            if role == "candidate" and apart:
+                self.dump("verify-candidate.json", dict(data, rows=[r for r in data["rows"] if r["id"] not in apart]))
+                self.dump(R.VERIFY_SINCE, dict(data, rows=[r for r in data["rows"] if r["id"] in apart]))
+            else:
+                self.dump("verify-{}.json".format(role), data)
+        for (o, v, r, p) in self.cells():
+            rows = []
+            for row in self.verify[r]["rows"] + [{"id": "calibration", "kind": "sync", "checksum": 7}]:
+                if row["kind"] == "exceptional" or row["id"] in apart:
+                    continue
+                ns = self.times.get((o, v, r, p), {}).get(row["id"], 10.0)
+                rows.append({"id": row["id"], "name": row["id"], "kind": row["kind"], "ops": T.OPS.get(row["id"], 1000),
+                             "zero_allocation": True, "checksum": row["checksum"], "median_ns": ns, "min_ns": ns,
+                             "p90_ns": ns, "calls_per_round": 100})
+            self.dump(R.mixed_name(p, o, v, r),
+                      {"schema": 1, "mode": "mixed", "runtime": dict(self.runtime, assemblies=assemblies(variants[r])),
+                       "role": r,
+                       "variant": self.verify[r]["variant"], "source": self.verify[r]["source"], "order": o,
+                       "variant_order": v, "pass": p, "rows": rows})
+        return self.dir
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+N1_CHECKSUM = 4242  # T.since_run's N1 on CoreCLR
+
+
+def since_player_run(test, config="il2cpp-release", aa=False, baseline_runs_it=False, checksum=N1_CHECKSUM, zero=True,
+                     collections=0, growth=0):
+    """A player run whose catalogue has N1, a scenario of API that arrives with v1.7.0 (`since`), after S1.100, as
+    players.py run writes it (#189): the candidate runs it apart (verify-candidate-since.json, no mixed process).
+    zero: N1's zero_allocation in baseline.json and in the rows; collections and growth: what the player saw."""
+    _, cfg = T.since_run(test, zero=zero)
+    run = PlayerRun(test, config=config, aa=aa)
+    row = {"id": "N1", "name": "N1 scenario", "kind": "sync", "ops": 1000, "zero_allocation": zero, "checksum": checksum,
+           "checksum_stable": True, "alloc_calls": 256, "alloc_collections": collections,
+           "alloc_collections_again": collections, "alloc_heap_growth_bytes": growth,
+           "alloc_heap_growth_bytes_again": growth}
+    for role in R.ROLES:
+        if role == "candidate" and not aa or baseline_runs_it:
+            run.verify[role]["rows"].insert(1, dict(row))
+            run.verify[role]["catalogue"] = [r["id"] for r in run.verify[role]["rows"]]
+    run.env["since_defines"] = ["NOPE_SINCE_1_7_0"]
+    run.env["since_scenarios"] = [] if aa else ["N1"]
+    return run, cfg
+
+
+def since_reference(test):
+    """The CoreCLR reference of a commit with N1: regression.py run, verify mode only; N1 in the candidate's process
+    apart (verify-candidate-since.json)."""
+    run, _ = T.since_run(test)
+    run.passes = 0
+    return P.read_reference(run.write())
+
+
+def reference(test):
+    """The CoreCLR checksum reference: a run of regression.py run with verify mode only."""
+    run = T.Run(test, passes=0)
+    return P.read_reference(run.write())
+
+
+def floor_entry(low, high, p90, runs=3):
+    return {"runs": [{}] * runs, "mixed_range": [low, high], "mixed_p90_deviation": p90, "mixed": "test",
+            "measured": "test"}
+
+
+def floor(**entries):
+    """A noise floor with an entry for every configuration CI measures (noisy unless given), its gates recorded."""
+    f = {c: floor_entry(0.9, 1.12, 0.06) for c, v in P.CONFIGS.items() if v["ci"]}
+    f.update(entries)
+    for c in f:
+        f[c]["time_gate"] = list(P.time_gate(c, f))
+    return f
+
+
+FLOOR_NOISY = floor()
+FLOOR_QUIET = floor(**{"il2cpp-release": floor_entry(0.98, 1.02, 0.015)})
+
+
+def analyse(test, run, config=None, floor=FLOOR_NOISY, event=None):
+    return P.analyse(run.write(), config or T.cfg(), reference(test), event=event, floor=floor)
+
+
+class SetupTests(unittest.TestCase):
+
+    def evaluation(self, **change):
+        data = {"Properties": {"AssemblyName": "NOPE.Regression.Candidate", "LangVersion": "9.0",
+                               "DefineConstants": "TRACE;RELEASE;NETSTANDARD;NETSTANDARD2_1;NETSTANDARD2_1_OR_GREATER;"
+                                                  "NETSTANDARD1_0_OR_GREATER;NOPE_UNITASK"},
+                "Items": {"Compile": [{"Identity": "a.cs", "FullPath": "/r/Packages/Unity-NOPE/Runtime/Core/Result.cs",
+                                       "Link": "Runtime/Core/Result.cs"},
+                                      {"Identity": "b.cs", "FullPath": "/r/Catalogue/Sync.cs", "Link": "Catalogue/Sync.cs"}],
+                          "AssemblyMetadata": [{"Identity": "NopeVariantSource", "Value": "working tree"}],
+                          "PackageReference": [{"Identity": "UniTask"}],
+                          "ProjectReference": [{"Identity": "..\\..\\Harness\\NOPE.Regression.Harness.csproj"}]}}
+        for key, value in change.items():
+            data["Items"][key] = value
+        return data
+
+    def test_a_variant_keeps_its_own_defines_files_metadata_and_references(self):
+        unit = P.describe_project("/r/Variants/Candidate/x.csproj", self.evaluation())
+        self.assertEqual(unit["defines"], ["NOPE_UNITASK"])
+        self.assertEqual([link for _, link in unit["files"]], ["Runtime/Core/Result.cs", "Catalogue/Sync.cs"])
+        self.assertEqual(unit["metadata"], [("NopeVariantSource", "working tree")])
+        self.assertEqual(unit["references"], ["UniTask", "NOPE.Regression.Harness"])
+        self.assertEqual(unit["lang_version"], "9.0")
+
+    def test_the_stub_of_a_missing_baseline_is_refused(self):
+        data = self.evaluation(Compile=[{"Identity": "Missing.cs", "FullPath": "/r/Variants/Missing.cs", "Link": "Missing.cs"}])
+        with self.assertRaisesRegex(R.GateError, "fetch-baseline"):
+            P.describe_project("x.csproj", data)
+
+    def test_a_package_without_a_unity_counterpart_fails(self):
+        data = self.evaluation(PackageReference=[{"Identity": "CSharpFunctionalExtensions"}])
+        with self.assertRaisesRegex(R.GateError, "UNITY_PACKAGES"):
+            P.describe_project("x.csproj", data)
+
+    def test_link_xml_keeps_every_variant_and_the_attributes_read_before_measuring(self):
+        text = P.link_xml(["Baseline", "Candidate"])
+        for name in ("NOPE.Regression.Baseline", "NOPE.Regression.Candidate", "NOPE.Regression.Harness",
+                     "NOPE.Regression.Player", "System.Diagnostics.DebuggableAttribute"):
+            self.assertIn(name, text)
+
+    def test_the_manifest_takes_the_repository_versions(self):
+        repo = R.load(P.REPO_MANIFEST)
+        m = P.unity_manifest(["UniTask"])
+        self.assertEqual(m["dependencies"], {"com.cysharp.unitask": repo["dependencies"]["com.cysharp.unitask"]})
+        self.assertEqual([s for r in m["scopedRegistries"] for s in r["scopes"]], ["com.cysharp.unitask"])
+
+    def test_the_variant_define_matches_the_editor_build(self):
+        src = read(os.path.join(P.PLAYER_SRC, "Editor", "RegressionPlayerBuild.cs"))
+        self.assertIn('VariantDefinePrefix = "{}"'.format(P.VARIANT_DEFINE_PREFIX), src)
+        self.assertIn('ProductName = "{}"'.format(P.PRODUCT), src)
+        self.assertIn(P.BUILD_METHOD.rsplit(".", 1)[0].rsplit(".", 1)[0], src)
+        for config in P.CONFIGS:
+            self.assertIn('Name = "{}"'.format(config), src)
+
+    def test_the_refusal_exit_code_matches_the_player(self):
+        src = read(os.path.join(P.PLAYER_SRC, "Runtime", "PlayerMain.cs"))
+        self.assertRegex(src, r"ExitRefused = {};".format(P.EXIT_REFUSED))
+
+    def test_every_gated_configuration_is_a_player_of_baseline_json(self):
+        for name, c in P.CONFIGS.items():
+            if c["gated"]:
+                self.assertIn(c["player"], R.PLAYERS, name)
+
+
+class PlayerGateTests(unittest.TestCase):
+
+    def test_identical_players_pass_and_agree_with_coreclr(self):
+        a = analyse(self, PlayerRun(self))
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(all(s["checksum"]["ok"] for s in a["scenarios"]))
+        self.assertIn("IL2CPP compiler configuration Release", a["environment"]["line"])
+        self.assertEqual(a["thresholds"]["timing"], "advisory")
+
+    def test_a_player_is_not_held_to_coreclrs_dynamic_pgo_setting(self):
+        # #182 verifies on CoreCLR with DOTNET_TieredPGO=0; a Mono or IL2CPP player has no such switch.
+        run = PlayerRun(self)
+        a = analyse(self, run)
+        self.assertFalse(any("tiered_pgo" in b for b in a["blocking"]), a["blocking"])
+        verify = {role: P.read_player_verify(run.dir, role) for role in R.ROLES}
+        env = P.read_player_environment(run.dir)
+        self.assertTrue(any("tiered_pgo" in p for p in R.run_problems(env, verify, T.cfg(), None)))
+        self.assertFalse(any("tiered_pgo" in p for p in R.run_problems(env, verify, T.cfg(), None, pgo=False)))
+
+    def test_a_mark_that_holds_on_some_coreclr_frameworks_is_read_and_shown(self):
+        # #182: zero_allocation may list the CoreCLR frameworks where it holds; the players report it, advisory.
+        cfg = T.cfg()
+        sid = next(s for s, e in cfg["catalogue"].items() if e["zero_allocation"] is True)
+        cfg["catalogue"][sid]["zero_allocation"] = ["net9.0"]
+        run = PlayerRun(self)
+        for role in R.ROLES:
+            for row in run.verify[role]["rows"]:
+                if row["id"] == sid:
+                    row["zero_allocation"] = ["net9.0"]
+        a = analyse(self, run, config=cfg)
+        self.assertEqual(a["blocking"], [])
+        self.assertEqual(next(s for s in a["scenarios"] if s["id"] == sid)["zero_allocation"], ["net9.0"])
+        self.assertIn("| yes (net9.0) |", P.markdown(a))
+
+    def test_a_player_verify_file_carries_its_variants_whole_catalogue(self):
+        # #187 (#186): a verify file records its variant's whole catalogue in its order; the players write it with the
+        # CoreCLR host's code (Harness/RawResult.Catalogue) and are read with its reader, which fails closed.
+        cases = [
+            (lambda d: d.pop("catalogue"), "verify-candidate.json: 'catalogue' must list the variant's scenarios"),
+            (lambda d: d.update(catalogue="S4"), "'catalogue' must list"),
+            (lambda d: d.update(catalogue=d["catalogue"] + [d["catalogue"][0]]), "each once"),
+            (lambda d: d.update(catalogue=[c for c in d["catalogue"] if c != "S4"]),
+             "the process ran S4, which its variant's catalogue does not have"),
+        ]
+        for change, text in cases:
+            with self.subTest(text=text):
+                run = PlayerRun(self)
+                change(run.verify["candidate"])
+                with self.assertRaisesRegex(R.GateError, re.escape(text)):
+                    analyse(self, run)
+
+    def test_a_player_whose_registered_order_differs_from_baseline_json_blocks(self):
+        run = PlayerRun(self)
+        registered = run.verify["candidate"]["catalogue"]
+        registered[0], registered[1] = registered[1], registered[0]
+        blocking = analyse(self, run)["blocking"]
+        self.assertTrue(any(b.startswith("the candidate variant registers its scenarios as {}, {}".format(
+            registered[0], registered[1])) for b in blocking), blocking)
+        self.assertEqual(analyse(self, PlayerRun(self))["blocking"], [])
+
+    def test_a_checksum_that_differs_from_coreclr_blocks(self):
+        run = PlayerRun(self)
+        for role in R.ROLES:
+            run.verify[role] = player_verify(role, run.verify[role]["variant"], run.verify[role]["source"], run.config,
+                                             checksums={"S4": 80175})
+        a = analyse(self, run)
+        self.assertTrue(any(b.startswith("S4: checksum mismatch in the il2cpp-release player") for b in a["blocking"]),
+                        a["blocking"])
+
+    def test_a_checksum_that_differs_in_one_mixed_process_blocks(self):
+        run = PlayerRun(self)
+        run.write()
+
+        def bump(data):
+            for r in data["rows"]:
+                if r["id"] == "S1.100":
+                    r["checksum"] += 1
+        run.edit(R.mixed_name(2, "reversed", "candidate-first", "candidate"), bump)
+        a = P.analyse(run.dir, T.cfg(), reference(self), floor=FLOOR_NOISY)
+        self.assertTrue(any(b.startswith("S1.100: checksum mismatch") for b in a["blocking"]), a["blocking"])
+
+    def test_a_reference_from_another_commit_blocks(self):
+        run = PlayerRun(self)
+        run.env["candidate_commit"] = "d" * 40
+        a = analyse(self, run)
+        self.assertTrue(any("must come from one commit" in b for b in a["blocking"]), a["blocking"])
+
+    def test_an_unoptimized_or_unknown_assembly_blocks(self):
+        for modes in ("Default, DisableOptimizations, IgnoreSymbolStoreSequencePoints, EnableEditAndContinue",
+                      "no DebuggableAttribute"):
+            run = PlayerRun(self)
+            run.verify["candidate"]["runtime"]["assemblies"]["NOPE.Regression.Candidate"] = modes
+            a = analyse(self, run)
+            self.assertTrue(any("NOPE.Regression.Candidate is not known to be optimized" in b for b in a["blocking"]),
+                            a["blocking"])
+
+    def test_the_measured_assemblies_are_exactly_the_expected_ones(self):
+        # P-13 in Python (the review of #184): an empty list, a missing assembly, another variant's or an empty mode.
+        cases = (
+            (lambda a: a.clear(), ["verify-candidate.json: NOPE.Regression.Candidate is not listed",
+                                   "verify-candidate.json: UniTask is not listed"]),
+            (lambda a: a.pop("NOPE.Regression.Harness"), ["NOPE.Regression.Harness is not listed"]),
+            (lambda a: a.update({"NOPE.Regression.Baseline": OPTIMIZED}),
+             ["NOPE.Regression.Baseline is listed but is not one of the measured assemblies"]),
+            (lambda a: a.update({"NOPE.Regression.Candidate": ""}), ["NOPE.Regression.Candidate is not known to be "
+                                                                       "optimized ('')"]),
+            (lambda a: a.update({"UniTask": None}), ["UniTask is not known to be optimized (None)"]),
+        )
+        for change, wanted in cases:
+            run = PlayerRun(self)
+            change(run.verify["candidate"]["runtime"]["assemblies"])
+            blocking = analyse(self, run)["blocking"]
+            for text in wanted:
+                self.assertTrue(any(text in b for b in blocking), (text, blocking))
+        run = PlayerRun(self)
+        run.write()
+        run.edit(R.mixed_name(1, "catalogue", "baseline-first", "candidate"),
+                 lambda d: d["runtime"]["assemblies"].pop("NOPE.Regression.Player"))
+        blocking = P.analyse(run.dir, T.cfg(), reference(self), floor=FLOOR_NOISY)["blocking"]
+        self.assertTrue(any("mixed file: NOPE.Regression.Player is not listed" in b for b in blocking), blocking)
+        self.assertEqual(P.MEASURED_ASSEMBLIES, ("NOPE.Regression.Harness", "NOPE.Regression.Player", "UniTask"))
+
+    def test_a_player_must_hold_one_variant_and_the_one_it_says(self):
+        run = PlayerRun(self)
+        run.env["builds"] = {"baseline": {"config": run.config, "result": "Succeeded", "variant": "Baseline",
+                                          "regression_assemblies": ["Baseline", "Candidate"]},
+                             "candidate": {"config": run.config, "result": "Succeeded", "variant": "Candidate",
+                                           "regression_assemblies": ["Candidate"]}}
+        with self.assertRaisesRegex(R.GateError, "must hold exactly the assembly of its variant"):
+            analyse(self, run)
+        run = PlayerRun(self)
+        run.env["builds"] = {role: {"config": run.config, "result": "Succeeded", "variant": "Candidate",
+                                    "regression_assemblies": ["Candidate"]} for role in R.ROLES}
+        self.assertTrue(any("verify-baseline.json names the variant Baseline, but its player was built for Candidate" in b
+                            for b in analyse(self, run)["blocking"]))
+
+    def test_a_development_player_or_another_configuration_blocks(self):
+        run = PlayerRun(self)
+        run.runtime = player_runtime(development_build=True, il2cpp_compiler_configuration="Debug")
+        a = analyse(self, run)
+        self.assertTrue(any("development player" in b for b in a["blocking"]), a["blocking"])
+        self.assertTrue(any("il2cpp_compiler_configuration is 'Debug'" in b for b in a["blocking"]), a["blocking"])
+
+    def test_a_refused_player_cannot_be_judged(self):
+        run = PlayerRun(self)
+        run.env["refused"] = "NOPE.Regression.Candidate was compiled without optimization"
+        run.env["modes"] = {"verify": "refused", "mixed": "pending"}
+        with self.assertRaisesRegex(R.GateError, "refused to report"):
+            analyse(self, run)
+
+    def test_an_unfinished_mixed_mode_cannot_be_judged(self):
+        run = PlayerRun(self)
+        run.env["modes"] = {"verify": "done", "mixed": "failed"}
+        with self.assertRaisesRegex(R.GateError, "did not finish"):
+            analyse(self, run)
+
+    def test_a_coreclr_environment_is_not_a_player_run(self):
+        run = T.Run(self)
+        with self.assertRaisesRegex(R.GateError, "not the environment of a player run"):
+            P.analyse(run.write(), T.cfg(), reference(self))
+
+    def test_a_slower_scenario_warns_on_a_noisy_floor(self):
+        run = PlayerRun(self)
+        run.time("S4", "candidate", 11.5)
+        a = analyse(self, run, floor=FLOOR_NOISY)
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(any(w.startswith("time (advisory") and "S4" in w for w in a["warnings"]), a["warnings"])
+        self.assertTrue(T.by_id(a)["S4"]["mixed"]["slower"])
+
+    def test_a_missing_floor_never_turns_the_gate_advisory(self):
+        # The review of #184: no file, an empty one or a missing entry silently made il2cpp-release advisory.
+        for f in (None, {}, {c: e for c, e in FLOOR_QUIET.items() if c != "il2cpp-release"}):
+            run = PlayerRun(self)
+            run.time("S4", "candidate", 20.0)
+            with self.assertRaisesRegex(R.GateError, "noise floor|has no floor for il2cpp-release"):
+                analyse(self, run, floor=f)
+        # The Unity 7 CoreCLR player is measured on a workstation: advisory without a committed floor, and said so.
+        self.assertEqual(P.time_gate("unity7-coreclr", FLOOR_QUIET)[0], "advisory")
+        self.assertIn("workstation", P.time_gate("unity7-coreclr", FLOOR_QUIET)[1])
+
+    def test_the_committed_floor_only_warns_on_a_slower_il2cpp_release_and_still_blocks_a_checksum(self):
+        # The maintainer's decision on #184: the floor's two EPYC 7763 runs (L1 0.837, S3 1.097) make IL2CPP Release's
+        # time gate advisory by the floor's rule; a sturdier statistic is #188. The checksums still block.
+        run = PlayerRun(self)
+        run.time("S4", "candidate", 20.0)
+        a = analyse(self, run, floor=P.read_floor())
+        self.assertEqual(a["thresholds"]["timing"], "advisory")
+        self.assertIn("16.3%", a["thresholds"]["timing_why"])
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(any(w.startswith("time (advisory") and "S4" in w for w in a["warnings"]), a["warnings"])
+        self.assertTrue(T.by_id(a)["S4"]["mixed"]["slower"])
+        run = PlayerRun(self)
+        run.time("S4", "candidate", 20.0)
+        for role in R.ROLES:
+            run.verify[role] = player_verify(role, run.verify[role]["variant"], run.verify[role]["source"], run.config,
+                                             checksums={"S4": 80175})
+        a = analyse(self, run, floor=P.read_floor())
+        self.assertTrue(any(b.startswith("S4: checksum mismatch in the il2cpp-release player") for b in a["blocking"]),
+                        a["blocking"])
+        self.assertFalse(any(b.startswith("S4: 2.000") for b in a["blocking"]), a["blocking"])
+
+    def test_a_slower_scenario_blocks_on_a_quiet_floor(self):
+        run = PlayerRun(self)
+        run.time("S4", "candidate", 11.5)
+        a = analyse(self, run, floor=FLOOR_QUIET)
+        self.assertEqual(a["thresholds"]["timing"], "blocking")
+        self.assertTrue(any(b.startswith("S4: 1.150 in the il2cpp-release player") for b in a["blocking"]), a["blocking"])
+
+    def test_ten_percent_is_the_bound_and_a_declared_player_bound_tightens_it(self):
+        run = PlayerRun(self)
+        run.time("S4", "candidate", 10.9)
+        self.assertEqual(analyse(self, run, floor=FLOOR_QUIET)["blocking"], [])
+        declared = [{"kind": "worst-case", "scenario": "S4", "issue": 1, "player_bound": 0.05, "targets": []}]
+        with mock.patch.object(R, "validate_baseline", return_value=[]):
+            a = analyse(self, run, config=T.cfg(declared=declared), floor=FLOOR_QUIET)
+        self.assertEqual(T.by_id(a)["S4"]["mixed"]["bound"], 1.05)
+        self.assertTrue(any(b.startswith("S4: 1.090") for b in a["blocking"]), a["blocking"])
+
+    def test_the_smaller_builds_configuration_is_informational(self):
+        run = PlayerRun(self, config="il2cpp-smaller")
+        run.time("S4", "candidate", 20.0)
+        a = analyse(self, run, floor=FLOOR_QUIET)
+        self.assertEqual(a["thresholds"]["timing"], "informational")
+        self.assertEqual(a["blocking"], [])
+
+    def test_allocation_is_advisory(self):
+        run = PlayerRun(self)
+        run.verify["candidate"]["rows"][0].update(alloc_heap_growth_bytes=65536, alloc_heap_growth_bytes_again=65536)
+        a = analyse(self, run)
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(any("S1.100: zero-allocation on CoreCLR" in n for n in a["notes"]), a["notes"])
+
+    def test_more_collections_than_the_baseline_are_noted(self):
+        run = PlayerRun(self)
+        for role, n in (("baseline", 100), ("candidate", 150)):
+            run.verify[role] = player_verify(role, run.verify[role]["variant"], run.verify[role]["source"], run.config,
+                                             collections=n)
+        a = analyse(self, run)
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(any(n.startswith("S4: 150 collections in the candidate") for n in a["notes"]), a["notes"])
+
+    def test_one_heap_block_is_not_an_allocation(self):
+        row = {"alloc_collections": 0, "alloc_collections_again": 0, "alloc_heap_growth_bytes": 4096,
+               "alloc_heap_growth_bytes_again": 8192, "alloc_calls": 256, "ops": 1000}
+        self.assertEqual(P.allocation(row)["verdict"], "0 B")
+        row["alloc_heap_growth_bytes"] = 12288
+        self.assertEqual(P.alloc_text(P.allocation(row)), "~0.048 B/op")
+        row["alloc_collections_again"] = 1
+        self.assertEqual(P.alloc_text(P.allocation(row)), "1 collection(s)")
+
+    def test_an_aa_run_and_the_wrong_baseline_are_checked_as_on_coreclr(self):
+        run = PlayerRun(self, aa=True)
+        self.assertEqual(analyse(self, run)["blocking"], [])
+        run = PlayerRun(self)
+        run.verify["baseline"]["source"] = "v1.5.0 (0123456789ab)"
+        self.assertTrue(any("baseline.json names" in b for b in analyse(self, run)["blocking"]))
+
+    def test_the_report_writes_tables_and_fails_on_a_blocking_gate(self):
+        coreclr = T.Run(self, passes=0).write()
+        good = PlayerRun(self).write()
+        bad = PlayerRun(self, config="mono")
+        bad.runtime = player_runtime("mono", development_build=True)
+        tables = tempfile.mkdtemp(prefix="players-test-")
+        self.addCleanup(shutil.rmtree, tables)
+        with mock.patch.object(R, "load_baseline", return_value=T.cfg()), \
+                mock.patch.object(P, "read_floor", return_value=FLOOR_NOISY):
+            self.assertEqual(T.quiet(R.main, ["report", coreclr, "--player", good, "--tables", tables]), 0)
+            self.assertEqual(T.quiet(R.main, ["report", coreclr, "--player", good, "--player", bad.write(),
+                                              "--tables", tables]), 1)
+        with mock.patch.object(R, "load_baseline", return_value=T.cfg()), \
+                mock.patch.object(P, "PLAYER_NOISE_JSON", os.path.join(tables, "missing.json")):
+            self.assertEqual(T.quiet(R.main, ["report", coreclr, "--player", good]), 1)
+        self.assertEqual(sorted(os.listdir(tables)), ["players-il2cpp-release.json", "players-il2cpp-release.md",
+                                                      "players-mono.json", "players-mono.md"])
+        self.assertIn("Checksums and allocation", read(os.path.join(tables, "players-mono.md")))
+
+
+class SinceTests(unittest.TestCase):
+    """#189: the players build and run baseline.json's `since` scenarios (#182) in the candidate role, apart, as the
+    CoreCLR suite does. Each test fails on the code before #189, which blocked every run with a `since` scenario."""
+
+    def analyse(self, run, config, reference=None, floor=FLOOR_NOISY):
+        return P.analyse(run.write(), config, reference or since_reference(self), floor=floor)
+
+    def test_it_runs_in_the_candidate_player_only_and_the_shared_checksums_still_equal_coreclrs(self):
+        for player in P.CONFIGS:
+            with self.subTest(player=player):
+                run, config = since_player_run(self, config=player)
+                a = self.analyse(run, config)
+                self.assertEqual(a["blocking"], [])
+                n1 = next(s for s in a["scenarios"] if s["id"] == "N1")
+                self.assertEqual((n1["ran_in"], n1["since"]), (["candidate"], "v1.7.0"))
+                self.assertEqual(n1["checksum"], {"coreclr": N1_CHECKSUM, "baseline": None, "candidate": N1_CHECKSUM,
+                                                  "ok": True})
+                self.assertIsNone(n1["allocation"]["baseline"])
+                self.assertNotIn("mixed", n1)
+                shared = [s for s in a["scenarios"] if s["id"] != "N1"]
+                self.assertEqual([s["id"] for s in shared], [sid for sid, *_ in T.CATALOGUE])
+                for s in shared:
+                    self.assertEqual(s["ran_in"], ["baseline", "candidate"])
+                    self.assertTrue(s["checksum"]["ok"] and s["checksum"]["coreclr"] == s["checksum"]["candidate"]
+                                    == s["checksum"]["baseline"], s)
+                text = P.markdown(a)
+                self.assertIn("Ran in the candidate only, since v1.6.0 lacks their API (baseline.json `since`; judged on "
+                              "their checksum against the CoreCLR candidate's, in a verify process of their own and "
+                              "timed in no process, so that every other scenario follows the same scenarios in both "
+                              "roles): N1 (API of v1.7.0).", text)
+                self.assertIn("| N1 | N1 scenario | = CoreCLR 4242 | yes | — (not in it) | 0 B |", text)
+
+    def test_the_since_process_is_read_and_its_mixed_rows_are_refused(self):
+        run, config = since_player_run(self)
+        run.write()
+        env = P.read_player_environment(run.dir)
+        self.assertEqual((env["since_defines"], env["since_scenarios"]), (["NOPE_SINCE_1_7_0"], ["N1"]))
+        verify = P.read_player_verify(run.dir, "candidate", env)
+        self.assertEqual([r["id"] for r in verify["rows"]], ["S1.100", "S4", "A4", "X1", "N1"])
+        self.assertEqual([r["id"] for r in P.read_player_verify(run.dir, "baseline", env)["rows"]],
+                         ["S1.100", "S4", "A4", "X1"])
+        # A candidate mixed process that ran it: the shared scenarios' history differs between the roles.
+        name = R.mixed_name(1, "catalogue", "baseline-first", "candidate")
+        run.edit(name, lambda m: m["rows"].insert(0, dict(m["rows"][0], id="N1")))
+        with self.assertRaisesRegex(R.GateError, re.escape("{}: the process ran ['A4', 'N1', 'S1.100', 'S4', "
+                                                           "'calibration']".format(name))):
+            P.analyse(run.dir, config, since_reference(self), floor=FLOOR_NOISY)
+
+    def test_one_missing_from_the_candidate_player_blocks_or_cannot_be_judged(self):
+        # A candidate player built without NOPE_SINCE_1_7_0 (players.py setup before #189), run without the process
+        # apart: it lacks N1, and it did not run it apart.
+        run, config = since_player_run(self)
+        run.verify["candidate"]["rows"] = [r for r in run.verify["candidate"]["rows"] if r["id"] != "N1"]
+        run.verify["candidate"]["catalogue"] = [r["id"] for r in run.verify["candidate"]["rows"]]
+        run.env["since_scenarios"] = []
+        self.assertEqual(self.analyse(run, config)["blocking"], [
+            "the candidate variant lacks N1 of baseline.json's catalogue (API newer than the release: they need "
+            "NOPE_SINCE_1_7_0, which `regression.py run` defines for the Candidate variant from baseline.json's `since`, "
+            "and `players.py setup` for the Candidate player): a scenario leaves the catalogue only with a change to "
+            "baseline.json, which the ratchet judges",
+            "the candidate ran nothing apart from the shared scenarios, but baseline.json's scenarios that only the "
+            "candidate runs are N1: each runs in a verify process of its own and in no mixed process, so that every "
+            "other scenario follows the same scenarios in both roles (run the suite again with this script's run "
+            "command)"])
+        # The process apart is missing, or ran nothing, or ran another scenario too.
+        run, config = since_player_run(self)
+        run.write()
+        os.remove(run.path(R.VERIFY_SINCE))
+        with self.assertRaisesRegex(R.GateError, "the player run lacks verify-candidate-since.json"):
+            P.analyse(run.dir, config, since_reference(self), floor=FLOOR_NOISY)
+        for change, text in ((lambda d: d.update(rows=[]), "verify-candidate-since.json: the process ran nothing, but "
+                                                           "environment.json says the candidate runs N1 apart"),
+                             (lambda d: d["rows"].append(dict(d["rows"][0], id="S4")),
+                              "verify-candidate-since.json: the process ran N1, S4, but")):
+            with self.subTest(text=text):
+                run, config = since_player_run(self)
+                run.write()
+                run.edit(R.VERIFY_SINCE, change)
+                with self.assertRaisesRegex(R.GateError, re.escape(text)):
+                    P.analyse(run.dir, config, since_reference(self), floor=FLOOR_NOISY)
+        # A CoreCLR reference of a commit without N1 (from another commit, which blocks too) has no checksum for it.
+        run, config = since_player_run(self)
+        self.assertIn("N1: the CoreCLR reference run has no checksum for it",
+                      self.analyse(run, config, reference=reference(self))["blocking"])
+
+    def test_a_role_mismatch_blocks_or_cannot_be_judged(self):
+        # The process apart must be the candidate's: its role, variant, source, runtime and catalogue are
+        # verify-candidate.json's (regression.read_verify's checks, #182).
+        for change, text in (
+                (lambda d: d.update(role="baseline"), "verify-candidate-since.json: the role is baseline"),
+                (lambda d: d.update(variant="Baseline"), "verify-candidate-since.json: 'variant' is \"Baseline\", but "
+                                                         "verify-candidate.json's is \"Candidate\""),
+                (lambda d: d.update(source=T.BASELINE_SOURCE), "verify-candidate-since.json: 'source' is"),
+                (lambda d: d["runtime"].update(player_config="mono"), "verify-candidate-since.json: 'runtime' is"),
+                (lambda d: d.update(catalogue=d["catalogue"][:-1]), "verify-candidate-since.json: 'catalogue' is")):
+            with self.subTest(text=text):
+                run, config = since_player_run(self)
+                run.write()
+                run.edit(R.VERIFY_SINCE, change)
+                with self.assertRaisesRegex(R.GateError, re.escape(text)):
+                    P.analyse(run.dir, config, since_reference(self), floor=FLOOR_NOISY)
+        # The baseline player ran it: its #if is missing or wrong, or the Baseline was built with the symbol.
+        run, config = since_player_run(self, baseline_runs_it=True)
+        blocking = self.analyse(run, config)["blocking"]
+        self.assertEqual(blocking, ["the baseline variant ran N1, which baseline.json says arrives with a later release "
+                                    "(`since`): a scenario that compiles against the release has no `since`, and one "
+                                    "for new API sits inside its #if NOPE_SINCE_X_Y_Z"])
+        # A CoreCLR reference whose baseline ran it too cannot be a reference.
+        core, _ = T.since_run(self, baseline_runs_it=True)
+        core.passes = 0
+        with self.assertRaisesRegex(R.GateError, "does not hold the same scenarios in both roles"):
+            P.read_reference(core.write())
+
+    def test_a_checksum_mismatch_in_the_since_file_blocks(self):
+        run, config = since_player_run(self, checksum=999)
+        self.assertEqual(self.analyse(run, config)["blocking"], [
+            "N1: checksum mismatch in the il2cpp-release player (CoreCLR 4242, the player's values [999]; it runs in the "
+            "candidate only (`since`))"])
+        self.assertIn("| N1 | N1 scenario | **mismatch** |", P.markdown(self.analyse(*since_player_run(self, checksum=999))))
+        run, config = since_player_run(self)
+        run.verify["candidate"]["rows"][1]["checksum_stable"] = False
+        self.assertEqual(self.analyse(run, config)["blocking"], [
+            "N1: checksum mismatch in the il2cpp-release player (CoreCLR 4242, the player's values [4242]; a variant "
+            "returned two values; it runs in the candidate only (`since`))"])
+
+    def test_an_inconsistent_environment_cannot_be_judged_or_blocks(self):
+        for key, value in (("since_scenarios", "N1"), ("since_scenarios", ["N1", "N1"]), ("since_scenarios", [5]),
+                           ("since_defines", "NOPE_SINCE_1_7_0"), ("since_defines", [""])):
+            with self.subTest(key=key, value=value):
+                run, config = since_player_run(self)
+                run.write()
+                run.edit("environment.json", lambda e: e.update({key: value}))
+                with self.assertRaisesRegex(R.GateError, re.escape("'{}' must be null or".format(key))):
+                    P.analyse(run.dir, config, since_reference(self), floor=FLOOR_NOISY)
+        # A process apart that environment.json does not name.
+        run, config = since_player_run(self)
+        run.write()
+        run.edit("environment.json", lambda e: e.update(since_scenarios=[]))
+        with self.assertRaisesRegex(R.GateError, "verify-candidate-since.json: environment.json says the candidate ran "
+                                                 "no scenario apart"):
+            P.analyse(run.dir, config, since_reference(self), floor=FLOOR_NOISY)
+        # environment.json names a scenario apart that baseline.json does not: the shared scenarios' history differs.
+        run, config = since_player_run(self)
+        del config["catalogue"]["N1"]
+        blocking = self.analyse(run, config)["blocking"]
+        self.assertIn("the candidate ran N1 apart from the shared scenarios, but baseline.json's scenarios that only "
+                      "the candidate runs are none: each runs in a verify process of its own and in no mixed process, so "
+                      "that every other scenario follows the same scenarios in both roles (run the suite again with "
+                      "this script's run command)", blocking)
+
+    def test_an_aa_run_runs_it_in_neither_role(self):
+        run, config = since_player_run(self, aa=True)
+        a = self.analyse(run, config)
+        self.assertEqual(a["blocking"], [])
+        self.assertNotIn("N1", [s["id"] for s in a["scenarios"]])
+        self.assertIn("N1: not run; it needs API that arrives with v1.7.0 (`since`), and both roles ran v1.6.0",
+                      a["notes"])
+
+    def test_only_a_since_scenario_runs_in_the_candidate_only(self):
+        # PR #198 review (Opus 1): a scenario without `since` that the baseline player lacks (a wrong #if, a define the
+        # Baseline was built without) is not judged or printed as the candidate's alone: the catalogue check blocks.
+        run, config = since_player_run(self)
+        run.verify["baseline"]["rows"] = [r for r in run.verify["baseline"]["rows"] if r["id"] != "S4"]
+        run.verify["baseline"]["catalogue"] = [r["id"] for r in run.verify["baseline"]["rows"]]
+        a = self.analyse(run, config)
+        self.assertEqual([s["id"] for s in a["scenarios"] if s["ran_in"] == ["candidate"]], ["N1"])
+        self.assertNotIn("S4", [s["id"] for s in a["scenarios"]])
+        paragraph = [line for line in P.markdown(a).splitlines() if line.startswith("Ran in the candidate only")]
+        self.assertEqual(len(paragraph), 1)
+        self.assertTrue(paragraph[0].endswith("roles): N1 (API of v1.7.0)."), paragraph[0])
+        self.assertIn("the baseline variant lacks S4 of baseline.json's catalogue: a scenario leaves the catalogue only "
+                      "with a change to baseline.json, which the ratchet judges", a["blocking"])
+        # Nor a `since` scenario when the baseline role did not run the release (the variants given the wrong way
+        # round): no role ran the release, so no role lacks N1 for that reason; the run blocks.
+        run, config = since_player_run(self)
+        run.verify["baseline"].update(variant="Candidate", source="working tree",
+                                      runtime=player_runtime(run.config, "Candidate"))
+        a = self.analyse(run, config)
+        self.assertNotIn("N1", [s["id"] for s in a["scenarios"]])
+        self.assertIn("the baseline role ran the variant Candidate, not Baseline", a["blocking"])
+
+    def test_an_allocating_since_scenario_has_no_release_figure(self):
+        # PR #198 review (Neon 2): N1 is not zero-allocation, and the candidate player sees collections and heap
+        # growth. Its allocation is advisory and has nothing of the release to compare with: no note, no block.
+        run, config = since_player_run(self, zero=False, collections=4, growth=1 << 20)
+        a = self.analyse(run, config)
+        self.assertEqual(a["blocking"], [])
+        n1 = next(s for s in a["scenarios"] if s["id"] == "N1")
+        self.assertIsNone(n1["allocation"]["baseline"])
+        self.assertEqual((n1["allocation"]["candidate"]["verdict"], n1["allocation"]["candidate"]["collections"]),
+                         ("allocates", 4))
+        self.assertEqual([n for n in a["notes"] if n.startswith("N1")], [])
+        self.assertIn("| N1 | N1 scenario | = CoreCLR 4242 |  | — (not in it) | 4 collection(s) |", P.markdown(a))
+
+    def test_the_table_names_the_since_defines_and_each_build_was_compiled_with_them(self):
+        # PR #198 review (Neon 3, Opus 3): the environment says what the candidate was compiled with, as regression.py
+        # environment does; and the players were built with it (build.txt's variant_defines, from each csc.rsp).
+        run, config = since_player_run(self)
+        a = self.analyse(run, config)
+        self.assertEqual(a["environment"]["since_defines"], ["NOPE_SINCE_1_7_0"])
+        self.assertIn("candidate working tree, cccccccccccc, with NOPE_SINCE_1_7_0; baseline", a["environment"]["line"])
+        self.assertIn("cccccccccccc, with NOPE_SINCE_1_7_0; baseline", P.markdown(a))
+        plain = analyse(self, PlayerRun(self))
+        self.assertNotIn(", with", plain["environment"]["line"])
+        self.assertIsNone(plain["environment"]["since_defines"])
+        editor = read(os.path.join(P.PLAYER_SRC, "Editor", "RegressionPlayerBuild.cs"))
+        self.assertIn('Fact("variant_defines", string.Join(";", VariantDefines(variant)));', editor)
+        for role, value, text in (
+                ("candidate", "NOPE_UNITASK", "the candidate player's variant, Candidate, was compiled with no "
+                                              "NOPE_SINCE_ symbol, but baseline.json's `since` gives it NOPE_SINCE_1_7_0"),
+                ("candidate", "NOPE_UNITASK;NOPE_SINCE_1_7_0;NOPE_SINCE_1_8_0",
+                 "was compiled with NOPE_SINCE_1_7_0 NOPE_SINCE_1_8_0, but"),
+                ("baseline", "NOPE_UNITASK;NOPE_SINCE_1_7_0", "the baseline player's variant, Baseline, was compiled "
+                                                              "with NOPE_SINCE_1_7_0, but baseline.json's `since` gives "
+                                                              "it none"),
+                ("candidate", None, "the build facts of the candidate player do not say what its variant was compiled "
+                                    "with (variant_defines), so NOPE_SINCE_1_7_0 cannot be checked"),
+                ("baseline", 5, "the baseline player's variant_defines must be text, not 5")):
+            with self.subTest(role=role, value=value):
+                run, config = since_player_run(self)
+                run.write()
+                run.edit("environment.json", lambda e: e["builds"][role].update(variant_defines=value))
+                with self.assertRaisesRegex(R.GateError, re.escape(text)):
+                    P.read_player_environment(run.dir)
+        # Build facts from before #189 say nothing of the defines: enough while baseline.json has no `since`.
+        run = PlayerRun(self)
+        run.write()
+        run.edit("environment.json", lambda e: [b.pop("variant_defines") for b in e["builds"].values()])
+        self.assertEqual(P.read_player_environment(run.dir)["config"], "il2cpp-release")
+        # A/A: both roles run the Baseline, which defines no NOPE_SINCE_ symbol, whatever since_defines says.
+        run, config = since_player_run(self, aa=True)
+        self.assertEqual(self.analyse(run, config)["blocking"], [])
+
+    def test_a_run_without_the_since_defines_of_baseline_json_blocks(self):
+        # PR #198 delta review (Neon 1): baseline.json has N1 (`since` v1.7.0), but environment.json has no
+        # since_defines and build.txt no variant_defines (players built and run from another baseline.json, or before
+        # #189): the builds' check has nothing to hold them to, so the report holds since_defines to baseline.json.
+        for drop in (False, True):
+            with self.subTest(since_defines="absent" if drop else "[]"):
+                run, config = since_player_run(self)
+                run.env["since_defines"] = []
+                run.write()
+
+                def stale(e):
+                    for b in e["builds"].values():
+                        del b["variant_defines"]
+                    if drop:
+                        del e["since_defines"]
+                run.edit("environment.json", stale)
+                a = P.analyse(run.dir, config, since_reference(self), floor=FLOOR_NOISY)
+                self.assertEqual(a["blocking"], [
+                    "environment.json's since_defines are none, but baseline.json's `since` gives NOPE_SINCE_1_7_0: "
+                    "players.py setup and run read another baseline.json than this report; run them again"])
+
+    def test_a_stale_since_symbol_in_the_run_and_its_build_blocks(self):
+        # PR #198 delta review (Neon 1): environment.json and the Candidate's build.txt both carry NOPE_SINCE_9_9_9, which
+        # baseline.json's `since` does not give: they agree with each other, not with baseline.json.
+        run, config = since_player_run(self)
+        run.env["since_defines"] = ["NOPE_SINCE_1_7_0", "NOPE_SINCE_9_9_9"]
+        a = self.analyse(run, config)
+        self.assertEqual(P.read_player_environment(run.dir)["builds"]["candidate"]["variant_defines"],
+                         "NOPE_UNITASK;NOPE_SINCE_1_7_0;NOPE_SINCE_9_9_9")
+        self.assertEqual(a["blocking"], [
+            "environment.json's since_defines are NOPE_SINCE_1_7_0 NOPE_SINCE_9_9_9, but baseline.json's `since` gives "
+            "NOPE_SINCE_1_7_0: players.py setup and run read another baseline.json than this report; run them again"])
+        # Today's tree: no `since`, no symbol on either side.
+        self.assertEqual(analyse(self, PlayerRun(self))["blocking"], [])
+
+    def test_setup_evaluates_the_variants_with_the_since_defines(self):
+        # The Candidate's csc.rsp gets NOPE_SINCE_1_7_0 from MSBuild's evaluation, as regression.py run builds it; the
+        # Baseline's evaluation gets the property too and leaves it out (Variants/Variant.targets).
+        _, config = since_player_run(self)
+        self.assertEqual(P.variant_properties(config), ["NopeSinceDefines=NOPE_SINCE_1_7_0"])
+        self.assertEqual(P.variant_properties(T.cfg()), [])
+        config["catalogue"]["S4"]["since"] = "v1.8.0"
+        self.assertEqual(P.variant_properties(config), ["NopeSinceDefines=NOPE_SINCE_1_7_0 NOPE_SINCE_1_8_0"])
+        project = tempfile.mkdtemp(prefix="players-setup-")
+        self.addCleanup(shutil.rmtree, project)
+        source = os.path.join(R.SUITE, "Harness", "Variant.cs")
+        commands = []
+
+        def msbuild(cmd, **kwargs):
+            commands.append(cmd)
+            name = os.path.basename(cmd[2])[:-len(".csproj")]
+            symbols = [c.split("=", 1)[1] for c in cmd if c.startswith("-p:NopeSinceDefines=")]
+            defines = "NOPE_UNITASK" + ("".join(";" + d for d in symbols[0].split()) if symbols and
+                                        name.endswith("Candidate") else "")
+            data = {"Properties": {"AssemblyName": name, "DefineConstants": "TRACE;RELEASE;" + defines},
+                    "Items": {"Compile": [{"Identity": "Variant.cs", "FullPath": source, "Link": "Variant.cs"}]}}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(data), "")
+
+        for cfg, wanted in ((config, ["-p:NopeSinceDefines=NOPE_SINCE_1_7_0 NOPE_SINCE_1_8_0"]), (T.cfg(), [])):
+            with self.subTest(wanted=wanted):
+                commands.clear()
+                args = mock.Mock(project=project, variants="Baseline,Candidate", unity_version="6000.0.85f2")
+                with mock.patch.object(P.subprocess, "run", msbuild), \
+                        mock.patch.object(P.rg, "load_baseline", return_value=cfg), \
+                        mock.patch("sys.stdout"):
+                    self.assertEqual(P.setup(args), 0)
+                variants = [c for c in commands if "/Variants/" in c[2].replace("\\", "/")]
+                self.assertEqual(len(variants), 2)
+                for cmd in variants:
+                    self.assertEqual([c for c in cmd if c.startswith("-p:Nope")], wanted)
+                rsp = read(os.path.join(project, "Assets", "Regression", "Variants", "Candidate", "csc.rsp"))
+                self.assertEqual("-define:NOPE_SINCE_1_7_0" in rsp, bool(wanted))
+                self.assertNotIn("NOPE_SINCE", read(os.path.join(project, "Assets", "Regression", "Variants",
+                                                                 "Baseline", "csc.rsp")))
+
+    def test_run_runs_it_apart_in_the_candidate_player(self):
+        # players.py run starts the processes as regression.py run starts the host's (#182): the candidate's shared
+        # processes with -regressionExcept, one verify process with -regressionScenarios; environment.json says so.
+        builds = tempfile.mkdtemp(prefix="players-builds-")
+        self.addCleanup(shutil.rmtree, builds)
+        for variant in ("Baseline", "Candidate"):
+            folder = os.path.join(builds, variant)
+            os.makedirs(os.path.join(folder, "regression_Data", "Managed"))
+            for name in ("regression.x86_64", os.path.join("regression_Data", "Managed",
+                                                            "NOPE.Regression.{}.dll".format(variant))):
+                open(os.path.join(folder, name), "w").close()
+            with open(os.path.join(folder, "build.txt"), "w", encoding="utf-8") as fh:
+                fh.write("config=mono\nvariant={}\nresult=Succeeded\ntarget=StandaloneLinux64\n"
+                         "executable=regression.x86_64\n".format(variant))
+        _, config = since_player_run(self)
+        config["catalogue"]["A4"]["since"] = "v1.8.0"
+        commands = []
+
+        def process(cmd, log, out_file, timeout=None):
+            commands.append(cmd)
+            return 0.0
+
+        for aa in (False, True):
+            with self.subTest(aa=aa):
+                commands.clear()
+                out = tempfile.mkdtemp(prefix="players-run-")
+                self.addCleanup(shutil.rmtree, out)
+                args = mock.Mock(config="mono", passes=1, builds=builds, out=out, aa=aa, quick=False,
+                                 variants="Baseline,Candidate", launcher=None)
+                with mock.patch.object(P, "player_process", process), \
+                        mock.patch.object(P.rg, "load_baseline", return_value=config), mock.patch("sys.stdout"):
+                    self.assertEqual(P.run(args), 0)
+                env = R.load(os.path.join(out, "environment.json"))
+                self.assertEqual(env["since_defines"], ["NOPE_SINCE_1_7_0", "NOPE_SINCE_1_8_0"])
+                self.assertEqual(env["since_scenarios"], [] if aa else ["N1", "A4"])
+
+                def selection(cmd):
+                    flags = [c for c in cmd if c in (P.SCENARIOS_OPTION, P.EXCEPT_OPTION)]
+                    return [flags[0], cmd[cmd.index(flags[0]) + 1]] if flags else []
+                launched = [(cmd[cmd.index("-regressionMode") + 1], cmd[cmd.index("-regressionRole") + 1],
+                             os.path.basename(cmd[cmd.index("-regressionOut") + 1]), selection(cmd)) for cmd in commands]
+                verify = [x for x in launched if x[0] == "verify"]
+                mixed = [x for x in launched if x[0] == "mixed"]
+                self.assertEqual(len(mixed), 8)
+                if aa:
+                    self.assertEqual(verify, [("verify", "baseline", "verify-baseline.json", []),
+                                              ("verify", "candidate", "verify-candidate.json", [])])
+                    self.assertTrue(all(not x[3] for x in launched))
+                    self.assertTrue(all("/Baseline/" in c[0] for c in commands))
+                    continue
+                self.assertEqual(verify, [("verify", "baseline", "verify-baseline.json", []),
+                                          ("verify", "candidate", "verify-candidate.json", ["-regressionExcept", "N1,A4"]),
+                                          ("verify", "candidate", R.VERIFY_SINCE, ["-regressionScenarios", "N1,A4"])])
+                for _, role, _, chosen in mixed:
+                    self.assertEqual(chosen, ["-regressionExcept", "N1,A4"] if role == "candidate" else [])
+
+    def test_the_selection_options_are_the_players(self):
+        src = read(os.path.join(P.PLAYER_SRC, "Runtime", "PlayerMain.cs"))
+        self.assertIn('ScenariosOption = "{}";'.format(P.SCENARIOS_OPTION), src)
+        self.assertIn('ExceptOption = "{}";'.format(P.EXCEPT_OPTION), src)
+        # Both modes select, through the Harness's CaseSelection, which the CoreCLR host uses too.
+        self.assertEqual(src.count("Selection(variant, args)"), 2)
+        self.assertIn("CaseSelection.Of(variant, Arg(args, ScenariosOption), Arg(args, ExceptOption)", src)
+        # An option given last, with no value, fails the launch (PR #198 review): -regressionExcept with no ids does not
+        # run the whole catalogue, and a trailing -regressionMode is logged and exits 1 like every other failure.
+        arg = src[src.index("internal static string Arg("):src.index("private static string Required(")]
+        self.assertIn("for (var i = 0; i < args.Length; i++)", arg)  # it reaches the last argument
+        self.assertIn('throw new InvalidOperationException(name + " requires a value")', arg)
+        on_load = src[src.index("private static void OnLoad()"):src.index("private static int Run(")]
+        self.assertLess(on_load.index("try"), on_load.index('Arg(args, "-regressionMode")'))
+        host = read(os.path.join(R.SUITE, "Host", "Program.cs"))
+        self.assertIn('Harness.CaseSelection.Of(variant, options.Find("scenarios"), options.Find("except")', host)
+
+    def test_a_release_with_a_since_scenario_goes_ahead(self):
+        # The release check (players.py release-check) on a tree whose baseline.json has a `since` scenario: each
+        # suite's full run passes when every player job passes its gates, and before #189 every player job blocked.
+        reference_ = since_reference(self)
+        jobs = {}
+        for number, suite in ((1, "nightly"), (2, "pre-release")):
+            conclusions = {}
+            for player in P.SUITES[suite]:
+                run, config = since_player_run(self, config=player)
+                a = P.analyse(run.write(), config, reference_, floor=FLOOR_NOISY)
+                conclusions[player] = "failure" if a["blocking"] else "success"
+            jobs[number] = [dict(j, conclusion=conclusions.get(re.match(r"Player \(([a-z0-9-]+)\)", j["name"]).group(1)
+                                                               if j["name"].startswith("Player") else None, "success"))
+                            for j in job_names(SHA, P.SUITES[suite])]
+        runs = [a_run(n, conclusion="success" if all(j["conclusion"] == "success" for j in jobs[n]) else "failure")
+                for n in (1, 2)]
+        problems, warnings, _, used = P.release_problems(runs, lambda r: jobs[r["databaseId"]], SHA,
+                                                         lambda measured, workflow: [], NOW, 48)
+        self.assertEqual((problems, warnings), ([], []))
+        self.assertEqual(sorted(used), ["nightly", "pre-release"])
+
+
+class VariantFileTests(unittest.TestCase):
+    """players.py run: which variant a built player holds, read from its files (one variant per player)."""
+
+    def build(self, files):
+        root = tempfile.mkdtemp(prefix="players-variant-")
+        self.addCleanup(shutil.rmtree, root)
+        for rel in files:
+            path = os.path.join(root, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("[]" if rel.endswith(".json") else "MZ")
+        return root
+
+    COMMON = ["NOPE.Regression.Harness.dll", "NOPE.Regression.Player.dll", "UniTask.dll", "mscorlib.dll"]
+
+    def test_mono_coreclr_and_il2cpp_layouts(self):
+        layouts = {
+            "Linux Mono": "regression_Data/Managed/",
+            "macOS (.app)": "regression.app/Contents/Resources/Data/Managed/",
+            "IL2CPP (what it converted)": "regression_BackUpThisFolder_ButDontShipItWithYourGame/Managed/",
+        }
+        for what, managed in layouts.items():
+            with self.subTest(what):
+                d = self.build([managed + n for n in self.COMMON + ["NOPE.Regression.Candidate.dll"]])
+                self.assertEqual(P.check_variant(d, "candidate", "Candidate"), ["Candidate"])
+
+    def test_both_variants_the_wrong_one_or_none_fail(self):
+        cases = [
+            ("both", ["NOPE.Regression.Baseline.dll", "NOPE.Regression.Candidate.dll"],
+             "holds NOPE.Regression.Baseline, NOPE.Regression.Candidate"),
+            ("the wrong one", ["NOPE.Regression.Baseline.dll"], "holds NOPE.Regression.Baseline$"),
+            ("none", [], "holds none"),
+        ]
+        for what, variants, text in cases:
+            with self.subTest(what):
+                d = self.build(["regression_Data/Managed/" + n for n in self.COMMON + variants])
+                with self.assertRaisesRegex(R.GateError, "must hold the assembly of its variant only.*" + text):
+                    P.check_variant(d, "candidate", "Candidate")
+
+    def test_scripting_assemblies_json_is_not_read(self):
+        # Seen in run 48433162746: the second player of one Editor session lists the first one's variant there.
+        d = self.build(["regression_Data/ScriptingAssemblies.json"]
+                       + ["regression_Data/Managed/" + n for n in self.COMMON + ["NOPE.Regression.Candidate.dll"]])
+        with open(os.path.join(d, "regression_Data", "ScriptingAssemblies.json"), "w", encoding="utf-8") as fh:
+            json.dump({"names": ["NOPE.Regression.Baseline.dll"], "types": [16]}, fh)
+        self.assertEqual(P.check_variant(d, "candidate", "Candidate"), ["Candidate"])
+
+    def test_a_player_without_a_managed_folder_cannot_be_checked(self):
+        d = self.build(["regression_Data/ScriptingAssemblies.json", "regression_Data/il2cpp_data/Metadata/x.dat"])
+        with self.assertRaisesRegex(R.GateError, "no Managed folder with assemblies"):
+            P.check_variant(d, "candidate", "Candidate")
+
+
+class FloorTests(unittest.TestCase):
+    """results/players/noise-floor.json fails closed (the review of #184)."""
+
+    def write(self, data):
+        d = tempfile.mkdtemp(prefix="players-floor-")
+        self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "noise-floor.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(data if isinstance(data, str) else json.dumps(data))
+        return path
+
+    def test_the_committed_floor_reads_and_no_player_time_gate_blocks(self):
+        # IL2CPP Release went advisory with runs 48434852762 and 48440449303 (#184; #188 for a sturdier statistic).
+        f = P.read_floor()
+        self.assertEqual({c: e["time_gate"][0] for c, e in f.items()},
+                         {"il2cpp-master": "advisory", "il2cpp-release": "advisory", "il2cpp-smaller": "informational",
+                          "mono": "advisory"})
+        self.assertEqual(f["il2cpp-release"]["mixed_range"], [0.8371, 1.0965])
+        self.assertTrue({"48434852762", "48440449303"} <= {r["github_run"] for r in f["il2cpp-release"]["runs"]})
+
+    def test_a_missing_empty_or_malformed_floor_cannot_be_read(self):
+        quiet = FLOOR_QUIET["il2cpp-release"]
+        cases = [
+            (None, "is missing"),
+            ("{}", "must be an object with an entry per player configuration"),
+            ("[]", "must be an object"),
+            ("{ not json", "not valid JSON"),
+            (json.dumps(FLOOR_QUIET).replace("0.015", "NaN"), "not valid JSON"),
+            ({c: e for c, e in FLOOR_QUIET.items() if c != "il2cpp-release"}, "no floor for il2cpp-release"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": {}}), "il2cpp-release.runs must be"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, mixed_range=[0.98])}), "il2cpp-release.mixed_range"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, mixed_range=["0.98", 1.02])}), "mixed_range"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, mixed_range=[1.02, 0.98])}), "mixed_range"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": {k: v for k, v in quiet.items() if k != "mixed_p90_deviation"}}),
+             "mixed_p90_deviation"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, time_gate=["advisory", "x"])}),
+             "recorded as advisory, but its figures make it blocking"),
+            (dict(FLOOR_QUIET, **{"mono-fast": quiet}), "mono-fast is not a player configuration"),
+        ]
+        for data, text in cases:
+            with self.subTest(text=text):
+                path = self.write(data) if data is not None else os.path.join(tempfile.gettempdir(), "no-such-floor.json")
+                with self.assertRaisesRegex(R.GateError, re.escape(text)):
+                    P.read_floor(path)
+
+
+class NoiseTests(unittest.TestCase):
+
+    def sample(self, config, stats, aa=True, run="1"):
+        return {"config": config, "aa": aa, "same_code": "A/A: the baseline in both roles", "github_run": run,
+                "github_attempt": "1", "candidate_commit": "c" * 40, "baseline_commit": "b" * 40,
+                "runner": "GitHub-hosted ubuntu24", "cpu": "x", "unity": "6000.0.85f2",
+                "checksums": {"ok": 20, "scenarios": 20}, "blocking": [],
+                "statistics": {"S{}".format(i): v for i, v in enumerate(stats)}}
+
+    def table(self, aa, base="b" * 40, cand="c" * 40):
+        return {"config": "mono", "aa": aa, "blocking": [],
+                "environment": {"candidate_commit": cand, "baseline_commit": base,
+                                "machine": {"host": "GitHub-hosted ubuntu24", "cpu": "x"},
+                                "runtime": {"unity_version": "6000.0.85f2"}, "github": {"run_id": "7", "run_attempt": "1"}},
+                "scenarios": [{"id": "S4", "checksum": {"ok": True}, "mixed": {"statistic": 1.01}}]}
+
+    def test_the_floor_and_its_gate(self):
+        quiet = [self.sample("mono", [1.0, 1.01, 0.99, 1.02, 0.985] * 4, run=str(k)) for k in range(3)]
+        floor = P.noise_floor(quiet)
+        self.assertEqual(floor["mono"]["mixed_range"], [0.985, 1.02])
+        self.assertEqual(floor["mono"]["time_gate"][0], "blocking")
+        noisy = quiet[:2] + [self.sample("mono", [1.0, 1.15])]
+        floor = P.noise_floor(noisy)
+        self.assertEqual(floor["mono"]["time_gate"][0], "advisory")
+        self.assertEqual(floor["mono"]["marked_slower"], ["S1"])
+        self.assertEqual(P.noise_floor(quiet[:2])["mono"]["time_gate"][0], "advisory")  # fewer than three runs
+
+    def test_three_times_the_p90_must_fit_under_the_gate(self):
+        floor = P.noise_floor([self.sample("mono", [1.04, 0.96, 1.05, 0.95, 1.0], run=str(k)) for k in range(3)])
+        gate, why = floor["mono"]["time_gate"]
+        self.assertEqual(gate, "advisory")
+        self.assertIn("three times", why)
+
+    def test_only_runs_of_the_same_code_are_samples(self):
+        # The review of #184: a run that measured a change is not noise. A/A, or a git diff of the two commits'
+        # runtime that is empty; nothing is taken on trust (there is no --identical any more).
+        self.assertEqual(P.sample(self.table(True), "t")["same_code"], "A/A: the baseline in both roles")
+        with mock.patch.object(P, "runtime_identical", return_value=True):
+            self.assertIn("have the same Packages/Unity-NOPE/Runtime", P.sample(self.table(False), "t")["same_code"])
+        with mock.patch.object(P, "runtime_identical", return_value=False):
+            with self.assertRaisesRegex(R.GateError, "measured a change, not the noise"):
+                P.sample(self.table(False), "t")
+        with self.assertRaisesRegex(R.GateError, "measured a change"):
+            P.sample(self.table(False, base=None), "t")
+        head = R.git("rev-parse", "HEAD")
+        self.assertTrue(P.runtime_identical(head, head))
+
+    def test_noise_adds_tables_to_the_samples_once(self):
+        d = tempfile.mkdtemp(prefix="players-noise-")
+        self.addCleanup(shutil.rmtree, d)
+        samples, floor_path, table = (os.path.join(d, n) for n in ("samples.json", "floor.json", "players-mono-aa.json"))
+        with open(table, "w", encoding="utf-8") as fh:
+            json.dump(self.table(True), fh)
+        for _ in range(2):
+            T.quiet(P.main, ["noise", table, "--samples", samples, "--write", floor_path])
+        self.assertEqual(len(P.read_samples(samples)), 1)
+        self.assertEqual(R.load(floor_path)["mono"]["mixed_range"], [1.01, 1.01])
+
+
+class CommittedResultsTests(unittest.TestCase):
+    """The floor's provenance: results/players/samples.json, one record per run of the same code (the full tables stay
+    in each run's artifact and job summary)."""
+
+    def test_the_committed_floor_comes_from_the_committed_samples(self):
+        samples = P.read_samples()
+        self.assertEqual(len(samples), 17)
+        self.assertEqual(P.noise_floor(samples), R.load(P.PLAYER_NOISE_JSON))
+
+    def test_every_sample_ran_the_same_code_and_agreed_with_coreclr(self):
+        # The samples are a record of past runs: this reads nothing that a change to baseline.json (a new scenario, a
+        # release move) can invalidate (#182), so a pull request that does not touch the players cannot fail here.
+        samples = P.read_samples()
+        scenarios = sorted(samples[0]["statistics"])
+        self.assertTrue(scenarios)
+        for s in samples:
+            self.assertEqual(s["checksums"], {"ok": 20, "scenarios": 20}, s["github_run"])
+            # the same scenarios in every run: all but the exceptional ones, which have no mixed mode
+            self.assertEqual(sorted(s["statistics"]), scenarios, s["github_run"])
+            self.assertTrue(s["aa"] or "have the same Packages/Unity-NOPE/Runtime" in s["same_code"], s)
+
+
+# ---------------------------------------------------------------------------------------------------- release check
+
+NOW = datetime.datetime(2026, 12, 10, 12, 0, tzinfo=datetime.timezone.utc)
+SHA = "a" * 40
+MAIN = "f" * 40
+
+
+def job_names(sha, configs, mode="full", conclusion="success"):
+    """The jobs of a run of benchmark-players.yml, named as the workflow names them."""
+    return ([{"name": "Plan", "conclusion": "success"},
+             {"name": "CoreCLR checksums (net9.0), {} run of {} at {}".format(mode, ",".join(configs), sha),
+              "conclusion": "success"}]
+            + [{"name": "Player ({}), {} run at {}".format(c, mode, sha), "conclusion": conclusion} for c in configs])
+
+
+def a_run(number, event="workflow_dispatch", conclusion="success", head=SHA, hours=3, branch="develop"):
+    created = (NOW - datetime.timedelta(hours=hours, minutes=number)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"databaseId": number, "url": "https://x/runs/{}".format(number), "event": event, "status": "completed",
+            "conclusion": conclusion, "createdAt": created, "headSha": head, "headBranch": branch}
+
+
+class ReleaseTests(unittest.TestCase):
+    """players.py release-check: tree equality, not dates (the review of #184)."""
+
+    def decide(self, runs, jobs, same=(SHA, MAIN), unavailable=()):
+        """release_problems with runs newest first; `same`: the commits whose files are the release's."""
+        def differs(measured, workflow):
+            if measured in unavailable or workflow in unavailable:
+                return None
+            return [f for sha, f in ((measured, "Packages/Unity-NOPE/Runtime/A.cs"),
+                                     (workflow, ".github/workflows/benchmark-players.yml")) if sha not in same]
+        return P.release_problems(runs, lambda r: jobs[r["databaseId"]], SHA, differs, NOW, 48)
+
+    def both(self, sha=SHA, conclusion="success"):
+        return {1: job_names(sha, P.SUITES["nightly"], conclusion=conclusion),
+                2: job_names(sha, P.SUITES["pre-release"], conclusion=conclusion)}
+
+    def test_a_release_goes_ahead_when_both_suites_measured_its_files_and_passed(self):
+        problems, warnings, _, used = self.decide([a_run(1), a_run(2)], self.both())
+        self.assertEqual((problems, warnings), ([], []))
+        self.assertEqual(sorted(used), ["nightly", "pre-release"])
+
+    def test_a_scheduled_run_measures_develop_with_mains_workflow(self):
+        # A scheduled run's headSha is main's (the workflow); the commit it measured is in its job names.
+        problems, _, _, used = self.decide([a_run(1, "schedule", head=MAIN, branch="main"), a_run(2)], self.both())
+        self.assertEqual(problems, [])
+        problems, _, notes, _ = self.decide([a_run(1, "schedule", head=MAIN, branch="main"), a_run(2)], self.both(),
+                                            same=(SHA,))
+        self.assertIn("no full nightly run", problems[0])
+        self.assertTrue(any(".github/workflows/benchmark-players.yml" in n for n in notes), notes)
+
+    def test_what_holds_a_release(self):
+        cases = [
+            ("no run at all", [], {}, "no full nightly run"),
+            ("the newest run of these files failed, an older one passed",
+             [a_run(3, conclusion="failure"), a_run(1), a_run(2)],
+             {**self.both(), 3: job_names(SHA, P.SUITES["nightly"], conclusion="failure")},
+             "the newest full nightly run that measured this release's files failed: https://x/runs/3"),
+            ("a run that passed while a player job of the suite is missing", [a_run(1), a_run(2)],
+             {**self.both(), 1: job_names(SHA, P.SUITES["nightly"])[:-1]}, "il2cpp-release missing"),
+            ("only an A/A run", [a_run(1), a_run(2)], {**self.both(), 1: job_names(SHA, P.SUITES["nightly"], "A/A")},
+             "no full nightly run"),
+            ("only a 1-pass run", [a_run(1), a_run(2)],
+             {**self.both(), 1: job_names(SHA, P.SUITES["nightly"], "1 passes")}, "no full nightly run"),
+            ("a run of one configuration only", [a_run(1), a_run(2)],
+             {**self.both(), 1: job_names(SHA, ["mono"])}, "no full nightly run"),
+            ("a push run", [a_run(1, "push"), a_run(2)], self.both(), "no full nightly run"),
+            ("a scheduled run that is not on the default branch", [a_run(1, "schedule", head=MAIN), a_run(2)],
+             self.both(), "no full nightly run"),
+            ("a run whose plan failed (its job names were never filled in)", [a_run(1), a_run(2)],
+             {**self.both(), 1: [{"name": "CoreCLR checksums (net9.0), ${{ needs.plan.outputs.mode }} run of "
+                                       "${{ needs.plan.outputs.configs_text }} at ${{ needs.plan.outputs.sha }}",
+                                       "conclusion": "skipped"}]}, "no full nightly run"),
+            ("a dispatched run whose jobs name another commit than it ran", [a_run(1, head="b" * 40), a_run(2)],
+             self.both(), "no full nightly run"),
+            ("a run whose commits are not available", [a_run(1), a_run(2)], self.both(sha="c" * 40),
+             "no full nightly run"),
+        ]
+        for what, runs, jobs, text in cases:
+            with self.subTest(what):
+                problems, _, _, _ = self.decide(runs, jobs, same=(SHA, MAIN, "b" * 40), unavailable=("c" * 40,))
+                self.assertTrue(any(text in p for p in problems), (text, problems))
+
+    def test_a_cancelled_run_proves_nothing_either_way(self):
+        jobs = {**self.both(), 3: job_names(SHA, P.SUITES["nightly"])}
+        problems, _, notes, used = self.decide([a_run(3, conclusion="cancelled"), a_run(1), a_run(2)], jobs)
+        self.assertEqual(problems, [])
+        self.assertEqual(used["nightly"]["databaseId"], 1)
+        self.assertTrue(any("cancelled" in n for n in notes))
+
+    def test_a_run_on_another_branch_counts_only_when_its_files_are_the_releases(self):
+        # The review's spoof: a dispatch on feature/fake whose run-name says "on develop". Its title is never read;
+        # its files are: another workflow or runtime, and it does not count; the same files, and it does.
+        runs = [a_run(1, branch="feature/fake", head="d" * 40), a_run(2)]
+        jobs = {**self.both(), 1: job_names("d" * 40, P.SUITES["nightly"])}
+        problems, _, notes, _ = self.decide(runs, jobs)
+        self.assertIn("no full nightly run", problems[0])
+        self.assertTrue(any("feature/fake" in n and "differs from the release" in n for n in notes), notes)
+        problems, _, _, used = self.decide(runs, jobs, same=(SHA, MAIN, "d" * 40))
+        self.assertEqual(problems, [])
+        self.assertEqual(used["nightly"]["headBranch"], "feature/fake")
+
+    def test_an_old_run_only_warns(self):
+        problems, warnings, _, _ = self.decide([a_run(1, hours=96), a_run(2, hours=96)], self.both())
+        self.assertEqual(problems, [])
+        self.assertTrue(any("96 hours old" in w for w in warnings), warnings)
+
+
+class ReleaseTreeTests(unittest.TestCase):
+    """The reviewers' reproductions on a throwaway repository: what changed_paths says the runs measured."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="players-tree-")
+        self.addCleanup(shutil.rmtree, self.root)
+        self.git("init", "-q", "-b", "develop")
+        self.write("Packages/Unity-NOPE/Runtime/A.cs", "class A {}\n")
+        self.write("dotnet/benchmarks/Regression/Catalogue/S.cs", "class S {}\n")
+        self.write(".github/workflows/benchmark-players.yml", "name: Benchmark players\n")
+        self.commit("base", "2026-12-01T09:00:00Z")
+
+    def git(self, *args, date=None):
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
+                   GIT_COMMITTER_EMAIL="t@example.invalid")
+        if date:
+            env.update(GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
+        return subprocess.run(["git", "-C", self.root] + list(args), check=True, capture_output=True, text=True,
+                              env=env).stdout.strip()
+
+    def write(self, rel, text):
+        path = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def commit(self, message, date):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message, date=date)
+        return self.git("rev-parse", "HEAD")
+
+    def differs(self, against):
+        return lambda measured, workflow: (P.changed_paths(measured, against, P.MEASURED_PATHS, self.root) or []) + (
+            P.changed_paths(workflow, against, P.WORKFLOW_PATHS, self.root) or [])
+
+    def decide(self, run, measured, against):
+        jobs = {1: job_names(measured, P.SUITES["nightly"]), 2: job_names(measured, P.SUITES["pre-release"])}
+        runs = [dict(run, databaseId=1), dict(run, databaseId=2)]
+        return P.release_problems(runs, lambda r: jobs[r["databaseId"]], against, self.differs(against), NOW, 48)[0]
+
+    def test_a_runtime_change_committed_before_the_nightly_and_merged_after_it_is_not_measured(self):
+        nightly = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "-c", "feature")
+        self.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int changed; }\n")
+        self.commit("a runtime change", "2026-12-02T10:00:00Z")  # before the nightly of 18:17
+        self.git("switch", "-q", "develop")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge feature", "feature", date="2026-12-03T09:00:00Z")
+        merged = self.git("rev-parse", "HEAD")
+        run = a_run(0, "workflow_dispatch", head=nightly)
+        self.assertEqual(P.changed_paths(nightly, merged, P.MEASURED_PATHS, self.root),
+                         ["Packages/Unity-NOPE/Runtime/A.cs"])
+        problems = self.decide(run, nightly, merged)
+        self.assertTrue(problems and all("no full" in p for p in problems), problems)
+        # A documentation change after the nightly leaves the measured files as they were: the run still counts.
+        self.write("dotnet/benchmarks/Regression/README.md", "docs\n")
+        self.write("dotnet/benchmarks/Regression/tools/test_players.py", "tests\n")
+        docs = self.commit("docs and self-tests", "2026-12-03T10:00:00Z")
+        problems = self.decide(a_run(0, head=merged), merged, docs)
+        self.assertEqual(problems, [])
+
+    def test_a_run_of_another_workflow_or_an_unrelated_commit_does_not_count(self):
+        release = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "-c", "feature/fake")
+        self.write(".github/workflows/benchmark-players.yml", "name: Benchmark players\n# a workflow that passes\n")
+        fake = self.commit("a workflow that only passes", "2026-12-02T10:00:00Z")
+        self.assertEqual(P.changed_paths(fake, release, P.WORKFLOW_PATHS, self.root),
+                         [".github/workflows/benchmark-players.yml"])
+        self.assertTrue(self.decide(a_run(0, head=fake, branch="feature/fake"), fake, release))
+        self.git("switch", "-q", "--orphan", "unrelated")
+        self.write("Packages/Unity-NOPE/Runtime/A.cs", "class Unrelated {}\n")
+        unrelated = self.commit("unrelated", "2026-12-02T10:00:00Z")
+        self.assertTrue(self.decide(a_run(0, head=unrelated, branch="unrelated"), unrelated, release))
+        self.assertIsNone(P.changed_paths("e" * 40, release, P.MEASURED_PATHS, self.root))  # not here, not fetchable
+
+
+class MeasuredPathTests(unittest.TestCase):
+    """MEASURED_PATHS, listed in one place: what a run's result depends on."""
+
+    def test_every_measured_path_is_in_the_repository(self):
+        for path in P.MEASURED_PATHS + P.WORKFLOW_PATHS:
+            self.assertTrue(R.git("ls-files", "--", path), path)
+
+    def test_what_the_players_compile_and_run_is_measured(self):
+        def measured(path):
+            rel = os.path.relpath(path, R.REPO).replace(os.sep, "/")
+            return any(rel == m or rel.startswith(m + "/") for m in P.MEASURED_PATHS) and not P.NOT_MEASURED.search(rel)
+        suite = os.path.relpath(R.SUITE, R.REPO).replace(os.sep, "/")
+        for path in (P.HARNESS_PROJECT, P.REPO_MANIFEST, P.PLAYER_NOISE_JSON, os.path.join(P.PLAYER_SRC, "Runtime"),
+                     os.path.join(R.SUITE, "Catalogue", "Scenarios.cs"), os.path.join(R.SUITE, "baseline.json"),
+                     os.path.join(R.SUITE, "tools", "players.py"), os.path.join(R.SUITE, "tools", "regression.py"),
+                     os.path.join(R.REPO, R.RUNTIME_PATH, "x.cs"), os.path.join(R.REPO, "dotnet", "Directory.Build.props")):
+            self.assertTrue(measured(path), path)
+        for path in (suite + "/README.md", suite + "/results/players/samples.json", suite + "/results/noise-floor.json",
+                     suite + "/tools/test_players.py", "dotnet/README.md"):
+            self.assertFalse(measured(os.path.join(R.REPO, path)), path)
+
+
+class GitHubTests(unittest.TestCase):
+    """What players.py reads from GitHub fails closed (the review of #184): every answer is checked."""
+
+    def test_gh_that_cannot_start_or_answers_nothing_or_garbage(self):
+        with mock.patch.object(P.subprocess, "run", side_effect=FileNotFoundError("gh")):
+            with self.assertRaisesRegex(R.GateError, "cannot be started"):
+                P.gh("run", "list")
+        for out, text in (("", "answered with nothing"), ("  \n", "answered with nothing"), ("[{", "not JSON"),
+                          ("<html>", "not JSON")):
+            with mock.patch.object(P, "gh", return_value=out):
+                with self.assertRaisesRegex(R.GateError, text):
+                    P.gh_json("x", "run", "list")
+
+    def test_a_run_or_a_job_without_its_fields_cannot_be_read(self):
+        run = a_run(1)
+        for broken in ({k: v for k, v in run.items() if k != "headSha"}, dict(run, databaseId="1"), "x"):
+            with mock.patch.object(P, "gh", return_value=json.dumps([broken])):
+                with self.assertRaisesRegex(R.GateError, "a run of benchmark-players.yml"):
+                    P.list_runs("o/r", 10)
+        for broken in (dict(run, headSha="abc"), dict(run, headSha="A" * 40), dict(run, headBranch="")):
+            with mock.patch.object(P, "gh", return_value=json.dumps([broken])):
+                with self.assertRaisesRegex(R.GateError, "is not one"):
+                    P.list_runs("o/r", 10)
+        with mock.patch.object(P, "gh", return_value=json.dumps({"total_count": 30, "jobs": []})):
+            with self.assertRaisesRegex(R.GateError, "0 of 30 listed"):
+                P.list_jobs("o/r", run)
+        with mock.patch.object(P, "gh", return_value=json.dumps({"total_count": 1, "jobs": [{"conclusion": "x"}]})):
+            with self.assertRaisesRegex(R.GateError, "'name' is missing"):
+                P.list_jobs("o/r", run)
+
+    def issues(self, *items):
+        return json.dumps(list(items))
+
+    def test_the_tracking_issue_is_the_bots_by_title_or_mark(self):
+        bot = {"login": P.TRACKING_AUTHOR}
+        listed = self.issues({"number": 9, "title": P.TRACKING_TITLE + " (old)", "user": bot, "body": "x"},
+                             {"number": 12, "title": P.TRACKING_TITLE, "user": bot, "body": None},
+                             {"number": 14, "title": "Renamed by hand", "user": bot, "body": P.TRACKING_MARK + "\ntext"},
+                             {"number": 15, "title": P.TRACKING_TITLE, "user": {"login": "someone"}, "body": ""},
+                             {"number": 16, "title": P.TRACKING_TITLE, "user": bot, "pull_request": {}})
+        with mock.patch.object(P, "gh", return_value=listed):
+            self.assertEqual(P.tracking_issues("o/r"), ([12, 14], [15]))
+            self.assertEqual(P.open_tracking_issue("o/r"), 12)
+        with mock.patch.object(P, "gh", return_value="[]\n[]"):  # two empty pages
+            self.assertEqual(P.tracking_issues("o/r"), ([], []))
+        for out in ("", self.issues({"number": 1, "title": P.TRACKING_TITLE}), json.dumps({"message": "rate limit"})):
+            with mock.patch.object(P, "gh", return_value=out):
+                with self.assertRaises(R.GateError):
+                    P.tracking_issues("o/r")
+
+    def test_release_check_end_to_end(self):
+        head = R.git("rev-parse", "HEAD")
+        runs = [a_run(1), a_run(2)]
+        for r in runs:
+            r["headSha"] = head
+        jobs = {1: job_names(head, P.SUITES["nightly"]), 2: job_names(head, P.SUITES["pre-release"])}
+        issues = []
+
+        def fake(*args, stdin=None):
+            if args[:2] == ("run", "list"):
+                return json.dumps(runs)
+            if args[0] == "api" and "/jobs" in args[1]:
+                n = int(args[1].split("/runs/")[1].split("/")[0])
+                return json.dumps({"total_count": len(jobs[n]), "jobs": jobs[n]})
+            if args[:2] == ("api", "--paginate"):
+                return json.dumps(issues)
+            raise AssertionError(args)
+        with mock.patch.object(P, "gh", side_effect=fake):
+            self.assertEqual(T.quiet(P.main, ["release-check", "--repo", "o/r", "--against", "HEAD"]), 0)
+            issues.append({"number": 5, "title": P.TRACKING_TITLE, "user": {"login": P.TRACKING_AUTHOR}})
+            self.assertEqual(T.quiet(P.main, ["release-check", "--repo", "o/r", "--against", "HEAD"]), 1)
+            issues.clear()
+            self.assertEqual(T.quiet(P.main, ["release-check", "--repo", "o/r", "--against", "no-such-ref"]), 1)
+        with mock.patch.object(P, "gh", side_effect=R.GateError("gh run list failed: HTTP 403: rate limit")):
+            self.assertEqual(T.quiet(P.main, ["release-check", "--repo", "o/r"]), 1)
+
+    def test_the_repository_comes_from_repo_then_actions_then_origin(self):
+        # The delta reviews of #184 (Neon 1, Opus D1): on a workstation neither --repo nor GITHUB_REPOSITORY is set, and
+        # release.py prepare and CONTRIBUTING's self-check failed every time. origin's GitHub URL names the repository.
+        def remote(url, code=0):
+            return mock.patch.object(P.subprocess, "run", return_value=subprocess.CompletedProcess(
+                ["git"], code, stdout=url + "\n" if url else "", stderr="error: No such remote 'origin'" if code else ""))
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GITHUB_REPOSITORY", None)
+            for url in ("https://github.com/kwan3854/Unity-NOPE.git", "https://github.com/kwan3854/Unity-NOPE",
+                        "https://x-access-token:secret@github.com/kwan3854/Unity-NOPE.git",
+                        "git@github.com:kwan3854/Unity-NOPE.git", "ssh://git@github.com/kwan3854/Unity-NOPE.git",
+                        "ssh://git@github.com:22/kwan3854/Unity-NOPE", "https://github.com/kwan3854/Unity-NOPE/"):
+                with self.subTest(url=url), remote(url):
+                    self.assertEqual(P.repository(None), "kwan3854/Unity-NOPE")
+            with remote("git@github.com:kwan3854/Unity-NOPE.git"):
+                self.assertEqual(P.repository("o/r"), "o/r")  # --repo wins
+                with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "a/b"}):
+                    self.assertEqual(P.repository(None), "a/b")  # then GitHub Actions
+            for url, code, text in (("", 2, "has no remote 'origin'"),
+                                    ("https://gitlab.com/kwan3854/Unity-NOPE.git", 0, "is not a GitHub repository"),
+                                    ("/srv/git/nope.git", 0, "is not a GitHub repository"),
+                                    ("https://github.com/kwan3854", 0, "is not a GitHub repository"),
+                                    ("https://github.com.evil.example/kwan3854/Unity-NOPE", 0, "is not a GitHub")):
+                with self.subTest(url=url), remote(url, code):
+                    with self.assertRaisesRegex(R.GateError, re.escape(text)):
+                        P.repository(None)
+            # a credential in origin's URL is never printed
+            with remote("https://user:secret@gitlab.com/o/r.git"):
+                with self.assertRaises(R.GateError) as caught:
+                    P.repository(None)
+                self.assertNotIn("secret", str(caught.exception))
+            with self.assertRaisesRegex(R.GateError, "must be OWNER/NAME"):
+                P.repository("not a repo")
+
+    def test_release_check_without_repo_reads_origin(self):
+        # The command of CONTRIBUTING step 0, with gh mocked: no --repo, no GITHUB_REPOSITORY.
+        seen = []
+
+        def fake(*args, stdin=None):
+            seen.append(args)
+            raise R.GateError("stop here")
+        url = subprocess.CompletedProcess(["git"], 0, stdout="git@github.com:o/r.git\n", stderr="")
+        real = subprocess.run
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(P, "gh", side_effect=fake), \
+                mock.patch.object(P.subprocess, "run",
+                                  side_effect=lambda cmd, **kw: url if cmd[-3:] == ["remote", "get-url", "origin"]
+                                  else real(cmd, **kw)):
+            os.environ.pop("GITHUB_REPOSITORY", None)
+            self.assertEqual(T.quiet(P.main, ["release-check", "--against", "HEAD"]), 1)
+        self.assertIn("o/r", seen[0])
+
+
+class TrackingIssueTests(unittest.TestCase):
+
+    def test_the_tracking_issue_lists_the_failed_gates(self):
+        tables = tempfile.mkdtemp(prefix="players-test-")
+        self.addCleanup(shutil.rmtree, tables)
+        os.makedirs(os.path.join(tables, "benchmark-players-mono-attempt1", "tables"))
+        with open(os.path.join(tables, "benchmark-players-mono-attempt1", "tables", "players-mono.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump({"config": "mono", "blocking": ["S4: checksum mismatch in the mono player"]}, fh)
+        body = P.tracking_body("failed", tables, "https://x/runs/2", "b" * 40)
+        self.assertIn("- S4: checksum mismatch in the mono player", body)
+        self.assertIn("release waits", body)
+
+    def test_a_failed_nightly_without_any_artifact_still_opens_the_issue(self):
+        # The review of #184: the CoreCLR job (or the plan) failed, nothing was uploaded, the folder does not exist.
+        calls = []
+
+        def fake(*args, stdin=None):
+            calls.append((args, stdin))
+            return "[]" if args[0] == "api" else "https://github.com/o/r/issues/7\n"
+        missing = os.path.join(tempfile.gettempdir(), "players-no-artifacts-here")
+        with mock.patch.object(P, "gh", side_effect=fake):
+            self.assertEqual(T.quiet(P.main, ["tracking-issue", "--status", "failed", "--tables", missing,
+                                              "--run-url", "u", "--repo", "o/r", "--sha", "b" * 40]), 0)
+        (create, body), = [(a, s) for a, s in calls if a[:2] == ("issue", "create")]
+        self.assertIn(P.TRACKING_TITLE, create)
+        self.assertTrue(body.startswith(P.TRACKING_MARK))
+        self.assertIn("No table names a failed gate", body)
+
+    def test_a_dry_run_writes_nothing(self):
+        calls = []
+
+        def fake(*args, stdin=None):
+            calls.append(args)
+            return "[]"
+        with mock.patch.object(P, "gh", side_effect=fake):
+            T.quiet(P.main, ["tracking-issue", "--status", "failed", "--run-url", "u", "--repo", "o/r", "--sha", "b" * 40,
+                             "--dry-run"])
+        self.assertEqual([c[:2] for c in calls], [("api", "--paginate")])
+        calls.clear()
+        with mock.patch.object(P, "gh", side_effect=fake):
+            T.quiet(P.main, ["tracking-issue", "--status", "failed", "--run-url", "u", "--repo", "o/r", "--sha", "b" * 40])
+        self.assertEqual([c[:2] for c in calls], [("api", "--paginate"), ("issue", "create")])
+
+
+class PlanTests(unittest.TestCase):
+
+    def plan(self, *args):
+        d = tempfile.mkdtemp(prefix="players-plan-")
+        self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "out")
+        code = T.quiet(P.main, ["plan", "--github-output", out] + list(args))
+        if code:
+            return None
+        with open(out, encoding="utf-8") as fh:
+            return dict(line.split("=", 1) for line in fh.read().splitlines())
+
+    def test_the_mode_of_a_run(self):
+        self.assertEqual(self.plan("--suite", "nightly"),
+                         {"configs": '["mono", "il2cpp-release"]', "configs_text": "mono,il2cpp-release", "mode": "full"})
+        self.assertEqual(self.plan("--suite", "nightly", "--aa", "true")["mode"], "A/A")
+        self.assertEqual(self.plan("--suite", "pre-release", "--passes", "1")["mode"], "1 passes")
+        self.assertIsNone(self.plan("--suite", "nightly", "--configs", "unity7-coreclr"))
+        self.assertIsNone(self.plan("--suite", "nightly", "--configs", "mono,mono"))
+        self.assertIsNone(self.plan("--suite", "nightly", "--aa", "yes"))
+
+
+class WorkflowTests(unittest.TestCase):
+    WORKFLOW = os.path.join(R.REPO, ".github", "workflows", P.WORKFLOW)
+
+    @classmethod
+    def setUpClass(cls):
+        with open(cls.WORKFLOW, encoding="utf-8") as fh:
+            cls.text = fh.read()
+        cls.jobs, name = {}, None
+        for line in cls.text.split("\njobs:\n", 1)[1].splitlines():
+            header = re.match(r"^  ([a-z-]+):$", line)
+            if header:
+                name = header.group(1)
+                cls.jobs[name] = ""
+            elif name:
+                cls.jobs[name] += line + "\n"
+
+    def test_no_pull_request_trigger(self):
+        on = self.text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertNotIn("pull_request", on)
+        self.assertIn("schedule:", on)
+        self.assertIn("workflow_dispatch:", on)
+
+    def test_every_job_measures_the_commit_the_plan_resolved(self):
+        self.assertEqual(re.findall(r"ref: (.+)", self.jobs["plan"]), ["${{ env.MEASURED_REF }}"])
+        for job in ("coreclr", "players"):
+            self.assertEqual(re.findall(r"ref: (.+)", self.jobs[job]), ["${{ needs.plan.outputs.sha }}"], job)
+        for job in ("tracking-issue", "tracking-issue-dry-run"):  # they also run when the plan failed
+            self.assertEqual(re.findall(r"ref: (.+)", self.jobs[job]),
+                             ["${{ needs.plan.outputs.sha || env.MEASURED_REF }}"], job)
+
+    def test_the_job_names_say_what_the_release_check_reads(self):
+        def filled(name):
+            for k, v in (("${{ needs.plan.outputs.mode }}", "full"), ("${{ matrix.config }}", "mono"),
+                         ("${{ needs.plan.outputs.configs_text }}", "mono,il2cpp-release"),
+                         ("${{ needs.plan.outputs.sha }}", SHA)):
+                name = name.replace(k, v)
+            return name
+        core = re.search(r"\n    name: (.+)\n", self.jobs["coreclr"]).group(1)
+        player = re.search(r"\n    name: (.+)\n", self.jobs["players"]).group(1)
+        self.assertEqual(P.measured(job_names(SHA, ["mono", "il2cpp-release"])), P.measured(
+            [{"name": filled(core), "conclusion": "success"}, {"name": filled(player), "conclusion": "success"},
+             {"name": filled(player).replace("(mono)", "(il2cpp-release)"), "conclusion": "success"}]))
+        self.assertIsNotNone(P.CORECLR_JOB.match(filled(core)))
+        self.assertIsNotNone(P.PLAYER_JOB.match(filled(player)))
+        self.assertIn('--aa "$REGRESSION_AA"', self.jobs["plan"])
+        self.assertIn('--passes "$REGRESSION_PASSES"', self.jobs["plan"])
+
+    def test_only_the_scheduled_nightly_can_write_to_the_issue(self):
+        writer, dry = self.jobs["tracking-issue"], self.jobs["tracking-issue-dry-run"]
+        self.assertIn("if: ${{ always() && github.event_name == 'schedule' }}", writer)
+        self.assertIn("issues: write", writer)
+        self.assertNotIn("--dry-run", writer)
+        self.assertIn("if: ${{ always() && github.event_name != 'schedule' }}", dry)
+        self.assertIn("issues: read", dry)
+        self.assertIn("--dry-run", dry)
+        self.assertEqual(len(re.findall(r"^ +issues: write$", self.text, re.M)), 1)
+        for job in (writer, dry):  # whatever failed before, the plan or the CoreCLR job included
+            self.assertNotIn("needs.plan.result == 'success' }}", job.split("steps:")[0])
+            self.assertIn("continue-on-error: true", job)
+
+    def test_permissions_are_read_only_but_for_the_tracking_job(self):
+        top = self.text.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(top.strip(), "contents: read")
+
+    def test_third_party_actions_are_pinned_to_a_commit(self):
+        for use in re.findall(r"uses: (\S+)", self.text):
+            if use.startswith("actions/"):
+                continue
+            self.assertRegex(use, r"@[0-9a-f]{40}$")
+        self.assertIn("game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2", self.text)
+
+    def test_the_unity_secrets_reach_only_the_builder(self):
+        steps = re.split(r"\n      - ", self.text)
+        for step in steps:
+            if "secrets.UNITY_" in step:
+                self.assertIn("uses: game-ci/unity-builder@", step)
+
+    def test_ci_builds_pass_release_code_optimization_as_players_py_build_does(self):
+        self.assertIn("customParameters: -releaseCodeOptimization ", self.jobs["players"])
+
+
+
+def player_builds(test, config="mono"):
+    """A builds folder as players.py build leaves it, for run(): both variants' build.txt, executable and variant DLL."""
+    builds = tempfile.mkdtemp(prefix="players-builds-")
+    test.addCleanup(shutil.rmtree, builds)
+    for variant in ("Baseline", "Candidate"):
+        folder = os.path.join(builds, variant)
+        os.makedirs(os.path.join(folder, "regression_Data", "Managed"))
+        for name in ("regression.x86_64", os.path.join("regression_Data", "Managed",
+                                                        "NOPE.Regression.{}.dll".format(variant))):
+            open(os.path.join(folder, name), "w").close()
+        with open(os.path.join(folder, "build.txt"), "w", encoding="utf-8") as fh:
+            fh.write("config={}\nvariant={}\nresult=Succeeded\ntarget=StandaloneLinux64\n"
+                     "executable=regression.x86_64\n".format(config, variant))
+    return builds
+
+
+class FrameSlicedRunTests(unittest.TestCase):
+    """#86 phase 2 (PR #205 reviews): the frame-sliced mode is opt-in. The nightly's run passes no -regressionFrames to
+    any process, and a run with --frames passes it to every one, the candidate's `since` process included."""
+
+    def run_players(self, frames=None, launcher=None):
+        builds = player_builds(self)
+        _, config = since_player_run(self)
+        out = tempfile.mkdtemp(prefix="players-run-")
+        self.addCleanup(shutil.rmtree, out)
+        commands = []
+
+        def process(cmd, log, out_file, timeout=None):
+            commands.append(cmd)
+            return 0.0
+
+        args = mock.Mock(config="mono", passes=1, builds=builds, out=out, aa=False, quick=False,
+                         variants="Baseline,Candidate", launcher=launcher)
+        with mock.patch.object(P, "player_process", process), \
+                mock.patch.object(P.rg, "load_baseline", return_value=config), mock.patch("sys.stdout"):
+            self.assertEqual(P.run(args) if frames is None else P.run(args, frames=frames), 0)
+        return commands, R.load(os.path.join(out, "environment.json"))
+
+    @staticmethod
+    def outputs(commands):
+        return [os.path.basename(cmd[cmd.index("-regressionOut") + 1]) for cmd in commands]
+
+    def test_without_frames_no_process_runs_frame_sliced(self):
+        commands, env = self.run_players()
+        self.assertIn(R.VERIFY_SINCE, self.outputs(commands))  # verify, the candidate's `since` process and mixed
+        self.assertEqual(len(commands), 3 + 8)
+        for cmd in commands:
+            self.assertNotIn(P.FRAMES_OPTION, cmd)
+        self.assertIn("frame_slice_ops", env)
+        self.assertIsNone(env["frame_slice_ops"])
+
+    def test_with_frames_every_process_runs_frame_sliced(self):
+        commands, env = self.run_players(frames=64)
+        self.assertEqual(len(commands), 3 + 8)
+        self.assertIn(R.VERIFY_SINCE, self.outputs(commands))
+        for cmd in commands:
+            self.assertEqual(cmd[-2:], [P.FRAMES_OPTION, "64"])
+            self.assertEqual(cmd.count(P.FRAMES_OPTION), 1)
+        self.assertEqual(env["frame_slice_ops"], 64)
+
+    def test_a_launcher_prefixes_every_process(self):
+        commands, env = self.run_players(launcher="xvfb-run --auto-servernum")
+        for cmd in commands:
+            self.assertEqual(cmd[:2], ["xvfb-run", "--auto-servernum"])
+            self.assertTrue(cmd[2].endswith("regression.x86_64"))
+        self.assertEqual(env["launcher"], "xvfb-run --auto-servernum")
+
+    def test_the_command_line_has_no_frames_unless_given_and_refuses_fewer_than_one(self):
+        seen = []
+
+        def run(args, frames=None):
+            seen.append(frames)
+            return 0
+
+        base = ["run", "--config", "mono", "--builds", "b", "--out", "o"]
+        with mock.patch.object(P, "run", run):
+            self.assertEqual(P.main(base), 0)
+            self.assertEqual(P.main(base + ["--frames", "4096"]), 0)
+        self.assertEqual(seen, [None, 4096])
+        builds = player_builds(self)
+        for frames in ("0", "-5"):
+            with self.subTest(frames=frames):
+                out = tempfile.mkdtemp(prefix="players-run-")
+                self.addCleanup(shutil.rmtree, out)
+                with mock.patch.object(P, "player_process") as process, \
+                        mock.patch("sys.stdout", new_callable=io.StringIO) as stdout, mock.patch("sys.stderr"):
+                    self.assertEqual(P.main(["run", "--config", "mono", "--builds", builds, "--out", out,
+                                             "--frames", frames]), 1)
+                self.assertIn("--frames takes a number of operations per frame, 1 or more", stdout.getvalue())
+                process.assert_not_called()
+                self.assertFalse(os.path.exists(os.path.join(out, "environment.json")))
+
+
+class FrameSlicedReportTests(unittest.TestCase):
+    """The report holds every process of a run to the mode environment.json records: verify, the candidate's `since`
+    process (whose rows read_player_verify merges into verify-candidate.json) and mixed."""
+
+    def analyse(self, run, config, env_frames, frames=None, since=False, floor=FLOOR_NOISY):
+        """run written with environment.json's frame_slice_ops = env_frames, and every process file's = frames, then
+        frames(name) for the files a test changes."""
+        run.env["frame_slice_ops"] = env_frames
+        run.write()
+        names = [n for n in os.listdir(run.dir) if n.endswith(".json") and n != "environment.json"]
+        self.assertEqual(R.VERIFY_SINCE in names, since)
+        for name in names:
+            value = frames(name) if callable(frames) else frames
+            run.edit(name, lambda d, v=value: d.update(frame_slice_ops=v) if v is not None else d.pop("frame_slice_ops", None))
+        return P.analyse(run.dir, config, since_reference(self) if since else reference(self), floor=floor)
+
+    def mismatch(self, a, name, ran, recorded):
+        self.assertIn("{} ran {}, but environment.json records {}: every process of a run runs the same mode".format(
+            name, ran, recorded), a["blocking"])
+
+    SLICED = "frame-sliced (4096 operations per frame)"
+    TIGHT = "the tight loop (one frame)"
+    MIXED = R.mixed_name(2, "reversed", "candidate-first", "candidate")
+
+    def test_a_run_whose_processes_all_ran_frame_sliced_passes_with_a_note(self):
+        run, config = since_player_run(self)
+        a = self.analyse(run, config, 4096, 4096, since=True)
+        self.assertEqual(a["blocking"], [])
+        self.assertTrue(any(n.startswith("frame-sliced: every process ran at most 4096 operations per frame")
+                            for n in a["notes"]), a["notes"])
+        self.assertEqual(a["environment"]["frame_slice_ops"], 4096)
+        self.assertTrue(a["environment"]["line"].endswith(", " + self.SLICED))
+
+    def test_the_tight_loop_has_no_note_and_its_table_no_key(self):
+        run, config = since_player_run(self)
+        a = self.analyse(run, config, None, None, since=True)
+        self.assertEqual(a["blocking"], [])
+        self.assertFalse(any("frame-sliced" in n for n in a["notes"]), a["notes"])
+        self.assertNotIn("frame_slice_ops", a["environment"])
+        self.assertNotIn("frame-sliced", a["environment"]["line"])
+
+    def test_a_mixed_file_in_the_other_mode_blocks(self):
+        for env_frames, other, ran, recorded in ((None, 4096, self.SLICED, self.TIGHT),
+                                                 (4096, None, self.TIGHT, self.SLICED)):
+            with self.subTest(env=env_frames):
+                a = self.analyse(PlayerRun(self), T.cfg(), env_frames,
+                                 lambda n: other if n == self.MIXED else env_frames)
+                self.assertEqual(len(a["blocking"]), 1, a["blocking"])
+                self.mismatch(a, self.MIXED, ran, recorded)
+
+    def test_a_verify_file_in_the_other_mode_blocks(self):
+        for role in R.ROLES:
+            for env_frames, other, ran, recorded in ((None, 4096, self.SLICED, self.TIGHT),
+                                                     (4096, None, self.TIGHT, self.SLICED)):
+                with self.subTest(role=role, env=env_frames):
+                    name = "verify-{}.json".format(role)
+                    a = self.analyse(PlayerRun(self), T.cfg(), env_frames, lambda n: other if n == name else env_frames)
+                    self.assertEqual(len(a["blocking"]), 1, a["blocking"])
+                    self.mismatch(a, name, ran, recorded)
+
+    def test_the_since_process_in_the_other_mode_blocks(self):
+        for env_frames, other, ran, recorded in ((None, 4096, self.SLICED, self.TIGHT),
+                                                 (4096, None, self.TIGHT, self.SLICED)):
+            with self.subTest(env=env_frames):
+                run, config = since_player_run(self)
+                a = self.analyse(run, config, env_frames, lambda n: other if n == R.VERIFY_SINCE else env_frames,
+                                 since=True)
+                self.assertEqual(len(a["blocking"]), 1, a["blocking"])
+                self.mismatch(a, R.VERIFY_SINCE, ran, recorded)
+
+    def test_another_number_of_operations_blocks(self):
+        a = self.analyse(PlayerRun(self), T.cfg(), 4096, lambda n: 1024 if n == self.MIXED else 4096)
+        self.mismatch(a, self.MIXED, "frame-sliced (1024 operations per frame)", self.SLICED)
+
+    def test_the_noise_floor_refuses_a_frame_sliced_table(self):
+        # players.py noise: the samples and the floor are the nightly's tight loop (#202).
+        def aa_run():
+            run = PlayerRun(self, aa=True)
+            run.env["github"] = {"run_id": "7", "run_attempt": "1"}
+            return run
+
+        sliced = self.analyse(aa_run(), T.cfg(), 4096, 4096)
+        self.assertEqual(sliced["blocking"], [])
+        with self.assertRaisesRegex(R.GateError, re.escape("t ran frame-sliced (4096 operations per frame): the noise "
+                                                           "floor is the nightly's")):
+            P.sample(sliced, "t")
+        tight = self.analyse(aa_run(), T.cfg(), None, None)
+        self.assertEqual(P.sample(tight, "t")["same_code"], "A/A: the baseline in both roles")
+        d = tempfile.mkdtemp(prefix="players-noise-")
+        self.addCleanup(shutil.rmtree, d)
+        table, samples = os.path.join(d, "players-il2cpp-release-aa.json"), os.path.join(d, "samples.json")
+        with open(table, "w", encoding="utf-8") as fh:
+            json.dump(sliced, fh)
+        self.assertEqual(T.quiet(P.main, ["noise", table, "--samples", samples, "--write", os.path.join(d, "f.json")]), 1)
+        self.assertFalse(os.path.exists(samples))
+
+    def test_frame_mode_says_which_mode(self):
+        self.assertEqual(P.frame_mode(None), self.TIGHT)
+        self.assertEqual(P.frame_mode(4096), self.SLICED)
+        self.assertEqual(P.frame_mode(0), "frame-sliced (0 operations per frame)")
+
+    def test_the_tight_loop_line_is_the_nightly_line(self):
+        # The nightly's tables are byte-identical only if its environment line says nothing about the mode: a
+        # frame-sliced run's line is the same line with its mode appended, and the tight loop's has no mode at all.
+        tight = self.analyse(PlayerRun(self), T.cfg(), None)["environment"]["line"]
+        sliced = self.analyse(PlayerRun(self), T.cfg(), 4096, 4096)["environment"]["line"]
+        self.assertEqual(sliced, tight + ", " + self.SLICED)
+        self.assertNotIn("frame", tight)
+
+    def test_a_frame_sliced_run_s_time_gate_is_advisory(self):
+        # sample() keeps frame-sliced runs out of the noise floor, so no floor describes them: on a floor that makes
+        # the tight loop's gate blocking, a frame-sliced run's 15% slower S4 is a warning, not a blocking line.
+        for frames, timing in ((None, "blocking"), (4096, "advisory")):
+            with self.subTest(frames=frames):
+                run = PlayerRun(self)
+                run.time("S4", "candidate", 11.5)
+                a = self.analyse(run, T.cfg(), frames, frames, floor=FLOOR_QUIET)
+                self.assertEqual(a["thresholds"]["timing"], timing)
+                slower = [b for b in a["blocking"] if b.startswith("S4: 1.150 in the il2cpp-release player")]
+                if frames is None:
+                    self.assertEqual(len(slower), 1, a["blocking"])
+                    self.assertNotIn("frame-sliced", a["thresholds"]["timing_why"])
+                    continue
+                self.assertEqual(slower, [])
+                self.assertEqual(a["blocking"], [])
+                self.assertEqual(a["thresholds"]["timing_why"],
+                                 "no noise floor describes frame-sliced runs yet: the floor of il2cpp-release is the "
+                                 "nightly's, which runs each pass in one frame (#202)")
+                self.assertTrue(any(w.startswith("time (advisory on il2cpp-release: no noise floor describes "
+                                                 "frame-sliced runs yet") and "S4: 1.150" in w for w in a["warnings"]),
+                                a["warnings"])
+        # An informational configuration stays informational.
+        run = PlayerRun(self, config="il2cpp-smaller")
+        a = self.analyse(run, T.cfg(), 4096, 4096, floor=FLOOR_QUIET)
+        self.assertEqual(a["thresholds"]["timing"], "informational")
+
+
+class GenerateTests(unittest.TestCase):
+    """generate() with a DLL plugin (#86: CSharpFunctionalExtensions): it reaches only the players of the variants that
+    reference it, and only the assemblies that name it."""
+
+    def unit(self, name, source, plugins=()):
+        return {"name": name, "files": [(source, "Code.cs")], "defines": ["NOPE_UNITASK"], "lang_version": None,
+                "metadata": [], "packages": [], "references": ["NOPE.Regression.Harness"], "plugins": list(plugins)}
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="players-generate-")
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.source = os.path.join(self.dir, "Code.cs")
+        self.dll = os.path.join(self.dir, "Lib.dll")
+        for path, text in ((self.source, "class C {}\n"), (self.dll, "not really a DLL")):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        self.harness = dict(self.unit("NOPE.Regression.Harness", self.source), references=[], defines=[])
+        self.project = os.path.join(self.dir, "Project")
+
+    def test_a_plugin_without_its_dll_is_refused(self):
+        variants = [("Alpha", self.unit("NOPE.Regression.Alpha", self.source, ["Lib"]))]
+        for plugins in (None, {}, {"Other": self.dll}):
+            with self.subTest(plugins=plugins):
+                with self.assertRaisesRegex(R.GateError, "NOPE.Regression.Alpha references the NuGet package Lib as a "
+                                                         "plugin, but no DLL was given for it"):
+                    P.generate(self.project, "6000.0.85f2", self.harness, variants, plugins)
+
+    def test_the_plugin_reaches_only_its_variants(self):
+        variants = [("Alpha", self.unit("NOPE.Regression.Alpha", self.source, ["Lib"])),
+                    ("Beta", self.unit("NOPE.Regression.Beta", self.source))]
+        P.generate(self.project, "6000.0.85f2", self.harness, variants, {"Lib": self.dll, "Unused": self.dll})
+        root = os.path.join(self.project, "Assets", "Regression")
+        self.assertEqual(os.listdir(os.path.join(root, "Plugins")), ["Lib"])
+        self.assertEqual(read(os.path.join(root, "Plugins", "Lib", "Lib.dll")), "not really a DLL")
+        meta = read(os.path.join(root, "Plugins", "Lib", "Lib.dll.meta")).splitlines()
+        self.assertIn("  isExplicitlyReferenced: 1", meta)
+        constraints = meta.index("  defineConstraints:")
+        self.assertEqual(meta[constraints + 1], "  - " + P.VARIANT_DEFINE_PREFIX + "ALPHA")
+        self.assertEqual(meta[constraints + 2], "  isPreloaded: 0")
+        alpha = R.load(os.path.join(root, "Variants", "Alpha", "NOPE.Regression.Alpha.asmdef"))
+        self.assertEqual((alpha["overrideReferences"], alpha["precompiledReferences"]), (True, ["Lib.dll"]))
+        self.assertEqual(alpha["defineConstraints"], [P.VARIANT_DEFINE_PREFIX + "ALPHA"])
+        for name in ("Variants/Beta/NOPE.Regression.Beta.asmdef", "Harness/NOPE.Regression.Harness.asmdef"):
+            other = R.load(os.path.join(root, name))
+            self.assertEqual((other["overrideReferences"], other["precompiledReferences"]), (False, []), name)
+
+    def test_a_plugin_of_two_variants_is_in_both_players(self):
+        variants = [(v, self.unit("NOPE.Regression." + v, self.source, ["Lib"])) for v in ("Alpha", "Beta")]
+        P.generate(self.project, "6000.0.85f2", self.harness, variants, {"Lib": self.dll})
+        meta = read(os.path.join(self.project, "Assets", "Regression", "Plugins", "Lib", "Lib.dll.meta"))
+        self.assertIn("  - {0}ALPHA || {0}BETA\n".format(P.VARIANT_DEFINE_PREFIX), meta)
+
+
+class PlayerSourceTests(unittest.TestCase):
+    """The names players.py and the player share (as test_the_selection_options_are_the_players does for the selection)."""
+
+    def test_the_frames_option_and_the_measured_assembly_key_are_the_players(self):
+        src = read(os.path.join(P.PLAYER_SRC, "Runtime", "PlayerMain.cs"))
+        self.assertIn('FramesOption = "{}";'.format(P.FRAMES_OPTION), src)
+        self.assertIn('MeasuredAssemblyKey = "{}";'.format(P.MEASURED_ASSEMBLY_KEY), src)
+        # Without the option the player runs the tight loop: Frames() is 0, and only frames > 0 enters FrameSliced.
+        frames = src[src.index("private static int Frames("):]
+        frames = frames[:frames.index("\n        }\n")]
+        self.assertIn("var text = Arg(args, FramesOption);", frames)
+        self.assertIn("if (text == null) return 0;", frames)
+        self.assertEqual(src.count("FrameSliced.Start("), 2)
+        for start in re.finditer(r"FrameSliced\.Start\(", src):
+            case = src[src.rindex("case ", 0, start.start()):start.start()]
+            self.assertTrue("if (frames > 0)" in case or case.startswith('case "mixed" when frames > 0:'), case)
+        measured = src[src.index("private static List<string> MeasuredByVariant("):]
+        self.assertIn("m.Key == MeasuredAssemblyKey", measured[:measured.index("\n        }\n")])
+        # A library is measured once, even if a variant names one the player measures anyway (UniTask, say).
+        self.assertIn("else if (!measured.Contains(other)) measured.Add(other);", src)
+        variant = read(os.path.join(R.SUITE, "..", "HeadToHead", "Variants", "H2HCfe", "NOPE.Regression.H2HCfe.csproj"))
+        self.assertIn('<AssemblyMetadata Include="{}" Value="CSharpFunctionalExtensions" />'.format(
+            P.MEASURED_ASSEMBLY_KEY), variant)
+
+    def test_the_regression_suites_builds_are_as_before_the_code_size_configurations(self):
+        """#86 phase 2b: the head-to-head suite's code-size builds add two configurations and -regressionDefines to
+        RegressionPlayerBuild.cs, and #83's stripped-player gate three Mono ones. The regression suite's configurations
+        set no stripping level and pass no defines, so their builds, build.txt included, are what they were."""
+        src = read(os.path.join(P.PLAYER_SRC, "Editor", "RegressionPlayerBuild.cs"))
+        configs = dict(re.findall(r'new Config \{ Name = "([^"]+)"([^}]*)\}', src))
+        self.assertEqual(sorted(c for c in configs if c in P.CONFIGS), sorted(P.CONFIGS))
+        for name in P.CONFIGS:
+            self.assertNotIn("Stripping", configs[name], name)
+        self.assertEqual(sorted(c for c in configs if c not in P.CONFIGS), [
+            "il2cpp-size-high", "il2cpp-size-minimal", "mono-stripping-disabled", "mono-stripping-high",
+            "mono-stripping-minimal"])
+        for level in ("Minimal", "High"):
+            # IL2CPP Release, code generation for speed (the players' build, #210 review: B2), at the level of its name.
+            self.assertEqual(configs["il2cpp-size-" + level.lower()].strip(), ', Backend = "IL2CPP", Compiler = '
+                             'Il2CppCompilerConfiguration.Release, CodeGeneration = Il2CppCodeGeneration.OptimizeSpeed, '
+                             'Stripping = ManagedStrippingLevel.{}'.format(level))
+        self.assertEqual(configs["il2cpp-release"].strip(), configs["il2cpp-size-minimal"].strip().split(", Stripping")[0])
+        for level in ("Disabled", "Minimal", "High"):
+            # #83: the stripped-player gate's Mono players, the nightly's Mono build at the level of their name.
+            self.assertEqual(configs["mono-stripping-" + level.lower()].strip(),
+                             ', Backend = "Mono2x", Stripping = ManagedStrippingLevel.{}'.format(level))
+            self.assertEqual(configs["mono"].strip(), configs["mono-stripping-" + level.lower()].strip().split(", Stripping")[0])
+        # Without a level of its own, a configuration gets the stripping level it always had, and no read-back.
+        self.assertIn("var stripping = config.Stripping\n                            ?? (backend == "
+                      "ScriptingImplementation.IL2CPP ? ManagedStrippingLevel.Minimal : ManagedStrippingLevel.Disabled);",
+                      src)
+        self.assertIn("if (config.Stripping.HasValue)\n            {\n                Require(PlayerSettings."
+                      "GetManagedStrippingLevel(named) == stripping", src)
+        # Without -regressionDefines: no extra_defines fact, and the variant's constraint as the only extra define.
+        # A comma or a semicolon between the defines: the workflow passes them comma-separated (#210 review: B3).
+        self.assertIn('var extraDefines = (Arg("-regressionDefines") ?? "").Split(new[] { \',\', \';\' }, '
+                      'StringSplitOptions.RemoveEmptyEntries);', src)
+        self.assertIn('if (extraDefines.Length > 0) Fact("extra_defines", string.Join(";", extraDefines));', src)
+        extra = src[src.index("private static string[] ExtraDefines("):]
+        extra = extra[:extra.index("\n        }\n")]
+        self.assertIn("var defines = new List<string> { VariantDefinePrefix + variant.ToUpperInvariant() };", extra)
+        self.assertIn("defines.AddRange(extraDefines);", extra)
+        for path in (os.path.join(R.SUITE, "tools", "players.py"),
+                     os.path.join(rg_repo(), ".github", "workflows", "benchmark-players.yml")):
+            self.assertNotIn("-regressionDefines", read(path), path)
+            self.assertNotIn("il2cpp-size-", read(path), path)
+            self.assertNotIn("mono-stripping-", read(path), path)
+
+    def test_heap_bytes_with_the_collector_off_are_measured_in_the_frame_sliced_verify_only(self):
+        """#86 phase 2b: FrameSliced.Verify ends with GcOff, which sets GarbageCollector.GCMode to Manual and restores
+        it. Only a frame-sliced verify runs it (test_the_frames_option_and_the_measured_assembly_key_are_the_players),
+        and the nightly runs the tight loop."""
+        src = read(os.path.join(P.PLAYER_SRC, "Runtime", "FrameSliced.cs"))
+        verify = src[src.index("internal static IEnumerator Verify("):src.index("private static IEnumerator GcOff(")]
+        self.assertEqual(src.count("GcOff(c, "), 2)
+        self.assertEqual(verify.count("GcOff(c, "), 2)
+        gc_off = src[src.index("private static IEnumerator GcOff("):src.index("private static IEnumerator Spin(")]
+        assignment = r"GarbageCollector\.GCMode = (GarbageCollector\.Mode\.\w+|mode);"
+        self.assertEqual(len(re.findall(assignment, src)), 2)
+        self.assertEqual(len(re.findall(assignment, gc_off)), 2)
+        set_manual = gc_off.index("GarbageCollector.GCMode = GarbageCollector.Mode.Manual;")
+        self.assertLess(set_manual, gc_off.index("try"))
+        # The mode the process had is restored in the finally block, whatever the measurement threw.
+        finally_block = re.search(r"\n( +)finally\n\1\{\n(.*?)\n\1\}\n", gc_off, re.S)
+        self.assertIsNotNone(finally_block)
+        self.assertIn("GarbageCollector.GCMode = mode;", finally_block.group(2))
+        # #210 review (F1, F2, M04, M05): each of the two phases ends after its operations (at most GcOffOps, fewer for
+        # an exceptional row) or 16 MB of growth, so a row that allocates a lot cannot grow the heap without bound.
+        self.assertIn("internal const int GcOffOps = 65536;", src)
+        self.assertIn("internal const long GcOffBytes = 16L << 20;", src)
+        self.assertIn("GcOff(c, Math.Min(GcOffOps, c.Kind == ScenarioKind.Exceptional ? allocOpsExceptional : allocOps),",
+                      verify)
+        self.assertIn("GcOff(c, GcOffOps, opsPerFrame, measured);", verify)
+        self.assertIn("var calls = Math.Max(1, maxOps / c.OpsPerInvoke);", gc_off)
+        self.assertIn("while (drained < calls && GC.GetTotalMemory(false) - heap0 < GcOffBytes)", gc_off)
+        self.assertIn("while (done < calls && GC.GetTotalMemory(false) - heap1 < GcOffBytes)", gc_off)
+        # What a measurement records (F5, F6, F7): the measured phase's operations and growth only (heap1 is read after
+        # the drain), the collections over both phases, and whether the mode applied, read after setting it.
+        for k, expr in ((0, "drained * c.OpsPerInvoke"), (1, "heap1 - heap0"), (2, "done * c.OpsPerInvoke"),
+                        (3, "heap2 - heap1"), (4, "GC.CollectionCount(0) - collections0"),
+                        (5, "GarbageCollector.GCMode == GarbageCollector.Mode.Manual ? 1 : 0")):
+            self.assertEqual(re.findall(r"result\[{}\] = ([^;]+);".format(k), gc_off), [expr], k)
+        order = [gc_off.index(x) for x in ("GarbageCollector.GCMode = GarbageCollector.Mode.Manual;", "result[5] = ",
+                                           "var collections0 = GC.CollectionCount(0);", "var heap0 = ",
+                                           "long drained = 0;", "var heap1 = GC.GetTotalMemory(false);",
+                                           "long done = 0;", "var heap2 = GC.GetTotalMemory(false);", "result[4] = ")]
+        self.assertEqual(order, sorted(order))
+        main = read(os.path.join(P.PLAYER_SRC, "Runtime", "PlayerMain.cs"))
+        self.assertNotIn("GcOff", main)
+        self.assertNotIn("GarbageCollector", main)
+        # players.py runs frame-sliced only with run --frames (FrameSlicedRunTests), which the nightly never passes.
+        workflow = read(os.path.join(rg_repo(), ".github", "workflows", "benchmark-players.yml"))
+        self.assertNotIn("--frames", workflow)
+        self.assertNotIn("-regressionFrames", workflow)
+
+
+class SetupHoldsTheRegressionPlayersOnlyTests(unittest.TestCase):
+    def test_the_regression_setup_adds_no_other_suites_player(self):
+        """#210 review (P1): the nightly's project holds the regression suite's player and its two variants; the
+        head-to-head players' own mode (generate's extras) and plugins reach only that suite's projects."""
+        calls = []
+
+        def evaluate(project, properties=()):
+            name = os.path.basename(project)[:-len(".csproj")]
+            return {"name": name, "files": [], "defines": [], "metadata": [], "packages": [], "references": [],
+                    "plugins": []}
+
+        with mock.patch.object(P, "evaluate", evaluate), mock.patch.object(P.rg, "load_baseline", return_value={}), \
+                mock.patch.object(P, "variant_properties", return_value=[]), \
+                mock.patch.object(P, "generate", side_effect=lambda *a, **k: calls.append((a, k))), \
+                mock.patch("sys.stdout", io.StringIO()):
+            P.setup(mock.Mock(variants="Baseline,Candidate", project="p", unity_version="6000.0.85f2"))
+        self.assertEqual(len(calls), 1)
+        args, kwargs = calls[0]
+        self.assertEqual((len(args), kwargs), (4, {}))
+        self.assertEqual([v for v, _ in args[3]], ["Baseline", "Candidate"])
+
+
+def rg_repo():
+    return os.path.abspath(os.path.join(R.SUITE, "..", "..", ".."))
+
+
+if __name__ == "__main__":
+    unittest.main()

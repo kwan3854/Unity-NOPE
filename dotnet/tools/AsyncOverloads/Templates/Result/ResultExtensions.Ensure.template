@@ -1,0 +1,57 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Ensure.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
+        /// Otherwise, returns the original Result.
+        /// </summary>
+        public static async $Task<Result<T, E>> Ensure<T, E>(
+            this Result<T, E> result,
+            Func<T, $Task<bool>> asyncPredicate,
+            E error)
+        {
+            if (result.IsSuccess)
+            {
+                bool valid = await asyncPredicate(result._value);
+                if (!valid)
+                    return new Result<T, E>(default, false, error);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
+        /// Otherwise, returns the original Result.
+        /// </summary>
+@fastpath
+        public static async $Task<Result<T, E>> Ensure<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<T, bool> predicate,
+            E error)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess && !predicate(result._value))
+            {
+                return new Result<T, E>(default, false, error);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
+        /// Otherwise, returns the original Result.
+        /// </summary>
+        public static async $Task<Result<T, E>> Ensure<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<T, $Task<bool>> predicate$Async,
+            E error)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+            {
+                bool valid = await predicate$Async(result._value);
+                if (!valid)
+                    return new Result<T, E>(default, false, error);
+            }
+            return result;
+        }

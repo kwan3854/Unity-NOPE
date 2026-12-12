@@ -1,0 +1,102 @@
+@// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeEnumerableExtensions.TryLast.cs, for both backends (#101).
+@// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@block
+        /// <summary>
+        /// Tries to get the last element of the sequence that satisfies a condition.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the sequence.</typeparam>
+        /// <param name="source">The sequence to search.</param>
+        /// <param name="predicate$Async">A function to test each element for a condition.</param>
+        /// <returns>A <see cref="Maybe{T}"/> containing the last element that satisfies the condition if found; otherwise, <see cref="Maybe{T}.None"/>.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the source sequence or predicate is null.</exception>
+        public static async $Task<Maybe<T>> TryLast<T>(
+            this IEnumerable<T> source,
+            Func<T, $Task<bool>> predicate$Async)
+        {
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (predicate$Async == null) throw new ArgumentNullException(nameof(predicate$Async));
+
+            Maybe<T> result = default(Maybe<T>);
+            foreach (var item in source)
+            {
+                if (await predicate$Async(item))
+                    result = Maybe<T>.From(item);
+            }
+            return result;
+        }
+@block
+@// Drift between the hand-written backends, kept byte for byte until #203.
+@uniTask
+
+@end
+        /// <summary>
+        /// Tries to get the last element of the sequence.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the sequence.</typeparam>
+        /// <param name="asyncSource">The sequence to search.</param>
+        /// <returns>A <see cref="Maybe{T}"/> containing the last element if found; otherwise, <see cref="Maybe{T}.None"/>.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the source sequence is null.</exception>
+        public static async $Task<Maybe<T>> TryLast<T>(
+            this $Task<IEnumerable<T>> asyncSource)
+        {
+            var source = await asyncSource;
+            if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
+
+            var found = false;
+            var last = default(T);
+
+            foreach (var item in source)
+            {
+                found = true;
+                last = item;
+            }
+            return found ? Maybe<T>.From(last) : default(Maybe<T>);
+        }
+
+        /// <summary>
+        /// Tries to get the last element of the sequence that satisfies a condition.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the sequence.</typeparam>
+        /// <param name="asyncSource">The sequence to search.</param>
+        /// <param name="predicate">A function to test each element for a condition.</param>
+        /// <returns>A <see cref="Maybe{T}"/> containing the last element that satisfies the condition if found; otherwise, <see cref="Maybe{T}.None"/>.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the source sequence or predicate is null.</exception>
+        public static async $Task<Maybe<T>> TryLast<T>(
+            this $Task<IEnumerable<T>> asyncSource,
+            Func<T, bool> predicate)
+        {
+            var source = await asyncSource;
+            if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
+            if (predicate == null) throw new ArgumentNullException(nameof(predicate));
+
+            Maybe<T> result = default(Maybe<T>);
+            foreach (var item in source)
+                if (predicate(item))
+                    result = Maybe<T>.From(item);
+            return result;
+        }
+
+        /// <summary>
+        /// Tries to get the last element of the sequence that satisfies a condition.
+        /// </summary>
+        /// <typeparam name="T">The type of the elements in the sequence.</typeparam>
+        /// <param name="asyncSource">The sequence to search.</param>
+        /// <param name="predicate$Async">A function to test each element for a condition.</param>
+        /// <returns>A <see cref="Maybe{T}"/> containing the last element that satisfies the condition if found; otherwise, <see cref="Maybe{T}.None"/>.</returns>
+        /// <exception cref="ArgumentNullException">Thrown if the source sequence or predicate is null.</exception>
+        public static async $Task<Maybe<T>> TryLast<T>(
+            this $Task<IEnumerable<T>> asyncSource,
+            Func<T, $Task<bool>> predicate$Async)
+        {
+            var source = await asyncSource;
+            if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
+            if (predicate$Async == null) throw new ArgumentNullException(nameof(predicate$Async));
+
+            Maybe<T> result = default(Maybe<T>);
+            foreach (var item in source)
+            {
+                if (await predicate$Async(item))
+                    result = Maybe<T>.From(item);
+            }
+            return result;
+        }

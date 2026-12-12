@@ -11,11 +11,36 @@
         - none of the waits that only exist in Unity (UniTask.Delay, DelayFrame, NextFrame, ...;
           Awaitable.NextFrameAsync, WaitForSecondsAsync, ...) and none of the banned names of
           BannedSymbols.txt, outside Suite/UnitySmoke;
-        - nothing switches the banned-API analyzer (RS0030) off for the suite: no `#pragma warning disable`
-          that names RS0030 or names nothing, in Suite and TestKit; no SuppressMessage or
-          UnconditionalSuppressMessage that names RS0030, or whose diagnostic is not a string literal, in Suite,
-          TestKit and dotnet/tests (an assembly-level one reaches the whole test project); no .editorconfig but
-          the one at the root, and no .globalconfig (the SDK reads one in any folder above a project).
+        - nothing that hands work to another thread (#179), outside Suite/UnitySmoke: Task.Run, Task.Factory,
+          Factory.StartNew, TaskFactory, ThreadPool.QueueUserWorkItem, UnsafeQueueUserWorkItem,
+          UnsafeQueueNativeOverlapped, (Unsafe)RegisterWaitForSingleObject, Parallel.For, ForEach, Invoke,
+          ForAsync, ForEachAsync, TaskScheduler.Default, new Task(...), LongRunning, new Thread(...) and Timer.
+          Work on another thread races the test, and a branch that only some runs take makes the coverage of gate 4
+          differ between runs. The patterns read the code with no '@' before a name (Task.@Run is Task.Run), and the
+          tokens of Task<...>.Run, Task<...>.Factory, Task<...>.Delay and new Task<...>(...) are matched one by one,
+          so the type arguments hide nothing and every name inside them is still read (Task<Random>);
+        - no target-typed new(...), outside Suite/UnitySmoke: it hides the type it creates (`Thread t = new(body);`,
+          an argument whose parameter another file declares); the one exception is the constructor constraint of
+          a type parameter, `where T : ..., new()` with nothing between the parentheses;
+        - no using static or alias directive that names Task, Parallel, ThreadPool, Thread, Timer, TaskScheduler,
+          TaskFactory, Stopwatch, DateTime, Random, UniTask, Awaitable, Time or Assert: it hides the type's name
+          from the patterns (`using static System.Threading.Tasks.Task;`, then Run(...));
+        - THREAD_HOPS (docs/testing/thread-hops.txt) allows one statement per line for a test whose purpose is the
+          thread hop: the file, Namespace.Type.Method, pragma or unity-only, the statement, #issue and reason. The
+          method must be the only declaration of its name in the file (no overload, no other or nested type of
+          that name, no constructor, no partial type, not in both branches of an #if); the statement must occur
+          once in it, token by token, hold a thread hop and no body ('{', '=>', delegate); a pragma line's
+          statement stands alone between `#pragma warning disable RS0030` and `#pragma warning restore RS0030`
+          (nothing else between, no directive). A rule of BANNED is never allowed, and a line that matches
+          nothing fails: the list only shrinks;
+        - nothing else switches the banned-API analyzer (RS0030) off for the suite: no `#pragma warning disable`
+          that names RS0030 or names nothing, in Suite and TestKit, but the pair of a line of THREAD_HOPS, and no
+          pragma of another shape than `#pragma warning disable|restore <names> // <comment>` (a /* */ comment on
+          the line, a name with '@' or a \\u escape, another token or pragma: the compiler may read RS0030 there); no
+          SuppressMessage or UnconditionalSuppressMessage that names RS0030, or whose diagnostic is not a string
+          literal, in Suite, TestKit, Regression (it compiles into NOPE.Tests) and dotnet/tests (an assembly-level
+          one reaches the whole test project); no .editorconfig but the one at the root, and no .globalconfig
+          (the SDK reads one in any folder above a project).
       The legacy folders are exempt until they are deleted (section 12).
 
   check_suite_sources.py skips [--root DIR] [--repo OWNER/REPO] [--offline]
@@ -50,6 +75,15 @@
       A listed file that has no such exclusion any more fails too: the list only shrinks. An exclusion removes
       mutants or lines from both sides of a ratio, so the ratio of baseline.json could rise while a survivor
       is hidden (#133 reviews).
+
+  check_suite_sources.py linq [--root DIR]
+      #100: no source of Packages/Unity-NOPE/Runtime uses System.Linq. LINQ allocates an iterator and a buffer
+      and calls a delegate for every element, in code that every player runs (docs/design/01-runtime-performance.md,
+      P-6). The gate fails on the name Linq anywhere in the code: a using directive (using static and an alias
+      too), a qualified name (System.Linq.Enumerable.ToArray(x), global::System.Linq), `Linq.Enumerable` inside
+      namespace System. Without one of those, no LINQ method or query expression compiles in C# 9 (no global
+      using). Comments and string literals are not code; code in an interpolation hole is. A source the reader
+      cannot read (a \\u escape in a name, say) fails, as in the gates above. There is no list of exceptions.
 
   check_suite_sources.py meta [--root DIR]
       Gate 14: every file and folder under Assets/Tests that git tracks has a .meta next to it, and every
@@ -96,6 +130,7 @@ TEST_ATTRIBUTES = ("Test", "TestCase", "TestCaseSource", "Theory", "UnityTest")
 # Waits, clocks and schedulers (section 3). BannedApiAnalyzers checks what .NET compiles; this list also
 # covers Unity-only APIs (UniTask's PlayerLoop methods, UnityEngine.Awaitable's frame methods) and code
 # that only Unity compiles.
+WAIT = "a test never waits; complete a kit source instead"
 BANNED = [
     (re.compile(r"\bUniTask\s*\.\s*(Delay|DelayFrame|NextFrame|Yield|WaitForEndOfFrame|WaitForFixedUpdate|"
                 r"WaitForSeconds|WaitUntil|WaitWhile|WaitUntilValueChanged|WaitUntilCanceled|Run|RunOnThreadPool|"
@@ -105,15 +140,61 @@ BANNED = [
     (re.compile(r"\bAwaitable\s*\.\s*(NextFrameAsync|WaitForSecondsAsync|FixedUpdateAsync|EndOfFrameAsync|"
                 r"BackgroundThreadAsync|MainThreadAsync|FromAsyncOperation)\b"),
      "a frame, a delay or a thread switch is a wait; complete a ManualAwaitable instead"),
-    (re.compile(r"\bTask\s*\.\s*Delay\b|\bThread\s*\.\s*Sleep\b|\bWaitForSeconds(?:Realtime)?\b"),
-     "a test never waits; complete a kit source instead"),
+    (re.compile(r"\bTask\s*\.\s*Delay\b|\bThread\s*\.\s*Sleep\b|\bWaitForSeconds(?:Realtime)?\b"), WAIT),
     (re.compile(r"\bStopwatch\b|\bDateTime\s*\.\s*(?:Now|UtcNow)\b|\bTime\s*\.\s*(?:time|deltaTime|frameCount|"
                 r"realtimeSinceStartup|unscaledTime)\b"),
      "a test never reads a clock or a frame counter"),
-    (re.compile(r"\bSystem\s*\.\s*Random\b|\bnew\s+Random\s*\("), "use the kit's Rng (a fixed seed)"),
+    (re.compile(r"\bRandom\b"), "use the kit's Rng (a fixed seed)"),
     (re.compile(r"\bAssert\s*\.\s*(?:ThrowsAsync|CatchAsync|DoesNotThrowAsync)\b"),
      "no asynchronous assertions; read the outcome through a probe"),
 ]
+
+# The thread hops of the BCL (#179), the same APIs as BannedSymbols.txt. Work that another thread runs races the test,
+# and a branch that only some runs take (an `await` that finds its task completed in one run and pending in the next)
+# makes the coverage of gate 4 differ between runs. A line of THREAD_HOPS may allow one of these in one statement, never
+# a rule of BANNED. BANNED and HOPS read scan_view (no '@' before a name); generic_task_sites finds the forms that the
+# type arguments of Task<...> hide from them (Task<(int, int)>.Run, new Task<int>(...)).
+THREAD_HOPS = "docs/testing/thread-hops.txt"
+POOL = "work on the thread pool races the test and the coverage (#179); complete a kit source on the test's thread instead"
+THREAD = ("a thread of the test's own races the test and the coverage (#179); complete a kit source on the test's thread, "
+          "or, for a test whose purpose is the thread hop, list the statement in " + THREAD_HOPS)
+TASK = ("a task the test creates runs on the thread pool when it is started, and LongRunning gives it a thread of its own "
+        "(#179); complete a kit source on the test's thread instead")
+QUALIFIER = r"(?:\w+\s*(?:\.|::)\s*)*"  # System.Threading., global::System.Threading.Tasks.
+HOPS = [
+    (re.compile(r"\bTask\s*\.\s*(?:Run|Factory)\b|\bFactory\s*\.\s*StartNew\b|\bTaskFactory\b|"
+                r"\bThreadPool\s*\.\s*(?:QueueUserWorkItem|UnsafeQueueUserWorkItem|UnsafeQueueNativeOverlapped|"
+                r"RegisterWaitForSingleObject|UnsafeRegisterWaitForSingleObject)\b|"
+                r"\bParallel\s*\.\s*(?:For|ForEach|Invoke|ForAsync|ForEachAsync)\b"), POOL),
+    (re.compile(r"\bnew\s+" + QUALIFIER + r"Task\s*\(|\bLongRunning\b"), TASK),
+    (re.compile(r"\bTaskScheduler\s*\.\s*Default\b"),
+     "TaskScheduler.Default is the thread pool (#179); complete a kit source on the test's thread instead"),
+    (re.compile(r"\bnew\s+" + QUALIFIER + r"Thread\s*\("), THREAD),
+    # Any use of the name, but not a variable or a member named Timer that is assigned (`var Timer = 1;`): no type is
+    # followed by '='. Reading such a variable (`_ = Timer;`) fails too: the text half cannot tell it from the type.
+    (re.compile(r"\bTimer\b(?!\s*=(?!=))"), "a timer is a wait that fires on the thread pool (#179); complete a kit source instead"),
+]
+# The members of Task that BANNED and HOPS name, after the type arguments of Task<...> (Task<int>.Run is Task.Run).
+# (member, a rule of BANNED or a thread hop, why).
+GENERIC_TASK_MEMBERS = {"Delay": (True, WAIT), "Run": (False, POOL), "Factory": (False, POOL)}
+# A target-typed new( hides the type it creates from the text half: `Thread worker = new(body);`, `Random r = new(1);`,
+# `Thread[] all = { new(body) };`, a field, a return, an argument whose parameter another file declares. Every one fails
+# in Suite and TestKit outside the smoke set (test-architecture.md section 3 asks for the type), like a rule of BANNED:
+# THREAD_HOPS never allows one. The one exception is the constructor constraint of a type parameter, `where T : new()`
+# and `where T : class, IComparable<T>, new()`, with nothing between its parentheses (constructor_constraint).
+TARGET_TYPED = "a target-typed new( hides the type it creates from the text half of gate 7 (#179); write the type, new X(...)"
+# A using static or alias directive that names one of these hides it from the text half: after
+# `using static System.Threading.Tasks.Task;` a test calls Run(...) and Delay(...) with no `Task.` before them.
+DIRECTIVE_NAMES = ("Task", "Parallel", "ThreadPool", "Thread", "Timer", "TaskScheduler", "TaskFactory", "Stopwatch",
+                   "DateTime", "Random", "UniTask", "Awaitable", "Time", "Assert")
+# A line of THREAD_HOPS: the file, Namespace.Type.Method, pragma or unity-only, the statement in backquotes, #issue, reason.
+HOP_LINE = re.compile(r"^(\S+)\s+(\S+)\.(\w+)\s+(pragma|unity-only)\s+`([^`]+)`\s+#(\d+)\s+\S")
+
+
+def construct(text):
+    """A banned construct as the gate prints it: no whitespace, except one space between two words (`new Thread(`,
+    `Task.Run`)."""
+    return re.sub(r"(?<!\w)\s+|\s+(?!\w)", "", re.sub(r"(?<=\w)\s+(?=\w)", " ", text))
 
 
 def strip_code(text, keep_strings=False):
@@ -165,16 +246,250 @@ def nothing_to_check(scope):
             "rather than pass on an empty scope".format(", ".join(scope)))
 
 
+def scan_view(text):
+    """The code that the patterns of BANNED and HOPS read: code_view (no comments, directives or string contents), with the
+    '@' of each verbatim name blanked (Task.@Run is Task.Run to the compiler). Nothing else is blanked: a name inside the type
+    arguments of Task<...> stays visible (Task<Random>). Offsets and line breaks are kept. Raises CsSyntaxError."""
+    return re.sub(r"@(?=\w)", " ", cs_source.code_view(text))
+
+
+def token_lists(tokens):
+    """The token list of the code and one per interpolation hole, at any depth."""
+    return [tokens] + [hole for tok in cs_source.all_tokens(tokens) for hole in tok.holes]
+
+
+# The tokens a type argument list holds: names, qualifiers, tuples, arrays, nullable and pointer types.
+TYPE_ARGUMENT_PUNCT = (".", "::", ",", "?", "[", "]", "(", ")", "*")
+
+
+def type_arguments_end(tokens, k):
+    """Index of the '>' that closes the type argument list opened by the '<' at tokens[k]; None when the tokens there are
+    not a type argument list (Task < a ? b > c is a comparison)."""
+    depth = 0
+    for j in range(k, len(tokens)):
+        tok = tokens[j]
+        if tok.is_("<"):
+            depth += 1
+        elif tok.is_(">"):
+            depth -= 1
+            if depth == 0:
+                return j
+        elif not (tok.kind == "ident" or tok.kind == "punct" and tok.text in TYPE_ARGUMENT_PUNCT):
+            return None
+    return None
+
+
+def generic_task_sites(tokens, code):
+    """[(offset, construct, banned, why, member offset)] of the forms whose type arguments hide them from the patterns:
+    Task<...>.Delay (a rule of BANNED), Task<...>.Run, Task<...>.Factory and new Task<...>(...) (thread hops), read token by
+    token, so comments and line breaks between the parts change nothing. The member offset is that of the name Run or
+    Factory, where the pattern Factory.StartNew starts as well."""
+    sites = []
+    for tl in token_lists(tokens):
+        for k, tok in enumerate(tl):
+            if not (tok.kind == "ident" and tok.text == "Task" and k + 1 < len(tl) and tl[k + 1].is_("<")):
+                continue
+            close = type_arguments_end(tl, k + 1)
+            if close is None:
+                continue
+            if (close + 2 < len(tl) and tl[close + 1].is_(".") and tl[close + 2].kind == "ident"
+                    and tl[close + 2].text in GENERIC_TASK_MEMBERS):
+                banned, why = GENERIC_TASK_MEMBERS[tl[close + 2].text]
+                member = tl[close + 2]  # its name starts after its '@', if it has one
+                sites.append((tok.start, construct(code[tok.start:member.end]), banned, why, member.end - len(member.text)))
+            first = k
+            while (first >= 2 and tl[first - 1].kind == "punct" and tl[first - 1].text in (".", "::")
+                   and tl[first - 2].kind == "ident"):
+                first -= 2  # the qualifier of new System.Threading.Tasks.Task<int>(
+            if first >= 1 and tl[first - 1].is_("new") and close + 1 < len(tl) and tl[close + 1].is_("("):
+                sites.append((tl[first - 1].start, construct(code[tl[first - 1].start:tl[close + 1].end]), False, TASK, None))
+    return sites
+
+
+CONSTRAINT_PUNCT = (".", "::", "<", ">", ",", "?")
+
+
+def constructor_constraint(tokens, k):
+    """The `new` at tokens[k] is the constructor constraint of a type parameter: `new()` with nothing between its
+    parentheses, as the last of the constraints after `where T :` (`where T : new()`, `where T : class, IComparable<T>,
+    new()`). Anything else, `where` in a query included, is a target-typed new(."""
+    if not (k + 2 < len(tokens) and tokens[k + 1].is_("(") and tokens[k + 2].is_(")")):
+        return False
+    j = k - 1
+    if j >= 0 and tokens[j].is_(","):
+        j -= 1
+        while j >= 0 and (tokens[j].kind == "ident" or tokens[j].kind == "punct" and tokens[j].text in CONSTRAINT_PUNCT):
+            j -= 1  # the constraints before new(): class, struct, notnull, IComparable<T>?, global::N.I
+    return j >= 2 and tokens[j].is_(":") and tokens[j - 1].kind == "ident" and tokens[j - 2].is_("where")
+
+
+def target_typed_new_sites(tokens):
+    """[offset] of each target-typed new( but a constructor constraint."""
+    return sorted(tok.start for tl in token_lists(tokens) for k, tok in enumerate(tl)
+                  if tok.is_("new") and k + 1 < len(tl) and tl[k + 1].is_("(") and not constructor_constraint(tl, k))
+
+
+def banned_sites(code, tokens):
+    """[(offset, construct, why)] of the rules of BANNED, which no line of THREAD_HOPS allows: the patterns over scan_view,
+    Task<...>.Delay and every target-typed new(."""
+    sites = [(m.start(), construct(m.group(0)), why) for pattern, why in BANNED for m in pattern.finditer(code)]
+    sites += [(pos, what, why) for pos, what, banned, why, _ in generic_task_sites(tokens, code) if banned]
+    sites += [(pos, "new(", TARGET_TYPED) for pos in target_typed_new_sites(tokens)]
+    return sites
+
+
+def hop_sites(code, tokens):
+    """[(offset, construct, why)] of the thread hops: the patterns of HOPS over scan_view, and Task<...>.Run, Task<...>.Factory
+    and new Task<...>(. Factory.StartNew after Task<...> is the Task<...>.Factory it starts with, reported once."""
+    generic = [site for site in generic_task_sites(tokens, code) if not site[2]]
+    members = set(site[4] for site in generic)
+    sites = [(m.start(), construct(m.group(0)), why) for pattern, why in HOPS for m in pattern.finditer(code)
+             if m.start() not in members]
+    return sorted(sites + [(pos, what, why) for pos, what, _, why, _ in generic])
+
+
+def directive_sites(text, tokens):
+    """[(token, directive, names)] of the using static and alias directives that name one of DIRECTIVE_NAMES."""
+    sites = []
+    for k, tok in enumerate(tokens):
+        if not tok.is_("using"):
+            continue
+        j = k + 1
+        if j < len(tokens) and tokens[j].is_("static"):
+            start = j + 1
+        else:
+            if j < len(tokens) and tokens[j].is_("unsafe"):
+                j += 1
+            if not (j + 1 < len(tokens) and tokens[j].kind == "ident" and tokens[j + 1].is_("=")):
+                continue  # a using directive of a namespace, a using statement or declaration
+            start = j + 2
+        end = start
+        while end < len(tokens) and not tokens[end].is_(";"):
+            end += 1
+        names = [t.text for t in tokens[start:end] if t.kind == "ident" and t.text in DIRECTIVE_NAMES]
+        if names:
+            sites.append((tok, construct(text[tok.start:tokens[min(end, len(tokens) - 1)].end]), names))
+    return sites
+
+
+class Hop:
+    """A line of THREAD_HOPS."""
+    __slots__ = ("number", "rel", "type_name", "member", "kind", "statement", "tokens")
+
+    def __init__(self, number, rel, type_name, member, kind, statement, tokens):
+        self.number, self.rel, self.type_name, self.member = number, rel, type_name, member
+        self.kind, self.statement, self.tokens = kind, statement, tokens
+
+    def where(self):
+        return "{}:{}".format(THREAD_HOPS, self.number)
+
+
+def read_thread_hops(root):
+    """([Hop], problems) of docs/testing/thread-hops.txt; a missing file allows nothing."""
+    hops, problems, seen = [], [], set()
+    if not os.path.exists(os.path.join(root, THREAD_HOPS)):
+        return hops, problems
+    for number, line in enumerate(read(root, THREAD_HOPS).splitlines(), 1):
+        s = line.strip()
+        if not s or s.startswith("//"):
+            continue
+        m = HOP_LINE.match(s)
+        if not m:
+            problems.append("{}:{}: expected `<file>  <Namespace.Type.Method>  pragma|unity-only  `<statement>`  "
+                            "#<issue> <reason>`: {}".format(THREAD_HOPS, number, s))
+            continue
+        rel, type_name, member, kind, statement = m.group(1, 2, 3, 4, 5)
+        try:
+            tokens, _ = cs_source.lex(statement)
+        except cs_source.CsSyntaxError as e:
+            problems.append("{}:{}: the statement `{}` cannot be read ({})".format(THREAD_HOPS, number, statement, e.reason))
+            continue
+        every = list(cs_source.all_tokens(tokens))
+        if (not tokens or not tokens[-1].is_(";") or sum(t.is_(";") for t in every) != 1
+                or any(t.is_("{") or t.is_("}") or t.is_("=>") or t.is_("delegate") for t in every)):
+            problems.append("{}:{}: `{}` is not one statement without a body: it ends with its only ';' and holds no "
+                            "'{{', '=>' or delegate (the pragma pair turns the analyzer off for every line it holds)"
+                            .format(THREAD_HOPS, number, statement))
+            continue
+        key = (rel, type_name, member, tuple((t.kind, t.text) for t in tokens))
+        if key in seen:
+            problems.append("{}:{}: the statement `{}` of {}.{} is listed twice".format(
+                THREAD_HOPS, number, statement, type_name, member))
+            continue
+        seen.add(key)
+        hops.append(Hop(number, rel, type_name, member, kind, statement, [(t.kind, t.text) for t in tokens]))
+    return hops, problems
+
+
+def declarations_with_types(declarations, types=()):
+    """(declaration, the type declarations that hold it, outermost first) for every declaration."""
+    for decl in declarations:
+        yield decl, types
+        if decl.kind == "type":
+            yield from declarations_with_types(decl.children, types + (decl,))
+
+
+def pragma_names_only_rs0030(text, span, verb):
+    return pragma_warning(text[span[0]:span[1]]) == (verb, [RS0030])
+
+
+def locate_hop(hop, text, declarations, parser):
+    """((start, end), line of its pragma disable or None) of the statement of a line of THREAD_HOPS in its file;
+    raises ValueError with what does not hold."""
+    named = [(decl, types) for decl, types in declarations_with_types(declarations) if decl.name == hop.member]
+    if len(named) != 1:
+        raise ValueError("{} is declared {} times in the file (an overload, another or nested type, a constructor, both "
+                         "branches of an #if): a line needs the one declaration of its method".format(hop.member, len(named)))
+    decl, types = named[0]
+    tokens = parser.tokens
+    if decl.kind != "member" or not decl.is_method or not decl.body or not tokens[decl.body[0]].is_("{"):
+        raise ValueError("{} is not a method with a block body".format(hop.member))
+    full = (decl.namespace + "." if decl.namespace else "") + "+".join(t.name for t in types)
+    if full != hop.type_name:
+        raise ValueError("{} is a method of {}, not of {}".format(hop.member, full, hop.type_name))
+    partial = [t.name for t in types if any(tokens[x].is_("partial") for x in range(*t.header))]
+    if partial:
+        raise ValueError("{} is in the partial type {}: another part may declare an overload".format(hop.member, partial[0]))
+    n = len(hop.tokens)
+    found = [k for k in range(decl.body[0] + 1, decl.body[1] - n + 1)
+             if [(t.kind, t.text) for t in tokens[k:k + n]] == hop.tokens
+             and (tokens[k - 1].is_(";") or tokens[k - 1].is_("{") or tokens[k - 1].is_("}"))]
+    if len(found) != 1:
+        raise ValueError("the statement `{}` occurs {} times as a whole statement in {} (a line allows one)".format(
+            hop.statement, len(found), hop.member))
+    k = found[0]
+    start, end = tokens[k].start, tokens[k + n - 1].end
+    directives = sorted((a, b) for a, b in parser.lexer.trivia if text[a] == "#")
+    if any(start <= a < end for a, _ in directives):
+        raise ValueError("a directive line inside the statement `{}`".format(hop.statement))
+    if hop.kind == "unity-only":
+        return (start, end), None
+    before = [d for d in directives if d[1] <= start]
+    after = [d for d in directives if d[0] >= end]
+    if not before or before[-1][0] < tokens[k - 1].end or not pragma_names_only_rs0030(text, before[-1], "disable"):
+        raise ValueError("the line before the statement `{}` is not `#pragma warning disable {}` (nothing else between "
+                         "them but a comment)".format(hop.statement, RS0030))
+    if (not after or (k + n < len(tokens) and tokens[k + n].start < after[0][1])
+            or not pragma_names_only_rs0030(text, after[0], "restore")):
+        raise ValueError("the line after the statement `{}` is not `#pragma warning restore {}` (nothing else between "
+                         "them but a comment)".format(hop.statement, RS0030))
+    return (start, end), parser.lexer.line(before[-1][0])
+
+
 def check_shape(root):
+    """Gate 7 on the sources of Suite and TestKit."""
     problems = []
     sources = [rel for rel in git_files(root, SUITE_DIRS) if rel.endswith(".cs")]
     if not sources:
         return [nothing_to_check(SUITE_DIRS)]
+    hops, problems = read_thread_hops(root)
+    allowed = {}       # a line of THREAD_HOPS whose statement was found -> the thread hops that statement holds
+    pragmas = {}       # rel -> lines of the `#pragma warning disable RS0030` of a line of THREAD_HOPS
     for rel in sources:
         text = read(root, rel)
         try:
             declarations, parser = cs_source.parse(text)
-            code = cs_source.code_view(text)
+            code = scan_view(text)
         except cs_source.CsSyntaxError as e:
             problems.append(unreadable(rel, e))
             continue
@@ -194,12 +509,39 @@ def check_shape(root):
                     if attribute.name == "UnityTest":
                         problems.append("{}:{}: [UnityTest] outside Suite/UnitySmoke; the smoke set is the only place for "
                                         "frame-based tests (test-architecture.md section 3)".format(rel, line(attribute.token.start)))
-        if not smoke:
-            for pattern, why in BANNED:
-                for m in pattern.finditer(code):
-                    problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(
-                        rel, line_of(code, m.start()), re.sub(r"\s+", "", m.group(0)), why))
-    return problems + check_analyzer_switches(root, sources)
+        if smoke:
+            continue
+        for pos, what, why in banned_sites(code, parser.tokens):
+            problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(rel, line_of(code, pos), what, why))
+        spans = []
+        for hop in [h for h in hops if h.rel == rel]:
+            try:
+                span, pragma = locate_hop(hop, text, declarations, parser)
+            except ValueError as e:
+                problems.append("{}: {}: {}".format(hop.where(), rel, e))
+                continue
+            allowed[hop] = []
+            spans.append((span, hop))
+            if pragma is not None:
+                pragmas.setdefault(rel, set()).add(pragma)
+        for pos, what, why in hop_sites(code, parser.tokens):
+            holder = [hop for (a, b), hop in spans if a <= pos < b]
+            if holder:
+                allowed[holder[0]].append(what)
+                continue
+            problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(rel, line_of(code, pos), what, why))
+        for tok, directive, names in directive_sites(text, parser.tokens):
+            problems.append("{}:{}: `{}`: a using static or alias directive that names {} hides it from the text half of "
+                            "gate 7 (#179); write the type's name where it is used (test-architecture.md section 3)"
+                            .format(rel, line(tok.start), directive, " and ".join(names)))
+    for hop in hops:
+        if hop.rel not in sources or hop.rel.startswith(SMOKE_DIR):
+            problems.append("{}: {} is not a source that the gate checks (Suite and TestKit outside Suite/UnitySmoke): "
+                            "remove the line, the list only shrinks".format(hop.where(), hop.rel))
+        elif hop in allowed and not allowed[hop]:
+            problems.append("{}: the statement `{}` of {}.{} holds no thread hop of HOPS: remove the line, the list only "
+                            "shrinks".format(hop.where(), hop.statement, hop.type_name, hop.member))
+    return problems + check_analyzer_switches(root, sources, pragmas)
 
 
 # The banned-API analyzer (dotnet/build/NOPE.BannedApis.targets) is the half of gate 7 that sees types; the root
@@ -207,22 +549,46 @@ def check_shape(root):
 RS0030 = "RS0030"
 SUPPRESS_ATTRIBUTES = ("SuppressMessage", "SuppressMessageAttribute", "UnconditionalSuppressMessage",
                        "UnconditionalSuppressMessageAttribute")
-PRAGMA_WARNING = re.compile(r"^#\s*pragma\s+warning\s+(disable|restore)\b(.*)$", re.DOTALL)
-SUPPRESSION_SCOPE = SUITE_DIRS + ("dotnet/tests/",)
+# The directives that turn no warning off. Every other directive line is read as a pragma and must have the one shape
+# below: also a directive name the gate does not know, such as one with a \u escape (#pr\u0061gma).
+OTHER_DIRECTIVE = re.compile(r"#[ \t]*(?:if|elif|else|endif|define|undef|region|endregion|nullable|line|error|warning)"
+                             r"(?![\w\\])")
+# The one shape of a pragma that the gate reads: `#pragma warning disable` or `restore`, the warnings it names (letters,
+# digits and '_', separated by commas) and a // comment. The compiler reads more, and the gate fails each such line rather
+# than guess: a /* */ comment after the names (`disable RS0030 /* x */` and `disable CS0168, RS0030/*x*/` turn RS0030 off
+# for the rest of the file), a name with '@' or a \u escape, a ';' or another token after them, another pragma (Neon on
+# PR #180, finding 1).
+PRAGMA_WARNING = re.compile(r"#[ \t]*pragma[ \t]+warning[ \t]+(disable|restore)"
+                            r"((?:[ \t]+[A-Za-z0-9_]+(?:[ \t]*,[ \t]*[A-Za-z0-9_]+)*)?)[ \t]*(?://.*)?")
+# Regression compiles into NOPE.Tests with Suite and TestKit: an assembly-level SuppressMessage there reaches them.
+SUPPRESSION_SCOPE = SUITE_DIRS + ("Assets/Tests/Regression/", "dotnet/tests/")
 ANALYZER_CONFIGS = (".editorconfig", ".globalconfig")
 
 
+def pragma_warning(line):
+    """(disable or restore, [the warnings it names, upper case]) of a pragma line of the one shape the gate reads, else
+    None. A /* anywhere on the line, also in its // comment, is not that shape."""
+    m = PRAGMA_WARNING.fullmatch(line.rstrip())
+    if not m or "/*" in line:
+        return None
+    return m.group(1), [name.strip().upper() for name in m.group(2).split(",") if name.strip()]
+
+
 def pragma_sites(text):
-    """[(line, what)] of the #pragma warning disable lines that turn RS0030 off. Raises CsSyntaxError."""
+    """[(line, what, unreadable)] of the pragma lines that turn RS0030 off (a #pragma warning disable that names it or names
+    nothing) and of the directive lines that are no other directive and not a pragma of the one shape (unreadable).
+    Raises CsSyntaxError."""
     _, lexer = cs_source.lex(text)
     sites = []
     for start, end in lexer.trivia:
-        m = PRAGMA_WARNING.match(text[start:end])
-        if not m or m.group(1) != "disable":
-            continue
-        ids = [i.strip().upper() for i in m.group(2).split("//", 1)[0].split(",") if i.strip()]
-        if not ids or RS0030 in ids:
-            sites.append((lexer.line(start), "`{}`".format(text[start:end].strip())))
+        if text[start] != "#" or OTHER_DIRECTIVE.match(text, start, end):
+            continue  # a comment, or a directive that turns no warning off
+        what = "`{}`".format(text[start:end].strip())
+        pragma = pragma_warning(text[start:end])
+        if pragma is None:
+            sites.append((lexer.line(start), what, True))
+        elif pragma[0] == "disable" and (not pragma[1] or RS0030 in pragma[1]):
+            sites.append((lexer.line(start), what, False))
     return sites
 
 
@@ -261,14 +627,25 @@ def suppress_message_sites(text):
     return sites
 
 
-def check_analyzer_switches(root, suite_sources):
+def check_analyzer_switches(root, suite_sources, pragmas=None):
+    """pragmas: {file: lines of the `#pragma warning disable RS0030` that check_shape found right before the statement
+    of a line of THREAD_HOPS, with its restore right after it}."""
+    pragmas = pragmas or {}
     problems = []
     for rel in suite_sources:
         try:
             sites = pragma_sites(read(root, rel))
         except cs_source.CsSyntaxError:
             continue  # reported as unreadable above
-        for line, what in sites:
+        for line, what, unreadable_shape in sites:
+            if unreadable_shape:
+                problems.append("{}:{}: {} is a pragma the gate cannot read, and the compiler may read it as turning off {}, "
+                                "the banned-API analyzer of gate 7 (a /* */ comment on the line, a name that is not letters, "
+                                "digits and '_', another token, another pragma); write `#pragma warning disable|restore "
+                                "<names> // <why>` (test-architecture.md section 3)".format(rel, line, what, RS0030))
+                continue
+            if line in pragmas.get(rel, ()):
+                continue
             problems.append("{}:{}: {} turns off {}, the banned-API analyzer of gate 7 (with every other warning, when "
                             "it names none); call what the kit offers instead (test-architecture.md section 3)".format(
                                 rel, line, what, RS0030))
@@ -516,6 +893,32 @@ def check_exclusions(root, repo, offline, state=issue_state):
     return problems, report
 
 
+# --- #100: no System.Linq in the runtime ----------------------------------------------------------------
+
+def linq_sites(text):
+    """The lines of every use of the name Linq in the code (comments and string literals left out, interpolation holes
+    read). Raises CsSyntaxError."""
+    tokens, lexer = cs_source.lex(text)
+    return [lexer.line(tok.start) for tok in cs_source.all_tokens(tokens) if tok.kind == "ident" and tok.text == "Linq"]
+
+
+def check_linq(root):
+    sources = [rel for rel in git_files(root, [RUNTIME_DIR]) if rel.endswith(".cs")]
+    if not sources:
+        return [nothing_to_check([RUNTIME_DIR])], []
+    problems = []
+    for rel in sources:
+        try:
+            lines = linq_sites(read(root, rel))
+        except cs_source.CsSyntaxError as e:
+            problems.append(unreadable(rel, e))
+            continue
+        for line in lines:
+            problems.append("{}:{}: System.Linq in the runtime (#100). LINQ allocates an iterator and a buffer and calls a "
+                            "delegate for every element, on every player; write the loop instead".format(rel, line))
+    return problems, ["{} runtime sources checked".format(len(sources))]
+
+
 # --- gate 14 --------------------------------------------------------------------------------------------
 
 def unity_ignores(name):
@@ -563,7 +966,7 @@ def finish(gate, problems, report):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("gate", choices=("shape", "skips", "exclusions", "meta"))
+    p.add_argument("gate", choices=("shape", "skips", "exclusions", "linq", "meta"))
     p.add_argument("--root", default=".", help="the repository root (default: the current directory)")
     p.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "kwan3854/Unity-NOPE"))
     p.add_argument("--offline", action="store_true", help="skips, exclusions: do not ask GitHub whether the issues are open")
@@ -587,6 +990,9 @@ def main(argv=None):
         except RuntimeError as e:
             return finish("Gates 2 to 4 (exclusions)", [str(e)], [])
         return finish("Gates 2 to 4 (exclusions)", problems, report)
+    if args.gate == "linq":
+        problems, report = check_linq(root)
+        return finish("No System.Linq in the runtime (#100)", problems, report)
     problems, report = check_meta(root)
     return finish("Gate 14 (.meta files)", problems, report)
 

@@ -28,19 +28,70 @@ FLOORS = {"maxAboveFloor": 10,
                        "Q": {"frameworks": ["net9.0"], "minPassed": {"net9.0": 5}}},
           "unity": {"ci-mono": {"editmode": 0, "playmode": 9}, "ci-il2cpp": {"standalone": 9}}}
 SMOKE = {"_doc": "x", "unitask": ["S.One", "S.Two"], "awaitable": ["S.Three"]}
+HOP = "Assets/Tests/Suite/A.cs  N.T.Allocates  pragma  `var other = new Thread(body);`  #179 a thread that allocates\n"
 EDITORCONFIG = ("root = true\n[*.cs]\nindent_size = 4\n[Assets/Tests/Suite/**.cs]\n"
                 "dotnet_diagnostic.RS0030.severity = error\n[Assets/Tests/Suite/UnitySmoke/**.cs]\n"
                 "dotnet_diagnostic.RS0030.severity = none\n")
+# The regression benchmark suite's baseline.json (#97), with an entry of every kind the ratchet judges.
+REGRESSION = {
+    "release": "v1.6.0",
+    "commit": "5" * 40,
+    "catalogue": {"S1.100": {"kind": "sync", "ops": 1000, "zero_allocation": True},
+                  "S4": {"kind": "sync", "ops": 1000, "zero_allocation": False},
+                  "S5": {"kind": "sync", "ops": 1000, "zero_allocation": False},
+                  "A4": {"kind": "async", "ops": 1000, "zero_allocation": False, "defines": ["NOPE_UNITASK"]}},
+    "allocation_ceilings": [{"scenario": "S5", "against": "v1.6.0", "bytes_per_op": 0, "issue": 200}],
+    "allocation_increases": [{"scenario": "A4", "against": "v1.6.0", "bytes_per_op": 120, "reason": "x", "issue": 97,
+                              "framework": "net8.0"}],
+    "declared": [{"kind": "worst-case", "scenario": "S4", "against": "v1.6.0", "issue": 82, "bound": 0.08,
+                  "player_bound": 0.05, "work": "w", "targets": ["S1.100", "A4"],
+                  "players": {"mono": {"ratio": 1.01, "table": "t"}}},
+                 {"kind": "cross-runtime-trade", "scenario": "A4", "against": "v1.6.0", "issue": 83, "statement": "s",
+                  "players": {"mono": {"ratio": 0.8, "table": "t"}, "il2cpp-release": {"ratio": 0.9, "table": "t"}}}],
+}
+REGRESSION_PATH = "dotnet/benchmarks/Regression/baseline.json"
+# The players' noise floor (#97 phase 2): one blocking, one advisory, one informational configuration.
+PLAYER_FLOOR = {
+    "il2cpp-release": {"runs": [{}, {}, {}], "mixed_range": [0.99, 1.04], "mixed_p90_deviation": 0.016,
+                       "time_gate": ["blocking", "why"]},
+    "mono": {"runs": [{}, {}, {}], "mixed_range": [0.97, 1.12], "mixed_p90_deviation": 0.03,
+             "time_gate": ["advisory", "why"]},
+    "il2cpp-smaller": {"runs": [{}], "mixed_range": [0.99, 1.15], "mixed_p90_deviation": 0.02,
+                       "time_gate": ["informational", "why"]},
+}
+PLAYER_FLOOR_PATH = "dotnet/benchmarks/Regression/results/players/noise-floor.json"
+# The code-size budget (#83): headtohead.py sizes-gate --write's shape.
+CODE_SIZE = {
+    "schema": 1, "kind": "code-size budget", "about": "x", "threshold_percent": 10, "stale_percent": 2,
+    "measured": {"run": "https://github.com/o/r/actions/runs/9", "commit": "c" * 40, "unity_version": "6000.0.85f2",
+                 "target": "StandaloneLinux64", "format": "ELF64",
+                 "il2cpp_compiler_configuration": "Release", "il2cpp_code_generation": "OptimizeSpeed",
+                 "unity_packages": {"com.cysharp.unitask": "2.5.11", "com.unity.modules.jsonserialize": "1.0.0",
+                                    "com.unity.toolchain.linux-x86_64": "2.0.11"},
+                 "defines": {"base": ["NOPE_UNITASK"], "nope": ["NOPE_UNITASK"],
+                             "both": ["NOPE_UNITASK", "NOPE_AWAITABLE"]},
+                 "rows": {"base": ["A.completed.task.hand"], "nope": ["A.completed.task.hand", "A.completed.nope"],
+                          "both": ["A.completed.task.hand", "A.completed.nope"]}},
+    "deltas": {"nope over base": {"minimal": {"sections": 3268008, "code": 1529728},
+                                  "high": {"sections": 542088, "code": 279776}},
+               "both over base": {"minimal": {"sections": 4765196, "code": 2024384},
+                                  "high": {"sections": 542088, "code": 279776}}},
+}
+CODE_SIZE_PATH = "docs/testing/code-size-budget.json"
 FILES = {
     "docs/testing/baseline.json": json.dumps(BASE),
     "docs/testing/not-yet-referenced.unitask.txt": "// header\nA::B()  #64 File.cs\n",
     "docs/testing/not-yet-referenced.awaitable.txt": "// header\n",
     "dotnet/tests/flavor-parity-exceptions.txt": "// header\nN.T.A_UniTask_B  #63 why\n",
     "docs/testing/measurement-exclusions.txt": "// header\n",
+    "docs/testing/thread-hops.txt": "// header\n" + HOP,
     "dotnet/tests/unity-smoke-tests.json": json.dumps(SMOKE),
     "dotnet/tests/test-floors.json": json.dumps(FLOORS),
     "dotnet/build/BannedSymbols.txt": "T:System.Diagnostics.Stopwatch;no clocks\nT:System.Random;use Rng\n",
     ".editorconfig": EDITORCONFIG,
+    REGRESSION_PATH: json.dumps(REGRESSION),
+    PLAYER_FLOOR_PATH: json.dumps(PLAYER_FLOOR),
+    CODE_SIZE_PATH: json.dumps(CODE_SIZE),
 }
 
 
@@ -104,6 +155,15 @@ class LooseningTests(Repo):
         self.write("dotnet/tests/test-floors.json", floors)
         self.write("dotnet/build/BannedSymbols.txt", FILES["dotnet/build/BannedSymbols.txt"] + "T:System.Threading.Timer;x\n")
         self.write(".editorconfig", EDITORCONFIG.replace("indent_size = 4", "indent_size = 2"))
+        tighter = copy.deepcopy(REGRESSION)
+        tighter["catalogue"]["S4"]["zero_allocation"] = True                      # a zero-allocation mark set
+        tighter["catalogue"]["S6"] = {"kind": "sync", "ops": 1000, "zero_allocation": True}  # a scenario added
+        tighter["allocation_ceilings"].append({"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 90, "issue": 201})
+        tighter["allocation_increases"][0]["bytes_per_op"] = 110                  # an increase lowered
+        tighter["declared"][0].update(bound=0.05, player_bound=0.04, targets=["S1.100", "A4", "S5"])
+        tighter["declared"][1]["players"]["mono"]["ratio"] = 0.7
+        tighter["declared"].pop()                                                 # a trade removed
+        self.write(REGRESSION_PATH, tighter)
         self.assertFlags([])
 
     def test_a_lowered_baseline(self):
@@ -144,6 +204,23 @@ class LooseningTests(Repo):
             "flavor-parity-exceptions.txt: N.T.C was added",
             "measurement-exclusions.txt: Packages/Unity-NOPE/Runtime/X.cs was added",
         ])
+
+    def test_a_line_added_to_the_thread_hops_of_gate_7(self):
+        # #179: the statements that may hop threads, a data file so that this check sees an added one.
+        self.write("docs/testing/thread-hops.txt", "// header, reworded\n" + HOP.replace("allocates", "allocates, reworded"))
+        self.assertFlags([])
+        self.write("docs/testing/thread-hops.txt", "// header\n")
+        self.assertFlags([])
+        added = HOP.replace("Allocates", "Races")
+        moved = HOP.replace("  pragma  ", "  unity-only  ")
+        widened = HOP.replace("new Thread(body);", "new Thread(() => Run());")
+        self.write("docs/testing/thread-hops.txt", "// header\n" + HOP + added + moved + widened)
+        key = lambda line: cr.ISSUE_SUFFIX.sub("", line.strip())  # noqa: E731
+        self.assertFlags(sorted("thread-hops.txt: {} was added".format(key(line)) for line in (added, moved, widened)))
+        self.remove("docs/testing/thread-hops.txt")
+        git(self.root, "commit", "-q", "-am", "no list")
+        self.write("docs/testing/thread-hops.txt", "// header\n" + HOP + added)
+        self.assertFlags(["docs/testing/thread-hops.txt is new, with 2 line(s)"])
 
     def test_a_list_that_is_new(self):
         self.remove("dotnet/tests/flavor-parity-exceptions.txt")
@@ -241,6 +318,656 @@ class LooseningTests(Repo):
                           "test-floors.json: the floor of P (net9.0) is not a number any more: '10'",
                           "test-floors.json: the floor of ci-mono playmode is not a number any more: True"])
 
+
+class RegressionBaselineTests(Repo):
+    """dotnet/benchmarks/Regression/baseline.json (#97): each way to loosen the benchmark gates, and what is not one."""
+
+    def flags_after(self, change):
+        cfg = copy.deepcopy(REGRESSION)
+        change(cfg)
+        self.write(REGRESSION_PATH, cfg)
+        return self.flags()
+
+    def test_an_added_or_raised_allocation_record(self):
+        def add(cfg):
+            cfg["allocation_increases"].append({"scenario": "S4", "against": "v1.6.0", "bytes_per_op": 184,
+                                                "reason": "y", "issue": 98})
+        self.assertEqual(self.flags_after(add), [
+            "Regression/baseline.json: an allocation increase of S4 (net8.0, 184 B/op) was added",
+            "Regression/baseline.json: an allocation increase of S4 (net9.0, 184 B/op) was added"])
+
+        def raise_(cfg):
+            cfg["allocation_increases"][0]["bytes_per_op"] = 150
+        self.assertEqual(self.flags_after(raise_), [
+            "Regression/baseline.json: the allocation increase of A4 (net8.0) was raised from 120 to 150 B/op"])
+
+        def widen(cfg):
+            del cfg["allocation_increases"][0]["framework"]
+        self.assertEqual(self.flags_after(widen), [
+            "Regression/baseline.json: an allocation increase of A4 (net9.0, 120 B/op) was added"])
+
+    def test_an_entry_re_pointed_without_a_move(self):
+        # #183 review, N4: a stale increase or declaration that a pull request merged after a release move is fixed by
+        # re-pointing its `against`; like the move, that approves it again, so it needs the label.
+        def repoint(cfg):
+            cfg["allocation_increases"][0]["against"] = "v1.7.0"
+            for e in cfg["declared"]:
+                e["against"] = "v1.7.0"
+        self.assertEqual(self.flags_after(repoint), [
+            "Regression/baseline.json: the allocation increase of A4 (net8.0) was re-pointed from \"v1.6.0\" to "
+            "\"v1.7.0\": an entry approved against one release is approved again for another",
+            "Regression/baseline.json: the cross-runtime-trade declaration for A4 was re-pointed from \"v1.6.0\" to "
+            "\"v1.7.0\": an entry approved against one release is approved again for another",
+            "Regression/baseline.json: the worst-case declaration for S4 was re-pointed from \"v1.6.0\" to \"v1.7.0\": "
+            "an entry approved against one release is approved again for another"])
+
+        def unchanged(cfg):  # the same entries, rewritten: nothing to approve
+            cfg["allocation_increases"][0] = dict(reversed(list(cfg["allocation_increases"][0].items())))
+            cfg["declared"].reverse()
+        self.assertEqual(self.flags_after(unchanged), [])
+
+        def ceiling(cfg):  # a ceiling bounds; re-pointing it loosens nothing
+            cfg["allocation_ceilings"][0]["against"] = "v1.7.0"
+        self.assertEqual(self.flags_after(ceiling), [])
+
+    def test_a_raised_or_removed_allocation_ceiling(self):
+        def raise_(cfg):
+            cfg["allocation_ceilings"][0]["bytes_per_op"] = 97.6
+        self.assertEqual(self.flags_after(raise_), [
+            "Regression/baseline.json: the allocation ceiling of S5 (net8.0) was raised from 0 to 97.6 B/op",
+            "Regression/baseline.json: the allocation ceiling of S5 (net9.0) was raised from 0 to 97.6 B/op"])
+
+        def remove(cfg):
+            cfg["allocation_ceilings"] = []
+        self.assertEqual(self.flags_after(remove), [
+            "Regression/baseline.json: the allocation ceiling of S5 (net8.0, 0 B/op) was removed",
+            "Regression/baseline.json: the allocation ceiling of S5 (net9.0, 0 B/op) was removed"])
+
+        def narrow(cfg):
+            cfg["allocation_ceilings"][0]["framework"] = "net9.0"
+        self.assertEqual(self.flags_after(narrow), [
+            "Regression/baseline.json: the allocation ceiling of S5 (net8.0, 0 B/op) was removed"])
+
+    def test_an_added_or_widened_declaration(self):
+        def add(cfg):
+            cfg["declared"].append(dict(cfg["declared"][0], scenario="S5"))
+        self.assertEqual(self.flags_after(add), ["Regression/baseline.json: a worst-case declaration for S5 was added"])
+
+        def kind(cfg):
+            cfg["declared"][1]["kind"] = "worst-case"
+            cfg["declared"][1].update(bound=0.1, work="w", targets=["S4"])
+        self.assertIn("Regression/baseline.json: a worst-case declaration for A4 was added", self.flags_after(kind))
+
+        def widen(cfg):
+            cfg["declared"][0]["bound"] = 0.15
+            del cfg["declared"][0]["player_bound"]
+            cfg["declared"][0]["targets"] = ["S1.100"]
+            cfg["declared"][0]["players"]["mono"]["ratio"] = 1.04
+            del cfg["declared"][1]["players"]["il2cpp-release"]
+            cfg["declared"][1]["players"]["mono"]["ratio"] = 0.95
+        self.assertEqual(self.flags_after(widen), [
+            "Regression/baseline.json: players.il2cpp-release of the cross-runtime-trade A4 was removed",
+            "Regression/baseline.json: players.mono.ratio of the cross-runtime-trade A4 was raised from 0.8 to 0.95",
+            "Regression/baseline.json: the bound of the worst case S4 was raised from 0.08 to 0.15",
+            "Regression/baseline.json: the player_bound of the worst case S4 was raised from 0.05 to 0.1",
+            "Regression/baseline.json: the target A4 of the worst case S4 was removed",
+            "Regression/baseline.json: players.mono.ratio of the worst-case S4 was raised from 1.01 to 1.04"])
+
+        def repeat(cfg):
+            cfg["declared"].append(copy.deepcopy(cfg["declared"][0]))
+        self.assertEqual(self.flags_after(repeat), [
+            "Regression/baseline.json: there are two worst-case declarations for S4"])
+
+    def test_a_release_moved_down(self):
+        def down(cfg):
+            cfg.update(release="v1.5.0", allocation_increases=[], declared=[])
+        self.assertEqual(self.flags_after(down), ["Regression/baseline.json: release was moved down from v1.6.0 to v1.5.0"])
+
+    def test_a_release_moved_up_lets_the_entries_of_the_last_release_go(self):
+        def up(cfg):
+            cfg.update(release="v1.7.0", commit="7" * 40, allocation_ceilings=[], allocation_increases=[], declared=[])
+        self.assertEqual(self.flags_after(up), [])
+
+        def up_and_raise(cfg):
+            cfg.update(release="v1.7.0", commit="7" * 40, allocation_increases=[], declared=[])
+            cfg["allocation_ceilings"][0].update(against="v1.7.0", bytes_per_op=10)
+        self.assertEqual(len(self.flags_after(up_and_raise)), 2)
+
+    def test_a_removed_scenario_or_a_cleared_mark(self):
+        def remove(cfg):
+            del cfg["catalogue"]["A4"]
+        self.assertEqual(self.flags_after(remove), ["Regression/baseline.json: the scenario A4 was removed from the catalogue"])
+
+        def clear(cfg):
+            cfg["catalogue"]["S1.100"]["zero_allocation"] = False
+            cfg["catalogue"]["S4"]["kind"] = "exceptional"
+            cfg["catalogue"]["S5"]["ops"] = 2000
+        self.assertEqual(self.flags_after(clear), [
+            "Regression/baseline.json: the zero-allocation mark of S1.100 was cleared",
+            "Regression/baseline.json: the kind of S4 changed from sync to exceptional",
+            "Regression/baseline.json: the ops of S5 changed from 1000 to 2000 (AllocAssert's window and every B/op "
+            "figure depend on them)"])
+
+        def empty(cfg):
+            cfg["catalogue"] = {}
+        self.assertEqual(len(self.flags_after(empty)), 4)
+
+    def test_a_deleted_or_new_file(self):
+        self.remove(REGRESSION_PATH)
+        self.assertEqual(self.flags(), ["dotnet/benchmarks/Regression/baseline.json was deleted"])
+        git(self.root, "commit", "-q", "-am", "no benchmark baseline")
+        self.write(REGRESSION_PATH, REGRESSION)  # new, and it arrives with a record and declarations
+        self.assertEqual(self.flags(), [
+            "Regression/baseline.json: an allocation increase of A4 (net8.0, 120 B/op) was added",
+            "Regression/baseline.json: a cross-runtime-trade declaration for A4 was added",
+            "Regression/baseline.json: a worst-case declaration for S4 was added"])
+        empty = dict(REGRESSION, allocation_increases=[], declared=[])
+        self.write(REGRESSION_PATH, empty)
+        self.assertEqual(self.flags(), [])  # this PR's own file: a catalogue, no record
+
+    def test_a_loosening_fails_without_the_label(self):
+        def add(cfg):
+            cfg["allocation_increases"][0]["bytes_per_op"] = 121
+        self.flags_after(add)
+        code, out = self.run_main("--base-ref", "HEAD")
+        self.assertEqual(code, 1, out)
+        self.assertIn("::error title=Ratchet (loosened)::Regression/baseline.json: the allocation increase of A4", out)
+        code, out = self.run_main("--base-ref", "HEAD", "--allow-loosening", "label ratchet-loosening")
+        self.assertEqual(code, 0, out)
+
+    def test_a_file_it_cannot_read_fails_closed(self):
+        for content in ("{ not json", [], dict(REGRESSION, release="latest"), dict(REGRESSION, catalogue=["S4"]),
+                        dict(REGRESSION, allocation_increases={"A4": 1}),
+                        dict(REGRESSION, allocation_increases=[{"scenario": "A4", "bytes_per_op": "120"}]),
+                        dict(REGRESSION, declared=[{"kind": "worst-case"}])):
+            with self.subTest(content=content):
+                self.write(REGRESSION_PATH, content)
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 2, out)
+        text = json.dumps(REGRESSION).replace('"bytes_per_op": 120', '"bytes_per_op": NaN')
+        self.write(REGRESSION_PATH, text)
+        code, out = self.run_main("--base-ref", "HEAD")
+        self.assertEqual(code, 2, out)
+        self.assertIn("NaN is not a number", out)
+
+    def cannot_read(self, content, message):
+        self.write(REGRESSION_PATH, content)
+        code, out = self.run_main("--base-ref", "HEAD")
+        self.assertEqual(code, 2, out)
+        self.assertIn(message, out)
+
+    # Review of 2a4e557 (Neon 1, Opus R2 and R3): four gaps.
+
+    def test_any_change_of_ops_loosens(self):
+        # A lower ops shrinks AllocAssert's window (64 calls of ops pipelines) and changes the scenario.
+        def lower(cfg):
+            cfg["catalogue"]["S4"]["ops"] = 1
+        self.assertEqual(self.flags_after(lower), [
+            "Regression/baseline.json: the ops of S4 changed from 1000 to 1 (AllocAssert's window and every B/op "
+            "figure depend on them)"])
+        for bad in (0, -5, 1.5, True, "1000", None):
+            with self.subTest(ops=bad):
+                cfg = copy.deepcopy(REGRESSION)
+                cfg["catalogue"]["S4"]["ops"] = bad
+                self.cannot_read(cfg, "the ops of S4 are not a whole number above 0: {!r}".format(bad))
+        cfg = copy.deepcopy(REGRESSION)
+        del cfg["catalogue"]["S4"]["ops"]
+        self.cannot_read(cfg, "the ops of S4 are not a whole number above 0: None")
+        cfg = copy.deepcopy(REGRESSION)
+        cfg["catalogue"]["N1"] = {"kind": "sync", "ops": 0, "zero_allocation": True}  # a new scenario too
+        self.cannot_read(cfg, "the ops of N1 are not a whole number above 0: 0")
+
+    def test_a_bad_ops_in_the_base_cannot_be_read(self):
+        cfg = copy.deepcopy(REGRESSION)
+        cfg["catalogue"]["S4"]["ops"] = 1.5
+        self.write(REGRESSION_PATH, cfg)
+        git(self.root, "commit", "-q", "-am", "a base with a fractional ops")
+        self.cannot_read(REGRESSION, "the base's dotnet/benchmarks/Regression/baseline.json: the ops of S4")
+
+    def test_a_reordered_catalogue_loosens(self):
+        # B-4 runs the scenarios in catalogue order and reversed: another order is another warm-up for each.
+        def swap(cfg):
+            cat = cfg["catalogue"]
+            cfg["catalogue"] = {k: cat[k] for k in ("S1.100", "S5", "S4", "A4")}
+        self.assertEqual(self.flags_after(swap), [
+            "Regression/baseline.json: the order of the catalogue changed: S5 now comes where S4 was (mixed mode runs "
+            "the scenarios in catalogue order, B-4)"])
+
+        def append_and_insert(cfg):
+            cat = cfg["catalogue"]
+            new = {"kind": "sync", "ops": 1000, "zero_allocation": True}
+            cfg["catalogue"] = {"S1.100": cat["S1.100"], "N1": new, "S4": cat["S4"], "S5": cat["S5"], "A4": cat["A4"],
+                                "N2": new}
+        self.assertEqual(self.flags_after(append_and_insert), [])
+
+        def remove_one(cfg):  # the others keep their order: only the removal is flagged
+            del cfg["catalogue"]["S4"]
+        self.assertEqual(self.flags_after(remove_one), [
+            "Regression/baseline.json: the scenario S4 was removed from the catalogue"])
+
+    def test_the_pin_of_the_release(self):
+        def zeros(cfg):
+            cfg["commit"] = "0" * 40
+        self.assertEqual(self.flags_after(zeros), [
+            "Regression/baseline.json: the pin of v1.6.0 changed from {} to {}: the baseline is another commit".format(
+                "5" * 40, "0" * 40)])
+        cfg = copy.deepcopy(REGRESSION)
+        del cfg["commit"]
+        self.cannot_read(cfg, "'commit' is not the 40 lowercase hex digits of the release's commit: None")
+        for bad in ("bad", "5" * 39, "A" * 40, "5" * 41, 5):
+            with self.subTest(commit=bad):
+                self.cannot_read(dict(REGRESSION, commit=bad), "'commit' is not the 40 lowercase hex digits")
+        # A release move with a commit that is not one: cannot be read, even with the lists emptied.
+        self.cannot_read(dict(REGRESSION, release="v1.7.0", commit="not-a-sha", allocation_ceilings=[],
+                              allocation_increases=[], declared=[]), "'commit' is not the 40 lowercase hex digits")
+        self.assertEqual(self.flags_after(lambda cfg: cfg.update(release="v1.7.0", commit="7" * 40,
+                                                                 allocation_increases=[], declared=[])), [])
+
+    def test_a_new_file_must_be_pinned(self):
+        self.remove(REGRESSION_PATH)
+        git(self.root, "commit", "-q", "-am", "no benchmark baseline")
+        empty = dict(REGRESSION, allocation_increases=[], declared=[])
+        for content, message in ((dict(empty, release="latest"), "'release' is not a release tag such as v1.6.0"),
+                                 (dict(empty, release="v2.0.0-preview.1"), "'release' is not a release tag"),
+                                 ({k: v for k, v in empty.items() if k != "commit"}, "'commit' is not the 40"),
+                                 (dict(empty, commit="bad"), "'commit' is not the 40")):
+            with self.subTest(content=content.get("release"), commit=content.get("commit")):
+                self.cannot_read(content, message)
+        self.write(REGRESSION_PATH, empty)
+        self.assertEqual(self.flags(), [])
+
+    def test_a_repeated_key_or_a_constant_cannot_be_read(self):
+        # A plain parse keeps the last copy: a loose first copy would pass behind a tight last one.
+        text = json.dumps(REGRESSION)
+        looser = text.replace('"allocation_increases": ', '"allocation_increases": [{"scenario": "S4", "against": '
+                              '"v1.6.0", "bytes_per_op": 999, "reason": "w", "issue": 1}], "allocation_increases": ', 1)
+        self.assertEqual(json.loads(looser)["allocation_increases"], REGRESSION["allocation_increases"])
+        self.cannot_read(looser, "the key 'allocation_increases' appears twice in one object")
+        tighter_last = text.replace('"catalogue": {', '"catalogue": {"S1.100": {"kind": "sync", "ops": 1000, '
+                                    '"zero_allocation": false}, ', 1)
+        self.assertIs(json.loads(tighter_last)["catalogue"]["S1.100"]["zero_allocation"], True)
+        self.cannot_read(tighter_last, "the key 'S1.100' appears twice in one object")
+        for constant in ("Infinity", "-Infinity", "NaN"):
+            with self.subTest(constant=constant):
+                self.cannot_read(text.replace('"bytes_per_op": 0', '"bytes_per_op": ' + constant, 1),
+                                 "{} is not a number".format(constant))
+
+    def test_entries_kept_across_a_release_move_are_approved_again(self):
+        # Opus R1: S6.params was brought to 0 B/op during 1.7.0; a record of 60 B/op kept across the move with
+        # `against` re-pointed would let any later PR allocate the 60 B/op again without the label.
+        base = copy.deepcopy(REGRESSION)
+        base["catalogue"]["S6.params"] = {"kind": "sync", "ops": 1000, "zero_allocation": False}
+        base["allocation_increases"] = [{"scenario": "S6.params", "against": "v1.6.0", "bytes_per_op": 60,
+                                         "reason": "r", "issue": 90, "framework": "net9.0"}]
+        self.write(REGRESSION_PATH, base)
+        git(self.root, "commit", "-q", "-am", "a record for S6.params")
+
+        moved = copy.deepcopy(base)
+        moved.update(release="v1.7.0", commit="7" * 40, declared=[])
+        for entry in moved["allocation_increases"] + moved["allocation_ceilings"]:
+            entry["against"] = "v1.7.0"
+        self.write(REGRESSION_PATH, moved)
+        self.assertEqual(self.flags(), [
+            "Regression/baseline.json: an allocation increase of S6.params (net9.0, 60 B/op) was added (the release "
+            "moved to v1.7.0: an entry kept across the move is approved again)"])
+
+        moved["declared"] = copy.deepcopy(base["declared"][:1])
+        moved["declared"][0]["against"] = "v1.7.0"
+        moved["allocation_increases"] = []
+        self.write(REGRESSION_PATH, moved)
+        self.assertEqual(self.flags(), [
+            "Regression/baseline.json: a worst-case declaration for S4 was added (the release moved to v1.7.0: an "
+            "entry kept across the move is approved again)"])
+
+        moved["declared"] = []  # the kept ceiling needs no label; neither does dropping it
+        self.write(REGRESSION_PATH, moved)
+        self.assertEqual(self.flags(), [])
+        moved["allocation_ceilings"] = []
+        self.write(REGRESSION_PATH, moved)
+        self.assertEqual(self.flags(), [])
+
+
+class PlayerFloorTests(Repo):
+    """results/players/noise-floor.json (#97 phase 2): what turns a player's time gate down, and what does not."""
+
+    def flags_after(self, change):
+        floor = copy.deepcopy(PLAYER_FLOOR)
+        change(floor)
+        self.write(PLAYER_FLOOR_PATH, floor)
+        return self.flags()
+
+    def test_a_gate_moved_down_is_a_loosening(self):
+        def advisory(f):
+            f["il2cpp-release"]["time_gate"] = ["advisory", "a noisier floor"]
+            f["il2cpp-release"]["mixed_range"] = [0.95, 1.12]
+        self.assertEqual(self.flags_after(advisory), [
+            "players/noise-floor.json: the time gate of il2cpp-release went from blocking to advisory",
+            "players/noise-floor.json: the floor of il2cpp-release widened: 0.95 to 1.12, was 0.99 to 1.04"])
+
+        def informational(f):
+            f["mono"]["time_gate"] = ["informational", "x"]
+        self.assertEqual(self.flags_after(informational),
+                         ["players/noise-floor.json: the time gate of mono went from advisory to informational"])
+
+    def test_a_wider_floor_or_a_removed_entry_is_a_loosening(self):
+        def wider(f):
+            f["il2cpp-release"]["mixed_range"] = [0.99, 1.05]
+            f["il2cpp-release"]["mixed_p90_deviation"] = 0.02
+        self.assertEqual(self.flags_after(wider), [
+            "players/noise-floor.json: the floor of il2cpp-release widened: 0.99 to 1.05, was 0.99 to 1.04",
+            "players/noise-floor.json: the 90% deviation of il2cpp-release rose to 0.02 from 0.016"])
+        self.assertEqual(self.flags_after(lambda f: f.pop("il2cpp-release")), [
+            "players/noise-floor.json: the floor of il2cpp-release was removed (its time gate was blocking)"])
+        self.remove(PLAYER_FLOOR_PATH)
+        self.assertEqual(self.flags(), [PLAYER_FLOOR_PATH + " was deleted"])
+
+    def test_a_tighter_floor_or_a_new_entry_is_not(self):
+        def tighter(f):
+            f["mono"]["mixed_range"] = [0.98, 1.08]
+            f["mono"]["mixed_p90_deviation"] = 0.02
+            f["mono"]["time_gate"] = ["blocking", "quieter"]
+            f["il2cpp-master"] = {"runs": [{}], "mixed_range": [0.9, 1.3], "mixed_p90_deviation": 0.1,
+                                  "time_gate": ["advisory", "new"]}
+        self.assertEqual(self.flags_after(tighter), [])
+
+    def test_a_new_file_is_compared_with_an_empty_one(self):
+        self.remove(PLAYER_FLOOR_PATH)
+        git(self.root, "commit", "-qam", "no floor")
+        self.write(PLAYER_FLOOR_PATH, PLAYER_FLOOR)
+        self.assertEqual(self.flags(), [])
+
+    def test_a_floor_that_cannot_be_read_fails_closed(self):
+        for content in ("{ not json", '{"mono": {"mixed_range": [1, NaN], "mixed_p90_deviation": 0, '
+                                      '"time_gate": ["advisory", "x"]}}',
+                        dict(PLAYER_FLOOR, mono=dict(PLAYER_FLOOR["mono"], mixed_range=[1.1, 0.9])),
+                        dict(PLAYER_FLOOR, mono=dict(PLAYER_FLOOR["mono"], mixed_range=["0.9", 1.1])),
+                        dict(PLAYER_FLOOR, mono={"time_gate": ["advisory", "x"]}),
+                        dict(PLAYER_FLOOR, mono=dict(PLAYER_FLOOR["mono"], time_gate=["off", "x"])), []):
+            with self.subTest(content=content):
+                self.write(PLAYER_FLOOR_PATH, content)
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 2, out)
+                self.assertIn("noise-floor.json", out)
+
+
+class CodeSizeBudgetTests(Repo):
+    """docs/testing/code-size-budget.json (#83): a higher reference is the decision a growth of NOPE's code needs."""
+
+    def flags_after(self, change):
+        budget = copy.deepcopy(CODE_SIZE)
+        change(budget)
+        self.write(CODE_SIZE_PATH, budget)
+        return self.flags()
+
+    def test_a_raised_reference_or_percentage_is_a_loosening(self):
+        def grew(b):
+            b["deltas"]["nope over base"]["minimal"]["sections"] = 3268009
+            b["deltas"]["both over base"]["high"]["code"] = 300000
+        self.assertEqual(self.flags_after(grew), [
+            "code-size-budget.json: nope over base at minimal (sections) rose to 3,268,009 from 3,268,008",
+            "code-size-budget.json: both over base at high (code) rose to 300,000 from 279,776"])
+        self.assertEqual(self.flags_after(lambda b: b.update(threshold_percent=11)), [
+            "code-size-budget.json: threshold_percent rose to 11 from 10"])
+        self.assertEqual(self.flags_after(lambda b: b.update(stale_percent=5)), [
+            "code-size-budget.json: stale_percent rose to 5 from 2"])
+
+    def test_a_removed_reference_or_percentage_or_the_file_deleted_is_a_loosening(self):
+        self.assertEqual(self.flags_after(lambda b: b["deltas"].pop("both over base")), [
+            "code-size-budget.json: both over base at minimal (sections) was removed (it was 4,765,196)",
+            "code-size-budget.json: both over base at minimal (code) was removed (it was 2,024,384)",
+            "code-size-budget.json: both over base at high (sections) was removed (it was 542,088)",
+            "code-size-budget.json: both over base at high (code) was removed (it was 279,776)"])
+        self.assertEqual(self.flags_after(lambda b: b["deltas"]["nope over base"]["high"].pop("code")), [
+            "code-size-budget.json: nope over base at high (code) was removed (it was 279,776)"])
+        self.remove(CODE_SIZE_PATH)
+        self.assertEqual(self.flags(), [CODE_SIZE_PATH + " was deleted"])
+
+    def test_a_lower_reference_a_new_platform_or_a_new_file_is_not(self):
+        def lower(b):
+            b["deltas"]["nope over base"]["minimal"]["sections"] = 3000000
+            b["threshold_percent"], b["stale_percent"] = 5, 1
+            b["measured"] = dict(b["measured"], unity_version="6000.0.86f1", run="r", commit="d" * 40)
+            b["deltas"]["cfe over base"] = {"minimal": {"sections": 1}}
+        self.assertEqual(self.flags_after(lower), [])
+        self.remove(CODE_SIZE_PATH)
+        git(self.root, "commit", "-qam", "no budget")
+        self.write(CODE_SIZE_PATH, CODE_SIZE)
+        self.assertEqual(self.flags(), [])
+
+    def test_a_narrower_measurement_is_a_loosening(self):
+        # #222 review (Opus B2): what the references measure shrinks, so the deltas shrink and lower references follow.
+        def measured(change):
+            def edit(b):
+                change(b["measured"])
+            return self.flags_after(edit)
+
+        self.assertEqual(measured(lambda m: m["defines"].update(both=["NOPE_UNITASK"])), [
+            "code-size-budget.json: the measurement changed: it no longer covers the define NOPE_AWAITABLE of both"])
+        self.assertEqual(measured(lambda m: m["unity_packages"].pop("com.unity.modules.jsonserialize")), [
+            "code-size-budget.json: the measurement changed: it no longer covers the Unity package com.unity.modules.jsonserialize"])
+        self.assertEqual(measured(lambda m: m["rows"].update(nope=["A.completed.task.hand"])), [
+            "code-size-budget.json: the measurement changed: it no longer covers the row A.completed.nope of nope"])
+        self.assertEqual(measured(lambda m: [m["defines"].pop("both"), m["rows"].pop("both")]), [
+            "code-size-budget.json: the measurement changed: it no longer covers the configuration both",
+            "code-size-budget.json: the measurement changed: it no longer covers the define NOPE_AWAITABLE of both",
+            "code-size-budget.json: the measurement changed: it no longer covers the define NOPE_UNITASK of both",
+            "code-size-budget.json: the measurement changed: it no longer covers the row A.completed.nope of both",
+            "code-size-budget.json: the measurement changed: it no longer covers the row A.completed.task.hand of both"])
+        self.assertEqual(measured(lambda m: m.pop("rows")), [
+            "code-size-budget.json: the measurement changed: it no longer covers the row {}".format(x) for x in (
+                "A.completed.nope of both", "A.completed.nope of nope", "A.completed.task.hand of base",
+                "A.completed.task.hand of both", "A.completed.task.hand of nope")])
+
+        def no_high(b):
+            for levels in b["deltas"].values():
+                levels.pop("high")
+        self.assertIn("code-size-budget.json: the measurement changed: it no longer covers the level high",
+                      self.flags_after(no_high))
+
+    def test_another_target_binary_format_or_il2cpp_setting_is_a_loosening(self):
+        # #222 review round 2 (Opus N2): another target, binary format or IL2CPP setting measures other code; one that
+        # the new budget no longer records leaves the measurement unstated. Either way the old setting is gone.
+        def measured(change):
+            def edit(b):
+                change(b["measured"])
+            return self.flags_after(edit)
+
+        for key, value, name in (("target", "StandaloneOSX", "the target StandaloneLinux64"),
+                                 ("format", "Mach-O 64", "the binary format ELF64"),
+                                 ("il2cpp_compiler_configuration", "Master",
+                                  "the IL2CPP compiler configuration Release"),
+                                 ("il2cpp_code_generation", "OptimizeSize", "the IL2CPP code generation OptimizeSpeed")):
+            with self.subTest(key=key):
+                flag = ["code-size-budget.json: the measurement changed: it no longer covers " + name]
+                self.assertEqual(measured(lambda m: m.update({key: value})), flag)
+                self.assertEqual(measured(lambda m: m.pop(key)), flag)
+
+    def test_a_setting_the_base_did_not_record_is_no_loosening(self):
+        # A base budget from before the settings were recorded: recording them widens what the budget states.
+        base = json.loads(json.dumps(CODE_SIZE))
+        for key in ("il2cpp_compiler_configuration", "il2cpp_code_generation"):
+            base["measured"].pop(key)
+        self.write(CODE_SIZE_PATH, base)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "a budget without IL2CPP settings")
+        self.write(CODE_SIZE_PATH, CODE_SIZE)
+        self.assertEqual(self.flags(), [])
+
+    def test_a_new_version_or_a_wider_measurement_is_not(self):
+        # Re-measuring under another Unity, UniTask or toolchain stays label-free: its references are judged as numbers.
+        def versions(b):
+            b["measured"].update(unity_version="6000.0.90f1", run="r2", commit="e" * 40)
+            b["measured"]["unity_packages"].update({"com.cysharp.unitask": "2.5.12",
+                                                    "com.unity.toolchain.linux-x86_64": "2.0.12"})
+        self.assertEqual(self.flags_after(versions), [])
+
+        def wider(b):
+            b["measured"]["defines"]["nope"].append("NOPE_EXTRA")
+            b["measured"]["rows"]["base"].append("B.new.hand")
+            b["measured"]["unity_packages"]["com.unity.modules.unitywebrequest"] = "1.0.0"
+            b["measured"]["defines"]["cfe"] = ["NOPE_UNITASK"]
+        self.assertEqual(self.flags_after(wider), [])
+
+    def test_a_budget_that_cannot_be_read_fails_closed(self):
+        measured = CODE_SIZE["measured"]
+        for content in ("{ not json", json.dumps(CODE_SIZE)[:-1] + ', "stale_percent": 2}',
+                        # #222 review (Neon M44, M42): an empty object is not a budget; a percentage is not negative.
+                        {}, dict(CODE_SIZE, threshold_percent=-1), dict(CODE_SIZE, stale_percent=-1),
+                        dict(CODE_SIZE, measured=None), dict(CODE_SIZE, measured=dict(measured, defines=[])),
+                        dict(CODE_SIZE, measured=dict(measured, defines={"nope": "NOPE_UNITASK"})),
+                        dict(CODE_SIZE, measured=dict(measured, rows={"nope": [1]})),
+                        dict(CODE_SIZE, measured=dict(measured, unity_packages=["x"])),
+                        # #222 review round 2: a setting, when recorded, is a name.
+                        dict(CODE_SIZE, measured=dict(measured, target=None)),
+                        dict(CODE_SIZE, measured=dict(measured, il2cpp_code_generation="")),
+                        dict(CODE_SIZE, measured=dict(measured, il2cpp_compiler_configuration=["Release"])),
+                        dict(CODE_SIZE, threshold_percent=10.5), dict(CODE_SIZE, stale_percent=True),
+                        dict(CODE_SIZE, threshold_percent=None), dict(CODE_SIZE, deltas=[]),
+                        dict(CODE_SIZE, deltas={"nope over base": {"minimal": 5}}),
+                        dict(CODE_SIZE, deltas={"nope over base": []}),
+                        dict(CODE_SIZE, deltas={"nope over base": {"minimal": {"code": 0}}}),
+                        dict(CODE_SIZE, deltas={"nope over base": {"minimal": {"code": 1.5}}}),
+                        '{"threshold_percent": 10, "stale_percent": 2, "deltas": {"a": {"b": {"c": NaN}}}}', []):
+            with self.subTest(content=content):
+                self.write(CODE_SIZE_PATH, content)
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 2, out)
+                self.assertIn("code-size-budget.json", out)
+
+
+class RegressionMarkAndSinceTests(Repo):
+    """#182: the per-framework zero-allocation mark (item 1) and `since` (item 2), read as strictly as regression.py
+    reads them; and a stale file after a release move (item 3) that the ratchet still reads."""
+
+    def flags_after(self, change, base_change=None):
+        if base_change:
+            base = copy.deepcopy(REGRESSION)
+            base_change(base)
+            self.write(REGRESSION_PATH, base)
+            git(self.root, "commit", "-q", "-am", "the base")
+        cfg = json.loads(subprocess.run(["git", "-C", self.root, "show", "HEAD:" + REGRESSION_PATH], check=True,
+                                        capture_output=True, text=True).stdout)  # each change starts from the base
+        change(cfg)
+        self.write(REGRESSION_PATH, cfg)
+        return self.flags()
+
+    def cannot_read(self, content, message):
+        self.write(REGRESSION_PATH, content)
+        code, out = self.run_main("--base-ref", "HEAD")
+        self.assertEqual(code, 2, out)
+        self.assertIn(message, out)
+
+    def test_a_framework_that_leaves_the_mark_clears_it_there(self):
+        def mark(sid, value):
+            return lambda cfg: cfg["catalogue"][sid].update(zero_allocation=value)
+        self.assertEqual(self.flags_after(mark("S1.100", ["net9.0"])), [
+            "Regression/baseline.json: the zero-allocation mark of S1.100 was cleared on net8.0"])
+        self.assertEqual(self.flags_after(mark("S1.100", False)), [
+            "Regression/baseline.json: the zero-allocation mark of S1.100 was cleared"])
+        self.assertEqual(self.flags_after(mark("S4", False), base_change=mark("S4", ["net9.0"])), [
+            "Regression/baseline.json: the zero-allocation mark of S4 was cleared on net9.0"])
+        self.assertEqual(self.flags_after(mark("S4", ["net8.0"])), [
+            "Regression/baseline.json: the zero-allocation mark of S4 was cleared on net9.0"])
+
+    def test_a_mark_that_widens_tightens(self):
+        def widen(cfg):
+            cfg["catalogue"]["S5"]["zero_allocation"] = ["net9.0"]       # false to one framework
+            cfg["catalogue"]["S4"]["zero_allocation"] = True             # one framework to both
+        self.assertEqual(self.flags_after(widen, base_change=lambda cfg: cfg["catalogue"]["S4"].update(
+            zero_allocation=["net8.0"])), [])
+
+    def test_a_mark_regression_py_refuses_cannot_be_read(self):
+        for mark in ([], ["net8.0", "net9.0"], ["net9.0", "net8.0"], ["net9.0", "net9.0"], ["net7.0"], "net9.0", None, 1,
+                     [1], {"net9.0": True}):
+            with self.subTest(mark=mark):
+                cfg = copy.deepcopy(REGRESSION)
+                cfg["catalogue"]["S4"]["zero_allocation"] = mark
+                self.cannot_read(cfg, "the zero_allocation of S4 is not true, false or a list of some of net8.0, net9.0")
+        cfg = copy.deepcopy(REGRESSION)
+        del cfg["catalogue"]["S4"]["zero_allocation"]
+        self.cannot_read(cfg, "the zero_allocation of S4 is not true, false")
+
+    def test_since_removed_or_raised_or_added_loosens(self):
+        with_since = lambda cfg: cfg["catalogue"]["S5"].update(since="v1.7.0")  # noqa: E731
+        self.assertEqual(self.flags_after(lambda cfg: cfg["catalogue"]["S5"].pop("since"), base_change=with_since), [
+            "Regression/baseline.json: the since of S5 (v1.7.0) was removed while the release is v1.6.0, which lacks its "
+            "API"])
+        self.assertEqual(self.flags_after(lambda cfg: cfg["catalogue"]["S5"].update(since="v1.8.0")), [
+            "Regression/baseline.json: the since of S5 was raised from v1.7.0 to v1.8.0: the baseline role skips it "
+            "longer"])
+        self.assertEqual(self.flags_after(lambda cfg: cfg["catalogue"]["S4"].update(since="v1.7.0")), [
+            "Regression/baseline.json: since v1.7.0 was added to S4, which the baseline role ran: it no longer does"])
+
+    def test_since_that_tightens_or_comes_with_a_new_scenario(self):
+        with_since = lambda cfg: cfg["catalogue"]["S5"].update(since="v1.8.0")  # noqa: E731
+
+        def tighten(cfg):
+            cfg["catalogue"]["S5"]["since"] = "v1.7.0"                    # lowered: the baseline role runs it sooner
+            cfg["catalogue"]["N1"] = {"kind": "sync", "ops": 1000, "zero_allocation": True, "since": "v1.7.0"}
+        self.assertEqual(self.flags_after(tighten, base_change=with_since), [])
+
+    def test_the_release_move_that_reaches_since_removes_it_without_a_label(self):
+        def base(cfg):
+            cfg["catalogue"]["S5"]["since"] = "v1.7.0"
+            cfg["catalogue"]["A4"]["since"] = "v1.8.0"
+
+        def move(cfg):  # step 5: the move to v1.7.0 removes the `since` it reaches, and keeps the later one
+            cfg.update(release="v1.7.0", commit="7" * 40, allocation_ceilings=[], allocation_increases=[], declared=[])
+            del cfg["catalogue"]["S5"]["since"]
+        self.assertEqual(self.flags_after(move, base_change=base), [])
+
+        def too_far(cfg):  # the same move removing A4's `since` too: v1.7.0 does not have A4's API
+            move(cfg)
+            del cfg["catalogue"]["A4"]["since"]
+        self.assertEqual(self.flags_after(too_far), [
+            "Regression/baseline.json: the since of A4 (v1.8.0) was removed while the release is v1.7.0, which lacks its "
+            "API"])
+
+    def test_a_since_that_is_not_a_release_tag_cannot_be_read(self):
+        for since in ("1.7.0", "v1.7", "v1.7.0-preview.1", "v1.7.0\n", 170, None):
+            with self.subTest(since=since):
+                cfg = copy.deepcopy(REGRESSION)
+                cfg["catalogue"]["S4"]["since"] = since
+                self.cannot_read(cfg, "the since of S4 is not a release tag such as v1.7.0")
+
+    def test_a_stale_file_after_a_release_move_is_still_read(self):
+        # Item 3: a PR branched before the move merges after it. develop's file then has an increase against the last
+        # release and a `since` the release reached; regression.py refuses both when the job measures. The ratchet must
+        # still read it, or it would fail on every PR into develop until someone fixes the file.
+        def stale(cfg):
+            cfg.update(release="v1.7.0", commit="7" * 40)
+            cfg["catalogue"]["S5"]["since"] = "v1.7.0"
+        self.flags_after(lambda cfg: None, base_change=stale)
+        self.assertEqual(self.flags_after(lambda cfg: None), [])
+        code, out = self.run_main("--base-ref", "HEAD")
+        self.assertEqual(code, 0, out)
+
+    def test_it_refuses_what_regression_py_refuses(self):
+        # "As strictly as regression.py": every mark and `since` that regression.py cannot use is unreadable here, and
+        # every one it reads is read here. (A `since` that is not newer than the release is valid JSON for both: only
+        # regression.py refuses it, when the job measures; see test_a_stale_file_after_a_release_move_is_still_read.)
+        tools = str(Path(__file__).resolve().parents[2] / "dotnet" / "benchmarks" / "Regression" / "tools")
+        sys.path.insert(0, tools)
+        try:
+            import regression
+        finally:
+            sys.path.remove(tools)
+        values = {"zero_allocation": [True, False, ["net8.0"], ["net9.0"], [], ["net8.0", "net9.0"], ["net9.0", "net8.0"],
+                                      ["net9.0", "net9.0"], ["net7.0"], "net9.0", None, 0, 1, [1], {"net9.0": True}],
+                  "since": ["v1.7.0", "v10.0.0", "1.7.0", "v1.7", "v1.7.0-preview.1", "v1.7.0\n", " v1.7.0", 170, None]}
+        for key, cases in values.items():
+            for value in cases:
+                with self.subTest(key=key, value=value):
+                    cfg = copy.deepcopy(REGRESSION)
+                    cfg["catalogue"]["S4"][key] = value
+                    refused = any(p.startswith("catalogue.S4: '{}'".format(key))
+                                  for p in regression.validate_baseline(cfg))
+                    try:
+                        cr.catalogue(cfg, "x")
+                        unreadable = False
+                    except cr.CannotRead:
+                        unreadable = True
+                    self.assertEqual(unreadable, refused)
 
 class FailClosedTests(Repo):
     def test_a_base_that_does_not_resolve(self):

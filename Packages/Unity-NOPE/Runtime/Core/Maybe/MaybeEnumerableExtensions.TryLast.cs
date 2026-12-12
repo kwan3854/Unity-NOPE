@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template
 using UnityEngine;
 #endif
 
@@ -33,7 +33,7 @@ namespace NOPE.Runtime.Core.Maybe
                 found = true;
                 last = item;
             }
-            return found ? Maybe<T>.From(last) : Maybe<T>.None;
+            return found ? Maybe<T>.From(last) : default(Maybe<T>);
         }
 
         /// <summary>
@@ -51,14 +51,14 @@ namespace NOPE.Runtime.Core.Maybe
             if (source == null) throw new ArgumentNullException(nameof(source));
             if (predicate == null) throw new ArgumentNullException(nameof(predicate));
 
-            Maybe<T> result = Maybe<T>.None;
+            Maybe<T> result = default(Maybe<T>);
             foreach (var item in source)
                 if (predicate(item))
                     result = Maybe<T>.From(item);
             return result;
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template
         /// <summary>
         /// Tries to get the last element of the sequence that satisfies a condition.
         /// </summary>
@@ -74,7 +74,7 @@ namespace NOPE.Runtime.Core.Maybe
             if (source == null) throw new ArgumentNullException(nameof(source));
             if (predicateAsync == null) throw new ArgumentNullException(nameof(predicateAsync));
 
-            Maybe<T> result = Maybe<T>.None;
+            Maybe<T> result = default(Maybe<T>);
             foreach (var item in source)
             {
                 if (await predicateAsync(item))
@@ -84,7 +84,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template
         /// <summary>
         /// Tries to get the last element of the sequence that satisfies a condition.
         /// </summary>
@@ -100,7 +100,7 @@ namespace NOPE.Runtime.Core.Maybe
             if (source == null) throw new ArgumentNullException(nameof(source));
             if (predicateAwaitable == null) throw new ArgumentNullException(nameof(predicateAwaitable));
 
-            Maybe<T> result = Maybe<T>.None;
+            Maybe<T> result = default(Maybe<T>);
             foreach (var item in source)
             {
                 if (await predicateAwaitable(item))
@@ -111,7 +111,7 @@ namespace NOPE.Runtime.Core.Maybe
 #endif
 
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template
 
         /// <summary>
         /// Tries to get the last element of the sequence.
@@ -134,7 +134,7 @@ namespace NOPE.Runtime.Core.Maybe
                 found = true;
                 last = item;
             }
-            return found ? Maybe<T>.From(last) : Maybe<T>.None;
+            return found ? Maybe<T>.From(last) : default(Maybe<T>);
         }
 
         /// <summary>
@@ -153,7 +153,7 @@ namespace NOPE.Runtime.Core.Maybe
             if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             if (predicate == null) throw new ArgumentNullException(nameof(predicate));
 
-            Maybe<T> result = Maybe<T>.None;
+            Maybe<T> result = default(Maybe<T>);
             foreach (var item in source)
                 if (predicate(item))
                     result = Maybe<T>.From(item);
@@ -176,7 +176,7 @@ namespace NOPE.Runtime.Core.Maybe
             if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             if (predicateAsync == null) throw new ArgumentNullException(nameof(predicateAsync));
 
-            Maybe<T> result = Maybe<T>.None;
+            Maybe<T> result = default(Maybe<T>);
             foreach (var item in source)
             {
                 if (await predicateAsync(item))
@@ -186,7 +186,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template
         /// <summary>
         /// Tries to get the last element of the sequence.
         /// </summary>
@@ -208,7 +208,7 @@ namespace NOPE.Runtime.Core.Maybe
                 found = true;
                 last = item;
             }
-            return found ? Maybe<T>.From(last) : Maybe<T>.None;
+            return found ? Maybe<T>.From(last) : default(Maybe<T>);
         }
 
         /// <summary>
@@ -227,7 +227,7 @@ namespace NOPE.Runtime.Core.Maybe
             if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             if (predicate == null) throw new ArgumentNullException(nameof(predicate));
 
-            Maybe<T> result = Maybe<T>.None;
+            Maybe<T> result = default(Maybe<T>);
             foreach (var item in source)
                 if (predicate(item))
                     result = Maybe<T>.From(item);
@@ -250,7 +250,7 @@ namespace NOPE.Runtime.Core.Maybe
             if (source == null) throw new ArgumentNullException(nameof(asyncSource), "The awaited sequence was null.");
             if (predicateAwaitable == null) throw new ArgumentNullException(nameof(predicateAwaitable));
 
-            Maybe<T> result = Maybe<T>.None;
+            Maybe<T> result = default(Maybe<T>);
             foreach (var item in source)
             {
                 if (await predicateAwaitable(item))

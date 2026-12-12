@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.Choose.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.Choose.template
 using UnityEngine;
 #endif
 
@@ -33,8 +33,8 @@ namespace NOPE.Runtime.Core.Maybe
         private static IEnumerable<T> ChooseIterator<T>(IEnumerable<Maybe<T>> source)
         {
             foreach (var maybe in source)
-                if (maybe.HasValue)
-                    yield return maybe.Value;
+                if (maybe._hasValue)
+                    yield return maybe._value;
         }
 
         /// <summary>
@@ -64,11 +64,11 @@ namespace NOPE.Runtime.Core.Maybe
             Func<T, TResult> selector)
         {
             foreach (var maybe in source)
-                if (maybe.HasValue)
-                    yield return selector(maybe.Value);
+                if (maybe._hasValue)
+                    yield return selector(maybe._value);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.Choose.template
         /// <summary>
         /// Filters a sequence of <see cref="Maybe{T}"/> values, projects each value into a new form, and returns only those that have a value.
         /// </summary>
@@ -90,9 +90,9 @@ namespace NOPE.Runtime.Core.Maybe
             var results = new List<TResult>();
             foreach (var maybe in source)
             {
-                if (maybe.HasValue)
+                if (maybe._hasValue)
                 {
-                    var transformed = await selectorAsync(maybe.Value);
+                    var transformed = await selectorAsync(maybe._value);
                     results.Add(transformed);
                 }
             }
@@ -100,7 +100,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.Choose.template
         /// <summary>
         /// Filters a sequence of <see cref="Maybe{T}"/> values, projects each value into a new form, and returns only those that have a value.
         /// </summary>
@@ -122,9 +122,9 @@ namespace NOPE.Runtime.Core.Maybe
             var results = new List<TResult>();
             foreach (var maybe in source)
             {
-                if (maybe.HasValue)
+                if (maybe._hasValue)
                 {
-                    var transformed = await selectorAwaitable(maybe.Value);
+                    var transformed = await selectorAwaitable(maybe._value);
                     results.Add(transformed);
                 }
             }
@@ -132,7 +132,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.Choose.template
         /// <summary>
         /// Filters a sequence of <see cref="Maybe{T}"/> values and returns only those that have a value.
         /// </summary>
@@ -149,8 +149,8 @@ namespace NOPE.Runtime.Core.Maybe
 
             var results = new List<T>();
             foreach (var maybe in source)
-                if (maybe.HasValue)
-                    results.Add(maybe.Value);
+                if (maybe._hasValue)
+                    results.Add(maybe._value);
 
             return results;
         }
@@ -176,8 +176,8 @@ namespace NOPE.Runtime.Core.Maybe
 
             var results = new List<TResult>();
             foreach (var maybe in source)
-                if (maybe.HasValue)
-                    results.Add(selector(maybe.Value));
+                if (maybe._hasValue)
+                    results.Add(selector(maybe._value));
             return results;
         }
 
@@ -203,9 +203,9 @@ namespace NOPE.Runtime.Core.Maybe
             var results = new List<TResult>();
             foreach (var maybe in source)
             {
-                if (maybe.HasValue)
+                if (maybe._hasValue)
                 {
-                    var transformed = await selectorAsync(maybe.Value);
+                    var transformed = await selectorAsync(maybe._value);
                     results.Add(transformed);
                 }
             }
@@ -213,7 +213,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.Choose.template
         /// <summary>
         /// Filters a sequence of <see cref="Maybe{T}"/> values and returns only those that have a value.
         /// </summary>
@@ -230,8 +230,8 @@ namespace NOPE.Runtime.Core.Maybe
 
             var results = new List<T>();
             foreach (var maybe in source)
-                if (maybe.HasValue)
-                    results.Add(maybe.Value);
+                if (maybe._hasValue)
+                    results.Add(maybe._value);
 
             return results;
         }
@@ -257,8 +257,8 @@ namespace NOPE.Runtime.Core.Maybe
 
             var results = new List<TResult>();
             foreach (var maybe in source)
-                if (maybe.HasValue)
-                    results.Add(selector(maybe.Value));
+                if (maybe._hasValue)
+                    results.Add(selector(maybe._value));
             return results;
         }
 
@@ -284,9 +284,9 @@ namespace NOPE.Runtime.Core.Maybe
             var results = new List<TResult>();
             foreach (var maybe in source)
             {
-                if (maybe.HasValue)
+                if (maybe._hasValue)
                 {
-                    var transformed = await selectorAwaitable(maybe.Value);
+                    var transformed = await selectorAwaitable(maybe._value);
                     results.Add(transformed);
                 }
             }

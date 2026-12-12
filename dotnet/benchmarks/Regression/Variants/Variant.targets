@@ -1,0 +1,56 @@
+<Project>
+  <!--
+    What a variant of the regression suite is (#97): NOPE's runtime sources of one version and the scenario catalogue
+    (../Catalogue), compiled together into one netstandard2.1 assembly, NOPE.Regression.$(NopeVariant). A variant is
+    one project file that sets the properties below and imports this file; the scenario source is never copied (B-2).
+
+    Inputs:
+      NopeVariant            The name: Baseline, Candidate, ... (assembly NOPE.Regression.<name>; the host's -variant).
+      NopeVariantRuntimeDir  The folder whose **/*.cs are NOPE's runtime sources, with a trailing slash.
+      NopeVariantSource      What those sources are, for the environment line ("working tree", "v1.6.0 (55ad50b)").
+
+    Every variant is compiled the same way, so that only the NOPE sources differ: netstandard2.1 and C# 9 (what Unity
+    compiles against), Release optimization from the configuration, NOPE_UNITASK and no module defines (the Unity
+    adapters are not measured). The host (../Host) never runs two variants in one process.
+
+    One kind of symbol differs, and it only selects scenarios of the catalogue, never NOPE code: NOPE_SINCE_X_Y_Z,
+    for a scenario of API that the release named by baseline.json does not have yet (its catalogue entry says
+    "since": "vX.Y.Z"). tools/regression.py run passes them as NopeSinceDefines (space-separated), and so does
+    tools/players.py setup when it asks MSBuild what each player's variant compiles; only a variant whose sources have
+    every unreleased API, NopeVariantHasUnreleasedApi (the Candidate: the working tree), defines them. A build without
+    the property (dotnet build NOPE.sln) leaves those scenarios out of every variant.
+
+    When NopeVariantRuntimeDir does not exist (the baseline before tools/regression.py fetch-baseline), the project
+    compiles Missing.cs instead: the solution still builds, and running that variant fails with a message that
+    says what to do.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>NOPE.Regression.$(NopeVariant)</AssemblyName>
+    <RootNamespace>NOPE.Regression</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <DefineConstants Condition="'$(NopeVariantHasUnreleasedApi)' == 'true' and '$(NopeSinceDefines)' != ''">$(DefineConstants);$(NopeSinceDefines.Trim().Replace(' ', ';'))</DefineConstants>
+    <NopeVariantPresent Condition="Exists('$(NopeVariantRuntimeDir)')">true</NopeVariantPresent>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(NopeVariantPresent)' == 'true'">
+    <Compile Include="$(NopeVariantRuntimeDir)**/*.cs" Link="Runtime/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Catalogue/**/*.cs" Link="Catalogue/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(NopeVariantPresent)' != 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)Missing.cs" Link="Missing.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="NopeVariantSource" Value="$(NopeVariantSource)" />
+    <PackageReference Include="UniTask" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../Harness/NOPE.Regression.Harness.csproj" />
+  </ItemGroup>
+
+  <Target Name="NopeVariantMissingMessage" BeforeTargets="CoreCompile" Condition="'$(NopeVariantPresent)' != 'true'">
+    <Message Importance="high" Text="NOPE.Regression.$(NopeVariant): $(NopeVariantRuntimeDir) does not exist; compiled the stub that refuses to run (tools/regression.py fetch-baseline)." />
+  </Target>
+</Project>

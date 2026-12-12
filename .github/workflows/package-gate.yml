@@ -88,7 +88,11 @@ jobs:
 
   release-rules:
     # Into develop: version unchanged, and Runtime changes come with an [Unreleased] CHANGELOG entry.
-    # Into main (release PR): from release/v<version>, version bumped, tag free, CHANGELOG section filled.
+    # Into main (release PR): from release/v<version>, version bumped, tag free, CHANGELOG section filled, and the
+    # player benchmarks allow it (#97; players.py release-check on the merge, CONTRIBUTING.md release step 0: a full
+    # nightly and pre-release run of benchmark-players.yml that measured the files it releases passed, and the
+    # nightly's tracking issue is closed). Only a release/v* PR into main runs that check; every other PR is judged as
+    # before. When the players pass later, re-run this job.
     # Labels skip-changelog and released-changelog-edit relax them (as the API has them, see above).
     needs: prs
     name: >-
@@ -98,12 +102,17 @@ jobs:
       ${{ needs.prs.outputs.count != '0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read  # the runs and jobs of benchmark-players.yml (players.py release-check, release PRs only)
+      issues: read   # the nightly's tracking issue (the same)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: pr-check
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PRS: ${{ needs.prs.outputs.prs }}

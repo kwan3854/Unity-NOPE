@@ -68,6 +68,11 @@ namespace NOPE.Tests.Suite.Allocation
                 found.AddRange(type.GetMethods(Declared));
             }
 
+            // Not a member that is obsolete as an error, the overloads reserved for #105: no call outside an obsolete
+            // member compiles, and the body only throws, so there is nothing to measure. ApiCoverage keeps them, and
+            // ReservedOverloadTests calls each one. Catalogue_LeavesOutOnlyTheOverloadsReservedFor105 pins the rule.
+            found.RemoveAll(IsObsoleteAsAnError);
+
             // The short name first. Members that would share it get the longer one: the generic parameters of the
             // method, and the return type of a conversion operator.
             var shortNames = found.GroupBy(member => Name(member, false), StringComparer.Ordinal)
@@ -82,6 +87,13 @@ namespace NOPE.Tests.Suite.Allocation
             }
 
             return members;
+        }
+
+        /// <summary>A member that carries <c>[Obsolete(message, true)]</c>: a call to it does not compile.</summary>
+        public static bool IsObsoleteAsAnError(MemberInfo member)
+        {
+            var obsolete = (ObsoleteAttribute)Attribute.GetCustomAttribute(member, typeof(ObsoleteAttribute), false);
+            return obsolete != null && obsolete.IsError;
         }
 
         /// <summary>"ResultExtensions.Map" for "ResultExtensions.Map(…)": the overloads of one name on one type.</summary>
@@ -353,6 +365,32 @@ namespace NOPE.Tests.Suite.Allocation
             AssertNone(problems);
         }
 
+        /// <summary>
+        /// The catalogue leaves out the members that are obsolete as an error (<see cref="PublicApi.Members(IEnumerable{Type})"/>),
+        /// which must be the overloads reserved for #105 and nothing else: a member that becomes obsolete as an error
+        /// for another reason needs its own decision here, not a silent exit from the catalogue.
+        /// </summary>
+        [Test]
+        public void Catalogue_LeavesOutOnlyTheOverloadsReservedFor105()
+        {
+            var left = typeof(Result<,>).Assembly.GetExportedTypes()
+                .SelectMany(t => t.GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
+                .Where(PublicApi.IsObsoleteAsAnError)
+                .ToList();
+            foreach (var member in left)
+            {
+                var message = ((ObsoleteAttribute)Attribute.GetCustomAttribute(member, typeof(ObsoleteAttribute), false)).Message;
+                StringAssert.StartsWith("Reserved for #105: ", message, member.DeclaringType + "." + member.Name);
+            }
+#if NOPE_UNITASK && NOPE_AWAITABLE
+            Assert.That(left, Has.Count.EqualTo(20));
+#elif NOPE_UNITASK || NOPE_AWAITABLE
+            Assert.That(left, Has.Count.EqualTo(10));
+#else
+            Assert.That(left, Is.Empty);
+#endif
+        }
+
         /// <summary>Issue #72, scope 3: one representative per family for the pending path.</summary>
         [Test]
         public void Catalogue_EveryAsynchronousFamily_HasAPendingCase()
@@ -584,7 +622,12 @@ namespace NOPE.Tests.Suite.Allocation
             var lines = existing.Exemptions.Where(l => l.StartsWith("- ", StringComparison.Ordinal) && !mine.Any(s => l.StartsWith("- " + s + ": ", StringComparison.Ordinal))).ToList();
             lines.AddRange(Exemptions.Select(e => "- " + e[0] + ": `" + e[1] + "`: " + e[2]));
             lines.Sort(StringComparer.Ordinal);
-            if (lines.Count == 0) lines.Add("None: every public member has at least one measured path.");
+            if (lines.Count == 0)
+            {
+                lines.Add("None: every public member that a call can reach has at least one measured path. "
+                    + "The overloads reserved for #105 are left out: they are obsolete as errors, "
+                    + "so no call to them compiles, and their body only throws.");
+            }
             document.Exemptions.AddRange(lines);
 
             return document.Render();

@@ -1,8 +1,13 @@
+#if NOPE_JSONSERIALIZE_SUPPORT || !UNITY_5_3_OR_NEWER || ENABLE_CORECLR
+using System;
+#endif
+#if !UNITY_5_3_OR_NEWER || ENABLE_CORECLR
+using System.Reflection;
+#endif
 using NOPE.Runtime.Core.Result;
 using NOPE.Runtime.UnityKit;
 using NUnit.Framework;
 #if NOPE_JSONSERIALIZE_SUPPORT
-using System;
 using UnityEngine;
 #endif
 #if NOPE_WEBREQUEST_SUPPORT && !UNITY_5_3_OR_NEWER
@@ -30,6 +35,14 @@ namespace NOPE.Tests.Suite.Allocation
         private static readonly object NotAnError = "text";
         private static readonly Result<int, NopeError> FailedRequest = Result<int, NopeError>.Failure(NotFound);
         private static readonly Result<int, NopeError> FailedRequestAgain = Result<int, NopeError>.Failure(NotFoundAgain);
+#if !UNITY_5_3_OR_NEWER || ENABLE_CORECLR
+        // CoreCLR stores RuntimeTypeCache (which holds EnumInfo for Enum.ToString and ActivatorCache /
+        // MemberInfoCache for reflection) behind a weak GC handle on RuntimeType.m_cache. Without a strong
+        // reference to a MemberInfo of the type (whose m_reflectedTypeCache roots that cache), any Gen 0 GC
+        // during a 64-call measurement window evicts the cache and charges its rebuild to the next call (#170).
+        private static readonly FieldInfo[] PinnedErrorKindFields =
+            typeof(NopeErrorKind).GetFields(BindingFlags.Public | BindingFlags.Static);
+#endif
 
         [Test]
         public void NopeError_Allocation()
@@ -63,6 +76,9 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("NopeError.ToString()")
                     .Bytes(232, "a response code", () => Keep(NotFound.ToString())).Note(ErrorText)
                     .Bytes(96, "no response code", () => Keep(Offline.ToString())).Note(ErrorText));
+#if !UNITY_5_3_OR_NEWER || ENABLE_CORECLR
+            GC.KeepAlive(PinnedErrorKindFields);
+#endif
         }
 
         private const string ErrorText = "the text it returns, and the name of the kind";
@@ -77,6 +93,12 @@ namespace NOPE.Tests.Suite.Allocation
             "Unity's JsonUtility writes the int fields in native code without a managed allocation; the .NET double parses the text in managed code";
 
         private static readonly Counters Target = new Counters();
+#if !UNITY_5_3_OR_NEWER
+        // Keeps CoreCLR's RuntimeTypeCache (ActivatorCache and MemberInfoCache<RuntimeFieldInfo>) rooted for
+        // Counters while the .NET JsonUtility double reflects on it; see PinnedErrorKindFields above (#170).
+        private static readonly FieldInfo[] PinnedCountersFields =
+            typeof(Counters).GetFields(BindingFlags.Public | BindingFlags.Instance);
+#endif
 
         [Serializable]
         public sealed class Counters
@@ -109,6 +131,9 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("white space", () => Keep(NopeJson.FromJsonOverwrite("   ", Target)))
                     .NotMeasured("invalid JSON", InvalidJson)
                     .NotMeasured("a null object", Throws));
+#if !UNITY_5_3_OR_NEWER
+            GC.KeepAlive(PinnedCountersFields);
+#endif
         }
 #endif
 

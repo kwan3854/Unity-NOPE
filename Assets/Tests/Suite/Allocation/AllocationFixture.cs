@@ -84,18 +84,18 @@ namespace NOPE.Tests.Suite.Allocation
         protected const string EnumeratorOnTheStack =
             "the editor of Unity 7 (alpha, .NET 10) allocates nothing here and its player allocates the enumerator: .NET 10 can keep the enumerator of an array on the stack, and of the two only the editor was seen to do it";
 
-        /// <summary>What MapSafe and BindSafe allocate on success: they pass a lambda to Result.Of.</summary>
-        protected const string SafeClosure = "a closure over the callback and the result (40 B) and its delegate (64 B) (#99)";
-
-        /// <summary>What MapSafe and BindSafe allocate on failure, where the lambda is never created.</summary>
-        protected const string SafeClosureOnFailure = "the closure of the success path: the compiler creates it before the result is checked (#99)";
-
         /// <summary>What the asynchronous CombineValues over an array allocates, on every path.</summary>
         protected const string ValuesArray = "the array of the values, created before the first input is read";
 
         /// <summary>The difference of the Awaitable flavor in Unity on a path that leaves an input task alone (#60).</summary>
         protected const string NotAwaited =
             "in Unity an Awaitable that is never awaited does not return to the pool, and this path does not await every input (#60): the next input is a new object";
+
+        /// <summary>What ToString() of a Result or a Maybe allocates (#90).</summary>
+        protected const string PrintedText = "the text it returns";
+
+        /// <summary>What ToString() of a Result or a Maybe allocates with a value-type payload (#90).</summary>
+        protected const string PrintedBoxedText = "the text it returns, and the box of the value-type payload";
 
         // The inputs exist before a case runs: what a case allocates, the call under test allocated.
         protected static readonly Result<int, string> Ok = Result<int, string>.Success(1);
@@ -116,6 +116,21 @@ namespace NOPE.Tests.Suite.Allocation
         protected static readonly IEnumerable<int> NumberSequence = Numbers;
         protected static readonly Maybe<int>[] Maybes = { Maybe<int>.From(1), Maybe<int>.None, Maybe<int>.From(3) };
         protected static readonly IEnumerable<Maybe<int>> MaybeSequence = Maybes;
+
+        /// <summary>
+        /// The states of the state-passing cases (#81): a reference and a ValueTuple with a reference inside. A state is
+        /// passed by value to the callback, so neither allocates; a lambda that reads it captures nothing.
+        /// </summary>
+        protected static readonly CaseState RefState = new CaseState(2);
+        protected static readonly (int Bonus, string Label) TupleState = (2, "t");
+
+        /// <summary>A reference-type state of the state-passing cases (#81).</summary>
+        protected sealed class CaseState
+        {
+            public CaseState(int bonus) => Bonus = bonus;
+
+            public int Bonus { get; }
+        }
 
         protected static MemberCases Member(string member)
         {

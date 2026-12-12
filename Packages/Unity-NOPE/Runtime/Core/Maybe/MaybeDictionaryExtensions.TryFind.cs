@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeDictionaryExtensions.TryFind.template
 using Cysharp.Threading.Tasks;
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeDictionaryExtensions.TryFind.template
 using UnityEngine;
 #endif
 
@@ -29,10 +29,10 @@ namespace NOPE.Runtime.Core.Maybe
             if (dict == null) throw new ArgumentNullException(nameof(dict));
             return dict.TryGetValue(key, out var value)
                 ? Maybe<TValue>.From(value)
-                : Maybe<TValue>.None;
+                : default(Maybe<TValue>);
         }
 
-#if NOPE_UNITASK
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeDictionaryExtensions.TryFind.template
         /// <summary>
         /// Tries to find a value in the dictionary by the specified key.
         /// </summary>
@@ -51,11 +51,11 @@ namespace NOPE.Runtime.Core.Maybe
                 throw new ArgumentNullException(nameof(asyncDict), "The awaited dictionary was null.");
             return dict.TryGetValue(key, out var value)
                 ? Maybe<TValue>.From(value)
-                : Maybe<TValue>.None;
+                : default(Maybe<TValue>);
         }
 #endif
 
-#if NOPE_AWAITABLE
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeDictionaryExtensions.TryFind.template
         /// <summary>
         /// Tries to find a value in the dictionary by the specified key.
         /// </summary>
@@ -74,7 +74,7 @@ namespace NOPE.Runtime.Core.Maybe
                 throw new ArgumentNullException(nameof(asyncDict), "The awaited dictionary was null.");
             return dict.TryGetValue(key, out var value)
                 ? Maybe<TValue>.From(value)
-                : Maybe<TValue>.None;
+                : default(Maybe<TValue>);
         }
 #endif
     }

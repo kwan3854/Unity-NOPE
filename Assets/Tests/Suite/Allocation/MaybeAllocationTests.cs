@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using NOPE.Runtime.Core;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
 using NOPE.Runtime.UnityKit;
@@ -13,6 +14,9 @@ namespace NOPE.Tests.Suite.Allocation
     public sealed class MaybeAllocationTests : AllocationFixture
     {
         private static readonly object BoxedSome = Maybe<int>.From(1);
+        private static readonly Maybe<Unit> UnitSome = Maybe<Unit>.From(Unit.Value);
+        private static readonly Maybe<Unit> UnitSomeAgain = Maybe<Unit>.From(default);
+        private static readonly object BoxedUnitSome = Maybe<Unit>.From(default);
         private static readonly object NotAMaybe = "text";
         private static readonly object Plain = new object();
         private static readonly Maybe<object> SomeReference = Maybe<object>.From(Plain);
@@ -40,20 +44,31 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Maybe<T>.Equals(Maybe<T>)")
                     .Zero("value and value", () => Keep(Some.Equals(SomeAgain)))
                     .Zero("value and none", () => Keep(Some.Equals(None)))
-                    .Zero("none and none", () => Keep(None.Equals(OtherNone))),
+                    .Zero("none and none", () => Keep(None.Equals(OtherNone)))
+                    .Zero("Maybe<Unit>, value and value", () => Keep(UnitSome.Equals(UnitSomeAgain))),
                 Member("Maybe<T>.Equals(object)")
                     .Zero("a boxed Maybe", () => Keep(Some.Equals(BoxedSome)))
                     .Zero("another type", () => Keep(Some.Equals(NotAMaybe)))
-                    .Zero("null", () => Keep(Some.Equals(null))),
+                    .Zero("null", () => Keep(Some.Equals(null)))
+                    .Zero("Maybe<Unit>, a boxed Maybe", () => Keep(UnitSome.Equals(BoxedUnitSome))),
                 Member("Maybe<T>.GetHashCode()")
                     .Zero("value", () => Keep(Some.GetHashCode()))
-                    .Zero("none", () => Keep(None.GetHashCode())),
+                    .Zero("none", () => Keep(None.GetHashCode()))
+                    .Zero("Maybe<Unit>, value", () => Keep(UnitSome.GetHashCode())),
                 Member("Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)")
                     .Zero("equal", () => Keep(Some == SomeAgain))
-                    .Zero("different", () => Keep(Some == None)),
+                    .Zero("different", () => Keep(Some == None))
+                    .Zero("Maybe<Unit>, equal", () => Keep(UnitSome == UnitSomeAgain)),
                 Member("Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)")
                     .Zero("equal", () => Keep(None != OtherNone))
-                    .Zero("different", () => Keep(Some != None)));
+                    .Zero("different", () => Keep(Some != None))
+                    .Zero("Maybe<Unit>, equal", () => Keep(UnitSome != UnitSomeAgain)),
+                Member("MaybeExtensions.Deconstruct(Maybe<T>, out bool, out T)")
+                    .Zero("value", () => { var (hasValue, value) = Some; Keep(hasValue); Keep(value); })
+                    .Zero("none", () => { var (hasValue, value) = None; Keep(hasValue); Keep(value); }),
+                Member("Maybe<T>.ToString()")
+                    .Bytes(64, "value", () => Keep(Some.ToString())).Note(PrintedBoxedText)
+                    .Zero("none", () => Keep(None.ToString())));
         }
 
         [Test]
@@ -267,6 +282,68 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, TResult>)")
                     .Bytes(72, "an array, the call alone", () => Keep(Maybes.Choose(x => x + 1))).Note("the lazy sequence")
                     .Bytes(104, "an array, enumerated", () => Keep(Sum(Maybes.Choose(x => x + 1)))).Note("the lazy sequence and the enumerator of the array"));
+        }
+
+        // ---- the state-passing overloads (#81): a reference state and a ValueTuple state, nothing captured --------
+
+        [Test]
+        public void MapState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, TNew>)")
+                    .Zero("value, a reference state", () => Keep(Some.Map(RefState, (x, s) => x + s.Bonus)))
+                    .Zero("value, a ValueTuple state", () => Keep(Some.Map(TupleState, (x, s) => x + s.Bonus)))
+                    .Zero("none, a reference state", () => Keep(None.Map(RefState, (x, s) => x + s.Bonus))));
+        }
+
+        [Test]
+        public void BindState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)")
+                    .Zero("value, a reference state", () => Keep(Some.Bind(RefState, (x, s) => Maybe<int>.From(x + s.Bonus))))
+                    .Zero("value, a ValueTuple state", () => Keep(Some.Bind(TupleState, (x, s) => Maybe<int>.From(x + s.Bonus))))
+                    .Zero("none, a reference state", () => Keep(None.Bind(RefState, (x, s) => Maybe<int>.From(x + s.Bonus)))));
+        }
+
+        [Test]
+        public void TapState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.Tap(Maybe<T>, TState, Action<T, TState>)")
+                    .Zero("value, a reference state", () => Keep(Some.Tap(RefState, (x, s) => Keep(x + s.Bonus))))
+                    .Zero("value, a ValueTuple state", () => Keep(Some.Tap(TupleState, (x, s) => Keep(x + s.Bonus))))
+                    .Zero("none, a reference state", () => Keep(None.Tap(RefState, (x, s) => Keep(x + s.Bonus)))));
+        }
+
+        [Test]
+        public void WhereState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeWhereExtensions.Where(Maybe<T>, TState, Func<T, TState, bool>)")
+                    .Zero("value, the predicate holds, a reference state", () => Keep(Some.Where(RefState, (x, s) => x < s.Bonus)))
+                    .Zero("value, the predicate fails, a ValueTuple state", () => Keep(Some.Where(TupleState, (x, s) => x > s.Bonus)))
+                    .Zero("none, a reference state", () => Keep(None.Where(RefState, (x, s) => x < s.Bonus))));
+        }
+
+        [Test]
+        public void MatchState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.Match(Maybe<T>, TState, Func<T, TState, TResult>, Func<TState, TResult>)")
+                    .Zero("value, a reference state", () => Keep(Some.Match(RefState, (x, s) => x + s.Bonus, s => -s.Bonus)))
+                    .Zero("value, a ValueTuple state", () => Keep(Some.Match(TupleState, (x, s) => x + s.Bonus, s => -s.Bonus)))
+                    .Zero("none, a reference state", () => Keep(None.Match(RefState, (x, s) => x + s.Bonus, s => -s.Bonus))));
+        }
+
+        [Test]
+        public void ToResultWithState_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("MaybeExtensions.ToResultWith(Maybe<T>, TState, Func<TState, E>)")
+                    .Zero("value, a reference state", () => Keep(Some.ToResultWith(RefState, s => s.Bonus)))
+                    .Zero("none, a reference state", () => Keep(None.ToResultWith(RefState, s => s.Bonus)))
+                    .Zero("none, a ValueTuple state", () => Keep(None.ToResultWith(TupleState, s => s.Label))));
         }
     }
 }

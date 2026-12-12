@@ -23,11 +23,30 @@ NOPE.Runtime.Core.Result.Result<T, E>.Value.get -> T
 NOPE.Runtime.Core.Result.ResultExtensions
 NOPE.Runtime.Core.Unit
 NOPE.Runtime.Core.Unit.Unit() -> void
+NOPE.Runtime.UnityKit.MaybeAliveExtensions
+NOPE.Runtime.UnityKit.NopeError
+NOPE.Runtime.UnityKit.NopeError.Equals(NOPE.Runtime.UnityKit.NopeError other) -> bool
+NOPE.Runtime.UnityKit.NopeError.Kind.get -> NOPE.Runtime.UnityKit.NopeErrorKind
+NOPE.Runtime.UnityKit.NopeError.Message.get -> string
+NOPE.Runtime.UnityKit.NopeError.NopeError() -> void
+NOPE.Runtime.UnityKit.NopeError.NopeError(NOPE.Runtime.UnityKit.NopeErrorKind kind, string message, long responseCode = 0) -> void
+NOPE.Runtime.UnityKit.NopeError.ResponseCode.get -> long
+NOPE.Runtime.UnityKit.NopeErrorKind
+NOPE.Runtime.UnityKit.NopeErrorKind.ConnectionError = 1 -> NOPE.Runtime.UnityKit.NopeErrorKind
+NOPE.Runtime.UnityKit.NopeErrorKind.DataProcessingError = 3 -> NOPE.Runtime.UnityKit.NopeErrorKind
+NOPE.Runtime.UnityKit.NopeErrorKind.EmptyJson = 4 -> NOPE.Runtime.UnityKit.NopeErrorKind
+NOPE.Runtime.UnityKit.NopeErrorKind.InvalidJson = 5 -> NOPE.Runtime.UnityKit.NopeErrorKind
+NOPE.Runtime.UnityKit.NopeErrorKind.None = 0 -> NOPE.Runtime.UnityKit.NopeErrorKind
+NOPE.Runtime.UnityKit.NopeErrorKind.ProtocolError = 2 -> NOPE.Runtime.UnityKit.NopeErrorKind
 override NOPE.Runtime.Core.Maybe.Maybe<T>.Equals(object obj) -> bool
 override NOPE.Runtime.Core.Maybe.Maybe<T>.GetHashCode() -> int
 override NOPE.Runtime.Core.Result.Result<T, E>.Equals(object obj) -> bool
 override NOPE.Runtime.Core.Result.Result<T, E>.GetHashCode() -> int
+override NOPE.Runtime.UnityKit.NopeError.Equals(object obj) -> bool
+override NOPE.Runtime.UnityKit.NopeError.GetHashCode() -> int
+override NOPE.Runtime.UnityKit.NopeError.ToString() -> string
 static NOPE.Runtime.Core.Maybe.Maybe<T>.From(T value) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.Core.Maybe.Maybe<T>.FromAlive(T value) -> NOPE.Runtime.Core.Maybe.Maybe<T>
 static NOPE.Runtime.Core.Maybe.Maybe<T>.None.get -> NOPE.Runtime.Core.Maybe.Maybe<T>
 static NOPE.Runtime.Core.Maybe.Maybe<T>.implicit operator NOPE.Runtime.Core.Maybe.Maybe<T>(T value) -> NOPE.Runtime.Core.Maybe.Maybe<T>
 static NOPE.Runtime.Core.Maybe.Maybe<T>.operator !=(NOPE.Runtime.Core.Maybe.Maybe<T> left, NOPE.Runtime.Core.Maybe.Maybe<T> right) -> bool
@@ -94,4 +113,8 @@ static NOPE.Runtime.Core.Result.ResultExtensions.TapSafe<T, E>(this NOPE.Runtime
 static NOPE.Runtime.Core.Result.ResultExtensions.TapSafe<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Action<T> action, System.Func<System.Exception, E> errorHandler) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.ResultExtensions.TryGetError<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, out E error) -> bool
 static NOPE.Runtime.Core.Result.ResultExtensions.TryGetValue<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, out T value) -> bool
+static NOPE.Runtime.UnityKit.MaybeAliveExtensions.TryGetAlive<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe, out T value) -> bool
+static NOPE.Runtime.UnityKit.MaybeAliveExtensions.WhereAlive<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe) -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.UnityKit.NopeError.operator !=(NOPE.Runtime.UnityKit.NopeError left, NOPE.Runtime.UnityKit.NopeError right) -> bool
+static NOPE.Runtime.UnityKit.NopeError.operator ==(NOPE.Runtime.UnityKit.NopeError left, NOPE.Runtime.UnityKit.NopeError right) -> bool
 static readonly NOPE.Runtime.Core.Unit.Value -> NOPE.Runtime.Core.Unit
