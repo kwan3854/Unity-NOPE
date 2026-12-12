@@ -84,7 +84,7 @@ namespace NOPE.Tests.Suite.Kit
             int measurements;
             try
             {
-                measurements = ZeroAlongside(neighbour, () => other.IsAlive, MostMeasurements);
+                measurements = ZeroAlongside(neighbour, () => other.IsAlive, MostInARow);
                 Assert.IsFalse(AllocAssert.Measured(Count).Allocated);
                 AllocAssert.Allocates(AllocateOne, "new object()");
                 Assert.IsTrue(AllocAssert.Measured(AllocateOne).Allocated);
@@ -103,57 +103,95 @@ namespace NOPE.Tests.Suite.Kit
         [Test]
         public void ZeroAlongside_Fails_WhenTheOtherThreadHasEnded()
         {
-            var e = Assert.Throws<AssertionException>(() => ZeroAlongside(new Neighbour(), () => false, MostMeasurements));
+            var e = Assert.Throws<AssertionException>(() => ZeroAlongside(new Neighbour(), () => false, MostInARow));
 
             Assert.AreEqual("the other thread has ended, after 0 measurements, 0 of them while it allocated; "
                 + "the other thread allocated 0 arrays of 48 B, at most 1024 after each call of the test thread, and waited 0 times for the next call", e.Message);
         }
 
-        /// <summary>A neighbour that never allocates fails <see cref="ZeroAlongside"/> after its most measurements (review of #227).</summary>
+        /// <summary>A neighbour that never allocates fails <see cref="ZeroAlongside"/> after its most measurements in a row (review of #227).</summary>
         [Test]
         public void ZeroAlongside_Fails_WhenTheOtherThreadNeverAllocates()
         {
             var e = Assert.Throws<AssertionException>(() => ZeroAlongside(new Neighbour(), () => true, 200));
 
-            Assert.AreEqual("200 measurements, only 0 of them while the other thread allocated; "
+            Assert.AreEqual("the other thread allocated nothing in 200 measurements in a row, after 200 measurements, 0 of them while it allocated; "
                 + "the other thread allocated 0 arrays of 48 B, at most 1024 after each call of the test thread, and waited 0 times for the next call", e.Message);
         }
 
         /// <summary>
-        /// The most measurements of <see cref="ZeroAlongside"/> in the test: in CI it needed 100 to 369 (#185). A thousand
-        /// times as many fail within seconds in every job, far from NUnit's timeout.
+        /// A neighbour that allocates only between two measurements, never during one, fails <see cref="ZeroAlongside"/>
+        /// after ten times its most measurements in a row: the cap on all of them (review of #227).
         /// </summary>
-        private const int MostMeasurements = 100000;
+        [Test]
+        public void ZeroAlongside_Fails_WhenTheOtherThreadAllocatesOnlyBetweenTheMeasurements()
+        {
+            var neighbour = new Neighbour();
+            var e = Assert.Throws<AssertionException>(() => ZeroAlongside(neighbour, () => neighbour.AllocateOneArray(), 200));
+
+            Assert.AreEqual("the other thread allocated during only 0 of 2000 measurements; "
+                + "the other thread allocated 2000 arrays of 48 B, at most 1024 after each call of the test thread, and waited 0 times for the next call", e.Message);
+        }
+
+#if UNITY_5_3_OR_NEWER && !ENABLE_CORECLR
+        /// <summary>
+        /// The most measurements in a row of <see cref="ZeroAlongside"/> in the test while the other thread allocates
+        /// nothing. With the recorder of Unity a measurement takes about 0.1 ms, and the test needed 100 to 369 in all in
+        /// CI (#185); 100,000 in a row take 10 to 12 s (mutant run of the review of #227), far from NUnit's timeout.
+        /// </summary>
+        private const int MostInARow = 100000;
+#else
+        /// <summary>
+        /// The most measurements in a row of <see cref="ZeroAlongside"/> in the test while the other thread allocates
+        /// nothing. With <c>GC.GetAllocatedBytesForCurrentThread()</c> a measurement takes under 1 µs: 100,000 measurements
+        /// in all were over in 70 ms in CI, next to test projects that ran at the same time, before the other thread had
+        /// allocated during 100 of them (review of #227). Ten million in a row take seconds.
+        /// </summary>
+        private const int MostInARow = 10000000;
+#endif
 
         /// <summary>
         /// Asserts <see cref="AllocAssert.Zero"/> on the counter until 100 measurements have each seen the other thread
-        /// allocate, from before the assertion to after it, and returns how many it made. It fails as soon as the other
-        /// thread has ended (<paramref name="otherIsAlive"/>), or when <paramref name="most"/> measurements were not
-        /// enough: a neighbour that stops or never allocates fails the test with what it did, instead of hanging it
-        /// until its timeout (review of #227). It never waits; it only measures.
+        /// allocate, from before the assertion to after it, and returns how many it made. It fails, with what it saw and
+        /// what the other thread did, instead of hanging the test until its timeout (review of #227): as soon as the
+        /// other thread has ended (<paramref name="otherIsAlive"/>); when that thread allocated nothing during
+        /// <paramref name="mostInARow"/> measurements in a row; and after ten times as many in all, when it allocates,
+        /// but hardly ever during a measurement. It never waits; it only measures.
         /// </summary>
-        private static int ZeroAlongside(Neighbour neighbour, Func<bool> otherIsAlive, int most)
+        private static int ZeroAlongside(Neighbour neighbour, Func<bool> otherIsAlive, int mostInARow)
         {
+            var most = 10 * mostInARow;
             var measurements = 0;
             var alongside = 0;
+            var inARow = 0;
+            var last = neighbour.Arrays;
             while (alongside < 100)
             {
+                if (measurements == most)
+                {
+                    throw new AssertionException("the other thread allocated during only " + alongside + " of " + most
+                        + " measurements; " + neighbour);
+                }
+
+                if (inARow == mostInARow)
+                {
+                    throw new AssertionException("the other thread allocated nothing in " + mostInARow + " measurements in a row, after "
+                        + measurements + " measurements, " + alongside + " of them while it allocated; " + neighbour);
+                }
+
                 if (!otherIsAlive())
                 {
                     throw new AssertionException("the other thread has ended, after " + measurements + " measurements, "
                         + alongside + " of them while it allocated; " + neighbour);
                 }
 
-                if (measurements == most)
-                {
-                    throw new AssertionException(most + " measurements, only " + alongside
-                        + " of them while the other thread allocated; " + neighbour);
-                }
-
                 var arrays = neighbour.Arrays;
                 AllocAssert.Zero(Count, "the counter, next to a thread that allocates");
                 measurements++;
-                if (neighbour.Arrays != arrays) alongside++;
+                var after = neighbour.Arrays;
+                if (after != arrays) alongside++;
+                inARow = after == last ? inARow + 1 : 0;
+                last = after;
             }
 
             return measurements;
@@ -243,6 +281,17 @@ namespace NOPE.Tests.Suite.Kit
 
             /// <summary>The arrays that the other thread has allocated so far.</summary>
             public long Arrays => Volatile.Read(ref _arrays);
+
+            /// <summary>
+            /// One array of <see cref="Allocate"/>, on the calling thread, and true: the test of <see cref="ZeroAlongside"/>
+            /// with a neighbour that allocates only between two measurements, without a second thread.
+            /// </summary>
+            public bool AllocateOneArray()
+            {
+                _sink = new byte[48];
+                Volatile.Write(ref _arrays, _arrays + 1);
+                return true;
+            }
 
             public void Stop()
             {
