@@ -212,6 +212,9 @@ If you move between the two, the [migration guide](Packages/Unity-NOPE/Documenta
 > - Omit both if you only want synchronous usage.
 > - Defining both is supported, but `async` lambdas may then need an explicit return type (see [Using both defines](#using-both-defines)).
 
+> [!NOTE]
+> **Stripped players**: NOPE has no package dependencies and needs no `link.xml` or `[Preserve]`. CI ([Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)) builds Unity 6000.0.85f2 players that hold NOPE as a game installs it, and runs every head-to-head scenario in each, through NOPE's synchronous and UniTask APIs: Mono at managed stripping level Disabled, Minimal and High, and IL2CPP at Minimal and High. The same job keeps a budget on the code NOPE adds to an IL2CPP player. CSharpFunctionalExtensions 3.7.0 fails only on Unity 6 Mono with non-default stripping (Minimal or High), where its first `Result` extension call throws `TypeInitializationException`; it runs on IL2CPP at both levels. That failure was measured outside this job, on Unity 6000.0.85f2 ([`mono-stripping-6000.0.85f2.txt`](docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)). Unity 7 (7000.0.0a23, CoreCLR and IL2CPP players) was tested by hand at Minimal only, with NOPE 1.4.1 ([positioning, 4.6](docs/design/positioning.md#46-code-size-and-stripping)).
+
 ---
 
 ## Example Project

@@ -2327,7 +2327,9 @@ class SizeTests(unittest.TestCase):
         self.write(os.path.join(backup, "global-metadata.dat"), "decoy")
         lib = {"nope": ["NOPE.Runtime"], "both": ["NOPE.Runtime"], "cfe": [H.CFE_ASSEMBLY], "base": []}[config]
         for name in (managed if managed is not None else ["NOPE.Regression." + variant, "UniTask"] + lib):
-            self.write(os.path.join(backup, "Managed", name + ".dll"), "x" * 5)
+            # #83: High strips NOPE.Runtime, Minimal keeps package assemblies whole.
+            self.write(os.path.join(backup, "Managed", name + ".dll"), "x" * (3 if name == "NOPE.Runtime" and level ==
+                                                                             "high" else 5))
         for name, size in (cpp or {"NOPE.Runtime.cpp": 9, "NOPE.Runtime__1.cpp": 1, "Generics__3.cpp": 4,
                                    "mscorlib_CodeGen.c": 2, "UnityEngine.CoreModule.cpp": 3, "Foo.cpp": 1}).items():
             self.write(os.path.join(backup, "il2cppOutput", name), "c" * size)
@@ -2352,6 +2354,8 @@ class SizeTests(unittest.TestCase):
             else:
                 resolved[k] = v
         self.write(os.path.join(project, "Packages", "packages-lock.json"), {"dependencies": resolved})
+        # players.py generate()'s linker file, which never names NOPE.Runtime (#83).
+        self.write(os.path.join(project, "Assets", "link.xml"), P.link_xml([H.SIZE_CONFIGS[config]["variant"]]))
         if H.SIZE_CONFIGS[config]["cfe"]:
             package = FULL["cfe"]["package"]
             self.write(os.path.join(project, "Assets", "Regression", "Plugins", package, package + ".dll"), CFE_DLL)
@@ -2359,18 +2363,24 @@ class SizeTests(unittest.TestCase):
 
     def smoke_file(self, config, cmd, rows):
         """The verify file a size player of config writes for cmd: its runtime facts are the build's."""
-        level = cmd[cmd.index("-regressionOut") + 1].rsplit("-", 1)[1][:-5]
+        name = os.path.basename(cmd[cmd.index("-regressionOut") + 1])
+        level = name.rsplit("-", 1)[1][:-5]
         frames = cmd[cmd.index(P.FRAMES_OPTION) + 1] if P.FRAMES_OPTION in cmd else None
         runtime = dict(PLAYER_RUNTIME, player_config=H.size_build_config(level), managed_stripping=level.capitalize(),
                        assemblies={a: OPTIMIZED for a in H.size_smoke_assemblies(config)})
+        if "-mono-" in name:  # #83: a stripped Mono player
+            runtime.update(name="Mono", framework="Unity 6000.0.85f2 Mono player", scripting_backend="Mono",
+                           player_config=H.stripped_build_config(level), il2cpp_compiler_configuration=None,
+                           il2cpp_code_generation=None)
         return {"schema": 1, "mode": "verify", "runtime": runtime, "role": config,
                 "variant": H.SIZE_CONFIGS[config]["variant"], "rows": rows,
                 "frame_slice_ops": int(frames) if frames else None}
 
-    def measure(self, config, builds, project, smoke=None, launcher=None, log="", cross_check=None, cfg=None):
+    def measure(self, config, builds, project, smoke=None, launcher=None, log="", cross_check=None, cfg=None,
+                stripped=False):
         """sizes-measure with fake players. smoke(rows) or smoke(rows, data) edits what a player writes; log: what its
         log holds (None: it writes none); cross_check: the size tool's verdict (default: it agrees on every section);
-        cfg: the catalogue (default: player_cfg())."""
+        cfg: the catalogue (default: player_cfg()); stripped: stripped-measure instead (#83, config nope)."""
         cfg = cfg or player_cfg()
         want = H.size_expected_ids(cfg, config)
         fam = H.family_of(cfg)
@@ -2392,10 +2402,14 @@ class SizeTests(unittest.TestCase):
             return cross_check if cross_check is not None else "size -A -d agrees on {} sections".format(
                 len(measured["section_list"]))
 
-        out = os.path.join(self.tmp, "out-" + config)
+        out = os.path.join(self.tmp, ("stripped-" if stripped else "out-") + config)
         # The size tool's cross-check reads real binaries (test_the_size_tool_cross_checks_every_section).
         with mock.patch.object(P, "player_process", process), mock.patch.object(H, "size_cross_check", size_tool), \
                 mock.patch.object(H, "load_catalogue", return_value=cfg):
+            if stripped:
+                code = quiet(H.stripped_measure, argparse.Namespace(project=project, builds=builds, out=out,
+                                                                    launcher=launcher))
+                return code, read(os.path.join(out, "stripped-{}.json".format(config)))
             code = quiet(H.sizes_measure, argparse.Namespace(config=config, project=project, builds=builds, out=out,
                                                              launcher=launcher))
         return code, read(os.path.join(out, "sizes-{}.json".format(config)))
@@ -2508,7 +2522,8 @@ class SizeTests(unittest.TestCase):
         toolchain = {"com.unity.toolchain.linux-x86_64": "2.0.11"}
         code, r = self.measure("cfe", builds, self.project("cfe", toolchain))
         self.assertEqual((code, r["problems"]), (0, []))
-        self.assertEqual(r["unity_lock"], {"com.cysharp.unitask": "2.5.11", "com.unity.sysroot": "2.0.10",
+        self.assertEqual(r["unity_lock"], {"com.cysharp.unitask": "2.5.11", "com.unity.modules.jsonserialize": "1.0.0",
+                                           "com.unity.modules.unitywebrequest": "1.0.0", "com.unity.sysroot": "2.0.10",
                                            "com.unity.toolchain.linux-x86_64": "2.0.11"})
         self.assertEqual(r["cfe"]["dll_sha256"], sha(CFE_DLL))
         project = self.project("cfe", toolchain)
@@ -2516,19 +2531,36 @@ class SizeTests(unittest.TestCase):
         self.assertIn("Packages/packages-lock.json is missing: the builds did not resolve the project's packages, or "
                       "--project is not the project they built", self.measure("cfe", builds, project)[1]["problems"])
         r = self.measure("cfe", builds, self.project("cfe", toolchain, lock={"com.cysharp.unitask": {
-            "version": "2.5.10", "dependencies": {"com.unity.modules.jsonserialize": "1.0.0"}}}))[1]
+            "version": "2.5.10", "dependencies": {"com.unity.mathematics": "1.3.2"}}}))[1]
         self.assertEqual(r["problems"], [
             "Packages/packages-lock.json resolves com.cysharp.unitask 2.5.10, but manifest.json asks for 2.5.11",
-            "the project's packages bring in com.unity.modules.jsonserialize: a size build would count them as a "
-            "library's"])
+            "the project's packages bring in com.unity.mathematics: a size build would count them as a library's"])
         # Every package brought in is named, however far down the lock (#210 delta reviews: Neon R02, Opus R5).
         r = self.measure("cfe", builds, self.project("cfe", toolchain, lock={
-            "com.cysharp.unitask": {"version": "2.5.11", "dependencies": {"com.unity.modules.jsonserialize": "1.0.0"}},
-            "com.unity.modules.jsonserialize": {"version": "1.0.0", "depth": 1, "source": "builtin",
-                                                "dependencies": {"com.unity.modules.unitywebrequest": "1.0.0"}}}))[1]
+            "com.cysharp.unitask": {"version": "2.5.11", "dependencies": {"com.unity.collections": "2.1.4"}},
+            "com.unity.collections": {"version": "2.1.4", "depth": 1, "source": "registry",
+                                      "dependencies": {"com.unity.mathematics": "1.3.2"}}}))[1]
         self.assertEqual(r["problems"], [
-            "the project's packages bring in com.unity.modules.jsonserialize, com.unity.modules.unitywebrequest: a size "
-            "build would count them as a library's"])
+            "the project's packages bring in com.unity.collections, com.unity.mathematics: a size build would count "
+            "them as a library's"])
+        # A module the manifest lists is no package brought in (#83: every configuration holds SIZE_MODULES).
+        r = self.measure("cfe", builds, self.project("cfe", toolchain, lock={"com.cysharp.unitask": {
+            "version": "2.5.11", "dependencies": {"com.unity.modules.jsonserialize": "1.0.0"}}}))[1]
+        self.assertEqual(r["problems"], [])
+        # #83 (Neon's note on #210's delta): a lock entry that neither the manifest nor the toolchain reaches. The
+        # toolchain's own dependencies (com.unity.sysroot above) are reached; so is one a hop further down.
+        r = self.measure("cfe", builds, self.project("cfe", toolchain, lock={
+            "com.unity.ai.navigation": {"version": "2.0.9", "depth": 0, "source": "registry", "dependencies": {
+                "com.unity.modules.ai": "1.0.0"}},
+            "com.unity.modules.ai": {"version": "1.0.0", "depth": 1, "source": "builtin", "dependencies": {}},
+            "com.unity.sysroot": {"version": "2.0.10", "depth": 1, "source": "registry", "dependencies": {
+                "com.unity.sysroot.linux-x86_64": "2.0.9"}},
+            "com.unity.sysroot.linux-x86_64": {"version": "2.0.9", "depth": 2, "source": "registry",
+                                               "dependencies": {}}}))[1]
+        self.assertEqual(r["problems"], [
+            "Packages/packages-lock.json holds com.unity.ai.navigation, com.unity.modules.ai, which neither "
+            "manifest.json nor the build toolchain reaches: a size build would count them as a library's"])
+        self.assertEqual(r["unity_lock"]["com.unity.ai.navigation"], "2.0.9")
         nope = self.builds("nope")
         r = self.measure("nope", nope, self.project("nope", lock={H.NOPE_PACKAGE: None}))[1]
         self.assertEqual(len(r["problems"]), 1)
@@ -2626,13 +2658,16 @@ class SizeTests(unittest.TestCase):
     def record(self, config, sections, commit="c" * 40):
         levels = {}
         for level, n in zip(H.SIZE_LEVELS, sections):
-            levels[level] = {"build": {"unity_version": "6000.0.85f2", "target": "StandaloneLinux64"},
+            levels[level] = {"build": {"unity_version": "6000.0.85f2", "target": "StandaloneLinux64",
+                                       "il2cpp_compiler_configuration": "Release",
+                                       "il2cpp_code_generation": "OptimizeSpeed"},
                              "binary": {"sections": n, "code": n // 2, "file_bytes": n + 100, "format": "ELF64",
                                         "arch": None, "section_list": [[".text", n // 2, "code"],
                                                                        [".rela.dyn", n // 10, "data"],
                                                                        [".rodata", n - n // 2 - n // 10, "data"]]},
                              "metadata_bytes": n // 10, "cpp_bytes": {"x": 1}, "managed_bytes": {"NOPE.Runtime": 3},
-                             "smoke": {"ok": True, "rows": 10, "problems": [], "checksums": {"P.enum": 11, "A.completed": 12}}}
+                             "smoke": {"ok": True, "rows": len(H.size_expected_ids(FULL, config)), "problems": [],
+                                       "checksums": {"P.enum": 11, "A.completed": 12}}}
         packages = dict({"com.cysharp.unitask": "2.5.11", "com.unity.toolchain.linux-x86_64": "2.0.11"},
                         **({H.NOPE_PACKAGE: "file:../../Packages/Unity-NOPE"} if H.SIZE_CONFIGS[config]["nope"] else {}))
         cfe = ({"cfe": {"version": FULL["cfe"]["version"], "asset": H.PLAYER_CFE_ASSET,
@@ -2695,12 +2730,30 @@ class SizeTests(unittest.TestCase):
         # #210 review (Neon B1, Opus N6): files of another commit, Unity, target, binary or packages are not compared.
         differ(lambda r: r.update(commit="d" * 40), "commit")
         differ(lambda r: r["levels"]["high"]["build"].update(unity_version="6000.0.86f1"),
-               "unity_version of the high builds")
+               "unity_version of the builds", "base minimal")
         differ(lambda r: r["levels"]["minimal"]["build"].update(target="StandaloneOSX"),
-               "target of the minimal builds")
+               "target of the builds", "base minimal")
         differ(lambda r: r["levels"]["high"]["binary"].update(format="Mach-O 64 (arm64)"),
-               r"format of the high builds' binary")
-        differ(lambda r: r["levels"]["minimal"]["binary"].update(arch="x86_64"), r"arch of the minimal builds' binary")
+               r"format of the builds' binary", "base minimal")
+        differ(lambda r: r["levels"]["minimal"]["binary"].update(arch="x86_64"), r"arch of the builds' binary",
+               "base minimal")
+        differ(lambda r: r["levels"]["minimal"]["build"].update(il2cpp_code_generation="OptimizeSize"),
+               "il2cpp_code_generation of the builds", "base minimal")
+        differ(lambda r: r["levels"]["high"]["build"].update(il2cpp_compiler_configuration="Debug"),
+               "il2cpp_compiler_configuration of the builds", "base minimal")
+        # #222 review (Neon B2): every file's High builds of another Editor, target or binary than their Minimal ones.
+        # Round 2: and the IL2CPP settings the size depends on.
+        for part, key, value in (("build", "unity_version", "6000.9.99f1"), ("build", "target", "StandaloneOSX"),
+                                 ("binary", "format", "Mach-O 64 (arm64)"), ("binary", "arch", "arm64"),
+                                 ("build", "il2cpp_compiler_configuration", "Master"),
+                                 ("build", "il2cpp_code_generation", "OptimizeSize")):
+            with self.subTest(key=key):
+                high = copy.deepcopy(records)
+                for r in high:
+                    r["levels"]["high"][part][key] = value
+                with self.assertRaisesRegex(H.GateError, "the size files differ in {} of the builds.*: base minimal "
+                                                         ".*; base high ".format(key)):
+                    H.read_sizes(self.files(high))
         differ(lambda r: r["unity_packages"].update({"com.cysharp.unitask": "2.5.10"}), "Unity packages")
         differ(lambda r: r["unity_packages"].update({H.NOPE_PACKAGE: "file:elsewhere"}), "NOPE's package", "nope")
         differ(lambda r: r.update(build_toolchain=[]), "build toolchain")
@@ -2753,7 +2806,7 @@ class SizeTests(unittest.TestCase):
         self.assertEqual({c: r["dynamic"] for c, r in t["levels"]["minimal"]["rows"].items()},
                          {"base": 100, "nope": 200, "cfe": 300, "both": 400})
         md = H.size_markdown(t)
-        self.assertIn("| base | 1,000 B | 100 B | 500 B | 1,100 B | 100 B | 10 rows, every checksum its family's |", md)
+        self.assertIn("| base | 1,000 B | 100 B | 500 B | 1,100 B | 100 B | 13 rows, every checksum its family's |", md)
         self.assertIn("On ELF they include the dynamic linker's tables (`.rela.dyn`, `.rela.plt`, `.dynsym`, `.dynstr`, "
                       "`.hash`, `.gnu.hash`, `.gnu.version`, `.gnu.version_r`, `.gnu.version_d`, `.dynamic`: the Dynamic "
                       "column)", md)
@@ -2798,8 +2851,660 @@ class SizeTests(unittest.TestCase):
         manifest = H.size_manifest("both", os.path.join(H.SIZE_PROJECTS, "both"))
         self.assertEqual(manifest["dependencies"]["com.kwanjoong.nope"], "file:../../../../../../../Packages/Unity-NOPE")
         self.assertNotIn("com.kwanjoong.nope", H.size_manifest("cfe", self.tmp)["dependencies"])
+
+    def test_the_linker_files_are_the_generated_one_which_never_names_nope(self):
+        # #83: what keeps code in a size player is players.py's link.xml (the call sites, the harness, the player), and
+        # nothing else: no other linker file in the project or in NOPE's package, and none that names NOPE.Runtime.
+        builds = self.builds("nope")
+        project = self.project("nope")
+        self.assertEqual(H.link_xml_problems(project, "H2HNope"), [])
+        self.assertNotIn("NOPE.Runtime", P.link_xml(["H2HNope"]))
+        self.assertNotIn("UniTask", P.link_xml(["H2HNope"]))
+        link = os.path.join(project, "Assets", "link.xml")
+        self.write(link, P.link_xml(["H2HNope"]).replace("</linker>", '  <assembly fullname="NOPE.Runtime" '
+                                                                      'preserve="all" />\n</linker>'))
+        code, r = self.measure("nope", builds, project)
+        self.assertEqual((code, r["problems"]), (1, [
+            "Assets/link.xml is not the one players.py writes for H2HNope: a linker file that keeps more would hide what "
+            "stripping does to NOPE"]))
+        # Nor one that keeps UniTask whole, or any other assembly the generated file leaves to the linker.
+        self.write(link, P.link_xml(["H2HNope"]).replace("</linker>", '  <assembly fullname="UniTask" '
+                                                                      'preserve="all" />\n</linker>'))
+        self.assertEqual(H.link_xml_problems(project, "H2HNope"), [
+            "Assets/link.xml is not the one players.py writes for H2HNope: a linker file that keeps more would hide what "
+            "stripping does to NOPE"])
+        self.write(link, P.link_xml(["H2HNope"]))
+        self.write(os.path.join(project, "Assets", "Plugins", "Link.XML"), "<linker />")
+        self.write(os.path.join(project, "Packages", "com.example.embedded", "link.xml"), "<linker />")
+        self.assertEqual(H.link_xml_problems(project, "H2HNope"), [
+            "the linker files are {}, {}, {}, not Assets/link.xml alone".format(
+                os.path.join("Assets", "Plugins", "Link.XML"), os.path.join("Assets", "link.xml"),
+                os.path.join("Packages", "com.example.embedded", "link.xml"))])
+        package = os.path.join(self.tmp, "Unity-NOPE")
+        self.write(os.path.join(package, "Runtime", "link.xml"), "<linker />")
+        os.remove(os.path.join(project, "Assets", "Plugins", "Link.XML"))
+        shutil.rmtree(os.path.join(project, "Packages", "com.example.embedded"))
+        with mock.patch.object(H, "NOPE_PACKAGE_DIR", package):
+            problems = H.link_xml_problems(project, "H2HNope")
+        self.assertEqual(len(problems), 1)
+        self.assertRegex(problems[0], r"^the linker files are Assets.link\.xml, .*Unity-NOPE.Runtime.link\.xml, not ")
+        os.remove(link)
+        self.assertEqual(H.link_xml_problems(project, "H2HNope"), ["the linker files are none, not Assets/link.xml alone"])
+
+    def test_the_high_players_must_have_stripped_nope_runtime(self):
+        # #83: the evidence that the linker treated NOPE.Runtime as a game's. Minimal keeps a package assembly whole
+        # (run 48793002576: 153,088 B), High strips what the call sites do not reach (14,336 B).
+        builds = os.path.join(self.tmp, "builds")
+        for level in H.SIZE_LEVELS:
+            self.build(builds, "nope", level, managed=["NOPE.Regression.H2HNope", "UniTask", "NOPE.Runtime"])
+        os.remove(os.path.join(builds, "high", "StandaloneLinux64", "H2HNope",
+                               "regression_BackUpThisFolder_ButDontShipItWithYourGame", "Managed", "NOPE.Runtime.dll"))
+        self.write(os.path.join(builds, "high", "StandaloneLinux64", "H2HNope",
+                                "regression_BackUpThisFolder_ButDontShipItWithYourGame", "Managed", "NOPE.Runtime.dll"),
+                   "x" * 5)
+        code, r = self.measure("nope", builds, self.project("nope"))
+        self.assertEqual((code, r["problems"]), (1, [
+            "IL2CPP: NOPE.Runtime.dll is 5 B at High and 5 B at Minimal: the linker did not strip it, so something keeps "
+            "it whole"]))
+        self.assertEqual(H.stripped_build_problems("Mono", {"high": {"NOPE.Runtime": 7}, "disabled": {
+            "NOPE.Runtime": 6}}, "high", "disabled"), [
+            "Mono: NOPE.Runtime.dll is 7 B at High and 6 B at Disabled: the linker did not strip it, so something keeps "
+            "it whole"])
+        self.assertEqual(H.stripped_build_problems("Mono", {"high": {"NOPE.Runtime": 5}, "disabled": {
+            "NOPE.Runtime": 6}}, "high", "disabled"), [])
+        # #222 review: the Mono players' witnesses. NOPE.Runtime.dll smaller at High than at Disabled and at Minimal,
+        # and UniTask.dll smaller at Minimal than at Disabled (the linker ran at Minimal).
+        ok = {"disabled": {"NOPE.Runtime": 9, "UniTask": 6}, "minimal": {"NOPE.Runtime": 8, "UniTask": 5},
+              "high": {"NOPE.Runtime": 4, "UniTask": 3}}
+        self.assertEqual(H.mono_stripping_problems(ok), [])
+        self.assertEqual(H.mono_stripping_problems(dict(ok, minimal={"NOPE.Runtime": 4, "UniTask": 6})), [
+            "Mono: NOPE.Runtime.dll is 4 B at High and 4 B at Minimal: the linker did not strip it, so something keeps "
+            "it whole",
+            "Mono: UniTask.dll is 6 B at Minimal and 6 B at Disabled: the linker did not strip it, so something keeps "
+            "it whole"])
+        self.assertEqual(H.mono_stripping_problems(dict(ok, high={"NOPE.Runtime": 9, "UniTask": 3})), [
+            "Mono: NOPE.Runtime.dll is 9 B at High and 9 B at Disabled: the linker did not strip it, so something keeps "
+            "it whole",
+            "Mono: NOPE.Runtime.dll is 9 B at High and 8 B at Minimal: the linker did not strip it, so something keeps "
+            "it whole"])
+        # A player without the library is a problem of its own (stripped-measure, sizes-measure), not this one.
+        self.assertEqual(H.stripped_build_problems("Mono", {"high": {}, "disabled": {"NOPE.Runtime": 6}}, "high",
+                                                   "disabled"), [])
+        # Only NOPE's configurations: base and cfe hold no NOPE.Runtime.
+        self.assertEqual(self.measure("cfe", self.builds("cfe"), self.project("cfe"))[1]["problems"], [])
+
+    def mono_build(self, root, level, nope_bytes=None, unitask_bytes=None, **facts):
+        d = os.path.join(root, level, "StandaloneLinux64", "H2HNope")
+        build = {"config": H.stripped_build_config(level), "variant": "H2HNope", "unity_version": "6000.0.85f2",
+                 "scripting_backend": "Mono", "configuration": "Release", "managed_stripping": level.capitalize(),
+                 "editor_code_optimization": "Release", "variant_defines": "NOPE_UNITASK", "extra_defines": "NOPE_UNITASK",
+                 "target": "StandaloneLinux64", "result": "Succeeded", "executable": "regression.x86_64"}
+        build.update(facts)
+        self.write(os.path.join(d, "build.txt"), "".join("{}={}\n".format(k, v) for k, v in build.items()))
+        self.write(os.path.join(d, "regression.x86_64"), "")
+        for name in ("NOPE.Regression.H2HNope", "NOPE.Regression.Harness", "NOPE.Regression.Player", "UniTask",
+                     "mscorlib", "NOPE.Runtime"):
+            n = ({"disabled": 9, "minimal": 9, "high": 4}[level] if nope_bytes is None else nope_bytes) \
+                if name == "NOPE.Runtime" else ({"disabled": 6, "minimal": 5, "high": 3}[level] if unitask_bytes is None
+                                                else unitask_bytes) if name == "UniTask" else 5
+            if n:
+                self.write(os.path.join(d, "regression_Data", "Managed", name + ".dll"), "x" * n)
+        return d
+
+    def mono_builds(self, **kw):
+        builds = os.path.join(self.tmp, "mono")
+        for level in H.STRIPPED_LEVELS:
+            self.mono_build(builds, level, **kw.get(level, {}))
+        return builds
+
+    def test_stripped_measure_runs_nopes_project_as_mono_players_at_every_level(self):
+        # #83: Mono at Disabled, Minimal and High (where CFE 3.7.0 throws at its first Result extension call), NOPE as
+        # its package; each player runs every row once, frame-sliced, as a size build's smoke run.
+        builds = self.mono_builds()
+        project = self.project("nope", {"com.unity.toolchain.linux-x86_64": "2.0.11"})
+        code, r = self.measure("nope", builds, project, stripped=True, launcher="xvfb-run --auto-servernum")
+        self.assertEqual((code, r["problems"]), (0, []))
+        self.assertEqual((r["kind"], r["config"], r["variant"], r["backend"]), (H.STRIPPED_KIND, "nope", "H2HNope", "Mono"))
+        self.assertEqual(sorted(r["levels"]), sorted(H.STRIPPED_LEVELS))
+        self.assertEqual({lv: v["managed_bytes"] for lv, v in r["levels"].items()}, {
+            "disabled": {"NOPE.Runtime": 9, "UniTask": 6}, "minimal": {"NOPE.Runtime": 9, "UniTask": 5},
+            "high": {"NOPE.Runtime": 4, "UniTask": 3}})
+        self.assertEqual(r["build_toolchain"], ["com.unity.toolchain.linux-x86_64"])
+        self.assertIn("com.unity.modules.unitywebrequest", r["unity_lock"])
+        for level in H.STRIPPED_LEVELS:
+            smoke = r["levels"][level]["smoke"]
+            self.assertTrue(smoke["ok"], smoke)
+            self.assertEqual(smoke["file"], "smoke-nope-mono-{}.json".format(level))
+            self.assertEqual(smoke["rows"], len(H.size_expected_ids(FULL, "nope")))
+            self.assertEqual(smoke["checksums"]["A.completed"], FAMILY_SUM["A.completed"])
+            self.assertEqual(r["levels"][level]["build"]["config"], "mono-stripping-" + level)
+        self.assertEqual(len(self.commands), 3)
+        for cmd in self.commands:
+            self.assertEqual(cmd[:2], ["xvfb-run", "--auto-servernum"])
+            self.assertEqual(cmd[cmd.index(P.FRAMES_OPTION) + 1], str(H.PLAYER_FRAMES))
+            self.assertEqual(cmd[cmd.index("-regressionMode") + 1], "verify")
+
+    def test_stripped_measure_refuses_what_is_not_a_stripped_player_of_nope(self):
+        project = self.project("nope")
+        # A build of another stripping level, backend or defines, in the place of one.
+        builds = self.mono_builds(minimal={"managed_stripping": "Disabled"}, high={"scripting_backend": "IL2CPP"},
+                                  disabled={"extra_defines": "NOPE_UNITASK;NOPE_AWAITABLE"})
+        code, r = self.measure("nope", builds, project, stripped=True)
+        self.assertEqual(code, 1)
+        for p in ("minimal: build.txt's managed_stripping is 'Disabled', not 'Minimal'",
+                  "high: build.txt's scripting_backend is 'IL2CPP', not 'Mono'",
+                  "disabled: build.txt's extra_defines is 'NOPE_UNITASK;NOPE_AWAITABLE', not 'NOPE_UNITASK'"):
+            self.assertIn(p, r["problems"])
+        # Not stripped at High, and a player without its library.
+        r = self.measure("nope", self.mono_builds(high={"nope_bytes": 9}), project, stripped=True)[1]
+        self.assertEqual(r["problems"], ["Mono: NOPE.Runtime.dll is 9 B at High and 9 B at Disabled: the linker did not "
+                                         "strip it, so something keeps it whole",
+                                         "Mono: NOPE.Runtime.dll is 9 B at High and 9 B at Minimal: the linker did not "
+                                         "strip it, so something keeps it whole"])
+        shutil.rmtree(os.path.join(self.tmp, "mono"))
+        # Not stripped at Minimal: UniTask.dll as large as at Disabled (#222 review, Opus N8).
+        r = self.measure("nope", self.mono_builds(minimal={"unitask_bytes": 6}), project, stripped=True)[1]
+        self.assertEqual(r["problems"], ["Mono: UniTask.dll is 6 B at Minimal and 6 B at Disabled: the linker did not "
+                                         "strip it, so something keeps it whole"])
+        shutil.rmtree(os.path.join(self.tmp, "mono"))
+        r = self.measure("nope", self.mono_builds(minimal={"nope_bytes": 0}), project, stripped=True)[1]
+        self.assertIn("minimal: the player lacks its library: ['NOPE.Regression.H2HNope', 'NOPE.Regression.Harness', "
+                      "'NOPE.Regression.Player', 'UniTask', 'mscorlib']", r["problems"])
+        # A smoke run that is not the level's Mono player, or that crashed.
+        shutil.rmtree(os.path.join(self.tmp, "mono"))
+        builds = self.mono_builds()
+
+        def il2cpp(rows, data):
+            data["runtime"]["scripting_backend"] = "IL2CPP"
+            return rows
+        r = self.measure("nope", builds, project, stripped=True, smoke=il2cpp)[1]
+        self.assertIn("high: smoke run: the player's scripting_backend is 'IL2CPP', not 'Mono'", r["problems"])
+        r = self.measure("nope", builds, project, stripped=True, log="Received signal SIGSEGV")[1]
+        self.assertIn("disabled: smoke run: the player crashed, though it reported (#192): Received signal SIGSEGV",
+                      r["problems"])
+        r = self.measure("nope", builds, project, stripped=True, smoke=lambda rows: rows[:-1])[1]
+        self.assertIn("minimal: smoke run: ran {} rows, not the {} it builds".format(
+            len(H.size_expected_ids(FULL, "nope")) - 1, len(H.size_expected_ids(FULL, "nope"))), r["problems"])
+        # The project's checks are sizes-measure's: its manifest, its lock, its linker files.
+        os.remove(os.path.join(project, "Assets", "link.xml"))
+        r = self.measure("nope", builds, project, stripped=True)[1]
+        self.assertEqual(r["problems"], ["the linker files are none, not Assets/link.xml alone"])
+        # One build per level.
+        shutil.rmtree(os.path.join(builds, "high"))
+        with self.assertRaisesRegex(H.GateError, "0 builds of H2HNope for mono-stripping-high"):
+            self.measure("nope", builds, self.project("nope"), stripped=True)
+
+    def test_every_size_configuration_holds_the_modules_of_nopes_adapters(self):
+        # #83 (#210, "For #83"): NOPE's module-gated code is compiled only where the modules resolve, so every
+        # configuration lists them, base too; the list is the one NOPE.Runtime.asmdef's versionDefines name.
+        asmdef = R.load(os.path.join(H.NOPE_PACKAGE_DIR, "Runtime", "NOPE.Runtime.asmdef"), "NOPE.Runtime.asmdef")
+        self.assertEqual(sorted(v["name"] for v in asmdef["versionDefines"]), sorted(H.SIZE_MODULES))
+        repo = R.load(P.REPO_MANIFEST, "Packages/manifest.json")["dependencies"]
+        for config in H.SIZE_CONFIGS:
+            deps = H.size_manifest(config, os.path.join(H.SIZE_PROJECTS, config))["dependencies"]
+            self.assertEqual({m: deps.get(m) for m in H.SIZE_MODULES}, {m: repo[m] for m in H.SIZE_MODULES}, config)
+            self.assertEqual(list(deps), sorted(deps), config)
+            self.assertEqual(set(deps) - set(H.SIZE_MODULES) - {H.NOPE_PACKAGE}, {"com.cysharp.unitask"}, config)
+        lean = os.path.join(self.tmp, "manifest.json")
+        self.write(lean, {"dependencies": {k: v for k, v in repo.items() if k != "com.unity.modules.unitywebrequest"},
+                          "scopedRegistries": R.load(P.REPO_MANIFEST, "Packages/manifest.json")["scopedRegistries"]})
+        with mock.patch.object(P, "REPO_MANIFEST", lean), \
+                self.assertRaisesRegex(H.GateError, "does not list com.unity.modules.unitywebrequest, which every size"):
+            H.size_manifest("base", self.tmp)
         self.assertEqual(H.SIZE_CONFIGS["both"]["defines"], ("NOPE_UNITASK", "NOPE_AWAITABLE"))
         self.assertTrue(all(c["defines"] == ("NOPE_UNITASK",) for k, c in H.SIZE_CONFIGS.items() if k != "both"))
+
+    # ---- #83: the code-size and stripped-player gate (sizes-gate)
+
+    def stripped(self, commit="c" * 40, nope=(9, 9, 4)):
+        r = self.record("nope", (1000, 1000), commit)
+        levels = {}
+        for level, n in zip(H.STRIPPED_LEVELS, nope):
+            v = copy.deepcopy(r["levels"]["minimal"])
+            levels[level] = {"build": dict(v["build"], scripting_backend="Mono", managed_stripping=level.capitalize()),
+                             "managed_bytes": {"NOPE.Runtime": n, "UniTask": 5}, "smoke": v["smoke"]}
+        return dict(r, kind=H.STRIPPED_KIND, backend="Mono", levels=levels)
+
+    def gate_files(self, sizes=None, stripped=None):
+        sizes = sizes or [self.record("base", (1000, 500)), self.record("nope", (3000, 800)),
+                          self.record("both", (3500, 800))]
+        return self.files(sizes) + [self.write(os.path.join(self.tmp, "s", "stripped-nope.json"),
+                                               stripped or self.stripped())]
+
+    def budget(self, change=None, files=None):
+        path = os.path.join(self.tmp, "budget.json")
+        if os.path.exists(path):
+            os.remove(path)
+        quiet(H.gate_write, *H.gate_inputs(files or self.gate_files()), path)
+        b = read(path)
+        if change:
+            change(b)
+            self.write(path, b)
+        return path
+
+    def gate(self, files, budget):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = H.sizes_gate(argparse.Namespace(files=files, budget=budget, write=False, tables=None, markdown=None,
+                                                   summary=None))
+        return code, out.getvalue()
+
+    def test_sizes_gate_records_what_nope_adds_and_fails_ten_percent_over_or_two_under(self):
+        # #83, coordinator's D1 and D2: sections and code at Minimal and High, nope and both over base; a delta more
+        # than 10% above its reference fails, and so does a reference more than 2% above its delta.
+        path = self.budget()
+        b = read(path)
+        self.assertEqual((b["schema"], b["kind"], b["threshold_percent"], b["stale_percent"]),
+                         (1, H.SIZE_BUDGET_KIND, 10, 2))
+        self.assertEqual(b["deltas"], {"nope over base": {"minimal": {"sections": 2000, "code": 1000},
+                                                          "high": {"sections": 300, "code": 150}},
+                                       "both over base": {"minimal": {"sections": 2500, "code": 1250},
+                                                          "high": {"sections": 300, "code": 150}}})
+        self.assertEqual(b["measured"], {
+            "run": "https://github.com/o/r/actions/runs/9", "commit": "c" * 40, "unity_version": "6000.0.85f2",
+            "target": "StandaloneLinux64", "format": "ELF64",
+            # #222 review round 2: the IL2CPP settings the size depends on.
+            "il2cpp_compiler_configuration": "Release", "il2cpp_code_generation": "OptimizeSpeed",
+            "unity_packages": {"com.cysharp.unitask": "2.5.11", "com.unity.toolchain.linux-x86_64": "2.0.11"},
+            "defines": {"base": ["NOPE_UNITASK"], "nope": ["NOPE_UNITASK"], "both": ["NOPE_UNITASK", "NOPE_AWAITABLE"]},
+            # #222 review (Opus B2): the rows each configuration runs, from this commit's catalogue.
+            "rows": {c: sorted(H.size_expected_ids(FULL, c)) for c in H.GATE_CONFIGS}})
+        self.assertEqual([len(b["measured"]["rows"][c]) for c in H.GATE_CONFIGS], [13, 31, 31])
+        code, out = self.gate(self.gate_files(), path)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Resolution: 1 byte.", out)
+        self.assertIn("| nope over base (sections) | Minimal | 2,000 B | 2,000 B | +0.00% | 2,200 B | ok |", out)
+        self.assertIn("| Mono | High | nope | 31 | 4 B | exit 0, every checksum its family's |", out)
+        self.assertIn("| IL2CPP | Minimal | base | 13 | 3 B |", out)
+        self.assertNotIn("made of in this run", out)
+
+        def run(nope_minimal_sections):
+            nope = self.record("nope", (1000 + nope_minimal_sections, 800))
+            nope["levels"]["minimal"]["binary"]["code"] = 1500  # code stays at its reference
+            return self.gate(self.gate_files([self.record("base", (1000, 500)), nope, self.record("both", (3500, 800))]),
+                             path)
+
+        self.assertEqual(run(2200)[0], 0)  # 10% over is still within the limit: the gate fails above it
+        code, out = run(2201)
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=Code size and stripped players::nope over base at Minimal, sections: 2,201 B is "
+                      "10.05% above the reference 2,000 B (the limit is +10%, 2,200 B). If the growth is intended, "
+                      "record it in the pull request: python3 dotnet/benchmarks/HeadToHead/tools/headtohead.py "
+                      "sizes-gate --write", out)
+        self.assertIn("which the Ratchet check passes only with the label ratchet-loosening", out)
+        self.assertIn("| **over the limit** |", out)
+        self.assertIn("### What nope over base at Minimal is made of in this run", out)
+        self.assertIn("Sections: `.text` +1,100 B, `.rodata` +881 B, `.rela.dyn` +220 B.", out)
+        self.assertIn("Generated C++: no assembly differs.", out)
+        self.assertEqual(run(1961)[0], 0)  # 2,000 is 1.99% above 1,961
+        exact = self.budget(lambda b: b["deltas"]["nope over base"]["minimal"].update(sections=2040))
+        self.assertEqual(self.gate(self.gate_files(), exact)[0], 0)  # 2,040 is 2% above 2,000: not more
+        self.assertEqual(self.gate(self.gate_files(), self.budget(lambda b: b["deltas"]["nope over base"]["minimal"]
+                                                                  .update(sections=2041)))[0], 1)
+        path = self.budget()
+        code, out = run(1960)
+        self.assertEqual(code, 1)
+        self.assertIn("nope over base at Minimal, sections: 1,960 B is 2.00% under the reference 2,000 B (the "
+                      "reference may be 2% above it): record the smaller number with", out)
+        self.assertIn("(a lower reference needs no label)", out)
+        # both over base is gated as well (D2), at High too, and in code.
+        files = self.gate_files([self.record("base", (1000, 500)), self.record("nope", (3000, 800)),
+                                 self.record("both", (3500, 900))])
+        code, out = self.gate(files, path)
+        self.assertEqual(code, 1)
+        self.assertIn("both over base at High, sections: 400 B is 33.33% above", out)
+        self.assertIn("both over base at High, code: 200 B is 33.33% above", out)
+        self.assertNotIn("nope over base at High, sections:", out.split("| Added |")[0])
+
+    def test_sizes_gate_reads_its_budget_strictly(self):
+        files = self.gate_files()
+        with self.assertRaisesRegex(H.GateError, "budget.json does not exist: record the references from a clean "
+                                                 "run's files with python3 .*sizes-gate --write"):
+            H.sizes_gate(argparse.Namespace(files=files, budget=os.path.join(self.tmp, "budget.json"), write=False,
+                                            tables=None, markdown=None, summary=None))
+
+        def refused(change, message):
+            path = self.budget(change)
+            with self.assertRaisesRegex(H.GateError, message):
+                H.read_budget(path)
+
+        refused(lambda b: b.update(kind="budget"), "not a budget of sizes-gate")
+        refused(lambda b: b.update(threshold_percent=10.5), "threshold_percent is not a whole number from 0 to 100")
+        refused(lambda b: b.update(stale_percent=-1), "stale_percent is not a whole number from 0 to 100")
+        # #222 review (Neon M23): above 100 too.
+        refused(lambda b: b.update(threshold_percent=101), "threshold_percent is not a whole number from 0 to 100")
+        refused(lambda b: b.update(stale_percent=101), "stale_percent is not a whole number from 0 to 100")
+        refused(lambda b: b["measured"].pop("rows"), "`measured` does not name .*defines and rows")
+        # #222 review round 2: the IL2CPP settings, as text.
+        refused(lambda b: b["measured"].pop("il2cpp_code_generation"), "`measured` does not name .*IL2CPP settings")
+        refused(lambda b: b["measured"].update(il2cpp_compiler_configuration=None), "`measured` does not name")
+        refused(lambda b: b["measured"].update(il2cpp_compiler_configuration=1), "`measured` does not name")
+        refused(lambda b: b["measured"]["rows"].update(nope="A.completed"), "`measured` does not name")
+        refused(lambda b: b["measured"]["defines"].update(nope=[1]), "`measured` does not name")
+        refused(lambda b: b.update(stale_percent=True), "stale_percent is not a whole number")
+        refused(lambda b: b["measured"].update(commit="c" * 12), "`measured` does not name the run, its commit")
+        refused(lambda b: b["measured"].pop("defines"), "`measured` does not name")
+        refused(lambda b: b["deltas"].pop("both over base"), "`deltas` holds .*, not a reference for each of nope over "
+                                                             "base, both over base at minimal and high, in sections and code")
+        refused(lambda b: b["deltas"]["nope over base"]["high"].pop("code"), "`deltas` holds")
+        refused(lambda b: b["deltas"]["nope over base"]["high"].update(file=1), "`deltas` holds")
+        refused(lambda b: b["deltas"].update({"cfe over base": {}}), "`deltas` holds")
+        refused(lambda b: b["deltas"]["both over base"]["minimal"].update(code=0),
+                r"the reference of both over base at minimal \(code\) is not a whole number above 0: 0")
+        refused(lambda b: b["deltas"]["both over base"]["minimal"].update(code=1.0), "is not a whole number above 0")
+        path = self.budget()
+        with open(path, "a") as fh:
+            fh.write("{")
+        with self.assertRaisesRegex(H.GateError, "not valid JSON"):
+            H.read_budget(path)
+
+    def test_sizes_gate_compares_only_runs_of_the_budgets_platform(self):
+        files = self.gate_files()
+        for key, value in (("unity_version", "6000.0.86f1"), ("target", "StandaloneOSX"), ("format", "Mach-O"),
+                           # #222 review round 2: a budget of other IL2CPP settings measured other code.
+                           ("il2cpp_compiler_configuration", "Master"), ("il2cpp_code_generation", "OptimizeSize"),
+                           ("unity_packages", {"com.cysharp.unitask": "2.5.10"}),
+                           ("defines", {"base": ["NOPE_UNITASK"], "nope": ["NOPE_UNITASK"], "both": ["NOPE_UNITASK"]}),
+                           # #222 review (Opus B2): a budget of other rows measured something else.
+                           ("rows", dict(H.gate_rows(), nope=H.gate_rows()["nope"][1:]))):
+            code, out = self.gate(files, self.budget(lambda b: b["measured"].update({key: value})))
+            self.assertEqual(code, 1, key)
+            self.assertIn("::error title=Code size and stripped players::the budget was measured with {} {}, this run "
+                          "with ".format(key, json.dumps(value, sort_keys=True)), out)
+            self.assertIn("re-measure them with python3 dotnet/benchmarks/HeadToHead/tools/headtohead.py sizes-gate "
+                          "--write", out)
+
+    def test_sizes_gate_wants_five_players_that_ran_every_row_alike(self):
+        # #83, acceptance 1: Mono at Disabled, Minimal and High, IL2CPP at Minimal and High; every smoke run whole, and
+        # each family's checksum the same in every player and in base's hand-written twin.
+        path = self.budget()
+        failed = self.stripped()
+        failed["levels"]["high"]["smoke"] = {"ok": False, "rows": 3, "problems": ["the player exited with 134"]}
+        failed["problems"] = ["high: smoke run: the player exited with 134"]
+        code, out = self.gate(self.gate_files(stripped=failed), path)
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=Code size and stripped players::nope (Mono): high: smoke run: the player exited "
+                      "with 134", out)
+        self.assertIn("::error title=Code size and stripped players::nope Mono high: the smoke run failed", out)
+        self.assertIn("| Mono | High | nope | 3 | 4 B | **failed**: the player exited with 134 |", out)
+        other = self.stripped()
+        other["levels"]["minimal"]["smoke"]["checksums"]["P.enum"] = 13
+        code, out = self.gate(self.gate_files(stripped=other), path)
+        self.assertEqual(code, 1)
+        self.assertIn("P.enum: the smoke runs return 2 checksums: base minimal 11, base high 11, nope minimal 11, nope "
+                      "high 11, both minimal 11, both high 11, nope (Mono) disabled 11, nope (Mono) minimal 13", out)
+        # A smoke run that passed with fewer rows than this commit's catalogue builds (#222 review: the rows the
+        # budget records are the catalogue's).
+        fewer = self.stripped()
+        fewer["levels"]["minimal"]["smoke"] = dict(fewer["levels"]["minimal"]["smoke"], rows=30)
+        code, out = self.gate(self.gate_files(stripped=fewer), path)
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=Code size and stripped players::nope Mono minimal: the smoke run ran 30 rows, but "
+                      "this commit's catalogue builds 31", out)
+        sizes = [self.record("base", (1000, 500)), self.record("nope", (3000, 800)), self.record("both", (3500, 800))]
+        sizes[1]["problems"] = ["IL2CPP: NOPE.Runtime.dll is 3 B at High and 3 B at Minimal: the linker did not strip it"]
+        code, out = self.gate(self.gate_files(sizes), path)
+        self.assertEqual(code, 1)
+        self.assertIn("nope: IL2CPP: NOPE.Runtime.dll is 3 B at High", out)
+
+    def test_sizes_gate_reads_one_runs_files_of_base_nope_both_and_the_mono_players(self):
+        files = self.gate_files()
+        with self.assertRaisesRegex(H.GateError, "0 files of stripped-measure, not one: none"):
+            H.gate_inputs(files[:3])
+        with self.assertRaisesRegex(H.GateError, "2 files of stripped-measure, not one"):
+            H.gate_inputs(files + files[3:])
+        with self.assertRaisesRegex(H.GateError, "no size file of both"):
+            H.gate_inputs(files[:2] + files[3:])
+        cfe = self.files([self.record("cfe", (1000, 500))])
+        with self.assertRaisesRegex(H.GateError, "sizes-cfe.json: not a size file of sizes-measure of base, nope, both"):
+            H.gate_inputs(files + cfe)
+        with self.assertRaisesRegex(H.GateError, "stripped-nope.json: commit d{40}, but the size files are of c{40}"):
+            H.gate_inputs(self.gate_files(stripped=self.stripped(commit="d" * 40)))
+        other = self.stripped()
+        other["levels"]["disabled"]["build"]["unity_version"] = "6000.0.86f1"
+        with self.assertRaisesRegex(H.GateError, "the disabled player was built by Unity 6000.0.86f1, the size builds "
+                                                 "by Unity 6000.0.85f2"):
+            H.gate_inputs(self.gate_files(stripped=other))
+        # #222 review (Neon B2): the High player alone, of another Editor or target.
+        for key, value, message in (("unity_version", "6000.9.99f1", "by Unity 6000.9.99f1, the size builds by Unity "
+                                                                     "6000.0.85f2"),
+                                    ("target", "StandaloneOSX", "for StandaloneOSX, the size builds for "
+                                                                "StandaloneLinux64")):
+            other = self.stripped()
+            other["levels"]["high"]["build"][key] = value
+            with self.assertRaisesRegex(H.GateError, "the high player was built " + message):
+                H.gate_inputs(self.gate_files(stripped=other))
+        other = self.stripped()
+        other["unity_packages"] = dict(other["unity_packages"], **{"com.cysharp.unitask": "2.5.10"})
+        with self.assertRaisesRegex(H.GateError, "its project resolved .*, but nope's size project"):
+            H.gate_inputs(self.gate_files(stripped=other))
+        other = self.stripped()
+        other["levels"].pop("minimal")
+        with self.assertRaisesRegex(H.GateError, r"levels \['disabled', 'high'\], not \['disabled', 'minimal', 'high'\]"):
+            H.gate_inputs(self.gate_files(stripped=other))
+        # The order of the files does not matter.
+        files = self.gate_files()
+        self.assertEqual(H.gate_deltas(H.gate_inputs(files[::-1])[0]), H.gate_deltas(H.gate_inputs(files)[0]))
+
+    def test_sizes_gate_writes_its_markdown_into_a_new_folder_and_reads_a_build_without_generated_cpp(self):
+        # #222 review (Neon N2, N6): a build that kept no il2cppOutput (cpp_bytes None) is no TypeError, and
+        # --markdown alone creates its folder.
+        path = self.budget()
+        sizes = [self.record("base", (1000, 500)), self.record("nope", (3000, 800)), self.record("both", (3500, 800))]
+        sizes[1]["levels"]["minimal"]["cpp_bytes"] = None
+        markdown = os.path.join(self.tmp, "new", "folder", "gate.md")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = H.sizes_gate(argparse.Namespace(files=self.gate_files(sizes), budget=path, write=False, tables=None,
+                                                   markdown=markdown, summary=None))
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("## Code size and stripped players", read(markdown, as_json=False))
+        breakdown = H.gate_breakdown(H.gate_inputs(self.gate_files(sizes))[0], "nope", "base", "minimal")
+        self.assertEqual(breakdown["cpp"], [["x", -1]])
+
+    def test_sizes_gate_with_no_file_downloaded_names_what_it_lacks(self):
+        # #222 review (Neon N6): the verdict passes what it downloaded, which may be nothing.
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = H.main(["sizes-gate", "--budget", self.budget()])
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=Head-to-head::0 files of stripped-measure, not one: none", out.getvalue())
+
+    def test_sizes_gate_write_records_a_clean_run_of_ci_and_keeps_the_percentages(self):
+        path = self.budget(lambda b: b.update(threshold_percent=5, stale_percent=1))
+        sizes = [self.record("base", (1000, 500)), self.record("nope", (3100, 790)), self.record("both", (3500, 800))]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            H.gate_write(*H.gate_inputs(self.gate_files(sizes)), path)
+        b = read(path)
+        self.assertEqual((b["threshold_percent"], b["stale_percent"]), (5, 1))
+        self.assertEqual(b["deltas"]["nope over base"]["minimal"]["sections"], 2100)
+        self.assertIn("nope over base at Minimal, sections: 2,100 B (was 2,000 B, +5.00%: a raise needs the label "
+                      "ratchet-loosening)", out.getvalue())
+        self.assertIn("nope over base at High, sections: 290 B (was 300 B, -3.33%)\n", out.getvalue())
+
+        def refused(sizes=None, stripped=None, message=""):
+            with self.assertRaisesRegex(H.GateError, message):
+                quiet(H.gate_write, *H.gate_inputs(self.gate_files(sizes, stripped)), path)
+
+        dirty = [self.record("base", (1000, 500)), self.record("nope", (3000, 800)), self.record("both", (3500, 800))]
+        dirty[2]["problems"] = ["minimal: smoke run: ran 9 rows, not the 10 it builds"]
+        refused(dirty, message="a budget is recorded from a clean run only:\n- both: minimal: smoke run")
+        local = [dict(self.record(c, (1000 * (i + 1), 500)), github={}) for i, c in enumerate(H.GATE_CONFIGS)]
+        refused(local, self.stripped(), r"the size files do not name the run of CI that wrote them \(base, nope, both\)")
+        # #222 review (Neon N6): every file's run, not base's alone.
+        for i, c in enumerate(H.GATE_CONFIGS[1:], 1):
+            one_local = [self.record("base", (1000, 500)), self.record("nope", (3000, 800)),
+                         self.record("both", (3500, 800))]
+            one_local[i]["github"] = {}
+            refused(one_local, message=r"do not name the run of CI that wrote them \({}\)".format(c))
+        refused(stripped=dict(self.stripped(), github={}), message=r"do not name the run .*\(nope \(Mono\)\)")
+        other = self.stripped()
+        other["github"] = dict(other["github"], run_id="10")
+        refused(stripped=other, message="the size files come from different runs: base .*runs/9; .*nope \\(Mono\\) "
+                                        ".*runs/10")
+        changed = self.stripped()
+        changed["changes"] = True
+        refused(stripped=changed, message="built from a working tree with uncommitted changes")
+        self.assertEqual(read(path)["deltas"]["nope over base"]["minimal"]["sections"], 2100)
+
+    def test_the_gate_builds_when_a_file_its_builds_read_changed(self):
+        # #83 (.github/workflows/code-size.yml, job changes): the inputs of the gate's builds, and what is not one.
+        for path in ("Packages/Unity-NOPE/Runtime/Core/Result.cs", "Packages/manifest.json", "Packages/packages-lock.json",
+                     "docs/testing/code-size-budget.json", "dotnet/benchmarks/HeadToHead/tools/headtohead.py",
+                     "dotnet/benchmarks/HeadToHead/Scenarios/Common/X.cs", "dotnet/benchmarks/HeadToHead/catalogue.json",
+                     "dotnet/benchmarks/Regression/Player/Editor/RegressionPlayerBuild.cs",
+                     "dotnet/benchmarks/Regression/Variants/Variant.targets", "dotnet/benchmarks/Regression/tools/players.py",
+                     "dotnet/Directory.Build.props", "dotnet/global.json", "dotnet/build/NOPE.Runtime.targets",
+                     ".github/workflows/code-size.yml", "Packages/Unity-NOPE/Runtime/R\u00e9sultat.cs",
+                     # MSBuild's imports from the folders above the projects sizes-setup evaluates (#222 review)
+                     "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props",
+                     "dotnet/Directory.Build.targets", "dotnet/Directory.Packages.props",
+                     "dotnet/benchmarks/Directory.Build.targets", "dotnet/benchmarks/HeadToHead/Directory.Packages.props",
+                     "dotnet/benchmarks/HeadToHead/Directory.Build.props",
+                     "dotnet/benchmarks/Regression/Directory.Build.targets",
+                     # and its auto response file (#222 review round 2)
+                     "Directory.Build.rsp", "dotnet/Directory.Build.rsp", "dotnet/benchmarks/Directory.Build.rsp",
+                     "dotnet/benchmarks/HeadToHead/Directory.Build.rsp", "dotnet/benchmarks/Regression/Directory.Build.rsp"):
+            self.assertTrue(H.gate_input(path), path)
+        for path in ("Packages/Unity-NOPE/README.md", "README.md", "dotnet/benchmarks/HeadToHead/README.md",
+                     "dotnet/benchmarks/HeadToHead/Host/Program.cs", "dotnet/benchmarks/HeadToHead/Tests/T.cs",
+                     "dotnet/benchmarks/Regression/tools/test_players.py", "dotnet/benchmarks/Regression/baseline.json",
+                     "docs/testing/baseline.json", ".github/workflows/dotnet-ci.yml", "dotnet/src/X.cs",
+                     "dotnet/NOPE.sln", "PackagesX/y", "dotnet/global.json.bak", "dotnet/src/Directory.Build.props",
+                     "dotnet/benchmarks/HeadToHead/Host/Directory.Build.targets", "docs/Directory.Build.props",
+                     "docs/Directory.Build.rsp", "dotnet/src/Directory.Build.rsp"):
+            self.assertFalse(H.gate_input(path), path)
+        for p in H.GATE_INPUTS:
+            self.assertTrue(os.path.exists(os.path.join(H.REPO, p)), p)
+
+    def test_every_folder_above_a_project_sizes_setup_evaluates_has_its_msbuild_imports_as_inputs(self):
+        # #222 review: MSBuild imports Directory.Build.props, Directory.Build.targets and Directory.Packages.props from
+        # each folder above a project, and `dotnet msbuild` reads Directory.Build.rsp from them as its own switches
+        # (round 2), so a new one at the repository's root or in dotnet/ changes what is compiled. The names are this
+        # test's own, so dropping one from GATE_MSBUILD_IMPORTS fails it.
+        names = ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "Directory.Build.rsp")
+        self.assertEqual(sorted(H.GATE_MSBUILD_IMPORTS), sorted(names))
+        projects = [P.HARNESS_PROJECT, H.variant_project(H.load_catalogue()["variants"]["nope"])]
+        seen = set()
+        for project in projects:
+            self.assertTrue(os.path.exists(project), project)
+            folder = os.path.dirname(os.path.relpath(project, H.REPO)).replace(os.sep, "/")
+            while True:
+                for name in names:
+                    path = (folder + "/" if folder else "") + name
+                    seen.add(path)
+                    self.assertTrue(H.gate_input(path), path)
+                if not folder:
+                    break
+                folder = os.path.dirname(folder)
+        self.assertTrue(set(H.GATE_MSBUILD_INPUTS) <= seen, set(H.GATE_MSBUILD_INPUTS) - seen)
+
+    def test_the_repositorys_budget_is_read_by_the_gate_and_measured_where_the_workflow_builds(self):
+        # #83: docs/testing/code-size-budget.json was written by sizes-gate --write from a run of CI, with the Editor of
+        # .github/workflows/code-size.yml and the defines and modules of the size configurations.
+        b = H.read_budget()
+        with open(os.path.join(H.REPO, ".github", "workflows", "code-size.yml"), encoding="utf-8") as fh:
+            unity = re.findall(r"^  UNITY_VERSION: (\S+)$", fh.read(), re.MULTILINE)
+        self.assertEqual([b["measured"]["unity_version"]], unity)
+        self.assertEqual((b["measured"]["target"], b["measured"]["format"]), ("StandaloneLinux64", "ELF64"))
+        self.assertEqual(b["measured"]["defines"], {c: list(H.SIZE_CONFIGS[c]["defines"]) for c in H.GATE_CONFIGS})
+        # The rows each configuration ran: a budget measured on fewer would be passed by a narrowed build.
+        self.assertEqual(b["measured"]["rows"], H.gate_rows())
+        # The IL2CPP settings: those RegressionPlayerBuild.cs gives the size configurations (#222 review round 2).
+        with open(os.path.join(H.REPO, "dotnet", "benchmarks", "Regression", "Player", "Editor",
+                               "RegressionPlayerBuild.cs"), encoding="utf-8") as fh:
+            builds = re.findall(r'Name = "il2cpp-size-\w+".*?Compiler = Il2CppCompilerConfiguration\.(\w+), '
+                                r'CodeGeneration = Il2CppCodeGeneration\.(\w+)', fh.read())
+        self.assertEqual(sorted(set(builds)), [(b["measured"]["il2cpp_compiler_configuration"],
+                                                b["measured"]["il2cpp_code_generation"])])
+        self.assertEqual(len(builds), len(H.SIZE_LEVELS))
+        self.assertTrue(set(H.SIZE_MODULES) <= set(b["measured"]["unity_packages"]), b["measured"]["unity_packages"])
+        self.assertRegex(b["measured"]["run"], r"^https://github\.com/kwan3854/Unity-NOPE/actions/runs/\d+(/attempts/\d+)?$")
+        self.assertEqual(b["about"], H.GATE_ABOUT)
+        self.assertLessEqual(b["threshold_percent"], H.GATE_THRESHOLD_PERCENT)
+        self.assertLessEqual(b["stale_percent"], H.GATE_STALE_PERCENT)
+
+    def test_gate_changes_compares_a_pull_requests_own_changes_or_a_pushs(self):
+        repo = os.path.join(self.tmp, "repo")
+        os.makedirs(repo)
+
+        def git(*args):
+            return subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+                                  + list(args), check=True, capture_output=True, text=True).stdout.strip()
+
+        git("init", "-q")
+        self.write(os.path.join(repo, "Packages", "manifest.json"), {"dependencies": {}})
+        self.write(os.path.join(repo, "README.md"), "a")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        git("checkout", "-qb", "pr")
+        self.write(os.path.join(repo, "README.md"), "b")
+        self.write(os.path.join(repo, "Packages", "Unity-NOPE", "README.md"), "c")
+        git("commit", "-qam", "docs only")
+        git("add", ".")
+        git("commit", "-qm", "package docs")
+        head = git("rev-parse", "HEAD")
+        git("checkout", "-q", "-")
+        self.write(os.path.join(repo, "Packages", "manifest.json"), {"dependencies": {"x": "1"}})
+        git("commit", "-qam", "develop moved")
+        develop = git("rev-parse", "HEAD")
+
+        def run(base, head_=head, merge_base=False, event=""):
+            out = os.path.join(self.tmp, "out")
+            if os.path.exists(out):
+                os.remove(out)
+            text = io.StringIO()
+            with mock.patch.object(H, "REPO", repo), contextlib.redirect_stdout(text):
+                H.gate_changes(argparse.Namespace(base=base, head=head_, merge_base=merge_base, github_output=out,
+                                                  event=event))
+            return read(out, as_json=False), text.getvalue()
+
+        # A pull request: its own changes, not what develop did since it branched.
+        self.assertEqual(run(develop, merge_base=True), ("run=false\n", "no input of the gate changed: nothing to build\n"))
+        self.assertEqual(run(develop, merge_base=True, event="pull_request")[0], "run=false\n")
+        with self.assertRaisesRegex(H.GateError, "--merge-base is missing"):
+            run(develop, event="pull_request")
+        self.assertEqual(run(develop, event="push")[0], "run=true\n")
+        self.assertEqual(run(develop)[0], "run=true\n")  # a push: the trees of the two commits
+        self.assertEqual(run(develop, develop + "~1"), ("run=true\n", "1 of the gate's inputs changed: "
+                                                                     "Packages/manifest.json\n"))
+        for base in ("", "0" * 40):
+            self.assertEqual(run(base), ("run=true\n", "no commit to compare with: the gate builds\n"))
+        out, why = run("f" * 40)
+        self.assertEqual(out, "run=true\n")
+        self.assertTrue(why.startswith("git cannot compare ffffffffffff with "), why)
+        # #222 review: a file whose name git would quote and escape (non-ASCII, a quote, a backslash) is still an input.
+        for name in ("R\u00e9sultat.cs", 'Say"Hi".cs', "Back\\slash.cs"):
+            with self.subTest(name=name):
+                git("checkout", "-q", "pr")
+                git("checkout", "-qb", "pr-" + str(abs(hash(name))))
+                self.write(os.path.join(repo, "Packages", "Unity-NOPE", "Runtime", name), "class X {}")
+                git("add", ".")
+                git("commit", "-qm", "a runtime file")
+                self.assertEqual(run(develop, git("rev-parse", "HEAD"), merge_base=True, event="pull_request"),
+                                 ("run=true\n", "1 of the gate's inputs changed: Packages/Unity-NOPE/Runtime/{}\n".format(
+                                     name)))
+
+    def test_the_gate_workflow_builds_what_the_gate_reads(self):
+        # #83: the configurations, levels and Editor of .github/workflows/code-size.yml are the tool's.
+        def workflow(name):
+            with open(os.path.join(H.REPO, ".github", "workflows", name), encoding="utf-8") as fh:
+                return fh.read()
+
+        text = workflow("code-size.yml")
+        self.assertEqual(re.findall(r"^        config: \[(.*)\]$", text, re.MULTILINE), [", ".join(H.GATE_CONFIGS)])
+        for config in [H.size_build_config(lv) for lv in H.SIZE_LEVELS] + [H.stripped_build_config(lv)
+                                                                          for lv in H.STRIPPED_LEVELS]:
+            self.assertEqual(text.count("-regressionConfig {}\n".format(config)), 1, config)
+        self.assertEqual(re.findall(r"^  UNITY_VERSION: (\S+)$", text, re.MULTILINE),
+                         re.findall(r"^  UNITY_VERSION: (\S+)$", workflow("benchmark-head-to-head.yml"), re.MULTILINE))
+        self.assertIn(".github/workflows/code-size.yml", H.GATE_INPUTS)
+        for tool in ("sizes-measure", "stripped-measure"):
+            calls = [x for x in re.split(r"\n\s*\n|\n      - ", text) if "headtohead.py " + tool in x]
+            self.assertEqual(len(calls), 1, tool)
+            self.assertIn('--launcher "xvfb-run --auto-servernum"', calls[0], tool)
+        self.assertIn('headtohead.py sizes-gate "${files[@]}"', text)
 
 
     # ---- #86 phase 3: sizes-publish
