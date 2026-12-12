@@ -154,6 +154,9 @@ jobs:
     env:
       CONFIG: ${{ matrix.config }}
     steps:
+      - name: "TEMPORARY (#193 demonstration, reverted before review): the first attempt fails"
+        if: ${{ github.run_attempt == 1 }}
+        run: echo "::error::seeded failure of attempt 1, for a Re-run failed jobs demonstration" && exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
