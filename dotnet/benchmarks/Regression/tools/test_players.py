@@ -1941,8 +1941,16 @@ class PlayerSourceTests(unittest.TestCase):
         assignment = r"GarbageCollector\.GCMode = (GarbageCollector\.Mode\.\w+|mode);"
         self.assertEqual(len(re.findall(assignment, src)), 2)
         self.assertEqual(len(re.findall(assignment, gc_off)), 2)
-        set_manual = gc_off.index("GarbageCollector.GCMode = GarbageCollector.Mode.Manual;")
+        set_manual = gc_off.index("if (!TrySetGcMode(GarbageCollector.Mode.Manual))")
         self.assertLess(set_manual, gc_off.index("try"))
+        # #86 phase 3b: a player that cannot set the mode (Unity 7's CoreCLR player throws InvalidOperationException)
+        # measures nothing: GcOff yields before the first measurement, with result[5] still 0 (the mode not applied).
+        self.assertRegex(gc_off[set_manual:], r"^if \(!TrySetGcMode\(GarbageCollector\.Mode\.Manual\)\)\n +\{\n"
+                                              r"(?: +//[^\n]*\n)* +yield break;\n +\}\n\n +try\n")
+        try_set = gc_off[gc_off.index("private static bool TrySetGcMode("):]
+        self.assertRegex(try_set, r"try\n +\{\n +GarbageCollector\.GCMode = mode;\n +return true;\n +\}\n +"
+                                  r"catch \(InvalidOperationException\)\n +\{\n +return false;\n +\}")
+        self.assertEqual(src.count("TrySetGcMode("), 2)
         # The mode the process had is restored in the finally block, whatever the measurement threw.
         finally_block = re.search(r"\n( +)finally\n\1\{\n(.*?)\n\1\}\n", gc_off, re.S)
         self.assertIsNotNone(finally_block)
@@ -1963,7 +1971,7 @@ class PlayerSourceTests(unittest.TestCase):
                         (3, "heap2 - heap1"), (4, "GC.CollectionCount(0) - collections0"),
                         (5, "GarbageCollector.GCMode == GarbageCollector.Mode.Manual ? 1 : 0")):
             self.assertEqual(re.findall(r"result\[{}\] = ([^;]+);".format(k), gc_off), [expr], k)
-        order = [gc_off.index(x) for x in ("GarbageCollector.GCMode = GarbageCollector.Mode.Manual;", "result[5] = ",
+        order = [gc_off.index(x) for x in ("if (!TrySetGcMode(GarbageCollector.Mode.Manual))", "result[5] = ",
                                            "var collections0 = GC.CollectionCount(0);", "var heap0 = ",
                                            "long drained = 0;", "var heap1 = GC.GetTotalMemory(false);",
                                            "long done = 0;", "var heap2 = GC.GetTotalMemory(false);", "result[4] = ")]
