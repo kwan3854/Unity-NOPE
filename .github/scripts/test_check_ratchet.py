@@ -1115,6 +1115,31 @@ class ListPrsTests(unittest.TestCase):
                 cr.open_prs(text, HEAD_SHA)
         self.assertEqual(cr.open_prs("[]\n[]", HEAD_SHA), [])  # no open PR at all: an answer, count=0
 
+    def test_an_entry_that_is_not_a_pull_request_fails_closed(self):
+        # #237: a JSON true or false passed as a number (bool is an int in Python), and labels that are not label
+        # objects with a name failed with a traceback or not at all. Now each is CannotRead (exit 2, a clear message).
+        good = pull(42)
+        for bad in (dict(good, number=True), dict(good, number=False), dict(good, labels="ratchet-loosening"),
+                    dict(good, labels=["ratchet-loosening"]), dict(good, labels=[{"name": None}]), dict(good, labels=None)):
+            with self.subTest(entry=bad), self.assertRaises(cr.CannotRead):
+                cr.open_prs(json.dumps([bad]), HEAD_SHA)
+        with tempfile.TemporaryDirectory() as tmp:
+            pulls, output = Path(tmp, "pulls.json"), Path(tmp, "out")
+            pulls.write_text(json.dumps([dict(good, number=True)]), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = cr.main(["--list-prs", HEAD_SHA, "--pulls", str(pulls), "--github-output", str(output)])
+            self.assertEqual(code, 2, out.getvalue())
+            self.assertIn("::error title=Ratchet::cannot list the open pull requests: the pull request list has an "
+                          "entry without a number", out.getvalue())
+            self.assertFalse(output.exists())
+        self.assertEqual(cr.open_prs(json.dumps([dict(good, labels=[])]), HEAD_SHA), [{"number": 42, "labels": []}])
+        for prs in ('[{"number": true, "labels": []}]', '[{"number": 42, "labels": [1]}]',
+                    '[{"number": 42, "labels": [{"name": "ratchet-loosening"}]}]'):
+            with self.subTest(prs=prs), self.assertRaises(cr.CannotRead):
+                cr.read_prs(prs)
+        self.assertEqual(cr.read_prs('[{"number": 42, "labels": ["ratchet-loosening"]}]'),
+                         [{"number": 42, "labels": ["ratchet-loosening"]}])
+
     def test_a_closed_pr_that_the_list_still_shows_open_is_left_out(self):
         # #237: the run of a `closed` event also fetches the closed PR on its own, after the list. If the list lags and
         # still shows it open, the later copy wins, so only the PRs still open on the commit are judged.

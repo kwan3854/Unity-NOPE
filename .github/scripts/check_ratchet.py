@@ -850,26 +850,39 @@ def json_values(text_):
         values.append(value)
 
 
+def is_pr_number(value):
+    """A whole number that is not a JSON true or false (bool is an int in Python, #237)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def open_prs(pulls_text, head_sha):
-    """[{number, labels}] of the open PRs into develop whose head is head_sha, a later copy of a PR winning."""
+    """[{number, labels}] of the open PRs into develop whose head is head_sha, a later copy of a PR winning.
+
+    Fails closed on an entry that is not a pull request as the API lists it (#237): no whole number, or labels that are
+    not a list of label objects with a name."""
     latest = {}
     for value in json_values(pulls_text):
         for pr in value if isinstance(value, list) else [value]:
-            if not isinstance(pr, dict) or not isinstance(pr.get("number"), int):
+            if not isinstance(pr, dict) or not is_pr_number(pr.get("number")):
                 raise CannotRead("the pull request list has an entry without a number: {!r}".format(pr)[:300])
+            labels = pr.get("labels", [])
+            if not isinstance(labels, list) or not all(
+                    isinstance(lab, dict) and isinstance(lab.get("name"), str) for lab in labels):
+                raise CannotRead("the labels of #{} cannot be read: {!r}".format(pr["number"], labels)[:300])
             latest[pr["number"]] = pr
     out = []
     for number, pr in sorted(latest.items()):
         if (pr.get("state") == "open" and (pr.get("head") or {}).get("sha") == head_sha
                 and (pr.get("base") or {}).get("ref") == BASE_BRANCH):
-            out.append({"number": number, "labels": sorted(lab.get("name", "") for lab in pr.get("labels") or [])})
+            out.append({"number": number, "labels": sorted(lab["name"] for lab in pr.get("labels", []))})
     return out
 
 
 def read_prs(text_):
     prs = parse_json(text_ or "", "--prs")
     if not isinstance(prs, list) or not prs or not all(
-            isinstance(pr, dict) and isinstance(pr.get("number"), int) and isinstance(pr.get("labels"), list) for pr in prs):
+            isinstance(pr, dict) and is_pr_number(pr.get("number")) and isinstance(pr.get("labels"), list)
+            and all(isinstance(lab, str) for lab in pr["labels"]) for pr in prs):
         raise CannotRead("--prs is not a non-empty list that --list-prs writes: {!r}".format(text_)[:300])
     return prs
 
