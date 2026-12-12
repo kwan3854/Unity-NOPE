@@ -2,7 +2,7 @@
 
 This folder builds and tests the Unity package sources (`Packages/Unity-NOPE/Runtime`) with the plain .NET SDK. Unity only imports `Assets/` and `Packages/`, so nothing here ends up in the package or the Unity project.
 
-CI (`.github/workflows/dotnet-ci.yml`) runs these commands on every PR into `develop` / `main`. Run them locally before you push (you need .NET SDK 9.x; the net8.0 tests also need the .NET 8 runtime):
+CI (`.github/workflows/dotnet-ci.yml`) runs these commands on every PR into `develop` / `main`. Run them locally before you push (you need .NET SDK 9.x, Python 3 on `PATH` for `.github/scripts/cs_source.py` used by `NOPE.Tools.Tests` and `BehaviorMutants`, and the .NET 8 runtime for the `net8.0` tests):
 
 ```sh
 cd dotnet
