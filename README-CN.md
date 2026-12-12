@@ -114,7 +114,7 @@
 
 CFE 在每个成功的步骤中都用 `EqualityComparer<E>.Default` 把错误与 `default(E)` 比较，而这个比较器会对未实现 `IEquatable<E>` 的 struct 装箱；NOPE 在这里不分配。
 
-使用捕获的 lambda 时，两个库都会分配闭包，差距随之缩小。在第一个场景中，在 .NET 8.0.34 和 .NET 9.0.23 上，NOPE 每次购买分配 152.094 B，CFE 也一样；在两个 Unity 6000.0.85f2 播放器（Linux x64）上，NOPE 为 325 B，CFE 为 360 B。NOPE 在 Mono 播放器上耗时为 CFE 的 0.77×（549 对 717 ns，AMD EPYC 7763），在 .NET 8.0.34 上为 0.92×（29.8 对 32.5 ns，隔离运行，AMD EPYC 9V74）；在 IL2CPP 播放器上，各行的离散度太大，没有比值。[状态传递重载](#6-需要上下文的管道)可以去掉闭包。
+使用捕获的 lambda 时，两个库都会分配闭包，差距随之缩小。在第一个场景中，在 .NET 8.0.34 和 .NET 9.0.23 上，NOPE 每次购买分配 152.094 B，CFE 也一样（[.NET 9.0.23 的行](docs/benchmarks/head-to-head.md#penummixed-purchase-enum-error-mixed-outcomes-1)）；在两个 Unity 6000.0.85f2 播放器（Linux x64）上，NOPE 为 325 B，CFE 为 360 B。NOPE 在 Mono 播放器上耗时为 CFE 的 0.77×（549 对 717 ns，AMD EPYC 7763），在 .NET 8.0.34 上为 0.92×（29.8 对 32.5 ns，隔离运行，AMD EPYC 9V74）。在 IL2CPP 播放器上，NOPE 的行同时被标记为“wide”和“orders”，所以页面没有给出比值：各进程的中位数以 217 ns 为中心离散 ±41%，进程按目录顺序运行各场景时为 284 ns，按相反顺序运行时为 165 ns（[IL2CPP 的行](docs/benchmarks/head-to-head.md#penummixed-purchase-enum-error-mixed-outcomes-2)）。[状态传递重载](#6-需要上下文的管道)可以去掉闭包。
 
 ### 异步管道
 
@@ -129,9 +129,9 @@ CFE 在每个成功的步骤中都用 `EqualityComparer<E>.Default` 把错误与
 
 这一优势很大一部分来自 UniTask 更低的下限。在各自的手写方法之上，NOPE 增加 156 ns 和 1,041 ns，CFE 增加 1,037 ns 和 3,576 ns（[拆分](docs/benchmarks/head-to-head.md#async-the-task-types-floors-2)）。使用捕获的 lambda 时，比值为 0.37× 和 0.32×，NOPE 每次购买分配 341 B，CFE 分配 978 B 和 2,906 B。
 
-在 Unity 6000.0.85f2 IL2CPP 播放器（Linux x64，AMD EPYC 9V45）上，每一步都立即完成且使用 `static` lambda 时：UniTask 上的 NOPE 为 205 ns、0 B（手写的 `async UniTask`：142 ns），`Task` 上的 CFE 为 4,334 ns、718 B（手写的 `async Task`：1,572 ns、331 B）。由于两个进程的结果不一致，页面没有发布这一对的比值；每一步都挂起的场景在 IL2CPP 上被暂缓，直到有运行能解释它为止（[IL2CPP 的行](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once-2)）。
+在 Unity 6000.0.85f2 IL2CPP 播放器（Linux x64，AMD EPYC 9V45）上，每一步都立即完成且使用 `static` lambda 时：UniTask 上的 NOPE 为 205 ns、0 B（手写的 `async UniTask`：142 ns），`Task` 上的 CFE 为 4,334 ns、718 B（手写的 `async Task`：1,572 ns、331 B）。页面没有发布这一对的比值：它没有被复现，因为在第二次运行中，两个进程里手写的方法（twin）结果不一致，比值被暂缓。每一步都挂起的场景在 IL2CPP 上也被暂缓，直到有运行能解释它为止（[IL2CPP 的行](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once-2)）。
 
-在 CoreCLR 上，每一步都挂起时，UniTask 上的 NOPE 在 .NET 8.0.34（隔离运行，AMD EPYC 9V74）上，使用 `static` lambda 时耗时为 `Task` 上 CFE 的 0.90×（581 对 645 ns），使用捕获的 lambda 时为 0.91×；在 .NET 9.0.23（共享进程，Intel Xeon 6975P-C）上为 0.82× 和 0.81×。在这四种情况下，优势的大部分都来自 UniTask 更低的下限。使用 `static` lambda 时，NOPE 分配 0 B，`Task` 上的 CFE 分配 944.094 B（[.NET 8.0.34 的行](docs/benchmarks/head-to-head.md#asuspended-async-purchase-every-step-suspends)）。每一步都立即完成时，页面没有发布 CoreCLR 的比值，而在 .NET 8.0.34 的原始数字中 CFE 领先：参见 [CSharpFunctionalExtensions 更合适的情况](#csharpfunctionalextensions-更合适的情况)。
+在 CoreCLR 上，每一步都挂起时，UniTask 上的 NOPE 在 .NET 8.0.34（隔离运行，AMD EPYC 9V74）上，使用 `static` lambda 时耗时为 `Task` 上 CFE 的 0.90×（581 对 645 ns，手写的 `async UniTask` 为 233 ns，`async Task` 为 293 ns），使用捕获的 lambda 时为 0.91×；在 .NET 9.0.23（共享进程，Intel Xeon 6975P-C）上为 0.82× 和 0.81×。在这四种情况下，优势的大部分都来自 UniTask 更低的下限。使用 `static` lambda 时，NOPE 分配 0 B，`Task` 上的 CFE 分配 944.094 B（[.NET 8.0.34 的行](docs/benchmarks/head-to-head.md#asuspended-async-purchase-every-step-suspends)，[.NET 9.0.23 的行](docs/benchmarks/head-to-head.md#asuspended-async-purchase-every-step-suspends-1)）。每一步都立即完成时，页面没有发布相对于 `Task` 上 CFE 的 CoreCLR 比值，而在 .NET 8.0.34 的原始数字中 `Task` 上的 CFE 领先。相对于 `ValueTask` 上的 CFE，UniTask 上的 NOPE 使用捕获的 lambda 和 `static` lambda 时，耗时在 .NET 8.0.34（AMD EPYC 9V74）上为它的 0.83× 和 0.82×，在 .NET 9.0.23（Intel Xeon 6975P-C）上为 0.69× 和 0.63×，四个比值都来自隔离运行并已复现（[.NET 8.0.34 的行](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once)，[.NET 9.0.23 的行](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once-1)）。另见 [CSharpFunctionalExtensions 更合适的情况](#csharpfunctionalextensions-更合适的情况)。
 
 `Awaitable` 后端的 CPU 开销比 UniTask 后端大；它的数字也在同一节。
 
@@ -144,7 +144,7 @@ CFE 在每个成功的步骤中都用 `EqualityComparer<E>.Default` 把错误与
 | [Minimal](docs/benchmarks/head-to-head.md#managed-stripping-level-minimal)，Unity 对 IL2CPP 的默认值 | +3,268,008 B（代码 +1,529,728 B） | +8,167,380 B（代码 +2,732,416 B） |
 | [High](docs/benchmarks/head-to-head.md#managed-stripping-level-high) | +542,088 B（代码 +279,776 B） | +409,496 B（代码 +192,496 B） |
 
-NOPE 在 Minimal 下更小，在 High 下更大。在这两个级别下，每个库的播放器都以正确的校验和运行了所有场景。同时编译 NOPE 的两个后端（`NOPE_UNITASK` 和 `NOPE_AWAITABLE`）在 Minimal 下再增加 1,497,188 B，在 High 下为 0 B。Unity 7 的代码体积尚待发布（#221）。
+NOPE 在 Minimal 下更小，在 High 下更大。在这两个级别下，每个库的播放器都以正确的校验和运行了所有场景。同时编译 NOPE 的两个后端（`NOPE_UNITASK` 和 `NOPE_AWAITABLE`）在 Minimal 下再增加 1,497,188 B，在 High 下为 0 B。Unity 7 的代码体积尚待发布（#221）。Unity 7 移除了 Mono，其播放器为 CoreCLR 或 IL2CPP（[positioning, 4.6](docs/design/positioning.md#46-code-size-and-stripping)）。
 
 ### 性能注意事项
 
@@ -153,23 +153,23 @@ NOPE 在 Minimal 下更小，在 High 下更大。在这两个级别下，每个
 - **IL2CPP 代码生成。** 使用 *Faster (smaller) builds*（`Il2CppCodeGeneration.OptimizeSize`）时，同一条五步管道耗时 185.2 ns，而 *Faster runtime* 下为 15.3 ns，是 12 倍；在审计的各个场景中为 4 倍到 22 倍（IL2CPP，Release，Minimal；[P-9](docs/design/01-runtime-performance.md#p-9-il2cpp-faster-smaller-builds-costs-an-order-of-magnitude)）。库本身的任何改动都无法弥补。NOPE 是按 *Faster runtime* 设计的，上面所有 IL2CPP 数字都是这一设置。
 - **从命令行构建的 Unity 7 播放器。** 由批处理模式的编辑器在没有 `-releaseCodeOptimization` 的情况下构建的 Unity 7000.0.0a23 CoreCLR 播放器，包含以 Debug 模式编译的 C#。审计的场景慢了 3 倍到 19 倍，其异步管道每次调用耗时 351.4 ns、分配 592 B，而不是 30.9 ns、0 B（[P-13](docs/design/01-runtime-performance.md#p-13-unity-7-alpha-compiles-a-players-c-in-debug-mode-by-default)）。在测量之前，请从 Release 模式的编辑器构建 Unity 7 播放器。这是一个 alpha 版本上的结果，Unity 7 发布前可能会改变。
 - **托管代码剥离与代码体积。** 在 *Minimal* 下，即使什么都不调用，只要引用 NOPE 就会增加 53 KB 原生代码，再编译进它的 121 个 UniTask 重载又会增加 575 KB（若改为 121 个 `Awaitable` 重载则为 446 KB）。在 *High* 下，未使用的包只占 64 字节（IL2CPP，*Faster runtime*；[A-10](docs/design/02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)）。
-- **struct 负载和错误上的 `IEquatable<T>`。** 结果的 `==` 和 `Equals` 会对未实现 `IEquatable<T>` 的 struct `T` 或 `E` 装箱。对带 48 字节 struct 负载的 `Result` 比较一百万次：在 Mono 播放器上每次 193.4 ns、垃圾回收 1,551 次，在 IL2CPP 播放器上 99.8 ns、623 次，在 Unity 7000.0.0a23 CoreCLR 播放器上 196.2 ns、78 次；而带 enum 错误的 `Result<int, ErrorCode>` 为 0.4～13.7 ns，没有回收（[P-7](docs/design/01-runtime-performance.md#p-7-equality-and-hashing)）。请在这类 struct 上实现 `IEquatable<T>`。NOPE 自己的 `Unit` 从 1.7.0 起已实现它（#102）。
+- **struct 负载和错误上的 `IEquatable<T>`。** 结果的 `==` 和 `Equals` 会对未实现 `IEquatable<T>` 的 struct `T` 或 `E` 装箱。对带 48 字节 struct 负载的 `Result` 比较一百万次：在 Mono 播放器上每次 193.4 ns、垃圾回收 1,551 次，在 IL2CPP 播放器上 99.8 ns、623 次，在 Unity 7000.0.0a23（alpha 版）CoreCLR 播放器上 196.2 ns、78 次；而带 enum 错误的 `Result<int, ErrorCode>` 为 0.4～13.7 ns，没有回收（[P-7](docs/design/01-runtime-performance.md#p-7-equality-and-hashing)）。请在这类 struct 上实现 `IEquatable<T>`。NOPE 自己的 `Unit` 从 1.7.0 起已实现它（#102）。
 - **`Awaitable` 没有无分配的快速路径。** `Awaitable<T>` 没有创建已完成值的公开工厂，所以 NOPE 的 `Awaitable` 重载仍是普通的 `async` 方法，无法像 UniTask 后端那样在每一步都已完成时跳过这部分工作（[A-4](docs/design/02-async-architecture.md#a-4-awaitable-cannot-have-an-allocation-free-fast-path)）。如果在意每次调用的开销，请使用 UniTask 后端，或在边界处使用 `awaitable.AsUniTask()`。
 
 ## CSharpFunctionalExtensions 更合适的情况
 
-在以下情况下，CSharpFunctionalExtensions（CFE）3.7.0 是更好的选择，或者与 NOPE 相当。基准测试页面列出了所有测得的 [CFE 相当或更好的情况](docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better)。
+在以下情况下，CSharpFunctionalExtensions（CFE）3.7.0 是更好的选择，或者与 NOPE 相当。与[性能](#性能)一节相同，本节的 head-to-head 数字来自[基准测试页面](docs/benchmarks/head-to-head.md)的 CI 运行，即 GitHub 托管的运行器（Linux x64）。该页面列出了所有测得的 [CFE 相当或更好的情况](docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better)。
 
 - **你需要的不只是结果和可选值。** CFE 的 API 更广。在 CFE 的 62 个方法系列中，NOPE 有 29 个同名、9 个改名，另有 24 个是有意不提供的。CFE 还有领域建模基类（`Entity`、`ValueObject` 等）、`System.Text.Json` 转换器（在其 net8.0 资产中）、全局的 `Result.Configuration`，以及四种结果类型；NOPE 只有 `Result<T, E>`。[迁移指南](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md)列出了每个系列，以及查找替换发现不了的 [15 处行为差异](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md#behaviour-differences)。
 - **你的异步代码基于 `Task` 或 `ValueTask`。** CFE 的异步 API 运行在每个 .NET 运行时都有的 `Task` 和 `ValueTask` 上，不需要其他包。NOPE 的异步 API 需要 UniTask，或 Unity 6 的 `Awaitable`（[异步代码](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md#asynchronous-code)）。在 CoreCLR 上两者很接近：
-    - 每一步都立即完成时，页面暂缓了比值，而在 .NET 8.0.34（AMD EPYC 9V74）的原始数字中，`Task` 上的 CFE 领先：在共享进程中，UniTask 上的 NOPE 使用捕获的 lambda 时耗时为它的 1.37×，使用 `static` lambda 时为 1.44×。在 .NET 8.0.34 和 .NET 9.0.23 上该场景的全部八行中，NOPE 的运算符在 UniTask 下限之上增加的时间，比 CFE 的运算符在 `Task` 下限之上增加的多 9.61～51.8 ns（[拆分](docs/benchmarks/head-to-head.md#async-the-task-types-floors)）。
-    - 在该场景中，`ValueTask` 上的 CFE 使用 `static` lambda 时与 NOPE 一样分配 0 B，使用捕获的 lambda 时与 NOPE 一样每次购买分配 160 B（.NET 8.0.34 和 .NET 9.0.23）。
+    - 每一步都立即完成时，页面暂缓了相对于 `Task` 上 CFE 的比值，而在 .NET 8.0.34（AMD EPYC 9V74）的原始数字中，`Task` 上的 CFE 领先：在共享进程中，UniTask 上的 NOPE 使用捕获的 lambda 时耗时为它的 1.37×，使用 `static` lambda 时为 1.44×（[.NET 8.0.34 的行](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once)）。在 .NET 8.0.34 和 .NET 9.0.23（Intel Xeon 6975P-C；[.NET 9.0.23 的行](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once-1)）上该场景的全部八行中，NOPE 的运算符在 UniTask 下限之上增加的时间，比 CFE 的运算符在 `Task` 下限之上增加的多 9.61～51.8 ns（[拆分](docs/benchmarks/head-to-head.md#async-the-task-types-floors)）。
+    - 在该场景中，`ValueTask` 上的 CFE 使用 `static` lambda 时与 NOPE 一样分配 0 B，使用捕获的 lambda 时与 NOPE 一样每次购买分配 160 B（.NET 8.0.34 和 .NET 9.0.23）。它的耗时并不更短：UniTask 上的 NOPE 使用捕获的 lambda 和 `static` lambda 时，耗时在 .NET 8.0.34（AMD EPYC 9V74）上为它的 0.83× 和 0.82×，在 .NET 9.0.23（Intel Xeon 6975P-C）上为 0.69× 和 0.63×，四个比值都来自隔离运行并已复现（[.NET 8.0.34 的行](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once)，[.NET 9.0.23 的行](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once-1)）。
     - 在 CoreCLR 上 NOPE 更快的情况（[异步管道](#异步管道)中每一步都挂起时），优势的大部分也来自 UniTask 更低的下限。
-- **你使用 `Awaitable`。** 每一步都立即完成时，NOPE 的 `Awaitable` 后端的 CPU 开销比 `Task` 上的 CFE 大。在 Unity 6000.0.85f2 Mono 播放器（Linux x64，AMD EPYC 7763）上，使用 `static` lambda 时耗时为 CFE 的 1.99×（3,461 对 1,739 ns），使用捕获的 lambda 时为 1.80×；在那里，手写的 `async Awaitable` 方法耗时 1,581 ns，手写的 `async Task` 方法耗时 703 ns（[Mono 的行](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once-3)）。每一步都挂起时，为 CFE 的 0.75× 和 0.78×（使用 `static` lambda 时为 5,248 对 6,958 ns）。在 Unity 6000.0.85f2 IL2CPP 播放器（Linux x64，AMD EPYC 9V45）上，它耗时 12,894 ns，而 `Task` 上的 CFE 为 4,334 ns，手写方法分别为 6,172 ns（`Awaitable`）和 1,572 ns（`Task`）；由于两个进程不一致，页面暂缓了这个比值。使用 `static` lambda 时，它在两个播放器上都分配 0 B。如果需要速度，请使用 NOPE 的 UniTask 后端。
+- **你使用 `Awaitable`。** 每一步都立即完成时，NOPE 的 `Awaitable` 后端的 CPU 开销比 `Task` 上的 CFE 大。在 Unity 6000.0.85f2 Mono 播放器（Linux x64，AMD EPYC 7763）上，使用 `static` lambda 时耗时为 CFE 的 1.99×（3,461 对 1,739 ns），使用捕获的 lambda 时为 1.80×；在那里，手写的 `async Awaitable` 方法耗时 1,581 ns，手写的 `async Task` 方法耗时 703 ns（[Mono 的行](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once-3)）。每一步都挂起时，为 CFE 的 0.75× 和 0.78×（使用 `static` lambda 时为 5,248 对 6,958 ns，手写的 `async Awaitable` 方法为 2,705 ns，`async Task` 方法为 3,383 ns；[Mono 的行](docs/benchmarks/head-to-head.md#asuspended-async-purchase-every-step-suspends-3)）。在 Unity 6000.0.85f2 IL2CPP 播放器（Linux x64，AMD EPYC 9V45）上，每一步都立即完成时，它耗时 12,894 ns，而 `Task` 上的 CFE 为 4,334 ns，手写方法分别为 6,172 ns（`Awaitable`）和 1,572 ns（`Task`）。这个比值没有被复现：在第二次运行中，两个进程里手写的方法（twin）结果不一致，比值被暂缓（[IL2CPP 的行](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once-2)）。使用 `static` lambda 时，它在两个播放器上都分配 0 B。如果需要速度，请使用 NOPE 的 UniTask 后端。
 - **你依赖于回到主线程。** 在 `Result.Configuration.DefaultConfigureAwait = true` 时，`TaskCompletionSource` 在线程池线程上完成后，`Task` 上的 CFE 在 20 次中有 20 次在主线程上恢复。NOPE 不会自行切换线程，也没有这样的设置：`UniTaskCompletionSource` 在线程池线程上完成后，UniTask 上的 NOPE 与手写的 UniTask 代码一样，20 次中有 20 次在主线程之外继续。测量是在 .NET 8.0.34 上使用模拟主线程，以及在两个 Unity 6000.0.85f2 播放器（Linux x64）的主线程上进行的（[线程亲和性](docs/benchmarks/head-to-head.md#thread-affinity)）。使用 NOPE 时，请在下一步需要的地方自行回到主线程，例如 `await UniTask.SwitchToMainThread()`。
-- **你的 lambda 会捕获变量。** 这时两个库分配相同的闭包：每次购买都成功时，在 .NET 8.0.34 和 .NET 9.0.23 上每次购买各分配 152.094 B，在两个 Unity 6000.0.85f2 播放器（Linux x64）上各分配 325 B。在该场景中，NOPE 在 Mono 播放器（AMD EPYC 7763）上的优势缩小到 CFE 耗时的 0.83×，CoreCLR 上的若干行没有超出离散度的差异。在同步代码中，`static` lambda 或[状态传递重载](#6-需要上下文的管道)可以去掉闭包。1.7.0 的状态传递重载只支持同步，所以需要上下文的异步步骤仍会捕获它。
+- **你的 lambda 会捕获变量。** 这时两个库分配相同的闭包：每次购买都成功时，在 .NET 8.0.34 和 .NET 9.0.23 上每次购买各分配 152.094 B，在两个 Unity 6000.0.85f2 播放器（Linux x64）上各分配 325 B。在该场景中，NOPE 在 Mono 播放器（AMD EPYC 7763；[Mono 的行](docs/benchmarks/head-to-head.md#penumok-purchase-enum-error-every-purchase-succeeds-3)）上的优势缩小到 CFE 耗时的 0.83×，CoreCLR 上的若干行没有超出离散度的差异。在同步代码中，`static` lambda 或[状态传递重载](#6-需要上下文的管道)可以去掉闭包。1.7.0 的状态传递重载只支持同步，所以需要上下文的异步步骤仍会捕获它。
 - **你用 *High* 剥离。** 在 Managed Stripping Level High 下，CFE 给 Unity 6000.0.85f2 IL2CPP 播放器（Linux x64）增加 409,496 B 的节，NOPE 增加 542,088 B。在 Minimal 下，NOPE 增加的要少得多：3,268,008 B 对 8,167,380 B（[代码体积](#代码体积)）。
-- **你只想要一个 `using`。** NOPE 的 API 分布在三个命名空间中：`NOPE.Runtime.Core.Result`、`NOPE.Runtime.Core.Maybe` 和（用于 `Unit` 的）`NOPE.Runtime.Core`，每个文件需要分别导入它用到的命名空间。CFE 把几乎全部 API 放在 `CSharpFunctionalExtensions` 中（[命名空间](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md#namespaces-and-types)）。
+- **你只想要一个 `using`。** NOPE 的核心 API 分布在三个命名空间中：`NOPE.Runtime.Core.Result`、`NOPE.Runtime.Core.Maybe` 和（用于 `Unit` 的）`NOPE.Runtime.Core`；Unity 适配器和存活检查辅助方法 `WhereAlive`、`TryGetAlive` 位于可选命名空间 `NOPE.Runtime.UnityKit`。每个文件需要分别导入它用到的命名空间。CFE 把几乎全部 API 放在 `CSharpFunctionalExtensions` 中（[命名空间](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md#namespaces-and-types)）。
 
 如果要在两者之间迁移，[迁移指南](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md)对应了每个系列，包中的 *CSharpFunctionalExtensions interop* 示例可以在边界处转换结果。
 
@@ -653,7 +653,7 @@ if (FindPlayer() is (true, var player)) Follow(player);
 
 ### 6) 需要上下文的管道
 
-读取局部变量或参数的 lambda 会捕获它们。这样一来，C# 在构建管道的方法**每次被调用时**都会分配一个闭包对象和新的委托。在下面这样的购买管道中，这在 Unity 6000.0.85f2 的 IL2CPP 和 Mono 播放器以及 Unity 7000.0.0a23 的 IL2CPP 播放器上为每次调用 485～487 B，在 Unity 7000.0.0a23 的 CoreCLR 播放器上为 32 B（macOS arm64；见下表）。CSharpFunctionalExtensions 也以同样的方式捕获（[捕获的 lambda](#同步管道)）。
+读取局部变量或参数的 lambda 会捕获它们。这样一来，C# 在构建管道的方法**每次被调用时**都会分配一个闭包对象和新的委托。在下面这样的购买管道中，这在 Unity 6000.0.85f2 的 IL2CPP 和 Mono 播放器以及 Unity 7000.0.0a23（alpha 版）的 IL2CPP 播放器上为每次调用 485～487 B，在 Unity 7000.0.0a23（alpha 版）的 CoreCLR 播放器上为 32 B（macOS arm64；见下表）。CSharpFunctionalExtensions 也以同样的方式捕获（[捕获的 lambda](#同步管道)）。
 
 状态传递（state-passing）重载把这个上下文作为参数接收。在回调之前以 `state` 传入，每个回调都会把它作为最后一个参数收到。给 lambda 加上 `static`，意外捕获时编译器就会拒绝（C# 9，Unity 2022.3 及以上）。
 
@@ -695,7 +695,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 | Unity 7000.0.0a23 CoreCLR（alpha 版，Minimal） | 11.7 ns, 32 B | 9.7 ns, 0 B | 9.8 ns, 0 B | 11.0 ns |
 | Unity 7000.0.0a23 IL2CPP（alpha 版，Release，Minimal） | 73.0 ns, 486–487 B | 16.9 ns, 0 B | 18.7 ns, 0 B | 18.8 ns |
 
-在 IL2CPP 上，闭包的开销取决于播放器还在运行什么：在只运行这条管道的九轮中，捕获的那一行在 Unity 6000.0.85f2 IL2CPP 播放器上为 217.8 ns，在 Unity 7000.0.0a23 IL2CPP 播放器上为 141.7 ns。
+在 IL2CPP 上，闭包的开销取决于播放器还在运行什么：在只运行这条管道的九轮中，捕获的那一行在 Unity 6000.0.85f2 IL2CPP 播放器上为 217.8 ns，在 Unity 7000.0.0a23（alpha 版）IL2CPP 播放器上为 141.7 ns。
 
 说明：
 
@@ -1093,7 +1093,7 @@ using (var request = UnityWebRequest.Post(url, json, "application/json"))
 - **JSON。** 只有空白的文本与 `""` 一样是 `EmptyJson`。开头的一个字节顺序标记（U+FEFF）会被忽略：响应体以 UTF-8 BOM 开头时，`downloadHandler.text` 会保留它，而 `JsonUtility` 会拒绝它。`JsonUtility` 无法创建的类型（`MonoBehaviour` 或 `ScriptableObject` 等 `UnityEngine.Object`、抽象类、接口）对任何文本都是 `InvalidJson`：这是把该调用测试一次就能发现的 bug，所以在没有这样的测试之前，不要把所有 `InvalidJson` 都当作损坏的文件。`JsonUtility` 不填充的类型（`int`、`List<T>`、`Dictionary<,>`）会得到空值或默认值的成功结果，类型不符的成员也不会被报告（`int` 字段遇到字符串时为 0）：请用 `Ensure` 或 `Bind` 验证内容。
 - **命名空间。** 这里的一切（类型和 `ToResult` 扩展方法）都在可选的命名空间 `NOPE.Runtime.UnityKit` 中；`NOPE.Runtime.Core.Result` 和 `NOPE.Runtime.Core.Maybe` 不会增加新的扩展方法。你自己写的 `ToResult(this UnityWebRequest)` 仍然有效：不导入 `NOPE.Runtime.UnityKit` 的文件不受影响，调用方自身命名空间中的辅助方法即使导入了也优先。同时导入 `NOPE.Runtime.UnityKit` 和另一个含有此类辅助方法的命名空间的文件会得到 CS0121；请限定调用或去掉一个导入。最后一段是 `UnityKit` 而不是 `Unity`，因此在命名空间位于 `NOPE.Runtime` 之下的代码中，`Unity.Collections` 或 `Unity.Mathematics` 仍能正常解析。
 - **编译位置。** 适配器属于 `NOPE.Runtime` 程序集（无需新的程序集引用）。`NopeError` 和同步适配器不需要 define；请求方法分别用于 `NOPE_UNITASK`（`…UniTask`）和 `NOPE_AWAITABLE`（`…Awaitable`）。禁用了内置模块 `com.unity.modules.unitywebrequest` 或 `com.unity.modules.jsonserialize` 的项目仍可编译，只是没有对应的适配器。
-- **不使用时的成本。** 它们会编译进所有包含这些模块的项目，所以从不调用它们的 IL2CPP 构建也会带着它们：在 *Minimal* 托管代码剥离（Unity 的 IL2CPP 默认值）下约 +50 KB 代码，使用 `NOPE_AWAITABLE` 时最多约 +150 KB（在两个测量项目中分别为 +83 KB 和 +150 KB；macOS arm64，Unity 6000.0；在 [PR #151](https://github.com/kwan3854/Unity-NOPE/pull/151) 中测得）。在 *High* 剥离级别下不留下任何代码：无论有没有适配器，`GameAssembly` 的大小都逐字节相同。未测量：UniTask 版本，以及在 iOS、Android 和 WebGL 上由 *Strip Engine Code* 移除的原生引擎模块（`UnityWebRequest`、`JSONSerialize`），因为没有安装这些平台的构建支持；这些模块启用期间，`NOPE.Runtime` 会引用它们。
+- **不使用时的成本。** 它们会编译进所有包含这些模块的项目，所以从不调用它们的 IL2CPP 构建也会带着它们：在 *Minimal* 托管代码剥离（Unity 的 IL2CPP 默认值）下约 +50 KB 代码，使用 `NOPE_AWAITABLE` 时最多约 +150 KB（在两个测量项目中分别为 +83 KB 和 +150 KB；macOS arm64，Unity 6000.0.85f2；在 [PR #151](https://github.com/kwan3854/Unity-NOPE/pull/151) 中测得）。在 *High* 剥离级别下不留下任何代码：无论有没有适配器，`GameAssembly` 的大小都逐字节相同。未测量：UniTask 版本，以及在 iOS、Android 和 WebGL 上由 *Strip Engine Code* 移除的原生引擎模块（`UnityWebRequest`、`JSONSerialize`），因为没有安装这些平台的构建支持；这些模块启用期间，`NOPE.Runtime` 会引用它们。
 - **使用时的成本。** 成功路径上没有适配器自身的分配：`ToResult` 和 `NopeError` 不分配任何内存，一个请求只分配 Unity 为它分配的内容。
 
 设计与完整行为：[docs/design/09-unity-adapters.md](docs/design/09-unity-adapters.md)，[行为契约第 13 节](docs/testing/behavior-contract.md#13-unity-adapters-added-in-147)。
