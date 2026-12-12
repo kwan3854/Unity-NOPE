@@ -5619,6 +5619,117 @@ def gate_changes(args):
     return 0
 
 
+# ---- develop (#224; Opus N5 of #222)
+#
+# Strict up-to-date checks are off on develop, so two pull requests that each pass can together put develop over the
+# budget. The push run that judges the second merge then fails. gate-tracking-issue keeps one issue open for that
+# streak, as the nightly player benchmarks do (players.py tracking-issue), and gate-develop names develop's last push
+# run that built the players in the failure of a pull request, whose deltas then hold growth that is not its own.
+GATE_WORKFLOW = "code-size.yml"
+GATE_TRACKING_TITLE = "The code-size gate fails on develop (#224)"
+GATE_TRACKING_MARK = "<!-- code-size: tracking issue (#224) -->"
+# The jobs that build players (code-size.yml: "Code size, IL2CPP players (...)", "Code size, Mono players ..."). A run
+# that skipped them judged nothing: no input of the gate changed in its push.
+GATE_BUILD_JOB = re.compile(r"^Code size, ")
+GATE_DEVELOP_RUNS = 30
+
+
+def gate_tracking_body(status, tables, run_url, sha):
+    """The text of the tracking issue's opening post or comment: for a failure, what the gate named (gate.json, when
+    the gate got as far as writing it)."""
+    lines = []
+    if status != "failed":
+        return ("The code-size gate passed again on `develop` at {} ([run]({})). Close this issue when the cause of the "
+                "failure above is understood.\n".format(sha[:12], run_url))
+    lines.append("The code-size gate failed on `develop` at {} ([run]({})).".format(sha[:12], run_url))
+    lines.append("")
+    t = None
+    if tables and os.path.exists(tables):
+        try:
+            t = load(tables)
+        except GateError:
+            t = None
+    found = (t.get("problems") or []) + gate_failures(t) if isinstance(t, dict) and isinstance(t.get("rows"), list) else []
+    if found:
+        lines += ["- " + str(x).splitlines()[0] for x in found[:20]]
+    else:
+        lines.append("The gate wrote no table that names a failure: a build or a smoke run failed before it, or the job "
+                     "that decides what to build did (see the run's log).")
+    lines += ["", "Strict up-to-date checks are off on `develop`, so two pull requests that each passed can together put "
+              "it over the budget. Until a push run passes again, a pull request that changes an input of the gate is "
+              "judged on top of this growth, and its failure names this run. Fix the growth, or raise the reference in "
+              "a pull request of its own (`headtohead.py sizes-gate --write`; the label `ratchet-loosening` is the "
+              "maintainer's call). Close this issue once a push run has passed again."]
+    return "\n".join(lines) + "\n"
+
+
+def gate_tracking_issue(args):
+    repo = args.repo or os.environ.get("GITHUB_REPOSITORY")
+    if not repo:
+        raise GateError("--repo is required outside GitHub Actions")
+    body = gate_tracking_body(args.status, args.tables, args.run_url, args.sha)
+    return P.post_tracking_issue(repo, args.status, body, args.dry_run, GATE_TRACKING_TITLE, GATE_TRACKING_MARK,
+                                 "develop's push run")
+
+
+def develop_runs(repo, limit=GATE_DEVELOP_RUNS):
+    """The newest completed push runs of the gate's workflow on develop: [{id, head_sha, conclusion, html_url}]."""
+    what = "the push runs of {} on develop".format(GATE_WORKFLOW)
+    data = P.gh_json(what, "api", "repos/{}/actions/workflows/{}/runs?branch=develop&event=push&status=completed"
+                     "&per_page={}".format(repo, GATE_WORKFLOW, limit))
+    runs = data[0].get("workflow_runs") if len(data) == 1 and isinstance(data[0], dict) else None
+    if not isinstance(runs, list):
+        raise GateError("{}: gh answered without a list of runs: {!r}".format(what, data)[:300])
+    for r in runs:
+        P.require(r, {"id": int, "head_sha": str, "conclusion": str, "html_url": str}, "a run of " + what)
+    return runs
+
+
+def run_built(repo, run):
+    """Whether a run's final attempt ran a job that builds players (GATE_BUILD_JOB)."""
+    what = "the jobs of run {}".format(run["id"])
+    data = P.gh_json(what, "api", "repos/{}/actions/runs/{}/jobs?per_page=100".format(repo, run["id"]))
+    jobs = data[0].get("jobs") if len(data) == 1 and isinstance(data[0], dict) else None
+    if not isinstance(jobs, list):
+        raise GateError("{}: gh answered without a list of jobs: {!r}".format(what, data)[:300])
+    return any(isinstance(j, dict) and GATE_BUILD_JOB.match(str(j.get("name"))) and j.get("conclusion") not in
+               (None, "skipped") for j in jobs)
+
+
+def gate_develop_text(repo):
+    """Where develop stands, for the failure of a pull request: its last push run that built the players (none among
+    the last GATE_DEVELOP_RUNS: said so), and the open tracking issue."""
+    runs = develop_runs(repo)
+    last = next((r for r in runs if run_built(repo, r)), None)
+    issue = P.open_tracking_issue(repo, GATE_TRACKING_TITLE, GATE_TRACKING_MARK)
+    tracked = " The tracking issue #{} is open.".format(issue) if issue else ""
+    if last is None:
+        return ("No push run of {} on develop among the last {} built the players: develop's own sizes are not "
+                "known here.{}".format(GATE_WORKFLOW, len(runs), tracked))
+    where = "develop's last push run that built the players, {} at {},".format(last["html_url"], last["head_sha"][:12])
+    if last["conclusion"] == "success":
+        return "{} passed: compare this run's tables with its.{}".format(where, tracked)
+    return ("{} ended with {}: develop itself may be over the gate, so a delta here may hold growth that is not this "
+            "pull request's. Compare this run's tables with its.{}".format(where, last["conclusion"], tracked))
+
+
+def gate_develop(args):
+    """Never fails: the pointer is for the reader of a failed verdict, which fails on its own."""
+    repo = args.repo or os.environ.get("GITHUB_REPOSITORY")
+    try:
+        if not repo:
+            raise GateError("--repo is required outside GitHub Actions")
+        text = gate_develop_text(repo)
+    except GateError as e:
+        print("::warning title={}::develop's push runs cannot be read: {}".format(GATE_TITLE, str(e).splitlines()[0]))
+        return 0
+    print("::error title={}::{}".format(GATE_TITLE, text))
+    if args.summary:
+        with open(args.summary, "a", encoding="utf-8") as fh:
+            fh.write("### Develop\n\n{}\n\n".format(text))
+    return 0
+
+
 def sizes_gate(args):
     records, stripped = gate_inputs(args.files)
     if args.write:
@@ -5746,6 +5857,16 @@ def main(argv=None):
     sg.add_argument("--tables")
     sg.add_argument("--markdown")
     sg.add_argument("--summary")
+    gt = sub.add_parser("gate-tracking-issue", help="#224: open or update the issue of a failing push run on develop")
+    gt.add_argument("--status", required=True, choices=("passed", "failed"))
+    gt.add_argument("--tables", help="the verdict's gate.json (missing: the issue names no delta)")
+    gt.add_argument("--run-url", required=True)
+    gt.add_argument("--sha", required=True)
+    gt.add_argument("--repo")
+    gt.add_argument("--dry-run", action="store_true", help="say what a push run would do; write nothing")
+    gd = sub.add_parser("gate-develop", help="#224: develop's last push run that built the players, for a failed PR")
+    gd.add_argument("--repo")
+    gd.add_argument("--summary")
     gc = sub.add_parser("gate-changes", help="#83: whether the code-size gate builds (a file it reads changed)")
     gc.add_argument("--base", default="", help="the commit to compare with (empty or zeros: build)")
     gc.add_argument("--head", default="HEAD")
@@ -5761,7 +5882,8 @@ def main(argv=None):
                 "players-frames": players_frames, "sizes-setup": sizes_setup, "sizes-measure": sizes_measure,
                 "stripped-measure": stripped_measure, "sizes-report": sizes_report,
                 "sizes-publish": sizes_publish, "sizes-local": sizes_local, "sizes-gate": sizes_gate,
-                "gate-changes": gate_changes}[args.command](args)
+                "gate-changes": gate_changes, "gate-tracking-issue": gate_tracking_issue,
+                "gate-develop": gate_develop}[args.command](args)
     except GateError as e:
         print("::error title=Head-to-head::" + str(e).splitlines()[0])
         print(str(e), file=sys.stderr)

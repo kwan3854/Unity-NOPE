@@ -14,6 +14,10 @@
 # A pull request that means NOPE's code to grow raises the reference (headtohead.py sizes-gate --write), which the
 # Ratchet check passes only with the maintainer's label ratchet-loosening.
 #
+# A push run that judged and failed opens or updates the tracking issue of develop, and a pull request's failure names
+# develop's last push run that built the players (#224: strict up-to-date checks are off on develop, so two pull
+# requests that each pass can together put it over the budget).
+#
 # Runs on every pull request into develop, every push to develop, and on dispatch. The job changes decides whether
 # anything is built (headtohead.py gate-changes: a pull request's own changes, a push's), so the required check is
 # never missing: with no input changed, the verdict passes at once. The Unity jobs are never required checks, and only
@@ -327,7 +331,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read # the run's artifacts, of every attempt (attempt_artifacts.py)
+      actions: read # the run's artifacts, of every attempt (attempt_artifacts.py); develop's push runs (gate-develop)
+      issues: read # the tracking issue of develop's push runs (gate-develop)
     env:
       CHANGES: ${{ needs.changes.result }}
       RUN: ${{ needs.changes.outputs.run }}
@@ -398,6 +403,14 @@ jobs:
             status=1
           fi
           exit "$status"
+      - name: Where develop stands (a failed pull request)
+        # #224: strict up-to-date checks are off on develop, so develop can be over the budget before this pull request.
+        # The failure then names develop's last push run that built the players, and the open tracking issue.
+        if: ${{ failure() && github.event_name == 'pull_request' && steps.what.outputs.judge == 'true' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B benchmarks/HeadToHead/tools/headtohead.py gate-develop --summary "$GITHUB_STEP_SUMMARY"
       - name: Upload the verdict
         if: ${{ always() && steps.what.outputs.judge == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -408,3 +421,72 @@ jobs:
             dotnet/artifacts/code-size/gate.md
           if-no-files-found: warn
           retention-days: 90
+
+  tracking-issue:
+    # A push to develop that the gate judged (#224; Opus N5 of #222). Strict up-to-date checks are off on develop, so
+    # two pull requests that each passed can together put it over the budget, and the push run of the second merge
+    # fails. A failure opens one issue, or comments on the open one; a pass comments on the open one, which a person
+    # closes. A push that changed no input of the gate judged nothing and says nothing. The only job of this workflow
+    # with issues: write.
+    name: Tracking issue
+    needs: [changes, verdict]
+    if: ${{ always() && github.event_name == 'push' && (needs.changes.result != 'success' || needs.changes.outputs.run == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: read # the verdict's tables, of the attempt that judged (attempt_artifacts.py)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: The verdict's tables, from the newest attempt that has them
+        # None (a build failed before the gate wrote them) only leaves the issue without the gate's lines.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 -B ../.github/scripts/attempt_artifacts.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID"
+          --attempt "$GITHUB_RUN_ATTEMPT" --head-sha "$H2H_HEAD_SHA" --slot code-size-verdict --flat
+          --out artifacts/code-size/verdict
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ needs.verdict.result == 'success' && 'passed' || 'failed' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py gate-tracking-issue --status "$STATUS"
+          --tables artifacts/code-size/verdict/gate.json --run-url "$RUN_URL" --sha "$GITHUB_SHA"
+
+  tracking-issue-dry-run:
+    # A dispatch: what a push run would do with the issue, read-only (--dry-run, and no issues: write).
+    name: Tracking issue (dry run)
+    needs: [changes, verdict]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: The verdict's tables, from the newest attempt that has them
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 -B ../.github/scripts/attempt_artifacts.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID"
+          --attempt "$GITHUB_RUN_ATTEMPT" --head-sha "$H2H_HEAD_SHA" --slot code-size-verdict --flat
+          --out artifacts/code-size/verdict
+      - name: What a push run would do
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ needs.verdict.result == 'success' && 'passed' || 'failed' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py gate-tracking-issue --status "$STATUS"
+          --tables artifacts/code-size/verdict/gate.json --run-url "$RUN_URL" --sha "$GITHUB_SHA" --dry-run

@@ -1483,10 +1483,11 @@ def require(item, fields, what):
 
 # ---------------------------------------------------------------------------------------------------- the nightly's issue
 
-def tracking_issues(repo):
+def tracking_issues(repo, title=TRACKING_TITLE, mark=TRACKING_MARK):
     """The open tracking issues: the bot's open issues with TRACKING_TITLE, or with TRACKING_MARK in their body (renamed).
     An issue anybody else opens with that title is not one (it neither holds a release nor gets the nightly's comments).
-    Returns ([numbers], [numbers of look-alikes by others])."""
+    Returns ([numbers], [numbers of look-alikes by others]). title and mark: another workflow's issue (the code-size
+    gate's on develop, headtohead.py gate-tracking-issue, #224)."""
     pages = gh_json("the open issues of " + repo, "api", "--paginate", "repos/{}/issues?state=open&per_page=100".format(repo))
     mine, others = [], []
     for page in pages:
@@ -1496,7 +1497,7 @@ def tracking_issues(repo):
             require(item, {"number": int, "title": str, "user": dict}, "an open issue of " + repo)
             if "pull_request" in item:
                 continue
-            ours = item["title"] == TRACKING_TITLE or TRACKING_MARK in (item.get("body") or "")
+            ours = item["title"] == title or mark in (item.get("body") or "")
             if not ours:
                 continue
             login = require(item["user"], {"login": str}, "the author of issue #{}".format(item["number"]))["login"]
@@ -1504,9 +1505,33 @@ def tracking_issues(repo):
     return sorted(mine), sorted(others)
 
 
-def open_tracking_issue(repo):
-    mine, _ = tracking_issues(repo)
+def open_tracking_issue(repo, title=TRACKING_TITLE, mark=TRACKING_MARK):
+    mine, _ = tracking_issues(repo, title, mark)
     return mine[0] if mine else None
+
+
+def post_tracking_issue(repo, status, body, dry_run, title=TRACKING_TITLE, mark=TRACKING_MARK, who="the nightly"):
+    """One issue per failing streak: a failure opens it (labels performance and area:ci, the mark first in its body)
+    or comments on the open one; a pass comments on the open one and leaves it to a person to close. dry_run: says what
+    `who` would do, and writes nothing."""
+    number = open_tracking_issue(repo, title, mark)
+    if status == "failed":
+        action = "comment on #{}".format(number) if number else "open the issue '{}'".format(title)
+    else:
+        action = "comment on #{} (passed again)".format(number) if number else None
+    if action is None:
+        print("{} passed; no tracking issue is open".format(who))
+        return 0
+    if dry_run:
+        print("dry run: {} would {}, with this text:\n\n{}".format(who, action, body))
+        return 0
+    if number:
+        gh("issue", "comment", str(number), "--repo", repo, "--body-file", "-", stdin=body)
+    else:
+        print(gh("issue", "create", "--repo", repo, "--title", title, "--label", "performance",
+                 "--label", "area:ci", "--body-file", "-", stdin=mark + "\n" + body).strip())
+    print("did: " + action)
+    return 0
 
 
 def tracking_body(status, tables_dir, run_url, sha):
@@ -1541,25 +1566,8 @@ def tracking_issue(args):
     if not repo:
         raise GateError("--repo is required outside GitHub Actions")
     sha = args.sha or rg.git("rev-parse", "HEAD")
-    number = open_tracking_issue(repo)
     body = tracking_body(args.status, args.tables, args.run_url, sha)
-    if args.status == "failed":
-        action = "comment on #{}".format(number) if number else "open the issue '{}'".format(TRACKING_TITLE)
-    else:
-        action = "comment on #{} (passed again)".format(number) if number else None
-    if action is None:
-        print("the nightly passed; no tracking issue is open")
-        return 0
-    if args.dry_run:
-        print("dry run (not the nightly): the nightly would {}, with this text:\n\n{}".format(action, body))
-        return 0
-    if number:
-        gh("issue", "comment", str(number), "--repo", repo, "--body-file", "-", stdin=body)
-    else:
-        print(gh("issue", "create", "--repo", repo, "--title", TRACKING_TITLE, "--label", "performance",
-                 "--label", "area:ci", "--body-file", "-", stdin=TRACKING_MARK + "\n" + body).strip())
-    print("did: " + action)
-    return 0
+    return post_tracking_issue(repo, args.status, body, args.dry_run)
 
 
 # ---------------------------------------------------------------------------------------------------- release check

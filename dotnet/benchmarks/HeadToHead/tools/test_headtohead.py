@@ -3744,6 +3744,115 @@ class SizeTests(unittest.TestCase):
         refused(stripped=other, message="the size files come from different runs: base .*runs/9; .*nope \\(Mono\\) "
                                         ".*runs/10/attempts/2")
 
+    # ---- #224: develop's push runs (Opus N5 of #222)
+
+    def test_a_failing_push_run_on_develop_keeps_one_tracking_issue(self):
+        # Strict up-to-date checks are off on develop: two pull requests that each pass can together put it over the
+        # budget. The push run's failure opens one issue (or comments on the open one) with what the gate named.
+        path = self.budget(lambda b: b["deltas"]["nope over base"]["minimal"].update(sections=1500))
+        tables = os.path.join(self.tmp, "verdict", "gate.json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = H.sizes_gate(argparse.Namespace(files=self.gate_files(), budget=path, write=False, tables=tables,
+                                                   markdown=None, summary=None))
+        self.assertEqual(code, 1)
+        body = H.gate_tracking_body("failed", tables, "https://x/runs/5", "d" * 40)
+        self.assertTrue(body.startswith("The code-size gate failed on `develop` at dddddddddddd ([run](https://x/runs/5))."))
+        self.assertIn("\n- nope over base at Minimal, sections: 2,000 B is 33.33% above the reference 1,500 B", body)
+        self.assertIn("Strict up-to-date checks are off on `develop`", body)
+        self.assertIn("Close this issue once a push run has passed again.", body)
+        for missing in (os.path.join(self.tmp, "none.json"), None, self.write(os.path.join(self.tmp, "x.json"), "[]")):
+            self.assertIn("The gate wrote no table that names a failure",
+                          H.gate_tracking_body("failed", missing, "u", "d" * 40))
+        self.assertEqual(H.gate_tracking_body("passed", tables, "https://x/runs/6", "e" * 40),
+                         "The code-size gate passed again on `develop` at eeeeeeeeeeee ([run](https://x/runs/6)). Close "
+                         "this issue when the cause of the failure above is understood.\n")
+
+        bot = {"login": P.TRACKING_AUTHOR}
+        nightly = {"number": 3, "title": P.TRACKING_TITLE, "user": bot, "body": P.TRACKING_MARK}
+        ours = {"number": 8, "title": "renamed", "user": bot, "body": H.GATE_TRACKING_MARK + "\ntext"}
+        calls = []
+
+        def gh(issues):
+            def fake(*args, stdin=None):
+                calls.append((args, stdin))
+                return json.dumps(issues) if args[0] == "api" else "https://github.com/o/r/issues/9\n"
+            return fake
+
+        def post(issues, *extra, status="failed"):
+            calls.clear()
+            with mock.patch.object(P, "gh", side_effect=gh(issues)):
+                self.assertEqual(quiet(H.main, ["gate-tracking-issue", "--status", status, "--tables", tables,
+                                                "--run-url", "u", "--sha", "d" * 40, "--repo", "o/r"] + list(extra)), 0)
+            return [(a[:2], a, s) for a, s in calls]
+
+        # The nightly's issue is another one: the gate opens its own, with the mark first and the two labels.
+        (_, _, _), (head, create, text) = post([nightly])
+        self.assertEqual(head, ("issue", "create"))
+        self.assertEqual(create[create.index("--title") + 1], H.GATE_TRACKING_TITLE)
+        self.assertEqual([create[i + 1] for i, a in enumerate(create) if a == "--label"], ["performance", "area:ci"])
+        self.assertTrue(text.startswith(H.GATE_TRACKING_MARK + "\n" + "The code-size gate failed"))
+        (_, _, _), (head, comment, text) = post([nightly, ours])
+        self.assertEqual((head, comment[2]), (("issue", "comment"), "8"))
+        (_, _, _), (head, comment, text) = post([ours], status="passed")
+        self.assertEqual((head, comment[2]), (("issue", "comment"), "8"))
+        self.assertIn("passed again", text)
+        self.assertEqual([c[0] for c in post([nightly], status="passed")], [("api", "--paginate")])  # nothing to say
+        self.assertEqual([c[0] for c in post([], "--dry-run")], [("api", "--paginate")])  # a dispatch writes nothing
+
+    def test_a_failed_pull_request_names_develops_last_push_run_that_built(self):
+        # The push runs of develop, newest first: 30 judged nothing (no input changed), 20 built and failed, 10 passed.
+        def run(n, conclusion):
+            return {"id": n, "head_sha": str(n) * 20, "conclusion": conclusion,
+                    "html_url": "https://github.com/o/r/actions/runs/{}".format(n)}
+
+        def jobs(built, conclusion="success"):
+            return {"jobs": [{"name": "Code size: what changed", "conclusion": "success"},
+                             {"name": "Code size, IL2CPP players (nope)", "conclusion": conclusion if built else "skipped"},
+                             {"name": "Code size and stripped players", "conclusion": "success"}]}
+
+        issue = {"number": 8, "title": H.GATE_TRACKING_TITLE, "user": {"login": P.TRACKING_AUTHOR}, "body": ""}
+        state = {"runs": [run(30, "success"), run(20, "failure"), run(10, "success")], "issues": [issue],
+                 "built": {30: False, 20: True, 10: True}}
+        asked = []
+
+        def fake(*args, stdin=None):
+            asked.append(args[-1])
+            url = args[-1]
+            if "/workflows/code-size.yml/runs?branch=develop&event=push&status=completed" in url:
+                return json.dumps({"workflow_runs": state["runs"]})
+            m = re.search(r"/runs/(\d+)/jobs", url)
+            if m:
+                return json.dumps(jobs(state["built"][int(m.group(1))]))
+            return json.dumps(state["issues"])
+
+        with mock.patch.object(P, "gh", side_effect=fake):
+            text = H.gate_develop_text("o/r")
+            self.assertEqual(text, "develop's last push run that built the players, https://github.com/o/r/actions/runs/20 "
+                                   "at 202020202020, ended with failure: develop itself may be over the gate, so a delta "
+                                   "here may hold growth that is not this pull request's. Compare this run's tables with "
+                                   "its. The tracking issue #8 is open.")
+            self.assertNotIn("runs/10/jobs", " ".join(asked))  # the newest that built is enough
+            state["runs"][1]["conclusion"], state["issues"] = "success", []
+            self.assertEqual(H.gate_develop_text("o/r"), "develop's last push run that built the players, "
+                             "https://github.com/o/r/actions/runs/20 at 202020202020, passed: compare this run's tables "
+                             "with its.")
+            state["built"] = {30: False, 20: False, 10: False}
+            self.assertEqual(H.gate_develop_text("o/r"), "No push run of code-size.yml on develop among the last 3 built "
+                                                         "the players: develop's own sizes are not known here.")
+            summary = os.path.join(self.tmp, "summary.md")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(H.main(["gate-develop", "--repo", "o/r", "--summary", summary]), 0)
+            self.assertTrue(out.getvalue().startswith("::error title=Code size and stripped players::No push run"))
+            self.assertTrue(read(summary, False).startswith("### Develop\n\nNo push run"))
+        # What it cannot read is a warning: the verdict fails on its own, never for the pointer.
+        for answer in ("", "{}", json.dumps({"workflow_runs": [{"id": "1"}]})):
+            out = io.StringIO()
+            with mock.patch.object(P, "gh", return_value=answer), contextlib.redirect_stdout(out):
+                self.assertEqual(H.main(["gate-develop", "--repo", "o/r"]), 0)
+            self.assertTrue(out.getvalue().startswith("::warning title=Code size and stripped players::develop's push "
+                                                      "runs cannot be read"), out.getvalue())
+
     def test_the_gate_builds_when_a_file_its_builds_read_changed(self):
         # #83 (.github/workflows/code-size.yml, job changes): the inputs of the gate's builds, and what is not one.
         for path in ("Packages/Unity-NOPE/Runtime/Core/Result.cs", "Packages/manifest.json", "Packages/packages-lock.json",

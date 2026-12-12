@@ -673,6 +673,17 @@ pull request into `develop`, on every push to `develop` and on dispatch:
   that ran it; every attempt of a run builds the same commit, and the script refuses an artifact that names another
   run, another head commit or a later attempt. `sizes-gate --write` also takes the files of one run's attempts, and
   records the newest attempt in the budget.
+- **Develop (#224).** Strict up-to-date checks are off on `develop`, so two pull requests that each pass can together
+  put it over the budget, and the push run of the second merge fails.
+  - The job "Tracking issue" of a push run that judged (or whose `changes` failed) runs
+    `headtohead.py gate-tracking-issue`. A failure opens the issue "The code-size gate fails on develop (#224)", with
+    what the gate named (`gate.json` of the verdict's newest attempt), or comments on the open one. A pass comments on
+    the open one, and a person closes it. The issue is the bot's, found by its title or by the mark in its body, as
+    the nightly player benchmarks' issue is. It is the only job of the workflow with `issues: write`. A dispatch runs
+    "Tracking issue (dry run)", which says what a push run would do and writes nothing.
+  - When a pull request's verdict fails, the step "Where develop stands" (`headtohead.py gate-develop`) adds develop's
+    last push run that built the players, and the open tracking issue, to the failure and the job summary. If that
+    run failed, a delta of the pull request may hold growth that is not its own. The step never changes the verdict.
 
 ### Publishing
 
