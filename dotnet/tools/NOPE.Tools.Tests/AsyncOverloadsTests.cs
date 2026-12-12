@@ -140,6 +140,122 @@ namespace NOPE.Tools.Tests
             Assert.That(expanded.GetRange(13, 3), Is.EqualTo(new[] { "                    outcome = default;", string.Empty, "                    completed = true;" }));
         }
 
+        private static readonly string[] WithForward =
+        {
+            "        /// <summary>Maps with a state.</summary>",
+            "@fastpath",
+            "@forward",
+            "        public static async $Task<Result<TNew, E>> Map<T, TNew, E, TState>(",
+            "            this $Task<Result<T, E>> asyncResult,",
+            "            TState state,",
+            "            Func<T, TState, $Task<TNew>> selector$Async)",
+            "        {",
+            "            var result = await asyncResult;",
+            "            return await result.Map(state, selector$Async);",
+            "        }",
+        };
+
+        [Test]
+        public void Expand_FastPath_Forward_HandsTheValueOfASucceededReceiver_ToTheOverloadWithAPlainReceiver_Issue105()
+        {
+            var template = Parse(WithForward);
+
+            Assert.That(template.Expand(0, Backend.UniTask), Is.EqualTo(new[]
+            {
+                "        /// <summary>Maps with a state.</summary>",
+                "#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH",
+                "        public static UniTask<Result<TNew, E>> Map<T, TNew, E, TState>(",
+                "            this UniTask<Result<T, E>> asyncResult,",
+                "            TState state,",
+                "            Func<T, TState, UniTask<TNew>> selectorAsync)",
+                "        {",
+                "            " + FastPath.ForwardComment,
+                "            var completed = false;",
+                "            Result<T, E> received = default;",
+                "            try",
+                "            {",
+                "                if (asyncResult.Status == UniTaskStatus.Succeeded)",
+                "                {",
+                "                    received = asyncResult.GetAwaiter().GetResult();",
+                "                    completed = true;",
+                "                }",
+                "            }",
+                "            catch (Exception ex)",
+                "            {",
+                "                return UniTask.FromException<Result<TNew, E>>(ex);",
+                "            }",
+                string.Empty,
+                "            if (!completed) return MapCore(asyncResult, state, selectorAsync);",
+                "            return received.Map(state, selectorAsync);",
+                "        }",
+                string.Empty,
+                "        private static async UniTask<Result<TNew, E>> MapCore<T, TNew, E, TState>(",
+                "            UniTask<Result<T, E>> asyncResult,",
+                "            TState state,",
+                "            Func<T, TState, UniTask<TNew>> selectorAsync)",
+                "#else",
+                "        public static async UniTask<Result<TNew, E>> Map<T, TNew, E, TState>(",
+                "            this UniTask<Result<T, E>> asyncResult,",
+                "            TState state,",
+                "            Func<T, TState, UniTask<TNew>> selectorAsync)",
+                "#endif",
+                "        {",
+                "            var result = await asyncResult;",
+                "            return await result.Map(state, selectorAsync);",
+                "        }",
+            }));
+            Assert.That(template.Expand(0, Backend.Awaitable), Is.EqualTo(new[]
+            {
+                "        /// <summary>Maps with a state.</summary>",
+                "        public static async Awaitable<Result<TNew, E>> Map<T, TNew, E, TState>(",
+                "            this Awaitable<Result<T, E>> asyncResult,",
+                "            TState state,",
+                "            Func<T, TState, Awaitable<TNew>> selectorAwaitable)",
+                "        {",
+                "            var result = await asyncResult;",
+                "            return await result.Map(state, selectorAwaitable);",
+                "        }",
+            }));
+        }
+
+        [Test]
+        public void Expand_FastPath_Forward_TakesTheCommentOfTheTemplate()
+        {
+            var lines = new List<string>(WithForward);
+            lines.InsertRange(2, new[] { "@comment", "            // #105: a comment of its own.", "@end" });
+
+            var expanded = Parse(lines.ToArray()).Expand(0, Backend.UniTask);
+
+            Assert.That(expanded[7], Is.EqualTo("            // #105: a comment of its own."));
+            Assert.That(expanded[9], Is.EqualTo("            Result<T, E> received = default;"));
+        }
+
+        [TestCase("@forward", 2, "@forward must follow @fastpath")]
+        [TestCase("@fastpath\n@forward\n@forward", 4, "@forward twice")]
+        [TestCase("@fastpath\n@forward\n@entry\n        x\n@end", 4, "@entry after @forward")]
+        [TestCase("@fastpath\n@entry\n        x\n@end\n@forward", 6, "@forward after @entry")]
+        [TestCase("@fastpath\n@forward\n@comment\n        // x\n@end", 4, "@comment twice, or after @entry or @forward")]
+        public void Parse_RefusesAForwardOutOfPlace_Issue105(string directives, int line, string expected)
+        {
+            var lines = new List<string>(directives.Split('\n'));
+            lines.AddRange(WithForward.Skip(3));
+
+            var e = Assert.Throws<TemplateException>(() => Parse(lines.ToArray()));
+            Assert.That(e.Message, Does.Contain("T.template(" + line + "): " + expected));
+        }
+
+        [TestCase("completed")]
+        [TestCase("received")]
+        [TestCase("ex")]
+        public void FastPath_Forward_RefusesAParameterNamedAsALocalOfTheEntry_Issue105(string parameter)
+        {
+            var lines = (string[])WithForward.Clone();
+            lines[5] = "            TState " + parameter + ",";
+
+            var e = Assert.Throws<TemplateException>(() => Parse(lines).Expand(0, Backend.UniTask));
+            Assert.That(e.Message, Does.Contain("T.template(3): @fastpath: @forward declares a local '" + parameter + "'"));
+        }
+
         [Test]
         public void Expand_BackendSectionsAndFastPathOnly()
         {

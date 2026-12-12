@@ -92,6 +92,7 @@ A template is C# text with a few line directives. A directive starts with `@` at
 | `@fastpath` | The method that follows gets #82's fast path in the UniTask block. See [The fast path](#the-fast-path). |
 | `@comment` … `@end` | Right after `@fastpath`: the comment at the top of the entry, instead of the default one-liner. |
 | `@entry` … `@end` | Right after `@fastpath` (and `@comment`): the statements of the entry for a receiver that succeeded, instead of the call of the synchronous operator. |
+| `@forward` | Right after `@fastpath` (and `@comment`), instead of `@entry`: the entry reads a receiver that succeeded into `received` and returns `received.Name(…)`, the task of the overload of the same name with a plain receiver. For an asynchronous callback (#105), whose task that overload awaits as the core would. |
 | `@uniTask` … `@end` | Text for the UniTask block only. |
 | `@awaitable` … `@end` | Text for the Awaitable block only. |
 | `@fastpathOnly` … `@end` | UniTask only, inside its own `#if` of the fast-path condition, without `#else`. Used for helpers that exist only where the fast path does (`AwaitSelected`, `AwaitBound`). |
@@ -166,6 +167,8 @@ The tool refuses a `@fastpath` in each of these cases:
 
 An `@entry` must compute `outcome`, or return a task for a callback that is still pending. The tool appends `completed = true;`.
 
+A `@forward` entry holds the receiver's `Result` in a local `received` instead of `outcome`, and its last line is `return received.Name(…);` with the same arguments, after the `try`: an exception of the callback then faults the returned task, as in the core, and is never thrown at the call. The tool refuses a `@forward` method with a parameter named `completed`, `received` or `ex`, the locals of the entry. Without `@comment`, the entry's comment points to `Map(UniTask<Result>, state, asyncSelector)`.
+
 `SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt_Issue82` (`Assets/Tests/Suite/Contract/ReceiverStateTests.cs`) counts the cores in every static class of `NOPE.Runtime`. A test of this tool keeps its `FastPathOverloads` equal to the number of `@fastpath` lines in every template. Both count the same set, so a `@fastpath` in a file that declares another class (`MaybeWhereExtensions`, `MaybeUtilExtensions`) counts on both sides.
 
 ## What `check` refuses
@@ -194,7 +197,7 @@ Each of these is a failure, with the file and the line:
 - **A template that cannot be read:**
   - an unknown directive or token;
   - an unclosed section, or nested sections;
-  - a misplaced `@fastpath`, `@comment` or `@entry`, or an empty `@comment`, `@entry` or `@block`;
+  - a misplaced `@fastpath`, `@comment`, `@entry` or `@forward`, both `@entry` and `@forward` on one method, or an empty `@comment`, `@entry` or `@block`;
   - text before the first `@block`;
   - a name that starts with `UniTask` or `Awaitable` on a line both backends share, such as `UniTaskStatus` or `AwaitableCompletionSource`. Write `$Task`, or use a section;
   - a `@fastpath` method with a type constraint (`where`), which the hook does not copy yet.

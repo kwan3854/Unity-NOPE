@@ -142,19 +142,122 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it a selector that returns a task would bind the synchronous Map(state, selector)
-        /// and carry the task as its new value; with it that call is CS0619, and #105 can replace this method without
-        /// changing the binding of any call that compiles.
+        /// Maps the value of a successful Result into a new form with an asynchronous selector, which gets
+        /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
+        /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-        public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+        public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this Result<TOriginal, E> result,
             TState state,
             Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            if (!result.IsSuccess)
+                return new Result<TNew, E>(default, false, result._error);
+
+            var newVal = await asyncSelector(result._value, state);
+            return new Result<TNew, E>(newVal, true, default);
+        }
+
+        /// <summary>
+        /// Maps the value of a successful Result into a new form. The selector gets <paramref name="state"/> as its
+        /// second argument, so a static lambda can use it without capturing it (#212).
+        /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            TState state,
+            Func<TOriginal, TState, TNew> selector)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<TNew, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().Map(state, selector);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<TNew, E>>(ex);
+            }
+
+            if (!completed) return MapCore(asyncResult, state, selector);
+            return new UniTask<Result<TNew, E>>(outcome);
+        }
+
+        private static async UniTask<Result<TNew, E>> MapCore<TOriginal, TNew, E, TState>(
+            UniTask<Result<TOriginal, E>> asyncResult,
+            TState state,
+            Func<TOriginal, TState, TNew> selector)
+#else
+        public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            TState state,
+            Func<TOriginal, TState, TNew> selector)
+#endif
+        {
+            var result = await asyncResult;
+            return result.IsSuccess
+                ? new Result<TNew, E>(selector(result._value, state), true, default)
+                : new Result<TNew, E>(default, false, result._error);
+        }
+
+        /// <summary>
+        /// Maps the value of a successful Result into a new form with an asynchronous selector, which gets
+        /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
+        /// capturing it (#105). A failure is returned as it is, and the selector does not run.
+        /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            TState state,
+            Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
+        {
+            // #82's fast path, forwarded (#105). When the receiver has already succeeded, the entry takes its value and
+            // returns the overload of the same name with a plain receiver, Map(result, state, asyncSelector): an async
+            // method that awaits the selector's task where MapCore would, so the returned task, the exceptions (X7) and
+            // the callback's thread are MapCore's. A receiver that has not succeeded goes to MapCore, as in #82. The
+            // other overloads with a task receiver and an asynchronous callback with a state forward the same way, except
+            // Bind, which returns its binder's task as Bind(UniTask<Result>, asyncBinder) does.
+            var completed = false;
+            Result<TOriginal, E> received = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    received = asyncResult.GetAwaiter().GetResult();
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<TNew, E>>(ex);
+            }
+
+            if (!completed) return MapCore(asyncResult, state, asyncSelector);
+            return received.Map(state, asyncSelector);
+        }
+
+        private static async UniTask<Result<TNew, E>> MapCore<TOriginal, TNew, E, TState>(
+            UniTask<Result<TOriginal, E>> asyncResult,
+            TState state,
+            Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
+#else
+        public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            TState state,
+            Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
+#endif
+        {
+            var result = await asyncResult;
+            if (!result.IsSuccess)
+                return new Result<TNew, E>(default, false, result._error);
+
+            var newVal = await asyncSelector(result._value, state);
+            return new Result<TNew, E>(newVal, true, default);
         }
 #endif
 
@@ -196,19 +299,53 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it a selector that returns a task would bind the synchronous Map(state, selector)
-        /// and carry the task as its new value; with it that call is CS0619, and #105 can replace this method without
-        /// changing the binding of any call that compiles.
+        /// Maps the value of a successful Result into a new form with an asynchronous selector, which gets
+        /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
+        /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-        public static Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+        public static async Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this Result<TOriginal, E> result,
             TState state,
             Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            if (!result.IsSuccess)
+                return new Result<TNew, E>(default, false, result._error);
+
+            var newVal = await asyncSelector(result._value, state);
+            return new Result<TNew, E>(newVal, true, default);
+        }
+
+        /// <summary>
+        /// Maps the value of a successful Result into a new form. The selector gets <paramref name="state"/> as its
+        /// second argument, so a static lambda can use it without capturing it (#212).
+        /// </summary>
+        public static async Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+            this Awaitable<Result<TOriginal, E>> asyncResult,
+            TState state,
+            Func<TOriginal, TState, TNew> selector)
+        {
+            var result = await asyncResult;
+            return result.IsSuccess
+                ? new Result<TNew, E>(selector(result._value, state), true, default)
+                : new Result<TNew, E>(default, false, result._error);
+        }
+
+        /// <summary>
+        /// Maps the value of a successful Result into a new form with an asynchronous selector, which gets
+        /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
+        /// capturing it (#105). A failure is returned as it is, and the selector does not run.
+        /// </summary>
+        public static async Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+            this Awaitable<Result<TOriginal, E>> asyncResult,
+            TState state,
+            Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
+        {
+            var result = await asyncResult;
+            if (!result.IsSuccess)
+                return new Result<TNew, E>(default, false, result._error);
+
+            var newVal = await asyncSelector(result._value, state);
+            return new Result<TNew, E>(newVal, true, default);
         }
 #endif
     }

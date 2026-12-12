@@ -188,20 +188,121 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it a callback that returns a task would bind the synchronous
-        /// Match(state, onSuccess, onFailure) and return the task without awaiting it; with it that call is CS0619, and
-        /// #105 can replace this method without changing the binding of any call that compiles.
+        /// Transforms a Result into a single value with two asynchronous functions, one for success and one for failure.
+        /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
+        /// example, without capturing it (#105).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-        public static UniTask<TResult> Match<T, E, TResult, TState>(
+        public static async UniTask<TResult> Match<T, E, TResult, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, UniTask<TResult>> onSuccessAsync,
             Func<E, TState, UniTask<TResult>> onFailureAsync)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            if (result.IsSuccess)
+                return await onSuccessAsync(result._value, state);
+            return await onFailureAsync(result._error, state);
+        }
+
+        /// <summary>
+        /// Transforms a Result into a single value by providing two functions: one for handling success, and one for
+        /// handling failure. Both get <paramref name="state"/> as their second argument, so static lambdas can use it
+        /// without capturing it (#212).
+        /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<TResult> Match<T, E, TResult, TState>(
+            this UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, TResult> onSuccess,
+            Func<E, TState, TResult> onFailure)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            TResult outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().Match(state, onSuccess, onFailure);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<TResult>(ex);
+            }
+
+            if (!completed) return MatchCore(asyncResult, state, onSuccess, onFailure);
+            return new UniTask<TResult>(outcome);
+        }
+
+        private static async UniTask<TResult> MatchCore<T, E, TResult, TState>(
+            UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, TResult> onSuccess,
+            Func<E, TState, TResult> onFailure)
+#else
+        public static async UniTask<TResult> Match<T, E, TResult, TState>(
+            this UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, TResult> onSuccess,
+            Func<E, TState, TResult> onFailure)
+#endif
+        {
+            var result = await asyncResult;
+            return result.IsSuccess
+                ? onSuccess(result._value, state)
+                : onFailure(result._error, state);
+        }
+
+        /// <summary>
+        /// Transforms a Result into a single value with two asynchronous functions, one for success and one for failure.
+        /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
+        /// example, without capturing it (#105).
+        /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<TResult> Match<T, E, TResult, TState>(
+            this UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, UniTask<TResult>> onSuccessAsync,
+            Func<E, TState, UniTask<TResult>> onFailureAsync)
+        {
+            // #82's fast path, forwarded (#105): see Map(UniTask<Result>, state, asyncSelector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<T, E> received = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    received = asyncResult.GetAwaiter().GetResult();
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<TResult>(ex);
+            }
+
+            if (!completed) return MatchCore(asyncResult, state, onSuccessAsync, onFailureAsync);
+            return received.Match(state, onSuccessAsync, onFailureAsync);
+        }
+
+        private static async UniTask<TResult> MatchCore<T, E, TResult, TState>(
+            UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, UniTask<TResult>> onSuccessAsync,
+            Func<E, TState, UniTask<TResult>> onFailureAsync)
+#else
+        public static async UniTask<TResult> Match<T, E, TResult, TState>(
+            this UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, UniTask<TResult>> onSuccessAsync,
+            Func<E, TState, UniTask<TResult>> onFailureAsync)
+#endif
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+                return await onSuccessAsync(result._value, state);
+            return await onFailureAsync(result._error, state);
         }
 #endif
 
@@ -309,20 +410,53 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it a callback that returns a task would bind the synchronous
-        /// Match(state, onSuccess, onFailure) and return the task without awaiting it; with it that call is CS0619, and
-        /// #105 can replace this method without changing the binding of any call that compiles.
+        /// Transforms a Result into a single value with two asynchronous functions, one for success and one for failure.
+        /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
+        /// example, without capturing it (#105).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-        public static Awaitable<TResult> Match<T, E, TResult, TState>(
+        public static async Awaitable<TResult> Match<T, E, TResult, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, Awaitable<TResult>> onSuccessAwaitable,
             Func<E, TState, Awaitable<TResult>> onFailureAwaitable)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            if (result.IsSuccess)
+                return await onSuccessAwaitable(result._value, state);
+            return await onFailureAwaitable(result._error, state);
+        }
+
+        /// <summary>
+        /// Transforms a Result into a single value by providing two functions: one for handling success, and one for
+        /// handling failure. Both get <paramref name="state"/> as their second argument, so static lambdas can use it
+        /// without capturing it (#212).
+        /// </summary>
+        public static async Awaitable<TResult> Match<T, E, TResult, TState>(
+            this Awaitable<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, TResult> onSuccess,
+            Func<E, TState, TResult> onFailure)
+        {
+            var result = await asyncResult;
+            return result.IsSuccess
+                ? onSuccess(result._value, state)
+                : onFailure(result._error, state);
+        }
+
+        /// <summary>
+        /// Transforms a Result into a single value with two asynchronous functions, one for success and one for failure.
+        /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
+        /// example, without capturing it (#105).
+        /// </summary>
+        public static async Awaitable<TResult> Match<T, E, TResult, TState>(
+            this Awaitable<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, Awaitable<TResult>> onSuccessAwaitable,
+            Func<E, TState, Awaitable<TResult>> onFailureAwaitable)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+                return await onSuccessAwaitable(result._value, state);
+            return await onFailureAwaitable(result._error, state);
         }
 #endif
 

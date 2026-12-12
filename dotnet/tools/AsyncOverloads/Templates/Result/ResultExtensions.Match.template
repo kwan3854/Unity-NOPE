@@ -149,18 +149,54 @@
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it a callback that returns a task would bind the synchronous
-        /// Match(state, onSuccess, onFailure) and return the task without awaiting it; with it that call is CS0619, and
-        /// #105 can replace this method without changing the binding of any call that compiles.
+        /// Transforms a Result into a single value with two asynchronous functions, one for success and one for failure.
+        /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
+        /// example, without capturing it (#105).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-        public static $Task<TResult> Match<T, E, TResult, TState>(
+        public static async $Task<TResult> Match<T, E, TResult, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, $Task<TResult>> onSuccess$Async,
             Func<E, TState, $Task<TResult>> onFailure$Async)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            if (result.IsSuccess)
+                return await onSuccess$Async(result._value, state);
+            return await onFailure$Async(result._error, state);
+        }
+
+        /// <summary>
+        /// Transforms a Result into a single value by providing two functions: one for handling success, and one for
+        /// handling failure. Both get <paramref name="state"/> as their second argument, so static lambdas can use it
+        /// without capturing it (#212).
+        /// </summary>
+@fastpath
+        public static async $Task<TResult> Match<T, E, TResult, TState>(
+            this $Task<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, TResult> onSuccess,
+            Func<E, TState, TResult> onFailure)
+        {
+            var result = await asyncResult;
+            return result.IsSuccess
+                ? onSuccess(result._value, state)
+                : onFailure(result._error, state);
+        }
+
+        /// <summary>
+        /// Transforms a Result into a single value with two asynchronous functions, one for success and one for failure.
+        /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
+        /// example, without capturing it (#105).
+        /// </summary>
+@fastpath
+@forward
+        public static async $Task<TResult> Match<T, E, TResult, TState>(
+            this $Task<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, $Task<TResult>> onSuccess$Async,
+            Func<E, TState, $Task<TResult>> onFailure$Async)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+                return await onSuccess$Async(result._value, state);
+            return await onFailure$Async(result._error, state);
         }
