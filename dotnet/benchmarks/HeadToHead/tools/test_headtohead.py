@@ -4469,6 +4469,7 @@ class WorkstationPublishTests(unittest.TestCase):
         # A date that does not exist is no record of the time, not a crash.
         self.assertIsNone(H.utc_stamp("2026-99-99T99:99:99Z"))
         self.assertIsNone(H.utc_stamp("2026-12-12 01:00:00"))
+        self.assertIsNone(H.utc_stamp("2026-1-2T1:0:0Z"))  # which strptime reads, but players-run never writes
         self.assertEqual(H.utc_stamp("2026-12-12T01:00:00Z") - H.utc_stamp("2026-12-11T23:00:00Z"), 7200)
         self.assertEqual(read(self.run_at("01:00", env={"finished": "2026-99-99T99:99:99Z"}))["problems"],
                          [self.NO_RECORD])
@@ -4537,6 +4538,14 @@ class WorkstationPublishTests(unittest.TestCase):
                          sorted(list(before) + [self.SERIES + "-run1.json", self.SERIES + "-run2.json",
                                                 self.SERIES + "-runs.json", H.SAMPLES_CSV]))
 
+    def test_publish_makes_the_page_page_check_makes_whatever_the_order(self):
+        # #219 review, B4: publish makes the page from the runs in memory, in the order page --check reads them back:
+        # here a series that sorts before one already published.
+        self.pub.coreclr()
+        self.publish(self.run_at("01:00"), self.run_at("02:20"))
+        self.publish(self.pub.player("11"), self.pub.player("13"))
+        self.assertEqual(self.check_page(), 0)
+
     def test_page_check_compares_the_list_of_runs_with_the_two_runs_tables(self):
         # #219 review, N1: the header quotes the list, so the list says of runs 1 and 2 what their tables say.
         first, again, later = self.run_at("01:00"), self.run_at("02:20"), self.run_at("03:40")
@@ -4597,6 +4606,8 @@ class WorkstationPublishTests(unittest.TestCase):
                 ({"load": {"interval_s": 10, "samples": [[0, True]]}}, [self.NO_RECORD]),  # N3
                 ({"load": {"interval_s": 10, "samples": [[0, float("nan")]]}}, [self.NO_RECORD]),
                 ({"load": {"interval_s": 10, "samples": [[0, None]]}}, [self.NO_RECORD]),
+                ({"load": {"interval_s": 10, "samples": [[0]]}}, [self.NO_RECORD]),
+                ({"load": {"interval_s": 10, "samples": [[0, 1.0, 9.0]]}}, [self.NO_RECORD]),
                 ({"finished": None}, [self.NO_RECORD]), ({"started": None}, [self.NO_RECORD])):
             with self.subTest(change=change):
                 self.assertEqual(H.workstation_problems(dict(good, **change)), want)
