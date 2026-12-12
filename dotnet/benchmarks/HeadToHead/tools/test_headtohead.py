@@ -3989,7 +3989,10 @@ class WorkstationPublishTests(unittest.TestCase):
                      "or more apart",
                      "workstation run 20261212T010000Z; AMD EPYC 7763",
                      "A workstation series lists the runs its operator reported, in the order they started, and picks "
-                     "its two runs by its own rule"):
+                     "its two runs by its own rule",
+                     # #225 review (Neon N4): what #221 publishes and the page does not have yet is pending.
+                     "Pending (#221): the timed players on the workstation, Unity 7 (7000.0.0a23, an alpha; CoreCLR and "
+                     "IL2CPP) and Unity 6 (6000.0.85f2; Mono), and Unity 7's code sizes."):
             self.assertIn(want, text)
         self.assertNotIn("Unity 7's CoreCLR player cannot turn automatic collection off", text)
         self.assertEqual(quiet(H.page, argparse.Namespace(check=True), self.pub.data, self.pub.page), 0)
@@ -4033,7 +4036,10 @@ class WorkstationPublishTests(unittest.TestCase):
         # The job summary names the alpha as the page does (N4).
         self.assertTrue(H.player_markdown(read(first)).startswith(
             "## Unity 7000.0.0a23 (alpha) CoreCLR player (unity7-coreclr)\n"))
-        # No player loads the netstandard2.0 asset, and Unity 7 is measured: the scope says neither is missing.
+        # No player loads the netstandard2.0 asset, and Unity 7's CoreCLR player is measured: the scope says what
+        # #221 has yet to publish, and no more.
+        self.assertIn("Pending (#221): the timed players on the workstation, Unity 7 (7000.0.0a23, an alpha; IL2CPP) "
+                      "and Unity 6 (6000.0.85f2; Mono and IL2CPP), and Unity 7's code sizes.", text)
         self.assertNotIn("is a later phase of #86", text)
         self.assertNotIn("CFE's ValueTask rows in the players", text)
         self.assertEqual(quiet(H.page, argparse.Namespace(check=True), self.pub.data, self.pub.page), 0)
@@ -4312,6 +4318,33 @@ class WorkstationPublishTests(unittest.TestCase):
         self.assertEqual(H.experiment_differences(ci, ws)[-2:],
                          [("build target", "StandaloneLinux64-workstation", "StandaloneLinux64"),
                           ("kind of run", "CI", "workstation")])
+
+    def test_the_page_says_what_221_has_not_published_yet(self):
+        def players(*runs):
+            return {i: ({"runtime": "player", "config": config,
+                         "environment": {"event": event, "runtime": {"unity_version": version}}}, None)
+                    for i, (version, config, event) in enumerate(runs)}
+        everything = ("Pending (#221): the timed players on a macOS arm64 workstation, Unity 7 (7000.0.0a23, an alpha; "
+                      "CoreCLR and IL2CPP) and Unity 6 (6000.0.85f2; Mono and IL2CPP), and Unity 7's code sizes.")
+        self.assertEqual(H.workstation_pending(), everything)
+        # CI's players are not the workstation's.
+        self.assertEqual(H.workstation_pending(players(("6000.0.85f2", "mono", "workflow_dispatch"),
+                                                       ("6000.0.85f2", "il2cpp-release", "workflow_dispatch"))),
+                         everything)
+        # One IL2CPP configuration is Unity 7's, the other Unity 6's.
+        self.assertEqual(H.workstation_pending(players(("7000.0.0a23", "il2cpp-release", "local"),
+                                                       ("6000.0.85f2", "mono", "local"))),
+                         "Pending (#221): the timed players on the workstation, Unity 7 (7000.0.0a23, an alpha; CoreCLR) "
+                         "and Unity 6 (6000.0.85f2; IL2CPP), and Unity 7's code sizes.")
+        self.assertEqual(H.workstation_pending(players(("7000.0.0a23", "il2cpp-release", "local"),
+                                                       ("7000.0.0a23", "unity7-coreclr", "local"))),
+                         "Pending (#221): the timed players on the workstation, Unity 6 (6000.0.85f2; Mono and IL2CPP), "
+                         "and Unity 7's code sizes.")
+        self.assertEqual(H.workstation_pending(players(("7000.0.0a23", "il2cpp-release", "local"),
+                                                       ("7000.0.0a23", "unity7-coreclr", "local"),
+                                                       ("6000.0.85f2", "il2cpp-release", "local"),
+                                                       ("6000.0.85f2", "mono", "local"))),
+                         "Pending (#221): Unity 7's code sizes.")
 
     def test_the_page_names_unity_7_an_alpha(self):
         self.assertEqual([H.unity_label(v) for v in ("7000.0.0a23", "6000.0.85f2", "6000.3.0b4")],
