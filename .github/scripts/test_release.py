@@ -551,6 +551,50 @@ class ZeroDependencyTests(unittest.TestCase):
                 self.assertIn("'Packages/Unity-NOPE/{}' is a symbolic link".format(rel), out)
             self.assertEqual(out.count("is a symbolic link"), 2, out)
 
+    def test_a_linked_meta_file_is_reported_as_a_link_and_never_read(self):
+        # #224 (Neon delta review of #222): check_meta_files read every .meta before the links were filtered, so a
+        # tracked broken link named *.meta stopped package-check with FileNotFoundError instead of this annotation.
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs", "class B {}\n")
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/B.cs.meta").symlink_to("../../../nowhere.meta")
+            # A link to a readable .meta outside the package is not read either: its GUID (the same as A.cs.meta's)
+            # would otherwise be reported as a duplicate.
+            repo.write("outside.meta", META.format("d" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/C.cs", "class C {}\n")
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/C.cs.meta").symlink_to("../../../outside.meta")
+            repo.commit("links named *.meta")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            for rel in ("Runtime/B.cs.meta", "Runtime/C.cs.meta"):
+                self.assertIn("'Packages/Unity-NOPE/{}' is a symbolic link".format(rel), out)
+            self.assertEqual(out.count("::error"), 2, out)
+            self.assertNotIn("duplicate guid", out)
+            self.assertNotIn("missing .meta", out)
+
+    def test_an_uncommitted_link_in_place_of_a_tracked_file_is_reported(self):
+        # The os.path.islink fallback of symbolic_links (#224, mutant N31 of the review of #222): git's index still
+        # records a regular file, but the working tree that the checks read holds a link.
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs", "class B {}\n")
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs.meta", META.format("e" * 32))
+            repo.commit("a regular file")
+            code, out = self.check()
+            self.assertEqual(code, 0, out)
+            repo.write("outside.cs", "[UnityEngine.Scripting.Preserve] class Outside {}\n")
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/B.cs").unlink()
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/B.cs").symlink_to("../../../outside.cs")
+            # The .meta too, with a link that points nowhere: reported, not read.
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/B.cs.meta").unlink()
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/B.cs.meta").symlink_to("../../../nowhere.meta")
+            self.assertIn("100644 ", r.git("ls-files", "-s", "--", "Packages/Unity-NOPE/Runtime/B.cs"))
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            for rel in ("Runtime/B.cs", "Runtime/B.cs.meta"):
+                self.assertIn("'Packages/Unity-NOPE/{}' is a symbolic link".format(rel), out)
+            # The checks that read files skip the link: what it points at is not the package's.
+            self.assertNotIn("names Preserve", out)
+            self.assertEqual(out.count("::error"), 2, out)
+
     def test_no_linker_file_and_no_linker_attribute(self):
         with TempRepo() as repo:
             repo.write("Packages/Unity-NOPE/Runtime/A.cs",
