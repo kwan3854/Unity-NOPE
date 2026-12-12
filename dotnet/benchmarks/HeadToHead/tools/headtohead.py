@@ -119,6 +119,9 @@ SPREAD_LIMIT = 0.25
 ORDER_SPLIT = 0.25
 REPRODUCE = 0.10
 UNITY7 = "7000.0.0a23"
+# The timed players and the code sizes on a macOS arm64 workstation come after 1.7.0, in their own issue; until
+# they are published, the page says they are pending.
+WORKSTATION_ISSUE = 221
 WITHIN = "within spread"
 WITHIN_TWINS = "within spread and twins"
 DISAGREE = "not comparable (processes disagree)"
@@ -1978,7 +1981,11 @@ def header(runs, cfg, records=None, sizes=None):
                                              runs[name][0]["environment"]["runtime"]["arch"],
                                              runs[name][0]["environment"]["machine"]["cores"],
                                              runs[name][0]["environment"]["runtime"]["os"],
-                                             runs[name][0]["environment"]["machine"]["host"]) for name in runs)))
+                                             runs[name][0]["environment"]["machine"]["host"]) for name in runs)
+        # A workstation's size series names its machine as well; CI's size builds do not depend on the runner's CPU
+        # (#220 review, N3).
+        + "".join("; code size ({}): {}".format(size_place(s[0]), s[0]["environment"]["machine"]["cpu"])
+                  for s in sizes if workstation(s[0]))))
     lines.append(
         "- Runs: every run dispatched on the commit, in dispatch order, with its CPU model. Each {} publishes the first "
         "CPU model to reach two runs: the first as run 1, the second as the reproduction.{} {}.".format(
@@ -2035,13 +2042,17 @@ def page_scope(players, sizes):
     systems = sorted({platform_label(t) for t, _ in players.values()})
     assets = {t["environment"]["cfe"]["asset"] for t, _ in players.values()}
     unity7 = any(unity_major(t["environment"]["runtime"]["unity_version"]) >= UNITY7_MAJOR for t, _ in players.values())
+    unity7_sizes = any(unity_major(s[0]["environment"]["unity_version"]) >= UNITY7_MAJOR for s in sizes or [])
     parts.append("Not published here: each player build run at 1,024 operations per frame as well (players-frames); "
                  "{}IL2CPP's Master configuration and code generation for size; players on any system but {}.{}".format(
                      "CFE's ValueTask rows in the players that load its netstandard2.0 asset (it has none); "
                      if PLAYER_CFE_ASSET in assets or not players else "",
                      " and ".join(systems) or "Linux x64",
-                     "" if unity7 else " Unity 7 ({}, an alpha; CoreCLR and IL2CPP) is a later phase of #86.".format(
-                         UNITY7)))
+                     "" if unity7 else
+                     # Its code sizes without its timed players (#220 review, N2).
+                     " Unity 7's timed players ({}, an alpha; CoreCLR and IL2CPP) are a later phase of #86 (#{}); its "
+                     "code sizes are published here.".format(UNITY7, WORKSTATION_ISSUE) if unity7_sizes else
+                     " Unity 7 ({}, an alpha; CoreCLR and IL2CPP) is a later phase of #86.".format(UNITY7)))
     return " ".join(parts)
 
 
@@ -2271,12 +2282,13 @@ def read_not_measured(path=NOT_MEASURED):
         return fh.read()
 
 
-def page_files(cfg, runs, records, data_dir=DATA, page_path=PAGE):
-    """{path: text} of the page and samples.csv for the given runs and lists, each checked as publish checks it."""
+def page_files(cfg, runs, records, data_dir=DATA, page_path=PAGE, sizes=None):
+    """{path: text} of the page and samples.csv for the given runs and lists and size series (the committed ones when
+    sizes is None), each checked as publish and sizes-publish check it."""
     for name, (a, b) in runs.items():
         check_publishable(a, b, cfg)
         check_selection(a, b, records[name])
-    sizes = data_sizes(data_dir)
+    sizes = data_sizes(data_dir) if sizes is None else sizes
     for s in sizes:
         check_sizes_publishable(s[0], s[1], cfg)
         check_sizes_selection(*s)
@@ -4257,7 +4269,9 @@ def sizes_measure(args):
     c = SIZE_CONFIGS[args.config]
     out = os.path.abspath(args.out)
     os.makedirs(os.path.join(out, "logs"), exist_ok=True)
-    open(os.path.join(out, "run.log"), "w", encoding="utf-8").close()
+    if not getattr(args, "keep_log", False):
+        # sizes-local measures its four configurations into one folder: it empties run.log once (#220 review, N1).
+        open(os.path.join(out, "run.log"), "w", encoding="utf-8").close()
     launcher = shlex.split(args.launcher) if args.launcher else []
     project = os.path.abspath(args.project or os.path.join(SIZE_PROJECTS, args.config))
     version = project_unity_version(project)
@@ -4377,6 +4391,10 @@ def read_sizes(paths):
                 "{} {}".format(c, json.dumps(v, sort_keys=True)) for c, v in values.items())))
 
     one("commit", {c: r.get("commit") for c, r in records.items()})
+    # A CI run's four jobs, or one sizes-local run: not a CI job's file with a local one (#220 review, B3).
+    one("event", {c: r.get("event") for c, r in records.items()})
+    if records["base"].get("event") != WORKSTATION_EVENT:
+        one("GitHub run", {c: (r.get("github") or {}).get("run_id") for c, r in records.items()})
     one("the start of the run (sizes-local)", {c: r.get("started") for c, r in records.items()})
     if records["base"].get("started"):
         one("the machine's CPU", {c: (r.get("machine") or {}).get("cpu") for c, r in records.items()})
@@ -4413,6 +4431,13 @@ def smoke_checksum_problems(records):
 def size_tables(records):
     problems = ["{}: {}".format(c, p) for c, r in records.items() for p in r["problems"]]
     problems += smoke_checksum_problems(records)
+    # True when a record had changes, False when every record says it had none, None when one does not say.
+    said = [r.get("changes") for r in records.values()]
+    changes = True if True in said else False if all(v is False for v in said) else None
+    if records["base"].get("event") == WORKSTATION_EVENT and changes is not False:
+        # As a workstation's player run (workstation_problems): sizes-local fails, and the run is listed with it (#220
+        # review, B2).
+        problems.append("the tree had uncommitted changes (or did not say): a workstation run measures a commit")
     levels = {}
     for level in SIZE_LEVELS:
         per = {c: records[c]["levels"][level] for c in SIZE_CONFIGS}
@@ -4429,7 +4454,7 @@ def size_tables(records):
     b0 = r0["levels"][SIZE_LEVELS[0]]["build"]
     return {"schema": 1, "suite": "head-to-head", "kind": SIZE_TABLES_KIND, "problems": problems,
             "environment": {"commit": r0["commit"], "head": r0.get("head"), "describe": r0.get("describe"),
-                            "changes": any(r.get("changes") for r in records.values()),
+                            "changes": changes,
                             "date": r0["date"], "event": r0.get("event"), "github": r0.get("github") or {},
                             "unity_version": b0["unity_version"], "target": b0["target"],
                             "format": r0["levels"][SIZE_LEVELS[0]]["binary"]["format"],
@@ -4598,18 +4623,37 @@ def check_sizes_publishable(a, b, cfg):
             raise GateError("a size run with problems is not published: " + "; ".join(t["problems"]))
         e = t["environment"]
         if workstation(t):
-            if not run_id(t):
+            # The time as sizes-local records it: "999" or "+09:00" would order the runs by text (#220 review, B1).
+            if utc_stamp(e.get("started")) is None:
                 raise GateError("a workstation size run without the time it started is not published: sizes-local "
                                 "records it, and it orders the workstation's runs")
+            if not is_text((e.get("machine") or {}).get("cpu")):
+                raise GateError("a workstation size run without its machine's CPU model is not published: a "
+                                "workstation's series is one machine's")
         elif e.get("event") != "workflow_dispatch" or not (e.get("github") or {}).get("run_id"):
             raise GateError("the page publishes the sizes of runs of the CI workflow (benchmark-head-to-head.yml with "
                             "sizes) dispatched on a branch, and a workstation's size runs (headtohead.py sizes-local): "
                             "not other local builds, not a pull request's merge commit")
-        if e.get("changes"):
-            raise GateError("a size run built from a working tree with uncommitted changes is not published")
+        if e.get("changes") is not False:
+            raise GateError("a size run built from a working tree with uncommitted changes (or that does not say) is "
+                            "not published")
+        try:
+            unity_major(e.get("unity_version"))
+        except GateError:
+            raise GateError("a size run whose builds name no Unity version ({!r}) is not published".format(
+                e.get("unity_version")))
+        if not is_text(e.get("target")):
+            raise GateError("a size run whose builds name no build target is not published")
     if size_series(a) != size_series(b):
         raise GateError("the two size runs built {} and {}: run 1 and run 2 are runs of one series".format(
             size_series(a), size_series(b)))
+    if not SIZES_FILES.match(size_series(a) + "-run1.json"):
+        # data_sizes would not find the series' files again (#220 review, B1).
+        raise GateError("the size series {} has no name the page's files can carry ({})".format(
+            size_series(a), SIZES_FILES.pattern))
+    if workstation(a) and a["environment"]["machine"]["cpu"] != b["environment"]["machine"]["cpu"]:
+        raise GateError("the two workstation size runs ran on different CPUs ({} and {}): a workstation's series is "
+                        "one machine's".format(a["environment"]["machine"]["cpu"], b["environment"]["machine"]["cpu"]))
     ga, gb = run_id(a), run_id(b)
     if ga == gb:
         raise GateError("the second size run must be another run than the first, not another attempt of it")
@@ -4645,7 +4689,8 @@ def size_run_record(t, role):
     e = t["environment"]
     g = e.get("github") or {}
     problems = list(t.get("problems") or []) or (
-        ["built from a working tree with uncommitted changes"] if e.get("changes") else [])
+        [] if e.get("changes") is False else ["built from a working tree with uncommitted changes"] if e.get("changes")
+        else ["built from a working tree that does not say whether it had uncommitted changes"])
     return {"run_id": run_id(t), "attempt": g.get("run_attempt"), "date": e.get("date"),
             "commit": sizes_commit(t), "event": e.get("event"), "role": role, "problems": problems,
             "digest": None if problems else size_digest(t),
@@ -4658,7 +4703,7 @@ def sizes_runs_record(a, b, others):
     of run 1's Unity version, target and binary format, and one without problems built with its packages, toolchain,
     configurations and CFE (#215 review, Neon B3)."""
     for t in others:
-        clean = not t.get("problems") and not t["environment"].get("changes")
+        clean = not t.get("problems") and t["environment"].get("changes") is False
         for key in SIZE_SERIES_KEYS + (SIZE_BUILD_KEYS if clean else ()):
             if t["environment"].get(key) != a["environment"].get(key):
                 raise GateError("--also: size run {} differs from run 1 in its {}: {} and {}".format(
@@ -4735,12 +4780,21 @@ def sizes_publish(args, data_dir=DATA, page_path=PAGE):
                 path, size_series(t), size_series(a)))
     record = sizes_runs_record(a, b, others)
     check_sizes_selection(a, b, record)
-    os.makedirs(data_dir, exist_ok=True)
-    for name, data in (("run1", a), ("run2", b), ("runs", record)):
-        with open(os.path.join(data_dir, "{}-{}.json".format(size_series(a), name)), "w", encoding="utf-8",
-                  newline="\n") as fh:
-            dump(data, fh)
-    return page(argparse.Namespace(check=False), data_dir, page_path)
+    # As publish: nothing is written until the page is made (#220 review, B1: a run the header could not name left
+    # its three files behind).
+    cfg = load_catalogue()
+    runs = data_runs(data_dir)
+    name = size_series(a)
+    sizes = sorted([s for s in data_sizes(data_dir) if size_series(s[0]) != name] + [(a, b, record)],
+                   key=lambda s: (size_series(s[0]) != SIZES_DATA, size_series(s[0])))
+    want = {}
+    for part, data in (("run1", a), ("run2", b), ("runs", record)):
+        buf = io.StringIO()
+        dump(data, buf)
+        want[os.path.join(data_dir, "{}-{}.json".format(name, part))] = buf.getvalue()
+    want.update(page_files(cfg, runs, data_records(runs, data_dir), data_dir, page_path, sizes))
+    write_files(want)
+    return 0
 
 
 def sizes_report(args):
@@ -4806,13 +4860,19 @@ def sizes_local(args):
     then the project and its builds removed (clean_size_project); then sizes-report, into
     <out>/sizes-<version>/<UTC start>/. Each run starts from a project sizes-setup has just written, with an empty
     Library, so a second run reproduces the first from scratch."""
-    version = editor_version(args.unity) or args.unity_version
+    editor = editor_version(args.unity)
+    if editor and args.unity_version and editor != args.unity_version:
+        # As local (#218 review, B2); #220 review, N4.
+        raise GateError("{} is Unity {}, not --unity-version {}".format(args.unity, editor, args.unity_version))
+    version = editor or args.unity_version
     if not version:
         raise GateError("{} is not inside a Unity.app bundle, so its version is not known: pass --unity-version".format(
             args.unity))
     unity_major(version)
     started = utc_now()
     out = os.path.join(os.path.abspath(args.out), "sizes-{}".format(version), re.sub(r"[-:]", "", started))
+    os.makedirs(out, exist_ok=True)
+    open(os.path.join(out, "run.log"), "w", encoding="utf-8").close()
     root = os.path.join(LOCAL_ROOT, version, "Sizes")
     files = []
     for config in SIZE_CONFIGS:
@@ -4823,7 +4883,7 @@ def sizes_local(args):
             for level in SIZE_LEVELS:
                 size_build(args.unity, project, os.path.join(builds, level), config, level)
             sizes_measure(argparse.Namespace(config=config, project=project, builds=builds, out=out, launcher=None,
-                                             started=started))
+                                             started=started, keep_log=True))
         finally:
             for level in SIZE_LEVELS:
                 for name, kept in (("unity-build.log", os.path.join("logs", "build-{}-{}.log")),

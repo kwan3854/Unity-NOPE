@@ -512,7 +512,9 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-local --unity "$U7"
     there, so every run starts from the project `sizes-setup` writes, with an empty Library.
 
   A build does not start with less than 25 GB free. Then `sizes-report` writes the run, with each build's log and
-  facts, into `artifacts/head-to-head/local/sizes-<Unity version>/<UTC start>/`.
+  facts and one `run.log` of all four configurations, into
+  `artifacts/head-to-head/local/sizes-<Unity version>/<UTC start>/`. The Editor's bundle names the Unity version;
+  `--unity-version` is for an Editor outside a bundle, and one the bundle contradicts is refused.
 - **The same rows as Unity 6.** Unity 7 compiles against .NET, so `sizes-setup` evaluates the variants for `net8.0`
   and copies CFE's net8.0 asset, as `players-setup` does. It leaves out every row define, including
   `H2H_CFE_VALUETASK`, which the net8.0 evaluation sets. So each configuration builds the rows it builds on Unity 6.
@@ -528,10 +530,13 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-local --unity "$U7"
     that Editor: the two to publish, and the others with `--also`, problems included.
   - **The pair.** Run 1 and run 2 are the first two runs without problems, in the order they started. Every run
     without problems must have built the same bytes, as in CI.
-  - **Not publishable:** a run from a tree with uncommitted changes, and a run without the time it started (a
-    `sizes-measure` and `sizes-report` by hand).
-  - **On the page**, the header and the section name the Unity version, the platform and format, and "workstation".
-    Each run is named by the UTC time it started. A Mach-O file has no section for the dynamic linker's tables, so
+  - **Not publishable:** a run from a tree with uncommitted changes, or whose files do not say (`sizes-local` fails
+    such a run, and `--also` lists it with that problem); a run without the time it started as a UTC time (a
+    `sizes-measure` and `sizes-report` by hand), or without its machine's CPU model; a run whose builds name no Unity
+    version or target. Run 1 and run 2 ran on one CPU model. A run's four size files are of one start and one
+    machine, as a CI run's are of one event and one GitHub run.
+  - **On the page**, the header and the section name the Unity version, the platform and format, and "workstation",
+    and the header's machines name the workstation's CPU model. Each run is named by the UTC time it started. A Mach-O file has no section for the dynamic linker's tables, so
     the Dynamic column is 0, and its sections are not comparable with CI's ELF series.
 
 ## CI

@@ -2818,6 +2818,11 @@ class SizeTests(unittest.TestCase):
                                  "-executeMethod", P.BUILD_METHOD, "-regressionConfig", "il2cpp-size-high",
                                  "-regressionVariants", "H2HNope", "-regressionDefines", "NOPE_UNITASK,NOPE_AWAITABLE",
                                  "-regressionOut", out]])
+        cmds.clear()
+        with mock.patch.object(H.subprocess, "run", run), \
+                mock.patch.object(H.shutil, "disk_usage", return_value=mock.Mock(free=H.LOCAL_DISK_FLOOR)):
+            quiet(H.size_build, "/U", "proj", out, "both", "high")  # at the floor: enough (#220 review, N5)
+        self.assertEqual(len(cmds), 1)
         with mock.patch.object(H.subprocess, "run", lambda cmd: subprocess.CompletedProcess(cmd, 3)), \
                 mock.patch.object(H.shutil, "disk_usage", return_value=mock.Mock(free=30 * 1024 ** 3)):
             with self.assertRaisesRegex(H.GateError, "the high build of both failed \\(exit 3\\)"):
@@ -3407,7 +3412,20 @@ class SizeTests(unittest.TestCase):
                      "Stripping Level High; section \"Code size\"): over the same player without a library, CFE adds "
                      "250 B of sections",
                      "The sizes: `head-to-head/sizes-run1.json`, `sizes-run2.json` and the list of size runs, "
-                     "`sizes-runs.json`; `head-to-head/sizes-7000.0.0a23-standaloneosx-workstation-run1.json`, "):
+                     "`sizes-runs.json`; `head-to-head/sizes-7000.0.0a23-standaloneosx-workstation-run1.json`, ",
+                     # Each series' CFE and UniTask (the merge of 3a into 3b-3), and the workstation's machine (#220
+                     # review, N3).
+                     "; in the code size builds of Unity 6000.0.85f2, Linux (ELF64) its netstandard2.0 asset (SHA-256 "
+                     "`{}`); in the code size builds of Unity 7000.0.0a23 (alpha), macOS (Mach-O 64 (arm64)), "
+                     "workstation its net8.0 asset (SHA-256 `{}`).".format(FULL["cfe"]["dll_sha256"]["netstandard2.0"],
+                                                                           FULL["cfe"]["dll_sha256"]["net8.0"]),
+                     "; in the code size builds of Unity 6000.0.85f2, Linux (ELF64) 2.5.11, the version their projects "
+                     "resolved; in the code size builds of Unity 7000.0.0a23 (alpha), macOS (Mach-O 64 (arm64)), "
+                     "workstation 2.5.11, the version their projects resolved.",
+                     "; code size (Unity 7000.0.0a23 (alpha), macOS (Mach-O 64 (arm64)), workstation): Apple M4 Max.",
+                     # #220 review (N2): Unity 7's sizes without its timed players.
+                     " Unity 7's timed players (7000.0.0a23, an alpha; CoreCLR and IL2CPP) are a later phase of #86 "
+                     "(#221); its code sizes are published here."):
             self.assertIn(want, text)
         # CI's series comes first, the workstation's after it.
         self.assertLess(text.index("## Code size on Unity 6000"), text.index("## Code size on Unity 7000"))
@@ -3473,6 +3491,150 @@ class SizeTests(unittest.TestCase):
         with self.assertRaisesRegex(H.GateError, "is not the list of series "
                                                  "sizes-7000.0.0a23-standaloneosx-workstation"):
             H.check_sizes_selection(a, b, record)
+
+    def test_a_workstations_size_tables_are_refused_where_they_do_not_hold(self):
+        # #220 review, B1: tables whose problems are [] all the same (edited, or written before these checks).
+        def env(**kw):
+            return lambda t: t["environment"].update(kw)
+
+        def tampered(path, fn):
+            t = read(path)
+            fn(t)
+            self.tampered = getattr(self, "tampered", 0) + 1
+            return self.write(os.path.join(self.tmp, "tampered-{}.json".format(self.tampered)), t)
+        ws = self.ws_size_run
+        both = (lambda fn: (tampered(ws("2026-12-11T17:57:00Z"), fn), tampered(ws("2026-12-11T18:20:00Z"), fn)))
+        cases = (
+            (lambda: (ws("2026-12-11T17:57:00Z"), tampered(ws("2026-12-11T18:20:00Z"),
+                                                           env(machine={"cpu": "Apple M1", "host": "local"}))),
+             "the two workstation size runs ran on different CPUs (Apple M4 Max and Apple M1)"),
+            (lambda: (tampered(ws("2026-12-11T17:57:00Z"), env(machine={"host": "local"})), ws("2026-12-11T18:20:00Z")),
+             "a workstation size run without its machine's CPU model is not published"),
+            (lambda: (tampered(ws("2026-12-11T17:57:00Z"), env(started="999")), ws("2026-12-11T18:20:00Z")),
+             "a workstation size run without the time it started is not published"),
+            (lambda: (tampered(ws("2026-12-11T17:57:00Z"), env(started="2026-12-11T17:57:00+09:00")),
+                      ws("2026-12-11T18:20:00Z")), "a workstation size run without the time it started is not published"),
+            (lambda: (tampered(ws("2026-12-11T17:57:00Z"), lambda t: t["environment"].pop("changes")),
+                      ws("2026-12-11T18:20:00Z")),
+             "a size run built from a working tree with uncommitted changes (or that does not say) is not published"),
+            (lambda: both(env(unity_version=None)), "a size run whose builds name no Unity version (None)"),
+            (lambda: both(env(unity_version="7000.0.0-a23")),
+             "a size run whose builds name no Unity version ('7000.0.0-a23')"),
+            (lambda: both(env(target=None)), "a size run whose builds name no build target"),
+            (lambda: both(env(target="Standalone_OSX")),
+             "the size series sizes-7000.0.0a23-standalone_osx-workstation has no name the page's files can carry"),
+            # The merge of 3a's CFE pin: Unity 7's size builds hold the net8.0 asset, Unity 6's netstandard2.0.
+            (lambda: both(lambda t: t["environment"]["cfe"].update(
+                asset="netstandard2.0", dll_sha256=FULL["cfe"]["dll_sha256"]["netstandard2.0"])),
+             '"asset": "netstandard2.0"'),
+            (lambda: (self.size_run(20, edit=lambda t: t["environment"]["cfe"].update(
+                asset="net8.0", dll_sha256=FULL["cfe"]["dll_sha256"]["net8.0"])), self.size_run(21, edit=lambda t:
+                t["environment"]["cfe"].update(asset="net8.0", dll_sha256=FULL["cfe"]["dll_sha256"]["net8.0"]))),
+             'but catalogue.json pins {"asset": "netstandard2.0"'))
+        self.coreclr_data(os.path.join(self.tmp, "data"))
+        before = sorted(os.listdir(os.path.join(self.tmp, "data")))
+        for k, (make, why) in enumerate(cases):
+            with self.subTest(case=k, why=why):
+                run1, run2 = make()
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    self.sizes_publish(run1, run2)
+                self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, "data"))), before)
+        # What gets through the checks but not onto the page writes nothing either (#220 review, B1).
+        with mock.patch.object(H, "page_text", side_effect=H.GateError("the page cannot be made")):
+            with self.assertRaisesRegex(H.GateError, "the page cannot be made"):
+                self.sizes_publish(ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z"))
+        self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, "data"))), before)
+
+    def test_a_size_run_of_a_dirty_tree_is_one_with_a_problem(self):
+        # #220 review, B2: a workstation's dirty run fails sizes-local and is listed as not publishable, whatever it
+        # built; a run whose files do not say is treated as one that had changes.
+        def changes(value, config=None):
+            return lambda rs: [r.__setitem__("changes", value) for r in rs if config in (None, r["config"])]
+        dirty = read(self.ws_size_run("2026-12-11T17:00:00Z", tweak=changes(True, "nope")))
+        self.assertEqual((dirty["environment"]["changes"], dirty["problems"]),
+                         (True, ["the tree had uncommitted changes (or did not say): a workstation run measures a "
+                                 "commit"]))
+        silent = read(self.ws_size_run("2026-12-11T17:00:00Z", tweak=lambda rs: rs[2].pop("changes")))
+        self.assertEqual((silent["environment"]["changes"], len(silent["problems"])), (None, 1))
+        ci = read(self.size_run(20, tweak=lambda rs: rs[0].pop("changes")))
+        self.assertEqual((ci["environment"]["changes"], ci["problems"]), (None, []))  # CI's sizes job: listed, below
+        self.assertEqual(H.size_run_record(ci, H.UNUSED)["problems"],
+                         ["built from a working tree that does not say whether it had uncommitted changes"])
+        ws = self.ws_size_run
+        self.coreclr_data(os.path.join(self.tmp, "data"))
+        data, page = self.sizes_publish(
+            ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z"),
+            [ws("2026-12-11T17:00:00Z", tweak=changes(True)),
+             ws("2026-12-11T19:30:00Z", tweak=changes(True), high=(500, 800, 751, 800))])
+        record = read(os.path.join(data, self.WS_SERIES + "-runs.json"))
+        self.assertEqual([(r["run_id"], r["role"], bool(r["problems"]), r["digest"] is None) for r in record["runs"]],
+                         [("20261211T170000Z", H.UNUSED, True, True), ("20261211T175700Z", H.RUN1, False, False),
+                          ("20261211T182000Z", H.RUN2, False, False), ("20261211T193000Z", H.UNUSED, True, True)])
+        self.assertIn("workstation run 20261211T193000Z (started 2026-12-11 19:30:00 UTC), not used (not publishable: "
+                      "the tree had uncommitted changes", read(page, False))
+
+    def test_a_size_run_is_one_runs_files(self):
+        # #220 review, B3: not a CI job's file with a local one, nor two CI runs' files.
+        def set_(config, **kw):
+            return lambda rs: [r.update(kw) for r in rs if r["config"] == config]
+        with self.assertRaisesRegex(H.GateError, "the size files differ in event: base \"workflow_dispatch\"; nope "
+                                                 "\"local\""):
+            self.size_run(20, tweak=set_("nope", event="local", github={}))
+        with self.assertRaisesRegex(H.GateError, "the size files differ in GitHub run: base \"20\"; nope \"20\"; "
+                                                 "cfe \"21\""):
+            self.size_run(20, tweak=lambda rs: rs[2]["github"].update(run_id="21"))
+        # A re-run of one job is another attempt of the same run.
+        self.size_run(20, tweak=lambda rs: rs[2]["github"].update(run_attempt="2"))
+
+    def test_the_committed_size_series_are_whole(self):
+        # #220 review, N5 (M220-20, M220-21): a series is named by any of its files, and each run file holds its own.
+        data = os.path.join(self.tmp, "data")
+        self.coreclr_data(data)
+        self.sizes_publish(self.ws_size_run("2026-12-11T17:57:00Z"), self.ws_size_run("2026-12-11T18:20:00Z"))
+        name = self.WS_SERIES
+        for gone in ("run1", "run2", "runs"):
+            with self.subTest(gone=gone):
+                path = os.path.join(data, "{}-{}.json".format(name, gone))
+                kept = read(path, False)
+                os.remove(path)
+                with self.assertRaisesRegex(H.GateError, "the size series {} needs run 1, run 2 and their list".format(
+                        name)):
+                    H.data_sizes(data)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(kept)
+        run2 = os.path.join(data, name + "-run2.json")
+        kept = read(run2, False)
+        with open(run2, "w", encoding="utf-8") as fh:
+            json.dump(read(self.size_run(21)), fh)
+        with self.assertRaisesRegex(H.GateError, "{}-run2.json: not a run of {}".format(name, name)):
+            H.data_sizes(data)
+
+    def test_sizes_local_keeps_one_log_and_the_editors_version(self):
+        # #220 review: one run.log for the four configurations (N1), and a --unity-version the bundle contradicts is
+        # refused (N4).
+        unity = os.path.join(self.tmp, "Unity.app", "Contents", "MacOS", "Unity")
+        with mock.patch.object(H, "editor_version", return_value="7000.0.0a23"):
+            with self.assertRaisesRegex(H.GateError, "is Unity 7000.0.0a23, not --unity-version 6000.0.85f2"):
+                H.sizes_local(argparse.Namespace(unity=unity, unity_version="6000.0.85f2", out=self.tmp))
+        kept = []
+
+        def measure(args):
+            kept.append(args.keep_log)
+            with open(os.path.join(args.out, "run.log"), "a", encoding="utf-8") as fh:
+                fh.write(args.config + "\n")
+            self.write(os.path.join(args.out, "sizes-{}.json".format(args.config)), {})
+        with mock.patch.object(H, "editor_version", return_value="7000.0.0a23"), \
+                mock.patch.object(H, "LOCAL_ROOT", os.path.join(self.tmp, "Local")), \
+                mock.patch.object(H, "utc_now", return_value="2026-12-11T17:57:48Z"), \
+                mock.patch.object(H, "sizes_setup", lambda args: None), \
+                mock.patch.object(H, "size_build", lambda *a: None), mock.patch.object(H, "sizes_measure", measure), \
+                mock.patch.object(H, "sizes_report", lambda args: 0):
+            out = os.path.join(self.tmp, "out", "sizes-7000.0.0a23", "20261211T175748Z")
+            self.write(os.path.join(out, "run.log"), "an earlier run's log\n")
+            quiet(H.sizes_local, argparse.Namespace(unity=unity, unity_version="7000.0.0a23",
+                                                    out=os.path.join(self.tmp, "out")))
+        self.assertEqual(kept, [True] * 4)
+        self.assertEqual(read(os.path.join(out, "run.log"), False), "".join(c + "\n" for c in H.SIZE_CONFIGS))
 
     def test_the_size_series_of_a_run(self):
         self.assertEqual(H.size_series(read(self.size_run(20))), "sizes")
