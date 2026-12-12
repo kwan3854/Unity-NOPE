@@ -31,7 +31,9 @@ would be two headers in one.
 Standard library only.
 """
 import bisect
+import json
 import re
+import sys
 
 # The line terminators of C# other than "\n" and "\r\n": a lone "\r", U+0085, U+2028 and U+2029. Roslyn ends a line, and so
 # a // comment and a directive, at each of them; this reader ends one only at "\n" (Python's universal newlines turn a lone
@@ -737,3 +739,153 @@ def qualified(declarations, types=()):
 def string_text(tokens):
     """The text of the string literals among tokens (holes left out), joined by spaces."""
     return " ".join(t.value for t in tokens if t.kind == "string")
+
+
+def member_spans(text):
+    """(spans, lexer): the (start, end) character spans of every member declaration in text, delimited by
+    its body block, ';', '=' or '=>' (using lex() for balanced brackets across strings, chars, comments and
+    preprocessor directives). Unlike parse(), split headers such as #if ... Core(...) #else Public(...) #endif { ... }
+    are kept as one member so gate 13 can scope mutants to their anchored member."""
+    tokens, lexer = lex(text)
+    match = {}
+    stack = []
+    for k, tok in enumerate(tokens):
+        if tok.kind == "punct" and tok.text in OPEN:
+            stack.append(k)
+        elif tok.kind == "punct" and tok.text in CLOSE:
+            match[stack.pop()] = k
+
+    spans = []
+
+    def fail(message, index):
+        pos = tokens[min(index, len(tokens) - 1)].start if tokens else 0
+        raise CsSyntaxError(message, lexer.line(pos))
+
+    def skip_to_semicolon(k, end):
+        while k < end:
+            t = tokens[k]
+            if t.kind == "punct" and t.text in OPEN:
+                k = match[k] + 1
+                continue
+            if t.is_(";"):
+                return k
+            k += 1
+        fail("a declaration does not end with ';'", k)
+
+    def scan(i, end, in_type):
+        while i < end:
+            t = tokens[i]
+            if t.is_(";"):
+                i += 1
+                continue
+            decl_start = i
+            while i < end and tokens[i].is_("["):
+                i = match[i] + 1
+            if i >= end:
+                break
+            t = tokens[i]
+            if not in_type and (
+                t.is_("using")
+                or (t.is_("global") and i + 1 < end and tokens[i + 1].is_("using"))
+                or (t.is_("extern") and i + 1 < end and tokens[i + 1].is_("alias"))
+            ):
+                i = skip_to_semicolon(i, end) + 1
+                continue
+            if not in_type and t.is_("namespace"):
+                k = i + 1
+                while k < end and not (tokens[k].is_("{") or tokens[k].is_(";")):
+                    k += 1
+                if k >= end:
+                    fail("a namespace without a body", i)
+                if tokens[k].is_("{"):
+                    scan(k + 1, match[k], False)
+                    i = match[k] + 1
+                else:
+                    scan(k + 1, end, False)
+                    i = end
+                continue
+            k = i
+            type_decl = False
+            seen_paren_or_where = False
+            while k < end:
+                tk = tokens[k]
+                if tk.keyword_in(TYPE_KEYWORDS) and not seen_paren_or_where:
+                    type_decl = True
+                if tk.is_("(") or tk.is_("where") or tk.is_(":") or tk.is_("=") or tk.is_("=>"):
+                    seen_paren_or_where = True
+                if tk.kind == "punct" and tk.text in "([":
+                    k = match[k] + 1
+                    continue
+                if tk.is_("{") or tk.is_(";") or tk.is_("=") or tk.is_("=>"):
+                    break
+                if tk.is_("}") or tk.is_(")") or tk.is_("]"):
+                    fail("'{}' where a declaration was expected".format(tk.text), k)
+                k += 1
+            if k >= end:
+                fail("a declaration without '{', ';', '=' or '=>'", i)
+            stop = tokens[k]
+            if stop.is_("{"):
+                close = match[k]
+                is_enum = type_decl and any(tokens[x].is_("enum") for x in range(i, k))
+                if type_decl and not is_enum:
+                    scan(k + 1, close, True)
+                    nxt = close + 1
+                    if nxt < end and tokens[nxt].is_(";"):
+                        nxt += 1
+                    i = nxt
+                else:
+                    nxt = close + 1
+                    span_end = tokens[close].end
+                    if not type_decl and nxt < end and tokens[nxt].is_("="):
+                        semi = skip_to_semicolon(nxt, end)
+                        span_end = tokens[semi].end
+                        nxt = semi + 1
+                    elif nxt < end and tokens[nxt].is_(";"):
+                        nxt += 1
+                    spans.append((tokens[decl_start].start, span_end))
+                    i = nxt
+            elif stop.is_(";"):
+                spans.append((tokens[decl_start].start, stop.end))
+                i = k + 1
+            else:  # '=' or '=>'
+                semi = skip_to_semicolon(k + 1, end)
+                spans.append((tokens[decl_start].start, tokens[semi].end))
+                i = semi + 1
+
+    scan(0, len(tokens), False)
+    return spans, lexer
+
+
+def _utf16_pairs(text, pairs):
+    """Converts Python code-point (start, end) spans into UTF-16 code-unit spans for .NET callers."""
+    if not pairs or all(ord(ch) <= 0xFFFF for ch in text):
+        return [[a, b] for a, b in pairs]
+    u16 = [0] * (len(text) + 1)
+    pos = 0
+    for idx, ch in enumerate(text):
+        pos += 2 if ord(ch) > 0xFFFF else 1
+        u16[idx + 1] = pos
+    return [[u16[a], u16[b]] for a, b in pairs]
+
+
+def _main(argv):
+    if argv == ["--member-spans"]:
+        sources = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        out = []
+        for text in sources:
+            try:
+                spans, lexer = member_spans(text)
+                out.append({
+                    "spans": _utf16_pairs(text, spans),
+                    "trivia": _utf16_pairs(text, lexer.trivia),
+                })
+            except CsSyntaxError as e:
+                out.append({"error": str(e)})
+        sys.stdout.buffer.write(json.dumps(out, separators=(",", ":")).encode("utf-8"))
+        return 0
+    sys.stderr.write("usage: cs_source.py --member-spans\n")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(_main(sys.argv[1:]))
