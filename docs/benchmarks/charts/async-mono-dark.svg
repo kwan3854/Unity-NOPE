@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="547" viewBox="0 0 560 547" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title id="t">Async purchase, Unity 6 Mono player</title>
+<desc id="d">Async purchase, every step completes at once: NOPE on UniTask 370 ns 0 B, hand-written UniTask 214 ns 0 B, NOPE on Awaitable 3,461 ns 0 B, hand-written Awaitable 1,581 ns 0 B, CFE on Task 1,739 ns 637 B, hand-written Task 703 ns 269 B; Async purchase, every step suspends: NOPE on UniTask 1,854 ns 0 B, hand-written UniTask 813 ns 0 B, NOPE on Awaitable 5,248 ns 0 B, hand-written Awaitable 2,705 ns 0 B, CFE on Task 6,958 ns 2,565 B, hand-written Task 3,383 ns 1,305 B</desc>
+<text x="16.0" y="39.0" font-size="23" font-weight="600" fill="#e6edf3">Async purchase, Unity 6 Mono player</text>
+<text x="16.0" y="61.5" font-size="14.5" fill="#9198a1">Static lambdas · lower is better · right: bytes per purchase</text>
+<text x="16.0" y="99.0" font-size="17.5" font-weight="600" fill="#e6edf3">Every step completes at once</text>
+<text x="16.0" y="117.0" font-size="14" fill="#9198a1">NOPE / CFE on Task: 0.21× on UniTask, 1.99× on Awaitable</text>
+<text x="203.7" y="139.0" font-size="17" text-anchor="end" fill="#e6edf3">NOPE on UniTask</text>
+<path d="M211.7,125.0h5.3a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-5.3z" fill="#a371f7"><title>NOPE on UniTask: 370 ns</title></path>
+<text x="227.0" y="139.0" font-size="17" font-weight="600" fill="#e6edf3">370 ns</text>
+<text x="544.0" y="139.0" font-size="17" text-anchor="end" fill="#9198a1">0 B</text>
+<text x="203.7" y="159.0" font-size="17" text-anchor="end" fill="#9198a1">hand-written UniTask</text>
+<rect x="211.7" y="145.0" width="2" height="16" fill="#4a525c"><title>hand-written UniTask: 214 ns</title></rect>
+<text x="223.1" y="159.0" font-size="17" fill="#e6edf3">214 ns</text>
+<text x="544.0" y="159.0" font-size="17" text-anchor="end" fill="#9198a1">0 B</text>
+<text x="203.7" y="179.0" font-size="17" text-anchor="end" fill="#e6edf3">NOPE on Awaitable</text>
+<path d="M211.7,165.0h82.7a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-82.7z" fill="#a371f7"><title>NOPE on Awaitable: 3,461 ns</title></path>
+<text x="304.4" y="179.0" font-size="17" font-weight="600" fill="#e6edf3">3,461 ns</text>
+<text x="544.0" y="179.0" font-size="17" text-anchor="end" fill="#9198a1">0 B</text>
+<text x="203.7" y="199.0" font-size="17" text-anchor="end" fill="#9198a1">hand-written Awaitable</text>
+<path d="M211.7,185.0h35.6a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-35.6z" fill="#4a525c"><title>hand-written Awaitable: 1,581 ns</title></path>
+<text x="257.3" y="199.0" font-size="17" fill="#e6edf3">1,581 ns</text>
+<text x="544.0" y="199.0" font-size="17" text-anchor="end" fill="#9198a1">0 B</text>
+<text x="203.7" y="219.0" font-size="17" text-anchor="end" fill="#e6edf3">CFE on Task</text>
+<path d="M211.7,205.0h39.6a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-39.6z" fill="#848d97"><title>CFE on Task: 1,739 ns</title></path>
+<text x="261.3" y="219.0" font-size="17" fill="#e6edf3">1,739 ns</text>
+<text x="544.0" y="219.0" font-size="17" text-anchor="end" fill="#9198a1">637 B</text>
+<text x="203.7" y="239.0" font-size="17" text-anchor="end" fill="#9198a1">hand-written Task</text>
+<path d="M211.7,225.0h13.6a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-13.6z" fill="#4a525c"><title>hand-written Task: 703 ns</title></path>
+<text x="235.3" y="239.0" font-size="17" fill="#e6edf3">703 ns</text>
+<text x="544.0" y="239.0" font-size="17" text-anchor="end" fill="#9198a1">269 B</text>
+<line x1="211.7" y1="122.0" x2="211.7" y2="244.0" stroke="#3d444d" stroke-width="1"/>
+<text x="16.0" y="278.5" font-size="17.5" font-weight="600" fill="#e6edf3">Every step suspends</text>
+<text x="16.0" y="296.5" font-size="14" fill="#9198a1">NOPE / CFE on Task: 0.27× on UniTask, 0.75× on Awaitable</text>
+<text x="203.7" y="318.5" font-size="17" text-anchor="end" fill="#e6edf3">NOPE on UniTask</text>
+<path d="M211.7,304.5h42.4a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-42.4z" fill="#a371f7"><title>NOPE on UniTask: 1,854 ns</title></path>
+<text x="264.2" y="318.5" font-size="17" font-weight="600" fill="#e6edf3">1,854 ns</text>
+<text x="544.0" y="318.5" font-size="17" text-anchor="end" fill="#9198a1">0 B</text>
+<text x="203.7" y="338.5" font-size="17" text-anchor="end" fill="#9198a1">hand-written UniTask</text>
+<path d="M211.7,324.5h16.4a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-16.4z" fill="#4a525c"><title>hand-written UniTask: 813 ns</title></path>
+<text x="238.1" y="338.5" font-size="17" fill="#e6edf3">813 ns</text>
+<text x="544.0" y="338.5" font-size="17" text-anchor="end" fill="#9198a1">0 B</text>
+<text x="203.7" y="358.5" font-size="17" text-anchor="end" fill="#e6edf3">NOPE on Awaitable</text>
+<path d="M211.7,344.5h127.5a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-127.5z" fill="#a371f7"><title>NOPE on Awaitable: 5,248 ns</title></path>
+<text x="349.2" y="358.5" font-size="17" font-weight="600" fill="#e6edf3">5,248 ns</text>
+<text x="544.0" y="358.5" font-size="17" text-anchor="end" fill="#9198a1">0 B</text>
+<text x="203.7" y="378.5" font-size="17" text-anchor="end" fill="#9198a1">hand-written Awaitable</text>
+<path d="M211.7,364.5h63.8a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-63.8z" fill="#4a525c"><title>hand-written Awaitable: 2,705 ns</title></path>
+<text x="285.5" y="378.5" font-size="17" fill="#e6edf3">2,705 ns</text>
+<text x="544.0" y="378.5" font-size="17" text-anchor="end" fill="#9198a1">0 B</text>
+<text x="203.7" y="398.5" font-size="17" text-anchor="end" fill="#e6edf3">CFE on Task</text>
+<path d="M211.7,384.5h170.3a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-170.3z" fill="#848d97"><title>CFE on Task: 6,958 ns</title></path>
+<text x="392.1" y="398.5" font-size="17" fill="#e6edf3">6,958 ns</text>
+<text x="544.0" y="398.5" font-size="17" text-anchor="end" fill="#9198a1">2,565 B</text>
+<text x="203.7" y="418.5" font-size="17" text-anchor="end" fill="#9198a1">hand-written Task</text>
+<path d="M211.7,404.5h80.8a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-80.8z" fill="#4a525c"><title>hand-written Task: 3,383 ns</title></path>
+<text x="302.5" y="418.5" font-size="17" fill="#e6edf3">3,383 ns</text>
+<text x="544.0" y="418.5" font-size="17" text-anchor="end" fill="#9198a1">1,305 B</text>
+<line x1="211.7" y1="301.5" x2="211.7" y2="423.5" stroke="#3d444d" stroke-width="1"/>
+<line x1="16.0" y1="442.5" x2="544.0" y2="442.5" stroke="#3d444d" stroke-width="1"/>
+<text x="16.0" y="465.0" font-size="12.5" fill="#9198a1">Unity 6000.0.85f2 Mono player: Linux x64 · AMD EPYC 7763. Each</text>
+<text x="16.0" y="481.5" font-size="12.5" fill="#9198a1">library on the task type it is built for; a hand-written method is the floor of</text>
+<text x="16.0" y="498.0" font-size="12.5" fill="#9198a1">its task type, in the same process. A ratio is shown only when a second</text>
+<text x="16.0" y="514.5" font-size="12.5" fill="#9198a1">CI run reproduced it. Runs 48890429330 and 48890433493 of</text>
+<text x="16.0" y="531.0" font-size="12.5" fill="#9198a1">2026-12-11. Source: docs/benchmarks/head-to-head.md</text>
+</svg>
