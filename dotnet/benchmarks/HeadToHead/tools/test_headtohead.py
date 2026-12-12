@@ -2479,7 +2479,7 @@ class SizeTests(unittest.TestCase):
                 "frame_slice_ops": int(frames) if frames else None}
 
     def measure(self, config, builds, project, smoke=None, launcher=None, log="", cross_check=None, cfg=None,
-                started=None):
+                started=None, keep_log=False):
         """sizes-measure with fake players. smoke(rows) or smoke(rows, data) edits what a player writes; log: what its
         log holds (None: it writes none); cross_check: the size tool's verdict (default: it agrees on every section);
         cfg: the catalogue (default: player_cfg()); started: sizes-local's start of the run."""
@@ -2498,6 +2498,8 @@ class SizeTests(unittest.TestCase):
             self.write(out_file, data)
             if log is not None:
                 self.write(cmd[cmd.index("-logFile") + 1], log)
+            with open(run_log, "a", encoding="utf-8") as fh:
+                fh.write("a smoke run\n")
             return 1.0
 
         def size_tool(path, measured):
@@ -2509,7 +2511,7 @@ class SizeTests(unittest.TestCase):
         with mock.patch.object(P, "player_process", process), mock.patch.object(H, "size_cross_check", size_tool), \
                 mock.patch.object(H, "load_catalogue", return_value=cfg):
             code = quiet(H.sizes_measure, argparse.Namespace(config=config, project=project, builds=builds, out=out,
-                                                             launcher=launcher, started=started))
+                                                             launcher=launcher, started=started, keep_log=keep_log))
         return code, read(os.path.join(out, "sizes-{}.json".format(config)))
 
     def test_sizes_measure_reads_both_levels_and_runs_every_row(self):
@@ -2536,6 +2538,18 @@ class SizeTests(unittest.TestCase):
                              [P.FRAMES_OPTION, str(H.PLAYER_FRAMES)])
         self.assertEqual(m["smoke"]["frame_slice_ops"], H.PLAYER_FRAMES)
         self.assertEqual(r["defines"], ["NOPE_UNITASK"])
+
+    def test_sizes_measure_empties_run_log_unless_sizes_local_keeps_it(self):
+        # #220 review, N1: sizes-local measures four configurations into one folder and keeps one run.log.
+        builds = os.path.join(self.tmp, "builds")
+        for level in H.SIZE_LEVELS:
+            self.build(builds, "nope", level)
+        log = os.path.join(self.tmp, "out-nope", "run.log")
+        for keep, want in ((True, "base's smoke runs\n" + "a smoke run\n" * 2), (False, "a smoke run\n" * 2)):
+            with self.subTest(keep_log=keep):
+                self.write(log, "base's smoke runs\n")
+                self.measure("nope", builds, self.project("nope"), keep_log=keep)
+                self.assertEqual(read(log, False), want)
 
     def test_sizes_measure_refuses_what_would_not_describe_the_configuration(self):
         builds = os.path.join(self.tmp, "builds")
@@ -3572,6 +3586,28 @@ class SizeTests(unittest.TestCase):
                           ("20261211T182000Z", H.RUN2, False, False), ("20261211T193000Z", H.UNUSED, True, True)])
         self.assertIn("workstation run 20261211T193000Z (started 2026-12-11 19:30:00 UTC), not used (not publishable: "
                       "the tree had uncommitted changes", read(page, False))
+
+    def test_also_lists_a_size_run_that_does_not_say_whether_its_tree_was_clean(self):
+        # #220 review, B2: such a run is not compared with run 1's build, as a dirty one is not.
+        a, b = read(self.size_run(20)), read(self.size_run(21))
+        silent = read(self.size_run(22, edit=lambda t: (t["environment"].pop("changes"), t["environment"][
+            "unity_packages"]["base"].update({"com.cysharp.unitask": "2.5.10"}))))
+        record = H.sizes_runs_record(a, b, [silent])
+        self.assertEqual([(r["run_id"], r["problems"]) for r in record["runs"]][-1],
+                         ("22", ["built from a working tree that does not say whether it had uncommitted changes"]))
+
+    def test_sizes_publish_orders_the_series_as_page_check_does(self):
+        # #220 review, B1 (sizes-publish makes the page in memory): CI's series first, whichever was published first.
+        data = os.path.join(self.tmp, "data")
+        self.coreclr_data(data)
+        self.sizes_publish(self.ws_size_run("2026-12-11T17:57:00Z"), self.ws_size_run("2026-12-11T18:20:00Z"))
+        data, page = self.sizes_publish(self.size_run(20), self.size_run(21))
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
+
+    def test_a_size_project_without_its_plugins_meta_is_refused(self):
+        # The merge of 3b into 3b-3: lift_plugin_constraint finds the .meta as players-build does (plugin_meta).
+        with self.assertRaisesRegex(H.GateError, "CSharpFunctionalExtensions.dll.meta is missing"):
+            H.lift_plugin_constraint(os.path.join(self.tmp, "no-project"), "CSharpFunctionalExtensions")
 
     def test_a_size_run_is_one_runs_files(self):
         # #220 review, B3: not a CI job's file with a local one, nor two CI runs' files.
