@@ -341,9 +341,12 @@ stripping level and reads it back. The configuration's project defines come from
     `NOPE.Runtime` and CFE's DLL as it would in a game. Minimal keeps every package and user assembly whole.
   - `base` compiles `Scenarios/Common` with `Scenarios/Hand`, a catalogue without a library.
   - The size projects build no `Awaitable` row (no `H2HPlayer`). The probes of each variant are compiled in.
-  - They list no Unity module, and none resolves (the lock each size file records). So `NOPE.Runtime`'s code behind
-    `NOPE_WEBREQUEST_SUPPORT` and `NOPE_JSONSERIALIZE_SUPPORT`, which its asmdef defines only with
-    `com.unity.modules.unitywebrequest` and `com.unity.modules.jsonserialize`, is in no size build (#83).
+  - Every configuration lists Unity's modules `com.unity.modules.unitywebrequest` and
+    `com.unity.modules.jsonserialize` (`SIZE_MODULES`, at the repository's versions), as a game holds Unity's default
+    modules (#83). So `nope` and `both` hold `NOPE.Runtime`'s code behind `NOPE_WEBREQUEST_SUPPORT` and
+    `NOPE_JSONSERIALIZE_SUPPORT`, which its asmdef defines only with those modules, and `base` pays what the modules
+    themselves add: a delta over `base` stays NOPE's own. Runs before #83 (48793002576 and earlier) listed no module,
+    and their NOPE held none of that code.
 - **The configurations are round 1's** (`docs/design/experiments/positioning/unity/build.sh`), with one exception.
   - NOPE has no switch that turns its `Awaitable` backend off: `NOPE_AWAITABLE` is opt-in (#46). So `nope` is NOPE
     with the UniTask backend alone.
@@ -354,8 +357,8 @@ stripping level and reads it back. The configuration's project defines come from
   - "Sections" is every loaded section with bytes in the file, the rule of round 1's `size -m` sum. On ELF that
     includes the dynamic linker's tables (`.rela.dyn`, `.rela.plt`, `.dynsym`, `.dynstr`, `.hash`, `.gnu.hash`,
     `.gnu.version*`, `.dynamic`), which a Mach-O dylib keeps in `__LINKEDIT`, outside any section, where `size -m`
-    never counted them. In run 48793002576 they are 16% of `base`'s sections at both levels, and 24.5% of what NOPE
-    adds at Minimal against 36.2% of what CFE adds. So ELF's sections are not round 1's measure: the tables list the
+    never counted them. In run 48875565940 they are 16.0% of `base`'s sections at Minimal and 16.2% at High, and
+    22.6% of what NOPE adds at Minimal against 36.2% of what CFE adds. So ELF's sections are not round 1's measure: the tables list the
     tables' bytes as "Dynamic", and "Code" stays apart from both.
   - "Code" is the compiler's text section plus the `il2cpp` section, which holds every converted method
     (`IL2CPP_BINARY_SECTION_NAME`): round 1's `__text` and `il2cpp`. Another instruction section larger than 64 KB
@@ -377,10 +380,25 @@ stripping level and reads it back. The configuration's project defines come from
     168 in runs 48770156266, 48773122752 and 48761637547). Frame-slicing avoids that crash here; it does not fix it.
 - **Refusals.** `sizes-measure` refuses a project whose `manifest.json` is not the one `sizes-setup` wrote, apart from
   Unity's build toolchain package. It reads `packages-lock.json` after the builds, as `players-run` does: each package
-  must have resolved to the version `manifest.json` asks for, and none but the toolchain may bring in another package
-  (a dependency of NOPE's package would be counted as NOPE's). The lock is recorded in full. `cfe`'s project must hold
+  must have resolved to the version `manifest.json` asks for, none but the toolchain may bring in another package
+  (a dependency of NOPE's package would be counted as NOPE's), and the lock may hold no package that neither
+  `manifest.json` nor the toolchain reaches (#83). The lock is recorded in full. `cfe`'s project must hold
   the DLL that `catalogue.json` pins. It also refuses build facts that are not the configuration's (level, defines,
   backend, optimization), and a player that lacks its library or holds another.
+- **No linker root for NOPE (#83).** `sizes-measure` refuses a project whose linker files are not `Assets/link.xml` as
+  `players.py` writes it (the variant, the harness and the player, never `NOPE.Runtime` or UniTask), with no other
+  `link.xml` in its `Assets` or `Packages` or in NOPE's package. In `nope` and `both`, `NOPE.Runtime.dll` must be
+  smaller at High than at Minimal: the evidence that the linker stripped it as a game's (run 48875565940: 160,768 B at
+  Minimal, 14,336 B at High).
+- **Stripped Mono players (#83).** `headtohead.py stripped-measure` reads `nope`'s project built as three Mono players by
+  the configurations `mono-stripping-disabled`, `mono-stripping-minimal` and `mono-stripping-high`, and runs each once
+  as a size build's smoke run (every row, frame-sliced, checksums, no crash line). It writes `stripped-nope.json`, and
+  refuses the same project problems, a build of another backend, level or defines, a player without `NOPE.Runtime`, a
+  High player whose `NOPE.Runtime.dll` is not smaller than the Disabled and the Minimal one's, and a Minimal player whose
+  `UniTask.dll` is not smaller than the Disabled one's: the evidence that the linker ran at each level (run 48882065072:
+  `NOPE.Runtime.dll` 159,744 B at Disabled, 160,768 B at Minimal, 14,336 B at High; `UniTask.dll` 476,672 B at
+  Disabled, 472,064 B at Minimal; Minimal leaves `NOPE.Runtime` whole, hence the UniTask witness). CSharpFunctionalExtensions 3.7.0 fails
+  in these players at Minimal and High (`docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt`).
 - **The numbers to quote come from CI's Linux x64**, from a dispatch with `sizes` ("CI"), once `sizes-publish` has
   put them on the page ("Publishing").
   - `sizes-report` puts the four size files side by side. For each level it gives what `nope`, `cfe` and `both` add
@@ -389,8 +407,8 @@ stripping level and reads it back. The configuration's project defines come from
     (but NOPE's own) or build toolchains, a configuration given twice, and a file without both levels or without the
     packages its project resolved. Its output does not depend on the order of the files.
   - A local macOS build gives other numbers (another compiler and format): it is for trying the pipeline.
-- **#83, the size gate,** can take over the two build configurations, `sizes-setup`'s projects, `binary_sizes()` and
-  the size file's format. Its threshold is its own.
+- **The code-size gate (#83)** uses these builds, projects and files for what `nope` and `both` add over `base`
+  ("The code-size gate").
 
 From `dotnet/`, with the Unity Editor (one instance at a time), for each configuration:
 
@@ -406,6 +424,44 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-measure --config nope
   --builds benchmarks/HeadToHead/obj/Sizes/Builds/nope --out artifacts/head-to-head/sizes/nope
 # after all four configurations:
 python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-report artifacts/head-to-head/sizes/*/sizes-*.json
+```
+
+### The code-size gate (#83)
+
+`.github/workflows/code-size.yml` ("Code size and stripped players") builds `base`, `nope` and `both` as above, and
+`nope`'s project as the three Mono players of `stripped-measure`. `headtohead.py sizes-gate` reads the run's four files
+(`sizes-base.json`, `sizes-nope.json`, `sizes-both.json`, `stripped-nope.json`).
+
+- **The budget.** `docs/testing/code-size-budget.json` holds 8 references: what `nope` and `both` add over `base`, in
+  sections and in code, at Minimal and High. It also records the run that measured them, its commit, and what makes
+  them comparable: the Unity version, the target, the binary format, the IL2CPP settings the size depends on
+  (`il2cpp_compiler_configuration` Release, `il2cpp_code_generation` OptimizeSpeed, as `RegressionPlayerBuild.cs`
+  builds `il2cpp-size-*`), the Unity packages the projects resolved (but NOPE's own), each configuration's defines and
+  the rows it runs (this commit's catalogue: 13 for `base`, 31 for `nope` and `both`; each smoke run must run that
+  many). A run where any of these differs is a problem, not a comparison, and so is a run whose builds differ from each
+  other in Unity version, target, IL2CPP settings, binary format or architecture.
+- **The verdict.** A delta fails when it is more than `threshold_percent` (10) above its reference, and when its
+  reference is more than `stale_percent` (2) above it. The reference stays until a pull request records another, so
+  the 10% adds up over pull requests. The 2% makes the budget follow develop down: a change that makes NOPE smaller
+  records the smaller number. The resolution is 1 byte, from one build per configuration and level. The file size is
+  reported, not gated. For a delta that fails, the output lists its sections and its generated C++ per assembly.
+- **A decision.** A pull request whose growth is intended records it: `sizes-gate --write` with the run's files writes
+  the run's deltas as the references. `.github/scripts/check_ratchet.py` counts a raised reference, a raised
+  percentage, a reference removed and the file deleted as loosenings, and so is a narrower or other measurement: a
+  configuration, a level, a define or row of a configuration, or a Unity package that the old budget names and the new
+  one does not, or a target, binary format or IL2CPP setting of the old budget that the new one changes or drops.
+  The Ratchet check fails on any of these unless a maintainer adds the label `ratchet-loosening`. A lower reference, a
+  wider measurement and a changed version (of Unity, UniTask or the toolchain) need no label; the gate itself compares a
+  run only with a budget of the same versions. `--write` refuses a run with problems, files that no
+  run of CI wrote, and a working tree with changes, and keeps the budget's percentages.
+- **The players.** Nine smoke runs: Mono at Disabled, Minimal and High (`stripped-measure`), and IL2CPP at Minimal and
+  High for `nope`, `both` and `base`. Every one must pass, and each family's checksum must be the same in all of them
+  and in `base`'s hand-written twin. Any problem of the four files fails the gate too, so a linker file that names
+  NOPE, a player whose assemblies show no stripping (above), or a smoke run of fewer rows than the budget's, fails it.
+
+```sh
+python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-gate <run>/*/sizes-base.json <run>/*/sizes-nope.json \
+  <run>/*/sizes-both.json <run>/*/stripped-nope.json          # --write records the run's deltas
 ```
 
 ## CI
@@ -441,6 +497,31 @@ Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size pla
   own attempt.
 - **Not required.** Like the players, these jobs are dispatch only. No pull request runs them, and none is a required
   check.
+
+`.github/workflows/code-size.yml` is the code-size gate's own workflow (#83; "The code-size gate"). It runs on every
+pull request into `develop`, on every push to `develop` and on dispatch:
+- **What changed.** The job `changes` runs `headtohead.py gate-changes`: a pull request's own changes (from the merge
+  base) or a push's, against `GATE_INPUTS` (NOPE's package, the Unity manifest, the budget, this suite's tools,
+  scenarios, variants and player, the regression suite's harness, player, catalogue, variants, `players.py` and
+  `regression.py`, the MSBuild files and SDK pin, the workflow; never a Markdown file). The MSBuild files are those
+  MSBuild reads on its own: `Directory.Build.props`, `Directory.Build.targets`, `Directory.Packages.props` and
+  `Directory.Build.rsp` (whose switches `dotnet msbuild` takes as its own) in every folder above a project that
+  `sizes-setup` evaluates, up to the repository's root, whether the file exists today or not. Paths are read as git stores them (`-z`, no quoting), so a file named in any script counts. A pull request's run
+  that does not compare from the merge base fails. A dispatch always builds. With an input changed, the job also runs
+  this script's self-tests.
+- **The builds.** With an input changed, the jobs `sizes` (`base`, `nope`, `both`, as the size jobs above) and
+  `mono-players` (`nope`'s project as three Mono players, then `stripped-measure`) build and run the players, about 15
+  minutes each. Each pulls the Editor image first, up to three times (Docker Hub sometimes answers 5xx). Their
+  artifacts are `code-size-sizes-<config>-attempt<N>` and `code-size-mono-players-attempt<N>`.
+- **The verdict.** The job "Code size and stripped players" always runs; it is the check to require on `develop`. It
+  fails closed: it passes at once only when `changes` succeeded and said that no input changed (`run` is `false`), and
+  judges only when `changes` said `run` and `unity` are both `true`; any other value fails it. With an input changed but
+  no Unity secrets (a pull request from a fork), it fails and says how a maintainer runs it: push the change to a branch
+  of this repository and open the pull request from there (a dispatch builds the branch's head, not its merge into
+  `develop`, so it does not judge the pull request). Otherwise it runs `sizes-gate` on this attempt's four files (with
+  files missing, it names what it lacks), writes the job summary and
+  `code-size-verdict-attempt<N>` (`gate.json`, `gate.md`), and also fails when a build job did not succeed. Re-run all
+  jobs, not only the failed ones.
 
 ### Publishing
 
