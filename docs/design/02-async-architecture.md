@@ -277,13 +277,16 @@ uniTaskOfResult.Map(async x => await LoadAsync(x));   // fine: the receiver pick
 ```
 
 Measured for every callback-taking async operator family in #159. `Assets/Tests/BothDefines/BothDefinesCallSites.cs`
-holds 756 user-like call sites: 681 that compile, each pinned to the overload it binds to (`Binds<...>`; 80 of them are
-the explicit forms in `ExplicitForms`, 102 the synchronous state-passing overloads of #81 in `StatePassing`, and 20, in
-the obsolete method `Reserved`, the overloads reserved for #105 that a task-returning callback with a state binds to),
-the 39 with an `async` lambda where both flavours apply, which are CS0121 (#91 added the families `TapError`, `Check` and
-`EnsureWith`: 35 call sites, 2 of them CS0121), and the 36 of `ReservedProbe`: a task-returning callback with a state is
-CS0619 (22), and an `async` lambda or a lambda that only throws, with a state, is CS0121 between the two flavours'
-reserved overloads (14; `behavior-contract.md` section 10).
+holds 795 user-like call sites: 721 that compile, each pinned to the overload it binds to (`Binds<...>`; 80 of them are
+the explicit forms in `ExplicitForms`, 102 the synchronous state-passing overloads of #81 in `StatePassing`, 46 the
+state-passing overloads of the async shapes (#105, #212) in `AsyncStatePassing`, and 14, in the obsolete method
+`Reserved`, the overloads still reserved for #105 that a task-returning callback with a state binds to), the 39 with an
+`async` lambda where both flavours apply, which are CS0121 (#91 added the families `TapError`, `Check` and
+`EnsureWith`: 35 call sites, 2 of them CS0121), and the 35 of `ReservedProbe`: a task-returning callback with a state
+is CS0619 for the 7 shapes still reserved (14), an `async` lambda or a lambda that only throws, with a state, is CS0121
+between the two flavours' reserved or asynchronous state overloads (16), and an untyped `null`, `default` or
+throw-only callback with a state to `Ensure`, or to `Bind` with explicit type arguments, is CS0121 between the
+synchronous and the asynchronous overload with any defines since #105 (5; `behavior-contract.md` section 10).
 Unity 6000.0.85f2's compiler (Roslyn 4.3.1) and the .NET SDK's at C# 9 print the same messages; the Unity 7 alpha's
 (7000.0.0a23, Roslyn 5.6.0) reported the same 37 locations of #159 at C# 9 and at its default C# 14, with fully
 qualified type names (the 2 of #91 have the shape of `Tap` and `Bind` and were not measured on it). Another 140 call sites, with a callback of the other flavour than its task receiver, were measured once and are
