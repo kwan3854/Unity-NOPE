@@ -98,7 +98,7 @@ public static partial class $Sites
     private static object H15() => R.Match(Ctx, static (x, c) => x, static (e, c) => Code(e, c));
     private static object H16() => R.Match(Ctx, static (x, c) => Next(x, c), static (e, c) => -1);
 
-    // ---- T: a task receiver with a state and a synchronous callback (#212's 17 shapes).
+    // ---- T: a task receiver with a state and a synchronous callback (the 17 operators #212 names, five of them in 1.8.0).
     private static object T01() => TR().Map(Ctx, static (x, c) => P.Next(x, c));
     private static object T02() { var bonus = 2; return TR().Map(Ctx, (x, c) => x + bonus); }
     private static object T03() => TR().Map(state: Ctx, selector: static (x, c) => P.Next(x, c));

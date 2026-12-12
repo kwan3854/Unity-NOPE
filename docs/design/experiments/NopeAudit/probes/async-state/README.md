@@ -36,8 +36,8 @@ docs/design/experiments/NopeAudit/probes/async-state/run.sh
 The groups: **Z** calls without a state; **R** the shapes reserved for #105, a task callback with a state on a plain
 receiver; **K** the same verbs with a synchronous callback, or with the parameter names of the synchronous overloads;
 **N** shapes that were not reserved; **H** callbacks that fit a synchronous and an asynchronous overload alike;
-**T** a task receiver with a state and a synchronous callback (#212's 17 shapes); **A** a task receiver with a state
-and a task callback. Each group has static and capturing lambdas, `async` lambdas, statements and named arguments.
+**T** a task receiver with a state and a synchronous callback (the 17 operators #212 names, five of them in 1.8.0);
+**A** a task receiver with a state and a task callback. Each group has static and capturing lambdas, `async` lambdas, statements and named arguments.
 
 **Result** (.NET SDK 9.0.202, Microsoft.CodeAnalysis.CSharp 4.12.0, macOS arm64; 4 cells per site: each backend
 alone, then each backend's sites with both defines):
