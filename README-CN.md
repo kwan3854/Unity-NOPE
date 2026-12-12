@@ -26,7 +26,7 @@ lambda 不捕获任何东西的管道不做任何分配。
 - **默认设置下更小的 IL2CPP 播放器。** 在 Unity 的默认值 Minimal 剥离级别下，NOPE 增加 3.27 MB，CFE 增加 8.17 MB。在 High 下，CFE 少增加 133 KB（[代码体积](#代码体积)）。
 - **没有隐藏的东西。** 没有包依赖，没有全局设置，不会自行切换线程；丢弃 Result 时分析器会发出警告。
 
-<a id="同步管道"></a><a href="docs/benchmarks/head-to-head.md">
+<a id="同步管道" href="docs/benchmarks/head-to-head.md">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/sync-time-dark.svg">
   <img src="docs/benchmarks/charts/sync-time-light.svg" width="560" alt="每次同步购买的耗时，越低越好。Unity 6 IL2CPP：NOPE 60.5 ns，CFE 173 ns（0.35×）。Unity 6 Mono：NOPE 104 ns，CFE 260 ns（0.40×）。.NET 8：NOPE 11.2 ns，CFE 15.3 ns（0.73×）。.NET 9：暂缓，两个进程结果不一致。">

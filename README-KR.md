@@ -26,7 +26,7 @@
 - **기본 설정에서 더 작은 IL2CPP 플레이어.** Unity의 기본값인 Minimal 스트리핑에서 NOPE는 3.27 MB, CFE는 8.17 MB를 더합니다. High에서는 CFE가 133 KB 적게 더합니다([코드 크기](#코드-크기)).
 - **숨은 것이 없습니다.** 패키지 의존성도, 전역 설정도, 자체 스레드 전환도 없고, Result를 버리면 분석기가 경고합니다.
 
-<a id="동기-파이프라인"></a><a href="docs/benchmarks/head-to-head.md">
+<a id="동기-파이프라인" href="docs/benchmarks/head-to-head.md">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/sync-time-dark.svg">
   <img src="docs/benchmarks/charts/sync-time-light.svg" width="560" alt="동기 구매 한 건당 시간, 낮을수록 좋음. Unity 6 IL2CPP: NOPE 60.5 ns, CFE 173 ns (0.35×). Unity 6 Mono: NOPE 104 ns, CFE 260 ns (0.40×). .NET 8: NOPE 11.2 ns, CFE 15.3 ns (0.73×). .NET 9: 보류, 두 프로세스가 일치하지 않음.">

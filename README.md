@@ -26,7 +26,7 @@ A pipeline whose lambdas capture nothing allocates nothing.
 - **Smaller IL2CPP players by default.** At Minimal stripping, Unity's default, NOPE adds 3.27 MB and CFE 8.17 MB. At High, CFE adds 133 KB less ([Code size](#code-size)).
 - **Nothing hidden.** No package dependencies, no global settings, no thread hops of its own, and an analyzer that warns when a result is dropped.
 
-<a id="synchronous-pipelines"></a><a href="docs/benchmarks/head-to-head.md">
+<a id="synchronous-pipelines" href="docs/benchmarks/head-to-head.md">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/sync-time-dark.svg">
   <img src="docs/benchmarks/charts/sync-time-light.svg" width="560" alt="Time per synchronous purchase, lower is better. Unity 6 IL2CPP: NOPE 60.5 ns, CFE 173 ns (0.35×). Unity 6 Mono: NOPE 104 ns, CFE 260 ns (0.40×). .NET 8: NOPE 11.2 ns, CFE 15.3 ns (0.73×). .NET 9: withheld, the two processes disagree.">

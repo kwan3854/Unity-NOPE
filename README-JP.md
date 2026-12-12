@@ -26,7 +26,7 @@
 - **デフォルト設定で小さい IL2CPP プレイヤー。** Unity のデフォルトである Minimal ストリッピングでは、NOPE が加えるのは 3.27 MB、CFE は 8.17 MB です。High では CFE のほうが 133 KB 少なくなります（[コードサイズ](#コードサイズ)）。
 - **隠れたものがない。** パッケージ依存も、グローバル設定も、独自のスレッド切り替えもなく、Result を捨てるとアナライザーが警告します。
 
-<a id="同期パイプライン"></a><a href="docs/benchmarks/head-to-head.md">
+<a id="同期パイプライン" href="docs/benchmarks/head-to-head.md">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/sync-time-dark.svg">
   <img src="docs/benchmarks/charts/sync-time-light.svg" width="560" alt="同期購入 1 回あたりの時間、低いほど良い。Unity 6 IL2CPP: NOPE 60.5 ns、CFE 173 ns（0.35×）。Unity 6 Mono: NOPE 104 ns、CFE 260 ns（0.40×）。.NET 8: NOPE 11.2 ns、CFE 15.3 ns（0.73×）。.NET 9: 保留、2 つのプロセスが一致しない。">
