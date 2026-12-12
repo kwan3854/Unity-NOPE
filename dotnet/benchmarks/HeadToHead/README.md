@@ -719,7 +719,12 @@ pull request into `develop`, on every push to `develop` and on dispatch:
 
 ### A new CFE version
 
-`headtohead.py cfe-latest` compares the pin with NuGet (exit 1 when a newer stable version exists). To move the pin:
+`headtohead.py cfe-latest` compares the pin with NuGet's newest stable version: exit 0 when they are the same, 1 when
+they are not, 2 when NuGet cannot be read (unknown, never a pass). It runs at every release (#213): *Prepare release*
+writes its result into the release PR's body and run summary (`release.py cfe-check`), and the release PR's *Release
+rules* check repeats it on every run, as a notice when the pin is current and as a warning when it is not or is unknown,
+also in its job summary. A newer CFE warns, it does not block the release (the maintainer's decision on #213): moving
+the pin needs new published runs, which is too heavy to force at release time, so it is a release of its own. To move the pin:
 set `CfeVersion` in `Directory.Packages.props`; from `dotnet/`, `dotnet restore --force-evaluate` of
 `benchmarks/HeadToHead/Host/NOPE.HeadToHead.csproj` and `benchmarks/HeadToHead/Tests/NOPE.HeadToHead.Tests.csproj`
 (updates the lock files); `headtohead.py cfe-pin` (writes the package's

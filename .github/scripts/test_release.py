@@ -2193,7 +2193,7 @@ class GateTests(unittest.TestCase):
             res = subprocess.run([sys.executable, ".github/scripts/release.py", "gate", "--check", "rules", "--event",
                                   "pull_request", "--head-sha", prs[0][1], "--prs", json.dumps([prs[0][0]]), "--no-remote"],
                                  cwd=self.repo.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                 env=dict(os.environ, STUB_EXIT=str(exit_code)))
+                                 env=dict(os.environ, STUB_EXIT=str(exit_code), GITHUB_STEP_SUMMARY=""))
             return res.returncode, res.stdout
         code, out = gate([(gate_pr(1, "main", "release/v1.4.2"), head)], 1)
         self.assertEqual(code, 1, out)
@@ -2206,6 +2206,47 @@ class GateTests(unittest.TestCase):
         code, out = gate([(gate_pr(2, "develop", "feature"), feature)], 1)
         self.assertEqual(code, 0, out)
         self.assertNotIn("stub players.py", out)
+
+    def test_the_release_rules_of_a_release_pr_state_the_cfe_pin(self):
+        # #213: Release rules of a release PR run cfe-check on the merge: a notice when the pin is current, a warning
+        # when it is not or when NuGet cannot be read, in the annotations and the job summary. It never fails the check.
+        def release(repo):
+            log = r.update_changelog(CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- A fix.\n"), "1.4.2", "2026-12-09",
+                                     "1.4.1", move_unreleased_link=True)
+            repo.write(r.CHANGELOG, log)
+            repo.write(r.PACKAGE_JSON, r.update_package_json((repo.root / r.PACKAGE_JSON).read_text(encoding="utf-8"),
+                                                             "1.4.2"))
+            repo.write(r.PLAYERS_TOOL, "print('stub players.py')\n")
+            # A stub of headtohead.py: prints what the test asks, as cfe-latest would after asking NuGet.
+            repo.write(r.CFE_TOOL, "import os, sys\nassert sys.argv[1:] == ['cfe-latest'], sys.argv\n"
+                                   "print(os.environ['STUB_OUT'])\nsys.exit(int(os.environ['STUB_EXIT']))\n")
+        head = self.branch("release/v1.4.2", release)
+        feature = self.branch("feature", self.docs)
+        cases = ((0, "CFE on NuGet: 3.7.0; pinned: 3.7.0", "notice", "current",
+                  "The CFE pin is current: the head-to-head suite pins CSharpFunctionalExtensions 3.7.0"),
+                 (1, "CFE on NuGet: 3.8.0; pinned: 3.7.0 (update Directory.Packages.props, restore, then cfe-pin)",
+                  "warning", "not current", "The CFE pin is not current: NuGet's newest stable CSharpFunctionalExtensions "
+                                            "is 3.8.0, the head-to-head suite pins 3.7.0"),
+                 (2, "CFE on NuGet: unknown (https://api.nuget.org/v3-flatcontainer/csharpfunctionalextensions/index.json "
+                     "could not be read: URLError: <urlopen error timed out>); pinned: 3.7.0", "warning", "unknown",
+                  "Whether the CFE pin is current is unknown: headtohead.py cfe-latest could not tell (exit 2: "))
+        for code_, line, level, state, says in cases:
+            with self.subTest(state), tempfile.TemporaryDirectory() as tmp:
+                summary = Path(tmp) / "summary.md"
+                res = subprocess.run([sys.executable, ".github/scripts/release.py", "gate", "--check", "rules", "--event",
+                                      "pull_request", "--head-sha", head, "--prs",
+                                      json.dumps([gate_pr(1, "main", "release/v1.4.2")]), "--no-remote"],
+                                     cwd=self.repo.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                     env=dict(os.environ, STUB_EXIT=str(code_), STUB_OUT=line,
+                                              GITHUB_STEP_SUMMARY=str(summary)))
+                self.assertEqual(res.returncode, 0, res.stdout)
+                self.assertIn("::{} title=CFE pin::{}".format(level, says), res.stdout)
+                self.assertIn("### CFE pin: {}\n\n{}".format(state, says), summary.read_text(encoding="utf-8"))
+                self.assertIn("PR #1 (release/v1.4.2 -> main): OK", res.stdout)
+        # Any other PR: no CFE line.
+        code, out = self.gate("rules", feature, [gate_pr(2, "develop", "feature")])
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("CFE pin", out)
 
     def test_a_pr_from_a_fork_is_judged_as_one(self):
         # Item 5: the sandbox is private and cannot be forked, so the fork flag is tested here. A fork's branch
@@ -2667,6 +2708,119 @@ class ReleaseChecksFailSafeTests(unittest.TestCase):
                 log = r.update_changelog(PREVIEW_LOG.format(unreleased="\n### Fixed\n- Bug.\n"), version, "2026-12-24",
                                          previous)
                 self.assertEqual(r.link_block_problems(log), [])
+
+
+class CfePinTests(unittest.TestCase):
+    """#213: every release PR states whether the head-to-head suite's CSharpFunctionalExtensions pin is current, as
+    headtohead.py cfe-latest reports it. The maintainer's decision: a newer CFE warns, it does not block a release;
+    NuGet out of reach is "unknown", never a pass. NuGet is never reached here: cfe_latest_run is replaced."""
+
+    CURRENT = (0, "CFE on NuGet: 3.7.0; pinned: 3.7.0\n")
+    NEWER = (1, "CFE on NuGet: 3.8.0; pinned: 3.7.0 (update Directory.Packages.props, restore, then cfe-pin)\n")
+    UNREACHABLE = (2, "CFE on NuGet: unknown (https://api.nuget.org/v3-flatcontainer/csharpfunctionalextensions/"
+                      "index.json could not be read: URLError: <urlopen error [Errno 8] nodename nor servname provided, "
+                      "or not known>); pinned: 3.7.0\n")
+
+    def status(self, result):
+        with mock.patch.object(r, "cfe_latest_run", return_value=result):
+            return r.cfe_pin_status()
+
+    def test_current_not_current_or_unknown(self):
+        state, line = self.status(self.CURRENT)
+        self.assertEqual(state, "current")
+        self.assertEqual(line, "The CFE pin is current: the head-to-head suite pins CSharpFunctionalExtensions 3.7.0, "
+                               "NuGet's newest stable version (headtohead.py cfe-latest).")
+        state, line = self.status(self.NEWER)
+        self.assertEqual(state, "not current")
+        self.assertIn("NuGet's newest stable CSharpFunctionalExtensions is 3.8.0, the head-to-head suite pins 3.7.0", line)
+        self.assertIn('This does not block the release; moving the pin needs new published runs '
+                      '(dotnet/benchmarks/HeadToHead/README.md, "A new CFE version")', line)
+        state, line = self.status(self.UNREACHABLE)
+        self.assertEqual(state, "unknown")
+        self.assertIn("Whether the CFE pin is current is unknown: headtohead.py cfe-latest could not tell (exit 2: CFE on "
+                      "NuGet: unknown (https://api.nuget.org/", line)
+        self.assertIn("This does not block the release; run `python3 -B {} cfe-latest` again".format(r.CFE_TOOL), line)
+        # Anything but exactly "current" or "not current" is unknown, never a pass. Exit 1 alone is not "not current":
+        # before #213, cfe-latest also exited 1 with a traceback when NuGet could not be reached.
+        for result, detail in (
+                ((1, "Traceback (most recent call last):\nurllib.error.URLError: <urlopen error timed out>\n"),
+                 "exit 1: urllib.error.URLError: <urlopen error timed out>"),
+                ((1, "::error title=Head-to-head::catalogue.json: must be an object with schema 1\n"), "exit 1: ::error"),
+                ((None, "{} is missing".format(r.CFE_TOOL)), "({} is missing)".format(r.CFE_TOOL)),
+                ((0, "CFE on NuGet: 3.8.0; pinned: 3.7.0\n"), "exit 0: CFE on NuGet: 3.8.0"),
+                ((1, "CFE on NuGet: 3.7.0; pinned: 3.7.0\n"), "exit 1: CFE on NuGet: 3.7.0"),
+                ((0, "CFE on NuGet: 3.7.0; pinned: 3.7.0\nCFE on NuGet: 3.8.0; pinned: 3.7.0\n"), "exit 0: "),
+                ((0, ""), "exit 0: no output"),
+                ((None, "timed out after 120 seconds"), "(timed out after 120 seconds)")):
+            with self.subTest(result=result):
+                state, line = self.status(result)
+                self.assertEqual(state, "unknown", line)
+                self.assertIn(detail, line)
+
+    def test_the_command_warns_and_never_fails(self):
+        for result, level, state in ((self.CURRENT, "notice", "current"), (self.NEWER, "warning", "not current"),
+                                     (self.UNREACHABLE, "warning", "unknown")):
+            with self.subTest(state), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(r, "cfe_latest_run", return_value=result):
+                summary, output = Path(tmp) / "summary.md", Path(tmp) / "output"
+                with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+                    code, out = quiet(r.main, ["cfe-check", "--summary", "--github-output", str(output)])
+                self.assertEqual(code, 0, out)
+                _, line = r.cfe_pin_status()
+                self.assertEqual(out, "::{} title=CFE pin::{}\n".format(level, line))
+                self.assertEqual(summary.read_text(encoding="utf-8"), "### CFE pin: {}\n\n{}\n\n".format(state, line))
+                self.assertEqual(output.read_text(encoding="utf-8"), "cfe_state={}\ncfe={}\n".format(state, line))
+                summary.unlink()
+                with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+                    self.assertEqual(quiet(r.main, ["cfe-check"])[0], 0)
+                self.assertFalse(summary.exists(), "the summary only with --summary")
+
+    def test_it_runs_the_suite_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.getcwd()
+            os.chdir(tmp)
+            try:
+                self.assertEqual(r.cfe_latest_run(), (None, "{} is missing".format(r.CFE_TOOL)))
+                Path(r.CFE_TOOL).parent.mkdir(parents=True)
+                Path(r.CFE_TOOL).write_text("import sys\nprint('args', sys.argv[1:])\nsys.exit(1)\n", encoding="utf-8")
+                self.assertEqual(r.cfe_latest_run(), (1, "args ['cfe-latest']\n"))
+            finally:
+                os.chdir(old)
+
+    def test_only_a_release_pr_states_it(self):
+        args = argparse.Namespace(no_remote=True, skip_npm=True)
+        cfe = [sys.executable, ".github/scripts/release.py", "cfe-check", "--summary"]
+        self.assertIn(cfe, r.gate_commands("rules", gate_pr(1, "main", "release/v1.7.0"), args))
+        for pr in (gate_pr(1), gate_pr(2, "develop", "release/v1.7.0"), gate_pr(3, "main", "feature"),
+                   gate_pr(4, "develop", "back-merge/v1.6.0"), gate_pr(5, "main", "release/v1.7.0", fork=True)):
+            with self.subTest(pr=pr):
+                self.assertNotIn(cfe, r.gate_commands("rules", pr, args))
+        for check in ("package", "tooling"):
+            self.assertNotIn(cfe, r.gate_commands(check, gate_pr(1, "main", "release/v1.7.0"), args))
+
+    def test_prepare_release_puts_it_in_the_release_pr(self):
+        # The release PR's body and the run summary of Prepare release say it too (Release rules repeats it on every
+        # run of the release PR). An empty output still says "unknown", never nothing.
+        text = (Path(r.__file__).resolve().parents[1] / "workflows" / "release-prepare.yml").read_text(encoding="utf-8")
+        step = text.index("      - name: CFE pin (headtohead.py cfe-latest)\n        id: cfe\n")
+        self.assertLess(text.index("python3 .github/scripts/release.py prepare"), step)
+        self.assertIn('run: python3 .github/scripts/release.py cfe-check --github-output "$GITHUB_OUTPUT"',
+                      text[step:step + 600])
+        self.assertNotIn("continue-on-error", text)
+        self.assertEqual(text.count("          CFE: ${{ steps.cfe.outputs.cfe }}\n"), 2)
+        line = 'echo "**CFE pin:** ${CFE:-unknown: the CFE pin step wrote nothing.}"'
+        self.assertEqual(text.count(line), 2)
+        body = text[text.index("Release **v$VERSION** of"):text.index("gh pr create --base main")]
+        self.assertIn(line, body)
+        self.assertLess(body.index(line), body.index('echo "## Release notes"'))
+        summary = text[text.index("      - name: Release notes\n"):text.index("      - name: Push release branch")]
+        self.assertIn(line, summary)
+        self.assertIn("GITHUB_STEP_SUMMARY", summary)
+        for cfe in ("", "The CFE pin is current: the head-to-head suite pins CSharpFunctionalExtensions 3.7.0."):
+            with self.subTest(cfe=cfe):
+                out = subprocess.run(["bash", "-c", line], env=dict(os.environ, CFE=cfe), stdout=subprocess.PIPE,
+                                     text=True, check=True).stdout
+                self.assertEqual(out, "**CFE pin:** {}\n".format(cfe or "unknown: the CFE pin step wrote nothing."))
 
 
 if __name__ == "__main__":

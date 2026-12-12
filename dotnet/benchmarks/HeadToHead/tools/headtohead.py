@@ -32,7 +32,9 @@ of each flow as the floor, measured by the regression suite's harness and host (
       Regenerates docs/benchmarks/head-to-head.md and head-to-head/samples.csv from the committed tables; --check
       fails when the committed files differ from what the tables give.
   headtohead.py cfe-latest
-      The newest CFE version on NuGet against the pin (catalogue.json and Directory.Packages.props).
+      The newest CFE version on NuGet against the pin (catalogue.json and Directory.Packages.props). Exit 0: the pin
+      is NuGet's newest stable version; 1: it is not; 2: NuGet could not be read (unknown, never a pass). The release
+      tooling runs it on every release PR (release.py cfe-check, #213).
   headtohead.py cfe-pin
       Writes the pinned package's hashes into catalogue.json from the NuGet cache, after a locked restore (README).
 
@@ -71,6 +73,7 @@ import subprocess
 import sys
 import threading
 import time
+import http.client
 import urllib.request
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
@@ -2410,14 +2413,24 @@ def cfe_pin(args):
     return 0
 
 
+CFE_NUGET_INDEX = "https://api.nuget.org/v3-flatcontainer/{}/index.json"
+
+
 def cfe_latest(args):
+    """The newest stable CFE on NuGet against the pin: exit 0 when they are the same, 1 when not, 2 when NuGet cannot
+    be read or its answer has no stable version (#213: the release tooling then says "unknown", never "current")."""
     cfg = load_catalogue()
-    url = "https://api.nuget.org/v3-flatcontainer/{}/index.json".format(cfg["cfe"]["package"].lower())
-    with urllib.request.urlopen(url, timeout=30) as r:
-        versions = json.load(r)["versions"]
-    stable = [v for v in versions if "-" not in v]
-    newest = max(stable, key=lambda v: tuple(int(x) for x in v.split(".")))
     pinned = cfg["cfe"]["version"]
+    url = CFE_NUGET_INDEX.format(cfg["cfe"]["package"].lower())
+    try:
+        with urllib.request.urlopen(url, timeout=30) as r:
+            versions = json.load(r)["versions"]
+        stable = [v for v in versions if isinstance(v, str) and "-" not in v]
+        newest = max(stable, key=lambda v: tuple(int(x) for x in v.split(".")))  # ValueError: none, or not X.Y.Z
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as e:  # URLError and timeouts: OSError
+        print("CFE on NuGet: unknown ({} could not be read: {}: {}); pinned: {}".format(
+            url, type(e).__name__, str(e).splitlines()[0][:200] if str(e) else "", pinned))
+        return 2
     print("CFE on NuGet: {}; pinned: {}{}".format(
         newest, pinned, "" if newest == pinned else " (update Directory.Packages.props, restore, then cfe-pin)"))
     return 0 if newest == pinned else 1

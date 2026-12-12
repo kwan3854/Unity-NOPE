@@ -15,6 +15,8 @@ Subcommands (all read-only unless --write is given):
   version         Print the package.json version.
   gate-prs        Package gate: the open PRs into develop/main whose head is a given commit (from the API).
   gate            Package gate: run one check for that commit and for each of those PRs, merged afresh.
+  cfe-check       Whether the head-to-head suite's CSharpFunctionalExtensions pin is NuGet's newest stable version
+                  (headtohead.py cfe-latest): current, not current or unknown. Warns, never fails (#213).
 
 Standard library only (Python 3.8+), so it runs on any GitHub runner and locally.
 """
@@ -41,6 +43,8 @@ REPO_URL = "https://github.com/kwan3854/Unity-NOPE"
 # The player benchmarks (#97): `players.py release-check --against REF` says whether they allow a release whose head is
 # REF (CONTRIBUTING.md, release step 0). The Release rules check of a release PR into main runs it, and so does prepare.
 PLAYERS_TOOL = "dotnet/benchmarks/Regression/tools/players.py"
+# The head-to-head suite's tool: `cfe-latest` compares its CFE pin with NuGet (#213, cfe-check below).
+CFE_TOOL = "dotnet/benchmarks/HeadToHead/tools/headtohead.py"
 RELEASE_BRANCH_RE = re.compile(r"^release/v")
 
 # SemVer 2.0.0 (https://semver.org), no build metadata (OpenUPM / UPM do not use it).
@@ -1307,6 +1311,64 @@ def player_benchmarks(against="HEAD", repo=None):
     return None
 
 
+# ---------------------------------------------------------------------------- the CFE pin (#213)
+
+CFE_LINE_RE = re.compile(r"^CFE on NuGet: (?P<newest>[^\s;]+); pinned: (?P<pinned>[^\s;]+)")
+CFE_MOVE = ('moving the pin needs new published runs (dotnet/benchmarks/HeadToHead/README.md, "A new CFE version")')
+
+
+def cfe_latest_run():
+    """(exit code, output) of headtohead.py cfe-latest, which asks NuGet; (None, why) when it cannot run. The tests
+    replace it: they never reach NuGet."""
+    if not os.path.exists(CFE_TOOL):
+        return None, "{} is missing".format(CFE_TOOL)
+    try:
+        r = subprocess.run([sys.executable, "-B", CFE_TOOL, "cfe-latest"], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, str(e)
+    return r.returncode, r.stdout
+
+
+def cfe_pin_status():
+    """('current' | 'not current' | 'unknown', one line for the release PR), as headtohead.py cfe-latest reports it.
+
+    The maintainer's decision on #213: a newer CFE does not block a release (moving the pin needs new published runs,
+    too heavy for release time), it warns. A result that is not exactly 'current' or 'not current' (NuGet
+    unreachable, a crash, a missing tool, output that does not say both versions) is 'unknown', never a pass.
+    """
+    code, out = cfe_latest_run()
+    lines = [line.strip() for line in (out or "").splitlines() if line.strip()]
+    found = [m for m in map(CFE_LINE_RE.match, lines) if m]
+    m = found[-1] if len(found) == 1 else None
+    if m and code == 0 and m.group("newest") == m.group("pinned"):
+        return "current", ("The CFE pin is current: the head-to-head suite pins CSharpFunctionalExtensions {}, NuGet's "
+                           "newest stable version (headtohead.py cfe-latest).".format(m.group("pinned")))
+    if m and code == 1 and m.group("newest") != m.group("pinned"):
+        return "not current", ("The CFE pin is not current: NuGet's newest stable CSharpFunctionalExtensions is {}, the "
+                               "head-to-head suite pins {} (headtohead.py cfe-latest). This does not block the release; "
+                               "{}.".format(m.group("newest"), m.group("pinned"), CFE_MOVE))
+    detail = lines[-1][:300] if lines else "no output"
+    return "unknown", ("Whether the CFE pin is current is unknown: headtohead.py cfe-latest could not tell ({}{}). This "
+                       "does not block the release; run `python3 -B {} cfe-latest` again before merging.".format(
+                           "" if code is None else "exit {}: ".format(code), detail, CFE_TOOL))
+
+
+def cmd_cfe_check(args):
+    """Say whether the CFE pin is current: an annotation (a notice when it is, else a warning), the job summary with
+    --summary, and cfe_state= / cfe= with --github-output (the release PR's body). Exits 0: it never blocks (#213)."""
+    state, line = cfe_pin_status()
+    line = " ".join(line.split())  # one line, for the annotation and GITHUB_OUTPUT
+    gh_annotation("notice" if state == "current" else "warning", "CFE pin", line)
+    if args.summary and os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write("### CFE pin: {}\n\n{}\n\n".format(state, line))
+    if args.github_output:
+        with open(args.github_output, "a", encoding="utf-8") as f:
+            f.write("cfe_state={}\ncfe={}\n".format(state, line))
+    return 0
+
+
 def cmd_prepare(args):
     version = args.version.strip().lstrip("v")
     current = read_json_at(None, PACKAGE_JSON)["version"]
@@ -1544,8 +1606,9 @@ def gate_commands(check, subject, args):
         if subject["base"] == "main" and RELEASE_BRANCH_RE.match(subject["head_ref"]) and not subject["fork"]:
             # A release PR: the player benchmarks must have measured the files it releases (CONTRIBUTING.md, release
             # step 0). HEAD is the PR merged into main's tip, what the merge will put on main. No other PR runs it; a
-            # fork's release/v* PR fails pr-check --from-fork already.
-            return [cmd, [py, "-B", PLAYERS_TOOL, "release-check", "--against", "HEAD"]]
+            # fork's release/v* PR fails pr-check --from-fork already. cfe-check says whether the CFE pin of the
+            # head-to-head suite is current (#213): a notice or a warning and the job summary, never a failure.
+            return [cmd, [py, tool, "cfe-check", "--summary"], [py, "-B", PLAYERS_TOOL, "release-check", "--against", "HEAD"]]
         return [cmd]
     if check == "package":
         cmd = [py, tool, "package-check"]
@@ -1724,6 +1787,11 @@ def main(argv=None):
     s.add_argument("--skip-npm", action="store_true", help="package: no npm pack")
     s.add_argument("--skip-dry-run", action="store_true", help="tooling: tests only")
     s.set_defaults(func=cmd_gate)
+
+    s = sub.add_parser("cfe-check", help="whether the head-to-head suite's CFE pin is current (warns, never fails)")
+    s.add_argument("--summary", action="store_true", help="also write it into $GITHUB_STEP_SUMMARY")
+    s.add_argument("--github-output", help="append cfe_state=<state> and cfe=<line> to this file")
+    s.set_defaults(func=cmd_cfe_check)
 
     args = p.parse_args(argv)
     try:
