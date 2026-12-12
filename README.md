@@ -1,6 +1,6 @@
 
 [![openupm](https://img.shields.io/npm/v/com.kwanjoong.nope?label=openupm&registry_uri=https://package.openupm.com)](https://openupm.com/packages/com.kwanjoong.nope/)
-[![License](https://img.shields.io/badge/License-MIT-brightgreen.svg)](LICENSE.md)
+[![License](https://img.shields.io/badge/License-MIT-brightgreen.svg)](LICENSE)
 
 <div align="center" style="margin: 20px 0">
   <h3>📚 Documentation Languages</h3>
@@ -14,15 +14,17 @@
 
 ![Image 1](Documentation~/NOPE.png)
 
-A lightweight, **zero-allocation** functional extensions library for Unity, inspired by **CSharpFunctionalExtensions**.  
+A functional extensions library for Unity, inspired by **CSharpFunctionalExtensions**.  
 Focuses on **explicitly handling success/failure** without throwing exceptions and **optional values** without null, using `Result<T,E>` and `Maybe<T>` types.
 
+- **No allocation when the lambdas capture nothing.** `Result<T,E>` and `Maybe<T>` are `readonly struct`s and every operator is a static method. A pipeline of `Map`, `Bind`, `Ensure`, `Tap` and `Match` allocates nothing when its lambdas capture nothing: `static` lambdas, or the [state-passing overloads](#6-pipelines-that-need-context) of 1.7.0, whatever the error type. A lambda that reads a local or a parameter allocates a closure on every call, in NOPE as in any C# code. [Performance](#performance) has the measurements, and the [allocation baseline](docs/testing/allocation-baseline.md) what every public member allocates.
 - **Supports** both **synchronous** and **asynchronous** workflows:
     - **UniTask** integration (if `Cysharp.Threading.Tasks` is installed and `NOPE_UNITASK` define is set).
     - **Awaitable** integration (if on **Unity6+** with built-in `Awaitable`, using `NOPE_AWAITABLE` define).
 - **Full sync ↔ async bridging** for both `Result<T,E>` and `Maybe<T>`:  
   Map/Bind/Tap/Match/Finally now have **"all combos"** (sync→async, async→sync, async→async).
-- **Minimal GC pressure**: implemented as `readonly struct` to keep allocations low.
+- **No thread hops of its own, no global static setting.** An async pipeline continues where its awaited step completes, as hand-written code on the same task type does ([measured](#when-csharpfunctionalextensions-is-the-better-choice)).
+- **No package dependencies.** The package lists none, so installing it needs no scoped registry and no repackaged NuGet DLL. UniTask is used only when you install it and define `NOPE_UNITASK`.
 
 > **Define Symbol** Usage:  
 > \- In your **Project Settings**, define **`NOPE_UNITASK`** if you want UniTask-based async.  
@@ -34,33 +36,39 @@ Focuses on **explicitly handling success/failure** without throwing exceptions a
 ## Table of Contents
 
 1. [Motivation & Identity](#motivation--identity)
-2. [Performance Comparison](#performance-comparison)
-3. [Installation](#installation)
-4. [Example Project](#example-project)
-5. [Migrating from CSharpFunctionalExtensions](#migrating-from-csharpfunctionalextensions)
-6. [Quick “Before & After”](#quick-before--after)
-7. [Features Overview](#features-overview)
-8. [Result\<T,E\> Usage](#resultte-usage)
+2. [Performance](#performance)
+    - [Synchronous pipelines](#synchronous-pipelines)
+    - [Async pipelines](#async-pipelines)
+    - [Code size](#code-size)
+    - [Performance notes](#performance-notes)
+3. [When CSharpFunctionalExtensions is the better choice](#when-csharpfunctionalextensions-is-the-better-choice)
+4. [Installation](#installation)
+5. [Example Project](#example-project)
+6. [Migrating from CSharpFunctionalExtensions](#migrating-from-csharpfunctionalextensions)
+7. [Quick “Before & After”](#quick-before--after)
+8. [Features Overview](#features-overview)
+9. [Result\<T,E\> Usage](#resultte-usage)
     - [Creating a Result](#1-creating-a-result)
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
     - [Printing and deconstructing](#5-printing-and-deconstructing)
     - [Pipelines that need context](#6-pipelines-that-need-context)
-9. [Maybe\<T\> Usage](#maybet-usage)
+10. [Maybe\<T\> Usage](#maybet-usage)
     - [Creating a Maybe](#1-creating-a-maybe)
     - [Key Maybe Methods](#2-key-maybe-methods)
     - [Collection Helpers](#3-collection-helpers)
     - [LINQ Integration](#4-linq-integration)
     - [Unity Object Liveness (Destroyed Objects)](#5-unity-object-liveness-destroyed-objects)
-10. [Async Support](#async-support)
+11. [Async Support](#async-support)
     - [NOPE_UNITASK or NOPE_AWAITABLE](#nope_unitask-or-nope_awaitable)
+    - [Using both defines](#using-both-defines)
     - [Sync ↔ Async bridging](#sync--async-bridging)
-11. [Unity Adapters: UnityWebRequest and JsonUtility](#unity-adapters-unitywebrequest-and-jsonutility)
-12. [Analyzers](#analyzers)
-13. [Usage Examples](#usage-examples)
-14. [API Reference](#api-reference)
-15. [License](#license)
+12. [Unity Adapters: UnityWebRequest and JsonUtility](#unity-adapters-unitywebrequest-and-jsonutility)
+13. [Analyzers](#analyzers)
+14. [Usage Examples](#usage-examples)
+15. [API Reference](#api-reference)
+16. [License](#license)
 
 ---
 
@@ -77,14 +85,94 @@ Thus you can chain safe transformations (`Map`, `Bind`, `Tap`), or handle outcom
 
 ---
 
-## Performance Comparison
-The following performance measurements were taken in an environment where the NOPE library's features were used comprehensively. The tests include comparisons with `CSharpFunctionalExtensions`, `Optional`, `LanguageExt`, and `OneOf` libraries.
+## Performance
 
-> Please note that not all libraries support exactly the same features. In some cases, similar functions that produce equivalent results from the user's perspective were used for comparison.
+Unless a sentence names another source, every number in this section is from the [head-to-head benchmark page](docs/benchmarks/head-to-head.md), which a script generates from the CI runs of 2026-12-11. The page compares NOPE's sources at commit 438f452 with CSharpFunctionalExtensions (CFE) 3.7.0. That commit holds the runtime changes of 1.7.0 except the state-passing overloads (#81), which the page does not measure ([section 6](#6-pipelines-that-need-context) has their own numbers). Every run is on a GitHub-hosted runner, Linux x64:
 
-![Image 2](Documentation~/Bench_Memory_250129.svg)
-![Image 1](Documentation~/Bench_Time_250129.svg)
+| Runtime | CPU of the published runs | On the page |
+|---|---|---|
+| CoreCLR, .NET 8.0.34 | AMD EPYC 9V74 | [CoreCLR net8.0](docs/benchmarks/head-to-head.md#coreclr-net80-net-8034) |
+| CoreCLR, .NET 9.0.23 | Intel Xeon 6975P-C | [CoreCLR net9.0](docs/benchmarks/head-to-head.md#coreclr-net90-net-9023) |
+| Unity 6000.0.85f2 IL2CPP player (Release, *Faster runtime*, Managed Stripping Level Minimal) | AMD EPYC 9V45 | [Unity 6 IL2CPP](docs/benchmarks/head-to-head.md#unity-6000085f2-il2cpp-release-optimizespeed-stripping-minimal-player-il2cpp-release-linux-x64) |
+| Unity 6000.0.85f2 Mono player | AMD EPYC 7763 | [Unity 6 Mono](docs/benchmarks/head-to-head.md#unity-6000085f2-mono-player-mono-linux-x64) |
 
+How to read the numbers ([in full](docs/benchmarks/head-to-head.md#how-to-read-the-tables)):
+
+- A ratio is NOPE's time over CFE's: below 1, NOPE is faster. The page publishes a ratio only when a second CI run on the same CPU model reproduces it.
+- On CoreCLR, B is the bytes allocated per operation. On the players, it is the heap's growth per operation with the garbage collector off.
+- **Unity 7 is pending (#221).** The Unity 7 players (7000.0.0a23, an alpha) and the runs on a macOS arm64 workstation are not on the page yet. No number in this README is about Unity 7 unless its sentence says so.
+- Nothing here is a claim about Android, iOS or WebGL (#214).
+
+### Synchronous pipelines
+
+A purchase: find the item, check the level, the gold and the inventory, reserve a slot, fold the receipt. With `static` lambdas, the time per purchase, NOPE's first, and NOPE's time over CFE's:
+
+| Scenario | Unity 6000.0.85f2 IL2CPP, Linux x64, AMD EPYC 9V45 | Unity 6000.0.85f2 Mono, Linux x64, AMD EPYC 7763 | .NET 8.0.34, Linux x64, AMD EPYC 9V74 (isolated) |
+|---|---|---|---|
+| Enum error, mixed outcomes | [0.35×](docs/benchmarks/head-to-head.md#penummixed-purchase-enum-error-mixed-outcomes-2): 60.5 ns, 0 B against 173 ns, 35 B | [0.40×](docs/benchmarks/head-to-head.md#penummixed-purchase-enum-error-mixed-outcomes-3): 104 ns, 0 B against 260 ns, 35 B | [0.73×](docs/benchmarks/head-to-head.md#penummixed-purchase-enum-error-mixed-outcomes): 11.2 ns against 15.3 ns, 0 B each |
+| Enum error, every purchase fails at the first step | [0.15×](docs/benchmarks/head-to-head.md#penumfail-purchase-enum-error-every-purchase-fails-at-the-first-step-2): 16.6 ns, 0 B against 110 ns, 96 B | [0.25×](docs/benchmarks/head-to-head.md#penumfail-purchase-enum-error-every-purchase-fails-at-the-first-step-3): 70.4 ns, 0 B against 285 ns, 96 B | [0.57×](docs/benchmarks/head-to-head.md#penumfail-purchase-enum-error-every-purchase-fails-at-the-first-step): 7.96 ns against 14.0 ns, 0 B each |
+| Struct error without `IEquatable<T>`, mixed outcomes | [0.11×](docs/benchmarks/head-to-head.md#pstructmixed-purchase-struct-error-without-iequatable-mixed-outcomes-2): 74.3 ns, 0 B against 699 ns, 376 B | [0.06×](docs/benchmarks/head-to-head.md#pstructmixed-purchase-struct-error-without-iequatable-mixed-outcomes-3): 120 ns, 0 B against 1,864 ns, 445 B | [0.25×](docs/benchmarks/head-to-head.md#pstructmixed-purchase-struct-error-without-iequatable-mixed-outcomes): 12.7 ns, 0 B against 51.7 ns, 102.375 B |
+
+CFE checks the error of every successful step against `default(E)` with `EqualityComparer<E>.Default`, which boxes a struct that does not implement `IEquatable<E>`; NOPE does not allocate there.
+
+With lambdas that capture, both libraries allocate a closure, and the gap narrows. In the first scenario NOPE allocates 152.094 B per purchase and CFE as much on .NET 8.0.34 and .NET 9.0.23, and NOPE 325 B against CFE's 360 B on both Unity 6000.0.85f2 players (Linux x64). NOPE takes 0.77× CFE's time on the Mono player (549 against 717 ns, AMD EPYC 7763) and 0.92× on .NET 8.0.34 (29.8 against 32.5 ns, isolated, AMD EPYC 9V74); on the IL2CPP player the rows spread too widely for a ratio. The [state-passing overloads](#6-pipelines-that-need-context) remove the closure.
+
+### Async pipelines
+
+An async purchase: load the item (async), check the level, reserve a slot after checking the inventory (async), fold the receipt. NOPE runs on UniTask and CFE on `Task`, the task type each is built for. Part of each gap is the task types' own cost, so every row is paired with a hand-written `async` method of the same task type ([the task types' floors](docs/benchmarks/head-to-head.md#async-the-task-types-floors)).
+
+On the Unity 6000.0.85f2 Mono player (Linux x64, AMD EPYC 7763), with `static` lambdas:
+
+| Scenario | NOPE on UniTask | Hand-written `async UniTask` | CFE on `Task` | Hand-written `async Task` | NOPE / CFE |
+|---|---|---|---|---|---|
+| Every step completes at once | 370 ns, 0 B | 214 ns, 0 B | 1,739 ns, 637 B | 703 ns, 269 B | [0.21×](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once-3) |
+| Every step suspends | 1,854 ns, 0 B | 813 ns, 0 B | 6,958 ns, 2,565 B | 3,383 ns, 1,305 B | [0.27×](docs/benchmarks/head-to-head.md#asuspended-async-purchase-every-step-suspends-3) |
+
+Much of that lead is UniTask's lower floor. Over its own hand-written method, NOPE adds 156 ns and 1,041 ns, and CFE adds 1,037 ns and 3,576 ns ([the split](docs/benchmarks/head-to-head.md#async-the-task-types-floors-2)). With capturing lambdas, the ratios are 0.37× and 0.32×, and NOPE allocates 341 B per purchase against CFE's 978 B and 2,906 B.
+
+On the Unity 6000.0.85f2 IL2CPP player (Linux x64, AMD EPYC 9V45), when every step completes at once, with `static` lambdas: NOPE on UniTask takes 205 ns and 0 B (hand-written `async UniTask`: 142 ns), and CFE on `Task` takes 4,334 ns and 718 B (hand-written `async Task`: 1,572 ns and 331 B). The page publishes no ratio for this pair, because its two processes disagree, and it withholds the scenario in which every step suspends on IL2CPP until a run explains it ([IL2CPP rows](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once-2)).
+
+On CoreCLR, when every step suspends, NOPE on UniTask takes 0.90× CFE on `Task`'s time with `static` lambdas (581 against 645 ns) and 0.91× with capturing lambdas on .NET 8.0.34 (isolated, AMD EPYC 9V74), and 0.82× and 0.81× on .NET 9.0.23 (shared process, Intel Xeon 6975P-C). In all four, most of the lead is UniTask's lower floor. With `static` lambdas NOPE allocates 0 B and CFE on `Task` 944.094 B ([.NET 8.0.34 rows](docs/benchmarks/head-to-head.md#asuspended-async-purchase-every-step-suspends)). When every step completes at once, the page publishes no CoreCLR ratio, and CFE is ahead in the raw numbers on .NET 8.0.34: see [When CSharpFunctionalExtensions is the better choice](#when-csharpfunctionalextensions-is-the-better-choice).
+
+The `Awaitable` backend costs more CPU than the UniTask backend; the same section has its numbers.
+
+### Code size
+
+What each library adds, with the page's scenarios, to a Unity 6000.0.85f2 IL2CPP player (Release, *Faster runtime*, StandaloneLinux64, ELF64), in bytes of sections ([code size](docs/benchmarks/head-to-head.md#code-size-what-each-library-adds-to-an-il2cpp-player)):
+
+| Managed Stripping Level | NOPE (UniTask backend) | CFE |
+|---|---:|---:|
+| [Minimal](docs/benchmarks/head-to-head.md#managed-stripping-level-minimal), Unity's default for IL2CPP | +3,268,008 B (code +1,529,728 B) | +8,167,380 B (code +2,732,416 B) |
+| [High](docs/benchmarks/head-to-head.md#managed-stripping-level-high) | +542,088 B (code +279,776 B) | +409,496 B (code +192,496 B) |
+
+NOPE is smaller at Minimal and larger at High. At both levels, each library's player ran every scenario with the right checksum. Compiling both of NOPE's backends (`NOPE_UNITASK` and `NOPE_AWAITABLE`) adds 1,497,188 B more at Minimal and 0 B at High. Unity 7's code sizes are pending (#221).
+
+### Performance notes
+
+Settings and patterns that change the numbers more than the choice of library does. Each comes from NOPE's architecture audit, which measured NOPE 1.4.1 on an Apple M4 Max (macOS arm64) with Unity 6000.3.30f1 unless the note names another version.
+
+- **IL2CPP code generation.** With *Faster (smaller) builds* (`Il2CppCodeGeneration.OptimizeSize`), the same five-step pipeline took 185.2 ns instead of 15.3 ns with *Faster runtime*, 12× as long, and 4× to 22× across the audit's scenarios (IL2CPP, Release, Minimal; [P-9](docs/design/01-runtime-performance.md#p-9-il2cpp-faster-smaller-builds-costs-an-order-of-magnitude)). No change in the library can recover it. NOPE is designed for *Faster runtime*, the setting of every IL2CPP number above.
+- **Unity 7 players built from the command line.** A Unity 7000.0.0a23 CoreCLR player built by an Editor in batch mode without `-releaseCodeOptimization` contains C# compiled in Debug mode. It ran the audit's scenarios 3× to 19× slower, and its async pipeline took 351.4 ns and 592 B per call instead of 30.9 ns and 0 B ([P-13](docs/design/01-runtime-performance.md#p-13-unity-7-alpha-compiles-a-players-c-in-debug-mode-by-default)). Build Unity 7 players from an Editor in Release mode before you measure them. This was one alpha; it may change before Unity 7 ships.
+- **Managed stripping and code size.** At *Minimal*, referencing NOPE added 53 KB of native code with nothing called, and compiling in its 121 UniTask overloads added 575 KB more (446 KB for the 121 `Awaitable` overloads instead). At *High*, the unused package cost 64 bytes (IL2CPP, *Faster runtime*; [A-10](docs/design/02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)).
+- **`IEquatable<T>` on struct payloads and errors.** `==` and `Equals` on a result box a struct `T` or `E` that does not implement `IEquatable<T>`. A million comparisons of a `Result` with a 48-byte struct payload took 193.4 ns each with 1,551 garbage collections in a Mono player, 99.8 ns with 623 in an IL2CPP player, and 196.2 ns with 78 in a Unity 7000.0.0a23 CoreCLR player, against 0.4 to 13.7 ns and none for a `Result<int, ErrorCode>` with an enum error ([P-7](docs/design/01-runtime-performance.md#p-7-equality-and-hashing)). Implement `IEquatable<T>` on such structs. NOPE's own `Unit` implements it since 1.7.0 (#102).
+- **`Awaitable` has no allocation-free fast path.** `Awaitable<T>` has no public factory for a completed value, so NOPE's `Awaitable` overloads remain plain `async` methods and cannot skip that work when every step has already completed, as the UniTask backend does ([A-4](docs/design/02-async-architecture.md#a-4-awaitable-cannot-have-an-allocation-free-fast-path)). Where the cost per call matters, use the UniTask backend, or `awaitable.AsUniTask()` at the boundary.
+
+## When CSharpFunctionalExtensions is the better choice
+
+CSharpFunctionalExtensions (CFE) 3.7.0 is the better choice, or as good, in these cases. The benchmark page lists every measured case [where CFE is as good or better](docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better).
+
+- **You need more than results and optional values.** CFE's API is wider. Of its 62 method families, NOPE has 29 under the same name and 9 under another, and skips 24 on purpose. CFE also has domain-modelling base classes (`Entity`, `ValueObject` and others), `System.Text.Json` converters (in its net8.0 asset), a global `Result.Configuration`, and four result types where NOPE has `Result<T, E>` only. The [migration guide](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md) lists each family, and the [15 behaviour differences](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md#behaviour-differences) that a search-and-replace does not catch.
+- **Your async code is on `Task` or `ValueTask`.** CFE's async API runs on `Task` and `ValueTask`, which every .NET runtime has, with no other package. NOPE's needs UniTask or Unity 6's `Awaitable` ([asynchronous code](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md#asynchronous-code)). On CoreCLR the two are close:
+    - When every step completes at once, the page withholds the ratio, and CFE on `Task` is ahead in the raw numbers on .NET 8.0.34 (AMD EPYC 9V74): NOPE on UniTask takes 1.37× its time with capturing lambdas and 1.44× with `static` lambdas in a shared process. In all eight rows of this scenario on .NET 8.0.34 and .NET 9.0.23, NOPE's operators add 9.61 to 51.8 ns more over UniTask's floor than CFE's add over `Task`'s ([the split](docs/benchmarks/head-to-head.md#async-the-task-types-floors)).
+    - CFE on `ValueTask` allocates 0 B in that scenario with `static` lambdas, as NOPE does, and 160 B per purchase with capturing lambdas, as NOPE does (.NET 8.0.34 and .NET 9.0.23).
+    - Where NOPE is faster on CoreCLR (every step suspends, in [Async pipelines](#async-pipelines)), most of its lead is UniTask's lower floor.
+- **You use `Awaitable`.** NOPE's `Awaitable` backend costs more CPU than CFE on `Task` when every step completes at once. On the Unity 6000.0.85f2 Mono player (Linux x64, AMD EPYC 7763), it takes 1.99× CFE's time with `static` lambdas (3,461 against 1,739 ns) and 1.80× with capturing lambdas; there a hand-written `async Awaitable` method takes 1,581 ns and a hand-written `async Task` method 703 ns ([Mono rows](docs/benchmarks/head-to-head.md#acompleted-async-purchase-every-step-completes-at-once-3)). When every step suspends, it takes 0.75× and 0.78× CFE's time (5,248 against 6,958 ns with `static` lambdas). On the Unity 6000.0.85f2 IL2CPP player (Linux x64, AMD EPYC 9V45), it took 12,894 ns against CFE on `Task`'s 4,334 ns, with hand-written methods at 6,172 ns (`Awaitable`) and 1,572 ns (`Task`); the page withholds that ratio, because its two processes disagree. With `static` lambdas it allocates 0 B on both players. For speed, use NOPE's UniTask backend.
+- **You rely on returning to the main thread.** With `Result.Configuration.DefaultConfigureAwait = true`, CFE on `Task` resumed on the main thread in 20 of 20 trials after a `TaskCompletionSource` completed on a thread-pool thread. NOPE adds no thread hop and has no such setting: after a `UniTaskCompletionSource` completed on a pool thread, NOPE on UniTask continued off the main thread in 20 of 20 trials, as hand-written UniTask code did. Measured on .NET 8.0.34 with a simulated main thread, and on the main thread of both Unity 6000.0.85f2 players, Linux x64 ([thread affinity](docs/benchmarks/head-to-head.md#thread-affinity)). With NOPE, return to the main thread yourself where the next step needs it, for example with `await UniTask.SwitchToMainThread()`.
+- **Your lambdas capture.** Both libraries then allocate the same closure: 152.094 B per purchase each on .NET 8.0.34 and .NET 9.0.23, and 325 B each on both Unity 6000.0.85f2 players (Linux x64) when every purchase succeeds. In that scenario NOPE's lead narrows to 0.83× CFE's time on the Mono player (AMD EPYC 7763), and several CoreCLR rows show no difference beyond the spread. In synchronous code, `static` lambdas or the [state-passing overloads](#6-pipelines-that-need-context) remove the closure. The state-passing overloads are synchronous only in 1.7.0, so an async step that needs context still captures it.
+- **You strip with *High*.** At Managed Stripping Level High, CFE adds 409,496 B of sections to the Unity 6000.0.85f2 IL2CPP player (Linux x64) and NOPE 542,088 B. At Minimal, NOPE adds much less: 3,268,008 B against 8,167,380 B ([Code size](#code-size)).
+- **You want one `using`.** NOPE's API is in three namespaces, `NOPE.Runtime.Core.Result`, `NOPE.Runtime.Core.Maybe` and `NOPE.Runtime.Core` (for `Unit`), and a file needs each one it uses. CFE puts nearly all of its API in `CSharpFunctionalExtensions` ([namespaces](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md#namespaces-and-types)).
+
+If you move between the two, the [migration guide](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md) maps each family, and the package's *CSharpFunctionalExtensions interop* sample converts results at the boundary.
 
 ## Installation
 
@@ -216,6 +304,13 @@ Here, each step returns a `Result<T>`, we do **Bind/Map/Ensure** to unify succes
 
 - **Collection Utilities**
     - For `Maybe<T>`: `TryFind`, `TryFirst`, `TryLast`, `Choose`, etc.
+
+> [!NOTE]
+> **R3 in the same file.** R3 also declares `Unit` and `Result`, so a file that imports `R3` and NOPE's namespaces gets error CS0104 (an ambiguous reference) on `Unit` and on `Result.Of(...)`, `Result.SuccessIf(...)` and the other factories. Two aliases at the top of the file fix it ([E-1](docs/design/04-ecosystem-coexistence.md#e-1-unit-and-result-collide-with-r3)):
+> ```csharp
+> using Result = NOPE.Runtime.Core.Result.Result;
+> using Unit = NOPE.Runtime.Core.Unit;
+> ```
 
 ---
 
@@ -559,7 +654,7 @@ if (FindPlayer() is (true, var player)) Follow(player);
 
 ### 6) Pipelines that need context
 
-A lambda that reads a local or a parameter captures it. C# then allocates a closure object and a new delegate **on every call** of the method that builds the pipeline. A purchase pipeline like the one below allocates 224 B per call on .NET 9 and 486 B on Unity 6 and Unity 7 IL2CPP, and CSharpFunctionalExtensions allocates as much for the same code.
+A lambda that reads a local or a parameter captures it. C# then allocates a closure object and a new delegate **on every call** of the method that builds the pipeline. In a purchase pipeline like the one below, that is 485 to 487 B per call on the Unity 6000.0.85f2 IL2CPP and Mono players and the Unity 7000.0.0a23 IL2CPP player, and 32 B on the Unity 7000.0.0a23 CoreCLR player (macOS arm64; the table below). CSharpFunctionalExtensions captures the same way ([capturing lambdas](#synchronous-pipelines)).
 
 The state-passing overloads take that context as an argument instead. Pass it as `state` before the callbacks; each callback gets it as its last argument. Mark the lambdas `static`, and the compiler refuses an accidental capture (C# 9, Unity 2022.3 and later).
 
@@ -581,7 +676,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
         .Map(static receipt => receipt.Paid);
 ```
 
-When a step needs more than one value, pass a tuple: `.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`. A tuple is copied, never allocated, and so is any struct state; it is copied into each call and again into the callback, so for a large struct pass a class or a small tuple of references. Wrap a method group in a `static` lambda, `.Map(ctx, static (x, c) => Add(x, c))` rather than `.Map(ctx, Add)`: before C# 11 (Unity compiles C# 9) a method group creates a new delegate on every call, 64 B on .NET 9.
+When a step needs more than one value, pass a tuple: `.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`. A tuple is copied, never allocated, and so is any struct state; it is copied into each call and again into the callback, so for a large struct pass a class or a small tuple of references. Wrap a method group in a `static` lambda, `.Map(ctx, static (x, c) => Add(x, c))` rather than `.Map(ctx, Add)`: before C# 11 (Unity compiles C# 9) a method group creates a new delegate on every call.
 
 | Type | Methods with a state |
 |---|---|
@@ -590,16 +685,23 @@ When a step needs more than one value, pass a tuple: `.Ensure((player, shop), st
 
 Each one behaves as the method without a state, with the state captured: the callbacks run on the same path, as often, and an exception passes through unchanged. `ToResultWith` runs its factory only for `None`.
 
-Measured with the positioning harness (`docs/design/experiments/positioning`, the purchase pipeline with 70 % successes; the median time per call and the bytes allocated per call):
+The [allocation suite](docs/testing/allocation-baseline.md#synchronous-api) asserts that every state-passing overload allocates nothing, with a reference state and with a `ValueTuple` state: 0 B on .NET 8 and .NET 9, and no allocation in the Unity test jobs of [CI run 48898215491](https://github.com/kwan3854/Unity-NOPE/actions/runs/48898215491) on the merge of #211 (Mono on Unity 2022.3.62f2, 6000.0.85f2 and 6000.6.12f1; an IL2CPP Linux player on 6000.0.85f2).
 
-| Runtime | Capturing lambdas | `static` lambdas, state of a class | `static` lambdas, tuple state |
-|---|---:|---:|---:|
-| .NET 9 | 26.5 ns, 224 B | 10.6 ns, 0 B | 10.5 ns, 0 B |
+Their speed was measured with the positioning harness on four players of one workstation: local runs on macOS arm64 (Apple M4 Max), not CI, on 2026-12-11, with NOPE at 4bde728, the head of PR #211. The pipeline is the purchase pipeline with 70 % successes; each time is the smallest of one run over the harness's whole list ([the report](docs/design/experiments/positioning/results/issue81-players/README.md#results)). The [benchmark page](#performance) does not measure these overloads yet.
+
+| Player | Capturing lambdas | `static` lambdas, state of a class | `static` lambdas, tuple state | `static` lambdas, no context |
+|---|---:|---:|---:|---:|
+| Unity 6000.0.85f2 IL2CPP (Release, Minimal) | 79.2 ns, 486–487 B | 19.8 ns, 0 B | 19.4 ns, 0 B | 19.7 ns |
+| Unity 6000.0.85f2 Mono (stripping Disabled) | 317.3 ns, 485–486 B | 53.7 ns, 0 B | 60.5 ns, 0 B | 53.1 ns |
+| Unity 7000.0.0a23 CoreCLR (alpha, Minimal) | 11.7 ns, 32 B | 9.7 ns, 0 B | 9.8 ns, 0 B | 11.0 ns |
+| Unity 7000.0.0a23 IL2CPP (alpha, Release, Minimal) | 73.0 ns, 486–487 B | 16.9 ns, 0 B | 18.7 ns, 0 B | 18.8 ns |
+
+What the closure costs on IL2CPP depends on what else the player runs: in nine rounds that ran this pipeline alone, the capturing row took 217.8 ns on the Unity 6000.0.85f2 IL2CPP player and 141.7 ns on the Unity 7000.0.0a23 one.
 
 Notes:
 
 - **Synchronous only, for now.** These overloads exist on `Result<T, E>` and `Maybe<T>`, not on `UniTask<…>` or `Awaitable<…>` receivers, and they take synchronous callbacks. A callback that returns a task does not compile with a state, with or without `async`: `Map(state, static (x, s) => LoadAsync(x, s))` and `Tap(state, async (x, s) => await SaveAsync(x, s))` are error CS0619, "Reserved for #105" (an `async` lambda is CS0121 when both backends are defined). Those shapes are reserved for the asynchronous state overloads of #105, so that they can arrive without silently changing what any call that compiles today does. When they arrive, a few calls that compile today become CS0121, as their forms without a state already are: an untyped `null`, a `default` or a lambda that only throws, passed with a state to `Ensure`, `OrElse` or `Where` (to `Bind` or `Check` only with explicit type arguments). Pass a typed delegate. A lambda that only throws, given to `Tap` or `TapError`, is CS0619 too: declare the action with its type, `Action<T, TState>`. One shape is not reserved: `Finally(state, …)` with a callback that returns a task without a result returns that task, as `Finally` without a state does. In async code, keep the async overloads with a capturing lambda, or `await` first and continue synchronously. State-passing overloads on task receivers are planned in #212, and with asynchronous callbacks in #105.
-- **IL2CPP code size.** A state of a reference type shares one compiled body per method. A value-type state, a tuple included, can get its own copy of each method it uses. In the purchase pipeline above, adding the tuple version to a build that has the class version added 312 B (Unity 6000.0.85f2, IL2CPP, Minimal).
+- **IL2CPP code size.** A state of a reference type shares one compiled body per method. A value-type state, a tuple included, can get its own copy of each method it uses. In the purchase pipeline above, adding the tuple version to a build that has the class version added 312 B of sections (Unity 6000.0.85f2 IL2CPP, Managed Stripping Level Minimal, macOS arm64; [positioning, 4.6](docs/design/positioning.md#46-code-size-and-stripping)).
 - The state comes first, before the callbacks, as in R3's `Select(state, …)`. `TState` is the last type parameter, so explicit type arguments keep the order of the method without a state.
 
 ---
@@ -849,7 +951,7 @@ Import `using NOPE.Runtime.UnityKit;` to opt into `WhereAlive` and `TryGetAlive`
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.UnityKit; // opt-in for WhereAlive and TryGetAlive
 
-// Guard style in Update / LateUpdate (zero allocation, checked at each call):
+// Guard style in Update / LateUpdate (TryGetAlive allocates nothing; checked at each call):
 private Maybe<Transform> _target;
 
 void LateUpdate()
@@ -884,6 +986,8 @@ Notes:
 
 If you define **`NOPE_UNITASK`**, we add `UniTask<Result<T,E>>` / `UniTask<Maybe<T>>` overloads for Map/Bind/etc.  
 If you define **`NOPE_AWAITABLE`** (Unity6+), we add `Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>` overloads.
+
+Scripting define symbols are stored per build target (Player Settings → *Other Settings* → *Scripting Define Symbols*). A project that defines `NOPE_UNITASK` for Standalone loses the async overloads when it switches to Android, and its build stops with compiler errors on the async calls. Define the symbol for every build target you ship ([K-1](docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)).
 
 ### Using both defines
 

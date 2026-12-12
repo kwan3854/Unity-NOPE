@@ -4,7 +4,7 @@ NOPE and [CSharpFunctionalExtensions](https://github.com/vkhorikov/CSharpFunctio
 Khorikov, MIT license) on the same flows, each next to the hand-written code of the flow, with the method of
 [docs/design/positioning.md](../../../docs/design/positioning.md), section 8. The page it publishes is
 [docs/benchmarks/head-to-head.md](../../../docs/benchmarks/head-to-head.md); it is generated, never edited by hand,
-and the README does not link it yet (#92).
+and the repository's README quotes it, with the runtime, Unity version, OS and CPU of each number (#92).
 
 The page measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono and IL2CPP Release) and the code sizes run by
 dispatch; since #86 phase 3, `publish` and `sizes-publish` put them on the page as well, once two runs reproduce them
