@@ -4,8 +4,8 @@
 // - P1.closure and P1.static use the API of the last release and run in both variants. They are the comparison rows:
 //   the closures a capturing lambda costs (positioning.md 4.4) and the non-capturing form that #81's state-passing
 //   rows are measured against.
-// - P1.state, P1.tuple and S4.state use the state-passing overloads that arrive with 1.7.0: "since": "v1.7.0" in
-//   baseline.json, registered inside #if NOPE_SINCE_1_7_0 (Scenarios.cs). The candidate runs them apart.
+// - P1.state, P1.tuple and S4.state use the state-passing overloads that arrived with 1.7.0, the release that the
+//   catalogue now compiles against, and run in both variants.
 // - Every P1 row runs one purchase per call of its own static method, as the positioning harness does, so that a
 //   capturing lambda allocates its closure per purchase and not once per scenario call. The four methods differ only
 //   in how the lambdas reach the player and the shop, so the four checksums are the same, and S4.state's is S4's.
@@ -75,7 +75,6 @@ namespace NOPE.Regression.Catalogue
                 .Match(static v => v, static e => -(int)e);
         }
 
-#if NOPE_SINCE_1_7_0
         // ---- P1.state: the state-passing overloads with reference-type state
 
         private static int PurchaseState()
@@ -140,6 +139,5 @@ namespace NOPE.Regression.Catalogue
 
             return unchecked(sum * 31 + world.Applied);
         }
-#endif
     }
 }
