@@ -349,7 +349,9 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py local --clean   # every loc
     - `dotnet/Directory.Build.props` and `Directory.Packages.props`.
 
     A build first removes the configuration's players and their `local-build.json`, and writes the stamp only once
-    both players are built. A build that fails halfway leaves nothing a later run would reuse.
+    both players are built. A build that fails halfway leaves nothing a later run would reuse. `players-build` run
+    alone removes the two players and the stamp as well, so a failed second session of Unity 7 leaves no cfe player
+    of an earlier build next to the new nope player.
   - `players-build` takes the Editor's version from its bundle, following links, and refuses an Editor that is not
     the project's. It also checks the version each player's `build.txt` names, which covers an Editor without a
     bundle (Linux, a wrapper script). For such an Editor, `local` takes `--unity-version`; for an Editor with a
