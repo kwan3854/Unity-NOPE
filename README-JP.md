@@ -144,7 +144,7 @@ CoreCLRですべてのステップが中断する場合、UniTask上のNOPEは.N
 | [Minimal](docs/benchmarks/head-to-head.md#managed-stripping-level-minimal)、IL2CPPでのUnityの既定値 | +3,268,008 B（コード +1,529,728 B） | +8,167,380 B（コード +2,732,416 B） |
 | [High](docs/benchmarks/head-to-head.md#managed-stripping-level-high) | +542,088 B（コード +279,776 B） | +409,496 B（コード +192,496 B） |
 
-NOPEはMinimalでは小さく、Highでは大きくなります。どちらのレベルでも、各ライブラリのプレイヤーはすべてのシナリオを正しいチェックサムで実行しました。NOPEの2つのバックエンド（`NOPE_UNITASK`と`NOPE_AWAITABLE`）を一緒にコンパイルすると、Minimalでさらに1,497,188 B増え、Highでは0 Bです。Unity 7のコードサイズは保留中です（#221）。Unity 7ではMonoが削除されており、プレイヤーはCoreCLRかIL2CPPです（[positioning, 4.6](docs/design/positioning.md#46-code-size-and-stripping)）。
+NOPEはMinimalでは小さく、Highでは大きくなります。どちらのレベルでも、各ライブラリのプレイヤーはすべてのシナリオを正しいチェックサムで実行しました。NOPEの2つのバックエンド（`NOPE_UNITASK`と`NOPE_AWAITABLE`）を一緒にコンパイルすると、Minimalでさらに1,497,188 B増え、Highでは0 Bです。Unity 7のコードサイズは保留中です（#221）。
 
 ### パフォーマンスに関する注意
 
@@ -212,7 +212,7 @@ NOPEはMinimalでは小さく、Highでは大きくなります。どちらの�
 > - 両方を定義することもできますが、その場合`async`ラムダに明示的な戻り値の型が必要になることがあります（[両方を定義する場合](#両方を定義する場合)を参照）
 
 > [!NOTE]
-> **ストリッピングされたプレイヤー**: NOPEはパッケージ依存を持たず、`link.xml`も`[Preserve]`も必要ありません。CI（[Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)）は、ゲームがインストールするのと同じ形でNOPEを含むUnity 6000.0.85f2のプレイヤーをビルドし、それぞれでhead-to-headスイートの全シナリオをNOPEの同期APIとUniTask APIで実行します。MonoはManaged Stripping LevelのDisabled、Minimal、Highで、IL2CPPはMinimalとHighで実行します。同じジョブが、NOPEがIL2CPPプレイヤーに加えるコードサイズの予算も守ります。CSharpFunctionalExtensions 3.7.0が失敗するのは、デフォルトでないストリッピング（MinimalまたはHigh）のUnity 6 Monoだけで、最初の`Result`拡張メソッド呼び出しが`TypeInitializationException`を投げます。IL2CPPではどちらのレベルでも動作します。この失敗はこのジョブではなく、Unity 6000.0.85f2で別に測定したものです（[`mono-stripping-6000.0.85f2.txt`](docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)）。Unity 7（7000.0.0a23、CoreCLRとIL2CPPのプレイヤー）は、NOPE 1.4.1でMinimalのみ手動でテストしました（[positioning, 4.6](docs/design/positioning.md#46-code-size-and-stripping)）。
+> **ストリッピングされたプレイヤー**: NOPEはパッケージ依存を持たず、`link.xml`も`[Preserve]`も必要ありません。CI（[Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)）は、ゲームがインストールするのと同じ形でNOPEを含むUnity 6000.0.85f2のプレイヤーをビルドし、それぞれでhead-to-headスイートの全シナリオをNOPEの同期APIとUniTask APIで実行します。MonoはManaged Stripping LevelのDisabled、Minimal、Highで、IL2CPPはMinimalとHighで実行します。同じジョブが、NOPEがIL2CPPプレイヤーに加えるコードサイズの予算も守ります。CSharpFunctionalExtensions 3.7.0が失敗するのは、デフォルトでないストリッピング（MinimalまたはHigh）のUnity 6 Monoだけで、最初の`Result`拡張メソッド呼び出しが`TypeInitializationException`を投げます。IL2CPPではどちらのレベルでも動作します。この失敗はこのジョブではなく、Unity 6000.0.85f2で別に測定したものです（[`mono-stripping-6000.0.85f2.txt`](docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)）。Unity 7ではMonoが削除されています。Unity 7（7000.0.0a23、CoreCLRとIL2CPPのプレイヤー）は、NOPE 1.4.1でMinimalのみ手動でテストしました（[positioning, 4.6](docs/design/positioning.md#46-code-size-and-stripping)）。
 
 ---
 

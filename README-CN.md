@@ -144,7 +144,7 @@ CFE 在每个成功的步骤中都用 `EqualityComparer<E>.Default` 把错误与
 | [Minimal](docs/benchmarks/head-to-head.md#managed-stripping-level-minimal)，Unity 对 IL2CPP 的默认值 | +3,268,008 B（代码 +1,529,728 B） | +8,167,380 B（代码 +2,732,416 B） |
 | [High](docs/benchmarks/head-to-head.md#managed-stripping-level-high) | +542,088 B（代码 +279,776 B） | +409,496 B（代码 +192,496 B） |
 
-NOPE 在 Minimal 下更小，在 High 下更大。在这两个级别下，每个库的播放器都以正确的校验和运行了所有场景。同时编译 NOPE 的两个后端（`NOPE_UNITASK` 和 `NOPE_AWAITABLE`）在 Minimal 下再增加 1,497,188 B，在 High 下为 0 B。Unity 7 的代码体积尚待发布（#221）。Unity 7 移除了 Mono，其播放器为 CoreCLR 或 IL2CPP（[positioning, 4.6](docs/design/positioning.md#46-code-size-and-stripping)）。
+NOPE 在 Minimal 下更小，在 High 下更大。在这两个级别下，每个库的播放器都以正确的校验和运行了所有场景。同时编译 NOPE 的两个后端（`NOPE_UNITASK` 和 `NOPE_AWAITABLE`）在 Minimal 下再增加 1,497,188 B，在 High 下为 0 B。Unity 7 的代码体积尚待发布（#221）。
 
 ### 性能注意事项
 
@@ -212,7 +212,7 @@ NOPE 在 Minimal 下更小，在 High 下更大。在这两个级别下，每个
 > - 也支持同时定义两者，但此时`async` lambda可能需要显式的返回类型（参见[同时定义两个符号](#同时定义两个符号)）
 
 > [!NOTE]
-> **经过裁剪的播放器**：NOPE没有任何包依赖，也不需要`link.xml`或`[Preserve]`。CI（[Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)）按照游戏安装NOPE的方式构建包含NOPE的Unity 6000.0.85f2播放器，并在每个播放器中通过NOPE的同步API和UniTask API运行head-to-head套件的全部场景：Mono在Managed Stripping Level为Disabled、Minimal和High时运行，IL2CPP在Minimal和High时运行。同一个作业还为NOPE给IL2CPP播放器增加的代码大小设定预算。CSharpFunctionalExtensions 3.7.0只在使用非默认裁剪级别（Minimal或High）的Unity 6 Mono上失败：它的第一次`Result`扩展方法调用会抛出`TypeInitializationException`。在IL2CPP上，两个级别都能运行。这一失败不是由该作业测得的，而是在Unity 6000.0.85f2上另行测量的（[`mono-stripping-6000.0.85f2.txt`](docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)）。Unity 7（7000.0.0a23，CoreCLR和IL2CPP播放器）仅在Minimal级别下用NOPE 1.4.1手动测试过（[positioning, 4.6](docs/design/positioning.md#46-code-size-and-stripping)）。
+> **经过裁剪的播放器**：NOPE没有任何包依赖，也不需要`link.xml`或`[Preserve]`。CI（[Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)）按照游戏安装NOPE的方式构建包含NOPE的Unity 6000.0.85f2播放器，并在每个播放器中通过NOPE的同步API和UniTask API运行head-to-head套件的全部场景：Mono在Managed Stripping Level为Disabled、Minimal和High时运行，IL2CPP在Minimal和High时运行。同一个作业还为NOPE给IL2CPP播放器增加的代码大小设定预算。CSharpFunctionalExtensions 3.7.0只在使用非默认裁剪级别（Minimal或High）的Unity 6 Mono上失败：它的第一次`Result`扩展方法调用会抛出`TypeInitializationException`。在IL2CPP上，两个级别都能运行。这一失败不是由该作业测得的，而是在Unity 6000.0.85f2上另行测量的（[`mono-stripping-6000.0.85f2.txt`](docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)）。Unity 7已移除Mono。Unity 7（7000.0.0a23，CoreCLR和IL2CPP播放器）仅在Minimal级别下用NOPE 1.4.1手动测试过（[positioning, 4.6](docs/design/positioning.md#46-code-size-and-stripping)）。
 
 ---
 
