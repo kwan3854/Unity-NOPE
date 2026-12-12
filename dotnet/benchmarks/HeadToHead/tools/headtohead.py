@@ -52,13 +52,16 @@ twins", with the raw ratio and the twins. A ratio of the page is published only 
 on the same side of 1 and within 10%. Standard library only; reuses regression.py's helpers unchanged.
 """
 import argparse
+import calendar
 import collections
+import contextlib
 import csv
 import glob
 import hashlib
 import io
 import json
 import os
+import plistlib
 import re
 import shlex
 import shutil
@@ -66,6 +69,7 @@ import statistics
 import struct
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -118,6 +122,9 @@ UNITY7 = "7000.0.0a23"
 # The timed players and the code sizes on a macOS arm64 workstation come after 1.7.0, in their own issue; until
 # they are published, the page says they are pending.
 WORKSTATION_ISSUE = 221
+# The timed players #221 publishes from the workstation: (Unity 7 or not, configuration, its name on the page).
+WORKSTATION_PLAYERS = ((True, "unity7-coreclr", "CoreCLR"), (True, "il2cpp-release", "IL2CPP"),
+                       (False, "mono", "Mono"), (False, "il2cpp-release", "IL2CPP"))
 WITHIN = "within spread"
 WITHIN_TWINS = "within spread and twins"
 DISAGREE = "not comparable (processes disagree)"
@@ -324,9 +331,11 @@ def isolated_ids(cfg, family, role):
 
 
 def load_average():
+    """The machine's 1-, 5- and 15-minute load averages, as a CoreCLR run records them; None where the system has
+    none."""
     try:
         return [round(x, 2) for x in os.getloadavg()]
-    except OSError:
+    except (AttributeError, OSError):
         return None
 
 
@@ -1015,6 +1024,8 @@ def run_link(tables):
         if attempt and attempt != "1":
             url += "/attempts/" + attempt
         return "[run {}]({})".format(g["run_id"], url)
+    if workstation(tables) and run_id(tables):
+        return "workstation run {}".format(run_id(tables))
     return "local run"
 
 
@@ -1113,7 +1124,8 @@ def series(tables):
     """The series a run belongs to on the page, which also names its files there: the CoreCLR framework, or for a
     player run "player-<Unity version>-<configuration>-<build target>" in lower case (#86 phase 3). Runs of two series
     are never paired, compared or put in one table: a series is one runtime on one kind of platform. A player run with
-    problems keeps players-run's environment (analyse_player), whose builds' facts name the Unity version and target."""
+    problems keeps players-run's environment (analyse_player), whose builds' facts name the Unity version and target.
+    A workstation's player runs (#86 phase 3b) are a series of their own, "...-workstation": never paired with CI's."""
     if run_kind(tables) == "player":
         e = tables["environment"]
         if isinstance(e.get("runtime"), dict):
@@ -1125,8 +1137,55 @@ def series(tables):
             # #215 review (Neon N3): "player-none-<config>-none" would pass for a series.
             raise GateError("a player run that names no Unity version or build target (in its environment or its nope "
                             "build's facts) is a run of no series")
-        return "player-{}-{}-{}".format(version, tables["config"], target).lower()
+        return "player-{}-{}-{}{}".format(version, tables["config"], target,
+                                          WORKSTATION_SUFFIX if workstation(tables) else "").lower()
     return tables.get("framework") or tables["environment"].get("framework")
+
+
+# A player run made on a workstation (headtohead.py local, #86 phase 3b) rather than by the CI workflow: players-run
+# records the event "local" where GitHub sets none. Its series ends in WORKSTATION_SUFFIX; its run 2 measures run 1's
+# build and starts at least WORKSTATION_GAP_S after run 1 ended, so that the reproduction is another hour of the
+# machine.
+WORKSTATION_EVENT = "local"
+WORKSTATION_SUFFIX = "-workstation"
+WORKSTATION_GAP_S = 3600
+
+
+def workstation(tables):
+    """Whether tables are a workstation's player run (headtohead.py local) or size run (sizes-local), not a CI run."""
+    return run_kind(tables) in ("player", "sizes") and tables["environment"].get("event") == WORKSTATION_EVENT
+
+
+def run_id(tables):
+    """A run's id on the page: GitHub's run id for a CI run; for a workstation run, the UTC time players-run (a size
+    run: sizes-local) started it ("20261212T013000Z"), which orders a workstation's runs as GitHub's ids order CI's.
+    None when there is neither."""
+    e = tables["environment"]
+    if workstation(tables):
+        return re.sub(r"[-:]", "", e["started"]) if is_text(e.get("started")) else None
+    return (e.get("github") or {}).get("run_id")
+
+
+def run_order(rid):
+    """The sort key of a run id: GitHub's ids by number, a workstation's by time (one series has one kind)."""
+    rid = str(rid or "")
+    return (0, int(rid), "") if rid.isdigit() else (1, 0, rid)
+
+
+def utc_seconds(stamp):
+    """Seconds since the epoch of a UTC time as players-run records it ("2026-12-12T01:00:00Z")."""
+    return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def utc_stamp(stamp):
+    """utc_seconds of a time players-run recorded, or None when stamp is not one: not text of that form, or a date or
+    time that does not exist ("2026-99-99T99:99:99Z"), which reads as no record rather than a crash (#219 review, B2)."""
+    if not (is_text(stamp) and re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", stamp)):
+        return None
+    try:
+        return utc_seconds(stamp)
+    except ValueError:
+        return None
 
 
 def data_name(name):
@@ -1144,7 +1203,10 @@ PLAYER_SAME = (("Unity runtime", lambda t: {k: v for k, v in t["environment"]["r
                ("operations per frame", lambda t: t["environment"]["frame_slice_ops"]),
                ("CFE", lambda t: {k: t["environment"]["cfe"].get(k) for k in ("version", "asset", "dll_sha256")}),
                ("Unity packages", lambda t: t["environment"]["unity_packages"]),
-               ("rows left out", lambda t: [t["environment"].get("left_out"), t["environment"].get("not_built")]))
+               ("rows left out", lambda t: [t["environment"].get("left_out"), t["environment"].get("not_built")]),
+               # #219 review (N5): the series' name holds both, but a name is text: compare them as such.
+               ("build target", lambda t: t["environment"].get("target")),
+               ("kind of run", lambda t: "workstation" if workstation(t) else "CI"))
 
 
 def experiment_differences(a, b):
@@ -1321,21 +1383,27 @@ def check_publishable(a, b, cfg):
     for t in (a, b):
         if t.get("problems"):
             raise GateError("a run with problems is not published: " + "; ".join(t["problems"]))
-        if t["environment"].get("event") != "workflow_dispatch" or not (t["environment"].get("github") or {}).get("run_id"):
+        if workstation(t):
+            if not run_id(t):
+                raise GateError("a workstation run without the time it started is not published (players-run records "
+                                "it from #86 phase 3b)")
+        elif (t["environment"].get("event") != "workflow_dispatch"
+              or not (t["environment"].get("github") or {}).get("run_id")):
             raise GateError("the page publishes runs of the CI workflow (benchmark-head-to-head.yml) dispatched on a "
-                            "branch, which measure the branch's commit: not local runs, not a pull request's merge commit")
+                            "branch, which measure the branch's commit, and a workstation's player runs (headtohead.py "
+                            "local): not other local runs, not a pull request's merge commit")
         if t["environment"]["cfe"]["version"] != cfg["cfe"]["version"]:
             raise GateError("a run measured CFE {}, but catalogue.json pins {}".format(
                 t["environment"]["cfe"]["version"], cfg["cfe"]["version"]))
         for p in player_unpublishable(t):
             raise GateError(p)
-    if a["environment"]["github"]["run_id"] == b["environment"]["github"]["run_id"]:
+    if run_id(a) == run_id(b):
         # Two attempts of one run are a re-run, not an independent sample (README, "Publishing").
         raise GateError("the reproduction must be another run than the publication, not another attempt of it")
-    if run_number(a) > run_number(b):
+    if run_order(run_id(a)) > run_order(run_id(b)):
         # The page shows run 1's numbers: the earlier run, so that nobody picks the one that looks better.
-        raise GateError("run 1 must be the earlier run, dispatched before run 2 (run {} came after run {})".format(
-            run_number(a), run_number(b)))
+        raise GateError("run 1 must be the earlier run, {} before run 2 (run {} came after run {})".format(
+            "started" if workstation(a) else "dispatched", run_id(a), run_id(b)))
     same_experiment(a, b)
     cpus = [t["environment"]["machine"]["cpu"] for t in (a, b)]
     if cpus[0] != cpus[1]:
@@ -1343,6 +1411,29 @@ def check_publishable(a, b, cfg):
         # CPU models measures the hardware, not the noise the reproduction is there to catch.
         raise GateError("the two runs ran on different CPUs ({} and {}): publish two runs of one CPU model, dispatching "
                         "again until a framework has them".format(*cpus))
+    if workstation(a):
+        why = workstation_pair_problem(run_record(a, RUN1), run_record(b, RUN2))
+        if why:
+            raise GateError(why)
+
+
+def workstation_pair_problem(r1, r2):
+    """Why two workstation runs (run_record's) are not a reproduction, or None (#86 phase 3b). CI's two runs are two
+    builds on two runners; a workstation's are one machine, so they must measure one build, an hour or more apart."""
+    if not (r1.get("build_sha256") and r1.get("build_sha256") == r2.get("build_sha256")):
+        return ("workstation runs {} and {} measured two builds (players' DLLs {} and {}): run 2 runs run 1's build "
+                "again (headtohead.py local reuses it for the commit)".format(
+                    r1["run_id"], r2["run_id"], (r1.get("build_sha256") or "?")[:12],
+                    (r2.get("build_sha256") or "?")[:12]))
+    end1, start2 = utc_stamp(r1.get("finished")), utc_stamp(r2.get("started"))
+    if end1 is None or start2 is None:
+        return "workstation runs {} and {} do not both say when they ran (run 1's end, run 2's start)".format(
+            r1["run_id"], r2["run_id"])
+    gap = start2 - end1
+    if gap < WORKSTATION_GAP_S:
+        return ("workstation run {} started {} min after run {} ended: a workstation's reproduction starts at least "
+                "{} min after run 1 ended".format(r2["run_id"], gap // 60, r1["run_id"], WORKSTATION_GAP_S // 60))
+    return None
 
 
 def player_unpublishable(t):
@@ -1366,12 +1457,12 @@ def player_unpublishable(t):
     if frames != PLAYER_FRAMES:
         out.append("a player run at {} operations per frame is not published: the page publishes the runs at {} "
                    "(players-frames compares the others)".format(frames, PLAYER_FRAMES))
+    if workstation(t):
+        # analyse_player lists these as the run's problems; tables edited since, or written before it did, are checked
+        # here again, by publish and by page --check (#219 review, B1).
+        out += workstation_problems(t["environment"])
     return out
 
-
-def run_number(tables):
-    """The run's id: GitHub numbers the runs of a repository in the order they were created (dispatched)."""
-    return int(tables["environment"]["github"]["run_id"])
 
 
 def short_cpu(cpu):
@@ -1397,9 +1488,16 @@ def run_record(tables, role, run1=None):
     out of the tie-breaker and without comparisons (#215 review, Neon B1, B3)."""
     e = tables["environment"]
     g = e.get("github") or {}
-    rec = {"run_id": g.get("run_id"), "attempt": g.get("run_attempt"), "date": e.get("date"),
+    rec = {"run_id": run_id(tables), "attempt": g.get("run_attempt"), "date": e.get("date"),
            "cpu": (e.get("machine") or {}).get("cpu"), "commit": measured_commit(tables), "event": e.get("event"),
            "role": role, "problems": list(tables.get("problems") or [])}
+    if workstation(tables):
+        # What the workstation's rules read (#86 phase 3b): when it ran, the highest load it saw, and its build.
+        samples = load_samples(e)
+        # A run with problems keeps players-run's environment: its build is digested from the DLLs it recorded.
+        rec.update(started=e.get("started"), finished=e.get("finished"),
+                   load_peak=max(x[1] for x in samples) if samples else None,
+                   build_sha256=e.get("build_sha256") or (build_digest(e["managed"]) if e.get("managed") else None))
     if not rec["problems"]:
         rec["problems"] = player_unpublishable(tables)
     if not rec["problems"] and run1 is not None and rec["commit"] == measured_commit(run1):
@@ -1429,20 +1527,23 @@ def runs_record(a, b, others):
             # A players-frames run is the second run of a dispatch's build (frames_compare), with the dispatch's run id:
             # the run itself is listed by its PLAYER_FRAMES tables (#215 review, Neon B3).
             raise GateError("--also: run {} at {} operations per frame is players-frames' second run of a build: give "
-                            "the run's tables at {}".format((t["environment"].get("github") or {}).get("run_id"), frames,
+                            "the run's tables at {}".format(run_id(t), frames,
                                                             PLAYER_FRAMES))
     runs = [run_record(a, RUN1), run_record(b, RUN2)] + [run_record(t, UNUSED, a) for t in others]
     key = "series" if run_kind(a) == "player" else "framework"
-    return {"schema": 1, key: series(a), "runs": sorted(runs, key=lambda r: int(r["run_id"] or 0))}
+    return {"schema": 1, key: series(a), "runs": sorted(runs, key=lambda r: run_order(r["run_id"]))}
 
 
-def pick_pair(runs):
+def pick_pair(runs, on_workstation=False):
     """The two runs the page publishes: the first CPU model to reach two runs without problems, in dispatch order, and
-    its first two runs (README, "Publishing")."""
+    its first two runs (README, "Publishing"). On a workstation (#86 phase 3b): the first run without problems, and the
+    first later one that reproduces it there (workstation_pair_problem: its build, an hour or more after it ended)."""
+    ordered = [r for r in sorted(runs, key=lambda r: run_order(r["run_id"])) if not r["problems"]]
+    if on_workstation:
+        return next(([ordered[0], r] for r in ordered[1:] if r["cpu"] == ordered[0]["cpu"]
+                     and workstation_pair_problem(ordered[0], r) is None), None) if ordered else None
     seen = {}
-    for r in sorted(runs, key=lambda r: int(r["run_id"])):
-        if r["problems"]:
-            continue
+    for r in ordered:
         seen.setdefault(r["cpu"], []).append(r)
         if len(seen[r["cpu"]]) == 2:
             return seen[r["cpu"]]
@@ -1462,20 +1563,32 @@ def check_selection(a, b, record):
     if roles.count(RUN1) != 1 or roles.count(RUN2) != 1:
         raise GateError("the list of runs of {} must name one run 1 and one run 2".format(name))
     named = {r["role"]: r["run_id"] for r in runs if r["role"] in (RUN1, RUN2)}
-    if (named[RUN1], named[RUN2]) != (a["environment"]["github"]["run_id"], b["environment"]["github"]["run_id"]):
+    if (named[RUN1], named[RUN2]) != (run_id(a), run_id(b)):
         raise GateError("the list of runs of {} names runs {} and {}, the tables {} and {}".format(
-            name, named[RUN1], named[RUN2], a["environment"]["github"]["run_id"],
-            b["environment"]["github"]["run_id"]))
+            name, named[RUN1], named[RUN2], run_id(a), run_id(b)))
+    for t, role in ((a, RUN1), (b, RUN2)):
+        # What the list says of the two runs is what their tables say: the header quotes it (#219 review, N1).
+        listed, want = next(r for r in runs if r["role"] == role), run_record(t, role)
+        differ = sorted(k for k in set(listed) | set(want) if listed.get(k) != want.get(k))
+        if differ:
+            raise GateError("the list of runs of {} says of run {} other than its tables: {}".format(
+                name, run_id(t), ", ".join("{} {} (tables: {})".format(k, json.dumps(listed.get(k)),
+                                                                        json.dumps(want.get(k))) for k in differ)))
+    on_workstation = workstation(a)
+    event = WORKSTATION_EVENT if on_workstation else "workflow_dispatch"
     for r in runs:
-        if r["event"] != "workflow_dispatch" or r["commit"] != measured_commit(a):
-            raise GateError("run {} ({}, commit {}) is not a run dispatched on the published commit {}".format(
-                r["run_id"], r["event"], (r["commit"] or "?")[:12], measured_commit(a)[:12]))
-    pair = pick_pair(runs)
+        if r["event"] != event or r["commit"] != measured_commit(a):
+            raise GateError("run {} ({}, commit {}) is not a run {} the published commit {}".format(
+                r["run_id"], r["event"], (r["commit"] or "?")[:12],
+                "the workstation made of" if on_workstation else "dispatched on", measured_commit(a)[:12]))
+    pair = pick_pair(runs, on_workstation)
     if pair is None or [p["run_id"] for p in pair] != [named[RUN1], named[RUN2]]:
-        raise GateError("of the runs dispatched on the commit, the rule picks {} (the first CPU model to reach two "
-                        "runs, in dispatch order), not runs {} and {}".format(
-                            "runs {} and {}".format(pair[0]["run_id"], pair[1]["run_id"]) if pair else "no pair",
-                            named[RUN1], named[RUN2]))
+        raise GateError("of the runs {} the commit, the rule picks {} ({}), not runs {} and {}".format(
+            "the workstation made of" if on_workstation else "dispatched on",
+            "runs {} and {}".format(pair[0]["run_id"], pair[1]["run_id"]) if pair else "no pair",
+            "the first run without problems, and the first later one of its build that started an hour or more after "
+            "it ended" if on_workstation else "the first CPU model to reach two runs, in dispatch order",
+            named[RUN1], named[RUN2]))
 
 
 def other_cpus(record, key, entry):
@@ -1563,11 +1676,22 @@ def runtime_label(t):
     if run_kind(t) != "player":
         return series(t)
     rt = t["environment"]["runtime"]
-    return "Unity {} {}, {}".format(rt["unity_version"], rt["scripting_backend"], platform_label(t))
+    return "{} {}, {}".format(unity_label(rt["unity_version"]), rt["scripting_backend"], series_place(t))
 
 
 # The platform of a player's build target, as the page names it with the player's architecture.
 PLATFORMS = {"StandaloneLinux64": "Linux", "StandaloneOSX": "macOS", "StandaloneWindows64": "Windows"}
+
+
+def unity_label(version):
+    """A Unity version as the page names it: an alpha or beta says so (Unity 7 is 7000.0.0a23 here, #86 phase 3b)."""
+    m = re.match(r"^\d+\.\d+\.\d+([ab])\d+$", version or "")
+    return "Unity {}{}".format(version, {"a": " (alpha)", "b": " (beta)"}[m.group(1)] if m else "")
+
+
+def series_place(t):
+    """Where a player series ran, as the page names it: its platform, and "workstation" for a workstation's runs."""
+    return platform_label(t) + (", workstation" if workstation(t) else "")
 
 
 def platform_label(t):
@@ -1578,6 +1702,14 @@ def platform_label(t):
 def sizes_platform(e):
     """The platform of a size run, as the page names it: the system of its build target and its binary's format."""
     return "{} ({})".format(PLATFORMS.get(e.get("target"), e.get("target")), e.get("format"))
+
+
+def size_place(t):
+    """Where a size series built, as the page names it: its Unity version, its platform, and "workstation" for a
+    workstation's size runs (#86 phase 3b)."""
+    e = t["environment"]
+    return "{}, {}{}".format(unity_label(e["unity_version"]), sizes_platform(e),
+                             ", workstation" if workstation(t) else "")
 
 
 def better_for_cfe(runs, records=None):
@@ -1796,9 +1928,10 @@ def header(runs, cfg, records=None, sizes=None):
     coreclr, players = by_kind(runs, "coreclr"), by_kind(runs, "player")
     cfe = cfg["cfe"]
     first = runs[sorted(coreclr)[0]][0]["environment"]
+    sizes = sizes or []
     dates = sorted({t["environment"]["date"] for pair in runs.values() for t in pair}
-                   | ({t["environment"]["date"] for t in sizes[:2]} if sizes else set()))
-    commits = {measured_commit(runs[name][0])[:12] for name in runs} | ({sizes_commit(sizes[0])[:12]} if sizes else set())
+                   | {t["environment"]["date"] for s in sizes for t in s[:2]})
+    commits = {measured_commit(runs[name][0])[:12] for name in runs} | {sizes_commit(s[0])[:12] for s in sizes}
     lines = [
         "# NOPE and CSharpFunctionalExtensions, head to head",
         "",
@@ -1817,56 +1950,73 @@ def header(runs, cfg, records=None, sizes=None):
             first["cfe"]["dll_sha256"], "".join(sorted({
                 "; in the Unity players its {} asset (SHA-256 `{}`)".format(t["environment"]["cfe"]["asset"],
                                                                          t["environment"]["cfe"]["dll_sha256"])
-                for t, _ in players.values()})) + "".join(
-                "; in the code size builds its {} asset (SHA-256 `{}`)".format(c["asset"], c["dll_sha256"])
-                for c in ([sizes[0]["environment"]["cfe"]] if sizes else []))),
+                for t, _ in players.values()})) + "".join(sorted({
+                    "; in the code size builds{} its {} asset (SHA-256 `{}`)".format(
+                        size_builds_of(s, sizes), s[0]["environment"]["cfe"]["asset"],
+                        s[0]["environment"]["cfe"]["dll_sha256"]) for s in sizes}))),
         "- UniTask {} (NOPE's async rows and the hand-written UniTask twins){}{}.".format(
             first["unitask"], "".join(sorted({
                 "; in the Unity players {}, the version their project resolved".format(
                     t["environment"]["unity_packages"].get("com.cysharp.unitask")) for t, _ in players.values()})),
-            "; in the code size builds {}, the version their projects resolved".format(
-                sizes[0]["environment"]["unity_packages"]["base"].get("com.cysharp.unitask")) if sizes else ""),
+            "".join(sorted({"; in the code size builds{} {}, the version their projects resolved".format(
+                size_builds_of(s, sizes), s[0]["environment"]["unity_packages"]["base"].get("com.cysharp.unitask"))
+                for s in sizes}))),
     ]
     if not players and not sizes:
         lines.append(
             "- Runtimes in this edition: CoreCLR {}. The Unity 6 players (Mono, IL2CPP Release) run the suite by "
-            "dispatch (#86 phase 2) and are not published here yet. {} Unity 7 ({}, an alpha; CoreCLR and IL2CPP) is a "
-            "later phase of #86 and is not measured here.".format(
+            "dispatch (#86 phase 2) and are not published here yet. {} {}".format(
                 ", ".join("{} ({})".format(fw, runs[fw][0]["environment"]["runtime"]["description"])
-                          for fw in sorted(coreclr)), PHASE_2B, UNITY7))
+                          for fw in sorted(coreclr)), PHASE_2B, workstation_pending()))
     else:
         lines.append(
             "- Runtimes in this edition: CoreCLR {}{}{}. {}".format(
                 ", ".join("{} ({})".format(fw, runs[fw][0]["environment"]["runtime"]["description"])
                           for fw in sorted(coreclr)),
-                "; Unity players: " + "; ".join("Unity {} {} player, {}".format(
-                    t["environment"]["runtime"]["unity_version"], player_backend(t["environment"]["runtime"]),
-                    platform_label(t)) for t, _ in players.values()) if players else "",
-                "; code size: IL2CPP players of Unity {} at Managed Stripping Level Minimal and High, {} (section "
-                "\"Code size\")".format(sizes[0]["environment"]["unity_version"], sizes_platform(sizes[0]["environment"]))
-                if sizes else "", page_scope(players, sizes)))
+                "; Unity players: " + "; ".join("{} {} player, {}".format(
+                    unity_label(t["environment"]["runtime"]["unity_version"]),
+                    player_backend(t["environment"]["runtime"]), series_place(t))
+                    for t, _ in players.values()) if players else "",
+                "; code size: IL2CPP players at Managed Stripping Level Minimal and High of {} (section \"Code "
+                "size\")".format(" and of ".join(size_place(s[0]) for s in sizes)) if sizes else "",
+                page_scope(players, sizes)))
     lines.append("- Machines: {}.".format("; ".join(
         "{}: {} {}, {} cores, {}, {}".format(runtime_label(runs[name][0]), runs[name][0]["environment"]["machine"]["cpu"],
                                              runs[name][0]["environment"]["runtime"]["arch"],
                                              runs[name][0]["environment"]["machine"]["cores"],
                                              runs[name][0]["environment"]["runtime"]["os"],
-                                             runs[name][0]["environment"]["machine"]["host"]) for name in runs)))
+                                             runs[name][0]["environment"]["machine"]["host"]) for name in runs)
+        # A workstation's size series names its machine as well; CI's size builds do not depend on the runner's CPU
+        # (#220 review, N3).
+        + "".join("; code size ({}): {}".format(size_place(s[0]), s[0]["environment"]["machine"]["cpu"])
+                  for s in sizes if workstation(s[0]))))
     lines.append(
         "- Runs: every run dispatched on the commit, in dispatch order, with its CPU model. Each {} publishes the first "
-        "CPU model to reach two runs: the first as run 1, the second as the reproduction. {}.".format(
+        "CPU model to reach two runs: the first as run 1, the second as the reproduction.{} {}.".format(
             "framework" if not players else "framework and player series",
+            " A workstation series lists the runs its operator reported, in the order they started, and picks its "
+            "two runs by its own rule (\"Workstation runs\", below)." if any(
+                workstation(t) for t, _ in players.values()) else "",
             "; ".join("{}: {}".format(runtime_label(runs[name][0]), run_list(runs[name], (records or {}).get(name)))
                       for name in runs)))
-    if sizes:
-        lines.append("- Code size runs: every size run dispatched on the commit, in dispatch order; the first two "
-                     "without problems are run 1 and run 2, and every run without problems built the same bytes: "
-                     "{}.".format(size_run_list(sizes)))
+    if any(workstation(t) for t, _ in players.values()):
+        lines.append(WORKSTATION_RUNS.format(limit=LOCAL_LOAD_LIMIT, gap=WORKSTATION_GAP_S // 60))
+    for s in sizes:
+        lines.append(
+            "- Code size runs ({}): {}; the first two without problems are run 1 and run 2, and every run without "
+            "problems built the same bytes{}: {}.".format(
+                size_place(s[0]),
+                "every size run its operator reported making of the commit (`headtohead.py sizes-local`), in the order "
+                "they started, each building every configuration from an empty Library" if workstation(s[0]) else
+                "every size run dispatched on the commit, in dispatch order",
+                " (a size is not a timing, so the machine's load is no part of this rule)" if workstation(s[0]) else "",
+                size_run_list(s)))
     # #215 review (Neon N5): the size builds are desktop builds too.
     built = [x for x in ("Unity players on " + ", ".join(sorted({platform_label(t) for t, _ in players.values()}))
                          if players else None,
-                         "IL2CPP code size builds for " + PLATFORMS.get(sizes[0]["environment"]["target"],
-                                                                        sizes[0]["environment"]["target"])
-                         if sizes else None) if x]
+                         "IL2CPP code size builds for " + ", ".join(sorted({
+                             PLATFORMS.get(s[0]["environment"]["target"], s[0]["environment"]["target"])
+                             for s in sizes})) if sizes else None) if x]
     lines += [
         "- Desktop CoreCLR only: nothing here is a claim about Android, iOS or WebGL." if not players and not sizes else
         "- Desktop only (CoreCLR{}): nothing here is a claim about Android, iOS or WebGL (#214).".format(
@@ -1874,6 +2024,15 @@ def header(runs, cfg, records=None, sizes=None):
         "",
     ]
     return lines
+
+
+WORKSTATION_RUNS = (
+    "- Workstation runs (#86 phase 3b): a player series marked \"workstation\" ran on one machine by hand "
+    "(`headtohead.py local`), not in CI. Its list of runs is the one its operator reported making of the commit: no CI "
+    "records it. Run 1 is the first run without problems; run 2 is the first later run of the same build (the same "
+    "players' DLLs) that started {gap} min or more after run 1 ended. A run is not publishable when the tree had "
+    "uncommitted changes, or when the machine's 1-minute load average went above {limit} while it lasted; such a run "
+    "is listed with that problem and not averaged with the others.")
 
 
 def page_scope(players, sizes):
@@ -1885,23 +2044,51 @@ def page_scope(players, sizes):
         parts.append("The code size of each library per IL2CPP stripping level (Minimal, High) is measured by "
                      "dispatch and not published here yet.")
     systems = sorted({platform_label(t) for t, _ in players.values()})
+    assets = {t["environment"]["cfe"]["asset"] for t, _ in players.values()}
     parts.append("Not published here: each player build run at 1,024 operations per frame as well (players-frames); "
-                 "CFE's ValueTask rows in the players (its netstandard2.0 asset has none); IL2CPP's Master "
-                 "configuration and code generation for size; players on any system but {}. Pending (#{}): the "
-                 "timed players on a macOS arm64 workstation, Unity 7 ({}, an alpha; CoreCLR and IL2CPP) and Unity 6 "
-                 "({}; Mono and IL2CPP), and Unity 7's code sizes.".format(
-                     " and ".join(systems) or "Linux x64", WORKSTATION_ISSUE, UNITY7, P.UNITY_VERSION))
+                 "{}IL2CPP's Master configuration and code generation for size; players on any system but {}.".format(
+                     "CFE's ValueTask rows in the players that load its netstandard2.0 asset (it has none); "
+                     if PLAYER_CFE_ASSET in assets or not players else "",
+                     " and ".join(systems) or "Linux x64"))
+    pending = workstation_pending(players, sizes)
+    if pending:
+        parts.append(pending)
     return " ".join(parts)
 
 
+def workstation_pending(players=None, sizes=None):
+    """What #221 publishes after 1.7.0 that the page does not have yet: the page says it is pending (#225 review N4).
+    Until a workstation's series is published, that is all of it; then the workstation's players it has not, and
+    Unity 7's code sizes unless it has them (#220 review, N2). None once it has all of it."""
+    have = {(unity_major(t["environment"]["runtime"]["unity_version"]) >= UNITY7_MAJOR, t["config"])
+            for t, _ in (players or {}).values() if workstation(t)}
+    sizes = sizes or []
+    timed = " and ".join(label.format(" and ".join(names)) for label, names in (
+        (label, [name for u7, config, name in WORKSTATION_PLAYERS if u7 == major and (u7, config) not in have])
+        for major, label in ((True, "Unity 7 (" + UNITY7 + ", an alpha; {})"),
+                             (False, "Unity 6 (" + P.UNITY_VERSION + "; {})"))) if names)
+    pending = ["the timed players on {}, {}".format(
+        "the workstation" if have or any(workstation(s[0]) for s in sizes) else "a macOS arm64 workstation", timed)
+               ] if timed else []
+    if not any(unity_major(s[0]["environment"]["unity_version"]) >= UNITY7_MAJOR for s in sizes):
+        pending.append("Unity 7's code sizes")
+    return "Pending (#{}): {}.".format(WORKSTATION_ISSUE, ", and ".join(pending)) if pending else None
+
+
 def size_run_list(sizes):
+    """The runs of one size series for the header: a CI run links to its page; a workstation's run (#86 phase 3b) has
+    none, so when it started stands in."""
     a, _, record = sizes
     g = a["environment"].get("github") or {}
     role = {RUN1: "run 1, published on {}", RUN2: "run 2", UNUSED: "not used"}
     out = []
     for r in record["runs"]:
-        text = "[run {}]({}/{}/actions/runs/{}), {}".format(r["run_id"], g.get("server_url"), g.get("repository"),
-                                                           r["run_id"], role[r["role"]].format(r["date"]))
+        start = ("{} UTC".format(r["started"].replace("T", " ").rstrip("Z")) if utc_stamp(r.get("started")) else
+                 "at a time not recorded")
+        link = ("workstation run {} (started {})".format(r["run_id"], start) if r["event"] == WORKSTATION_EVENT else
+                "[run {}]({}/{}/actions/runs/{})".format(r["run_id"], g.get("server_url"), g.get("repository"),
+                                                        r["run_id"]))
+        text = "{}, {}".format(link, role[r["role"]].format(r["date"]))
         if r["problems"]:
             text += " (not publishable: {})".format(r["problems"][0].splitlines()[0])
         out.append(text)
@@ -1911,6 +2098,16 @@ def size_run_list(sizes):
 def run_list(pair, record):
     """The runs of one framework for the header: each with its CPU model and its role."""
     def link(r):
+        if r["event"] == WORKSTATION_EVENT:
+            # #86 phase 3b: a workstation's run has no page to link; when it ran and the load it saw stand in.
+            # A run with problems may lack any of them (#219 review, B4); one that ran over midnight (UTC) names both
+            # dates (N4).
+            if not (utc_stamp(r.get("started")) is not None and utc_stamp(r.get("finished")) is not None
+                    and is_number(r.get("load_peak"))):
+                return "workstation run {}".format(r["run_id"])
+            start, end = (r[k].replace("T", " ")[:-1] for k in ("started", "finished"))
+            return "workstation run {} ({} to {} UTC, load average at most {:.2f})".format(
+                r["run_id"], start, end[11:] if end[:10] == start[:10] else end, r["load_peak"])
         g = pair[0]["environment"].get("github") or {}
         return "[run {}]({}/{}/actions/runs/{})".format(r["run_id"], g.get("server_url"), g.get("repository"),
                                                        r["run_id"])
@@ -1974,9 +2171,10 @@ PLAYER_RULES = """- **Unity players** (#86 phase 3) run every row of one library
   {frames:,} operations per frame, the player loop running between slices): shared-process mixed mode only, as a player
   has no isolated mode. A player series is one Unity version, backend and platform; its two runs are dispatched on
   the commit and drew one CPU model, as the CoreCLR runs do, and a ratio is published only when run 2 reproduces it.
-  No time or ratio of a player is compared with another series'. The players cannot count allocated bytes: "Heap B/op,
-  GC off" is the heap's growth per operation with automatic collection off, shown only for a process whose four
-  calibration allocations of known size read within 1 B/op of their sizes; "heap growth" tells 0 B from allocating.
+  No time or ratio of a player is compared with another series'.{workstation} The players cannot count allocated
+  bytes: "Heap B/op, GC off" is the heap's growth per operation with automatic collection off, shown only for a
+  process whose four calibration allocations of known size read within 1 B/op of their sizes; "heap growth" tells 0 B
+  from allocating.
 """
 
 
@@ -1989,7 +2187,14 @@ def page_text(runs, cfg, not_measured, records=None, sizes=None):
     lines.append(RULES.format(passes=first["passes"], procs=4 * first["passes"]))
     if players:
         # Every published player run is at PLAYER_FRAMES (player_unpublishable; #215 review, Neon B2).
-        lines.append(PLAYER_RULES.format(frames=PLAYER_FRAMES))
+        lines.append(PLAYER_RULES.format(
+            frames=PLAYER_FRAMES,
+            workstation=(" A workstation's series ran on one machine by hand, and its two runs measured one build an "
+                         "hour or more apart (header, \"Workstation runs\")." if any(
+                             workstation(t) for t, _ in players.values()) else "") + (
+                " Unity 7's CoreCLR player cannot turn automatic collection off (setting `GarbageCollector.GCMode` "
+                "throws), so its \"Heap B/op, GC off\" column is withheld." if any(
+                    t["config"] == "unity7-coreclr" for t, _ in players.values()) else "")))
     lines += ["## Where CFE is as good or better", "",
               "As measured: every comparison with at least one cell where CFE is as good or better. A time cell leans to "
               "CFE when CFE is faster in a published, reproduced ratio (**CFE faster**); when the difference is within "
@@ -2007,9 +2212,10 @@ def page_text(runs, cfg, not_measured, records=None, sizes=None):
     held = held_lines(players)
     if held:
         lines += [""] + held
-    size_cfe = size_cfe_lines(sizes[0]) if sizes else []
-    if size_cfe:
-        lines += [""] + size_cfe
+    sizes = sizes or []
+    size_lines = [x for s in sizes for x in size_cfe_lines(s[0])]
+    if size_lines:
+        lines += [""] + size_lines
     lines += [""] + affinity_lines(runs)
     lines += ["", "Not measured by this suite:", "", not_measured.strip(), ""]
     floors, summary = async_floor_lines(coreclr)
@@ -2041,31 +2247,36 @@ def page_text(runs, cfg, not_measured, records=None, sizes=None):
         lines.append(markdown(a, reproduction(a, b), record=(records or {}).get(fw)))
     for name, (a, b) in players.items():
         lines.append(player_markdown(a, "##", reproduction(a, b), (records or {}).get(name)))
-    if sizes:
-        lines.append(size_markdown(sizes[0], "##", sizes))
+    for s in sizes:
+        lines.append(size_markdown(s[0], "##", s))
     lines += ["## Data", "",
               "The tables of each run (`head-to-head/coreclr-<framework>-run1.json`, the reproduction `run2`) and every "
               "process's time (`head-to-head/samples.csv`)." + (
                   " Each player series has its own (`head-to-head/<series>-run1.json`, `run2`; its series in the "
                   "framework column of `samples.csv`)." if players else "") + (
-                  " The sizes: `head-to-head/sizes-run1.json`, `sizes-run2.json` and the list of size runs, "
-                  "`sizes-runs.json`." if sizes else ""), ""]
+                  " The sizes: {}.".format("; ".join(
+                      "`head-to-head/{0}-run1.json`, `{0}-run2.json` and the list of size runs, `{0}-runs.json`".format(
+                          size_series(s[0])) for s in sizes)) if sizes else ""), ""]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def size_builds_of(s, sizes):
+    """The words that name size series s in the header's CFE and UniTask lines: its place when the page has several."""
+    return " of {}".format(size_place(s[0])) if len(sizes) > 1 else ""
 
 
 def size_cfe_lines(t):
     """The code-size results where CFE adds no more than NOPE (#86 phase 3): per stripping level, what each adds over
     base, the hand-written configuration without a library."""
     out = []
-    e = t["environment"]
     for level in SIZE_LEVELS:
         d = {x["config"]: x for x in t["levels"][level]["deltas"] if x["against"] == "base"}
         n, k = d["nope"], d["cfe"]
         if k["sections"] <= n["sections"] or k["code"] <= n["code"]:
-            out.append("- Code size (IL2CPP, Unity {}, {}, Managed Stripping Level {}; section \"Code size\"): over the "
-                       "same player without a library, CFE adds {} of sections ({} of code), NOPE {} ({} of code)."
-                       .format(e["unity_version"], sizes_platform(e), level.capitalize(), fmt_size(k["sections"]),
-                               fmt_size(k["code"]), fmt_size(n["sections"]), fmt_size(n["code"])))
+            out.append("- Code size (IL2CPP, {}, Managed Stripping Level {}; section \"Code size\"): over the same "
+                       "player without a library, CFE adds {} of sections ({} of code), NOPE {} ({} of code)."
+                       .format(size_place(t), level.capitalize(), fmt_size(k["sections"]), fmt_size(k["code"]),
+                               fmt_size(n["sections"]), fmt_size(n["code"])))
     return out
 
 
@@ -2090,19 +2301,32 @@ def read_not_measured(path=NOT_MEASURED):
         return fh.read()
 
 
-def page(args, data_dir=DATA, page_path=PAGE):
-    cfg = load_catalogue()
-    runs = data_runs(data_dir)
-    records = data_records(runs, data_dir)
+def page_files(cfg, runs, records, data_dir=DATA, page_path=PAGE, sizes=None):
+    """{path: text} of the page and samples.csv for the given runs and lists and size series (the committed ones when
+    sizes is None), each checked as publish and sizes-publish check it."""
     for name, (a, b) in runs.items():
         check_publishable(a, b, cfg)
         check_selection(a, b, records[name])
-    sizes = data_sizes(data_dir)
-    if sizes:
-        check_sizes_publishable(sizes[0], sizes[1], cfg)
-        check_sizes_selection(*sizes)
-    want = {page_path: page_text(runs, cfg, read_not_measured(), records, sizes),
+    sizes = data_sizes(data_dir) if sizes is None else sizes
+    for s in sizes:
+        check_sizes_publishable(s[0], s[1], cfg)
+        check_sizes_selection(*s)
+    return {page_path: page_text(runs, cfg, read_not_measured(), records, sizes),
             os.path.join(data_dir, SAMPLES_CSV): samples_csv(runs)}
+
+
+def write_files(want):
+    for path, text in want.items():
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        print("wrote " + os.path.relpath(path, REPO))
+
+
+def page(args, data_dir=DATA, page_path=PAGE):
+    cfg = load_catalogue()
+    runs = data_runs(data_dir)
+    want = page_files(cfg, runs, data_records(runs, data_dir), data_dir, page_path)
     if args.check:
         stale = []
         for path, text in want.items():
@@ -2118,26 +2342,32 @@ def page(args, data_dir=DATA, page_path=PAGE):
                 ", ".join(stale)))
         print("the page and samples.csv match the committed tables")
         return 0
-    for path, text in want.items():
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
-        print("wrote " + os.path.relpath(path, REPO))
+    write_files(want)
     return 0
 
 
 def publish(args, data_dir=DATA, page_path=PAGE):
+    """Writes the two runs, their list, the page and samples.csv: only once all of them are made, so that a run the
+    page refuses leaves no file behind (#219 review, B4)."""
     cfg = load_catalogue()
     a, b = timed_pair(args.run1, args.run2)
     check_publishable(a, b, cfg)
     record = runs_record(a, b, [require_timed(load(path), path) for path in getattr(args, "also", None) or []])
     check_selection(a, b, record)
-    os.makedirs(data_dir, exist_ok=True)
-    for name, data in (("run1", a), ("run2", b), ("runs", record)):
-        with open(os.path.join(data_dir, "{}-{}.json".format(data_name(series(a)), name)), "w", encoding="utf-8",
-                  newline="\n") as fh:
-            dump(data, fh)
-    return page(argparse.Namespace(check=False), data_dir, page_path)
+    name = series(a)
+    runs = data_runs(data_dir)
+    records = data_records(runs, data_dir)
+    runs[name], records[name] = (a, b), record
+    order = [n for n in FRAMEWORKS if n in runs] + sorted(n for n in runs if n.startswith("player-"))
+    runs = {n: runs[n] for n in order}
+    want = {}
+    for part, data in (("run1", a), ("run2", b), ("runs", record)):
+        buf = io.StringIO()
+        dump(data, buf)
+        want[os.path.join(data_dir, "{}-{}.json".format(data_name(name), part))] = buf.getvalue()
+    want.update(page_files(cfg, runs, records, data_dir, page_path))
+    write_files(want)
+    return 0
 
 
 # ---------------------------------------------------------------------------------------------------- CFE's pin
@@ -2198,7 +2428,7 @@ def cfe_latest(args):
 # The Unity players of the head-to-head (#86 phase 2): the regression suite's players (../Regression/Player, #97) with
 # this suite's two variants. players.py generates the project, builds and launches them; this script gives them the
 # variants, CFE and the plan, and reads what they measured.
-PLAYER_CONFIGS = ("mono", "il2cpp-release")
+PLAYER_CONFIGS = ("mono", "il2cpp-release", "unity7-coreclr")
 # The variants as Unity compiles them: netstandard2.1, Unity's profile (Variants/HeadToHead.targets), which resolves
 # CFE's netstandard2.0 asset: it has no ValueTask API, so the rows that need H2H_CFE_VALUETASK are not built.
 PLAYER_FRAMEWORK = "netstandard2.1"
@@ -2206,6 +2436,15 @@ PLAYER_FRAMEWORK = "netstandard2.1"
 # the rows on Unity's Awaitable, which compile only against UnityEngine (ROW_DEFINES).
 PLAYER_PROPERTIES = ("TargetFramework=" + PLAYER_FRAMEWORK, "H2HPlayer=true")
 PLAYER_CFE_ASSET = "netstandard2.0"
+# Unity 7 (7000.x, an alpha) compiles a player's C# against .NET, not .NET Standard 2.1, and loads CFE's net8.0 asset,
+# which has the ValueTask API: its players build CFE's ValueTask rows, as round 1 did
+# (docs/design/experiments/positioning/unity/_common.sh). The variants are evaluated for net8.0 there, which also sets
+# H2H_CFE_VALUETASK (Variants/H2HCfe).
+UNITY7_MAJOR = 7000
+UNITY7_FRAMEWORK = "net8.0"
+# The backends whose players are built without stripping (RegressionPlayerBuild.cs: Disabled but for IL2CPP), so they
+# hold CFE's DLL byte for byte.
+UNSTRIPPED = ("Mono", "CoreCLR")
 # Operations per frame of the frame-sliced mode (Regression/Player/Runtime/FrameSliced.cs). UniTask returns its pooled
 # runners at the end of a frame (#202), so a player that runs a pass in one frame measures a pool that never refills;
 # the players of this suite always run frame-sliced. 4096 rather than positioning's 1024 (its PlayerRunner): the first
@@ -2239,6 +2478,22 @@ PHASE_2B = ("Phase 2b: the players also run rows on Unity's Awaitable with a han
             "is published here yet. Nor do the players measure yet: desktop arm64 or any system but Linux x64, IL2CPP's "
             "Master configuration or code generation for size, and CFE's ValueTask rows (its netstandard2.0 asset has "
             "none).")
+
+
+def phase_2b_note(tables):
+    """PHASE_2B for one run's players: what they do not measure yet depends on the system and the CFE asset they load
+    (#218 review, Neon N2)."""
+    nor = ["IL2CPP's Master configuration or code generation for size"]
+    if platform_label(tables) == "Linux x64":
+        nor.insert(0, "desktop arm64 or any system but Linux x64")
+    if tables["environment"]["cfe"].get("asset") == PLAYER_CFE_ASSET:
+        nor.append("CFE's ValueTask rows (its netstandard2.0 asset has none)")
+    head = PHASE_2B.split(" Nor do the players measure yet: ")[0]
+    return "{} Nor do the players measure yet: {}.".format(head, ", ".join(nor[:-1]) + ", and " + nor[-1]
+                                                            if len(nor) > 2 else " or ".join(nor) if len(nor) == 2
+                                                            else nor[0])
+
+
 # Every player ratio comes from one run: players-report applies the rules of a run (spread, orders, twins), not
 # reproduction, the pairing of CPU models or the run list, so none is published (README, "Players").
 PLAYER_ONE_RUN = "One run; not reproduced: no ratio here is published."
@@ -2264,6 +2519,27 @@ PLAYER_PACKAGES = ("UniTask",)
 BUILD_TOOLCHAIN = re.compile(r"^com\.unity\.toolchain\.")
 
 
+def unity_major(version):
+    """The major version of a Unity version ("6000.0.85f2": 6000); GateError for anything else."""
+    # #218 review (Neon N5): the whole text, which names a folder under obj/Local.
+    m = re.fullmatch(r"(\d+)\.\d+\.\d+(?:[abfp]\d+)?", version) if is_text(version) else None
+    if not m:
+        raise GateError("{!r} is not a Unity version".format(version))
+    return int(m.group(1))
+
+
+def player_cfe_asset(unity_version):
+    """The CFE asset the players of a Unity version load: net8.0 on Unity 7, netstandard2.0 before."""
+    return UNITY7_FRAMEWORK if unity_major(unity_version) >= UNITY7_MAJOR else PLAYER_CFE_ASSET
+
+
+def player_properties(unity_version):
+    """The global properties of the variants' evaluation for the players of a Unity version (PLAYER_PROPERTIES)."""
+    if unity_major(unity_version) < UNITY7_MAJOR:
+        return list(PLAYER_PROPERTIES)
+    return ["TargetFramework=" + UNITY7_FRAMEWORK] + [p for p in PLAYER_PROPERTIES if not p.startswith("TargetFramework=")]
+
+
 def variant_project(variant):
     return os.path.join(SUITE, "Variants", variant, "NOPE.Regression.{}.csproj".format(variant))
 
@@ -2276,9 +2552,9 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def player_cfe_dll(cfg):
-    """The DLL CFE's players load: the netstandard2.0 asset of the locked package in the NuGet cache, checked against
-    catalogue.json (the version, the package's content hash, the DLL's SHA-256). No CFE binary is committed: a locked
+def player_cfe_dll(cfg, asset=PLAYER_CFE_ASSET):
+    """The DLL CFE's players load: the asset of the locked package in the NuGet cache (player_cfe_asset: netstandard2.0,
+    net8.0 on Unity 7), checked against catalogue.json (the version, the package's content hash, the DLL's SHA-256). No CFE binary is committed: a locked
     restore of the variants puts the package in the cache (README, "Players")."""
     pin = cfg["cfe"]
     lock = lock_package(pin["package"])
@@ -2296,24 +2572,24 @@ def player_cfe_dll(cfg):
     if load(metadata, "the cache's .nupkg.metadata").get("contentHash") != pin["content_hash"]:
         raise GateError("the NuGet cache holds CFE {} with another content hash than catalogue.json pins ({})".format(
             pin["version"], pin["content_hash"]))
-    dll = os.path.join(folder, "lib", PLAYER_CFE_ASSET, pin["package"] + ".dll")
-    want = pin["dll_sha256"].get(PLAYER_CFE_ASSET)
+    dll = os.path.join(folder, "lib", asset, pin["package"] + ".dll")
+    want = pin["dll_sha256"].get(asset)
     got = sha256_file(dll) if os.path.exists(dll) else None
-    if got != want:
-        raise GateError("{}: SHA-256 {}, but catalogue.json pins {} for the {} asset".format(dll, got, want,
-                                                                                         PLAYER_CFE_ASSET))
+    if not want or got != want:
+        raise GateError("{}: SHA-256 {}, but catalogue.json pins {} for the {} asset".format(dll, got, want, asset))
     return dll
 
 
 def players_setup(args):
     cfg = load_catalogue()
     package = cfg["cfe"]["package"]
-    dll = player_cfe_dll(cfg)
+    asset = player_cfe_asset(args.unity_version)
+    dll = player_cfe_dll(cfg, asset)
     harness = P.evaluate(P.HARNESS_PROJECT)
     variants = []
     for role in ROLES:
         name = cfg["variants"][role]
-        unit = P.evaluate(variant_project(name), list(PLAYER_PROPERTIES), plugins=(package,))
+        unit = P.evaluate(variant_project(name), player_properties(args.unity_version), plugins=(package,))
         if unit["name"] != "NOPE.Regression." + name:
             raise GateError("the project of {} builds {}, not NOPE.Regression.{}".format(name, unit["name"], name))
         if unit["plugins"] != ([package] if role == "cfe" else []):
@@ -2330,8 +2606,126 @@ def players_setup(args):
         print("{}: {} files, defines {}, {}".format(unit["name"], len(unit["files"]), ",".join(unit["defines"]) or "none",
                                                     dict(unit["metadata"]).get("NopeVariantSource", "")))
     print("{} {}: the {} asset from the NuGet cache (SHA-256 {}), a plugin of the {} player only".format(
-        package, cfg["cfe"]["version"], PLAYER_CFE_ASSET, sha256_file(dll)[:12], cfg["variants"]["cfe"]))
+        package, cfg["cfe"]["version"], asset, sha256_file(dll)[:12], cfg["variants"]["cfe"]))
     print("Unity project of the head-to-head players: {}".format(os.path.relpath(os.path.abspath(args.project), REPO)))
+    return 0
+
+
+def project_unity_version(project):
+    """The Unity version of a generated project (ProjectSettings/ProjectVersion.txt, which players.py generate writes)."""
+    path = os.path.join(project, "ProjectSettings", "ProjectVersion.txt")
+    if not os.path.exists(path):
+        raise GateError("{} is missing: generate the project first (players-setup)".format(path))
+    with open(path, encoding="utf-8") as fh:
+        m = re.search(r"^m_EditorVersion:\s*(\S+)", fh.read(), re.M)
+    if not m:
+        raise GateError("{} names no m_EditorVersion".format(path))
+    unity_major(m.group(1))
+    return m.group(1)
+
+
+def editor_version(unity):
+    """The version of a Unity Editor executable, from its macOS bundle (Unity.app/Contents/Info.plist); None elsewhere."""
+    # #218 review (Neon B2): a link to the executable or the bundle is read where it points.
+    parts = os.path.realpath(unity).split(os.sep)
+    apps = [k for k, part in enumerate(parts) if part.endswith(".app")]
+    if not apps:
+        return None
+    plist = os.sep.join(parts[:apps[-1] + 1] + ["Contents", "Info.plist"])
+    if not os.path.exists(plist):
+        return None
+    with open(plist, "rb") as fh:
+        return plistlib.load(fh).get("CFBundleVersion")
+
+
+@contextlib.contextmanager
+def plugin_unconstrained(project, package):
+    """CFE's plugin without its define constraint, for one Editor session, then as generate wrote it. Unity 7
+    (7000.0.0a23) checks a plugin's define constraint against the project's defines when the Editor starts, not
+    against the build's extraScriptingDefines (as Unity 6 does) nor defines set during the session: the cfe player
+    would be compiled without CFE (CS0246). A session that builds the cfe player alone needs no constraint; the nope
+    player's session keeps it, which keeps CFE out (#86 phase 3b)."""
+    meta, original = lift_plugin_constraint(project, package)
+    try:
+        yield
+    finally:
+        with open(meta, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(original)
+
+
+def lift_plugin_constraint(project, package):
+    """Removes the define constraint of a plugin's .meta in the project (players.py plugin_meta); returns the .meta's
+    path and its text before. GateError for a .meta that is missing or has no constraint."""
+    meta = plugin_meta(project, package)
+    with open(meta, encoding="utf-8") as fh:
+        original = fh.read()
+    opened, n = re.subn(r"^  defineConstraints:\n(?:  - .*\n)+", "  defineConstraints: []\n", original, flags=re.M)
+    if n != 1:
+        raise GateError("{}: no define constraint to lift (not a meta players-setup wrote)".format(meta))
+    with open(meta, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(opened)
+    return meta, original
+
+
+def check_build_config(config, version):
+    """GateError unless the configuration is one a Unity version builds: unity7-coreclr is Unity 7's, Mono is not."""
+    if config == "unity7-coreclr" and unity_major(version) < UNITY7_MAJOR:
+        raise GateError("unity7-coreclr is a Unity 7 configuration; the project is Unity {}'s".format(version))
+    if P.CONFIGS[config]["backend"] == "Mono" and unity_major(version) >= UNITY7_MAJOR:
+        raise GateError("Unity 7 has no Mono backend")
+
+
+def plugin_meta(project, package):
+    meta = os.path.join(project, "Assets", "Regression", "Plugins", package, package + ".dll.meta")
+    if not os.path.exists(meta):
+        raise GateError("{} is missing: run players-setup first".format(meta))
+    return meta
+
+
+def players_build(args):
+    """The two players of one configuration, built on this machine (#86 phase 3b) as players.py build builds them: one
+    Editor session for both on Unity 6; on Unity 7 one session per player, the cfe player's with CFE's plugin
+    unconstrained (plugin_unconstrained). Each session's log is kept as unity-build-<variants>.log."""
+    cfg = load_catalogue()
+    project, builds = os.path.abspath(args.project), os.path.abspath(args.builds)
+    version = project_unity_version(project)
+    editor = editor_version(args.unity)
+    if editor is not None and editor != version:
+        raise GateError("{} is Unity {}, but the project is {}'s (players-setup --unity-version)".format(
+            args.unity, editor, version))
+    check_build_config(args.config, version)
+    nope, cfe = cfg["variants"]["nope"], cfg["variants"]["cfe"]
+    sessions = [([nope, cfe], False)] if unity_major(version) < UNITY7_MAJOR else [([nope], False), ([cfe], True)]
+    if len(sessions) > 1:
+        # #218 review (Neon N3): a plugin left unconstrained (a session killed before it restored the meta) would let
+        # the nope player compile CFE in; refuse it before the first session, not after it.
+        with open(plugin_meta(project, cfg["cfe"]["package"]), encoding="utf-8") as fh:
+            if not re.search(r"^  defineConstraints:\n  - ", fh.read(), flags=re.M):
+                raise GateError("CFE's plugin in {} has no define constraint: run players-setup again".format(project))
+    out = os.path.join(builds, args.config)
+    # #218 delta review (Neon N3): as local does, the players of an earlier build go first, so that a session that fails
+    # (Unity 7's second) leaves no pair of players from two builds; nor does local's stamp vouch for them any more.
+    for v in (nope, cfe):
+        shutil.rmtree(os.path.join(out, v), True)
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(os.path.join(out, LOCAL_STAMP))
+    for variants, unconstrained in sessions:
+        with plugin_unconstrained(project, cfg["cfe"]["package"]) if unconstrained else contextlib.nullcontext():
+            code = P.build(argparse.Namespace(unity=args.unity, config=args.config, project=project,
+                                              variants=",".join(variants), builds=builds, target=None))
+        log, kept = os.path.join(out, "unity-build.log"), os.path.join(out, "unity-build-{}.log".format("-".join(variants)))
+        if os.path.exists(log):
+            os.replace(log, kept)
+            print("the log of that session is kept as {}".format(os.path.relpath(kept, REPO)))
+        if code != 0:
+            raise GateError("the build of {} ({}) failed: see {}".format(args.config, ", ".join(variants), kept))
+        # #218 review (Neon B2): an Editor whose version the bundle does not give (Linux, a wrapper) must still be
+        # the project's: each player's build.txt names the Editor that built it.
+        for v in variants:
+            built = P.read_build(os.path.join(out, v)).get("unity_version")
+            if built != version:
+                raise GateError("{} built the {} player with Unity {}, but the project is {}'s".format(
+                    args.unity, v, built, version))
     return 0
 
 
@@ -2352,10 +2746,10 @@ def by_assembly(files):
     return out
 
 
-def player_manifest(cfg, config, project, dirs):
+def player_manifest(cfg, config, project, dirs, asset=PLAYER_CFE_ASSET):
     """The post-build check of what the two players hold (#86 phase 2), as inspect mode checks the CoreCLR processes:
-    CFE's DLL in the project is the pinned netstandard2.0 asset, the cfe player holds it and the nope player does not,
-    a Mono player (no stripping) holds it unchanged, both players hold the harness, the player and UniTask, and the
+    CFE's DLL in the project is the pinned asset of the players' Unity version (player_cfe_asset), the cfe player holds
+    it and the nope player does not, a Mono or Unity 7 CoreCLR player (no stripping) holds it unchanged, both players hold the harness, the player and UniTask, and the
     project's manifest.json is setup's, but for the build toolchain a builder adds (game-ci on Linux:
     com.unity.toolchain.linux-x86_64), and resolved the versions it asks for. GateError when one does not hold; else
     the record environment.json keeps, with the SHA-256 of every DLL of both players. Unlike the CoreCLR processes,
@@ -2368,9 +2762,9 @@ def player_manifest(cfg, config, project, dirs):
     if not os.path.exists(plugin):
         raise GateError("{} is missing: the project was not generated by players-setup".format(plugin))
     plugin_sha = sha256_file(plugin)
-    if plugin_sha != pin["dll_sha256"].get(PLAYER_CFE_ASSET):
+    if plugin_sha != pin["dll_sha256"].get(asset):
         raise GateError("the project's {}.dll has SHA-256 {}, but catalogue.json pins {} for CFE {}'s {} asset".format(
-            package, plugin_sha, pin["dll_sha256"].get(PLAYER_CFE_ASSET), pin["version"], PLAYER_CFE_ASSET))
+            package, plugin_sha, pin["dll_sha256"].get(asset), pin["version"], asset))
     files = {role: managed_files(d) for role, d in dirs.items()}
     held = {role: by_assembly(f) for role, f in files.items()}
     if CFE_ASSEMBLY in held["nope"]:
@@ -2378,9 +2772,11 @@ def player_manifest(cfg, config, project, dirs):
     if CFE_ASSEMBLY not in held["cfe"]:
         raise GateError("the cfe player does not hold {}".format(CFE_ASSEMBLY))
     in_player = held["cfe"][CFE_ASSEMBLY]
-    if P.CONFIGS[config]["backend"] == "Mono" and in_player != {plugin_sha}:
-        raise GateError("the Mono player's {}.dll differs from the project's (SHA-256 {}): a Mono player is built "
-                        "without stripping and holds the DLL as it is".format(package, ", ".join(sorted(in_player))))
+    backend = P.CONFIGS[config]["backend"]
+    if backend in UNSTRIPPED and in_player != {plugin_sha}:
+        raise GateError("the {} player's {}.dll differs from the project's (SHA-256 {}): a {} player is built without "
+                        "stripping and holds the DLL as it is".format(backend, package, ", ".join(sorted(in_player)),
+                                                                      backend))
     for name in P.MEASURED_ASSEMBLIES:
         missing = [role for role in ROLES if name not in held[role]]
         if missing:
@@ -2404,12 +2800,64 @@ def player_manifest(cfg, config, project, dirs):
                 name, got, version))
         unity_packages[name] = got
     return {
-        "cfe": {"version": pin["version"], "content_hash": pin["content_hash"], "asset": PLAYER_CFE_ASSET,
+        "cfe": {"version": pin["version"], "content_hash": pin["content_hash"], "asset": asset,
                 "dll_sha256": plugin_sha, "player_dll_sha256": sorted(in_player)},
         "unity_packages": unity_packages,
         "build_toolchain": sorted(toolchain),
         "managed": files,
     }
+
+
+# The machine's 1-minute load average, sampled every LOAD_INTERVAL_S seconds while a player run lasts (#86 phase 3b).
+LOAD_INTERVAL_S = 10
+
+
+def utc_now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def load_average_1m():
+    """The machine's 1-minute load average, or None where the system has none (Windows: #218 review, Neon N1). Not
+    load_average, which a CoreCLR run records with its 5- and 15-minute averages (#218 delta review, Neon B1)."""
+    try:
+        return round(os.getloadavg()[0], 2)
+    except (AttributeError, OSError):
+        return None
+
+
+class LoadSampler:
+    """The machine's 1-minute load average every interval seconds while a run lasts, and once at its start and end:
+    [[seconds since the start, load], ...] (#86 phase 3b). A workstation shares its cores with whatever else runs on it;
+    the record says how busy it was, and the page publishes a workstation's run only when it stayed quiet."""
+
+    def __init__(self, interval=LOAD_INTERVAL_S):
+        self.interval, self.t0, self.samples = interval, time.monotonic(), []
+        self._stop, self._lock = threading.Event(), threading.Lock()
+        self._thread = threading.Thread(target=self._run, name="load-sampler", daemon=True)
+
+    def _sample(self):
+        with self._lock:
+            self.samples.append([round(time.monotonic() - self.t0), load_average_1m()])
+
+    def _run(self):
+        while not self._stop.wait(self.interval):
+            self._sample()
+
+    def __enter__(self):
+        self.t0 = time.monotonic()
+        self._sample()
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join()
+        self._sample()
+        return False
+
+    def record(self):
+        with self._lock:
+            return {"interval_s": self.interval, "samples": [list(x) for x in self.samples]}
 
 
 def players_run(args):
@@ -2437,7 +2885,11 @@ def players_run(args):
             raise GateError("{} is missing".format(exes[role]))
         f["regression_assemblies"] = P.check_variant(d, role, variant)
         facts[role], dirs[role] = f, d
-    manifest = player_manifest(cfg, args.config, project, dirs)
+    versions = {f.get("unity_version") for f in facts.values()}
+    if len(versions) != 1:
+        raise GateError("the two players were built by Unity {}: one Editor builds both".format(
+            " and ".join(sorted(map(str, versions)))))
+    manifest = player_manifest(cfg, args.config, project, dirs, player_cfe_asset(versions.pop()))
     out = os.path.abspath(args.out)
     logs = os.path.join(out, "logs")
     os.makedirs(logs, exist_ok=True)
@@ -2464,8 +2916,7 @@ def players_run(args):
         "commit": R.git("rev-parse", "HEAD"),
         "describe": R.git("log", "-1", "--format=%h %s"),
         "head": os.environ.get("H2H_HEAD_SHA") or None,
-        "changes": R.git("status", "--porcelain", "--", R.RUNTIME_PATH, os.path.relpath(SUITE, REPO),
-                         os.path.relpath(P.PLAYER_SRC, REPO)) != "",
+        "changes": tree_changes(),
         "nope_version": nope_version,
         "cfe": manifest["cfe"],
         "unity_packages": {k: v for k, v in manifest["unity_packages"].items() if k not in manifest["build_toolchain"]},
@@ -2478,9 +2929,15 @@ def players_run(args):
         "github": {k: os.environ.get(v) for k, v in (("server_url", "GITHUB_SERVER_URL"), ("repository", "GITHUB_REPOSITORY"),
                                                        ("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"),
                                                        ("sha", "GITHUB_SHA"), ("ref", "GITHUB_REF"))},
+        # #86 phase 3b: when the run started and ended (UTC), and the machine's load average meanwhile.
+        "started": utc_now(),
+        "finished": None,
+        "load": None,
     }
+    sampler = LoadSampler()
 
     def save():
+        env["load"] = sampler.record()
         with open(os.path.join(out, "environment.json"), "w", encoding="utf-8") as fh:
             dump(env, fh)
 
@@ -2514,26 +2971,30 @@ def players_run(args):
         return P.player_process(cmd, log, out_file)
 
     quick = ["-regressionQuick"] if args.quick else []
-    save()
-    phase("verify", lambda: sum(launch(role, "verify-{}.json".format(role), ["-regressionMode", "verify"])
-                                for role in ROLES))
-    phase("mixed", lambda: sum(
-        launch(role, mixed_name(p, order, vorder, role),
-               ["-regressionMode", "mixed", "-regressionOrder", order, "-regressionVariantOrder", vorder,
-                "-regressionPass", str(p)] + quick)
-        for p, order, vorder, role in mixed_plan(args.passes)))
-    # The thread-affinity probes on the players' main thread (#86 phase 2b), last: a probe that fails leaves the
-    # timings of verify and mixed mode whole, and the report says the probe failed.
     try:
-        env["durations_s"]["probe"] = round(sum(probe(role) for role in ROLES), 1)
-        env["probe"] = "done"
-    except P.Refused as e:
-        env["probe"] = "refused"
-        env["probe_error"] = str(e)
-    except GateError as e:
-        env["probe"] = "failed"
-        env["probe_error"] = str(e)
-    save()
+        with sampler:
+            save()
+            phase("verify", lambda: sum(launch(role, "verify-{}.json".format(role), ["-regressionMode", "verify"])
+                                        for role in ROLES))
+            phase("mixed", lambda: sum(
+                launch(role, mixed_name(p, order, vorder, role),
+                       ["-regressionMode", "mixed", "-regressionOrder", order, "-regressionVariantOrder", vorder,
+                        "-regressionPass", str(p)] + quick)
+                for p, order, vorder, role in mixed_plan(args.passes)))
+            # The thread-affinity probes on the players' main thread (#86 phase 2b), last: a probe that fails leaves
+            # the timings of verify and mixed mode whole, and the report says the probe failed.
+            try:
+                env["durations_s"]["probe"] = round(sum(probe(role) for role in ROLES), 1)
+                env["probe"] = "done"
+            except P.Refused as e:
+                env["probe"] = "refused"
+                env["probe_error"] = str(e)
+            except GateError as e:
+                env["probe"] = "failed"
+                env["probe_error"] = str(e)
+    finally:
+        env["finished"] = utc_now()
+        save()
     print("durations (s): " + ", ".join("{} {:.0f}".format(k, v) for k, v in env["durations_s"].items()))
     if env["probe"] != "done":
         raise GateError("the probe of the {} players {}: {}".format(args.config, env["probe"], env["probe_error"]))
@@ -2583,6 +3044,20 @@ def read_player_run(run_dir, cfg):
             if key == "managed" and isinstance(got, dict):
                 got = {role: "{} file(s)".format(len(m)) if isinstance(m, dict) else m for role, m in got.items()}
             raise GateError("{}: '{}' must be {}, not {!r}".format(path, key, what, got))
+    # #86 phase 3b's started, finished and load, when the run has them (#218 review, Neon N5).
+    stamp = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+    for key in ("started", "finished"):
+        if env.get(key) is not None and not (is_text(env[key]) and stamp.fullmatch(env[key])):
+            raise GateError("{}: '{}' must be a UTC time (YYYY-MM-DDTHH:MM:SSZ), not {!r}".format(path, key, env[key]))
+    load_rec = env.get("load")
+    # Finite numbers, not true or NaN; a load the system did not give is None (#218 delta review, Neon N1).
+    if load_rec is not None and not (
+            isinstance(load_rec, dict) and is_number(load_rec.get("interval_s")) and load_rec["interval_s"] > 0
+            and isinstance(load_rec.get("samples"), list) and all(
+                isinstance(s, list) and len(s) == 2 and is_number(s[0]) and s[0] >= 0
+                and (s[1] is None or is_number(s[1]) and s[1] >= 0) for s in load_rec["samples"])):
+        raise GateError("{}: 'load' must be {{interval_s, samples: [[seconds, load], ...]}}, not {!r}".format(
+            path, load_rec))
     # Runs from before #86 phase 2b's probes have no "probe".
     if "probe" in env and env["probe"] not in PROBE_STATES:
         raise GateError("{}: 'probe' must be one of {}, not {!r}".format(path, ", ".join(PROBE_STATES), env["probe"]))
@@ -2604,16 +3079,22 @@ def is_sha256(v):
     return isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) is not None
 
 
-def player_pin_problems(cfg, env):
-    """CFE in the players against catalogue.json: the version and the netstandard2.0 DLL's SHA-256, which a Mono player
-    holds as it is (players-run checked it after the build; the report checks the record again), and the Unity packages
-    against the manifest players-setup writes."""
+def player_pin_problems(cfg, env, unity_version):
+    """CFE in the players against catalogue.json: the version and the SHA-256 of the asset of the players' Unity version
+    (player_cfe_asset; the nope player's runtime names it, and player_runtime_problems that both name one), which a Mono or CoreCLR player holds as it is (players-run checked it after the build; the
+    report checks the record again), and the Unity packages against the manifest players-setup writes."""
     pin, got = cfg["cfe"], env["cfe"]
     out = []
-    if P.CONFIGS[env["config"]]["backend"] == "Mono" and got["player_dll_sha256"] != [pin["dll_sha256"].get(
-            PLAYER_CFE_ASSET)]:
-        out.append("the Mono player held CFE's DLL with SHA-256 {}, but catalogue.json pins {}: a Mono player holds it "
-                   "as it is".format(", ".join(got["player_dll_sha256"]), pin["dll_sha256"].get(PLAYER_CFE_ASSET)))
+    try:
+        # unity_major's reading of a version, so that the two never disagree (#218 delta review, Neon B2).
+        asset = player_cfe_asset(unity_version)
+    except GateError:
+        return ["the nope player's runtime names no Unity version ({!r}): which CFE asset it loads is not known".format(
+            unity_version)]
+    backend = P.CONFIGS[env["config"]]["backend"]
+    if backend in UNSTRIPPED and got["player_dll_sha256"] != [pin["dll_sha256"].get(asset)]:
+        out.append("the {} player held CFE's DLL with SHA-256 {}, but catalogue.json pins {}: a {} player holds it as it "
+                   "is".format(backend, ", ".join(got["player_dll_sha256"]), pin["dll_sha256"].get(asset), backend))
     want = P.unity_manifest(list(PLAYER_PACKAGES))["dependencies"]
     if env["unity_packages"] != want:
         out.append("the players resolved the Unity packages {}, but players-setup asks for {}".format(
@@ -2621,9 +3102,9 @@ def player_pin_problems(cfg, env):
     if got["version"] != pin["version"] or got["content_hash"] != pin["content_hash"]:
         out.append("the players were set up with CFE {} (content hash {}), but catalogue.json pins {} ({})".format(
             got["version"], got["content_hash"], pin["version"], pin["content_hash"]))
-    if got["asset"] != PLAYER_CFE_ASSET or got["dll_sha256"] != pin["dll_sha256"].get(PLAYER_CFE_ASSET):
+    if got["asset"] != asset or got["dll_sha256"] != pin["dll_sha256"].get(asset):
         out.append("the players' CFE DLL is the {} asset with SHA-256 {}, but catalogue.json pins {} for {}".format(
-            got["asset"], got["dll_sha256"], pin["dll_sha256"].get(PLAYER_CFE_ASSET), PLAYER_CFE_ASSET))
+            got["asset"], got["dll_sha256"], pin["dll_sha256"].get(asset), asset))
     return out
 
 
@@ -2780,6 +3261,46 @@ def player_gc_off(verify):
     return out
 
 
+def build_digest(managed):
+    """One SHA-256 for a run's build: of players-run's {role: {DLL path: SHA-256}} of both players, as sorted JSON."""
+    return hashlib.sha256(json.dumps(managed, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def load_samples(env):
+    """The machine's load as players-run recorded it ([[seconds into the run, 1-minute load average], ...]), or None
+    when there is none or a sample is not a pair of finite numbers (#219 review, B4, N3)."""
+    samples = env["load"].get("samples") if isinstance(env.get("load"), dict) else None
+    if not (isinstance(samples, list) and samples
+            and all(isinstance(x, list) and len(x) == 2 and all(is_number(v) for v in x) for x in samples)):
+        return None
+    return samples
+
+
+def workstation_problems(env):
+    """Why a workstation's player run (#86 phase 3b) is not publishable on its own: it measured a tree with changes,
+    has no record of when it ran and of the machine's load, or the 1-minute load average went above LOCAL_LOAD_LIMIT
+    while it ran. A disturbed run is listed with its problem, never averaged with the others."""
+    out = []
+    if env.get("changes") is not False:
+        out.append("the tree had uncommitted changes (or did not say): a workstation run measures a commit")
+    samples = load_samples(env)
+    started, finished = (utc_stamp(env.get(k)) for k in ("started", "finished"))
+    if started is None or finished is None or samples is None:
+        out.append("no record of when the run started and ended and of the machine's load average meanwhile "
+                   "(players-run records them from #86 phase 3b): a workstation run is published only with it")
+        return out
+    if finished < started:
+        # A clock that stepped back, or an edited time: the hour between two runs would be measured from it (#219
+        # review, B2).
+        out.append("the run ended ({}) before it started ({}): a workstation run is published only with the times it "
+                   "ran".format(env["finished"], env["started"]))
+    peak = max(x[1] for x in samples)
+    if peak > LOCAL_LOAD_LIMIT:
+        out.append("the machine's 1-minute load average reached {:.2f} while the run lasted, above {}: a disturbed "
+                   "workstation run is not published".format(peak, LOCAL_LOAD_LIMIT))
+    return out
+
+
 def gc_off_warnings(gc):
     """A process whose calibration missed: its column is withheld, and the job summary says so."""
     out = []
@@ -2808,11 +3329,14 @@ def analyse_player(run_dir, cfg):
     mixed = read_mixed(run_dir, env, verify)
     probes = player_probes(run_dir, env, verify["nope"]["runtime"].get("unity_version"))
     gc_off = player_gc_off(verify)
-    problems = (player_pin_problems(cfg, env) + catalogue_problems(pcfg, verify)
+    problems = (player_pin_problems(cfg, env, verify["nope"]["runtime"].get("unity_version"))
+                + catalogue_problems(pcfg, verify)
                 + player_runtime_problems(env, verify, mixed) + checksum_problems(pcfg, verify, mixed)
                 + probes["problems"])
     if env["quick"]:
         problems.append("the run used --quick settings, which are for trying the pipeline, not for numbers")
+    if env.get("event") == WORKSTATION_EVENT:
+        problems += workstation_problems(env)
     head = {"schema": 1, "suite": "head-to-head", "runtime": "player", "config": env["config"]}
     if problems:
         return dict(head, problems=problems, warnings=[], environment=env)
@@ -2873,6 +3397,10 @@ def analyse_player(run_dir, cfg):
         "mixed_settings": {k: mixed[0].get(k) for k in ("warmup_ms", "pause_ms", "rounds", "round_ms")},
         "github": env.get("github") or {},
         "durations_s": env.get("durations_s"),
+        # #86 phase 3b: when the run started and ended, and the machine's load average meanwhile; and which build it
+        # ran (the SHA-256 of both players' DLLs, as players-run recorded them), which a workstation's two runs share.
+        **{k: env[k] for k in ("started", "finished", "load") if env.get(k) is not None},
+        **({"build_sha256": build_digest(env["managed"])} if env.get("managed") else {}),
     }, families=families, calibration={role: mixed_stats(mixed, role, CALIBRATION) for role in ROLES},
         # #86 phase 2b; a run from before it has neither key.
         **({"probes": {k: v for k, v in probes.items() if k != "problems"}} if probes["state"] != "not run" else {}),
@@ -2899,11 +3427,12 @@ def player_markdown(tables, heading="##", rep=None, record=None):
             heading, tables["config"], "\n".join("- " + p for p in tables["problems"]))
     rt = e["runtime"]
     if rep is None:
-        lines = ["{} Unity {} {} player ({})".format(heading, rt["unity_version"], player_backend(rt), tables["config"]),
+        lines = ["{} {} {} player ({})".format(heading, unity_label(rt["unity_version"]), player_backend(rt),
+                                               tables["config"]),
                  "", PLAYER_ONE_RUN, ""]
     else:
-        lines = ["{} Unity {} {} player ({}), {}".format(heading, rt["unity_version"], player_backend(rt),
-                                                        tables["config"], platform_label(tables)), "",
+        lines = ["{} {} {} player ({}), {}".format(heading, unity_label(rt["unity_version"]), player_backend(rt),
+                                                  tables["config"], series_place(tables)), "",
                  PLAYER_TWO_RUNS, ""]
 
     def cell(entry, key):
@@ -2925,7 +3454,7 @@ def player_markdown(tables, heading="##", rep=None, record=None):
         lines += ["", "Not built by these players: {} (they were built without H2H_AWAITABLE, before players-setup set "
                   "it: #86 phase 2b).".format(", ".join(e["not_built"]))]
     if rep is None:
-        lines += ["", PHASE_2B]
+        lines += ["", phase_2b_note(tables)]
     if "probes" not in tables and "gc_off" not in tables:
         lines += ["", "This run predates the players' probes and their heap B/op with automatic collection off (#86 "
                   "phase 2b): it has neither."]
@@ -3079,6 +3608,107 @@ def players_report(args):
         print("::error title=Head-to-head players::" + unfinished)
         return 1
     return 0
+
+
+# ---------------------------------------------------------------------------------------------------- local
+
+# The players on a workstation (#86 phase 3b): Unity 7, which CI does not have, and Unity 6 on the same machine. Each
+# Unity version has its own project and builds under obj/Local/<version>, so no Unity 6 Library is upgraded. The
+# second run of a configuration reuses the first one's build (LOCAL_STAMP), so that both measure one build.
+LOCAL_ROOT = os.path.join(SUITE, "obj", "Local")
+LOCAL_OUT = os.path.join(REPO, "dotnet", "artifacts", "head-to-head", "local")
+LOCAL_STAMP = "local-build.json"
+# A workstation shares its cores with whatever else runs on it. A timed run starts only when the machine's 1-minute
+# load average is at or below this, and the page publishes it only when every sample stayed there (LoadSampler): a
+# player keeps about one core busy, and a second benchmark, build or test run on the machine pushes the load past it.
+LOCAL_LOAD_LIMIT = 4.0
+
+
+# What the players are built from (#218 review, Neon B3): NOPE's runtime, this suite, the players' sources and the
+# harness they compile, players.py, which generates their project, the manifest it reads, and the props the variants'
+# evaluation imports.
+PLAYER_INPUTS = (R.RUNTIME_PATH, SUITE, P.PLAYER_SRC, os.path.dirname(P.HARNESS_PROJECT),
+                 os.path.join(os.path.dirname(P.PLAYER_SRC), "tools", "players.py"), P.REPO_MANIFEST,
+                 os.path.join(DOTNET, "Directory.Build.props"), os.path.join(DOTNET, "Directory.Packages.props"))
+
+
+def tree_changes():
+    """Whether anything the players are built from (PLAYER_INPUTS) differs from the commit (players-run's "changes")."""
+    return R.git("status", "--porcelain", "--", *(os.path.relpath(p, REPO) if os.path.isabs(p) else p
+                                                   for p in PLAYER_INPUTS)) != ""
+
+
+def local(args):
+    """One configuration's players on this machine (#86 phase 3b): players-setup and players-build when the
+    configuration has no build of this commit yet, then players-run and players-report, into
+    <out>/<Unity version>-<config>/<UTC start>/."""
+    if args.clean:
+        shutil.rmtree(LOCAL_ROOT, True)
+        print("removed {}".format(os.path.relpath(LOCAL_ROOT, REPO)))
+        return 0
+    if not args.unity or not args.config:
+        raise GateError("local takes --unity and --config (or --clean)")
+    editor = editor_version(args.unity)
+    if editor and args.unity_version and editor != args.unity_version:
+        # #218 review (Neon B2).
+        raise GateError("{} is Unity {}, not --unity-version {}".format(args.unity, editor, args.unity_version))
+    version = editor or args.unity_version
+    if not version:
+        raise GateError("{} is not inside a Unity.app bundle, so its version is not known: pass --unity-version".format(
+            args.unity))
+    unity_major(version)
+    if args.config not in PLAYER_CONFIGS:
+        raise GateError("--config is one of {}".format(", ".join(PLAYER_CONFIGS)))
+    check_build_config(args.config, version)  # before players-setup writes anything (#218 review, Neon N3)
+    root = os.path.join(LOCAL_ROOT, version)
+    project, builds = os.path.join(root, "Unity"), os.path.join(root, "Builds")
+    commit, changes = R.git("rev-parse", "HEAD"), tree_changes()
+    stamp_path = os.path.join(builds, args.config, LOCAL_STAMP)
+    stamp = load(stamp_path) if os.path.exists(stamp_path) else None
+    stamp = stamp if isinstance(stamp, dict) else {}
+    if args.rebuild or changes or stamp != {"commit": commit, "unity_version": version, "config": args.config,
+                                            "changes": False, "built": stamp.get("built")}:
+        # #218 review (Neon B1): the stamp and the players it vouches for go first, so that a build that fails
+        # halfway leaves nothing a later run would take for a build of the commit.
+        shutil.rmtree(os.path.join(builds, args.config), True)
+        players_setup(argparse.Namespace(project=project, unity_version=version))
+        players_build(argparse.Namespace(unity=args.unity, config=args.config, project=project, builds=builds))
+        with open(stamp_path, "w", encoding="utf-8") as fh:
+            dump({"commit": commit, "unity_version": version, "config": args.config, "changes": changes,
+                  "built": utc_now()}, fh)
+    else:
+        print("the {} players of Unity {} built on {} for this commit are run again".format(args.config, version,
+                                                                                            stamp["built"]))
+    if not args.quick:
+        load1 = load_average_1m()
+        if load1 is None:
+            raise GateError("this system gives no load average, so a timed run cannot show it started on a quiet "
+                            "machine: run with --quick, untimed")
+        if load1 > LOCAL_LOAD_LIMIT:
+            raise GateError("the machine's 1-minute load average is {:.2f}, above {}: a timed run starts only on a quiet "
+                            "machine (README, \"Players on a workstation\")".format(load1, LOCAL_LOAD_LIMIT))
+    out = os.path.join(os.path.abspath(args.out), "{}-{}".format(version, args.config),
+                       time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+    run_dir = os.path.join(out, "run")
+    report = argparse.Namespace(run=run_dir, tables=os.path.join(out, "tables-player-{}.json".format(args.config)),
+                                markdown=os.path.join(out, "tables-player-{}.md".format(args.config)), summary=None)
+    try:
+        players_run(argparse.Namespace(config=args.config, project=project, builds=os.path.join(builds, args.config),
+                                       out=run_dir, passes=args.passes, frames=PLAYER_FRAMES, quick=args.quick,
+                                       launcher=None))
+    except Exception:
+        # #218 review (Neon B4): a run that failed still gets its tables when it got far enough (a probe that failed
+        # after the timings), but the run's own error is the one raised: the report's would hide it.
+        if os.path.exists(os.path.join(run_dir, "environment.json")):
+            try:
+                players_report(report)
+            except GateError as e:
+                print("players-report: {}".format(e), file=sys.stderr)
+        print("the run: {}".format(out))
+        raise
+    code = players_report(report)
+    print("the run and its tables: {}".format(out))
+    return code
 
 
 # ---------------------------------------------------------------------------------------------------- players-frames
@@ -3247,7 +3877,7 @@ SIZE_CONFIGS = {
              "what": "base and NOPE's rows, with NOPE as a game installs it (its package, assembly NOPE.Runtime), "
                      "UniTask backend only"},
     "cfe": {"variant": "H2HCfe", "nope": False, "cfe": True, "defines": ("NOPE_UNITASK",),
-            "what": "base and CFE's rows, with CFE's netstandard2.0 DLL as a plugin"},
+            "what": "base and CFE's rows, with CFE's {asset} DLL as a plugin"},
     "both": {"variant": "H2HNope", "nope": True, "cfe": False, "defines": ("NOPE_UNITASK", "NOPE_AWAITABLE"),
              "what": "nope with NOPE_AWAITABLE: both of NOPE's backends compiled, the same call sites"},
 }
@@ -3270,19 +3900,35 @@ def size_build_config(level):
     return "il2cpp-size-" + level
 
 
-def size_unit(cfg, config):
+def size_framework(unity_version):
+    """The framework a size project's variants are evaluated for: the players' (netstandard2.1; net8.0 on Unity 7)."""
+    return UNITY7_FRAMEWORK if unity_major(unity_version) >= UNITY7_MAJOR else PLAYER_FRAMEWORK
+
+
+def size_what(config, unity_version):
+    """What a size configuration holds, with the CFE asset of the Unity version (player_cfe_asset)."""
+    return SIZE_CONFIGS[config]["what"].format(asset=player_cfe_asset(unity_version))
+
+
+def size_unit(cfg, config, unity_version=P.UNITY_VERSION):
     """The variant assembly of a size configuration and its plugins ({package: DLL}). The variants are evaluated as
-    players-setup evaluates them, but without H2HPlayer (no rows on Awaitable: round 1's call sites have none), and each
-    library is held as a game holds it: NOPE's rows reference the package's own assembly, NOPE.Runtime, instead of
-    compiling its sources in (Variants/H2HNope does that), CFE's reference its DLL, and base is Common's files with
-    Scenarios/Hand."""
+    players-setup evaluates them for the Unity version (size_framework), but without H2HPlayer (no rows on Awaitable:
+    round 1's call sites have none) and without any row define (ROW_DEFINES): on Unity 7 the net8.0 evaluation sets
+    H2H_CFE_VALUETASK, and its rows are left out so that each configuration holds the rows it holds on Unity 6 (#86
+    phase 3b). Each library is held as a game holds it: NOPE's rows reference the package's own assembly, NOPE.Runtime,
+    instead of compiling its sources in (Variants/H2HNope does that), CFE's reference its DLL (the Unity version's
+    asset), and base is Common's files with Scenarios/Hand."""
     c = SIZE_CONFIGS[config]
-    props = ["TargetFramework=" + PLAYER_FRAMEWORK]
+    props = ["TargetFramework=" + size_framework(unity_version)]
+
+    def plain(unit):
+        return dict(unit, defines=[d for d in unit["defines"] if d not in ROW_DEFINES])
+
     if c["cfe"]:
         package = cfg["cfe"]["package"]
-        unit = P.evaluate(variant_project(cfg["variants"]["cfe"]), props, plugins=(package,))
-        return unit, {package: player_cfe_dll(cfg)}
-    unit = P.evaluate(variant_project(cfg["variants"]["nope"]), props)
+        unit = plain(P.evaluate(variant_project(cfg["variants"]["cfe"]), props, plugins=(package,)))
+        return unit, {package: player_cfe_dll(cfg, player_cfe_asset(unity_version))}
+    unit = plain(P.evaluate(variant_project(cfg["variants"]["nope"]), props))
     runtime = os.path.join(NOPE_PACKAGE_DIR, "Runtime") + os.sep
     files = [(src, link) for src, link in unit["files"] if not os.path.abspath(src).startswith(runtime)]
     if len(files) == len(unit["files"]):
@@ -3328,16 +3974,20 @@ def sizes_setup(args):
     c = SIZE_CONFIGS[args.config]
     project = os.path.abspath(args.project or os.path.join(SIZE_PROJECTS, args.config))
     harness = P.evaluate(P.HARNESS_PROJECT)
-    unit, plugins = size_unit(cfg, args.config)
+    unit, plugins = size_unit(cfg, args.config, args.unity_version)
     P.generate(project, args.unity_version, harness, [(c["variant"], unit)], plugins=plugins,
                extras=[(PLAYER_H2H_SRC, PLAYER_H2H_FOLDER)])
+    if plugins and unity_major(args.unity_version) >= UNITY7_MAJOR:
+        # The project holds one variant, so the plugin reaches no other player (plugin_unconstrained).
+        for package in plugins:
+            lift_plugin_constraint(project, package)
     P.write_json(os.path.join(project, "Packages", "manifest.json"), size_manifest(args.config, project))
     lock = os.path.join(project, "Packages", "packages-lock.json")
     if os.path.exists(lock):
         os.remove(lock)
     defines = ",".join(c["defines"])
-    print("{} ({}): {} with {} files, project defines {}".format(args.config, c["what"], unit["name"], len(unit["files"]),
-                                                               defines))
+    print("{} ({}): {} with {} files, project defines {}".format(
+        args.config, size_what(args.config, args.unity_version), unit["name"], len(unit["files"]), defines))
     print("Unity project of the size configuration {}: {}".format(args.config, os.path.relpath(project, REPO)))
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as fh:
@@ -3741,11 +4391,16 @@ def sizes_measure(args):
     c = SIZE_CONFIGS[args.config]
     out = os.path.abspath(args.out)
     os.makedirs(os.path.join(out, "logs"), exist_ok=True)
-    open(os.path.join(out, "run.log"), "w", encoding="utf-8").close()
+    if not getattr(args, "keep_log", False):
+        # sizes-local measures its four configurations into one folder: it empties run.log once (#220 review, N1).
+        open(os.path.join(out, "run.log"), "w", encoding="utf-8").close()
     launcher = shlex.split(args.launcher) if args.launcher else []
     project = os.path.abspath(args.project or os.path.join(SIZE_PROJECTS, args.config))
-    record = {"schema": 1, "suite": "head-to-head", "kind": SIZE_KIND, "config": args.config, "what": c["what"],
-              "variant": c["variant"], "defines": list(c["defines"]), "machine": R.machine(),
+    version = project_unity_version(project)
+    asset = player_cfe_asset(version)
+    record = {"schema": 1, "suite": "head-to-head", "kind": SIZE_KIND, "config": args.config,
+              "what": size_what(args.config, version), "variant": c["variant"], "defines": list(c["defines"]),
+              "machine": R.machine(),
               "event": os.environ.get("GITHUB_EVENT_NAME") or "local", "date": time.strftime("%Y-%m-%d", time.gmtime()),
               "commit": R.git("rev-parse", "HEAD"), "head": os.environ.get("H2H_HEAD_SHA") or None,
               "describe": R.git("log", "-1", "--format=%h %s"),
@@ -3756,22 +4411,25 @@ def sizes_measure(args):
                                                            ("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"),
                                                            ("sha", "GITHUB_SHA"))},
               "problems": [], "levels": {}}
+    if getattr(args, "started", None):
+        record["started"] = args.started  # sizes-local: when the run of the four configurations started
     record["problems"] += size_project_problems(args.config, project, record)
     if c["cfe"]:
         pin = cfg["cfe"]
         plugin = os.path.join(project, "Assets", "Regression", "Plugins", pin["package"], pin["package"] + ".dll")
         got_sha = sha256_file(plugin) if os.path.exists(plugin) else None
-        if got_sha != pin["dll_sha256"].get(PLAYER_CFE_ASSET):
+        if got_sha != pin["dll_sha256"].get(asset):
             record["problems"].append("the project's {}.dll has SHA-256 {}, but catalogue.json pins {} for CFE {}'s {} "
-                                      "asset".format(pin["package"], got_sha, pin["dll_sha256"].get(PLAYER_CFE_ASSET),
-                                                     pin["version"], PLAYER_CFE_ASSET))
-        record["cfe"] = {"version": pin["version"], "asset": PLAYER_CFE_ASSET, "dll_sha256": got_sha}
+                                      "asset".format(pin["package"], got_sha, pin["dll_sha256"].get(asset),
+                                                     pin["version"], asset))
+        record["cfe"] = {"version": pin["version"], "asset": asset, "dll_sha256": got_sha}
     for level in SIZE_LEVELS:
         d = size_build_dir(args.builds, level, c["variant"])
         facts = P.read_build(d)
         for key, value in (("result", "Succeeded"), ("scripting_backend", "IL2CPP"), ("configuration", "Release"),
                            ("il2cpp_code_generation", "OptimizeSpeed"), ("managed_stripping", level.capitalize()),
-                           ("extra_defines", ";".join(c["defines"])), ("editor_code_optimization", "Release")):
+                           ("extra_defines", ";".join(c["defines"])), ("editor_code_optimization", "Release"),
+                           ("unity_version", version)):
             if facts.get(key) != value:
                 record["problems"].append("{}: build.txt's {} is {!r}, not {!r}".format(level, key, facts.get(key), value))
         P.check_variant(d, args.config, c["variant"])
@@ -3923,6 +4581,13 @@ def read_sizes(paths, configs=tuple(SIZE_CONFIGS)):
                 "{} {}".format(c, json.dumps(v, sort_keys=True)) for c, v in values.items())))
 
     one("commit", {c: r.get("commit") for c, r in records.items()})
+    # A CI run's four jobs, or one sizes-local run: not a CI job's file with a local one (#220 review, B3).
+    one("event", {c: r.get("event") for c, r in records.items()})
+    if records["base"].get("event") != WORKSTATION_EVENT:
+        one("GitHub run", {c: (r.get("github") or {}).get("run_id") for c, r in records.items()})
+    one("the start of the run (sizes-local)", {c: r.get("started") for c, r in records.items()})
+    if records["base"].get("started"):
+        one("the machine's CPU", {c: (r.get("machine") or {}).get("cpu") for c, r in records.items()})
     one("Unity packages", {c: {k: v for k, v in r["unity_packages"].items() if k != NOPE_PACKAGE}
                            for c, r in records.items()})
     one("NOPE's package", {c: r["unity_packages"].get(NOPE_PACKAGE) for c, r in records.items()
@@ -3957,6 +4622,13 @@ def smoke_checksum_problems(records):
 def size_tables(records):
     problems = ["{}: {}".format(c, p) for c, r in records.items() for p in r["problems"]]
     problems += smoke_checksum_problems(records)
+    # True when a record had changes, False when every record says it had none, None when one does not say.
+    said = [r.get("changes") for r in records.values()]
+    changes = True if True in said else False if all(v is False for v in said) else None
+    if records["base"].get("event") == WORKSTATION_EVENT and changes is not False:
+        # As a workstation's player run (workstation_problems): sizes-local fails, and the run is listed with it (#220
+        # review, B2).
+        problems.append("the tree had uncommitted changes (or did not say): a workstation run measures a commit")
     levels = {}
     for level in SIZE_LEVELS:
         per = {c: records[c]["levels"][level] for c in SIZE_CONFIGS}
@@ -3973,17 +4645,18 @@ def size_tables(records):
     b0 = r0["levels"][SIZE_LEVELS[0]]["build"]
     return {"schema": 1, "suite": "head-to-head", "kind": SIZE_TABLES_KIND, "problems": problems,
             "environment": {"commit": r0["commit"], "head": r0.get("head"), "describe": r0.get("describe"),
-                            "changes": any(r.get("changes") for r in records.values()),
+                            "changes": changes,
                             "date": r0["date"], "event": r0.get("event"), "github": r0.get("github") or {},
                             "unity_version": b0["unity_version"], "target": b0["target"],
                             "format": r0["levels"][SIZE_LEVELS[0]]["binary"]["format"],
                             "unity_packages": {c: r["unity_packages"] for c, r in records.items()},
                             "build_toolchain": r0.get("build_toolchain"),
-                            "configs": {c: {"what": SIZE_CONFIGS[c]["what"], "variant": records[c]["variant"],
+                            "configs": {c: {"what": records[c]["what"], "variant": records[c]["variant"],
                                             "defines": records[c]["defines"]} for c in SIZE_CONFIGS},
                             # CFE as the cfe configuration's project held it (sizes-measure), which the page names
                             # and catalogue.json must pin (#215 review, Neon B5).
-                            "cfe": records["cfe"].get("cfe")},
+                            "cfe": records["cfe"].get("cfe"),
+                            **({"started": r0["started"], "machine": r0.get("machine")} if r0.get("started") else {})},
             "levels": levels}
 
 
@@ -3995,26 +4668,34 @@ def size_markdown(t, heading="##", published=None):
     """One size run's tables; with published (run 1, run 2 and their list, #86 phase 3), the page's: run 1's tables,
     which every size run without problems built to the same bytes."""
     e = t["environment"]
-    lines = ["{} Code size: what each library adds to an IL2CPP player".format(heading), ""]
+    ws = workstation(t)
+    lines = ["{} Code size on {}: what each library adds to an IL2CPP player".format(heading, size_place(t)), ""]
     if t["problems"]:
         lines += ["Not publishable:", ""] + ["- " + p for p in t["problems"]] + [""]
     if e.get("changes"):
         lines += ["> Built from a working tree with uncommitted changes to NOPE's runtime or these suites: not the "
                   "sizes of commit {}.".format((e.get("commit") or "")[:12]), ""]
-    lines += ["{}; Unity {}, IL2CPP Release (OptimizeSpeed), {}; GameAssembly read as {}. {}".format(
-                  run_link({"environment": e}), e["unity_version"], e["target"], e["format"],
+    lines += ["{}; {}, IL2CPP Release (OptimizeSpeed), {}; GameAssembly read as {}. {}".format(
+                  run_link(t), unity_label(e["unity_version"]), e["target"], e["format"],
                   "One build per configuration and level, not reproduced." if published is None else
-                  "Built again by {} to the same bytes, as was every size run without problems dispatched on the commit "
-                  "(the header lists them).".format(run_link(published[1]))), "",
+                  "Built again by {} to the same bytes, as was every size run without problems {} (the header lists "
+                  "them).".format(run_link(published[1]), "its operator reported making of the commit" if ws else
+                                  "dispatched on the commit")), "",
               "| Configuration | What it holds | Project defines |", "|---|---|---|"]
     for c, v in e["configs"].items():
         lines.append("| {} | {} | {} |".format(c, v["what"], ", ".join(v["defines"])))
-    lines += ["", "Sections: every loaded section with bytes in the file, exact to the byte. On ELF they include the "
-              "dynamic linker's tables (`{}`: the Dynamic column), which a Mach-O file keeps in `__LINKEDIT`, outside "
-              "its sections, so round 1's `size -m` sum on macOS did not count them: ELF's sections are not round 1's "
-              "measure. Code: the compiler's text section and the `il2cpp` section that holds every converted method "
-              "(round 1's `__text` and `il2cpp`). The file grows in pages. Metadata: global-metadata.dat.".format(
-                  "`, `".join(SIZE_DYNAMIC_SECTIONS)), ""]
+    if e["format"].startswith("Mach-O"):
+        sections = ("Sections: every loaded section with bytes in the file, exact to the byte, as round 1's `size -m` "
+                    "counted them on macOS. A Mach-O file keeps the dynamic linker's tables in `__LINKEDIT`, outside "
+                    "its sections, so they count in File only, and the Dynamic column (ELF's tables) is 0 here: these "
+                    "sections are not comparable with an ELF series'.")
+    else:
+        sections = ("Sections: every loaded section with bytes in the file, exact to the byte. On ELF they include the "
+                    "dynamic linker's tables (`{}`: the Dynamic column), which a Mach-O file keeps in `__LINKEDIT`, "
+                    "outside its sections, so round 1's `size -m` sum on macOS did not count them: ELF's sections are "
+                    "not round 1's measure.".format("`, `".join(SIZE_DYNAMIC_SECTIONS)))
+    lines += ["", sections + " Code: the compiler's text section and the `il2cpp` section that holds every converted "
+              "method (round 1's `__text` and `il2cpp`). The file grows in pages. Metadata: global-metadata.dat.", ""]
     for level in SIZE_LEVELS:
         lv = t["levels"][level]
         lines += ["{}# Managed Stripping Level {}".format(heading, level.capitalize()), "",
@@ -4051,6 +4732,21 @@ def size_markdown(t, heading="##", published=None):
 # without problems dispatched on the commit must agree with them to the byte.
 
 SIZES_DATA = "sizes"
+# The files of a size series in docs/benchmarks/head-to-head: CI's "sizes", and a workstation's per Unity version and
+# build target (size_series).
+SIZES_FILES = re.compile(r"^(sizes(?:-[a-z0-9.]+-[a-z0-9]+-workstation)?)-(?:run1|run2|runs)\.json$")
+
+
+def size_series(t):
+    """The series of a size run on the page, which also names its files there (#86 phase 3): "sizes", CI's (Linux,
+    ELF), or for a workstation's size runs (sizes-local, #86 phase 3b)
+    "sizes-<Unity version>-<build target>-workstation" in lower case, one per Unity version and platform. Two series
+    are never paired or put in one table: another Unity version, platform or binary format builds other bytes, and a
+    workstation is not CI."""
+    e = t["environment"]
+    if workstation(t):
+        return "{}-{}-{}{}".format(SIZES_DATA, e.get("unity_version"), e.get("target"), WORKSTATION_SUFFIX).lower()
+    return SIZES_DATA
 
 
 def size_numbers(t):
@@ -4108,24 +4804,56 @@ SIZE_BUILD_KEYS = ("unity_packages", "build_toolchain", "configs", "cfe")
 
 
 def check_sizes_publishable(a, b, cfg):
-    """GateError unless runs a and b may be run 1 and run 2 of the page's sizes: runs of the workflow dispatched on a
-    branch, without problems, built from a clean tree, two runs (not two attempts of one), run 1 the earlier, one commit,
-    Unity version, target, binary format, Unity packages, toolchain, configurations and CFE, CFE as catalogue.json pins
-    it, and the same bytes everywhere."""
+    """GateError unless runs a and b may be run 1 and run 2 of a size series: runs of the workflow dispatched on a
+    branch, or a workstation's size runs (sizes-local, #86 phase 3b), without problems, built from a clean tree, two
+    runs (not two attempts of one), run 1 the earlier, one series, commit, Unity version, target, binary format, Unity
+    packages, toolchain, configurations and CFE, CFE as catalogue.json pins it for that Unity version, and the same
+    bytes everywhere."""
     for t in (a, b):
         if t.get("problems"):
             raise GateError("a size run with problems is not published: " + "; ".join(t["problems"]))
         e = t["environment"]
-        if e.get("event") != "workflow_dispatch" or not (e.get("github") or {}).get("run_id"):
+        if workstation(t):
+            # The time as sizes-local records it: "999" or "+09:00" would order the runs by text (#220 review, B1).
+            if utc_stamp(e.get("started")) is None:
+                raise GateError("a workstation size run without the time it started is not published: sizes-local "
+                                "records it, and it orders the workstation's runs")
+            if not is_text((e.get("machine") or {}).get("cpu")):
+                raise GateError("a workstation size run without its machine's CPU model is not published: a "
+                                "workstation's series is one machine's")
+        elif e.get("event") != "workflow_dispatch" or not (e.get("github") or {}).get("run_id"):
             raise GateError("the page publishes the sizes of runs of the CI workflow (benchmark-head-to-head.yml with "
-                            "sizes) dispatched on a branch: not local builds, not a pull request's merge commit")
-        if e.get("changes"):
-            raise GateError("a size run built from a working tree with uncommitted changes is not published")
-    ga, gb = a["environment"]["github"]["run_id"], b["environment"]["github"]["run_id"]
+                            "sizes) dispatched on a branch, and a workstation's size runs (headtohead.py sizes-local): "
+                            "not other local builds, not a pull request's merge commit")
+        if e.get("changes") is not False:
+            raise GateError("a size run built from a working tree with uncommitted changes (or that does not say) is "
+                            "not published")
+        try:
+            unity_major(e.get("unity_version"))
+        except GateError:
+            raise GateError("a size run whose builds name no Unity version ({!r}) is not published".format(
+                e.get("unity_version")))
+        if not is_text(e.get("target")):
+            raise GateError("a size run whose builds name no build target is not published")
+        if not is_text(e.get("format")):
+            # The page names the format, and reads Mach-O's sections apart (#220 round-2 review, N1).
+            raise GateError("a size run whose builds name no binary format is not published")
+    if size_series(a) != size_series(b):
+        raise GateError("the two size runs built {} and {}: run 1 and run 2 are runs of one series".format(
+            size_series(a), size_series(b)))
+    if not SIZES_FILES.match(size_series(a) + "-run1.json"):
+        # data_sizes would not find the series' files again (#220 review, B1).
+        raise GateError("the size series {} has no name the page's files can carry ({})".format(
+            size_series(a), SIZES_FILES.pattern))
+    if workstation(a) and a["environment"]["machine"]["cpu"] != b["environment"]["machine"]["cpu"]:
+        raise GateError("the two workstation size runs ran on different CPUs ({} and {}): a workstation's series is "
+                        "one machine's".format(a["environment"]["machine"]["cpu"], b["environment"]["machine"]["cpu"]))
+    ga, gb = run_id(a), run_id(b)
     if ga == gb:
         raise GateError("the second size run must be another run than the first, not another attempt of it")
-    if int(ga) > int(gb):
-        raise GateError("run 1 must be the earlier run, dispatched before run 2 (run {} came after run {})".format(ga, gb))
+    if run_order(ga) > run_order(gb):
+        raise GateError("run 1 must be the earlier run, {} before run 2 (run {} came after run {})".format(
+            "started" if workstation(a) else "dispatched", ga, gb))
     if sizes_commit(a) != sizes_commit(b):
         raise GateError("the two size runs built different commits ({} and {})".format(sizes_commit(a)[:12],
                                                                                     sizes_commit(b)[:12]))
@@ -4136,8 +4864,9 @@ def check_sizes_publishable(a, b, cfg):
                 json.dumps(b["environment"].get(key), sort_keys=True)))
     # The header names catalogue.json's CFE for the whole page: sizes of another pin are not its sizes (#215 review,
     # Neon B5).
-    cfe, pin = a["environment"].get("cfe") or {}, cfg["cfe"]
-    want = {"version": pin["version"], "asset": PLAYER_CFE_ASSET, "dll_sha256": pin["dll_sha256"].get(PLAYER_CFE_ASSET)}
+    # A size series of Unity 7 builds CFE's net8.0 asset, as its players load it (size_unit, #86 phase 3b).
+    cfe, pin, asset = a["environment"].get("cfe") or {}, cfg["cfe"], player_cfe_asset(a["environment"].get("unity_version"))
+    want = {"version": pin["version"], "asset": asset, "dll_sha256": pin["dll_sha256"].get(asset)}
     if cfe != want:
         raise GateError("the size runs built CFE {}, but catalogue.json pins {}".format(
             json.dumps(cfe or None, sort_keys=True), json.dumps(want, sort_keys=True)))
@@ -4154,26 +4883,39 @@ def size_run_record(t, role):
     e = t["environment"]
     g = e.get("github") or {}
     problems = list(t.get("problems") or []) or (
-        ["built from a working tree with uncommitted changes"] if e.get("changes") else [])
-    return {"run_id": g.get("run_id"), "attempt": g.get("run_attempt"), "date": e.get("date"),
+        [] if e.get("changes") is False else ["built from a working tree with uncommitted changes"] if e.get("changes")
+        else ["built from a working tree that does not say whether it had uncommitted changes"])
+    return {"run_id": run_id(t), "attempt": g.get("run_attempt"), "date": e.get("date"),
             "commit": sizes_commit(t), "event": e.get("event"), "role": role, "problems": problems,
-            "digest": None if problems else size_digest(t)}
+            "digest": None if problems else size_digest(t),
+            **({"started": e.get("started"), "cpu": (e.get("machine") or {}).get("cpu")} if workstation(t) else {})}
 
 
 def sizes_runs_record(a, b, others):
-    """The list of every size run dispatched on the commit, in dispatch order, with the digest of each one's numbers.
-    Every run given in --also must be of run 1's Unity version, target and binary format, and one without problems
-    built with its packages, toolchain, configurations and CFE (#215 review, Neon B3)."""
+    """The list of every size run of the series on the commit (dispatched on it, or for a workstation the ones its
+    operator reported), in order (run_order), with the digest of each one's numbers. Every run given in --also must be
+    of run 1's Unity version, target and binary format, and one without problems built with its packages, toolchain,
+    configurations and CFE (#215 review, Neon B3)."""
     for t in others:
-        clean = not t.get("problems") and not t["environment"].get("changes")
+        if workstation(a):
+            # A workstation's series is one machine's runs, ordered and named by when each started, as run 1 and run
+            # 2 are (check_sizes_publishable); a run with problems too (#220 round-2 review, Neon B1).
+            started, cpu = t["environment"].get("started"), (t["environment"].get("machine") or {}).get("cpu")
+            if utc_stamp(started) is None:
+                raise GateError("--also: workstation size run {} has no time it started as sizes-local records it "
+                                "({!r}): it orders and names the workstation's runs".format(run_id(t), started))
+            if cpu != a["environment"]["machine"]["cpu"]:
+                raise GateError("--also: workstation size run {} ran on {}, run 1 on {}: a workstation's series is one "
+                                "machine's".format(run_id(t), json.dumps(cpu), json.dumps(
+                                    a["environment"]["machine"]["cpu"])))
+        clean = not t.get("problems") and t["environment"].get("changes") is False
         for key in SIZE_SERIES_KEYS + (SIZE_BUILD_KEYS if clean else ()):
             if t["environment"].get(key) != a["environment"].get(key):
                 raise GateError("--also: size run {} differs from run 1 in its {}: {} and {}".format(
-                    (t["environment"].get("github") or {}).get("run_id"), key,
-                    json.dumps(a["environment"].get(key), sort_keys=True),
+                    run_id(t), key, json.dumps(a["environment"].get(key), sort_keys=True),
                     json.dumps(t["environment"].get(key), sort_keys=True)))
     runs = [size_run_record(a, RUN1), size_run_record(b, RUN2)] + [size_run_record(t, UNUSED) for t in others]
-    return {"schema": 1, "series": SIZES_DATA, "runs": sorted(runs, key=lambda r: int(r["run_id"] or 0))}
+    return {"schema": 1, "series": size_series(a), "runs": sorted(runs, key=lambda r: run_order(r["run_id"]))}
 
 
 def check_sizes_selection(a, b, record):
@@ -4181,24 +4923,42 @@ def check_sizes_selection(a, b, record):
     problems, and every other run without problems built the same bytes (the same digest)."""
     runs = record["runs"]
     ids = [r["run_id"] for r in runs]
-    if record.get("series") != SIZES_DATA or len(set(ids)) != len(ids) or not all(ids):
-        raise GateError("the list of size runs names a run twice, a run without an id, or is not a list of size runs")
+    if record.get("series") != size_series(a) or len(set(ids)) != len(ids) or not all(ids):
+        raise GateError("the list of size runs names a run twice, a run without an id, or is not the list of series "
+                        "{}".format(size_series(a)))
     roles = [r["role"] for r in runs]
     if roles.count(RUN1) != 1 or roles.count(RUN2) != 1:
         raise GateError("the list of size runs must name one run 1 and one run 2")
     named = {r["role"]: r["run_id"] for r in runs if r["role"] in (RUN1, RUN2)}
-    if (named[RUN1], named[RUN2]) != (a["environment"]["github"]["run_id"], b["environment"]["github"]["run_id"]):
+    if (named[RUN1], named[RUN2]) != (run_id(a), run_id(b)):
         raise GateError("the list of size runs names runs {} and {}, the tables {} and {}".format(
-            named[RUN1], named[RUN2], a["environment"]["github"]["run_id"], b["environment"]["github"]["run_id"]))
+            named[RUN1], named[RUN2], run_id(a), run_id(b)))
+    for t, role in ((a, RUN1), (b, RUN2)):
+        # What the list says of the two runs is what their tables say: the header quotes it, as check_selection
+        # checks the players' lists (#220 round-2 review, Neon B2).
+        listed, want = next(r for r in runs if r["role"] == role), size_run_record(t, role)
+        differ = sorted(k for k in set(listed) | set(want) if listed.get(k) != want.get(k))
+        if differ:
+            raise GateError("the list of size runs of {} says of run {} other than its tables: {}".format(
+                size_series(a), run_id(t), ", ".join("{} {} (tables: {})".format(
+                    k, json.dumps(listed.get(k)), json.dumps(want.get(k))) for k in differ)))
+    ws = workstation(a)
+    made = "the workstation made of" if ws else "dispatched on"
     for r in runs:
-        if r["event"] != "workflow_dispatch" or r["commit"] != sizes_commit(a):
-            raise GateError("size run {} ({}, commit {}) is not a run dispatched on the published commit {}".format(
-                r["run_id"], r["event"], (r["commit"] or "?")[:12], sizes_commit(a)[:12]))
-    clean = [r for r in sorted(runs, key=lambda r: int(r["run_id"])) if not r["problems"]]
+        if r["event"] != (WORKSTATION_EVENT if ws else "workflow_dispatch") or r["commit"] != sizes_commit(a):
+            raise GateError("size run {} ({}, commit {}) is not a run {} the published commit {}".format(
+                r["run_id"], r["event"], (r["commit"] or "?")[:12], made, sizes_commit(a)[:12]))
+        # One machine's runs, each with the time it started (#220 round-2 review, Neon B1).
+        if ws and (utc_stamp(r.get("started")) is None or r.get("cpu") != a["environment"]["machine"]["cpu"]):
+            raise GateError("workstation size run {} (started {}, on {}) is not a run of run 1's machine ({}) with "
+                            "the time it started".format(r["run_id"], json.dumps(r.get("started")),
+                                                         json.dumps(r.get("cpu")),
+                                                         a["environment"]["machine"]["cpu"]))
+    clean = [r for r in sorted(runs, key=lambda r: run_order(r["run_id"])) if not r["problems"]]
     if [r["run_id"] for r in clean[:2]] != [named[RUN1], named[RUN2]]:
-        raise GateError("run 1 and run 2 of the sizes must be the first two size runs without problems dispatched on "
-                        "the commit ({}), not runs {} and {}".format(
-                            ", ".join(r["run_id"] for r in clean[:2]) or "none", named[RUN1], named[RUN2]))
+        raise GateError("run 1 and run 2 of the sizes must be the first two size runs without problems {} the commit "
+                        "({}), not runs {} and {}".format(made, ", ".join(r["run_id"] for r in clean[:2]) or "none",
+                                                          named[RUN1], named[RUN2]))
     digest = size_digest(a)
     if size_digest(b) != digest:
         raise GateError("run 2 of the sizes did not build the same bytes as run 1 (digests {} and {})".format(
@@ -4211,30 +4971,50 @@ def check_sizes_selection(a, b, record):
 
 
 def data_sizes(data_dir=DATA):
-    """(run1, run2, record) of the committed sizes, or None when the page publishes none."""
-    paths = [os.path.join(data_dir, "{}-{}.json".format(SIZES_DATA, k)) for k in ("run1", "run2", "runs")]
-    present = [os.path.exists(p) for p in paths]
-    if not any(present):
-        return None
-    if not all(present):
-        raise GateError("docs/benchmarks/head-to-head: the sizes need run 1, run 2 and their list of runs "
-                        "(sizes-run1.json, sizes-run2.json, sizes-runs.json), which sizes-publish writes")
-    a, b, record = (load(p) for p in paths)
-    return require_sizes(a, paths[0]), require_sizes(b, paths[1]), record
+    """[(run1, run2, record)] of the committed size series, CI's first, then the workstations' (#86 phase 3b); empty
+    when the page publishes none. Each file must hold a run of the series its name gives."""
+    names = sorted({m.group(1) for m in map(SIZES_FILES.match, os.listdir(data_dir) if os.path.isdir(data_dir) else [])
+                    if m}, key=lambda n: (n != SIZES_DATA, n))
+    out = []
+    for name in names:
+        paths = [os.path.join(data_dir, "{}-{}.json".format(name, k)) for k in ("run1", "run2", "runs")]
+        if not all(os.path.exists(p) for p in paths):
+            raise GateError("docs/benchmarks/head-to-head: the size series {0} needs run 1, run 2 and their list of "
+                            "runs ({0}-run1.json, {0}-run2.json, {0}-runs.json), which sizes-publish writes".format(
+                                name))
+        a, b, record = (load(p) for p in paths)
+        for path, t in ((paths[0], a), (paths[1], b)):
+            if size_series(require_sizes(t, path)) != name:
+                raise GateError("{}: not a run of {}".format(os.path.relpath(path, REPO), name))
+        out.append((a, b, record))
+    return out
 
 
 def sizes_publish(args, data_dir=DATA, page_path=PAGE):
     a, b = require_sizes(load(args.run1), args.run1), require_sizes(load(args.run2), args.run2)
     others = [require_sizes(load(path), path) for path in args.also or []]
     check_sizes_publishable(a, b, load_catalogue())
+    for path, t in zip(args.also or [], others):
+        if size_series(t) != size_series(a):
+            raise GateError("{} is a size run of {}, not of {}: --also lists the other runs of run 1's series".format(
+                path, size_series(t), size_series(a)))
     record = sizes_runs_record(a, b, others)
     check_sizes_selection(a, b, record)
-    os.makedirs(data_dir, exist_ok=True)
-    for name, data in (("run1", a), ("run2", b), ("runs", record)):
-        with open(os.path.join(data_dir, "{}-{}.json".format(SIZES_DATA, name)), "w", encoding="utf-8",
-                  newline="\n") as fh:
-            dump(data, fh)
-    return page(argparse.Namespace(check=False), data_dir, page_path)
+    # As publish: nothing is written until the page is made (#220 review, B1: a run the header could not name left
+    # its three files behind).
+    cfg = load_catalogue()
+    runs = data_runs(data_dir)
+    name = size_series(a)
+    sizes = sorted([s for s in data_sizes(data_dir) if size_series(s[0]) != name] + [(a, b, record)],
+                   key=lambda s: (size_series(s[0]) != SIZES_DATA, size_series(s[0])))
+    want = {}
+    for part, data in (("run1", a), ("run2", b), ("runs", record)):
+        buf = io.StringIO()
+        dump(data, buf)
+        want[os.path.join(data_dir, "{}-{}.json".format(name, part))] = buf.getvalue()
+    want.update(page_files(cfg, runs, data_records(runs, data_dir), data_dir, page_path, sizes))
+    write_files(want)
+    return 0
 
 
 def sizes_report(args):
@@ -4252,6 +5032,92 @@ def sizes_report(args):
     for p in t["problems"]:
         print("::error title=Head-to-head sizes::" + p.splitlines()[0])
     return 1 if t["problems"] else 0
+
+
+# ---------------------------------------------------------------------------------------------------- sizes-local
+
+# The code sizes on a workstation (#86 phase 3b): IL2CPP players for macOS, Unity 7's among them, which CI does not
+# build. A size is not a timing, so the machine's load does not matter; but an Editor's Library and a configuration's
+# two builds take gigabytes, so each configuration's are removed once it is measured, and a build starts only with
+# LOCAL_DISK_FLOOR free.
+LOCAL_DISK_FLOOR = 25 * 1024 ** 3
+
+
+def size_build(unity, project, out, config, level):
+    """One size build, as the size jobs build it (benchmark-head-to-head.yml, sizes): RegressionPlayerBuild with the
+    configuration's level, variant and defines, into <out>/<variant>, in an Editor session of its own; its log is
+    <out>/unity-build.log."""
+    c = SIZE_CONFIGS[config]
+    os.makedirs(out, exist_ok=True)
+    free = shutil.disk_usage(out).free
+    if free < LOCAL_DISK_FLOOR:
+        raise GateError("{:.1f} GB free, under {:.0f} GB: the {} build of {} is not started".format(
+            free / 1024 ** 3, LOCAL_DISK_FLOOR / 1024 ** 3, level, config))
+    log = os.path.join(out, "unity-build.log")
+    cmd = [unity, "-batchmode", "-nographics", "-quit", "-projectPath", os.path.abspath(project),
+           "-releaseCodeOptimization", "-logFile", log, "-executeMethod", P.BUILD_METHOD,
+           "-regressionConfig", size_build_config(level), "-regressionVariants", c["variant"],
+           "-regressionDefines", ",".join(c["defines"]), "-regressionOut", out]
+    print("$ " + " ".join(shlex.quote(x) for x in cmd), flush=True)
+    start = time.time()
+    code = subprocess.run(cmd).returncode
+    print("the {} build of {} took {:.0f} s, exit {}".format(level, config, time.time() - start, code), flush=True)
+    if code != 0:
+        raise GateError("the {} build of {} failed (exit {}): see {}".format(level, config, code, log))
+
+
+def clean_size_project(project, builds):
+    """Removes a size project and its builds: the Editor's Library (gigabytes) and whatever else it wrote there (Unity 7
+    writes a solution, global.json and NuGet.config). sizes-setup writes the project again, so every run starts from
+    what it writes."""
+    shutil.rmtree(project, True)
+    shutil.rmtree(builds, True)
+
+
+def sizes_local(args):
+    """The four size configurations on this machine (#86 phase 3b), as one size run: each one's project under
+    obj/Local/<version>/Sizes/<config> (sizes-setup), built at both levels (size_build), measured (sizes-measure),
+    then the project and its builds removed (clean_size_project); then sizes-report, into
+    <out>/sizes-<version>/<UTC start>/. Each run starts from a project sizes-setup has just written, with an empty
+    Library, so a second run reproduces the first from scratch."""
+    editor = editor_version(args.unity)
+    if editor and args.unity_version and editor != args.unity_version:
+        # As local (#218 review, B2); #220 review, N4.
+        raise GateError("{} is Unity {}, not --unity-version {}".format(args.unity, editor, args.unity_version))
+    version = editor or args.unity_version
+    if not version:
+        raise GateError("{} is not inside a Unity.app bundle, so its version is not known: pass --unity-version".format(
+            args.unity))
+    unity_major(version)
+    started = utc_now()
+    out = os.path.join(os.path.abspath(args.out), "sizes-{}".format(version), re.sub(r"[-:]", "", started))
+    os.makedirs(out, exist_ok=True)
+    open(os.path.join(out, "run.log"), "w", encoding="utf-8").close()
+    root = os.path.join(LOCAL_ROOT, version, "Sizes")
+    files = []
+    for config in SIZE_CONFIGS:
+        project, builds = os.path.join(root, config), os.path.join(root, "Builds", config)
+        clean_size_project(project, builds)
+        sizes_setup(argparse.Namespace(config=config, project=project, unity_version=version, github_output=None))
+        try:
+            for level in SIZE_LEVELS:
+                size_build(args.unity, project, os.path.join(builds, level), config, level)
+            sizes_measure(argparse.Namespace(config=config, project=project, builds=builds, out=out, launcher=None,
+                                             started=started, keep_log=True))
+        finally:
+            for level in SIZE_LEVELS:
+                for name, kept in (("unity-build.log", os.path.join("logs", "build-{}-{}.log")),
+                                   (os.path.join("*", "build.txt"), os.path.join("builds", "{}-{}.txt"))):
+                    for path in glob.glob(os.path.join(glob.escape(os.path.join(builds, level)), name)):
+                        target = os.path.join(out, kept.format(config, level))
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        shutil.copyfile(path, target)
+            clean_size_project(project, builds)
+        files.append(os.path.join(out, "sizes-{}.json".format(config)))
+    code = sizes_report(argparse.Namespace(files=files, tables=os.path.join(out, "tables-sizes.json"),
+                                           markdown=os.path.join(out, "tables-sizes.md"), summary=None))
+    print("the size run and its tables: {}".format(out))
+    return code
 
 
 # ---- the code-size and stripped-player gate (#83; .github/workflows/code-size.yml; README, "The code-size gate")
@@ -4727,6 +5593,20 @@ def main(argv=None):
     ps = sub.add_parser("players-setup")
     ps.add_argument("--project", default=PLAYER_PROJECT)
     ps.add_argument("--unity-version", default=P.UNITY_VERSION, help="ProjectSettings/ProjectVersion.txt")
+    pb = sub.add_parser("players-build", help="build one configuration's two players on this machine (#86 phase 3b)")
+    pb.add_argument("--unity", required=True, help="the Unity Editor executable (Unity.app/Contents/MacOS/Unity)")
+    pb.add_argument("--config", required=True, choices=PLAYER_CONFIGS)
+    pb.add_argument("--project", default=PLAYER_PROJECT)
+    pb.add_argument("--builds", required=True, help="players.py build's --builds: <builds>/<config>/<variant>")
+    lc = sub.add_parser("local", help="one configuration's players on this machine: setup, build, run, report")
+    lc.add_argument("--unity", help="the Unity Editor executable (Unity.app/Contents/MacOS/Unity)")
+    lc.add_argument("--unity-version", help="the Editor's version, when it is not in a Unity.app bundle")
+    lc.add_argument("--config", choices=PLAYER_CONFIGS)
+    lc.add_argument("--passes", type=int, default=3)
+    lc.add_argument("--out", default=LOCAL_OUT)
+    lc.add_argument("--rebuild", action="store_true", help="build again even when this commit's build exists")
+    lc.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
+    lc.add_argument("--clean", action="store_true", help="remove obj/Local (every local project and build) and stop")
     pr = sub.add_parser("players-run")
     pr.add_argument("--config", required=True, choices=PLAYER_CONFIGS)
     pr.add_argument("--project", default=PLAYER_PROJECT)
@@ -4767,6 +5647,10 @@ def main(argv=None):
     sp.add_argument("run2")
     sp.add_argument("--also", nargs="*", default=[], metavar="TABLES",
                     help="the size tables of every other size run dispatched on the commit")
+    sl = sub.add_parser("sizes-local", help="the four size configurations on this machine: build, measure, report")
+    sl.add_argument("--unity", required=True, help="the Unity Editor executable (Unity.app/Contents/MacOS/Unity)")
+    sl.add_argument("--unity-version", help="the Editor's version, when it is not in a Unity.app bundle")
+    sl.add_argument("--out", default=LOCAL_OUT)
     sr = sub.add_parser("sizes-report", help="what each library adds, from the size files of the four configurations")
     sr.add_argument("files", nargs="+", metavar="SIZES_JSON")
     sr.add_argument("--tables")
@@ -4792,10 +5676,11 @@ def main(argv=None):
     try:
         return {"run": run, "report": report, "compare": compare, "publish": publish, "page": page,
                 "cfe-latest": cfe_latest, "cfe-pin": cfe_pin, "players-setup": players_setup,
+                "players-build": players_build, "local": local,
                 "players-run": players_run, "players-report": players_report,
                 "players-frames": players_frames, "sizes-setup": sizes_setup, "sizes-measure": sizes_measure,
                 "stripped-measure": stripped_measure, "sizes-report": sizes_report,
-                "sizes-publish": sizes_publish, "sizes-gate": sizes_gate,
+                "sizes-publish": sizes_publish, "sizes-local": sizes_local, "sizes-gate": sizes_gate,
                 "gate-changes": gate_changes}[args.command](args)
     except GateError as e:
         print("::error title=Head-to-head::" + str(e).splitlines()[0])
