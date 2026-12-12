@@ -3341,7 +3341,13 @@ class SizeTests(unittest.TestCase):
         selection(lambda r: r["runs"][1].__setitem__("run_id", "22"), "names runs 20 and 22, the tables 20 and 21")
         tampered = json.loads(json.dumps(b))
         tampered["levels"]["minimal"]["managed"]["nope"]["NOPE.Runtime"] = 4
-        selection(lambda r: None, "run 2 of the sizes did not build the same bytes as run 1 \\(digests ", b=tampered)
+        # The list says what run 2's tables say (#220 round-2 review, Neon B2) ...
+        selection(lambda r: None, "the list of size runs of sizes says of run 21 other than its tables: digest ",
+                  b=tampered)
+        # ... and run 2 built run 1's bytes.
+        selection(lambda r: next(x for x in r["runs"] if x["role"] == H.RUN2).__setitem__(
+            "digest", H.size_digest(tampered)), "run 2 of the sizes did not build the same bytes as run 1 \\(digests ",
+            b=tampered)
         many = json.loads(json.dumps(b))
         for r in many["levels"]["minimal"]["rows"].values():
             r["sections"] += 1
@@ -3555,6 +3561,7 @@ class SizeTests(unittest.TestCase):
             (lambda: both(env(unity_version="7000.0.0-a23")),
              "a size run whose builds name no Unity version ('7000.0.0-a23')"),
             (lambda: both(env(target=None)), "a size run whose builds name no build target"),
+            (lambda: both(env(format=None)), "a size run whose builds name no binary format"),  # round 2, N1
             (lambda: both(env(target="Standalone_OSX")),
              "the size series sizes-7000.0.0a23-standalone_osx-workstation has no name the page's files can carry"),
             # The merge of 3a's CFE pin: Unity 7's size builds hold the net8.0 asset, Unity 6's netstandard2.0.
@@ -3578,6 +3585,66 @@ class SizeTests(unittest.TestCase):
             with self.assertRaisesRegex(H.GateError, "the page cannot be made"):
                 self.sizes_publish(ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z"))
         self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, "data"))), before)
+
+    def test_a_workstations_list_of_size_runs_is_its_machines_runs_with_their_start(self):
+        # #220 round-2 review (Neon B1): --also takes no run of another machine, or without the time it started, even
+        # one with problems; nothing is written.
+        ws = self.ws_size_run
+
+        def on(cpu, changes=False):
+            return lambda rs: [r.update(machine=dict({"host": "local"}, **({"cpu": cpu} if cpu else {})),
+                                        changes=changes) for r in rs]
+        data = os.path.join(self.tmp, "data")
+        self.coreclr_data(data)
+        before = sorted(os.listdir(data))
+        run1, run2 = ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z")
+        for also, why in (
+                (ws("2026-12-11T19:00:00Z", tweak=on("Apple M1")),
+                 '--also: workstation size run 20261211T190000Z ran on "Apple M1", run 1 on "Apple M4 Max": a '
+                 "workstation's series is one machine's"),
+                # Earlier than run 1: refused, not taken as the first run without problems.
+                (ws("2026-12-11T17:00:00Z", tweak=on("Apple M1")), '20261211T170000Z ran on "Apple M1"'),
+                (ws("2026-12-11T19:10:00Z", tweak=on(None)), "20261211T191000Z ran on null, run 1 on"),
+                (ws("2026-12-11T19:30:00Z", tweak=on("Apple M1", changes=True)), '20261211T193000Z ran on "Apple M1"'),
+                (ws("2026-12-11T21:00:00+09:00"),
+                 "--also: workstation size run 20261211T210000+0900 has no time it started as sizes-local records it "
+                 "('2026-12-11T21:00:00+09:00')")):
+            with self.subTest(why=why):
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    self.sizes_publish(run1, run2, [also])
+                self.assertEqual(sorted(os.listdir(data)), before)
+        # The committed list is held to it as well, and (B2) says of runs 1 and 2 what their tables say.
+        data, page = self.sizes_publish(run1, run2, [ws("2026-12-11T19:00:00Z")])
+        path = os.path.join(data, self.WS_SERIES + "-runs.json")
+        clean = read(path)
+        self.assertEqual({r["cpu"] for r in clean["runs"]}, {"Apple M4 Max"})
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
+        for k, edit, why in (
+                (2, {"started": "2026-12-11T21:00:00+09:00"},
+                 'workstation size run 20261211T190000Z (started "2026-12-11T21:00:00+09:00", on "Apple M4 Max") is '
+                 "not a run of run 1's machine (Apple M4 Max) with the time it started"),
+                (2, {"cpu": "Apple M1"}, 'workstation size run 20261211T190000Z (started "2026-12-11T19:00:00Z", on '
+                                         '"Apple M1")'),
+                (2, {"started": None}, "workstation size run 20261211T190000Z (started null"),
+                (0, {"started": "2020-01-01T00:00:00Z", "date": "2020-01-01"},
+                 "the list of size runs of {} says of run 20261211T175700Z other than its tables: date \"2020-01-01\" "
+                 "(tables: \"2026-12-11\"), started \"2020-01-01T00:00:00Z\" (tables: \"2026-12-11T17:57:00Z\")".format(
+                     self.WS_SERIES)),
+                (1, {"cpu": "Apple M1"}, 'says of run 20261211T182000Z other than its tables: cpu "Apple M1" (tables: '
+                                         '"Apple M4 Max")'),
+                (1, {"note": "added by hand"}, 'says of run 20261211T182000Z other than its tables: note "added by '
+                                               'hand" (tables: null)'),
+                (0, {"digest": "0" * 64}, "says of run 20261211T175700Z other than its tables: digest \"" + "0" * 64)):
+            with self.subTest(k=k, edit=edit):
+                record = copy.deepcopy(clean)
+                record["runs"][k].update(edit)
+                self.write(path, record)
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    quiet(H.page, argparse.Namespace(check=True), data, page)
+        # The list prints a start only when it is one.
+        self.assertEqual(H.size_run_list((read(os.path.join(data, self.WS_SERIES + "-run1.json")), None, dict(
+            clean, runs=[dict(clean["runs"][0], started="999")]))).split(", ")[0],
+            "workstation run 20261211T175700Z (started at a time not recorded)")
 
     def test_a_size_run_of_a_dirty_tree_is_one_with_a_problem(self):
         # #220 review, B2: a workstation's dirty run fails sizes-local and is listed as not publishable, whatever it

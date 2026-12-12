@@ -537,11 +537,15 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-local --unity "$U7"
   - **Not publishable:** a run from a tree with uncommitted changes, or whose files do not say (`sizes-local` fails
     such a run, and `--also` lists it with that problem); a run without the time it started as a UTC time (a
     `sizes-measure` and `sizes-report` by hand), or without its machine's CPU model; a run whose builds name no Unity
-    version or target. Run 1 and run 2 ran on one CPU model. A run's four size files are of one start and one
-    machine, as a CI run's are of one event and one GitHub run.
+    version, target or binary format. Run 1 and run 2 ran on one CPU model. A run's four size files are of one start
+    and one machine, as a CI run's are of one event and one GitHub run.
+  - **One machine's runs.** `--also` refuses a run of another CPU model than run 1's, or without the time it started
+    as a UTC time, problems or not: the series is one machine's runs in the order they started. Its list names each
+    run's CPU model and start, and `page --check` holds the committed list to the same.
   - **On the page**, the header and the section name the Unity version, the platform and format, and "workstation",
-    and the header's machines name the workstation's CPU model. Each run is named by the UTC time it started. A Mach-O file has no section for the dynamic linker's tables, so
-    the Dynamic column is 0, and its sections are not comparable with CI's ELF series.
+    and the header's machines name the workstation's CPU model. Each run is named by the UTC time it started. A
+    Mach-O file has no section for the dynamic linker's tables, so the Dynamic column is 0, and its sections are not
+    comparable with CI's ELF series.
 
 ## CI
 

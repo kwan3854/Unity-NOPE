@@ -2083,9 +2083,9 @@ def size_run_list(sizes):
     role = {RUN1: "run 1, published on {}", RUN2: "run 2", UNUSED: "not used"}
     out = []
     for r in record["runs"]:
-        link = ("workstation run {} (started {} UTC)".format(r["run_id"], (r.get("started") or "?").replace("T", " ")
-                                                              .rstrip("Z"))
-                if r["event"] == WORKSTATION_EVENT else
+        start = ("{} UTC".format(r["started"].replace("T", " ").rstrip("Z")) if utc_stamp(r.get("started")) else
+                 "at a time not recorded")
+        link = ("workstation run {} (started {})".format(r["run_id"], start) if r["event"] == WORKSTATION_EVENT else
                 "[run {}]({}/{}/actions/runs/{})".format(r["run_id"], g.get("server_url"), g.get("repository"),
                                                         r["run_id"]))
         text = "{}, {}".format(link, role[r["role"]].format(r["date"]))
@@ -4673,6 +4673,9 @@ def check_sizes_publishable(a, b, cfg):
                 e.get("unity_version")))
         if not is_text(e.get("target")):
             raise GateError("a size run whose builds name no build target is not published")
+        if not is_text(e.get("format")):
+            # The page names the format, and reads Mach-O's sections apart (#220 round-2 review, N1).
+            raise GateError("a size run whose builds name no binary format is not published")
     if size_series(a) != size_series(b):
         raise GateError("the two size runs built {} and {}: run 1 and run 2 are runs of one series".format(
             size_series(a), size_series(b)))
@@ -4723,7 +4726,7 @@ def size_run_record(t, role):
     return {"run_id": run_id(t), "attempt": g.get("run_attempt"), "date": e.get("date"),
             "commit": sizes_commit(t), "event": e.get("event"), "role": role, "problems": problems,
             "digest": None if problems else size_digest(t),
-            **({"started": e.get("started")} if workstation(t) else {})}
+            **({"started": e.get("started"), "cpu": (e.get("machine") or {}).get("cpu")} if workstation(t) else {})}
 
 
 def sizes_runs_record(a, b, others):
@@ -4732,6 +4735,17 @@ def sizes_runs_record(a, b, others):
     of run 1's Unity version, target and binary format, and one without problems built with its packages, toolchain,
     configurations and CFE (#215 review, Neon B3)."""
     for t in others:
+        if workstation(a):
+            # A workstation's series is one machine's runs, ordered and named by when each started, as run 1 and run
+            # 2 are (check_sizes_publishable); a run with problems too (#220 round-2 review, Neon B1).
+            started, cpu = t["environment"].get("started"), (t["environment"].get("machine") or {}).get("cpu")
+            if utc_stamp(started) is None:
+                raise GateError("--also: workstation size run {} has no time it started as sizes-local records it "
+                                "({!r}): it orders and names the workstation's runs".format(run_id(t), started))
+            if cpu != a["environment"]["machine"]["cpu"]:
+                raise GateError("--also: workstation size run {} ran on {}, run 1 on {}: a workstation's series is one "
+                                "machine's".format(run_id(t), json.dumps(cpu), json.dumps(
+                                    a["environment"]["machine"]["cpu"])))
         clean = not t.get("problems") and t["environment"].get("changes") is False
         for key in SIZE_SERIES_KEYS + (SIZE_BUILD_KEYS if clean else ()):
             if t["environment"].get(key) != a["environment"].get(key):
@@ -4757,12 +4771,27 @@ def check_sizes_selection(a, b, record):
     if (named[RUN1], named[RUN2]) != (run_id(a), run_id(b)):
         raise GateError("the list of size runs names runs {} and {}, the tables {} and {}".format(
             named[RUN1], named[RUN2], run_id(a), run_id(b)))
+    for t, role in ((a, RUN1), (b, RUN2)):
+        # What the list says of the two runs is what their tables say: the header quotes it, as check_selection
+        # checks the players' lists (#220 round-2 review, Neon B2).
+        listed, want = next(r for r in runs if r["role"] == role), size_run_record(t, role)
+        differ = sorted(k for k in set(listed) | set(want) if listed.get(k) != want.get(k))
+        if differ:
+            raise GateError("the list of size runs of {} says of run {} other than its tables: {}".format(
+                size_series(a), run_id(t), ", ".join("{} {} (tables: {})".format(
+                    k, json.dumps(listed.get(k)), json.dumps(want.get(k))) for k in differ)))
     ws = workstation(a)
     made = "the workstation made of" if ws else "dispatched on"
     for r in runs:
         if r["event"] != (WORKSTATION_EVENT if ws else "workflow_dispatch") or r["commit"] != sizes_commit(a):
             raise GateError("size run {} ({}, commit {}) is not a run {} the published commit {}".format(
                 r["run_id"], r["event"], (r["commit"] or "?")[:12], made, sizes_commit(a)[:12]))
+        # One machine's runs, each with the time it started (#220 round-2 review, Neon B1).
+        if ws and (utc_stamp(r.get("started")) is None or r.get("cpu") != a["environment"]["machine"]["cpu"]):
+            raise GateError("workstation size run {} (started {}, on {}) is not a run of run 1's machine ({}) with "
+                            "the time it started".format(r["run_id"], json.dumps(r.get("started")),
+                                                         json.dumps(r.get("cpu")),
+                                                         a["environment"]["machine"]["cpu"]))
     clean = [r for r in sorted(runs, key=lambda r: run_order(r["run_id"])) if not r["problems"]]
     if [r["run_id"] for r in clean[:2]] != [named[RUN1], named[RUN2]]:
         raise GateError("run 1 and run 2 of the sizes must be the first two size runs without problems {} the commit "
