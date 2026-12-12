@@ -64,9 +64,9 @@ namespace NOPE.Tests.Suite.Kit
         /// is created for the calling thread only. Nothing is repeated, so one sample of the other thread in
         /// any of these measurements fails the test. The other thread allocates while the assertions call their
         /// delegates (<see cref="Neighbour"/>). The test thread never waits for it: it measures until 100 measurements
-        /// have each seen the other thread allocate, from before the assertion to after it. A fixed 100 measurements
-        /// could be over before the other thread ran (#185: 890 and 2,225 arrays in 2 of 42 CI jobs, against 17,000 to
-        /// 104,000 in the others; 3,145 once after its first array). Gate 7 bans threads in the suite
+        /// have each seen the other thread allocate (<see cref="ZeroAlongside"/>). A fixed 100 measurements could be
+        /// over before the other thread ran (#185: 890 and 2,225 arrays in 2 of 42 CI jobs, against 17,000 to 104,000
+        /// in the others; 3,145 once after its first array). Gate 7 bans threads in the suite
         /// (#179): the statement that creates this thread is on its allowlist, docs/testing/thread-hops.txt, with the
         /// one of the Unity-only test below.
         /// </summary>
@@ -81,16 +81,10 @@ namespace NOPE.Tests.Suite.Kit
 #pragma warning restore RS0030
             other.IsBackground = true;
             other.Start();
-            var measurements = 0;
+            int measurements;
             try
             {
-                for (var alongside = 0; alongside < 100; measurements++)
-                {
-                    var arrays = neighbour.Arrays;
-                    AllocAssert.Zero(Count, "the counter, next to a thread that allocates");
-                    if (neighbour.Arrays != arrays) alongside++;
-                }
-
+                measurements = ZeroAlongside(neighbour, () => other.IsAlive, MostMeasurements);
                 Assert.IsFalse(AllocAssert.Measured(Count).Allocated);
                 AllocAssert.Allocates(AllocateOne, "new object()");
                 Assert.IsTrue(AllocAssert.Measured(AllocateOne).Allocated);
@@ -103,6 +97,66 @@ namespace NOPE.Tests.Suite.Kit
 
             TestContext.Out.WriteLine("[alloc-assert] next to a thread that allocates: " + measurements
                 + " measurements, 100 of them while the other thread allocated; " + neighbour);
+        }
+
+        /// <summary>A neighbour whose thread has ended fails <see cref="ZeroAlongside"/> at once (review of #227).</summary>
+        [Test]
+        public void ZeroAlongside_Fails_WhenTheOtherThreadHasEnded()
+        {
+            var e = Assert.Throws<AssertionException>(() => ZeroAlongside(new Neighbour(), () => false, MostMeasurements));
+
+            Assert.AreEqual("the other thread has ended, after 0 measurements, 0 of them while it allocated; "
+                + "the other thread allocated 0 arrays of 48 B, at most 1024 after each call of the test thread, and waited 0 times for the next call", e.Message);
+        }
+
+        /// <summary>A neighbour that never allocates fails <see cref="ZeroAlongside"/> after its most measurements (review of #227).</summary>
+        [Test]
+        public void ZeroAlongside_Fails_WhenTheOtherThreadNeverAllocates()
+        {
+            var e = Assert.Throws<AssertionException>(() => ZeroAlongside(new Neighbour(), () => true, 200));
+
+            Assert.AreEqual("200 measurements, only 0 of them while the other thread allocated; "
+                + "the other thread allocated 0 arrays of 48 B, at most 1024 after each call of the test thread, and waited 0 times for the next call", e.Message);
+        }
+
+        /// <summary>
+        /// The most measurements of <see cref="ZeroAlongside"/> in the test: in CI it needed 100 to 369 (#185). A thousand
+        /// times as many fail within seconds in every job, far from NUnit's timeout.
+        /// </summary>
+        private const int MostMeasurements = 100000;
+
+        /// <summary>
+        /// Asserts <see cref="AllocAssert.Zero"/> on the counter until 100 measurements have each seen the other thread
+        /// allocate, from before the assertion to after it, and returns how many it made. It fails as soon as the other
+        /// thread has ended (<paramref name="otherIsAlive"/>), or when <paramref name="most"/> measurements were not
+        /// enough: a neighbour that stops or never allocates fails the test with what it did, instead of hanging it
+        /// until its timeout (review of #227). It never waits; it only measures.
+        /// </summary>
+        private static int ZeroAlongside(Neighbour neighbour, Func<bool> otherIsAlive, int most)
+        {
+            var measurements = 0;
+            var alongside = 0;
+            while (alongside < 100)
+            {
+                if (!otherIsAlive())
+                {
+                    throw new AssertionException("the other thread has ended, after " + measurements + " measurements, "
+                        + alongside + " of them while it allocated; " + neighbour);
+                }
+
+                if (measurements == most)
+                {
+                    throw new AssertionException(most + " measurements, only " + alongside
+                        + " of them while the other thread allocated; " + neighbour);
+                }
+
+                var arrays = neighbour.Arrays;
+                AllocAssert.Zero(Count, "the counter, next to a thread that allocates");
+                measurements++;
+                if (neighbour.Arrays != arrays) alongside++;
+            }
+
+            return measurements;
         }
 
         /// <summary>
@@ -145,15 +199,24 @@ namespace NOPE.Tests.Suite.Kit
             /// <summary>The most arrays that the other thread allocates per call of the test thread.</summary>
             public const int PerCall = 1024;
 
+            /// <summary>The calls that the test thread had made when it created this neighbour.</summary>
+            private readonly int _start;
+
             private int _stop;
             private long _arrays;
             private long _pauses;
+
+            /// <summary>Created on the test thread, before the other thread starts: a call made meanwhile already counts.</summary>
+            public Neighbour()
+            {
+                _start = Volatile.Read(ref _calls);
+            }
 
             /// <summary>The body of the other thread, until <see cref="Stop"/>.</summary>
             public void Allocate()
             {
                 object keep = null;
-                var seen = Volatile.Read(ref _calls);
+                var seen = _start;
                 var left = 0;
                 while (Volatile.Read(ref _stop) == 0)
                 {
@@ -186,7 +249,7 @@ namespace NOPE.Tests.Suite.Kit
                 Volatile.Write(ref _stop, 1);
             }
 
-            /// <summary>What the other thread did; read after it has ended.</summary>
+            /// <summary>What the other thread did; read after it has ended, or by a test with no other thread.</summary>
             public override string ToString()
             {
                 return "the other thread allocated " + _arrays + " arrays of 48 B, at most " + PerCall
@@ -318,15 +381,18 @@ namespace NOPE.Tests.Suite.Kit
         /// nothing both ways, alone and next to a thread that allocates while they are made (<see cref="Neighbour"/>),
         /// and writes what each way counted into the output of the test, with the collections of each census and
         /// what the other thread allocated. It asserts what AllocAssert relies on (its recorder counts nothing in
-        /// any window, and every allocation of the calling thread) and only reports the filtered recorder: how
-        /// often that one is wrong depends on the machine and on the moment.
+        /// any window, and every allocation of the calling thread), and that the other thread allocated while
+        /// AllocAssert measured, in at least one window: a neighbour that never ran, or ran only after the census,
+        /// fails the test (review of #227). It only reports the filtered recorder: how often that one is wrong
+        /// depends on the machine and on the moment. 800 windows since that review: with 400, the filtered
+        /// recorder counted no foreign sample in 3 of 10 runs on 2022.3.
         /// </summary>
         [Test]
         [Category("UnityOnly")]
         public void NextToAThreadThatAllocates_TheRecorderOfAllocAssertCountsOnlyTheCallingThread()
         {
-            const int windows = 400;
-            var quiet = Census(windows);
+            const int windows = 800;
+            var quiet = Census(windows, null, out _);
 
             var neighbour = new Neighbour();
             ThreadStart allocate = neighbour.Allocate;
@@ -334,14 +400,20 @@ namespace NOPE.Tests.Suite.Kit
             other.IsBackground = true;
             other.Start();
             string disturbed;
+            int alongside;
             try
             {
-                disturbed = Census(windows);
+                disturbed = Census(windows, neighbour, out alongside);
             }
             finally
             {
                 neighbour.Stop();
                 other.Join();
+            }
+
+            if (alongside == 0)
+            {
+                Assert.Fail("the other thread allocated in none of the " + windows + " windows of AllocAssert; " + neighbour);
             }
 
             TestContext.Out.WriteLine("[alloc-census] Unity " + UnityEngine.Application.unityVersion + " "
@@ -357,28 +429,40 @@ namespace NOPE.Tests.Suite.Kit
             TestContext.Out.WriteLine("[alloc-census] " + neighbour);
         }
 
-        /// <summary>Asserts the recorder of AllocAssert; returns what the filtered recorder counted in windows of the same calls.</summary>
-        private static string Census(int windows)
+        /// <summary>
+        /// Asserts the recorder of AllocAssert; returns what the filtered recorder counted in windows of the same calls.
+        /// Next to a <paramref name="neighbour"/>, it also counts the windows of each recorder in which the other thread
+        /// allocated, from before the measurement to after it (<paramref name="alongside"/> for AllocAssert's).
+        /// </summary>
+        private static string Census(int windows, Neighbour neighbour, out int alongside)
         {
             var foreign = 0;
             var most = 0;
+            alongside = 0;
+            var filteredAlongside = 0;
             var collections = GC.CollectionCount(0);
             for (var i = 0; i < windows; i++)
             {
                 // Long enough for the other thread to allocate meanwhile, and nothing on the heap.
+                var arrays = neighbour == null ? 0 : neighbour.Arrays;
                 var measured = AllocAssert.Measured(Busy);
                 if (measured.Allocated) Assert.Fail("window " + i + ": AllocAssert recorded " + measured + " for calls that allocate nothing");
+                if (neighbour != null && neighbour.Arrays != arrays) alongside++;
 
+                arrays = neighbour == null ? 0 : neighbour.Arrays;
                 var samples = FilteredRecorderSamples(Busy);
                 if (samples > 0) foreign++;
                 if (samples > most) most = samples;
+                if (neighbour != null && neighbour.Arrays != arrays) filteredAlongside++;
 
                 if (!AllocAssert.Measured(AllocateOne).Allocated) Assert.Fail("window " + i + ": AllocAssert recorded nothing for new object()");
             }
 
             return "Recorder.Get(\"GC.Alloc\") filtered to the thread counted a sample in " + foreign + " of " + windows
                 + " windows (at most " + most + " in one); AllocAssert in 0 of " + windows + "; "
-                + (GC.CollectionCount(0) - collections) + " collections";
+                + (GC.CollectionCount(0) - collections) + " collections"
+                + (neighbour == null ? "" : "; the other thread allocated in " + filteredAlongside + " of the filtered windows and "
+                    + alongside + " of AllocAssert's");
         }
 
         /// <summary>A loop that allocates nothing. One more call for <see cref="Neighbour"/>.</summary>
