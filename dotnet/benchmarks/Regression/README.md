@@ -813,6 +813,11 @@ no job of it is a pull request check:
   repository's cache budget belongs to the test jobs.
 - Artifacts: `benchmark-players-<config>[-aa]-attempt<n>` (the raw files, the players' logs, the tables, each
   build's `build.txt`) and `benchmark-players-coreclr-attempt<n>`, for 90 days.
+- Re-runs (#193): *Re-run failed jobs* can pass. It does not run the CoreCLR job again when that passed, so a player
+  job reads the CoreCLR artifact from the newest attempt of the run that has it, and the tracking issue reads each
+  player's tables the same way (`.github/scripts/attempt_artifacts.py`). Every attempt of a run builds the same
+  commit; the script refuses an artifact of another run, head commit or later attempt, and the report refuses a
+  reference of another commit than the players'. The release check reads a run's final attempt only (below).
 
 Cost, measured in the runs above (GitHub-hosted `ubuntu-latest`; this repository is public, so the minutes are
 free; a private copy would pay for the Linux minutes):
@@ -847,7 +852,10 @@ in a read-only job of its own. The check passes when:
   way. A run on another branch or commit counts when, and only when, its files are the release's; a dispatched
   run must name its own head commit as measured, and a scheduled run must be on `main`. The dates of
   commits play no part: a change committed before a run and merged after it is a different tree, so that run
-  does not count;
+  does not count. A run is its **final attempt** (#193): its conclusion and the jobs the API lists for that attempt
+  (`runs/<id>/attempts/<n>/jobs`; a job listed under another attempt fails the check), which after *Re-run failed
+  jobs* are the jobs it ran and the ones it kept as they ended. An earlier attempt that passed never counts, and
+  one that failed does not hold a run whose final attempt passed in full;
 - the tracking issue (the bot's) is closed.
 
 A run fails when a player's checksums differ from CoreCLR's, when a player was built without optimization (P-13),

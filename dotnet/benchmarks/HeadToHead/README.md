@@ -657,10 +657,15 @@ pull request into `develop`, on every push to `develop` and on dispatch:
   judges only when `changes` said `run` and `unity` are both `true`; any other value fails it. With an input changed but
   no Unity secrets (a pull request from a fork), it fails and says how a maintainer runs it: push the change to a branch
   of this repository and open the pull request from there (a dispatch builds the branch's head, not its merge into
-  `develop`, so it does not judge the pull request). Otherwise it runs `sizes-gate` on this attempt's four files (with
-  files missing, it names what it lacks), writes the job summary and
-  `code-size-verdict-attempt<N>` (`gate.json`, `gate.md`), and also fails when a build job did not succeed. Re-run all
-  jobs, not only the failed ones.
+  `develop`, so it does not judge the pull request). Otherwise it runs `sizes-gate` on the four files (with files
+  missing, it names what it lacks), writes the job summary and `code-size-verdict-attempt<N>` (`gate.json`,
+  `gate.md`), and also fails when a build job did not succeed.
+- **Re-runs.** *Re-run failed jobs* is enough after a flaky build (a Docker Hub 5xx, a crashed Editor): it runs the
+  failed jobs and the verdict again, and the verdict reads each build job's artifact from the newest attempt of the
+  run that has it (`.github/scripts/attempt_artifacts.py`, #224). A job that passed keeps the artifact of the attempt
+  that ran it; every attempt of a run builds the same commit, and the script refuses an artifact that names another
+  run, another head commit or a later attempt. `sizes-gate --write` also takes the files of one run's attempts, and
+  records the newest attempt in the budget.
 
 ### Publishing
 

@@ -285,12 +285,18 @@ class CodeSizeWorkflowTests(unittest.TestCase):
                         self.assertEqual(bool(gh_eval(condition(self.values[(job, "if")]), ctx)),
                                          run == "true" and unity == "true")
 
-    def test_the_verdict_reads_only_this_attempts_files_and_the_secrets_stay_with_unity(self):
-        self.assertIn("pattern: code-size-*-attempt${{ github.run_attempt }}", self.text)
+    def test_the_verdict_reads_each_jobs_newest_attempt_and_the_secrets_stay_with_unity(self):
+        # #224, #193: "Re-run failed jobs" keeps the jobs that passed, and their artifacts stay those of the attempt
+        # that ran them; the verdict takes each slot's newest attempt (attempt_artifacts.py), never this attempt's alone.
+        self.assertFalse("uses: actions/download-artifact@" in self.text)
+        self.assertFalse("pattern: code-size-*-attempt" in self.text)
         uploads = re.findall(r"^          name: (code-size-.+)$", self.text, re.MULTILINE)
         self.assertEqual(len(uploads), 3, uploads)
         for name in uploads:
             self.assertTrue(name.endswith("-attempt${{ github.run_attempt }}"), name)
+        # Only the verdict lists the run's artifacts: actions: read, nothing written.
+        self.assertEqual(self.text.count("actions: read"), 1)
+        self.assertIn("    permissions:\n      contents: read\n      actions: read", self.text.split("\n  verdict:\n")[1])
         # The two IL2CPP builds, the three Mono builds and the check that tells whether the secrets are there.
         for secret in ("UNITY_LICENSE", "UNITY_EMAIL", "UNITY_PASSWORD", "UNITY_SERIAL"):
             self.assertEqual(self.text.count("${{ secrets." + secret + " }}"), 6, secret)
@@ -309,14 +315,18 @@ class CodeSizeVerdictShellTests(unittest.TestCase):
         self.text = CODE_SIZE_YML.read_text(encoding="utf-8")
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        # The job's working directory is dotnet/, and the repository's .github/scripts sits beside it.
+        self.root = Path(self.tmp.name) / "dotnet"
         tools = self.root / "benchmarks" / "HeadToHead" / "tools"
         tools.mkdir(parents=True)
-        # The stub records its arguments and exits with $STUB_EXIT.
-        (tools / "headtohead.py").write_text(
-            "import os, sys\n"
-            "open(os.environ['STUB_ARGS'], 'w').write('\\n'.join(sys.argv[1:]))\n"
-            "sys.exit(int(os.environ.get('STUB_EXIT', '0')))\n")
+        scripts = Path(self.tmp.name) / ".github" / "scripts"
+        scripts.mkdir(parents=True)
+        # The stubs record their arguments and exit with $STUB_EXIT.
+        stub = ("import os, sys\n"
+                "open(os.environ['STUB_ARGS'], 'w').write('\\n'.join(sys.argv[1:]))\n"
+                "sys.exit(int(os.environ.get('STUB_EXIT', '0')))\n")
+        (tools / "headtohead.py").write_text(stub)
+        (scripts / "attempt_artifacts.py").write_text(stub)
         self.verdict = job_steps(self.text, "verdict")
 
     def files(self):
@@ -384,6 +394,31 @@ class CodeSizeVerdictShellTests(unittest.TestCase):
         args = Path(env["STUB_ARGS"]).read_text().split("\n")
         self.assertEqual(args[:3], ["sizes-gate", "artifacts/code-size/run/code-size-sizes-base-attempt1/sizes-base.json",
                                     "artifacts/code-size/run/code-size-mono-players-attempt1/stripped-nope.json"])
+
+    def test_the_files_step_reads_the_build_jobs_slots_of_this_run_and_commit(self):
+        files = step(self.verdict, "The build jobs' files")
+        self.assertEqual(files["if"], "${{ steps.what.outputs.judge == 'true' }}")
+        self.assertEqual(files["env"], {"GH_TOKEN": "${{ github.token }}"})
+        self.assertNotIn("continue-on-error", files)
+        env = dict(self.files(), STUB_EXIT="0", GITHUB_REPOSITORY="o/r", GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="2",
+                   H2H_HEAD_SHA="h" * 40)
+        result = run_bash(files["run"], env, self.root)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        args = Path(env["STUB_ARGS"]).read_text().split("\n")
+        self.assertEqual(args, ["--repo", "o/r", "--run-id", "77", "--attempt", "2", "--head-sha", "h" * 40, "--pattern",
+                                "code-size-(sizes-[a-z0-9-]+|mono-players)", "--out", "artifacts/code-size/run",
+                                "--summary", env["GITHUB_STEP_SUMMARY"]])
+        # The slots of the build jobs' uploads, and not the verdict's own.
+        pattern = re.compile(args[args.index("--pattern") + 1])
+        for config in ("base", "nope", "both"):
+            self.assertTrue(pattern.fullmatch("code-size-sizes-" + config), config)
+        self.assertTrue(pattern.fullmatch("code-size-mono-players"))
+        self.assertFalse(pattern.fullmatch("code-size-verdict"))
+        # H2H_HEAD_SHA is the head the run names (a pull request's head, not its merge commit).
+        self.assertIn("H2H_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}", self.text)
+        # The step fails the job when the script does: an artifact of another run, commit or later attempt.
+        env["STUB_EXIT"] = "1"
+        self.assertEqual(run_bash(files["run"], env, self.root).returncode, 1)
 
     def test_the_changes_step_compares_a_pull_request_from_its_merge_base(self):
         changes = step(job_steps(self.text, "changes"), "changes")
