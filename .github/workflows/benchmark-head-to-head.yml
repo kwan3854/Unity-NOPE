@@ -44,7 +44,7 @@ on:
         type: boolean
         default: true
       players:
-        description: "Unity 6 players: Mono and IL2CPP Release, frame-sliced (not published on the page yet)"
+        description: "Unity 6 players: Mono and IL2CPP Release, frame-sliced, on Linux x64; the page publishes them as player series"
         type: boolean
         default: false
       frames_compare:
