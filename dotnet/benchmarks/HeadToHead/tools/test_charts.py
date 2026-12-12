@@ -49,11 +49,16 @@ class CommittedChartsTests(unittest.TestCase):
     def test_the_committed_charts_match_the_committed_tables(self):
         self.assertEqual(C.stale(C.chart_files()), [])
 
-    def test_every_chart_exists_in_both_themes(self):
-        names = {os.path.basename(p) for p in C.chart_files()}
+    def test_every_chart_exists_in_both_themes_and_both_widths(self):
+        files = C.chart_files()
+        names = {os.path.basename(p) for p in files}
         for chart in C.CHART_NAMES:
             for theme in ("light", "dark"):
                 self.assertIn("{}-{}.svg".format(chart, theme), names)
+                self.assertIn("{}-{}-wide.svg".format(chart, theme), names)
+                narrow = ET.fromstring(files[os.path.join(C.CHARTS, "{}-{}.svg".format(chart, theme))])
+                wide = ET.fromstring(files[os.path.join(C.CHARTS, "{}-{}-wide.svg".format(chart, theme))])
+                self.assertEqual((narrow.get("width"), wide.get("width")), (str(C.WIDTH), str(C.WIDE)))
         self.assertIn("README.md", names)
 
     def test_every_chart_is_an_image_with_a_title_and_a_description(self):
@@ -76,7 +81,7 @@ class CommittedChartsTests(unittest.TestCase):
         for path, text in C.chart_files().items():
             if not path.endswith(".svg"):
                 continue
-            theme = "dark" if path.endswith("-dark.svg") else "light"
+            theme = "dark" if "-dark" in os.path.basename(path) else "light"
             used = set(re.findall(r'(?:fill|stroke)="(#[0-9a-f]{6})"', text))
             self.assertTrue(used, path)
             self.assertLessEqual(used, set(C.THEMES[theme].values()), path)
@@ -85,7 +90,7 @@ class CommittedChartsTests(unittest.TestCase):
         for path, text in C.chart_files().items():
             if not path.endswith(".svg"):
                 continue
-            c = C.THEMES["dark" if path.endswith("-dark.svg") else "light"]
+            c = C.THEMES["dark" if "-dark" in os.path.basename(path) else "light"]
             marks = bars(text)
             self.assertTrue(marks, path)
             for fill, tip in marks:
@@ -105,17 +110,49 @@ class CommittedChartsTests(unittest.TestCase):
             root = ET.fromstring(text)
             width = float(root.get("width"))
             for el in root.iter(SVG + "text"):
-                w = C.text_width(el.text or "", float(el.get("font-size")), el.get("font-weight") == "600")
+                runs = [(el.text or "", el)] + [(t.text or "", t) for t in el.iter(SVG + "tspan")]
+                w = sum(C.text_width(t, float(e.get("font-size")), e.get("font-weight") == "600") for t, e in runs
+                        if t)
                 x = float(el.get("x"))
                 anchor = el.get("text-anchor", "start")
                 left, right = (x - w, x) if anchor == "end" else (x, x + w)
-                self.assertGreaterEqual(left, 0, "{}: {!r}".format(path, el.text))
-                self.assertLessEqual(right, width, "{}: {!r}".format(path, el.text))
+                label = "{}: {!r}".format(path, "".join(el.itertext()))
+                self.assertGreaterEqual(left, 0, label)
+                self.assertLessEqual(right, width, label)
+
+    def test_a_line_of_headline_and_ratio_keeps_room_for_a_wider_font(self):
+        for path, text in C.chart_files().items():
+            if not path.endswith(".svg"):
+                continue
+            root = ET.fromstring(text)
+            for el in root.iter(SVG + "text"):
+                spans = list(el.iter(SVG + "tspan"))
+                if spans and el.get("text-anchor") != "end":
+                    w = sum(C.text_width(t.text, float(t.get("font-size")), t.get("font-weight") == "600")
+                            for t in spans)
+                    self.assertLessEqual(w, C.room(float(root.get("width"))), "".join(el.itertext()))
 
     def test_the_table_view_carries_every_charted_ratio(self):
         table = C.chart_files()[os.path.join(C.CHARTS, "README.md")]
         for d in C.time_data(RUNS):
             self.assertIn(C.fmt_x(d["ratio"]) + " (reproduced)" if d["confirmed"] else "withheld: " + d["why"], table)
+            if d["confirmed"]:
+                self.assertIn(C.glance(d["ratio"]), table)
+        for p in C.async_data(RUNS)["panels"]:
+            for _, c in p["ratios"]:
+                self.assertIn(C.glance(c["ratio"]) if c["confirmed"] else c["why"], table)
+
+    def test_the_time_charts_lead_with_the_speed_up(self):
+        files = C.chart_files()
+        for theme in C.THEMES:
+            for suffix in C.WIDTHS:
+                sync = files[os.path.join(C.CHARTS, "sync-time-{}{}.svg".format(theme, suffix))]
+                asyn = files[os.path.join(C.CHARTS, "async-mono-{}{}.svg".format(theme, suffix))]
+                for d in C.time_data(RUNS):
+                    if d["confirmed"]:
+                        self.assertIn(">{}× faster than CFE <".format(C.speedup(d["ratio"])[1][:-1]), sync)
+                self.assertIn(">CFE 2.0× faster <", asyn)
+                self.assertNotIn("takes", sync)
 
 
 class PublicationRuleTests(unittest.TestCase):
@@ -185,8 +222,11 @@ class PublicationRuleTests(unittest.TestCase):
         data = copy.deepcopy(C.async_data(RUNS))
         task, c = data["panels"][0]["ratios"][0]
         c.update(confirmed=False, why="not reproduced by the second run")
-        svg = C.chart_async(data, "dark")
-        self.assertIn("withheld on " + task, svg)
+        for width in C.WIDTHS.values():
+            svg = C.chart_async(data, "dark", width)
+            self.assertIn(">{}: </tspan>".format(task), svg)
+            self.assertIn(">withheld, not reproduced by the second run<", svg)
+            self.assertEqual(len(re.findall(r">[^<]*× faster[^<]*</tspan>", svg)), 3)
 
     def test_the_code_size_chart_names_the_smaller_library(self):
         data = copy.deepcopy(C.size_data(SIZES))
@@ -207,28 +247,35 @@ class ReadmeTests(unittest.TestCase):
         with open(os.path.join(H.REPO, name), encoding="utf-8") as fh:
             return fh.read()
 
-    def test_every_readme_embeds_every_chart_in_both_themes(self):
+    def test_every_readme_embeds_every_chart_centered_in_both_themes_and_widths(self):
+        """The wide file from a 768 px viewport up, the 480 one below it (phones); the dark sources first, since the
+        first matching source wins. No width on the img: each file shows at its own width, scaled down to the
+        column."""
         for name in self.READMES:
             text = self.text(name)
             for chart in C.CHART_NAMES:
-                self.assertIn('srcset="docs/benchmarks/charts/{}-dark.svg"'.format(chart), text, name)
-                self.assertIn('src="docs/benchmarks/charts/{}-light.svg"'.format(chart), text, name)
+                d = "docs/benchmarks/charts/" + chart
+                block = ('<p align="center">\n<a [^>]*><picture>\n'
+                         '  <source media="\\(prefers-color-scheme: dark\\) and \\(min-width: 768px\\)" '
+                         'srcset="{d}-dark-wide\\.svg">\n'
+                         '  <source media="\\(prefers-color-scheme: dark\\)" srcset="{d}-dark\\.svg">\n'
+                         '  <source media="\\(min-width: 768px\\)" srcset="{d}-light-wide\\.svg">\n'
+                         '  <img src="{d}-light\\.svg" alt="[^"]+">\n'
+                         '</picture></a><br>\n<sub>[^\n]+</sub>\n</p>\n').format(d=d)
+                self.assertRegex(text, block, "{}: {}".format(name, chart))
 
-    def test_every_readme_shows_the_charts_at_their_own_width(self):
-        """A smaller width would shrink the labels further on a phone; a larger one would blur nothing but waste room."""
-        for name in self.READMES:
-            widths = re.findall(r'<img src="docs/benchmarks/charts/[^"]+" width="(\d+)"', self.text(name))
-            self.assertEqual(len(widths), len(C.CHART_NAMES), name)
-            self.assertEqual(set(widths), {str(C.WIDTH)}, name)
-
-    def test_every_ratio_a_readme_quotes_is_on_the_page(self):
+    def test_every_ratio_or_speed_up_a_readme_quotes_is_on_the_page_or_drawn(self):
+        """A ratio (0.35×) is the page's; a speed-up (2.9×, 2.9배, 2.9 倍) is one the charts draw (the table view's
+        "At a glance"), so it was computed from the unrounded ratio."""
         with open(H.PAGE, encoding="utf-8") as fh:
             page = fh.read()
+        table = C.chart_files()[os.path.join(C.CHARTS, "README.md")]
         for name in self.READMES:
-            ratios = set(re.findall(r"\d+\.\d+×", self.text(name)))
-            self.assertTrue(ratios, name)
-            for r in sorted(ratios):
-                self.assertIn(r, page, "{} quotes {}, which the page does not have".format(name, r))
+            found = set(re.findall(r"(\d+\.\d+)\s?(?:×|배|倍)", self.text(name)))
+            self.assertTrue(found, name)
+            for n in sorted(found):
+                self.assertTrue(n + "×" in page or n + "× faster" in table or "CFE " + n + "×" in table,
+                                "{} quotes {}×, which neither the page nor the charts have".format(name, n))
 
     def test_every_run_a_readme_links_is_a_run_of_the_charts(self):
         table = C.chart_files()[os.path.join(C.CHARTS, "README.md")]
@@ -271,7 +318,7 @@ class CheckTests(unittest.TestCase):
                 self.assertEqual(os.listdir(d), [])
                 self.assertEqual(quiet(C.main, []), 0)
                 self.assertEqual(quiet(C.main, ["--check"]), 0)
-                self.assertEqual(len(os.listdir(d)), 2 * len(C.CHART_NAMES) + 1)
+                self.assertEqual(len(os.listdir(d)), 2 * len(C.WIDTHS) * len(C.CHART_NAMES) + 1)
 
 
 class LayoutTests(unittest.TestCase):
@@ -299,9 +346,21 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue(C.stacked([short, ("A very long runtime name with its version 8.0.34", short[1])]))
 
     def test_a_long_title_wraps(self):
-        svg = C.Svg("light", "A title far too long for one line of the chart, " * 2, "Subtitle", "Lower is better")
+        svg = C.Svg("light", C.WIDTH, "A title far too long for one line of the chart, " * 2, "Subtitle",
+                    "Lower is better")
         titles = [p for p in svg.parts if 'font-size="{}"'.format(C.SIZE["title"]) in p]
         self.assertGreater(len(titles), 1)
+
+    def test_the_speed_up_comes_from_the_unrounded_ratio(self):
+        self.assertEqual(C.speedup(0.3488132669485903), ("NOPE", "2.9×"))
+        self.assertEqual(C.speedup(0.21250294611377873), ("NOPE", "4.7×"))  # 1 / 0.21 would give 4.8×
+        self.assertEqual(C.speedup(0.2664195403332929), ("NOPE", "3.8×"))  # 1 / 0.27 would give 3.7×
+        self.assertEqual(C.speedup(1.9900694370163778), ("CFE", "2.0×"))
+        self.assertEqual(C.glance(0.3488), "2.9× faster than CFE (0.35× CFE's time)")
+        self.assertEqual(C.glance(1.99), "CFE 2.0× faster (NOPE: 1.99× CFE's time)")
+        self.assertEqual(C.glance(0.97), "As fast as CFE (0.97× CFE's time)")
+        with self.assertRaises(H.GateError):
+            C.speedup(0)
 
     def test_formats(self):
         self.assertEqual(C.fmt_ns(1739.2), "1,739 ns")

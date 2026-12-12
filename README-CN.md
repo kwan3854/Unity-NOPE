@@ -18,22 +18,23 @@ lambda 不捕获任何东西的管道不做任何分配。
 
 ## 为什么选择 NOPE
 
-<a id="设计理念"></a>在 CI 中与 CSharpFunctionalExtensions（CFE）3.7.0 对比测量。比值是 NOPE 的耗时除以 CFE 的耗时：小于 1 表示 NOPE 更快。
+<a id="设计理念"></a>在 CI 中与 CSharpFunctionalExtensions（CFE）3.7.0 对比测量；所有比值都经第二次运行复现。
 
-- **更快的管道。** 使用 `static` lambda 的购买管道，在 Unity 6 IL2CPP 播放器上耗时为 CFE 的 **0.35×**，在 Mono 上为 0.40×，在 .NET 8 上为 0.73×（见下图）。
-- **没有垃圾。** 使用 `static` lambda 时，NOPE 在测量的每个运行时上每次购买都分配 **0 B**；CFE 会对 struct 错误装箱，最多分配 445 B（[分配](#分配)）。
-- **基于 UniTask 的异步。** 在 Mono 播放器上，耗时为 `Task` 上 CFE 的 0.21× 和 0.27×。NOPE 的 `Awaitable` 后端更慢：每一步都立即完成时为 1.99×（[异步管道](#异步管道)）。
-- **默认设置下更小的 IL2CPP 播放器。** 在 Unity 的默认值 Minimal 剥离级别下，NOPE 增加 3.27 MB，CFE 增加 8.17 MB。在 High 下，CFE 少增加 133 KB（[代码体积](#代码体积)）。
-- **没有隐藏的东西。** 没有包依赖，没有全局设置，不会自行切换线程；丢弃 Result 时分析器会发出警告。
+- **更快的管道：** 速度最高是 CFE 的 2.9 倍（Unity 6 IL2CPP 播放器，见下图）。
+- **没有垃圾：** 使用 `static` lambda 时，在测量的每个运行时上每次购买分配 0 B（[分配](#分配)）。
+- **基于 UniTask 的异步：** 速度最高是 `Task` 上 CFE 的 4.7 倍；在 `Awaitable` 上 CFE 更快（[异步管道](#异步管道)）。
+- **默认设置下更小的 IL2CPP 播放器：** 在 Minimal 剥离级别下比 CFE 少增加 4.90 MB（[代码体积](#代码体积)）。
+- **没有隐藏的东西：** 没有依赖，没有全局设置，不切换线程（[功能概览](#功能概览)）。
 
-<a id="同步管道" href="docs/benchmarks/head-to-head.md">
-<picture>
+<p align="center">
+<a id="同步管道" href="docs/benchmarks/head-to-head.md"><picture>
+  <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/sync-time-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/sync-time-dark.svg">
-  <img src="docs/benchmarks/charts/sync-time-light.svg" width="480" alt="每次同步购买的耗时，越低越好。Unity 6 IL2CPP：NOPE 60.5 ns，CFE 173 ns（0.35×）。Unity 6 Mono：NOPE 104 ns，CFE 260 ns（0.40×）。.NET 8：NOPE 11.2 ns，CFE 15.3 ns（0.73×）。.NET 9：暂缓，两个进程结果不一致。">
-</picture>
-</a>
-
-<sub>Unity 6000.0.85f2 IL2CPP（AMD EPYC 9V45）和 Mono（AMD EPYC 7763）播放器，.NET 8.0.34（AMD EPYC 9V74）；Linux x64，GitHub 托管的运行器。运行 [48890424901](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901)、[48890429330](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330)、[48890433493](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493)、[48890437495](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495)、[48897165051](https://github.com/kwan3854/Unity-NOPE/actions/runs/48897165051)。[基准测试页面](docs/benchmarks/head-to-head.md) · [表格形式的数字](docs/benchmarks/charts/README.md)</sub>
+  <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/sync-time-light-wide.svg">
+  <img src="docs/benchmarks/charts/sync-time-light.svg" alt="每次同步购买的耗时，越低越好。Unity 6 IL2CPP：NOPE 60.5 ns，CFE 173 ns，速度是 CFE 的 2.9 倍。Unity 6 Mono：NOPE 104 ns，CFE 260 ns，速度是 CFE 的 2.5 倍。.NET 8：NOPE 11.2 ns，CFE 15.3 ns，速度是 CFE 的 1.4 倍。.NET 9：暂缓，两个进程结果不一致。">
+</picture></a><br>
+<sub>Unity 6000.0.85f2 IL2CPP（AMD EPYC 9V45）和 Mono（AMD EPYC 7763）播放器，.NET 8.0.34（AMD EPYC 9V74）；Linux x64，GitHub 托管的运行器。运行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48897165051">48897165051</a>。<a href="docs/benchmarks/head-to-head.md">基准测试页面</a> · <a href="docs/benchmarks/charts/README.md">表格形式的数字</a></sub>
+</p>
 
 图表的标签是英文的。同样的数字也可以在上面的说明和[表格](docs/benchmarks/charts/README.md)中看到。
 
@@ -91,40 +92,43 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 
 ### 分配
 
-<a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better">
-<picture>
+<p align="center">
+<a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better"><picture>
+  <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/allocations-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/allocations-dark.svg">
-  <img src="docs/benchmarks/charts/allocations-light.svg" width="480" alt="每次购买分配的字节数，static lambda，越低越好。enum 错误：NOPE 处处为 0 B；CFE 在两个 Unity 6 播放器上为 35 B，在 .NET 8 和 9 上为 0 B。没有 IEquatable 的 struct 错误：NOPE 处处为 0 B；CFE 在 IL2CPP 上为 376 B，在 Mono 上为 445 B，在 .NET 上为 102 B。">
-</picture>
-</a>
-
-<sub>Unity 6000.0.85f2 IL2CPP 和 Mono 播放器：关闭回收器时堆的增长量；.NET 8.0.34 和 9.0.23：运行时统计的字节数。运行 [48890424901](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901)、[48890429330](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330)、[48890437495](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495)。[基准测试页面](docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better)</sub>
+  <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/allocations-light-wide.svg">
+  <img src="docs/benchmarks/charts/allocations-light.svg" alt="每次购买分配的字节数，static lambda，越低越好。enum 错误：NOPE 处处为 0 B；CFE 在两个 Unity 6 播放器上为 35 B，在 .NET 8 和 9 上为 0 B。没有 IEquatable 的 struct 错误：NOPE 处处为 0 B；CFE 在 IL2CPP 上为 376 B，在 Mono 上为 445 B，在 .NET 上为 102 B。">
+</picture></a><br>
+<sub>Unity 6000.0.85f2 IL2CPP 和 Mono 播放器：关闭回收器时堆的增长量；.NET 8.0.34 和 9.0.23：运行时统计的字节数。运行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>。<a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better">基准测试页面</a></sub>
+</p>
 
 CFE 在每个成功的步骤中都会把错误与 `default(E)` 比较，这会对没有实现 `IEquatable<E>` 的 struct 装箱。捕获局部变量的 lambda 在两个库中都会分配闭包（在两个播放器上 NOPE 为 325 B，CFE 为 360 B）；NOPE 的[状态传递重载](Packages/Unity-NOPE/Documentation~/zh-CN/result.md#6-需要上下文的管道)在同步代码中消除了这个闭包。每个公开成员的分配量见[分配基线](docs/testing/allocation-baseline.md)。
 
 ### 异步管道
 
-<a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors">
-<picture>
+<p align="center">
+<a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors"><picture>
+  <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/async-mono-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/async-mono-dark.svg">
-  <img src="docs/benchmarks/charts/async-mono-light.svg" width="480" alt="Unity 6 Mono 播放器上的异步购买，static lambda，越低越好。每一步都立即完成：UniTask 上的 NOPE 370 ns，手写 UniTask 214 ns，Awaitable 上的 NOPE 3,461 ns，手写 Awaitable 1,581 ns，Task 上的 CFE 1,739 ns，手写 Task 703 ns。每一步都挂起：1,854、813、5,248、2,705、6,958、3,383 ns。">
-</picture>
-</a>
-
-<sub>Unity 6000.0.85f2 Mono 播放器，Linux x64，AMD EPYC 7763。运行 [48890429330](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330) 和 [48890433493](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493)。[基准测试页面](docs/benchmarks/head-to-head.md#async-the-task-types-floors)</sub>
+  <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/async-mono-light-wide.svg">
+  <img src="docs/benchmarks/charts/async-mono-light.svg" alt="Unity 6 Mono 播放器上的异步购买，static lambda，越低越好。每一步都立即完成：UniTask 上的 NOPE 370 ns，手写 UniTask 214 ns，Awaitable 上的 NOPE 3,461 ns，手写 Awaitable 1,581 ns，Task 上的 CFE 1,739 ns，手写 Task 703 ns。每一步都挂起：1,854、813、5,248、2,705、6,958、3,383 ns。">
+</picture></a><br>
+<sub>Unity 6000.0.85f2 Mono 播放器，Linux x64，AMD EPYC 7763。运行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a> 和 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>。<a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors">基准测试页面</a></sub>
+</p>
 
 每个库都运行在它所基于的任务类型上，旁边是同一类型的手写 `async` 方法，即该类型的下限。NOPE 领先的很大一部分来自 UniTask 更低的下限。在 `Awaitable` 上，每一步都立即完成时 NOPE 比 `Task` 上的 CFE 慢：在速度重要的地方请使用 UniTask 后端。
 
 ### 代码体积
 
-<a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">
-<picture>
+<p align="center">
+<a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player"><picture>
+  <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/code-size-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/code-size-dark.svg">
-  <img src="docs/benchmarks/charts/code-size-light.svg" width="480" alt="每个库给 IL2CPP 播放器增加的体积，越低越好。Minimal 剥离：NOPE 3.27 MB，CFE 8.17 MB。High 剥离：NOPE 542 KB，CFE 409 KB。">
-</picture>
-</a>
-
-<sub>Unity 6000.0.85f2，IL2CPP，Release，Faster runtime，Linux x64（ELF64）；与不含该库的同一播放器相比的节字节数。运行 [48890424901](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901) 和 [48895969474](https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474)。[基准测试页面](docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player)</sub>
+  <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/code-size-light-wide.svg">
+  <img src="docs/benchmarks/charts/code-size-light.svg" alt="每个库给 IL2CPP 播放器增加的体积，越低越好。Minimal 剥离：NOPE 3.27 MB，CFE 8.17 MB。High 剥离：NOPE 542 KB，CFE 409 KB。">
+</picture></a><br>
+<sub>Unity 6000.0.85f2，IL2CPP，Release，Faster runtime，Linux x64（ELF64）；与不含该库的同一播放器相比的节字节数（NOPE 使用 UniTask 后端）；1 MB = 1,000,000 字节。运行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a> 和 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474">48895969474</a>。<a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">基准测试页面</a></sub>
+</p>
 
 在 IL2CPP 的 Unity 默认值 Minimal 下 NOPE 更小，在 High 下更大。<a id="性能注意事项"></a>设置比库的选择更重要：关于 IL2CPP 代码生成、`IEquatable<T>` 和 `Awaitable` 的[性能注意事项](Packages/Unity-NOPE/Documentation~/zh-CN/performance.md#性能注意事项)。
 
@@ -155,7 +159,7 @@ CFE 在每个成功的步骤中都会把错误与 `default(E)` 比较，这会�
 |---|---|
 | [你需要的不只是结果和可选值](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你需要的不只是结果和可选值) | CFE 的 API 更广：NOPE 有它 62 个方法系列中的 38 个，没有 `Entity` 和 `ValueObject` 基类、JSON 转换器以及其他结果类型。 |
 | [你的异步代码基于 `Task` 或 `ValueTask`](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你的异步代码基于-task-或-valuetask) | NOPE 需要 UniTask 或 `Awaitable`。在 CoreCLR 上每一步都立即完成时，原始数字中 `Task` 上的 CFE 领先，页面也没有发布比值。 |
-| [你使用 `Awaitable`](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你使用-awaitable) | 每一步都立即完成时，NOPE 的 `Awaitable` 后端耗时为 `Task` 上 CFE 的 1.99×（Unity 6 Mono 播放器）。 |
+| [你使用 `Awaitable`](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你使用-awaitable) | 每一步都立即完成时，`Task` 上 CFE 的速度是 NOPE 的 `Awaitable` 后端的 2.0 倍（Unity 6 Mono 播放器）。 |
 | [你依赖于回到主线程](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你依赖于回到主线程) | CFE 可以在主线程上恢复（`DefaultConfigureAwait`）；NOPE 不会切换线程，所以需要你自己切回去。 |
 | [你的 lambda 会捕获变量](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你的-lambda-会捕获变量) | 两个库分配相同的闭包，NOPE 的领先缩小：在 Mono 播放器上为 0.83×，在若干 CoreCLR 行中没有超出波动范围的差异。 |
 | [你用 *High* 剥离](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你用-high-剥离) | CFE 给 IL2CPP 播放器增加 409,496 B，NOPE 增加 542,088 B。 |

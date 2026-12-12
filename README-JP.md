@@ -18,22 +18,23 @@
 
 ## なぜ NOPE か
 
-<a id="背景と特徴"></a>CI で CSharpFunctionalExtensions（CFE）3.7.0 と比べて測定しました。比率は NOPE の時間を CFE の時間で割った値で、1 より小さければ NOPE のほうが速いことを示します。
+<a id="背景と特徴"></a>CI で CSharpFunctionalExtensions（CFE）3.7.0 と比べて測定しました。比率はすべて 2 回目の実行で再現されたものです。
 
-- **速いパイプライン。** `static` ラムダで書いた購入パイプラインは、Unity 6 IL2CPP プレイヤーで CFE の時間の **0.35×**、Mono で 0.40×、.NET 8 で 0.73× です（下のチャート）。
-- **ガベージなし。** `static` ラムダなら、測定したすべてのランタイムで NOPE は購入 1 回あたり **0 B** を割り当てます。CFE は struct のエラーをボックス化するため、最大 445 B を割り当てます（[割り当て](#割り当て)）。
-- **UniTask 上の非同期。** Mono プレイヤーで `Task` 上の CFE の時間の 0.21× と 0.27×。NOPE の `Awaitable` バックエンドは遅く、すべてのステップが即座に完了するときは 1.99× です（[非同期パイプライン](#非同期パイプライン)）。
-- **デフォルト設定で小さい IL2CPP プレイヤー。** Unity のデフォルトである Minimal ストリッピングでは、NOPE が加えるのは 3.27 MB、CFE は 8.17 MB です。High では CFE のほうが 133 KB 少なくなります（[コードサイズ](#コードサイズ)）。
-- **隠れたものがない。** パッケージ依存も、グローバル設定も、独自のスレッド切り替えもなく、Result を捨てるとアナライザーが警告します。
+- **速いパイプライン:** CFE より最大 2.9 倍速い（Unity 6 IL2CPP プレイヤー、下のチャート）。
+- **ガベージなし:** `static` ラムダなら、測定したすべてのランタイムで購入 1 回あたり 0 B（[割り当て](#割り当て)）。
+- **UniTask 上の非同期:** `Task` 上の CFE より最大 4.7 倍速く、`Awaitable` では CFE のほうが速い（[非同期パイプライン](#非同期パイプライン)）。
+- **デフォルト設定で小さい IL2CPP プレイヤー:** Minimal ストリッピングで CFE より 4.90 MB 小さい（[コードサイズ](#コードサイズ)）。
+- **隠れたものがない:** 依存パッケージも、グローバル設定も、スレッドの切り替えもない（[機能概要](#機能概要)）。
 
-<a id="同期パイプライン" href="docs/benchmarks/head-to-head.md">
-<picture>
+<p align="center">
+<a id="同期パイプライン" href="docs/benchmarks/head-to-head.md"><picture>
+  <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/sync-time-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/sync-time-dark.svg">
-  <img src="docs/benchmarks/charts/sync-time-light.svg" width="480" alt="同期購入 1 回あたりの時間、低いほど良い。Unity 6 IL2CPP: NOPE 60.5 ns、CFE 173 ns（0.35×）。Unity 6 Mono: NOPE 104 ns、CFE 260 ns（0.40×）。.NET 8: NOPE 11.2 ns、CFE 15.3 ns（0.73×）。.NET 9: 保留、2 つのプロセスが一致しない。">
-</picture>
-</a>
-
-<sub>Unity 6000.0.85f2 IL2CPP（AMD EPYC 9V45）と Mono（AMD EPYC 7763）のプレイヤー、.NET 8.0.34（AMD EPYC 9V74）、Linux x64、GitHub ホストランナー。実行 [48890424901](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901)、[48890429330](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330)、[48890433493](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493)、[48890437495](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495)、[48897165051](https://github.com/kwan3854/Unity-NOPE/actions/runs/48897165051)。[ベンチマークページ](docs/benchmarks/head-to-head.md) · [表で見る数値](docs/benchmarks/charts/README.md)</sub>
+  <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/sync-time-light-wide.svg">
+  <img src="docs/benchmarks/charts/sync-time-light.svg" alt="同期購入 1 回あたりの時間、低いほど良い。Unity 6 IL2CPP: NOPE 60.5 ns、CFE 173 ns、CFE より 2.9 倍速い。Unity 6 Mono: NOPE 104 ns、CFE 260 ns、CFE より 2.5 倍速い。.NET 8: NOPE 11.2 ns、CFE 15.3 ns、CFE より 1.4 倍速い。.NET 9: 保留、2 つのプロセスが一致しない。">
+</picture></a><br>
+<sub>Unity 6000.0.85f2 IL2CPP（AMD EPYC 9V45）と Mono（AMD EPYC 7763）のプレイヤー、.NET 8.0.34（AMD EPYC 9V74）、Linux x64、GitHub ホストランナー。実行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48897165051">48897165051</a>。<a href="docs/benchmarks/head-to-head.md">ベンチマークページ</a> · <a href="docs/benchmarks/charts/README.md">表で見る数値</a></sub>
+</p>
 
 チャートのラベルは英語です。同じ数値を上の説明と[表](docs/benchmarks/charts/README.md)でも確認できます。
 
@@ -91,40 +92,43 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 
 ### 割り当て
 
-<a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better">
-<picture>
+<p align="center">
+<a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better"><picture>
+  <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/allocations-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/allocations-dark.svg">
-  <img src="docs/benchmarks/charts/allocations-light.svg" width="480" alt="購入 1 回あたりの割り当てバイト、static ラムダ、低いほど良い。enum のエラー: NOPE はすべてで 0 B、CFE は 2 つの Unity 6 プレイヤーで 35 B、.NET 8 と 9 で 0 B。IEquatable のない struct のエラー: NOPE はすべてで 0 B、CFE は IL2CPP 376 B、Mono 445 B、.NET 102 B。">
-</picture>
-</a>
-
-<sub>Unity 6000.0.85f2 IL2CPP と Mono のプレイヤー: コレクターを止めた状態でのヒープの増加量。.NET 8.0.34 と 9.0.23: ランタイムが数えたバイト。実行 [48890424901](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901)、[48890429330](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330)、[48890437495](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495)。[ベンチマークページ](docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better)</sub>
+  <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/allocations-light-wide.svg">
+  <img src="docs/benchmarks/charts/allocations-light.svg" alt="購入 1 回あたりの割り当てバイト、static ラムダ、低いほど良い。enum のエラー: NOPE はすべてで 0 B、CFE は 2 つの Unity 6 プレイヤーで 35 B、.NET 8 と 9 で 0 B。IEquatable のない struct のエラー: NOPE はすべてで 0 B、CFE は IL2CPP 376 B、Mono 445 B、.NET 102 B。">
+</picture></a><br>
+<sub>Unity 6000.0.85f2 IL2CPP と Mono のプレイヤー: コレクターを止めた状態でのヒープの増加量。.NET 8.0.34 と 9.0.23: ランタイムが数えたバイト。実行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>。<a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better">ベンチマークページ</a></sub>
+</p>
 
 CFE は成功したステップごとにエラーを `default(E)` と比較し、そのとき `IEquatable<E>` を実装していない struct をボックス化します。ローカル変数をキャプチャするラムダは、どちらのライブラリでもクロージャを割り当てます（2 つのプレイヤーで NOPE 325 B、CFE 360 B）。NOPE の[状態渡しのオーバーロード](Packages/Unity-NOPE/Documentation~/ja/result.md#6-コンテキストが必要なパイプライン)は、同期コードでこのクロージャをなくします。すべての公開メンバーの割り当て量は[割り当てベースライン](docs/testing/allocation-baseline.md)にあります。
 
 ### 非同期パイプライン
 
-<a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors">
-<picture>
+<p align="center">
+<a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors"><picture>
+  <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/async-mono-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/async-mono-dark.svg">
-  <img src="docs/benchmarks/charts/async-mono-light.svg" width="480" alt="Unity 6 Mono プレイヤーでの非同期購入、static ラムダ、低いほど良い。すべてのステップが即座に完了: UniTask 上の NOPE 370 ns、手書きの UniTask 214 ns、Awaitable 上の NOPE 3,461 ns、手書きの Awaitable 1,581 ns、Task 上の CFE 1,739 ns、手書きの Task 703 ns。すべてのステップが中断: 1,854、813、5,248、2,705、6,958、3,383 ns。">
-</picture>
-</a>
-
-<sub>Unity 6000.0.85f2 Mono プレイヤー、Linux x64、AMD EPYC 7763。実行 [48890429330](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330) と [48890433493](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493)。[ベンチマークページ](docs/benchmarks/head-to-head.md#async-the-task-types-floors)</sub>
+  <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/async-mono-light-wide.svg">
+  <img src="docs/benchmarks/charts/async-mono-light.svg" alt="Unity 6 Mono プレイヤーでの非同期購入、static ラムダ、低いほど良い。すべてのステップが即座に完了: UniTask 上の NOPE 370 ns、手書きの UniTask 214 ns、Awaitable 上の NOPE 3,461 ns、手書きの Awaitable 1,581 ns、Task 上の CFE 1,739 ns、手書きの Task 703 ns。すべてのステップが中断: 1,854、813、5,248、2,705、6,958、3,383 ns。">
+</picture></a><br>
+<sub>Unity 6000.0.85f2 Mono プレイヤー、Linux x64、AMD EPYC 7763。実行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a> と <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>。<a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors">ベンチマークページ</a></sub>
+</p>
 
 各ライブラリは、それぞれが前提とするタスク型の上で、同じ型の手書きの `async` メソッド（その型の下限）と並べて実行しています。NOPE の差の多くは UniTask の低い下限によるものです。`Awaitable` 上の NOPE は、すべてのステップが即座に完了するとき `Task` 上の CFE より遅くなります。速度が重要な場所では UniTask バックエンドを使ってください。
 
 ### コードサイズ
 
-<a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">
-<picture>
+<p align="center">
+<a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player"><picture>
+  <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/code-size-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/code-size-dark.svg">
-  <img src="docs/benchmarks/charts/code-size-light.svg" width="480" alt="各ライブラリが IL2CPP プレイヤーに加えるサイズ、低いほど良い。Minimal ストリッピング: NOPE 3.27 MB、CFE 8.17 MB。High ストリッピング: NOPE 542 KB、CFE 409 KB。">
-</picture>
-</a>
-
-<sub>Unity 6000.0.85f2、IL2CPP、Release、Faster runtime、Linux x64（ELF64）。ライブラリのない同じプレイヤーと比べたセクションのバイト数。実行 [48890424901](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901) と [48895969474](https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474)。[ベンチマークページ](docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player)</sub>
+  <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/code-size-light-wide.svg">
+  <img src="docs/benchmarks/charts/code-size-light.svg" alt="各ライブラリが IL2CPP プレイヤーに加えるサイズ、低いほど良い。Minimal ストリッピング: NOPE 3.27 MB、CFE 8.17 MB。High ストリッピング: NOPE 542 KB、CFE 409 KB。">
+</picture></a><br>
+<sub>Unity 6000.0.85f2、IL2CPP、Release、Faster runtime、Linux x64（ELF64）。ライブラリのない同じプレイヤーと比べたセクションのバイト数（NOPE は UniTask バックエンド）。1 MB = 1,000,000 バイト。実行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a> と <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474">48895969474</a>。<a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">ベンチマークページ</a></sub>
+</p>
 
 NOPE は、IL2CPP での Unity のデフォルトである Minimal では小さく、High では大きくなります。<a id="パフォーマンスに関する注意"></a>ライブラリよりも設定のほうが効きます: IL2CPP のコード生成、`IEquatable<T>`、`Awaitable` についての[パフォーマンスに関する注意](Packages/Unity-NOPE/Documentation~/ja/performance.md#パフォーマンスに関する注意)。
 
@@ -155,7 +159,7 @@ NOPE は、IL2CPP での Unity のデフォルトである Minimal では小さ�
 |---|---|
 | [結果とオプショナル値以上のものが必要なとき](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#結果とオプショナル値以上のものが必要なとき) | CFE の API のほうが広範です。NOPE は CFE の 62 のメソッドファミリーのうち 38 を持ち、`Entity` と `ValueObject` の基底クラス、JSON コンバーター、ほかの結果型は持ちません。 |
 | [非同期コードが`Task`や`ValueTask`の上にあるとき](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#非同期コードがtaskやvaluetaskの上にあるとき) | NOPE には UniTask か `Awaitable` が必要です。CoreCLR ですべてのステップが即座に完了するとき、生の数値では `Task` 上の CFE が上回り、ページは比率を公開していません。 |
-| [`Awaitable`を使うとき](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#awaitableを使うとき) | すべてのステップが即座に完了するとき、NOPE の `Awaitable` バックエンドは `Task` 上の CFE の時間の 1.99× かかります（Unity 6 Mono プレイヤー）。 |
+| [`Awaitable`を使うとき](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#awaitableを使うとき) | すべてのステップが即座に完了するとき、`Task` 上の CFE は NOPE の `Awaitable` バックエンドより 2.0 倍速い（Unity 6 Mono プレイヤー）。 |
 | [メインスレッドに戻る動作に頼っているとき](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#メインスレッドに戻る動作に頼っているとき) | CFE はメインスレッドで再開できます（`DefaultConfigureAwait`）。NOPE はスレッドを切り替えないため、自分で戻ります。 |
 | [ラムダがキャプチャするとき](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#ラムダがキャプチャするとき) | 両ライブラリが同じクロージャを割り当て、NOPE の差は縮まります: Mono プレイヤーで 0.83×、いくつかの CoreCLR の行ではばらつきを超える差がありません。 |
 | [*High*でストリッピングするとき](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#highでストリッピングするとき) | IL2CPP プレイヤーに CFE は 409,496 B、NOPE は 542,088 B を加えます。 |

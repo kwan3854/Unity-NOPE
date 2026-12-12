@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="480" height="659" viewBox="0 0 480 659" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="576" viewBox="0 0 480 576" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
 <title id="t">Time per synchronous purchase</title>
-<desc id="d">Unity 6000.0.85f2 IL2CPP player: NOPE 60.5 ns, CFE 173 ns, ratio 0.35×; Unity 6000.0.85f2 Mono player: NOPE 104 ns, CFE 260 ns, ratio 0.40×; CoreCLR, .NET 8.0.34: NOPE 11.2 ns, CFE 15.3 ns, ratio 0.73×; CoreCLR, .NET 9.0.23: withheld, the two processes disagree</desc>
+<desc id="d">Unity 6000.0.85f2 IL2CPP player: NOPE 60.5 ns, CFE 173 ns: 2.9× faster than CFE (0.35× CFE&#x27;s time); Unity 6000.0.85f2 Mono player: NOPE 104 ns, CFE 260 ns: 2.5× faster than CFE (0.40× CFE&#x27;s time); CoreCLR, .NET 8.0.34: NOPE 11.2 ns, CFE 15.3 ns: 1.4× faster than CFE (0.73× CFE&#x27;s time); CoreCLR, .NET 9.0.23: withheld, the two processes disagree</desc>
 <text x="16.0" y="36.0" font-size="20" font-weight="600" fill="#1f2328">Time per synchronous purchase</text>
 <text x="16.0" y="60.5" font-size="14.5" fill="#59636e">Enum error, mixed outcomes, static lambdas</text>
 <text x="16.0" y="79.0" font-size="14.5" fill="#59636e">Lower is better · each runtime on its own scale</text>
 <text x="16.0" y="106.5" font-size="17.5" font-weight="600" fill="#1f2328">Unity 6 IL2CPP</text>
-<text x="16.0" y="128.0" font-size="17.5" font-weight="600" fill="#1f2328">NOPE takes 0.35× CFE&#x27;s time</text>
+<text x="16.0" y="128.0"><tspan font-size="17.5" font-weight="600" fill="#1f2328">2.9× faster than CFE </tspan><tspan font-size="14" fill="#59636e">(0.35× CFE&#x27;s time)</tspan></text>
 <text x="16.0" y="146.0" font-size="14" fill="#59636e">6000.0.85f2 · Linux x64 · AMD EPYC 9V45</text>
 <text x="70.0" y="168.0" font-size="17" text-anchor="end" fill="#59636e">NOPE</text>
 <path d="M78.0,154.0h104.9a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-104.9z" fill="#6f42c1"><title>NOPE: 60.5 ns</title></path>
@@ -15,7 +15,7 @@
 <text x="396.2" y="188.0" font-size="17" fill="#1f2328">173 ns</text>
 <line x1="78.0" y1="151.0" x2="78.0" y2="193.0" stroke="#d1d9e0" stroke-width="1"/>
 <text x="16.0" y="221.5" font-size="17.5" font-weight="600" fill="#1f2328">Unity 6 Mono</text>
-<text x="16.0" y="243.0" font-size="17.5" font-weight="600" fill="#1f2328">NOPE takes 0.40× CFE&#x27;s time</text>
+<text x="16.0" y="243.0"><tspan font-size="17.5" font-weight="600" fill="#1f2328">2.5× faster than CFE </tspan><tspan font-size="14" fill="#59636e">(0.40× CFE&#x27;s time)</tspan></text>
 <text x="16.0" y="261.0" font-size="14" fill="#59636e">6000.0.85f2 · Linux x64 · AMD EPYC 7763</text>
 <text x="70.0" y="283.0" font-size="17" text-anchor="end" fill="#59636e">NOPE</text>
 <path d="M78.0,269.0h120.4a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-120.4z" fill="#6f42c1"><title>NOPE: 104 ns</title></path>
@@ -25,7 +25,7 @@
 <text x="396.2" y="303.0" font-size="17" fill="#1f2328">260 ns</text>
 <line x1="78.0" y1="266.0" x2="78.0" y2="308.0" stroke="#d1d9e0" stroke-width="1"/>
 <text x="16.0" y="336.5" font-size="17.5" font-weight="600" fill="#1f2328">.NET 8</text>
-<text x="16.0" y="358.0" font-size="17.5" font-weight="600" fill="#1f2328">NOPE takes 0.73× CFE&#x27;s time</text>
+<text x="16.0" y="358.0"><tspan font-size="17.5" font-weight="600" fill="#1f2328">1.4× faster than CFE </tspan><tspan font-size="14" fill="#59636e">(0.73× CFE&#x27;s time)</tspan></text>
 <text x="16.0" y="376.0" font-size="14" fill="#59636e">CoreCLR 8.0.34 · isolated processes · AMD EPYC 9V74</text>
 <text x="70.0" y="398.0" font-size="17" text-anchor="end" fill="#59636e">NOPE</text>
 <path d="M78.0,384.0h225.2a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-225.2z" fill="#6f42c1"><title>NOPE: 11.2 ns</title></path>
@@ -35,14 +35,9 @@
 <text x="396.2" y="418.0" font-size="17" fill="#1f2328">15.3 ns</text>
 <line x1="78.0" y1="381.0" x2="78.0" y2="423.0" stroke="#d1d9e0" stroke-width="1"/>
 <text x="16.0" y="451.5" font-size="17.5" font-weight="600" fill="#1f2328">.NET 9</text>
-<text x="16.0" y="473.0" font-size="17.5" font-weight="600" fill="#59636e">withheld</text>
+<text x="16.0" y="473.0"><tspan font-size="17.5" font-weight="600" fill="#59636e">withheld</tspan></text>
 <text x="16.0" y="491.0" font-size="14" fill="#59636e">CoreCLR 9.0.23 · isolated processes · Intel Xeon 6975P-C</text>
 <text x="16.0" y="516.0" font-size="17" fill="#59636e">No ratio on the page: the two processes disagree.</text>
 <line x1="16.0" y1="538.0" x2="464.0" y2="538.0" stroke="#d1d9e0" stroke-width="1"/>
-<text x="16.0" y="560.5" font-size="12.5" fill="#59636e">Linux x64, GitHub-hosted runners. Each runtime has its own</text>
-<text x="16.0" y="577.0" font-size="12.5" fill="#59636e">scale: they ran on different CPUs and are not compared. A</text>
-<text x="16.0" y="593.5" font-size="12.5" fill="#59636e">ratio is shown only when a second CI run reproduced it. Runs</text>
-<text x="16.0" y="610.0" font-size="12.5" fill="#59636e">of 2026-12-11: Unity 6 IL2CPP 48890424901, Unity 6 Mono</text>
-<text x="16.0" y="626.5" font-size="12.5" fill="#59636e">48890429330, .NET 8 48890437495, .NET 9 48890424901.</text>
-<text x="16.0" y="643.0" font-size="12.5" fill="#59636e">Source: docs/benchmarks/head-to-head.md</text>
+<text x="16.0" y="560.5" font-size="12.5" fill="#59636e">Source: docs/benchmarks/head-to-head.md · 2026-12-11</text>
 </svg>

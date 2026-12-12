@@ -18,22 +18,23 @@
 
 ## 왜 NOPE인가
 
-<a id="개발-동기-및-특징"></a>CI에서 CSharpFunctionalExtensions(CFE) 3.7.0과 비교해 측정했습니다. 비율은 NOPE의 시간을 CFE의 시간으로 나눈 값으로, 1보다 작으면 NOPE가 빠릅니다.
+<a id="개발-동기-및-특징"></a>CI에서 CSharpFunctionalExtensions(CFE) 3.7.0과 비교해 측정했고, 모든 비율은 두 번째 실행에서 재현된 값입니다.
 
-- **더 빠른 파이프라인.** `static` 람다로 작성한 구매 파이프라인은 Unity 6 IL2CPP 플레이어에서 CFE 시간의 **0.35×**, Mono에서 0.40×, .NET 8에서 0.73×가 걸립니다(아래 차트).
-- **가비지 없음.** `static` 람다로는 측정한 모든 런타임에서 NOPE가 구매 한 건당 **0 B**를 할당합니다. CFE는 struct 오류를 박싱하므로 최대 445 B를 할당합니다([할당](#할당)).
-- **UniTask 위의 비동기.** Mono 플레이어에서 `Task` 위의 CFE 시간의 0.21×와 0.27×. NOPE의 `Awaitable` 백엔드는 더 느립니다: 모든 단계가 즉시 완료되면 1.99×입니다([비동기 파이프라인](#비동기-파이프라인)).
-- **기본 설정에서 더 작은 IL2CPP 플레이어.** Unity의 기본값인 Minimal 스트리핑에서 NOPE는 3.27 MB, CFE는 8.17 MB를 더합니다. High에서는 CFE가 133 KB 적게 더합니다([코드 크기](#코드-크기)).
-- **숨은 것이 없습니다.** 패키지 의존성도, 전역 설정도, 자체 스레드 전환도 없고, Result를 버리면 분석기가 경고합니다.
+- **더 빠른 파이프라인:** CFE보다 최대 2.9배 빠릅니다(Unity 6 IL2CPP 플레이어, 아래 차트).
+- **가비지 없음:** `static` 람다로는 측정한 모든 런타임에서 구매 한 건당 0 B입니다([할당](#할당)).
+- **UniTask 위의 비동기:** `Task` 위의 CFE보다 최대 4.7배 빠르고, `Awaitable`에서는 CFE가 더 빠릅니다([비동기 파이프라인](#비동기-파이프라인)).
+- **기본 설정에서 더 작은 IL2CPP 플레이어:** Minimal 스트리핑에서 CFE보다 4.90 MB 적게 더합니다([코드 크기](#코드-크기)).
+- **숨은 것이 없음:** 의존성도, 전역 설정도, 스레드 전환도 없습니다([기능 개요](#기능-개요)).
 
-<a id="동기-파이프라인" href="docs/benchmarks/head-to-head.md">
-<picture>
+<p align="center">
+<a id="동기-파이프라인" href="docs/benchmarks/head-to-head.md"><picture>
+  <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/sync-time-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/sync-time-dark.svg">
-  <img src="docs/benchmarks/charts/sync-time-light.svg" width="480" alt="동기 구매 한 건당 시간, 낮을수록 좋음. Unity 6 IL2CPP: NOPE 60.5 ns, CFE 173 ns (0.35×). Unity 6 Mono: NOPE 104 ns, CFE 260 ns (0.40×). .NET 8: NOPE 11.2 ns, CFE 15.3 ns (0.73×). .NET 9: 보류, 두 프로세스가 일치하지 않음.">
-</picture>
-</a>
-
-<sub>Unity 6000.0.85f2 IL2CPP(AMD EPYC 9V45)와 Mono(AMD EPYC 7763) 플레이어, .NET 8.0.34(AMD EPYC 9V74); Linux x64, GitHub 호스팅 러너. 실행 [48890424901](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901), [48890429330](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330), [48890433493](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493), [48890437495](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495), [48897165051](https://github.com/kwan3854/Unity-NOPE/actions/runs/48897165051). [벤치마크 페이지](docs/benchmarks/head-to-head.md) · [표로 보는 숫자](docs/benchmarks/charts/README.md)</sub>
+  <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/sync-time-light-wide.svg">
+  <img src="docs/benchmarks/charts/sync-time-light.svg" alt="동기 구매 한 건당 시간, 낮을수록 좋음. Unity 6 IL2CPP: NOPE 60.5 ns, CFE 173 ns, CFE보다 2.9배 빠름. Unity 6 Mono: NOPE 104 ns, CFE 260 ns, CFE보다 2.5배 빠름. .NET 8: NOPE 11.2 ns, CFE 15.3 ns, CFE보다 1.4배 빠름. .NET 9: 보류, 두 프로세스가 일치하지 않음.">
+</picture></a><br>
+<sub>Unity 6000.0.85f2 IL2CPP(AMD EPYC 9V45)와 Mono(AMD EPYC 7763) 플레이어, .NET 8.0.34(AMD EPYC 9V74); Linux x64, GitHub 호스팅 러너. 실행 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48897165051">48897165051</a>. <a href="docs/benchmarks/head-to-head.md">벤치마크 페이지</a> · <a href="docs/benchmarks/charts/README.md">표로 보는 숫자</a></sub>
+</p>
 
 차트의 라벨은 영어입니다. 같은 숫자를 위 설명과 [표](docs/benchmarks/charts/README.md)에서 볼 수 있습니다.
 
@@ -91,40 +92,43 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 
 ### 할당
 
-<a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better">
-<picture>
+<p align="center">
+<a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better"><picture>
+  <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/allocations-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/allocations-dark.svg">
-  <img src="docs/benchmarks/charts/allocations-light.svg" width="480" alt="구매 한 건당 할당 바이트, static 람다, 낮을수록 좋음. enum 오류: NOPE는 모든 곳에서 0 B; CFE는 두 Unity 6 플레이어에서 35 B, .NET 8과 9에서 0 B. IEquatable 없는 struct 오류: NOPE는 모든 곳에서 0 B; CFE는 IL2CPP 376 B, Mono 445 B, .NET 102 B.">
-</picture>
-</a>
-
-<sub>Unity 6000.0.85f2 IL2CPP와 Mono 플레이어: 컬렉터를 끈 상태의 힙 증가량. .NET 8.0.34와 9.0.23: 런타임이 센 바이트. 실행 [48890424901](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901), [48890429330](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330), [48890437495](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495). [벤치마크 페이지](docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better)</sub>
+  <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/allocations-light-wide.svg">
+  <img src="docs/benchmarks/charts/allocations-light.svg" alt="구매 한 건당 할당 바이트, static 람다, 낮을수록 좋음. enum 오류: NOPE는 모든 곳에서 0 B; CFE는 두 Unity 6 플레이어에서 35 B, .NET 8과 9에서 0 B. IEquatable 없는 struct 오류: NOPE는 모든 곳에서 0 B; CFE는 IL2CPP 376 B, Mono 445 B, .NET 102 B.">
+</picture></a><br>
+<sub>Unity 6000.0.85f2 IL2CPP와 Mono 플레이어: 컬렉터를 끈 상태의 힙 증가량. .NET 8.0.34와 9.0.23: 런타임이 센 바이트. 실행 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>. <a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better">벤치마크 페이지</a></sub>
+</p>
 
 CFE는 성공한 단계마다 오류를 `default(E)`와 비교하며, 이때 `IEquatable<E>`를 구현하지 않은 struct를 박싱합니다. 지역 변수를 캡처하는 람다는 두 라이브러리 모두에서 클로저를 할당합니다(두 플레이어에서 NOPE 325 B, CFE 360 B). NOPE의 [상태 전달 오버로드](Packages/Unity-NOPE/Documentation~/ko/result.md#6-컨텍스트가-필요한-파이프라인)는 동기 코드에서 이 클로저를 없앱니다. 모든 공개 멤버의 할당량은 [할당 기준표](docs/testing/allocation-baseline.md)에 있습니다.
 
 ### 비동기 파이프라인
 
-<a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors">
-<picture>
+<p align="center">
+<a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors"><picture>
+  <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/async-mono-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/async-mono-dark.svg">
-  <img src="docs/benchmarks/charts/async-mono-light.svg" width="480" alt="Unity 6 Mono 플레이어의 비동기 구매, static 람다, 낮을수록 좋음. 모든 단계가 즉시 완료: UniTask 위의 NOPE 370 ns, 손으로 작성한 UniTask 214 ns, Awaitable 위의 NOPE 3,461 ns, 손으로 작성한 Awaitable 1,581 ns, Task 위의 CFE 1,739 ns, 손으로 작성한 Task 703 ns. 모든 단계가 일시 중단: 1,854, 813, 5,248, 2,705, 6,958, 3,383 ns.">
-</picture>
-</a>
-
-<sub>Unity 6000.0.85f2 Mono 플레이어, Linux x64, AMD EPYC 7763. 실행 [48890429330](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330)과 [48890433493](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493). [벤치마크 페이지](docs/benchmarks/head-to-head.md#async-the-task-types-floors)</sub>
+  <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/async-mono-light-wide.svg">
+  <img src="docs/benchmarks/charts/async-mono-light.svg" alt="Unity 6 Mono 플레이어의 비동기 구매, static 람다, 낮을수록 좋음. 모든 단계가 즉시 완료: UniTask 위의 NOPE 370 ns, 손으로 작성한 UniTask 214 ns, Awaitable 위의 NOPE 3,461 ns, 손으로 작성한 Awaitable 1,581 ns, Task 위의 CFE 1,739 ns, 손으로 작성한 Task 703 ns. 모든 단계가 일시 중단: 1,854, 813, 5,248, 2,705, 6,958, 3,383 ns.">
+</picture></a><br>
+<sub>Unity 6000.0.85f2 Mono 플레이어, Linux x64, AMD EPYC 7763. 실행 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>과 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>. <a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors">벤치마크 페이지</a></sub>
+</p>
 
 각 라이브러리는 자신이 기반으로 하는 태스크 타입 위에서, 같은 타입으로 손으로 작성한 `async` 메서드(그 타입의 바닥값) 옆에서 실행됩니다. NOPE가 앞서는 부분의 상당수는 UniTask의 더 낮은 바닥값입니다. `Awaitable` 위의 NOPE는 모든 단계가 즉시 완료될 때 `Task` 위의 CFE보다 느립니다. 속도가 중요한 곳에서는 UniTask 백엔드를 쓰세요.
 
 ### 코드 크기
 
-<a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">
-<picture>
+<p align="center">
+<a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player"><picture>
+  <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/code-size-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/code-size-dark.svg">
-  <img src="docs/benchmarks/charts/code-size-light.svg" width="480" alt="각 라이브러리가 IL2CPP 플레이어에 더하는 크기, 낮을수록 좋음. Minimal 스트리핑: NOPE 3.27 MB, CFE 8.17 MB. High 스트리핑: NOPE 542 KB, CFE 409 KB.">
-</picture>
-</a>
-
-<sub>Unity 6000.0.85f2, IL2CPP, Release, Faster runtime, Linux x64(ELF64). 라이브러리가 없는 같은 플레이어와 비교한 섹션 바이트. 실행 [48890424901](https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901)과 [48895969474](https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474). [벤치마크 페이지](docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player)</sub>
+  <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/code-size-light-wide.svg">
+  <img src="docs/benchmarks/charts/code-size-light.svg" alt="각 라이브러리가 IL2CPP 플레이어에 더하는 크기, 낮을수록 좋음. Minimal 스트리핑: NOPE 3.27 MB, CFE 8.17 MB. High 스트리핑: NOPE 542 KB, CFE 409 KB.">
+</picture></a><br>
+<sub>Unity 6000.0.85f2, IL2CPP, Release, Faster runtime, Linux x64(ELF64). 라이브러리가 없는 같은 플레이어와 비교한 섹션 바이트, NOPE는 UniTask 백엔드. 1 MB = 1,000,000 바이트. 실행 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>과 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474">48895969474</a>. <a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">벤치마크 페이지</a></sub>
+</p>
 
 NOPE는 IL2CPP의 Unity 기본값인 Minimal에서 더 작고, High에서 더 큽니다. <a id="성능-참고-사항"></a>라이브러리보다 설정이 더 중요합니다: IL2CPP 코드 생성, `IEquatable<T>`, `Awaitable`에 대한 [성능 참고 사항](Packages/Unity-NOPE/Documentation~/ko/performance.md#성능-참고-사항).
 
@@ -155,7 +159,7 @@ NOPE는 IL2CPP의 Unity 기본값인 Minimal에서 더 작고, High에서 더 �
 |---|---|
 | [결과와 선택적 값 이상이 필요할 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#결과와-선택적-값-이상이-필요할-때) | CFE의 API가 더 넓습니다. NOPE에는 CFE의 메서드 계열 62개 가운데 38개가 있고, `Entity`와 `ValueObject` 기반 클래스, JSON 변환기, 다른 결과 타입은 없습니다. |
 | [비동기 코드가 `Task`나 `ValueTask` 위에 있을 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#비동기-코드가-task나-valuetask-위에-있을-때) | NOPE에는 UniTask나 `Awaitable`이 필요합니다. CoreCLR에서 모든 단계가 즉시 완료되면 원시 숫자로는 `Task` 위의 CFE가 앞서고, 페이지는 비율을 게시하지 않습니다. |
-| [`Awaitable`을 쓸 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#awaitable을-쓸-때) | 모든 단계가 즉시 완료되면 NOPE의 `Awaitable` 백엔드는 `Task` 위의 CFE 시간의 1.99×가 걸립니다(Unity 6 Mono 플레이어). |
+| [`Awaitable`을 쓸 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#awaitable을-쓸-때) | 모든 단계가 즉시 완료되면 `Task` 위의 CFE가 NOPE의 `Awaitable` 백엔드보다 2.0배 빠릅니다(Unity 6 Mono 플레이어). |
 | [메인 스레드로 돌아오는 동작에 기대고 있을 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#메인-스레드로-돌아오는-동작에-기대고-있을-때) | CFE는 메인 스레드에서 재개할 수 있습니다(`DefaultConfigureAwait`). NOPE는 스레드를 전환하지 않으므로 직접 돌아가야 합니다. |
 | [람다가 캡처할 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#람다가-캡처할-때) | 두 라이브러리가 같은 클로저를 할당하고 NOPE의 우위가 줄어듭니다: Mono 플레이어에서 0.83×, 여러 CoreCLR 행에서는 편차를 넘는 차이가 없습니다. |
 | [*High*로 스트리핑할 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#high로-스트리핑할-때) | IL2CPP 플레이어에 CFE는 409,496 B를, NOPE는 542,088 B를 더합니다. |

@@ -47,9 +47,12 @@ THEMES = {
 }
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"
 
-# Layout, in SVG units. GitHub scales an image down to the column, about 315 px on a 390 px phone; at WIDTH 480 the
-# 17-unit labels stay about 11 px there, and the 12.5-unit footer about 8 px (the README repeats it as text).
+# Layout, in SVG units. Every chart comes in two widths with the same type sizes. GitHub scales an image down to the
+# column, about 315 px on a 390 px phone: at WIDTH 480 the 17-unit labels stay about 11 px there. The READMEs show the
+# WIDE files (name-theme-wide.svg) from a 768 px viewport up, where the column is about 920 px and nothing scales.
 WIDTH = 480
+WIDE = 720
+WIDTHS = {"": WIDTH, "-wide": WIDE}
 PAD = 16
 BAR = 16
 BAR_GAP = 4
@@ -319,21 +322,31 @@ def size_data(sizes):
 
 # ---------------------------------------------------------------------------------------------------- SVG
 
-class Svg:
-    """Collects the elements of one chart; y grows as rows are added."""
+def part(text, size="group", bold=True, color="text"):
+    """A run of text in one style; a line of a chart is one or more of them."""
+    return (text, size, bold, color)
 
-    def __init__(self, theme, title, subtitle, note):
+
+def parts_width(parts):
+    return sum(text_width(t, SIZE[s], b) for t, s, b, _ in parts)
+
+
+class Svg:
+    """Collects the elements of one chart, `width` units wide; y grows as rows are added."""
+
+    def __init__(self, theme, width, title, subtitle, note):
         """A title, a line for what was measured and a line that starts "Lower is better"; each wraps if it must."""
         self.c = THEMES[theme]
         self.theme = theme
+        self.w = width
         self.parts = []
         self.title = title
         self.y = PAD
-        for i, line in enumerate(wrap(title, "title", bold=True)):
+        for i, line in enumerate(wrap(title, "title", width, bold=True)):
             self.y += SIZE["title"] + (4 if i else 0)
             self.text(PAD, self.y, line, "title", bold=True)
         self.y += 6
-        for line in wrap(subtitle, "subtitle") + wrap(note, "subtitle"):
+        for line in wrap(subtitle, "subtitle", width) + wrap(note, "subtitle", width):
             self.y += SIZE["subtitle"] + 4
             self.text(PAD, self.y, line, "subtitle", color="muted")
         self.y += 10
@@ -342,6 +355,13 @@ class Svg:
         self.parts.append('<text x="{:.1f}" y="{:.1f}" font-size="{}"{}{} fill="{}">{}</text>'.format(
             x, y, SIZE[size], ' font-weight="600"' if bold else "",
             ' text-anchor="{}"'.format(anchor) if anchor != "start" else "", self.c[color], html.escape(s)))
+
+    def rich(self, x, y, parts, anchor="start"):
+        """One line of differently styled runs: a headline, then its ratio in smaller type."""
+        spans = "".join('<tspan font-size="{}"{} fill="{}">{}</tspan>'.format(
+            SIZE[s], ' font-weight="600"' if b else "", self.c[c], html.escape(t)) for t, s, b, c in parts)
+        self.parts.append('<text x="{:.1f}" y="{:.1f}"{}>{}</text>'.format(
+            x, y, ' text-anchor="{}"'.format(anchor) if anchor != "start" else "", spans))
 
     def bar(self, x, y, length, kind, label):
         """A bar from the baseline at x: square at the baseline, a 4 px rounded data end; a zero is a 2 px tick."""
@@ -360,11 +380,13 @@ class Svg:
         self.parts.append('<line x1="{:.1f}" y1="{:.1f}" x2="{:.1f}" y2="{:.1f}" stroke="{}" stroke-width="1"/>'.format(
             x1, y1, x2, y2, self.c["rule"]))
 
-    def footer(self, lines):
+    def footer(self, date):
+        """One short line under a rule: where the numbers come from, and the date of the CI runs. The README's caption
+        under each chart names the runtimes, the CPUs and the runs, as links."""
         self.y += 8
-        self.rule(PAD, self.y, WIDTH - PAD, self.y)
+        self.rule(PAD, self.y, self.w - PAD, self.y)
         self.y += 6
-        for line in lines:
+        for line in wrap("Source: {} · {}".format(PAGE_LINK, date), "foot", self.w):
             self.y += SIZE["foot"] + 4
             self.text(PAD, self.y, line, "foot", color="muted")
         self.y += PAD
@@ -372,7 +394,7 @@ class Svg:
     def render(self, desc):
         head = ('<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" '
                 'aria-labelledby="t d" font-family="{f}">\n<title id="t">{title}</title>\n<desc id="d">{desc}</desc>\n'
-                .format(w=WIDTH, h=int(round(self.y)), f=FONT, title=html.escape(self.title), desc=html.escape(desc)))
+                .format(w=self.w, h=int(round(self.y)), f=FONT, title=html.escape(self.title), desc=html.escape(desc)))
         return head + "\n".join(self.parts) + "\n</svg>\n"
 
 
@@ -381,17 +403,26 @@ class Svg:
 WIDE_FONT = 1.2
 
 
-def side_by_side(left, right, size="group"):
-    """Whether a left-aligned and a right-aligned text fit on one line in a wide font, with a 24-unit gap."""
-    return (text_width(left, SIZE[size], True) + text_width(right, SIZE[size], True)) * WIDE_FONT + 24 <= WIDTH - 2 * PAD
+def room(chart_width):
+    """The width a line may measure (in Helvetica) in a chart chart_width wide."""
+    return (chart_width - 2 * PAD) / WIDE_FONT
 
 
-def wrap(text, size, width=(WIDTH - 2 * PAD) / WIDE_FONT, bold=False):
-    """Greedy word wrap to the chart's width (titles, subtitles and the footer's long source lines)."""
+def as_parts(note):
+    return [part(note)] if isinstance(note, str) else note
+
+
+def side_by_side(left, right, chart_width=WIDTH):
+    """Whether a left-aligned name and a right-aligned note (text or parts) fit on one line, with a 24-unit gap."""
+    return text_width(left, SIZE["group"], True) + parts_width(as_parts(right)) + 24 / WIDE_FONT <= room(chart_width)
+
+
+def wrap(text, size, chart_width=WIDTH, bold=False):
+    """Greedy word wrap to the chart's width (titles, subtitles, the footer)."""
     out, line = [], ""
     for word in text.split(" "):
         trial = (line + " " + word).strip()
-        if line and text_width(trial, SIZE[size], bold) > width:
+        if line and text_width(trial, SIZE[size], bold) > room(chart_width):
             out.append(line)
             line = word
         else:
@@ -399,25 +430,56 @@ def wrap(text, size, width=(WIDTH - 2 * PAD) / WIDE_FONT, bold=False):
     return out + ([line] if line else [])
 
 
-def stacked(pairs):
+def stacked(pairs, chart_width=WIDTH):
     """Whether a chart's group notes go under their names: all of them as soon as one does not fit beside its name,
     so that the groups of one chart look alike."""
-    return not all(side_by_side(left, right) for left, right in pairs)
+    return not all(side_by_side(left, right, chart_width) for left, right in pairs)
 
 
-def group_head(svg, header, right, stack, color="text"):
+# ---------------------------------------------------------------------------------------------------- speed-ups
+
+def speedup(r):
+    """The faster library and how many times faster it is, from the unrounded ratio NOPE/CFE, never from the
+    two-decimal ratio the page prints: 0.3488 gives ("NOPE", "2.9×"), 0.2125 gives 4.7× (0.21× would give 4.8×),
+    1.9901 gives ("CFE", "2.0×")."""
+    if not r or r <= 0:
+        raise H.GateError("charts.py: no speed-up for the ratio {!r}".format(r))
+    return ("NOPE" if r < 1 else "CFE"), "{:.1f}×".format(1 / r if r < 1 else r)
+
+
+def headline(r, size="group", small="sub"):
+    """A confirmed comparison as a reader takes it in: the speed-up first, then the page's ratio in smaller type."""
+    who, s = speedup(r)
+    if s == "1.0×":
+        lead, tail = "As fast as CFE", "({} CFE's time)"
+    elif who == "NOPE":
+        lead, tail = "{} faster than CFE".format(s), "({} CFE's time)"
+    else:
+        lead, tail = "CFE {} faster".format(s), "(NOPE: {} CFE's time)"
+    return [part(lead + " ", size), part(tail.format(fmt_x(r)), small, bold=False, color="muted")]
+
+
+def glance(r):
+    """The headline as one string: the table view and the charts' descriptions."""
+    return "".join(t for t, *_ in headline(r))
+
+
+# ---------------------------------------------------------------------------------------------------- the charts
+
+def group_head(svg, header, right, stack):
     svg.y += SIZE["group"]
     svg.text(PAD, svg.y, header, "group", bold=True)
     if not stack:
-        svg.text(WIDTH - PAD, svg.y, right, "group", bold=True, color=color, anchor="end")
+        svg.rich(svg.w - PAD, svg.y, as_parts(right), anchor="end")
     else:
         svg.y += SIZE["group"] + 4
-        svg.text(PAD, svg.y, right, "group", bold=True, color=color)
+        svg.rich(PAD, svg.y, as_parts(right))
 
 
-def paired_group(svg, header, detail, right, bars, scale, track_x, track_w, value_w, stack):
+def paired_group(svg, header, detail, right, bars, scale, track_x, value_w, stack):
     """A group header (name, a note beside or under it, detail) and its bars, each with a short label left of the
     track and its value at the tip."""
+    track_w = svg.w - PAD - track_x
     group_head(svg, header, right, stack)
     svg.y += SIZE["sub"] + 4
     svg.text(PAD, svg.y, detail, "sub", color="muted")
@@ -433,8 +495,8 @@ def paired_group(svg, header, detail, right, bars, scale, track_x, track_w, valu
     svg.y += GROUP_GAP - BAR_GAP
 
 
-def withheld_group(svg, header, detail, why, stack):
-    group_head(svg, header, "withheld", stack, color="muted")
+def withheld_group(svg, header, detail, why, right, stack):
+    group_head(svg, header, right, stack)
     svg.y += SIZE["sub"] + 4
     svg.text(PAD, svg.y, detail, "sub", color="muted")
     svg.y += SIZE["label"] + 8
@@ -442,46 +504,42 @@ def withheld_group(svg, header, detail, why, stack):
     svg.y += GROUP_GAP
 
 
-def runs_line(data):
-    return "Runs of {}: {}.".format(data[0]["date"], ", ".join(
-        "{} {}".format(d["names"][0], d["runs"][0]) for d in data))
+WITHHELD = [part("withheld", color="muted")]
 
 
-def chart_time(data, theme):
-    svg = Svg(theme, "Time per synchronous purchase", "Enum error, mixed outcomes, static lambdas",
+def chart_time(data, theme, width=WIDTH):
+    svg = Svg(theme, width, "Time per synchronous purchase", "Enum error, mixed outcomes, static lambdas",
               "Lower is better · each runtime on its own scale")
     labels = [("NOPE", "nope"), ("CFE", "cfe")]
     track_x = PAD + max(text_width(s, SIZE["label"]) for s, _ in labels) + 10
     value_w = max(text_width(fmt_ns(max(d["nope_ns"], d["cfe_ns"])), SIZE["value"], True) for d in data) + 10
-    track_w = WIDTH - PAD - track_x
-    notes = ["NOPE takes {} CFE's time".format(fmt_x(d["ratio"])) if d["confirmed"] else "withheld" for d in data]
-    stack = stacked((d["names"][0], note) for d, note in zip(data, notes))
+    notes = [headline(d["ratio"]) if d["confirmed"] else WITHHELD for d in data]
+    stack = stacked(((d["names"][0], note) for d, note in zip(data, notes)), width)
     for d, note in zip(data, notes):
         name, _, detail = d["names"]
         if not d["confirmed"]:
-            withheld_group(svg, name, detail, d["why"], stack)
+            withheld_group(svg, name, detail, d["why"], note, stack)
             continue
         paired_group(svg, name, detail, note,
                      [("NOPE", "nope", d["nope_ns"], fmt_ns(d["nope_ns"])),
                       ("CFE", "cfe", d["cfe_ns"], fmt_ns(d["cfe_ns"]))], max(d["nope_ns"], d["cfe_ns"]),
-                     track_x, track_w, value_w, stack)
-    svg.footer(wrap("Linux x64, GitHub-hosted runners. Each runtime has its own scale: they ran on different CPUs "
-                    "and are not compared. A ratio is shown only when a second CI run reproduced it. {} Source: "
-                    "{}".format(runs_line(data), PAGE_LINK), "foot"))
-    desc = "; ".join("{}: {}".format(d["names"][1], "NOPE {}, CFE {}, ratio {}".format(
-        fmt_ns(d["nope_ns"]), fmt_ns(d["cfe_ns"]), fmt_x(d["ratio"])) if d["confirmed"] else "withheld, " + d["why"])
+                     track_x, value_w, stack)
+    svg.footer(data[0]["date"])
+    desc = "; ".join("{}: {}".format(d["names"][1], "NOPE {}, CFE {}: {}".format(
+        fmt_ns(d["nope_ns"]), fmt_ns(d["cfe_ns"]), glance(d["ratio"])) if d["confirmed"] else "withheld, " + d["why"])
         for d in data)
     return svg.render(desc)
 
 
-def chart_alloc(data, theme):
-    svg = Svg(theme, "Bytes allocated per purchase", "Static lambdas", "Lower is better · one scale for every row")
+def chart_alloc(data, theme, width=WIDTH):
+    svg = Svg(theme, width, "Bytes allocated per purchase", "Static lambdas",
+              "Lower is better · one scale for every row")
     scale = max(max(g[k] or 0 for k in ("nope", "cfe")) for fam in data for g in fam["groups"])
     label_w = max(text_width(g["names"][0], SIZE["label"], True) for fam in data for g in fam["groups"])
     lib_w = max(text_width(s, SIZE["label"]) for s in ("NOPE", "CFE"))
     track_x = PAD + label_w + 14 + lib_w + 8
     value_w = text_width(fmt_b(scale), SIZE["value"], True) + 10
-    track_w = WIDTH - PAD - track_x
+    track_w = width - PAD - track_x
     for fam in data:
         svg.y += SIZE["group"]
         svg.text(PAD, svg.y, sentence(fam["title"].replace("Purchase, ", "")), "group", bold=True)
@@ -502,39 +560,41 @@ def chart_alloc(data, theme):
             svg.rule(track_x, top - 3, track_x, svg.y - BAR_GAP + 3)
             svg.y += 8
         svg.y += GROUP_GAP - 8
-    names = []
-    for g in data[0]["groups"]:
-        names.append("{}: {}".format(g["names"][0], g["names"][1]))
-    runs = "Runs of {}: {}.".format(data[0]["groups"][0]["date"], ", ".join(
-        "{} {}".format(g["names"][0], " and ".join(g["runs"])) for g in data[0]["groups"]))
-    svg.footer(wrap("{}. Players: heap growth with the collector off; CoreCLR: bytes the runtime counted. Lambdas "
-                    "that capture allocate a closure in both libraries. {} Source: {}".format(
-                        "; ".join(names), runs, PAGE_LINK), "foot"))
+    svg.footer(data[0]["groups"][0]["date"])
     desc = "; ".join("{}: {}".format(fam["title"], ", ".join("{} NOPE {} CFE {}".format(
         g["names"][1], "withheld" if g["nope"] is None else fmt_b(g["nope"]),
         "withheld" if g["cfe"] is None else fmt_b(g["cfe"])) for g in fam["groups"])) for fam in data)
     return svg.render(desc)
 
 
-def chart_async(data, theme):
+def async_lines(p):
+    """A panel's comparisons, one line each: NOPE's task type (the bars below name it in full), then the headline."""
+    out = []
+    for task, c in p["ratios"]:
+        lead = part("{}: ".format(task), "sub", bold=False, color="muted")
+        out.append([lead] + (headline(c["ratio"], "sub", "foot") if c["confirmed"] else
+                             [part("withheld, {}".format(c["why"]), "sub", bold=False, color="muted")]))
+    return out
+
+
+def chart_async(data, theme, width=WIDTH):
     short, name, detail = data["names"]
-    svg = Svg(theme, "Async purchase on {}".format(short), "Static lambdas",
+    svg = Svg(theme, width, "Async purchase on {}".format(short), "Static lambdas",
               "Lower is better · right: bytes per purchase")
     label_w = max(text_width(b["label"], SIZE["label"]) for p in data["panels"] for b in p["bars"])
     bytes_w = max(text_width(fmt_b(b["bytes"]) if b["bytes"] is not None else "withheld", SIZE["label"])
                   for p in data["panels"] for b in p["bars"])
     track_x = PAD + label_w + 10
-    track_end = WIDTH - PAD - bytes_w - 12
+    track_end = width - PAD - bytes_w - 12
     scale = max(b["ns"] for p in data["panels"] for b in p["bars"])
     value_w = text_width(fmt_ns(scale), SIZE["value"], True) + 8
     track_w = track_end - track_x
     for p in data["panels"]:
         svg.y += SIZE["group"] + 6
         svg.text(PAD, svg.y, sentence(p["title"].replace("Async purchase, ", "")), "group", bold=True)
-        svg.y += SIZE["sub"] + 4
-        notes = ["{} {}".format(fmt_x(c["ratio"]) if c["confirmed"] else "withheld", "on " + task)
-                 for task, c in p["ratios"]]
-        svg.text(PAD, svg.y, "NOPE / CFE on Task: " + ", ".join(notes), "sub", color="muted")
+        for line in async_lines(p):
+            svg.y += SIZE["sub"] + 4
+            svg.rich(PAD, svg.y, line)
         svg.y += 8
         top = svg.y
         for b in p["bars"]:
@@ -543,44 +603,40 @@ def chart_async(data, theme):
                      color="muted" if b["kind"] == "hand" else "text", anchor="end")
             svg.bar(track_x, svg.y, length, b["kind"], "{}: {}".format(b["label"], fmt_ns(b["ns"])))
             svg.text(track_x + length + 6, svg.y + BAR - 2, fmt_ns(b["ns"]), "value", bold=b["kind"] == "nope")
-            svg.text(WIDTH - PAD, svg.y + BAR - 2, fmt_b(b["bytes"]) if b["bytes"] is not None else "withheld",
+            svg.text(width - PAD, svg.y + BAR - 2, fmt_b(b["bytes"]) if b["bytes"] is not None else "withheld",
                      "label", color="muted", anchor="end")
             svg.y += BAR + BAR_GAP
         svg.rule(track_x, top - 3, track_x, svg.y - BAR_GAP + 3)
         svg.y += GROUP_GAP - BAR_GAP
-    svg.footer(wrap("{}: {}. Each library on the task type it is built for; a hand-written method is the floor of "
-                    "its task type, in the same process. A ratio is shown only when a second CI run reproduced it. "
-                    "Runs {} and {} of {}. Source: {}".format(name, detail.split(" · ", 1)[-1], data["runs"][0],
-                                                              data["runs"][1],
-                                                              data["date"], PAGE_LINK), "foot"))
-    desc = "; ".join("{}: {}".format(p["title"], ", ".join("{} {} {}".format(
-        b["label"], fmt_ns(b["ns"]), fmt_b(b["bytes"]) if b["bytes"] is not None else "") for b in p["bars"]))
+    svg.footer(data["date"])
+    desc = "; ".join("{}: {}; {}".format(p["title"], ", ".join("{} {} {}".format(
+        b["label"], fmt_ns(b["ns"]), fmt_b(b["bytes"]) if b["bytes"] is not None else "") for b in p["bars"]),
+        ", ".join("NOPE on {}: {}".format(task, glance(c["ratio"]) if c["confirmed"] else "withheld")
+                  for task, c in p["ratios"]))
         for p in data["panels"])
     return svg.render(desc)
 
 
-def chart_size(data, theme):
-    svg = Svg(theme, "What each library adds to a player", "Unity 6 IL2CPP, section bytes over a player without it",
+def chart_size(data, theme, width=WIDTH):
+    svg = Svg(theme, width, "What each library adds to a player",
+              "Unity 6 IL2CPP, section bytes over a player without it",
               "Lower is better · each level on its own scale")
     labels = ("NOPE", "CFE")
     track_x = PAD + max(text_width(s, SIZE["label"]) for s in labels) + 10
     value_w = max(text_width("+" + fmt_size(lv[k]), SIZE["value"], True) for lv in data["levels"]
                   for k in ("nope", "cfe")) + 10
-    track_w = WIDTH - PAD - track_x
     notes = ["{} adds {} less".format("NOPE" if lv["nope"] < lv["cfe"] else "CFE",
                                       fmt_size(abs(lv["cfe"] - lv["nope"]))) for lv in data["levels"]]
-    stack = stacked(("{} stripping".format(lv["level"].capitalize()), note) for lv, note in zip(data["levels"], notes))
+    stack = stacked((("{} stripping".format(lv["level"].capitalize()), note)
+                     for lv, note in zip(data["levels"], notes)), width)
     for lv, right in zip(data["levels"], notes):
         n, k = lv["nope"], lv["cfe"]
         paired_group(svg, "{} stripping".format(lv["level"].capitalize()),
                      "Managed Stripping Level {}{}".format(lv["level"].capitalize(), ", Unity's default for IL2CPP"
                                                            if lv["level"] == "minimal" else ", drawn to its own scale"),
                      right, [("NOPE", "nope", n, "+" + fmt_size(n)), ("CFE", "cfe", k, "+" + fmt_size(k))],
-                     max(n, k), track_x, track_w, value_w, stack)
-    svg.footer(wrap("{}, {}, Release, Faster runtime; NOPE with its UniTask backend. Each level is drawn to its own "
-                    "scale. 1 MB = 1,000,000 bytes. Runs {} and {} of {} built the same bytes. Source: {}".format(
-                        data["unity"], data["platform"], data["runs"][0], data["runs"][1], data["date"], PAGE_LINK),
-                    "foot"))
+                     max(n, k), track_x, value_w, stack)
+    svg.footer(data["date"])
     desc = "; ".join("{}: NOPE +{} B, CFE +{} B".format(lv["level"], lv["nope"], lv["cfe"]) for lv in data["levels"])
     return svg.render(desc)
 
@@ -595,18 +651,21 @@ def table_view(time, allocs, asyncs, size):
            "Every number the README's charts draw, from the [head-to-head page](../head-to-head.md) (#86) and its "
            "committed tables. A ratio is NOPE's time over CFE's (CSharpFunctionalExtensions 3.7.0): below 1, NOPE is "
            "faster. A chart shows a ratio only when the page publishes it and a second CI run on the same CPU model "
-           "reproduced it; anything else reads \"withheld\". `charts.py --check` fails in CI when a chart differs "
-           "from the tables.", "",
+           "reproduced it; anything else reads \"withheld\". The charts lead with the speed-up it gives (*At a "
+           "glance*): 1 / ratio when NOPE is faster, the ratio when CFE is, computed from the unrounded ratio. Each "
+           "chart is drawn 480 units wide for phones and 720 wide (`-wide.svg`) for wider screens. `charts.py --check` "
+           "fails in CI when a chart differs from the tables.", "",
            "## Time per synchronous purchase", "",
            "`{}`, static lambdas. Players: shared-process (mixed) mode; CoreCLR: isolated mode (BenchmarkDotNet).".format(
                TIME_FAMILY), "",
-           "| Runtime | Machine | NOPE | CFE | NOPE / CFE | Runs (run 1, reproduction) |", "|---|---|---:|---:|---:|---|"]
+           "| Runtime | Machine | NOPE | CFE | NOPE / CFE | At a glance | Runs (run 1, reproduction) |",
+           "|---|---|---:|---:|---:|---|---|"]
     for d in time:
-        out.append("| {} | {} | {} | {} | {} | {} |".format(
+        out.append("| {} | {} | {} | {} | {} | {} | {} |".format(
             d["names"][1], d["names"][2], fmt_ns(d["nope_ns"]) if d["confirmed"] else "–",
             fmt_ns(d["cfe_ns"]) if d["confirmed"] else "–",
             fmt_x(d["ratio"]) + " (reproduced)" if d["confirmed"] else "withheld: " + d["why"],
-            ", ".join(d["runs"])))
+            glance(d["ratio"]) if d["confirmed"] else "–", ", ".join(d["runs"])))
     out += ["", "## Bytes allocated per purchase", "", "Static lambdas.", "",
             "| Flow | Runtime | NOPE | CFE | Run |", "|---|---|---:|---:|---|"]
     for fam in allocs:
@@ -623,7 +682,8 @@ def table_view(time, allocs, asyncs, size):
                                                       "withheld" if b["bytes"] is None else fmt_b(b["bytes"])))
         for task, c in p["ratios"]:
             out.append("| {} | NOPE on {} / CFE on Task | {} | |".format(
-                p["title"], task, fmt_x(c["ratio"]) + " (reproduced)" if c["confirmed"] else "withheld: " + c["why"]))
+                p["title"], task, fmt_x(c["ratio"]) + " (reproduced): " + glance(c["ratio"]) if c["confirmed"]
+                else "withheld: " + c["why"]))
     out += ["", "## What each library adds to an IL2CPP player", "",
             "{}, {}; bytes of sections (and of code) over the same player without a library; runs {} and {}.".format(
                 size["unity"], size["platform"], *size["runs"]), "",
@@ -641,15 +701,18 @@ CHART_NAMES = ("sync-time", "allocations", "async-mono", "code-size")
 
 
 def chart_files(data_dir=H.DATA, out_dir=CHARTS):
-    """{path: text} of every chart in both themes and of the table view."""
+    """{path: text} of every chart in both themes and both widths, and of the table view."""
     runs, sizes = published(data_dir)
     time, allocs, asyncs, size = time_data(runs), alloc_data(runs), async_data(runs), size_data(sizes)
-    makers = {"sync-time": lambda th: chart_time(time, th), "allocations": lambda th: chart_alloc(allocs, th),
-              "async-mono": lambda th: chart_async(asyncs, th), "code-size": lambda th: chart_size(size, th)}
+    makers = {"sync-time": lambda th, w: chart_time(time, th, w),
+              "allocations": lambda th, w: chart_alloc(allocs, th, w),
+              "async-mono": lambda th, w: chart_async(asyncs, th, w),
+              "code-size": lambda th, w: chart_size(size, th, w)}
     want = {}
     for name in CHART_NAMES:
         for theme in THEMES:
-            want[os.path.join(out_dir, "{}-{}.svg".format(name, theme))] = makers[name](theme)
+            for suffix, width in WIDTHS.items():
+                want[os.path.join(out_dir, "{}-{}{}.svg".format(name, theme, suffix))] = makers[name](theme, width)
     want[os.path.join(out_dir, "README.md")] = table_view(time, allocs, asyncs, size)
     return want
 
