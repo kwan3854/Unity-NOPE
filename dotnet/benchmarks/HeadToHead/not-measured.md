@@ -9,4 +9,5 @@
   (`var (isSuccess, isFailure, value, error) = result`); NOPE's do both once #90 is released, with one
   `Deconstruct` shape, `(isSuccess, value, error)` (positioning.md 9.1). What a debugger shows is not a number.
 - **What a number cannot show.** API breadth, documentation, adoption and how long each library has been used in
-  production are not measured, nor are compile time and the size of a build.
+  production are not measured, nor is compile time. Of a build's size, only the code each library adds to an IL2CPP
+  player is measured (section "Code size").
