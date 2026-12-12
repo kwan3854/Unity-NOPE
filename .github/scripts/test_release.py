@@ -2401,6 +2401,75 @@ class ReleasedTextTests(unittest.TestCase):
         self.assertIsNone(r.date_problem(log.replace("2025-07-01", "2025-08-01"), "1.4.2"))
 
 
+class RepeatedSectionTests(unittest.TestCase):
+    """A '## [x.y.z]' heading that is there twice (Neon's observation on #236, Refs #158): every check reads the first
+    section of a name only, so the second one was never checked. Refused on every PR and by prepare."""
+
+    SECOND = "## [1.5.0] - 2020-01-01\n### Removed\n- **Breaking:** the whole API.\n\n"
+
+    def released(self):
+        """What prepare writes for 1.5.0: its section right below [Unreleased], its links added."""
+        return r.update_changelog(CHANGELOG_TMPL.format(unreleased="\n### Added\n- API one.\n"), "1.5.0", "2026-12-24",
+                                  "1.4.1")
+
+    def test_a_release_pr_with_two_sections_of_its_version_fails(self):
+        # The valid [1.5.0] right below [Unreleased], and a backdated, breaking second [1.5.0] at the bottom: the date,
+        # placement, bump and link checks all read the first, and the release PR passed Release rules.
+        top = self.released()
+        twice = top[:r.link_definitions_start(top)] + self.SECOND + top[r.link_definitions_start(top):]
+        self.assertEqual([n for n, *_ in r.changelog_sections(twice)], ["Unreleased", "1.5.0", "1.4.1", "1.4.0", "1.5.0"])
+        problem = ("CHANGELOG has more than one '## [1.5.0]' section (2 of them): the checks, prepare and the release "
+                   "notes read only the first, so the others are never checked")
+        self.assertEqual(len(r.repeated_section_problems(twice)), 1)
+        self.assertIn(problem, r.repeated_section_problems(twice)[0])
+        self.assertEqual(r.repeated_section_problems(top), [])
+        for extra in ([], ["--allow-released-edits"]):  # no label relaxes it
+            with self.subTest(extra=extra), TempRepo() as repo:
+                sh("git", "switch", "-q", "-c", "release/v1.5.0", cwd=repo.root)
+                write_version(repo, "1.5.0", twice)
+                repo.commit("Release 1.5.0")
+                code, out = quiet(r.main, RELEASE_CHECK + extra)
+                self.assertEqual(code, 1, out)
+                self.assertIn("::error title=Release rules::" + problem, out)
+        with TempRepo() as repo:  # the same release with one [1.5.0] passes
+            sh("git", "switch", "-q", "-c", "release/v1.5.0", cwd=repo.root)
+            write_version(repo, "1.5.0", top)
+            repo.commit("Release 1.5.0")
+            code, out = quiet(r.main, RELEASE_CHECK)
+            self.assertEqual(code, 0, out)
+
+    def test_a_feature_pr_with_a_repeated_section_fails(self):
+        # Every PR, as the link block: a second [Unreleased] (whose entries prepare would never release) or a second
+        # copy of a released section.
+        unreleased = "\n### Fixed\n- A fix.\n"
+        base = CHANGELOG_TMPL.format(unreleased=unreleased)
+        cases = {"[Unreleased]": base.replace("## [1.4.0]", "## [Unreleased]\n### Added\n- Forgotten.\n\n## [1.4.0]", 1),
+                 "[1.4.1]": base.replace("## [1.4.0]", "## [1.4.1] - 2025-08-06\n### Fixed\n- Combine fix.\n\n## [1.4.0]",
+                                         1)}
+        for name, log in cases.items():
+            with self.subTest(name), TempRepo(unreleased=unreleased) as repo:
+                sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+                repo.write(r.CHANGELOG, log)
+                repo.commit("a second " + name)
+                for extra in ([], ["--allow-released-edits", "--skip-changelog"]):
+                    code, out = quiet(r.main, FEATURE_CHECK + extra)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("::error title=Release rules::CHANGELOG has more than one '## {}' section (2 of "
+                                  "them)".format(name), out)
+
+    def test_prepare_refuses_a_changelog_with_a_repeated_section(self):
+        log = CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- A fix.\n").replace(
+            "## [1.4.0]", "## [Unreleased]\n### Added\n- Forgotten.\n\n## [1.4.0]", 1)
+        with TempRepo() as repo:
+            repo.write(r.CHANGELOG, log)
+            repo.commit("a second [Unreleased]")
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", "2026-12-24", "--no-remote", "--write"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("CHANGELOG has more than one '## [Unreleased]' section (2 of them)", out)
+            self.assertEqual((repo.root / r.CHANGELOG).read_text(encoding="utf-8"), log)  # nothing written
+            self.assertIn('"version": "1.4.1"', (repo.root / r.PACKAGE_JSON).read_text(encoding="utf-8"))
+
+
 class NoticeAndMergeBaseTests(unittest.TestCase):
     """#149 item 4 (Fable's delta review of #138, finding 4) and Neon's delta finding 1."""
 
