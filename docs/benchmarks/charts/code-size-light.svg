@@ -1,31 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="560" height="358" viewBox="0 0 560 358" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
-<title id="t">What each library adds to an IL2CPP player</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="432" viewBox="0 0 480 432" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title id="t">What each library adds to a player</title>
 <desc id="d">minimal: NOPE +3268008 B, CFE +8167380 B; high: NOPE +542088 B, CFE +409496 B</desc>
-<text x="16.0" y="39.0" font-size="23" font-weight="600" fill="#1f2328">What each library adds to an IL2CPP player</text>
-<text x="16.0" y="61.5" font-size="14.5" fill="#59636e">Bytes of sections over the same player without a library · lower is better</text>
-<text x="16.0" y="93.0" font-size="17.5" font-weight="600" fill="#1f2328">Minimal stripping</text>
-<text x="544.0" y="93.0" font-size="17.5" font-weight="600" text-anchor="end" fill="#1f2328">NOPE adds 4.90 MB less</text>
-<text x="16.0" y="111.0" font-size="14" fill="#59636e">Managed Stripping Level Minimal, Unity&#x27;s default for IL2CPP</text>
-<text x="70.0" y="133.0" font-size="17" text-anchor="end" fill="#59636e">NOPE</text>
-<path d="M78.0,119.0h144.9a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-144.9z" fill="#6f42c1"><title>NOPE: +3.27 MB</title></path>
-<text x="232.9" y="133.0" font-size="17" font-weight="600" fill="#1f2328">+3.27 MB</text>
-<text x="70.0" y="153.0" font-size="17" text-anchor="end" fill="#59636e">CFE</text>
-<path d="M78.0,139.0h368.1a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-368.1z" fill="#818b98"><title>CFE: +8.17 MB</title></path>
-<text x="456.2" y="153.0" font-size="17" fill="#1f2328">+8.17 MB</text>
-<line x1="78.0" y1="116.0" x2="78.0" y2="158.0" stroke="#d1d9e0" stroke-width="1"/>
-<text x="16.0" y="186.5" font-size="17.5" font-weight="600" fill="#1f2328">High stripping</text>
-<text x="544.0" y="186.5" font-size="17.5" font-weight="600" text-anchor="end" fill="#1f2328">CFE adds 133 KB less</text>
-<text x="16.0" y="204.5" font-size="14" fill="#59636e">Managed Stripping Level High, drawn to its own scale</text>
-<text x="70.0" y="226.5" font-size="17" text-anchor="end" fill="#59636e">NOPE</text>
-<path d="M78.0,212.5h368.1a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-368.1z" fill="#6f42c1"><title>NOPE: +542 KB</title></path>
-<text x="456.2" y="226.5" font-size="17" font-weight="600" fill="#1f2328">+542 KB</text>
-<text x="70.0" y="246.5" font-size="17" text-anchor="end" fill="#59636e">CFE</text>
-<path d="M78.0,232.5h277.1a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-277.1z" fill="#818b98"><title>CFE: +409 KB</title></path>
-<text x="365.1" y="246.5" font-size="17" fill="#1f2328">+409 KB</text>
-<line x1="78.0" y1="209.5" x2="78.0" y2="251.5" stroke="#d1d9e0" stroke-width="1"/>
-<line x1="16.0" y1="270.5" x2="544.0" y2="270.5" stroke="#d1d9e0" stroke-width="1"/>
-<text x="16.0" y="293.0" font-size="12.5" fill="#59636e">Unity 6000.0.85f2, Linux (ELF64), Release, Faster runtime; NOPE with</text>
-<text x="16.0" y="309.5" font-size="12.5" fill="#59636e">its UniTask backend. Each level is drawn to its own scale. 1 MB =</text>
-<text x="16.0" y="326.0" font-size="12.5" fill="#59636e">1,000,000 bytes. Runs 48890424901 and 48895969474 of 2026-12-11</text>
-<text x="16.0" y="342.5" font-size="12.5" fill="#59636e">built the same bytes. Source: docs/benchmarks/head-to-head.md</text>
+<text x="16.0" y="36.0" font-size="20" font-weight="600" fill="#1f2328">What each library adds to a player</text>
+<text x="16.0" y="60.5" font-size="14.5" fill="#59636e">Unity 6 IL2CPP, section bytes over a player without it</text>
+<text x="16.0" y="79.0" font-size="14.5" fill="#59636e">Lower is better · each level on its own scale</text>
+<text x="16.0" y="106.5" font-size="17.5" font-weight="600" fill="#1f2328">Minimal stripping</text>
+<text x="16.0" y="128.0" font-size="17.5" font-weight="600" fill="#1f2328">NOPE adds 4.90 MB less</text>
+<text x="16.0" y="146.0" font-size="14" fill="#59636e">Managed Stripping Level Minimal, Unity&#x27;s default for IL2CPP</text>
+<text x="70.0" y="168.0" font-size="17" text-anchor="end" fill="#59636e">NOPE</text>
+<path d="M78.0,154.0h112.9a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-112.9z" fill="#6f42c1"><title>NOPE: +3.27 MB</title></path>
+<text x="200.9" y="168.0" font-size="17" font-weight="600" fill="#1f2328">+3.27 MB</text>
+<text x="70.0" y="188.0" font-size="17" text-anchor="end" fill="#59636e">CFE</text>
+<path d="M78.0,174.0h288.1a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-288.1z" fill="#818b98"><title>CFE: +8.17 MB</title></path>
+<text x="376.2" y="188.0" font-size="17" fill="#1f2328">+8.17 MB</text>
+<line x1="78.0" y1="151.0" x2="78.0" y2="193.0" stroke="#d1d9e0" stroke-width="1"/>
+<text x="16.0" y="221.5" font-size="17.5" font-weight="600" fill="#1f2328">High stripping</text>
+<text x="16.0" y="243.0" font-size="17.5" font-weight="600" fill="#1f2328">CFE adds 133 KB less</text>
+<text x="16.0" y="261.0" font-size="14" fill="#59636e">Managed Stripping Level High, drawn to its own scale</text>
+<text x="70.0" y="283.0" font-size="17" text-anchor="end" fill="#59636e">NOPE</text>
+<path d="M78.0,269.0h288.1a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-288.1z" fill="#6f42c1"><title>NOPE: +542 KB</title></path>
+<text x="376.2" y="283.0" font-size="17" font-weight="600" fill="#1f2328">+542 KB</text>
+<text x="70.0" y="303.0" font-size="17" text-anchor="end" fill="#59636e">CFE</text>
+<path d="M78.0,289.0h216.7a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-216.7z" fill="#818b98"><title>CFE: +409 KB</title></path>
+<text x="304.7" y="303.0" font-size="17" fill="#1f2328">+409 KB</text>
+<line x1="78.0" y1="266.0" x2="78.0" y2="308.0" stroke="#d1d9e0" stroke-width="1"/>
+<line x1="16.0" y1="327.0" x2="464.0" y2="327.0" stroke="#d1d9e0" stroke-width="1"/>
+<text x="16.0" y="349.5" font-size="12.5" fill="#59636e">Unity 6000.0.85f2, Linux (ELF64), Release, Faster runtime;</text>
+<text x="16.0" y="366.0" font-size="12.5" fill="#59636e">NOPE with its UniTask backend. Each level is drawn to its</text>
+<text x="16.0" y="382.5" font-size="12.5" fill="#59636e">own scale. 1 MB = 1,000,000 bytes. Runs 48890424901 and</text>
+<text x="16.0" y="399.0" font-size="12.5" fill="#59636e">48895969474 of 2026-12-11 built the same bytes. Source:</text>
+<text x="16.0" y="415.5" font-size="12.5" fill="#59636e">docs/benchmarks/head-to-head.md</text>
 </svg>

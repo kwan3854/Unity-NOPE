@@ -29,7 +29,7 @@ lambda 不捕获任何东西的管道不做任何分配。
 <a id="同步管道" href="docs/benchmarks/head-to-head.md">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/sync-time-dark.svg">
-  <img src="docs/benchmarks/charts/sync-time-light.svg" width="560" alt="每次同步购买的耗时，越低越好。Unity 6 IL2CPP：NOPE 60.5 ns，CFE 173 ns（0.35×）。Unity 6 Mono：NOPE 104 ns，CFE 260 ns（0.40×）。.NET 8：NOPE 11.2 ns，CFE 15.3 ns（0.73×）。.NET 9：暂缓，两个进程结果不一致。">
+  <img src="docs/benchmarks/charts/sync-time-light.svg" width="480" alt="每次同步购买的耗时，越低越好。Unity 6 IL2CPP：NOPE 60.5 ns，CFE 173 ns（0.35×）。Unity 6 Mono：NOPE 104 ns，CFE 260 ns（0.40×）。.NET 8：NOPE 11.2 ns，CFE 15.3 ns（0.73×）。.NET 9：暂缓，两个进程结果不一致。">
 </picture>
 </a>
 
@@ -94,7 +94,7 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 <a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/allocations-dark.svg">
-  <img src="docs/benchmarks/charts/allocations-light.svg" width="560" alt="每次购买分配的字节数，static lambda，越低越好。enum 错误：NOPE 处处为 0 B；CFE 在两个 Unity 6 播放器上为 35 B，在 .NET 8 和 9 上为 0 B。没有 IEquatable 的 struct 错误：NOPE 处处为 0 B；CFE 在 IL2CPP 上为 376 B，在 Mono 上为 445 B，在 .NET 上为 102 B。">
+  <img src="docs/benchmarks/charts/allocations-light.svg" width="480" alt="每次购买分配的字节数，static lambda，越低越好。enum 错误：NOPE 处处为 0 B；CFE 在两个 Unity 6 播放器上为 35 B，在 .NET 8 和 9 上为 0 B。没有 IEquatable 的 struct 错误：NOPE 处处为 0 B；CFE 在 IL2CPP 上为 376 B，在 Mono 上为 445 B，在 .NET 上为 102 B。">
 </picture>
 </a>
 
@@ -107,7 +107,7 @@ CFE 在每个成功的步骤中都会把错误与 `default(E)` 比较，这会�
 <a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/async-mono-dark.svg">
-  <img src="docs/benchmarks/charts/async-mono-light.svg" width="560" alt="Unity 6 Mono 播放器上的异步购买，static lambda，越低越好。每一步都立即完成：UniTask 上的 NOPE 370 ns，手写 UniTask 214 ns，Awaitable 上的 NOPE 3,461 ns，手写 Awaitable 1,581 ns，Task 上的 CFE 1,739 ns，手写 Task 703 ns。每一步都挂起：1,854、813、5,248、2,705、6,958、3,383 ns。">
+  <img src="docs/benchmarks/charts/async-mono-light.svg" width="480" alt="Unity 6 Mono 播放器上的异步购买，static lambda，越低越好。每一步都立即完成：UniTask 上的 NOPE 370 ns，手写 UniTask 214 ns，Awaitable 上的 NOPE 3,461 ns，手写 Awaitable 1,581 ns，Task 上的 CFE 1,739 ns，手写 Task 703 ns。每一步都挂起：1,854、813、5,248、2,705、6,958、3,383 ns。">
 </picture>
 </a>
 
@@ -120,7 +120,7 @@ CFE 在每个成功的步骤中都会把错误与 `default(E)` 比较，这会�
 <a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/code-size-dark.svg">
-  <img src="docs/benchmarks/charts/code-size-light.svg" width="560" alt="每个库给 IL2CPP 播放器增加的体积，越低越好。Minimal 剥离：NOPE 3.27 MB，CFE 8.17 MB。High 剥离：NOPE 542 KB，CFE 409 KB。">
+  <img src="docs/benchmarks/charts/code-size-light.svg" width="480" alt="每个库给 IL2CPP 播放器增加的体积，越低越好。Minimal 剥离：NOPE 3.27 MB，CFE 8.17 MB。High 剥离：NOPE 542 KB，CFE 409 KB。">
 </picture>
 </a>
 

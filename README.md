@@ -29,7 +29,7 @@ A pipeline whose lambdas capture nothing allocates nothing.
 <a id="synchronous-pipelines" href="docs/benchmarks/head-to-head.md">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/sync-time-dark.svg">
-  <img src="docs/benchmarks/charts/sync-time-light.svg" width="560" alt="Time per synchronous purchase, lower is better. Unity 6 IL2CPP: NOPE 60.5 ns, CFE 173 ns (0.35×). Unity 6 Mono: NOPE 104 ns, CFE 260 ns (0.40×). .NET 8: NOPE 11.2 ns, CFE 15.3 ns (0.73×). .NET 9: withheld, the two processes disagree.">
+  <img src="docs/benchmarks/charts/sync-time-light.svg" width="480" alt="Time per synchronous purchase, lower is better. Unity 6 IL2CPP: NOPE 60.5 ns, CFE 173 ns (0.35×). Unity 6 Mono: NOPE 104 ns, CFE 260 ns (0.40×). .NET 8: NOPE 11.2 ns, CFE 15.3 ns (0.73×). .NET 9: withheld, the two processes disagree.">
 </picture>
 </a>
 
@@ -92,7 +92,7 @@ Every number here is from the [head-to-head benchmark page](docs/benchmarks/head
 <a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/allocations-dark.svg">
-  <img src="docs/benchmarks/charts/allocations-light.svg" width="560" alt="Bytes allocated per purchase, static lambdas, lower is better. Enum error: NOPE 0 B everywhere; CFE 35 B on both Unity 6 players and 0 B on .NET 8 and 9. Struct error without IEquatable: NOPE 0 B everywhere; CFE 376 B on IL2CPP, 445 B on Mono, 102 B on .NET.">
+  <img src="docs/benchmarks/charts/allocations-light.svg" width="480" alt="Bytes allocated per purchase, static lambdas, lower is better. Enum error: NOPE 0 B everywhere; CFE 35 B on both Unity 6 players and 0 B on .NET 8 and 9. Struct error without IEquatable: NOPE 0 B everywhere; CFE 376 B on IL2CPP, 445 B on Mono, 102 B on .NET.">
 </picture>
 </a>
 
@@ -105,7 +105,7 @@ CFE compares the error of every successful step with `default(E)`, which boxes a
 <a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/async-mono-dark.svg">
-  <img src="docs/benchmarks/charts/async-mono-light.svg" width="560" alt="Async purchase on the Unity 6 Mono player, static lambdas, lower is better. Every step completes at once: NOPE on UniTask 370 ns, hand-written UniTask 214 ns, NOPE on Awaitable 3,461 ns, hand-written Awaitable 1,581 ns, CFE on Task 1,739 ns, hand-written Task 703 ns. Every step suspends: 1,854, 813, 5,248, 2,705, 6,958 and 3,383 ns.">
+  <img src="docs/benchmarks/charts/async-mono-light.svg" width="480" alt="Async purchase on the Unity 6 Mono player, static lambdas, lower is better. Every step completes at once: NOPE on UniTask 370 ns, hand-written UniTask 214 ns, NOPE on Awaitable 3,461 ns, hand-written Awaitable 1,581 ns, CFE on Task 1,739 ns, hand-written Task 703 ns. Every step suspends: 1,854, 813, 5,248, 2,705, 6,958 and 3,383 ns.">
 </picture>
 </a>
 
@@ -118,7 +118,7 @@ Each library runs on the task type it is built for, next to a hand-written `asyn
 <a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/code-size-dark.svg">
-  <img src="docs/benchmarks/charts/code-size-light.svg" width="560" alt="What each library adds to an IL2CPP player, lower is better. Minimal stripping: NOPE 3.27 MB, CFE 8.17 MB. High stripping: NOPE 542 KB, CFE 409 KB.">
+  <img src="docs/benchmarks/charts/code-size-light.svg" width="480" alt="What each library adds to an IL2CPP player, lower is better. Minimal stripping: NOPE 3.27 MB, CFE 8.17 MB. High stripping: NOPE 542 KB, CFE 409 KB.">
 </picture>
 </a>
 

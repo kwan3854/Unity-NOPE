@@ -29,7 +29,7 @@
 <a id="동기-파이프라인" href="docs/benchmarks/head-to-head.md">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/sync-time-dark.svg">
-  <img src="docs/benchmarks/charts/sync-time-light.svg" width="560" alt="동기 구매 한 건당 시간, 낮을수록 좋음. Unity 6 IL2CPP: NOPE 60.5 ns, CFE 173 ns (0.35×). Unity 6 Mono: NOPE 104 ns, CFE 260 ns (0.40×). .NET 8: NOPE 11.2 ns, CFE 15.3 ns (0.73×). .NET 9: 보류, 두 프로세스가 일치하지 않음.">
+  <img src="docs/benchmarks/charts/sync-time-light.svg" width="480" alt="동기 구매 한 건당 시간, 낮을수록 좋음. Unity 6 IL2CPP: NOPE 60.5 ns, CFE 173 ns (0.35×). Unity 6 Mono: NOPE 104 ns, CFE 260 ns (0.40×). .NET 8: NOPE 11.2 ns, CFE 15.3 ns (0.73×). .NET 9: 보류, 두 프로세스가 일치하지 않음.">
 </picture>
 </a>
 
@@ -94,7 +94,7 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 <a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/allocations-dark.svg">
-  <img src="docs/benchmarks/charts/allocations-light.svg" width="560" alt="구매 한 건당 할당 바이트, static 람다, 낮을수록 좋음. enum 오류: NOPE는 모든 곳에서 0 B; CFE는 두 Unity 6 플레이어에서 35 B, .NET 8과 9에서 0 B. IEquatable 없는 struct 오류: NOPE는 모든 곳에서 0 B; CFE는 IL2CPP 376 B, Mono 445 B, .NET 102 B.">
+  <img src="docs/benchmarks/charts/allocations-light.svg" width="480" alt="구매 한 건당 할당 바이트, static 람다, 낮을수록 좋음. enum 오류: NOPE는 모든 곳에서 0 B; CFE는 두 Unity 6 플레이어에서 35 B, .NET 8과 9에서 0 B. IEquatable 없는 struct 오류: NOPE는 모든 곳에서 0 B; CFE는 IL2CPP 376 B, Mono 445 B, .NET 102 B.">
 </picture>
 </a>
 
@@ -107,7 +107,7 @@ CFE는 성공한 단계마다 오류를 `default(E)`와 비교하며, 이때 `IE
 <a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/async-mono-dark.svg">
-  <img src="docs/benchmarks/charts/async-mono-light.svg" width="560" alt="Unity 6 Mono 플레이어의 비동기 구매, static 람다, 낮을수록 좋음. 모든 단계가 즉시 완료: UniTask 위의 NOPE 370 ns, 손으로 작성한 UniTask 214 ns, Awaitable 위의 NOPE 3,461 ns, 손으로 작성한 Awaitable 1,581 ns, Task 위의 CFE 1,739 ns, 손으로 작성한 Task 703 ns. 모든 단계가 일시 중단: 1,854, 813, 5,248, 2,705, 6,958, 3,383 ns.">
+  <img src="docs/benchmarks/charts/async-mono-light.svg" width="480" alt="Unity 6 Mono 플레이어의 비동기 구매, static 람다, 낮을수록 좋음. 모든 단계가 즉시 완료: UniTask 위의 NOPE 370 ns, 손으로 작성한 UniTask 214 ns, Awaitable 위의 NOPE 3,461 ns, 손으로 작성한 Awaitable 1,581 ns, Task 위의 CFE 1,739 ns, 손으로 작성한 Task 703 ns. 모든 단계가 일시 중단: 1,854, 813, 5,248, 2,705, 6,958, 3,383 ns.">
 </picture>
 </a>
 
@@ -120,7 +120,7 @@ CFE는 성공한 단계마다 오류를 `default(E)`와 비교하며, 이때 `IE
 <a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/code-size-dark.svg">
-  <img src="docs/benchmarks/charts/code-size-light.svg" width="560" alt="각 라이브러리가 IL2CPP 플레이어에 더하는 크기, 낮을수록 좋음. Minimal 스트리핑: NOPE 3.27 MB, CFE 8.17 MB. High 스트리핑: NOPE 542 KB, CFE 409 KB.">
+  <img src="docs/benchmarks/charts/code-size-light.svg" width="480" alt="각 라이브러리가 IL2CPP 플레이어에 더하는 크기, 낮을수록 좋음. Minimal 스트리핑: NOPE 3.27 MB, CFE 8.17 MB. High 스트리핑: NOPE 542 KB, CFE 409 KB.">
 </picture>
 </a>
 

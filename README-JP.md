@@ -29,7 +29,7 @@
 <a id="同期パイプライン" href="docs/benchmarks/head-to-head.md">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/sync-time-dark.svg">
-  <img src="docs/benchmarks/charts/sync-time-light.svg" width="560" alt="同期購入 1 回あたりの時間、低いほど良い。Unity 6 IL2CPP: NOPE 60.5 ns、CFE 173 ns（0.35×）。Unity 6 Mono: NOPE 104 ns、CFE 260 ns（0.40×）。.NET 8: NOPE 11.2 ns、CFE 15.3 ns（0.73×）。.NET 9: 保留、2 つのプロセスが一致しない。">
+  <img src="docs/benchmarks/charts/sync-time-light.svg" width="480" alt="同期購入 1 回あたりの時間、低いほど良い。Unity 6 IL2CPP: NOPE 60.5 ns、CFE 173 ns（0.35×）。Unity 6 Mono: NOPE 104 ns、CFE 260 ns（0.40×）。.NET 8: NOPE 11.2 ns、CFE 15.3 ns（0.73×）。.NET 9: 保留、2 つのプロセスが一致しない。">
 </picture>
 </a>
 
@@ -94,7 +94,7 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 <a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/allocations-dark.svg">
-  <img src="docs/benchmarks/charts/allocations-light.svg" width="560" alt="購入 1 回あたりの割り当てバイト、static ラムダ、低いほど良い。enum のエラー: NOPE はすべてで 0 B、CFE は 2 つの Unity 6 プレイヤーで 35 B、.NET 8 と 9 で 0 B。IEquatable のない struct のエラー: NOPE はすべてで 0 B、CFE は IL2CPP 376 B、Mono 445 B、.NET 102 B。">
+  <img src="docs/benchmarks/charts/allocations-light.svg" width="480" alt="購入 1 回あたりの割り当てバイト、static ラムダ、低いほど良い。enum のエラー: NOPE はすべてで 0 B、CFE は 2 つの Unity 6 プレイヤーで 35 B、.NET 8 と 9 で 0 B。IEquatable のない struct のエラー: NOPE はすべてで 0 B、CFE は IL2CPP 376 B、Mono 445 B、.NET 102 B。">
 </picture>
 </a>
 
@@ -107,7 +107,7 @@ CFE は成功したステップごとにエラーを `default(E)` と比較し�
 <a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/async-mono-dark.svg">
-  <img src="docs/benchmarks/charts/async-mono-light.svg" width="560" alt="Unity 6 Mono プレイヤーでの非同期購入、static ラムダ、低いほど良い。すべてのステップが即座に完了: UniTask 上の NOPE 370 ns、手書きの UniTask 214 ns、Awaitable 上の NOPE 3,461 ns、手書きの Awaitable 1,581 ns、Task 上の CFE 1,739 ns、手書きの Task 703 ns。すべてのステップが中断: 1,854、813、5,248、2,705、6,958、3,383 ns。">
+  <img src="docs/benchmarks/charts/async-mono-light.svg" width="480" alt="Unity 6 Mono プレイヤーでの非同期購入、static ラムダ、低いほど良い。すべてのステップが即座に完了: UniTask 上の NOPE 370 ns、手書きの UniTask 214 ns、Awaitable 上の NOPE 3,461 ns、手書きの Awaitable 1,581 ns、Task 上の CFE 1,739 ns、手書きの Task 703 ns。すべてのステップが中断: 1,854、813、5,248、2,705、6,958、3,383 ns。">
 </picture>
 </a>
 
@@ -120,7 +120,7 @@ CFE は成功したステップごとにエラーを `default(E)` と比較し�
 <a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/code-size-dark.svg">
-  <img src="docs/benchmarks/charts/code-size-light.svg" width="560" alt="各ライブラリが IL2CPP プレイヤーに加えるサイズ、低いほど良い。Minimal ストリッピング: NOPE 3.27 MB、CFE 8.17 MB。High ストリッピング: NOPE 542 KB、CFE 409 KB。">
+  <img src="docs/benchmarks/charts/code-size-light.svg" width="480" alt="各ライブラリが IL2CPP プレイヤーに加えるサイズ、低いほど良い。Minimal ストリッピング: NOPE 3.27 MB、CFE 8.17 MB。High ストリッピング: NOPE 542 KB、CFE 409 KB。">
 </picture>
 </a>
 

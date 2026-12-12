@@ -66,6 +66,12 @@ class CommittedChartsTests(unittest.TestCase):
             self.assertTrue((root.find(SVG + "desc").text or "").strip(), path)
             self.assertNotIn("<script", text)
 
+    def test_every_chart_says_lower_is_better_and_names_its_source(self):
+        for path, text in C.chart_files().items():
+            if path.endswith(".svg"):
+                self.assertIn(">Lower is better", text, path)
+                self.assertIn("docs/benchmarks/head-to-head.md", text, path)
+
     def test_a_theme_uses_only_its_own_inks(self):
         for path, text in C.chart_files().items():
             if not path.endswith(".svg"):
@@ -208,6 +214,13 @@ class ReadmeTests(unittest.TestCase):
                 self.assertIn('srcset="docs/benchmarks/charts/{}-dark.svg"'.format(chart), text, name)
                 self.assertIn('src="docs/benchmarks/charts/{}-light.svg"'.format(chart), text, name)
 
+    def test_every_readme_shows_the_charts_at_their_own_width(self):
+        """A smaller width would shrink the labels further on a phone; a larger one would blur nothing but waste room."""
+        for name in self.READMES:
+            widths = re.findall(r'<img src="docs/benchmarks/charts/[^"]+" width="(\d+)"', self.text(name))
+            self.assertEqual(len(widths), len(C.CHART_NAMES), name)
+            self.assertEqual(set(widths), {str(C.WIDTH)}, name)
+
     def test_every_ratio_a_readme_quotes_is_on_the_page(self):
         with open(H.PAGE, encoding="utf-8") as fh:
             page = fh.read()
@@ -276,9 +289,19 @@ class LayoutTests(unittest.TestCase):
         self.assertAlmostEqual(C.text_width("ab", 20), 2 * C.text_width("ab", 10))
 
     def test_side_by_side_moves_a_long_note_to_its_own_line(self):
-        self.assertTrue(C.side_by_side("Unity 6 IL2CPP", "NOPE takes 0.35× CFE's time"))
+        self.assertTrue(C.side_by_side(".NET 8", "NOPE takes 0.73× CFE's time"))
         self.assertFalse(C.side_by_side("A very long runtime name with its version 8.0.34",
                                         "NOPE takes 0.35× CFE's time"))
+
+    def test_one_long_note_moves_every_note_of_the_chart(self):
+        short = (".NET 8", "NOPE takes 0.73× CFE's time")
+        self.assertFalse(C.stacked([short, short]))
+        self.assertTrue(C.stacked([short, ("A very long runtime name with its version 8.0.34", short[1])]))
+
+    def test_a_long_title_wraps(self):
+        svg = C.Svg("light", "A title far too long for one line of the chart, " * 2, "Subtitle", "Lower is better")
+        titles = [p for p in svg.parts if 'font-size="{}"'.format(C.SIZE["title"]) in p]
+        self.assertGreater(len(titles), 1)
 
     def test_formats(self):
         self.assertEqual(C.fmt_ns(1739.2), "1,739 ns")
