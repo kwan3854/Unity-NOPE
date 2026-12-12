@@ -17,6 +17,10 @@
 // -regressionDefines, symbols every assembly of the build is compiled with (a game's Scripting Define Symbols:
 // NOPE_UNITASK, NOPE_AWAITABLE for the package's backends; separated by commas or semicolons), recorded as build.txt's
 // extra_defines. The regression suite uses neither: its builds are as before.
+//
+// The stripped-player gate (#83, .github/workflows/code-size.yml) builds the size configuration nope's project as Mono
+// players too, with mono-stripping-disabled, mono-stripping-minimal and mono-stripping-high: Mono at the managed
+// stripping level of their name, read back like the size levels (tools/headtohead.py stripped-measure).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -58,6 +62,9 @@ namespace NOPE.Regression.Player.Editor
             new Config { Name = "unity7-coreclr", Backend = "CoreCLR" },
             new Config { Name = "il2cpp-size-minimal", Backend = "IL2CPP", Compiler = Il2CppCompilerConfiguration.Release, CodeGeneration = Il2CppCodeGeneration.OptimizeSpeed, Stripping = ManagedStrippingLevel.Minimal },
             new Config { Name = "il2cpp-size-high", Backend = "IL2CPP", Compiler = Il2CppCompilerConfiguration.Release, CodeGeneration = Il2CppCodeGeneration.OptimizeSpeed, Stripping = ManagedStrippingLevel.High },
+            new Config { Name = "mono-stripping-disabled", Backend = "Mono2x", Stripping = ManagedStrippingLevel.Disabled },
+            new Config { Name = "mono-stripping-minimal", Backend = "Mono2x", Stripping = ManagedStrippingLevel.Minimal },
+            new Config { Name = "mono-stripping-high", Backend = "Mono2x", Stripping = ManagedStrippingLevel.High },
         };
 
         public static void Build()
