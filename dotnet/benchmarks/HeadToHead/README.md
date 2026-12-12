@@ -309,7 +309,9 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   the page shows both. Two runs of a series must also share the runtime as the build made it (Unity version,
   backend, configuration, IL2CPP settings, stripping, architecture), the frame size, CFE as the players held it, the
   Unity packages and the rows the build left out. Runs at 1,024 operations per frame (`players-frames`) are not
-  published.
+  published: `publish` refuses them as run 1 or run 2, and in `--also`, where such a dispatch is given by its 4,096
+  tables. A run in `--also` that could not be run 1 or run 2 (problems, probes that did not finish, no heap B/op with
+  collection off, another experiment than run 1) is listed with the reason, out of the tie-breaker.
 - **Not measured yet.** CI's players do not cover:
   - desktop arm64, or any system but Linux x64 (a workstation's players do: "Players on a workstation");
   - IL2CPP's Master configuration, or code generation for size;
@@ -340,7 +342,21 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py local --clean   # every loc
   - Each Unity version has its own project, so no Unity 6 Library is upgraded.
   - A configuration already built for the commit from a clean tree (`local-build.json` next to its players) is run
     again on that build, so that two runs of it measure one build. `--rebuild` builds again.
-  - `players-build` takes the Editor's version from its bundle and refuses an Editor that is not the project's.
+  - "A clean tree" covers everything the players are built from:
+    - NOPE's runtime, this suite and the players' sources and harness;
+    - `players.py` and `Packages/manifest.json`;
+    - `dotnet/Directory.Build.props` and `Directory.Packages.props`.
+
+    A build first removes the configuration's players and their `local-build.json`, and writes the stamp only once
+    both players are built. A build that fails halfway leaves nothing a later run would reuse.
+  - `players-build` takes the Editor's version from its bundle, following links, and refuses an Editor that is not
+    the project's. It also checks the version each player's `build.txt` names, which covers an Editor without a
+    bundle (Linux, a wrapper script). For such an Editor, `local` takes `--unity-version`; for an Editor with a
+    bundle, `--unity-version` must agree with it.
+  - A configuration the Unity version does not have (Mono on Unity 7, `unity7-coreclr` on Unity 6) is refused before
+    `players-setup` writes anything.
+  - When the run itself fails, `local` raises the run's error. It still writes the tables when the run got far
+    enough (its probes failed after the timings).
 - **Unity 7's players.**
   - **CFE's net8.0 asset.** Unity 7 compiles against .NET, not .NET Standard 2.1. `players-setup` evaluates the
     variants for `net8.0` and copies CFE's net8.0 asset, as round 1 did. With it, the players build CFE's ValueTask
@@ -363,6 +379,7 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py local --clean   # every loc
   - `players-run` records when a run started and ended (UTC), and the machine's 1-minute load average every 10 s.
   - `local` does not start a timed run while the load average is above 4.0. A `--quick` run, for trying the
     pipeline, starts anyway.
+  - A system without a load average (Windows) records none, and `local` starts only `--quick` runs there.
 - **Publishing a workstation's runs** (#86 phase 3b). `publish` takes a workstation's player runs as a series of
   their own, `player-<Unity version>-<config>-<target>-workstation`, never paired with CI's.
   - **The list of runs is the operator's.** Give `publish` every `local` run made of the commit for that
@@ -370,15 +387,18 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py local --clean   # every loc
     the page says that the list is the operator's.
   - **A run is not publishable** when:
     - the tree had uncommitted changes;
-    - it has no record of when it started and ended and of the load;
+    - it has no record of when it started and ended and of the load, or a time that is not one, or an end before
+      its start;
     - the 1-minute load average went above 4.0 at any sample while it lasted.
 
-    Such a run is listed with its problem. It is never averaged with the others.
+    Such a run is listed with its problem. It is never averaged with the others. `publish` and `page --check` check
+    the two published runs' tables for these again, whatever problems the tables list.
   - **The pair.** Run 1 is the first run without problems, in the order the runs started. Run 2 is the first later
     run without problems that ran the same build (the same SHA-256 of both players' DLLs) and started at least an
     hour after run 1 ended. `local` reuses the commit's build, so a second run measures the first one's build.
   - **Everything else is CI's rule:** one CPU model, one experiment (the Unity runtime, the frame size, CFE, the
-    Unity packages, the rows left out), and a ratio published only when run 2 reproduces it.
+    Unity packages, the rows left out, the build target, and a workstation's runs or CI's), and a ratio published
+    only when run 2 reproduces it.
   - **On the page**, the series is marked "workstation". Each run is named by the UTC time it started, with its end
     and its highest load average. An alpha or beta Unity version says so: "Unity 7000.0.0a23 (alpha)".
 
@@ -560,22 +580,27 @@ Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size pla
    the first CPU model to reach two runs. Its first run is run 1, its second the reproduction. Not the pair that
    agrees best, nor the model with the most runs. The two frameworks may use different pairs.
 2. Download every run's artifacts (before any re-run: a re-run hides the earlier attempt's artifacts).
-3. For each framework: `headtohead.py publish RUN1/tables-coreclr-<fw>.json RUN2/tables-coreclr-<fw>.json --also <the
-   tables of every other run dispatched on the commit>`. It refuses a run with problems, a local run (but a
+3. For each framework: `headtohead.py publish RUN1/tables-coreclr-<fw>.json RUN2/tables-coreclr-<fw>.json --also
+   <the tables of every other run dispatched on the commit>`. It refuses a run with problems, a local run (but a
    workstation's player runs, "Players on a workstation"), a pull request's run, the same run twice (two attempts of
    one run included), run 1 dispatched after run 2, two runs of different commits, runtimes, passes or mixed-mode
    settings, two runs on different CPU models, a run in `--also` of another framework or commit, and a pair other
-   than the one the tie-breaker of step 1 picks among all the runs given. It copies the two runs' tables to
+   than the one the tie-breaker of step 1 picks among all the runs given. A run in `--also` with problems, or of
+   another experiment than run 1 (another runtime, number of passes or mixed-mode settings), is listed with the
+   reason: the tie-breaker skips it, and the page quotes none of its comparisons. It copies the two runs' tables to
    `docs/benchmarks/head-to-head/`, writes `coreclr-<fw>-runs.json` (every run given: its id, date, CPU model,
    commit, role, problems, and for the runs not used their comparisons), and regenerates the page and `samples.csv`.
+   It writes nothing unless it can write all of these.
 4. For each player configuration (#86 phase 3): the same, with `-f players=true` on the dispatches of step 1 and the
    tables of step 2's `head-to-head-player-<config>-attempt<N>` artifacts: `headtohead.py publish
    RUN1/tables-player-<config>.json RUN2/tables-player-<config>.json --also <every other run's>`. A player job draws
    its own runner, so its CPU model is its own, and the tie-breaker runs per configuration. Besides step 3's
    refusals, it refuses a run of another series (another configuration, Unity version or build target, in either
-   position or in `--also`), a run whose probes did not finish or that has no heap B/op with collection off, and two
-   runs that differ in the frame size, the runtime as the build made it, CFE as the players held it, the Unity
-   packages or the rows left out. It writes `player-<Unity version>-<config>-<target>-run1.json`, `run2` and `runs`.
+   position or in `--also`), a run at another frame size than 4,096 (in either position or in `--also`), a run whose
+   probes did not finish or that has no heap B/op with collection off, and two runs that differ in the runtime as the
+   build made it, CFE as the players held it, the Unity packages or the rows left out. In `--also`, a run whose probes
+   did not finish, that has no heap B/op with collection off or that differs from run 1 in one of these is listed with
+   the reason, as in step 3. It writes `player-<Unity version>-<config>-<target>-run1.json`, `run2` and `runs`.
 5. The sizes: dispatch with `-f sizes=true` at least twice on the commit, and run `headtohead.py sizes-publish
    RUN1/tables-sizes.json RUN2/tables-sizes.json --also <every other size run's>` with the `head-to-head-sizes-report`
    artifacts. A size has no spread, so the rule is not the timings': run 1 and run 2 are the first two size runs
@@ -584,12 +609,16 @@ Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size pla
    both levels), or nothing is published: a build that is not reproducible has no size to quote. It also refuses a
    local build (but a workstation's size runs, "Code size on a workstation"), one from a tree with uncommitted
    changes, the same run twice, run 1 dispatched after run 2, two runs of different series, commits, Unity versions,
-   targets, formats, Unity packages or toolchains, and a run in `--also` of another series. It writes
-   `sizes-run1.json`, `sizes-run2.json` and `sizes-runs.json` (every size run given, with a digest of its numbers); a
-   workstation's series, `sizes-<Unity version>-<target>-workstation-run1.json`, `run2` and `runs`.
+   targets, formats, Unity packages, toolchains, configurations or CFE DLLs, CFE other than catalogue.json's pin (its
+   netstandard2.0 asset; on Unity 7 its net8.0 asset), and a run in `--also` of another series, Unity version, target
+   or format, or one without problems built with other packages, toolchain, configurations or CFE. A run in `--also`
+   built from a tree with uncommitted changes is listed as not publishable. It writes `sizes-run1.json`,
+   `sizes-run2.json` and `sizes-runs.json` (every size run given, with a digest of its numbers); a workstation's
+   series, `sizes-<Unity version>-<target>-workstation-run1.json`, `run2` and `runs`.
 6. Commit. `test_headtohead.py` checks that the committed page is what the committed tables give
    (`headtohead.py page --check`, which applies the refusals of steps 3 to 5 to the committed tables and run lists as
-   well). The list of runs is what `publish` was given; GitHub's list of the workflow's runs on the commit audits
+   well, and checks that what a list says of runs 1 and 2 is what their tables say). The list of runs is what
+   `publish` was given; GitHub's list of the workflow's runs on the commit audits
    it. A dispatch with `coreclr=false` (the players only) is on GitHub's list but is not a CoreCLR run: it has no
    `tables-coreclr-<fw>.json`, and is neither given to `publish` for a framework nor missing from its list; likewise
    a dispatch without `players` for a player series and without `sizes` for the sizes.
@@ -601,7 +630,9 @@ set `CfeVersion` in `Directory.Packages.props`; from `dotnet/`, `dotnet restore 
 `benchmarks/HeadToHead/Host/NOPE.HeadToHead.csproj` and `benchmarks/HeadToHead/Tests/NOPE.HeadToHead.Tests.csproj`
 (updates the lock files); `headtohead.py cfe-pin` (writes the package's
 content hash and its DLLs' SHA-256 into `catalogue.json`, after checking the NuGet cache against the lock file); run the
-self-tests; publish new runs. The page always names the version it measured.
+self-tests; publish new runs. The page always names the version it measured. The migration guide pins CFE on its own
+(`dotnet/migration/Directory.Packages.props`, #87): move it in the same release, and its tests list the families that
+came or went.
 
 ## Files
 
@@ -620,4 +651,4 @@ self-tests; publish new runs. The page always names the version it measured.
 | `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page, the players (setup, run, report); their tests |
 | `obj/Unity`, `obj/Builds` | the players' Unity project and builds (generated, git-ignored) |
 | `obj/Sizes` | the code-size projects and their builds (generated, git-ignored) |
-| `obj/Local` | a workstation's projects and builds per Unity version: the players' (`local`) and the code sizes' (`sizes-local`) (generated, git-ignored) |
+| `obj/Local/<Unity version>` | a workstation's projects and builds per Unity version: the players' project (`Unity`) and builds (`Builds/<config>`, with `local-build.json`) of `local`, and the code sizes' (`Sizes/<config>`) of `sizes-local` (generated, git-ignored) |

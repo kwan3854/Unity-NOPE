@@ -36,27 +36,29 @@
 2. [パフォーマンス比較](#パフォーマンス比較)
 3. [インストール方法](#インストール方法)
 4. [サンプルプロジェクト](#サンプルプロジェクト)
-5. [簡単な「ビフォー＆アフター」](#簡単なビフォーアフター)
-6. [機能概要](#機能概要)
-7. [Result\<T,E\>の使い方](#resultte-の使い方)
+5. [CSharpFunctionalExtensions からの移行](#csharpfunctionalextensions-からの移行)
+6. [簡単な「ビフォー＆アフター」](#簡単なビフォーアフター)
+7. [機能概要](#機能概要)
+8. [Result\<T,E\>の使い方](#resultte-の使い方)
     - [Resultの作成](#1-resultの作成)
     - [Combine / CombineValues](#2-combine--combinevalues)
     - [SuccessIf, FailureIf, Of](#3-successif-failureif-of)
     - [Bind, Map, MapError, Tap, Ensure, Match, Finally](#4-bind-map-maperror-tap-ensure-match-finally)
     - [表示と分解](#5-表示と分解)
-8. [Maybe\<T\>の使い方](#maybet-の使い方)
+    - [コンテキストが必要なパイプライン](#6-コンテキストが必要なパイプライン)
+9. [Maybe\<T\>の使い方](#maybet-の使い方)
     - [Maybeの作成](#1-maybeの作成)
     - [主要なMaybeメソッド](#2-主要なmaybeメソッド)
     - [コレクションヘルパー](#3-コレクションヘルパー)
     - [LINQ連携](#4-linq連携)
-9. [非同期サポート](#非同期サポート)
+10. [非同期サポート](#非同期サポート)
     - [NOPE_UNITASK または NOPE_AWAITABLE](#nope_unitask-または-nope_awaitable)
     - [同期 ↔ 非同期ブリッジング](#同期--非同期ブリッジング)
-10. [Unityアダプター: UnityWebRequestとJsonUtility](#unityアダプター-unitywebrequestとjsonutility)
-11. [アナライザー](#アナライザー)
-12. [使用例](#使用例)
-13. [APIリファレンス](#apiリファレンス)
-14. [ライセンス](#ライセンス)
+11. [Unityアダプター: UnityWebRequestとJsonUtility](#unityアダプター-unitywebrequestとjsonutility)
+12. [アナライザー](#アナライザー)
+13. [使用例](#使用例)
+14. [APIリファレンス](#apiリファレンス)
+15. [ライセンス](#ライセンス)
 
 ---
 
@@ -134,6 +136,12 @@
 3. Unityエディタで、次の場所にあるサンプルシーンを開く: `Assets/NOPE_Examples/Scene/`
 4. サンプルシーンを実行して、様々なNOPEライブラリの機能を確認
 5. `Assets/NOPE_Examples/Scripts/`にあるサンプルコードを参考に学習
+
+## CSharpFunctionalExtensions からの移行
+
+演算子の名前の多くは CSharpFunctionalExtensions と同じですが、名前を置き換えるだけでは移行になりません。CSharpFunctionalExtensions では `default(Result<T, E>)` は成功で、`Result.Of` は例外を捕捉しません。NOPE では `default` は失敗で、`Result.Of` は例外を捕捉します。[移行ガイド](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md)（英語）は、CSharpFunctionalExtensions 3.7.0 のすべてのメソッドファミリーが NOPE で何になるか、そしてコードがコンパイルできても動作が変わる箇所をすべて挙げています。両方のライブラリを並べて実行するテストが、その内容を検証しています。
+
+段階的に移行する場合は、CSharpFunctionalExtensions がすでに入っているプロジェクトに、パッケージの **CSharpFunctionalExtensions interop** サンプル（Package Manager → Unity NOPE → *Samples*）をインポートしてください。Result と Maybe を双方向に変換します。NOPE 自体は CSharpFunctionalExtensions に依存しません。
 
 ## 簡単な「ビフォー＆アフター」
 
@@ -546,6 +554,51 @@ switch (LoadConfig())
 
 if (FindPlayer() is (true, var player)) Follow(player);
 ```
+
+### 6) コンテキストが必要なパイプライン
+
+ローカル変数や引数を読むラムダは、それをキャプチャします。するとC#は、パイプラインを組み立てるメソッドが**呼ばれるたびに**クロージャオブジェクトと新しいデリゲートを割り当てます。下のような購入パイプラインは1回の呼び出しで.NET 9では224 B、Unity 6とUnity 7のIL2CPPでは486 Bを割り当て、同じコードをCSharpFunctionalExtensionsで書いても同じだけ割り当てます。
+
+ステート渡し（state-passing）オーバーロードは、そのコンテキストを引数として受け取ります。コールバックの前に`state`として渡すと、各コールバックが最後の引数として受け取ります。ラムダに`static`を付ければ、うっかりキャプチャしたときにコンパイラが拒否します（C# 9、Unity 2022.3以降）。
+
+```csharp
+// playerとshopをキャプチャ: 呼び出しごとにクロージャオブジェクト1つとデリゲート3つ。
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(item => item.RequiredLevel <= player.Level, GameError.LevelTooLow)
+        .Ensure(item => item.Price <= player.Gold, GameError.InsufficientGold)
+        .Bind(item => shop.Reserve(item))
+        .Map(receipt => receipt.Paid);
+
+// 同じパイプラインをstateで: キャプチャも割り当てもありません。
+Result<int, GameError> Buy(Player player, Shop shop, int id) =>
+    FindItem(shop, id)
+        .Ensure(player, static (item, p) => item.RequiredLevel <= p.Level, GameError.LevelTooLow)
+        .Ensure(player, static (item, p) => item.Price <= p.Gold, GameError.InsufficientGold)
+        .Bind(shop, static (item, s) => s.Reserve(item))
+        .Map(static receipt => receipt.Paid);
+```
+
+1つのステップに複数の値が必要なら、タプルを渡します: `.Ensure((player, shop), static (item, s) => item.Price <= s.player.Gold - s.shop.Tax, GameError.InsufficientGold)`。タプルはコピーされるだけで割り当てられず、構造体のステートはどれも同じです。ただし呼び出しごとに、さらにコールバックへもコピーされるので、大きな構造体ならクラスか、参照をいくつか持つ小さなタプルを渡してください。メソッドグループは`static`ラムダで包んでください: `.Map(ctx, Add)`ではなく`.Map(ctx, static (x, c) => Add(x, c))`です。C# 11より前（UnityはC# 9でコンパイルします）では、メソッドグループは呼び出しごとに新しいデリゲートを作り、.NET 9で64 Bです。
+
+| 型 | stateを受け取るメソッド |
+|---|---|
+| `Result<T, E>` | `Map`, `Bind`, `Tap`, `Ensure(state, predicate, error)`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
+| `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
+
+どのメソッドも、stateをキャプチャしたstateなしのメソッドと同じように動作します。コールバックは同じ経路で同じ回数だけ実行され、例外はそのまま伝わります。`ToResultWith`がファクトリを実行するのは`None`のときだけです。
+
+ポジショニング・ハーネス（`docs/design/experiments/positioning`、70 %が成功する購入パイプライン）で測定した、1回の呼び出しあたりの時間の中央値と割り当てバイト数:
+
+| ランタイム | キャプチャするラムダ | `static`ラムダ、クラスのstate | `static`ラムダ、タプルのstate |
+|---|---:|---:|---:|
+| .NET 9 | 26.5 ns, 224 B | 10.6 ns, 0 B | 10.5 ns, 0 B |
+
+注意:
+
+- **今は同期のみです。** これらのオーバーロードは`Result<T, E>`と`Maybe<T>`にあり、`UniTask<…>`や`Awaitable<…>`のレシーバーにはなく、同期コールバックを受け取ります。タスクを返すコールバックは、`async`の有無にかかわらず、ステートと一緒にはコンパイルできません: `Map(state, static (x, s) => LoadAsync(x, s))`や`Tap(state, async (x, s) => await SaveAsync(x, s))`はエラーCS0619「Reserved for #105」になります（両方のバックエンドを定義すると、`async`ラムダはCS0121）。これらの形は#105の非同期ステート渡しオーバーロードのために予約されており、後から追加されても、今コンパイルできる呼び出しが黙って別のメソッドに結び付くことはありません。ただしその時、今コンパイルできるいくつかの呼び出しは、ステートなしの形がすでにそうであるようにCS0121になります: `Ensure`、`OrElse`、`Where`にステートと一緒に渡す型のない`null`、`default`、例外を投げるだけのラムダです（`Bind`と`Check`は型引数を明示した場合のみ）。型付きのデリゲートを渡してください。`Tap`や`TapError`に渡す、例外を投げるだけのラムダもCS0619です: アクションを型付きで宣言してください（`Action<T, TState>`）。予約されていない形が1つあります: 結果のないタスクを返すコールバックを受け取る`Finally(state, …)`は、ステートなしの`Finally`と同じく、そのタスクを返します。非同期コードでは、キャプチャするラムダで非同期オーバーロードを使い続けるか、先に`await`してから同期で続けてください。タスクのレシーバーのステート渡しオーバーロードは#212で、非同期コールバックを受け取るステート渡しオーバーロードは#105で計画されています。
+- **IL2CPPのコードサイズ。** 参照型のstateは、メソッドごとにコンパイル済みの本体を1つ共有します。値型のstateは、タプルも含めて、使うメソッドごとに専用のコピーを持つことがあります。上の購入パイプラインでは、クラス版のあるビルドにタプル版を加えても、増えたのは312 Bでした（Unity 6000.0.85f2、IL2CPP、Minimal）。
+- stateはコールバックより前、最初の引数です（R3の`Select(state, …)`と同じ順序）。`TState`は最後の型パラメーターなので、型引数を明示しても、stateなしのメソッドの順序がそのまま保たれます。
 
 ---
 
@@ -1047,12 +1100,14 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
+- ステートを受け取るオーバーロード: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[コンテキストが必要なパイプライン](#6-コンテキストが必要なパイプライン)）。
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 同期→非同期ブリッジング用のオーバーロード。
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
-- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **GetValueOrThrow**など
+- **Where**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**など
+- ステートを受け取るオーバーロード: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith**（[コンテキストが必要なパイプライン](#6-コンテキストが必要なパイプライン)）。
 - コレクションからの**TryFind**, **TryFirst**, **TryLast**, **Choose**。
 - LINQ演算子: **Select**, **SelectMany**, **Where**。
 

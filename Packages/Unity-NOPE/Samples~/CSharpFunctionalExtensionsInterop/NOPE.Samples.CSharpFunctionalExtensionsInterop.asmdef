@@ -1,0 +1,19 @@
+{
+    "name": "NOPE.Samples.CSharpFunctionalExtensionsInterop",
+    "rootNamespace": "NOPE.Samples.CSharpFunctionalExtensionsInterop",
+    "references": [
+        "NOPE.Runtime",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "CSharpFunctionalExtensions.dll"
+    ],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
