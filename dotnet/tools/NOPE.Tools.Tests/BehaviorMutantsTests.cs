@@ -26,22 +26,246 @@ namespace NOPE.Tools.Tests
             + "}\n";
 
         [Test]
-        public void Apply_WithoutAnAnchor_ReplacesTheFirstOccurrence()
+        public void Apply_WithoutAnAnchor_RequiresUniqueMatchOrOccurrence()
         {
-            var mutated = Patch.Apply(Source, string.Empty, "return x + 1;", "return x;", out var position);
+            var ambiguous = Assert.Throws<PatchException>(() => Patch.Apply(Source, string.Empty, "return x + 1;", "return x;"));
+            Assert.That(ambiguous.Message, Does.Contain("occurs 2 times in the file"));
+
+            var mutated = Patch.Apply(Source, string.Empty, "return x + 1;", "return x;", out var position, occurrence: 1);
 
             Assert.That(mutated, Is.EqualTo(Source.Remove(Source.IndexOf("return x + 1;", StringComparison.Ordinal), 13).Insert(Source.IndexOf("return x + 1;", StringComparison.Ordinal), "return x;")));
             Assert.That(position, Is.EqualTo(Source.IndexOf("return x + 1;", StringComparison.Ordinal)));
         }
 
         [Test]
-        public void Apply_WithAnAnchor_ReplacesTheFirstOccurrenceAfterIt()
+        public void Apply_WithAnAnchor_ReplacesInsideTheAnchoredMember()
         {
             var mutated = Patch.Apply(Source, "int Second(int x, int y)", "return x + 1;", "return y;", out var position);
 
             Assert.That(position, Is.EqualTo(Source.LastIndexOf("return x + 1;", StringComparison.Ordinal)));
             Assert.That(mutated, Does.Contain("int y)\n    {\n        return y;\n"));
             Assert.That(mutated, Does.Contain("int First(int x)\n    {\n        return x + 1;\n"), "the first overload is untouched");
+        }
+
+        [Test]
+        public void Apply_WhenTextOccursOnlyAfterTheAnchoredMember_Fails()
+        {
+            const string source =
+                "class C\n"
+                + "{\n"
+                + "    int First(int x)\n"
+                + "    {\n"
+                + "        return x + 2;\n"
+                + "    }\n"
+                + "\n"
+                + "    int Second(int x)\n"
+                + "    {\n"
+                + "        return x + 1;\n"
+                + "    }\n"
+                + "}\n";
+
+            var error = Assert.Throws<PatchException>(() => Patch.Apply(source, "int First(int x)", "return x + 1;", "return 0;"));
+
+            Assert.That(error.Message, Is.EqualTo("text to replace not found inside the anchored member (only outside it): return x + 1;"));
+        }
+
+        [Test]
+        public void Apply_WhenTextOccursTwiceInsideTheMember_FailsWithoutOccurrence_AndPassesWithOccurrence()
+        {
+            const string source =
+                "class C\n"
+                + "{\n"
+                + "    int First(int x)\n"
+                + "    {\n"
+                + "        if (x > 0) return x + 1;\n"
+                + "        return x + 1;\n"
+                + "    }\n"
+                + "}\n";
+
+            var ambiguous = Assert.Throws<PatchException>(() => Patch.Apply(source, "int First(int x)", "return x + 1;", "return 0;"));
+            Assert.That(ambiguous.Message, Does.Contain("occurs 2 times inside the anchored member"));
+
+            var first = Patch.Apply(source, "int First(int x)", "return x + 1;", "return 0;", out var firstPos, occurrence: 1);
+            Assert.That(firstPos, Is.EqualTo(source.IndexOf("return x + 1;", StringComparison.Ordinal)));
+            Assert.That(first, Does.Contain("if (x > 0) return 0;\n        return x + 1;"));
+
+            var second = Patch.Apply(source, "int First(int x)", "return x + 1;", "return 0;", out var secondPos, occurrence: 2);
+            Assert.That(secondPos, Is.EqualTo(source.LastIndexOf("return x + 1;", StringComparison.Ordinal)));
+            Assert.That(second, Does.Contain("if (x > 0) return x + 1;\n        return 0;"));
+
+            var outOfRange = Assert.Throws<PatchException>(() => Patch.Apply(source, "int First(int x)", "return x + 1;", "return 0;", occurrence: 3));
+            Assert.That(outOfRange.Message, Does.Contain("occurrence 3 is out of range"));
+
+            var zero = Assert.Throws<PatchException>(() => Patch.Apply(source, "int First(int x)", "return x + 1;", "return 0;", occurrence: 0));
+            Assert.That(zero.Message, Does.Contain("occurrence must be 1 or greater"));
+        }
+
+        [Test]
+        public void Apply_MemberWithBracesInStringsCharsAndComments_MatchesInsideAndRejectsOutside()
+        {
+            const string source =
+                "class C\n"
+                + "{\n"
+                + "    string First(int x)\n"
+                + "    {\n"
+                + "        var a = \"}\";\n"
+                + "        var b = @\"}\"\"}\";\n"
+                + "        var c = $\"{x} }}\";\n"
+                + "        var d = \"\"\"\n"
+                + "            } } }\n"
+                + "            \"\"\";\n"
+                + "        var e = '}';\n"
+                + "        // }\n"
+                + "        /* } */\n"
+                + "        return a + b + c + d + e;\n"
+                + "    }\n"
+                + "\n"
+                + "    string Second()\n"
+                + "    {\n"
+                + "        return \"second\";\n"
+                + "    }\n"
+                + "}\n";
+
+            var mutated = Patch.Apply(source, "string First(int x)", "return a + b + c + d + e;", "return string.Empty;");
+            Assert.That(mutated, Does.Contain("return string.Empty;"));
+            Assert.That(mutated, Does.Contain("return \"second\";"));
+
+            var outside = Assert.Throws<PatchException>(() => Patch.Apply(source, "string First(int x)", "return \"second\";", "return \"x\";"));
+            Assert.That(outside.Message, Is.EqualTo("text to replace not found inside the anchored member (only outside it): return \"second\";"));
+        }
+
+        [Test]
+        public void Apply_ExpressionBodiedMember_StopsAtItsSemicolon()
+        {
+            const string source =
+                "class C\n"
+                + "{\n"
+                + "    int First(int x) => x switch\n"
+                + "    {\n"
+                + "        1 => 10,\n"
+                + "        _ => 20,\n"
+                + "    };\n"
+                + "\n"
+                + "    int Second(int x) => 30;\n"
+                + "}\n";
+
+            var mutated = Patch.Apply(source, "int First(int x)", "_ => 20,", "_ => 99,");
+            Assert.That(mutated, Does.Contain("_ => 99,"));
+
+            var outside = Assert.Throws<PatchException>(() => Patch.Apply(source, "int First(int x)", "=> 30;", "=> 0;"));
+            Assert.That(outside.Message, Is.EqualTo("text to replace not found inside the anchored member (only outside it): => 30;"));
+        }
+
+        [Test]
+        public void Apply_AnchorInsideMemberBody_StopsAtEnclosingMemberEnd()
+        {
+            const string source =
+                "class C\n"
+                + "{\n"
+                + "    int First(int x)\n"
+                + "    {\n"
+                + "        switch (x)\n"
+                + "        {\n"
+                + "            case 1:\n"
+                + "                return 10;\n"
+                + "            default:\n"
+                + "                return 20;\n"
+                + "        }\n"
+                + "    }\n"
+                + "\n"
+                + "    int Second()\n"
+                + "    {\n"
+                + "        return 30;\n"
+                + "    }\n"
+                + "}\n";
+
+            var mutated = Patch.Apply(source, "case 1:", "return 10;", "return 99;");
+            Assert.That(mutated, Does.Contain("return 99;"));
+
+            var outside = Assert.Throws<PatchException>(() => Patch.Apply(source, "case 1:", "return 30;", "return 0;"));
+            Assert.That(outside.Message, Is.EqualTo("text to replace not found inside the anchored member (only outside it): return 30;"));
+        }
+
+        [Test]
+        public void Apply_FastPathSplitSignature_SeparatesFastPathEntryFromCore()
+        {
+            const string source =
+                "class Ext\n"
+                + "{\n"
+                + "#if NOPE_SYNC_FAST_PATH\n"
+                + "    public static int Op(int x)\n"
+                + "    {\n"
+                + "        if (x > 0) return x;\n"
+                + "        return OpCore(x);\n"
+                + "    }\n"
+                + "\n"
+                + "    private static int OpCore(int x)\n"
+                + "#else\n"
+                + "    public static int Op(int x)\n"
+                + "#endif\n"
+                + "    {\n"
+                + "        return x + 1;\n"
+                + "    }\n"
+                + "}\n";
+
+            var entryError = Assert.Throws<PatchException>(() => Patch.Apply(source, "public static int Op(int x)", "return x + 1;", "return 0;"));
+            Assert.That(entryError.Message, Is.EqualTo("text to replace not found inside the anchored member (only outside it): return x + 1;"));
+
+            var coreMutated = Patch.Apply(source, "OpCore(int x)", "return x + 1;", "return 0;");
+            Assert.That(coreMutated, Does.Contain("return 0;"));
+        }
+
+        [Test]
+        public void Apply_IgnoresMatchesInsideComments_AndFailsOnSyntaxErrors()
+        {
+            const string commented =
+                "class C\n"
+                + "{\n"
+                + "    int First(int x)\n"
+                + "    {\n"
+                + "        // return x + 1;\n"
+                + "        return x + 1;\n"
+                + "    }\n"
+                + "}\n";
+
+            var mutated = Patch.Apply(commented, "int First(int x)", "return x + 1;", "return 0;");
+            Assert.That(mutated, Does.Contain("// return x + 1;\n        return 0;"));
+
+            var broken = Assert.Throws<PatchException>(() => Patch.Apply("class C { int First() { ", "int First()", "1", "2"));
+            Assert.That(broken.Message, Does.StartWith("cannot tokenize source:"));
+        }
+
+        [Test]
+        public void Catalogue_Load_ReadsOccurrence_AndRejectsInvalidOrUnknownFields()
+        {
+            var temp = Path.Combine(Path.GetTempPath(), "nope-catalogue-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temp);
+            try
+            {
+                var validPath = Path.Combine(temp, "valid.json");
+                File.WriteAllText(
+                    validPath,
+                    "{\"root\":\"Packages/Unity-NOPE/Runtime/Core/\",\"mutants\":["
+                    + "{\"id\":\"T01\",\"class\":\"test\",\"file\":\"A.cs\",\"region\":\"none\",\"anchor\":\"int M()\",\"old\":\"x\",\"new\":\"y\",\"occurrence\":2,\"description\":\"d\",\"suite\":\"killed\"}"
+                    + "]}");
+                var loaded = Catalogue.Load(validPath);
+                Assert.That(loaded.Mutants[0].Occurrence, Is.EqualTo(2));
+
+                foreach (var bad in new[] { "\"occurrence\":0", "\"occurrence\":-1", "\"occurrence\":\"2\"", "\"legacy\":\"killed\"", "\"occurence\":2" })
+                {
+                    var badPath = Path.Combine(temp, "bad.json");
+                    File.WriteAllText(
+                        badPath,
+                        "{\"root\":\"Packages/Unity-NOPE/Runtime/Core/\",\"mutants\":["
+                        + "{\"id\":\"T01\",\"class\":\"test\",\"file\":\"A.cs\",\"region\":\"none\",\"anchor\":\"int M()\",\"old\":\"x\",\"new\":\"y\"," + bad + ",\"description\":\"d\",\"suite\":\"killed\"}"
+                        + "]}");
+                    Assert.Throws<InvalidDataException>(() => Catalogue.Load(badPath), bad);
+                }
+            }
+            finally
+            {
+                Directory.Delete(temp, true);
+            }
         }
 
         [Test]
@@ -70,17 +294,17 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
-        public void Apply_FailsWhenTheTextIsMissingAfterTheAnchor()
+        public void Apply_FailsWhenTheTextIsMissingInsideTheAnchoredMember()
         {
             var error = Assert.Throws<PatchException>(() => Patch.Apply(Source, "int Second(int x, int y)", "int First", "int Zeroth"));
 
-            Assert.That(error.Message, Is.EqualTo("text to replace not found after the anchor: int First"));
+            Assert.That(error.Message, Is.EqualTo("text to replace not found inside the anchored member: int First"));
         }
 
         [Test]
         public void Apply_FailsWhenNothingChanges()
         {
-            var error = Assert.Throws<PatchException>(() => Patch.Apply(Source, string.Empty, "return x + 1;", "return x + 1;"));
+            var error = Assert.Throws<PatchException>(() => Patch.Apply(Source, "int First(int x)", "return x + 1;", "return x + 1;"));
 
             Assert.That(error.Message, Is.EqualTo("the replacement changes nothing: return x + 1;"));
         }
@@ -172,21 +396,11 @@ namespace NOPE.Tools.Tests
             {
                 Assert.That(catalogue.RootOf(mutant), Is.EqualTo("dotnet/src/NOPE.Analyzers/"), mutant.Id);
                 Assert.That(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(mutant), Is.EqualTo(NOPE.Tools.BehaviorMutants.Program.AnalyzerTestProject), mutant.Id);
-                Assert.That(NOPE.Tools.BehaviorMutants.Program.NoLegacyTests(mutant), Is.EqualTo("there are no legacy tests of the analyzers"), mutant.Id);
-                Assert.That(mutant.Recorded[TestSelection.Legacy.Field], Is.EqualTo(Catalogue.Survived), mutant.Id + ": recorded without a run");
             }
 
             Assert.That(catalogue.RootOf(runtime), Is.EqualTo(catalogue.Root));
             Assert.That(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(runtime), Is.EqualTo(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(runtime.Region)));
             Assert.That(File.Exists(Path.Combine(Repository.Root, NOPE.Tools.BehaviorMutants.Program.AnalyzerTestProject)), Is.True);
-        }
-
-        [Test]
-        public void NoLegacyTests_OnlyForAwaitableAndAnalyzerMutants()
-        {
-            Assert.That(NOPE.Tools.BehaviorMutants.Program.NoLegacyTests(new Mutant { Region = BuildRegions.None }), Is.Null);
-            Assert.That(NOPE.Tools.BehaviorMutants.Program.NoLegacyTests(new Mutant { Region = BuildRegions.UniTask }), Is.Null);
-            Assert.That(NOPE.Tools.BehaviorMutants.Program.NoLegacyTests(new Mutant { Region = BuildRegions.Awaitable }), Is.EqualTo("legacy tests do not compile NOPE_AWAITABLE"));
         }
 
         [Test]
@@ -216,13 +430,12 @@ namespace NOPE.Tools.Tests
                 TestSelection.Suite.Filter,
                 Is.EqualTo("FullyQualifiedName!~NOPE.TestKit.&FullyQualifiedName!~NOPE.Tests.Suite.Kit.&FullyQualifiedName!~NOPE.Tests.Suite.Allocation."));
             Assert.That(NOPE.Tools.Measure.Program.SuiteFilter, Is.EqualTo(TestSelection.Suite.Filter), "Measure measures the same tests");
-            Assert.That(TestSelection.Legacy.Filter, Is.EqualTo("FullyQualifiedName!~NOPE.Tests.Suite"));
         }
 
         [Test]
         public void FilterSelection_RunsTheMatchingTests_AndHasNoRecordedResults()
         {
-            // --filter runs one folder of the suite on its own, e.g. the law tests (#71); the catalogue records only suite, legacy and alloc.
+            // --filter runs one folder of the suite on its own, e.g. the law tests (#71); the catalogue records only suite and alloc.
             var laws = TestSelection.Matching("FullyQualifiedName~NOPE.Tests.Suite.Laws.");
 
             Assert.That(laws.Filter, Is.EqualTo("(FullyQualifiedName~NOPE.Tests.Suite.Laws.)&" + TestSelection.Suite.Filter));
@@ -232,7 +445,7 @@ namespace NOPE.Tools.Tests
             Assert.That(TestSelection.All, Does.Not.Contain(laws));
             Assert.That(TestSelection.All.Select(selection => selection.IsRecorded), Is.All.True);
             Assert.That(TestSelection.Suite.Name, Is.EqualTo("suite"));
-            Assert.That(TestSelection.Legacy.Name, Is.EqualTo("legacy"));
+            Assert.That(TestSelection.Alloc.Name, Is.EqualTo("alloc"));
             Assert.Throws<ArgumentException>(() => TestSelection.Matching(" "));
         }
 
@@ -266,7 +479,7 @@ namespace NOPE.Tools.Tests
         }
 
         [TestCase("--tests", "suite", "--filter", "FullyQualifiedName~NOPE.Tests.Suite.Laws.")]
-        [TestCase("--filter", "FullyQualifiedName~NOPE.Tests.Suite.Laws.", "--tests", "legacy")]
+        [TestCase("--filter", "FullyQualifiedName~NOPE.Tests.Suite.Laws.", "--tests", "alloc")]
         public void Options_TestsAndFilterTogether_AreAUsageError(string first, string firstValue, string second, string secondValue)
         {
             var options = NOPE.Tools.BehaviorMutants.Program.Options.Parse(new[] { first, firstValue, second, secondValue }, out var problem);
@@ -293,7 +506,9 @@ namespace NOPE.Tools.Tests
             Assert.That(defaults.Selection, Is.SameAs(TestSelection.Suite));
             Assert.That(defaults.Revision, Is.EqualTo("HEAD"));
             Assert.That(defaults.Only, Is.Null);
-            Assert.That(NOPE.Tools.BehaviorMutants.Program.Options.Parse(new[] { "--tests", "legacy" }, out _).Selection, Is.SameAs(TestSelection.Legacy));
+            Assert.That(NOPE.Tools.BehaviorMutants.Program.Options.Parse(new[] { "--tests", "alloc" }, out _).Selection, Is.SameAs(TestSelection.Alloc));
+            Assert.That(NOPE.Tools.BehaviorMutants.Program.Options.Parse(new[] { "--tests", "legacy" }, out problem), Is.Null);
+            Assert.That(problem, Is.EqualTo("unknown test selection: legacy"));
             Assert.That(NOPE.Tools.BehaviorMutants.Program.Options.Parse(new[] { "--tests", "laws" }, out problem), Is.Null);
             Assert.That(problem, Is.EqualTo("unknown test selection: laws"));
             Assert.That(NOPE.Tools.BehaviorMutants.Program.Options.Parse(new[] { "--filter" }, out problem), Is.Null);
@@ -391,11 +606,11 @@ namespace NOPE.Tools.Tests
             Assert.That(Catalogue.AllocClass, Is.EqualTo("alloc"));
             Assert.That(TestSelection.Alloc.Field, Is.EqualTo("alloc"));
             Assert.That(TestSelection.Alloc.Filter, Is.EqualTo("FullyQualifiedName~NOPE.Tests.Suite.Allocation."));
-            Assert.That(TestSelection.All, Is.EqualTo(new[] { TestSelection.Suite, TestSelection.Legacy, TestSelection.Alloc }));
+            Assert.That(TestSelection.All, Is.EqualTo(new[] { TestSelection.Suite, TestSelection.Alloc }));
             Assert.That(alloc.Where(mutant => !TestSelection.Alloc.Runs(mutant)), Is.Empty);
-            Assert.That(alloc.Where(mutant => TestSelection.Suite.Runs(mutant) || TestSelection.Legacy.Runs(mutant)), Is.Empty);
+            Assert.That(alloc.Where(mutant => TestSelection.Suite.Runs(mutant)), Is.Empty);
             Assert.That(others.Where(mutant => TestSelection.Alloc.Runs(mutant)), Is.Empty);
-            Assert.That(others.Where(mutant => !TestSelection.Suite.Runs(mutant) || !TestSelection.Legacy.Runs(mutant)), Is.Empty);
+            Assert.That(others.Where(mutant => !TestSelection.Suite.Runs(mutant)), Is.Empty);
 
             // --filter (#71) selects tests of behavior, as the suite: it leaves the class alloc out as well.
             var laws = TestSelection.Matching("FullyQualifiedName~NOPE.Tests.Suite.Laws.");
@@ -424,22 +639,17 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
-        public void Catalogue_RecordsTheLegacyResultOfTheAudit()
-        {
-            var legacy = LoadCatalogue().Mutants.Where(mutant => mutant.Added == null)
-                .ToLookup(mutant => mutant.Recorded[TestSelection.Legacy.Field], mutant => mutant.Id);
-
-            // 38 of 72 killed (docs/testing/audit.md, section 4). Five of the 34 others are killed only when the
-            // thread pool is slow, because a legacy test then observes an action that was not awaited.
-            Assert.That(legacy[Catalogue.Killed].Count(), Is.EqualTo(38));
-            Assert.That(legacy[Catalogue.Racy], Is.EquivalentTo(new[] { "A05", "A06", "A07", "A09", "A12" }));
-            Assert.That(legacy[Catalogue.Survived].Count(), Is.EqualTo(29));
-        }
-
-        [Test]
         public void Catalogue_EveryMutantAppliesToTheSources_InItsRecordedRegion()
         {
             var catalogue = LoadCatalogue();
+            var files = catalogue.Mutants
+                .Select(mutant => Path.Combine(Repository.Root, catalogue.RootOf(mutant), mutant.File))
+                .Distinct(StringComparer.Ordinal)
+                .Where(File.Exists)
+                .Select(File.ReadAllText)
+                .ToList();
+            Patch.Preload(files);
+
             var problems = catalogue.Mutants.Select(mutant => Problem(catalogue, mutant)).Where(problem => problem != null).ToList();
 
             Assert.That(problems, Is.Empty);
@@ -454,7 +664,7 @@ namespace NOPE.Tools.Tests
             int position;
             try
             {
-                Patch.Apply(source, mutant.Anchor, mutant.Old, mutant.New, out position);
+                Patch.Apply(source, mutant.Anchor, mutant.Old, mutant.New, out position, mutant.Occurrence);
             }
             catch (PatchException error)
             {

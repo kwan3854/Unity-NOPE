@@ -19,14 +19,13 @@ namespace NOPE.Tools.BehaviorMutants
     /// "target": "analyzers" is a defect of the analyzers of the package instead (dotnet/src/NOPE.Analyzers);
     /// it is run against dotnet/tests/NOPE.Analyzers.Tests.
     ///
-    ///   BehaviorMutants [--tests suite|legacy|alloc | --filter EXPRESSION] [--only A01,B07] [--rev COMMIT] [--keep]
+    ///   BehaviorMutants [--tests suite|alloc | --filter EXPRESSION] [--only A01,B07] [--rev COMMIT] [--keep]
     ///   BehaviorMutants --check
     ///
     ///   --tests suite    every test of NOPE.Tests (default); recorded in the field "suite"
-    ///   --tests legacy   only the legacy tests, as the audit ran them; recorded in the field "legacy"
     ///   --tests alloc    only the allocation suite, against the mutants of the class "alloc" (the seeded
-    ///                    allocation regressions of #72); recorded in the field "alloc". The other two
-    ///                    selections run every mutant except those: they behave like the original.
+    ///                    allocation regressions of #72); recorded in the field "alloc". The suite selection
+    ///                    runs every mutant except those: they behave like the original.
     ///   --filter         only the tests that match this dotnet test filter, for example one folder of the suite on
     ///                    its own (FullyQualifiedName~NOPE.Tests.Suite.Laws.), without the kit's self-tests and the
     ///                    allocation suite (as --tests suite); the results are printed, not compared with the
@@ -35,7 +34,7 @@ namespace NOPE.Tools.BehaviorMutants
     ///   --rev            the commit whose sources and tests are used (default HEAD). The snapshot is
     ///                    made with git archive, so uncommitted changes are never part of a run.
     ///   --keep           keep the snapshot directory
-    ///   --check          run no test: only check that every mutant still applies to the working tree
+    ///   --check          run no test: only check that every mutant still applies inside its anchored member in the working tree
     ///
     /// Exit code: 0 when every result is the one recorded in the catalogue (a mutant recorded as
     /// "racy" may be killed or survive), 1 when a result differs or is not recorded, 2 when a mutant
@@ -68,16 +67,6 @@ namespace NOPE.Tools.BehaviorMutants
             return mutant.Target == Catalogue.Analyzers ? AnalyzerTestProject : TestProjectFor(mutant.Region);
         }
 
-        /// <summary>
-        /// Null when the legacy tests can run against <paramref name="mutant"/>; otherwise why they cannot.
-        /// Such a mutant is recorded as survived for the legacy selection, without a run.
-        /// </summary>
-        internal static string NoLegacyTests(Mutant mutant)
-        {
-            if (mutant.Target == Catalogue.Analyzers) return "there are no legacy tests of the analyzers";
-            return mutant.Region == "NOPE_AWAITABLE" ? "legacy tests do not compile NOPE_AWAITABLE" : null;
-        }
-
         private static int Main(string[] args)
         {
             var options = Options.Parse(args, out var problem);
@@ -101,7 +90,7 @@ namespace NOPE.Tools.BehaviorMutants
             var notRun = mutants.Where(mutant => !selection.Runs(mutant)).Select(mutant => mutant.Id).ToList();
             if (only != null && notRun.Count > 0)
             {
-                return Usage((selection.IsRecorded ? "--tests " + selection.Field : "--filter") + " does not run " + string.Join(", ", notRun) + ": mutants of the class \"" + Catalogue.AllocClass + "\" run with --tests alloc, the others with suite, legacy or --filter");
+                return Usage((selection.IsRecorded ? "--tests " + selection.Field : "--filter") + " does not run " + string.Join(", ", notRun) + ": mutants of the class \"" + Catalogue.AllocClass + "\" run with --tests alloc, the others with suite or --filter");
             }
 
             mutants = mutants.Where(selection.Runs).ToList();
@@ -121,12 +110,26 @@ namespace NOPE.Tools.BehaviorMutants
 
         private static int Check(string repository, Catalogue catalogue, IReadOnlyList<Mutant> mutants)
         {
+            var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var mutant in mutants)
+            {
+                var path = Path.Combine(repository, catalogue.RootOf(mutant), mutant.File);
+                if (!sources.ContainsKey(path) && File.Exists(path))
+                {
+                    sources[path] = File.ReadAllText(path);
+                }
+            }
+
+            Patch.Preload(sources.Values);
+
             var broken = 0;
             foreach (var mutant in mutants)
             {
                 try
                 {
-                    Patch.Apply(File.ReadAllText(Path.Combine(repository, catalogue.RootOf(mutant), mutant.File)), mutant.Anchor, mutant.Old, mutant.New);
+                    var path = Path.Combine(repository, catalogue.RootOf(mutant), mutant.File);
+                    var source = sources.TryGetValue(path, out var loaded) ? loaded : File.ReadAllText(path);
+                    Patch.Apply(source, mutant.Anchor, mutant.Old, mutant.New, mutant.Occurrence);
                 }
                 catch (Exception error) when (error is PatchException || error is IOException)
                 {
@@ -144,7 +147,6 @@ namespace NOPE.Tools.BehaviorMutants
             var projectsNeeded = new HashSet<string>(StringComparer.Ordinal);
             foreach (var mutant in mutants)
             {
-                if (selection == TestSelection.Legacy && NoLegacyTests(mutant) != null) continue;
                 projectsNeeded.Add(TestProjectFor(mutant));
             }
 
@@ -191,7 +193,7 @@ namespace NOPE.Tools.BehaviorMutants
                 try
                 {
                     original = File.ReadAllText(path);
-                    mutated = Patch.Apply(original, mutant.Anchor, mutant.Old, mutant.New);
+                    mutated = Patch.Apply(original, mutant.Anchor, mutant.Old, mutant.New, mutant.Occurrence);
                 }
                 catch (Exception error) when (error is PatchException || error is IOException)
                 {
@@ -202,22 +204,15 @@ namespace NOPE.Tools.BehaviorMutants
 
                 var watch = Stopwatch.StartNew();
                 TestRun run;
-                if (selection == TestSelection.Legacy && NoLegacyTests(mutant) != null)
+                var testProject = TestProjectFor(mutant);
+                try
                 {
-                    run = new TestRun(Catalogue.Survived, NoLegacyTests(mutant));
+                    File.WriteAllText(path, mutated);
+                    run = RunTests(snapshot, testProject, selection);
                 }
-                else
+                finally
                 {
-                    var testProject = TestProjectFor(mutant);
-                    try
-                    {
-                        File.WriteAllText(path, mutated);
-                        run = RunTests(snapshot, testProject, selection);
-                    }
-                    finally
-                    {
-                        File.WriteAllText(path, original);
-                    }
+                    File.WriteAllText(path, original);
                 }
 
                 // A mutant that does not compile, or whose run cannot be read, is a broken catalogue entry, not a kill.
@@ -257,7 +252,7 @@ namespace NOPE.Tools.BehaviorMutants
 
             Console.WriteLine();
             Console.WriteLine(selection.Name + (selection.IsRecorded ? " tests" : string.Empty) + " at " + revision + ": " + killed.Count + " of " + mutants.Count + " mutants killed");
-            if (!selection.IsRecorded) Console.WriteLine("(--filter: not compared with the catalogue, which records only the selections suite, legacy and alloc)");
+            if (!selection.IsRecorded) Console.WriteLine("(--filter: not compared with the catalogue, which records only the selections suite and alloc)");
             if (racy.Count > 0) Console.WriteLine("racy mutants (either result is accepted): " + string.Join(", ", racy));
             if (broken.Count > 0)
             {
@@ -370,7 +365,7 @@ namespace NOPE.Tools.BehaviorMutants
         private static int Usage(string problem)
         {
             Console.Error.WriteLine(problem);
-            Console.Error.WriteLine("usage: BehaviorMutants [--tests suite|legacy|alloc | --filter EXPRESSION] [--only ID,ID] [--rev COMMIT] [--keep] | --check");
+            Console.Error.WriteLine("usage: BehaviorMutants [--tests suite|alloc | --filter EXPRESSION] [--only ID,ID] [--rev COMMIT] [--keep] | --check");
             return 2;
         }
 
