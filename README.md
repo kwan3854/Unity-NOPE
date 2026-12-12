@@ -33,7 +33,7 @@ A pipeline whose lambdas capture nothing allocates nothing.
   <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/sync-time-light-wide.svg">
   <img src="docs/benchmarks/charts/sync-time-light.svg" alt="Time per synchronous purchase, lower is better. Unity 6 IL2CPP: NOPE 60.5 ns, CFE 173 ns, 2.9× faster than CFE. Unity 6 Mono: NOPE 104 ns, CFE 260 ns, 2.5× faster than CFE. .NET 8: NOPE 11.2 ns, CFE 15.3 ns, 1.4× faster than CFE. .NET 9: withheld, the two processes disagree.">
 </picture></a><br>
-<sub>Unity 6000.0.85f2 IL2CPP (AMD EPYC 9V45) and Mono (AMD EPYC 7763) players, .NET 8.0.34 (AMD EPYC 9V74); Linux x64, GitHub-hosted runners. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48897165051">48897165051</a>. <a href="docs/benchmarks/head-to-head.md">Benchmark page</a> · <a href="docs/benchmarks/charts/README.md">numbers as a table</a></sub>
+<sub>Unity 6000.0.85f2 IL2CPP (AMD EPYC 9V45) and Mono (AMD EPYC 7763) players, .NET 8.0.34 (AMD EPYC 9V74); Linux x64, GitHub-hosted runners. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48897165051">48897165051</a>. <a href="docs/benchmarks/head-to-head.md">Benchmark page</a> · <a href="docs/benchmarks/charts/README.md#time-per-synchronous-purchase">numbers as a table</a></sub>
 </p>
 
 ## 30-second example
@@ -91,13 +91,13 @@ Every number here is from the [head-to-head benchmark page](docs/benchmarks/head
 ### Allocation
 
 <p align="center">
-<a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better"><picture>
+<a href="docs/benchmarks/head-to-head.md"><picture>
   <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/allocations-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/allocations-dark.svg">
   <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/allocations-light-wide.svg">
   <img src="docs/benchmarks/charts/allocations-light.svg" alt="Bytes allocated per purchase, static lambdas, lower is better. Enum error: NOPE 0 B everywhere; CFE 35 B on both Unity 6 players and 0 B on .NET 8 and 9. Struct error without IEquatable: NOPE 0 B everywhere; CFE 376 B on IL2CPP, 445 B on Mono, 102 B on .NET.">
 </picture></a><br>
-<sub>Unity 6000.0.85f2 IL2CPP and Mono players: heap growth with the collector off; .NET 8.0.34 and 9.0.23: bytes the runtime counted. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>. <a href="docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better">Benchmark page</a></sub>
+<sub>Unity 6000.0.85f2 IL2CPP and Mono players: heap growth with the collector off; .NET 8.0.34 and 9.0.23: bytes the runtime counted. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>. <a href="docs/benchmarks/head-to-head.md">Benchmark page</a> · <a href="docs/benchmarks/charts/README.md#bytes-allocated-per-purchase">numbers as a table</a></sub>
 </p>
 
 CFE compares the error of every successful step with `default(E)`, which boxes a struct that does not implement `IEquatable<E>`. Lambdas that capture a local allocate a closure in both libraries (325 B for NOPE and 360 B for CFE on both players); NOPE's [state-passing overloads](Packages/Unity-NOPE/Documentation~/result.md#6-pipelines-that-need-context) remove it in synchronous code. The [allocation baseline](docs/testing/allocation-baseline.md) lists what every public member allocates.
@@ -105,13 +105,13 @@ CFE compares the error of every successful step with `default(E)`, which boxes a
 ### Async pipelines
 
 <p align="center">
-<a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors"><picture>
+<a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors-2"><picture>
   <source media="(prefers-color-scheme: dark) and (min-width: 768px)" srcset="docs/benchmarks/charts/async-mono-dark-wide.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/charts/async-mono-dark.svg">
   <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/async-mono-light-wide.svg">
   <img src="docs/benchmarks/charts/async-mono-light.svg" alt="Async purchase on the Unity 6 Mono player, static lambdas, lower is better. Every step completes at once: NOPE on UniTask 370 ns, hand-written UniTask 214 ns, NOPE on Awaitable 3,461 ns, hand-written Awaitable 1,581 ns, CFE on Task 1,739 ns, hand-written Task 703 ns. Every step suspends: 1,854, 813, 5,248, 2,705, 6,958 and 3,383 ns.">
 </picture></a><br>
-<sub>Unity 6000.0.85f2 Mono player, Linux x64, AMD EPYC 7763. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a> and <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>. <a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors">Benchmark page</a></sub>
+<sub>Unity 6000.0.85f2 Mono player, Linux x64, AMD EPYC 7763. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a> and <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>. <a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors-2">Benchmark page</a> · <a href="docs/benchmarks/charts/README.md#async-purchase-on-the-unity-6000085f2-mono-player">numbers as a table</a></sub>
 </p>
 
 Each library runs on the task type it is built for, next to a hand-written `async` method of the same type, which is that type's floor. Much of NOPE's lead is UniTask's lower floor. On `Awaitable`, NOPE is slower than CFE on `Task` when every step completes at once: use the UniTask backend where speed matters.
@@ -125,7 +125,7 @@ Each library runs on the task type it is built for, next to a hand-written `asyn
   <source media="(min-width: 768px)" srcset="docs/benchmarks/charts/code-size-light-wide.svg">
   <img src="docs/benchmarks/charts/code-size-light.svg" alt="What each library adds to an IL2CPP player, lower is better. Minimal stripping: NOPE 3.27 MB, CFE 8.17 MB. High stripping: NOPE 542 KB, CFE 409 KB.">
 </picture></a><br>
-<sub>Unity 6000.0.85f2, IL2CPP, Release, Faster runtime, Linux x64 (ELF64); bytes of sections over the same player without a library, NOPE with its UniTask backend; 1 MB = 1,000,000 bytes. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a> and <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474">48895969474</a>. <a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">Benchmark page</a></sub>
+<sub>Unity 6000.0.85f2, IL2CPP, Release, Faster runtime, Linux x64 (ELF64); bytes of sections over the same player without a library, NOPE with its UniTask backend; 1 MB = 1,000,000 bytes. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a> and <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474">48895969474</a>. <a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">Benchmark page</a> · <a href="docs/benchmarks/charts/README.md#what-each-library-adds-to-an-il2cpp-player">numbers as a table</a></sub>
 </p>
 
 NOPE is smaller at Minimal, Unity's default for IL2CPP, and larger at High. <a id="performance-notes"></a>Settings matter more than the library: [performance notes](Packages/Unity-NOPE/Documentation~/performance.md#performance-notes) on IL2CPP code generation, `IEquatable<T>` and `Awaitable`.

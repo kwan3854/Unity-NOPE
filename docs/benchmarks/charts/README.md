@@ -6,6 +6,8 @@ Every number the README's charts draw, from the [head-to-head page](../head-to-h
 
 ## Time per synchronous purchase
 
+On the page: [every series' section](../head-to-head.md).
+
 `P.enum.mixed`, static lambdas. Players: shared-process (mixed) mode; CoreCLR: isolated mode (BenchmarkDotNet).
 
 | Runtime | Machine | NOPE | CFE | NOPE / CFE | At a glance | Runs (run 1, reproduction) |
@@ -16,6 +18,8 @@ Every number the README's charts draw, from the [head-to-head page](../head-to-h
 | CoreCLR, .NET 9.0.23 | CoreCLR 9.0.23 · isolated processes · Intel Xeon 6975P-C | – | – | withheld: the two processes disagree | – | 48890424901, 48890433493 |
 
 ## Bytes allocated per purchase
+
+On the page: [every series' section](../head-to-head.md).
 
 Static lambdas.
 
@@ -29,6 +33,8 @@ Static lambdas.
 | Purchase, struct error without IEquatable, mixed outcomes | CoreCLR, .NET 8.0.34 and 9.0.23 | 0 B | 102 B | 48890437495, 48890424901 |
 
 ## Async purchase on the Unity 6000.0.85f2 Mono player
+
+On the page: [the section with these numbers](../head-to-head.md#async-the-task-types-floors-2).
 
 Static lambdas; 6000.0.85f2 · Linux x64 · AMD EPYC 7763; runs 48890429330 and 48890433493.
 
@@ -52,6 +58,8 @@ Static lambdas; 6000.0.85f2 · Linux x64 · AMD EPYC 7763; runs 48890429330 and 
 | Async purchase, every step suspends | NOPE on Awaitable / CFE on Task | 0.75× (reproduced): 1.3× faster than CFE (0.75× CFE's time) | |
 
 ## What each library adds to an IL2CPP player
+
+On the page: [the section with these numbers](../head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player).
 
 Unity 6000.0.85f2, Linux (ELF64); bytes of sections (and of code) over the same player without a library; runs 48890424901 and 48895969474.
 

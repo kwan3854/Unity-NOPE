@@ -2,7 +2,7 @@
 
 <sub>[← 指南](README.md) · [README](../../../../README-CN.md) · [English](../when-cfe-is-better.md) · [한국어](../ko/when-cfe-is-better.md) · [日本語](../ja/when-cfe-is-better.md) · **中文**</sub>
 
-在以下情况下，CSharpFunctionalExtensions（CFE）3.7.0 是更好的选择，或者与 NOPE 相当。与[性能](performance.md)一节相同，本节的 head-to-head 数字来自[基准测试页面](../../../../docs/benchmarks/head-to-head.md)的 CI 运行，即 GitHub 托管的运行器（Linux x64）。该页面列出了所有测得的 [CFE 相当或更好的情况](../../../../docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better)。
+在以下情况下，CSharpFunctionalExtensions（CFE）3.7.0 是更好的选择，或者与 NOPE 相当。与[性能](performance.md)页相同，本页的 head-to-head 数字来自[基准测试页面](../../../../docs/benchmarks/head-to-head.md)的 CI 运行，即 GitHub 托管的运行器（Linux x64）。该页面列出了所有测得的 [CFE 相当或更好的情况](../../../../docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better)。
 
 ## 你需要的不只是结果和可选值
 

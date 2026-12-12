@@ -2,7 +2,7 @@
 
 <sub>[← Guides](README.md) · [README](../../../README.md) · **English** · [한국어](ko/when-cfe-is-better.md) · [日本語](ja/when-cfe-is-better.md) · [中文](zh-CN/when-cfe-is-better.md)</sub>
 
-CSharpFunctionalExtensions (CFE) 3.7.0 is the better choice, or as good, in these cases. As in [Performance](performance.md), the head-to-head numbers in this section come from the CI runs of the [benchmark page](../../../docs/benchmarks/head-to-head.md), on GitHub-hosted runners, Linux x64. The page lists every measured case [where CFE is as good or better](../../../docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better).
+CSharpFunctionalExtensions (CFE) 3.7.0 is the better choice, or as good, in these cases. As in [Performance](performance.md), the head-to-head numbers on this page come from the CI runs of the [benchmark page](../../../docs/benchmarks/head-to-head.md), on GitHub-hosted runners, Linux x64. The page lists every measured case [where CFE is as good or better](../../../docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better).
 
 ## You need more than results and optional values
 

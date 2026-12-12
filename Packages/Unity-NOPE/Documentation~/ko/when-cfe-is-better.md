@@ -2,7 +2,7 @@
 
 <sub>[← 가이드](README.md) · [README](../../../../README-KR.md) · [English](../when-cfe-is-better.md) · **한국어** · [日本語](../ja/when-cfe-is-better.md) · [中文](../zh-CN/when-cfe-is-better.md)</sub>
 
-다음 경우에는 CSharpFunctionalExtensions(CFE) 3.7.0이 더 나은 선택이거나 대등합니다. [성능](performance.md)과 마찬가지로, 이 섹션의 head-to-head 숫자는 [벤치마크 페이지](../../../../docs/benchmarks/head-to-head.md)의 CI 실행, 즉 GitHub 호스팅 러너(Linux x64)에서 나온 것입니다. 이 페이지에는 측정된 경우 가운데 [CFE가 대등하거나 더 나은 경우](../../../../docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better)가 모두 나와 있습니다.
+다음 경우에는 CSharpFunctionalExtensions(CFE) 3.7.0이 더 나은 선택이거나 대등합니다. [성능](performance.md)과 마찬가지로, 이 페이지의 head-to-head 숫자는 [벤치마크 페이지](../../../../docs/benchmarks/head-to-head.md)의 CI 실행, 즉 GitHub 호스팅 러너(Linux x64)에서 나온 것입니다. 이 페이지에는 측정된 경우 가운데 [CFE가 대등하거나 더 나은 경우](../../../../docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better)가 모두 나와 있습니다.
 
 ## 결과와 선택적 값 이상이 필요할 때
 

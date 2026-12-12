@@ -8,12 +8,12 @@
 <text x="16.0" y="130.5"><tspan font-size="14" fill="#59636e">UniTask: </tspan><tspan font-size="14" font-weight="600" fill="#1f2328">4.7× faster than CFE </tspan><tspan font-size="12.5" fill="#59636e">(0.21× CFE&#x27;s time)</tspan></text>
 <text x="16.0" y="148.5"><tspan font-size="14" fill="#59636e">Awaitable: </tspan><tspan font-size="14" font-weight="600" fill="#1f2328">CFE 2.0× faster </tspan><tspan font-size="12.5" fill="#59636e">(NOPE: 1.99× CFE&#x27;s time)</tspan></text>
 <text x="203.7" y="170.5" font-size="17" text-anchor="end" fill="#1f2328">NOPE on UniTask</text>
-<rect x="211.7" y="156.5" width="2" height="16" fill="#6f42c1"><title>NOPE on UniTask: 370 ns</title></rect>
-<text x="222.7" y="170.5" font-size="17" font-weight="600" fill="#1f2328">370 ns</text>
+<path d="M211.7,156.5h2.0a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-2.0z" fill="#6f42c1"><title>NOPE on UniTask: 370 ns</title></path>
+<text x="223.7" y="170.5" font-size="17" font-weight="600" fill="#1f2328">370 ns</text>
 <text x="464.0" y="170.5" font-size="17" text-anchor="end" fill="#59636e">0 B</text>
 <text x="203.7" y="190.5" font-size="17" text-anchor="end" fill="#59636e">hand-written UniTask</text>
-<rect x="211.7" y="176.5" width="2" height="16" fill="#c8d1da"><title>hand-written UniTask: 214 ns</title></rect>
-<text x="220.6" y="190.5" font-size="17" fill="#1f2328">214 ns</text>
+<path d="M211.7,176.5h2.0a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-2.0z" fill="#c8d1da"><title>hand-written UniTask: 214 ns</title></path>
+<text x="223.7" y="190.5" font-size="17" fill="#1f2328">214 ns</text>
 <text x="464.0" y="190.5" font-size="17" text-anchor="end" fill="#59636e">0 B</text>
 <text x="203.7" y="210.5" font-size="17" text-anchor="end" fill="#1f2328">NOPE on Awaitable</text>
 <path d="M211.7,196.5h42.9a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-42.9z" fill="#6f42c1"><title>NOPE on Awaitable: 3,461 ns</title></path>

@@ -2,7 +2,7 @@
 
 <sub>[← Guides](README.md) · [README](../../../README.md) · **English** · [한국어](ko/performance.md) · [日本語](ja/performance.md) · [中文](zh-CN/performance.md)</sub>
 
-Unless a sentence names another source, every number in this section is from the [head-to-head benchmark page](../../../docs/benchmarks/head-to-head.md), which a script generates from the CI runs of 2026-12-11. The page compares NOPE's sources at commit 438f452 with CSharpFunctionalExtensions (CFE) 3.7.0. That commit holds the runtime changes of 1.7.0 except the state-passing overloads (#81), which the page does not measure ([section 6](result.md#6-pipelines-that-need-context) has their own numbers). Every run is on a GitHub-hosted runner, Linux x64:
+Unless a sentence names another source, every number on this page is from the [head-to-head benchmark page](../../../docs/benchmarks/head-to-head.md), which a script generates from the CI runs of 2026-12-11. The page compares NOPE's sources at commit 438f452 with CSharpFunctionalExtensions (CFE) 3.7.0. That commit holds the runtime changes of 1.7.0 except the state-passing overloads (#81), which the page does not measure ([section 6](result.md#6-pipelines-that-need-context) has their own numbers). Every run is on a GitHub-hosted runner, Linux x64:
 
 | Runtime | CPU of the published runs | On the page |
 |---|---|---|
@@ -15,7 +15,7 @@ How to read the numbers ([in full](../../../docs/benchmarks/head-to-head.md#how-
 
 - A ratio is NOPE's time over CFE's: below 1, NOPE is faster. The page publishes a ratio only when a second CI run on the same CPU model reproduces it.
 - On CoreCLR, B is the bytes allocated per operation. On the players, it is the heap's growth per operation with the garbage collector off.
-- **Unity 7 is pending (#221).** The Unity 7 players (7000.0.0a23, an alpha) and the runs on a macOS arm64 workstation are not on the page yet. No number in this README is about Unity 7 unless its sentence says so.
+- **Unity 7 is pending (#221).** The Unity 7 players (7000.0.0a23, an alpha) and the runs on a macOS arm64 workstation are not on the page yet. No number on this page is about Unity 7 unless its sentence says so.
 - Nothing here is a claim about Android, iOS or WebGL (#214).
 
 ## Synchronous pipelines

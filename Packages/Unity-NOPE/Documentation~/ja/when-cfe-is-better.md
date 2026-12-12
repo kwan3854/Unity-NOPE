@@ -2,7 +2,7 @@
 
 <sub>[← ガイド](README.md) · [README](../../../../README-JP.md) · [English](../when-cfe-is-better.md) · [한국어](../ko/when-cfe-is-better.md) · **日本語** · [中文](../zh-CN/when-cfe-is-better.md)</sub>
 
-次の場合は、CSharpFunctionalExtensions（CFE）3.7.0のほうが適しているか、同等です。[パフォーマンス](performance.md)と同じく、このセクションのhead-to-headの数値は[ベンチマークページ](../../../../docs/benchmarks/head-to-head.md)のCI実行、つまりGitHubホストのランナー（Linux x64）で測定したものです。このページには、測定したケースのうち[CFEが同等以上のもの](../../../../docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better)がすべて載っています。
+次の場合は、CSharpFunctionalExtensions（CFE）3.7.0のほうが適しているか、同等です。[パフォーマンス](performance.md)と同じく、このページのhead-to-headの数値は[ベンチマークページ](../../../../docs/benchmarks/head-to-head.md)のCI実行、つまりGitHubホストのランナー（Linux x64）で測定したものです。このページには、測定したケースのうち[CFEが同等以上のもの](../../../../docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better)がすべて載っています。
 
 ## 結果とオプショナル値以上のものが必要なとき
 

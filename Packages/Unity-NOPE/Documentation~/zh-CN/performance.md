@@ -2,7 +2,7 @@
 
 <sub>[← 指南](README.md) · [README](../../../../README-CN.md) · [English](../performance.md) · [한국어](../ko/performance.md) · [日本語](../ja/performance.md) · **中文**</sub>
 
-除非句子注明了其他来源，本节的所有数字都来自[对比基准测试页面](../../../../docs/benchmarks/head-to-head.md)，该页面由脚本根据 2026-12-11 的 CI 运行结果生成。页面比较的是提交 438f452 的 NOPE 源码与 CSharpFunctionalExtensions（CFE）3.7.0。该提交包含 1.7.0 除状态传递重载（#81）以外的全部运行时改动，页面没有测量状态传递重载（它们的数字在[第 6 节](result.md#6-需要上下文的管道)）。所有运行都在 GitHub 托管的运行器上进行，Linux x64：
+除非句子注明了其他来源，本页的所有数字都来自[对比基准测试页面](../../../../docs/benchmarks/head-to-head.md)，该页面由脚本根据 2026-12-11 的 CI 运行结果生成。页面比较的是提交 438f452 的 NOPE 源码与 CSharpFunctionalExtensions（CFE）3.7.0。该提交包含 1.7.0 除状态传递重载（#81）以外的全部运行时改动，页面没有测量状态传递重载（它们的数字在[第 6 节](result.md#6-需要上下文的管道)）。所有运行都在 GitHub 托管的运行器上进行，Linux x64：
 
 | 运行时 | 已发布运行的 CPU | 页面中的位置 |
 |---|---|---|
@@ -15,7 +15,7 @@
 
 - 比值是 NOPE 的时间除以 CFE 的时间：小于 1 表示 NOPE 更快。只有当同一 CPU 型号上的第二次 CI 运行复现了某个比值时，页面才会发布它。
 - 在 CoreCLR 上，B 是每次操作分配的字节数。在播放器上，它是关闭垃圾回收器时每次操作的堆增长量。
-- **Unity 7 尚待发布（#221）。** Unity 7 播放器（7000.0.0a23，alpha 版）和在 macOS arm64 工作站上的运行还不在页面上。除非句子注明，本 README 中的数字都与 Unity 7 无关。
+- **Unity 7 尚待发布（#221）。** Unity 7 播放器（7000.0.0a23，alpha 版）和在 macOS arm64 工作站上的运行还不在页面上。除非句子注明，本页中的数字都与 Unity 7 无关。
 - 这里的任何内容都不是关于 Android、iOS 或 WebGL 的结论（#214）。
 
 ## 同步管道

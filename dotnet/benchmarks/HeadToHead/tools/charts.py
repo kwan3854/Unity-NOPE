@@ -25,8 +25,12 @@ import sys
 sys.dont_write_bytecode = True
 import headtohead as H  # noqa: E402
 
+sys.path.insert(0, os.path.join(H.REPO, ".github", "scripts"))
+import check_doc_links as L  # noqa: E402  (GitHub's heading anchors, as the link checker computes them)
+
 CHARTS = os.path.join(H.REPO, "docs", "benchmarks", "charts")
 PAGE_LINK = "docs/benchmarks/head-to-head.md"
+TABLE_LINK = "docs/benchmarks/charts/README.md"
 
 # The flows the charts show (catalogue.json ids). Static lambdas: the way NOPE allocates nothing; the page and the
 # README's "When CSharpFunctionalExtensions is the better choice" carry the capturing rows.
@@ -56,6 +60,7 @@ WIDTHS = {"": WIDTH, "-wide": WIDE}
 PAD = 16
 BAR = 16
 BAR_GAP = 4
+MIN_BAR = 6  # the shortest bar of a nonzero value: longer than the zero tick, with room for the rounded end
 GROUP_GAP = 14
 SIZE = {"title": 20, "subtitle": 14.5, "group": 17.5, "sub": 14, "label": 17, "value": 17, "foot": 12.5}
 
@@ -283,22 +288,22 @@ def async_data(runs):
             nope_id = ids(fid, "nope", backend)
             c = comparison(a, b, fid, nope_id, cfe_id, PLAYER_MODE)
             ratios.append((H.TASK_TYPES[backend], c))
-            bars.append({"label": "NOPE on " + H.TASK_TYPES[backend], "kind": "nope", "ns": c["nope_ns"],
-                         "bytes": alloc(a, f, nope_id, "nope")})
+            bars.append({"label": "NOPE on " + H.TASK_TYPES[backend], "kind": "nope", "id": nope_id,
+                         "ns": c["nope_ns"], "bytes": alloc(a, f, nope_id, "nope")})
             # The twin of NOPE's task type in NOPE's process, as the page's floors split it.
-            bars.append({"label": "hand-written " + H.TASK_TYPES[backend], "kind": "hand",
+            bars.append({"label": "hand-written " + H.TASK_TYPES[backend], "kind": "hand", "id": hand[backend]["id"],
                          "ns": hand[backend][PLAYER_MODE]["nope"]["median_ns"],
                          "bytes": alloc(a, f, hand[backend]["id"], "nope")})
-        bars.append({"label": "CFE on Task", "kind": "cfe", "ns": row(f, cfe_id)[PLAYER_MODE]["cfe"]["median_ns"],
-                     "bytes": alloc(a, f, cfe_id, "cfe")})
-        bars.append({"label": "hand-written Task", "kind": "hand",
+        bars.append({"label": "CFE on Task", "kind": "cfe", "id": cfe_id,
+                     "ns": row(f, cfe_id)[PLAYER_MODE]["cfe"]["median_ns"], "bytes": alloc(a, f, cfe_id, "cfe")})
+        bars.append({"label": "hand-written Task", "kind": "hand", "id": hand["task"]["id"],
                      "ns": hand["task"][PLAYER_MODE]["cfe"]["median_ns"], "bytes": alloc(a, f, hand["task"]["id"], "cfe")})
-        for r in [row(f, x) for x in (cfe_id, hand["task"]["id"])] + [row(f, ids(fid, "nope", k)) for k in
-                                                                       ("unitask", "awaitable")]:
-            for role, s in r[PLAYER_MODE].items():
-                if s.get("mark"):
-                    raise H.GateError("charts.py: {} is marked ({}) in {}: the async chart shows no marked row".format(
-                        r["id"], s["mark"], name))
+        # Every row a bar draws, in both processes: a marked reading is one the page does not stand behind.
+        for bar in bars:
+            for role, reading in row(f, bar["id"])[PLAYER_MODE].items():
+                if reading.get("mark"):
+                    raise H.GateError("charts.py: {} is marked ({}, {} process) in {}: the async chart shows no marked "
+                                      "row".format(bar["id"], reading["mark"], role, name))
         panels.append({"family": fid, "title": f["title"], "bars": bars, "ratios": ratios})
     return {"series": name, "names": series_names(a), "runs": run_ids(a, b), "date": a["environment"]["date"],
             "panels": panels}
@@ -315,9 +320,67 @@ def size_data(sizes):
         d = {(x["config"], x["against"]): x for x in a["levels"][level]["deltas"]}
         levels.append({"level": level, "nope": d[("nope", "base")]["sections"], "cfe": d[("cfe", "base")]["sections"],
                        "nope_code": d[("nope", "base")]["code"], "cfe_code": d[("cfe", "base")]["code"]})
-    return {"unity": H.unity_label(e["unity_version"]), "platform": H.sizes_platform(e),
+    return {"unity": H.unity_label(e["unity_version"]), "short": unity_short(e["unity_version"]),
+            "platform": H.sizes_platform(e),
             "runs": [(x["environment"].get("github") or {}).get("run_id") for x in (a, b)], "date": e["date"],
             "levels": levels}
+
+
+# ---------------------------------------------------------------------------------------------------- links
+
+def page_sections(path=H.PAGE):
+    """(anchor base, anchor, body) of every heading of a Markdown page: the anchor as GitHub makes it (a repeated
+    heading gets -1, -2, ...), the body up to the next heading of the same or a higher level."""
+    with open(path, encoding="utf-8") as fh:
+        lines = L.strip_code(fh.read().splitlines(), spans=False)
+    heads, seen = [], {}
+    for i, line in enumerate(lines):
+        m = L.HEADING.match(line)
+        if m:
+            base = L.slug(m.group(2))
+            n = seen.get(base, 0)
+            seen[base] = n + 1
+            heads.append((i, len(m.group(1)), base, base if n == 0 else "{}-{}".format(base, n)))
+    out = []
+    for k, (i, level, base, anchor) in enumerate(heads):
+        end = next((j for j, lv, _, _ in heads[k + 1:] if lv <= level), len(lines))
+        out.append((base, anchor, "\n".join(lines[i + 1:end])))
+    return out
+
+
+def page_anchor(prefix, holds, path=H.PAGE):
+    """The anchor of the one section of the page whose heading's anchor starts with prefix and whose body holds every
+    string of holds: where a chart's link lands, so it lands on the chart's own numbers."""
+    found = [a for base, a, body in page_sections(path) if base.startswith(prefix) and all(h in body for h in holds)]
+    if len(found) != 1:
+        raise H.GateError("charts.py: {} sections of {} start with #{} and hold {}; want one (run headtohead.py page "
+                          "first?)".format(len(found), os.path.relpath(path, H.REPO), prefix, holds))
+    return found[0]
+
+
+def table_headings(asyncs):
+    """The table view's section of each chart."""
+    return {"sync-time": "Time per synchronous purchase", "allocations": "Bytes allocated per purchase",
+            "async-mono": "Async purchase on the {}".format(asyncs["names"][1]),
+            "code-size": "What each library adds to an IL2CPP player"}
+
+
+def chart_links(asyncs, size, path=H.PAGE):
+    """{chart: (page anchor, table view anchor)}: where the README's links of a chart land. The async chart's land on
+    its series' "Async: the task types' floors" (the page repeats that heading per series), the code-size chart's on
+    the code-size section: the sections that hold the charts' own numbers. The time and allocation charts draw a
+    number of every series, which no one section holds: theirs land on the top of the page ("" anchor)."""
+    task = ["{}, NOPE on {}, {} lambdas: {}".format(p["family"], t, LAMBDAS, fmt_x(c["ratio"]) if c["confirmed"]
+                                                    else "") for p in asyncs["panels"] for t, c in p["ratios"]]
+    sizes = ["+{:,} B".format(lv[k]) for lv in size["levels"] for k in ("nope", "cfe")]
+    page = {"sync-time": "", "allocations": "", "async-mono": page_anchor("async-the-task-types-floors", task, path),
+            "code-size": page_anchor("code-size-on-", sizes, path)}
+    return {name: (page[name], L.slug(heading)) for name, heading in table_headings(asyncs).items()}
+
+
+def readme_hrefs(links):
+    """{chart: (page href, table href)} as the READMEs write them."""
+    return {name: (PAGE_LINK + ("#" + a if a else ""), TABLE_LINK + "#" + t) for name, (a, t) in links.items()}
 
 
 # ---------------------------------------------------------------------------------------------------- SVG
@@ -364,17 +427,20 @@ class Svg:
             x, y, ' text-anchor="{}"'.format(anchor) if anchor != "start" else "", spans))
 
     def bar(self, x, y, length, kind, label):
-        """A bar from the baseline at x: square at the baseline, a 4 px rounded data end; a zero is a 2 px tick."""
+        """A bar from the baseline at x: square at the baseline, a 4 px rounded data end. A zero is a 2 px tick; any
+        other value is at least MIN_BAR long, so it never reads as zero. Returns the length drawn."""
         color = self.c[kind]
         tip = '<title>{}</title>'.format(html.escape(label))
-        if length < 6:
+        if length <= 0:
             self.parts.append('<rect x="{:.1f}" y="{:.1f}" width="2" height="{}" fill="{}">{}</rect>'.format(
                 x, y, BAR, color, tip))
-            return
+            return 2
+        length = max(length, MIN_BAR)
         r = 4
         self.parts.append(
             '<path d="M{x:.1f},{y:.1f}h{h:.1f}a{r},{r} 0 0 1 {r},{r}v{v}a{r},{r} 0 0 1 -{r},{r}h-{h:.1f}z" fill="{c}">'
             '{t}</path>'.format(x=x, y=y, h=length - r, r=r, v=BAR - 2 * r, c=color, t=tip))
+        return length
 
     def rule(self, x1, y1, x2, y2):
         self.parts.append('<line x1="{:.1f}" y1="{:.1f}" x2="{:.1f}" y2="{:.1f}" stroke="{}" stroke-width="1"/>'.format(
@@ -488,8 +554,8 @@ def paired_group(svg, header, detail, right, bars, scale, track_x, value_w, stac
     for label, kind, value, value_text in bars:
         length = 0 if not scale else (track_w - value_w) * value / scale
         svg.text(track_x - 8, svg.y + BAR - 2, label, "label", color="muted", anchor="end")
-        svg.bar(track_x, svg.y, length, kind, "{}: {}".format(label, value_text))
-        svg.text(track_x + max(length, 2) + 6, svg.y + BAR - 2, value_text, "value", bold=kind == "nope")
+        drawn = svg.bar(track_x, svg.y, length, kind, "{}: {}".format(label, value_text))
+        svg.text(track_x + drawn + 6, svg.y + BAR - 2, value_text, "value", bold=kind == "nope")
         svg.y += BAR + BAR_GAP
     svg.rule(track_x, top - 3, track_x, svg.y - BAR_GAP + 3)
     svg.y += GROUP_GAP - BAR_GAP
@@ -554,8 +620,8 @@ def chart_alloc(data, theme, width=WIDTH):
                     svg.text(track_x + 6, svg.y + BAR - 2, "withheld (calibration)", "value", color="muted")
                 else:
                     length = (track_w - value_w) * v / scale if scale else 0
-                    svg.bar(track_x, svg.y, length, kind, "{} {}: {}".format(g["names"][1], lib, fmt_b(v)))
-                    svg.text(track_x + max(length, 2) + 6, svg.y + BAR - 2, fmt_b(v), "value", bold=kind == "nope")
+                    drawn = svg.bar(track_x, svg.y, length, kind, "{} {}: {}".format(g["names"][1], lib, fmt_b(v)))
+                    svg.text(track_x + drawn + 6, svg.y + BAR - 2, fmt_b(v), "value", bold=kind == "nope")
                 svg.y += BAR + BAR_GAP
             svg.rule(track_x, top - 3, track_x, svg.y - BAR_GAP + 3)
             svg.y += 8
@@ -601,8 +667,8 @@ def chart_async(data, theme, width=WIDTH):
             length = (track_w - value_w) * b["ns"] / scale
             svg.text(track_x - 8, svg.y + BAR - 2, b["label"], "label",
                      color="muted" if b["kind"] == "hand" else "text", anchor="end")
-            svg.bar(track_x, svg.y, length, b["kind"], "{}: {}".format(b["label"], fmt_ns(b["ns"])))
-            svg.text(track_x + length + 6, svg.y + BAR - 2, fmt_ns(b["ns"]), "value", bold=b["kind"] == "nope")
+            drawn = svg.bar(track_x, svg.y, length, b["kind"], "{}: {}".format(b["label"], fmt_ns(b["ns"])))
+            svg.text(track_x + drawn + 6, svg.y + BAR - 2, fmt_ns(b["ns"]), "value", bold=b["kind"] == "nope")
             svg.text(width - PAD, svg.y + BAR - 2, fmt_b(b["bytes"]) if b["bytes"] is not None else "withheld",
                      "label", color="muted", anchor="end")
             svg.y += BAR + BAR_GAP
@@ -619,7 +685,7 @@ def chart_async(data, theme, width=WIDTH):
 
 def chart_size(data, theme, width=WIDTH):
     svg = Svg(theme, width, "What each library adds to a player",
-              "Unity 6 IL2CPP, section bytes over a player without it",
+              "{} IL2CPP, section bytes over a player without it".format(data["short"]),
               "Lower is better · each level on its own scale")
     labels = ("NOPE", "CFE")
     track_x = PAD + max(text_width(s, SIZE["label"]) for s in labels) + 10
@@ -643,8 +709,15 @@ def chart_size(data, theme, width=WIDTH):
 
 # ---------------------------------------------------------------------------------------------------- the table view
 
-def table_view(time, allocs, asyncs, size):
+def table_view(time, allocs, asyncs, size, links):
     """docs/benchmarks/charts/README.md: every number the charts draw, as tables (their text equivalent)."""
+    heads = table_headings(asyncs)
+
+    def section(name):
+        a = links[name][0]
+        return ["## " + heads[name], "", "On the page: [{}](../head-to-head.md{}).".format(
+            "the section with these numbers" if a else "every series' section", "#" + a if a else ""), ""]
+
     out = ["# The README's charts", "",
            "<!-- Generated by dotnet/benchmarks/HeadToHead/tools/charts.py from the tables of the head-to-head page. "
            "Do not edit by hand. -->", "",
@@ -654,8 +727,7 @@ def table_view(time, allocs, asyncs, size):
            "reproduced it; anything else reads \"withheld\". The charts lead with the speed-up it gives (*At a "
            "glance*): 1 / ratio when NOPE is faster, the ratio when CFE is, computed from the unrounded ratio. Each "
            "chart is drawn 480 units wide for phones and 720 wide (`-wide.svg`) for wider screens. `charts.py --check` "
-           "fails in CI when a chart differs from the tables.", "",
-           "## Time per synchronous purchase", "",
+           "fails in CI when a chart differs from the tables.", ""] + section("sync-time") + [
            "`{}`, static lambdas. Players: shared-process (mixed) mode; CoreCLR: isolated mode (BenchmarkDotNet).".format(
                TIME_FAMILY), "",
            "| Runtime | Machine | NOPE | CFE | NOPE / CFE | At a glance | Runs (run 1, reproduction) |",
@@ -666,14 +738,14 @@ def table_view(time, allocs, asyncs, size):
             fmt_ns(d["cfe_ns"]) if d["confirmed"] else "–",
             fmt_x(d["ratio"]) + " (reproduced)" if d["confirmed"] else "withheld: " + d["why"],
             glance(d["ratio"]) if d["confirmed"] else "–", ", ".join(d["runs"])))
-    out += ["", "## Bytes allocated per purchase", "", "Static lambdas.", "",
+    out += [""] + section("allocations") + ["Static lambdas.", "",
             "| Flow | Runtime | NOPE | CFE | Run |", "|---|---|---:|---:|---|"]
     for fam in allocs:
         for g in fam["groups"]:
             out.append("| {} | {} | {} | {} | {} |".format(
                 fam["title"], g["names"][1], "withheld" if g["nope"] is None else fmt_b(g["nope"]),
                 "withheld" if g["cfe"] is None else fmt_b(g["cfe"]), ", ".join(g["runs"])))
-    out += ["", "## Async purchase on the {}".format(asyncs["names"][1]), "",
+    out += [""] + section("async-mono") + [
             "Static lambdas; {}; runs {} and {}.".format(asyncs["names"][2], *asyncs["runs"]), "",
             "| Flow | Row | Time | Bytes |", "|---|---|---:|---:|"]
     for p in asyncs["panels"]:
@@ -684,7 +756,7 @@ def table_view(time, allocs, asyncs, size):
             out.append("| {} | NOPE on {} / CFE on Task | {} | |".format(
                 p["title"], task, fmt_x(c["ratio"]) + " (reproduced): " + glance(c["ratio"]) if c["confirmed"]
                 else "withheld: " + c["why"]))
-    out += ["", "## What each library adds to an IL2CPP player", "",
+    out += [""] + section("code-size") + [
             "{}, {}; bytes of sections (and of code) over the same player without a library; runs {} and {}.".format(
                 size["unity"], size["platform"], *size["runs"]), "",
             "| Managed Stripping Level | NOPE (UniTask backend) | CFE |", "|---|---:|---:|"]
@@ -704,6 +776,7 @@ def chart_files(data_dir=H.DATA, out_dir=CHARTS):
     """{path: text} of every chart in both themes and both widths, and of the table view."""
     runs, sizes = published(data_dir)
     time, allocs, asyncs, size = time_data(runs), alloc_data(runs), async_data(runs), size_data(sizes)
+    links = chart_links(asyncs, size)
     makers = {"sync-time": lambda th, w: chart_time(time, th, w),
               "allocations": lambda th, w: chart_alloc(allocs, th, w),
               "async-mono": lambda th, w: chart_async(asyncs, th, w),
@@ -713,7 +786,7 @@ def chart_files(data_dir=H.DATA, out_dir=CHARTS):
         for theme in THEMES:
             for suffix, width in WIDTHS.items():
                 want[os.path.join(out_dir, "{}-{}{}.svg".format(name, theme, suffix))] = makers[name](theme, width)
-    want[os.path.join(out_dir, "README.md")] = table_view(time, allocs, asyncs, size)
+    want[os.path.join(out_dir, "README.md")] = table_view(time, allocs, asyncs, size, links)
     return want
 
 

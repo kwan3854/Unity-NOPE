@@ -103,7 +103,8 @@ class CommittedChartsTests(unittest.TestCase):
                     self.assertIn("hand-written", tip, path)
 
     def test_every_text_stays_inside_the_chart(self):
-        """Measured with the Helvetica widths the layout uses, widened by WIDE_FONT for the wider sans of a viewer."""
+        """Measured with the widths the layout uses (text_width: Helvetica's, with MEASURE_SLACK). The lines a viewer's
+        wider sans could push out keep the larger WIDE_FONT room: the next test."""
         for path, text in C.chart_files().items():
             if not path.endswith(".svg"):
                 continue
@@ -213,6 +214,20 @@ class PublicationRuleTests(unittest.TestCase):
         with self.assertRaises(H.GateError):
             C.async_data(runs)
 
+    def test_a_mark_on_any_drawn_async_row_stops_the_charts(self):
+        """Named here, not taken from charts.py: the NOPE rows, the CFE row and the three hand-written twins."""
+        name = next(n for n in C.series_order(RUNS) if C.is_player(RUNS[n][0])
+                    and RUNS[n][0]["config"] == C.ASYNC_CONFIG and not H.workstation(RUNS[n][0]))
+        for fid in C.ASYNC_FAMILIES:
+            drawn = [C.ids(fid, "nope", "unitask"), C.ids(fid, "nope", "awaitable"), C.ids(fid, "cfe", "task"),
+                     fid + ".unitask.hand", fid + ".awaitable.hand", fid + ".task.hand"]
+            for rid in drawn:
+                for role in C.row(C.family(RUNS[name][0], fid), rid)[C.PLAYER_MODE]:
+                    runs = runs_copy()
+                    C.row(C.family(runs[name][0], fid), rid)[C.PLAYER_MODE][role]["mark"] = "wide"
+                    with self.assertRaises(H.GateError, msg="{} {}".format(rid, role)):
+                        C.async_data(runs)
+
     def test_no_ci_player_series_stops_the_async_chart(self):
         runs = {n: v for n, v in RUNS.items() if not C.is_player(v[0])}
         with self.assertRaises(H.GateError):
@@ -235,6 +250,23 @@ class PublicationRuleTests(unittest.TestCase):
         self.assertIn("NOPE adds 2.00 MB less", C.chart_size(data, "light"))
         lv["nope"], lv["cfe"] = 3_000_000, 1_000_000
         self.assertIn("CFE adds 2.00 MB less", C.chart_size(data, "light"))
+
+
+    def test_the_code_size_chart_names_the_unity_version_of_its_data(self):
+        data = copy.deepcopy(C.size_data(SIZES))
+        self.assertIn(">Unity 6 IL2CPP, ", C.chart_size(data, "light"))
+        data["short"] = C.unity_short("7000.0.0a23")
+        self.assertIn(">Unity 7 (alpha) IL2CPP, ", C.chart_size(data, "light"))
+
+    def test_a_link_lands_only_on_a_section_that_holds_the_charts_numbers(self):
+        asyncs, size = copy.deepcopy(C.async_data(RUNS)), copy.deepcopy(C.size_data(SIZES))
+        self.assertEqual(C.chart_links(asyncs, size)["async-mono"][0], "async-the-task-types-floors-2")
+        asyncs["panels"][0]["ratios"][0][1]["ratio"] = 0.5
+        with self.assertRaises(H.GateError):
+            C.chart_links(asyncs, C.size_data(SIZES))
+        size["levels"][0]["nope"] += 1
+        with self.assertRaises(H.GateError):
+            C.chart_links(C.async_data(RUNS), size)
 
 
 class ReadmeTests(unittest.TestCase):
@@ -263,6 +295,21 @@ class ReadmeTests(unittest.TestCase):
                          '  <img src="{d}-light\\.svg" alt="[^"]+">\n'
                          '</picture></a><br>\n<sub>[^\n]+</sub>\n</p>\n').format(d=d)
                 self.assertRegex(text, block, "{}: {}".format(name, chart))
+
+    def test_every_chart_links_to_its_numbers_on_the_page_and_in_the_table_view(self):
+        """The image, the caption's page link and its table link: charts.chart_links, which finds the page's section
+        that holds the chart's numbers (#async-the-task-types-floors-2 is the Mono player's, not CoreCLR's)."""
+        hrefs = C.readme_hrefs(C.chart_links(C.async_data(RUNS), C.size_data(SIZES)))
+        for name in self.READMES:
+            text = self.text(name)
+            for chart in C.CHART_NAMES:
+                page, table = hrefs[chart]
+                m = re.search(r'<a [^>]*href="([^"]+)"[^>]*><picture>\n  <source [^\n]*charts/{}-dark-wide\.svg">'
+                              r'(?:\n[^\n]*){{4}}\n<sub>([^\n]+)</sub>'.format(re.escape(chart)), text)
+                self.assertIsNotNone(m, "{}: {}".format(name, chart))
+                self.assertEqual(m.group(1), page, "{}: {}".format(name, chart))
+                caption = re.findall(r'<a href="(docs/[^"]+)">', m.group(2))
+                self.assertEqual(caption, [page, table], "{}: {}".format(name, chart))
 
     def test_every_ratio_or_speed_up_a_readme_quotes_is_on_the_page_or_drawn(self):
         """A ratio (0.35×) is the page's; a speed-up (2.9×, 2.9배, 2.9 倍) is one the charts draw (the table view's
@@ -350,6 +397,13 @@ class LayoutTests(unittest.TestCase):
                     "Lower is better")
         titles = [p for p in svg.parts if 'font-size="{}"'.format(C.SIZE["title"]) in p]
         self.assertGreater(len(titles), 1)
+
+    def test_only_a_zero_is_drawn_as_the_zero_tick(self):
+        svg = C.Svg("light", C.WIDTH, "t", "s", "Lower is better")
+        self.assertEqual(svg.bar(0, 0, 0, "nope", "zero"), 2)
+        self.assertEqual(svg.bar(0, 0, 0.4, "nope", "tiny"), C.MIN_BAR)
+        self.assertEqual(svg.bar(0, 0, 50, "nope", "long"), 50)
+        self.assertEqual([el.split(" ")[0] for el in svg.parts[-3:]], ["<rect", "<path", "<path"])
 
     def test_the_speed_up_comes_from_the_unrounded_ratio(self):
         self.assertEqual(C.speedup(0.3488132669485903), ("NOPE", "2.9×"))
