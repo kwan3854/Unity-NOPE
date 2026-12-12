@@ -1939,7 +1939,7 @@ class GateTriggerTests(unittest.TestCase):
         self.assertIn("cancel-in-progress: true", self.text)
 
     def test_triggers_and_required_names(self):
-        self.assertEqual(self.types, ["opened", "synchronize", "reopened", "edited", "labeled", "unlabeled"])
+        self.assertEqual(self.types, ["opened", "synchronize", "reopened", "edited", "labeled", "unlabeled", "closed"])
         self.assertIn("  pull-requests: read", self.text)
         for name in REQUIRED.values():
             self.assertEqual(self.text.count("'{}'".format(name)), 1, name)
@@ -1951,6 +1951,20 @@ class GateTriggerTests(unittest.TestCase):
             with self.subTest(job=job):
                 self.assertIn("needs: prs", jobs[job])
                 self.assertIn("release.py gate --check {} ".format(check), jobs[job])
+
+    def test_closing_one_of_two_prs_judges_the_other_again(self):
+        # #158 item 1 (Fable's finding 1 on #152): sandbox PR 51 into main and PR 42 into develop had one head; #51
+        # failed Release rules, so both were red. Closing #51 started no run, and #42 stayed red until its next
+        # event. Now closing (or merging) a PR runs the gate: with another open PR on the commit, the three required
+        # jobs judge it under their required names; with none left, they are skipped under other names.
+        self.assertIn("closed", self.types)
+        for count, runs in (("1", set(REQUIRED)), ("2", set(REQUIRED)), ("0", set())):
+            ctx = gate_ctx("pull_request", count, "closed", "closed")
+            for job, required in REQUIRED.items():
+                with self.subTest(count=count, job=job):
+                    self.assertEqual(bool(gh_eval(self.values[(job, "if")].strip()[3:-2], ctx)), job in runs)
+                    name = gh_render(self.values[(job, "name")], ctx)
+                    self.assertEqual(name == required, job in runs, name)
 
 
 # ---------------------------------------------------------------------------- gate-prs and gate (#149)
@@ -1990,6 +2004,40 @@ class GatePrsTests(unittest.TestCase):
                                        "--github-output", str(output)])
             self.assertEqual(code, 0, out)
             self.assertEqual(output.read_text(encoding="utf-8"), "prs=[]\ncount=0\n")
+
+    def test_a_closed_pr_that_the_list_still_shows_open_is_left_out(self):
+        # #158 item 1: the run of a `closed` event also fetches the closed PR on its own, after the list. If the list
+        # lags and still shows it open, the newer copy wins: only the PRs still open on the commit are judged.
+        with tempfile.TemporaryDirectory() as tmp:
+            pulls, output = Path(tmp) / "pulls.json", Path(tmp) / "output"
+            pulls.write_text(json.dumps([api_pr(42), api_pr(51, base="main")]) + "\n"
+                             + json.dumps(api_pr(51, base="main", state="closed")), encoding="utf-8")
+            code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls", str(pulls),
+                                       "--github-output", str(output)])
+            self.assertEqual(code, 0, out)
+            lines = output.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[1], "count=1")
+        self.assertEqual([pr["number"] for pr in json.loads(lines[0][len("prs="):])], [42])
+
+    def test_an_empty_or_unreadable_list_fails_closed(self):
+        # #158 item 7 (Neon's nit on #152): the API prints [] when no PR is open, so an empty file means the listing
+        # printed nothing. It read as "no open PR" (count=0), which skips the required checks. Now it fails the job,
+        # and so does anything that is not a list of PRs: the required checks then wait (fails closed).
+        cases = {"": "is empty", "\n": "is empty", " \t\n": "is empty", "[] trailing": "is not JSON",
+                 '{"message": "Bad credentials", "status": "401"}': "is not a pull request",
+                 '[{"number": "7"}]': "is not a pull request", "[1]": "is not a pull request",
+                 "null": "is not a pull request"}
+        for text, why in cases.items():
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
+                pulls, output = Path(tmp) / "pulls.json", Path(tmp) / "output"
+                pulls.write_text(text, encoding="utf-8")
+                code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls",
+                                           str(pulls), "--github-output", str(output)])
+                self.assertEqual(code, 1, out)
+                self.assertIn(why, out)
+                self.assertFalse(output.exists(), "no count=0 for the jobs")
+        self.assertEqual(r.json_stream("[]\n"), [])
+        self.assertEqual(r.json_stream("[]\n[]"), [])
 
 
 RELEASE_PY = Path(__file__).resolve().parent / "release.py"
@@ -2211,6 +2259,54 @@ class GateTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("PRs into main must come from a release/v<version> branch of this repository, not from a fork", out)
 
+    def test_a_head_branch_that_starts_with_a_dash_is_a_value(self):
+        # #158 item 2 (both reviews of #152; sandbox PR 49 from '-neon152-dash'): the branch reached pr-check as two
+        # arguments, so argparse read '-x' as an option and exited 2, and such a PR could never pass. Now it is one
+        # argument, '--head-branch=<name>'.
+        args = argparse.Namespace(no_remote=True, skip_npm=True)
+        cmd = r.gate_commands("rules", gate_pr(1, head_ref="-x"), args)[0]
+        self.assertIn("--head-branch=-x", cmd)
+        self.assertNotIn("--head-branch", cmd)
+        head = self.branch("feature", self.docs)
+        for name in ("-x", "--skip-changelog", "-h", "--"):
+            with self.subTest(name=name):
+                code, out = self.gate("rules", head, [gate_pr(1, head_ref=name)])
+                self.assertEqual(code, 0, out)
+                self.assertIn("PR #1 ({} -> develop): OK".format(name), out)
+                self.assertNotIn("expected one argument", out)
+
+        # A value, never the option it looks like: a Runtime change without an entry still fails from a branch named
+        # --skip-changelog, and '-x' into main is not a release branch.
+        def runtime(repo):
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+        head = self.branch("runtime", runtime)
+        code, out = self.gate("rules", head, [gate_pr(1, head_ref="--skip-changelog")])
+        self.assertEqual(code, 1, out)
+        self.assertIn("does not add an entry under '## [Unreleased]'", out)
+        code, out = self.gate("rules", head, [gate_pr(1, "main", "-x")])
+        self.assertEqual(code, 1, out)
+        self.assertIn("PRs into main must come from a release/v<version> branch (got '-x')", out)
+
+    def test_a_failing_publish_plan_fails_release_tooling(self):
+        # #158 item 6 (Fable's finding 4 on #152): the old step ran the dry run in a shell group whose failure it
+        # ignored; since #152 a failing publish plan fails Release tooling. That is intended (CONTRIBUTING.md,
+        # release steps): Publish release runs the same plan on main after the merge and would refuse to tag, so the
+        # PR finds out first. One cause: a tag that is not vX.Y.Z, while which no release check decides anything.
+        sh("git", "tag", "nightly", cwd=self.repo.root)
+        sh("git", "push", "-q", "origin", "nightly", cwd=self.repo.root)
+        head = rev(self.repo)
+        code, out = self.gate("tooling", head, [], "push", extra=())
+        self.assertEqual(code, 1, out)
+        self.assertIn("tag(s) nightly are not vX.Y.Z or vX.Y.Z-preview.N", out)
+        self.assertIn("::error title=Package gate::commit {}: the dry run failed: publish-plan (exit 1)".format(head[:7]),
+                      out)
+        self.assertIn("**The dry run failed:** publish-plan (exit 1).", out)  # in the job summary too
+        sh("git", "push", "-q", "--delete", "origin", "nightly", cwd=self.repo.root)
+        sh("git", "tag", "-d", "nightly", cwd=self.repo.root)
+        code, out = self.gate("tooling", head, [], "push", extra=())
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("dry run failed", out)
+
 
 class PlayerBenchmarkTests(unittest.TestCase):
     """#97: a release waits for the player benchmarks. prepare asks players.py release-check (early feedback), and the
@@ -2307,7 +2403,8 @@ class ReleasedTextTests(unittest.TestCase):
             repo.commit("swap two released sections")
             code, out = quiet(r.main, FEATURE_CHECK)
             self.assertEqual(code, 1, out)
-            self.assertIn("the order of the sections is ['1.4.0', '1.4.1'] instead of ['1.4.1', '1.4.0']", out)
+            self.assertIn("the order of the sections is ['Unreleased', '1.4.0', '1.4.1'] instead of "
+                          "['Unreleased', '1.4.1', '1.4.0']", out)
             code, out = quiet(r.main, FEATURE_CHECK + ["--allow-released-edits"])
             self.assertEqual(code, 0, out)
             self.assertIn("::warning title=CHANGELOG::released sections differ from develop (allowed)", out)
@@ -2315,8 +2412,9 @@ class ReleasedTextTests(unittest.TestCase):
                                        "--main-ref", "origin/main"])
             self.assertEqual(code, 1, out)
             self.assertIn("released CHANGELOG sections differ from origin/main: the order of the sections", out)
-            self.assertIn("after the back-merge, the released sections are in the order ['1.4.0', '1.4.1'] instead of "
-                          "['1.4.1', '1.4.0'] as on origin/main", " ".join(r.released_sections_moved(swapped, log, "origin/main")))
+            self.assertIn("after the back-merge, the sections are in the order ['Unreleased', '1.4.0', '1.4.1'] instead "
+                          "of ['Unreleased', '1.4.1', '1.4.0'] as on origin/main",
+                          " ".join(r.released_sections_moved(swapped, log, "origin/main")))
 
     def test_a_bullet_after_a_link_definition_is_part_of_its_section(self):
         log = CHANGELOG_TMPL.format(unreleased="")
@@ -2416,6 +2514,203 @@ class NoticeAndMergeBaseTests(unittest.TestCase):
             self.assertEqual(r.merge_base("develop"), d1)
             code, out = quiet(r.main, FEATURE_CHECK)
             self.assertEqual(code, 0, out)
+
+
+# ---------------------------------------------------------------------------- fail-safe nits of the #152 reviews (#158)
+
+def move_section(log, name, before=None):
+    """The CHANGELOG with section `name` moved above section `before`, or to the end of the sections (above the link
+    definitions)."""
+    spans = {n: (s, e) for n, _d, _b, s, e in r.changelog_sections(log)}
+    s, e = spans[name]
+    piece, rest = log[s:e].rstrip("\n") + "\n\n", log[:s] + log[e:]
+    at = (r.link_definitions_start(rest) if before is None
+          else {n: s for n, _d, _b, s, _e in r.changelog_sections(rest)}[before])
+    return rest[:at] + piece + rest[at:]
+
+
+RELEASE_CHECK = ["pr-check", "--base-ref", "origin/main", "--target", "main", "--head-branch=release/v1.5.0",
+                 "--no-remote"]
+
+
+class ReleaseChecksFailSafeTests(unittest.TestCase):
+    """#158 items 3 to 5: dates, the place of '[Unreleased]' and of a new release, and the link definitions."""
+
+    BASE = CHANGELOG_TMPL.format(unreleased="")
+
+    def released(self, date="2026-12-24"):
+        """BASE after prepare released 1.5.0 on `date`: the section right below [Unreleased], its links added."""
+        return r.update_changelog(CHANGELOG_TMPL.format(unreleased="\n### Added\n- API one.\n"), "1.5.0", date, "1.4.1")
+
+    @staticmethod
+    def release_pr(repo, log):
+        """A hand-made release/v1.5.0 with this CHANGELOG; Release rules of the release PR and the publish plan."""
+        sh("git", "switch", "-q", "-c", "release/v1.5.0", cwd=repo.root)
+        write_version(repo, "1.5.0", log)
+        repo.commit("Release 1.5.0")
+        return quiet(r.main, RELEASE_CHECK), quiet(r.main, ["publish-plan", "--no-remote"])
+
+    def test_a_new_date_is_compared_with_every_dated_section(self):
+        # Item 3 (Neon's finding 2 on #152): [1.5.0] - 2020-01-01 placed below [1.4.0]. date_problem compared only
+        # with the sections below it, found none, and both pr-check --target main and publish-plan passed.
+        for date in ("2020-01-01", "2026-12-24"):
+            top = self.released(date)
+            bottom = move_section(top, "1.5.0")
+            self.assertEqual([n for n, *_ in r.changelog_sections(bottom)], ["Unreleased", "1.4.1", "1.4.0", "1.5.0"])
+            self.assertEqual(r.link_block_problems(bottom), [])
+            for name, log in (("right below [Unreleased]", top), ("at the bottom", bottom)):
+                with self.subTest(date=date, place=name):
+                    want = ("CHANGELOG heading '## [1.5.0]' has the date 2020-01-01, which is before [1.4.1] "
+                            "(2025-08-06)") if date == "2020-01-01" else None
+                    self.assertEqual(r.date_problem(log, "1.5.0"), want)
+        with TempRepo() as repo:
+            (code, out), (plan_code, plan) = self.release_pr(repo, move_section(self.released("2020-01-01"), "1.5.0"))
+            self.assertEqual(code, 1, out)
+            self.assertIn("has the date 2020-01-01, which is before [1.4.1] (2025-08-06)", out)
+            self.assertEqual(plan_code, 1, plan)
+            self.assertIn("release=False", plan)
+            self.assertIn("has the date 2020-01-01, which is before [1.4.1] (2025-08-06)", plan)
+
+    def test_a_release_section_sits_right_below_unreleased(self):
+        # Items 3 and 4: the order rule compares the sections base and head share, so it cannot see where a new one
+        # went. A release PR's section must be the newest released section, right below [Unreleased], as prepare
+        # writes it. (Release notes are read by name, so publish-plan does not check where it sits.)
+        top = self.released()
+        cases = (("at the bottom", move_section(top, "1.5.0"),
+                  "CHANGELOG section [1.5.0] must be the newest released section, right below '## [Unreleased]', "
+                  "not below [1.4.1]"),
+                 ("above [Unreleased]", move_section(top, "1.5.0", before="Unreleased"),
+                  "CHANGELOG section [1.5.0] must be below '## [Unreleased]', not above it"))
+        for name, log, problem in cases:
+            with self.subTest(name), TempRepo() as repo:
+                self.assertEqual(r.placement_problem(log, "1.5.0"), problem)
+                (code, out), (plan_code, plan) = self.release_pr(repo, log)
+                self.assertEqual(code, 1, out)
+                self.assertIn(problem, out)
+                self.assertEqual(plan_code, 0, plan)
+        self.assertIsNone(r.placement_problem(top, "1.5.0"))
+        with TempRepo() as repo:
+            (code, out), _plan = self.release_pr(repo, top)
+            self.assertEqual(code, 0, out)
+
+    def test_unreleased_takes_part_in_the_order(self):
+        # Item 4 (Fable's finding 2 on #152, O2 and O3): a released section above [Unreleased], or [Unreleased] below
+        # every released section, passed without the label, and in the second case the next prepare wrote the new
+        # release at the bottom of the file.
+        before = "['Unreleased', '1.4.1', '1.4.0']"
+        cases = (("[1.4.1] above [Unreleased]", move_section(self.BASE, "1.4.1", before="Unreleased"),
+                  "['1.4.1', 'Unreleased', '1.4.0']"),
+                 ("[Unreleased] at the bottom", move_section(self.BASE, "Unreleased"), "['1.4.1', '1.4.0', 'Unreleased']"))
+        for name, log, now in cases:
+            with self.subTest(name), TempRepo() as repo:
+                self.assertEqual(r.released_bullet_changes(log, self.BASE), {})  # same text, other place
+                self.assertEqual(r.link_block_problems(log), [])
+                sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+                repo.write(r.CHANGELOG, log)
+                repo.commit("move a section")
+                code, out = quiet(r.main, FEATURE_CHECK)
+                self.assertEqual(code, 1, out)
+                self.assertIn("the order of the sections is {} instead of {}".format(now, before), out)
+                code, out = quiet(r.main, FEATURE_CHECK + ["--allow-released-edits"])
+                self.assertEqual(code, 0, out)  # a deliberate edit, as for released sections
+                code, out = quiet(r.main, ["prepare", "--version", "1.4.2", "--no-remote", "--main-ref", "origin/main"])
+                self.assertEqual(code, 1, out)
+                self.assertIn("released CHANGELOG sections differ from origin/main: the order of the sections is {}"
+                              .format(now), out)
+                self.assertIn("after the back-merge, the sections are in the order {}".format(now),
+                              " ".join(r.released_sections_moved(log, self.BASE, "origin/main")))
+
+    def test_a_line_after_the_link_definitions_is_refused_with_a_clear_message(self):
+        # Item 5, first half (Fable's finding 3 on #152, L9): a line after the definitions made them part of the
+        # oldest section, [1.4.0], so the check charged it with every definition as an added line; merged with the
+        # label, every later release PR, which adds its link to them, changed [1.4.0] again and failed. It is now
+        # refused with its own message, also with the label, and prepare refuses it too.
+        comment = "<!-- generated by hand -->"
+        cases = (("an HTML comment after them", self.BASE + comment + "\n"),
+                 ("text among them", self.BASE.replace("\n[1.4.0]: ", "\n{}\n[1.4.0]: ".format(comment), 1)),
+                 ("a bullet after them", self.BASE + "- Slid in.\n"))
+        for name, log in cases:
+            with self.subTest(name), TempRepo(unreleased="\n### Fixed\n- A fix.\n") as repo:
+                problems = r.link_block_problems(log)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("CHANGELOG has 1 line(s) among or after the link definitions at its end", problems[0])
+                self.assertIn("Move the line above the definitions", problems[0])
+                # Why: the next release would change the released section the definitions became part of.
+                after = r.update_changelog(log, "1.4.2", "2026-12-24", "1.4.1")
+                self.assertIn("1.4.0", r.released_bullet_changes(after, log))
+                sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+                repo.write(r.CHANGELOG, log.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n- A fix.\n", 1))
+                repo.commit(name)
+                for extra in ([], ["--allow-released-edits"]):
+                    code, out = quiet(r.main, FEATURE_CHECK + extra)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("::error title=Release rules::CHANGELOG has 1 line(s) among or after the link "
+                                  "definitions at its end", out)
+                code, out = quiet(r.main, ["prepare", "--version", "1.4.2", "--no-remote", "--allow-released-edits"])
+                self.assertEqual(code, 1, out)
+                self.assertIn("after this release, CHANGELOG has 1 line(s) among or after the link definitions", out)
+        # Above the definitions, the same line is part of [1.4.0] (released text, with the label), and a release does
+        # not touch it.
+        above = self.BASE.replace("\n[Unreleased]: ", "\n{}\n\n[Unreleased]: ".format(comment), 1)
+        self.assertEqual(r.link_block_problems(above), [])
+        self.assertIn(comment, r.section_body(above, "1.4.0"))
+        self.assertEqual(r.released_bullet_changes(r.update_changelog(above, "1.4.2", "2026-12-24", "1.4.1"), above), {})
+
+    def test_the_link_definitions_are_compared_with_the_versions(self):
+        # Item 5, second half (Fable's finding 3 on #152, L6 to L8): changing or deleting a released definition passed,
+        # and so did a line that only looks like one. The block now holds what the versions give, as prepare writes it.
+        url, base = r.REPO_URL, self.BASE
+        self.assertEqual(r.link_block_problems(base), [])  # [1.4.0] compares with 1.3.5, which has no section here
+        self.assertEqual(r.link_block_problems(PREVIEW_LOG.format(unreleased="")), [])
+        self.assertEqual(r.link_block_problems("# Changelog\n\n## [Unreleased]\n"), [])  # nothing released yet
+        # A tag the CHANGELOG has no section for may be compared with, as prepare (which reads the tags) does.
+        preview = PREVIEW_LOG.format(unreleased="")
+        spans = {n: (s, e) for n, _d, _b, s, e in r.changelog_sections(preview)}
+        unlisted = (preview[:spans["2.0.0-preview.1"][0]] + preview[spans["2.0.0-preview.1"][1]:]).replace(
+            "[2.0.0-preview.1]: {}/compare/v1.4.1...v2.0.0-preview.1\n".format(url), "")
+        self.assertIn("compare/v2.0.0-preview.1...v2.0.0-preview.2", unlisted)
+        self.assertEqual(r.link_block_problems(unlisted), [])
+        defs = base[r.link_definitions_start(base):]
+        cases = {
+            "a released definition changed (L7)": (base.replace("v1.4.0...v1.4.1", "v1.3.5...v1.4.1"),
+                                                   "[1.4.1] is '[1.4.1]: {}/compare/v1.3.5...v1.4.1' instead of "
+                                                   "'[1.4.1]: {}/compare/v1.4.0...v1.4.1'".format(url, url)),
+            "another target": (base.replace("v1.4.0...v1.4.1", "v1.4.0...v1.4.2"), "[1.4.1] is "),
+            "a released definition removed (L8)": (base.replace("[1.4.1]: {}/compare/v1.4.0...v1.4.1\n".format(url), ""),
+                                                   "[1.4.1] is missing"),
+            "a line that only looks like one (L6)": (base + "[note]: see the README\n", "[note] has no section"),
+            "a version without a section": (base + "[1.3.5]: {}/compare/v1.3.4...v1.3.5\n".format(url),
+                                            "[1.3.5] has no section"),
+            "a repeated definition": (base + "[1.4.1]: {}/compare/v1.4.0...v1.4.1\n".format(url), "[1.4.1] is "),
+            "[Unreleased] behind the newest version": (base.replace("v1.4.1...HEAD", "v1.4.0...HEAD"), "[Unreleased] is"),
+            "another order": (base.replace(defs, defs.splitlines(keepends=True)[1] + defs.splitlines(keepends=True)[0]
+                                           + "".join(defs.splitlines(keepends=True)[2:])), "they are in another order"),
+            "a skipped version the CHANGELOG has": (
+                preview.replace("v2.0.0-preview.1...v2.0.0-preview.2", "v1.4.1...v2.0.0-preview.2"),
+                "[2.0.0-preview.2] is "),
+            "no definitions": (base[:r.link_definitions_start(base)], "CHANGELOG has no link definitions at its end"),
+        }
+        for name, (log, problem) in cases.items():
+            with self.subTest(name):
+                problems = r.link_block_problems(log)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(problem, problems[0])
+        with TempRepo() as repo:  # on a PR, with or without the label: prepare writes the block, nobody edits it
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write(r.CHANGELOG, cases["a released definition changed (L7)"][0])
+            repo.commit("edit a released link")
+            for extra in ([], ["--allow-released-edits"]):
+                code, out = quiet(r.main, FEATURE_CHECK + extra)
+                self.assertEqual(code, 1, out)
+                self.assertIn("::error title=Release rules::the link definitions at the end of the CHANGELOG do not "
+                              "match its versions: [1.4.1] is", out)
+        # What prepare writes always passes: a release, a preview and a graduation.
+        self.assertEqual(r.link_block_problems(self.released()), [])
+        for version, previous in (("2.0.0-preview.3", "2.0.0-preview.2"), ("2.0.0", "1.4.1")):
+            with self.subTest(prepared=version):
+                log = r.update_changelog(PREVIEW_LOG.format(unreleased="\n### Fixed\n- Bug.\n"), version, "2026-12-24",
+                                         previous)
+                self.assertEqual(r.link_block_problems(log), [])
 
 
 if __name__ == "__main__":

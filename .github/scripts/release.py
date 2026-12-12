@@ -317,6 +317,95 @@ def link_definitions_start(text):
     return start
 
 
+LINK_LINE_RE = re.compile(r"^\[(?P<label>[^\]]+)\]: (?P<target>\S.*?)\s*$")
+
+
+def version_link(version, previous):
+    """The link definition of a release: the compare view from the release before it, or the tag of the first one."""
+    if previous:
+        return "[{}]: {}/compare/v{}...v{}".format(version, REPO_URL, previous, version)
+    return "[{}]: {}/releases/tag/v{}".format(version, REPO_URL, version)
+
+
+def unreleased_link(newest):
+    return "[Unreleased]: {}/compare/v{}...HEAD".format(REPO_URL, newest)
+
+
+def link_block_problems(text):
+    """Problems of the link definitions at the end of the CHANGELOG, compared with its versions (#158 item 5).
+
+    The block starts at the first definition of '[Unreleased]' or of a version after the last '## [...]' heading,
+    and must run to the end of the file: nothing but definitions and blank lines in it or after it. A line after
+    it is part of the oldest section (link_definitions_start), so the block would become part of that released
+    section, and every later release PR, which adds its link to the block, would change released text.
+
+    The block must hold what the versions give, in this order, as prepare writes it: '[Unreleased]' comparing the
+    newest version with HEAD, then one line per version, newest first, comparing it with the release before it
+    (previous_release among the versions of the CHANGELOG), or naming the tag of the first release. Newest first
+    by version, not in the order of the sections, which a PR labelled released-changelog-edit may change. prepare
+    takes the release before from the tags, so a line may instead compare with a lower version that has no
+    section here, as long as it skips no version that has one (a CHANGELOG that starts after the first release, or
+    a tag it does not list). Not relaxed by --allow-released-edits: prepare writes the block, so a difference is a
+    mistake, not an edit of released notes.
+    """
+    sections = changelog_sections(text or "")
+    versions = [n for n, *_ in sections if n != "Unreleased"]
+    if not versions:
+        return []
+    try:
+        ordered = sorted(set(versions), key=semver_key)  # previous_release takes them oldest first, as tags
+        previous = {v: previous_release(v, ordered) for v in ordered}
+    except GateError as e:
+        return ["cannot check the link definitions at the end of the CHANGELOG: {}".format(e)]
+    expected = [unreleased_link(ordered[-1])] + [version_link(v, previous[v]) for v in reversed(ordered)]
+
+    def as_expected(line):
+        """The expected line for a version's line that compares with an unlisted version between the two."""
+        m = re.match(r"^\[(?P<v>[^\]]+)\]: " + re.escape(REPO_URL) + r"/compare/v(?P<p>\S+?)\.\.\.v(?P=v)$", line)
+        if not m or m.group("v") not in previous or m.group("p") in previous:
+            return line
+        try:
+            p, v = semver_key(m.group("p")), semver_key(m.group("v"))
+        except GateError:
+            return line
+        low = previous[m.group("v")]
+        return version_link(m.group("v"), low) if p < v and (low is None or p > semver_key(low)) else line
+
+    want = ("as prepare writes them: '[Unreleased]: {}/compare/v<newest>...HEAD', then one per version, newest "
+            "first, '[X.Y.Z]: {}/compare/v<the release before it>...vX.Y.Z', or '.../releases/tag/vX.Y.Z' for the "
+            "first release".format(REPO_URL, REPO_URL))
+    labels = {"Unreleased"} | set(versions)
+    lines = text[sections[-1][3]:].splitlines()[1:]  # after the last heading
+    start = next((i for i, line in enumerate(lines)
+                  if LINK_LINE_RE.match(line) and LINK_LINE_RE.match(line).group("label") in labels), None)
+    if start is None:
+        return ["CHANGELOG has no link definitions at its end ({})".format(want)]
+    block = [line.rstrip() for line in lines[start:] if line.strip()]
+    stray = [line for line in block if not LINK_LINE_RE.match(line)]
+    if stray:
+        return ["CHANGELOG has {} line(s) among or after the link definitions at its end, such as {!r}. The "
+                "definitions must be the last lines of the file: each release adds its link to them, so a line "
+                "after them makes them part of the oldest section, and every later release PR would then change "
+                "released text. Move the line above the definitions".format(len(stray), stray[0])]
+    if [as_expected(line) for line in block] == expected:
+        return []
+    found = {}
+    for line in block:
+        found.setdefault(LINK_LINE_RE.match(line).group("label"), []).append(line)
+    details = []
+    for line in expected:
+        label = LINK_LINE_RE.match(line).group("label")
+        if label not in found:
+            details.append("[{}] is missing (expected {!r})".format(label, line))
+        elif [as_expected(x) for x in found[label]] != [line]:
+            details.append("[{}] is {} instead of {!r}".format(label, " and ".join(map(repr, found[label])), line))
+    details += ["[{}] has no section".format(label) for label in found if label not in labels]
+    if not details:
+        details.append("they are in another order")
+    return ["the link definitions at the end of the CHANGELOG do not match its versions: {} ({})".format(
+        "; ".join(details[:5]), want)]
+
+
 def changelog_sections(text):
     """Return list of (name, date, body, start, end) for each '## [name]' section."""
     heads = list(SECTION_HEADER_RE.finditer(text))
@@ -366,8 +455,10 @@ def parse_date(text):
 def date_problem(text, name):
     """None if '## [name]' has a plausible release date, else why not.
 
-    The date must be a real date, not after tomorrow (UTC; time zones) and not before the date of the
-    release below it in the CHANGELOG.
+    `name` is the version being released, which is the newest one (main releases only the newest line). Its date
+    must be a real date, not after tomorrow (UTC; time zones) and not before the date of any other dated section,
+    wherever that section sits in the CHANGELOG: a new section placed below older ones is compared with them too
+    (#158 item 3; before, only the sections below it were, #149).
     """
     date = section_date(text, name)
     if not date:
@@ -377,13 +468,26 @@ def date_problem(text, name):
         return "CHANGELOG heading '## [{}]' has the date {}, which is not a real date".format(name, date)
     if d > today() + datetime.timedelta(days=1):
         return "CHANGELOG heading '## [{}]' has the date {}, which is in the future".format(name, date)
-    sections = [(n, dt) for n, dt, *_ in changelog_sections(text) if n != "Unreleased"]
-    names = [n for n, _ in sections]
-    older = [(n, dt) for n, dt in sections[names.index(name) + 1:] if parse_date(dt)]
-    newest = max(older, key=lambda s: parse_date(s[1]), default=None)  # not only the one right below (#149)
+    others = [(n, dt) for n, dt, *_ in changelog_sections(text) if n not in ("Unreleased", name) and parse_date(dt)]
+    newest = max(others, key=lambda s: parse_date(s[1]), default=None)
     if newest and d < parse_date(newest[1]):
         return "CHANGELOG heading '## [{}]' has the date {}, which is before [{}] ({})".format(
             name, date, newest[0], newest[1])
+    return None
+
+
+def placement_problem(text, name):
+    """None if '## [name]', the release, is the newest released section: right below '## [Unreleased]' when the
+    CHANGELOG has one, as prepare writes it. Else why not (#158 items 3 and 4)."""
+    names = [n for n, *_ in changelog_sections(text)]
+    released = [n for n in names if n != "Unreleased"]
+    if name not in released:
+        return None  # reported elsewhere (no section)
+    if released[0] != name:
+        return ("CHANGELOG section [{}] must be the newest released section, right below '## [Unreleased]', not "
+                "below [{}]".format(name, released[0]))
+    if "Unreleased" in names and names.index("Unreleased") > names.index(name):
+        return "CHANGELOG section [{}] must be below '## [Unreleased]', not above it".format(name)
     return None
 
 
@@ -441,11 +545,13 @@ def released_bullet_changes(log, reference_log, skip=("Unreleased",)):
     return out
 
 
-def released_order_change(log, reference_log, skip=("Unreleased",)):
-    """(now, before) when the released sections that both logs have are in another order in `log`, else None.
+def released_order_change(log, reference_log, skip=()):
+    """(now, before) when the sections that both logs have are in another order in `log`, else None.
 
     Names, bullets and dates are compared per section; without this, swapping two released sections passed
-    (#149, delta reviews of #138).
+    (#149, delta reviews of #138). '[Unreleased]' takes part (#158 item 4): a released section moved above it, or
+    '[Unreleased]' moved below a released one, changes the order too. Otherwise the next release would be written
+    in the wrong place, below sections it is newer than.
     """
     now_names = [n for n, *_ in changelog_sections(log or "") if n not in skip]
     ref_names = [n for n, *_ in changelog_sections(reference_log or "") if n not in skip]
@@ -837,7 +943,7 @@ def released_sections_moved(merged_log, released_log, released_ref):
                         "have".format(name, released_ref))
     order = released_order_change(merged_log, released_log)
     if order:
-        problems.append("after the back-merge, the released sections are in the order {} instead of {} as on "
+        problems.append("after the back-merge, the sections are in the order {} instead of {} as on "
                         "{}".format(order[0], order[1], released_ref))
     for name, date, body, _s, _e in changelog_sections(released_log):
         if name == "Unreleased":
@@ -907,6 +1013,8 @@ def cmd_pr_check(args):
     head_log = read_text_at(None, CHANGELOG) or ""
     base_log = read_text_at(base, CHANGELOG) or ""
     head_unreleased = section_body(head_log, "Unreleased")
+    # Every PR: the link definitions are the last lines of the file and match the versions (#158 item 5).
+    errors += link_block_problems(head_log)
 
     if target == "main":
         # Release PR: release/vX.Y.Z (in this repository) -> main.
@@ -946,6 +1054,9 @@ def cmd_pr_check(args):
                     errors += problems
                 except GateError as e:
                     errors.append(str(e))
+        placement = placement_problem(head_log, head_version)
+        if placement:
+            errors.append(placement)
         if has_entries(head_unreleased):
             errors.append("CHANGELOG [Unreleased] must be empty in a release PR (entries belong to [{}])".format(head_version))
         # The sections main already released must reach it unchanged (#115 review): a slide on develop
@@ -1122,16 +1233,15 @@ def update_changelog(text, version, date, previous, body=None, move_unreleased_l
     content = (unreleased if body is None else body).strip("\n")
     text = (text[:start] + "## [Unreleased]\n\n## [{}] - {}\n".format(version, date) + content + "\n\n"
             + text[end:].lstrip("\n"))
-    new_link = ("[{}]: {}/compare/v{}...v{}".format(version, REPO_URL, previous, version)
-                if previous else "[{}]: {}/releases/tag/v{}".format(version, REPO_URL, version))
+    new_link = version_link(version, previous)
     unreleased_re = re.compile(r"^\[Unreleased\]: .*$", re.M)
     if unreleased_re.search(text):
         current = unreleased_re.search(text).group(0)
         if move_unreleased_link:
-            current = "[Unreleased]: {}/compare/v{}...HEAD".format(REPO_URL, version)
+            current = unreleased_link(version)
         text = unreleased_re.sub(lambda _m: current + "\n" + new_link, text, count=1)
     else:
-        text = text.rstrip("\n") + "\n\n[Unreleased]: {}/compare/v{}...HEAD\n{}\n".format(REPO_URL, version, new_link)
+        text = text.rstrip("\n") + "\n\n{}\n{}\n".format(unreleased_link(version), new_link)
     return text
 
 
@@ -1251,6 +1361,9 @@ def cmd_prepare(args):
     date_error = date_problem(new_log, version)  # same rule as the release-PR gate and publish-plan
     if date_error:
         raise GateError(date_error)
+    links = link_block_problems(new_log)  # same rule as Release rules on every PR, the release PR included
+    if links:
+        raise GateError("after this release, " + links[0])
     print("Release {} (previous v{}, changes require at least a {} bump)".format(version, previous, need))
     if args.skip_player_benchmarks:
         # A plain line, not an annotation: the tooling dry run of every PR passes the flag.
@@ -1343,14 +1456,22 @@ GATE_IDENTITY = ["-c", "user.name=Package gate", "-c", "user.email=package-gate@
 
 
 def json_stream(text):
-    """Every JSON value in text, one after another (`gh api --paginate` prints one array per page)."""
+    """Every JSON value in text, one after another (`gh api --paginate` prints one array per page).
+
+    Fails closed on a text with no value at all (#158 item 7): the API prints `[]` for no open PR, so an empty file
+    means the listing printed nothing, and reading it as "no open PR" would skip the required checks."""
+    if not text.strip():
+        raise GateError("the list of pull requests is empty: the API printed nothing, not even [] (no open PR)")
     out, pos, dec = [], 0, json.JSONDecoder()
     while True:
         while pos < len(text) and text[pos].isspace():
             pos += 1
         if pos >= len(text):
             return out
-        value, pos = dec.raw_decode(text, pos)
+        try:
+            value, pos = dec.raw_decode(text, pos)
+        except ValueError as e:
+            raise GateError("the list of pull requests is not JSON: {}".format(e))
         out.extend(value if isinstance(value, list) else [value])
 
 
@@ -1358,6 +1479,9 @@ def gate_prs(pulls, head_sha, repo):
     """The open PRs into develop or main whose head is head_sha, as the gate needs them, by number."""
     latest = {}
     for pr in pulls:
+        if not isinstance(pr, dict) or not isinstance(pr.get("number"), int):  # an error object, say (fails closed)
+            raise GateError("the list of pull requests has an entry that is not a pull request: {}".format(
+                json.dumps(pr)[:300]))
         latest[pr["number"]] = pr  # a PR fetched on its own comes after the list: the newer copy wins
     out = []
     for number, pr in sorted(latest.items()):
@@ -1418,8 +1542,9 @@ def gate_commands(check, subject, args):
     py, tool = sys.executable, ".github/scripts/release.py"
     labels = set(subject["labels"]) if subject else set()
     if check == "rules":
+        # One argument with '=': a branch named '-x' or '--skip-changelog' is a value, not an option (#158 item 2).
         cmd = [py, tool, "pr-check", "--base-ref", "origin/" + subject["base"], "--target", subject["base"],
-               "--head-branch", subject["head_ref"]]
+               "--head-branch=" + subject["head_ref"]]
         cmd += ["--from-fork"] if subject["fork"] else []
         cmd += ["--skip-changelog"] if "skip-changelog" in labels else []
         cmd += ["--allow-released-edits"] if "released-changelog-edit" in labels else []
@@ -1446,12 +1571,17 @@ def gate_commands(check, subject, args):
 def gate_dry_run(title):
     """Release tooling: a read-only dry run of every release step on the checked-out tree, for the job summary.
 
-    Fails only when publish-plan or version fails (nothing to prepare is not a failure). Leaves the tree as it was.
+    Returns the steps that failed: publish-plan and version (nothing to prepare is not a failure). A failing
+    publish-plan fails the check on purpose (#158 item 6, CONTRIBUTING.md): Publish release runs the same plan on
+    main after the merge and would refuse to tag, so the PR finds out now. That covers a tag on origin that is not
+    vX.Y.Z, tags that cannot be read, and a new version whose CHANGELOG section is not releasable. Before #152 the
+    shell step ignored it. Leaves the tree as it was.
     """
     py, tool = sys.executable, ".github/scripts/release.py"
-    lines, ok = ["## Release dry run (read-only): " + title, "", "```"], True
+    lines, failed = ["## Release dry run (read-only): " + title, "", "```"], []
     plan = run([py, tool, "publish-plan"], check=False)
-    ok &= plan.returncode == 0
+    if plan.returncode != 0:
+        failed.append("publish-plan (exit {})".format(plan.returncode))
     lines.append((plan.stdout + plan.stderr).rstrip())
     # Not a release: the player benchmarks are the release PR's check (this job has no actions: read either).
     prep = run([py, tool, "prepare", "--version", "auto", "--write", "--skip-player-benchmarks"], check=False)
@@ -1459,17 +1589,22 @@ def gate_dry_run(title):
     lines += ["```", "", "### Diff a release PR would contain", "```diff",
               git("diff", "--", PACKAGE_JSON, CHANGELOG).rstrip(), "```"]
     version = run([py, tool, "version"], check=False)
-    ok &= version.returncode == 0
+    if version.returncode != 0:
+        failed.append("version (exit {})".format(version.returncode))
     notes = run([py, tool, "notes", "--version", version.stdout.strip()], check=False) if version.returncode == 0 else None
     if notes is not None and notes.returncode == 0:
         lines += ["### Release notes for v" + version.stdout.strip(), notes.stdout.rstrip()]
     git("checkout", "-q", "--", PACKAGE_DIR)
+    if failed:
+        lines += ["", "**The dry run failed:** {}. A failing publish plan fails *Release tooling* on purpose: *Publish "
+                  "release* would refuse the same way after the merge (CONTRIBUTING.md, release steps).".format(
+                      ", ".join(failed))]
     text = "\n".join(lines) + "\n"
     print(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(text)
-    return ok
+    return failed
 
 
 def cmd_gate(args):
@@ -1505,8 +1640,9 @@ def cmd_gate(args):
                     if subprocess.run(cmd).returncode != 0:
                         problems.append("{} failed".format(" ".join([a for a in cmd[1:] if a != "-B"][:2]
                                                                      if cmd[0] == sys.executable else cmd)))
-                if args.check == "tooling" and not args.skip_dry_run and not gate_dry_run(title):
-                    problems.append("the dry run failed")
+                dry_run_failed = gate_dry_run(title) if args.check == "tooling" and not args.skip_dry_run else []
+                if dry_run_failed:
+                    problems.append("the dry run failed: {}".format(", ".join(dry_run_failed)))
             print("::endgroup::")
             if problems:
                 gh_annotation("error", "Package gate", "{}: {}".format(title, "; ".join(problems)))
