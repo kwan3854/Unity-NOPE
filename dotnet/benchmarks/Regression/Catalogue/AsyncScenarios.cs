@@ -21,7 +21,7 @@ namespace NOPE.Regression.Catalogue
             list.Add(new ScenarioCase("A1", "Async pipeline, source already completed", Async, N, true, AsyncCompleted));
             list.Add(new ScenarioCase("A2", "Async pipeline, source pending", Async, N, true, AsyncPendingSource));
             list.Add(new ScenarioCase("A3", "Async pipeline, one real await mid-chain", Async, N, true, AsyncPendingMid));
-            list.Add(new ScenarioCase("A4", "Async MapSafe, source completed", Async, N, false, AsyncMapSafe));
+            list.Add(new ScenarioCase("A4", "Async MapSafe, source completed", Async, N, true, AsyncMapSafe));
         }
 
         private static UniTask<Result<int, ErrorCode>> LoadCached(int i)
