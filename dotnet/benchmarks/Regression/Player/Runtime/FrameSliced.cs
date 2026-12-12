@@ -261,7 +261,12 @@ namespace NOPE.Regression.Player
             GC.WaitForPendingFinalizers();
             GC.Collect();
             var mode = GarbageCollector.GCMode;
-            GarbageCollector.GCMode = GarbageCollector.Mode.Manual;
+            if (!TrySetGcMode(GarbageCollector.Mode.Manual))
+            {
+                // Nothing measured, the mode not applied (result[5] stays 0): the report reads the row as not valid.
+                yield break;
+            }
+
             try
             {
                 result[5] = GarbageCollector.GCMode == GarbageCollector.Mode.Manual ? 1 : 0;
@@ -301,6 +306,22 @@ namespace NOPE.Regression.Player
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
+        }
+
+        /// <summary>Sets GarbageCollector.GCMode; false when the player cannot. Unity 7's CoreCLR player (7000.0.0a23)
+        /// throws "Setting garbage collector mode is not supported on this platform" (#86 phase 3b); Mono and IL2CPP
+        /// players set it.</summary>
+        private static bool TrySetGcMode(GarbageCollector.Mode mode)
+        {
+            try
+            {
+                GarbageCollector.GCMode = mode;
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
         }
 
         /// <summary>Slices of <paramref name="c"/>, one per frame, for at least <paramref name="milliseconds"/>.</summary>
