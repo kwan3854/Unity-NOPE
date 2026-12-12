@@ -4320,7 +4320,10 @@ class WorkstationPublishTests(unittest.TestCase):
                                         "2.0)"),
                 (1, "cpu", "Apple M4 Max", "says of run 20261212T022000Z other than its tables: cpu \"Apple M4 Max\" "
                                            "(tables: \"AMD EPYC 7763\")"),
-                (0, "date", "2026-01-01", "date \"2026-01-01\" (tables: \"2026-12-11\")")):
+                (0, "date", "2026-01-01", "date \"2026-01-01\" (tables: \"2026-12-11\")"),
+                # A key the tables do not give at all (#219 round-2 review, R219-11).
+                (1, "note", "added by hand", "says of run 20261212T022000Z other than its tables: note \"added by "
+                                             "hand\" (tables: null)")):
             with self.subTest(key=key):
                 record = copy.deepcopy(clean)
                 record["runs"][k][key] = value
@@ -4370,7 +4373,9 @@ class WorkstationPublishTests(unittest.TestCase):
                 ({"load": {"interval_s": 10, "samples": [[0, None]]}}, [self.NO_RECORD]),
                 ({"load": {"interval_s": 10, "samples": [[0]]}}, [self.NO_RECORD]),
                 ({"load": {"interval_s": 10, "samples": [[0, 1.0, 9.0]]}}, [self.NO_RECORD]),
-                ({"finished": None}, [self.NO_RECORD]), ({"started": None}, [self.NO_RECORD])):
+                ({"finished": None}, [self.NO_RECORD]), ({"started": None}, [self.NO_RECORD]),
+                # A run that ended the second it started did not end before it started (#219 round-2 review, R219-06).
+                ({"finished": good["started"]}, [])):
             with self.subTest(change=change):
                 self.assertEqual(H.workstation_problems(dict(good, **change)), want)
         self.assertEqual(H.workstation_problems({k: v for k, v in good.items() if k != "changes"}), [self.CHANGES])
