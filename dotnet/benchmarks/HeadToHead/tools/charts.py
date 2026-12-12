@@ -241,7 +241,7 @@ def alloc_data(runs):
             f = family(a, fid)
             n, k = alloc(a, f, ids(fid, "nope"), "nope"), alloc(a, f, ids(fid, "cfe"), "cfe")
             groups.append({"series": name, "names": series_names(a), "player": is_player(a), "nope": n, "cfe": k,
-                           "title": f["title"]})
+                           "title": f["title"], "runs": [run_ids(*runs[name])[0]], "date": a["environment"]["date"]})
         out.append({"family": fid, "title": groups[0]["title"], "groups": groups})
     # Fold CoreCLR series with the same bytes in every family into the first of them.
     coreclr = [n for n in series_order(runs) if not is_player(runs[n][0])]
@@ -253,9 +253,11 @@ def alloc_data(runs):
         versions = [(runs[n][0]["environment"].get("runtime") or {}).get("description", n).replace(".NET ", "")
                     for n in [coreclr[0]] + same]
         for fam in out:
+            folded = [g["runs"][0] for g in fam["groups"] if g["series"] in same]
             fam["groups"] = [g for g in fam["groups"] if g["series"] not in same]
             for g in fam["groups"]:
                 if g["series"] == coreclr[0]:
+                    g["runs"] = g["runs"] + folded
                     g["names"] = (".NET " + " and ".join(v.split(".")[0] for v in versions),
                                   "CoreCLR, .NET " + " and ".join(versions), "CoreCLR " + " and ".join(versions))
     return out
@@ -488,9 +490,11 @@ def chart_alloc(data, theme):
     names = []
     for g in data[0]["groups"]:
         names.append("{}: {}".format(g["names"][0], g["names"][1]))
+    runs = "Runs of {}: {}.".format(data[0]["groups"][0]["date"], ", ".join(
+        "{} {}".format(g["names"][0], " and ".join(g["runs"])) for g in data[0]["groups"]))
     svg.footer(wrap("{}. Players: heap growth with the collector off; CoreCLR: bytes the runtime counted. Lambdas "
-                    "that capture allocate a closure in both libraries. Source: {}".format("; ".join(names), PAGE_LINK),
-                    "foot"))
+                    "that capture allocate a closure in both libraries. {} Source: {}".format(
+                        "; ".join(names), runs, PAGE_LINK), "foot"))
     desc = "; ".join("{}: {}".format(fam["title"], ", ".join("{} NOPE {} CFE {}".format(
         g["names"][1], "withheld" if g["nope"] is None else fmt_b(g["nope"]),
         "withheld" if g["cfe"] is None else fmt_b(g["cfe"])) for g in fam["groups"])) for fam in data)
@@ -588,12 +592,12 @@ def table_view(time, allocs, asyncs, size):
             fmt_x(d["ratio"]) + " (reproduced)" if d["confirmed"] else "withheld: " + d["why"],
             ", ".join(d["runs"])))
     out += ["", "## Bytes allocated per purchase", "", "Static lambdas.", "",
-            "| Flow | Runtime | NOPE | CFE |", "|---|---|---:|---:|"]
+            "| Flow | Runtime | NOPE | CFE | Run |", "|---|---|---:|---:|---|"]
     for fam in allocs:
         for g in fam["groups"]:
-            out.append("| {} | {} | {} | {} |".format(
+            out.append("| {} | {} | {} | {} | {} |".format(
                 fam["title"], g["names"][1], "withheld" if g["nope"] is None else fmt_b(g["nope"]),
-                "withheld" if g["cfe"] is None else fmt_b(g["cfe"])))
+                "withheld" if g["cfe"] is None else fmt_b(g["cfe"]), ", ".join(g["runs"])))
     out += ["", "## Async purchase on the {}".format(asyncs["names"][1]), "",
             "Static lambdas; {}; runs {} and {}.".format(asyncs["names"][2], *asyncs["runs"]), "",
             "| Flow | Row | Time | Bytes |", "|---|---|---:|---:|"]

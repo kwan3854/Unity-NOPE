@@ -191,6 +191,41 @@ class PublicationRuleTests(unittest.TestCase):
         self.assertIn("CFE adds 2.00 MB less", C.chart_size(data, "light"))
 
 
+class ReadmeTests(unittest.TestCase):
+    """The four READMEs embed the charts and quote their numbers in text, which is not generated. A weak check of that
+    text (CONTRIBUTING.md, "The README's charts and numbers"): each ratio they quote is on the page, and each run they
+    link is a run of the charts. It does not know which runtime or scenario a sentence names."""
+    READMES = ("README.md", "README-KR.md", "README-JP.md", "README-CN.md")
+
+    def text(self, name):
+        with open(os.path.join(H.REPO, name), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_every_readme_embeds_every_chart_in_both_themes(self):
+        for name in self.READMES:
+            text = self.text(name)
+            for chart in C.CHART_NAMES:
+                self.assertIn('srcset="docs/benchmarks/charts/{}-dark.svg"'.format(chart), text, name)
+                self.assertIn('src="docs/benchmarks/charts/{}-light.svg"'.format(chart), text, name)
+
+    def test_every_ratio_a_readme_quotes_is_on_the_page(self):
+        with open(H.PAGE, encoding="utf-8") as fh:
+            page = fh.read()
+        for name in self.READMES:
+            ratios = set(re.findall(r"\d+\.\d+×", self.text(name)))
+            self.assertTrue(ratios, name)
+            for r in sorted(ratios):
+                self.assertIn(r, page, "{} quotes {}, which the page does not have".format(name, r))
+
+    def test_every_run_a_readme_links_is_a_run_of_the_charts(self):
+        table = C.chart_files()[os.path.join(C.CHARTS, "README.md")]
+        for name in self.READMES:
+            runs = set(re.findall(r"/actions/runs/(\d+)", self.text(name)))
+            self.assertTrue(runs, name)
+            for run in sorted(runs):
+                self.assertIn(run, table, "{} links run {}, which no chart draws".format(name, run))
+
+
 class CheckTests(unittest.TestCase):
     def test_check_reports_a_stale_a_missing_and_an_extra_file(self):
         with tempfile.TemporaryDirectory() as d:

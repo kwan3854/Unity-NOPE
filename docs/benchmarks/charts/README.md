@@ -19,14 +19,14 @@ Every number the README's charts draw, from the [head-to-head page](../head-to-h
 
 Static lambdas.
 
-| Flow | Runtime | NOPE | CFE |
-|---|---|---:|---:|
-| Purchase, enum error, mixed outcomes | Unity 6000.0.85f2 IL2CPP player | 0 B | 35 B |
-| Purchase, enum error, mixed outcomes | Unity 6000.0.85f2 Mono player | 0 B | 35 B |
-| Purchase, enum error, mixed outcomes | CoreCLR, .NET 8.0.34 and 9.0.23 | 0 B | 0 B |
-| Purchase, struct error without IEquatable, mixed outcomes | Unity 6000.0.85f2 IL2CPP player | 0 B | 376 B |
-| Purchase, struct error without IEquatable, mixed outcomes | Unity 6000.0.85f2 Mono player | 0 B | 445 B |
-| Purchase, struct error without IEquatable, mixed outcomes | CoreCLR, .NET 8.0.34 and 9.0.23 | 0 B | 102 B |
+| Flow | Runtime | NOPE | CFE | Run |
+|---|---|---:|---:|---|
+| Purchase, enum error, mixed outcomes | Unity 6000.0.85f2 IL2CPP player | 0 B | 35 B | 48890424901 |
+| Purchase, enum error, mixed outcomes | Unity 6000.0.85f2 Mono player | 0 B | 35 B | 48890429330 |
+| Purchase, enum error, mixed outcomes | CoreCLR, .NET 8.0.34 and 9.0.23 | 0 B | 0 B | 48890437495, 48890424901 |
+| Purchase, struct error without IEquatable, mixed outcomes | Unity 6000.0.85f2 IL2CPP player | 0 B | 376 B | 48890424901 |
+| Purchase, struct error without IEquatable, mixed outcomes | Unity 6000.0.85f2 Mono player | 0 B | 445 B | 48890429330 |
+| Purchase, struct error without IEquatable, mixed outcomes | CoreCLR, .NET 8.0.34 and 9.0.23 | 0 B | 102 B | 48890437495, 48890424901 |
 
 ## Async purchase on the Unity 6000.0.85f2 Mono player
 

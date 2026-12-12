@@ -716,6 +716,11 @@ pull request into `develop`, on every push to `develop` and on dispatch:
    it. A dispatch with `coreclr=false` (the players only) is on GitHub's list but is not a CoreCLR run: it has no
    `tables-coreclr-<fw>.json`, and is neither given to `publish` for a framework nor missing from its list; likewise
    a dispatch without `players` for a player series and without `sizes` for the sizes.
+7. Regenerate the README's charts (#232) in the same commit: `python3 dotnet/benchmarks/HeadToHead/tools/charts.py`
+   writes `docs/benchmarks/charts/` from the committed tables, by the page's rules (a ratio only when it is
+   reproduced). The *Docs* workflow runs `charts.py --check` on every PR and fails while a chart differs from the
+   tables. The numbers the four READMEs and the performance guides quote in their text are not generated: check them
+   against the new page (CONTRIBUTING.md, *The README's charts and numbers*).
 
 ### A new CFE version
 
@@ -743,6 +748,7 @@ came or went.
 | `Host/` | the host: the regression host's sources, linked, and `HeadToHeadProgram.cs` |
 | `Tests/` | C# self-tests (catalogue, checksums, outcomes, error folding, twins, drivers, probes and their deadline, refusal of unoptimized code) |
 | `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page, the players (setup, run, report); their tests |
+| `tools/charts.py`, `tools/test_charts.py` | the README's charts (`docs/benchmarks/charts/`, #232), generated from the page's tables; their tests |
 | `obj/Unity`, `obj/Builds` | the players' Unity project and builds (generated, git-ignored) |
 | `obj/Sizes` | the code-size projects and their builds (generated, git-ignored) |
 | `obj/Local/<Unity version>` | a workstation's projects and builds per Unity version: the players' project (`Unity`) and builds (`Builds/<config>`, with `local-build.json`) of `local`, and the code sizes' (`Sizes/<config>`) of `sizes-local` (generated, git-ignored) |
