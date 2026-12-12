@@ -60,6 +60,24 @@ PLAYER_FLOOR = {
                        "time_gate": ["informational", "why"]},
 }
 PLAYER_FLOOR_PATH = "dotnet/benchmarks/Regression/results/players/noise-floor.json"
+# The code-size budget (#83): headtohead.py sizes-gate --write's shape.
+CODE_SIZE = {
+    "schema": 1, "kind": "code-size budget", "about": "x", "threshold_percent": 10, "stale_percent": 2,
+    "measured": {"run": "https://github.com/o/r/actions/runs/9", "commit": "c" * 40, "unity_version": "6000.0.85f2",
+                 "target": "StandaloneLinux64", "format": "ELF64",
+                 "il2cpp_compiler_configuration": "Release", "il2cpp_code_generation": "OptimizeSpeed",
+                 "unity_packages": {"com.cysharp.unitask": "2.5.11", "com.unity.modules.jsonserialize": "1.0.0",
+                                    "com.unity.toolchain.linux-x86_64": "2.0.11"},
+                 "defines": {"base": ["NOPE_UNITASK"], "nope": ["NOPE_UNITASK"],
+                             "both": ["NOPE_UNITASK", "NOPE_AWAITABLE"]},
+                 "rows": {"base": ["A.completed.task.hand"], "nope": ["A.completed.task.hand", "A.completed.nope"],
+                          "both": ["A.completed.task.hand", "A.completed.nope"]}},
+    "deltas": {"nope over base": {"minimal": {"sections": 3268008, "code": 1529728},
+                                  "high": {"sections": 542088, "code": 279776}},
+               "both over base": {"minimal": {"sections": 4765196, "code": 2024384},
+                                  "high": {"sections": 542088, "code": 279776}}},
+}
+CODE_SIZE_PATH = "docs/testing/code-size-budget.json"
 FILES = {
     "docs/testing/baseline.json": json.dumps(BASE),
     "docs/testing/not-yet-referenced.unitask.txt": "// header\nA::B()  #64 File.cs\n",
@@ -73,6 +91,7 @@ FILES = {
     ".editorconfig": EDITORCONFIG,
     REGRESSION_PATH: json.dumps(REGRESSION),
     PLAYER_FLOOR_PATH: json.dumps(PLAYER_FLOOR),
+    CODE_SIZE_PATH: json.dumps(CODE_SIZE),
 }
 
 
@@ -669,6 +688,151 @@ class PlayerFloorTests(Repo):
                 code, out = self.run_main("--base-ref", "HEAD")
                 self.assertEqual(code, 2, out)
                 self.assertIn("noise-floor.json", out)
+
+
+class CodeSizeBudgetTests(Repo):
+    """docs/testing/code-size-budget.json (#83): a higher reference is the decision a growth of NOPE's code needs."""
+
+    def flags_after(self, change):
+        budget = copy.deepcopy(CODE_SIZE)
+        change(budget)
+        self.write(CODE_SIZE_PATH, budget)
+        return self.flags()
+
+    def test_a_raised_reference_or_percentage_is_a_loosening(self):
+        def grew(b):
+            b["deltas"]["nope over base"]["minimal"]["sections"] = 3268009
+            b["deltas"]["both over base"]["high"]["code"] = 300000
+        self.assertEqual(self.flags_after(grew), [
+            "code-size-budget.json: nope over base at minimal (sections) rose to 3,268,009 from 3,268,008",
+            "code-size-budget.json: both over base at high (code) rose to 300,000 from 279,776"])
+        self.assertEqual(self.flags_after(lambda b: b.update(threshold_percent=11)), [
+            "code-size-budget.json: threshold_percent rose to 11 from 10"])
+        self.assertEqual(self.flags_after(lambda b: b.update(stale_percent=5)), [
+            "code-size-budget.json: stale_percent rose to 5 from 2"])
+
+    def test_a_removed_reference_or_percentage_or_the_file_deleted_is_a_loosening(self):
+        self.assertEqual(self.flags_after(lambda b: b["deltas"].pop("both over base")), [
+            "code-size-budget.json: both over base at minimal (sections) was removed (it was 4,765,196)",
+            "code-size-budget.json: both over base at minimal (code) was removed (it was 2,024,384)",
+            "code-size-budget.json: both over base at high (sections) was removed (it was 542,088)",
+            "code-size-budget.json: both over base at high (code) was removed (it was 279,776)"])
+        self.assertEqual(self.flags_after(lambda b: b["deltas"]["nope over base"]["high"].pop("code")), [
+            "code-size-budget.json: nope over base at high (code) was removed (it was 279,776)"])
+        self.remove(CODE_SIZE_PATH)
+        self.assertEqual(self.flags(), [CODE_SIZE_PATH + " was deleted"])
+
+    def test_a_lower_reference_a_new_platform_or_a_new_file_is_not(self):
+        def lower(b):
+            b["deltas"]["nope over base"]["minimal"]["sections"] = 3000000
+            b["threshold_percent"], b["stale_percent"] = 5, 1
+            b["measured"] = dict(b["measured"], unity_version="6000.0.86f1", run="r", commit="d" * 40)
+            b["deltas"]["cfe over base"] = {"minimal": {"sections": 1}}
+        self.assertEqual(self.flags_after(lower), [])
+        self.remove(CODE_SIZE_PATH)
+        git(self.root, "commit", "-qam", "no budget")
+        self.write(CODE_SIZE_PATH, CODE_SIZE)
+        self.assertEqual(self.flags(), [])
+
+    def test_a_narrower_measurement_is_a_loosening(self):
+        # #222 review (Opus B2): what the references measure shrinks, so the deltas shrink and lower references follow.
+        def measured(change):
+            def edit(b):
+                change(b["measured"])
+            return self.flags_after(edit)
+
+        self.assertEqual(measured(lambda m: m["defines"].update(both=["NOPE_UNITASK"])), [
+            "code-size-budget.json: the measurement changed: it no longer covers the define NOPE_AWAITABLE of both"])
+        self.assertEqual(measured(lambda m: m["unity_packages"].pop("com.unity.modules.jsonserialize")), [
+            "code-size-budget.json: the measurement changed: it no longer covers the Unity package com.unity.modules.jsonserialize"])
+        self.assertEqual(measured(lambda m: m["rows"].update(nope=["A.completed.task.hand"])), [
+            "code-size-budget.json: the measurement changed: it no longer covers the row A.completed.nope of nope"])
+        self.assertEqual(measured(lambda m: [m["defines"].pop("both"), m["rows"].pop("both")]), [
+            "code-size-budget.json: the measurement changed: it no longer covers the configuration both",
+            "code-size-budget.json: the measurement changed: it no longer covers the define NOPE_AWAITABLE of both",
+            "code-size-budget.json: the measurement changed: it no longer covers the define NOPE_UNITASK of both",
+            "code-size-budget.json: the measurement changed: it no longer covers the row A.completed.nope of both",
+            "code-size-budget.json: the measurement changed: it no longer covers the row A.completed.task.hand of both"])
+        self.assertEqual(measured(lambda m: m.pop("rows")), [
+            "code-size-budget.json: the measurement changed: it no longer covers the row {}".format(x) for x in (
+                "A.completed.nope of both", "A.completed.nope of nope", "A.completed.task.hand of base",
+                "A.completed.task.hand of both", "A.completed.task.hand of nope")])
+
+        def no_high(b):
+            for levels in b["deltas"].values():
+                levels.pop("high")
+        self.assertIn("code-size-budget.json: the measurement changed: it no longer covers the level high",
+                      self.flags_after(no_high))
+
+    def test_another_target_binary_format_or_il2cpp_setting_is_a_loosening(self):
+        # #222 review round 2 (Opus N2): another target, binary format or IL2CPP setting measures other code; one that
+        # the new budget no longer records leaves the measurement unstated. Either way the old setting is gone.
+        def measured(change):
+            def edit(b):
+                change(b["measured"])
+            return self.flags_after(edit)
+
+        for key, value, name in (("target", "StandaloneOSX", "the target StandaloneLinux64"),
+                                 ("format", "Mach-O 64", "the binary format ELF64"),
+                                 ("il2cpp_compiler_configuration", "Master",
+                                  "the IL2CPP compiler configuration Release"),
+                                 ("il2cpp_code_generation", "OptimizeSize", "the IL2CPP code generation OptimizeSpeed")):
+            with self.subTest(key=key):
+                flag = ["code-size-budget.json: the measurement changed: it no longer covers " + name]
+                self.assertEqual(measured(lambda m: m.update({key: value})), flag)
+                self.assertEqual(measured(lambda m: m.pop(key)), flag)
+
+    def test_a_setting_the_base_did_not_record_is_no_loosening(self):
+        # A base budget from before the settings were recorded: recording them widens what the budget states.
+        base = json.loads(json.dumps(CODE_SIZE))
+        for key in ("il2cpp_compiler_configuration", "il2cpp_code_generation"):
+            base["measured"].pop(key)
+        self.write(CODE_SIZE_PATH, base)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "a budget without IL2CPP settings")
+        self.write(CODE_SIZE_PATH, CODE_SIZE)
+        self.assertEqual(self.flags(), [])
+
+    def test_a_new_version_or_a_wider_measurement_is_not(self):
+        # Re-measuring under another Unity, UniTask or toolchain stays label-free: its references are judged as numbers.
+        def versions(b):
+            b["measured"].update(unity_version="6000.0.90f1", run="r2", commit="e" * 40)
+            b["measured"]["unity_packages"].update({"com.cysharp.unitask": "2.5.12",
+                                                    "com.unity.toolchain.linux-x86_64": "2.0.12"})
+        self.assertEqual(self.flags_after(versions), [])
+
+        def wider(b):
+            b["measured"]["defines"]["nope"].append("NOPE_EXTRA")
+            b["measured"]["rows"]["base"].append("B.new.hand")
+            b["measured"]["unity_packages"]["com.unity.modules.unitywebrequest"] = "1.0.0"
+            b["measured"]["defines"]["cfe"] = ["NOPE_UNITASK"]
+        self.assertEqual(self.flags_after(wider), [])
+
+    def test_a_budget_that_cannot_be_read_fails_closed(self):
+        measured = CODE_SIZE["measured"]
+        for content in ("{ not json", json.dumps(CODE_SIZE)[:-1] + ', "stale_percent": 2}',
+                        # #222 review (Neon M44, M42): an empty object is not a budget; a percentage is not negative.
+                        {}, dict(CODE_SIZE, threshold_percent=-1), dict(CODE_SIZE, stale_percent=-1),
+                        dict(CODE_SIZE, measured=None), dict(CODE_SIZE, measured=dict(measured, defines=[])),
+                        dict(CODE_SIZE, measured=dict(measured, defines={"nope": "NOPE_UNITASK"})),
+                        dict(CODE_SIZE, measured=dict(measured, rows={"nope": [1]})),
+                        dict(CODE_SIZE, measured=dict(measured, unity_packages=["x"])),
+                        # #222 review round 2: a setting, when recorded, is a name.
+                        dict(CODE_SIZE, measured=dict(measured, target=None)),
+                        dict(CODE_SIZE, measured=dict(measured, il2cpp_code_generation="")),
+                        dict(CODE_SIZE, measured=dict(measured, il2cpp_compiler_configuration=["Release"])),
+                        dict(CODE_SIZE, threshold_percent=10.5), dict(CODE_SIZE, stale_percent=True),
+                        dict(CODE_SIZE, threshold_percent=None), dict(CODE_SIZE, deltas=[]),
+                        dict(CODE_SIZE, deltas={"nope over base": {"minimal": 5}}),
+                        dict(CODE_SIZE, deltas={"nope over base": []}),
+                        dict(CODE_SIZE, deltas={"nope over base": {"minimal": {"code": 0}}}),
+                        dict(CODE_SIZE, deltas={"nope over base": {"minimal": {"code": 1.5}}}),
+                        '{"threshold_percent": 10, "stale_percent": 2, "deltas": {"a": {"b": {"c": NaN}}}}', []):
+            with self.subTest(content=content):
+                self.write(CODE_SIZE_PATH, content)
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 2, out)
+                self.assertIn("code-size-budget.json", out)
 
 
 class RegressionMarkAndSinceTests(Repo):
