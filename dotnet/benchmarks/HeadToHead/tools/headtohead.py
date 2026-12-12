@@ -119,6 +119,9 @@ SPREAD_LIMIT = 0.25
 ORDER_SPLIT = 0.25
 REPRODUCE = 0.10
 UNITY7 = "7000.0.0a23"
+# The timed players and the code sizes on a macOS arm64 workstation come after 1.7.0, in their own issue; until
+# they are published, the page says they are pending.
+WORKSTATION_ISSUE = 221
 WITHIN = "within spread"
 WITHIN_TWINS = "within spread and twins"
 DISAGREE = "not comparable (processes disagree)"
@@ -1945,10 +1948,9 @@ def header(runs, cfg, records=None, sizes=None):
     if not players and not sizes:
         lines.append(
             "- Runtimes in this edition: CoreCLR {}. The Unity 6 players (Mono, IL2CPP Release) run the suite by "
-            "dispatch (#86 phase 2) and are not published here yet. {} Unity 7 ({}, an alpha; CoreCLR and IL2CPP) is a "
-            "later phase of #86 and is not measured here.".format(
+            "dispatch (#86 phase 2) and are not published here yet. {} {}".format(
                 ", ".join("{} ({})".format(fw, runs[fw][0]["environment"]["runtime"]["description"])
-                          for fw in sorted(coreclr)), PHASE_2B, UNITY7))
+                          for fw in sorted(coreclr)), PHASE_2B, workstation_pending()))
     else:
         lines.append(
             "- Runtimes in this edition: CoreCLR {}{}{}. {}".format(
@@ -2016,15 +2018,19 @@ def page_scope(players, sizes):
                      "dispatch and not published here yet.")
     systems = sorted({platform_label(t) for t, _ in players.values()})
     assets = {t["environment"]["cfe"]["asset"] for t, _ in players.values()}
-    unity7 = any(unity_major(t["environment"]["runtime"]["unity_version"]) >= UNITY7_MAJOR for t, _ in players.values())
     parts.append("Not published here: each player build run at 1,024 operations per frame as well (players-frames); "
-                 "{}IL2CPP's Master configuration and code generation for size; players on any system but {}.{}".format(
+                 "{}IL2CPP's Master configuration and code generation for size; players on any system but {}. {}".format(
                      "CFE's ValueTask rows in the players that load its netstandard2.0 asset (it has none); "
                      if PLAYER_CFE_ASSET in assets or not players else "",
-                     " and ".join(systems) or "Linux x64",
-                     "" if unity7 else " Unity 7 ({}, an alpha; CoreCLR and IL2CPP) is a later phase of #86.".format(
-                         UNITY7)))
+                     " and ".join(systems) or "Linux x64", workstation_pending()))
     return " ".join(parts)
+
+
+def workstation_pending():
+    """What #221 publishes after 1.7.0: the page says it is pending, whatever else it publishes (#225 review N4)."""
+    return ("Pending (#{}): the timed players on a macOS arm64 workstation, Unity 7 ({}, an alpha; CoreCLR and IL2CPP) "
+            "and Unity 6 ({}; Mono and IL2CPP), and Unity 7's code sizes.".format(
+                WORKSTATION_ISSUE, UNITY7, P.UNITY_VERSION))
 
 
 def size_run_list(sizes):
