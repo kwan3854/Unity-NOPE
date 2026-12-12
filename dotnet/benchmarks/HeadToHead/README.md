@@ -434,10 +434,12 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-report artifacts/head
 
 - **The budget.** `docs/testing/code-size-budget.json` holds 8 references: what `nope` and `both` add over `base`, in
   sections and in code, at Minimal and High. It also records the run that measured them, its commit, and what makes
-  them comparable: the Unity version, the target, the binary format, the Unity packages the projects resolved (but
-  NOPE's own), each configuration's defines and the rows it runs (this commit's catalogue: 13 for `base`, 31 for `nope`
-  and `both`; each smoke run must run that many). A run where any of these differs is a problem, not a comparison, and
-  so is a run whose builds differ from each other in Unity version, target, binary format or architecture.
+  them comparable: the Unity version, the target, the binary format, the IL2CPP settings the size depends on
+  (`il2cpp_compiler_configuration` Release, `il2cpp_code_generation` OptimizeSpeed, as `RegressionPlayerBuild.cs`
+  builds `il2cpp-size-*`), the Unity packages the projects resolved (but NOPE's own), each configuration's defines and
+  the rows it runs (this commit's catalogue: 13 for `base`, 31 for `nope` and `both`; each smoke run must run that
+  many). A run where any of these differs is a problem, not a comparison, and so is a run whose builds differ from each
+  other in Unity version, target, IL2CPP settings, binary format or architecture.
 - **The verdict.** A delta fails when it is more than `threshold_percent` (10) above its reference, and when its
   reference is more than `stale_percent` (2) above it. The reference stays until a pull request records another, so
   the 10% adds up over pull requests. The 2% makes the budget follow develop down: a change that makes NOPE smaller
@@ -445,8 +447,9 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-report artifacts/head
   reported, not gated. For a delta that fails, the output lists its sections and its generated C++ per assembly.
 - **A decision.** A pull request whose growth is intended records it: `sizes-gate --write` with the run's files writes
   the run's deltas as the references. `.github/scripts/check_ratchet.py` counts a raised reference, a raised
-  percentage, a reference removed and the file deleted as loosenings, and so is a narrower measurement: a configuration,
-  a level, a define or row of a configuration, or a Unity package that the old budget names and the new one does not.
+  percentage, a reference removed and the file deleted as loosenings, and so is a narrower or other measurement: a
+  configuration, a level, a define or row of a configuration, or a Unity package that the old budget names and the new
+  one does not, or a target, binary format or IL2CPP setting of the old budget that the new one changes or drops.
   The Ratchet check fails on any of these unless a maintainer adds the label `ratchet-loosening`. A lower reference, a
   wider measurement and a changed version (of Unity, UniTask or the toolchain) need no label; the gate itself compares a
   run only with a budget of the same versions. `--write` refuses a run with problems, files that no
@@ -501,9 +504,9 @@ pull request into `develop`, on every push to `develop` and on dispatch:
   base) or a push's, against `GATE_INPUTS` (NOPE's package, the Unity manifest, the budget, this suite's tools,
   scenarios, variants and player, the regression suite's harness, player, catalogue, variants, `players.py` and
   `regression.py`, the MSBuild files and SDK pin, the workflow; never a Markdown file). The MSBuild files are those
-  MSBuild imports on its own: `Directory.Build.props`, `Directory.Build.targets` and `Directory.Packages.props` in every
-  folder above a project that `sizes-setup` evaluates, up to the repository's root, whether the file exists today or
-  not. Paths are read as git stores them (`-z`, no quoting), so a file named in any script counts. A pull request's run
+  MSBuild reads on its own: `Directory.Build.props`, `Directory.Build.targets`, `Directory.Packages.props` and
+  `Directory.Build.rsp` (whose switches `dotnet msbuild` takes as its own) in every folder above a project that
+  `sizes-setup` evaluates, up to the repository's root, whether the file exists today or not. Paths are read as git stores them (`-z`, no quoting), so a file named in any script counts. A pull request's run
   that does not compare from the merge base fails. A dispatch always builds. With an input changed, the job also runs
   this script's self-tests.
 - **The builds.** With an input changed, the jobs `sizes` (`base`, `nope`, `both`, as the size jobs above) and

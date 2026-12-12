@@ -2658,7 +2658,9 @@ class SizeTests(unittest.TestCase):
     def record(self, config, sections, commit="c" * 40):
         levels = {}
         for level, n in zip(H.SIZE_LEVELS, sections):
-            levels[level] = {"build": {"unity_version": "6000.0.85f2", "target": "StandaloneLinux64"},
+            levels[level] = {"build": {"unity_version": "6000.0.85f2", "target": "StandaloneLinux64",
+                                       "il2cpp_compiler_configuration": "Release",
+                                       "il2cpp_code_generation": "OptimizeSpeed"},
                              "binary": {"sections": n, "code": n // 2, "file_bytes": n + 100, "format": "ELF64",
                                         "arch": None, "section_list": [[".text", n // 2, "code"],
                                                                        [".rela.dyn", n // 10, "data"],
@@ -2735,9 +2737,16 @@ class SizeTests(unittest.TestCase):
                r"format of the builds' binary", "base minimal")
         differ(lambda r: r["levels"]["minimal"]["binary"].update(arch="x86_64"), r"arch of the builds' binary",
                "base minimal")
+        differ(lambda r: r["levels"]["minimal"]["build"].update(il2cpp_code_generation="OptimizeSize"),
+               "il2cpp_code_generation of the builds", "base minimal")
+        differ(lambda r: r["levels"]["high"]["build"].update(il2cpp_compiler_configuration="Debug"),
+               "il2cpp_compiler_configuration of the builds", "base minimal")
         # #222 review (Neon B2): every file's High builds of another Editor, target or binary than their Minimal ones.
+        # Round 2: and the IL2CPP settings the size depends on.
         for part, key, value in (("build", "unity_version", "6000.9.99f1"), ("build", "target", "StandaloneOSX"),
-                                 ("binary", "format", "Mach-O 64 (arm64)"), ("binary", "arch", "arm64")):
+                                 ("binary", "format", "Mach-O 64 (arm64)"), ("binary", "arch", "arm64"),
+                                 ("build", "il2cpp_compiler_configuration", "Master"),
+                                 ("build", "il2cpp_code_generation", "OptimizeSize")):
             with self.subTest(key=key):
                 high = copy.deepcopy(records)
                 for r in high:
@@ -3094,6 +3103,8 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(b["measured"], {
             "run": "https://github.com/o/r/actions/runs/9", "commit": "c" * 40, "unity_version": "6000.0.85f2",
             "target": "StandaloneLinux64", "format": "ELF64",
+            # #222 review round 2: the IL2CPP settings the size depends on.
+            "il2cpp_compiler_configuration": "Release", "il2cpp_code_generation": "OptimizeSpeed",
             "unity_packages": {"com.cysharp.unitask": "2.5.11", "com.unity.toolchain.linux-x86_64": "2.0.11"},
             "defines": {"base": ["NOPE_UNITASK"], "nope": ["NOPE_UNITASK"], "both": ["NOPE_UNITASK", "NOPE_AWAITABLE"]},
             # #222 review (Opus B2): the rows each configuration runs, from this commit's catalogue.
@@ -3164,6 +3175,10 @@ class SizeTests(unittest.TestCase):
         refused(lambda b: b.update(threshold_percent=101), "threshold_percent is not a whole number from 0 to 100")
         refused(lambda b: b.update(stale_percent=101), "stale_percent is not a whole number from 0 to 100")
         refused(lambda b: b["measured"].pop("rows"), "`measured` does not name .*defines and rows")
+        # #222 review round 2: the IL2CPP settings, as text.
+        refused(lambda b: b["measured"].pop("il2cpp_code_generation"), "`measured` does not name .*IL2CPP settings")
+        refused(lambda b: b["measured"].update(il2cpp_compiler_configuration=None), "`measured` does not name")
+        refused(lambda b: b["measured"].update(il2cpp_compiler_configuration=1), "`measured` does not name")
         refused(lambda b: b["measured"]["rows"].update(nope="A.completed"), "`measured` does not name")
         refused(lambda b: b["measured"]["defines"].update(nope=[1]), "`measured` does not name")
         refused(lambda b: b.update(stale_percent=True), "stale_percent is not a whole number")
@@ -3186,6 +3201,8 @@ class SizeTests(unittest.TestCase):
     def test_sizes_gate_compares_only_runs_of_the_budgets_platform(self):
         files = self.gate_files()
         for key, value in (("unity_version", "6000.0.86f1"), ("target", "StandaloneOSX"), ("format", "Mach-O"),
+                           # #222 review round 2: a budget of other IL2CPP settings measured other code.
+                           ("il2cpp_compiler_configuration", "Master"), ("il2cpp_code_generation", "OptimizeSize"),
                            ("unity_packages", {"com.cysharp.unitask": "2.5.10"}),
                            ("defines", {"base": ["NOPE_UNITASK"], "nope": ["NOPE_UNITASK"], "both": ["NOPE_UNITASK"]}),
                            # #222 review (Opus B2): a budget of other rows measured something else.
@@ -3345,28 +3362,36 @@ class SizeTests(unittest.TestCase):
                      "dotnet/Directory.Build.targets", "dotnet/Directory.Packages.props",
                      "dotnet/benchmarks/Directory.Build.targets", "dotnet/benchmarks/HeadToHead/Directory.Packages.props",
                      "dotnet/benchmarks/HeadToHead/Directory.Build.props",
-                     "dotnet/benchmarks/Regression/Directory.Build.targets"):
+                     "dotnet/benchmarks/Regression/Directory.Build.targets",
+                     # and its auto response file (#222 review round 2)
+                     "Directory.Build.rsp", "dotnet/Directory.Build.rsp", "dotnet/benchmarks/Directory.Build.rsp",
+                     "dotnet/benchmarks/HeadToHead/Directory.Build.rsp", "dotnet/benchmarks/Regression/Directory.Build.rsp"):
             self.assertTrue(H.gate_input(path), path)
         for path in ("Packages/Unity-NOPE/README.md", "README.md", "dotnet/benchmarks/HeadToHead/README.md",
                      "dotnet/benchmarks/HeadToHead/Host/Program.cs", "dotnet/benchmarks/HeadToHead/Tests/T.cs",
                      "dotnet/benchmarks/Regression/tools/test_players.py", "dotnet/benchmarks/Regression/baseline.json",
                      "docs/testing/baseline.json", ".github/workflows/dotnet-ci.yml", "dotnet/src/X.cs",
                      "dotnet/NOPE.sln", "PackagesX/y", "dotnet/global.json.bak", "dotnet/src/Directory.Build.props",
-                     "dotnet/benchmarks/HeadToHead/Host/Directory.Build.targets", "docs/Directory.Build.props"):
+                     "dotnet/benchmarks/HeadToHead/Host/Directory.Build.targets", "docs/Directory.Build.props",
+                     "docs/Directory.Build.rsp", "dotnet/src/Directory.Build.rsp"):
             self.assertFalse(H.gate_input(path), path)
         for p in H.GATE_INPUTS:
             self.assertTrue(os.path.exists(os.path.join(H.REPO, p)), p)
 
     def test_every_folder_above_a_project_sizes_setup_evaluates_has_its_msbuild_imports_as_inputs(self):
         # #222 review: MSBuild imports Directory.Build.props, Directory.Build.targets and Directory.Packages.props from
-        # each folder above a project, so a new one at the repository's root or in dotnet/ changes what is compiled.
+        # each folder above a project, and `dotnet msbuild` reads Directory.Build.rsp from them as its own switches
+        # (round 2), so a new one at the repository's root or in dotnet/ changes what is compiled. The names are this
+        # test's own, so dropping one from GATE_MSBUILD_IMPORTS fails it.
+        names = ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "Directory.Build.rsp")
+        self.assertEqual(sorted(H.GATE_MSBUILD_IMPORTS), sorted(names))
         projects = [P.HARNESS_PROJECT, H.variant_project(H.load_catalogue()["variants"]["nope"])]
         seen = set()
         for project in projects:
             self.assertTrue(os.path.exists(project), project)
             folder = os.path.dirname(os.path.relpath(project, H.REPO)).replace(os.sep, "/")
             while True:
-                for name in H.GATE_MSBUILD_IMPORTS:
+                for name in names:
                     path = (folder + "/" if folder else "") + name
                     seen.add(path)
                     self.assertTrue(H.gate_input(path), path)
@@ -3386,6 +3411,14 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(b["measured"]["defines"], {c: list(H.SIZE_CONFIGS[c]["defines"]) for c in H.GATE_CONFIGS})
         # The rows each configuration ran: a budget measured on fewer would be passed by a narrowed build.
         self.assertEqual(b["measured"]["rows"], H.gate_rows())
+        # The IL2CPP settings: those RegressionPlayerBuild.cs gives the size configurations (#222 review round 2).
+        with open(os.path.join(H.REPO, "dotnet", "benchmarks", "Regression", "Player", "Editor",
+                               "RegressionPlayerBuild.cs"), encoding="utf-8") as fh:
+            builds = re.findall(r'Name = "il2cpp-size-\w+".*?Compiler = Il2CppCompilerConfiguration\.(\w+), '
+                                r'CodeGeneration = Il2CppCodeGeneration\.(\w+)', fh.read())
+        self.assertEqual(sorted(set(builds)), [(b["measured"]["il2cpp_compiler_configuration"],
+                                                b["measured"]["il2cpp_code_generation"])])
+        self.assertEqual(len(builds), len(H.SIZE_LEVELS))
         self.assertTrue(set(H.SIZE_MODULES) <= set(b["measured"]["unity_packages"]), b["measured"]["unity_packages"])
         self.assertRegex(b["measured"]["run"], r"^https://github\.com/kwan3854/Unity-NOPE/actions/runs/\d+(/attempts/\d+)?$")
         self.assertEqual(b["about"], H.GATE_ABOUT)

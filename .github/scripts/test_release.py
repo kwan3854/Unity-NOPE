@@ -493,6 +493,12 @@ class ZeroDependencyTests(unittest.TestCase):
                 "Unity.Collections"]}, "3" * 32)
             repo.write("Packages/Unity-NOPE/Runtime/Extra/Extra.asmref", json.dumps({"reference": "Unity.Collections"}))
             repo.write("Packages/Unity-NOPE/Runtime/Extra2/Extra2.asmref", json.dumps({"reference": "GUID:" + "9" * 32}))
+            # Not into UniTask either, by name or GUID (#222 review round 2): NOPE's sources would compile into it.
+            for name, ref in (("Extra5", "UniTask"), ("Extra6", "GUID:" + r.UNITASK_ASMDEF_GUID)):
+                repo.write("Packages/Unity-NOPE/Runtime/{}.meta".format(name), META.format(name.encode().hex().ljust(32, "0")))
+                repo.write("Packages/Unity-NOPE/Runtime/{0}/{0}.asmref".format(name), json.dumps({"reference": ref}))
+                repo.write("Packages/Unity-NOPE/Runtime/{0}/{0}.asmref.meta".format(name),
+                           META.format(name.encode().hex().ljust(32, "1")))
             repo.write("Packages/Unity-NOPE/Runtime/Extra3.meta", META.format("8" * 32))
             repo.write("Packages/Unity-NOPE/Runtime/Extra3/Extra3.AsmRef", json.dumps({"references": "NOPE.Runtime"}))
             repo.write("Packages/Unity-NOPE/Runtime/Extra3/Extra3.AsmRef.meta", META.format("a" * 31 + "b"))
@@ -506,6 +512,8 @@ class ZeroDependencyTests(unittest.TestCase):
             self.assertIn('Runtime/Extra/Extra.asmref\' adds its folder to "Unity.Collections"', out)
             self.assertIn('Runtime/Extra2/Extra2.asmref\' adds its folder to "GUID:{}"'.format("9" * 32), out)
             self.assertIn("Runtime/Extra3/Extra3.AsmRef' adds its folder to null", out)
+            self.assertIn('Runtime/Extra5/Extra5.asmref\' adds its folder to "UniTask"', out)
+            self.assertIn('Runtime/Extra6/Extra6.asmref\' adds its folder to "GUID:{}"'.format(r.UNITASK_ASMDEF_GUID), out)
             self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/Extra4/Extra4.asmref'", out)
             self.assertNotIn("Samples~", out)
 

@@ -3930,7 +3930,7 @@ def read_sizes(paths, configs=tuple(SIZE_CONFIGS)):
     one("build toolchain", {c: r.get("build_toolchain") for c, r in records.items()})
     # One Editor, target and binary for every build of every file, at every level (#222 review: a file whose High
     # builds were of another Unity or target than its Minimal ones would otherwise pass).
-    for key in ("unity_version", "target"):
+    for key in ("unity_version", "target") + GATE_IL2CPP_SETTINGS:
         one("{} of the builds".format(key), {"{} {}".format(c, level): r["levels"][level]["build"].get(key)
                                              for c, r in records.items() for level in SIZE_LEVELS})
     for key in ("format", "arch"):
@@ -4273,14 +4273,18 @@ GATE_MONO = "nope (Mono)"
 COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
 GATE_WRITE = ("python3 dotnet/benchmarks/HeadToHead/tools/headtohead.py sizes-gate --write "
               "<the run's sizes-base.json, sizes-nope.json, sizes-both.json and stripped-nope.json>")
+# The IL2CPP settings of the size builds that the size depends on (RegressionPlayerBuild.cs, il2cpp-size-*): recorded in
+# the budget with the platform, the same in every build of a run (#222 review round 2).
+GATE_IL2CPP_SETTINGS = ("il2cpp_compiler_configuration", "il2cpp_code_generation")
 GATE_ABOUT = ("What NOPE adds to an IL2CPP player over base (the same player without a library), in bytes of "
               "GameAssembly's loaded sections and of its code, at Managed Stripping Level Minimal and High: nope holds "
               "NOPE as a game installs it with the UniTask backend, both adds NOPE_AWAITABLE. The gate "
               "(dotnet/benchmarks/HeadToHead/tools/headtohead.py sizes-gate, run by .github/workflows/code-size.yml) "
               "fails when a delta is more than threshold_percent above its reference, or its reference more than "
               "stale_percent above it. Written by sizes-gate --write from one run's files; raising a reference or a "
-              "percentage, removing one, or narrowing what `measured` names (a configuration, a define or row of one, "
-              "a Unity package, a level) needs the label ratchet-loosening (check_ratchet.py).")
+              "percentage, removing one, narrowing what `measured` names (a configuration, a define or row of one, "
+              "a Unity package, a level), or changing the target, the binary format or an IL2CPP setting it records "
+              "needs the label ratchet-loosening (check_ratchet.py).")
 
 
 def repo_path(path):
@@ -4308,13 +4312,13 @@ def read_budget(path=SIZE_BUDGET):
             raise GateError("{}: {} is not a whole number from 0 to 100: {!r}".format(where, key, b.get(key)))
     m = b.get("measured")
     if not (isinstance(m, dict) and R.is_text(m.get("run")) and isinstance(m.get("commit"), str)
-            and COMMIT_SHA.fullmatch(m["commit"]) and all(R.is_text(m.get(k)) for k in ("unity_version", "target",
-                                                                                          "format"))
+            and COMMIT_SHA.fullmatch(m["commit"])
+            and all(R.is_text(m.get(k)) for k in ("unity_version", "target", "format") + GATE_IL2CPP_SETTINGS)
             and isinstance(m.get("unity_packages"), dict) and isinstance(m.get("defines"), dict)
             and isinstance(m.get("rows"), dict) and all(isinstance(v, list) and all(R.is_text(x) for x in v)
                                                         for field in ("defines", "rows") for v in m[field].values())):
         raise GateError("{}: `measured` does not name the run, its commit, Unity version, target, binary format, "
-                        "Unity packages, and each configuration's defines and rows".format(where))
+                        "IL2CPP settings, Unity packages, and each configuration's defines and rows".format(where))
     d = b.get("deltas")
     want = {delta_name(a, c): {level: sorted(GATE_MEASURES) for level in SIZE_LEVELS} for a, c in GATE_DELTAS}
     got = ({k: ({lv: sorted(x) if isinstance(x, dict) else x for lv, x in v.items()} if isinstance(v, dict) else v)
@@ -4363,13 +4367,14 @@ def gate_rows(cfg=None):
 
 
 def gate_platform(records):
-    """What a reference is only comparable under: the Editor, the target, the binary format, the Unity packages the
-    projects resolved (but NOPE's own), and each configuration's defines and the rows it runs (#222 review: fewer rows
-    or defines measure less)."""
+    """What a reference is only comparable under: the Editor, the target, the binary format, the IL2CPP settings the
+    size depends on, the Unity packages the projects resolved (but NOPE's own), and each configuration's defines and
+    the rows it runs (#222 review: fewer rows or defines measure less)."""
     r = records[GATE_CONFIGS[0]]
     lv = r["levels"][SIZE_LEVELS[0]]
     return {"unity_version": lv["build"].get("unity_version"), "target": lv["build"].get("target"),
             "format": lv["binary"].get("format"),
+            **{key: lv["build"].get(key) for key in GATE_IL2CPP_SETTINGS},
             "unity_packages": {k: v for k, v in sorted(r["unity_packages"].items()) if k != NOPE_PACKAGE},
             "defines": {c: list(records[c]["defines"]) for c in GATE_CONFIGS},
             "rows": gate_rows()}
@@ -4610,10 +4615,13 @@ GATE_INPUTS = (
     "dotnet/build/",
     ".github/workflows/code-size.yml",
 )
-# MSBuild imports these from every folder above a project it evaluates (#222 review): sizes-setup evaluates the harness
-# (Regression/Harness) and NOPE's variant (HeadToHead/Variants/H2HNope), so each of their ancestor folders up to the
-# repository's root that no folder of GATE_INPUTS holds is listed here, whether the file exists today or not.
-GATE_MSBUILD_IMPORTS = ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props")
+# MSBuild reads these from every folder above a project it evaluates (#222 review): the three imports, and
+# Directory.Build.rsp, the response file whose switches (-p:DefineConstants=..., say) `dotnet msbuild` takes as its own.
+# sizes-setup evaluates the harness (Regression/Harness) and NOPE's variant (HeadToHead/Variants/H2HNope), so each of
+# their ancestor folders up to the repository's root that no folder of GATE_INPUTS holds is listed here, whether the
+# file exists today or not.
+GATE_MSBUILD_IMPORTS = ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props",
+                        "Directory.Build.rsp")
 GATE_MSBUILD_FOLDERS = ("", "dotnet/", "dotnet/benchmarks/", "dotnet/benchmarks/HeadToHead/",
                         "dotnet/benchmarks/Regression/")
 GATE_MSBUILD_INPUTS = tuple(d + f for d in GATE_MSBUILD_FOLDERS for f in GATE_MSBUILD_IMPORTS)

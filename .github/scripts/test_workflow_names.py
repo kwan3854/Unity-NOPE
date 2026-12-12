@@ -122,6 +122,25 @@ def job_steps(text, job):
     return steps
 
 
+def job_mapping(text, job, key):
+    """{name: value} of a job-level mapping such as env: or outputs:, as written; None when the job has none."""
+    lines = text.split("\n")
+    start = lines.index("  {}:".format(job))
+    end = next((i for i in range(start + 1, len(lines)) if re.match(r"^  [a-z0-9-]+:\s*$", lines[i])), len(lines))
+    try:
+        at = lines.index("    {}:".format(key), start, end)
+    except ValueError:
+        return None
+    out = {}
+    for line in lines[at + 1:end]:
+        if not line.startswith("      ") or line.startswith("       "):
+            break
+        k, v = line.strip().split(": ", 1)
+        assert k not in out, "repeated key " + k
+        out[k] = v
+    return out
+
+
 def step(steps, name_or_id):
     found = [s for s in steps if s.get("id") == name_or_id or s.get("name", "").startswith(name_or_id)]
     assert len(found) == 1, (name_or_id, [s.get("name") for s in steps])
@@ -380,6 +399,26 @@ class CodeSizeVerdictShellTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout)
                 self.assertEqual(Path(env["STUB_ARGS"]).read_text().split("\n"),
                                  expected + ["--github-output", env["GITHUB_OUTPUT"]])
+
+    def test_the_verdict_reads_what_the_jobs_before_it_hand_over(self):
+        # #222 review round 2 (Opus N3): the shell tests set RUN, UNITY, SIZES and MONO themselves, so the wiring that
+        # fills them is pinned here as written. A hard-wired `RUN: false` or `run: false` would pass every pull
+        # request without building (W10-W13).
+        self.assertEqual(job_mapping(self.text, "verdict", "env"), {
+            "CHANGES": "${{ needs.changes.result }}",
+            "RUN": "${{ needs.changes.outputs.run }}",
+            "UNITY": "${{ needs.changes.outputs.unity }}",
+            "SIZES": "${{ needs.sizes.result }}",
+            "MONO": "${{ needs.mono-players.result }}"})
+        self.assertEqual(job_mapping(self.text, "changes", "outputs"), {
+            "run": "${{ steps.changes.outputs.run }}",
+            "unity": "${{ steps.unity.outputs.available }}"})
+        # No step of the verdict sets them over again, and the steps that write the outputs are the ones named.
+        for s in self.verdict:
+            self.assertFalse(set(s["env"]) & {"CHANGES", "RUN", "UNITY", "SIZES", "MONO"}, s.get("name"))
+        changes = job_steps(self.text, "changes")
+        self.assertIn("headtohead.py gate-changes", step(changes, "changes")["run"])
+        self.assertIn('echo "available=true" >> "$GITHUB_OUTPUT"', step(changes, "unity")["run"])
 
     def test_each_unity_job_pulls_its_editor_image_with_three_tries_first(self):
         bin_ = self.root / "bin"

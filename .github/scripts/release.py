@@ -636,7 +636,7 @@ def check_dependencies(data):
 def check_assembly_definitions(files):
     """Every assembly definition Unity compiles from the package: no precompiled reference, and no reference but
     UniTask's or another of the package's own assemblies. Every assembly definition reference: it adds its folder's
-    sources to one of those (#83)."""
+    sources to one of the package's own assemblies (#83)."""
     errors = []
     compiled = [f for f in files if not unity_ignores(f[len(PACKAGE_DIR) + 1:])]
     asmdefs = [f for f in compiled if has_extension(f, ".asmdef")]
@@ -677,10 +677,12 @@ def check_assembly_definitions(files):
         except (OSError, ValueError) as e:
             errors.append("cannot read '{}': {}".format(f, e))
             continue
+        # Only the package's own (#222 review round 2): one into UniTask would compile NOPE's sources into UniTask's
+        # assembly, where they need UniTask installed.
         ref = data.get("reference") if isinstance(data, dict) else None
-        if not isinstance(ref, str) or (ref not in own and ref not in ASMDEF_REFERENCES_ALLOWED):
-            errors.append("'{}' adds its folder to {}: an assembly definition reference of the package names UniTask "
-                          "(by name or GUID) or one of the package's own assemblies (#83)".format(f, json.dumps(ref)))
+        if not isinstance(ref, str) or ref not in own:
+            errors.append("'{}' adds its folder to {}: an assembly definition reference of the package names one of "
+                          "the package's own assemblies (#83)".format(f, json.dumps(ref)))
     return errors
 
 

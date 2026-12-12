@@ -318,7 +318,7 @@ jobs:
   verdict:
     # The required check. It always runs (a skipped job would count as passed), and reads only this attempt's files:
     # "Re-run failed jobs" leaves the jobs that passed with an earlier attempt's artifacts, so it cannot pass. Re-run
-    # all jobs, or dispatch the workflow again.
+    # all jobs. (A dispatch builds the branch's head, not a pull request's merge, so it does not judge a pull request.)
     name: Code size and stripped players
     needs: [changes, sizes, mono-players]
     if: ${{ always() }}

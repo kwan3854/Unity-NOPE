@@ -674,12 +674,20 @@ def code_size_numbers(budget, where):
     return out
 
 
+# The build settings of `measured` that the size depends on (#222 review round 2): (key, name in the scope).
+CODE_SIZE_SETTINGS = (("target", "the target"), ("format", "the binary format"),
+                      ("il2cpp_compiler_configuration", "the IL2CPP compiler configuration"),
+                      ("il2cpp_code_generation", "the IL2CPP code generation"))
+
+
 def code_size_scope(budget, where):
     """What the code-size budget's references measure (#222 review), as a set of names: each configuration of
-    `measured`, each define and row of each, each Unity package the projects resolved, and each level of `deltas`.
-    A name the base has and the change drops narrows the measurement: the deltas then shrink, and the stale rule asks
-    for lower references, which need no label. Versions are not part of it: a new Unity, UniTask or toolchain
-    re-measures, and the references it records are judged as numbers. Empty for None, the missing file."""
+    `measured`, each define and row of each, each Unity package the projects resolved, each level of `deltas`, and
+    the target, binary format and IL2CPP settings with their values ("the target StandaloneLinux64"). A name the base
+    has and the change drops narrows or changes the measurement: fewer rows or defines make the deltas shrink, and the
+    stale rule then asks for lower references, which need no label; another target or IL2CPP setting measures other
+    code. Versions are not part of it: a new Unity, UniTask or toolchain re-measures, and the references it records are
+    judged as numbers. A setting the budget does not record adds no name. Empty for None, the missing file."""
     if budget is None:
         return set()
     m = budget.get("measured")
@@ -703,6 +711,11 @@ def code_size_scope(budget, where):
     if not isinstance(packages, dict):
         raise CannotRead("{}: `measured.unity_packages` is not an object".format(where))
     out.update("the Unity package {}".format(k) for k in packages)
+    for key, what in CODE_SIZE_SETTINGS:
+        if key in m:
+            if not (isinstance(m[key], str) and m[key]):
+                raise CannotRead("{}: `measured.{}` is not a name: {!r}".format(where, key, m[key]))
+            out.add("{} {}".format(what, m[key]))
     deltas = budget.get("deltas")
     if isinstance(deltas, dict):
         out.update("the level {}".format(level) for levels in deltas.values() if isinstance(levels, dict)
@@ -711,8 +724,8 @@ def code_size_scope(budget, where):
 
 
 def code_size_loosened(before, after):
-    """What a change to the code-size budget loosens (#83): a number that rose, or one removed; and what narrows its
-    measurement (code_size_scope, #222 review). `before` is None when the base has no such file."""
+    """What a change to the code-size budget loosens (#83): a number that rose, or one removed; and what narrows or
+    changes its measurement (code_size_scope, #222 review). `before` is None when the base has no such file."""
     old = code_size_numbers(before, "the base's " + CODE_SIZE)
     new = code_size_numbers(after, CODE_SIZE)
     flags = []
@@ -723,7 +736,7 @@ def code_size_loosened(before, after):
             flags.append("{}: {} rose to {:,} from {:,}".format(CODE_SIZE_NAME, key, new[key], value))
     kept = code_size_scope(after, CODE_SIZE)
     for name in sorted(code_size_scope(before, "the base's " + CODE_SIZE) - kept):
-        flags.append("{}: the measurement narrowed: {} was removed".format(CODE_SIZE_NAME, name))
+        flags.append("{}: the measurement changed: it no longer covers {}".format(CODE_SIZE_NAME, name))
     return flags
 
 

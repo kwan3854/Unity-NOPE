@@ -65,6 +65,7 @@ CODE_SIZE = {
     "schema": 1, "kind": "code-size budget", "about": "x", "threshold_percent": 10, "stale_percent": 2,
     "measured": {"run": "https://github.com/o/r/actions/runs/9", "commit": "c" * 40, "unity_version": "6000.0.85f2",
                  "target": "StandaloneLinux64", "format": "ELF64",
+                 "il2cpp_compiler_configuration": "Release", "il2cpp_code_generation": "OptimizeSpeed",
                  "unity_packages": {"com.cysharp.unitask": "2.5.11", "com.unity.modules.jsonserialize": "1.0.0",
                                     "com.unity.toolchain.linux-x86_64": "2.0.11"},
                  "defines": {"base": ["NOPE_UNITASK"], "nope": ["NOPE_UNITASK"],
@@ -741,28 +742,56 @@ class CodeSizeBudgetTests(Repo):
             return self.flags_after(edit)
 
         self.assertEqual(measured(lambda m: m["defines"].update(both=["NOPE_UNITASK"])), [
-            "code-size-budget.json: the measurement narrowed: the define NOPE_AWAITABLE of both was removed"])
+            "code-size-budget.json: the measurement changed: it no longer covers the define NOPE_AWAITABLE of both"])
         self.assertEqual(measured(lambda m: m["unity_packages"].pop("com.unity.modules.jsonserialize")), [
-            "code-size-budget.json: the measurement narrowed: the Unity package com.unity.modules.jsonserialize was "
-            "removed"])
+            "code-size-budget.json: the measurement changed: it no longer covers the Unity package com.unity.modules.jsonserialize"])
         self.assertEqual(measured(lambda m: m["rows"].update(nope=["A.completed.task.hand"])), [
-            "code-size-budget.json: the measurement narrowed: the row A.completed.nope of nope was removed"])
+            "code-size-budget.json: the measurement changed: it no longer covers the row A.completed.nope of nope"])
         self.assertEqual(measured(lambda m: [m["defines"].pop("both"), m["rows"].pop("both")]), [
-            "code-size-budget.json: the measurement narrowed: the configuration both was removed",
-            "code-size-budget.json: the measurement narrowed: the define NOPE_AWAITABLE of both was removed",
-            "code-size-budget.json: the measurement narrowed: the define NOPE_UNITASK of both was removed",
-            "code-size-budget.json: the measurement narrowed: the row A.completed.nope of both was removed",
-            "code-size-budget.json: the measurement narrowed: the row A.completed.task.hand of both was removed"])
+            "code-size-budget.json: the measurement changed: it no longer covers the configuration both",
+            "code-size-budget.json: the measurement changed: it no longer covers the define NOPE_AWAITABLE of both",
+            "code-size-budget.json: the measurement changed: it no longer covers the define NOPE_UNITASK of both",
+            "code-size-budget.json: the measurement changed: it no longer covers the row A.completed.nope of both",
+            "code-size-budget.json: the measurement changed: it no longer covers the row A.completed.task.hand of both"])
         self.assertEqual(measured(lambda m: m.pop("rows")), [
-            "code-size-budget.json: the measurement narrowed: the row {} was removed".format(x) for x in (
+            "code-size-budget.json: the measurement changed: it no longer covers the row {}".format(x) for x in (
                 "A.completed.nope of both", "A.completed.nope of nope", "A.completed.task.hand of base",
                 "A.completed.task.hand of both", "A.completed.task.hand of nope")])
 
         def no_high(b):
             for levels in b["deltas"].values():
                 levels.pop("high")
-        self.assertIn("code-size-budget.json: the measurement narrowed: the level high was removed",
+        self.assertIn("code-size-budget.json: the measurement changed: it no longer covers the level high",
                       self.flags_after(no_high))
+
+    def test_another_target_binary_format_or_il2cpp_setting_is_a_loosening(self):
+        # #222 review round 2 (Opus N2): another target, binary format or IL2CPP setting measures other code; one that
+        # the new budget no longer records leaves the measurement unstated. Either way the old setting is gone.
+        def measured(change):
+            def edit(b):
+                change(b["measured"])
+            return self.flags_after(edit)
+
+        for key, value, name in (("target", "StandaloneOSX", "the target StandaloneLinux64"),
+                                 ("format", "Mach-O 64", "the binary format ELF64"),
+                                 ("il2cpp_compiler_configuration", "Master",
+                                  "the IL2CPP compiler configuration Release"),
+                                 ("il2cpp_code_generation", "OptimizeSize", "the IL2CPP code generation OptimizeSpeed")):
+            with self.subTest(key=key):
+                flag = ["code-size-budget.json: the measurement changed: it no longer covers " + name]
+                self.assertEqual(measured(lambda m: m.update({key: value})), flag)
+                self.assertEqual(measured(lambda m: m.pop(key)), flag)
+
+    def test_a_setting_the_base_did_not_record_is_no_loosening(self):
+        # A base budget from before the settings were recorded: recording them widens what the budget states.
+        base = json.loads(json.dumps(CODE_SIZE))
+        for key in ("il2cpp_compiler_configuration", "il2cpp_code_generation"):
+            base["measured"].pop(key)
+        self.write(CODE_SIZE_PATH, base)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "a budget without IL2CPP settings")
+        self.write(CODE_SIZE_PATH, CODE_SIZE)
+        self.assertEqual(self.flags(), [])
 
     def test_a_new_version_or_a_wider_measurement_is_not(self):
         # Re-measuring under another Unity, UniTask or toolchain stays label-free: its references are judged as numbers.
@@ -788,6 +817,10 @@ class CodeSizeBudgetTests(Repo):
                         dict(CODE_SIZE, measured=dict(measured, defines={"nope": "NOPE_UNITASK"})),
                         dict(CODE_SIZE, measured=dict(measured, rows={"nope": [1]})),
                         dict(CODE_SIZE, measured=dict(measured, unity_packages=["x"])),
+                        # #222 review round 2: a setting, when recorded, is a name.
+                        dict(CODE_SIZE, measured=dict(measured, target=None)),
+                        dict(CODE_SIZE, measured=dict(measured, il2cpp_code_generation="")),
+                        dict(CODE_SIZE, measured=dict(measured, il2cpp_compiler_configuration=["Release"])),
                         dict(CODE_SIZE, threshold_percent=10.5), dict(CODE_SIZE, stale_percent=True),
                         dict(CODE_SIZE, threshold_percent=None), dict(CODE_SIZE, deltas=[]),
                         dict(CODE_SIZE, deltas={"nope over base": {"minimal": 5}}),
