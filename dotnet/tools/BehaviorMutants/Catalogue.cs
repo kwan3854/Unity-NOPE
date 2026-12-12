@@ -23,12 +23,18 @@ namespace NOPE.Tools.BehaviorMutants
         /// <summary>What the mutated code belongs to: <see cref="Catalogue.Runtime"/> (the field is absent) or <see cref="Catalogue.Analyzers"/>.</summary>
         public string Target { get; set; } = Catalogue.Runtime;
 
-        /// <summary>Text that selects the overload; empty means the start of the file.</summary>
+        /// <summary>Text that selects the anchored member; empty searches the whole file.</summary>
         public string Anchor { get; set; }
 
         public string Old { get; set; }
 
         public string New { get; set; }
+
+        /// <summary>
+        /// Optional 1-based occurrence index of <see cref="Old"/> inside the anchored member (or the whole file when
+        /// <see cref="Anchor"/> is empty). When null, <see cref="Old"/> must match exactly once in scope.
+        /// </summary>
+        public int? Occurrence { get; set; }
 
         public string Description { get; set; }
 
@@ -36,8 +42,8 @@ namespace NOPE.Tools.BehaviorMutants
         public string Added { get; set; }
 
         /// <summary>
-        /// The recorded result per test selection that runs the mutant ("suite" and "legacy", or "alloc" for a
-        /// mutant of the class <see cref="Catalogue.AllocClass"/>): killed, survived or racy.
+        /// The recorded result per test selection that runs the mutant ("suite", or "alloc" for a mutant of the class
+        /// <see cref="Catalogue.AllocClass"/>): killed, survived or racy.
         /// </summary>
         public Dictionary<string, string> Recorded { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
     }
@@ -70,6 +76,12 @@ namespace NOPE.Tools.BehaviorMutants
 
         private static readonly string[] Results = { Killed, Survived, Racy };
 
+        private static readonly HashSet<string> KnownFields = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "id", "class", "file", "target", "region", "anchor", "old", "new", "occurrence", "description", "added",
+            TestSelection.Suite.Field, TestSelection.Alloc.Field,
+        };
+
         private Catalogue(string root, IReadOnlyList<Mutant> mutants)
         {
             Root = root;
@@ -98,6 +110,14 @@ namespace NOPE.Tools.BehaviorMutants
                 {
                     Id = Required(element, "id", "?"),
                 };
+                foreach (var property in element.EnumerateObject())
+                {
+                    if (!KnownFields.Contains(property.Name))
+                    {
+                        throw new InvalidDataException(mutant.Id + ": unknown field \"" + property.Name + "\".");
+                    }
+                }
+
                 mutant.Class = Required(element, "class", mutant.Id);
                 mutant.File = Required(element, "file", mutant.Id);
                 mutant.Region = Required(element, "region", mutant.Id);
@@ -105,6 +125,16 @@ namespace NOPE.Tools.BehaviorMutants
                 mutant.Old = Required(element, "old", mutant.Id);
                 mutant.New = Required(element, "new", mutant.Id);
                 mutant.Description = Required(element, "description", mutant.Id);
+                if (element.TryGetProperty("occurrence", out var occurrence))
+                {
+                    if (occurrence.ValueKind != JsonValueKind.Number || !occurrence.TryGetInt32(out var index) || index < 1)
+                    {
+                        throw new InvalidDataException(mutant.Id + ": \"occurrence\" must be a positive integer (1 or greater).");
+                    }
+
+                    mutant.Occurrence = index;
+                }
+
                 if (element.TryGetProperty("added", out var added)) mutant.Added = added.GetString();
                 if (element.TryGetProperty("target", out var target))
                 {
@@ -152,11 +182,8 @@ namespace NOPE.Tools.BehaviorMutants
         /// </summary>
         public static readonly IReadOnlyList<string> NotRuntimeTests = new[] { "NOPE.TestKit", "NOPE.Tests.Suite.Kit", "NOPE.Tests.Suite.Allocation" };
 
-        /// <summary>Every test in dotnet/tests/NOPE.Tests (the suite and the legacy tests) except <see cref="NotRuntimeTests"/>.</summary>
+        /// <summary>Every test in dotnet/tests/NOPE.Tests except <see cref="NotRuntimeTests"/>.</summary>
         public static readonly TestSelection Suite = new TestSelection("suite", "suite", ExcludingNamespaces(NotRuntimeTests));
-
-        /// <summary>Only the legacy tests (Assets/Tests/MaybeTests, and Assets/Tests/ResultTests in revisions before #65), as the audit ran them.</summary>
-        public static readonly TestSelection Legacy = new TestSelection("legacy", "legacy", "FullyQualifiedName!~NOPE.Tests.Suite");
 
         /// <summary>
         /// Only the allocation suite, against the mutants of the class <see cref="Catalogue.AllocClass"/>: the
@@ -165,7 +192,7 @@ namespace NOPE.Tools.BehaviorMutants
         public static readonly TestSelection Alloc = new TestSelection("alloc", "alloc", "FullyQualifiedName~NOPE.Tests.Suite.Allocation.");
 
         /// <summary>The selections whose results the catalogue records.</summary>
-        public static readonly IReadOnlyList<TestSelection> All = new[] { Suite, Legacy, Alloc };
+        public static readonly IReadOnlyList<TestSelection> All = new[] { Suite, Alloc };
 
         private TestSelection(string field, string name, string filter)
         {
@@ -219,40 +246,158 @@ namespace NOPE.Tools.BehaviorMutants
     /// <summary>Applies a mutant to a source text.</summary>
     internal static class Patch
     {
-        /// <summary>
-        /// Replaces the first occurrence of <paramref name="old"/> after the first occurrence of
-        /// <paramref name="anchor"/>. Both are matched token by token, so whitespace and line breaks do
-        /// not matter. Throws <see cref="PatchException"/> when either is not found: a mutant that no
-        /// longer applies must not be counted as a survivor.
-        /// </summary>
-        public static string Apply(string source, string anchor, string old, string replacement)
+        /// <summary>Pre-tokenizes <paramref name="sources"/> through <see cref="CsSource"/> in one batch.</summary>
+        public static void Preload(IEnumerable<string> sources)
         {
-            return Apply(source, anchor, old, replacement, out _);
+            CsSource.Preload(sources);
+        }
+
+        /// <summary>
+        /// Replaces <paramref name="old"/> inside the member anchored by <paramref name="anchor"/> (from the end of
+        /// <paramref name="anchor"/> to the end of that member's body, using <c>.github/scripts/cs_source.py</c> for
+        /// brace matching), or across the whole file when <paramref name="anchor"/> is empty. Both are matched token
+        /// by token outside comments and preprocessor directives, and a match that straddles a comment or directive is
+        /// rejected so replacement never deletes trivia. Throws <see cref="PatchException"/> when <paramref name="anchor"/>
+        /// is missing or matches more than once, when <paramref name="old"/> is not found inside the anchored member,
+        /// when <paramref name="old"/> matches more than once without <paramref name="occurrence"/>, when
+        /// <paramref name="occurrence"/> is set on a unique match, or when <paramref name="occurrence"/> is out of range.
+        /// </summary>
+        public static string Apply(string source, string anchor, string old, string replacement, int? occurrence = null)
+        {
+            return Apply(source, anchor, old, replacement, out _, occurrence);
         }
 
         /// <summary>As above; <paramref name="position"/> is the index in <paramref name="source"/> where the replaced text starts.</summary>
-        public static string Apply(string source, string anchor, string old, string replacement, out int position)
+        public static string Apply(string source, string anchor, string old, string replacement, out int position, int? occurrence = null)
         {
-            var start = 0;
-            if (!string.IsNullOrEmpty(anchor))
+            if (occurrence.HasValue && occurrence.Value < 1)
             {
-                var anchorMatch = TokenRegex(anchor).Match(source);
-                if (!anchorMatch.Success) throw new PatchException("anchor not found: " + anchor);
-                start = anchorMatch.Index + anchorMatch.Length;
+                throw new PatchException("occurrence must be 1 or greater, got " + occurrence.Value);
             }
 
-            var match = TokenRegex(old).Match(source, start);
-            if (!match.Success) throw new PatchException("text to replace not found after the anchor: " + old);
-            position = match.Index;
-            var mutated = source.Substring(0, match.Index) + replacement + source.Substring(match.Index + match.Length);
+            var analysis = CsSource.Analyze(source);
+            if (analysis.Error != null)
+            {
+                throw new PatchException("cannot tokenize source: " + analysis.Error);
+            }
+
+            var codeView = analysis.CodeView;
+            var scopeStart = 0;
+            var scopeEnd = source.Length;
+            var scopedToMember = false;
+            if (!string.IsNullOrEmpty(anchor))
+            {
+                var rawAnchorMatches = TokenRegex(anchor).Matches(codeView);
+                var anchorMatches = rawAnchorMatches.Cast<Match>()
+                    .Where(match => MatchesOriginal(source, codeView, match.Index, match.Length))
+                    .ToList();
+                if (anchorMatches.Count == 0)
+                {
+                    throw new PatchException(
+                        rawAnchorMatches.Count > 0
+                            ? "anchor spans a comment or preprocessor directive: " + anchor
+                            : "anchor not found: " + anchor);
+                }
+
+                if (anchorMatches.Count > 1)
+                {
+                    throw new PatchException("anchor occurs " + anchorMatches.Count + " times in the file (narrow it to one member): " + anchor);
+                }
+
+                var anchorMatch = anchorMatches[0];
+                var member = FindEnclosingMember(analysis.MemberSpans, anchorMatch.Index, anchorMatch.Index + anchorMatch.Length);
+                if (!member.HasValue) throw new PatchException("anchor is not inside a member: " + anchor);
+                scopeStart = anchorMatch.Index + anchorMatch.Length;
+                scopeEnd = member.Value.End;
+                scopedToMember = true;
+            }
+
+            var oldRegex = TokenRegex(old);
+            var rawMatches = oldRegex.Matches(codeView.Substring(scopeStart, scopeEnd - scopeStart));
+            var matches = rawMatches.Cast<Match>()
+                .Where(match => MatchesOriginal(source, codeView, scopeStart + match.Index, match.Length))
+                .ToList();
+            if (matches.Count == 0)
+            {
+                if (rawMatches.Count > 0)
+                {
+                    throw new PatchException("text to replace spans a comment or preprocessor directive: " + old);
+                }
+
+                if (scopedToMember)
+                {
+                    var outside = oldRegex.Matches(codeView, scopeEnd).Cast<Match>()
+                        .Any(match => MatchesOriginal(source, codeView, match.Index, match.Length));
+                    throw new PatchException(
+                        outside
+                            ? "text to replace not found inside the anchored member (only outside it): " + old
+                            : "text to replace not found inside the anchored member: " + old);
+                }
+
+                throw new PatchException("text to replace not found: " + old);
+            }
+
+            var where = scopedToMember ? "inside the anchored member" : "in the file";
+            Match selected;
+            if (!occurrence.HasValue)
+            {
+                if (matches.Count > 1)
+                {
+                    throw new PatchException("text to replace occurs " + matches.Count + " times " + where + " (set \"occurrence\" to pick one): " + old);
+                }
+
+                selected = matches[0];
+            }
+            else
+            {
+                if (occurrence.Value > matches.Count)
+                {
+                    throw new PatchException("occurrence " + occurrence.Value + " is out of range: text to replace occurs " + matches.Count + " time(s) " + where + ": " + old);
+                }
+
+                if (matches.Count == 1)
+                {
+                    throw new PatchException("occurrence " + occurrence.Value + " is not needed: text to replace occurs only once " + where + " (omit \"occurrence\" so future duplicates are caught): " + old);
+                }
+
+                selected = matches[occurrence.Value - 1];
+            }
+
+            position = scopeStart + selected.Index;
+            var mutated = source.Substring(0, position) + replacement + source.Substring(position + selected.Length);
             if (mutated == source) throw new PatchException("the replacement changes nothing: " + old);
             return mutated;
         }
 
+        private static bool MatchesOriginal(string source, string codeView, int start, int length)
+        {
+            return string.CompareOrdinal(source, start, codeView, start, length) == 0;
+        }
+
+        private static CsSource.TextSpan? FindEnclosingMember(IReadOnlyList<CsSource.TextSpan> spans, int start, int end)
+        {
+            CsSource.TextSpan? best = null;
+            foreach (var span in spans)
+            {
+                if (span.Start > start || span.End < end) continue;
+                if (!best.HasValue || (span.End - span.Start) < (best.Value.End - best.Value.Start))
+                {
+                    best = span;
+                }
+            }
+
+            return best;
+        }
+
         private static Regex TokenRegex(string text)
         {
-            var tokens = Regex.Matches(text, @"\w+|[^\w\s]").Select(token => Regex.Escape(token.Value));
-            return new Regex(string.Join(@"\s*", tokens), RegexOptions.CultureInvariant);
+            var tokens = Regex.Matches(text, @"\w+|[^\w\s]").Select(token => token.Value).ToList();
+            if (tokens.Count == 0) throw new PatchException("empty pattern");
+            var pattern = string.Join(@"\s*", tokens.Select(Regex.Escape));
+            if (Regex.IsMatch(tokens[0], @"^\w", RegexOptions.CultureInvariant)) pattern = @"\b" + pattern;
+            var last = tokens[tokens.Count - 1];
+            if (Regex.IsMatch(last, @"\w$", RegexOptions.CultureInvariant)) pattern += @"\b";
+            return new Regex(pattern, RegexOptions.CultureInvariant);
         }
     }
 
