@@ -62,20 +62,16 @@ namespace NOPE.Tests.Suite.Kit
         /// <summary>
         /// An allocation assertion is about the calling thread: .NET counts per thread, and Unity's recorder
         /// is created for the calling thread only. Nothing is repeated, so one sample of the other thread in
-        /// any of these measurements fails the test. The other thread allocates until the assertions are
-        /// done; nothing waits for it. Gate 7 bans threads in the suite (#179): the statement that creates this
-        /// thread is on its allowlist, docs/testing/thread-hops.txt, with the one of the Unity-only test below.
+        /// any of these measurements fails the test. The other thread allocates while the assertions call their
+        /// delegates (<see cref="Neighbour"/>); the test thread never waits for it. Gate 7 bans threads in the suite
+        /// (#179): the statement that creates this thread is on its allowlist, docs/testing/thread-hops.txt, with the
+        /// one of the Unity-only test below.
         /// </summary>
         [Test]
         public void Zero_IsNotDisturbedByAnotherThreadThatAllocates()
         {
-            var stop = 0;
-            ThreadStart allocate = () =>
-            {
-                object keep = null;
-                while (Volatile.Read(ref stop) == 0) keep = new byte[48];
-                GC.KeepAlive(keep);
-            };
+            var neighbour = new Neighbour();
+            ThreadStart allocate = neighbour.Allocate;
             // The banned-API analyzer is off for this one statement only (docs/testing/thread-hops.txt, #179).
 #pragma warning disable RS0030
             var other = new Thread(allocate);
@@ -86,17 +82,105 @@ namespace NOPE.Tests.Suite.Kit
             {
                 for (var i = 0; i < 100; i++)
                 {
-                    AllocAssert.Zero(() => _counter++, "the counter, next to a thread that allocates");
+                    AllocAssert.Zero(Count, "the counter, next to a thread that allocates");
                 }
 
-                Assert.IsFalse(AllocAssert.Measured(() => _counter++).Allocated);
-                AllocAssert.Allocates(() => _sink = new object(), "new object()");
-                Assert.IsTrue(AllocAssert.Measured(() => _sink = new object()).Allocated);
+                Assert.IsFalse(AllocAssert.Measured(Count).Allocated);
+                AllocAssert.Allocates(AllocateOne, "new object()");
+                Assert.IsTrue(AllocAssert.Measured(AllocateOne).Allocated);
             }
             finally
             {
-                Volatile.Write(ref stop, 1);
+                neighbour.Stop();
                 other.Join();
+            }
+
+            TestContext.Out.WriteLine("[alloc-assert] next to a thread that allocates: " + neighbour);
+        }
+
+        /// <summary>
+        /// The calls that the test thread has made of the delegates it measures: the pace of <see cref="Neighbour"/>.
+        /// Only the test thread writes it, one more in every call (<see cref="Count"/>, <see cref="AllocateOne"/>).
+        /// </summary>
+        private static int _calls;
+
+        /// <summary>The counter: allocates nothing. One more call for <see cref="Neighbour"/>.</summary>
+        private static void Count()
+        {
+            _counter++;
+            Volatile.Write(ref _calls, _calls + 1);
+        }
+
+        /// <summary>new object(). One more call for <see cref="Neighbour"/>.</summary>
+        private static void AllocateOne()
+        {
+            _sink = new object();
+            Volatile.Write(ref _calls, _calls + 1);
+        }
+
+        /// <summary>
+        /// The other thread of the two tests that measure next to one (#185). After each call of the test thread that it
+        /// sees (<see cref="_calls"/>), it allocates byte[48] after byte[48], at most <see cref="PerCall"/> of them, and
+        /// then only yields its core until the next call. While the test thread calls the delegates of its measurements,
+        /// the other thread therefore allocates all the time, also across the short steps between two measurements, where
+        /// the filtered recorder of the census is switched on and off; when the test thread is held up (in a collection,
+        /// waiting for the allocation lock, or not scheduled), the other thread stops within PerCall arrays. What it
+        /// allocates is bounded by the calls of the test, never by how long the test thread is held up. Before #185 it
+        /// allocated without a pause, and a test thread that was held up found ever more garbage and collections ahead of
+        /// it: on the small heaps of the Mono editors of 2022.3 (20 MB) and 6000.6 (50 MB) the census took a median of
+        /// 11 s and 15 s, up to 280 s, and failed at NUnit's timeout of 180 s. With 64 arrays instead of 1024 it was as
+        /// fast, but the other thread stopped between two measurements, and the filtered recorder counted a foreign
+        /// sample in at most 1 of 400 windows. The test thread never waits for this thread and only counts its calls;
+        /// nothing waits on time.
+        /// </summary>
+        private sealed class Neighbour
+        {
+            /// <summary>The most arrays that the other thread allocates per call of the test thread.</summary>
+            public const int PerCall = 1024;
+
+            private int _stop;
+            private long _arrays;
+            private long _pauses;
+
+            /// <summary>The body of the other thread, until <see cref="Stop"/>.</summary>
+            public void Allocate()
+            {
+                object keep = null;
+                var seen = Volatile.Read(ref _calls);
+                var left = 0;
+                while (Volatile.Read(ref _stop) == 0)
+                {
+                    var calls = Volatile.Read(ref _calls);
+                    if (calls != seen)
+                    {
+                        seen = calls;
+                        left = PerCall;
+                    }
+
+                    if (left == 0)
+                    {
+                        Thread.Yield();
+                        continue;
+                    }
+
+                    keep = new byte[48];
+                    _arrays++;
+                    if (--left == 0) _pauses++;
+                }
+
+                GC.KeepAlive(keep);
+            }
+
+            public void Stop()
+            {
+                Volatile.Write(ref _stop, 1);
+            }
+
+            /// <summary>What the other thread did; read after it has ended.</summary>
+            public override string ToString()
+            {
+                return "the other thread allocated " + _arrays + " arrays of 48 B, at most " + PerCall
+                    + " after each call of the test thread, and waited " + _pauses + " times for the next call";
             }
         }
 
@@ -221,10 +305,11 @@ namespace NOPE.Tests.Suite.Kit
         /// Why AllocAssert does not measure with <c>Recorder.Get("GC.Alloc")</c> filtered to the thread, as
         /// Is.AllocatingGCMemory() of the Unity Test Framework does: while another thread allocates, that
         /// recorder sometimes counts one sample of the other thread. This test measures calls that allocate
-        /// nothing both ways, alone and next to a thread that allocates all the time, and writes what each
-        /// way counted into the output of the test. It asserts what AllocAssert relies on (its recorder counts
-        /// nothing in any window, and every allocation of the calling thread) and only reports the filtered
-        /// recorder: how often that one is wrong depends on the machine and on the moment.
+        /// nothing both ways, alone and next to a thread that allocates while they are made (<see cref="Neighbour"/>),
+        /// and writes what each way counted into the output of the test, with the collections of each census and
+        /// what the other thread allocated. It asserts what AllocAssert relies on (its recorder counts nothing in
+        /// any window, and every allocation of the calling thread) and only reports the filtered recorder: how
+        /// often that one is wrong depends on the machine and on the moment.
         /// </summary>
         [Test]
         [Category("UnityOnly")]
@@ -233,13 +318,8 @@ namespace NOPE.Tests.Suite.Kit
             const int windows = 400;
             var quiet = Census(windows);
 
-            var stop = 0;
-            ThreadStart allocate = () =>
-            {
-                object keep = null;
-                while (Volatile.Read(ref stop) == 0) keep = new byte[48];
-                GC.KeepAlive(keep);
-            };
+            var neighbour = new Neighbour();
+            ThreadStart allocate = neighbour.Allocate;
             var other = new Thread(allocate); // on gate 7's allowlist, docs/testing/thread-hops.txt (#179); .NET does not compile this test
             other.IsBackground = true;
             other.Start();
@@ -250,7 +330,7 @@ namespace NOPE.Tests.Suite.Kit
             }
             finally
             {
-                Volatile.Write(ref stop, 1);
+                neighbour.Stop();
                 other.Join();
             }
 
@@ -264,6 +344,7 @@ namespace NOPE.Tests.Suite.Kit
                 + ", " + windows + " windows of " + AllocAssert.MeasuredCalls + " calls that allocate nothing");
             TestContext.Out.WriteLine("[alloc-census] no other thread of the test: " + quiet);
             TestContext.Out.WriteLine("[alloc-census] next to a thread that allocates: " + disturbed);
+            TestContext.Out.WriteLine("[alloc-census] " + neighbour);
         }
 
         /// <summary>Asserts the recorder of AllocAssert; returns what the filtered recorder counted in windows of the same calls.</summary>
@@ -271,6 +352,7 @@ namespace NOPE.Tests.Suite.Kit
         {
             var foreign = 0;
             var most = 0;
+            var collections = GC.CollectionCount(0);
             for (var i = 0; i < windows; i++)
             {
                 // Long enough for the other thread to allocate meanwhile, and nothing on the heap.
@@ -285,19 +367,17 @@ namespace NOPE.Tests.Suite.Kit
             }
 
             return "Recorder.Get(\"GC.Alloc\") filtered to the thread counted a sample in " + foreign + " of " + windows
-                + " windows (at most " + most + " in one); AllocAssert in 0 of " + windows;
+                + " windows (at most " + most + " in one); AllocAssert in 0 of " + windows + "; "
+                + (GC.CollectionCount(0) - collections) + " collections";
         }
 
+        /// <summary>A loop that allocates nothing. One more call for <see cref="Neighbour"/>.</summary>
         private static void Busy()
         {
             var sum = _counter;
             for (var i = 0; i < 400; i++) sum += i * sum;
             _counter = sum;
-        }
-
-        private static void AllocateOne()
-        {
-            _sink = new object();
+            Volatile.Write(ref _calls, _calls + 1);
         }
 
         /// <summary>The measurement of AllocatingGCMemoryConstraint (Unity Test Framework), over the same number of calls.</summary>
