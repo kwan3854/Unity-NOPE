@@ -256,10 +256,11 @@ namespace NOPE.Tools.BehaviorMutants
         /// Replaces <paramref name="old"/> inside the member anchored by <paramref name="anchor"/> (from the end of
         /// <paramref name="anchor"/> to the end of that member's body, using <c>.github/scripts/cs_source.py</c> for
         /// brace matching), or across the whole file when <paramref name="anchor"/> is empty. Both are matched token
-        /// by token outside comments and preprocessor directives, so whitespace and line breaks do not matter. Throws
-        /// <see cref="PatchException"/> when either is not found inside the anchored member, when <paramref name="old"/>
-        /// matches more than once without <paramref name="occurrence"/>, or when <paramref name="occurrence"/> is out of
-        /// range.
+        /// by token outside comments and preprocessor directives, and a match that straddles a comment or directive is
+        /// rejected so replacement never deletes trivia. Throws <see cref="PatchException"/> when <paramref name="anchor"/>
+        /// is missing or matches more than once, when <paramref name="old"/> is not found inside the anchored member,
+        /// when <paramref name="old"/> matches more than once without <paramref name="occurrence"/>, when
+        /// <paramref name="occurrence"/> is set on a unique match, or when <paramref name="occurrence"/> is out of range.
         /// </summary>
         public static string Apply(string source, string anchor, string old, string replacement, int? occurrence = null)
         {
@@ -286,8 +287,24 @@ namespace NOPE.Tools.BehaviorMutants
             var scopedToMember = false;
             if (!string.IsNullOrEmpty(anchor))
             {
-                var anchorMatch = TokenRegex(anchor).Match(codeView);
-                if (!anchorMatch.Success) throw new PatchException("anchor not found: " + anchor);
+                var rawAnchorMatches = TokenRegex(anchor).Matches(codeView);
+                var anchorMatches = rawAnchorMatches.Cast<Match>()
+                    .Where(match => MatchesOriginal(source, codeView, match.Index, match.Length))
+                    .ToList();
+                if (anchorMatches.Count == 0)
+                {
+                    throw new PatchException(
+                        rawAnchorMatches.Count > 0
+                            ? "anchor spans a comment or preprocessor directive: " + anchor
+                            : "anchor not found: " + anchor);
+                }
+
+                if (anchorMatches.Count > 1)
+                {
+                    throw new PatchException("anchor occurs " + anchorMatches.Count + " times in the file (narrow it to one member): " + anchor);
+                }
+
+                var anchorMatch = anchorMatches[0];
                 var member = FindEnclosingMember(analysis.MemberSpans, anchorMatch.Index, anchorMatch.Index + anchorMatch.Length);
                 if (!member.HasValue) throw new PatchException("anchor is not inside a member: " + anchor);
                 scopeStart = anchorMatch.Index + anchorMatch.Length;
@@ -296,14 +313,23 @@ namespace NOPE.Tools.BehaviorMutants
             }
 
             var oldRegex = TokenRegex(old);
-            var matches = oldRegex.Matches(codeView.Substring(scopeStart, scopeEnd - scopeStart));
+            var rawMatches = oldRegex.Matches(codeView.Substring(scopeStart, scopeEnd - scopeStart));
+            var matches = rawMatches.Cast<Match>()
+                .Where(match => MatchesOriginal(source, codeView, scopeStart + match.Index, match.Length))
+                .ToList();
             if (matches.Count == 0)
             {
+                if (rawMatches.Count > 0)
+                {
+                    throw new PatchException("text to replace spans a comment or preprocessor directive: " + old);
+                }
+
                 if (scopedToMember)
                 {
-                    var outside = oldRegex.Match(codeView, scopeEnd);
+                    var outside = oldRegex.Matches(codeView, scopeEnd).Cast<Match>()
+                        .Any(match => MatchesOriginal(source, codeView, match.Index, match.Length));
                     throw new PatchException(
-                        outside.Success
+                        outside
                             ? "text to replace not found inside the anchored member (only outside it): " + old
                             : "text to replace not found inside the anchored member: " + old);
                 }
@@ -329,6 +355,11 @@ namespace NOPE.Tools.BehaviorMutants
                     throw new PatchException("occurrence " + occurrence.Value + " is out of range: text to replace occurs " + matches.Count + " time(s) " + where + ": " + old);
                 }
 
+                if (matches.Count == 1)
+                {
+                    throw new PatchException("occurrence " + occurrence.Value + " is not needed: text to replace occurs only once " + where + " (omit \"occurrence\" so future duplicates are caught): " + old);
+                }
+
                 selected = matches[occurrence.Value - 1];
             }
 
@@ -336,6 +367,11 @@ namespace NOPE.Tools.BehaviorMutants
             var mutated = source.Substring(0, position) + replacement + source.Substring(position + selected.Length);
             if (mutated == source) throw new PatchException("the replacement changes nothing: " + old);
             return mutated;
+        }
+
+        private static bool MatchesOriginal(string source, string codeView, int start, int length)
+        {
+            return string.CompareOrdinal(source, start, codeView, start, length) == 0;
         }
 
         private static CsSource.TextSpan? FindEnclosingMember(IReadOnlyList<CsSource.TextSpan> spans, int start, int end)

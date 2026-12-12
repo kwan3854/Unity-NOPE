@@ -299,6 +299,55 @@ class Ext
             with self.subTest(file=rel):
                 cs.member_spans(text)
 
+    def test_member_spans_agrees_with_parse_on_every_source_parse_accepts(self):
+        # N4 (#234 review): member_spans() and parse() share the same declaration-delimiting rules except
+        # that member_spans() allows #82 split headers and includes property initializers (`{ get; } = ...;`).
+        out = subprocess.run(
+            ["git", "-C", ROOT, "ls-files", "-z", "--",
+             "Packages/Unity-NOPE/Runtime/", "dotnet/src/NOPE.Analyzers/", "Assets/Tests/"],
+            check=True,
+            capture_output=True,
+        ).stdout.decode("utf-8")
+        files = [p for p in out.split("\0") if p.endswith(".cs")]
+        compared = 0
+        for rel in files:
+            with open(os.path.join(ROOT, rel), encoding="utf-8-sig") as fh:
+                text = fh.read()
+            try:
+                declarations, parser = cs.parse(text)
+            except cs.CsSyntaxError:
+                continue
+            compared += 1
+            tokens = parser.tokens
+            expected = []
+            for decl in cs.walk(declarations):
+                if decl.kind == "assembly":
+                    continue
+                is_enum = decl.kind == "type" and any(tokens[x].is_("enum") for x in range(*decl.header))
+                if decl.kind == "type" and not is_enum and decl.body is not None:
+                    continue
+                # Include leading attribute brackets just as member_spans() does.
+                start_tok = decl.header[0]
+                if decl.attributes:
+                    k = start_tok
+                    while k > 0 and tokens[k - 1].is_("]"):
+                        # Find the matching '[' of this attribute section.
+                        open_bracket = next(o for o, c in parser.match.items() if c == k - 1)
+                        k = open_bracket
+                    start_tok = k
+                if decl.body is not None:
+                    end_idx = decl.body[1]
+                    if not is_enum and tokens[end_idx].is_("}") and end_idx + 1 < len(tokens) and tokens[end_idx + 1].is_("="):
+                        end_idx = parser.skip_to_semicolon(end_idx + 1, len(tokens))
+                    end_pos = tokens[end_idx].end
+                else:
+                    end_pos = tokens[decl.header[1]].end
+                expected.append((tokens[start_tok].start, end_pos))
+            actual, _ = cs.member_spans(text)
+            with self.subTest(file=rel):
+                self.assertEqual(actual, expected)
+        self.assertGreater(compared, 180)
+
 
 if __name__ == "__main__":
     unittest.main()

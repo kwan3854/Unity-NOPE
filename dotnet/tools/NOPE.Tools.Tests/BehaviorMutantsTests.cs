@@ -101,6 +101,119 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
+        public void Apply_WithOccurrenceOnAUniqueMatch_Fails()
+        {
+            // B1 (#234 review): setting occurrence on a unique match would silence future duplicate-match errors.
+            var anchored = Assert.Throws<PatchException>(() => Patch.Apply(Source, "int First(int x)", "return x + 1;", "return 0;", occurrence: 1));
+            Assert.That(anchored.Message, Does.Contain("occurrence 1 is not needed"));
+
+            const string single = "class C { int First(int x) { return x + 1; } }\n";
+            var fileWide = Assert.Throws<PatchException>(() => Patch.Apply(single, string.Empty, "return x + 1;", "return 0;", occurrence: 1));
+            Assert.That(fileWide.Message, Does.Contain("occurrence 1 is not needed"));
+        }
+
+        [Test]
+        public void Apply_WhenMatchSpansDirectiveOrComment_Fails()
+        {
+            // B2 (#234 review): matching on blanked trivia must not let old or anchor straddle directives or comments.
+            const string withDirective =
+                "class C\n"
+                + "{\n"
+                + "    int M(int x)\n"
+                + "    {\n"
+                + "#if A\n"
+                + "        x = 1;\n"
+                + "#else\n"
+                + "        x = 2;\n"
+                + "#endif\n"
+                + "        return x;\n"
+                + "    }\n"
+                + "}\n";
+
+            var directiveError = Assert.Throws<PatchException>(() => Patch.Apply(withDirective, "int M(int x)", "x = 1; x = 2;", "x = 3;"));
+            Assert.That(directiveError.Message, Is.EqualTo("text to replace spans a comment or preprocessor directive: x = 1; x = 2;"));
+
+            const string withComment =
+                "class C\n"
+                + "{\n"
+                + "    int M(int x)\n"
+                + "    {\n"
+                + "        x = 1; // keep\n"
+                + "        x = 2;\n"
+                + "        return x;\n"
+                + "    }\n"
+                + "}\n";
+
+            var commentError = Assert.Throws<PatchException>(() => Patch.Apply(withComment, "int M(int x)", "x = 1; x = 2;", "x = 3;"));
+            Assert.That(commentError.Message, Is.EqualTo("text to replace spans a comment or preprocessor directive: x = 1; x = 2;"));
+
+            const string commentedHeader =
+                "class C\n"
+                + "{\n"
+                + "    int /* keep */ M(int x)\n"
+                + "    {\n"
+                + "        return x + 1;\n"
+                + "    }\n"
+                + "}\n";
+
+            var anchorError = Assert.Throws<PatchException>(() => Patch.Apply(commentedHeader, "int M(int x)", "return x + 1;", "return 0;"));
+            Assert.That(anchorError.Message, Is.EqualTo("anchor spans a comment or preprocessor directive: int M(int x)"));
+        }
+
+        [Test]
+        public void Apply_WhenAnchorMatchesMoreThanOnce_Fails()
+        {
+            // N1 (#234 review): an ambiguous anchor (such as a parameter list repeated in a fast-path #else) must fail.
+            const string source =
+                "class Ext\n"
+                + "{\n"
+                + "#if NOPE_SYNC_FAST_PATH\n"
+                + "    public static int Op(int x)\n"
+                + "    {\n"
+                + "        return x;\n"
+                + "    }\n"
+                + "\n"
+                + "    private static async int OpCore(int x)\n"
+                + "#else\n"
+                + "    public static async int Op(int x)\n"
+                + "#endif\n"
+                + "    {\n"
+                + "        return x;\n"
+                + "    }\n"
+                + "}\n";
+
+            var ambiguous = Assert.Throws<PatchException>(() => Patch.Apply(source, "Op(int x)", "return x;", "return 0;"));
+            Assert.That(ambiguous.Message, Is.EqualTo("anchor occurs 2 times in the file (narrow it to one member): Op(int x)"));
+
+            var narrowed = Patch.Apply(source, "public static int Op(int x)", "return x;", "return 0;");
+            Assert.That(narrowed, Does.Contain("public static int Op(int x)\n    {\n        return 0;\n"));
+        }
+
+        [Test]
+        public void Apply_WithNonBmpCharactersBeforeAndInsideMember_UsesExactUtf16Offsets()
+        {
+            const string source =
+                "// \U0001F600 comment\n"
+                + "class C\n"
+                + "{\n"
+                + "    string Before() { return \"\U0001F600}\"; }\n"
+                + "    string Target()\n"
+                + "    {\n"
+                + "        var emoji = \"\U0001F600}\";\n"
+                + "        return emoji;\n"
+                + "    }\n"
+                + "    string After() { return \"after\"; }\n"
+                + "}\n";
+
+            var mutated = Patch.Apply(source, "string Target()", "return emoji;", "return string.Empty;", out var position);
+            Assert.That(position, Is.EqualTo(source.IndexOf("return emoji;", StringComparison.Ordinal)));
+            Assert.That(mutated, Does.Contain("return string.Empty;"));
+
+            var outside = Assert.Throws<PatchException>(() => Patch.Apply(source, "string Target()", "return \"after\";", "return \"x\";"));
+            Assert.That(outside.Message, Is.EqualTo("text to replace not found inside the anchored member (only outside it): return \"after\";"));
+        }
+
+        [Test]
         public void Apply_MemberWithBracesInStringsCharsAndComments_MatchesInsideAndRejectsOutside()
         {
             const string source =
@@ -199,9 +312,9 @@ namespace NOPE.Tools.Tests
                 + "        return OpCore(x);\n"
                 + "    }\n"
                 + "\n"
-                + "    private static int OpCore(int x)\n"
+                + "    private static async int OpCore(int x)\n"
                 + "#else\n"
-                + "    public static int Op(int x)\n"
+                + "    public static async int Op(int x)\n"
                 + "#endif\n"
                 + "    {\n"
                 + "        return x + 1;\n"
