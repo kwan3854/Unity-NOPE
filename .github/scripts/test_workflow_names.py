@@ -332,10 +332,11 @@ class CodeSizeWorkflowTests(unittest.TestCase):
         self.assertIn("    permissions:\n      contents: read\n      actions: read", self.text.split("\n  verdict:\n")[1])
         self.assertEqual(re.findall(r"^ +[a-z-]+: write$", self.text, re.MULTILINE), ["      issues: write"])
         self.assertIn("      issues: write\n", self.text.split("\n  tracking-issue:\n")[1].split("\n  tracking-issue-dry-run:")[0])
-        # The two IL2CPP builds, the three Mono builds and the check that tells whether the secrets are there.
+        # The two IL2CPP size builds, the stripped players' three Mono builds and IL2CPP build (#224), and the check that
+        # tells whether the secrets are there.
         for secret in ("UNITY_LICENSE", "UNITY_EMAIL", "UNITY_PASSWORD", "UNITY_SERIAL"):
-            self.assertEqual(self.text.count("${{ secrets." + secret + " }}"), 6, secret)
-        self.assertEqual(self.text.count("uses: game-ci/unity-builder@"), 5)
+            self.assertEqual(self.text.count("${{ secrets." + secret + " }}"), 7, secret)
+        self.assertEqual(self.text.count("uses: game-ci/unity-builder@"), 6)
 
 
 @unittest.skipUnless(shutil.which("bash"), "needs bash")
@@ -420,7 +421,7 @@ class CodeSizeVerdictShellTests(unittest.TestCase):
         for judge in ("false", "", None):
             self.assertFalse(gate_eval(gate["if"], {"steps": {"what": {"outputs": {"judge": judge}}}}))
         for rel in ("run/code-size-sizes-base-attempt1/sizes-base.json",
-                    "run/code-size-mono-players-attempt1/stripped-nope.json"):
+                    "run/code-size-mono-players-attempt1/stripped-full.json"):
             (self.root / "artifacts" / "code-size" / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.root / "artifacts" / "code-size" / rel).write_text("{}")
         env = dict(self.files(), SIZES="success", MONO="success", STUB_EXIT="0")
@@ -428,7 +429,7 @@ class CodeSizeVerdictShellTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         args = Path(env["STUB_ARGS"]).read_text().split("\n")
         self.assertEqual(args[:3], ["sizes-gate", "artifacts/code-size/run/code-size-sizes-base-attempt1/sizes-base.json",
-                                    "artifacts/code-size/run/code-size-mono-players-attempt1/stripped-nope.json"])
+                                    "artifacts/code-size/run/code-size-mono-players-attempt1/stripped-full.json"])
 
     def test_the_files_step_reads_the_build_jobs_slots_of_this_run_and_commit(self):
         files = step(self.verdict, "The build jobs' files")
