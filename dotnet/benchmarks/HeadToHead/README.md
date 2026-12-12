@@ -572,7 +572,8 @@ Dispatched with `sizes` (`-f sizes=true`), the workflow builds the code-size pla
    `sizes-runs.json` (every size run given, with a digest of its numbers).
 6. Commit. `test_headtohead.py` checks that the committed page is what the committed tables give
    (`headtohead.py page --check`, which applies the refusals of steps 3 to 5 to the committed tables and run lists as
-   well, and checks that what a list says of runs 1 and 2 is what their tables say). The list of runs is what `publish` was given; GitHub's list of the workflow's runs on the commit audits
+   well, and checks that what a list says of runs 1 and 2 is what their tables say). The list of runs is what
+   `publish` was given; GitHub's list of the workflow's runs on the commit audits
    it. A dispatch with `coreclr=false` (the players only) is on GitHub's list but is not a CoreCLR run: it has no
    `tables-coreclr-<fw>.json`, and is neither given to `publish` for a framework nor missing from its list; likewise
    a dispatch without `players` for a player series and without `sizes` for the sizes.
