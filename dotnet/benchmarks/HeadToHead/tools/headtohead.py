@@ -331,9 +331,11 @@ def isolated_ids(cfg, family, role):
 
 
 def load_average():
+    """The machine's 1-, 5- and 15-minute load averages, as a CoreCLR run records them; None where the system has
+    none."""
     try:
         return [round(x, 2) for x in os.getloadavg()]
-    except OSError:
+    except (AttributeError, OSError):
         return None
 
 
@@ -2701,6 +2703,12 @@ def players_build(args):
             if not re.search(r"^  defineConstraints:\n  - ", fh.read(), flags=re.M):
                 raise GateError("CFE's plugin in {} has no define constraint: run players-setup again".format(project))
     out = os.path.join(builds, args.config)
+    # #218 delta review (Neon N3): as local does, the players of an earlier build go first, so that a session that fails
+    # (Unity 7's second) leaves no pair of players from two builds; nor does local's stamp vouch for them any more.
+    for v in (nope, cfe):
+        shutil.rmtree(os.path.join(out, v), True)
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(os.path.join(out, LOCAL_STAMP))
     for variants, unconstrained in sessions:
         with plugin_unconstrained(project, cfg["cfe"]["package"]) if unconstrained else contextlib.nullcontext():
             code = P.build(argparse.Namespace(unity=args.unity, config=args.config, project=project,
@@ -2808,8 +2816,9 @@ def utc_now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
-def load_average():
-    """The machine's 1-minute load average, or None where the system has none (Windows: #218 review, Neon N1)."""
+def load_average_1m():
+    """The machine's 1-minute load average, or None where the system has none (Windows: #218 review, Neon N1). Not
+    load_average, which a CoreCLR run records with its 5- and 15-minute averages (#218 delta review, Neon B1)."""
     try:
         return round(os.getloadavg()[0], 2)
     except (AttributeError, OSError):
@@ -2828,7 +2837,7 @@ class LoadSampler:
 
     def _sample(self):
         with self._lock:
-            self.samples.append([round(time.monotonic() - self.t0), load_average()])
+            self.samples.append([round(time.monotonic() - self.t0), load_average_1m()])
 
     def _run(self):
         while not self._stop.wait(self.interval):
@@ -3041,11 +3050,12 @@ def read_player_run(run_dir, cfg):
         if env.get(key) is not None and not (is_text(env[key]) and stamp.fullmatch(env[key])):
             raise GateError("{}: '{}' must be a UTC time (YYYY-MM-DDTHH:MM:SSZ), not {!r}".format(path, key, env[key]))
     load_rec = env.get("load")
+    # Finite numbers, not true or NaN; a load the system did not give is None (#218 delta review, Neon N1).
     if load_rec is not None and not (
-            isinstance(load_rec, dict) and isinstance(load_rec.get("interval_s"), (int, float))
+            isinstance(load_rec, dict) and is_number(load_rec.get("interval_s")) and load_rec["interval_s"] > 0
             and isinstance(load_rec.get("samples"), list) and all(
-                isinstance(s, list) and len(s) == 2 and isinstance(s[0], (int, float))
-                and (s[1] is None or isinstance(s[1], (int, float))) for s in load_rec["samples"])):
+                isinstance(s, list) and len(s) == 2 and is_number(s[0]) and s[0] >= 0
+                and (s[1] is None or is_number(s[1]) and s[1] >= 0) for s in load_rec["samples"])):
         raise GateError("{}: 'load' must be {{interval_s, samples: [[seconds, load], ...]}}, not {!r}".format(
             path, load_rec))
     # Runs from before #86 phase 2b's probes have no "probe".
@@ -3075,10 +3085,12 @@ def player_pin_problems(cfg, env, unity_version):
     report checks the record again), and the Unity packages against the manifest players-setup writes."""
     pin, got = cfg["cfe"], env["cfe"]
     out = []
-    if not (is_text(unity_version) and re.match(r"\d+\.\d+\.\d+", unity_version)):
+    try:
+        # unity_major's reading of a version, so that the two never disagree (#218 delta review, Neon B2).
+        asset = player_cfe_asset(unity_version)
+    except GateError:
         return ["the nope player's runtime names no Unity version ({!r}): which CFE asset it loads is not known".format(
             unity_version)]
-    asset = player_cfe_asset(unity_version)
     backend = P.CONFIGS[env["config"]]["backend"]
     if backend in UNSTRIPPED and got["player_dll_sha256"] != [pin["dll_sha256"].get(asset)]:
         out.append("the {} player held CFE's DLL with SHA-256 {}, but catalogue.json pins {}: a {} player holds it as it "
@@ -3668,7 +3680,7 @@ def local(args):
         print("the {} players of Unity {} built on {} for this commit are run again".format(args.config, version,
                                                                                             stamp["built"]))
     if not args.quick:
-        load1 = load_average()
+        load1 = load_average_1m()
         if load1 is None:
             raise GateError("this system gives no load average, so a timed run cannot show it started on a quiet "
                             "machine: run with --quick, untimed")

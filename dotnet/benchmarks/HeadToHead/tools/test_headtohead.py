@@ -6,6 +6,7 @@ Run: python3 -B dotnet/benchmarks/HeadToHead/tools/test_headtohead.py
 Standard library only; nothing here starts dotnet. The runs are synthetic, built from the committed catalogue.json.
 """
 import argparse
+import ast
 import contextlib
 import copy
 import glob
@@ -1284,6 +1285,10 @@ class PlayerBuildTests(unittest.TestCase):
                 quiet(H.players_run, args)
         env = read(os.path.join(out, "environment.json"))
         self.assertEqual(env["modes"], {"verify": "done", "mixed": "failed"})
+        # Read from the failed run's own record, before another run writes over it (#218 delta review, Neon B3).
+        self.assertRegex(env["finished"] or "", r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertGreaterEqual(env["finished"], env["started"])
+        self.assertGreaterEqual(len(env["load"]["samples"]), 2)
         # #218 review (Neon B3): players-run's "changes" is tree_changes(), every input of the players.
         for changed in (False, True):
             with mock.patch.object(P, "player_process", lambda *a, **k: 0.0), \
@@ -1291,9 +1296,6 @@ class PlayerBuildTests(unittest.TestCase):
                     mock.patch.object(H, "tree_changes", return_value=changed):
                 quiet(H.players_run, args)
             self.assertIs(read(os.path.join(out, "environment.json"))["changes"], changed)
-        env = read(os.path.join(out, "environment.json"))
-        self.assertRegex(env["finished"] or "", r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
-        self.assertGreaterEqual(len(env["load"]["samples"]), 2)
 
     def test_players_run_checks_unity_7s_players_against_cfes_net8_asset(self):
         # #86 phase 3b: Unity 7 loads CFE's net8.0 asset, and its CoreCLR player is not stripped: it holds that DLL as
@@ -1548,6 +1550,16 @@ class PlayerReviewTests(unittest.TestCase):
         # #218 review (Neon N6: M04): text that is not a Unity version names none either.
         self.assertEqual(H.player_pin_problems(cfg, env7, "seven"), [
             "the nope player's runtime names no Unity version ('seven'): which CFE asset it loads is not known"])
+        # #218 delta review (Neon B2): nor does text that starts as one; the report lists it as a problem.
+        for bad in ("7000.0.0-custom", "7000.0.0/../x", "6000.0.85c1"):
+            self.assertEqual(H.player_pin_problems(cfg, env7, bad), [
+                "the nope player's runtime names no Unity version ({!r}): which CFE asset it loads is not known".format(
+                    bad)])
+        custom = PlayerRun(os.path.join(self.tmp, "custom"))
+        custom.runtime = lambda role: dict(PLAYER_RUNTIME, assemblies=custom.assemblies[role],
+                                           unity_version="7000.0.0-custom")
+        self.assertIn("the nope player's runtime names no Unity version ('7000.0.0-custom'): which CFE asset it loads "
+                      "is not known", H.analyse_player(custom.write(), custom.cfg)["problems"])
         env["unity_packages"] = {"com.cysharp.unitask": "0.0.1"}
         self.assertEqual(len(H.player_pin_problems(cfg, env, "6000.0.85f2")), 1)
         self.assertIn("the players resolved the Unity packages", H.player_pin_problems(cfg, env, "6000.0.85f2")[0])
@@ -4095,9 +4107,10 @@ class LocalPlayerTests(unittest.TestCase):
             H.plistlib.dump({"CFBundleVersion": version}, fh)
         return os.path.join(app, "Contents", "MacOS", "Unity")
 
-    def build(self, version, config, fail=None, built=None, unity=None, edit_meta=None):
+    def build(self, version, config, fail=None, built=None, unity=None, edit_meta=None, before=None):
         """players-build with players.py build replaced: [(variants, the plugin's meta during that session)]. Each
-        player's build.txt names built (default: version); unity: the Editor (default: a bundle of version)."""
+        player's build.txt names built (default: version; a dict: per player); unity: the Editor (default: a bundle of
+        version); before(the configuration's build folder) runs first."""
         project, meta = self.project(version)
         if edit_meta:
             with open(meta, encoding="utf-8") as fh:
@@ -4115,9 +4128,12 @@ class LocalPlayerTests(unittest.TestCase):
             for v in args.variants.split(","):
                 os.makedirs(os.path.join(args.builds, args.config, v), exist_ok=True)
                 with open(os.path.join(args.builds, args.config, v, "build.txt"), "w") as fh:
-                    fh.write("unity_version={}\nresult=Succeeded\n".format(built or version))
+                    fh.write("unity_version={}\nresult=Succeeded\n".format(
+                        (built.get(v) if isinstance(built, dict) else built) or version))
             return 1 if args.variants == fail else 0
 
+        if before:
+            before(os.path.join(builds, config))
         with mock.patch.object(P, "build", side_effect=build), mock.patch("sys.stdout", new_callable=io.StringIO):
             try:
                 H.players_build(argparse.Namespace(unity=unity or self.editor(version), config=config, project=project,
@@ -4145,6 +4161,25 @@ class LocalPlayerTests(unittest.TestCase):
         self.assertIn("  defineConstraints: []\n  isPreloaded: 0\n", sessions[1][1])
         self.assertEqual(sorted(n for n in os.listdir(out) if n.endswith(".log")),
                          ["unity-build-H2HCfe.log", "unity-build-H2HNope.log"])
+        # #218 delta review (Neon N3): an earlier build's players and local's stamp go first, as local removes them: a
+        # second session that fails leaves no cfe player of another build next to this nope player.
+
+        def earlier(folder):
+            for v in ("H2HNope", "H2HCfe"):
+                os.makedirs(os.path.join(folder, v), exist_ok=True)
+                with open(os.path.join(folder, v, "earlier-player"), "w") as fh:
+                    fh.write("an earlier build")
+            with open(os.path.join(folder, H.LOCAL_STAMP), "w") as fh:
+                fh.write("{}")
+        for version, config, fail in (("7000.0.0a23", "unity7-coreclr", "H2HCfe"), ("6000.0.85f2", "mono", None)):
+            with self.subTest(version=version):
+                shutil.rmtree(self.tmp)
+                os.makedirs(self.tmp)
+                with contextlib.suppress(H.GateError) if fail else contextlib.nullcontext():
+                    _, out = self.build(version, config, fail=fail, before=earlier)
+                out = os.path.join(self.tmp, "Builds", config)
+                self.assertEqual(glob.glob(os.path.join(out, "*", "earlier-player")), [])
+                self.assertFalse(os.path.exists(os.path.join(out, H.LOCAL_STAMP)))
 
     def test_players_build_refuses_another_editor_or_a_configuration_the_version_does_not_have(self):
         with self.assertRaisesRegex(H.GateError, "the build of unity7-coreclr \\(H2HCfe\\) failed: see .*"
@@ -4196,6 +4231,14 @@ class LocalPlayerTests(unittest.TestCase):
         os.makedirs(self.tmp)
         sessions, _ = self.build("6000.0.85f2", "mono", unity=wrapper)
         self.assertEqual([v for v, _ in sessions], ["H2HNope,H2HCfe"])
+        # #218 delta review (Neon N2: D08): the second player's too.
+        for version, config in (("6000.0.85f2", "mono"), ("7000.0.0a23", "unity7-coreclr")):
+            with self.subTest(version=version):
+                shutil.rmtree(self.tmp)
+                os.makedirs(self.tmp)
+                with self.assertRaisesRegex(H.GateError, "unity-wrapper built the H2HCfe player with Unity "
+                                                         "6000.0.86f1, but the project is {}'s".format(version)):
+                    self.build(version, config, built={"H2HCfe": "6000.0.86f1"}, unity=wrapper)
         # (N3, M11) a plugin left without its constraint is refused before the first session, and by
         # plugin_unconstrained itself; a missing meta is named.
         shutil.rmtree(self.tmp)
@@ -4229,8 +4272,16 @@ class LocalPlayerTests(unittest.TestCase):
         self.assertEqual(sampler.record()["interval_s"], 0.02)
         # #218 review (Neon N1): a system without a load average (Windows) records none, and a timed local run refuses
         # to start there.
+        # #218 delta review (Neon B1): a CoreCLR run records the 1-, 5- and 15-minute averages; a workstation's sampler
+        # and local's gate read the first.
+        with mock.patch.object(H.os, "getloadavg", return_value=(0.804, 0.29, 0.1)):
+            self.assertEqual(H.load_average(), [0.8, 0.29, 0.1])
+            self.assertEqual(H.load_average_1m(), 0.8)
+        for failure in (AttributeError, OSError):
+            with mock.patch.object(H.os, "getloadavg", side_effect=failure):
+                self.assertIsNone(H.load_average())
         with mock.patch.object(H.os, "getloadavg", side_effect=AttributeError):
-            self.assertIsNone(H.load_average())
+            self.assertIsNone(H.load_average_1m())
             with H.LoadSampler(interval=60) as sampler:
                 pass
             self.assertEqual([x[1] for x in sampler.record()["samples"]], [None, None])
@@ -4337,6 +4388,10 @@ class LocalPlayerTests(unittest.TestCase):
         with self.assertRaisesRegex(H.GateError, "Unity 7 has no Mono backend"):
             self.local(config="mono")
         self.assertEqual(self.steps, [])
+        # #218 delta review (Neon N2: D15): a caller other than the command line is held to its choices as well.
+        with self.assertRaisesRegex(H.GateError, "^--config is one of mono, il2cpp-release, unity7-coreclr$"):
+            self.local(config="il2cpp-master")
+        self.assertEqual(self.steps, [])
         with self.assertRaisesRegex(H.GateError, "'7000.0.0/../x' is not a Unity version"):
             self.local(editor="7000.0.0/../x")
         self.local(report_code=1)
@@ -4421,12 +4476,26 @@ class LocalPlayerTests(unittest.TestCase):
         for key, bad, why in (("started", "yesterday", "'started' must be a UTC time"),
                               ("finished", 3, "'finished' must be a UTC time"),
                               ("load", {"interval_s": 10, "samples": 3}, "'load' must be"),
-                              ("load", {"interval_s": 10, "samples": [[0, "high"]]}, "'load' must be")):
+                              ("load", {"interval_s": 10, "samples": [[0, "high"]]}, "'load' must be"),
+                              # #218 delta review (Neon N1): numbers, not text or true, none below 0 (the reader
+                              # refuses NaN before).
+                              ("load", {"samples": [[0, 1.5]]}, "'load' must be"),
+                              ("load", {"interval_s": "10", "samples": [[0, 1.5]]}, "'load' must be"),
+                              ("load", {"interval_s": True, "samples": [[0, 1.5]]}, "'load' must be"),
+                              ("load", {"interval_s": 0, "samples": [[0, 1.5]]}, "'load' must be"),
+                              ("load", {"interval_s": 10, "samples": [[True, 1.5]]}, "'load' must be"),
+                              ("load", {"interval_s": 10, "samples": [[-10, 1.5]]}, "'load' must be"),
+                              ("load", {"interval_s": 10, "samples": [[0, True]]}, "'load' must be"),
+                              ("load", {"interval_s": 10, "samples": [[0, -0.5]]}, "'load' must be")):
             with self.subTest(key=key, bad=bad):
                 run.env[key] = bad
                 with self.assertRaisesRegex(H.GateError, why):
                     H.analyse_player(run.write(), run.cfg)
                 run.env.update(started="2026-12-12T01:00:00Z", finished="2026-12-12T01:14:00Z", load=load)
+        # A system without a load average records None, which the record keeps.
+        run.env["load"] = {"interval_s": 10, "samples": [[0, None], [840, None]]}
+        self.assertEqual(H.analyse_player(run.write(), run.cfg)["environment"]["load"], run.env["load"])
+        run.env["load"] = load
         for bad in (7000, "7000.0.0a23/../x", "7000"):
             with self.assertRaisesRegex(H.GateError, "is not a Unity version"):
                 H.unity_major(bad)
@@ -4886,6 +4955,15 @@ class WorkstationPublishTests(unittest.TestCase):
     def test_the_page_names_unity_7_an_alpha(self):
         self.assertEqual([H.unity_label(v) for v in ("7000.0.0a23", "6000.0.85f2", "6000.3.0b4")],
                          ["Unity 7000.0.0a23 (alpha)", "Unity 6000.0.85f2", "Unity 6000.3.0b4 (beta)"])
+
+
+class SourceTests(unittest.TestCase):
+    def test_no_name_of_the_tool_is_defined_twice(self):
+        # #218 delta review (Neon B1): a second def load_average() replaced CoreCLR's, which records three averages.
+        with open(H.__file__, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        names = [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
+        self.assertEqual(sorted({n for n in names if names.count(n) > 1}), [])
 
 
 if __name__ == "__main__":
