@@ -6,11 +6,11 @@ Khorikov, MIT license) on the same flows, each next to the hand-written code of 
 [docs/benchmarks/head-to-head.md](../../../docs/benchmarks/head-to-head.md); it is generated, never edited by hand,
 and the repository's README quotes it, with the runtime, Unity version, OS and CPU of each number (#92).
 
-The page measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono and IL2CPP Release) and the code sizes run by
-dispatch; since #86 phase 3, `publish` and `sizes-publish` put them on the page as well, once two runs reproduce them
-("Publishing"). Until they are published, the page shows CoreCLR only. The timed players on a macOS arm64 workstation
-(Unity 7 7000.0.0a23, an alpha, CoreCLR and IL2CPP; Unity 6 Mono and IL2CPP) and Unity 7's code sizes come after 1.7.0
-(#221); until then, the page says they are pending.
+The page measures CoreCLR (.NET 8 and .NET 9), the Unity 6 players (Mono and IL2CPP Release) on CI's Linux x64, and
+CI's IL2CPP code sizes on Linux. The players and the code sizes run by dispatch; since #86 phase 3, `publish` and
+`sizes-publish` put them on the page once two runs reproduce them ("Publishing"). Unity 7 (7000.0.0a23, an alpha;
+CoreCLR and IL2CPP) runs on a workstation, with Unity 6 on the same machine ("Players on a workstation"). Those timed
+players and Unity 7's code sizes come after 1.7.0 (#221); until then, the page says they are pending.
 
 ## Running it
 
@@ -116,7 +116,7 @@ traps (trap 2, frame slicing, among them) belong to phase 2 and #97's players.
 - A row is marked, and no ratio of it is published, when its median is more than 1.25 times its minimum or half the
   range of its processes' medians is more than 25% of its median ("wide"), or, in mixed mode, when the medians of the
   two scenario orders differ by more than 25% ("orders"). Since #86 phase 2b a row that is both says both (**wide**,
-  **orders**; its tables' `marks`, with `mark` the first as before); the committed tables of the page predate it.
+  **orders**; its tables' `marks`, with `mark` the first as before).
 - How far a ratio is from 1 counts the same both ways: max(r, 1/r) − 1, so 0.80 and 1.25 are both 25% away.
 - **× hand**: a library row's time over the hand-written twin of the same task type in the same process; published
   only when it is further from 1 than the larger spread of its two rows, else "within spread".
@@ -196,12 +196,13 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   twin in both players (`Scenarios/Common/AsyncAwaitable.cs`) and NOPE's flow on `Awaitable` in both lambda styles
   (`Scenarios/Nope/NopeAwaitable.cs`), compared with CFE on Task, as NOPE on UniTask is; the floors split by the
   `Awaitable` twin. `catalogue.json` marks these rows with `H2H_AWAITABLE`, which no CoreCLR build has: the CoreCLR
-  runs, the page and `Tests/` never have them, and `headtohead.py` reads the CoreCLR runs against the catalogue
-  without them (`coreclr_catalogue`). The `Awaitable` gate is a ring of four `AwaitableCompletionSource` objects reset
-  before each wait. In the 6000.0.85f2 players an `Awaitable` from a completion source resumes its continuation inline
-  on the thread that sets its result, and an `async Awaitable` method started on the main thread resumes its caller
-  inline when it completes on the main thread, so every flow completes before the driver reads it, as with the
-  other task types. A player built before this, without `H2H_AWAITABLE`, reports without them and its tables say so.
+  runs and `Tests/` never have them (the page has them only in the players' sections), and `headtohead.py` reads the
+  CoreCLR runs against the catalogue without them (`coreclr_catalogue`). The `Awaitable` gate is a ring of four
+  `AwaitableCompletionSource` objects reset before each wait. In the 6000.0.85f2 players an `Awaitable` from a
+  completion source resumes its continuation inline on the thread that sets its result, and an `async Awaitable`
+  method started on the main thread resumes its caller inline when it completes on the main thread, so every flow
+  completes before the driver reads it, as with the other task types. A player built before this, without
+  `H2H_AWAITABLE`, reports without them and its tables say so.
 - **CFE.** No CFE binary is committed. `players-setup` takes the `netstandard2.0` DLL of the locked package from the
   NuGet cache, where the locked restore above puts it, after checking the lock file, the cache's content hash and the
   DLL's SHA-256 against `catalogue.json`. It becomes a plugin of the project that only the cfe player holds (the
@@ -311,12 +312,78 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   published: `publish` refuses them as run 1 or run 2, and in `--also`, where such a dispatch is given by its 4,096
   tables. A run in `--also` that could not be run 1 or run 2 (problems, probes that did not finish, no heap B/op with
   collection off, another experiment than run 1) is listed with the reason, out of the tie-breaker.
-- **Not measured yet.** The players do not cover:
-  - desktop arm64, or any system but Linux x64;
+- **Not measured yet.** CI's players do not cover:
+  - desktop arm64, or any system but Linux x64 (a workstation's players do: "Players on a workstation");
   - IL2CPP's Master configuration, or code generation for size;
-  - CFE's ValueTask rows.
+  - CFE's ValueTask rows (Unity 7's players build them: "Players on a workstation").
 
   The page and the players' tables say so. Code size has its own builds ("Code size").
+
+## Players on a workstation
+
+Unity 7 (7000.0.0a23, an alpha) has no CI image, so its players run on a workstation (#86 phase 3b): CoreCLR
+(`unity7-coreclr`) and IL2CPP Release (`il2cpp-release`). Unity 6's Mono and IL2CPP players run on the same machine
+too, so that Unity 6 and Unity 7 can be compared on one machine. From `dotnet/`, one configuration at a time, with no
+other Unity instance, build or benchmark on the machine:
+
+```sh
+dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
+U7=/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/MacOS/Unity
+U6=/Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/MacOS/Unity
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --unity "$U7" --config unity7-coreclr
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --unity "$U7" --config il2cpp-release
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --unity "$U6" --config mono
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --unity "$U6" --config il2cpp-release
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --clean   # every local project and build
+```
+
+- **What `local` does.** It runs `players-setup` into `obj/Local/<Unity version>/Unity`, `players-build`,
+  `players-run` and `players-report`, into `artifacts/head-to-head/local/<Unity version>-<config>/<UTC start>/`.
+  - Each Unity version has its own project, so no Unity 6 Library is upgraded.
+  - A configuration already built for the commit from a clean tree (`local-build.json` next to its players) is run
+    again on that build, so that two runs of it measure one build. `--rebuild` builds again.
+  - "A clean tree" covers everything the players are built from:
+    - NOPE's runtime, this suite and the players' sources and harness;
+    - `players.py` and `Packages/manifest.json`;
+    - `dotnet/Directory.Build.props` and `Directory.Packages.props`.
+
+    A build first removes the configuration's players and their `local-build.json`, and writes the stamp only once
+    both players are built. A build that fails halfway leaves nothing a later run would reuse. `players-build` run
+    alone removes the two players and the stamp as well, so a failed second session of Unity 7 leaves no cfe player
+    of an earlier build next to the new nope player.
+  - `players-build` takes the Editor's version from its bundle, following links, and refuses an Editor that is not
+    the project's. It also checks the version each player's `build.txt` names, which covers an Editor without a
+    bundle (Linux, a wrapper script). For such an Editor, `local` takes `--unity-version`; for an Editor with a
+    bundle, `--unity-version` must agree with it.
+  - A configuration the Unity version does not have (Mono on Unity 7, `unity7-coreclr` on Unity 6) is refused before
+    `players-setup` writes anything.
+  - When the run itself fails, `local` raises the run's error. It still writes the tables when the run got far
+    enough (its probes failed after the timings).
+- **Unity 7's players.**
+  - **CFE's net8.0 asset.** Unity 7 compiles against .NET, not .NET Standard 2.1. `players-setup` evaluates the
+    variants for `net8.0` and copies CFE's net8.0 asset, as round 1 did. With it, the players build CFE's ValueTask
+    rows (`H2H_CFE_VALUETASK`). Unity 6's players load the netstandard2.0 asset and do not.
+  - **One Editor session per player.** Unity 7 checks a plugin's define constraint against the defines the Editor
+    started with, not against the build's (`BuildPlayerOptions.extraScriptingDefines`, as Unity 6 does), nor
+    against defines set during the session. Built in one session, the cfe player would lack CFE (CS0246).
+    `players-build` builds Unity 7's players in a session each:
+    - the nope player's session keeps the constraint, which keeps CFE out;
+    - the cfe player's session builds that player alone, with the constraint lifted, then restores the meta.
+
+    The post-build check still refuses a nope player that holds CFE.
+  - **No GC-off reading on CoreCLR.** The CoreCLR player cannot set `GarbageCollector.GCMode`: it throws "not
+    supported on this platform". `FrameSliced.cs` records the mode as not applied and measures nothing, so the heap
+    B/op column is withheld and heap growth stands in. IL2CPP sets it, and its calibration reads the known sizes.
+  - **No stripping.** The CoreCLR player is not stripped, and holds CFE's DLL byte for byte, as a Mono player does.
+- **The Mac players** are built for both architectures (Unity's default). On Apple silicon they run the arm64 code,
+  and their runtime records `Arm64`.
+- **A quiet machine.** A workstation shares its cores with whatever else runs on it.
+  - `players-run` records when a run started and ended (UTC), and the machine's 1-minute load average every 10 s.
+  - `local` does not start a timed run while the load average is above 4.0. A `--quick` run, for trying the
+    pipeline, starts anyway.
+  - A system without a load average (Windows) records none, and `local` starts only `--quick` runs there.
+  - The rules by which a workstation's runs are published come next in #86 phase 3. Until then the page publishes
+    CI's runs only.
 
 ## Code size
 
@@ -603,3 +670,4 @@ came or went.
 | `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page, the players (setup, run, report); their tests |
 | `obj/Unity`, `obj/Builds` | the players' Unity project and builds (generated, git-ignored) |
 | `obj/Sizes` | the code-size projects and their builds (generated, git-ignored) |
+| `obj/Local/<Unity version>` | a workstation's players: the project (`Unity`) and builds (`Builds/<config>`, with `local-build.json`) of `local` (generated, git-ignored) |
