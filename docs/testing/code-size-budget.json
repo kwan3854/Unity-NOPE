@@ -5,8 +5,8 @@
   "threshold_percent": 10,
   "stale_percent": 2,
   "measured": {
-    "run": "https://github.com/kwan3854/Unity-NOPE/actions/runs/48900701718",
-    "commit": "f3ae0e986decdfb08cd9fb73b5a9908a94b6cc86",
+    "run": "https://github.com/kwan3854/Unity-NOPE/actions/runs/48872121778/attempts/2",
+    "commit": "be19762c301e69aa7dd968c302718bce5d72a124",
     "unity_version": "6000.0.85f2",
     "target": "StandaloneLinux64",
     "format": "ELF64",
@@ -115,8 +115,8 @@
   "deltas": {
     "nope over base": {
       "minimal": {
-        "sections": 3826256,
-        "code": 1844704
+        "sections": 3770360,
+        "code": 1830960
       },
       "high": {
         "sections": 542088,
@@ -125,8 +125,8 @@
     },
     "both over base": {
       "minimal": {
-        "sections": 5383964,
-        "code": 2366352
+        "sections": 5310860,
+        "code": 2351312
       },
       "high": {
         "sections": 542088,
