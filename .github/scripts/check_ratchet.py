@@ -10,6 +10,7 @@ fails, unless a maintainer allowed it with the label ratchet-loosening on the pu
       The open pull requests into develop whose head is HEAD_SHA, with their labels as they are now: FILE holds the
       pull requests as the REST API lists them (`gh api --paginate .../pulls?state=open`; several JSON values are
       read one after the other, a later copy of a PR replacing an earlier one). Writes prs=<JSON> and count=<n>.
+      An empty FILE, text that is not JSON, or an entry that is not a pull request fails closed (exit 2, #237).
 
   check_ratchet.py --judge-head HEAD_SHA --prs JSON [--root DIR] [--summary FILE]
       A pull_request run. Merges HEAD_SHA afresh into the current tip of develop (git fetch origin develop; the
@@ -66,7 +67,8 @@ A loosening is:
 
 What it cannot read fails closed (exit 2): a REF that does not resolve to a commit (a missing or empty
 --base-ref, a shallow checkout without the base), a gate file that is not valid JSON or has the wrong shape, a git
-error, a head that does not merge cleanly into develop, a --prs that is not the list --list-prs writes.
+error, a head that does not merge cleanly into develop, a --prs that is not the list --list-prs writes, a --pulls
+that is empty or is not a list of pull requests.
 
 Each loosening is an error (exit 1), unless:
   --judge-head: every open PR on the head carries the label ratchet-loosening (as the API has it when the run starts).
@@ -829,7 +831,12 @@ def loosened(root, sha):
 # --- The open PRs on a commit, and a fresh merge -----------------------------------------------------------------
 
 def json_values(text_):
-    """Every JSON value of text_, one after the other (gh api --paginate writes one array per page)."""
+    """Every JSON value of text_, one after the other (gh api --paginate writes one array per page).
+
+    Fails closed on a text with no value at all (#237): the API prints [] when no PR is open, so an empty file means
+    the listing printed nothing, and reading it as "no open PR" would skip the required check."""
+    if not text_.strip():
+        raise CannotRead("the pull request list is empty: the API printed nothing, not even [] (no open PR)")
     decoder, k, values = json.JSONDecoder(), 0, []
     while True:
         while k < len(text_) and text_[k].isspace():

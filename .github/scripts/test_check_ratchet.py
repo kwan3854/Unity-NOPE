@@ -1094,6 +1094,34 @@ class ListPrsTests(unittest.TestCase):
                     self.assertEqual(cr.main(["--list-prs", HEAD_SHA, "--pulls", str(pulls)]), 2)
                 self.assertIn("cannot list the open pull requests", out.getvalue())
 
+    def test_an_empty_list_fails_closed(self):
+        # #237: the API prints [] when no PR is open, so an empty file means the listing printed nothing. It read as
+        # "no open PR" (count=0), which skips the required check under another name. Now the job `prs` fails, and the
+        # PRs on the commit wait for their check.
+        for empty in ("", "\n", " \t\n"):
+            with self.subTest(text=empty), tempfile.TemporaryDirectory() as tmp:
+                pulls, output = Path(tmp, "pulls.json"), Path(tmp, "out")
+                pulls.write_text(empty, encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    code = cr.main(["--list-prs", HEAD_SHA, "--pulls", str(pulls), "--github-output", str(output)])
+                self.assertEqual(code, 2, out.getvalue())
+                self.assertIn("::error title=Ratchet::cannot list the open pull requests: the pull request list is "
+                              "empty", out.getvalue())
+                self.assertFalse(output.exists(), "no count=0 for the job ratchet")
+                with self.assertRaises(cr.CannotRead):
+                    cr.open_prs(empty, HEAD_SHA)
+        for text in ("null", "[null]", "{\"message\": \"Bad credentials\"}"):  # already refused before #237
+            with self.subTest(text=text), self.assertRaises(cr.CannotRead):
+                cr.open_prs(text, HEAD_SHA)
+        self.assertEqual(cr.open_prs("[]\n[]", HEAD_SHA), [])  # no open PR at all: an answer, count=0
+
+    def test_a_closed_pr_that_the_list_still_shows_open_is_left_out(self):
+        # #237: the run of a `closed` event also fetches the closed PR on its own, after the list. If the list lags and
+        # still shows it open, the later copy wins, so only the PRs still open on the commit are judged.
+        pages = (json.dumps([pull(42), pull(43, labels=["ratchet-loosening"])]) + "\n"
+                 + json.dumps(pull(43, state="closed", labels=["ratchet-loosening"])))
+        self.assertEqual(cr.open_prs(pages, HEAD_SHA), [{"number": 42, "labels": []}])
+
 
 class JudgeHeadTests(Repo):
     """A pull_request run: the head is merged afresh into origin's develop, and the labels of --prs decide."""
@@ -1164,6 +1192,37 @@ class JudgeHeadTests(Repo):
             with self.subTest(prs=prs):
                 code, out = self.run_main("--judge-head", head, "--prs", prs)
                 self.assertEqual(code, 2, out)
+
+    def test_after_a_pr_is_closed_the_labels_of_the_open_ones_decide(self):
+        # #237: closing a PR runs the check (ratchet.yml, types: closed). --list-prs leaves the closed PR out and
+        # --judge-head decides with the labels of the PRs still open on the head: the closed PR's label no longer
+        # allows a loosening, and its missing label no longer blocks one. Without a loosening the label plays no part.
+        head = self.lowered_head()
+
+        def listed(*pulls):
+            with tempfile.TemporaryDirectory() as tmp:
+                path, output = Path(tmp, "pulls.json"), Path(tmp, "out")
+                path.write_text("\n".join(json.dumps(p) for p in pulls), encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(cr.main(["--list-prs", head, "--pulls", str(path), "--github-output", str(output)]), 0)
+                return output.read_text(encoding="utf-8").splitlines()[0][len("prs="):]
+        cases = (
+            ("the labelled PR was closed", [pull(42, head), pull(43, head, labels=["ratchet-loosening"]),
+                                            pull(43, head, state="closed", labels=["ratchet-loosening"])], 1),
+            ("the unlabelled PR was closed", [pull(42, head, labels=["ratchet-loosening"]), pull(43, head),
+                                              pull(43, head, state="closed")], 0),
+            ("both still open", [pull(42, head, labels=["ratchet-loosening"]), pull(43, head)], 1),
+        )
+        for name, pulls, expected in cases:
+            with self.subTest(name):
+                git(self.root, "checkout", "-q", "feature")
+                code, out = self.run_main("--judge-head", head, "--prs", listed(*pulls))
+                self.assertEqual(code, expected, out)
+                self.assertIn("test-floors.json: the floor of P (net8.0) was lowered from 10 to 9", out)
+                if expected:
+                    self.assertIn("does not carry the label ratchet-loosening", out)
+                else:
+                    self.assertIn("allowed: #42 carries the label ratchet-loosening", out)
 
 
 if __name__ == "__main__":

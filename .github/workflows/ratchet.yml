@@ -15,7 +15,9 @@ on:
     branches: [develop]
     # edited: a PR whose base becomes develop must be judged (a title or body edit runs it too, see below).
     # labeled / unlabeled: the label is read from the API when the run starts, so every label re-runs the check.
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+    # closed: another open PR on the same commit is judged again without the closed one, whose verdict it would
+    # otherwise keep until its next event (#237, as the Package gate since #236). With none left, it judges nothing.
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled, closed]
   push:
     # A push to develop has no label to read. The job compares the push with the commit before it and allows a
     # loosening only when the pushed commit is the merge (or squash) commit of a merged PR that carries the label
@@ -30,13 +32,16 @@ on:
 #   they are now (the event's copy can be stale: a re-run would decide with the labels of the first run);
 # - the job `ratchet` merges that commit afresh into the current tip of develop, compares the merge with the tip,
 #   and allows a loosening only when every one of those PRs carries ratchet-loosening;
-# - with no open PR into develop on the commit (an event on a closed PR, a PR moved to main), it judges nothing and
-#   is skipped under another name; as no open PR into develop has that head, it hides nothing.
-# So an event on any PR either judges every open PR on the commit again or leaves them all alone. A title or body
-# edit re-runs it too: a run that judged nothing would be the newest and hide the check. A job that does not run is
-# skipped under another name, never under its required name, since GitHub counts a skipped job as passed; GitHub
-# does not evaluate the name of a skipped job, its check run is named after the text of the expression. If `prs`
-# fails, `ratchet` is skipped the same way and the PRs wait for their required check (fails closed).
+# - with no open PR into develop on the commit (an event on a closed PR, the closing or merging of the last open one,
+#   a PR moved to main), it judges nothing and is skipped under another name; as no open PR into develop has that
+#   head, it hides nothing.
+# So an event on any PR (closing one of two PRs on a commit included) either judges every open PR on the commit
+# again or leaves them all alone. A title or body edit re-runs it too: a run that judged nothing would be the newest
+# and hide the check. A job that does not run is skipped under another name, never under its required name, since
+# GitHub counts a skipped job as passed; GitHub does not evaluate the name of a skipped job, its check run is named
+# after the text of the expression. If `prs` fails, `ratchet` is skipped the same way and the PRs wait for their
+# required check (fails closed). `prs` fails when the list it gets cannot be trusted: empty (the API prints [] when
+# no PR is open), not JSON, or not PRs (#237).
 
 permissions:
   contents: read
