@@ -39,7 +39,7 @@ using NOPE.Samples.CSharpFunctionalExtensionsInterop;
 | `UnitResult<E>` | `Result<Unit, E>` | `ToCfeUnitResult()` |
 | `Result` (no value) | `Result<Unit, string>` | `ToCfeResult()` |
 | `Maybe<T>` | `Maybe<T>` | `ToCfe()` |
-| `Task<Result<T, E>>`, `Task<Result<T>>`, `Task<UnitResult<E>>`, `Task<Result>` | `UniTask<Result<…>>` (needs `NOPE_UNITASK`) | `(await uniTask).ToCfe()` in an `async Task` method |
+| `Task<Result<T, E>>`, `Task<Result<T>>`, `Task<UnitResult<E>>`, `Task<Result>` | `UniTask<Result<…>>` (needs `NOPE_UNITASK`) | `(await uniTask)` and the method of its row, in an `async Task` method |
 
 ```csharp
 // CSharpFunctionalExtensions code you have not migrated yet
